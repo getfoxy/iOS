@@ -957,7 +957,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                                           reading: clipboardReading, quietUntil: clipboardQuietUntil, now: Date())
         let state = UIApplication.shared.applicationState
         switch ClipboardAsk.onAsk(active: state == .active, others: others, waiting: clipboardWaiting != nil,
-                                  background: state == .background, awaySinceFront: clipboardAway, faceAsking: faceAsking > 0 || faceLastNo) {
+                                  background: state == .background, awaySinceFront: clipboardAway, faceAsking: face.holdsAsks) {
         case .read:
             readClipboard(id: id)
         case .wait:
@@ -987,12 +987,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         super.init()
         if UIApplication.shared.applicationState == .active { clipboardAway = false } else { clipboardBack.hold() }
     }
-    /// Face ID prompts of Foxy's out now (`handleBiometric`, the lock's own above all), when one was last answered other than
-    /// yes, and whether the last answer was that: what the phone knows of Foxy's lock (the PIN pad is the page's alone).
-    /// After a no the lock may still be up, so no ask is held until a face says yes again. Main queue only.
-    private var faceAsking = 0
-    private var faceRefusedAt = Date.distantPast
-    private var faceLastNo = false
+    /// What the phone knows of Foxy's lock: its Face ID prompts (`handleBiometric`, FaceLockSeen). Main queue only.
+    private var face = FaceLockSeen()
 
     private func holdClipboard(id: String) {
         clipboardWaitTurn += 1
@@ -1014,8 +1010,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                                           reading: clipboardReading, quietUntil: clipboardQuietUntil, now: now)
         let step = ClipboardAsk.onFront(active: UIApplication.shared.applicationState == .active, others: others,
                                         heldAt: held.at, now: now, awaySinceFront: clipboardAway,
-                                        faceAsking: faceAsking > 0,
-                                        faceRefusedSince: faceLastNo || faceRefusedAt >= held.at)
+                                        faceAsking: face.asking > 0,
+                                        faceRefusedSince: face.refusedSince(held.at))
         guard step == .read else {
             if case .empty(let why) = step { endClipboardWait(why) }
             return
@@ -1100,7 +1096,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         // seed reads made while this is up wait for its answer (SeedVault.awaitLockAnswer)
         let asking = SeedVault.lockPromptBegan()
         // and a clipboard read is not made while it is up, nor after a no (ClipboardAsk.onFront): the lock is still up
-        faceAsking += 1
+        face.began()
         ctx.evaluatePolicy(policy,
                            localizedReason: FoxyLang.t(Self.biometricReason(body["reason"]))) { ok, _ in
             // the seed read after an unlock uses this approval instead of asking again
@@ -1108,9 +1104,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             SeedVault.lockPromptAnswered(asking)
             // before the page hears the answer (resolve is queued on main after this)
             DispatchQueue.main.async {
-                self.faceAsking = max(0, self.faceAsking - 1)
-                if !ok { self.faceRefusedAt = Date() }
-                self.faceLastNo = !ok
+                self.face.answered(ok, at: Date())
             }
             self.resolve(id: id, text: ok ? "yes" : "no", error: nil)
         }
@@ -1398,6 +1392,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         // a clipboard ask held for Foxy to be in front is answered empty, and none is held until Foxy has been in front again
         endClipboardWait("Foxy went to the background")
         clipboardAway = true
+        // and a Face ID "no" before it says nothing more: the lock is asked afresh on the way back (FaceLockSeen, L2)
+        face.wentToBackground()
         clipboardBack.hold()
         live?.stop()
         // and NAME CARD's field of the phone's own, with its keyboard: laid again by the page once Foxy is back and any lock is down

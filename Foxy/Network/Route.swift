@@ -1055,6 +1055,20 @@ enum HostApprovals {
             || approves(host, approved: builtIn.union(explorers).union(stored()), carried: carried())
     }
 
+    /// A host a mint's quote socket may be opened to (`mintQuoteSubscribe`): approved as a mint is, but never Foxy's own
+    /// site or a block explorer, which `isApproved` also lets through and which are no mint (the instant-pay review,
+    /// note 8).
+    static func mayHoldMintSocket(_ host: String) -> Bool {
+        mintSocketAllowed(host, approved: builtIn.union(stored()), carried: carried())
+    }
+
+    /// `mayHoldMintSocket`'s rule, apart from the keychain.
+    static func mintSocketAllowed(_ host: String, approved: Set<String>, carried: Set<String>) -> Bool {
+        let h = normal(host)
+        if ownSite.contains(h) || explorers.contains(h) || explorers.contains(where: { h.hasSuffix("." + $0) }) { return false }
+        return approves(h, approved: approved.subtracting(explorers).subtracting(ownSite), carried: carried)
+    }
+
     /// The rule, apart from the keychain: a host in `approved` or under one, or
     /// exactly a host in `carried`.
     static func approves(_ host: String, approved: Set<String>, carried: Set<String>) -> Bool {

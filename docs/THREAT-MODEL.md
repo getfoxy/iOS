@@ -103,7 +103,7 @@ answer for a third of them.
 | `price` | route | refused with "Foxy is not connected to Tor." unless Tor is up, or the person chose to continue without it |
 | `candles` | route | as `price` |
 | `mintRequest` | route + mint url | https, or http only for a `.onion`; never localhost, an IP literal in any form, a single-label name or the `.local` family; a `.onion` needs Tor; the answer stops at 4 MB; an `X-Request-Id` (sixteen random hex characters from the page, new per request) is sent only to a host both the page's `requestIdHosts` and the phone's list name, and the phone's list is filled only by a Debug build's `-FoxyRequestIdHosts` launch argument, so a Release build never sends one ; also ASK FOXY's two requests, to `https://getfoxy.io/api/chat/challenge` and `/api/chat/ask` (`build/app/26x-help-chat.js`): the page sends only the question (and `from`; `lang`, the app's language as `FoxyI18n.lang()` names it, always; `pick`, only for a listed question pressed: `en:` and a first question's English text, or `k:` and the key the server gave with that suggestion in `nextKeys`, a string of at most 200 characters, never shown; and a solved puzzle), on a circuit of that question's own, never while `routeOpen()` is false; with `foxyKeepCircuit` the wallet never asks a 429 again, and the chat asks once more, on the same circuit, only after checking again that the question is still wanted and `routeOpen()`; the card clock's block explorer questions (`build/wallet/08b-block-headers.js`) go with `foxyKeepCircuit` too, their 429 the answer |
-| `mintQuoteSubscribe` | route | (PERF-APP-06; the page sends a mint url, a quote id and the quote's circuit) ON in build 4 (instant pay), with the page's `MINT_PUSH`, both in one commit; off, it is refused before anything opens and the page does not ask; on: `wss` to the mint's own host at `/v1/ws` over Tor alone (`Route.startSocket`, on the relay sockets' session `TorService.webSocketSession` with their keepalive pings, `MintPushes`), a host already approved (never asked about), a quote id of letters, digits, `-` and `_`, on the quote's own circuit (the one its polls and its claim use, already tied together by the quote id; never the wallet's other traffic; what the mint learns from it is in MINT-PRIVACY.md); never over the open connection, even when the person chose it: no Tor, no socket; sockets keyed by mint and quote, at most four at once, fifteen minutes each, 16 KB a frame, more than four frames in a second, a refused subscribe, or Foxy put away or locked (`MintPushes.endAll`) and the socket is let go; only `FoxyWallet._quotePushed(quote, state, mint)` reaches the page, each state once and `CLOSED` at any end, and the page only asks the mint over HTTP on it: nothing is claimed or shown paid on the socket's word, and its poll keeps its own pace beside the socket, never slower (tests/instant-paid.js); a watch tries a socket at most three times, twenty seconds apart at least, only from a poll's pass |
+| `mintQuoteSubscribe` | route | (PERF-APP-06; the page sends a mint url, a quote id and the quote's circuit) ON in build 4 (instant pay), with the page's `MINT_PUSH`, both in one commit; off, it is refused before anything opens and the page does not ask; on: `wss` to the mint's own host at `/v1/ws` over Tor alone (`Route.startSocket`, on the relay sockets' session `TorService.webSocketSession` with their keepalive pings, `MintPushes`), a host already approved (never asked about), a quote id of letters, digits, `-` and `_`, on the quote's own circuit (the one its polls and its claim use, already tied together by the quote id; never the wallet's other traffic; what the mint learns from it is in MINT-PRIVACY.md); never over the open connection, even when the person chose it: no Tor, no socket; sockets keyed by mint and quote, at most four at once, fifteen minutes each, 16 KB a frame, more than four frames in a second, a refused subscribe, or Foxy put away or locked (`MintPushes.endAll`) and the socket is let go; only `FoxyWallet._quotePushed(quote, state, mint)` reaches the page, each state once and `CLOSED` at any end, and the page only asks the mint over HTTP on it: nothing is claimed or shown paid on the socket's word, and its poll keeps its own pace beside the socket, never slower (tests/instant-paid.js); a watch tries a socket at most three times, twenty seconds apart at least, only from a poll's pass. On new circuits (NEWNYM) every socket ends and opens again on the label's new circuit. **Accepted (L4, review of b30/security):** Tor's own rotation of a label's circuit, which is not NEWNYM, leaves an open socket on the old circuit while the quote's polls move to the new one for up to its fifteen minutes; the mint learns nothing it did not have, since the quote id ties the two together anyway |
 | `mintStop` | — | (Build 29) the page names one circuit label, sixteen to sixty-four hex characters as `mintRequest` takes them, and every GET of its own still out on that circuit is stopped (the onion's exchange dropped, the clearnet task cancelled) and answered as stopped; a POST is never on that list, so nothing that moves money (a swap, a melt, a mint, a restore) can be stopped this way; answers how many were stopped; used by the card clock for a source beaten by another or past its time (`headerStop`) |
 | `mintQuoteUnsubscribe` | — | closes that mint's socket for the quote (every socket for the quote when no mint is named), if one is open; nothing else |
 | `clipboard` | clipboard ask | only with Foxy in front and no native screen of Foxy's over the page, one read at a time, and answered empty without asking for two seconds after an empty read (`ClipboardAsk`), so a script cannot put Allow Paste up again and again; an ask made while Foxy is not yet in front after a focus given back (Face ID's sheet) waits for it, three seconds at most and one ask at most (a second is answered empty at once), and the whole guard is asked again in front before the read; it is answered empty if the time runs out, Foxy goes to the background or the page goes, and is never held after a trip to the background, while a Face ID prompt of Foxy's is out, or after one answered no (the lock may still be up); what it answers passes the seed-phrase filter first: a phrase, or anything that looks like one written down (ten or more list words within any 40, counting four-letter prefixes and words one letter off, `SeedPhraseShape`), reads as a clipboard with nothing on it |
@@ -120,7 +120,7 @@ answer for a third of them.
 | `restoreSecrets` | seed queue | the restore window: 1,000 past next for the saved seed, 0 to 20,000 for typed words |
 | `p2pkReserve` | seed queue | the index is written before its public keys are answered; 0 (a peek) to 64 at a time, and only public halves come back |
 | `p2pkPubkeys` | seed queue | public halves only, 1 to 300 at a time and no index past 20,000; moves nothing. This is the scan that finds which index a token in hand is locked to |
-| `p2pkKey` | seed queue | one lock key's private half, and only within 1,000 of the last index reserved or inside a range this app session's scan served. The chain code is never answered, because a normal BIP-32 child and its parent's chain code give every other index |
+| `p2pkKey` | seed queue | one lock key's private half, and only within 1,000 of the last index reserved or inside a range this app session's scan served. The chain code is never answered, because a normal BIP-32 child and its parent's chain code give every other index. A key a walk found moves the lock-key index past it only when it is near (at most 64 past, at the reservation pace), or far during the hour after a restore the person started: typed words adopted, at that candidate's first adoption only, so adopting the same words again does not start the hour over (B4-H13, the keeper 2026-12-02, 6b; review of b30/security, L1). **Accepted (L2):** a far find outside that hour leaves the index where it is, so a new request may reuse a key another phone on the same seed already used; that costs privacy (the two requests can be tied together), never money |
 | `seedShow` | screen queue + seed queue + presenter | one screen at a time, presented from the presenter, and not within 10 s of a cancelled read. The words are read behind Face ID or the passcode and never answered — only whether the quiz was finished |
 | `seedEnter` | screen queue + presenter | refused before the screen opens when two candidates are already held |
 | `seedAdopt` | one change + seed queue + seed alert | the Replace alert, then iOS asks for Face ID or the passcode, which a pasted lure cannot supply |
@@ -414,12 +414,32 @@ What bounds the bridge:
   WebKit's own ways into the clipboard are closed to the page by a script run
   before any of the page's, in every frame (`PagePasteGuard`):
   `navigator.clipboard.read`/`readText` refuse and cannot be put back,
-  `execCommand('paste')` does nothing, and a paste into one of the page's text
+  execCommand runs only `copy` (`paste` and every other command does nothing), and a paste into one of the page's text
   fields that looks like a phrase is stopped before the page hears of it.
   Foxy's near-invisible system paste control laid over the page's button, with
   its placement checks run in a content world of the bridge's own, was removed
   (the keeper, 2026-11-24): two red teams and a validation in WebKit found ways
   past every check a page script can be measured by, and it broke after Face ID.
+- **No system Paste and no drop in the page** (the keeper, 2026-12-03, "A";
+  `NoSystemPaste.swift`). The clipboard reaches the page only through
+  `clipboard` above, in every window of every frame, whatever way a frame or
+  field got in. Three native layers: the page's web view (`FoxyPageWebView`)
+  refuses every paste action (long-press Paste, Command-V, Paste and Match
+  Style; the edit menu built for it has none); WebKit's content view under it,
+  which UIKit asks, refuses the same and refuses drops (its class's public
+  UIKit methods replaced, for Foxy's web view only); and WebKit's own Paste
+  callout for `navigator.clipboard.readText`/`read` and `execCommand('paste')`
+  is switched off (`DOMPasteAccessRequestsEnabled`, set by name like
+  peerConnectionEnabled), so a frame's first window is refused at once with
+  no callout to tap. NativePasteTests proves each against a plain web view
+  that pastes, shows the callout and takes the drop. ADD A MINT's address,
+  SEND > TYPE and CONTACTS' search have their own PASTE through the bridge.
+  Not proved in the simulator: a person's real tap (simulator input access
+  was not granted to the test run; the callout is shown absent and every
+  "Paste" on screen pressed by accessibility), and Command-V from a real iPad
+  keyboard (the action it sends is tested). Both are on the phone list
+  (DEVICE-TESTS.md, J4). The NAME CARD field is the phone's own UIKit field
+  and keeps its Paste.
 - **Sensitive copies** (tokens and the like) go to the pasteboard device-only,
   with a 120-second expiry.
 - **`mintRequest`** accepts only `https`, or `http` to an `.onion` host, and
@@ -743,28 +763,100 @@ proxy, all outside Tor. Before, one Snowflake fallback on a bad network made
 Snowflake the first choice on every later launch, anywhere.
 
 **Closed after the IP review.** Each is guarded by smoke check 17b.
-- WebRTC is removed from every frame the script reaches, before the page's
-  own script runs; not from every frame (see the known gap below). Its STUN
-  traffic is UDP that neither the content rule list nor the page policy
-  sees, so script in the page could otherwise learn the phone's IP address.
-  The script takes every built-in it calls before the page runs, so a page
-  that replaces them cannot turn it off, and it is carried into any frame
-  read through contentWindow or contentDocument. A camera or microphone
-  request is refused without a prompt.
-  **Known gap (FOXY-HIGH-26):** on iOS a new frame keeps WebRTC for its whole
-  life, not only its first moments. WebKit runs no document-start script in a
-  frame's first window, and in Foxy a frame never leaves that window: the app
-  cancels the navigation of a srcdoc or src= frame (it allows only its own
-  page), and the page policy refuses blob: and data: frames. Script in the
-  page can read that window as `frames[n]`, or by the frame's name, whenever
-  it likes, and take a working RTCPeerConnection from it; there is no race to
-  win. So a page that has been tampered with could send UDP outside Tor and
-  learn the phone's IP address; neither the page policy nor the dead-end proxy
-  stops it. WebKit's own switch would close it but is not public WebKit, so
-  the keeper left it out of build 3 (2026-11-26, App Store review risk). The
-  control is the pinned page hash: only the page Foxy ships runs, and it uses
-  no frames and no WebRTC. WebRTCBlockTests keeps the gap as strict expected
-  failures, with frame navigations cancelled as the app cancels them.
+- WebRTC is off in every frame, the first window of a frame included: WebKit's
+  own `peerConnectionEnabled` is switched off before the web view is made
+  (`switchOffWebRTC`; not public WebKit, set by its name and checked; the
+  keeper took the App Store review risk on 2026-12-02, 6a), and a script run
+  before the page's removes the constructors and the camera as well. STUN
+  traffic is UDP that neither the content rule list nor the page policy sees,
+  so script in the page could otherwise learn the phone's IP address. The
+  script takes every built-in it calls before the page runs, so a page that
+  replaces them cannot turn it off. A camera or microphone request is refused
+  without a prompt.
+- No frames (the keeper, 2026-12-02, 6a). The page uses none (card pictures
+  are images). `noFrames`, run before the page's script in every frame,
+  refuses createElement and createElementNS for iframe, frame, object and
+  embed; takes out any the parser adds, in the document and in a shadow root
+  made through attachShadow; removes setHTMLUnsafe and parseHTMLUnsafe; and
+  answers null for a frame's contentWindow and contentDocument. Native
+  cancels every child frame's navigation (`PageNavigation.framesAllowed`),
+  and the page policy keeps frame-src 'none'. The review of b30/security (M1)
+  kept frames three ways, and its fix's own red team two more; all are
+  closed: (1) document.write takes only the language pack's script tag while
+  the page loads, and writeln and document.open refuse, so no script reaches
+  the parser that makes declarative shadow roots (setHTMLUnsafe, setHTML,
+  parseHTMLUnsafe and parseHTML are gone); (2) a frame's attachShadow also
+  tells the top window's watcher, which outlives the frame; (3) window.open
+  answers null and the app's createWebViewWith refuses a new window; (4) a
+  frame that loads something (srcdoc, src=) has a first window no
+  document-start script reaches, and the page could read it in the next
+  statement through `frames[n]` and use its untouched attachShadow: every way
+  of putting nodes in the page now takes out, before it returns, any frame
+  the window counts, mutation events (DOMNodeInserted) are never listened
+  for, and custom elements are refused, so no page code runs between a frame
+  being made and its going; (5) a frame's own copy of `noFrames` takes the
+  frame out from inside (its frameElement), wherever it is, and a frame whose
+  navigation the app refuses is taken out from inside by the app, in its own
+  script world (`takeOutFrame`). What a frame still has, for the moment it
+  lives: no WebRTC (WebKit's switch). The second review (R1) put a frame in
+  through select.add, options[i]= and the table setters, which no wrapper
+  catches; a check bypassed twice got a design change: (6) no frame element
+  is meant to exist at all. Every parser's answer has its frame elements
+  taken out before it is returned, in the page or detached, template
+  contents at any depth included (innerHTML, outerHTML, insertAdjacentHTML,
+  DOMParser, createContextualFragment, a template's content, XSLTProcessor,
+  an XMLHttpRequest's document, createDocument, createHTMLDocument,
+  cloneNode, importNode, adoptNode, and a Range's cloneContents and
+  extractContents); new documents share the page's prototypes, so their
+  createElement refuses too; createElement's name is made a string once (a
+  toString answering 'div' then 'iframe' had made a frame); and a frame
+  whose script runs after it was taken out makes no shadow root. The third
+  review (F1, F2) still made a lasting frame twice, so "no frame element
+  exists" was not true: (7) a frame the parser put in the page fired its
+  load event inside the innerHTML setter, before the scrub after it, and a
+  page listener read its first window there. A parse into a node in the
+  page (innerHTML on an element or a shadow root, outerHTML,
+  insertAdjacentHTML) is now done away from the page, into a new
+  unconnected element of the same name and document, where a frame gets no
+  window; that copy is scrubbed; only then are its nodes moved in (scripts
+  stay inert, as with innerHTML). (8) execCommand('insertHTML') parsed into
+  an editable inside a shadow root, where the scrub did not look:
+  execCommand now runs only 'copy', the one command the page uses, and the
+  scrub reaches into every shadow root the guard made, closed ones included
+  (clonable roots are refused). The insertion wrappers, select.add,
+  options.add and the table setters among them, are the second layer.
+
+  What this proves, and what it does not. WebRTCBlockTests proves, in a
+  real WKWebView on the simulator's WebKit, that each way found so far is
+  closed, and that the real page boots the same with the guard (German,
+  Arabic, Japanese and Chinese). It does not prove that no other way
+  exists. The frame guard is page script, in the page's own world, against
+  a page assumed hostile, and three reviews in a row each found a way past
+  it; every WebKit release can add a parser or an insertion point that it
+  does not wrap. Two things hold whatever the script misses: WebRTC is off
+  natively (WebKit's peerConnectionEnabled switch) in every window of every
+  frame, a frame's first window included, so a missed frame gives no IP
+  address through STUN; and native cancels every child frame's navigation,
+  with frame-src 'none'. What a missed frame would still give a hostile
+  page: a window with WebKit's untouched built-ins, so a text field and a
+  clipboard read with no `PagePasteGuard` in them (the system Paste there
+  is not checked for a recovery phrase). Since 2026-12-03 (the keeper's
+  "A") the system Paste, drops and WebKit's Paste callout are refused
+  natively in every frame (`NoSystemPaste.swift`, above), so a missed frame
+  no longer gets the clipboard; it still gets WebKit's untouched built-ins.
+  Outside a script's reach, too, and closed by the same native refusal: a
+  person's own paste or drop into an editable field, which WebKit parses itself. The third review
+  saw rich text from another origin sanitized by WebKit (no frame made),
+  and text/html the page wrote in its own copy event keep its frames in
+  plain WebKit, where they loaded inside the paste; with the guard none was
+  left and no load was seen, but it was not shown why (the input cull is
+  not the proved reason). A later WebKit is not tested; a drop is now
+  refused natively (NativePasteTests), so no person's drop reaches the parse. The
+  cost, in the simulator: about one microsecond more per node put in the
+  page (20,000 put in and taken out: 4 ms without, 17 ms with), and an
+  innerHTML into the page about 3 microseconds more than a plain one (2,000:
+  2 ms without, 8 ms with; the guard before this fix took 5 ms); the
+  real page boots in the same time.
 - No link previews, long-press callout or text-selection menu outside text
   fields: Look Up, Translate and Search Web hand text to system services.
 - Tor refuses a request that arrives as a bare IP address (`SafeSocks 1`), so
@@ -1645,12 +1737,17 @@ Better to list these than to have them written up as discoveries.
     anything that looks like a phrase. It can also read what the person pastes
     by long-press Paste into one of the page's text fields: WebKit hands that
     to the page with no prompt; a phrase is stopped there (`PagePasteGuard`),
-    anything else goes through, as a paste into any web page does. And a frame
-    the page makes and reaches into before WebKit injects its scripts
-    (about:blank) is not covered by that guard: a script there could call
-    `navigator.clipboard.readText()` inside a tap, and the person's tap on
-    WebKit's own Paste bubble would hand it the clipboard with no filter. The
-    page makes no such frame; a script that can is already in the page.
+    anything else goes through, as a paste into any web page does. A Nostr
+    secret key (nsec1, ncryptsec1), also when split by spaces, line breaks or
+    zero-width characters (review of b30/security, L3), is stopped and
+    answered as nothing as a phrase is (the keeper, 2026-12-02, 6c), and so is clipboard text longer
+    than 262,144 characters. A frame the page makes (the only place WebKit
+    injects no script) is taken out as soon as it is added (`noFrames`), so
+    there is no window left for a paste to reach. The phone knows Foxy's lock
+    only by its own Face ID prompt: a lock that is the page's PIN pad alone,
+    with no Face ID, it does not see, and there the page itself refuses PASTE
+    under its lock (`pasteRead`). A Face ID "no" holds a paste off until a yes
+    or a trip to the background, after which the lock is asked afresh.
 16. **A PIN that is also the phone's passcode** unlocks more than Foxy: the
     PIN hash is in the web store and quick to try offline, and the passcode
     reads the seed item.

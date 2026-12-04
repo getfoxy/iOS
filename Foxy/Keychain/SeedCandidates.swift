@@ -117,6 +117,8 @@ final class SeedCandidates {
         var seed: NUT13.Seed?
         /// Per slot, the first id served and the end of the furthest range served.
         var served: [String: (id: String, end: UInt64)] = [:]
+        /// seedAdopt has taken these words once (the first adoption starts a restore; a second one does not).
+        var adopted = false
 
         init(words: [UInt8]) {
             self.words = words
@@ -185,6 +187,16 @@ final class SeedCandidates {
         var out: [String: UInt64] = [:]
         for (_, entry) in candidate.served { out[entry.id] = entry.end }
         return out
+    }
+
+    /// Marks the candidate adopted. True only the first time: the restore a person starts by typing words begins at
+    /// their first adoption, so a page that calls seedAdopt again with the same kept candidate cannot reopen the
+    /// restore's hour (CounterStore.restoreStarted; review b30/security L1).
+    func firstAdoption(_ id: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let candidate = held[id], !candidate.adopted else { return false }
+        candidate.adopted = true
+        return true
     }
 
     func forget(_ id: String) {

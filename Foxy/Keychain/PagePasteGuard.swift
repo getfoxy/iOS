@@ -10,14 +10,16 @@ import Foundation
 ///
 /// This script runs before any of the page's, in every frame WebKit injects into, as a WKUserScript at document start:
 /// - `Clipboard.prototype.read` and `readText` become refusals that cannot be put back (not writable, not configurable);
-/// - `execCommand('paste')` does nothing;
+/// - `execCommand` runs only `copy`, the one command the page uses: `paste`, `insertHTML` and every other does nothing;
 /// - a paste, a drop or the input either makes (`beforeinput`, insertFromPaste / insertFromDrop) whose text looks like a
 ///   phrase (`SeedPhraseShape`, the same rule, carried here with the list), in its plain text or its rich text with the tags
-///   taken out, is stopped before any of the page's listeners hears of it and before the field takes it (R2-3). Other pastes
+///   taken out, is stopped before any of the page's listeners hears of it and before the field takes it (R2-3); so is one
+///   that holds a Nostr secret key or is too long to look at (`SeedPhraseShape.refusedOutright`, M17). Other pastes
 ///   and drops go through as they always did.
 ///
-/// What it cannot close: a frame the page makes and reaches into before WebKit injects (about:blank). The page itself makes
-/// none, and a script already in the page has other ways to do harm. Foundation only (tools/nativetests, PagePasteGuardTests).
+/// A frame the page makes, whose first window WebKit injects nothing into, is taken out as soon as it is added
+/// (`WebHostController.noFrames`, the keeper 2026-12-02), so no window is left for a paste. Foundation only
+/// (tools/nativetests, PagePasteGuardTests).
 enum PagePasteGuard {
     /// The script, with the list it checks a paste against. Without the pinned list, every paste into the page is stopped,
     /// as `SeedPasteboard.forPage` hands the page nothing without it.
@@ -27,7 +29,9 @@ enum PagePasteGuard {
         return """
         (function () {
           try {
-            var LIST = \(json), FEWEST = \(SeedPhraseShape.fewest), EXACT = \(SeedPhraseShape.fewestExact), WINDOW = \(SeedPhraseShape.window), OFF = \(SeedPhraseShape.longestOff);
+            var LIST = \(json), FEWEST = \(SeedPhraseShape.fewest), EXACT = \(SeedPhraseShape.fewestExact), WINDOW = \(SeedPhraseShape.window), OFF = \(SeedPhraseShape.longestOff),
+                LONGEST = \(SeedPhraseShape.longestText), NOSTR = \(SeedPhraseShape.nostrKeyLetters),
+                SPLIT = \(SeedPhraseShape.nostrKeyIgnored);
             // every built-in a paste or execCommand uses, taken now: a script in the page that replaces one later turns nothing
             // off (outside audit B4-H15). No regular expressions and no array methods after this point, for the same reason.
             var uncurry = Function.prototype.bind.bind(Function.prototype.call), apply = Reflect.apply, Str = String, Err = Error,
@@ -86,6 +90,28 @@ enum PagePasteGuard {
               }
               return false;
             }
+            // SeedPhraseShape.refusedOutright, the same rule: text too long to look at, or a Nostr secret key (nsec1 or
+            // ncryptsec1 and at least NOSTR bech32 letters, either case)
+            var B32 = makeMap(null), B32S = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+            for (var b = 0; b < B32S.length; b++) B32[slice(B32S, b, b + 1)] = 1;
+            // SeedPhraseShape.nostrKeyIgnored: spaces, breaks and zero-width characters, left out before the key is looked for
+            var GAP = makeMap(null);
+            for (var g = 0; g < SPLIT.length; g++) GAP[SPLIT[g]] = 1;
+            function outright(t) {
+              var x = Str(t || '');
+              if (x.length > LONGEST) return true;
+              var kept = '';
+              for (var k = 0; k < x.length; k++) { if (GAP[code(x, k)] !== 1) kept += slice(x, k, k + 1); }
+              x = lower(kept);
+              for (var i = 0; i + 5 <= x.length; i++) {
+                var at = slice(x, i, i + 5) === 'nsec1' ? i + 5 : (slice(x, i, i + 10) === 'ncryptsec1' ? i + 10 : -1);
+                if (at < 0) continue;
+                var n = 0;
+                while (at + n < x.length && B32[slice(x, at + n, at + n + 1)] === 1) n += 1;
+                if (n >= NOSTR) return true;
+              }
+              return false;
+            }
             function read(dt, type) {
               try { return Str((getData ? apply(getData, dt, [type]) : dt.getData(type)) || ''); } catch (x) {}
               try { return Str(dt.getData(type) || ''); } catch (x) { return ''; }
@@ -109,8 +135,11 @@ enum PagePasteGuard {
             }
             // what a transfer carries: its plain text, and its rich text with the tags taken out; with no list, everything stops
             function stop(e, dt, data) {
-              var hit = LIST.length !== 2048 || (typeof data === 'string' && data !== '' && looksLikeOne(data));
-              if (!hit && dt) hit = looksLikeOne(read(dt, 'text/plain')) || looksLikeOne(untag(read(dt, 'text/html')));
+              var hit = LIST.length !== 2048 || (typeof data === 'string' && data !== '' && (outright(data) || looksLikeOne(data)));
+              if (!hit && dt) {
+                var plain = read(dt, 'text/plain'), rich = read(dt, 'text/html');
+                hit = outright(plain) || outright(rich) || looksLikeOne(plain) || looksLikeOne(untag(rich));
+              }
               if (!hit) return;
               prevent(e);
               stopNow(e);
@@ -129,9 +158,11 @@ enum PagePasteGuard {
               var exec = Document.prototype.execCommand;
               Object.defineProperty(Document.prototype, 'execCommand', {
                 value: function (command) {
-                  // turned into text once, and that text is what runs: a name that reads "copy" here and "paste" later cannot
+                  // turned into text once, and that text is what runs: a name that reads "copy" here and "paste" later cannot.
+                  // The page uses only "copy"; every other command does nothing (the third review of b30/security-fix2, F2:
+                  // insertHTML parsed markup into an editable in a shadow root, out of every scrub's sight)
                   var c = Str(command), args = [c];
-                  if (lower(c) === 'paste') return false;
+                  if (lower(c) !== 'copy') return false;
                   for (var i = 1; i < arguments.length; i++) args[i] = arguments[i];
                   return apply(exec, this, args);
                 },
@@ -236,4 +267,36 @@ enum ClipboardAsk {
         if let others { return .empty(others) }
         return .read
     }
+}
+
+/// What the phone knows of Foxy's lock, for ClipboardAsk: its own Face ID prompts (the bridge's `handleBiometric`) and their
+/// answers, nothing more. A lock that is the page's PIN pad alone, with no Face ID, the phone does not see (the review of
+/// b32/paste-active, L1): there `onAsk` and `onFront` know only "in front" and "away since", and it is the page that refuses
+/// PASTE under its lock (`pasteRead`, `_pinLocked`). Main queue only, in the bridge.
+struct FaceLockSeen: Equatable {
+    /// Face ID prompts of Foxy's out now.
+    private(set) var asking = 0
+    /// When one was last answered other than yes.
+    private(set) var refusedAt = Date.distantPast
+    /// Whether the last answer was that: the lock may still be up, so no ask is held until a face says yes again.
+    private(set) var lastNo = false
+
+    mutating func began() { asking += 1 }
+
+    mutating func answered(_ ok: Bool, at now: Date) {
+        asking = max(0, asking - 1)
+        if !ok { refusedAt = now }
+        lastNo = !ok
+    }
+
+    /// A trip to the background (the bridge's `closeForBackground`): a no before it says nothing about the lock after it,
+    /// which comes up afresh on the way back and is asked again. Before, the no held every ask off until a yes, past any
+    /// number of trips away (the review of b32/paste-active, L2).
+    mutating func wentToBackground() { lastNo = false }
+
+    /// For `ClipboardAsk.onAsk`'s `faceAsking`: a prompt out, or the last one answered no.
+    var holdsAsks: Bool { asking > 0 || lastNo }
+
+    /// For `ClipboardAsk.onFront`'s `faceRefusedSince`: the last answer no, or a no since the ask was held.
+    func refusedSince(_ heldAt: Date) -> Bool { lastNo || refusedAt >= heldAt }
 }

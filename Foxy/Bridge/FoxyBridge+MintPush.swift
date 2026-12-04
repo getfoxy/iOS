@@ -17,7 +17,7 @@ extension FoxyBridge {
         }
         guard let mint = body["url"] as? String, let url = MintPush.socketURL(mint: mint),
               let quote = body["quote"] as? String, MintPush.quoteOK(quote),
-              let host = url.host, HostApprovals.isApproved(host) else {
+              let host = url.host, HostApprovals.mayHoldMintSocket(host) else {
             resolve(id: id, text: nil, error: "That is not a quote of a mint Foxy uses.")
             return
         }

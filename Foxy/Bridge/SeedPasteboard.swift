@@ -120,9 +120,14 @@ enum SeedPasteboard {
 
     /// What the page may be handed of clipboard text: nothing, when it holds a
     /// seed phrase, as if the clipboard held nothing usable. Without the pinned
-    /// wordlist nothing can be checked, so nothing is handed over.
+    /// wordlist nothing can be checked, so nothing is handed over. Nothing either for
+    /// a Nostr secret key or text too long to look at (SeedPhraseShape.refusedOutright).
     static func forPage(_ text: String, from place: String) -> String {
         guard !text.isEmpty else { return text }
+        if let why = SeedPhraseShape.refusedOutright(text) {
+            print("[foxy] \(place): the clipboard held \(why); the page was not given it")
+            return ""
+        }
         guard let wordlist = BIP39.english else {
             print("[foxy] \(place): the wordlist is not loaded, so clipboard text was not given to the page")
             return ""

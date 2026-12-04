@@ -171,7 +171,9 @@ Three exceptions leave Foxy's Tor:
   sent by nobody. Notifications are turned off in iOS's own Settings for Foxy.
 - **Clipboard.** When you copy a sensitive value, such as an ecash token, Foxy
   marks it local to this device so it stays off Universal Clipboard, and iOS
-  removes it 120 seconds later. Foxy reads the clipboard when you paste.
+  removes it 120 seconds later. Foxy reads the clipboard only when you tap
+  PASTE, and iOS asks you to allow it each time. The long-press Paste and
+  Command-V do nothing in Foxy's screens, and nothing can be dropped into them.
 - **Screen.** The recovery words are blurred while the screen is recorded or
   mirrored. iOS lets Foxy know when a screenshot is taken, so the app can tell
   you what the picture holds.

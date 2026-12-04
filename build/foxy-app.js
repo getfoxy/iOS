@@ -6657,8 +6657,34 @@ class Component extends DCLogic {
     input.style.cssText =
       'height:56px;border-radius:18px;background:#0B0B0C;border:1.5px solid ' +
       'rgba(245,241,236,.18);box-sizing:border-box;padding:0 16px;color:#F5F1EC;' +
-      'font-family:ui-monospace,Menlo,monospace;font-size:17px;outline:none';
-    card.appendChild(input);
+      'font-family:ui-monospace,Menlo,monospace;font-size:17px;outline:none;flex:1;min-width:0;width:100%';
+    /* PASTE beside the box (the keeper, 2026-12-03: no system Paste in the page, and a mint's address is almost always
+     * pasted): the clipboard read through the phone, where iOS asks Allow Paste (09-melt-paste-switch.js `pasteRead`). */
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;gap:10px';
+    row.appendChild(input);
+    const paste = document.createElement('div');
+    paste.setAttribute('role', 'button');
+    paste.setAttribute('aria-label', _tx('Paste'));
+    paste.dataset.mintPaste = '1';
+    paste.style.cssText =
+      'flex:none;height:56px;padding:0 18px;border-radius:28px;background:#F2802E;display:flex;align-items:center;' +
+      'justify-content:center;font-family:Sora,system-ui,sans-serif;font-size:15px;font-weight:800;' +
+      'letter-spacing:0.05em;color:#fff;cursor:pointer';
+    paste.textContent = _tx('PASTE');
+    paste.addEventListener('click', () => {
+      if (add.dataset.busy) return;
+      this.pasteRead((t) => {
+        if (!root.isConnected || add.dataset.busy) return;
+        /* An address copied without its scheme (mint.example.com) gets https:// put in front, so ADD goes live as for
+         * the whole address; one with a scheme of its own is left as it is. */
+        const v = String(t).trim();
+        input.value = v && !/^[a-z][a-z0-9+.-]*:/i.test(v) ? 'https://' + v : v;
+        setLive();
+      });
+    });
+    row.appendChild(paste);
+    card.appendChild(row);
 
     const add = document.createElement('div');
     const setLive = () => {
@@ -20558,6 +20584,11 @@ class Component extends DCLogic {
       scanTap: () => {},
       emailDraft: s.emailDraft || '',
       onEmail: e => this.setState({ emailDraft: e.target.value }),
+      /* PASTE beside the box (the keeper, 2026-12-03: no system Paste in the page): the clipboard read through the phone, where
+       * iOS asks Allow Paste (09-melt-paste-switch.js `pasteRead`), into the box as if typed. */
+      emailNoText: !String(s.emailDraft || '').length,
+      emailPaste: () => this.pasteRead((t) => this.setState({ emailDraft: String(t).trim() })),
+      emailPasteInk: CTA_INK(s),
       // a disabled CTA goes grey rather than a dimmed accent
       emailActSh: emailOk ? 'inset 0 2px 0 rgba(255,255,255,.4),inset 0 -2px 0 rgba(0,0,0,.16),0 5px 12px rgba(var(--acc-rgb),.3)' : 'none',
       emailSh: emailOk ? 'inset 0 2px 0 rgba(255,255,255,.4),inset 0 -4px 0 rgba(0,0,0,.16),0 12px 24px rgba(var(--acc-rgb),.34)' : 'none',
@@ -22831,6 +22862,9 @@ class Component extends DCLogic {
        * recipient being typed — it never claims to be the user's own
        * address, which is the thing the audit found and which stays gone. */
       ctQueryInput: (e) => this.setState({ ctQuery: e.target.value }),
+      // PASTE beside the box while it is empty, through the phone (`pasteRead`; no system Paste in the page, 2026-12-03)
+      ctPaste: () => this.pasteRead((t) => this.setState({ ctQuery: String(t).trim() })),
+      ctPasteInk: CTA_INK(s),
       ctFocusRef: this._refCt || (this._refCt = (el) => this.autoFocus('ct', el)),
       ctEmpty: (s.ctQuery || '').trim().toLowerCase().length === 0,
       contactsEmptyText: 'Ask another Foxy user to share their Ecash ID with you to add them as a contact.',

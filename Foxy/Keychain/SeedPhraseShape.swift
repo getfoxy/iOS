@@ -37,6 +37,47 @@ enum SeedPhraseShape {
     /// host review, M1, 2026-11-26). No answer changes: such a part could never be one letter off.
     static let longestOff = 9
 
+    /// The longest clipboard text looked at, in UTF-16 units (JavaScript's length, so the page guard counts the same): far
+    /// more than the longest token or request a person pastes. Longer text is handed to the page as nothing, never read word
+    /// by word: nothing put a cap on it, and taking apart megabytes of text before PASTE answers costs memory and time (the
+    /// Android host review, 543).
+    static let longestText = 262_144
+
+    /// A Nostr secret key, as it is written: `nsec1` (the key itself) or `ncryptsec1` (the key under a password, NIP-49),
+    /// followed by at least `nostrKeyLetters` bech32 letters, in either case. Not a phrase, but a key all the same (M17, the
+    /// keeper 2026-12-02, 6c). No label words and no memory across pastes, by the same decision.
+    static let nostrKeyPrefixes = ["nsec1", "ncryptsec1"]
+    /// An nsec has 58 letters after its prefix and an ncryptsec more; 50 leaves room for a few cut off, and is far more than
+    /// a sentence that names the prefix.
+    static let nostrKeyLetters = 50
+    private static let bech32: Set<UInt8> = Set("qpzry9x8gf2tvdw0s3jn54khce6mua7l".utf8)
+
+    /// What the Nostr-key check leaves out before it looks (review b30/security L3): every Unicode White_Space character
+    /// (spaces of every width, tabs, line and paragraph breaks) and the invisible ones that split a word without showing,
+    /// U+200B to U+200D, U+2060 and U+FEFF. So an nsec cut up by a space, a line break or a zero-width character is still
+    /// seen. All are in the Basic Multilingual Plane, one UTF-16 unit each, and the page guard leaves out the same list
+    /// (PagePasteGuard, handed this one).
+    static let nostrKeyIgnored: [UInt32] = [0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680]
+        + Array(0x2000...0x200A) + [0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
+        + [0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF]
+    private static let nostrIgnoredSet = Set(nostrKeyIgnored)
+
+    /// Why the page is never handed `text` whatever its words are, or nil: too long to look at, or a Nostr secret key.
+    static func refusedOutright(_ text: String) -> String? {
+        if text.utf16.count > longestText { return "longer than \(longestText) characters" }
+        var squeezed = String.UnicodeScalarView()
+        squeezed.append(contentsOf: text.unicodeScalars.lazy.filter { !nostrIgnoredSet.contains($0.value) })
+        let b = Array(String(squeezed).lowercased().utf8)
+        for prefix in nostrKeyPrefixes.map({ Array($0.utf8) }) where b.count >= prefix.count + nostrKeyLetters {
+            for at in 0...(b.count - prefix.count) where b[at..<at + prefix.count].elementsEqual(prefix) {
+                var n = 0
+                while at + prefix.count + n < b.count, bech32.contains(b[at + prefix.count + n]) { n += 1 }
+                if n >= nostrKeyLetters { return "a Nostr secret key" }
+            }
+        }
+        return nil
+    }
+
     /// The words in `text`, as the restore screen reads a cell: NFKD, lower case, split at anything that is not a to z.
     static func parts(_ text: String) -> [String] {
         text.decomposedStringWithCompatibilityMapping.lowercased()

@@ -292,7 +292,12 @@
         pushTries += 1;
         pushLast = Date.now();
         pushOut = true;
-        Promise.resolve(bridgeAsk('mintQuoteSubscribe', { url: pushAt, quote: quoteId, circuit: circuit }, 15000)).then(function () {
+        /* A throw from the ask itself, after pushOut is set, is its refusal: it goes to the handler below, which clears
+         * pushOut and lets the socket go, rather than out of here (instant-pay delta review, lows 1 and 2). */
+        var opening;
+        try { opening = bridgeAsk('mintQuoteSubscribe', { url: pushAt, quote: quoteId, circuit: circuit }, 15000); }
+        catch (e) { opening = Promise.reject(e); }
+        Promise.resolve(opening).then(function () {
           pushOut = false;
           if (halted || done) { pushStop(); return; }
           console.log('[foxy] watch: the mint\u2019s socket is open; polling goes on beside it');
@@ -310,7 +315,7 @@
        * would tell it, and may try its own again by its rule (`pushStart`). */
       function pushStop() {
         var at = pushAt;
-        Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { url: at, quote: quoteId }, 15000)).then(null, function () {});
+        try { Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { url: at, quote: quoteId }, 15000)).then(null, function () {}); } catch (e) {}
         var other = FoxyWallet._watches ? FoxyWallet._watches[quoteId] : null;
         if (other && other !== mine && typeof other.pushed === 'function') {
           try { other.pushed('CLOSED', at); } catch (e) {}
@@ -409,7 +414,9 @@
         pushLed = false;
         /* the socket again, if it has gone and its rule allows (`pushStart`). Never the pass that stops asking: a throw in
          * it is only "no socket this time", and the poll below goes on and arms the next one as without instant pay. */
-        try { pushStart(); } catch (e) { pushOut = false; }
+        /* A throw comes only from its first checks, before it sets pushOut (the ask's own is its refusal, above): an open
+         * still out stays out, and no second one starts beside it (instant-pay delta review, low 1). */
+        try { pushStart(); } catch (e) {}
         var asked;
         try {
           // every poll of this invoice on one circuit: the quote id links them anyway
@@ -443,6 +450,9 @@
             return Promise.resolve().then(function () { return askOn(onLabel(base, label)); }).then(function (q) {
               // the circuit that answered is the invoice's from now on: its next questions and its claim go on it
               bindCircuit('quote:' + quoteId, label);
+              /* and its socket, which rides the circuit just left: let go, so the next pass opens one on this circuit by
+               * pushStart's rule, rather than the mint hearing the quote on two circuits (instant-pay review, note 7) */
+              if (unsub) { unsub = null; socketWorks = false; pushStop(); }
               return q;
             });
           });

@@ -712,26 +712,22 @@ Launch arguments
 beacon refused. Then add `-FoxyWebProxyOff YES` and `-FoxyNetBlockOff YES` for a
 control run: the line changes. Untick all three afterwards.
 
-#### 13k. No WebRTC in the page on a phone (FOXY-HIGH-26)
+#### 13k. No WebRTC and no frames in the page on a phone (FOXY-HIGH-26, B4-H16)
 
-The page's script removes WebRTC and the camera from every frame it reaches
-(`blockWebRTC`). It cannot reach a frame's first window, and in Foxy a frame
-never leaves it: a srcdoc frame, a `src=` frame and any frame whose navigation
-the app cancelled (or the page policy refused, as for `blob:` and `data:`)
-keep WebRTC for their whole life. That is a known gap the keeper accepted for
-build 3 (THREAT-MODEL.md). WebRTCBlockTests covers srcdoc and `src=` frames in
-the simulator, with navigations cancelled as the app cancels them. This test
-checks the blank frame and a srcdoc frame on the phone's own WebKit, both read
-as `frames[n]`.
+WebKit's own WebRTC switch is off (`switchOffWebRTC`), and the page's scripts
+remove WebRTC and the camera and refuse or take out every frame (`noFrames`,
+the keeper, 2026-12-02). This test reads a blank frame and a srcdoc frame,
+made by markup as a page must now make them, as `frames[n]` in their first
+window, where no script reaches, on the phone's own WebKit.
 
 Launch arguments
 `-FoxyNetBlockTest YES`. Launch, wait for the home screen. Console: `[netblock]`.
 
-**Pass:** the line says `webrtc removed`, `webrtc removed in a blank frame` and
-`camera removed`. **Expected, the known gap:** `webrtc AVAILABLE in a srcdoc
-frame`. If it says `removed in a srcdoc frame`, the gap has closed on this
-iOS for srcdoc frames: note the iOS version, and check `src=` frames in
-WebRTCBlockTests before taking the gap out of THREAT-MODEL.md. Nothing a
+**Pass:** the line says `webrtc removed`, `createElement refuses a frame`,
+`webrtc removed in a blank frame`, `webrtc removed in a srcdoc frame`,
+`camera removed` and `frames gone`. `webrtc AVAILABLE in a srcdoc frame`
+means WebKit's switch did not take on this iOS: note the version (Console:
+`this WebKit has no peerConnectionEnabled`) and tell the keeper. Nothing a
 person sees changes: scanning a QR code still opens the native scanner, and
 the chime still plays. Untick the argument afterwards.
 
@@ -942,6 +938,16 @@ of Foxy's own over the button any more.
     PASTE, then long-press Paste into HISTORY's search, then drag the text
     from Notes (Split View on an iPad) into the search field. **Pass:**
     `Nothing on the clipboard.`, and the search field takes nothing.
+12. The same with a Nostr secret key copied from a Nostr app (an `nsec1…`,
+    and an `ncryptsec1…` if it has one). **Pass:** `Nothing on the
+    clipboard.`, and the search field takes nothing; an `npub1…` pastes.
+13. Step 4 from a cold launch (review of b32/paste-active, L4): swipe Foxy
+    away in the app switcher, copy a token, open Foxy, pass Face ID and tap
+    PASTE at once. **Pass:** Allow Paste at the first tap, never `Nothing on
+    the clipboard.` (Console: `waiting for Foxy to be in front` is allowed).
+14. Answer Face ID's lock with Cancel, go to the home screen, come back and
+    unlock with Face ID, then tap PASTE at once. **Pass:** Allow Paste at the
+    first tap: the earlier "no" does not hold it off (L2).
 
 #### 21g. Ecash in and out
 
@@ -2943,6 +2949,21 @@ subsystem `foxy.launch`).
    opens as before; ADDS UP says the same as on Build 3.
 6. Android: open Foxy cold. **Pass:** Android's splash goes straight onto the sleeping fox, with no black frame
    between; the LOGS screen has no line with a recovery phrase in it, and the first lines of the launch are there.
+
+### J4. No system Paste in the page (build 30, 2026-12-03; needs phone)
+
+Tested in the simulator (NativePasteTests, tests/paste-prompt.js). Not tested there: a real finger, a real iPad keyboard.
+Copy some text in Notes first.
+
+1. In SEND > TYPE, CONTACTS' search, ADD A MINT's address box, ASK FOXY and a payment's note, long-press inside the box.
+   **Pass:** the menu shows no Paste (Select, Select All or nothing are fine); a three-finger pinch-out pastes nothing.
+2. On an iPad with a hardware keyboard, in the same boxes, press Command-V and Option-Shift-Command-V. **Pass:** nothing
+   is typed into the box.
+3. Drag the text from Notes (iPad split view) onto any of those boxes. **Pass:** the drop is refused, nothing lands.
+4. Tap PASTE beside SEND > TYPE's box (empty), CONTACTS' search (empty) and ADD A MINT's address. **Pass:** iOS asks
+   Allow Paste; on Allow the text is in the box (ADD A MINT: ADD goes orange for a mint's address); on Don't Allow,
+   "Nothing on the clipboard.". With a recovery phrase copied: "Nothing on the clipboard." and nothing in the box.
+5. NAME CARD's box (the phone's own field). **Pass:** its long-press Paste still works.
 
 ## Getting a log off somebody else's phone
 

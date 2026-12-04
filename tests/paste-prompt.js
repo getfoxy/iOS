@@ -191,10 +191,17 @@ async function run() {
     const swift = read('Foxy/Keychain/PagePasteGuard.swift');
     const m = swift.match(/return """\n([\s\S]*?)\n\s*"""/);
     const shapeSrc = read('Foxy/Keychain/SeedPhraseShape.swift');
-    const shape = (k) => /^\d+$/.exec(String((new RegExp('static let ' + k + ' = (\\d+)').exec(shapeSrc) || [])[1]))[0];
+    const shape = (k) => /^\d+$/.exec(String((new RegExp('static let ' + k + ' = ([\\d_]+)').exec(shapeSrc) || [])[1]).split('_').join(''))[0];
+    // SeedPhraseShape.nostrKeyIgnored, read from the Swift and worked out as Swift would (arrays joined, ranges spelled out)
+    const splitExpr = (/static let nostrKeyIgnored: \[UInt32\] = ([\s\S]*?)\n\s*private static let/.exec(shapeSrc) || [])[1] || '[]';
+    const SPLIT = [].concat(...splitExpr.replace(/Array\((0x[0-9A-Fa-f]+)\.\.\.(0x[0-9A-Fa-f]+)\)/g, (_, a, b) => {
+      const out = []; for (let c = Number(a); c <= Number(b); c += 1) out.push(c); return JSON.stringify(out);
+    }).split(/\s*\+\s*/).map((part) => JSON.parse(part.replace(/0x[0-9A-Fa-f]+/g, (h) => String(Number(h))))));
     const guardJs = (wl) => m[1].split('\\(json)').join(JSON.stringify(wl)).split('\\(SeedPhraseShape.fewest)').join(shape('fewest'))
       .split('\\(SeedPhraseShape.fewestExact)').join(shape('fewestExact')).split('\\(SeedPhraseShape.window)').join(shape('window'))
       .split('\\(SeedPhraseShape.longestOff)').join(shape('longestOff'))
+      .split('\\(SeedPhraseShape.longestText)').join(shape('longestText')).split('\\(SeedPhraseShape.nostrKeyLetters)').join(shape('nostrKeyLetters'))
+      .split('\\(SeedPhraseShape.nostrKeyIgnored)').join(JSON.stringify(SPLIT))
       .replace(/\\\\/g, '\\');
     const pageWith = (wl) => {
       const dom = new JSDOM('<body><input id="f"></body>', { runScripts: 'outside-only', url: 'https://foxy.test/' });
@@ -363,6 +370,77 @@ async function run() {
       ok(r5.heard === 0 && !r5.went && !r6.went && !r7.went, 'with a built-in missing at install, every paste, drop and pasted input is stopped', JSON.stringify([r5, r6, r7]));
       ok(r8.went, 'and typing still is not', JSON.stringify(r8));
     }
+    // M17 (the keeper 2026-12-02, 6c): a Nostr secret key, plain or under a password, is stopped as a phrase is; the phone
+    // refuses the same (SeedPhraseShape.refusedOutright, held to this by the constants and prefixes checked below)
+    {
+      const NSEC = 'nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5';
+      const NCRYPT = 'ncryptsec1qgg9947rlpvqu76pj5ecreduf9jxhselq2nae2kghhvd5g7dgjtcxfqtd67p9m0w57lspw8gsq6yphnm8623nsl8xn9j4jdzz84zm3frztj3z7s35vpzmqf6ksu8r89qk5z2zxfmu5gv8th8wclt0h4p';
+      const keys = {
+        'an nsec': NSEC, 'an ncryptsec': NCRYPT, 'an nsec in capitals': NSEC.toUpperCase(),
+        'an nsec inside a note': 'my nostr login, keep safe:\n' + NSEC + '\nthanks', 'a nostr: link to an nsec': 'nostr:' + NSEC,
+        'an nsec missing its last letters': NSEC.slice(0, 5 + 50),
+      };
+      for (const [what, text] of Object.entries(keys)) {
+        const r = paste(pageWith(list), text);
+        ok(r.heard === 0 && r.went === false, 'a paste of ' + what + ' is stopped before the page hears it', JSON.stringify(r));
+      }
+      const wk = pageWith(list);
+      const rk = send(wk, ev(wk, 'beforeinput', { inputType: 'insertFromPaste', data: NSEC }));
+      ok(rk.heard === 0 && !rk.went, 'and so is the input a pasted nsec makes', JSON.stringify(rk));
+      const wr = pageWith(list);
+      const rr = send(wr, ev(wr, 'paste', { clipboardData: dt({ 'text/plain': '', 'text/html': '<b>' + NCRYPT + '</b>' }) }));
+      ok(rr.heard === 0 && !rr.went, 'and an ncryptsec as rich text only', JSON.stringify(rr));
+      // review b30/security L3: a key cut up by spaces, line breaks or zero-width characters is still a key
+      const cut = (text, gap, every) => text.match(new RegExp('.{1,' + every + '}', 'g')).join(gap);
+      const splitKeys = {
+        'an nsec in groups of four': cut(NSEC, ' ', 4), 'an nsec over three lines': cut(NSEC, '\n', 21),
+        'an nsec split by CRLF and tabs': cut(NSEC, '\r\n\t', 9), 'an nsec with a zero-width space in every gap': cut(NSEC, '\u200b', 1),
+        'an nsec with zero-width joiners and non-joiners': cut(NSEC, '\u200c\u200d', 3), 'an nsec with word joiners': cut(NSEC, '\u2060', 7),
+        'an nsec with byte-order marks': cut(NSEC, '\ufeff', 5), 'an nsec with no-break and ideographic spaces': cut(NSEC, '\u00a0\u3000\u202f', 6),
+        'an ncryptsec in groups of eight': cut(NCRYPT, ' ', 8), 'the prefix itself split': 'n s e c 1' + NSEC.slice(5),
+        'an ncryptsec prefix split by a zero-width space': 'ncrypt\u200bsec1' + NCRYPT.slice(10),
+      };
+      for (const [what, text] of Object.entries(splitKeys)) {
+        const r = paste(pageWith(list), text);
+        ok(r.heard === 0 && r.went === false, 'a paste of ' + what + ' is stopped', JSON.stringify(r));
+      }
+      const ws = pageWith(list);
+      const rs = send(ws, ev(ws, 'beforeinput', { inputType: 'insertFromPaste', data: cut(NSEC, '\u200b ', 2) }));
+      ok(rs.heard === 0 && !rs.went, 'and so is the input a split nsec makes', JSON.stringify(rs));
+      ok(SPLIT.length === 30 && [0x20, 0x0a, 0x0d, 0x09, 0xa0, 0x3000, 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff].every((c) => SPLIT.indexOf(c) >= 0),
+        'the guard leaves out the phone’s own list of spaces, breaks and zero-width characters', JSON.stringify(SPLIT));
+      const keyFine = {
+        'an npub': 'npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptg',
+        'a sentence naming the prefix': 'never paste anything that starts with nsec1 into a website',
+        'a short nsec1 fragment': 'nsec1vl029mgpspedva04g90vlt',
+        'a short nsec1 fragment split by spaces': 'nsec1 vl02 9mgp spedv a04g',
+        'a sentence after the prefix': 'Nostr keys start with nsec1 followed by a run of letters',
+        'an ordinary paragraph': 'Thanks for the coffee yesterday! Send the rest to alice@strike.me when you can.\nSee you\u200b soon.',
+        'a Lightning address split by a line': 'alice@\nstrike.me',
+      };
+      for (const [what, text] of Object.entries(keyFine)) {
+        const r = paste(pageWith(list), text);
+        ok(r.heard === 1 && r.went === true, 'a paste of ' + what + ' goes through', JSON.stringify(r));
+      }
+      ok(/static let nostrKeyPrefixes = \["nsec1", "ncryptsec1"\]/.test(shapeSrc) && /'nsec1'/.test(m[1]) && /'ncryptsec1'/.test(m[1])
+        && shapeSrc.indexOf('"qpzry9x8gf2tvdw0s3jn54khce6mua7l"') > 0 && m[1].indexOf("'qpzry9x8gf2tvdw0s3jn54khce6mua7l'") > 0,
+        'the phone and the page guard look for the same two prefixes and the same bech32 letters');
+      ok(/if let why = SeedPhraseShape\.refusedOutright\(text\) \{\s*\n[^\n]*\n\s*return ""/.test(read('Foxy/Bridge/SeedPasteboard.swift')),
+        'the phone’s read hands the page nothing for them (SeedPasteboard.forPage)');
+    }
+    // the cap on clipboard text (543): longer than SeedPhraseShape.longestText is stopped at once, not taken apart
+    {
+      const cap = Number(shape('longestText'));
+      ok(cap === 262144, 'the cap is 262,144 characters', String(cap));
+      const at = 'cashuB' + 'A'.repeat(cap - 6), over = at + 'A';
+      const ra = paste(pageWith(list), at);
+      ok(ra.heard === 1 && ra.went, 'a token of exactly the cap goes through', JSON.stringify(ra));
+      const t0 = Date.now(); const ro = paste(pageWith(list), over); const ms = Date.now() - t0;
+      ok(ro.heard === 0 && !ro.went && ms < 1500, 'one character more is stopped, at once', ms + ' ms');
+      const wd = pageWith(list);
+      const rd = send(wd, ev(wd, 'drop', { dataTransfer: dt({ 'text/plain': 'x'.repeat(cap + 1) }) }));
+      ok(rd.heard === 0 && !rd.went, 'and a drop that long', JSON.stringify(rd));
+    }
     const none = paste(pageWith([]), 'alice@strike.me');
     ok(none.heard === 0, 'with no list, no paste reaches the page (as the phone hands it nothing)');
     ok(/source: PagePasteGuard\.script\(wordlist: BIP39\.english\),\s*injectionTime: \.atDocumentStart,\s*forMainFrameOnly: false\)/.test(read('Foxy/FoxyWebView.swift')),
@@ -388,6 +466,122 @@ async function run() {
       'F5: the read is made off the main queue, the prompt flagged as Foxy’s own while it is out, and answered back on main');
     const gate = read('Foxy/WebStore/StoreGate.swift'), store = read('Web/foxy-store.js');
     ok(!/pasteStart|pasteStop/.test(gate) && !/pasteStart|pasteStop/.test(store), 'nor are they in the store gate’s free list, on either side');
+  }
+
+  console.log('\n5. the fields that lost the system Paste (the keeper, 2026-12-03: no long-press Paste or Command-V in the page)');
+  {
+    // a stand-in for the screens' own PASTE: the phone's read (`FoxyWallet.clipboard`), counted; the web view's never read
+    const said = { posts: [], webReads: 0, toasts: [] };
+    const answer = { text: '  https://mint.example.com  ' };
+    const win = { FoxyWallet: { clipboard: () => { said.posts.push('clipboard'); return Promise.resolve(answer.text); } },
+      webkit: { messageHandlers: { foxy: { postMessage: () => {} } } } };
+    const nav = { clipboard: { readText: () => { said.webReads += 1; return Promise.resolve(WORDS); } } };
+    const base = (extra) => {
+      const Cls = new Function('window', 'navigator', 'return class {\n' + ['pasteRead(then, hint) {', 'pasteTicket() {', 'pasteDone(ticket) {'].map(method).join('\n') + '\n' + (extra || '') + '\n};')(win, nav);
+      const a = new Cls();
+      a.state = { screen: 'sendType' };
+      a.toast = (m) => said.toasts.push(m);
+      a.setState = function (x) { this.state = Object.assign({}, this.state, typeof x === 'function' ? x(this.state) : x); };
+      return a;
+    };
+    // a render value's arrow function, lifted from its file and made with `this` the app (as render does)
+    const arrow = (file, key) => {
+      const src = read(file), at = src.indexOf('\n      ' + key + ': ');
+      if (at < 0) return null;
+      const line = src.slice(at + 8 + key.length + 1, src.indexOf('\n', at + 1)).replace(/,\s*$/, '');
+      return line;
+    };
+    const html = read('build/markup.html');
+    const pill = (onClick, shown) => new RegExp('<sc-if value="\\{\\{ ' + shown + ' \\}\\}"><div sc-camel-on-click="\\{\\{ ' + onClick
+      + ' \\}\\}" role="button" aria-label="Paste" style="flex:none;height:40px;[^"]*background:var\\(--acc\\)[^"]*" style-active="opacity:0\\.7">PASTE</div></sc-if>');
+
+    // SEND > TYPE: name@email.com
+    ok(/placeholder="name@email\.com" style="flex:1;min-width:0;[^"]*"><sc-if value="\{\{ emailNoText \}\}">/.test(html) && pill('emailPaste', 'emailNoText').test(html),
+      'SEND > TYPE has PASTE beside the address box while it is empty, in the app’s PASTE style');
+    const ePaste = arrow('build/app/24-render-receive-and-send.js', 'emailPaste'), eNo = arrow('build/app/24-render-receive-and-send.js', 'emailNoText');
+    ok(!!ePaste && !!eNo, 'its value and handler are given to the template', String(ePaste));
+    if (ePaste && eNo) {
+      const a = base();
+      answer.text = '  alice@pay.example  ';
+      said.posts.length = 0;
+      const fn = new Function('s', 'CTA_INK', 'return (' + ePaste + ');').call(a, a.state, () => '#fff');
+      fn();
+      await wait(0);
+      ok(said.posts.join() === 'clipboard' && a.state.emailDraft === 'alice@pay.example' && said.webReads === 0,
+        'its PASTE reads through the phone (Allow Paste) and puts the address in the box', JSON.stringify({ said, s: a.state }));
+      const shown = (draft) => new Function('s', 'return (' + eNo + ');')({ emailDraft: draft });
+      ok(shown('') === true && shown('a') === false, 'shown while the box is empty, gone once anything is in it');
+    }
+
+    // CONTACTS' search: Search Contacts & Users
+    ok(/placeholder="Search Contacts &amp; Users" style="[^"]*"><sc-if value="\{\{ ctEmpty \}\}">/.test(html) && pill('ctPaste', 'ctEmpty').test(html),
+      'CONTACTS’ search has PASTE beside the box while it is empty, in the app’s PASTE style');
+    const cPaste = arrow('build/app/26-render-history-and-contacts.js', 'ctPaste');
+    ok(!!cPaste && !!arrow('build/app/26-render-history-and-contacts.js', 'ctPasteInk'), 'its handler and ink are given to the template', String(cPaste));
+    if (cPaste) {
+      const a = base();
+      a.state.screen = 'contacts';
+      answer.text = ' bob@pay.example\n';
+      said.posts.length = 0;
+      new Function('s', 'CTA_INK', 'return (' + cPaste + ');').call(a, a.state, () => '#fff')();
+      await wait(0);
+      ok(said.posts.join() === 'clipboard' && a.state.ctQuery === 'bob@pay.example' && said.webReads === 0,
+        'its PASTE reads through the phone and searches for what it read', JSON.stringify({ said, s: a.state }));
+    }
+
+    // ADD A MINT: the mint address sheet (typeMint), built in plain DOM
+    {
+      const { JSDOM } = require('jsdom');
+      const dom = new JSDOM('<body></body>', { url: 'https://foxy.test/', pretendToBeVisual: true });
+      const w = dom.window;
+      w.FoxyWallet = win.FoxyWallet;
+      w.webkit = win.webkit;
+      const Cls = new Function('window', 'navigator', 'document', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame',
+        'return class {\n' + ['pasteRead(then, hint) {', 'pasteTicket() {', 'pasteDone(ticket) {', 'typeMint() {'].map(method).join('\n') + '\n};')(
+        w, nav, w.document, w.performance, (f) => 0, () => {});
+      const a = new Cls();
+      a.state = { screen: 'mints' };
+      a.toast = (m) => said.toasts.push(m);
+      a.typeMint();
+      const button = w.document.querySelector('[data-mint-paste]');
+      const input = w.document.querySelector('input[type=url]');
+      ok(!!button && button.textContent === 'PASTE' && button.getAttribute('aria-label') === 'Paste' && button.getAttribute('role') === 'button'
+        && !!input && button.parentNode === input.parentNode,
+        'ADD A MINT’s address sheet has PASTE beside the box', button && button.outerHTML.slice(0, 120));
+      if (button && input) {
+        answer.text = '  https://mint.example.com  ';
+        said.posts.length = 0;
+        const add = [...w.document.querySelectorAll('div')].find((d) => d.textContent === 'ADD');
+        ok(add && !add.dataset.ok, '(ADD is not live on https:// alone)');
+        button.dispatchEvent(new w.Event('click'));
+        await wait(0);
+        ok(said.posts.join() === 'clipboard' && input.value === 'https://mint.example.com' && said.webReads === 0,
+          'its PASTE reads through the phone and puts the address in the box', JSON.stringify({ said, v: input.value }));
+        ok(add && add.dataset.ok === '1', 'and ADD goes live for a mint’s address, as if it had been typed');
+        answer.text = ' mint.other.example ';
+        button.dispatchEvent(new w.Event('click'));
+        await wait(0);
+        ok(input.value === 'https://mint.other.example' && add && add.dataset.ok === '1',
+          'an address pasted without https:// gets it put in front, and ADD goes live (the review, L3)', JSON.stringify({ v: input.value }));
+        answer.text = 'http://mint.example.com';
+        button.dispatchEvent(new w.Event('click'));
+        await wait(0);
+        ok(input.value === 'http://mint.example.com' && add && !add.dataset.ok,
+          'one with a scheme of its own is left as it is (and http:// does not light ADD)', JSON.stringify({ v: input.value }));
+        answer.text = 'https://mint.example.com';
+        button.dispatchEvent(new w.Event('click'));
+        await wait(0);
+        answer.text = '';
+        button.dispatchEvent(new w.Event('click'));
+        await wait(0);
+        ok(input.value === 'https://mint.example.com' && said.toasts.indexOf('Nothing on the clipboard.') >= 0,
+          'an empty answer (a seed phrase, a refused prompt, nothing copied) leaves the box as it was and says so');
+      }
+      w.close();
+    }
+    ok(/NoSystemPaste\.switchOffDOMPaste\(config\.preferences\)/.test(read('Foxy/FoxyWebView.swift'))
+      && /webView = FoxyPageWebView\(frame: \.zero, configuration: config\)/.test(read('Foxy/FoxyWebView.swift')),
+      'the page’s web view is the one that refuses the system Paste and drops (NoSystemPaste.swift), with WebKit’s own Paste callout off');
   }
 
   console.log('\n' + (failed ? failed + ' of ' + (passed + failed) + ' FAILED' : 'all ' + passed + ' paste-prompt checks pass'));

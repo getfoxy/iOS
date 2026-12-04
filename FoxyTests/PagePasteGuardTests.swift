@@ -100,6 +100,25 @@ final class PagePasteGuardTests: XCTestCase {
         }
     }
 
+    /// M17 (the keeper 2026-12-02, 6c) and the cap (543), in WebKit: a pasted nsec or ncryptsec, and text longer than
+    /// SeedPhraseShape.longestText, never reach the page; an npub and a token at the cap do.
+    func testAPastedNostrSecretKeyOrOverlongTextNeverReachesThePage() throws {
+        let (view, _) = page(wordlist: try list())
+        let nsec = "nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5"
+        let ncrypt = "ncryptsec1qgg9947rlpvqu76pj5ecreduf9jxhselq2nae2kghhvd5g7dgjtcxfqtd67p9m0w57lspw8gsq6yphnm8623nsl8xn9j4jdzz84zm3frztj3z7s35vpzmqf6ksu8r89qk5z2zxfmu5gv8th8wclt0h4p"
+        let atCap = "cashuB" + String(repeating: "A", count: SeedPhraseShape.longestText - 6)
+        for text in [nsec, ncrypt, nsec.uppercased(), atCap + "A"] {
+            let r = js(view, pasteAt, ["text": text]) as? [String: Any] ?? [:]
+            XCTAssertEqual(r["heard"] as? Int, 0, String(text.prefix(40)))
+            XCTAssertEqual(r["went"] as? Bool, false, String(text.prefix(40)))
+        }
+        for text in ["npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptg", atCap] {
+            let r = js(view, pasteAt, ["text": text]) as? [String: Any] ?? [:]
+            XCTAssertEqual(r["heard"] as? Int, 1, String(text.prefix(40)))
+            XCTAssertEqual(r["went"] as? Bool, true, String(text.prefix(40)))
+        }
+    }
+
     /// R2-3: a drop, the input a paste or drop makes, and a clipboard holding only rich text are checked as a paste is.
     func testADropTheInputItMakesAndRichTextAreCheckedToo() throws {
         let (view, _) = page(wordlist: try list())
@@ -169,6 +188,47 @@ final class PagePasteGuardTests: XCTestCase {
                        face: Bool = false, refused: Bool = false) -> ClipboardAsk.Step {
         ClipboardAsk.onFront(active: active, others: others, heldAt: held, now: held.addingTimeInterval(after),
                              awaySinceFront: away, faceAsking: face, faceRefusedSince: refused)
+    }
+
+    /// The keeper's sequence replayed on the phone's record of its Face ID prompts (FaceLockSeen) with a clock of the test's
+    /// own: the prompt up, PASTE refused; a yes, PASTE held and read once Foxy is in front. Then the review's L2: a no holds
+    /// every ask off, and after a trip to the background (closeForBackground) it no longer does: the lock is asked afresh.
+    func testTheKeepersSequenceAndANoForgottenAtTheBackground() {
+        var seen = FaceLockSeen()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(ask(active: false, face: seen.holdsAsks), .wait, "nothing known of a lock")
+        seen.began()
+        XCTAssertEqual(ask(active: false, face: seen.holdsAsks), .empty(ClipboardAsk.notInFront), "Face ID's sheet is up")
+        seen.answered(true, at: t0)
+        XCTAssertEqual(ask(active: false, face: seen.holdsAsks), .wait, "a yes: PASTE tapped at once is held")
+        let held = t0.addingTimeInterval(0.2)
+        XCTAssertEqual(front(at: held, after: 0.5, face: seen.asking > 0, refused: seen.refusedSince(held)), .read, "and read in front")
+        // a no
+        seen.began()
+        seen.answered(false, at: t0.addingTimeInterval(10))
+        XCTAssertTrue(seen.holdsAsks)
+        XCTAssertEqual(ask(active: false, face: seen.holdsAsks), .empty(ClipboardAsk.notInFront))
+        XCTAssertEqual(front(at: t0.addingTimeInterval(20), after: 0.5, refused: seen.refusedSince(t0.addingTimeInterval(20))),
+                       .empty("Foxy's lock is still up"))
+        // away and back: the no is forgotten; a no after an ask is held still counts
+        seen.wentToBackground()
+        XCTAssertFalse(seen.holdsAsks, "a no before the background holds nothing after it (L2)")
+        let later = t0.addingTimeInterval(100)
+        XCTAssertEqual(ask(active: false, face: seen.holdsAsks), .wait)
+        XCTAssertEqual(front(at: later, after: 0.5, refused: seen.refusedSince(later)), .read)
+        seen.began()
+        seen.answered(false, at: later.addingTimeInterval(0.3))
+        XCTAssertTrue(seen.refusedSince(later), "a no while an ask is held")
+        // answers that race: two prompts out, answered in either order, leave none out and the last answer standing
+        var two = FaceLockSeen()
+        two.began(); two.began()
+        two.answered(false, at: t0)
+        XCTAssertTrue(two.holdsAsks)
+        two.answered(true, at: t0)
+        XCTAssertEqual(two.asking, 0)
+        XCTAssertFalse(two.holdsAsks, "the last answer was a yes")
+        two.answered(true, at: t0)
+        XCTAssertEqual(two.asking, 0, "an answer with none out never counts below zero")
     }
 
     /// Not active, then active within the time: the ask waits, and is read once Foxy is in front.

@@ -6,7 +6,8 @@
  * A restored phone's lock index starts at 0, so a card on file whose refund key is at index 1,500 is outside the
  * phone's lock-key window until a walk reaches it, and the walk's window is memory only: after a relaunch the owner's
  * key for that card was refused, and MY CARDS could no longer sign as its owner. The page now walks that one index
- * first (`p2pkKeyAt`), and the phone moves its index past a key a walk found, so a new request never reuses it.
+ * first (`p2pkKeyAt`), and the phone moves its index past a key a walk found, so a new request never reuses it; that
+ * far a move only during a restore the person started (B4-H13, the keeper 2026-12-02, 6b).
  */
 const { loadReal, nativePhone, PHONE_WORDS, p2pkParent, p2pkAt } = require('./harness');
 
@@ -32,7 +33,21 @@ const CARD = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798
   const at = p2pkAt(p2pkParent(seed), 1500);
   ctx.window.localStorage.setItem('foxy.flashcard.cards', JSON.stringify({ [CARD]: { refundKey: at.pub, refundIndex: 1500 } }));
 
+  /* Outside a restore the person started (B4-H13, the keeper 2026-12-02, 6b), the key is answered and the lock index stays:
+   * a page must not move it far. After a relaunch the one-index walk finds the key again. */
   phone.relaunch();
+  asked.length = 0;
+  const plain = await W._cardOwnerKey(CARD);
+  ok(/^[0-9a-f]{64}$/.test(String(plain || '')), 'outside a restore the owner key far past the lock index is answered');
+  ok((phone.locks.get(PHONE_WORDS) || 0) < 1500, 'and the lock index did not jump to it');
+  phone.relaunch();
+  asked.length = 0;
+  ok(await W._cardOwnerKey(CARD) === plain, 'after a relaunch the same key, by its one-index walk again');
+  ok(asked.indexOf('p2pkPubkeys') >= 0, 'which it walked');
+
+  // a restored phone: the person typed the words on the phone's own screen (seedAdopt), so the restore's jump is allowed
+  phone.relaunch();
+  phone.restoreStarted();
   asked.length = 0;
   const key = await W._cardOwnerKey(CARD);
   ok(/^[0-9a-f]{64}$/.test(String(key || '')), 'the owner key for a card whose refund index is far past the lock index is answered');

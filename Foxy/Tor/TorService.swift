@@ -2381,8 +2381,11 @@ enum TorService {
             control(ctrl, "SIGNAL", ["NEWNYM"], timeout: 4, claims: { c, l in
                 c.count == 1 && ((c[0] == 250 && l.first == "OK") || c[0] >= 500)
             }, done: { c, _ in
-                // the jobs' kept connections ride circuits Tor has just retired: let go, never cut (Route.letJobsGo)
+                // the jobs' kept connections ride circuits Tor has just retired: let go, never cut (Route.letJobsGo); and the
+                // mints' quote sockets, which would stay on them while the polls move: ended, each told CLOSED, so a page's
+                // next pass opens it on a new circuit by its rule (the instant-pay review, note 7)
                 if c.first == 250 { Route.letJobsGo() }
+                if c.first == 250 { MintPushes.shared.endAll() }
                 done(c.first == 250)
             })
             return true

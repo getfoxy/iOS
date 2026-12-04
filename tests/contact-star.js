@@ -49,7 +49,10 @@ if (W.classify && W.classify('cy@example.test') === 'lnurl') {
 // 3: the app's own functions, on a stand-in component
 const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '16-history-lists.js'), 'utf8');
 const rs = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26-render-history-and-contacts.js'), 'utf8');
-const C = new Function('return class C {' + src + '\n' + rs + '}')();
+// CTA_INK as build/app/01-ui-basics.js defines it (the search box's PASTE uses it)
+const ui = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '01-ui-basics.js'), 'utf8');
+const CTA_INK = new Function('return ' + /const CTA_INK = ([^;\n]+);/.exec(ui)[1])();
+const C = new Function('CTA_INK', 'return class C {' + src + '\n' + rs + '}')(CTA_INK);
 global.window = { FoxyWallet: { starContact: () => {} } };
 const comp = new C();
 comp.legacyName = (n) => n;
