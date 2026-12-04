@@ -84,7 +84,9 @@ async function partA() {
     ok(new Set(marks).size === marks.length, 'A5 and a new one every time', new Set(marks).size + ' of ' + marks.length);
     // (`w` and `dl` are the store's stamps on every gated message, Web/foxy-store.js: not the request's)
     const keys = new Set(c.sent.flatMap((m) => Object.keys(m)).filter((k) => k !== 'w' && k !== 'wg' && k !== 'dl'));
-    ok(['action', 'id', 'url', 'method', 'headers', 'circuit', 'body', 'requestId'].every((k) => keys.has(k)) && keys.size === 8,
+    // (`clock`: every request asks the phone for the mint's Date header back with the answer, Build 31's printed code, 22-screen-lock.js
+    // `mintClockNote`; a flag to the phone, not sent to the mint, and on every request, marked or not)
+    ok(['action', 'id', 'url', 'method', 'headers', 'circuit', 'body', 'clock', 'requestId'].every((k) => keys.has(k)) && keys.size === 9,
       'A6 the mark is one field more, and nothing else about the request changed', [...keys].join(','));
   }
   {

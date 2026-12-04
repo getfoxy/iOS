@@ -41,6 +41,8 @@ const ANY_CARD_OK = ['cardSetUp', 'cardSetUpFor'];
 /* "<file>:<the call's line, trimmed>" → why that call need not show its card here */
 const EXCEPTIONS = {
   'build/wallet/21a-flashcard.js:return FoxyWallet.cardReset(link, o);': "cardEmptyAndReset hands its caller's options on whole, `only` with them; the wallet's own check refuses them unnamed at both entries",
+  'build/wallet/21j-qr-claim.js:return FoxyWallet.cardSetUp(link, o).then(function (card) {': "cardSetUpSign (a printed code's set-up and sign in one hold) hands its caller's options on whole, `anyCard` or `only` with them, to a set-up; cardSetUp's own check (`cardPinUnbound`) refuses them unnamed",
+  'build/wallet/21j-qr-claim.js:return FoxyWallet.cardSetUpFor(link, o).then(function (card) {': "cardSetUpForSign, the same for a card set up for its holder: its options on whole to cardSetUpFor, whose own check (`cardPinUnbound`) refuses them unnamed",
 };
 
 /* ---- the run-time refusal ---------------------------------------------------------------------------------------------------- */

@@ -460,7 +460,9 @@ final class B4ConnNostrTests: XCTestCase {
             drain(0.05)
             XCTAssertTrue(opened.contains("relay.damus.io"), "a request's inbox no longer listens on relay.damus.io")
             let profile = try XCTUnwrap(i.nprofile)
-            XCTAssertEqual(profile, try XCTUnwrap(Bech32.nprofile(pubkey: i.pubkey, relays: Array(NostrInbox.relays.prefix(NostrInbox.mostRelays)))))
+            // (a request names one relay since Build 30, 8fc89c62 `hintRelay`: one of the inbox's own, while it listens on them all)
+            XCTAssertTrue(NostrInbox.relays.prefix(NostrInbox.mostRelays).contains(i.hintRelay), "the request names a relay the inbox is not on")
+            XCTAssertEqual(profile, try XCTUnwrap(Bech32.nprofile(pubkey: i.pubkey, relays: [i.hintRelay])))
             i.close()
         }
         // an inbox of several keys at every relay (the till's, ANY WALLET): damus too
