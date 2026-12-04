@@ -7633,10 +7633,17 @@
     try { mustSave(CARDS, all); } catch (e) { console.warn('[foxy] card: pieces in its used places could not be written down'); }
   }
 
+  /* Whether the PIN given in this tap puts pieces on (LOAD_PROOF): given to read or load, or (card 3.3) given to pay alone, VERIFY_PIN
+   * P2 = 01, for a payment whose change the till makes all of (`shaped33`), which the card takes under that PIN once the payment is
+   * signed. Nothing is read, taught or freed under the latter (`cardPinPaidOnly`). */
+  function cardPinPaidOnly(t, card) { return !!(t && t.pinPaid && !t.pinShown && card && !card.pinGiven && card.shaped33 && cardFast33(card)); }
+  function cardPinLoads(t, card) { return !!(t.pinShown || card.pinGiven || cardPinPaidOnly(t, card)); }
+
   function cardWriteOwed(t, card, progress, only, known, mend) {
     // (the PIN in this tap: change kept for a keyset the card had not been taught goes on again, the card taught first, `cardTeachKeys`)
-    var pinHere = !!(t.pinShown || card.pinGiven);
-    if (pinHere) cardUnstickKeys(card.key);
+    var payOnly = cardPinPaidOnly(t, card);
+    var pinHere = cardPinLoads(t, card);
+    if (pinHere && !payOnly) cardUnstickKeys(card.key);
     cardGoneBack(card.key);
     /* (a row of the card's own change whose opening was not listed, looked for on CARD_CHANGE_LOOK_TAPS taps and not found: owed and shown,
      * and looked for no more, its owner's to give up by hand, `cardGiveUp`. It is still written where the card lists its opening again (a
@@ -7685,7 +7692,7 @@
                    pieces: [], blind: false, cleared: !!card.spentCleared, taught: 0 };
       // (nothing else to write: refused as the card itself would have refused the first of them, and nothing was sent)
       if (pinWanted) return Promise.reject(pinWanted);
-      if (!pinHere) return Promise.resolve(none);
+      if (!pinHere || payOnly) return Promise.resolve(none);
       // nothing to write, and the PIN in the tap: the card is taught what it holds untaught all the same (a teaching cut short before)
       return cardTeachKeys(t, card, []).then(function (n) { none.taught = n; return none; });
     }
@@ -7714,7 +7721,7 @@
     /* the plan, said once before anything is written: how many pieces, and how many keysets the card will be taught after them
      * (`cardTeachCount`), so the screen's bar can be paced over the time the whole write will take (CARD_BAR_*) */
     var teachDue = 0;
-    try { teachDue = (pinHere && toWrite > 0) ? cardTeachCount(card, true) : 0; } catch (eT) { teachDue = 0; }
+    try { teachDue = (pinHere && !payOnly && toWrite > 0) ? cardTeachCount(card, true) : 0; } catch (eT) { teachDue = 0; }
     /* (`pieceMs`: the bar's time a piece for this card, `cardBarPieceMs`: its own as this phone timed it, else its software's; 0 where
      * neither, and the screen keeps its measured CARD_BAR_PIECE_MS. Build 29: a 3.2 card writes about 85 ms a piece, and a 40-piece load
      * of 3.4 s had a bar of 7.25 s) */
@@ -8081,7 +8088,7 @@
     var taught = 0;
     walk = walk.then(function () {
       // (not in a tap that holds its card for a payment's change, `cardHoldWrite`)
-      if (!pinHere || stopped || card.heldNoTeach) return null;
+      if (!pinHere || payOnly || stopped || card.heldNoTeach) return null;
       var more = newly.map(function (p) { return { keyset: p.keyset, unit: p.unit }; });
       return cardTeachKeys(t, card, more).then(function (n) { taught = n; }, function (e) {
         // the card left as it was taught: what was written is on it, and the teaching is done again at the next write with the PIN
@@ -14504,8 +14511,9 @@
       worth = 0;
       fee = 0;
       groups = [[]];
-      // (the PIN given for this payment is given to pay alone, VERIFY_PIN P2 = 01, but where its change goes on under it in this tap)
-      card.pinPay = !card.shaped33;
+      /* (the PIN given for this payment is given to pay alone, VERIFY_PIN P2 = 01, its till-made change too, which a card 3.3 takes by
+       * LOAD_PROOF under that PIN once the payment is signed in the tap: nothing is read under it) */
+      card.pinPay = true;
       return undefined;
     };
     // what the card picked, once it has (`cardPriceStart`'s `note.priced`): the figures the screen and the drawer's judge are told
@@ -15258,7 +15266,7 @@
         if (plan.ask.length) result0Pickup = { card: { key: card.key, info: card.info, record: card.record }, ask: plan.ask };
         /* (one tap for the payment and its change, the keeper 2026-11-27: the card kept in the field while the mint is asked, where it made
          * all of its change itself and nothing more is wanted of it, `cardHoldFits`; let go at the cap or the mint's refusal, `cardHoldSwap`) */
-        holdOn = cardHoldFits(link, o, row, moreRows, letGoAfter, !!result0Pickup, offline, card, !!(t.pinShown || card.pinGiven));
+        holdOn = cardHoldFits(link, o, row, moreRows, letGoAfter, !!result0Pickup, offline, card, cardPinLoads(t, card));
         return holdOn ? null : cardLetGo(link, o, changeComing);
       }).then(function () {
         released = !o.hold && !holdOn;
@@ -15914,7 +15922,7 @@
    * on in the same tap under that PIN; late, the card is let go and the tail goes on at the change tap with the payment's PIN, as before.
    * The card lifted part way through its own change: nothing more here; the page asks for the rest in the same sheet. Never rejects. */
   function cardHoldTail(t, link, o, card, row, hold, letGo) {
-    var pinIn = !!(t.pinShown || card.pinGiven);
+    var pinIn = cardPinLoads(t, card);
     hold.ownFirst = true;
     return cardHoldWrite(t, card, row, o, hold).then(function (h) {
       if (h.over) return cardLetGo(link, o, true).then(function () { letGo(); });
@@ -15965,7 +15973,7 @@
    * owed to the card, what went on, and the ms from the mint's answer to the write's last answer. */
   function cardHoldWrite(t, card, row, o, hold) {
     // (the card's own change owed to it; and, with the PIN in this tap, this payment's tail as well: `cardHoldTail`)
-    var pinIn = !!(t.pinShown || card.pinGiven);
+    var pinIn = cardPinLoads(t, card);
     var ids = cardStore(CARD_OWED).filter(function (r) { return r && r.card === card.key && !r.stuck && (Array.isArray(r.blind) || (pinIn && r.forHash === row.id)); }).map(function (r) { return r.id; });
     var from = hold.answeredAt || Date.now();
     var leftNow = function () { return cardHoldLeft(card, row); };

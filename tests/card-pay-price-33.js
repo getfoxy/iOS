@@ -11,6 +11,7 @@
  *   1  no PIN, online: BEGIN by price; no balance, piece list, history or change read; the card's own change made in the same payment
  *   2  no PIN, offline: BEGIN with bit 3, the least change; the change owed, which lights PICKUP MONEY (`cardChangeWaits`)
  *   3  with the PIN: VERIFY_PIN P2 = 01 before BEGIN by price, and still no reads
+ *   3b the stand-in: LOAD_PROOF under a PIN given to pay alone only once a payment is signed in the tap (the card soon to come)
  *   4  flags bit 0 clear with no PIN: asked with the card held (`askPin`), VERIFY_PIN P2 = 01, no second BEGIN; without `askPin`, pin-needed
  *   5  6A89 said as the payer not having enough; two no-PIN payments given up a day, then 6982, said as the PIN wanted
  *   6  SPEND_ALL_AGAIN P1 = 0 without the PIN only with the till's 16 bytes
@@ -101,6 +102,16 @@ async function aCard(H, version, noPin) {
     ok(!r.refused && verify.length === 1 && p2(verify[0]) === '01' && card.sent.indexOf(verify[0]) < card.sent.indexOf(begins[0])
       && begins.length === 1 && (p1(begins[0]) & 4) && READS(card.sent).length === 0,
       '3  with the PIN: VERIFY_PIN P2 = 01 before one BEGIN by price, no reads', JSON.stringify({ r: r.refused, verify, begins, reads: READS(card.sent) }));
+  }
+
+  // 3b. the stand-in's LOAD_PROOF under a PIN given to pay alone: refused with no payment signed in the tap
+  {
+    const card = await aCard(H, '3.3');
+    card.tap();
+    await card.send('00a404000bf04341534855434152440100');
+    const v = (await card.send('b040000104' + '31323334')).slice(-4);
+    const lp = (await card.send('b0300102' + 'b1' + '00'.repeat(177))).slice(-4);
+    ok(v === '9000' && lp === '6982', '3b the stand-in: LOAD_PROOF under the PIN to pay alone, no payment signed in the tap: 6982', JSON.stringify({ v, lp }));
   }
 
   // 4. flags bit 0 clear, no PIN: asked with the card held, no BEGIN again

@@ -1992,7 +1992,10 @@ function makeCard(opts) {
       case 0x30: {
         // LOAD_PROOF: under the PIN given in this tap, onto a record of the holder's; every piece locked to the keys of its date (P2 bit 1)
         if (s.locked) return '6986';
-        const authority = loadAuthority();
+        /* (3.3, the card soon to come: a PIN given to pay alone, VERIFY_PIN P2 = 01, takes LOAD_PROOF too, once a payment is signed in this
+         * time in the field: the till-made change of a PIN payment goes on in its own tap with no read opened. Every read still refuses it) */
+        const payLoad = V33 && s.payPin && s.pinState === 1 && s.verified && tapSigned();
+        const authority = payLoad ? null : loadAuthority();
         if (authority) return authority;
         if (!holderRecord()) return '6a8c';
         if (emptySlot() < 0) return '6a84';

@@ -524,6 +524,13 @@ async function done(w, cond, what) {
        && !c.state.openings.some((x) => x.state === 'pending') && unproved.length === 0,
        '16 a card 3.3 with the PIN: the till makes all of its change (12 pieces and up to 15, shaped to the drawer), on in the PIN tap by LOAD_PROOF with proofs; no LOAD_CHANGE',
        JSON.stringify({ sheets: begins(w), card: c.balance(), owed: owedTo(w, c).length, proved, amounts, unproved: unproved.length }));
+    // (the PIN given to pay alone, VERIFY_PIN P2 = 01, its till-made change on under it, and nothing read under it: no balance, piece
+    // list, history or change opening)
+    const verifies = tapCmds.filter((a) => /^b040/.test(a));
+    const reads = tapCmds.filter((a) => /^b0(11|12|13|14|18)/.test(a) || (/^b017/.test(a) && a.slice(6, 8) !== '02'));
+    ok(verifies.length === 1 && verifies[0].slice(6, 8) === '01' && reads.length === 0 && proved >= 12,
+       '16a the PIN tap gives the PIN to pay alone (VERIFY_PIN P2 = 01), the change on under it, nothing read',
+       JSON.stringify({ verifies: verifies.map((a) => a.slice(0, 8)), reads: reads.map((a) => a.slice(0, 8)), proved }));
     booksGood('16 a card 3.3 with the PIN', w.R, w.H);
   }
   {
