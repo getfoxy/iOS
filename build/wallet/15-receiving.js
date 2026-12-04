@@ -1084,6 +1084,13 @@
         // a till's invoice: rebuilt from its locked outputs, for the keeper (08d-till.js)
         if (entry.lockPub) return tillRecoverQuote(w, rec0, quoteId, unit);
         var memo = foundKey === K.move ? 'mint switch' : (entry.memo || '');
+        /* (no outputs on record, but ranges this quote's claims ever reserved, `outputsEver`: those are restored first, never dropped
+         * unasked; a claim that ended on a refusal of its own copy while another copy was made took its ranges off; review of 45fd4c4f) */
+        var ever = Array.isArray(entry.outputsEver) ? entry.outputsEver : [];
+        if ((!Array.isArray(entry.outputs) || !entry.outputs.length) && ever.length) {
+          console.log('[foxy] invoice', short, 'is ISSUED with no claim outputs on record; every range its claims reserved is asked for');
+          entry = Object.assign({}, entry, { outputs: ever });
+        }
         if (!Array.isArray(entry.outputs) || !entry.outputs.length) {
           console.log('[foxy] invoice', short, 'is ISSUED with no claim outputs on record; dropped. ' +
             'If its claim answer was lost, a seed restore finds it.');

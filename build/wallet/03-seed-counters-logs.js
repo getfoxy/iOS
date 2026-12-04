@@ -2721,19 +2721,22 @@
   /* The one error a race of copies of one request ends with, every copy having failed (`errs`, first copy first): the one whose fate is
    * the most open, so that the swap's or the claim's record goes looking for the copy the mint may have made (NUT-09), never reading a
    * refusal that copy caused as its own. From the most open down (`raceOpenness`), the first copy winning a tie:
-   *   4  nothing heard (a transport's failure, a timeout): the mint may have done it, and said nothing (review of 29d6c7e8, H1);
-   *   3  heard, and saying nothing of the request: a proxy's 5xx, 429, 408, 425 (review of 163873e5: a 502 from the copy the mint did,
-   *      beside the other's "signed already", sent a plain send again on new counters and lost 512 sats; a claim ended "issued", 600 lost);
-   *   2  a refusal the other copy may have caused: spent, pending, signed already, issued;
-   *   1  a refusal of the request itself (a 4xx none of those, a code-less 403 from a firewall included): this copy was not made;
+   *   5  nothing heard (a transport's failure, a timeout): the mint may have done it, and said nothing (review of 29d6c7e8, H1);
+   *   4  a proxy's 5xx: the mint may have done it behind the proxy (review of 163873e5: a 502 from the copy the mint did, beside the
+   *      other's "signed already", sent a plain send again on new counters and lost 512 sats; a claim ended "issued", 600 lost);
+   *   3  a refusal the other copy may have caused: spent, pending, signed already, issued;
+   *   2  turned away before it was looked at: 429, 408, 425 (review of 45fd4c4f: a claim's own 408 beside the twin's 502 took the claim's
+   *      ranges off its record, and the sweep dropped the quote ISSUED: 600 lost until a seed restore);
+   *   1  a refusal of the request itself (any other 4xx, a code-less 403 from a firewall included): this copy was not made;
    *   0  never sent (`unsent`: refused at its door). */
   function raceOpenness(e) {
-    if (!e || typeof e !== 'object') return 4;
+    if (!e || typeof e !== 'object') return 5;
     if (e.unsent) return 0;
     var st = Number(e.status) || 0;
-    if (!(st > 0)) return 4;
-    if (st >= 500 || st === 429 || st === 408 || st === 425) return 3;
-    return fateOpen(e) ? 2 : 1;
+    if (!(st > 0)) return 5;
+    if (st >= 500) return 4;
+    if (st === 429 || st === 408 || st === 425) return 2;
+    return fateOpen(e) ? 3 : 1;
   }
   function raceVerdict(errs) {
     var list = (errs || []).filter(function (x) { return x !== null && x !== undefined; });

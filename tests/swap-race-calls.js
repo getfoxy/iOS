@@ -21,6 +21,7 @@
  *   L  a crossing's landing: its claim raced at the mint it lands at, on a twin opened there as the crossing began
  *   V  every pair of two copies' failures: the race ends with the most open fate (review of 163873e5)
  *   M  the made copy answered by a proxy's 502 and the other refused as signed, spent or issued, at every raced site, both orders
+ *   N  a claim the mint did, ended on a refusal of its own copy: the sweep restores every range it ever reserved before letting go
  *   T  timings: one Bluetooth pay's swap and one Lightning receive's claim, race off and on, a quarter of circuits slow (the
  *      circuit's delay alone: the stand-in's own signing is not network)
  * Each with the books off by 0.
@@ -322,21 +323,22 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
     const P = await funded({}, 0);
     loud();
     const mk = (status, code, detail, more) => Object.assign(new Error(detail || 'x'), { status, code, body: code ? { code, detail } : null }, more || {});
-    // each failure, and how open the request's fate is after it: 4 nothing heard, 3 heard and saying nothing of it, 2 a refusal the
-    // other copy may have caused, 1 a refusal of the request itself, 0 never sent
+    // each failure, and how open the request's fate is after it: 5 nothing heard, 4 a proxy's 5xx, 3 a refusal the other copy may have
+    // caused, 2 turned away before the mint looked (429, 408, 425), 1 a refusal of the request itself, 0 never sent
     const KINDS = [
-      ['silent', () => Object.assign(new Error('mintRequest did not answer.'), {}), 4],
-      ['timeout', () => Object.assign(new Error('timed out'), { status: 0 }), 4],
-      ['502', () => mk(502, 0, 'Bad Gateway'), 3],
-      ['504', () => mk(504, 0, 'Gateway Timeout'), 3],
-      ['429', () => mk(429, 0, 'Too many'), 3],
-      ['408', () => mk(408, 0, 'Request Timeout'), 3],
-      ['425', () => mk(425, 0, 'Too Early'), 3],
-      ['signed 10002', () => mk(400, 10002, 'outputs have already been signed before.'), 2],
-      ['spent 11001', () => mk(400, 11001, 'Token already spent.'), 2],
-      ['pending 11002', () => mk(400, 11002, 'Token is pending.'), 2],
-      ['issued 20002', () => mk(400, 20002, 'quote already issued'), 2],
-      ['pending 20005', () => mk(400, 20005, 'quote is pending'), 2],
+      ['silent', () => Object.assign(new Error('mintRequest did not answer.'), {}), 5],
+      ['timeout', () => Object.assign(new Error('timed out'), { status: 0 }), 5],
+      ['502', () => mk(502, 0, 'Bad Gateway'), 4],
+      ['504', () => mk(504, 0, 'Gateway Timeout'), 4],
+      ['signed 10002', () => mk(400, 10002, 'outputs have already been signed before.'), 3],
+      ['spent 11001', () => mk(400, 11001, 'Token already spent.'), 3],
+      ['pending 11002', () => mk(400, 11002, 'Token is pending.'), 3],
+      ['issued 20002', () => mk(400, 20002, 'quote already issued'), 3],
+      ['pending 20005', () => mk(400, 20005, 'quote is pending'), 3],
+      // (turned away before the mint looked: below a 5xx, never a tie with it; review of 45fd4c4f)
+      ['429', () => mk(429, 0, 'Too many'), 2],
+      ['408', () => mk(408, 0, 'Request Timeout'), 2],
+      ['425', () => mk(425, 0, 'Too Early'), 2],
       ['403 firewall', () => mk(403, 0, 'Forbidden'), 1],
       ['400 not verified', () => mk(400, 10003, 'Token could not be verified'), 1],
       ['400 unbalanced', () => mk(400, 11005, 'Transaction is not balanced'), 1],
@@ -361,6 +363,9 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
       signed: '400\n{"detail":"outputs have already been signed before.","code":10002}',
       spent: '400\n{"detail":"Token already spent.","code":11001}',
       issued: '400\n{"detail":"quote already issued","code":20002}',
+      // (turned away at the door: review of 45fd4c4f)
+      429: '429\n{"detail":"Rate limit exceeded."}',
+      408: '408\n<html>Request Timeout</html>',
     };
     // the first two copies of `re` held: the one on `madeOn` done by the mint and answered 502, the other refused with `say`
     const heard = (c, re, madeOn, say) => {
@@ -379,7 +384,7 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
     for (const made of ['spare', 'twin']) {
       // plain send, and locked send (the payer's swap in a tap, an Ecash ID payment), each refused as signed and as spent
       for (const [kind, opts] of [['plain send', {}], ['locked send', { lockTo: G_PUB }]]) {
-        for (const say of ['signed', 'spent']) {
+        for (const say of ['signed', 'spent', '429']) {
           hush();
           const H = await funded({ spare: true }, 9000);
           const road = await ready(H);
@@ -390,7 +395,8 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
           await recover(H);
           loud();
           const bal = await H.W.balanceSats();
-          note(kind + ', made on the ' + made + ', the other ' + say, bal === (r.token ? before - 333 : before) && openSwapsOf(H) === 0, JSON.stringify({ r, before, bal, open: openSwapsOf(H) }), held);
+          // (and a send found and put back is never said as "nothing was done": review of 45fd4c4f)
+          note(kind + ', made on the ' + made + ', the other ' + say, bal === (r.token ? before - 333 : before) && openSwapsOf(H) === 0 && !(r.err && /Nothing was done/.test(r.err)), JSON.stringify({ r, before, bal, open: openSwapsOf(H) }), held);
         }
       }
       // a pasted token's claim
@@ -408,7 +414,7 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
         note('a pasted token’s claim, made on the ' + made + ', the other ' + say, (await R.W.balanceSats()) === 500, String(await R.W.balanceSats()), held);
       }
       // a Lightning receive's claim
-      for (const say of ['issued', 'signed']) {
+      for (const say of ['issued', 'signed', '429', '408']) {
         hush();
         const H = await funded({}, 9000);
         const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS, spare: true }, 0);
@@ -423,7 +429,7 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
         note('a Lightning claim, made on the ' + made + ', the other ' + say, (await R.W.balanceSats()) === 600, String(await R.W.balanceSats()), held);
       }
       // a card payment's swap
-      for (const say of ['signed', 'spent']) {
+      for (const say of ['signed', 'spent', '408']) {
         hush();
         const H = await funded({}, 20000);
         const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS, spare: true }, 0);
@@ -443,7 +449,7 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
         note('a card payment, made on the ' + made + ', the other ' + say, (await R.W.balanceSats()) === 1000 && had - card.balance() - owed === 1000, JSON.stringify({ bal: await R.W.balanceSats(), taken: had - card.balance(), owed }), held);
       }
       // a crossing's landing
-      for (const say of ['issued', 'signed']) {
+      for (const say of ['issued', 'signed', '408']) {
         hush();
         const R = await funded({ spare: true, second: true }, 4000);
         R.W._twinApartMs = 0;
@@ -467,8 +473,34 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
         note('a crossing’s landing, made on the ' + (made === 'twin' ? 'twin' : 'claim’s own circuit') + ', the other ' + say, (await R.W.balanceSats()) === 300, String(await R.W.balanceSats()), held);
       }
     }
-    ok(lost.length === 0, 'M the made copy answered 502, the other refused as signed, spent or issued, at every raced site (plain send, locked send, a pasted token, a Lightning claim, a card payment, a crossing’s landing) in both orders: the money found, nothing lost',
+    ok(lost.length === 0, 'M the made copy answered 502, the other refused as signed, spent or issued or turned away (429, 408), at every raced site (plain send, locked send, a pasted token, a Lightning claim, a card payment, a crossing’s landing) in both orders: the money found, nothing lost',
        lost.slice(0, 4).join(' | '));
+  }
+
+  /* ---- N: defence in depth (review of 45fd4c4f): a claim the mint did, answered with a refusal of its own (its ranges taken off its
+   * record), is not dropped by the sweep as ISSUED with no outputs: every range its claims ever reserved is restored first ------------ */
+  {
+    hush();
+    const H = await funded({}, 9000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    const inv = await R.W.invoice(600, '');
+    await H.W.pay(inv.bolt11).then(null, () => null);
+    let n = 0;
+    R.hold = (m, at, reply) => {
+      if (!(String(m.method).toUpperCase() === 'POST' && /\/v1\/mint\/bolt11$/.test(new URL(m.url).pathname)) || n >= 1) return false;
+      n += 1;
+      at.handle(m);
+      setTimeout(() => reply('400\n{"detail":"Token could not be verified","code":10003}'), 10);
+      return true;
+    };
+    await R.W.claim(inv.hash).then(null, () => null);
+    R.hold = null;
+    const rec = (JSON.parse(R.window.localStorage.getItem('foxy.cashu.quotes') || '[]').filter((q) => q && q.quote === inv.hash)[0]) || {};
+    await recover(R);
+    loud();
+    ok(n === 1 && (await R.W.balanceSats()) === 600, 'N a claim the mint did, answered with its own refusal (its ranges off its record): the sweep restores every range it ever reserved, 600 found, not dropped',
+       JSON.stringify({ n, outputs: (rec.outputs || []).length, ever: (rec.outputsEver || []).length, bal: await R.W.balanceSats() }));
+    booksGood('N', R, H);
   }
 
   // T: timings, one Bluetooth pay's swap and one Lightning receive's claim

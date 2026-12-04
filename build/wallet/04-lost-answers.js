@@ -266,12 +266,12 @@
       var all = load(key, []);
       var hit = false;
       all.forEach(function (q) {
-        if (q && q.quote === quoteId) { q.outputs = ranges; q.outputsMint = mint; hit = true; }
+        if (q && q.quote === quoteId) { q.outputs = ranges; q.outputsMint = mint; q.outputsEver = rangesEver(q.outputsEver, ranges); hit = true; }
       });
       if (hit) put(key, all);
     });
     var m = moveNote(quoteId);
-    if (m) { m.outputs = ranges; m.outputsMint = mint; try { putMoveNote(m, !after); } catch (e) { if (!refused) refused = e; } }
+    if (m) { m.outputs = ranges; m.outputsMint = mint; m.outputsEver = rangesEver(m.outputsEver, ranges); try { putMoveNote(m, !after); } catch (e) { if (!refused) refused = e; } }
     /* An on-chain address is a quote too, and its claim reserves counters the
      * same way. Its record lives in its own key, so none of the above found it
      * and every range was written nowhere: a claim whose answer was lost left
@@ -288,6 +288,23 @@
     });
     if (onIt) put(K.onchain, chain);
     return refused;
+  }
+
+  /* Every range a quote's claim ever reserved, never taken off (`outputs` loses a range the mint refused): what a sweep restores before it
+   * lets an ISSUED quote go with no outputs on record (`recoverIssued`; review of 45fd4c4f, defence in depth). The newest
+   * RANGES_EVER_MOST, each once. */
+  var RANGES_EVER_MOST = 16;
+  function rangesEver(had, ranges) {
+    var all = (Array.isArray(had) ? had : []).concat(ranges || []);
+    var seen = {}, out = [];
+    all.forEach(function (r) {
+      if (!r || !r.keysetId) return;
+      var k = r.keysetId + ':' + r.start + ':' + r.count;
+      if (seen[k]) return;
+      seen[k] = true;
+      out.push(copyRange(r));
+    });
+    return out.slice(-RANGES_EVER_MOST);
   }
 
   /* The record a quote's claim wrote, wherever it is: { key, entry }. */
