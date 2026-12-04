@@ -118,7 +118,7 @@ function swiftRelays(count, o) {
     let landed = 0;
     for (let k = 0; k < 3 && landed < 32; k++) {
       await tap(H, card); await settle(H);
-      card.tap(); const l = await H.W.cardQrLoad(card, { only: card.key });
+      card.tap(); const l = await H.W.cardQrLoad(card, { pin: '1234', only: card.key });
       landed += 0 * l.loaded;
       landed = card.balance() - before;
     }

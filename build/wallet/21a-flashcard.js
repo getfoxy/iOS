@@ -637,7 +637,9 @@
       var o = opts || {};
       var n = Number(o.number);
       var named = String(o.B_ || '').toLowerCase();
-      if (!(n >= 0 && n <= 7 && Math.floor(n) === n) || !/^0[23][0-9a-f]{64}$/.test(named)) return Promise.reject(cardError('refused', 'That is not change owed to the card.'));
+      /* (an opening's number below the most a card keeps: sixteen on a card 3.3, eight before, `cardChangeCap`, held to again once the card
+       * is read; review M12) */
+      if (!(n >= 0 && n < CARD_CHANGE_MOST_33 && Math.floor(n) === n) || !/^0[23][0-9a-f]{64}$/.test(named)) return Promise.reject(cardError('refused', 'That is not change owed to the card.'));
       // room for what is written once the card has let go, or the card is asked nothing (`cardRoom`)
       var noRoom = cardRoom();
       if (noRoom) return Promise.reject(noRoom);
@@ -650,6 +652,7 @@
         card = c;
         // (`o.only`: as `cardMend`, before any PIN; CRD-C3)
         if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
+        if (n >= cardChangeCap(card)) throw cardError('refused', 'That is not change owed to the card.');
         if (card.info.owner) return card.info.locked && pin ? cardVerify(t, card, pin) : null;
         // a card with no owner: its holder's PIN and the held history
         if (!card.info.pinSet) throw cardRefused('6984');

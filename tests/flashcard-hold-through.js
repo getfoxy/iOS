@@ -524,6 +524,11 @@ async function done(w, cond, what) {
        && !c.state.openings.some((x) => x.state === 'pending') && unproved.length === 0,
        '16 a card 3.3 with the PIN: the till makes all of its change (12 pieces and up to 15, shaped to the drawer), on in the PIN tap by LOAD_PROOF with proofs; no LOAD_CHANGE',
        JSON.stringify({ sheets: begins(w), card: c.balance(), owed: owedTo(w, c).length, proved, amounts, unproved: unproved.length }));
+    console.log('      PIN payment with change (card 3.3): ' + begins(w) + ' sheet(s), ' + tapCmds.length + ' commands in the PIN tap');
+    /* (review H3: under the PIN to pay alone the card takes back the payment's own outputs' count and sum, in the first spent piece's keyset;
+     * this phone never names a keyset, SPEND_ALL_OUTPUTS P1 = 1, so no load is answered as if it went on) */
+    const outs16 = tapCmds.filter((a) => /^b023/.test(a));
+    ok(outs16.length > 0 && outs16.every((a) => a.slice(4, 6) === '00'), '16f SPEND_ALL_OUTPUTS always P1 = 0: no keyset named, the card held to the first spent piece\u2019s', JSON.stringify(outs16.map((a) => a.slice(0, 8))));
     // (the PIN given to pay alone, VERIFY_PIN P2 = 01, its till-made change on under it, and nothing read under it: no balance, piece
     // list, history or change opening)
     const verifies = tapCmds.filter((a) => /^b040/.test(a));
@@ -583,6 +588,22 @@ async function done(w, cond, what) {
     await done(w, () => c.balance() === 7);
     ok(begins(w) === 1 && c.balance() === 7 && !c.sent.some((a) => /^b030/.test(a)) && c.sent.some((a) => /^b027/.test(a)),
        '16b a card 3.3 with no PIN: its own change as before (LOAD_CHANGE, no LOAD_PROOF), one sheet', JSON.stringify({ sheets: begins(w), card: c.balance() }));
+  }
+
+  {
+    /* (review H5) the fast load of the card's own change refused for a moment (a transient answer, 6F00): the opening is never marked stuck
+     * 'signature' for it; it goes on by the slow LOAD_CHANGE in the same tap, and nothing is left owed or stuck */
+    const w = await world();
+    const c = await aCard(w, 4096, undefined, '3.3');
+    mintAfter(w, c, 40);
+    const send0 = c.send.bind(c);
+    let refusedFast = 0;
+    c.send = (a) => (/^b027..../i.test(a) && a.slice(6, 8).toLowerCase() === '12' ? (refusedFast += 1, Promise.resolve('6f00')) : send0(a));
+    pay(w, c, 4096 - 7);
+    await done(w, () => c.balance() === 7);
+    const slow = c.sent.filter((a) => /^b027/.test(a) && a.slice(6, 8) === '02').length;
+    ok(refusedFast >= 1 && c.balance() === 7 && slow >= 1 && owedTo(w, c).filter((r) => r.stuck).length === 0 && owedTo(w, c).length === 0,
+       '16g every fast change load refused 6F00: the slow LOAD_CHANGE puts it on in the same tap, nothing stuck', JSON.stringify({ refusedFast, card: c.balance(), slow, owed: owedTo(w, c).map((r) => r.stuck ? 'stuck' : 'owed') }));
   }
 
   console.log(failed || until.failed ? '\n' + (failed + (until.failed || 0)) + ' FAILED' : '\nall passed');

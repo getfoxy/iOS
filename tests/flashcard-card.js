@@ -2394,7 +2394,9 @@ function makeCard(opts) {
         if (p1 > 1) return '6a86';
         if (s.locked) return '6986';
         if (s.owner) return '6a91';
-        const forgotten = s.pinState === 2 || s.marks.wrong >= 3;
+        /* (the keeper, 2026-12-04, card 3.3 candidate 14: a card with no owner no longer replaces a forgotten PIN: on 3.3 SET_PIN takes a
+         * new PIN only under the PIN it has, in a held tap on a used card; a blocked one is 6982. Before 3.3, D195's rule as it was) */
+        const forgotten = !V33 && (s.pinState === 2 || s.marks.wrong >= 3);
         const first = s.pinState === 0;
         const setUp = !first && !forgotten;
         if (setUp && !pinGiven()) return '6982';

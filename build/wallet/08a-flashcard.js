@@ -2290,15 +2290,19 @@
   /* (card 3.3, D263: `purpose` 1 is the PIN to pay alone, VERIFY_PIN P2 = 01: no read is opened by it, and a payment by its price
    * begun is kept through it. Said on the talk as `pinPaid`, never `pinShown`: nothing that wants the PIN to read or to load is asked
    * under it. `key0`: the PIN key and its sixteen bytes asked before a payment was begun, GET_NONCE giving a payment up.) */
+  /* (review M9) The PIN a card object's selection was given, kept off the object itself: the card goes back to the page (`fcWithdrew`,
+   * `_fcCard`) and outlives a put-away, so it carries only that a PIN was given and for what (`pinGivenAs`, '1/' + P2); the PIN's own hex
+   * is held here, by the object, for as long as the object lives. */
+  var cardPinGivenHex = new WeakMap();
   function cardVerify(t, card, pinHex, purpose, key0) {
     // no PIN given: none is shown (a card with no PIN asks for none, and one with a PIN that has an allowance may sign without it; the card says if it will not)
     if (!pinHex) return Promise.resolve();
     var p2 = (purpose === 1 && cardFast33(card)) ? 1 : 0;
     // (said on the tap's talk once the card takes it: what wants the PIN given in the tap, teaching its keysets, can then be asked)
-    var shown = function (d) { if (p2 === 1) t.pinPaid = true; else t.pinShown = true; if (card) card.pinGivenAs = pinHex + '/' + p2; return d; };
+    var shown = function (d) { if (p2 === 1) t.pinPaid = true; else t.pinShown = true; if (card) { card.pinGivenAs = '1/' + p2; cardPinGivenHex.set(card, pinHex + '/' + p2); } return d; };
     // (given already in this selection, as the same PIN for the same purpose: not sent again, `cardLook`'s `pinFirst`; each read is a card
     // object of its own, made after its SELECT)
-    if (card && card.pinGivenAs === pinHex + '/' + p2) { if (p2 === 1) t.pinPaid = true; else t.pinShown = true; return Promise.resolve(); }
+    if (card && card.pinGivenAs === '1/' + p2 && cardPinGivenHex.get(card) === pinHex + '/' + p2) { if (p2 === 1) t.pinPaid = true; else t.pinShown = true; return Promise.resolve(); }
     var send = function (apdu) {
       if (card && card.info && card.info.owner) return t.want(apdu, 'its PIN');
       /* on a card with no owner 63CX counts the wrong tries in a row, not the tries left: it never blocks, its next try waits longer */
@@ -2846,7 +2850,10 @@
    * A card with a holder's record is that holder's, set up with no phone, and its PIN is never replaced here; nor is that of a card with
    * no record at all, whose PIN is a set-up cut short (`cardSetUp`'s own). Resolves whether it was. */
   var CARD_FORGOTTEN_TRIES = 3;
+  /* (the keeper, 2026-12-04, card 3.3 candidate 14: a card with no owner no longer replaces a forgotten PIN, so a card of 3.3 and on is
+   * never offered it: its set-up goes on only under the PIN it has, and a wrong one is said as a wrong PIN is) */
   function cardFactoryPin(t, card, pinHex) {
+    if (cardFast33(card)) return Promise.resolve(false);
     if (card.info.owner || card.info.hasRecord || !(card.record && card.record.factory) || card.info.unspent > 0 || card.info.changeOwed) return Promise.resolve(false);
     var replace = function () {
       console.warn('[foxy] card: a card with no owner and no holder\u2019s record had a PIN that is not the one typed; it is forgotten now, and the PIN typed is its PIN');
@@ -3791,6 +3798,8 @@
       /* (card 3.3 whose places are hidden, read for all of it with the PIN in hand, `o.pinFirst`: the PIN given to read first, and its
        * counts asked again, so that what it holds is read; `cardUnderPin` does not send it again) */
       if (o.pinFirst && card.info.placesHidden && cardFast33(card)) {
+        // (the card the PIN was typed for, `o.only`, held to before the PIN goes anywhere: never sent to another card, review C2)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         return cardVerify(t, card, o.pinFirst, 0).then(function () {
           return t.want(cardCommand(CARD_INS.info, 4, '', 0), 'to say what it is');
         }).then(function (d) {
@@ -7032,9 +7041,13 @@
          * it at a later tap, candidate 4. Its change goes on by the fast load, LOAD_CHANGE P2 = 12, with no PIN: the same payment, the
          * same till, the same visit, the coordinator 2026-12-03) */
         var fB = String(b.B_).toLowerCase();
-        if (Object.prototype.hasOwnProperty.call(fastGot, fB)) {
+        /* (an entry the fast load did not take, or could not be built: a card full, a transient answer, an r that did not hold. Never marked
+         * stuck on that: it goes on by the slow LOAD_CHANGE below, as an opening this tap did not load fast, and a refusal there is the
+         * one that counts, review H5) */
+        var fastNo = Object.prototype.hasOwnProperty.call(fastGot, fB) && !fastGot[fB];
+        if (fastNo) console.log('[foxy] card: an opening of its change did not go on by the fast load; it is sent the slow way');
+        if (Object.prototype.hasOwnProperty.call(fastGot, fB) && !fastNo) {
           var got = fastGot[fB];
-          if (!got) { if (!hit) unlisted.push(b); else stuck.push({ blind: b, why: 'signature' }); return null; }
           if (got.gone) { doubted.push(b); return null; }
           // (written down as its command came back, above)
           return null;
@@ -7473,6 +7486,9 @@
         if (e && e.card === 'no-rate') throw cardError('no-rate', 'This card can’t take that currency until its owner’s phone sets its price again. Nothing was put on it.');
         /* (2.3: a load refused 6A8F is the card's pieces of the day used up, its own change counted in them: not a payment over its limit,
          * as the word reads elsewhere. What did not go on stays owed to it.) */
+        /* (card 3.3, the PIN to pay alone: 6A8F is past what the payment's outputs let it take back in this tap, not the day's pieces:
+         * the rest goes on at the next tap with the PIN, review H3) */
+        if (e && e.card === 'limit' && cardPinPaidOnly(t, card)) throw cardError('loads-today', 'More is waiting for its next tap.', { sw: '6a8f', payOnly: true });
         if (e && e.card === 'limit') throw cardError('loads-today', 'The card has taken all the pieces it takes in a day. What did not go on is still owed to it, and goes on at a later tap.', { sw: '6a8f' });
         throw e;
       });
@@ -8287,7 +8303,8 @@
             tell({ step: 'writing', i: written + 1, n: Math.max(toWrite, written + 1) });
             if (!loadBegan) loadBegan = Date.now();
             return cardLoadSend(t, card, 0, some.map(cardPieceBytes).join(''), some.length, some.length > 1 ? 'some pieces' : 'a piece', ru).then(function (d) {
-              var stored = some.length === 1 ? 1 : Math.min(some.length, Math.floor(String(d || '').length / 2));
+              /* (card 3.3, the PIN to pay alone, D270: the answer is one byte, the count that went on, not a place a piece, review H3) */
+              var stored = some.length === 1 ? 1 : payOnly ? Math.min(some.length, parseInt(String(d || '').substr(0, 2), 16) || 0) : Math.min(some.length, Math.floor(String(d || '').length / 2));
               for (var k = 0; k < stored; k++) { onCard[some[k].nonce] = true; written += 1; newly.push(Object.assign({ unit: ru }, some[k])); if (fromMint) fresh.push(some[k].nonce); }
               return some.slice(stored).reduce(function (chain, piece) {
                 return chain.then(function () { return send([piece]); });
@@ -8322,7 +8339,8 @@
               if (h.length === 4 && h.substr(2, 2) === '01') kept += 1;
               else if (h.length === 4 && h.substr(2, 2) === '00' && !noRoom) {
                 noRoom = true;
-                noRoomAt = parseInt(h.substr(0, 2), 16) & 0x7f;
+                // (under the PIN to pay alone the first byte is a count, not a place: no place to look in, review H3)
+                noRoomAt = payOnly ? -1 : parseInt(h.substr(0, 2), 16) & 0x7f;
                 console.log('[foxy] card: this card has no room for the mint\u2019s proofs; this write finishes without them, and no more money is put on it');
               }
             }, function (e) {
@@ -8359,7 +8377,7 @@
                 if (h.length === 4 && h.substr(2, 2) === '01') kept += 1;
                 else if (h.length === 4 && h.substr(2, 2) === '00' && !noRoom) {
                   noRoom = true;
-                  noRoomAt = parseInt(h.substr(0, 2), 16) & 0x7f;
+                  noRoomAt = payOnly ? -1 : parseInt(h.substr(0, 2), 16) & 0x7f;
                   console.log('[foxy] card: this card has no room for the mint\u2019s proofs; this write finishes without them, and no more money is put on it');
                 }
               }
@@ -11007,6 +11025,20 @@
        * `cardTailSettled`) */
       var tailCut = Number(o.tailMost) > 0 && o.want > 0 && own > o.want;
       var exact = ((o.exact || tailCut) && o.want > 0 && own >= o.want) ? cardBinary(o.want, top).concat(cardBinary(own - o.want, top)) : [];
+      /* (card 3.3, a payment with the PIN whose change this phone makes all of, `shaped33`: under the PIN to pay alone the card takes
+       * back no more pieces than this phone's outputs in SPEND_ALL_OUTPUTS, and no more than their sum (D270). The outputs are cut as the
+       * price in powers of two and then as the change itself will be cut (`cardChangeCut`), so there are as many as the change's pieces
+       * and the change goes on in the same held tap, review H3) */
+      if (!exact.length && o.shaped && o.want > 0 && own > o.want) {
+        var shapedCut = cardChangeCut(w, own - o.want, o.shaped, bare.map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; }), CARD_SHAPED_MOST);
+        if (shapedCut.reduce(function (a, b) { return a + b; }, 0) === own - o.want) {
+          var shapedAll = cardBinary(o.want, top).concat(shapedCut);
+          if (shapedAll.length <= mintArrayCap(w)) {
+            if (o.free) return cardFreePrepare(w, token, shapedAll);
+            return w.prepareSwapToReceive(token, { onCountersReserved: saw }, { type: 'deterministic', counter: 0, denominations: shapedAll });
+          }
+        }
+      }
       if (exact.length && exact.length + change.length <= mintArrayCap(w) && !((change.length || tailCut) && Number(o.record) > 0 && exact.length + change.length > Number(o.record))) {
         if (o.free) return cardFreePrepare(w, token, exact.concat(change));
         return w.prepareSwapToReceive(token, { onCountersReserved: saw }, { type: 'deterministic', counter: 0, denominations: exact.concat(change) });
@@ -12487,6 +12519,16 @@
     var heldSig = /** @type {string|null} */ (null);
     var mark = function (name) { var now = Date.now(); took.push(name + ' ' + (now - last)); last = now; };
     var wantN = Math.round(Number(note && note.want) || 0);
+    /* (card 3.3, `shaped33`: under the PIN to pay alone the card takes back pieces of one keyset only, the first spent piece's, as this
+     * phone sends no keyset with SPEND_ALL_OUTPUTS (D270, D272: it never names one, P1 = 1, so that no load is answered as if it went on).
+     * The change is made in this phone's keyset of the unit: where the first piece is of another, the card makes its own change in this
+     * payment instead, as before 3.3, and its change goes on by LOAD_CHANGE in the held tap, review H3) */
+    if (card && card.shaped33 && note && !note.own && !plain && !note.all && wantN > 0 && group && group.length
+        && cardShortId(group[0].id) !== cardShortId(String((w && w.keysetId) || ''))) {
+      console.log('[foxy] card: its first piece is of keyset ' + cardShortId(group[0].id) + ', not this phone\u2019s ' + cardShortId(String((w && w.keysetId) || '')) + '; the card makes its own change in this payment');
+      card.shaped33 = false;
+      note.own = true;
+    }
     var split = (note && note.own && !plain && !note.all && wantN > 0)
       ? function (back) { return cardOfflineSplit(w, card, group, back); } : null;
     var exact = !!(note && note.exact && !note.all && wantN > 0);
@@ -12544,7 +12586,9 @@
                                                                   // (with no route, the tail it may leave, made here once online: `cardTailPick`)
                                                                   tailMost: (note && note.offline && card.offlineChange) ? Math.max(0, Number(card.offlineTailMost) || 0) : 0 } : (exact ? { want: wantN, exact: true } : {}),
                                                          // (a holder's own taking-off: six outputs at the most, `CARD_OUTPUTS_FEW`)
-                                                         (note && note.lift) ? { few: true } : {}));
+                                                         (note && note.lift) ? { few: true } : {},
+                                                         // (card 3.3 with the PIN, its change all made here: the outputs cut as the change will be, `shaped33`)
+                                                         (!split && !exact && card && card.shaped33 && cardFast33(card) && wantN > 0) ? { want: wantN, shaped: card } : {}));
       return Promise.resolve(planned).then(function (p) { roomEnd(); return p; }, function (e) { roomEnd(); throw e; });
     }).then(function (plan) {
       mark('set out');
@@ -15288,7 +15332,7 @@
                     // (card 3.3: a payment is by its price, and nothing of the card's pieces is read, `cardPriceStart`)
                     price: !o.lift && !o.all,
                     // (card 3.3, all of it or a holder's taking-off with the PIN: given to read before the pieces are read)
-                    pinFirst: (o.lift || o.all) && pin ? pin : '' };
+                    pinFirst: (o.lift || o.all) && pin ? pin : '', only: o.only || '' };
     return cardLook(link, lookHow).then(function (c) {
       /* Change picked up for this card at an earlier tap goes on before anything else, and the openings this phone holds nothing for are
        * noted for the mint once the card is let go (`cardPickupTap`); a till with no route reads them too, for the openings it has free.
@@ -16430,6 +16474,12 @@
       var freeOpen = (card.openingsN !== undefined && card.openingsN !== null && isFinite(usedN) && usedN >= 0) ? Math.max(0, cardChangeCap(card) - Math.floor(usedN))
         : (info.changeOwed ? CARD_CHANGE_PIECES_UNREAD : cardChangeCap(card));
       most = Math.min(Math.min(CARD_SHAPED_MOST, freeOpen), places, Math.floor((CARD_SHAPED_TAP_MS - age) / CARD_FAST_PIECE_MS));
+      /* (card 3.3 candidate 9 on, D270: under the PIN to pay alone the card takes back no more pieces than the payment's own outputs,
+       * this phone's in SPEND_ALL_OUTPUTS, and no more than their sum: the change cut to that count, `cardShapedPlan` having made the
+       * outputs as many as the change will be, review H3) */
+      var outsN = 0;
+      try { var specO = cardSwapFor(((FoxyWallet.tokenInfo(row.token) || {}).proofs) || []); outsN = specO && Array.isArray(specO.amounts) ? specO.amounts.length : 0; } catch (eO) { outsN = 0; }
+      if (outsN > 0) most = Math.min(most, outsN);
       if (!(most >= 1)) most = 1;
       pieces = Math.max(pieces, most);
     }

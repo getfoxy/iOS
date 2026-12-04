@@ -243,7 +243,7 @@ const fakeKeys = (c) => {
     await H.W._qr().settle();
     const cb = card.balance();
     card.tap();
-    const l = await H.W.cardQrLoad(card, { only: card.key });
+    const l = await H.W.cardQrLoad(card, { pin: '1234', only: card.key });
     ok(l.loaded === 4 && card.balance() - cb === 300, 'F9  a tap puts the 300 on the card', cb + ' -> ' + card.balance());
     await Pp.W.qrPayCatchUp();
     ok(Pp.W.qrPayRows()[0].state === 'picked', 'F10 the payer’s row says picked up', Pp.W.qrPayRows()[0].state);

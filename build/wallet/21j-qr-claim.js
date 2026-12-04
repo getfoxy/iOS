@@ -3,8 +3,8 @@
      * `cardQrWaiting(key)`: what waits for the card here, { verified, pending, late (each { usd, sat }, never added), may, hidden, units,
      * any }. `cardQrLook(key, { kind, mint })`: its boxes looked in now ('first', 'routine' or 'till'), resolving the same; the app is
      * told once (`_onCardQrWaiting`). `cardQrTap(link, { pin, only, unitOk, till })`: one tap with the PIN that does what is due (the
-     * viewing key once, a till's notes opened, one claim, up to two converts). `cardQrLoad(link, { only })`: a tap with no PIN that puts
-     * a claim's pieces on. `cardQrOnWay(key)`: whether a deposit may still be on its way (before a give-away). `cardQrAfterSetUp(key,
+     * viewing key once, a till's notes opened, one claim, up to two converts). `cardQrLoad(link, { pin, only })`: "Tap to load" (the PIN is
+     * needed: card 3.3 reads a pickup's rows to the PIN alone). `cardQrOnWay(key)`: whether a deposit may still be on its way (before a give-away). `cardQrAfterSetUp(key,
      * mint)`: the look right after a set-up (decision 7). `cardQrGivenAway(key)`: the viewing key wiped, and what was filed let go.
      * `cardQrForgetCheck(key)`: the 10-minute check of dropped claims, with no card held. `cardQrHas(card)`: a card of 3.3 with the
      * printed code. */
@@ -23,7 +23,13 @@
       var room = cardRoom();
       return room ? Promise.reject(room) : qrTap(this, link, o);
     },
-    cardQrLoad: function (link, opts) { return qrLoadTap(this, link, opts || {}); },
+    /* (card 3.3 candidate 13 reads a pickup's rows to the PIN alone, CLAIM_READ's HIGH-4: there is no tap with no PIN that puts them on.
+     * With the PIN, "Tap to load"; with none, refused here before any card is asked, review C4.3) */
+    cardQrLoad: function (link, opts) {
+      var o = opts || {};
+      if (!o.pin) return Promise.reject(cardError('pin-needed', 'Card needs PIN entered.'));
+      return this.cardQrLoadFast(link, o);
+    },
     /* Whether a card as read waits for change it is owed that only a tap with its PIN puts on (card 3.3, the keeper 2026-12-03): the till
      * lights PICKUP MONEY for it. From the read the tap already made; nothing more is asked of the card. */
     cardChangeWaits: function (card) { return !!(card && card.info && card.info.changeOwed && cardFast33(card)); },

@@ -62,7 +62,7 @@ async function setUpCard(H, o) {
   return card;
 }
 const tap = async (H, card, o) => { card.tap(); return H.W.cardQrTap(card, Object.assign({ pin: '1234', only: card.key }, o || {})); };
-const load = async (H, card) => { card.tap(); return H.W.cardQrLoad(card, { only: card.key }); };
+const load = async (H, card) => { card.tap(); return H.W.cardQrLoad(card, { pin: '1234', only: card.key }); };
 const settle = (H) => H.W._qr().settle();
 const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.message) || String(e));
 
@@ -83,7 +83,9 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     ok(H.told.some((t) => t.card === card.key && t.verified.sat === 300), 'A5  the app is told (MONEY FOUND with its amount)');
     ok(H.phone.qrRelays.asks.every((a) => typeof a.box === 'string' && /^[0-9a-f]{64}$/.test(a.box)), 'A6  every ask names one box');
     const askedBefore = H.circuits.length;
+    const addFrom = card.sent.length;
     const r2 = await tap(H, card);
+    const addNowTap = card.sent.length - addFrom;
     ok(r2.claimed && r2.claimed.amount === 300, 'A7  the PIN tap claims it', JSON.stringify(r2));
     ok(sent(card, '28').length === 1 && sent(card, '29').length === 4 && sent(card, '2b').length === 1, 'A8  BEGIN, four inputs, SIGN');
     const kept = H.W._qr().row(card.key).claims[0];
@@ -94,9 +96,18 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     ok(swaps.length === 1, 'A11 the swap went once, after the tap');
     ok(H.W._qr().row(card.key).claims[0].state === 'swapped', 'A12 the mint took the card’s SIG_ALL signature');
     const before = card.balance();
+    const finishFrom = card.sent.length;
     const l = await load(H, card);
-    ok(l.loaded === 4 && card.balance() - before === 300, 'A13 a tap with no PIN puts the 300 on', before + ' -> ' + card.balance());
-    ok(sent(card, '27').filter((a) => parseInt(a.slice(4, 6), 16) >= 16).length >= 4, 'A14 LOAD_CHANGE P1 = 10 + i (candidate 4: after the sixteen change openings)');
+    console.log('      commands a tap (ADD NOW): the claim tap ' + addNowTap + ', FINISH ' + (card.sent.length - finishFrom));
+    ok(l.loaded === 4 && card.balance() - before === 300, 'A13 a tap with its PIN puts the 300 on (card 3.3 candidate 13 reads its pickup to the PIN alone)', before + ' -> ' + card.balance());
+    // (the rows by the fast load of several, P1 = FF, each entry's number 10 + i: after the sixteen change openings, candidate 4)
+    const nums = sent(card, '27').flatMap((a) => (a.slice(4, 6) === 'ff' ? [parseInt(a.slice(10, 12), 16)].concat(parseInt(a.slice(8, 10), 16) === 212 ? [parseInt(a.slice(10 + 212, 12 + 212), 16)] : []) : [parseInt(a.slice(4, 6), 16)]));
+    ok(nums.filter((n) => n >= 16 && n < 48).length >= 4, 'A14 LOAD_CHANGE to rows 10 + i (candidate 4: after the sixteen change openings)', JSON.stringify(nums));
+    // (review C4.3: FINISH never asks a card 3.3 for its pickup with no PIN, CLAIM_READ's HIGH-4: refused here, before the card is asked)
+    card.tap();
+    const sentBefore = card.sent.length;
+    const noPin = await why(H.W.cardQrLoad(card, { only: card.key }));
+    ok(noPin === 'pin-needed' && card.sent.length === sentBefore, 'A13b a load with no PIN is refused before any command (no CLAIM_READ with no PIN)', noPin + ' ' + (card.sent.length - sentBefore));
     const after = H.W.cardQrWaiting(card.key);
     ok(!after.any, 'A15 nothing is offered again', JSON.stringify(after));
     ok((await info5(card)).owed === 0, 'A16 the card owes nothing');
@@ -273,7 +284,15 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     const rd = await tap(H, card);
     ok(rd.dropped === 1 && sent(card, '51').some((a) => a.slice(4, 6) === '02'), 'D6  dropped at the next PIN tap (RESET_CARD P1 = 02, a held tap)', JSON.stringify(rd));
     ok((await info5(card)).dropped === 1, 'D7  the card says one dropped');
-    ok((await card.send('b05100ad00')).slice(-4) === '6a8d', 'D8  a give-away is refused while a claim is dropped (6A8D)');
+    /* (card 3.3 candidate 13, D275: the reset asks its authority before the claims: with no PIN 6982; the PIN given in a held tap, then
+     * 6A8D while a claim is dropped) */
+    card.tap();
+    await card.send('00a404000bf04341534855434152440100');
+    const d8a = (await card.send('b05100ad00')).slice(-4);
+    await card.send('b04000000431323334');
+    for (let k = 0; k < 80 && (await card.send('b018000000')).slice(-4) !== '9000'; k++);
+    const d8b = (await card.send('b05100ad00')).slice(-4);
+    ok(d8a === '6982' && d8b === '6a8d', 'D8  a give-away is refused while a claim is dropped: no PIN 6982 first, then 6A8D under it', d8a + ' ' + d8b);
     ok(H.W.cardQrBusy(card.key), 'D9  the phone knows a pickup is not settled (the app says: try again in a few minutes)');
     await H.W.cardQrForgetCheck(card.key);
     let rf = await tap(H, card);
@@ -323,7 +342,7 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     ok(t4.claimed && t4.claimed.amount === 8, 'F4  the money claimed again, as a new claim', JSON.stringify(t4));
     card.tap();
     card.leaveAfter(6);
-    const t5 = await why(H.W.cardQrLoad(card, { only: card.key }));
+    const t5 = await why(H.W.cardQrLoad(card, { pin: '1234', only: card.key }));
     const owedMid = H.W.cardQrOwed(card.key);
     const t6 = await load(H, card);
     ok(H.W.cardQrOwed(card.key) === 0 && card.balance() >= 8, 'F5  a load torn is finished at the next tap', t5 + ' ' + owedMid + ' ' + JSON.stringify(t6));
@@ -475,6 +494,7 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     // 1. "Tap to search"
     const r1 = await tapOf(() => T.W.cardQrSearch(card, opts));
     held.search = r1.held;
+    const cmds = { search: card.sent.length };
     const s1 = card.sent.map((a) => a.slice(0, 6));
     ok(r1.search && !s1.some((a) => a === 'b01f02' || a.slice(0, 4) === 'b028' || a.slice(0, 4) === 'b02b'), 'P1  "Tap to search": the keys and the counts, no note opened and nothing signed', JSON.stringify(s1));
     ok(s1.includes('b01f00') && s1.includes('b00105'), 'P2  QR_KEYS P1 = 0 and GET_INFO P1 = 5 under the PIN');
@@ -487,6 +507,7 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     // 2. "Tap to sign"
     const r2 = await tapOf(() => T.W.cardQrAdd(card, opts));
     held.sign = r2.held;
+    cmds.sign = card.sent.length;
     const heldInSign = T.heldMint.slice(heldBefore);
     ok(r2.claimed && r2.claimed.amount === 216, 'P4  "Tap to sign": the note opened, checked offline, the claim signed (216)', JSON.stringify(r2));
     // (the swap may already have gone, the card let go: it is the only request, and none was made while the card was held)
@@ -517,6 +538,8 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     const r3 = await tapOf(() => T.W.cardQrLoadFast(card, opts));
     held.load = r3.held;
     const s3 = card.sent;
+    cmds.load = s3.length;
+    console.log('      commands a tap (printed-QR claim, Tap to load): search ' + cmds.search + ', sign ' + cmds.sign + ', load ' + cmds.load);
     ok(r3.proved === tillN && r3.fast === cardN && r3.left === 0 && r3.added.sat === 216 && card.balance() - bal === 216, 'P9  "Tap to load": every piece by the fast PIN loads, 216 added', JSON.stringify(r3) + ' ' + (card.balance() - bal));
     // (LOAD_PROOF with the mint's proof, the 33-byte C, a piece a command: every piece on the card keeps its proof)
     const L3 = s3.filter((a) => a.slice(0, 4) === 'b030');
@@ -541,8 +564,11 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     const till4 = c4 ? c4.outs.filter((o) => o.till).reduce((a, o) => a + o.amount, 0) : -1;
     ok(r4.claimed && (await info5(card)).owed > 0 && T.W.cardQrOwed(card.key) === 96 && till4 > 0, 'P13 left before "Tap to load": the card owes its own rows, the till keeps its share for the card', JSON.stringify({ r4, owed: T.W.cardQrOwed(card.key), till4 }));
     const bal2 = card.balance();
-    const nl = await load(T, card);
-    ok(card.balance() - bal2 === 96 - till4 && T.W.cardQrOwed(card.key) === till4, 'P13b a tap with no PIN puts the card’s own rows on (LOAD_CHANGE), not the till’s pieces (LOAD_PROOF wants the PIN)', JSON.stringify(nl));
+    // (card 3.3 candidate 13: no tap with no PIN reads a pickup's rows, HIGH-4; the next PIN tap puts the card's own rows on)
+    const nl0 = await why(T.W.cardQrLoad(card, { only: card.key }));
+    card.tap();
+    const nl = await T.W.cardQrTap(card, opts);
+    ok(nl0 === 'pin-needed' && card.balance() - bal2 === 96 - till4 && T.W.cardQrOwed(card.key) === till4, 'P13b a load with no PIN is refused; the next PIN tap puts the card’s own rows on (LOAD_CHANGE), not the till’s pieces ("Tap to load")', nl0 + ' ' + JSON.stringify(nl));
     await tapOf(() => T.W.cardQrLoadFast(card, opts));
     ok(card.balance() - bal2 === 96 && T.W.cardQrOwed(card.key) === 0, 'P14 and put on at the next "Tap to load" with the PIN', String(card.balance() - bal2));
   }
@@ -802,9 +828,9 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     const r1 = await pickupSign(T);
     ok(r1.claimed && T.W.cardQrOwed(card.key) === 96 && owedRows(T).length >= 1, 'M1  "Tap to sign" done, the holder leaves: 96 held on the till for the card', JSON.stringify({ owed: T.W.cardQrOwed(card.key) }));
     // (a mixed claim, D271: the card's own rows go on at its next tap with no PIN, as any claim it built; the till's share is what is left)
-    await load(T, card);
+    card.tap(); await T.W.cardQrTap(card, opts);
     const share = T.W.cardQrOwed(card.key);
-    ok(share > 0 && share < 96 && 9 * share <= 96 - share, 'M1b the card’s own rows on at a tap with no PIN; the till’s share (' + share + ', at most a tenth) left here', String(share));
+    ok(share > 0 && share < 96 && 9 * share <= 96 - share, 'M1b the card’s own rows on at its next PIN tap; the till’s share (' + share + ', at most a tenth) left here', String(share));
     // kill 1: the posting fails (no relay answers) after the notes are sealed and kept: the row stays, its notes kept, not loadable here
     T.phone.qrPostFails = true;
     const posts0 = (T.phone.qrPosts || []).length;
@@ -935,6 +961,42 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
       'M13 the next pickup finds GET CHANGE’s change in the mailbox: ' + g.amount + ', no claim and no swap', JSON.stringify({ found: rg.loadsFound, claimed: !!rg.claimed }));
     card.tap(); const lg = await T.W.cardQrLoadFast(card, opts);
     ok(card.balance() === balG && lg.loaded > 0 && T.W.cardQrOwed(card.key) === 0, 'M14 and "Tap to load" puts it on: the card holds what it held before GET CHANGE, now in small change', JSON.stringify({ bal: card.balance(), balG, lg }));
+  }
+
+  /* ---- R: a claim whose rows are not in record 0 (card 3.3 candidate 6, D268; review C4.1, C4.2) -----------------------------------
+   * The card puts each claim in the first record free and each row in the first row free, its state byte ROW_OWED | record << 4 | j.
+   * Another claim owed before this phone's (another reader's) leaves this phone's in record 1 and rows 2 on, row i not its output j. The
+   * card is laid out so here, as the applet would have it, and both of the phone's loads must find its rows by B_, never by i. */
+  for (const how of ['fast', 'slow']) {
+    const H = await phoneWithCard();
+    const card = await setUpCard(H);
+    const K = kit(H.window);
+    const dep = await K.deposit(H, card.qrKeys(), [64, 32, 8]);
+    H.phone.qrRelays.events.push(...dep.events);
+    await tap(H, card);
+    await H.W.cardQrLook(card.key, { mint: MINT });
+    const r = await tap(H, card);
+    await settle(H);
+    const q = card.state.qr;
+    const mine = q.rows.filter((x) => x.state === 'pending');
+    // another reader's claim in record 0, two rows; this phone's moved to record 1, rows 2 on
+    const otherCid = require('crypto').randomBytes(32).toString('hex');
+    const place = q.ring.findIndex((e) => !e);
+    q.ring[place] = { cid: otherCid, E: '00'.repeat(33), D: 0, n: 2, state: 'owed', loaded: 0, seq: 9 };
+    q.recs[1] = Object.assign({}, q.recs[0]);
+    q.recs[0] = { E: '02' + '11'.repeat(32), cid: otherCid, D: 0, n: 2, sig: '00'.repeat(64), place };
+    q.rows = q.rows.map(() => ({ state: 'empty' }));
+    for (let j = 0; j < 2; j++) q.rows[j] = Object.assign({}, mine[0], { rec: 0, j, B: '02' + require('crypto').randomBytes(32).toString('hex'), nonce: require('crypto').randomBytes(32).toString('hex'), r: '01'.repeat(32), amount: 1 });
+    mine.forEach((x, k) => { q.rows[2 + k] = Object.assign({}, x, { rec: 1 }); });
+    const before = card.balance();
+    let got;
+    if (how === 'fast') { card.tap(); got = await H.W.cardQrLoadFast(card, { pin: '1234', only: card.key }); }
+    else got = await tap(H, card);
+    await settle(H);
+    const left = q.rows.filter((x) => x.state === 'pending');
+    ok(r.claimed && card.balance() - before === r.claimed.amount && left.length === 2 && left.every((x) => x.rec === 0),
+      'R' + (how === 'fast' ? '1' : '2') + '  ' + (how === 'fast' ? '"Tap to load" (CLAIM_READ P1 = 04)' : 'the next PIN tap (CLAIM_READ P1 = 00 P2 0..3, P1 = 01)')
+      + ' finds the claim in record 1, rows 2 on, by B_: all of it on, the other reader’s rows left', JSON.stringify({ added: card.balance() - before, want: r.claimed && r.claimed.amount, left: left.map((x) => [x.rec, x.j]), got }));
   }
 
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');

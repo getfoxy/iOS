@@ -71,7 +71,8 @@
     if (!W || !rows.length) { flow.pin = ''; return; }
     const unit = r.unit === 'usd' ? 'usd' : 'sat';
     const third = !!(r.tap2 && rows !== r.tap2);
-    return this.fcTap({ flow: 'load', amount: this.stageMoney(r.amount, unit), pieces: Number(r.pieces) || 0, sheet: third ? 'Hold for the rest.' : '' },
+    // (`pinGen`: a lock since the PIN was typed and no card is asked, review M9)
+    return this.fcTap({ flow: 'load', amount: this.stageMoney(r.amount, unit), pieces: Number(r.pieces) || 0, sheet: third ? 'Hold for the rest.' : '', pinGen: flow.lock },
       (link, on, progress) => { on('writing'); return W.cardChangeLoad(link, Object.assign({ pin: flow.pin, rows, progress }, this.fcFlowOnly(flow))); })
       .then((w) => {
         if (rest.length) return this.fcTillChangeLoad(flow, key, r, rest, [], tapped);
@@ -84,7 +85,9 @@
         // (the keeper, 2026-12-03: pieces the holder leaves here go to the card's mailbox as they are after two minutes, unless loaded first)
         if (left.length && W.cardQrLeftovers) W.cardQrLeftovers(key, left).then(null, () => null);
         if (!left.length || !this.fcFlowLive(flow)) { flow.pin = ''; this.fcFailed(e, {}); return null; }
-        this.fcFailed(e, { again: () => this.fcTillChangeLoad(flow, key, r, left, [], tapped) });
+        this.fcFailed(e, { again: () => this.fcTillChangeLoad(flow, key, r, left, [], tapped),
+          // (a wrong PIN, or one a lock let go: the pad again, bound to this card, and the rows left go on with it, review M9)
+          pinAgain: () => { flow.pin = ''; this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcTillChangeLoad(this.fcFlowStart(p2, key), key, r, left, [], tapped)); } });
         return null;
       });
   }
@@ -249,7 +252,8 @@
       if (!W) return;
       const flow = this.fcFlowStart(pin, key);
       const lockGen = this._lockGen;
-      const live = () => !this._pinLocked && this._lockGen === lockGen && this.fcFlowLive(flow);
+      // (and the PIN still held by the page: a put-away with no lock lets it go, `fcPinLive`, review M9)
+      const live = () => !this._pinLocked && this._lockGen === lockGen && this.fcFlowLive(flow) && (!this.fcPinLive || !!this.fcPinLive(flow.pin));
       // (the screen left: pieces this till made for the card and did not put on go to its mailbox now, the keeper 2026-12-03)
       const done = () => { flow.pin = ''; if (W.cardQrLetGo) W.cardQrLetGo(key); if (W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null); };
       const nothing = () => { done(); this.toast('Nothing is waiting for this card.', true); };
@@ -269,7 +273,8 @@
           nothing();
           return null;
         }, (e) => {
-          if (e && e.card === 'qr-unit') { if (this.fcQrNewUnitAsk) this.fcQrNewUnitAsk(key, () => add(true)); return null; }
+          // (NOT NOW lets the held PIN and the warm road go, review M9)
+          if (e && e.card === 'qr-unit') { if (this.fcQrNewUnitAsk) this.fcQrNewUnitAsk(key, () => add(true), () => done()); else done(); return null; }
           failed(e, () => this.fcTillPickup(key));
           return null;
         });
@@ -286,10 +291,10 @@
             if (!live()) { done(); return; }
             const got = W.cardPickupWaiting ? W.cardPickupWaiting(key) : null;
             if (got && got.amount > 0) { this.fcQrFinish(key, { amount: got.amount, unit: got.unit || 'sat' }, flow); return; }
-            if (Date.now() < until) { this._fcQrT = setTimeout(tick, this.FC_QR_POLL_MS); return; }
+            if (Date.now() < until) { this.fcQrTimer(key, setTimeout(tick, this.FC_QR_POLL_MS)); return; }
             done();
           };
-          clearTimeout(this._fcQrT);
+          this.fcQrTimer(key, null);
           tick();
         };
         if (r && r.noCode) {
