@@ -357,7 +357,10 @@
       /* A receive's question is RECEIVE's first screen (the keeper, 2026-11-27): back, at the top left, is all it has, and it goes home.
        * Not the till's, whose back would only ask it again (`homeState`): its X stays. */
       curCloseShown: !(sc === 'currency' && receiving && !cc && !s.till),
-      curCloseRoom: sc === 'currency' && receiving && !cc && !s.till,
+      /* A pencil in that corner, to CURRENCIES and back to the receive (10-pin.js, `holdEditFromReceive`). */
+      curEditShown: sc === 'currency' && receiving && !cc && !s.till && this.twoUnitsOn(),
+      curEdit: () => this.holdEditFromReceive(),
+      curCloseRoom: sc === 'currency' && receiving && !cc && !s.till && !this.twoUnitsOn(),
       isHoldChoice: sc === 'holdChoice',
       // the mint the choice is made at, by its address
       // (the first run's asking names no step and no mint, and the tiles take the room: the keeper, 2026-11-22)

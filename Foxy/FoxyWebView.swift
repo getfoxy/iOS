@@ -46,6 +46,10 @@ final class WebHostController: UIViewController {
      * band of some other colour at an edge. */
     private static let splashGreen = UIColor(red: 0, green: 0, blue: 0, alpha: 1)
 
+    /// Seconds before the splash comes off a page that has said nothing: eight on every launch, twenty on a first install.
+    static let splashBackstop: TimeInterval = 8
+    static let splashBackstopFirstRun: TimeInterval = 20
+
     /// What the app itself paints, straight from its stylesheet. The green is
     /// only right until the page has painted; after that it is the colour that
     /// shows in any gap iOS opens — moving the web view for the keyboard, most
@@ -418,8 +422,12 @@ final class WebHostController: UIViewController {
             self?.removeCover()
         }
 
-        // A page that never finishes must not leave the splash up forever.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+        /* A page that never finishes must not leave the splash up forever. A first install gets longer (twenty seconds, not
+         * eight): it starts Tor, reads the 26 MB manifest hash, compiles its content rules and makes its store for the first
+         * time, and the splash lifted on the page still unpacking (the keeper's handoff, item 5). The page says when it is
+         * covered long before either, so this is only the backstop. */
+        let splashWait: TimeInterval = CardTapDelivery.shared.firstRun ? Self.splashBackstopFirstRun : Self.splashBackstop
+        DispatchQueue.main.asyncAfter(deadline: .now() + splashWait) { [weak self] in
             guard self?.storeCheckingNow != true else { return }
             self?.hideSplash()
         }
@@ -2242,7 +2250,8 @@ extension WebHostController: WKNavigationDelegate {
          * was the bare home screen for a moment before the launch screen
          * appeared. The page says when it has the screen
          * covered (FoxyBridge.pageCovered); the only backstop is the eight
-         * seconds armed in load(), for a page that never says anything. */
+         * seconds (twenty on a first install) armed in load(), for a page that
+         * never says anything. */
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -2272,6 +2281,8 @@ struct ContentView: View {
          * the app delegate's application(_:continue:restorationHandler:) and nothing is added there. */
         WebHost()
             .ignoresSafeArea()
+            // black behind the page, so a frame before it paints is never the system's white in Light Mode
+            .background(Color.black.ignoresSafeArea())
             .onOpenURL { url in
                 #if DEBUG
                 /* foxy://receive?amt=50&unit=sat — a testing affordance, and the whole of it is here in Debug: Release

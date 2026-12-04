@@ -1530,6 +1530,39 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.setState({ screen: 'home', stack: [] }); await settle();
   }
 
+  {
+    // RECEIVE's pencil (the handoff's item 1): CURRENCY and, where one balance was chosen, SET AMOUNT open CURRENCIES and return into the receive
+    const W = twoWallet({ choice: { hold: 'both' }, usd: 0 });
+    await fresh(W);
+    V().goReceive(); await settle();
+    eq(A.state.screen, 'currency', 'receive, both held: CURRENCY');
+    ok(V().curEditShown === true && V().curCloseShown === false && V().curCloseRoom === false, 'CURRENCY has a pencil in the corner, not an empty room');
+    ok(!!w.document.querySelector('[data-template="currency"] [aria-label="CURRENCIES"]'), 'the pencil is drawn');
+    V().curEdit(); await settle();
+    eq([A.state.screen, A.state.holdReturn, V().holdDoneLabel], ['holdChoice', 'receive', 'DONE'], 'the pencil opens CURRENCIES, noting it came from a receive');
+    V().holdBack(); await settle();
+    ok(A.state.screen === 'currency' && !A._holdLater && W.rec.sets.length === 0 && !A.state.holdReturn, 'back: the receive\u2019s CURRENCY again, nothing written, not "asked later"', A.state.screen);
+    V().curEdit(); await settle();
+    V().holdRows[1].tap(); await settle();
+    V().holdDone(); await settle(); await settle();
+    ok(A.state.screen === 'amount' && A.state.flow === 'receive' && A.walletNow('receive') === 'sat' && !A.state.holdReturn,
+      'Bitcoin, saved: the receive goes on at SET AMOUNT in bitcoin, not home', A.state.screen + ' ' + A.walletNow('receive'));
+    eq(W.rec.sets.pop(), { hold: 'bitcoin' }, 'and the choice was kept');
+    // one balance chosen: no CURRENCY, so the pencil is on SET AMOUNT
+    ok(V().amtEditShown === true && V().hideSkip === false, 'SET AMOUNT of one balance has the pencil too');
+    V().amtEdit(); await settle();
+    eq([A.state.screen, A.state.holdReturn], ['holdChoice', 'receive'], 'it opens CURRENCIES');
+    V().holdRows[2].tap(); await settle();
+    V().holdDone(); await settle(); await settle();
+    ok(A.state.screen === 'currency' && A.state.flow === 'receive' && V().curEditShown, 'Both, saved: the receive asks CURRENCY again', A.state.screen);
+    // a send, or home, has no pencil
+    A.setState({ screen: 'home', stack: [] }); await settle();
+    V().goReceive(); await settle();
+    A.back(); await settle();
+    ok(V().amtEditShown === false, 'no pencil where there is no receive amount', A.state.screen);
+    A.setState({ screen: 'home', stack: [] }); await settle();
+  }
+
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
   ok(!errs.length, 'no errors on the page', errs.slice(0, 3).join(' | '));
   console.log('');

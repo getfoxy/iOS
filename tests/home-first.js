@@ -522,12 +522,54 @@ const USUAL_LAUNCH = ['[foxy] tor gate: the route is open, through Tor'];
   { const film = (t) => Array.from(t.w.document.querySelectorAll('div'))
       .some(d => /foxy-splash-still\.png/.test(d.getAttribute('style') || ''));
     const first = boot({ intro: 'fresh' });
-    ok(film(first) && !!first.w.localStorage.getItem('foxy.intro.seen'),
-       'the fox plays on the first launch after install, and that is written down');
+    const seen = (t) => !!t.w.localStorage.getItem('foxy.intro.seen');
+    const covers = (t) => t.sent.filter((m) => m && m.action === 'covered').length;
+    /* The keeper's handoff, item 5 (first-install flashes): the stamp is written once a frame has played, not when the layer is
+     * built (a launch killed before a frame is seen shows it again); the standing fox is not visible under the film; the film
+     * has the splash's picture as its poster; and the phone's splash is told it may go only once that picture is ready. */
+    const layer = Array.from(first.w.document.querySelectorAll('div')).filter((d) => /foxy-splash-still\.png/.test(d.getAttribute('style') || ''))[0];
+    const vid = layer && layer.querySelector('video'), last = layer && layer.querySelector('img');
+    ok(film(first) && !seen(first), 'the fox plays on the first launch after install, and nothing is written down before a frame is seen');
+    ok(!!vid && /foxy-splash-still\.png$/.test(vid.getAttribute('poster') || ''), 'the film carries the splash still as its poster', vid && vid.getAttribute('poster'));
+    ok(!!last && last.style.opacity === '0', 'the standing fox is in the layer but not visible', last && last.style.cssText);
+    await sleep(250); // past the old code's 150 ms, so the old early 'covered' would be counted
+    ok(covers(first) === 0, 'and the phone is not told the screen is covered in the first moment', String(covers(first)));
+    await sleep(450);
+    ok(covers(first) === 1, 'it is told once the still is ready (or the short clock ends)', String(covers(first)));
+    ok(!seen(first), 'still nothing written: no frame has played');
+    vid.dispatchEvent(new first.w.Event('loadeddata'));
+    await sleep(200);
+    ok(covers(first) === 1, 'the film being ready later says nothing twice');
+    first.G.introStart();
+    vid.dispatchEvent(new first.w.Event('playing'));
+    ok(seen(first), 'a frame playing: the first launch is written down');
+    ok(last.style.opacity === '0', 'the standing fox still not shown while the film plays');
+    vid.dispatchEvent(new first.w.Event('ended'));
+    ok(last.style.opacity === '1' && vid.style.visibility === 'hidden', 'the film over: the standing fox is the last frame');
+    const killed = boot({ intro: 'fresh' });
+    ok(film(killed) && !seen(killed), 'a launch ended before a frame: nothing is written, so the next one plays it');
     const again = boot({ intro: 'seen' });
     ok(!film(again), 'and not on a launch after it');
     const daily = boot({});
-    ok(!film(daily), 'nor on a phone that carries the old once-a-day mark: it has seen it'); }
+    ok(!film(daily), 'nor on a phone that carries the old once-a-day mark: it has seen it');
+
+    /* The rest of the first install's flashes are in the page's shell and loader, and the native side (read as source: the
+     * pieces that cannot run in this page). */
+    const rd = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+    const boot06 = rd('build/app/06-wallet-boot-and-restore.js');
+    const asked = boot06.slice(boot06.indexOf("const loads = {};"), boot06.indexOf("].forEach((src) => {"));
+    ok(/\[\s*'foxy-tor-gate\.js',\s*'foxy-legal\.js',\s*'qrcode\.js'/.test(asked), 'the opening screen\u2019s file is the first script asked for, its Terms and Privacy texts next', asked.slice(0, 160));
+    const chain = boot06.slice(boot06.indexOf("loads['foxy-tor-gate.js']"), boot06.indexOf("loads['foxy-wallet.js'])"));
+    ok(chain.indexOf("'foxy-tor-gate.js'") >= 0 && chain.indexOf("'foxy-tor-gate.js'") < chain.indexOf("'qrcode.js'") && chain.indexOf("'foxy-legal.js'") < chain.indexOf("'qrcode.js'"),
+       'and they run in that order, ahead of the 4 MB behind them');
+    const head = rd('build/shell/head.html');
+    ok(!/#fff\b|#FFF204/i.test(head.slice(head.indexOf('#__bundler_loading'), head.indexOf('</style>'))) && !/<svg/.test(head.slice(head.indexOf('id="__bundler_thumbnail"'), head.indexOf('id="__bundler_loading">'))),
+       'the shell\u2019s "Unpacking..." pill and its yellow F are black: nothing white or yellow can show through');
+    const yml = rd('project.yml'), swift = rd('Foxy/FoxyWebView.swift');
+    ok(/UILaunchScreen_UIColorName: LaunchBlack/.test(yml) && /"red" : "0x00"/.test(rd('Foxy/Assets.xcassets/LaunchBlack.colorset/Contents.json')),
+       'the launch screen has its own ground, black, so Light Mode shows no white round the picture');
+    ok(/firstRun \? Self\.splashBackstopFirstRun : Self\.splashBackstop/.test(swift) && /splashBackstopFirstRun: TimeInterval = 20/.test(swift) && /splashBackstop: TimeInterval = 8/.test(swift),
+       'the phone\u2019s splash waits twenty seconds on a first install and eight otherwise, and still lifts on a page that says nothing'); }
 
   /* ---- the wallet: a route that is on its way is waited for ------------- */
   const MINT = 'https://m.test';

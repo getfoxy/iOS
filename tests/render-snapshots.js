@@ -1419,7 +1419,8 @@ function cards() {
   add('card: NAME THIS ID?', (a) => a.cidKeepAsk(CID_TEXT, { index: 12, name: '' }), { wallet: { cashuIdName: () => 'x' } });
   // a long name (39 characters; at most 40), cut with an ellipsis
   add('stage: MY ECASH ID, a long name', (a) => a.cidShowCode(CID_TEXT, { index: 9, name: 'The Saturday market stall by the bridge', fresh: false }), { wallet: CID_W });
-  add('card: MY IDS', (a) => a.cidListCard(0), { wallet: CID_W });
+  // MY IDS is a full screen now (SWITCH MINT's tiles in `cidList` mode), no card
+  v.push(['screen: MY IDS', { wallet: CID_W, state: Object.assign({ screen: 'switchMint', stack: ['home'], cidList: true }, LIVE) }]);
   add('card: NAME THIS CONTACT?', (a) => a.cidNameAsk(CID_TEXT, ''));
   add('card: NAME THIS CONTACT?, a contact already', (a) => a.cidNameAsk(CID_TEXT, 'Alice'));
   add('card: your own Ecash ID', (a) => a.cidAddAsk(CID_TEXT), { wallet: { cashuIdCheck: () => Promise.resolve({ own: true, name: '' }) } });

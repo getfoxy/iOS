@@ -62,7 +62,12 @@
       document.head.appendChild(el);
     });
     const loads = {};
-    ['qrcode.js',
+    /* The opening screen's file is the first asked for, so it is the first run: its still cover is in place before the 4.5 MB
+     * of scripts behind it are parsed (the first install's flashes). The Terms and Privacy texts it opens come second, ahead
+     * of anything it would wait for. */
+    ['foxy-tor-gate.js',
+      'foxy-legal.js',
+      'qrcode.js',
       // only present on the ecash build; the LNbits build has no such file and
       // must not fail because of it
       'cashu-ts.js',
@@ -72,21 +77,19 @@
       'foxy-receive-progress.js',
       // and the one for a token from a mint you do not use (FoxyMoving)
       'foxy-move-progress.js',
-      // the Terms and Privacy texts, before the gate: its opening screen opens them (FoxyLegal)
-      'foxy-legal.js',
-      'foxy-tor-gate.js',
       'foxy-wallet.js'].forEach((src) => {
       loads[src] = load(src);
       // answered in turn below; a refusal met before its turn is not an unhandled one meanwhile
       loads[src].catch(() => {});
     });
-    loads['qrcode.js']
+    loads['foxy-tor-gate.js']
+      .catch(() => {})
+      .then(() => loads['foxy-legal.js'].catch(() => {}))
+      .then(() => loads['qrcode.js'])
       .then(() => loads['cashu-ts.js'].catch(() => {}))
       .then(() => loads['foxy-send-progress.js'].catch(() => {}))
       .then(() => loads['foxy-receive-progress.js'].catch(() => {}))
       .then(() => loads['foxy-move-progress.js'].catch(() => {}))
-      .then(() => loads['foxy-legal.js'].catch(() => {}))
-      .then(() => loads['foxy-tor-gate.js'].catch(() => {}))
       .then(() => loads['foxy-wallet.js'])
       /* The seed comes in here, and nowhere earlier.
        *

@@ -595,6 +595,7 @@
     const tillHere = !!s.till && sc === 'amount' && !!(this.tillIdle && this.tillIdle());
     // (a receive's SET AMOUNT reached from its CURRENCY: an X at the top right, `amtCloseShown`)
     const amtX = !tillHere && s.flow === 'receive' && sc === 'amount' && (s.stack || [])[(s.stack || []).length - 1] === 'currency';
+    const amtEdit = !tillHere && !amtX && s.flow === 'receive' && sc === 'amount' && !s.till && !this.cardSendNow() && this.twoUnitsOn();
     return {
       isAmount: sc === 'amount',
       /* The round button at the top left: back, or in the till its close, which the keeper's lock or the cashier's question
@@ -690,7 +691,11 @@
         : tillHere && this.tillWhereLine ? this.tillWhereLine() : '',
       amountNoteShown: !!(s.flow === 'tillCap' && this.tillCapNote) || !!(tillHere && this.tillWhereLine && this.tillWhereLine()),
       // the space that balances the back button, which the till's HISTORY takes
-      hideSkip: !tillHere && !amtX,
+      /* A receive's SET AMOUNT where one balance was chosen for it (no CURRENCY before it, so no pencil there): the same pencil, to
+       * CURRENCIES and back to the receive (10-pin.js, `holdEditFromReceive`). */
+      amtEditShown: amtEdit,
+      amtEdit: () => this.holdEditFromReceive(),
+      hideSkip: !tillHere && !amtX && !amtEdit,
       /* The set-up's max per tap: what the figure typed means in seconds, under it, as it is typed (26j-card-wheel.js, `fcSuAmountLine`). */
       amountLine: this.fcSuAmountLine ? this.fcSuAmountLine() : '',
       amountLineShown: !!(this.fcSuAmountLine && this.fcSuAmountLine()),

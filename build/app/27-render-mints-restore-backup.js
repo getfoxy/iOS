@@ -11,6 +11,9 @@
     const MC = (sc === 'switchMint' && s.myCards && !L && this.myCardsVals) ? this.myCardsVals() : null;
     /* The lists of mints are drawn as tiles (the keeper's design of 2026-11-06, "To which mint?"): the name large, its host, a rule,
      * and under it what is held there. The till's lists of people and codes keep their rows; BANK ACCOUNT's exchanges are tiles too. */
+    /* And MY IDS, a tile for each Ecash ID made on this phone, newest first (26o-cashu-id.js, `cidListVals`): the screen scrolls, and
+     * has no pencil, no foot and no ADD A MINT. Null outside it. */
+    const CI = (sc === 'switchMint' && s.cidList && !L && !MC && this.cidListVals) ? this.cidListVals() : null;
     const tiles = !L;
     /* A card's WITHDRAW TO (`wdPick`) and TRANSFER TO (`fcPick`): the card's own mint first, ticked, then the others, the line under
      * each rule what the crossing there costs where that is asked (26n-card-withdraw-to.js). A tap picks a mint, NEXT goes on. */
@@ -21,6 +24,7 @@
     const cardNextOn = cardList && !!this.fcListNextOn && this.fcListNextOn();
     const tillOn = L ? !!L.next.on : MC ? true : cardList ? cardNextOn : s.tillPick === 'set' && !!this.tillSetNow && this.tillSetNow().length > 0;
     const nowLine = L ? L.line
+      : CI ? CI.line
       : MC ? ''
       : s.bankPick ? 'Trade your Foxy balance for dollars with one of these exchanges.'
       : histPick ? 'Only the history shown changes. Foxy stays at ' + (this.mintNameOf(window.FoxyWallet && window.FoxyWallet.mintUrl) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('its mint')) + '.'
@@ -39,7 +43,7 @@
     /* The pencil at the top right while switching (the keeper's words, 2026-11-07): edit mode puts a bin on each tile and a
      * tick where the pencil was; a tile tapped then switches nothing (26s-mint-remove.js). */
     // plain switching, SWITCH MINT itself: no other job of the list's, and not MY CARDS
-    const switching = !MC && sc === 'switchMint' && tiles && !s.trStep && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick
+    const switching = !MC && !CI && sc === 'switchMint' && tiles && !s.trStep && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick
       && !s.bankPick && !s.mrMint;
     const editable = MC ? MC.canEdit : switching;
     const editing = editable && !!s.mrEdit;
@@ -55,12 +59,12 @@
       mintRowsShown: !tiles,
       // the tiles sit closer to the screen's edges than the rows did, as designed, and a card's list closer to each other
       mintListPad: tiles ? '22px 18px 12px' : '12px 24px 12px',
-      mintListGap: (cardList || MC) ? '12px' : tiles ? '16px' : '12px',
+      mintListGap: (cardList || MC || CI) ? '12px' : tiles ? '16px' : '12px',
       // the foot holds NEXT, or the till's second button; with neither, only the room the screen's edge wants
       mintFootPad: (L ? (!!L.next.shown || !!L.add.shown) : (cardList || MC || s.tillPick === 'set')) ? '12px 24px 30px' : '0 0 22px',
       // adding a mint belongs to switching, not to picking one to move between
       // (and a removal's TO WHICH MINT?, where the money can go to a mint added now, through the gate as ever)
-      mintPickers: !MC && (!s.trStep || (!!s.mrMint && s.trStep === 'to')) && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick && !s.bankPick,
+      mintPickers: !MC && !CI && (!s.trStep || (!!s.mrMint && s.trStep === 'to')) && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick && !s.bankPick,
       /* The same list does three jobs: switching, and the two steps of a
        * transfer between your own mints. */
       /* And a fourth, for a card: which mint it moves to (26f-flashcard.js).
@@ -71,6 +75,7 @@
       // and a card's WITHDRAW TO (26n-card-withdraw-to.js, `wdPick`): where all of it lands, the cheapest first
       // and SEND's BANK ACCOUNT (26q-bank.js, `bankPick`): the exchanges, in the list's look
       mintTitle: L ? L.title
+        : CI ? 'MY IDS'
         : MC ? 'MY CARDS'
         : s.bankPick ? 'BANK ACCOUNT'
         : histPick ? 'WHICH MINT\u2019S HISTORY?'
@@ -87,7 +92,7 @@
        * filtered out, which left the screen showing every mint except the one
        * that matters. */
       // (a tile with no shadow of its own has none: the till's, MY CARDS', BANK ACCOUNT's and a card's lists)
-      mintRows: (L ? L.rows : MC ? MC.rows : (() => {
+      mintRows: (L ? L.rows : CI ? CI.rows : MC ? MC.rows : (() => {
         const all = this.allMints();
         const strip = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
         const row = (m, here) => {

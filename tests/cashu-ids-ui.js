@@ -240,6 +240,11 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
   const pillEls = () => (A._blockedEl ? Array.prototype.slice.call(A._blockedEl.querySelectorAll('div')).filter((d) => /height:\s*60px/.test(d.style.cssText) && /border:\s*2px solid/.test(d.style.cssText)) : []);
   const pillLabels = () => pillEls().map((d) => d.textContent);
   const pillNotes = () => pillEls().map((d) => (d.nextSibling && /margin-top:\s*-4px/.test(d.nextSibling.style.cssText) ? d.nextSibling.textContent : ''));
+  // MY IDS is a full screen now (SWITCH MINT's tiles in `cidList` mode): its tiles' words, and when it was made and what it received
+  const idsUp = () => A.state.screen === 'switchMint' && !!A.state.cidList;
+  const idRows = () => (idsUp() ? V().mintRows : []);
+  const idLabels = () => idRows().map((r) => r.name);
+  const idNotes = () => idRows().map((r) => r.host + ' \u00b7 ' + r.balMain);
 
   // ---- 1 a visit ----
   {
@@ -340,19 +345,45 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       { dir: 'in', settled: true, state: 'success', cid: 'in', cidIx: 4, sats: 500, rate: 80000, memo: 'From an Ecash ID', hash: 'a4', at: 1762300000, mint: MINT },
     ];
     const W = several({ list: LIST, log: LOG });
-    await fresh(W);
-    V().cidHomeGo();
+    await fresh(W, { open0: true });
+    await openMenuSection(A, 'WALLET');
+    V().menuItems.find((m) => m.label === 'MY ECASH IDS').tap();
     await settle();
+    ok(!!stage() && !!A.state.menuReturn, '4: MY ECASH IDS from the menu: the code up, the menu armed to come back');
     tap(histBtn(stage()));
     await settle();
-    ok(!!stage() && /^MY IDS/.test(cardTitle()) && pillLabels().join('|') === 'Ecash ID 9|Stall|Ecash ID 7|Market' && /MORE/.test(card()),
-      '4: HISTORY: MY IDS over the code, newest first, four to a card, MORE', pillLabels().join('|'));
-    ok(pillNotes()[0] === '9 Nov 2026, 08:05 · Nothing received yet' && pillNotes()[2] === '7 Nov 2026, 09:00 · 2 payments · $ 2.70',
-      '4: each with when it was made and what it received, written as HISTORY writes it (2,000 sats at $60,000 and $1.50)', pillNotes().join(' / '));
-    press(A._blockedEl, 'MORE');
+    await new Promise((r) => setTimeout(r, 30));
     await settle();
-    ok(pillLabels().join('|') === 'Tip jar|Ecash ID 0' && pillNotes()[0] === 'Date not known · 1 payment · $ 0.40' && pillNotes()[1] === 'Your first ID · Nothing received yet' && !/MORE/.test(card()),
-      '4: MORE shows the rest: one a restore learned of, and the first ID from before', pillNotes().join(' / '));
+    ok(idsUp() && !stage() && !A._blockedEl && /MY IDS/.test(text()) && /Every Ecash ID shown on this phone, newest first/.test(text()),
+      '4: HISTORY: MY IDS is a full screen, not a card, and the code is put away', A.state.screen);
+    ok(A.state.open0 === false && A.state.screen === 'switchMint', '4: and the menu does not open over it (the menuReturnSoon trap)', String(A.state.open0));
+    ok(idLabels().join('|') === 'Ecash ID 9|Stall|Ecash ID 7|Market|Tip jar|Ecash ID 0' && !/MORE/.test(text()),
+      '4: every ID, newest first, in one list: no four to a card, no MORE', idLabels().join('|'));
+    ok(idNotes()[0] === '9 Nov 2026, 08:05 \u00b7 Nothing received yet' && idNotes()[2] === '7 Nov 2026, 09:00 \u00b7 2 payments \u00b7 $ 2.70'
+      && idNotes()[4] === 'Date not known \u00b7 1 payment \u00b7 $ 0.40' && idNotes()[5] === 'Your first ID \u00b7 Nothing received yet',
+      '4: each with when it was made and what it received, written as HISTORY writes it (2,000 sats at $60,000 and $1.50)', idNotes().join(' / '));
+    const sc = Array.prototype.slice.call(screen().querySelectorAll('div')).find((d) => /overflow-y:\s*auto/.test(d.style.cssText));
+    ok(!!sc && /flex:\s*1/.test(sc.style.cssText) && /min-height:\s*0/.test(sc.style.cssText), '4: the list scrolls inside the screen');
+    ok(!screen().querySelector('[aria-label="Add a mint"]') && !screen().querySelector('[aria-label="Edit the mint list"]'), '4: with no ADD A MINT and no pencil of the mint list');
+    // an ID tapped: its HISTORY; back is the list again, with no lock asked a second time
+    const realAsk0 = A.lockAsk; let asked0 = 0; A.lockAsk = () => { asked0++; };
+    idRows()[2].tap();
+    await settle();
+    await new Promise((r) => setTimeout(r, 30));
+    ok(A.state.screen === 'history' && A.state.histCid === 7 && A.state.open0 === false, '4: an ID tapped: its HISTORY');
+    A.back();
+    await settle();
+    await new Promise((r) => setTimeout(r, 30));
+    ok(idsUp() && A.state.histCid == null && A.state.open0 === false && asked0 === 0 && idLabels().length === 6,
+      '4: back off its HISTORY is MY IDS again, with no lock asked and no menu opened', A.state.screen + ' ' + asked0);
+    A.lockAsk = realAsk0;
+    A.back();
+    await settle();
+    ok(A.state.screen === 'home', '4: back from MY IDS is home', A.state.screen);
+    // another way into the mint list does not inherit the mode
+    A.goSwitchMint();
+    await settle();
+    ok(A.state.screen === 'switchMint' && !A.state.cidList && V().mintTitle === 'SWITCH MINT', '4: SWITCH MINT opened later is not MY IDS', V().mintTitle);
   }
 
   // ---- 5 storage would not take the counter ----
@@ -408,10 +439,12 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     const W = several({ list: LIST, log: LOG });
     W.cashuIdWaiting = () => [{ key: 'w1', name: 'Bob', mint: 'https://third.example.com', host: 'third.example.com', unit: 'sat', amount: 800, at: Date.now() - 1000 }];
     await fresh(W);
-    A.cidListCard(0);
+    // (announced already: PAYMENT RECEIVED is not what this looks at, and no card is up now to hold it back)
+    ['a7', 'b7', 'q7', 'a4', 'a0', 'o1', 'ln1'].forEach((h) => A.txIsNew(h));
+    A.cidListOpen();
     await settle();
-    const said = pillNotes()[0];
-    press(A._blockedEl, 'Ecash ID 7');
+    const said = idNotes()[0].replace(/^.*? \u00b7 /, '');
+    idRows().find((r) => r.name === 'Ecash ID 7').tap();
     await settle();
     let v = V();
     const items = () => (V().historyGroups || []).reduce((a, g) => a.concat(g.items), []);
@@ -448,10 +481,11 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     v = V();
     ok(rawHashes() === 'a7,b7,c7' && items().length === 3 && v.histAuditTitle === '3 PAYMENTS RECEIVED' && /^\$ 3\.30 in all/.test(v.histAuditBody),
       '7: two IDs paid in one open: each counted on its own', v.histAuditBody);
-    A.cidListCard(0);
+    A.cidListOpen();
     await settle();
-    ok(/3 payments · \$ 3\.30$/.test(pillNotes()[0]) && /2 payments · \$ 1\.20$/.test(pillNotes()[1]), '7: and MY IDS says the same', pillNotes().join(' / '));
-    shutCard();
+    ok(/3 payments · \$ 3\.30$/.test(idNotes()[0]) && /2 payments · \$ 1\.20$/.test(idNotes()[1]), '7: and MY IDS says the same', idNotes().join(' / '));
+    A.back();
+    await settle();
     v.histAuditGo();
     await settle();
     v = V();
@@ -495,12 +529,12 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await settle();
     tap(histBtn(stage()));
     await settle();
-    ok(asked.join('|') === 'To see your Ecash IDs.' && !/MY IDS/.test(cardTitle()) && !/Tip jar/.test(card()),
-      '8: with a PIN set, HISTORY asks it first and shows no name before', asked.join('|') + ' / ' + cardTitle());
+    ok(asked.join('|') === 'To see your Ecash IDs.' && !idsUp() && !/Tip jar/.test(card()) && !!stage(),
+      '8: with a PIN set, HISTORY asks it first and shows no name before', asked.join('|') + ' / ' + A.state.screen);
     passOn();
     await settle();
-    ok(/^MY IDS/.test(cardTitle()) && pillLabels().join('|') === 'Tip jar|Ecash ID 0', '8: passed, MY IDS', pillLabels().join('|'));
-    shutCard();
+    ok(idsUp() && idLabels().join('|') === 'Tip jar|Ecash ID 0', '8: passed, MY IDS', idLabels().join('|'));
+    A.setState({ screen: 'home', stack: [], cidList: false });
     // FACE ID LOCK with no PIN: asked the same way
     asked.length = 0;
     const F = several({ list: LIST, log: [] });
@@ -510,7 +544,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await settle();
     tap(histBtn(stage()));
     await settle();
-    ok(asked.join('|') === 'To see your Ecash IDs.' && !/MY IDS/.test(cardTitle()), '8: with FACE ID LOCK, asked first too', asked.join('|'));
+    ok(asked.join('|') === 'To see your Ecash IDs.' && !idsUp(), '8: with FACE ID LOCK, asked first too', asked.join('|'));
     // no lock at all: MY IDS at once, nothing asked
     asked.length = 0;
     const N = several({ list: LIST, log: [] });
@@ -519,8 +553,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await settle();
     tap(histBtn(stage()));
     await settle();
-    ok(asked.length === 0 && /^MY IDS/.test(cardTitle()), '8: with no lock, MY IDS at once', asked.join('|') + ' / ' + cardTitle());
-    shutCard();
+    ok(asked.length === 0 && idsUp(), '8: with no lock, MY IDS at once', asked.join('|') + ' / ' + A.state.screen);
+    A.setState({ screen: 'home', stack: [], cidList: false });
     A.lockAsk = realAsk;
   }
 

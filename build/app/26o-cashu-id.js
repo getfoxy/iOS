@@ -8,7 +8,7 @@
    *                                fresh one from the same words (`cashuIdNext`): X, the title and HISTORY (MY IDS) at the
    *                                top, the keeper's words, the code, its name with a pencil that renames it, and SHARE.
    *   MY IDS ..................... every ID made on this phone, newest first, four to a card with MORE: its name, when it
-   *                                was made and what it received (`cidListCard`). Tapped, HISTORY with only that ID's
+   *                                was made and what it received (`cidListOpen`). Tapped, HISTORY with only that ID's
    *                                receives (`cidIdHistory`), its name at the top, ALL PAYMENTS back to the whole list, and
    *                                a row that shows its code again to share or rename (`cidShowKept`).
    *   a pasted or scanned ID ..... NAME THIS CONTACT?, a card with a field (`blockedCard` `field`); your own is said to be
@@ -244,37 +244,56 @@
    * more. Given up, the person stays on MY ECASH ID. */
   cidListGate() {
     const W = window.FoxyWallet;
-    const go = () => this.cidListCard(0);
+    const go = () => this.cidListOpen();
     const pinSet = !!(W && W.pinIsSet && W.pinIsSet());
     const face = !!(W && W.faceLock && W.faceLock() && W.biometric);
     if (!W || !W.screenLocked || !W.screenLocked() || (!pinSet && !face) || !this.lockAsk) { go(); return; }
     return this.lockAsk(go, 'To see your Ecash IDs.', () => {});
   }
 
-  /* MY IDS: every ID made on this phone, newest first, four to a card with MORE for the rest (each has a line under it):
-   * its name, or "Ecash ID 7"; when it was made; what it received, from the same rows its own HISTORY shows
-   * (`cashuIdReceived`). Tapped, that HISTORY (`cidIdHistory`). */
-  cidListCard(page) {
+  /* MY IDS: every ID made on this phone, newest first, as a full screen that scrolls (SWITCH MINT's screen of tiles in its
+   * own mode, `cidList`, as MY CARDS is: 27-render-mints-restore-backup.js, `cidListVals`). It was four to a popup card with
+   * MORE for the rest. A tile: its name, or "Ecash ID 7"; when it was made; what it received, from the same rows its own
+   * HISTORY shows (`cashuIdReceived`). Tapped, that HISTORY (`cidIdHistory`), and back from there is this list again, with
+   * no lock asked a second time.
+   *
+   * The screen is set first and MY ECASH ID's stage taken down after: taken down while home was still the screen, the
+   * menu it was opened from (`menuReturnSoon`) would open over MY IDS. */
+  cidListOpen() {
+    const W = window.FoxyWallet;
+    let list = [];
+    try { list = (W && W.cashuIdList) ? W.cashuIdList() : []; } catch (e) { list = []; }
+    if (!list.length) { this.toast('No Ecash ID is shown on this phone yet.'); return; }
+    this.goSwitchMint({ cidList: true, open0: false });
+    if (this.hideStage) this.hideStage('cashuId');
+  }
+
+  // MY IDS' values for the mint list's screen (`renderMints`): { rows, line }
+  cidListVals() {
     const W = window.FoxyWallet;
     let list = [], got = {};
     try { list = (W && W.cashuIdList) ? W.cashuIdList() : []; } catch (e) { list = []; }
     try { got = (W && W.cashuIdReceived) ? W.cashuIdReceived() || {} : {}; } catch (e) { got = {}; }
-    if (!list.length) { this.toast('No Ecash ID is shown on this phone yet.'); return; }
-    const per = 4;
-    const at = Math.max(0, Math.min(Number(page) || 0, Math.ceil(list.length / per) - 1));
-    const shown = list.slice(at * per, at * per + per);
-    const more = list.length > (at + 1) * per;
-    this.blockedCard('cidList', {
-      tone: 'ask', title: 'MY IDS',
-      reason: 'Every Ecash ID shown on this phone, newest first. Tap one for the payments it received.',
-      pills: shown.map((x) => ({
-        label: x.name,
-        note: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.cidMadeText(x)) + ' \u00b7 ' + ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.cidGotText(got[x.index] || [])),
-        tap: () => this.cidIdHistory(x.index),
-      })),
-      pillsFirst: true,
-      also: more ? { label: 'MORE', tap: () => this.cidListCard(at + 1) } : null,
-    });
+    const tx = (t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t);
+    return {
+      line: 'Every Ecash ID shown on this phone, newest first. Tap one for the payments it received.',
+      rows: list.map((x) => {
+        const name = String(x.name);
+        return {
+          name: name, host: tx(this.cidMadeText(x)), big: name.toUpperCase(),
+          lineBal: true, lineWait: false, lineFee: false,
+          balSym: false, balMain: tx(this.cidGotText(got[x.index] || [])), balAbout: '', balAboutShown: false,
+          wait: '', fee: '', feeNote: '', feeNoteShown: false,
+          linePad: '12px', nameSize: '32px', hostSize: '16px', pad: '20px 22px', radius: '26px', gap: '14px',
+          edge: '1px', dim: '1', down: false, downText: '', warn: false, warnText: '', warnInk: '',
+          initial: name.slice(0, 1).toUpperCase(), tint: 'var(--chip)', logo: 'none',
+          here: false, notHere: true, picShown: false, picDesign: '', picBg: 'transparent',
+          trash: false, trashTap: () => {}, text: '', ink: 'var(--ink)', busy: false,
+          bg: 'var(--surface)', border: 'rgba(var(--ink-rgb),.12)',
+          tap: () => this.cidIdHistory(x.index),
+        };
+      }),
+    };
   }
 
   /* One ID's HISTORY: only the receives that came to it, from every mint (`histCid`, read by `renderHistory` and filled by

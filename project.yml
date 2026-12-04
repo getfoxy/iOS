@@ -125,6 +125,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: ${FOXY_ENTITLEMENTS}
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_UIImageName: FoxySplash
+        # the launch screen's own ground: black, not the system's white in Light Mode, which showed round the picture
+        INFOPLIST_KEY_UILaunchScreen_UIColorName: LaunchBlack
         INFOPLIST_KEY_UILaunchScreen_UIImageRespectsSafeAreaInsets: NO
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
