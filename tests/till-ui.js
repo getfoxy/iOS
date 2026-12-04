@@ -3003,6 +3003,49 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.fcAskPin = was.pin; A.fcTap = was.tap; A.fcW = was.w; A.toast = was.toast;
   }
 
+  // ---- 30. a card 3.3 paid by its price whose BEGIN wants the PIN: asked with the card held, no second tap (08a `cardPriceStart`) ----------
+  {
+    const W = stubWallet({ pin: '1234' });
+    await keeperTill(W); await noTips();
+    A.setState({ screen: 'confirm', stack: ['amount'], invoice: 'lnbcsat-x', recvRail: 'LIGHTNING' }); await settle();
+    shutCard();
+    const wasFcW = A.fcW, wasTap = A.fcTap;
+    const seen = { taps: 0, asked: [], pins: [], kept: false };
+    const Wp = Object.assign({}, W, {
+      cardOnline: () => true, cardOwed: () => [], pendingMelts: () => [],
+      cardPay: (link, o) => {
+        seen.asked.push(typeof o.askPin);
+        if (typeof o.askPin !== 'function') return Promise.reject(Object.assign(new Error('Card needs PIN entered.'), { card: 'pin-needed' }));
+        // (the wallet's `cardPriceStart`: BEGIN's flags bit 0 clear, the PIN asked with the card held)
+        return o.askPin({ need: 1000, unit: 'sat' }).then((pin) => { seen.pins.push(pin); return { amount: 500, sats: 500, unit: 'sat', hash: 'held-pin-1' }; },
+          (e) => { seen.backed = e && e.card; throw e; });
+      },
+    });
+    A.fcW = () => Wp;
+    A.fcTap = (o, fn) => { seen.taps += 1; return fn({ one: {} }, () => {}, () => {}); };
+    A.fcPayRun(500, '', false, false, null, null, undefined, undefined);
+    await settle();
+    ok(seen.asked[0] === 'function' && pinUp() && /To pay/.test(A._pinEl.textContent) && /NEXT/.test(A._pinEl.textContent),
+      '30a a payment with no PIN typed offers the wallet a PIN pad for the held card: the pad up, NEXT (the card is still held)',
+      JSON.stringify({ asked: seen.asked, up: pinUp() }));
+    await typePinAs('1234', 'NEXT');
+    await settle();
+    ok(seen.pins.join() === '1234' && seen.taps === 1, '30b the PIN typed goes to that same tap: one tap, no second sheet', JSON.stringify(seen));
+    shutCard(); if (A.paidDismiss) A.paidDismiss(false); await settle();
+    // backed out of: the tap ends as a card not tapped, and no second PIN pad comes up for it
+    seen.taps = 0; seen.pins = [];
+    A.fcPayRun(500, '', false, false, null, null, undefined, undefined);
+    await settle();
+    const back = A._pinEl && Array.prototype.slice.call(A._pinEl.querySelectorAll('[aria-label]')).filter((x) => /back/i.test(x.getAttribute('aria-label') || ''))[0];
+    if (back) back.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await settle();
+    ok(!!back && seen.backed === 'cancelled' && !pinUp() && seen.pins.length === 0, '30c backed out of: the tap ends as a card not tapped, no pad left up', JSON.stringify({ back: !!back, backed: seen.backed, up: pinUp() }));
+    A.fcW = wasFcW; A.fcTap = wasTap; A.hideStage();
+    shutCard();
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle();
+  }
+
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
   ok(!errs.length, 'no errors on the page', errs.slice(0, 3).join(' | '));
   console.log('');

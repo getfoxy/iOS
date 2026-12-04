@@ -2118,6 +2118,37 @@
   }
 
   fcPayAsk(sats, offline, resuming, share, send, usd, terms, cardUnit) {
+    const figure = this.fcPayFigure(sats, send, usd, terms, cardUnit);
+    this.fcAskPin({
+      title: 'CARD PIN',
+      subtitle: 'To pay ' + figure + '. The card’s owner types its PIN here.' + this.fcPayNoteWords(offline),
+      cta: 'TAP AGAIN',
+      // a card at another mint: backing out of the pad ends the visit to its mint (`fcXmHome`)
+      /* and the currency its holder chose for this payment is this payment's alone (`fcPayChoose`): backed out of, the next payment asks
+       * again */
+      onBack: () => { this._fcFrom = null; if (terms && terms.xm) this.fcXmHome(); if (this._fcTillAway) { this._fcTillAway = null; this.fcXmHome(); } },
+    }, (pin) => this.fcPayRun(sats, pin, offline, resuming, share, send, usd, terms));
+  }
+
+  /* Card 3.3 paid by its price, with no PIN typed: where its BEGIN says the PIN is wanted (flags bit 0 clear), the wallet asks for it
+   * here with the card still held (08a-flashcard.js `cardPriceStart`, `note.askPin`), and sends it to pay alone (VERIFY_PIN P2 = 01)
+   * with no second BEGIN. The same pad as the second tap's (`fcPayAsk`), with NEXT, since the card is still held; backed out of, the tap
+   * ends as a card not tapped and nothing is signed. */
+  fcHeldPinAsk(sats, send, usd, terms) {
+    return (info) => new Promise((resolve, reject) => {
+      const unit = info && info.unit === 'usd' ? 'usd' : undefined;
+      this.fcAskPin({
+        title: 'CARD PIN',
+        subtitle: 'To pay ' + this.fcPayFigure(sats, send, usd, terms, unit) + '. The card’s owner types its PIN here.',
+        cta: 'NEXT',
+        keepStage: true,
+        onBack: () => reject(Object.assign(new Error('The card was not tapped.'), { card: 'cancelled', quiet: true })),
+      }, (pin) => resolve(pin));
+    });
+  }
+
+  // what a card payment's PIN pad says it pays (`fcPayAsk`, `fcHeldPinAsk`)
+  fcPayFigure(sats, send, usd, terms, cardUnit) {
     let figure;
     // a card at another mint: the total it pays from there, its fee in it (`fcXmPay`)
     if (terms && terms.xm) {
@@ -2134,15 +2165,7 @@
     } else {
       figure = this.fcBoth(sats);
     }
-    this.fcAskPin({
-      title: 'CARD PIN',
-      subtitle: 'To pay ' + figure + '. The card’s owner types its PIN here.' + this.fcPayNoteWords(offline),
-      cta: 'TAP AGAIN',
-      // a card at another mint: backing out of the pad ends the visit to its mint (`fcXmHome`)
-      /* and the currency its holder chose for this payment is this payment's alone (`fcPayChoose`): backed out of, the next payment asks
-       * again */
-      onBack: () => { this._fcFrom = null; if (terms && terms.xm) this.fcXmHome(); if (this._fcTillAway) { this._fcTillAway = null; this.fcXmHome(); } },
-    }, (pin) => this.fcPayRun(sats, pin, offline, resuming, share, send, usd, terms));
+    return figure;
   }
 
   /* A card payment is two taps, and is said as two every time, so a person
@@ -2272,6 +2295,8 @@
                  return (dropKey ? W.cardDropPay : pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
                                                       holdMs > 0 ? { holdThrough: holdMs } : {},
                                                       pinCard ? { only: pinCard } : {},
+                                                      // (no PIN typed: a card 3.3 whose BEGIN wants it is asked here with the card held, `fcHeldPinAsk`)
+                                                      pin ? {} : { askPin: this.fcHeldPinAsk(sats, send, usd, terms) },
                                                       picked ? { kept: true } : {},
                                                       from ? { from: from.unit, fromKey: from.key } : {},
                                                       send ? { holdFor: true, only: send.key }
