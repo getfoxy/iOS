@@ -12,7 +12,7 @@
  *   2  no PIN, offline: BEGIN with bit 3, the least change; the change owed, which lights PICKUP MONEY (`cardChangeWaits`)
  *   3  with the PIN: VERIFY_PIN P2 = 01 before BEGIN by price, and still no reads
  *   3b the stand-in: LOAD_PROOF under a PIN given to pay alone only once a payment is signed in the tap (the card soon to come)
- *   4  flags bit 0 clear with no PIN: asked with the card held (`askPin`), VERIFY_PIN P2 = 01, no second BEGIN; without `askPin`, pin-needed
+ *   4  flags bit 0 clear with no PIN: pin-needed with nothing signed and no PIN asked in the tap (review 2 M2); the next tap with the PIN pays
  *   5  6A89 said as the payer not having enough; two no-PIN payments given up a day, then 6982, said as the PIN wanted
  *   6  SPEND_ALL_AGAIN P1 = 0 without the PIN only with the till's 16 bytes
  *   6b and the claim of a no-PIN payment whose answer was lost asks P1 = 0 with that payment's stored 16 bytes (`cardClaimsAsked`)
@@ -114,7 +114,9 @@ async function aCard(H, version, noPin) {
     ok(v === '9000' && lp === '6982', '3b the stand-in: LOAD_PROOF under the PIN to pay alone, no payment signed in the tap: 6982', JSON.stringify({ v, lp }));
   }
 
-  // 4. flags bit 0 clear, no PIN: asked with the card held, no BEGIN again
+  /* 4. flags bit 0 clear, no PIN (review 2 of qr/phone M2: never a PIN pad while the card is held, which the phone's NFC sheet may cover):
+   * pin-needed with nothing signed and no PIN sent in that tap, even where the caller offers a way to ask one (`askPin`, no longer read);
+   * the PIN typed with the card let go pays at one more tap */
   {
     const card = await aCard(H, '3.3');
     const send0 = card.send.bind(card);
@@ -123,21 +125,14 @@ async function aCard(H, version, noPin) {
     online(R);
     card.tap(); card.sent.length = 0;
     let asked = 0;
+    const bal = card.balance();
     const r = await pay(R, card, { sats: 1000, askPin: () => { asked += 1; return Promise.resolve('1234'); } });
-    const begins = card.sent.filter((a) => ins(a) === '22');
-    const verify = card.sent.filter((a) => ins(a) === '40');
-    ok(!r.refused && asked === 1 && begins.length === 1 && verify.length === 1 && p2(verify[0]) === '01' && card.sent.indexOf(verify[0]) > card.sent.indexOf(begins[0])
-      && card.state.priceTries.n === 0,
-      '4  flags bit 0 clear: the PIN asked with the card held, VERIFY_PIN P2 = 01 after BEGIN, no BEGIN again, the try taken back',
-      JSON.stringify({ r: r.refused, asked, begins: begins.length, verify, tries: card.state.priceTries }));
+    ok(r.refused === 'pin-needed' && asked === 0 && !card.sent.some((a) => ins(a) === '40' || ins(a) === '24') && card.balance() === bal,
+      '4  flags bit 0 clear: pin-needed, no PIN asked or sent with the card held, nothing signed', JSON.stringify({ r: r.refused, asked, ins: card.sent.map(ins) }));
     card.send = send0;
-    const card2 = await aCard(H, '3.3');
-    const send2 = card2.send.bind(card2);
-    card2.send = (a) => send2(a).then((x) => (ins(a) === '22' && /9000$/.test(x) ? x.slice(0, 138) + '00' + x.slice(140) : x));
-    card2.tap(); card2.sent.length = 0;
-    const r2 = await pay(R, card2, { sats: 1000 });
-    ok(r2.refused === 'pin-needed' && !card2.sent.some((a) => ins(a) === '24'), '4b and with no way to ask it in the tap: pin-needed, nothing signed', JSON.stringify({ r: r2.refused }));
-    card2.send = send2;
+    card.tap(); card.sent.length = 0;
+    const r2 = await pay(R, card, { sats: 1000, pin: '1234', only: card.key });
+    ok(!r2.refused && card.balance() < bal, '4b the PIN typed with the card let go: one more tap pays', JSON.stringify({ r: r2.refused, paid: bal - card.balance() }));
   }
 
   // 5. 6A89, and the no-PIN tries

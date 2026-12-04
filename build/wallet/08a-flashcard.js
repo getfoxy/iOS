@@ -11823,8 +11823,9 @@
    *   6A89  the card's pieces of the unit do not cover the price: `not-enough`, said as the payer not having enough;
    *   6982  two no-PIN payments by a price given up today: `pin-needed`;
    *   6A92, 6AA0  too many pieces, or change no payment's outputs hold: as `cardRefused` says them for BEGIN.
-   * Flags bit 0 clear and no PIN given in this tap: the PIN is asked while the card is held where the caller can (`note.askPin`, a
-   * function that resolves the PIN typed), and sent to pay alone, the payment kept; else `pin-needed`, as a SIGN's 6A94 is. */
+   * Flags bit 0 clear and no PIN given in this tap: `pin-needed` with nothing signed, as a SIGN's 6A94 is, and the PIN is asked with
+   * the card let go, for one more tap (review 2 of qr/phone M2: the phone's NFC sheet may cover a PIN pad while a card is held, so the
+   * PIN is never asked mid-tap; where the card's public allowance says the price needs it, it is asked before the tap, `pricePick`). */
   var CARD_BEGIN_PRICE = 4, CARD_BEGIN_OFFLINE = 8;
   var CARD_PRICE_SHORT = 'The payer does not have enough to cover this payment.';
   function cardPriceStart(t, card, w, note, progress) {
@@ -11836,14 +11837,12 @@
     window.crypto.getRandomValues(bytes);
     var till16 = hexOf(bytes);
     var p1 = CARD_BEGIN_KEYED | CARD_BEGIN_PRICE | (offline ? CARD_BEGIN_OFFLINE : 0) | (unit !== ru ? CARD_BEGIN_UNITS : 0);
-    var askPin = (note && typeof note.askPin === 'function' && !t.pinShown && !t.pinPaid && card.info && card.info.pinSet) ? note.askPin : null;
-    var key0 = null, pre = null, flags = 0, handles = [], group = [], date = 0;
+    var pre = null, flags = 0, handles = [], group = [], date = 0;
     /* (what is read before BEGIN, since anything but the payment's own reads gives it up: the table of keysets, where the card is to make
-     * change and it was not read, `cardChangeKeyset`; and the PIN key, where the PIN may be asked with the card held, sealed cards) */
+     * change and it was not read, `cardChangeKeyset`) */
     var first = (note && note.own && !Array.isArray(card.keysets)) ? t.want(cardCommand(CARD_INS.card, 2, '', 0), 'to give its table of keysets').then(function (d) {
       card.keysets = cardTableOf(d).list;
     }, function (e) { if (e && e.card === 'gone') throw e; }) : Promise.resolve();
-    if (askPin && card.info && card.info.sealed) first = first.then(function () { return cardSealKey(t, card).then(function (k) { key0 = k; }); });
     return first.then(function () {
       return t.ask(cardCommand(CARD_INS.begin, p1, (unit === 'usd' ? '01' : '00') + cardU32Hex(wantN) + till16, 0));
     }).then(function (r) {
@@ -11906,11 +11905,7 @@
       if (note && typeof note.priced === 'function') note.priced(group);
       // flags bit 0 clear: the PIN is wanted, and was not given in this tap
       if ((flags & 1) || t.pinShown || t.pinPaid) return null;
-      if (!askPin) throw cardError('pin-needed', 'Card needs PIN entered.', { sw: '', flags: flags, need: sumProofs(group), sheetText: CARD_PIN_SHEET, cardUnit: unit });
-      return Promise.resolve(askPin({ need: sumProofs(group), unit: unit })).then(function (pin) {
-        var pinHex = cardPinHex(pin);
-        return cardVerify(t, card, pinHex, 1, key0);
-      });
+      throw cardError('pin-needed', 'Card needs PIN entered.', { sw: '', flags: flags, need: sumProofs(group), sheetText: CARD_PIN_SHEET, cardUnit: unit });
     }).then(function () {
       return { group: group, pre: pre };
     });
@@ -15211,8 +15206,8 @@
         if (swapCopy) Object.defineProperty(kept, 'swapCopy', { value: swapCopy, enumerable: false });
         return kept;
       }, { want: want, all: !!o.all, memo: memo, own: ownChange, exact: !!o.holdFor, proved: offline, offline: offline, lift: !!o.lift,
-           // (card 3.3 by its price: the unit, the PIN asked with the card held where the screen can, and what the card picked, `cardPriceStart`)
-           unit: cu, askPin: typeof o.askPin === 'function' ? o.askPin : null, priced: priced },
+           // (card 3.3 by its price: the unit, and what the card picked, `cardPriceStart`)
+           unit: cu, priced: priced },
       /* (a cheaper set is had only by a card before 1.12, `cardRefillPick`, and a card keeps the mint's proofs from 1.20: there is
        * nothing to hold its pieces to) */
       (cheaper && !o.all) ? { group: cheaper, fill: function () { return cardFill(t, card, cheaper, w); } } : null, burnGroups);
