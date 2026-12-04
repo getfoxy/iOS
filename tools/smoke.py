@@ -622,6 +622,9 @@ socks_uses = [l.strip() for l in code_all.splitlines()
 # replaces it, when its own request fails, when it is stale, and when Foxy is
 # put away; and only one is kept.
 warm_fn = re.search(r'private static func startWarm\((.*?)\n    \}', route_src, re.S)
+slots_src = open(os.path.join('Foxy', 'Network', 'WarmSlots.swift')).read()
+slots_put = re.search(r'func put\(slot: String,(.*?)\n    \}', slots_src, re.S)
+slots_take = re.search(r'func take\(circuit: String,(.*?)\n    \}', slots_src, re.S)
 take_fn = re.search(r'private static func takeWarm\((.*?)\n    \}', route_src, re.S)
 shut_fn = re.search(r'static func shutDoor\((.*?)\n    \}', route_src, re.S)
 start_fn = re.search(r'static func start\(_ request: URLRequest(.*?)\n    \}', route_src, re.S)
@@ -638,12 +641,18 @@ needs = [
      'Route.startOnce no longer invalidates its session once the task has started'),
     (not socks_uses, "Tor's per-request session is used other than through Route.startOnce: " + '; '.join(socks_uses)[:160]),
     (not task_files, 'a data task is made outside Route.swift, where its session may never be invalidated: ' + ', '.join(task_files)),
-    (bool(warm_fn) and 'private static let warm = Locked<Warm?>(nil)' in route_src
-     and '?.session.finishTasksAndInvalidate()' in warm_fn.group(1)
-     and 'warmSession.invalidateAndCancel()' in warm_fn.group(1),
+    # (Build 31, b31/mint-race: two slots, the spare's and the twin's, kept in WarmSlots.swift; the same rules, each slot one at most)
+    (bool(warm_fn) and 'private static let warm = WarmSlots<URLSession>()' in route_src
+     and bool(re.search(r'warm\.put\(slot: slot,.*?\)\?\.finishTasksAndInvalidate\(\)', warm_fn.group(1), re.S))
+     and bool(re.search(r'if warm\.dropIfSame\(slot: slot, session: warmSession\) \{\s*warmSession\.invalidateAndCancel\(\)', warm_fn.group(1)))
+     and bool(slots_put) and 'let before = entries[slot]?.session' in slots_put.group(1) and 'return before' in slots_put.group(1),
      "the spare's kept session is not let go when a newer one replaces it or its request fails"),
-    (bool(take_fn) and 'stale?.session.invalidateAndCancel()' in take_fn.group(1)
-     and 'kept.circuit == circuit' in take_fn.group(1) and 'warmUsable(age:' in take_fn.group(1)
+    (bool(take_fn) and 'got.stale.forEach { $0.invalidateAndCancel() }' in take_fn.group(1)
+     and 'usable: warmUsable' in take_fn.group(1)
+     and bool(slots_take) and 'if !usable(now - e.at, e.port == port) {' in slots_take.group(1)
+     and 'stale.append(e.session)' in slots_take.group(1)
+     and 'e.circuit == circuit, e.host == want' in slots_take.group(1)
+     and 'sameListener && age <= warmFor' in route_src
      and 'static let warmFor: TimeInterval = 30\n' in route_src,
      "the spare's kept session is handed to a request on another circuit, or kept when stale"),
     (bool(start_fn) and 'startOnce(kept, request' in start_fn.group(1),
