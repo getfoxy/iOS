@@ -2797,9 +2797,12 @@
    * melted for it alone (16-sending.js `pay`, `held`). */
   function tillInvoiceOurs(bolt11) {
     var row = tillCashierNow();
-    var h = invoicePaymentHash(String(bolt11 || ''));
-    if (!row || !row.pass || !h) return false;
-    return load(K.quotes, []).some(function (e) { return e && e.till === true && e.tillPass === row.pass.id && !!e.lockPub && e.payHash === h; });
+    var inv = String(bolt11 || '').trim().replace(/^lightning:/i, '');
+    var h = invoicePaymentHash(inv);
+    if (!row || !row.pass || !inv) return false;
+    return load(K.quotes, []).some(function (e) {
+      return e && e.till === true && e.tillPass === row.pass.id && !!e.lockPub && ((!!h && e.payHash === h) || e.tillBolt11 === inv);
+    });
   }
 
   /* Pieces locked to a sale key this phone issued (`tillIssuedRows`), as a card's payment here makes them: filed for the keeper,

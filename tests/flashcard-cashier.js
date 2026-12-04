@@ -12,7 +12,7 @@
  *
  * The cashier's books are not judged by the harness: its till rows are the keeper's money (`forKeeper`), as in till-wallet.js.
  */
-const { funded, newCard, binaryLoad, settle } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, settle, page, MINT, MINT2 } = require('./flashcard-kit');
 const { noBooks } = require('./harness');
 
 let failed = 0;
@@ -401,6 +401,77 @@ const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch 
     const rowL = outbox(CL).filter((r) => (r.proofs || []).some((p) => lockOf(p).toLowerCase() === lockL));
     ok(lost.out && rowL.length === 1 && rowL[0].amount === 64 && TILLNONCE.test(String(rowL[0].nonce || '')) && (await CL.W.balanceSats()) === 0,
       'L1: a lost answer found after the sale’s note was pruned is filed for the keeper with its nonce', JSON.stringify(rowL.map((r) => [r.amount, !!r.nonce])));
+  }
+
+
+  /* ---- 10: a card from another of the keeper's mints (the keeper, 2026-12-04): the cashier's till at N, its code listing N and M; the
+   * card's money at M. Its pieces are held at M for the till's own invoice at N and melted there, the fee quoted first (`cardCrossQuote`,
+   * the confirmation's figures); what N mints is locked to the keeper; the cashier's piles at both mints stay at 0. Refused: a mint the
+   * code does not list, and an invoice that is not the till's. Fails on d19e85a2: the card was refused at every mint but the till's. ---- */
+  {
+    relay = [];
+    const bare = (u) => String(u || '').replace(/\/+$/, '');
+    const H3 = page({ second: true, words: HOLDER, bridge: tillBridge, mintOpts2: { quotesUnpaid: true } });
+    await H3.W.connect(MINT, null, null, { remember: true });
+    await H3.W.claim((await H3.W.invoice(6000, '')).hash);
+    await H3.W.primeLocks();
+    const K3 = page({ second: true, sharedMint: H3.mint, sharedMint2: H3.mint2, words: KEEPER, bridge: tillBridge });
+    // (the keeper has been at both: a code lists only mints whose locks this phone has seen)
+    await K3.W.connect(MINT, null, null, { remember: true });
+    await K3.W.connect(MINT2, null, null, { remember: true });
+    const C3x = page({ second: true, sharedMint: H3.mint, sharedMint2: H3.mint2, words: CASHIER, bridge: tillBridge });
+    await C3x.W.connect(MINT2, null, null, { remember: true });
+    noBooks(C3x, 'a cashier’s till rows are the keeper’s money (forKeeper)');
+    K3.W._tillRetryMs = 40; C3x.W._tillRetryMs = 40;
+    // what Lightning does between the two test mints: a melt at M that is PAID pays N's quote for that invoice
+    C3x.fate = (m) => {
+      const url = new URL(m.url);
+      if (url.origin !== MINT || url.pathname !== '/v1/melt/bolt11' || m.method !== 'POST') return null;
+      const said = H3.mint.handle(m);
+      try {
+        const body = JSON.parse(String(said).slice(String(said).indexOf('\n') + 1));
+        if (body && body.state === 'PAID') { const id = Object.keys(H3.mint2.quotes).filter((k) => H3.mint2.quotes[k].request === body.request)[0]; if (id) H3.mint2.payQuote(id); }
+      } catch (e) { /* refused */ }
+      return said;
+    };
+    const made3 = await K3.W.tillPassMake({ mints: [MINT2, MINT] });
+    const pass3 = K3.W.tillDecode(made3.text);
+    await C3x.W.tillJoin(made3.text);
+    ok(!!C3x.W.tillCashier() && (pass3.mints || []).map(bare).indexOf(MINT) >= 0, 'a cashier works a till at N whose code lists M as well', JSON.stringify(pass3.mints));
+    const k3 = newCard(H3);
+    await H3.W.cardSetUp(k3, { pin: '1234', noPin: 100000 });
+    k3.tap();
+    await H3.W.cardAdd(k3, { sats: 3000, pin: '1234' });
+    const before = k3.balance();
+    // the till's own invoice, at N, minting ecash locked to the keeper
+    const q = await C3x.W.invoice(700, '', { lockPub: pass3.lock });
+    const x = await C3x.W.cardCrossQuote(MINT, q.bolt11, 'sat');
+    ok(x && x.total > 700 && bare(C3x.W.mintUrl) === MINT2, 'the fee to cross is quoted first, the phone still at N', JSON.stringify({ total: x && x.total, fee: x && x.fee }));
+    const visit = await C3x.W.cardVisit(MINT);
+    k3.tap();
+    const r = await C3x.W.cardPay(k3, { sats: x.want || x.total, holdFor: true, only: k3.key, feeMost: x.cardFee || 0 }).then((v) => v, (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    ok(r && !r.refused && !!r.held && C3x.W.balanceAt(MINT) === 0, 'the card pays from M: its pieces held for the till’s invoice, never in the cashier’s pile', JSON.stringify({ held: r && r.held, refused: r && r.refused, a: C3x.W.balanceAt(MINT) }));
+    const paid = await C3x.W.pay(q.bolt11, () => {}, { unit: 'sat', quote: x.quote, held: r.held, card: k3.key, changeToCard: true, cardVisit: true }).then((v) => v, (e) => ({ refused: e && e.message }));
+    if (paid && paid.cardChange && paid.cardChange.id) await C3x.W.cardOutBack(paid.cardChange.id).then(null, () => null);
+    await visit.end();
+    ok(paid && !paid.refused && H3.mint2.quotes[q.hash].state === 'PAID', 'the melt at M pays the till’s invoice at N', JSON.stringify(paid && (paid.refused || paid.state)));
+    await C3x.W.claim(q.hash).then(null, () => null);
+    await settle();
+    const rowQ = outbox(C3x).find((o) => o.hash === q.hash) || {};
+    ok(rowQ.amount === 700 && !rowQ.notSale && (rowQ.proofs || []).every((p) => lockOf(p).length === 66),
+      'what N mints is the keeper’s, locked to the sale’s key, in the outbox as a sale', JSON.stringify({ a: rowQ.amount, ns: rowQ.notSale }));
+    ok(C3x.W.balanceAt(MINT) === 0 && C3x.W.balanceAt(MINT2) === 0 && bare(C3x.W.mintUrl) === MINT2, 'the cashier’s piles at both mints stay at 0, and it is home at N',
+      JSON.stringify({ m: C3x.W.balanceAt(MINT), n: C3x.W.balanceAt(MINT2) }));
+    const owed3 = C3x.W.cardOwed().filter((o) => o.card === k3.key).reduce((n, o) => n + o.amount, 0);
+    ok(before - k3.balance() - owed3 <= x.total && before - k3.balance() >= 700, 'the card is charged no more than it was shown; what the fee did not use is owed back to it',
+      JSON.stringify({ charged: before - k3.balance(), owed: owed3, shown: x.total }));
+    ok(await until(() => deliveriesOf(pass3.id).length >= 1, 5000), 'it is sent to the keeper');
+    const k0 = K3.W.balanceAt(MINT2);
+    for (const d of deliveriesOf(pass3.id)) await K3.W._tillArrived(pass3.id, d.body);
+    ok(K3.W.balanceAt(MINT2) === k0 + 700, 'and the keeper has the 700 at N', String(K3.W.balanceAt(MINT2) - k0));
+    // held pieces pay the till's own invoice and nothing else
+    const notTill = await C3x.W.pay('lnbc1notthetills', () => {}, { unit: 'sat', held: 'cardout-none', card: k3.key }).then(() => 'paid', (e) => (e && e.unsent) ? 'refused' : 'threw');
+    ok(notTill === 'refused' && C3x.W.balanceAt(MINT2) === 0, 'held pieces pay the till’s own invoice and nothing else', notTill);
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');

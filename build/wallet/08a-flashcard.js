@@ -10985,6 +10985,12 @@
      * phone's to spend, not even for the seconds a keeper's till holds it before it makes the change from its own pile: what lands is
      * the keeper's and the card's, filed for each (08d-till.js `tillKeeperFile`, `tillCardBackSplit`). Pieces that name no one date's
      * keys, or a cut the mint would not take in one request, are not set out, and the card is asked nothing.) */
+    /* (`o.crossExact`: a card crossing from its mint at a cashier's till, its pieces held for the till's own invoice, `tillCrossOk`. Change
+     * this phone would make lands in its pile at that mint before it goes to the card: such a payment is not set out) */
+    if (o.crossExact && !(o.want > 0 && own === Math.round(Number(o.want)))) {
+      console.warn('[foxy] till: a card crossing at a cashier’s till would leave ' + (own - (Number(o.want) || 0)) + ' of change for this phone to make; not set out');
+      return Promise.reject(cardNotSent('Foxy could not set out the swap for this payment, so the card was not asked to sign.'));
+    }
     var keeperTail = 0, keeperBack = /** @type {any} */ (null);
     if (o.keeper) {
       keeperTail = own - Math.round(Number(o.want) || 0);
@@ -12682,7 +12688,9 @@
                                                          // (a holder's own taking-off: six outputs at the most, `CARD_OUTPUTS_FEW`)
                                                          (note && note.lift) ? { few: true } : {},
                                                          // (a cashier's till: the price alone, locked to the keeper, `cardKeeperPrepare`)
-                                                         keeper ? { keeper: keeper, want: wantN } : {}));
+                                                         keeper ? { keeper: keeper, want: wantN } : {},
+                                                         // (a card crossing at a cashier's till: no change of this phone's, `crossExact`)
+                                                         (note && note.crossExact) ? { crossExact: true, want: wantN } : {}));
       return Promise.resolve(planned).then(function (p) { roomEnd(); return p; }, function (e) { roomEnd(); throw e; });
     }).then(function (plan) {
       mark('set out');
@@ -15243,7 +15251,10 @@
      * (26f-flashcard.js `fcXmBegin`, the keeper 2026-12-04): its pieces are held at its mint for that invoice alone and melted there
      * (`holdFor`, never kept by this phone, `holdKeep`), and what the invoice mints is locked to the keeper (`tillMintLocked`). Only on a
      * visit to a mint the code lists (`tillCrossOk`). */
-    if (keeperOn && o.holdFor && tillCrossOk(o)) keeperOn = false;
+    /* (and only where the card makes all of the change itself: change this phone would make there lands in its pile at the card's mint
+     * before it goes back to the card, which a cashier's phone never holds; such a payment is not set out, `cardSwapPlan`'s `crossExact`) */
+    var crossAtCashier = !!(keeperOn && o.holdFor && tillCrossOk(o));
+    if (crossAtCashier) keeperOn = false;
     if (keeperOn) {
       if (!routeOpen()) {
         try { need(); } catch (eK) { return Promise.reject(eK); }
@@ -16111,6 +16122,8 @@
       }, { want: want, all: !!o.all, memo: memo, own: ownChange, exact: !!o.holdFor, proved: offline, offline: offline, lift: !!o.lift,
            // (a cashier's till: this phone's outputs locked to the sale's key, `cardKeeperPrepare`)
            keeper: keeperSale ? { lock: keeperSale.lock, card: card.key, sale: keeperSale.sale, sib: keeperSale.sib, quote: keeperSale.quote } : undefined,
+           // (a card crossing at a cashier's till: the price alone, its change all the card's own, `crossExact`)
+           crossExact: crossAtCashier || undefined,
            // (card 3.3 by its price: the unit, and what the card picked, `cardPriceStart`)
            unit: cu, priced: priced },
       /* (a cheaper set is had only by a card before 1.12, `cardRefillPick`, and a card keeps the mint's proofs from 1.20: there is
