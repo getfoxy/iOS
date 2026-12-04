@@ -49834,7 +49834,11 @@
       };
       /* (notes in a keyset of the card's mint not known here: asked of the mint by id once the boxes are read, and where any was settled,
        * the days read again in this same look, so a deposit is found or let go now, review of b32/ext-qrnotes M1, M2) */
-      var looked = readAll().then(function () { return qrKeysFetch(row.mint); }).then(function (n) { return n > 0 ? readAll() : null; });
+      // (a round: the mint asked of the ids wanted, and the days read again where any was settled; at most QR_KEYS_ROUNDS reads a look)
+      var round = function (left) {
+        return qrKeysFetch(row.mint).then(function (n) { return n > 0 && left > 0 ? readAll().then(function () { return round(left - 1); }) : null; });
+      };
+      var looked = readAll().then(function () { return round(QR_KEYS_ROUNDS - 1); });
       return looked.then(function () {
         qrEdit(key, function (r) { r.lookDay = qrToday(); r.lookAt = Date.now(); if (k === 'first' || k === 'till') r.firstDone = r.firstDone || k === 'first'; });
         return o.noCheck ? null : qrCheck(key);
@@ -49908,7 +49912,7 @@
    * judges the note on that answer: its keys, or junk where the mint says it has no such keyset. Kept by mint for the session, bounded. */
   var qrKeysExtra = /** @type {Object<string, Object<string, any>>} */ ({});
   var qrKeysWant = /** @type {Object<string, Object<string, boolean>>} */ ({});
-  var QR_KEYS_WANT_MOST = 32, QR_KEYS_FETCH_LOOK = 4, QR_KEYS_EXTRA_MOST = 256;
+  var QR_KEYS_WANT_MOST = 32, QR_KEYS_FETCH_LOOK = 4, QR_KEYS_EXTRA_MOST = 256, QR_KEYS_ROUNDS = 4;
   function qrMintOfWallet(w, mint) {
     try { return canonicalMint(String(mint !== undefined ? mint : mintOf(w))); } catch (e) { return ''; }
   }
@@ -49932,8 +49936,9 @@
         if (x === 'none') return '';
         if (x && typeof x === 'object') return x.unit !== unit ? '' : String(x.keys[String(amount)] || '').toLowerCase();
         var want = qrKeysWant[m] = qrKeysWant[m] || {};
-        // (a flood of made-up ids: past the bound, an id not asked for is junk as before; those wanted already are asked)
-        if (!want[lid] && Object.keys(want).length >= QR_KEYS_WANT_MOST) return '';
+        /* (a flood of made-up ids: past the bound, an id not wanted yet is held back too, 'capped', never junk; the mint's list settles
+         * the wanted ones a round at a time, and a later round of the same look reads it again, review of b32/ext-qrnotes N1) */
+        if (!want[lid] && Object.keys(want).length >= QR_KEYS_WANT_MOST) return null;
         want[lid] = true;
         return null;
       } catch (e) { return ''; }
@@ -49941,15 +49946,17 @@
   }
   // the fee of a keyset the mint gave here by its id (`qrKeysExtra`), per thousand: 0 for none known
   function qrExtraPpk(m, id) { var x = (qrKeysExtra[m] || {})[String(id).toLowerCase()]; return x && typeof x === 'object' ? Number(x.ppk) || 0 : 0; }
-  /* The keysets wanted for a mint asked of it, no card held (`qrAsk`): /v1/keysets once for their units and fees, then /v1/keys/{id} for at
-   * most QR_KEYS_FETCH_LOOK of them. An id the mint answers with its keys is kept; one it answers it does not know, or will not give, is
-   * kept as 'none' (junk from then on); one with no answer stays wanted. Resolves how many were settled. */
+  /* The keysets wanted for a mint asked of it, no card held (`qrAsk`): its list, /v1/keysets (kept a minute: a look's rounds ask it once),
+   * which names every keyset it has, retired ones too, so an id it does not list is settled at once as 'none' (junk from then on), however
+   * many are wanted (review of b32/ext-qrnotes N1); then /v1/keys/{id} for at most QR_KEYS_FETCH_LOOK of the listed ones. An id answered
+   * with its keys is kept; one the mint says it does not know (400 or 404, or a keyset code, 12001 or 12002) is 'none'; one with no answer,
+   * or any other (429, 5xx, another code), stays wanted. With no list, the ids are asked by id alone. Resolves how many were settled. */
+  var qrKeysList = /** @type {Object<string, any>} */ ({});
+  var QR_KEYS_LIST_MS = 60000;
   function qrKeysFetch(mint) {
     var m = '';
     try { m = canonicalMint(String(mint || '')); } catch (e) { m = ''; }
-    var ids = Object.keys(qrKeysWant[m] || {}).slice(0, QR_KEYS_FETCH_LOOK);
-    if (!m || !ids.length) return Promise.resolve(0);
-    var meta = {};
+    if (!m || !Object.keys(qrKeysWant[m] || {}).length) return Promise.resolve(0);
     var settled = 0;
     var put = function (id, v) {
       var x = qrKeysExtra[m] = qrKeysExtra[m] || {};
@@ -49958,18 +49965,29 @@
       if (qrKeysWant[m]) delete qrKeysWant[m][id];
       settled += 1;
     };
-    var refused = function (e) { return !!e && (Number(e.status) >= 400 && Number(e.status) < 500 || Number(e.code) > 0 || /not found|unknown|no keyset/i.test(String(e.message || ''))); };
-    return qrAsk(m + '/v1/keysets', 'GET', null).then(function (j) {
-      ((j && j.keysets) || []).forEach(function (k) { if (k && k.id) meta[String(k.id).toLowerCase()] = k; });
-    }, function () { return null; }).then(function () {
-      return ids.reduce(function (c, id) {
+    var refused = function (e) {
+      var st = Number(e && e.status), code = Number(e && e.code);
+      return !!e && (st === 400 || st === 404 || code === 12001 || code === 12002);
+    };
+    var cached = qrKeysList[m];
+    var list = (cached && Date.now() - cached.at < QR_KEYS_LIST_MS) ? Promise.resolve(cached.meta) : qrAsk(m + '/v1/keysets', 'GET', null).then(function (j) {
+      if (!j || !Array.isArray(j.keysets)) return null;
+      var meta = {};
+      j.keysets.forEach(function (k) { if (k && k.id) meta[String(k.id).toLowerCase()] = k; });
+      qrKeysList[m] = { at: Date.now(), meta: meta };
+      return meta;
+    }, function () { return null; });
+    return list.then(function (meta) {
+      var ids = Object.keys(qrKeysWant[m] || {});
+      if (meta) ids = ids.filter(function (id) { if (meta[id]) return true; put(id, 'none'); return false; });
+      return ids.slice(0, QR_KEYS_FETCH_LOOK).reduce(function (c, id) {
         return c.then(function () {
           return qrAsk(m + '/v1/keys/' + encodeURIComponent(id), 'GET', null).then(function (j) {
             var k = ((j && j.keysets) || []).filter(function (x) { return x && String(x.id).toLowerCase() === id; })[0];
             var keys = {};
             if (k && k.keys && typeof k.keys === 'object') Object.keys(k.keys).forEach(function (a) { var h = String(k.keys[a]).toLowerCase(); if (/^0[23][0-9a-f]{64}$/.test(h)) keys[a] = h; });
             if (!k || !Object.keys(keys).length) { put(id, 'none'); return; }
-            var mt = meta[id] || {};
+            var mt = (meta && meta[id]) || {};
             put(id, { unit: String(k.unit || mt.unit || 'sat').toLowerCase(), keys: keys, ppk: satsOf(mt.input_fee_ppk || 0) });
           }, function (e) { if (refused(e)) put(id, 'none'); });
         });
@@ -76110,4 +76128,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd3b94481523db893e577f533172fdd210455594595f5875aae68ddf5e3194357';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'e5496d55d0f2814ad2256a93659e77b4481db31ce8b627d34ed1272c302b070f';
