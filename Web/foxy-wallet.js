@@ -16114,20 +16114,29 @@
     var info = cardInfoRead(hex);
     // 3.1 and on (D228): the per second limit made true, and the held taps of a card with no owner shorter (D229)
     var v = String(info.version).split('.');
-    if (Number(v[0]) === 3 && Number(v[1]) >= 1) {
+    /* (a later major, read at all, is taken as the latest 3.x known: the largest counts, never the smallest) */
+    var minor = Number(v[0]) > 3 ? 99 : Number(v[1]);
+    if (Number(v[0]) >= 3 && minor >= 1) {
       info.waitOver = CARD_WAIT_STEP_31; info.waitMore = CARD_WAIT_STEP_31; info.waitSecond = CARD_WAIT_SECOND_31; info.waitHalf = true;
       info.holds = CARD_HOLD_ASKINGS_31;
       /* 3.2 (the card program's D258, each held tap and the PIN's wait keeping its seconds on 3.2's quicker signature) and a later minor,
        * the safest known: 3.2's held askings, and the cap on its PIN's keep-holding answers raised with them (`pinWaitMost`). A payment
        * over its limit waits as on 3.1 (the keeper's choice: two a limit's worth, WAIT_SIGNS_MOST 508), so its counts and cap are 3.1's. */
-      if (Number(v[1]) >= 2) {
+      if (minor >= 2) {
         info.holds = CARD_HOLD_ASKINGS_32;
         info.pinWaitMost = CARD_PIN_WAIT_MOST_32;
+      }
+      /* 3.3 (the card program's D260, the same rule with 2% to spare): its own held askings (claim 6, history 5, the reset 5 + 6 = 11) and
+       * its PIN's stretch 25, so the cap is 80 x 25 / 16 = 125. A later minor, or a later major 3 version not yet known, takes these: the largest
+       * known, never the smallest (a cap or count too small cuts a hold off, one too large only waits a little longer). */
+      if (minor >= 3) {
+        info.holds = CARD_HOLD_ASKINGS_33;
+        info.pinWaitMost = CARD_PIN_WAIT_MOST_33;
       }
       /* (D232: the first PIN, set on a card that had none, stands as given for the selection that set it: no VERIFY_PIN after it.
        * Every minor from 3.1 on: a later minor adds and takes nothing away (D205), and 3.2 keeps it. It was 3.1 only, so a 3.2 card
        * was sent a VERIFY_PIN it did not need after its first SET_PIN.) */
-      info.firstPinGiven = Number(v[1]) >= 1;
+      info.firstPinGiven = true;
     }
     return info;
   }
@@ -17883,6 +17892,8 @@
   /* (a 3.2 card's, `info.pinWaitMost`: the same seconds a tap and the same stretches, its stretch 22 askings where 3.1's is 16 (D258):
    * 80 × 22 / 16 = 110; one stretch is at most 23 answers of 6A98, the last the one that writes it down) */
   var CARD_PIN_WAIT_MOST_32 = 110;
+  /* (a 3.3 card's, D260: its stretch is 25 askings, 80 x 25 / 16 = 125) */
+  var CARD_PIN_WAIT_MOST_33 = 125;
   function cardVerify(t, card, pinHex) {
     // no PIN given: none is shown (a card with no PIN asks for none, and one with a PIN that has an allowance may sign without it; the card says if it will not)
     if (!pinHex) return Promise.resolve();
@@ -20947,8 +20958,17 @@
   var CARD_HOLD_ASKING_MS = 650;
   // (a 3.1 card's asking, measured at 462 to 569 ms: PERF-CARD-14; said at the slower chip's)
   var CARD_HOLD_ASKING_MS_31 = 570;
+  /* (a 3.3 card's asking, measured on the desk reader at 318 to 381 ms: PIN 319.3, history 318.1, reset 328.6, claim 381.1, CHIP-RUN card33 c2;
+   * a phone takes a long command about 1.3 to 2.2 times as long, so said at 450, about 1.35 times the desk's. A later version is taken as 3.3.
+   * The tap bar paced by it waits short of the end where the card is slower: never whole before the card is done) */
+  var CARD_HOLD_ASKING_MS_33 = 450;
   /** @param {any=} info */
-  function cardHoldAskingMs(info) { return cardInfoIs31(info) ? CARD_HOLD_ASKING_MS_31 : CARD_HOLD_ASKING_MS; }
+  function cardHoldAskingMs(info) {
+    var v = String((info && info.version) || '').split('.');
+    var major = Number(v[0]) || 0, minor = Number(v[1]) || 0;
+    if (major > 3 || (major === 3 && minor >= 3)) return CARD_HOLD_ASKING_MS_33;
+    return cardInfoIs31(info) ? CARD_HOLD_ASKING_MS_31 : CARD_HOLD_ASKING_MS;
+  }
   var CARD_HOLD_ASKINGS = { claim: 4, history: 7, reset: 24 };
   /* Software 3.1 (D229, the keeper's "a person must not hold a card longer than the protection needs"): a card with no owner's history held
    * for 3 askings (about 1.5 s), its reset by the PIN 4 more (7 in all, about 3.5 s); the claim as it was (`info.holds`). */
@@ -20956,6 +20976,8 @@
   /* Software 3.2 (D258): CLAIM_ASKINGS 5, HISTORY_ASKINGS 4 and RESET_ASKINGS 6, so the reset by the PIN 4 + 6 = 10 with the history's.
    * Each asking is quicker, so the seconds are 3.1's: still said at CARD_HOLD_ASKING_MS_31. */
   var CARD_HOLD_ASKINGS_32 = { claim: 5, history: 4, reset: 10 };
+  /* Software 3.3 (D260): CLAIM_ASKINGS 6, HISTORY_ASKINGS 5 and RESET_ASKINGS 6, so the reset by the PIN 5 + 6 = 11 with the history's. */
+  var CARD_HOLD_ASKINGS_33 = { claim: 6, history: 5, reset: 11 };
   function cardTapLoad() { return Math.floor((CARD_TAP_MS - cardLoadOwnMs()) / cardProvedMs()); }
   var CARD_TAP_CHANGE = Math.floor((CARD_CHANGE_TAP_MS - CARD_PAY_OWN_MS) / CARD_PIECE_MS);
   /* and a write with the PIN that also teaches the card its mint's keys (`cardTeachKeys`): CARD_TEACH_MS for each keyset taught, one of
@@ -69402,4 +69424,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '1633572a6075aaa259ce47b9b0354190c4d1f0bd0dc28563f5b3f26210b0c6b7';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd0bec8801b6c7bd40ef5f584def765f168e19468dde0f1e7b7d81fad0ca01b73';

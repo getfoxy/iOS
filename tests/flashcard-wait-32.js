@@ -65,7 +65,8 @@ const pinAnswers = (owed, stretch) => owed + Math.ceil(owed / stretch) - 1;
        JSON.stringify([i32.waitOver, i32.waitMore, i32.waitSecond, i32.waitHalf, i32.waitPolls]));
     ok(JSON.stringify(i32.holds) === JSON.stringify({ claim: A32.claim, history: A32.history, reset: A32.history + A32.reset }),
        '3.2: its held taps, the claim 5, the history 4, the reset 4 + 6 = 10 with the history’s', JSON.stringify(i32.holds));
-    ok(i33.waitMore === 2 && i33.holds.reset === 10 && i33.pinWaitMost === 110, 'a later minor (3.3): 3.2’s, the safest known', JSON.stringify([i33.waitMore, i33.holds, i33.pinWaitMost]));
+    // (3.3 has its own counts since Build 30, tests/flashcard-wait-33.js; it keeps 3.2's payment waits)
+    ok(i33.waitMore === 2 && i33.waitSecond === 2, 'a 3.3 card: its payment waits are 3.2’s', JSON.stringify([i33.waitMore, i33.waitSecond]));
     const s32 = (l, n, m, sec) => W.cardWaitSigns(l, n, m, sec, true, i32.waitOver, i32.waitMore, i32.waitFloor, { second: i32.waitSecond, half: i32.waitHalf });
     // 1, 2, 5 and 255 limits' worth over the limit: N = 2, 3, 6 and 256 (counted as 255)
     const over = [[2000, 2], [3000, 4], [6000, 10], [256000, 508]];
