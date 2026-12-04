@@ -1,7 +1,7 @@
 'use strict';
 /* qr-claim-attacks.js — the red team of qr/phone (b30/REVIEW-qr-phone.md), its attacks ported as checks, and the fixes' own.
  *
- *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|stamp|relayid|crowd|opencost|drops|fee|till|limit|all]
+ *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|stamp|relayid|crowd|opencost|drops|fee|till|limit|mint|all]
  *
  *   race   H1: a swap whose answer comes after its claim was dropped: no restore while the swap is in flight, the claim not dropped, and
  *               an answer after a drop taken as a signed restore: reopened, and the money on the card, nothing left dropped;
@@ -24,7 +24,9 @@
  *   fee    LOW: a claim's fee is the inputs' keysets';
  *   till   D267: a claim of outputs the till made only under the PIN given to read (a PIN to pay alone, 6982; no PIN, no claim);
  *   limit  the keeper, 2026-12-03: such a claim counts against the card's day and its limit on one payment; past them, the card's own
- *          outputs (said before by the day the card shows, or after the card's 6A8F, in the same tap). */
+ *          outputs (said before by the day the card shows, or after the card's 6A8F, in the same tap);
+ *   mint   outside review of Build 31, H8: a look reads with the card's mint's keysets, not the connected wallet's; where none are to be
+ *          had, nothing is marked seen and a later look finds the money. */
 const crypto = require('crypto');
 const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS } = require('./flashcard-kit');
 const { kit, qrPhone, relays, DAY } = require('./qr-kit');
@@ -766,6 +768,47 @@ function swiftRelays(count, o) {
     const s0 = share(0), s4 = share(4);
     ok(s0 > 4 && s4 > 0 && s4 <= 4, 'L8 the till\u2019s share planned within the limit on one payment the card said (4); with none said, larger', JSON.stringify({ s0, s4 }));
     H.W._qrMintKeys = null;
+  }
+
+  /* ---- mint (outside review of Build 31, H8): the card's mint's keysets, never the connected wallet's ---- */
+  if (only === 'all' || only === 'mint') {
+    const rel = relays(2);
+    const H = await funded({ phone: qrPhone(undefined, rel), second: true }, 20000);
+    H.mintUrl = MINT;
+    H.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(Math.floor(Date.now() / 1000) - 600, CHEAP), at: Date.now(), height: 800000 }));
+    H.W._cardProofMs = 0; H.W._qrNoGaps = true;
+    const card = await ownedCard(H);
+    const K = kit(H.window);
+    await tap(H, card);
+    const dep = await K.deposit(H, card.qrKeys(), [256, 32, 8, 4]);
+    rel.events.push(...dep.events);
+    // the owner's phone moved to its other mint (it holds money at two), then looks
+    await H.W.connect('https://n.test', null, null, { remember: true });
+    const w1 = await H.W.cardQrLook(card.key, { mint: MINT });
+    const row1 = H.W._qr().row(card.key);
+    ok(w1.verified.sat === 300 && Object.keys(row1.deposits).length === 1,
+      'X1  a deposit looked at while the phone is at another mint is read with the card’s mint’s keysets: 300 found', JSON.stringify({ verified: w1.verified, deposits: Object.keys(row1.deposits).length }));
+    // the card's mint not reachable for its keysets: the note is left for a later look, never marked seen
+    const rel2 = relays(2);
+    const P = await funded({ phone: qrPhone(undefined, rel2), second: true }, 20000);
+    P.mintUrl = MINT;
+    P.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(Math.floor(Date.now() / 1000) - 600, CHEAP), at: Date.now(), height: 800000 }));
+    P.W._cardProofMs = 0; P.W._qrNoGaps = true;
+    const card2 = await ownedCard(P);
+    const K2 = kit(P.window);
+    await tap(P, card2);
+    const dep2 = await K2.deposit(P, card2.qrKeys(), [64, 16]);
+    rel2.events.push(...dep2.events);
+    await P.W.connect('https://n.test', null, null, { remember: true });
+    const orig = P.mint.handle.bind(P.mint);
+    P.mint.handle = (m) => (/\/v1\/(keysets|keys|info)/.test(String(m.url || '')) ? '503\n{"detail":"test: down"}' : orig(m));
+    const seen0 = (P.W._qr().row(card2.key).seen || []).length;
+    const w2 = await P.W.cardQrLook(card2.key, { mint: MINT });
+    const seenAdded = (P.W._qr().row(card2.key).seen || []).length - seen0;
+    ok(seenAdded === 0 && w2.may === true, 'X2  the card’s mint’s keysets not to be had: nothing marked seen, and the money “may be waiting”', JSON.stringify({ seenAdded, may: w2.may }));
+    P.mint.handle = orig;
+    const w3 = await P.W.cardQrLook(card2.key, { mint: MINT });
+    ok(w3.verified.sat === 80, 'X3  and the next look, the mint back, finds it: 80', JSON.stringify(w3.verified));
   }
 
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
