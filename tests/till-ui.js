@@ -3393,6 +3393,15 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       'H12 (' + role + '): a card’s payment of the sale is the sale’s own');
     ok(A.tillHoldsPaid({ dir: 'in', hash: 'card-other' + role, sats: 1250, till: role === 'cashier', forKeeper: role === 'cashier' }) === true,
       'H12 (' + role + '): and another card’s row is not');
+    /* N3 (re-review of b32/cashier-card): that sale over and the next one up, the card's payment of the last sale (its answer lost and
+     * found late) is not the new sale's own: its PAYMENT RECEIVED waits while the new code is up. Fails on 7efe8a76: it was said over it. */
+    A.setState({ screen: 'paid', stack: [] }); await settle();
+    A.setState({ screen: 'confirm', stack: ['amount'], amount: '1', unit: 'USD' }); await settle();
+    ok(A.tillHoldsPaid({ dir: 'in', hash: 'card-abc' + role, sats: 1250, till: role === 'cashier', forKeeper: role === 'cashier' }) === true,
+      'N3 (' + role + '): a card’s payment of the last sale, found while the next sale’s code is up, is not that sale’s own');
+    A.tillSaleCard('card-def' + role);
+    ok(A.tillHoldsPaid({ dir: 'in', hash: 'card-def' + role, sats: 1250, till: role === 'cashier', forKeeper: role === 'cashier' }) === false,
+      'N3 (' + role + '): and a card’s payment of this sale is still its own');
     W.decodeRequest = wasDecode;
     A._tillHeldQr = []; A._paidQueue = [];
     shutCard();

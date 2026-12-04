@@ -44445,8 +44445,9 @@ class Component extends DCLogic {
     const h = String(hash || '');
     if (ev && ev.force && !ev.again) return true;
     if (h && s.invoiceHash && h === String(s.invoiceHash)) return true;
-    // a card's payment of this sale, named as the card signed (`tillSaleCard`)
-    if (h && (this._tillCardPaid || []).indexOf(h) >= 0) return true;
+    // a card's payment of this sale, named as the card signed (`tillSaleCard`): of this sale only, never one signed for an earlier one (re-review N3)
+    const sale = this.tillSaleKey();
+    if (h && (this._tillCardPaid || []).some((x) => x && x.hash === h && x.sale === sale)) return true;
     // (a keeper's rows are `req-<id>`, a cashier's `till-<id>`, 08d-till.js `tillTake`)
     const req = /^(?:req|till)-(.+)$/.exec(h);
     return !!req && this.tillSaleReqIds().indexOf(req[1]) >= 0;
@@ -44457,7 +44458,9 @@ class Component extends DCLogic {
   tillSaleCard(hash) {
     const h = String(hash || '');
     if (!h || !this.state || !this.state.till) return;
-    this._tillCardPaid = (this._tillCardPaid || []).filter((x) => x !== h).concat([h]).slice(-8);
+    /* with the sale it was signed for, as each request is (`tillReqStamp`): sale 1's payment found late, while sale 2's code is up, is never
+     * sale 2's own, and its PAYMENT RECEIVED waits (re-review of b32/cashier-card, N3) */
+    this._tillCardPaid = (this._tillCardPaid || []).filter((x) => x && x.hash !== h).concat([{ hash: h, sale: this.tillSaleKey() }]).slice(-8);
     const held = this._tillHeldQr || [];
     const mine = held.filter((q) => q && String(q.hash || '') === h);
     if (!mine.length) return;
