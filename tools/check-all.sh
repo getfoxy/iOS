@@ -286,6 +286,18 @@ check "runner canary (fails by design)" 1 node tests/canary-must-fail.js
 check "runner canary, alone (fails by design)" 1 node tests/canary-must-fail.js
 CANARY=""
 # ---- the stages: tests/check-all-runner.js runs the runner above and the end below around stages of its own ----
+# No simulator named: stop now, not after 45 minutes (B4-H17, the keeper's fix list). A full check with FoxyTests skipped was
+# read as a pass-with-a-note; it is a failure, up front. FOXY_ALLOW_PARTIAL=1 is the deliberate way to run without one (as on CI,
+# where another job runs FoxyTests); a dry run only lists stages and is left alone.
+if [ "${FOXY_CHECK_DRY:-}" != "1" ] && [ "${FOXY_ALLOW_PARTIAL:-}" != "1" ]; then
+  if [ -z "${FOXY_SIM_UDID:-}" ]; then
+    printf '\nFAILED: no simulator is named (FOXY_SIM_UDID is not set), so FoxyTests cannot run and this is not a full check.\nset FOXY_SIM_UDID to a test simulator, or FOXY_ALLOW_PARTIAL=1 to run without FoxyTests on purpose\n'
+    exit 1
+  elif ! xcrun simctl list devices 2>/dev/null | grep -q "$FOXY_SIM_UDID"; then
+    printf '\nFAILED: FOXY_SIM_UDID %s is not a simulator on this Mac, so FoxyTests cannot run and this is not a full check.\n' "$FOXY_SIM_UDID"
+    exit 1
+  fi
+fi
 
 # the tests print the warnings they provoke on purpose to stderr; stdout and the
 # exit status carry the verdict
@@ -312,7 +324,13 @@ check "affected suites map" 1 node tests/affected-suites.js
 # ends (about 15 minutes), and the other node stages start as each part ends; a larger FOXY_JOBS runs them beside the parts
 card_runs() {
   for part in 1 2 3 4; do
-    check "flashcard suites on a 3.2 card, part $part of 4" 1 env FOXY_RUNS_PART=$part/4 node tests/flashcard-32-runs.js
+    # FOXY_CARD_RUNS=elsewhere: another job runs the four parts (CI's cards job, .github/workflows/checks.yml, with its own timeout);
+    # here they are SKIPPED, so the run still ends PARTIAL and is no pass unless FOXY_ALLOW_PARTIAL=1 says that job runs them
+    if [ "${FOXY_CARD_RUNS:-}" = "elsewhere" ]; then
+      skip "flashcard suites on a 3.2 card, part $part of 4" 'FOXY_CARD_RUNS=elsewhere (the cards job runs this part)'
+    else
+      check "flashcard suites on a 3.2 card, part $part of 4" 1 env FOXY_RUNS_PART=$part/4 node tests/flashcard-32-runs.js
+    fi
   done
 }
 if [ -n "$KEEP_GOING" ]; then card_runs; fi
@@ -634,6 +652,35 @@ check "chosen offline"  1 node tests/chosen-offline.js
 check "i18n"           1 node tests/i18n-all.js
 check "i18n sweep"     1 node tests/i18n-sweep.js
 check "i18n sweep rtl" 1 node tests/i18n-sweep.js --rtl
+# suites that no runner ran before (B4-H17, Build 30); each passes (lowsa-card and speed-build3 had stale tests, fixed on b30/tests-fix)
+check "lows-a: the card screens (a tile pressed twice opens once, and the rest)" 1 node tests/lowsa-card.js
+check "speed: the circuit kept ready for the first receive, the swap sent sooner" 1 node tests/speed-build3.js
+check "ecash id, what a stranger's deliveries at an unused mint can make the phone do (red team EID-P2)" 1 node tests/cashu-id-choice-caps.js
+check "i18n: the translator's matcher keeps sentences whole and names as they are" 1 node tests/i18n-names.js
+check "lows-a: ecash ids after a restore, and taking in" 1 node tests/lowsa-cashu-id.js
+check "lows-a: what an ecash id takes in is checked first (EID-S5)" 1 node tests/lowsa-cashu-id-bare.js
+check "lows-a: a payment straight to the ecash id key is never lost before its receiver answers" 1 node tests/lowsa-cid-bare-kept.js
+check "lows-a: each payment asks for change to a key of its own (TAP-M6)" 1 node tests/lowsa-change-key.js
+check "lows-a: change on a dollar payment is read in dollars (TAP-M10)" 1 node tests/lowsa-change-units.js
+check "lows-a: a lock key a scan found, asked for again after a relaunch (STR-H5)" 1 node tests/lowsa-lock-key-window.js
+check "lows-a: ecash scanned with no route is counted net of the mint's fee (TAP-H10)" 1 node tests/lowsa-offline-scan.js
+check "lows-a: a payment posted to an onion, and what its answer means" 1 node tests/lowsa-onion.js
+check "lows-a: a bill's shares" 1 node tests/lowsa-split.js
+check "lows-a: split a bill's screens" 1 node tests/lowsa-split-screens.js
+check "lows-a: app-only Swift, static checks" 1 node tests/lowsa-swift-static.js
+check "lows-a: tap to pay" 1 node tests/lowsa-tap.js
+check "lows-a: the wallet core" 1 node tests/lowsa-wallet.js
+check "a Lightning payment the mint paid whose change could not be restored" 1 node tests/melt-change-held.js
+check "onion: the way to a request's onion opened when its pay screen comes up (S4)" 1 node tests/onion-early.js
+check "onion: the way to a request's onion opened the moment PAY is pressed (S1)" 1 node tests/onion-warm.js
+check "paste: what is drawn under NAME CARD's field (B3-H12)" 1 node tests/paste-visibility.js
+check "an answer that comes late never takes the place of FOXY IS LOCKED" 1 node tests/pin-lock-late.js
+check "pre-push hook" 1 node tests/pre-push-hook.js
+check "a fee quote that answers after the screen has moved on" 1 node tests/quote-late.js
+check "a dense request shown as one still creqB code (S3)" 1 node tests/req-still.js
+check "a restore from the words at a mint address written another way" 1 node tests/restore-mint-spelling.js
+check "split a bill: the 2026-11-22 review's findings" 1 node tests/split-fixes.js
+check "an over-payment made on the other phone's own word" 1 node tests/tap-overpay-word.js
 # the Swift and simulator stages run last and alone
 pool_drain
 # XCTest reports on stderr, which check leaves out: keep its count and any error

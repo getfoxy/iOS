@@ -321,7 +321,7 @@ async function run() {
     const fs = require('fs'), path = require('path');
     const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'build', 'app', f), 'utf8');
     const sites = [['09-melt-paste-switch.js', 1], ['17-split-bill-and-copy.js', 1], ['07-history-tokens-mints.js', 3]];
-    const bare = sites.filter(([f, want]) => (src(f).match(/W\.receiveToken\((t|text), \{ now: true \}\)/g) || []).length !== want
+    const bare = sites.filter(([f, want]) => (src(f).match(/W\.receiveToken\((t|text), \{ now: true(, onScreen)? \}\)/g) || []).length !== want
       || /W\.receiveToken\((t|text)\)/.test(src(f)));
     ok(!bare.length, 'every receive a person waits on asks for the circuit kept ready', bare.map((x) => x[0]).join(', '));
     const made2 = await payer.W.sendToken(50, { unit: 'sat' });
