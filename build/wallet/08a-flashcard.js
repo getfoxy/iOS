@@ -17954,7 +17954,7 @@
       if (!ks || !(total > 0) || !lock || !/^0[23][0-9a-f]{64}$/.test(lock.key)) return Promise.reject(new Error('The card’s pieces could not be set out to go back to it.'));
       var p2pk = /** @type {any} */ (lock.refund && lock.date > 0 ? { pubkey: lock.key, locktime: Math.floor(lock.date), refundKeys: [lock.refund] } : { pubkey: lock.key });
       if (lock.all) p2pk.sigFlag = 'SIG_ALL';
-      var rows = cardChangeCut(w, total, null).map(function (a) { return lockedRow(CT.OutputData.createSingleP2PKData(p2pk, Math.round(Number(a)), ks)); });
+      var rows = cardChangeCut(w, total, null, null).map(function (a) { return lockedRow(CT.OutputData.createSingleP2PKData(p2pk, Math.round(Number(a)), ks)); });
       if (!rows.length || rows.some(function (r) { return !r; }) || rows.length > mintArrayCap(w)
           || rows.reduce(function (n, r) { return n + r.amount; }, 0) !== total) {
         return Promise.reject(new Error('The card’s pieces could not be set out to go back to it.'));
