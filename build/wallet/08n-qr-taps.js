@@ -883,7 +883,8 @@
     var card = /** @type {any} */ (null), row = /** @type {any} */ (null), info5 = /** @type {any} */ (null);
     var pinHex = opts.pin ? cardPinHex(opts.pin) : '';
     var ka = 0;
-    return cardLook(link, {}).then(function (c) {
+    // (card 3.3: its places are its holder's, so the PIN is given to read before they are read, `cardLook`'s `pinFirst`)
+    return cardLook(link, { pinFirst: pinHex }).then(function (c) {
       card = c;
       if (opts.only && card.key !== opts.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
       if (!qrCardHas(card.info) && !opts.search) throw cardError('qr-none', 'That money can’t go on this card. Nothing was put on it.');
@@ -951,9 +952,10 @@
       if (plan && plan.till && qrTillOverLimit(card, plan)) plan = qrPlan(card, row, { offline: true });
       if (!plan || ka < 2) return null;
       ka -= 2;
+      var tillPlan = !!plan.till;
       return qrClaimRun(t, card, plan, opts, out).then(null, function (e) {
         // (refused at the till's outputs for a limit, 6A8F, the claim given up by the card: the card's own outputs in this same tap)
-        if (!(plan.till && e && e.card === 'limit' && ka >= 2)) throw e;
+        if (!(tillPlan && e && e.card === 'limit' && ka >= 2)) throw e;
         console.log('[foxy] card: the till\u2019s outputs are over the card\u2019s limit; claimed with the card\u2019s own outputs instead');
         var plan2 = qrPlan(card, qrRow(card.key), { offline: true });
         if (!plan2) return null;
@@ -1570,7 +1572,7 @@
     var card = /** @type {any} */ (null);
     var pinHex = opts.pin ? cardPinHex(opts.pin) : '';
     var sumLoaded = function (x) { return x.outs.filter(function (y) { return y.loaded; }).reduce(function (a, y) { return a + y.amount; }, 0); };
-    return cardLook(link, {}).then(function (c) {
+    return cardLook(link, { pinFirst: pinHex }).then(function (c) {
       card = c;
       if (opts.only && card.key !== opts.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
       return cardVerify(t, card, pinHex);

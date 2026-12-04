@@ -322,5 +322,7 @@
   FoxyWallet._cardWroteClear = function () { cardWroteHere = {}; };
   // (for the suites: the fast load of several against a stand-in's answers, `cardFastMany`)
   FoxyWallet._cardFastMany = function (t, entries, each) { return cardFastMany(t, entries, each); };
+  // (the openings a card has free for a payment's change, `cardOpeningsFree`: eight before 3.3, sixteen on it; for the price suite)
+  FoxyWallet._cardOpeningsFree = function (card) { return cardOpeningsFree(card); };
   window.FoxyWallet = FoxyWallet;
 })();

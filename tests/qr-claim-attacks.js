@@ -365,8 +365,10 @@ function swiftRelays(count, o) {
     const counter0 = card.state.qr.counter;
     const e1 = await T.W.cardQrAdd(card, opts).then(() => null, (e) => e);
     card.send = send0;
-    ok(!!e1 && seen.includes('b02a01 6982') && card.state.qr.counter === counter0 && !seen.some((x) => x.slice(0, 4) === 'b02b'),
-      'T1 a PIN given to pay alone: the till\u2019s outputs refused 6982, nothing signed', JSON.stringify({ e: e1 && (e1.card || e1.message), seen: seen.filter((x) => x.slice(0, 4) === 'b02a' || x.slice(0, 4) === 'b02b').slice(0, 3) }));
+    /* (the stand-in now holds a PIN to pay to D263 for every read, so QR_KEYS P1 = 0 answers it 6982 and the claim stops there, before
+     * CLAIM_OUTPUT; either refusal, nothing signed) */
+    ok(!!e1 && (seen.includes('b02a01 6982') || seen.includes('b01f00 6982')) && card.state.qr.counter === counter0 && !seen.some((x) => x.slice(0, 4) === 'b02b'),
+      'T1 a PIN given to pay alone: the till\u2019s outputs refused 6982, nothing signed', JSON.stringify({ e: e1 && (e1.card || e1.message), seen: seen.filter((x) => x.slice(0, 4) === 'b02a' || x.slice(0, 4) === 'b02b' || x.slice(0, 4) === 'b01f').slice(0, 3) }));
     // (with no PIN in the tap: the claim is not even begun, CLAIM_BEGIN 6982; the card's own CLAIM_OUTPUT P1 = 01 never reached)
     card.tap();
     await card.send('00a404000bf04341534855434152440100');

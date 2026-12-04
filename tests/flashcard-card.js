@@ -334,14 +334,17 @@ function makeCard(opts) {
 
   /* ---- who is told what ------------------------------------------------------------------------------------------------- */
   // the PIN given (and not blocked) or the owner's grant in this tap: told the history (the day, a spent place, the last unit)
-  const readerTold = () => (s.pinState === 1 && s.verified) || s.grant;
+  // (3.3, D263: a PIN given to pay alone, `payPin`, tells nothing: every read's test refuses it, and only the payment takes it)
+  const readerTold = () => (s.pinState === 1 && s.verified && !s.payPin) || s.grant;
+  // (3.3, D263: the balance, the places and the piece lists are the holder's: the PIN given to read, the grant, or a card with no PIN)
+  const holderReads = () => !V33 || s.pinState === 0 || readerTold();
   // the holder's say: the owner's grant on an owned card; on one with none, the PIN given in a held tap
   const holderSays = () => (s.owner ? s.grant : s.verified && s.tapRead);
   // a payment signed in this time in the field, and no RESET_CARD since it
   const tapSigned = () => s.tapPaid && !s.paidThenReset;
   // a record of a holder's: one written whose mint is not '-' alone (a factory record)
   const holderRecord = () => s.record.set && s.record.mint !== '-';
-  const pinGiven = () => s.pinState === 1 && s.verified;
+  const pinGiven = () => s.pinState === 1 && s.verified && !s.payPin;
   const loadAuthority = () => (s.pinState === 0 ? '6a97' : !pinGiven() ? '6982' : null);
   const pinIfSet = () => (s.pinState === 2 || (s.pinState !== 0 && !s.verified) ? '6982' : null);
   // a held tap: refused in a time in the field that paid, and where the history was not held for and read
@@ -576,6 +579,91 @@ function makeCard(opts) {
   };
   // a PIN set and not given in this tap (a blocked PIN counts as not given)
   const needsAllowance = () => s.pinState !== 0 && (!s.verified || s.pinState === 2);
+  /* (3.3, D263) Whether the payment in hand would be signed with no PIN within what the allowance has left, or needs no PIN: BEGIN by a
+   * price's flags bit 0, so that a till asks for the PIN first without being shown the counts. */
+  // (3.3) a no-PIN payment by a price's count taken back: at its SIGN, or by the PIN given to it
+  const untry = () => { if (s.priceTries && s.priceTries.n > 0) s.priceTries.n -= 1; };
+  const fitsAllowance = () => {
+    if (!needsAllowance()) return true;
+    if (s.pinState !== 1 || s.tries === 0 || s.noPinLimit === 0) return false;
+    let whole = s.all.total;
+    if (paymentUnit() !== s.record.unit) { if (s.rate === 0) return false; whole = turn(whole); }
+    const count = (noPinBegins() ? 0 : s.noPinSpent) + whole;
+    return count <= TOP32 && count <= s.noPinLimit;
+  };
+  /* (3.3, D265 and D267) The card's picking by a price, of unit `u`: the first date (in the places' order) whose unspent pieces of the
+   * unit cover it. Where they are all powers of two, among sets of at most RULE_MOST pieces whose change (the bits of S - P) is at most
+   * CHANGE_FIT pieces: online the fewest change pieces, then the fewest pieces, then the smaller change; offline the least change, then
+   * the fewest pieces. Where no such set covers it, or a piece is not a power of two, the fewest pieces that cover it (`cover`: the least
+   * piece that covers what is left, else one of the largest). Past PICK_MOST pieces 6A92, a change of more than CHANGE_FIT pieces 6AA0
+   * (a later date may pay it: the reason is said only where none does), no date covering 6A89. The stand-in searches the sets exactly;
+   * the applet's online search is near-best (D267: the keeper accepted it, about 93% the best). { list } the places, largest first, or
+   * { sw }. */
+  const RULE_MOST = 8, CHANGE_FIT = 15, PICK_MOST = 32;
+  const bitsOf = (n) => { let b = 0; for (let v = n; v > 0; v = Math.floor(v / 2)) b += v % 2; return b; };
+  const isPow = (a) => a > 0 && (a & (a - 1)) === 0 && a <= 0x80000000;
+  const pickByPrice = (u, price, offline) => {
+    const mine = [];
+    s.slots.forEach((x, i) => { if (x.status === 1 && placeUnit(x) === u) mine.push(i); });
+    const dates = [];
+    mine.forEach((i) => { const d = dateOf(s.slots[i]); if (dates.indexOf(d) < 0) dates.push(d); });
+    let why = '';
+    const cover = (ps) => {
+      const left = ps.slice().sort((a, b) => amountOf(s.slots[b]) - amountOf(s.slots[a]) || a - b);
+      const out = [];
+      let rest = price;
+      while (rest > 0 && left.length && out.length <= PICK_MOST) {
+        const fits = left.filter((i) => amountOf(s.slots[i]) >= rest);
+        const take = fits.length ? fits[fits.length - 1] : left[0];
+        left.splice(left.indexOf(take), 1);
+        out.push(take);
+        rest -= amountOf(s.slots[take]);
+      }
+      return rest > 0 ? null : out;
+    };
+    const rule = (ps) => {
+      const by = {};
+      ps.forEach((i) => { const a = amountOf(s.slots[i]); (by[a] = by[a] || []).push(i); });
+      const sizes = Object.keys(by).map(Number).sort((a, b) => b - a);
+      let best = null;
+      const better = (c, b) => {
+        if (!b) return true;
+        const key = (x) => (offline ? [x.change, x.n] : [x.bits, x.n, x.change]);
+        const kc = key(c), kb = key(b);
+        for (let z = 0; z < kc.length; z++) if (kc[z] !== kb[z]) return kc[z] < kb[z];
+        return false;
+      };
+      const room = sizes.map((a, k) => sizes.slice(k).reduce((m, x) => m + x * Math.min(by[x].length, RULE_MOST), 0));
+      const walk = (k, n, sum, counts) => {
+        if (sum >= price) {
+          const change = sum - price, bits = bitsOf(change);
+          if (bits <= CHANGE_FIT) { const c = { n, sum, change, bits, counts: counts.slice() }; if (better(c, best)) best = c; }
+          return;
+        }
+        if (k >= sizes.length || n >= RULE_MOST || sum + room[k] < price) return;
+        const a = sizes[k];
+        for (let c = Math.min(by[a].length, RULE_MOST - n); c >= 0; c--) { counts[k] = c; walk(k + 1, n + c, sum + a * c, counts); }
+        counts[k] = 0;
+      };
+      walk(0, 0, 0, sizes.map(() => 0));
+      if (!best) return null;
+      const out = [];
+      sizes.forEach((a, k) => { for (let c = 0; c < best.counts[k]; c++) out.push(by[a][c]); });
+      return out;
+    };
+    for (const d of dates) {
+      const ps = mine.filter((i) => dateOf(s.slots[i]) === d);
+      const sum = ps.reduce((m, i) => m + amountOf(s.slots[i]), 0);
+      if (sum < price) continue;
+      const powers = ps.every((i) => isPow(amountOf(s.slots[i])));
+      const got = (powers && rule(ps)) || cover(ps);
+      if (!got || got.length > PICK_MOST) { why = why || '6a92'; continue; }
+      const total = got.reduce((m, i) => m + amountOf(s.slots[i]), 0);
+      if (total > TOP32 || bitsOf(total - price) > CHANGE_FIT) { why = why || '6aa0'; continue; }
+      return { list: got.sort((a, b) => amountOf(s.slots[b]) - amountOf(s.slots[a]) || a - b) };
+    }
+    return { sw: why || '6a89' };
+  };
   /* SPEND_ALL_SIGN's gate: { noPin: false } with the PIN or no PIN set; { noPin: true, count } under the allowance, the count of the
    * no-PIN window with this payment's pieces whole; { sw } refused and the payment given up: 6A94 with no allowance (nothing written),
    * 6A9E past it (written in the log as a refusal over a limit). */
@@ -904,7 +992,7 @@ function makeCard(opts) {
         if (p1 === 1) {
           // v sealed exactly as c is (GET_CARD P1 = 3), under the label CashuCard/qr-seal and this command's own byte
           const toRefund = !isZeroHex(s.record.refund);
-          if (s.owner ? !s.grant : (!s.verified || (!toRefund && !s.marks.first))) return '6982';
+          if (s.owner ? !s.grant : (!s.verified || s.payPin || (!toRefund && !s.marks.first))) return '6982';
           if (!toRefund) return '6a86';
           if (!s.nonce) return '6985';
           const nonce = s.nonce;
@@ -1274,7 +1362,7 @@ function makeCard(opts) {
         const named = hex(data);
         const toOpener = data.length >= 5 && OPENER_AID.indexOf(named) === 0;
         if (named !== AID && !toOpener) return '6a82';
-        s.selGen = (s.selGen || 0) + 1; s.verified = false; s.nonce = null; s.grant = false; s.selected = !toOpener; s.opener = toOpener; s.all = null; s.allNet = 0; s.teach = null; s.lastList = null;
+        s.selGen = (s.selGen || 0) + 1; s.verified = false; s.payPin = false; s.nonce = null; s.grant = false; s.selected = !toOpener; s.opener = toOpener; s.all = null; s.allNet = 0; s.teach = null; s.lastList = null;
         s.held = { count: 0, mark: 0 }; s.claimHash = null; s.marks.first = false;
         qrSession = null; qrKaTap = 0; qrConvertsTap = 0;
         if (toOpener) return '9000';
@@ -1282,7 +1370,7 @@ function makeCard(opts) {
       }
       if (!data.length || AID.indexOf(hex(data)) !== 0) return '6a82';
       // a SELECT is a new selection: the PIN given, the sixteen bytes, the grant, a payment or a teaching in hand, a held count; the first set-up ends
-      s.selGen = (s.selGen || 0) + 1; s.verified = false; s.nonce = null; s.grant = false; s.selected = true; s.all = null; s.allNet = 0; s.teach = null; s.lastList = null;
+      s.selGen = (s.selGen || 0) + 1; s.verified = false; s.payPin = false; s.nonce = null; s.grant = false; s.selected = true; s.all = null; s.allNet = 0; s.teach = null; s.lastList = null;
       s.held = { count: 0, mark: 0 }; s.claimHash = null; s.marks.first = false;
       return (o.answerVersion || VERSION) + '9000';
     }
@@ -1290,7 +1378,10 @@ function makeCard(opts) {
     if (!s.selected) return '6999';
     if (cla !== 0xb0) return '6e00';
     // a payment begun is given up by anything that is not its next step; a teaching of keyset keys by anything that is not KEYSET_KEYS
-    if (ins === 0x23 || ins === 0x24 || ins === 0x26) s.teach = null;
+    /* (3.3, D263: the payment's own places read by GET_PIECES P2 = 2 keep it; and in a payment by its price, its pieces' DLEQs by
+     * handle and the PIN asked after BEGIN, before the first SIGN: no BEGIN again) */
+    const keeps = V33 && s.all && ((ins === 0x17 && p2 === 2) || (s.all.price && (ins === 0x1a || (ins === 0x40 && s.all.waits === null))));
+    if (ins === 0x23 || ins === 0x24 || ins === 0x26 || keeps) s.teach = null;
     else if (!(ins === 0x38 && s.teach)) { s.all = null; s.teach = null; }
     // 3.3: the claim's commands, and what its marks block (`qrAnswer`)
     if (V33) { le = b.length > 5 + (b.length > 5 ? b[4] : 0) ? b[b.length - 1] : (b.length === 5 ? b[4] : -1); const qa = qrAnswer(ins, p1, p2, data); if (qa !== null) return qa; }
@@ -1304,7 +1395,9 @@ function makeCard(opts) {
       case 0x01: {
         const n = (st) => s.slots.filter((x) => x.status === st).length;
         const told = readerTold();
-        let out = [parseInt(MY_VERSION.slice(0, 2), 16), parseInt(MY_VERSION.slice(2), 16), SLOTS, n(1), n(2), n(0), 0xff, s.pinState, cardFormat(), s.tries, s.locked ? 1 : 0, s.record.set ? 1 : 0].map(byte).join('')
+        // (3.3, D263: the places' counts are the holder's: zeros to anyone else)
+        const counts = holderReads();
+        let out = [parseInt(MY_VERSION.slice(0, 2), 16), parseInt(MY_VERSION.slice(2), 16), SLOTS, counts ? n(1) : 0, counts ? n(2) : 0, counts ? n(0) : 0, 0xff, s.pinState, cardFormat(), s.tries, s.locked ? 1 : 0, s.record.set ? 1 : 0].map(byte).join('')
           + u32(s.record.limit) + (s.owner ? '01' : '00') + u32(s.now) + (told ? u32(s.windowStart) + u32(s.spent) : '00'.repeat(8))
           + (s.openings.some((x) => x.state === 'pending') ? '01' : '00');
         // 3.3: P1 = 5 (the pickup's counts) to the PIN given in this tap alone (the keeper, 2026-12-03)
@@ -1333,6 +1426,7 @@ function makeCard(opts) {
       }
       case 0x10: return pub + '9000';
       case 0x11: {
+        if (!holderReads()) return '6982';
         const sums = [{ n: 0, sum: 0 }, { n: 0, sum: 0 }];
         s.slots.forEach((x) => {
           if (x.status !== 1) return;
@@ -1344,15 +1438,16 @@ function makeCard(opts) {
         const kept = [0, 1].filter((u) => sums[u].n > 0);
         return byte(kept.length) + kept.map((u) => byte(u) + byte(sums[u].n) + u32(sums[u].sum)).join('') + '9000';
       }
-      case 0x12: return byte(s.slots.filter((x) => x.status !== 0).length) + '9000';
+      case 0x12: return holderReads() ? byte(s.slots.filter((x) => x.status !== 0).length) + '9000' : '6982';
       case 0x13: {
+        if (!holderReads()) return '6982';
         if (p1 >= SLOTS) return '6a83';
         const slot = s.slots[p1];
         // a spent place is history: to a reader not told it, an empty one
         if (slot.status === 0 || (slot.status === 2 && !readerTold())) return '6a88';
         return byte(slot.status) + slot.data + '9000';
       }
-      case 0x14: return s.slots.map((x) => byte(x.status)).join('') + '9000';
+      case 0x14: return holderReads() ? s.slots.map((x) => byte(x.status)).join('') + '9000' : '6982';
       case 0x15: {
         if (data.length !== 16) return '6700';
         const mine = crypto.randomBytes(16);
@@ -1364,7 +1459,7 @@ function makeCard(opts) {
           /* The card's secret c, sealed: to the refund key where the record has one (to the holder's say at any tap), else to the PIN
            * key with the reader's E (to the owner's grant, or on a card with no owner to the PIN given in its first set-up) */
           const toRefund = !isZeroHex(s.record.refund);
-          if (s.owner ? !s.grant : (!s.verified || (!toRefund && !s.marks.first))) return '6982';
+          if (s.owner ? !s.grant : (!s.verified || s.payPin || (!toRefund && !s.marks.first))) return '6982';
           if (!toRefund && data.length !== 65) return '6700';
           if (!s.nonce) return '6985';
           const nonce = s.nonce;
@@ -1400,10 +1495,16 @@ function makeCard(opts) {
         if (p2 === 2) {
           if (data.length < 1 || data.length > 3) return '6700';
           if (Array.from(data).some((i) => i >= SLOTS)) return '6a83';
-          const told = readerTold();
-          return Array.from(data).map((i) => (s.slots[i].status === 2 && !told ? '00'.repeat(82) : byte(s.slots[i].status) + (s.slots[i].data || '00'.repeat(81)))).join('') + '9000';
+          const told = readerTold() || !!s.all;
+          /* (3.3, D263: in a payment by its price, the handles 0 to n - 1, to anyone; else the holder's) */
+          const handles = V33 && s.all && s.all.price;
+          if (!handles && !holderReads()) return '6982';
+          if (handles && Array.from(data).some((j) => j >= s.all.list.length)) return '6a83';
+          const places = handles ? Array.from(data).map((j) => s.all.list[j]) : Array.from(data);
+          return places.map((i) => (s.slots[i].status === 2 && !told ? '00'.repeat(82) : byte(s.slots[i].status) + (s.slots[i].data || '00'.repeat(81)))).join('') + '9000';
         }
         if (p2 !== 0 && p2 !== 3) return '6a86';
+        if (!holderReads()) return '6982';
         if (p1 >= SLOTS) return '6a83';
         // P2 = 3: the short listing of the unspent places, the keyset and date where they are not the entry before's
         if (p2 === 3) {
@@ -1439,7 +1540,7 @@ function makeCard(opts) {
          * on a card with no owner the PIN, never in a time in the field that paid, held for ten askings and then open in that time in the field */
         const history = (receipts) => {
           if (s.pinState === 0) return null;
-          if (s.owner) return !s.grant && (receipts || !s.verified) ? '6982' : null;
+          if (s.owner) return !s.grant && (receipts || !pinGiven()) ? '6982' : null;
           if (!pinGiven()) return '6982';
           if (s.tapPaid) return '6985';
           if (s.tapRead) return null;
@@ -1506,9 +1607,15 @@ function makeCard(opts) {
         return byte(n) + said + '9000';
       }
       case 0x1a: {
-        if (p1 >= SLOTS || (p2 !== 0xff && p2 >= SLOTS)) return '6a83';
+        let asked = p2 === 0xff ? [p1] : [p1, p2];
+        // (3.3, D263: in a payment by its price, the handles, to any reader, the payment kept; otherwise places, to the reader told)
+        if (V33 && s.all && s.all.price) {
+          if (asked.some((j) => j >= s.all.list.length)) return '6a83';
+          asked = asked.map((j) => s.all.list[j]);
+        } else if (V33 && !readerTold()) return '6982';
+        if (asked.some((i) => i >= SLOTS)) return '6a83';
         let said = '';
-        for (const place of (p2 === 0xff ? [p1] : [p1, p2])) {
+        for (const place of asked) {
           const rec = (s.dleq && s.slots[place].status === 1) ? s.dleq[place] : '';
           said += rec ? '01' + rec : '00';
         }
@@ -1565,11 +1672,38 @@ function makeCard(opts) {
       case 0x22: {
         // SPEND_ALL_BEGIN: the reader builds the secrets with the keys per load (P1 bit 1), and the places a payment is made of, in order
         if ((p1 & 2) === 0) return '6a86';
+        /* 3.3 (D263, D265, D267): P1 bit 2, the payment by its price: unit (1) ‖ price (4) ‖ the till's 16 random bytes; the card picks
+         * (`pickByPrice`). Named places are the holder's (the PIN given to read, or the grant: 6982 otherwise). With neither the PIN
+         * (to read or to pay) nor the grant, two payments by a price given up a card day, each counted at its BEGIN and taken back at
+         * its SIGN or by the PIN given to it; then 6982 until the PIN. 6A89, 6A92 and 6AA0 are counted as given up. */
+        const byPrice = V33 && (p1 & 4) !== 0;
+        if (V33 && !byPrice && !readerTold()) return '6982';
+        let list, till16 = null, counted = false;
+        if (byPrice) {
+          if (data.length !== 21) return '6700';
+          if ((data[0] & 0xfe) !== 0) return '6a80';
+          const price = data.readUInt32BE(1);
+          if (price === 0) return '6a80';
+          const paying = readerTold() || (s.pinState === 1 && s.verified);
+          if (!paying) {
+            const t = s.priceTries || { day: 0, n: 0 };
+            const fresh = t.n === 0 || windowIsOver(t.day, DAY);
+            if (!fresh && t.n >= 2) return '6982';
+            s.priceTries = fresh ? { day: s.now, n: 1 } : { day: t.day, n: t.n + 1 };
+            counted = true;
+          }
+          const got = pickByPrice(data[0], price, (p1 & 8) !== 0);
+          if (got.sw) return got.sw;
+          list = got.list;
+          till16 = hex(data.subarray(5, 21));
+          s.pickedLast = { price, offline: (p1 & 8) !== 0, list: list.slice() };
+        } else {
         if (data.length < 1) return '6700';
         if (data.length > SLOTS) return '6a96';
         // 3.3 (candidate 3): at most 32 pieces a payment
         if (V33 && data.length > 32) return '6a92';
-        const list = Array.from(data);
+        list = Array.from(data);
+        }
         let sum = 0;
         s.lastList = list;
         for (let i = 0; i < list.length; i++) {
@@ -1595,11 +1729,14 @@ function makeCard(opts) {
         s.openings.forEach((x, k) => { if (x.state === 'draft') s.openings[k] = { state: 'empty' }; });
         const date = dateOf(s.slots[list[0]]);
         s.all = { list, total, carry, date, waits: null, waited: false, net: 0, change: 0, changes: 0, out: null,
-          text: list.map((i) => secretOf(s.slots[i]) + s.slots[i].data.substr(88, 66)).join('') };
+          text: list.map((i) => secretOf(s.slots[i]) + s.slots[i].data.substr(88, 66)).join(''), price: byPrice, till16, counted };
         if (s.outStage) s.outStage = { count: 0, outs: [], keyset: null };
         // what the pieces are worth, then the date's tweak t and refund key R + u*G
         const k = groupKeys(date);
-        return u32(total) + k.t + k.R + '9000';
+        if (!byPrice) return u32(total) + k.t + k.R + '9000';
+        // and by its price: flags (bit 0, it fits what the no-PIN allowance has left, or needs no PIN), the count, a handle a piece
+        s.beganByPrice = (s.beganByPrice || 0) + 1;
+        return u32(total) + k.t + k.R + (fitsAllowance() ? '01' : '00') + byte(list.length) + list.map((x, j) => byte(j)).join('') + '9000';
       }
       case 0x23: {
         // SPEND_ALL_OUTPUTS: the swap's outputs, 37 bytes each, hashed as the mint reads them; with P1 = 1 their keyset first
@@ -1729,6 +1866,9 @@ function makeCard(opts) {
         if (gate.noPin) e.flags |= 8;
         s.lastSig = sig;
         s.lastNoPin = gate.noPin;
+        // (3.3, D263: a no-PIN signature is given again without the PIN only for the 16 bytes its till gave at BEGIN)
+        s.lastTill = gate.noPin ? pay.till16 : null;
+        if (pay.counted) untry();
         s.tapOpen = true;
         s.tapPaid = true;
         s.paidThenReset = false;
@@ -1758,6 +1898,8 @@ function makeCard(opts) {
         }
         if (mark !== 2 && pinIfSet()) return '6982';
         if (mark === 0) return '6a88';
+        // (3.3, D263: P1 = 0 to a reader without the PIN, a no-PIN signature only with the 16 bytes its till gave: 6982 otherwise)
+        if (V33 && p1 !== 1 && needsAllowance() && !(s.lastTill && data.length === 16 && hex(data) === s.lastTill)) return '6982';
         return sig + '9000';
       }
       case 0x27: {
@@ -2078,6 +2220,8 @@ function makeCard(opts) {
         s.verified = true;
         // (3.3: P2 = 01 is the PIN to pay alone; P2 = 00 the PIN to read and pay. A claim of the till's outputs wants the second, D267)
         s.payPin = V33 && p2 === 1;
+        // (3.3, D267: a payment by its price kept through the PIN is the PIN's: the count its BEGIN made taken back)
+        if (V33 && s.all && s.all.price && s.all.counted) { s.all.counted = false; untry(); }
         // it arms the allowance only in a time in the field that signed no payment, and only where it was not armed
         // (3.0: the PIN alone arms nothing, D208)
         if (!V30 && !tapSigned() && s.armed !== 1) { s.armed = 1; s.tapArmed = true; }
@@ -2111,7 +2255,7 @@ function makeCard(opts) {
         s.marks.wrong = 0; s.marks.owed = 0;
         if (forgotten) s.marks.forget = FORGET_HISTORY;
         // 3.1 (D232): a card's first PIN stands as given for the selection that set it
-        s.verified = V31 && first;
+        s.verified = V31 && first; s.payPin = false;
         forgetOwed();
         return '9000';
       }

@@ -484,6 +484,7 @@ check "printed-QR claim: look, sort, claim, swap, load, refusals, tears, dates" 
 check "GET CHANGE fills a card 3.3: big pieces off, up to 45 small on by the fast PIN load" 1 env FOXY_CARD_VERSION=3.2 node tests/card-get-change-33.js
 # card 3.3's change under the PIN: owed change only with the PIN (PICKUP MONEY), the fast load's tag (D267), BEGIN's 6A92 and 6AA0
 check "card 3.3 change under the PIN: PICKUP MONEY, the fast load's tag, BEGIN's refusals" 1 env FOXY_CARD_VERSION=3.2 node tests/card-change-pin-33.js
+check "card 3.3 paid by its price: the card picks, no balance or piece read, the PIN to pay alone" 1 env FOXY_CARD_VERSION=3.2 node tests/card-pay-price-33.js
 # the printed-QR claim's red team, the till's outputs under the PIN to read (D267), and their limits (the keeper, 2026-12-03)
 check "printed-QR claim attacks: race, hide, store, quotes, cpu, queue, drops, fee, till outputs, limits" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-claim-attacks.js
 check "flashcard wrong-unit words" 1 node tests/flashcard-wrong-unit-words.js
