@@ -105,7 +105,8 @@ const owedRows = (P, key) => JSON.parse(P.storage.getItem('foxy.flashcard.owed')
   const bytes = mbRows().reduce((n, x) => n + String(x.token || '').length, 0);
   const loads = Object.keys(H.W._qr().row(card.key).loads).length;
   ok(mbRows().length <= 8 && bytes <= 48 * 1024 && loads <= 32, 'S15 14 notes of distinct pieces: at most 8 rows of notes, 48 KB, 32 entries', JSON.stringify({ rows: mbRows().length, bytes, loads }));
-  ok(held.cpu < 250, 'S17 the page is let breathe while the looks file 44 notes: no turn held 250 ms or more', JSON.stringify(held));
+  console.log('S17 held: ' + JSON.stringify(held));
+  ok(held.cpu < 100, 'S17 the page is let breathe while the looks file 44 notes: no turn held 100 ms or more of its own time', JSON.stringify(held));
   // S16: an L note with no work stamp is never opened on the card's own phone either
   const opens0 = H.W._qrOpens || 0;
   const wrapped = require('./qr-kit').kit(H.window);
@@ -114,7 +115,7 @@ const owedRows = (P, key) => JSON.parse(P.storage.getItem('foxy.flashcard.owed')
   await look();
   ok((H.W._qrOpens || 0) === opens0 + 1, 'S16 a note with no work stamp is not opened on the card’s own phone (one with 20 bits is)', String((H.W._qrOpens || 0) - opens0));
   /* S18 (review 3 LOW 3, the reviewer's probe-evict): on the card's own phone before any PIN tap, a real 16 for the card, then 24 notes in the
-   * card's form locked to another key; the PIN tap opens them all, and the look after it files them. No turn of the page held 250 ms. */
+   * card's form locked to another key; the PIN tap opens them all, and the look after it files them. No turn of the page held 100 ms of its own time (about 400 ms on an iPhone XS). */
   {
     const rel2 = relays(2);
     const H2 = await phoneWithCard({ relays: rel2 });
@@ -161,7 +162,8 @@ const owedRows = (P, key) => JSON.parse(P.storage.getItem('foxy.flashcard.owed')
     held2.cpu = 0; held2.wall = 0;
     await look2();
     const ly = (H2.W._qr().row(card2.key).ly || []).length;
-    ok(held2.cpu < 250 && ly >= 20, 'S18 the look after a PIN tap that opened 25 notes lets the page breathe: no turn held 250 ms or more', JSON.stringify({ held: held2, ly }));
+    console.log('S18 held: ' + JSON.stringify(held2));
+    ok(held2.cpu < 100 && ly >= 20, 'S18 the look after a PIN tap that opened 25 notes lets the page breathe: no turn held 100 ms or more of its own time', JSON.stringify({ held: held2, ly }));
   }
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);

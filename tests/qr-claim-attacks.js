@@ -289,7 +289,8 @@ function swiftRelays(count, o) {
     const ms = Date.now() - t0;
     on = false;
     ok(ms / N < 60, 'H4a a junk P note costs the viewer little: checked cheaply, dropped at its first bad piece', (ms / N).toFixed(0) + ' ms a note');
-    ok(longest < 250, 'H4b and the page is let breathe while it works', longest + ' ms the longest held (' + longestWall + ' ms by the clock)');
+    console.log('H4b held: ' + longest + ' ms own time, ' + longestWall + ' ms by the clock');
+    ok(longest < 100, 'H4b and the page is let breathe while it works: no turn held 100 ms or more of its own time', longest + ' ms the longest held (' + longestWall + ' ms by the clock)');
     const t1 = Date.now();
     await H.W.cardQrLook(card.key, { mint: MINT, kind: 'routine', tap: true });
     ok(Date.now() - t1 < Math.max(200, ms / 4), 'H4c the same notes are not worked through again at the next look', (Date.now() - t1) + ' ms');
