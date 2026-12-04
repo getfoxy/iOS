@@ -235,6 +235,10 @@ enum TorService {
     /// Told on every change of ready, failed or progress, on the main queue.
     static var onChange: (() -> Void)?
 
+    /// Told when Tor has taken SIGNAL NEWNYM (`rebuild`): the page's spare circuit rides one Tor has retired, and is let go there
+    /// (FoxyBridge: the page's `_newCircuits`, its `dropSpare`; outside review of Build 31, M3).
+    static var newCircuits: (() -> Void)?
+
     static var isRunning: Bool { ready }
 
     /// Off the network because Foxy is in the background (`backgrounded`), until
@@ -2397,6 +2401,10 @@ enum TorService {
                 // next pass opens it on a new circuit by its rule (the instant-pay review, note 7)
                 if c.first == 250 { Route.letJobsGo() }
                 if c.first == 250 { MintPushes.shared.endAll() }
+                /* and the spare kept for the next request, on a circuit Tor has just retired too: let go, so the next request
+                 * opens a fresh one rather than timing out on it; and the page's spare with it (outside review of Build 31, M3).
+                 * A kept spare is idle (it is taken out of the slot to be used), so nothing in flight is cut. */
+                if c.first == 250 { Route.dropWarm(); newCircuits?() }
                 done(c.first == 250)
             })
             return true

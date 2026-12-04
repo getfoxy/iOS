@@ -163,6 +163,10 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         }
         // a move between networks waits for a swap or a restore out before Tor's connections start again (REL-CONN-08)
         TorService.moneyOut = { [weak self] in self?.moneyOutOverTor ?? false }
+        // Tor's new circuits (NEWNYM): the page lets its spare go too (`_newCircuits`, M3)
+        TorService.newCircuits = { [weak self] in
+            self?.evaluate("window.FoxyWallet && window.FoxyWallet._newCircuits && window.FoxyWallet._newCircuits()")
+        }
         OrbotLink.onChange = { [weak self] state in
             TorService.orbotChanged(state)
             self?.pushPrivacy()
