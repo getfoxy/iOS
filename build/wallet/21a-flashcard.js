@@ -2648,6 +2648,10 @@
         rows.forEach(function (id, i) {
           if (!tap2.length || (!tap3.length && n + sizes[i] <= cap)) { tap2.push(id); n += sizes[i]; } else tap3.push(id);
         });
+        /* (a card with a printed code: its rows marked as left now, before the load tap, so a kill between the taps still posts them to its
+         * mailbox after two minutes, 08n-qr-taps.js `qrLeftSoon`; a load tap before then puts them on and nothing is posted, review 2 LOW 3) */
+        var leftKey = (off && off.card && off.card.key) || o.only || '';
+        if (leftKey && rows.length && qrRow(leftKey).V) { try { qrLeftSoon(leftKey, rows); } catch (eL) { console.warn('[foxy] card: GET CHANGE rows not marked as left: ' + ((eL && eL.message) || eL)); } }
         return { hashes: hashes, card: off.card, unit: off.unit, amount: off.amount, made: [m], pieces: m.pieces, rows: rows, tap2: tap2, tap3: tap3, cap: cap,
                  owed: FoxyWallet.cardOwed().filter(function (r) { return r.card === off.card.key; }), write: true };
       }).then(null, failed);

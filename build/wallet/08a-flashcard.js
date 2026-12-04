@@ -11891,7 +11891,8 @@
         proof.date = x.slot.date;
         return proof;
       });
-      try { console.log('[foxy] card: paid by its price, ' + wantN + ': the card picked ' + group.length + ' piece(s) of ' + sum + (offline ? ', offline' : '')); } catch (eL) {}
+      // (no amount and no count in the log: what a holder paid is theirs, review 2 LOW 5)
+      try { console.log('[foxy] card: paid by its price: the card picked its pieces' + (offline ? ', offline' : '')); } catch (eL) {}
       // the pieces held to the mint's proofs, by handle: with no route every one, online as any payment's (`cardPayProve`)
       if (offline) return cardOfflineProve(t, card, group, w).then(function (nP) { card.offlineProven = nP; });
       return cardPayProve(t, card, group, w, {}, {}).then(function (r) {

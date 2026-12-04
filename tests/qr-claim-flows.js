@@ -891,6 +891,7 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     const gRows = owedRows(T).filter((x) => gIds.indexOf(x.id) >= 0);
     ok(g.amount > 0 && gIds.length >= 1 && gRows.length === gIds.length && card.balance() === balG - g.amount,
       'M11 GET CHANGE’s first tap: the big piece off the card, its small change made here for the load tap', JSON.stringify({ amount: g.amount, rows: gIds.length, pieces: g.pieces }));
+    ok(gRows.every((x) => Number(x.left) > 0), 'M11b its rows marked as left before the load tap: a kill between the taps still posts them (review 2 LOW 3)', JSON.stringify(gRows.map((x) => x.left || 0)));
     // the holder leaves before the load tap: the rows named go to the mailbox as they are
     const postsG = (T.phone.qrPosts || []).length;
     await T.W.cardQrLeftovers(card.key, gIds, { now: true });

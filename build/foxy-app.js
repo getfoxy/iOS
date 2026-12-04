@@ -33645,7 +33645,8 @@ class Component extends DCLogic {
    * the flow is for where the caller knows it (undefined: the one on the screen). */
   fcFlowStart(pin, key) {
     this._fcFlowGen = (this._fcFlowGen || 0) + 1;
-    return { card: (key === undefined ? this.fcOnly() : key) || undefined, pin: pin || '', gen: this._fcFlowGen };
+    // (`lock`: the lock this PIN was typed under; a PIN never outlives a lock, review 2 of qr/phone LOW 1, `fcQrFinish`)
+    return { card: (key === undefined ? this.fcOnly() : key) || undefined, pin: pin || '', gen: this._fcFlowGen, lock: this._lockGen };
   }
 
   // whether `flow` is still the newest card flow (`fcFlowStart`)
@@ -48889,22 +48890,40 @@ class Component extends DCLogic {
       const owed = W && W.cardQrOwed ? W.cardQrOwed(key) : 0;
       if (owed > 0) { this.fcQrFinish(key, claimed, flow); return; }
       if (Date.now() < until) { this._fcQrT = setTimeout(tick, this.FC_QR_POLL_MS); return; }
+      /* (the wait over with nothing to put on: the PIN let go, the warm road let go, and what this till made for the card posted to its
+       * mailbox as when the screen is left, review 2 LOW 1) */
+      if (flow) flow.pin = '';
+      if (W && W.cardQrLetGo) W.cardQrLetGo(key);
+      if (W && W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null);
     };
     clearTimeout(this._fcQrT);
     tick();
+  }
+  // whether a flow's PIN may still be used: its flow the newest, and no lock since it was typed (review 2 LOW 1)
+  fcQrPinLive(flow) {
+    return !!(flow && flow.pin && this.fcFlowLive && this.fcFlowLive(flow) && !this._pinLocked && (flow.lock === undefined || flow.lock === this._lockGen));
   }
   fcQrFinish(key, claimed, flow) {
     const W = this.fcW ? this.fcW() : null;
     if (!W) return;
     /* ("Tap to load" at the till, the keeper 2026-12-03: the PIN the holder gave for PICKUP MONEY, still bound to this card, gives the
      * card's nonce and r for each row and the pieces go on by the fast load; with no such PIN, as "Finish adding" always did) */
-    const pin = flow && flow.pin && this.fcFlowLive && this.fcFlowLive(flow) && W.cardQrLoadFast ? flow.pin : '';
     const end = () => { if (flow) flow.pin = ''; if (W.cardQrLetGo) W.cardQrLetGo(key); };
     const amount = this.fcPriceAll(claimed.amount, claimed.unit === 'usd' ? 'usd' : 'sat', []);
     this.fcFamilyScreen('cardDrop', {
       screen: '1e', title: 'MONEY FOUND', amount, words: 'Tap the card again.',
       chip: { icon: 'lock', text: 'Only this card can take it.' },
       solid: { label: 'FINISH', go: () => {
+        /* (the PIN checked when FINISH is pressed, not when it was drawn: after a lock it is let go and asked again, bound to this card,
+         * review 2 LOW 1) */
+        if (flow && flow.pin && !this.fcQrPinLive(flow)) {
+          flow.pin = '';
+          if (W.cardQrLoadFast && this.fcAskPin) {
+            this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcQrFinish(key, claimed, this.fcFlowStart(p2, key)));
+            return;
+          }
+        }
+        const pin = this.fcQrPinLive(flow) && W.cardQrLoadFast ? flow.pin : '';
         this.fcTap({ flow: 'load', warm: true }, (link) => (pin ? W.cardQrLoadFast(link, { pin, only: key }) : W.cardQrLoad(link, { only: key }))).then((r) => {
           if (r && r.left > 0) { this.fcQrFinish(key, { amount: r.left, unit: claimed.unit }, flow); return; }
           end();

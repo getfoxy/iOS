@@ -3209,6 +3209,50 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.setState(A.homeState()); await settle();
   }
 
+  /* ---- 33. FINISH's PIN never outlives a lock (review 2 of qr/phone LOW 1): checked when FINISH is pressed, asked again after a lock; and
+   * the wait for a swap that never answers ends with the PIN let go and the till's pieces posted to the card's mailbox ---- */
+  {
+    const W = stubWallet({ pin: '1234' });
+    await keeperTill(W); await noTips();
+    shutCard();
+    const was = { tap: A.fcTap, w: A.fcW, wait: A.FC_QR_SWAP_WAIT_MS, poll: A.FC_QR_POLL_MS };
+    const seen = { loads: [], taps: 0, left: [], letGo: 0 };
+    const Wf = Object.assign({}, W, {
+      cardQrOwed: () => 0, cardQrLetGo: () => { seen.letGo += 1; return true; },
+      cardQrLeftovers: (k, ids, o) => { seen.left.push(!!(o && o.now)); return Promise.resolve(0); },
+      cardQrLoadFast: (link, o) => { seen.loads.push(o.pin); return Promise.resolve({ loaded: 1, left: 0, added: { sat: 8, usd: 0 } }); },
+      cardQrLoad: () => Promise.resolve({ loaded: 0, left: 0 }),
+    });
+    A.fcW = () => Wf;
+    A.fcTap = (o, fn) => { seen.taps += 1; return Promise.resolve().then(() => fn({ one: {} }, () => {}, () => {})); };
+    const flow = A.fcFlowStart('1234', S31KEY);
+    A.fcQrFinish(S31KEY, { amount: 8, unit: 'sat' }, flow); await settle();
+    // a lock and an unlock after FINISH was drawn
+    A._lockGen = (A._lockGen || 0) + 1;
+    const solid = w.document.querySelector('[data-tp-solid]');
+    if (solid) solid.click();
+    await settle();
+    ok(!!solid && seen.taps === 0 && seen.loads.length === 0 && pinUp() && flow.pin === '', '33a FINISH after a lock: the old PIN let go, asked again before any tap', JSON.stringify({ taps: seen.taps, up: pinUp(), pin: flow.pin }));
+    await typePinAs('1234', 'NEXT'); await settle();
+    const solid2 = w.document.querySelector('[data-tp-solid]');
+    if (solid2) solid2.click();
+    await settle(); await settle();
+    ok(seen.loads.join() === '1234' && seen.taps === 1, '33b the PIN typed again: "Tap to load" with it', JSON.stringify(seen));
+    if (A.hideStage) A.hideStage('cardDrop');
+    shutCard();
+    // the wait for a swap that never answers
+    A.FC_QR_SWAP_WAIT_MS = 30; A.FC_QR_POLL_MS = 5;
+    const flow2 = A.fcFlowStart('1234', S31KEY);
+    seen.left = []; seen.letGo = 0;
+    A.fcQrFinishWhenSwapped(S31KEY, { amount: 8, unit: 'sat' }, flow2);
+    await wait(120); await settle();
+    ok(flow2.pin === '' && seen.letGo === 1 && seen.left.join() === 'true', '33c the wait over with nothing to load: the PIN let go, the road let go, the till\u2019s pieces to the mailbox', JSON.stringify({ pin: flow2.pin, seen }));
+    A.fcTap = was.tap; A.fcW = was.w; A.FC_QR_SWAP_WAIT_MS = was.wait; A.FC_QR_POLL_MS = was.poll;
+    shutCard();
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle();
+  }
+
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
   ok(!errs.length, 'no errors on the page', errs.slice(0, 3).join(' | '));
   console.log('');

@@ -4951,7 +4951,8 @@
    * the flow is for where the caller knows it (undefined: the one on the screen). */
   fcFlowStart(pin, key) {
     this._fcFlowGen = (this._fcFlowGen || 0) + 1;
-    return { card: (key === undefined ? this.fcOnly() : key) || undefined, pin: pin || '', gen: this._fcFlowGen };
+    // (`lock`: the lock this PIN was typed under; a PIN never outlives a lock, review 2 of qr/phone LOW 1, `fcQrFinish`)
+    return { card: (key === undefined ? this.fcOnly() : key) || undefined, pin: pin || '', gen: this._fcFlowGen, lock: this._lockGen };
   }
 
   // whether `flow` is still the newest card flow (`fcFlowStart`)
