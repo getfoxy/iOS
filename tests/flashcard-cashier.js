@@ -560,7 +560,7 @@ const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch 
     const k3 = newCard(H3);
     await H3.W.cardSetUp(k3, { pin: '1234', noPin: 100000 });
     k3.tap();
-    await H3.W.cardAdd(k3, { sats: 3000, pin: '1234' });
+    await H3.W.cardAdd(k3, { sats: 4000, pin: '1234' });
     const refuseMelt = (m) => { const url = new URL(m.url); if (url.origin === MINT && url.pathname === '/v1/melt/bolt11' && m.method === 'POST') return '400\n{"detail":"refused","code":20000}'; return null; };
     // the card pays from M for the till's invoice at N, and the melt at M is refused: its pieces held for it at M
     const crossRefused = async (who) => {
@@ -660,6 +660,19 @@ const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch 
     }
     ok(bad.length === 0, '(c) killed before any of its ' + snaps.length + ' writes: the pile at M 0 in every state the store was left in, and after the next try the card owed ' + want + ' once, nothing held',
       JSON.stringify(bad.slice(0, 3)));
+    /* (d) re-review 3: two give-backs of one hold at once (the screen's and the sweep's), the mint slow to answer: one swap is sent, one
+     * plan of outputs is kept, and the card is owed once. Fails on 15b069c0: each made a plan of its own over the other's and sent it. */
+    const d = await crossRefused(C3x);
+    let swapsSent = 0;
+    C3x.fate = (m) => { if (/\/v1\/swap$/.test(new URL(m.url).pathname)) swapsSent += 1; return null; };
+    C3x.late = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? 300 : 0);
+    const both = await Promise.all([C3x.W.cardOutBack(d.held), C3x.W.cardOutBack(d.held)].map((p) => p.then((v) => v, (e) => ({ threw: e && e.message }))));
+    C3x.fate = null; C3x.late = null;
+    await within(d.visit.end(), 20000);
+    const owD = owedFor(C3x, d.forHash);
+    ok(swapsSent === 1 && owD.length === 1 && owD[0].sats > 0 && heldIds(C3x).indexOf(d.held) < 0 && C3x.W.balanceAt(MINT) === 0 && both.every((r) => r && r.made),
+      '(d) two give-backs of one hold at once: one swap sent, the card owed once, the pile at M 0',
+      JSON.stringify({ swapsSent, owed: owD.map((o) => o.sats), both, held: heldIds(C3x) }));
   }
 
   /* ---- 13: re-review L1. A card's payment at a cashier's till given up with its claim kept (a reader answered a nothing-burned word and
