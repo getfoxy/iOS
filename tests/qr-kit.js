@@ -200,7 +200,7 @@ function wrapTo(box, inner, o, CT) {
     if (zeros(sha(commit, n8).toString('hex')) < want) continue;
     const tags = [['p', box], ['work', n8.toString('hex')]];
     const id = sha(JSON.stringify([0, pub, at, 1059, tags, content])).toString('hex');
-    const sig = CT ? String(CT.schnorrSignDigest(Uint8Array.from(Buffer.from(id, 'hex')), ecdh.getPrivateKey('hex'))).toLowerCase() : '00'.repeat(64);
+    const sig = CT ? String(CT.schnorrSignDigest(Uint8Array.from(Buffer.from(id, 'hex')), ecdh.getPrivateKey('hex').padStart(64, '0'))).toLowerCase() : '00'.repeat(64);
     return { id, pubkey: pub, created_at: at, kind: 1059, tags, content, sig };
   }
 }

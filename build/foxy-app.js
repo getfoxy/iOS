@@ -43830,7 +43830,10 @@ class Component extends DCLogic {
      * agrees to first (`fcOtherAgree`, `fcOuConfirm`): the payer pays the fee and sees it. Thrown out, no card could pay a
      * till across currencies (review, card-in-till); its TAP CARD and its back return to the till's receive screen. */
     // (and the till's own lists, CASHIER CODES among them, the tip's SET AMOUNT, and ACCEPT TIPS? while it asks: 26p-till-tips.js)
-    const kept = (this.TILL_SCREENS.indexOf(s.screen) >= 0 && (s.screen !== 'amount' || s.flow === 'receive' || s.flow === 'tillTip'))
+    /* (and the no-PIN limit of a card its holder sets up at a keeper's till, the phone set-up's own NO PIN MAXIMUM, while that set-up
+     * asks it: 26zz-till-card.js `fcTillSetUpPin`, the keeper 2026-12-03) */
+    const suLimit = s.screen === 'amount' && s.flow === 'cardSuNoPin' && !!(this._fcSu && this._fcSu.tillSetUp) && s.till.role === 'keeper';
+    const kept = (this.TILL_SCREENS.indexOf(s.screen) >= 0 && (s.screen !== 'amount' || s.flow === 'receive' || s.flow === 'tillTip' || suLimit))
       || (s.screen === 'switchMint' && !!s.tillList) || (s.screen === 'tillTips' && !!this._tillTipsFlow);
     /* And the price a payer's tap asks the till to agree to (26d-tap.js `tapPriceOffered`, PRICE CONFIRM): thrown out, an
      * offline payment in dollars to a till in sats never went (red team 2026-11-22, POS-H12). */
@@ -49287,8 +49290,8 @@ class Component extends DCLogic {
   /* ---- a brand-new card at the till's request: its holder sets it up there (the keeper, 2026-12-03) -------------------------------
    * The keeper's main flow. The till asks "Tap your card to pay $5" and a new card is tapped: tap 1 is the payment's own read, which finds
    * the card new (`fresh`, nothing taken) and reads its printed code's keys with no PIN; the card's mailbox is looked in while its holder
-   * types a PIN twice here (CREATE A PIN, RE-ENTER PIN; the wallet's `qrEarlyLook`). Tap 2 sets the card up for its holder (`cardSetUpFor`:
-   * no owner, no limits, the till's own currency) and, where the look found money, opens and signs it in the same hold (`cardSetUpForSign`),
+   * types a PIN twice here and chooses its no-PIN limit (CREATE A PIN, RE-ENTER PIN, NO PIN MAXIMUM; the wallet's `qrEarlyLook`). Tap 2 sets
+   * the card up for its holder (`cardSetUpFor`: no owner, that limit, the till's own currency) and, where the look found money, opens and signs it in the same hold (`cardSetUpForSign`),
    * never waiting on the mint, with Foxy waking behind the sheet; the swap goes with no card held; tap 3 is "Tap to load" (FINISH). Money
    * found and not signed in tap 2 (the look not over, or over the card's limit) is PICKUP MONEY's own taps. Not for a cashier's till. */
   fcTillSetUp(e) {
@@ -49298,33 +49301,38 @@ class Component extends DCLogic {
     if (!W || !W.cardSetUpFor) return false;
     console.log('[foxy] card: a new card at the till; its holder sets it up here');
     this.fcTillReqKeep(String(e.key));
-    this.fcTillSetUpPin(String(e.key), '');
+    this.fcTillSetUpPin(String(e.key));
     return true;
   }
-  fcTillSetUpPin(key, warn) {
-    this.fcAskPin({ title: 'CREATE A PIN', subtitle: '4 to 8 digits', warn: warn || '', onBack: () => {} }, (a) => this.fcAskPin({
-      title: 'RE-ENTER PIN', subtitle: 'Type it again', onBack: () => this.fcTillSetUpPin(key, ''),
-    }, (b) => {
-      if (a !== b) { this.fcTillSetUpPin(key, 'Those did not match. Start again.'); return; }
-      this.fcTillSetUpRun(key, a);
-    }));
-  }
-  fcTillSetUpRun(key, pin) {
-    const W = this.fcW ? this.fcW() : null;
-    if (!W) return;
+  /* The holder's steps, the phone set-up's own for a card set up for its holder (26j-card-wheel.js `fcSetUpSteps` with `other`, the keeper
+   * 2026-12-03): CREATE A PIN, RE-ENTER PIN, then NO PIN MAXIMUM on SET AMOUNT with its own words, default and SKIP (none: every payment
+   * asks the PIN). SET AMOUNT gives the request back as it is left (`fcSuLeave`). The mailbox search runs on through all of it. */
+  fcTillSetUpPin(key) {
     const unit = (this.tillMain && this.tillMain() === 'usd') ? 'usd' : 'sat';
+    this.fcSetUpSteps({ other: true, tillSetUp: true, unit, info: { key }, run: (c) => this.fcTillSetUpRun(key, c) });
+  }
+  fcTillSetUpRun(key, typed) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || (this.fcSuStale && this.fcSuStale(typed))) return;
+    // (the holder's figures typed in dollars, worked out at this moment's price, or nothing written, as SEND's set-up for a holder does)
+    const c = this.fcSuAtPrice ? this.fcSuAtPrice(typed) : typed;
+    if (!c) { this.fcFailed(this.fcSuNoPrice(), { setUp: true, again: () => this.fcTillSetUpRun(key, typed), cancelled: () => this.fcSuReturn() }); return; }
+    const unit = c.unit === 'usd' ? 'usd' : 'sat';
     const sign = this.fcQrSignTap ? this.fcQrSignTap(key, 'cardSetUpForSign') : null;
-    // (the card tapped first, and no other: `wrong-card`)
-    const how = /** @type {any} */ ({ pin, anyCard: true, unit, design: this.FC_SETUP_DESIGN, only: key });
+    // (the card tapped first, and no other: `wrong-card`; the holder's no-PIN limit written in the set-up tap, as the phone set-up writes it)
+    const how = /** @type {any} */ ({ pin: c.pin, anyCard: true, unit, design: this.FC_SETUP_DESIGN, only: key, tapLimit: c.tapLimit, noPin: c.noPin,
+                                      tapUsd: c.tapUsd, noPinUsd: c.noPinUsd, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) });
     this.fcTap({ flow: 'setup', film: !!(sign && sign.film) }, (link, on) => {
       on('writing');
       how.onHold = () => on('writing');
       return sign ? W.cardSetUpForSign(link, how) : W.cardSetUpFor(link, how);
     }).then((card) => {
+      this._fcSuLast = null;
       if (this.haptic) this.haptic('success');
       this.toast('The card is set up for the person who holds it.');
-      this.fcTillAfterSetUp(card, pin);
-    }, (e) => this.fcFailed(e, { setUp: true, again: () => this.fcTillSetUpRun(key, pin), pinAgain: () => this.fcTillSetUpPin(key, '') }));
+      this.fcTillAfterSetUp(card, c.pin);
+    }, (e) => this.fcFailed(e, { setUp: true, cancelled: () => this.fcSuReturn(), again: () => this.fcTillSetUpRun(key, c),
+                                 pinAgain: () => this.fcSuPinAgain(c, (c2) => this.fcTillSetUpRun(key, c2)) }));
   }
   // signed in tap 2: FINISH ("Tap to load") once the swap is answered, the PIN just given bound to this card; found and not signed: PICKUP MONEY
   fcTillAfterSetUp(card, pin) {

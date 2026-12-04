@@ -3092,9 +3092,15 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     await typePinAs('1234', 'NEXT');
     ok(pinUp() && /RE-ENTER PIN/.test(A._pinEl.textContent), '31b RE-ENTER PIN', pinUp() ? A._pinEl.textContent.slice(0, 60) : 'none');
     await typePinAs('1234', 'NEXT'); await settle();
+    // (the keeper, 2026-12-03) the holder's no-PIN limit: the phone set-up's own NO PIN MAXIMUM on SET AMOUNT, before tap 2
+    ok(s31.setUps.length === 0 && A.state.screen === 'amount' && A.state.flow === 'cardSuNoPin' && s31.taps === 1,
+      '31b2 then the no-PIN limit, the phone set-up’s own SET AMOUNT (NO PIN MAXIMUM), with no tap yet', A.state.screen + ' ' + A.state.flow);
+    A.setState({ amount: '2000', unit: 'SATS', amountDefault: false }); await settle();
+    A.fcSuAmountNext(); await settle(); await settle();
     const su = s31.setUps[0] || {};
-    ok(s31.setUps.length === 1 && su.how === 'sign' && su.only === S31KEY && su.pin === '1234' && su.unit === 'sat' && s31.films[1] === true,
-      '31c tap 2: set up for its holder and signed in the same hold, bound to the card tapped, the waking film behind the sheet', JSON.stringify({ su, films: s31.films }));
+    ok(s31.setUps.length === 1 && su.how === 'sign' && su.only === S31KEY && su.pin === '1234' && su.unit === 'sat' && su.noPin === 2000 && s31.films[1] === true,
+      '31c tap 2: set up for its holder with that limit (2,000) and signed in the same hold, bound to the card tapped, the film behind the sheet', JSON.stringify({ su, films: s31.films }));
+    ok(A.state.screen === 'confirm' && A.state.invoice === 'lnbcsat-x', '31c2 the request back under the sheet once the limit is chosen', A.state.screen);
     await s31until('FINISH', () => !!s31solid() && /FINISH/.test(s31solid().textContent));
     ok(!!s31solid() && /FINISH/.test(s31solid().textContent) && /MONEY FOUND/.test(w.document.body.textContent), '31d once the swap is answered: MONEY FOUND with FINISH ("Tap to load")');
     s31solid().click(); await settle(); await settle();
@@ -3122,6 +3128,17 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(tillAmount(), '31k the request paid while the card was set up: DISMISS goes to SET AMOUNT', A.state.screen);
     await onCard({ recvExpiresAt: Date.now() - 1000 });
     ok(tillAmount(), '31l the request run out: DISMISS goes to SET AMOUNT', A.state.screen);
+    // SKIP on the no-PIN limit: none, every payment asks the PIN
+    s31.setUps.length = 0;
+    A.setState({ screen: 'confirm', stack: ['amount'], invoice: 'lnbcsat-z', invoiceHash: 'h-req-7', recvRail: 'LIGHTNING' }); await settle();
+    s31payOk = false;
+    A.fcPayRun(500, '', false, false, null, null, undefined, undefined); await settle();
+    await typePinAs('1234', 'NEXT'); await typePinAs('1234', 'NEXT'); await settle();
+    A.fcSuSkip(); await settle(); await settle();
+    ok(s31.setUps.length === 1 && s31.setUps[0].noPin === 0 && !(s31.setUps[0].tapLimit > 0), '31l2 SKIP: no no-PIN limit, every payment asks the PIN', JSON.stringify(s31.setUps));
+    await s31until('FINISH', () => !!s31solid() && /FINISH/.test(s31solid().textContent));
+    if (A.hideStage) A.hideStage('cardDrop');
+    A._fcTillReq = null;
     // SEND's set-up for a holder (`fcSendSetUpRun`): signed the same way where the card's search found money
     const sendWas = A.fcSendLoad;
     A.fcSendLoad = (cardR, sats, unit, alt, pin, o) => { s31.sendLoads.push({ key: cardR && cardR.key, pin, o }); };

@@ -984,7 +984,10 @@
      * agrees to first (`fcOtherAgree`, `fcOuConfirm`): the payer pays the fee and sees it. Thrown out, no card could pay a
      * till across currencies (review, card-in-till); its TAP CARD and its back return to the till's receive screen. */
     // (and the till's own lists, CASHIER CODES among them, the tip's SET AMOUNT, and ACCEPT TIPS? while it asks: 26p-till-tips.js)
-    const kept = (this.TILL_SCREENS.indexOf(s.screen) >= 0 && (s.screen !== 'amount' || s.flow === 'receive' || s.flow === 'tillTip'))
+    /* (and the no-PIN limit of a card its holder sets up at a keeper's till, the phone set-up's own NO PIN MAXIMUM, while that set-up
+     * asks it: 26zz-till-card.js `fcTillSetUpPin`, the keeper 2026-12-03) */
+    const suLimit = s.screen === 'amount' && s.flow === 'cardSuNoPin' && !!(this._fcSu && this._fcSu.tillSetUp) && s.till.role === 'keeper';
+    const kept = (this.TILL_SCREENS.indexOf(s.screen) >= 0 && (s.screen !== 'amount' || s.flow === 'receive' || s.flow === 'tillTip' || suLimit))
       || (s.screen === 'switchMint' && !!s.tillList) || (s.screen === 'tillTips' && !!this._tillTipsFlow);
     /* And the price a payer's tap asks the till to agree to (26d-tap.js `tapPriceOffered`, PRICE CONFIRM): thrown out, an
      * offline payment in dollars to a till in sats never went (red team 2026-11-22, POS-H12). */

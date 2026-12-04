@@ -677,7 +677,7 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     await settle(H);
     ok(H.W.cardQrWaiting(card.key).any, 'T2  its mailbox looked in while the PIN is typed: money may be waiting');
     const heldBefore = H.heldMint.length, circ = H.circuits.length;
-    const done = await tapOf(() => H.W.cardSetUpForSign(card, { pin: '1234', anyCard: true, unit: 'sat', only: card.key }));
+    const done = await tapOf(() => H.W.cardSetUpForSign(card, { pin: '1234', anyCard: true, unit: 'sat', only: card.key, noPin: 60 }));
     const s2 = card.sent.map((a) => a.slice(0, 4));
     const q = done.qrSign || {};
     ok(!card.state.owner && q.signed && q.claimed && q.claimed.amount === 96 && s2.includes('b028') && s2.includes('b02b') && card.sent.some((a) => a.slice(0, 6) === 'b02a01'),
@@ -688,6 +688,18 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     const bal = card.balance();
     await tapOf(() => H.W.cardQrLoadFast(card, { pin: '1234', only: card.key }));
     ok(card.balance() - bal === 96 && taps === 3, 'T6  tap 3 "Tap to load": 96 on the holder’s card, three taps in all', JSON.stringify({ added: card.balance() - bal, taps }));
+    // (the keeper, 2026-12-03) the no-PIN limit the holder chose at the till is on the card, and a payment under it needs no PIN
+    card.tap();
+    const read = await H.W.cardLook(card);
+    const R = await phoneWithCard({ words: OTHER_WORDS });
+    card.tap();
+    const paid = await R.W.cardPay(card, { sats: 40 }).then((r) => r, (e) => ({ refused: (e && e.card) || String(e) }));
+    ok(read.info.noPin && read.info.noPin.limit === 60 && !paid.refused && (paid.amount === 40 || paid.sats === 40),
+      'T7  the no-PIN limit chosen at set-up (60) is on the card, and a payment of 40 under it goes through with no PIN', JSON.stringify({ noPin: read.info.noPin, paid: paid.refused || paid.amount }));
+    card.tap();
+    const over = await R.W.cardPay(card, { sats: 50 }).then(() => 'paid', (e) => (e && e.card) || String(e));
+    ok(over === 'pin-needed', 'T8  and one past what is left of it asks the PIN', over);
+    await kitSettle(); await settle(R); await settle(H);
   }
 
   /* ---- Q: PICKUP MONEY in one tap when the mint is quick (the keeper, 2026-12-03): "Tap to add" with `oneTap` signs, swaps in the same
@@ -828,7 +840,13 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     await kitSettle();
     const balG = card.balance();
     card.tap();
-    const g = await T.W.cardChangeFill(card, opts);
+    // (with no fresh word from the mint on the card's pieces, GET CHANGE asks it first with the card let go, and the next tap goes on)
+    const g = await T.W.cardChangeFill(card, opts).catch(async (e) => {
+      if (!(e && e.card === 'check-first')) throw e;
+      await e.checking;
+      card.tap();
+      return T.W.cardChangeFill(card, opts);
+    });
     await kitSettle();
     const gIds = (g.tap2 || []).concat(g.tap3 || []);
     const gRows = owedRows(T).filter((x) => gIds.indexOf(x.id) >= 0);
