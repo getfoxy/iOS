@@ -291,9 +291,12 @@ function swiftRelays(count, o) {
     ok(ms / N < 60, 'H4a a junk P note costs the viewer little: checked cheaply, dropped at its first bad piece', (ms / N).toFixed(0) + ' ms a note');
     console.log('H4b held: ' + longest + ' ms own time, ' + longestWall + ' ms by the clock');
     ok(longest < 100, 'H4b and the page is let breathe while it works: no turn held 100 ms or more of its own time', longest + ' ms the longest held (' + longestWall + ' ms by the clock)');
-    const t1 = Date.now();
+    // (the next look's work counted in this process's own time, as H4b's, with the clock's beside it: it flaked at 822 ms by the clock)
+    const t1 = Date.now(), c1 = process.cpuUsage();
     await H.W.cardQrLook(card.key, { mint: MINT, kind: 'routine', tap: true });
-    ok(Date.now() - t1 < Math.max(200, ms / 4), 'H4c the same notes are not worked through again at the next look', (Date.now() - t1) + ' ms');
+    const c2 = process.cpuUsage(), own = Math.round((c2.user + c2.system - c1.user - c1.system) / 1000), wall1 = Date.now() - t1;
+    console.log('H4c look: ' + own + ' ms own time, ' + wall1 + ' ms by the clock');
+    ok(own < 100, 'H4c the same notes are not worked through again at the next look: under 100 ms of its own time', own + ' ms (' + wall1 + ' ms by the clock)');
   }
 
   /* ---- queue (M2) ---- */
