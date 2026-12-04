@@ -82,6 +82,8 @@ const app = Object.assign({
   satUsd() { return 0; }, wantedSats() { return 0; },
   // renderAmount asks it: offline, a dollar amount carries a stale-price warning
   offlineNow() { return false; }, priceAgo() { return ''; },
+  // and, for the receive's pencil (Build 30 ux, 23-render `amtEdit`): no card's send under way, one balance (no pencil drawn here)
+  cardSendNow() { return false; }, twoUnitsOn() { return false; },
   trFromSats() { return 0; }, mintNameOf() { return ''; }, trNext() {}, ocNext() {},
   scanEcashToken() {}, makeEcashToken() {}, pasteEcashToken() {}, toggleUnit() {},
   renderVals() { return { pickLightning: () => { lightning++; } }; },
