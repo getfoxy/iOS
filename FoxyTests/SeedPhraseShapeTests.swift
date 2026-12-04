@@ -144,8 +144,9 @@ final class SeedPhraseShapeTests: XCTestCase {
                      "alice@\nstrike.me", "cashuB " + String(repeating: "a", count: 200)] {
             XCTAssertNil(SeedPhraseShape.refusedOutright(text), text.debugDescription)
         }
-        XCTAssertEqual(SeedPhraseShape.nostrKeyIgnored.count, 54)
-        XCTAssertTrue(SeedPhraseShape.nostrKeyIgnored.allSatisfy { $0 <= 0xFFFF }, "one UTF-16 unit each, as the page reads them")
+        XCTAssertEqual(SeedPhraseShape.nostrKeyIgnored.count, 446)
+        // (the page reads them by code point, so the tag characters' two UTF-16 units are one character there too: LOW-1)
+        XCTAssertTrue(SeedPhraseShape.nostrKeyIgnored.allSatisfy { $0 <= 0x10FFFF && !(0xD800...0xDFFF).contains($0) })
     }
 
     /// Outside review of Build 31, M8: format characters inside the words (a soft hyphen, direction marks), a label word with a
@@ -174,8 +175,46 @@ final class SeedPhraseShapeTests: XCTestCase {
         XCTAssertFalse(looks(chat.joined(separator: "\n")), "a chat with one short name on every line")
         XCTAssertFalse(looks("Hy\u{00AD}phen\u{00AD}ation in a para\u{00AD}graph is only a hint for the line break, and nothing more than that."),
                        "a soft-hyphenated paragraph")
-        XCTAssertEqual(SeedPhraseShape.formatIgnored.count, 29)
-        XCTAssertTrue(SeedPhraseShape.formatIgnored.allSatisfy { SeedPhraseShape.nostrKeyIgnored.contains($0) && $0 <= 0xFFFF })
+        XCTAssertEqual(SeedPhraseShape.formatIgnored.count, 421)
+        XCTAssertTrue(SeedPhraseShape.formatIgnored.allSatisfy { SeedPhraseShape.nostrKeyIgnored.contains($0) })
+    }
+
+    /// Review of b32/ext-general, LOW-1: the other characters that show nothing (the combining grapheme joiner, variation
+    /// selectors, Hangul fillers, tag characters, interlinear marks) inside the words or a key, and a key in fullwidth or
+    /// mathematical letters (NFKC), are all read through; emoji, a flag, Korean text and fullwidth addresses still pass.
+    func testIgnorablesAndLookAlikeLettersDoNotHideAPhraseOrAKey() throws {
+        let wl = try list()
+        let looks = { (t: String) in SeedPhraseShape.looksLikeOne(t, wordlist: wl) }
+        let mark = { (w: [String], ch: String) in w.map { String($0.prefix(2)) + ch + String($0.dropFirst(2)) }.joined(separator: " ") }
+        for w in [seed, other] {
+            for ch in ["\u{034F}", "\u{FE0F}", "\u{E0100}", "\u{3164}", "\u{FFA0}", "\u{115F}\u{1160}", "\u{E0020}",
+                       "\u{E0001}\u{E007F}", "\u{FFF9}"] {
+                XCTAssertTrue(looks(mark(w, ch)), "a phrase with \(ch.unicodeScalars.map { String($0.value, radix: 16) }) in every word")
+            }
+        }
+        let nsec = "nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5"
+        let wide = { (t: String) in String(String.UnicodeScalarView(t.unicodeScalars.map { $0.value >= 0x21 && $0.value <= 0x7E ? Unicode.Scalar($0.value + 0xFEE0)! : $0 })) }
+        let bold = { (t: String) in String(String.UnicodeScalarView(t.unicodeScalars.map { s -> Unicode.Scalar in
+            if s.value >= 0x61 && s.value <= 0x7A { return Unicode.Scalar(0x1D41A + s.value - 0x61)! }
+            if s.value >= 0x30 && s.value <= 0x39 { return Unicode.Scalar(0x1D7CE + s.value - 0x30)! }
+            return s
+        })) }
+        let cut = { (gap: String) -> String in
+            var out = "", n = 0
+            for c in nsec { if n > 0 && n % 5 == 0 { out += gap }; out.append(c); n += 1 }
+            return out
+        }
+        for text in [wide(nsec), wide(nsec.uppercased()), bold(nsec), cut("\u{034F}"), cut("\u{E0041}"), cut("\u{FE0E}\u{3164}"),
+                     "key: " + wide(nsec) + " keep safe"] {
+            XCTAssertEqual(SeedPhraseShape.refusedOutright(text), "a Nostr secret key", text.debugDescription)
+        }
+        for text in ["see you at 8 \u{2764}\u{FE0F}\nok \u{1F44D}\u{1F3FD} thanks!\n\u{263A}\u{FE0F} great, bring the cake \u{1F382}",
+                     "Lunch with Sam \u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} at noon, then the bank.",
+                     wide("alice@strike.me"), "\u{C548}\u{B155}\u{D558}\u{C138}\u{C694} \u{3164} \u{B0B4}\u{C77C} \u{BD2C}\u{C694}",
+                     wide("Pay 2100 sats for coffee"), wide("nsec1vl029mgpspedva04g90vlt")] {
+            XCTAssertFalse(looks(text), text)
+            XCTAssertNil(SeedPhraseShape.refusedOutright(text), text)
+        }
     }
 
     func testItReadsWordsAsTheRestoreScreenDoes() {

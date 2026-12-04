@@ -73,11 +73,25 @@ enum PagePasteGuard {
             // SeedPhraseShape.formatIgnored: format characters, deleted before the words are read
             var FMT = makeMap(null);
             for (var fi = 0; fi < FORMAT.length; fi++) FMT[FORMAT[fi]] = 1;
+            // SeedPhraseShape.cleaned: NFKC, then every character `drop` names deleted, read by code point (the tag characters
+            // and the supplementary variation selectors are two UTF-16 units each; review of b32/ext-general, LOW-1)
+            function cleaned(t, drop) {
+              var raw = normalize(Str(t || ''), 'NFKC'), y = '';
+              for (var r = 0; r < raw.length;) {
+                var c = code(raw, r), wide = 1;
+                if (c >= 0xD800 && c <= 0xDBFF && r + 1 < raw.length) {
+                  var lo = code(raw, r + 1);
+                  if (lo >= 0xDC00 && lo <= 0xDFFF) { c = (c - 0xD800) * 0x400 + (lo - 0xDC00) + 0x10000; wide = 2; }
+                }
+                if (drop[c] !== 1) y += slice(raw, r, r + wide);
+                r += wide;
+              }
+              return y;
+            }
             // SeedPhraseShape.looksLikeOne, the same rule (tests/paste-prompt.js holds the two together): the parts are the runs of a to z
             function looksLikeOne(t) {
               if (LIST.length !== 2048) return true;
-              var raw = Str(t || ''), y = '';
-              for (var r = 0; r < raw.length; r++) { if (FMT[code(raw, r)] !== 1) y += slice(raw, r, r + 1); }
+              var y = cleaned(t, FMT);
               var x = lower(normalize(y, 'NFKD')), kinds = makeMap(null), parts = makeMap(null), numbered = makeMap(null), n = 0, at = -1;
               for (var i = 0; i <= x.length; i++) {
                 var c = i < x.length ? code(x, i) : 0;
@@ -116,9 +130,7 @@ enum PagePasteGuard {
             function outright(t) {
               var x = Str(t || '');
               if (x.length > LONGEST) return true;
-              var kept = '';
-              for (var k = 0; k < x.length; k++) { if (GAP[code(x, k)] !== 1) kept += slice(x, k, k + 1); }
-              x = lower(kept);
+              x = lower(cleaned(x, GAP));
               for (var i = 0; i + 5 <= x.length; i++) {
                 var at = slice(x, i, i + 5) === 'nsec1' ? i + 5 : (slice(x, i, i + 10) === 'ncryptsec1' ? i + 10 : -1);
                 if (at < 0) continue;

@@ -464,7 +464,8 @@ test('NET-M1', () => {
 test('DEP-T5 POS-M2', async () => {
   const R = new Function('return class { ' + methodSrc(app('12-receive.js'), 'inboxWake') + (app('12-receive.js').indexOf('cidWakeWait()') > 0 ? methodSrc(app('12-receive.js'), 'cidWakeWait') : '')
     // (the wait is decided as Foxy comes back, before the unlock: `inboxWakeArm`, outside review of Build 31 M1)
-    + methodSrc(app('12-receive.js'), 'inboxWakeArm') + methodSrc(app('12-receive.js'), 'inboxWakeStop') + ' }')();
+    + methodSrc(app('12-receive.js'), 'inboxWakeArm') + methodSrc(app('12-receive.js'), 'inboxWakeStop')
+    + (/^  inboxWakeEnd\(/m.test(app('12-receive.js')) ? methodSrc(app('12-receive.js'), 'inboxWakeEnd') : '') + ' }')();
   const r = new R();
   const order = [];
   global.window = { FoxyWallet: { tillPasses: () => [{ id: 'x' }] }, crypto: globalThis.crypto };

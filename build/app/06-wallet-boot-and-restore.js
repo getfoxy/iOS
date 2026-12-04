@@ -103,6 +103,9 @@
         /* Redraw when the route changes, so the home banner is never a moment
          * behind what it is telling the person about their IP address. */
         if (W.onPrivacy) W.onPrivacy(() => {
+          /* first, before the wallet's own route-up listens (11-routing.js `cidOnRoute`, after this watcher): a return's
+           * inbox wait that ran out with no route waits again from the route's return (12-receive.js `inboxWakeRoute`, LOW-5) */
+          if (this.inboxWakeRoute) this.inboxWakeRoute();
           this.setState({ routeAt: Date.now() });
           // the shield on the money card says a turn to IP EXPOSED out loud, once
           this.shieldWatch();

@@ -430,24 +430,47 @@
     const tillScreen = !!(this.state && this.state.till);
     const armed = this._wakeArmed = { wait, tillScreen, cidFired: false, cidDone: false };
     if (!(wait > 0)) return armed;
-    if (tillScreen) {
-      this._cidWakeT = setTimeout(() => {
-        this._cidWakeT = null;
-        armed.cidFired = true;
-        // (under the lock the wake's own listen waits for `inboxWake`, after the unlock)
-        if (this.cidWake && !this._pinLocked) { armed.cidDone = true; this.cidWake(); }
-        // the wake's wait was the Ecash ID's gate too (`_cashuIdGate`): a listen the route's return held back goes now
-        const W = window.FoxyWallet;
-        if (W && W.cashuIdGateOpened) W.cashuIdGateOpened();
-      }, wait);
-    } else {
-      this._tillListenT = setTimeout(() => {
-        this._tillListenT = null;
-        const W = window.FoxyWallet;
-        try { if (W && W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {}
-      }, wait);
-    }
+    if (tillScreen) this._cidWakeT = setTimeout(() => this.inboxWakeEnd(armed, 'cid'), wait);
+    else this._tillListenT = setTimeout(() => this.inboxWakeEnd(armed, 'till'), wait);
     return armed;
+  }
+
+  /* The return's wait for one inbox has run (`inboxWakeArm`): it listens now. Not with the route still down (review of
+   * b32/ext-general, LOW-5): then the other inbox, asked at the return, opens as the route comes back (the phone's socket
+   * goes through Tor as soon as Tor can carry it, and the wallet's `cidOnRoute` listens then), and this one would open in
+   * that same moment too. So it is held (`_inboxRouteWait`, its gate shut) until the route is back, and waits again from
+   * there (`inboxWakeRoute`). A route that is up when the wait runs, as on a normal return, changes nothing. */
+  inboxWakeEnd(armed, which) {
+    const W = window.FoxyWallet;
+    if (which === 'cid') this._cidWakeT = null; else this._tillListenT = null;
+    let route = true;
+    try { route = !(W && typeof W.routeOpen === 'function') || !!W.routeOpen(); } catch (e) { route = true; }
+    if (!route) { this._inboxRouteWait = { armed, which }; return; }
+    if (which === 'cid') {
+      armed.cidFired = true;
+      // (under the lock the wake's own listen waits for `inboxWake`, after the unlock)
+      if (this.cidWake && !this._pinLocked) { armed.cidDone = true; this.cidWake(); }
+      // the wake's wait was the Ecash ID's gate too (`_cashuIdGate`): a listen the route's return held back goes now
+      if (W && W.cashuIdGateOpened) W.cashuIdGateOpened();
+    } else {
+      try { if (W && W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {}
+    }
+  }
+
+  /* The route is back (06-wallet-boot-and-restore.js, the wallet's privacy watcher, which it calls before its own route-up
+   * listens, `cidOnRoute`): a return's wait that ran out while there was none waits again, 5 to 60 seconds from now, so the
+   * two inboxes do not open together at the route's return (LOW-5). Its gate stays shut meanwhile. */
+  inboxWakeRoute() {
+    const held = this._inboxRouteWait;
+    const W = window.FoxyWallet;
+    if (!held) return;
+    try { if (!(W && W.routeOpen && W.routeOpen())) return; } catch (e) { return; }
+    this._inboxRouteWait = null;
+    const again = this.cidWakeWait();
+    // (no cashier codes now: nothing to keep apart)
+    if (!(again > 0)) { this.inboxWakeEnd(held.armed, held.which); return; }
+    const t = setTimeout(() => this.inboxWakeEnd(held.armed, held.which), again);
+    if (held.which === 'cid') this._cidWakeT = t; else this._tillListenT = t;
   }
 
   // the return's waits let go (Foxy put away, or the lock going up): what they held is decided afresh at the next return
@@ -456,6 +479,7 @@
     this._cidWakeT = null;
     clearTimeout(this._tillListenT);
     this._tillListenT = null;
+    this._inboxRouteWait = null;
     this._wakeArmed = null;
   }
 

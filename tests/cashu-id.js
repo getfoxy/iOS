@@ -68,6 +68,9 @@ function page(words, opts) {
         // a test's own answer for this request, before the fake mint's (`ctx.fate`)
         const f = ctx.fate ? ctx.fate(m) : null;
         if (f) return reply(w, m.id, f);
+        // a test's own delay for this request, in ms (`ctx.slow`): the fake mint answers that much later
+        const late = ctx.slow ? ctx.slow(m) : 0;
+        if (late > 0) return setTimeout(() => w.FoxyWallet._scanResult(m.id, at.handle(m)), late);
         return reply(w, m.id, at.handle(m));
       }
       if (m.action === 'nostrSend') {
@@ -1137,6 +1140,31 @@ async function run() {
       const again = await until(() => Q.said.open.slice(o3).some((o) => (o.days || []).indexOf(today - 2) >= 0), 3000);
       ok(again, 'H13: after the connect the inbox is asked again from the day after the last one marked, not only today',
         JSON.stringify(Q.said.open.slice(o3).map((o) => o.days)));
+      await wait(100);
+      /* LOW-4 (review of b32/ext-general): a second connect while the first one's drain is still taking a held delivery (a
+       * mint switch at launch). Its own drain, empty, ended first and marked the day while the first was still taking money
+       * held only in memory: shut then, that money's day was never asked again. Now the day waits for every drain. */
+      Q.put('foxy.cid.heard', today - 3);
+      await Q.W.connect(MINT, null, null, { fromCache: true });
+      await wait(20);
+      await Q.W.cashuIdListen();
+      relay = [];
+      await B.W.cashuIdPay(mine.text, 7);
+      const slowBody = relay[0] && relay[0].body;
+      ok((await Q.W._cashuIdArrived(slowBody)) === 'held', 'LOW-4: a payment read before the connect is held');
+      let swapsLate = 0;
+      Q.slow = (m) => (/\/v1\/swap/.test(String(m.url || '')) ? (swapsLate += 1, 1500) : 0);
+      const q4 = await balance(Q);
+      await Q.W.connect(MINT, { remember: true });
+      const late = await until(() => swapsLate > 0, 3000);
+      await Q.W.connect(MINT, { remember: true });
+      await wait(200);
+      ok(late && Q.store('foxy.cid.heard', 0) === today - 3 && (await balance(Q)) === q4,
+        'LOW-4: a second connect while the first is still taking a held payment marks no day',
+        JSON.stringify({ late, day: Q.store('foxy.cid.heard', 0) - today, got: (await balance(Q)) - q4 }));
+      ok(await until(async () => Q.store('foxy.cid.heard', 0) === today && (await balance(Q)) === q4 + 7, 5000),
+        'LOW-4: and once the first drain has taken it, the day is marked', JSON.stringify({ day: Q.store('foxy.cid.heard', 0) - today, got: (await balance(Q)) - q4 }));
+      Q.slow = null;
       await wait(100);
       Q.W._cashuIdFreshMs = 0;
     }

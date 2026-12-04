@@ -176,7 +176,7 @@ const up = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true });
   await section('till', async () => {
     const recv = app('12-receive.js');
     const R = new Function('return class { ' + methodSrc(recv, 'inboxWake') + methodSrc(recv, 'cidWakeWait')
-      + methodSrc(recv, 'inboxWakeArm') + methodSrc(recv, 'inboxWakeStop')
+      + methodSrc(recv, 'inboxWakeArm') + methodSrc(recv, 'inboxWakeStop') + (/^  inboxWakeEnd\(/m.test(recv) ? methodSrc(recv, 'inboxWakeEnd') : '')
       + methodSrc(app('26m-till.js'), 'tillWake') + ' }')();
     const timers = [];
     const realSet = global.setTimeout;
@@ -223,7 +223,7 @@ const up = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true });
     const recv = app('12-receive.js');
     const has = (n) => new RegExp('^  ' + n + '\\(', 'm').test(recv);
     const R = new Function('return class { ' + methodSrc(app('15-paid-wake-keyboard.js'), 'watchWake') + methodSrc(recv, 'inboxWake')
-      + methodSrc(recv, 'cidWakeWait') + (has('inboxWakeArm') ? methodSrc(recv, 'inboxWakeArm') + methodSrc(recv, 'inboxWakeStop') : '')
+      + methodSrc(recv, 'cidWakeWait') + (has('inboxWakeArm') ? methodSrc(recv, 'inboxWakeArm') + methodSrc(recv, 'inboxWakeStop') : '') + (has('inboxWakeEnd') ? methodSrc(recv, 'inboxWakeEnd') : '')
       + methodSrc(app('26m-till.js'), 'tillWake') + ' }')();
     const boot = app('15-paid-wake-keyboard.js');
     const gateOf = (name) => {
@@ -299,6 +299,100 @@ const up = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true });
       'M1: putAway and pinLock let the return’s waits go');
   });
 
+  /* ---- LOW-5 (review of b32/ext-general): the route comes back after the return's wait has run out ----
+   * The inbox asked at the return opens as the route returns (the phone's socket goes through Tor as soon as Tor can carry
+   * it), and the wallet's route-up (`cidOnRoute`) opens the Ecash ID's then too. A wait that ran out with no route would
+   * open in that same moment, so it waits again from the route's return. The app's privacy watcher runs before the wallet's
+   * route-up listens (11-routing.js `_privacy`), and calls `inboxWakeRoute` first. */
+  await section('LOW-5', async () => {
+    const recv = app('12-receive.js');
+    const has = (n) => new RegExp('^  ' + n + '\\(', 'm').test(recv);
+    const R = new Function('return class { ' + ['inboxWake', 'cidWakeWait', 'inboxWakeArm', 'inboxWakeStop']
+      .concat(has('inboxWakeEnd') ? ['inboxWakeEnd'] : []).concat(has('inboxWakeRoute') ? ['inboxWakeRoute'] : [])
+      .map((n) => methodSrc(recv, n)).join('') + methodSrc(app('26m-till.js'), 'tillWake') + ' }')();
+    const boot = app('15-paid-wake-keyboard.js');
+    const gateOf = (name) => {
+      const m = new RegExp('W\\.' + name + ' = \\(\\) => ([^;]+);').exec(boot);
+      return m ? new Function('return function () { return ' + m[1] + '; }')() : null;
+    };
+    const cidGate = gateOf('_cashuIdGate'), tillGate = gateOf('_tillGate');
+    const tillSrc = wallet('08d-till.js');
+    const timers = [];
+    const realSet = global.setTimeout, realClear = global.clearTimeout;
+    global.setTimeout = (f, ms) => { const t = { f, ms, live: true }; timers.push(t); return t; };
+    global.clearTimeout = (t) => { if (t && typeof t === 'object') t.live = false; };
+    const runWaits = () => timers.filter((x) => x.live && x.ms >= 5000 && x.ms <= 60000).forEach((x) => { x.live = false; x.f(); });
+    try {
+      for (const [tillScreen, routeBeforeWait] of [[true, false], [false, false], [true, true], [false, true]]) {
+        timers.length = 0;
+        const said = [];
+        let route = false, owed = false, tillPending = false;
+        const r = new R();
+        const W = {
+          tillPasses: () => [{ id: 'x' }], routeOpen: () => route, tillDeliver: () => {},
+          // the phone's till inbox: asked with no route, its socket waits in Tor and opens as the route comes back
+          tillListen: () => { if (route) said.push('till'); else tillPending = true; },
+        };
+        // the wallet's `cidListenIfOpen`: listens with its gate open and a route, owed otherwise
+        const cidListen = () => { if (W._cashuIdGate() && route) { owed = false; said.push('cid'); } else owed = true; };
+        W.cashuIdGateOpened = () => { if (owed) cidListen(); };
+        W._cashuIdGate = () => cidGate.call(r);
+        W._tillGate = () => (tillGate ? tillGate.call(r) : true);
+        global.window = { crypto: globalThis.crypto, FoxyWallet: W };
+        const T = liftAuto(tillSrc, ['tillCatchUp', 'tillGateOpen'], { FoxyWallet: W, tillOutboxRows: () => [], tillUnsent: () => false,
+          tillPassRows: () => [{ id: 'x' }], tillInboxRows: () => [], writeOffPending: () => false, console });
+        r.state = tillScreen ? { till: { role: 'keeper' }, screen: 'till' } : { till: null, screen: 'home' };
+        r.syncInbox = () => {};
+        r.cidWake = () => cidListen();
+        // the route's return as the wallet runs it: the app's watcher first, then the phone's waiting socket, then `cidOnRoute`;
+        // the connect's catch-up after it (`tillCatchUp`)
+        const routeUp = () => {
+          route = true;
+          if (r.inboxWakeRoute) r.inboxWakeRoute();
+          if (tillPending) { tillPending = false; said.push('till'); }
+          cidListen();
+          T.tillCatchUp();
+        };
+        // a return with no route yet (unlocked)
+        r.inboxWake();
+        if (routeBeforeWait) {
+          // a normal return: the route is back well inside the wait, which then runs as it was set, no longer
+          routeUp();
+          const one = said.slice();
+          ok(one.length === 1 && timers.filter((x) => x.live && x.ms >= 5000).length === 1,
+            'LOW-5: a route back inside the wait (' + (tillScreen ? 'till screen' : 'no till screen') + '): one inbox, the other still waiting as set',
+            JSON.stringify(one));
+          runWaits();
+          ok(said.indexOf('till') >= 0 && said.indexOf('cid') >= 0 && timers.filter((x) => x.live && x.ms >= 5000).length === 0,
+            'LOW-5: and the other opens when that same wait ends, nothing drawn again', JSON.stringify(said));
+          continue;
+        }
+        // the wait runs out while the route is still down
+        runWaits();
+        routeUp();
+        const now = said.slice();
+        ok(!(now.indexOf('till') >= 0 && now.indexOf('cid') >= 0),
+          'LOW-5: the route back after the wait ran out (' + (tillScreen ? 'till screen' : 'no till screen') + '): the two inboxes do not open in the same moment',
+          JSON.stringify(now));
+        const again = timers.filter((x) => x.live && x.ms >= 5000 && x.ms <= 60000);
+        ok(again.length === 1, 'LOW-5: the one that waited waits again, 5 to 60 seconds from the route’s return', JSON.stringify(again.map((x) => x.ms)));
+        runWaits();
+        ok(said.indexOf('till') >= 0 && said.indexOf('cid') >= 0, 'LOW-5: and both are open once it has run', JSON.stringify(said));
+        // put away meanwhile: nothing left held
+        r._inboxRouteWait = { armed: {}, which: 'cid' };
+        r.inboxWakeStop();
+        ok(!r._inboxRouteWait, 'LOW-5: put away, a wait held for the route is let go');
+      }
+    } finally { global.setTimeout = realSet; global.clearTimeout = realClear; }
+    // the app's watcher calls it first, and the wallet calls the watcher before its route-up listens
+    const watcher = /W\.onPrivacy\(\(\) => \{([\s\S]*?)\n        \}\);/.exec(app('06-wallet-boot-and-restore.js'));
+    const routing = wallet('11-routing.js'), pAt = routing.indexOf('_privacy: function');
+    const priv = pAt < 0 ? '' : routing.slice(pAt, routing.indexOf('\n    },', pAt));
+    ok(!!watcher && /^\s*(\/\*[\s\S]*?\*\/\s*)?if \(this\.inboxWakeRoute\) this\.inboxWakeRoute\(\);/.test(watcher[1])
+      && priv.indexOf('FoxyWallet._onPrivacy(') >= 0 && priv.indexOf('FoxyWallet._onPrivacy(') < priv.indexOf('cidOnRoute()'),
+      'LOW-5: the privacy watcher calls inboxWakeRoute first, and runs before the wallet’s route-up listens');
+  });
+
   /* ---- wake: the wake's own listen only with the route open and the lock off ---- */
   await section('wake', async () => {
     const K = new Function('return class { ' + methodSrc(app('26o-cashu-id.js'), 'cidWake') + ' }')();
@@ -316,7 +410,7 @@ const up = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true });
     k.cidWake();
     ok(listens === 1, 'wake: a listen unlocked with the route open', String(listens));
     const boot = app('15-paid-wake-keyboard.js');
-    ok(/W\._cashuIdGate = \(\) => !this\._pinLocked && !this\._cidWakeT;/.test(boot), 'wake: the app tells the wallet what holds the listen back');
+    ok(/W\._cashuIdGate = \(\) => !this\._pinLocked && !this\._cidWakeT( && [^;]*)?;/.test(boot), 'wake: the app tells the wallet what holds the listen back');
   });
 
   /* ---- now: the swap on the circuit kept ready, its spent check kept ---- */

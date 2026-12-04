@@ -196,7 +196,7 @@ async function run() {
     const codesOf = (name) => {
       const expr = (new RegExp('static let ' + name + ': \\[UInt32\\] = ([\\s\\S]*?)\\n\\s*(?:private )?static let').exec(shapeSrc) || [])[1] || '[]';
       // (another list named in it, as nostrKeyIgnored names formatIgnored: spelled out the same way)
-      return [].concat(...expr.replace(/\b(formatIgnored)\b/g, (_, n) => JSON.stringify(codesOf(n))).replace(/Array\((0x[0-9A-Fa-f]+)\.\.\.(0x[0-9A-Fa-f]+)\)/g, (_, a, b) => {
+      return [].concat(...expr.replace(/\b(formatIgnored|formatCf|ignorableMore|ignorableAstral)\b/g, (_, n) => JSON.stringify(codesOf(n))).replace(/Array\((0x[0-9A-Fa-f]+)\.\.\.(0x[0-9A-Fa-f]+)\)/g, (_, a, b) => {
         const out = []; for (let c = Number(a); c <= Number(b); c += 1) out.push(c); return JSON.stringify(out);
       }).split(/\s*\+\s*/).map((part) => JSON.parse(part.replace(/0x[0-9A-Fa-f]+/g, (h) => String(Number(h))))));
     };
@@ -414,13 +414,17 @@ async function run() {
       const ws = pageWith(list);
       const rs = send(ws, ev(ws, 'beforeinput', { inputType: 'insertFromPaste', data: cut(NSEC, '\u200b ', 2) }));
       ok(rs.heard === 0 && !rs.went, 'and so is the input a split nsec makes', JSON.stringify(rs));
-      ok(SPLIT.length === 54 && [0x20, 0x0a, 0x0d, 0x09, 0xa0, 0x3000, 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff, 0xad, 0x200e, 0x200f].every((c) => SPLIT.indexOf(c) >= 0)
-        && FORMAT.length === 29 && FORMAT.every((c) => SPLIT.indexOf(c) >= 0),
+      ok(SPLIT.length === 446 && [0x20, 0x0a, 0x0d, 0x09, 0xa0, 0x3000, 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff, 0xad, 0x200e, 0x200f].every((c) => SPLIT.indexOf(c) >= 0)
+        && FORMAT.length === 421 && FORMAT.every((c) => SPLIT.indexOf(c) >= 0),
         'the guard leaves out the phone’s own list of spaces, breaks and zero-width characters', JSON.stringify(SPLIT));
       /* M8 (outside review of Build 31): format characters, a repeated label word, and rich text written to hide a phrase or a
        * key (entities for letters, words split across tags). Each reached the page at 68b3f450. */
       {
         const fmt = (w, ch) => w.map((x) => x.slice(0, 2) + ch + x.slice(2)).join(' ');
+        // fullwidth (U+FF01 on) and mathematical bold (U+1D41A on, U+1D7CE for digits) letters and digits
+        const fwide = (t) => [...t].map((c) => (/[!-~]/.test(c) ? String.fromCodePoint(c.charCodeAt(0) + 0xFEE0) : c)).join('');
+        const mbold = (t) => [...t].map((c) => (/[a-z]/.test(c) ? String.fromCodePoint(0x1D41A + c.charCodeAt(0) - 97)
+          : /[0-9]/.test(c) ? String.fromCodePoint(0x1D7CE + c.charCodeAt(0) - 48) : c)).join('');
         const spans = seed.map((x) => '<span>' + x.slice(0, 2) + '</span><span>' + x.slice(2) + '</span>').join(' ');
         const ents = seed.map((x) => x.split('').map((c) => '&#' + c.charCodeAt(0) + ';').join('')).join(' ');
         const hidden = {
@@ -436,6 +440,24 @@ async function run() {
           'a phrase in rich text only, its letters written &#NN;': ['text/html', ents],
           'a phrase in rich text only, a &shy; in every word': ['text/html', seed.map((x) => x.slice(0, 3) + '&shy;' + x.slice(3)).join(' ')],
           'an nsec in rich text only, split by tags': ['text/html', '<p>' + cut(NSEC, '</b><b>', 5) + '</p>'],
+          // LOW-1 (review of b32/ext-general): the other characters that show nothing, and an nsec in look-alike letters
+          'a phrase with a combining grapheme joiner in every word': ['text/plain', fmt(seed, '\u034f')],
+          'a phrase with a variation selector in every word': ['text/plain', fmt(seed, '\ufe0f')],
+          'a phrase with a supplementary variation selector in every word': ['text/plain', fmt(seed, '\u{E0100}')],
+          'a phrase with a Hangul filler in every word': ['text/plain', fmt(seed, '\u3164')],
+          'a phrase with a halfwidth Hangul filler in every word': ['text/plain', fmt(seed, '\uffa0')],
+          'a phrase with Hangul choseong and jungseong fillers in every word': ['text/plain', fmt(seed, '\u115f\u1160')],
+          'a phrase with a tag character in every word': ['text/plain', fmt(seed, '\u{E0020}')],
+          'a phrase with tag characters U+E0001 and U+E007F in every word': ['text/plain', fmt(seed, '\u{E0001}\u{E007F}')],
+          'a phrase with an interlinear annotation mark in every word': ['text/plain', fmt(seed, '\ufff9')],
+          'a fullwidth nsec': ['text/plain', fwide(NSEC)],
+          'a fullwidth nsec in capitals': ['text/plain', fwide(NSEC.toUpperCase())],
+          'a mathematical bold nsec': ['text/plain', mbold(NSEC)],
+          'a fullwidth ncryptsec': ['text/plain', fwide(NCRYPT)],
+          'an nsec with a combining grapheme joiner': ['text/plain', cut(NSEC, '\u034f', 7)],
+          'an nsec with tag characters': ['text/plain', cut(NSEC, '\u{E0041}', 4)],
+          'an nsec with variation selectors and Hangul fillers': ['text/plain', cut(NSEC, '\ufe0e\u3164', 5)],
+          'a fullwidth nsec in rich text only': ['text/html', '<p>' + fwide(NSEC) + '</p>'],
         };
         for (const [what, [type, text]] of Object.entries(hidden)) {
           const wh = pageWith(list);
@@ -449,6 +471,12 @@ async function run() {
           'rich text of an ordinary note, with entities and tags': ['text/html', '<p>Thanks for the <b>coffee</b> yesterday &amp; the cake!</p><p>Send the rest to alice@strike.me&nbsp;when you can.</p>'],
           'a Lightning address in rich text': ['text/html', '<span>alice</span>@<span>strike.me</span>'],
           'a soft-hyphenated paragraph': ['text/plain', 'Hy\u00adphen\u00adation in a para\u00adgraph is only a hint for the line break, and nothing more than that.'],
+          // LOW-1: what NFKC and the new deletions must leave alone
+          'a chat with emoji and their variation selectors': ['text/plain', 'see you at 8 \u2764\ufe0f\nok \ud83d\udc4d\ud83c\udffd thanks!\n\u263a\ufe0f great, bring the cake \ud83c\udf82'],
+          'a flag emoji with tag characters, in a note': ['text/plain', 'Lunch with Sam \ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc73\udb40\udc63\udb40\udc74\udb40\udc7f at noon, then the bank.'],
+          'a fullwidth Lightning address': ['text/plain', fwide('alice@strike.me')],
+          'a note in Korean with a Hangul filler': ['text/plain', '\uc548\ub155\ud558\uc138\uc694 \u3164 \ub0b4\uc77c \ubd2c\uc694'],
+          'a fullwidth amount and memo': ['text/plain', fwide('Pay 2100 sats for coffee')],
         };
         for (const [what, [type, text]] of Object.entries(stillFine)) {
           const wh = pageWith(list);
