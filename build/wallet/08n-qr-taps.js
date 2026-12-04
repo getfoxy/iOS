@@ -1634,7 +1634,10 @@
       if (!parts) return 'junk';
       budget.dleq -= 1;
       var Y = qrY(p.x);
-      if (!qrDleqOk(Y, p.C, K, BigInt('0x' + p.r) % qrN, p.e, p.s)) return 'junk';
+      // (r a canonical scalar, 0 < r < n, as e and s are in `qrDleqOk`: never kept as it came where it is r + n, M15)
+      var rv = BigInt('0x' + p.r);
+      if (rv === BigInt(0) || rv >= qrN) return 'junk';
+      if (!qrDleqOk(Y, p.C, K, rv, p.e, p.s)) return 'junk';
       if (had[qrLyOf(Y)] || good.some(function (x) { return x.Y === Y; })) continue;
       good.push({ id: String(p.id).toLowerCase(), a: p.a, x: p.x, C: p.C, e: p.e, s: p.s, r: p.r, Y: Y, date: parts.date });
     }

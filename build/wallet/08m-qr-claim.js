@@ -129,13 +129,16 @@
   }
 
   /* NUT-12 offline, as the receiver of a blinded signature checks it: B_ = Y + ρ·G, C_ = C + ρ·K, R1 = s·G − e·K, R2 = s·B_ − e·C_,
-   * e = H(R1 ‖ R2 ‖ K ‖ C_) over their uncompressed hex. True where it holds. */
+   * e = H(R1 ‖ R2 ‖ K ‖ C_) over their uncompressed hex. True where it holds. e and s only as canonical scalars, 0 < x < n, at most 64
+   * hex (outside review of Build 31, M15: s + n passed here, was kept as it came, and the card refused the piece while its honest copy was
+   * skipped as already held). */
   function qrDleqOk(Y, C, K, rho, e, s) {
     try {
+      if (!/^[0-9a-fA-F]{1,64}$/.test(String(e)) || !/^[0-9a-fA-F]{1,64}$/.test(String(s))) return false;
       var Kp = qrPt(K), Cp = qrPt(C), Yp = qrPt(Y);
       var B_ = Yp.add(qrMulG(rho)), C_ = Cp.add(Kp.multiply(((BigInt(rho) % qrN) + qrN) % qrN));
-      var ev = BigInt('0x' + e) % qrN, sv = BigInt('0x' + s) % qrN;
-      if (sv === BigInt(0)) return false;
+      var ev = BigInt('0x' + e), sv = BigInt('0x' + s);
+      if (ev === BigInt(0) || ev >= qrN || sv === BigInt(0) || sv >= qrN) return false;
       var R1 = qrMulG(sv).subtract(Kp.multiply(ev)), R2 = B_.multiply(sv).subtract(C_.multiply(ev));
       var text = [R1, R2, Kp, C_].map(function (q) { return String(q.toHex(false)).toLowerCase(); }).join('');
       return qrHex(sha256(qrText(text))) === String(e).toLowerCase();
@@ -269,6 +272,9 @@
    * c = H("CashuCard/qr-work" ‖ x(pubkey) ‖ box ‖ u64(created_at) ‖ H(content)) and n is the 8 bytes of the tag ["work", 16 hex]. One
    * SHA-256 block a try whatever the note's size, bound to the key, the box, the time and the exact content. Counted only where the tags
    * are exactly [["p", 64 hex], ["work", 16 hex]] (lowercase), else 0: no other tag can make a second event id under one stamp. */
+  /* (outside review of Build 31, H9: created_at at most 2^32 − 1, so its u64 never wraps and two times never share one stamp; the p tag's
+   * value a string, never an array that prints as one: one stamp made four event ids) */
+  var QR_AT_MOST = 4294967295;
   function qrWorkCommit(ev, boxHex) {
     var at = Number(ev.created_at);
     return qrH(qrText('CashuCard/qr-work'), qrBytes(ev.pubkey), qrBytes(boxHex), qrU32(Math.floor(at / 4294967296)), qrU32(at), sha256(qrText(ev.content)));
@@ -277,9 +283,9 @@
     var t = ev && ev.tags;
     if (!Array.isArray(t) || t.length !== 2) return 0;
     var p = t[0], w = t[1];
-    if (!Array.isArray(p) || p.length !== 2 || p[0] !== 'p' || !/^[0-9a-f]{64}$/.test(String(p[1]))) return 0;
+    if (!Array.isArray(p) || p.length !== 2 || p[0] !== 'p' || typeof p[1] !== 'string' || !/^[0-9a-f]{64}$/.test(p[1])) return 0;
     if (!Array.isArray(w) || w.length !== 2 || w[0] !== 'work' || typeof w[1] !== 'string' || !/^[0-9a-f]{16}$/.test(w[1])) return 0;
-    if (typeof ev.pubkey !== 'string' || !/^[0-9a-f]{64}$/.test(ev.pubkey) || !Number.isInteger(ev.created_at) || ev.created_at < 0 || typeof ev.content !== 'string') return 0;
+    if (typeof ev.pubkey !== 'string' || !/^[0-9a-f]{64}$/.test(ev.pubkey) || !Number.isInteger(ev.created_at) || ev.created_at < 0 || ev.created_at > QR_AT_MOST || typeof ev.content !== 'string') return 0;
     return qrZeroBits(qrHex(qrH(qrWorkCommit(ev, p[1]), qrBytes(w[1]))));
   }
   // the event's BIP-340 signature by its own pubkey over `id` (worked out here, qrEventId), red team F1
@@ -292,7 +298,8 @@
   function qrOuterOpen(ev, box, bHex) {
     if (!ev || ev.kind !== 1059 || !/^[0-9a-f]{64}$/.test(String(ev.pubkey || ''))) return null;
     var p = (ev.tags || []).filter(function (t) { return Array.isArray(t) && t[0] === 'p'; });
-    if (p.length !== 1 || String(p[0][1]).toLowerCase() !== box) return null;
+    if (p.length !== 1 || typeof p[0][1] !== 'string' || p[0][1].toLowerCase() !== box) return null;
+    if (!Number.isInteger(ev.created_at) || ev.created_at < 0 || ev.created_at > QR_AT_MOST) return null;
     var id = qrEventId(ev);
     if (!id) return null;
     var text = qrNip44Open(bHex, ev.pubkey, ev.content);
