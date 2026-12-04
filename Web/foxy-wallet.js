@@ -33760,7 +33760,11 @@
     // (and a tap that held its card put the card's own change on first, which marks the entry given back: the tail is still to make, `cardHoldTail`)
     if (settledState && o.ownFirst && viaCard > 0) settledState = false;
     if (already || settledState) return Promise.resolve(answer(0, { owed: owed, kept: false }));
-    var back = changeFromPile(w, owed, u);
+    /* `o.make`: the pieces are made by the caller from what it holds for the card, never from this phone's pile (a cashier's till,
+     * `cardOutLockBack`): all of what is owed, the caller's swap paying its own fee from it. Unmade, nothing is noted due: what it holds
+     * is still held, and it is tried again from there (a retry from the pile would pay the card twice, and from the cashier's money). */
+    var make = typeof o.make === 'function' ? o.make : null;
+    var back = make ? owed : changeFromPile(w, owed, u);
     if (!(back > 0)) {
       keptHere();
       return Promise.resolve(answer(0, { owed: owed, kept: true }));
@@ -33785,6 +33789,10 @@
     } catch (e) {}
     var dated = !!(refundKey && date);
     if (Object.keys(pairs).length !== 1 || !/^0[23][0-9a-f]{64}$/.test(lockKey) || lockKey === String(key).toLowerCase()) {
+      if (make) {
+        console.warn('[foxy] card: the pieces of a card payment do not name one date’s keys; what is held for it stays held');
+        return Promise.resolve(answer(0, { owed: owed, kept: true, unmade: true, held: true }));
+      }
       console.warn('[foxy] card: the pieces of a card payment do not name one date’s keys; its change is kept here');
       keptHere();
       cardDueNote(row, owed);
@@ -33811,12 +33819,13 @@
                                       grossSats: Math.max(0, Math.round(Number(row.worth) || 0)), changeSats: owed + viaCard }, u);
     } catch (x1) {}
     try { if (typeof o.making === 'function') o.making(); } catch (x2) {}
-    return FoxyWallet.sendToken(back, { unit: u, lockTo: lockKey, lockUntil: dated ? date : undefined,
+    return (make ? make({ key: String(lockKey).toLowerCase(), date: dated ? date : 0, refund: dated ? String(refundKey).toLowerCase() : '', all: !!sigAll })
+      : FoxyWallet.sendToken(back, { unit: u, lockTo: lockKey, lockUntil: dated ? date : undefined,
                                         // (made on a card's visit to its mint, as part of it: `cardVisit`)
                                         cardVisit: !!cardAway || undefined,
                                         refundTo: dated ? refundKey : undefined, sigAll: sigAll,
                                         denominations: cardChangeCut(w, back, card, signedNonces, o.most),
-                                        purpose: 'change', forHash: row.id, owed: owed })
+                                        purpose: 'change', forHash: row.id, owed: owed }))
       .then(function (made) {
         // what the send made, in its unit (`cardMade`): `settleChangeMade` reads the entry's own names
         var madeN = cardMade(made);
@@ -33843,6 +33852,8 @@
          * being asked about (its answer lost), the entry is left as it is: the
          * wallet's own recovery finishes it, and the retry hands the change on. */
         console.warn('[foxy] card: the change for a card payment could not be made yet:', (e && e.message) || e);
+        // (made from what the caller holds: it stays held, and is tried again from there, `cardOutLockBack`)
+        if (make) return answer(0, { owed: owed, kept: true, unmade: true, held: true });
         var asking = false;
         try { asking = loadSwaps().some(function (r) { return r && r.pay && r.pay.forHash === row.id; }); } catch (x5) { asking = false; }
         if (!asking) keptHere();
@@ -34551,6 +34562,8 @@
     };
     try { w = need(); } catch (e) { return later(); }
     if (!routeOpen() || canonicalMint(mintOf(w)) !== canonicalMint(h.mint)) return later();
+    // a cashier's till: never through this phone's pile, which is the cashier's own (`cardOutLockBack`)
+    if (h.cashier || tillCashierNow()) return cardOutLockBack(id, w, h).then(function (r) { cardOutDone(id); return r; }, function (e) { cardOutDone(id); throw e; });
     cardOutBusy[id] = Date.now();
     var released = false;
     return withProofs('cardOutBack', function () {
@@ -34571,6 +34584,92 @@
         return Object.assign(cardGot(hu, (r && r.made) ? r.amount : sats), { made: !!(r && r.made) });
       });
     }).then(function (r) { cardOutDone(id); return r; }, function (e) { cardOutDone(id); throw e; });
+  }
+
+  /* A hold given back to its card at a cashier's till (re-review of b32/cashier-card, N2; the keeper, 2026-12-04: "nothing spendable ever
+   * lands in the cashier's own pile"): the held pieces are swapped at the mint straight into pieces locked to the card, as the change a
+   * cashier's till makes in a card payment's own swap is (`cardKeeperPrepare`), and never released into the pile first. The hold is the
+   * record: the outputs, made from random secrets and locked to the card (its key for the pieces' date, their refund key and date, the
+   * one-signature flag), are written on it before the swap is sent (`lockBack`); a swap refused or not answered leaves the hold as it
+   * is, and the next try (the connect's sweep, `cardOutsLeft`, or the screen's) asks the mint first what it signed for those outputs
+   * (NUT-09) and sends the same swap again only where it signed nothing. Owed to the card (`cardOweBack`'s row, `ob-<id>`) before the
+   * hold goes; a kill between the two finds it owed and lets the hold go. Resolves as `cardOutBack`. */
+  function cardOutLockBack(id, w0, h) {
+    var hu = recordUnit(h);
+    var sats = sumProofs(h.proofs || []);
+    cardOutBusy[id] = Date.now();
+    var row = h.change
+      ? { id: h.forHash, token: h.token, card: h.card, refund: false, outChange: true, payment: h.payment || '', worth: sats, unit: hu, sats: 0, over: sats, all: false, cardChange: 0 }
+      : { id: h.forHash, token: h.token, card: h.card, refund: true, outBack: true, worth: sats, unit: hu, sats: 0, over: sats, all: false, cardChange: 0 };
+    var gone = function () {
+      var all = load(K.held, {});
+      if (all[id]) { delete all[id]; mustSave(K.held, all); }
+    };
+    // (owed already: a kill after the card's row was written and before the hold went)
+    if (cardStore(CARD_OWED).some(function (r) { return r && r.id === 'ob-' + id; })) {
+      gone();
+      return Promise.resolve(Object.assign(cardGot(hu, 0), { made: true }));
+    }
+    return Promise.resolve(hu !== 'sat' && recordUnit(w0) !== hu ? cardWalletFor(hu, w0, false) : w0).then(function (w) {
+      console.log('[foxy] card: ' + (h.change ? 'the change of a payment out of this phone; ' : 'a payment out of this phone was not made; ') + cardSaid(sats, hu)
+        + ' go back to the card, swapped straight into its pieces (a cashier’s till)');
+      return cardOweBack(row, w, null, null, cardGot(hu, sats), { make: function (lock) { return cardOutLockMake(id, w, lock, hu); } }).then(function (r) {
+        if (r && r.made) gone();
+        else {
+          /* not made now: still held, and aged as one left behind, so the next connect's sweep (`cardOutsLeft`, on a visit to its mint,
+           * `cardAwayLeft`) tries it again at once */
+          try { var all = load(K.held, {}); if (all[id]) { all[id].at = 0; save(K.held, all); } } catch (eA) { /* the sweep takes it once it is old enough */ }
+        }
+        return Object.assign(cardGot(hu, (r && r.made) ? r.amount : 0), { made: !!(r && r.made) });
+      });
+    });
+  }
+  function cardOutLockMake(id, w, lock, u) {
+    var CT = window.CashuTS;
+    var h = load(K.held, {})[id];
+    if (!h || !(h.proofs || []).length) return Promise.reject(new Error('The card’s pieces are not held here any more.'));
+    var mint = canonicalMint(h.mint || mintOf(w));
+    var plan = h.lockBack && Array.isArray(h.lockBack.rows) && h.lockBack.rows.length ? h.lockBack : null;
+    var had = !!plan;
+    if (!plan) {
+      var ks = '';
+      try { ks = String((w.getOutputKeyset && w.getOutputKeyset().id) || w.keysetId || ''); } catch (e) { ks = String(w.keysetId || ''); }
+      var total = sumProofs(h.proofs) - swapFeeFor(w, h.proofs);
+      if (!ks || !(total > 0) || !lock || !/^0[23][0-9a-f]{64}$/.test(lock.key)) return Promise.reject(new Error('The card’s pieces could not be set out to go back to it.'));
+      var p2pk = /** @type {any} */ (lock.refund && lock.date > 0 ? { pubkey: lock.key, locktime: Math.floor(lock.date), refundKeys: [lock.refund] } : { pubkey: lock.key });
+      if (lock.all) p2pk.sigFlag = 'SIG_ALL';
+      var rows = cardChangeCut(w, total, null).map(function (a) { return lockedRow(CT.OutputData.createSingleP2PKData(p2pk, Math.round(Number(a)), ks)); });
+      if (!rows.length || rows.some(function (r) { return !r; }) || rows.length > mintArrayCap(w)
+          || rows.reduce(function (n, r) { return n + r.amount; }, 0) !== total) {
+        return Promise.reject(new Error('The card’s pieces could not be set out to go back to it.'));
+      }
+      plan = { rows: rows, at: Date.now() };
+      // written on the hold before anything is sent: a lost answer is found by these outputs
+      var all = load(K.held, {});
+      if (!all[id]) return Promise.reject(new Error('The card’s pieces are not held here any more.'));
+      all[id] = Object.assign({}, all[id], { lockBack: plan });
+      mustSave(K.held, all, true);
+    }
+    var found = function () { return restoreLocked(w, { locked: plan.rows }); };
+    return (had ? found() : Promise.resolve(null)).then(function (got) {
+      if (got) { console.log('[foxy] card: the swap that gives a card its pieces back was made already; found by its outputs'); return got; }
+      var outs = plan.rows.map(lockedOutput);
+      var shut = recordOpen(w);
+      return Promise.resolve().then(function () {
+        return w.prepareSwapToReceive(encodeToken(mint, h.proofs, u), { keysetId: String(plan.rows[0].id) }, { type: 'custom', data: outs });
+      }).then(function (pre) { return w.completeSwap(pre); }).then(function (done) {
+        shut();
+        return (done && done.keep) || [];
+      }, function (e) {
+        shut();
+        // (made, its answer lost: the mint has signed these outputs, and says so)
+        return found().then(function (g2) { if (g2) return g2; throw e; });
+      });
+    }).then(function (pieces) {
+      var n = sumProofs(pieces);
+      if (!(n > 0) || n !== plan.rows.reduce(function (m, r) { return m + r.amount; }, 0)) throw new Error('The mint did not sign all of the card’s pieces.');
+      return Object.assign({ hash: 'ob-' + id, token: encodeToken(mint, pieces, u), fee: Math.max(0, sumProofs(h.proofs) - n) }, cardFig(u, n));
+    });
   }
 
   /* A hold made for this phone's own invoice (`tillKeeps`: a dollar card paying a bitcoin receive, 26f-flashcard.js `fcBtcPay`)
@@ -34630,7 +34729,9 @@
     var all = load(K.held, {});
     var u = unitOf(unit) || 'sat';
     all[holdAs.id] = Object.assign({ mint: mint, unit: u, proofs: pick, kind: 'card out', card: holdAs.card || '', forHash: holdAs.forHash || '',
-                       token: holdAs.token || '', at: Date.now() }, holdAs.tillKeeps ? { tillKeeps: true } : {});
+                       token: holdAs.token || '', at: Date.now() }, holdAs.tillKeeps ? { tillKeeps: true } : {},
+                       // (made at a cashier's till: given back to the card only by a swap into its pieces, `cardOutLockBack`)
+                       tillCashierNow() ? { cashier: true } : {});
     mustSave(K.held, all);
     cardOutBusy[holdAs.id] = Date.now();
     console.log('[foxy] card: ' + cardSaid(sumProofs(pick), u) + ' it paid are held for its payment out of this phone' + (rest.length ? '; ' + cardSaid(sumProofs(rest), u) + ' to this phone\u2019s pile' : ''));
@@ -39685,14 +39786,17 @@
   }
   function tillCardBackFile(r, proofs, at, unit) {
     var back = r.keeper.back;
-    var id = 'tb-' + String(r.id);
+    /* (under the payment's own name: a claim kept under an id of its own, `claim-<digest>`, names its pieces' fingerprint as `fp`,
+     * which its payment's row is called by, 08a-flashcard.js `cardClaimKeep`; re-review of b32/cashier-card, L1) */
+    var own = String(r.fp || r.id);
+    var id = 'tb-' + own;
     var now = cardSwapRow(String(r.id));
     if ((now && now.keeper && now.keeper.backFiled) || r.keeper.backFiled || cardStore(CARD_OWED).some(function (x) { return x && x.id === id; })
         || swapsSayBackFiled(String(r.id))) return;
     var u = unitOf(unit) || 'sat';
     var sum = Math.max(0, Math.round(sumProofs(proofs)));
     var row = Object.assign({ id: id, card: String(back.card || ''), token: encodeToken(canonicalMint(at || mintUrl || ''), proofs, u), kind: 'change',
-                              forHash: 'card-' + String(r.id), at: Date.now(), tillBack: true }, cardFig(u, sum));
+                              forHash: 'card-' + own, at: Date.now(), tillBack: true }, cardFig(u, sum));
     mustSave(CARD_OWED, cardStore(CARD_OWED).concat([row]));
     // (and the swap's records say so, for a recovery that finds the card swap's row gone, `tillBackSpecOf`)
     try { swapsBackFiled(String(r.id)); } catch (eS) { console.warn('[foxy] till: a card’s change was filed, and its swap’s record could not say so:', (eS && eS.message) || eS); }
@@ -59276,7 +59380,9 @@
         // (with its unit, so a hold made again from these pieces is of their unit: `cardOutReturn`)
         /* (and whether it is this phone's own, held for its own invoice: a hold made again is kept by it too, `cardOutKeep`) */
         var cardHold = hold ? Object.assign({ card: hold.card || '', forHash: hold.forHash || '', token: hold.token || '', unit: recordUnit(hold) },
-                                            hold.tillKeeps ? { tillKeeps: true } : {}) : null;
+                                            hold.tillKeeps ? { tillKeeps: true } : {},
+                                            // (a cashier's: given back to the card only by a swap into its pieces, 08a-flashcard.js `cardOutLockBack`)
+                                            hold.cashier ? { cashier: true } : {}) : null;
         if (heldId) {
           if (!hold || hold.kind !== 'card out' || !(hold.proofs || []).length) throw unsent('The card\u2019s pieces for this payment are not here any more. Nothing was paid.');
           if (canonicalMint(hold.mint) !== canonicalMint(at)) throw unsent('The card\u2019s pieces are at another mint than this payment. Nothing was paid.');
@@ -76515,4 +76621,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd6b0b1236b893e1872fe92e966bb8db0ff0e29ce55d9b9a7f04c327fd993043b';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '2d0c882aba19754e9fc482f93698a2a0b81be53edd955bb15c6fa78eb8e358f1';

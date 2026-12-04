@@ -204,7 +204,9 @@
         // (with its unit, so a hold made again from these pieces is of their unit: `cardOutReturn`)
         /* (and whether it is this phone's own, held for its own invoice: a hold made again is kept by it too, `cardOutKeep`) */
         var cardHold = hold ? Object.assign({ card: hold.card || '', forHash: hold.forHash || '', token: hold.token || '', unit: recordUnit(hold) },
-                                            hold.tillKeeps ? { tillKeeps: true } : {}) : null;
+                                            hold.tillKeeps ? { tillKeeps: true } : {},
+                                            // (a cashier's: given back to the card only by a swap into its pieces, 08a-flashcard.js `cardOutLockBack`)
+                                            hold.cashier ? { cashier: true } : {}) : null;
         if (heldId) {
           if (!hold || hold.kind !== 'card out' || !(hold.proofs || []).length) throw unsent('The card\u2019s pieces for this payment are not here any more. Nothing was paid.');
           if (canonicalMint(hold.mint) !== canonicalMint(at)) throw unsent('The card\u2019s pieces are at another mint than this payment. Nothing was paid.');

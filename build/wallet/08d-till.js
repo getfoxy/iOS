@@ -2931,14 +2931,17 @@
   }
   function tillCardBackFile(r, proofs, at, unit) {
     var back = r.keeper.back;
-    var id = 'tb-' + String(r.id);
+    /* (under the payment's own name: a claim kept under an id of its own, `claim-<digest>`, names its pieces' fingerprint as `fp`,
+     * which its payment's row is called by, 08a-flashcard.js `cardClaimKeep`; re-review of b32/cashier-card, L1) */
+    var own = String(r.fp || r.id);
+    var id = 'tb-' + own;
     var now = cardSwapRow(String(r.id));
     if ((now && now.keeper && now.keeper.backFiled) || r.keeper.backFiled || cardStore(CARD_OWED).some(function (x) { return x && x.id === id; })
         || swapsSayBackFiled(String(r.id))) return;
     var u = unitOf(unit) || 'sat';
     var sum = Math.max(0, Math.round(sumProofs(proofs)));
     var row = Object.assign({ id: id, card: String(back.card || ''), token: encodeToken(canonicalMint(at || mintUrl || ''), proofs, u), kind: 'change',
-                              forHash: 'card-' + String(r.id), at: Date.now(), tillBack: true }, cardFig(u, sum));
+                              forHash: 'card-' + own, at: Date.now(), tillBack: true }, cardFig(u, sum));
     mustSave(CARD_OWED, cardStore(CARD_OWED).concat([row]));
     // (and the swap's records say so, for a recovery that finds the card swap's row gone, `tillBackSpecOf`)
     try { swapsBackFiled(String(r.id)); } catch (eS) { console.warn('[foxy] till: a card’s change was filed, and its swap’s record could not say so:', (eS && eS.message) || eS); }
