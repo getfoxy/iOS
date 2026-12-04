@@ -133,6 +133,8 @@ const fakeKeys = (c) => {
     ok(d.deposits.every((dep) => P.LOf(dep.day) === dep.L), 'V2  L = (day + 15) × 86400');
     const n = VEC('note.json');
     ok(P.seal(n.k_enc, n.E, parseInt(n.P.aad.slice(-8), 16), n.P.plaintext, n.P.n) === n.P.inner, 'V3  the P note sealed byte for byte (ChaCha20-Poly1305, AAD E ‖ day, compact {v,E,n,c})');
+    ok(P.seal(n.k_enc, n.E, parseInt(n.L.aad.slice(-8), 16), n.L.plaintext, n.L.n) === n.L.inner, 'V3b the L note (a till’s leftover pieces) sealed byte for byte as Python seals it');
+    ok(P.leftPlain && P.leftPlain(JSON.parse(n.L.plaintext).mint, 'sat', JSON.parse(n.L.plaintext).L, JSON.parse(n.L.plaintext).proofs) === n.L.plaintext, 'V3c and its plaintext, keys in order, compact');
     const pp = JSON.parse(n.P.plaintext);
     ok(P.plainP(pp.mint, pp.unit, pp.L, pp.R, pp.quote, pp.proofs) === n.P.plaintext, 'V4  the P note’s plaintext, keys in order, compact');
     for (const unit of ['sat', 'usd']) {

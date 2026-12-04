@@ -594,6 +594,78 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     H.W._qrSwapWaitMs = 0;
   }
 
+  /* ---- M: leftovers to the mailbox (the keeper, 2026-12-03) ----------------------------------------------------------------------
+   * A holder who leaves after "Tap to sign", before "Tap to load": the till's pieces (already the card's) go as they are, sealed in L notes
+   * to the card's mailbox; the till lets its copy go only once two relays took each note; a later pickup opens the note under the PIN and
+   * loads the pieces by LOAD_PROOF, with no claim and no swap. A kill at each write loses nothing. */
+  {
+    const rel = relays(4);
+    const H = await phoneWithCard({ relays: rel });
+    const card = await setUpCard(H);
+    const T = await phoneWithCard({ relays: rel, words: OTHER_WORDS, spare: true });
+    const K = kit(H.window);
+    const opts = { pin: '1234', only: card.key };
+    const owedRows = (P) => JSON.parse(P.storage.getItem('foxy.flashcard.owed') || '[]').filter((x) => x && x.card === card.key);
+    const pickupSign = async (P) => {
+      P.W._qr().edit(card.key, (r) => { r.lookAt = 0; Object.keys(r.days).forEach((k) => { r.days[k].done = false; r.days[k].cur = []; }); });
+      card.tap(); await P.W.cardQrSearch(card, opts);
+      await P.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+      card.tap(); const r = await P.W.cardQrAdd(card, opts);
+      await settle(P);
+      return r;
+    };
+    const dep = await K.deposit(H, card.qrKeys(), [64, 32]);
+    rel.events.push(...dep.events);
+    const r1 = await pickupSign(T);
+    ok(r1.claimed && T.W.cardQrOwed(card.key) === 96 && owedRows(T).length >= 1, 'M1  "Tap to sign" done, the holder leaves: 96 held on the till for the card', JSON.stringify({ owed: T.W.cardQrOwed(card.key) }));
+    // kill 1: the posting fails (no relay answers) after the notes are sealed and kept: the row stays, its notes kept, not loadable here
+    T.phone.qrPostFails = true;
+    const posts0 = (T.phone.qrPosts || []).length;
+    await T.W.cardQrLeftovers(card.key, [], { now: true });
+    const kept = owedRows(T);
+    ok(kept.length >= 1 && kept.every((x) => Array.isArray(x.mb) && x.mb.length >= 1 && x.mb.every((n) => n.took === 0)) && T.W.cardQrOwed(card.key) === 0,
+      'M2  a post that fails: the row kept with its sealed notes, and no longer loaded here', JSON.stringify(kept.map((x) => x.mb && x.mb.length)));
+    const inners = kept.flatMap((x) => x.mb.map((n) => n.inner));
+    // kill 2: one relay up: one took it, not two: still kept
+    T.phone.qrPostFails = false;
+    rel.down = new Set([1, 2, 3]);
+    await T.W.cardQrLeftovers(card.key, [], { now: true });
+    const kept2 = owedRows(T);
+    ok(kept2.length === kept.length && kept2.flatMap((x) => x.mb.map((n) => n.inner)).join() === inners.join() && kept2.every((x) => x.mb.every((n) => n.took === 1)),
+      'M3  one relay took it: kept until two have; the same notes posted again, never new ones', JSON.stringify(kept2.map((x) => x.mb.map((n) => n.took))));
+    // kill 3: the copy kept after the post (a kill before the row was let go): posted again on the next try, the same note
+    rel.down = new Set();
+    const before = JSON.stringify(owedRows(T));
+    await T.W.cardQrLeftovers(card.key, [], { now: true });
+    ok(owedRows(T).length === 0 && T.W.cardQrOwed(card.key) === 0, 'M4  two relays took each note: the till keeps nothing');
+    const all = JSON.parse(T.storage.getItem('foxy.flashcard.owed') || '[]').filter((x) => x && x.card !== card.key);
+    T.storage.setItem('foxy.flashcard.owed', JSON.stringify(all.concat(JSON.parse(before))));
+    await T.W.cardQrLeftovers(card.key, [], { now: true });
+    const posted = (T.phone.qrPosts || []).slice(posts0);
+    ok(owedRows(T).length === 0 && posted.every((m) => inners.indexOf(m.inner) >= 0) && posted.length >= 3 * inners.length,
+      'M5  a kill before the row was let go: the same notes posted again, then let go', JSON.stringify({ posted: posted.length, notes: inners.length }));
+    ok(posted.every((m) => { const j = JSON.parse(m.inner); return Object.keys(j).join() === 'v,E,n,c'; }), 'M6  each an L note sealed as a deposit’s (v, E, n, c)');
+    // a later pickup, at another till: the note opened under the PIN, its pieces loaded by LOAD_PROOF, no claim and no swap
+    // (the same till, which kept nothing: what it posted is all there is)
+    const T2 = T;
+    const swaps0 = T2.circuits.filter((c) => c.path === '/v1/swap').length;
+    card.sent.length = 0;
+    const r2 = await pickupSign(T2);
+    const signSent = card.sent.slice();
+    ok(!r2.claimed && r2.loadsFound && r2.loadsFound.amount === 96 && !signSent.some((a) => a.slice(0, 4) === 'b02b' || a.slice(0, 4) === 'b028'),
+      'M7  the next pickup opens the L note (QR_KEYS P1 = 2) and finds 96: no BEGIN, no SIGN', JSON.stringify({ r2, ins: signSent.map((a) => a.slice(0, 6)) }));
+    ok(T2.W.cardQrOwed(card.key) === 96 && T2.circuits.filter((c) => c.path === '/v1/swap').length === swaps0, 'M8  the mint asked only which are unspent, never a swap: 96 ready for "Tap to load"', String(T2.W.cardQrOwed(card.key)));
+    const bal = card.balance();
+    card.sent.length = 0;
+    card.tap(); const l = await T2.W.cardQrLoadFast(card, opts);
+    ok(card.balance() - bal === 96 && card.sent.filter((a) => a.slice(0, 4) === 'b030').length === l.loaded && l.loaded > 0 && !card.sent.some((a) => a.slice(0, 4) === 'b028') && T2.W.cardQrOwed(card.key) === 0, 'M9  "Tap to load" puts the 96 on by LOAD_PROOF', JSON.stringify(l) + ' ' + (card.balance() - bal));
+    // the same notes again (the copies a kill made): nothing more goes on
+    T2.W._qr().edit(card.key, (r) => { r.seen = []; r.queue = []; r.tried = []; });
+    const r3 = await pickupSign(T2);
+    card.tap(); await T2.W.cardQrLoadFast(card, opts);
+    ok(card.balance() - bal === 96, 'M10 the copies a kill posted put nothing on twice', JSON.stringify({ r3: r3.loadsFound, bal: card.balance() - bal }));
+  }
+
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

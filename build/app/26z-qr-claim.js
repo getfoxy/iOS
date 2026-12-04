@@ -119,7 +119,7 @@
           if (r && r.loaded > 0) { this.fcDpLand(key, r, { amount: added > 0 ? added : claimed.amount, unit: claimed.unit }); if (this.haptic) this.haptic('success'); }
         }, (e) => this.fcFailed(e, { again: () => this.fcQrFinish(key, claimed, flow) }));
       } },
-      plain: { label: 'ADD LATER', go: () => end() },
+      plain: { label: 'ADD LATER', go: () => { end(); if (W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null); } },
     });
   }
 

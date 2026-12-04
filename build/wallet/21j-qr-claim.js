@@ -78,6 +78,10 @@
     cardQrGivenAway: function (cardKey) { return qrGivenAway(String(cardKey || '').toLowerCase()); },
     cardQrForgetCheck: function (cardKey) { return qrForgetCheck(String(cardKey || '').toLowerCase()); },
     cardQrHas: function (card) { return !!(card && qrCardHas(card.info)); },
+    /* Pieces this till made for a card that its holder left before "Tap to load" (the keeper, 2026-12-03): GET CHANGE's rows named
+     * (`ids`) marked as left, and with a pickup's posted to the card's mailbox as they are after two minutes, or at once with `o.now` (the
+     * screen left). Resolves how many rows went (two relays took each of their notes). */
+    cardQrLeftovers: function (cardKey, ids, o) { return qrLeftSoon(String(cardKey || '').toLowerCase(), Array.isArray(ids) ? ids : [], !!(o && o.now)); },
     // every check, swap, mint and restore a tap of the printed code left to run once the card was let go, settled (PICKUP MONEY waits on it)
     cardQrSettle: function () { var p = qrPendingWork.splice(0); return Promise.all(p.map(function (x) { return Promise.resolve(x).then(null, function () { return null; }); })).then(function () { return p.length; }); },
     // what a claim of this phone's swapped and not yet on the card owes it (FINISH puts it on), and whether a pickup is not settled yet
@@ -101,7 +105,7 @@
     // (a look already running may have read the mint before the card claimed: this one waits for it and looks again)
     qrPayCatchUp: function () {
       qrpMakingFinish();
-      return qrpPostAll().then(function () { return qrpWatching; }).then(null, function () { return null; }).then(function () { return qrpWatchAll(); })
+      return qrLeftAll().then(null, function () { return 0; }).then(function () { return qrpPostAll(); }).then(function () { return qrpWatching; }).then(null, function () { return null; }).then(function () { return qrpWatchAll(); })
         .then(function (r) { return qrpWatchAway().then(function () { return r; }, function () { return r; }); });
     },
     // the card's mint asked before any money moves or crosses: { mint, host, used }, or the refusal (`qrpMintCheck`)
@@ -110,7 +114,7 @@
     _qrPay: function () {
       if (!QRP_TESTS) return null;
       return { keys: qrpKeys, seal: qrpSeal, plainP: qrpPlainP, total: qrpTotal, satCap: qrpSatCap, read: qrpRead, rows: qrpRows,
-               watch: qrpWatchAll, post: qrpPostAll, finish: qrpMakingFinish, LOf: qrpLOf, parts: qrpParts, mintNow: qrpMintNowMs };
+               watch: qrpWatchAll, post: qrpPostAll, leftPlain: qrLeftPlain, finish: qrpMakingFinish, LOf: qrpLOf, parts: qrpParts, mintNow: qrpMintNowMs };
     },
     // (tests: the pure parts, `QR_TESTS` only)
     _qr: function () {

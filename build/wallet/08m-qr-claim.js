@@ -336,7 +336,21 @@
       if (typeof j.quote !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(j.quote) || !Number.isInteger(j.amount) || j.amount <= 0) return null;
       return { kind: 'q', mint: j.mint, unit: unit, L: j.L, quote: j.quote, amount: j.amount, day: Number.isInteger(j.day) ? j.day : 0 };
     }
-    if (j.k !== 'p' || !qrPoint33(j.R) || !Array.isArray(j.proofs) || !j.proofs.length || j.proofs.length > 32) return null;
+    /* An L note (the keeper, 2026-12-03): a till's pieces for the card that its holder left before "Tap to load", already locked to the
+     * card's keys for their date, posted as they are: { k 'l', mint, unit, L, proofs[{ id, a, x (the secret), C, e, s, r }] }, each with
+     * the mint's proof and its blinding r (the fast load's). Loaded at the next pickup by LOAD_PROOF: no claim, no swap. */
+    if (j.k === 'l') {
+      if (!Array.isArray(j.proofs) || !j.proofs.length || j.proofs.length > 32) return null;
+      var lp = [];
+      for (var li = 0; li < j.proofs.length; li++) {
+        var q = j.proofs[li];
+        if (!q || !qrPow2(q.a) || !/^(00[0-9a-f]{14}|01[0-9a-f]{64})$/.test(String(q.id)) || typeof q.x !== 'string' || !q.x || q.x.length > 1024
+            || !qrPoint33(q.C) || !/^[0-9a-f]{64}$/.test(String(q.e)) || !/^[0-9a-f]{64}$/.test(String(q.s)) || !/^[0-9a-f]{64}$/.test(String(q.r))) return null;
+        lp.push({ id: q.id, a: q.a, x: q.x, C: q.C, e: q.e, s: q.s, r: q.r });
+      }
+      return { kind: 'l', mint: j.mint, unit: unit, L: j.L, proofs: lp };
+    }
+    if (j.k !== 'p' || !qrPoint33(j.R)|| !Array.isArray(j.proofs) || !j.proofs.length || j.proofs.length > 32) return null;
     if (j.quote !== undefined && (typeof j.quote !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(j.quote))) return null;
     var proofs = [];
     for (var i = 0; i < j.proofs.length; i++) {

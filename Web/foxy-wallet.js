@@ -23367,7 +23367,8 @@
     /* (a row of the card's own change whose opening was not listed, looked for on CARD_CHANGE_LOOK_TAPS taps and not found: owed and shown,
      * and looked for no more, its owner's to give up by hand, `cardGiveUp`. It is still written where the card lists its opening again (a
      * reader that hid it on those taps): left out only of a tap whose card says it owes no change, which costs that tap nothing) */
-    var mine = cardStore(CARD_OWED).filter(function (r) { return r && r.card === card.key && !r.stuck && !(Array.isArray(r.blind) && (Number(r.looks) || 0) >= CARD_CHANGE_LOOK_TAPS && card.info && card.info.changeOwed === false) && (!Array.isArray(only) || only.indexOf(r.id) >= 0); });
+    // (and no row on its way to the card's mailbox, `mb`, 08n-qr-taps.js `qrLeftPost`: the pieces are the next pickup's)
+    var mine = cardStore(CARD_OWED).filter(function (r) { return r && r.card === card.key && !r.stuck && !r.mb && !(Array.isArray(r.blind) && (Number(r.looks) || 0) >= CARD_CHANGE_LOOK_TAPS && card.info && card.info.changeOwed === false) && (!Array.isArray(only) || only.indexOf(r.id) >= 0); });
     /* (this phone's own money for the card that it dropped off, which another phone may have put on and the card spent since: written only
      * where the mint said UNSPENT for it within CD_HANDOFF_FRESH_MS, asked with no card held right before this sheet, `cdHandOffFresh`) */
     /* (once its drop-off went out, or may have: a relay took a message of it, `handedAt`, or the posting could not say, `outUnsure`, a mark
@@ -47472,7 +47473,21 @@
       if (typeof j.quote !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(j.quote) || !Number.isInteger(j.amount) || j.amount <= 0) return null;
       return { kind: 'q', mint: j.mint, unit: unit, L: j.L, quote: j.quote, amount: j.amount, day: Number.isInteger(j.day) ? j.day : 0 };
     }
-    if (j.k !== 'p' || !qrPoint33(j.R) || !Array.isArray(j.proofs) || !j.proofs.length || j.proofs.length > 32) return null;
+    /* An L note (the keeper, 2026-12-03): a till's pieces for the card that its holder left before "Tap to load", already locked to the
+     * card's keys for their date, posted as they are: { k 'l', mint, unit, L, proofs[{ id, a, x (the secret), C, e, s, r }] }, each with
+     * the mint's proof and its blinding r (the fast load's). Loaded at the next pickup by LOAD_PROOF: no claim, no swap. */
+    if (j.k === 'l') {
+      if (!Array.isArray(j.proofs) || !j.proofs.length || j.proofs.length > 32) return null;
+      var lp = [];
+      for (var li = 0; li < j.proofs.length; li++) {
+        var q = j.proofs[li];
+        if (!q || !qrPow2(q.a) || !/^(00[0-9a-f]{14}|01[0-9a-f]{64})$/.test(String(q.id)) || typeof q.x !== 'string' || !q.x || q.x.length > 1024
+            || !qrPoint33(q.C) || !/^[0-9a-f]{64}$/.test(String(q.e)) || !/^[0-9a-f]{64}$/.test(String(q.s)) || !/^[0-9a-f]{64}$/.test(String(q.r))) return null;
+        lp.push({ id: q.id, a: q.a, x: q.x, C: q.C, e: q.e, s: q.s, r: q.r });
+      }
+      return { kind: 'l', mint: j.mint, unit: unit, L: j.L, proofs: lp };
+    }
+    if (j.k !== 'p' || !qrPoint33(j.R)|| !Array.isArray(j.proofs) || !j.proofs.length || j.proofs.length > 32) return null;
     if (j.quote !== undefined && (typeof j.quote !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(j.quote))) return null;
     var proofs = [];
     for (var i = 0; i < j.proofs.length; i++) {
@@ -47633,7 +47648,7 @@
   function qrRowOf(all, key) {
     var r = all.cards[key];
     if (!r || typeof r !== 'object') r = all.cards[key] = {};
-    ['days', 'deposits', 'quotes'].forEach(function (k) { if (!r[k] || typeof r[k] !== 'object') r[k] = {}; });
+    ['days', 'deposits', 'quotes', 'loads'].forEach(function (k) { if (!r[k] || typeof r[k] !== 'object') r[k] = {}; });
     ['queue', 'claims', 'junk', 'converts', 'seen', 'tried'].forEach(function (k) { if (!Array.isArray(r[k])) r[k] = []; });
     // (kept by an earlier build: no note's body, and no E of a note that was never filed, stays in the store)
     delete r.outer; delete r.opened;
@@ -48167,6 +48182,7 @@
       });
       return Promise.resolve('filed');
     }
+    if (note.kind === 'l') return Promise.resolve(qrFileLeft(key, outer.E, note, budget));
     var keyOf = qrKeyOf(note.unit);
     var cheap = note.proofs.every(function (p) { return p.a <= 1048576 && !!keyOf(p.id, p.a); });
     if (!cheap) return Promise.resolve('junk');
@@ -48234,6 +48250,8 @@
         }, function () { return null; });
       });
     }, Promise.resolve(null));
+    // (and L notes opened: their pieces asked of the mint and filed for "Tap to load", `qrLoadsFile`)
+    chain = chain.then(function () { return Object.keys(qrRow(key).loads).length ? qrLoadsFile(key) : null; });
     return quotes.reduce(function (c, id) {
       return c.then(gap).then(function () {
         return qrAsk(mint + '/v1/mint/quote/bolt11/' + encodeURIComponent(id), 'GET', null).then(function (j) {
@@ -48285,6 +48303,15 @@
       var x = row.quotes[id];
       if (!x.covered && !x.junk && x.state === 'PAID' && qrClassOf(x.L, now) !== 'window') out.may = true;
     });
+    // (pieces a till left for the card, opened from the mailbox and not filed yet: the card's already, its proofs checked)
+    Object.keys(row.loads).forEach(function (E) {
+      var d = row.loads[E];
+      if (d.filed) return;
+      var n = d.pieces.reduce(function (a, p) { return a + p.a; }, 0);
+      if (!n) return;
+      out.verified[d.unit] += n;
+      if (out.units.indexOf(d.unit) < 0) out.units.push(d.unit);
+    });
     Object.keys(row.days).forEach(function (d) { if (row.days[d] && row.days[d].hidden) out.hidden = true; });
     if (out.hidden) out.may = true;
     // (a till's queue not opened yet: notes seen, nothing known of them)
@@ -48298,6 +48325,7 @@
       if (qrClassOf(d.L, now) !== 'window' && d.pieces.some(function (p) { return p.state !== 'SPENT' && !held[p.Y]; })) Es[E] = true;
     });
     Object.keys(row.quotes).forEach(function (id) { var x = row.quotes[id]; if (!x.covered && !x.junk && x.state === 'PAID' && qrClassOf(x.L, now) !== 'window') Es['q:' + id] = true; });
+    Object.keys(row.loads).forEach(function (E) { if (!row.loads[E].filed && row.loads[E].pieces.length) Es['l:' + E] = true; });
     out.notes = Object.keys(Es).length;
     // (a day of the window a look could not read to its end: a relay cut, or the work budget: a later look reads it, and meanwhile it
     // may hide a deposit, review H2)
@@ -48561,6 +48589,19 @@
         var k2 = card.key;
         qrWork(cardWhenFree(function () { qrTell(k2, qrWaiting(k2)); return null; }).then(null, function () { return null; }));
       }
+      /* (pieces a till left for the card, opened in this tap from L notes: the mint asked once the card is let go, then on at "Tap to
+       * load" with no claim and no swap; `loadsFound` what they hold, by unit) */
+      var lr = qrRow(card.key).loads;
+      var lE = Object.keys(lr).filter(function (E) { return !lr[E].filed && lr[E].pieces.length; });
+      if (lE.length) {
+        var lf = { sat: 0, usd: 0 };
+        lE.forEach(function (E) { lf[lr[E].unit === 'usd' ? 'usd' : 'sat'] += lr[E].pieces.reduce(function (a, p) { return a + p.a; }, 0); });
+        out.loadsFound = lf.usd > 0 && !lf.sat ? { amount: lf.usd, unit: 'usd' } : { amount: lf.sat, unit: 'sat', also: lf.usd };
+        if (opts.add) {
+          var k3 = card.key;
+          qrWork(cardWhenFree(function () { return qrLoadsFile(k3); }).then(null, function () { return null; }));
+        }
+      }
       return out;
     }).then(null, function (e) { if (e && e.qrSearchDone) return out; throw e; });
   }
@@ -48708,10 +48749,187 @@
     if (rows.length) mustSave(CARD_OWED, cardStore(CARD_OWED).filter(function (r) { return !(r && r.qr === cid); }).concat(rows));
     qrSetClaim(key, cid, function (x) { x.filed = true; x.state = 'done'; x.outs.forEach(function (y) { delete y.secret; delete y.r; }); }, true);
     console.log('[foxy] card: a pickup of ' + proofs.length + ' piece(s) made for the card, in ' + rows.length + ' load(s); on at "Tap to load"');
+    // (not put on within QR_LEFT_AFTER_MS: to the card's mailbox as they are, the keeper 2026-12-03)
+    if (rows.length) qrLeftSoon(key);
     return proofs.length;
   }
-  // the rows of the till's pickups this phone holds for a card, not yet on it, in the order they were made
-  function qrTillRows(key) { return cardStore(CARD_OWED).filter(function (r) { return r && r.card === key && r.qr && !r.stuck; }); }
+  // the rows of the till's pickups this phone holds for a card, not yet on it, in the order they were made (none on its way to the mailbox)
+  function qrTillRows(key) { return cardStore(CARD_OWED).filter(function (r) { return r && r.card === key && r.qr && !r.stuck && !r.mb; }); }
+
+  /* ---- leftovers to the mailbox (the keeper, 2026-12-03) --------------------------------------------------------------------------
+   *
+   * A holder who leaves after "Tap to sign" (a pickup) or GET CHANGE's first tap, before "Tap to load", leaves the till holding pieces
+   * already locked to the card's keys for their date. They are not swapped: after QR_LEFT_AFTER_MS, or when the screen is left, they go
+   * as they are (secret, C, the mint's proof and r) in L notes sealed as a deposit's note is (08o-qr-pay.js `qrpKeys`, `qrpSeal`: a fresh
+   * e, the card's W and V), to the card's mailbox for the day. In order, each a write that a kill leaves safe:
+   *   1. the notes sealed and kept on the row (`mb`): the row is from then on no longer loaded here, and every retry posts the same notes;
+   *   2. each note posted until two relays have taken it;
+   *   3. only then the row let go.
+   * The next pickup opens such a note (one key agreement under the PIN, or v on the owner's phone), checks each piece's proof offline
+   * (`qrFileLeft`), asks the mint once the card is let go which are unspent (`qrLoadsFile`), and files those as the card's owed pieces,
+   * which "Tap to load" puts on by LOAD_PROOF: no claim and no swap. A piece the card already holds or has spent it refuses (6A94). */
+  var QR_LEFT_AFTER_MS = 2 * 60000, QR_LEFT_NOTE_MOST = 12, QR_LEFT_TAKEN = 2;
+  var qrLeftTimers = /** @type {Object<string, any>} */ ({});
+  var qrLeftGoing = /** @type {Object<string, Promise<any>|undefined>} */ ({});
+  // a card's rows left on this till: a pickup's (`qr`) or GET CHANGE's marked as left (`left`), or already on their way (`mb`)
+  function qrLeftRows(key, due) {
+    var now = Date.now();
+    // (the card's own phone, which reads its mailbox with v, keeps what it holds for the card: only what was already on its way goes)
+    var viewer = !!qrRow(key).viewer;
+    return cardStore(CARD_OWED).filter(function (r) {
+      if (!r || r.card !== key || r.stuck || r.blind || !r.token) return false;
+      if (r.mb) return true;
+      if (viewer) return false;
+      var since = r.qr ? Number(r.at) || 0 : Number(r.left) || 0;
+      return !!(r.qr || r.left) && (!due || now - since >= QR_LEFT_AFTER_MS);
+    });
+  }
+  // GET CHANGE's rows the holder left (`ids`), or a pickup's, marked and posted after QR_LEFT_AFTER_MS; `now` posts them at once
+  function qrLeftSoon(key, ids, now) {
+    if (Array.isArray(ids) && ids.length) {
+      var at = Date.now();
+      mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (r) { return (r && r.card === key && ids.indexOf(r.id) >= 0 && !r.left) ? Object.assign({}, r, { left: at }) : r; }));
+    }
+    clearTimeout(qrLeftTimers[key]);
+    if (now) return qrLeftPost(key, true);
+    qrLeftTimers[key] = setTimeout(function () { delete qrLeftTimers[key]; qrLeftPost(key, false).then(null, function () { return null; }); }, QR_LEFT_AFTER_MS + 1000);
+    return Promise.resolve(0);
+  }
+  // the L note's plaintext, keys in this order, compact
+  function qrLeftPlain(mint, unit, L, proofs) {
+    return JSON.stringify({ k: 'l', mint: mint, unit: unit, L: L, proofs: proofs.map(function (p) { return { id: p.id, a: p.a, x: p.x, C: p.C, e: p.e, s: p.s, r: p.r }; }) });
+  }
+  // a row's pieces as an L note lists them, or null where any lacks the mint's proof with its r (kept here, never posted)
+  function qrLeftPieces(r) {
+    var tok = null;
+    try { tok = FoxyWallet.tokenInfo(r.token); } catch (e) { tok = null; }
+    var list = (tok && tok.proofs) || [];
+    if (!list.length) return null;
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i], d = p && p.dleq;
+      var hx = function (v) { var h = String(v || '').toLowerCase(); return /^[0-9a-f]{64}$/.test(h) ? h : ''; };
+      if (!d || !hx(d.e) || !hx(d.s) || !hx(d.r)) return null;
+      out.push({ id: String(p.id).toLowerCase(), a: Number(p.amount), x: String(p.secret), C: String(p.C).toLowerCase(), e: hx(d.e), s: hx(d.s), r: hx(d.r) });
+    }
+    return out;
+  }
+  /* The rows left on this till for a card posted: sealed (write 1), posted until two relays took each note, then let go (write 2). `all`:
+   * every left row, else only those QR_LEFT_AFTER_MS old. Resolves how many rows were let go. One at a time for a card. */
+  function qrLeftPost(key, all) {
+    if (qrLeftGoing[key]) return qrLeftGoing[key].then(function () { return qrLeftPost(key, all); });
+    var p = qrLeftPostNow(key, all);
+    var gone = function () { delete qrLeftGoing[key]; };
+    qrLeftGoing[key] = p;
+    p.then(gone, gone);
+    return p;
+  }
+  function qrLeftPostNow(key, all) {
+    var row = qrRow(key);
+    if (!row.V || !row.W || !row.mint) return Promise.resolve(0);
+    var rows = qrLeftRows(key, !all);
+    if (!rows.length) return Promise.resolve(0);
+    // 1. sealed and kept, before anything is sent
+    var sealed = cardStore(CARD_OWED).map(function (r) {
+      if (!r || rows.map(function (x) { return x.id; }).indexOf(r.id) < 0 || r.mb) return r;
+      var pieces = qrLeftPieces(r);
+      if (!pieces) return r;
+      var unit = r.unit === 'usd' ? 'usd' : 'sat';
+      var day = qrpDayOf(), notes = [];
+      for (var at = 0; at < pieces.length; at += QR_LEFT_NOTE_MOST) {
+        var k = qrpKeys(qrpDrawE(), row.W, row.V);
+        var plain = qrLeftPlain(String(row.mint), unit, qrpLOf(day), pieces.slice(at, at + QR_LEFT_NOTE_MOST));
+        notes.push({ box: qrBoxOf(row.V, day).box, inner: qrpSeal(k.kEnc, k.E, day, plain), took: 0 });
+      }
+      return Object.assign({}, r, { mb: notes });
+    });
+    mustSave(CARD_OWED, sealed);
+    if (!routeOpen()) return Promise.resolve(0);
+    var going = cardStore(CARD_OWED).filter(function (r) { return r && r.card === key && Array.isArray(r.mb); });
+    var freed = 0;
+    return going.reduce(function (chain, r) {
+      return chain.then(function () {
+        // 2. each note until two relays have it
+        return r.mb.reduce(function (c2, n, i) {
+          return c2.then(function () {
+            if (Number(n.took) >= QR_LEFT_TAKEN) return null;
+            return nativeJson('qrNotePost', { box: n.box, inner: n.inner }, 90000).then(function (j) {
+              var took = Math.max(0, Math.round(Number(j && j.took) || 0));
+              mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (x) {
+                if (!x || x.id !== r.id || !Array.isArray(x.mb) || !x.mb[i]) return x;
+                var mb = x.mb.slice();
+                mb[i] = Object.assign({}, mb[i], { took: Math.max(Number(mb[i].took) || 0, took) });
+                return Object.assign({}, x, { mb: mb });
+              }));
+            }, function (e) { console.warn('[foxy] card: a note of pieces left for a card was not posted: ' + ((e && e.message) || e)); });
+          });
+        }, Promise.resolve(null)).then(function () {
+          // 3. let go only once every note of the row is held by two relays
+          var now = cardStore(CARD_OWED).filter(function (x) { return x && x.id === r.id; })[0];
+          if (!now || !now.mb.every(function (n) { return Number(n.took) >= QR_LEFT_TAKEN; })) return null;
+          mustSave(CARD_OWED, cardStore(CARD_OWED).filter(function (x) { return !(x && x.id === r.id); }));
+          freed += 1;
+          console.log('[foxy] card: pieces left for a card went to its mailbox (' + now.mb.length + ' note(s)); none kept here');
+          return null;
+        });
+      });
+    }, Promise.resolve(null)).then(function () { return freed; });
+  }
+  // every card's left rows that are due, posted (on connect and at catch-up)
+  function qrLeftAll() {
+    var keys = {};
+    cardStore(CARD_OWED).forEach(function (r) { if (r && r.card && (r.mb || r.qr || r.left)) keys[r.card] = true; });
+    return Object.keys(keys).reduce(function (c, k) { return c.then(function () { return qrLeftPost(k, false).then(null, function () { return 0; }); }); }, Promise.resolve(0));
+  }
+  /* An L note opened (by s): each piece's proof checked offline with its r, under its keyset's key; kept by E until the mint is asked
+   * (`qrLoadsFile`). Resolves 'filed', 'junk' or 'capped'. */
+  function qrFileLeft(key, E, note, budget) {
+    var keyOf = qrKeyOf(note.unit);
+    if (budget.dleq < note.proofs.length) return 'capped';
+    var good = [];
+    for (var i = 0; i < note.proofs.length; i++) {
+      var p = note.proofs[i];
+      var K = keyOf(p.id, p.a);
+      if (!K || p.a > 1048576) return 'junk';
+      budget.dleq -= 1;
+      var Y = qrY(p.x);
+      if (!qrDleqOk(Y, p.C, K, BigInt('0x' + p.r) % qrN, p.e, p.s)) return 'junk';
+      if (!good.some(function (x) { return x.Y === Y; })) good.push({ id: String(p.id).toLowerCase(), a: p.a, x: p.x, C: p.C, e: p.e, s: p.s, r: p.r, Y: Y });
+    }
+    qrEdit(key, function (r) { if (!r.loads[E]) r.loads[E] = { E: E, unit: note.unit, pieces: good, seenAt: Date.now(), filed: false }; });
+    return 'filed';
+  }
+  /* L notes opened and not filed yet: the mint asked (no card held) which pieces are unspent, and those filed as the card's owed pieces
+   * (CARD_OWED, as a pickup's, `qr` 'mb:' + E), for "Tap to load". A piece spent already is let go; an answer that does not come leaves the
+   * note for the next look. Resolves the amount filed by unit. */
+  function qrLoadsFile(key) {
+    var row = qrRow(key);
+    var mint = String(row.mint || '');
+    var out = { sat: 0, usd: 0 };
+    var Es = Object.keys(row.loads).filter(function (E) { return !row.loads[E].filed; });
+    if (!mint || !Es.length) return Promise.resolve(out);
+    return Es.reduce(function (c, E) {
+      return c.then(function () {
+        var d = qrRow(key).loads[E];
+        if (!d || d.filed) return null;
+        return qrAsk(mint + '/v1/checkstate', 'POST', { Ys: d.pieces.map(function (p) { return p.Y; }) }).then(function (j) {
+          var by = {};
+          ((j && j.states) || []).forEach(function (x) { if (x && x.Y) by[String(x.Y).toLowerCase()] = String(x.state || '').toUpperCase(); });
+          var fresh = d.pieces.filter(function (p) { return by[p.Y] === 'UNSPENT'; });
+          var qr = 'mb:' + E;
+          if (fresh.length && !cardStore(CARD_OWED).some(function (r) { return r && r.qr === qr; })) {
+            var proofs = fresh.map(function (p) { return { id: p.id, amount: p.a, secret: p.x, C: p.C, dleq: { e: p.e, s: p.s, r: p.r } }; });
+            var n = proofs.reduce(function (a, p) { return a + p.amount; }, 0);
+            var r0 = Object.assign({ id: 'mb' + E.slice(2, 42), card: key, token: encodeToken(mint, proofs, d.unit), kind: 'load', forHash: qr, qr: qr, at: Date.now(), fromMailbox: true }, cardFig(d.unit, n));
+            mustSave(CARD_OWED, cardStore(CARD_OWED).concat([r0]));
+            out[d.unit === 'usd' ? 'usd' : 'sat'] += n;
+          }
+          qrEdit(key, function (r) { if (r.loads[E]) { r.loads[E].filed = true; r.loads[E].pieces = []; } }, true);
+          return null;
+        }, function () { return null; });
+      });
+    }, Promise.resolve(null)).then(function () { return out; });
+  }
   /* A claim owed on the card. This phone's, swapped: its rows go on now (no PIN needed, this tap has it anyway). This phone's, refused
    * and restored with nothing signed: dropped (a held tap, or the owner's proof). Anyone else's: its record and rows read (the PIN shows
    * them all), kept for restore only (never sent: F-M2). */
@@ -70512,6 +70730,10 @@
     cardQrGivenAway: function (cardKey) { return qrGivenAway(String(cardKey || '').toLowerCase()); },
     cardQrForgetCheck: function (cardKey) { return qrForgetCheck(String(cardKey || '').toLowerCase()); },
     cardQrHas: function (card) { return !!(card && qrCardHas(card.info)); },
+    /* Pieces this till made for a card that its holder left before "Tap to load" (the keeper, 2026-12-03): GET CHANGE's rows named
+     * (`ids`) marked as left, and with a pickup's posted to the card's mailbox as they are after two minutes, or at once with `o.now` (the
+     * screen left). Resolves how many rows went (two relays took each of their notes). */
+    cardQrLeftovers: function (cardKey, ids, o) { return qrLeftSoon(String(cardKey || '').toLowerCase(), Array.isArray(ids) ? ids : [], !!(o && o.now)); },
     // every check, swap, mint and restore a tap of the printed code left to run once the card was let go, settled (PICKUP MONEY waits on it)
     cardQrSettle: function () { var p = qrPendingWork.splice(0); return Promise.all(p.map(function (x) { return Promise.resolve(x).then(null, function () { return null; }); })).then(function () { return p.length; }); },
     // what a claim of this phone's swapped and not yet on the card owes it (FINISH puts it on), and whether a pickup is not settled yet
@@ -70535,7 +70757,7 @@
     // (a look already running may have read the mint before the card claimed: this one waits for it and looks again)
     qrPayCatchUp: function () {
       qrpMakingFinish();
-      return qrpPostAll().then(function () { return qrpWatching; }).then(null, function () { return null; }).then(function () { return qrpWatchAll(); })
+      return qrLeftAll().then(null, function () { return 0; }).then(function () { return qrpPostAll(); }).then(function () { return qrpWatching; }).then(null, function () { return null; }).then(function () { return qrpWatchAll(); })
         .then(function (r) { return qrpWatchAway().then(function () { return r; }, function () { return r; }); });
     },
     // the card's mint asked before any money moves or crosses: { mint, host, used }, or the refusal (`qrpMintCheck`)
@@ -70544,7 +70766,7 @@
     _qrPay: function () {
       if (!QRP_TESTS) return null;
       return { keys: qrpKeys, seal: qrpSeal, plainP: qrpPlainP, total: qrpTotal, satCap: qrpSatCap, read: qrpRead, rows: qrpRows,
-               watch: qrpWatchAll, post: qrpPostAll, finish: qrpMakingFinish, LOf: qrpLOf, parts: qrpParts, mintNow: qrpMintNowMs };
+               watch: qrpWatchAll, post: qrpPostAll, leftPlain: qrLeftPlain, finish: qrpMakingFinish, LOf: qrpLOf, parts: qrpParts, mintNow: qrpMintNowMs };
     },
     // (tests: the pure parts, `QR_TESTS` only)
     _qr: function () {
@@ -72949,4 +73171,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '78a6606388f52f0dd16ee83f9ee684db0aba39651f34568ebfc449ef2ee8daf4';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '837bea6d35e59b47bc95b37a7117ed1c63682101ac3695282a9d028fbd6d5c02';

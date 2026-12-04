@@ -65,6 +65,12 @@ const ok = (good, name, detail) => { if (good) { passed += 1; console.log('ok   
   ok(!Q.innerOpen(outer, Q.sOf(n.v, n.E), n.day + 1), 'and refused under another day');
   const noteQ = Q.noteOf(inner);
   ok(noteQ && noteQ.kind === 'q' && noteQ.quote, 'a Q note read');
+  // the L note (the keeper, 2026-12-03): a till's leftover pieces, already the card's, sealed as P is (n.L made by Python's ChaCha20-Poly1305)
+  const lo = Q.innerOpen({ E: n.E, n: n.L.n, c: JSON.parse(n.L.inner).c }, Q.sOf(n.v, n.E), parseInt(n.L.aad.slice(-8), 16));
+  ok(lo && lo.text === n.L.plaintext, 'an L note opened with s');
+  const noteL = Q.noteOf(lo);
+  ok(noteL && noteL.kind === 'l' && noteL.proofs.length === 2 && noteL.proofs[0].x === JSON.parse(n.L.plaintext).proofs[0].x && noteL.proofs[1].r === '13'.repeat(32), 'an L note read: each piece’s secret, C, proof and r');
+  ok(!Q.noteOf({ j: Object.assign(JSON.parse(n.L.plaintext), { proofs: [Object.assign({}, JSON.parse(n.L.plaintext).proofs[0], { r: '' })] }), text: n.L.plaintext }), 'an L note whose piece has no r is junk');
 
   /* ---- the two messages ---- */
   const m = V('messages.json');

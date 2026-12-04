@@ -48865,7 +48865,7 @@ class Component extends DCLogic {
           if (r && r.loaded > 0) { this.fcDpLand(key, r, { amount: added > 0 ? added : claimed.amount, unit: claimed.unit }); if (this.haptic) this.haptic('success'); }
         }, (e) => this.fcFailed(e, { again: () => this.fcQrFinish(key, claimed, flow) }));
       } },
-      plain: { label: 'ADD LATER', go: () => end() },
+      plain: { label: 'ADD LATER', go: () => { end(); if (W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null); } },
     });
   }
 
@@ -49124,6 +49124,8 @@ class Component extends DCLogic {
       }, (e) => {
         const owed = (W.cardOwed ? W.cardOwed() : []).map((x) => x.id);
         const left = rows.filter((id) => owed.indexOf(id) >= 0).concat(rest);
+        // (the keeper, 2026-12-03: pieces the holder leaves here go to the card's mailbox as they are after two minutes, unless loaded first)
+        if (left.length && W.cardQrLeftovers) W.cardQrLeftovers(key, left).then(null, () => null);
         if (!left.length || !this.fcFlowLive(flow)) { flow.pin = ''; this.fcFailed(e, {}); return null; }
         this.fcFailed(e, { again: () => this.fcTillChangeLoad(flow, key, r, left, [], tapped) });
         return null;
@@ -49197,14 +49199,17 @@ class Component extends DCLogic {
       const flow = this.fcFlowStart(pin, key);
       const lockGen = this._lockGen;
       const live = () => !this._pinLocked && this._lockGen === lockGen && this.fcFlowLive(flow);
-      const done = () => { flow.pin = ''; if (W.cardQrLetGo) W.cardQrLetGo(key); };
+      // (the screen left: pieces this till made for the card and did not put on go to its mailbox now, the keeper 2026-12-03)
+      const done = () => { flow.pin = ''; if (W.cardQrLetGo) W.cardQrLetGo(key); if (W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null); };
       const nothing = () => { done(); this.toast('Nothing is waiting for this card.', true); };
       const failed = (e, again) => { done(); this.fcFailed(e, { again }); };
       // "Tap to add": the claim signed in one short tap; FINISH comes once its swap is answered
       const add = (unitOk) => {
         if (!live()) { done(); return null; }
         return this.fcTap({ flow: 'load', warm: true }, (link) => W.cardQrAdd(link, { pin: flow.pin, only: key, unitOk: !!unitOk })).then((r) => {
-          if (r && r.claimed) { this.fcQrFinishWhenSwapped(key, r.claimed, flow); return null; }
+          // (a claim signed, or pieces a till left for the card found in its mailbox: FINISH once they are ready, "Tap to load")
+          const got = (r && r.claimed) || (r && r.loadsFound && r.loadsFound.amount > 0 ? r.loadsFound : null);
+          if (got) { this.fcQrFinishWhenSwapped(key, got, flow); return null; }
           nothing();
           return null;
         }, (e) => {
