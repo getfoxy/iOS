@@ -109,9 +109,9 @@
    * wallet (`setWalletChoice`), and MENU › CURRENCIES asks it again, at the
    * mint this phone is on, and says which.
    *
-   * A choice of one currency changes what home shows:
-   *   the other at nought     DONE: kept, and home shows the one balance
-   *   the other holding some  NEXT: the swap's own confirmation for the whole of
+   * A tile is the answer: its tap goes on at once (`holdTap`). A choice of one currency changes what home shows:
+   *   the other at nought     kept, and home shows the one balance
+   *   the other holding some  the swap's own confirmation for the whole of
    *                           it into the one chosen, with its fee (26i-swap.js,
    *                           `swapSpec`); the choice is kept only once the swap
    *                           has landed (`holdSwapLanded`), and CANCEL, back, or
@@ -202,6 +202,21 @@
   holdLater() {
     this._holdLater = true;
     this.setState({ screen: 'home', stack: [], holdPick: '', holdFirst: false });
+  }
+
+  /* A tap on a tile (the keeper, 2026-12-03): that choice, and on at once, as DONE or NEXT did for it. Only a tap on the
+   * question as it stands goes on: one landing as the screen leaves (a double tap) does nothing, so a choice is never
+   * kept twice and no second swap is started. A tap that does not go on (offline from the menu, a choice the wallet
+   * refused) leaves the question up, to be tapped again. */
+  holdTap(hold) {
+    if (this._holdTapping || this.state.screen !== 'holdChoice') return;
+    this._holdTapping = true;
+    try {
+      this.setState({ holdPick: hold });
+      this.holdDone();
+    } finally {
+      this._holdTapping = false;
+    }
   }
 
   holdDone() {

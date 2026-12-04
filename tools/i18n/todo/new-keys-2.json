@@ -6,7 +6,7 @@
   "web.units": 0,
   "ios.exact": 0,
   "ios.patterns": 0,
-  "dropped": 62,
+  "dropped": 67,
   "recheck": 2
  },
  "web": {
@@ -28,11 +28,15 @@
   "It is kept at this many dollars: this phone sets the card again when the price has moved.",
   "NFD",
   "Shown as a guest: nothing of it is kept on this phone.",
+  "Steady. For spending.",
   "Testnut",
   "The payment you accepted at risk has",
   "The rest of the card’s change goes on at your phone, the next time you add money to the card there.",
   "The rest of the card’s change goes on at your phone. Open the card there and tap FINISH THIS CHANGE.",
   "The rest of the card’s change goes on the next time the card is opened with VIEW AS GUEST and its PIN.",
+  "Two balances, one wallet.",
+  "What do you want to hold at this mint? You can change it any time from the menu.",
+  "Which currency would you like to hold? You can change this later.",
   "removed.",
   "set.",
   "g_0_all_of_it_moves_then_1_0e1",
@@ -80,7 +84,8 @@
   "g_what_you_0_is_based_on_their_hkx",
   "g_you_are_0_1_less_in_terms_gxu",
   "g_you_are_0_1_more_in_terms_iwu",
-  "g_you_are_0_the_same_in_terms_1xi"
+  "g_you_are_0_the_same_in_terms_1xi",
+  "g_your_0_in_1_is_swapped_into_b2r"
  ],
  "recheck": {
   "yo": [

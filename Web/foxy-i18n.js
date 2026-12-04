@@ -761,7 +761,6 @@
     ["g_that_request_asks_for_0_ecash_foxy_29z","That request asks for {0} ecash. Foxy sends only sats and dollars as ecash.","t"],
     ["g_the_payment_could_not_be_brought_to_ohl","The payment could not be brought to {0}, so it was sent back to the payer. {1}","rt"],
     ["g_this_card_can_spend_0_in_this_qet","This card can spend {0} in this tap, and this payment needs more than that.","t"],
-    ["g_your_0_in_1_is_swapped_into_b2r","Your {0} in {1} is swapped into {2} first. You see the fee before anything moves.","ttt"],
     ["g_the_ecash_ids_inbox_holds_0_payments_koq","the Ecash ID’s inbox holds {0} payments from other wallets waiting already","t"],
     ["g_this_card_can_spend_0_more_today_qvz","This card can spend {0} more today, and this payment needs more than that.","t"],
     ["g_it_did_not_reach_their_website_0_9d9","It did not reach their website ({0}). The token is kept; Foxy watches it.","t"],

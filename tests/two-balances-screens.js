@@ -341,7 +341,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
 
   // ---- 3. the last first step: CURRENCIES ------------------------------------------------------
   {
-    // (nothing in bitcoin yet: Dollars leaves nothing behind, so it is DONE; with bitcoin held it is NEXT, below)
+    // (nothing in bitcoin yet: Dollars leaves nothing behind, so its tap keeps it; with bitcoin held it goes to the swap, below)
     const W = twoWallet({ sat: 0 });
     await fresh(W);
     A.offerHoldChoice();
@@ -350,15 +350,25 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const v = V();
     ok(v.isHoldChoice, 'the hold screen is drawn');
     eq(v.holdRows.map((h) => h.name), ['DOLLARS', 'BITCOIN', 'BOTH'], 'Dollars / Bitcoin / Both');
-    ok(/CURRENCIES/.test(textOf(w)) && /Which currency would you like to hold\? You can change this later\./.test(textOf(w))
-      && !/At forge\.example\.com/.test(textOf(w)) && !/LAST STEP/.test(textOf(w)), 'its words: the question alone, no step and no mint (the keeper, 2026-11-22)');
-    v.holdDone();
-    ok(toasts.pop() === 'Pick one first.' && A.state.screen === 'holdChoice', 'DONE with nothing picked does nothing but say so');
-    V().holdRows[0].tap();
-    eq(V().holdRows.map((h) => h.outline !== 'none'), [true, false, false], 'a pick is outlined');
-    V().holdDone();
+    ok(/CURRENCIES/.test(textOf(w)) && !/At forge\.example\.com/.test(textOf(w)) && !/LAST STEP/.test(textOf(w)),
+      'its words: the title alone, no step and no mint (the keeper, 2026-11-22)');
+    /* The keeper, 2026-12-03: no line under the title, no line on the tiles, and no DONE or NEXT: a tile is the answer. */
+    const hold0 = textOf(w);
+    ok(!/Which currency would you like to hold/.test(hold0) && !/You can change/.test(hold0)
+      && !/Steady\. For spending\.|For saving\.|Two balances, one wallet\./.test(hold0) && !/\bDONE\b|\bNEXT\b/.test(hold0)
+      && !('holdSub' in v) && !('holdDone' in v) && !('holdNote' in v) && v.holdRows.every((h) => !('sub' in h)),
+      'no line under the title, no lines on the tiles, no DONE or NEXT (the keeper, 2026-12-03)', hold0.slice(0, 300));
+    A.holdDone();
+    ok(toasts.pop() === 'Pick one first.' && A.state.screen === 'holdChoice', 'holdDone with nothing picked does nothing but say so');
+    const tile0 = V().holdRows[0].tap;
+    const sets0 = W.rec.sets.length;
+    tile0();
+    eq([A.state.screen, W.rec.sets.length - sets0], ['home', 1], 'a tap on DOLLARS goes on at once: home, the choice written');
+    // a double tap: the second lands on the tile as it leaves, and does nothing
+    tile0();
     await settle();
-    eq(W.rec.sets.pop(), { hold: 'dollars' }, 'DONE writes the choice');
+    eq(W.rec.sets.pop(), { hold: 'dollars' }, 'the tap writes the choice');
+    eq(W.rec.sets.length, sets0, 'once: a second tap on the leaving tile writes nothing more');
     ok(A.state.screen === 'home' && W.st.choice.hold === 'dollars', 'Dollars is kept; home');
     A.offerHoldChoice();
     await settle();
@@ -404,9 +414,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     await settle();
     eq(A.state.screen, 'holdChoice', 'first run: the mint answering leaves the question up');
     V().holdRows[1].tap();
-    V().holdDone();
     await settle();
-    eq([W.rec.sets.pop(), W.st.choice.hold, A.state.screen], [{ hold: 'bitcoin' }, 'bitcoin', 'home'], 'first run: DONE keeps the choice as CURRENCIES does; home');
+    eq([W.rec.sets.pop(), W.st.choice.hold, A.state.screen], [{ hold: 'bitcoin' }, 'bitcoin', 'home'], 'first run: a tap on BITCOIN keeps the choice as CURRENCIES does; home');
     clearTimeout(A._holdT);
     // not asked again: not this launch, and not on a later one with no choice on file
     eq([A.firstRunAfterSeed(), A.state.screen], [false, 'home'], 'first run: asked once');
@@ -1044,7 +1053,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const W = twoWallet({ usd: 0 });
     await fresh(W);
     A.offerHoldChoice(); await settle();
-    V().holdRows[1].tap(); V().holdDone(); await settle();
+    V().holdRows[1].tap(); await settle();
     eq(W.rec.sets.pop(), { hold: 'bitcoin' }, 'Bitcoin is written as the choice');
     ok(A.walletNow('receive') === 'sat' && A.walletNow('send') === 'sat', 'Bitcoin: its flows use bitcoin');
     const v = V();
@@ -1070,7 +1079,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const W = twoWallet();
     await fresh(W);
     A.offerHoldChoice(); await settle();
-    V().holdRows[2].tap(); V().holdDone(); await settle();
+    V().holdRows[2].tap(); await settle();
     eq(W.rec.sets.pop(), { hold: 'both' }, 'Both is written as the choice');
     ok(A.walletNow('receive') === '' && A.walletNow('send') === '', 'Both: no balance until a payment picks one');
     eq(V().homePillRows.map((p) => p.sym), ['$', '₿'], 'Both: two pills');
@@ -1293,7 +1302,6 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const t = textOf(w);
     ok(A.state.screen === 'holdChoice' && /CURRENCIES/.test(t) && !/WHAT DO YOU WANT TO HOLD/.test(t), 'MENU › CURRENCIES: a screen titled CURRENCIES', t.slice(0, 200));
     ok(/At forge\.example\.com/.test(t) && V().holdMint === 'At forge.example.com', 'it says the mint the choice is for', V().holdMint);
-    ok(/at this mint/i.test(V().holdSub), 'and that the choice is this mint’s', V().holdSub);
     ok(!/LAST STEP/.test(t) && V().holdStep === '', 'from the menu it is not LAST STEP');
   }
   {
@@ -1303,9 +1311,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     eq(V().homePillRows.map((p) => p.sym), ['₿'], 'holding bitcoin, nothing in dollars: one pill');
     await openCurrencies();
     V().holdRows[2].tap(); await settle();
-    eq(V().holdDoneLabel, 'DONE', 'Both: the button reads DONE');
-    V().holdDone(); await settle();
-    eq([A.state.screen, W.rec.sets.pop()], ['home', { hold: 'both' }], 'Both: home, and Both kept');
+    eq([A.state.screen, W.rec.sets.pop()], ['home', { hold: 'both' }], 'a tap on BOTH: home, and Both kept');
     eq(V().homePillRows.map((p) => p.sym), ['$', '₿'], 'Both: both balances on home');
     V().goReceive(); await settle();
     ok(A.state.screen === 'currency' && V().curCards.length === 2, 'and a receive offers both');
@@ -1318,9 +1324,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     await fresh(W);
     await openCurrencies();
     V().holdRows[1].tap(); await settle();
-    eq(V().holdDoneLabel, 'DONE', 'Bitcoin with no dollars: the button reads DONE');
-    V().holdDone(); await settle();
-    eq([A.state.screen, W.rec.sets.pop(), run.asked.length], ['home', { hold: 'bitcoin' }, 0], 'home at once, Bitcoin kept, no swap asked');
+    eq([A.state.screen, W.rec.sets.pop(), run.asked.length], ['home', { hold: 'bitcoin' }, 0], 'a tap on BITCOIN with no dollars: home at once, Bitcoin kept, no swap asked');
     eq(V().homePillRows.map((p) => p.sym), ['₿'], 'one balance on home');
     V().goReceive(); await settle();
     ok(A.state.screen === 'amount' && A.walletNow('receive') === 'sat', 'a receive is in bitcoin, dollars not offered');
@@ -1332,11 +1336,15 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const run = swapping(W);
     await fresh(W);
     await openCurrencies();
-    V().holdRows[1].tap(); await settle();
-    eq(V().holdDoneLabel, 'NEXT', 'Bitcoin with dollars held: the button reads NEXT');
-    ok(/\$ 42\.05/.test(V().holdNote) && /bitcoin/i.test(V().holdNote), 'and says the dollars will be swapped into bitcoin first', V().holdNote);
-    V().holdDone(); await settle(); await settle();
-    eq(W.rec.sets.length, 0, 'NEXT writes nothing yet');
+    const tileB = V().holdRows[1].tap;
+    tileB();
+    eq(A.state.screen, 'swapConfirm', 'a tap on BITCOIN with dollars held goes on at once to the swap');
+    // a double tap: the second lands on the tile as it leaves, and starts no second swap
+    tileB();
+    await settle(); await settle();
+    eq([A.state.screen, (A.state.stack || []).join(' ')], ['swapConfirm', 'home holdChoice'], 'a second tap opens no second swap');
+    eq(W.rec.sets.length, 0, 'the tap writes nothing yet');
+    eq(run.asked.length, 1, 'one rate asked, not two');
     eq(run.asked.pop(), { from: 'usd', to: 'sat', amount: 4205, all: true }, 'the rate is asked for all of the dollars');
     const t = textOf(w);
     ok(A.state.screen === 'swapConfirm' && /RECEIVING/.test(t) && /SPENDING\s*\$ 41\.97 in DOLLARS/.test(t) && /FEE\s*\$ 0\.02/.test(t),
@@ -1347,10 +1355,11 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     eq([A.state.screen, W.rec.sets.length, run.ran.length, W.st.choice.hold], ['home', 0, 0, 'both'], 'CANCEL: home, nothing moved, the choice as it was');
     // back from the confirmation: CURRENCIES again, nothing kept
     await openCurrencies();
-    V().holdRows[1].tap(); V().holdDone(); await settle(); await settle();
+    V().holdRows[1].tap(); await settle(); await settle();
     A.back(); await settle();
     eq([A.state.screen, W.rec.sets.length, W.st.choice.hold], ['holdChoice', 0, 'both'], 'back: CURRENCIES again, the choice as it was');
-    V().holdDone(); await settle(); await settle();
+    V().holdRows[1].tap(); await settle(); await settle();
+    eq(A.state.screen, 'swapConfirm', 'back on CURRENCIES, a tap goes on again');
     A._preSettle = null;
     V().cfGo(); await settle(); await settle();
     eq(run.ran.length, 1, 'SWAP runs the swap');
@@ -1383,7 +1392,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     W.st.at[B] = 'both';
     await fresh(W);
     await openCurrencies();
-    V().holdRows[1].tap(); V().holdDone(); await settle(); await settle();
+    V().holdRows[1].tap(); await settle(); await settle();
     A._preSettle = null;
     A.SWAP_WAIT_MS = 0; A.HOLD_WATCH_MS = 20;
     V().cfGo(); await settle(); await settle();
@@ -1412,9 +1421,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const run = swapping(W);
     await fresh(W);
     await openCurrencies();
-    V().holdRows[0].tap(); await settle();
-    eq(V().holdDoneLabel, 'NEXT', 'Dollars with bitcoin held: NEXT');
-    V().holdDone(); await settle(); await settle();
+    V().holdRows[0].tap(); await settle(); await settle();
+    eq(A.state.screen, 'swapConfirm', 'a tap on DOLLARS with bitcoin held: the swap');
     eq(run.asked.pop(), { from: 'sat', to: 'usd', amount: 50000, all: true }, 'the rate is asked for all of the bitcoin');
     A._preSettle = null;
     V().cfGo(); await settle(); await settle();
@@ -1432,7 +1440,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       swapping(W, { as: 'pending', landAt: 'now', settle: settleAs, word });
       await fresh(W);
       await openCurrencies();
-      V().holdRows[1].tap(); V().holdDone(); await settle(); await settle();
+      V().holdRows[1].tap(); await settle(); await settle();
       A._preSettle = null;
       A.SWAP_WAIT_MS = 400; A.SWAP_WAIT_STEP_MS = 20;
       V().cfGo(); await settle(); await settle(); await wait(60); await settle();
@@ -1454,7 +1462,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       const run = swapping(W, { as: 'pending', word: true });
       await fresh(W);
       await openCurrencies();
-      V().holdRows[1].tap(); V().holdDone(); await settle(); await settle();
+      V().holdRows[1].tap(); await settle(); await settle();
       A._preSettle = null;
       A.SWAP_WAIT_MS = 0; A.HOLD_WATCH_MS = 20;
       V().cfGo(); await settle(); await settle();
@@ -1481,15 +1489,12 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     await fresh(W);
     A.offerHoldChoice(); await settle();
     V().holdRows[1].tap(); await settle();
-    eq(V().holdDoneLabel, 'DONE', 'first time, offline, dollars held: DONE, not NEXT');
-    V().holdDone(); await settle();
     eq([A.state.screen, W.rec.sets.pop()], ['home', { hold: 'bitcoin', kept: 0 }], 'Bitcoin kept, home, nothing recorded as left beside it');
     A.refreshUsd(); await settle();
     eq([V().homePillRows.map((p) => p.sym), V().homeLeftShown], [['₿', '$'], false], 'the dollars left where they are, still their own pill, bitcoin first');
     // from the menu, offline, it is NEXT and says the swap needs the mint
     (await openMenuSection(A, 'MINTS'), V().menuItems.find((m) => m.label === 'CURRENCIES')).tap(); await settle();
     V().holdRows[0].tap(); await settle();
-    V().holdDone(); await settle();
     ok(A.state.screen === 'holdChoice' && toasts.pop() === 'Swapping needs the mint.' && W.st.choice.hold === 'bitcoin', 'from the menu offline: the swap needs the mint, nothing changes');
     A.setState({ screen: 'home', stack: [] }); await settle();
   }
@@ -1500,7 +1505,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       swapping(W, { as });
       await fresh(W);
       await openCurrencies();
-      V().holdRows[1].tap(); V().holdDone(); await settle(); await settle();
+      V().holdRows[1].tap(); await settle(); await settle();
       A._preSettle = null;
       V().cfGo(); await settle(); await settle();
       ok(A.state.screen === 'swapConfirm' && W.rec.sets.length === 0 && W.st.choice.hold === 'both',
@@ -1515,9 +1520,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const run = swapping(W, { refuse: 'That is too little to swap after the mint’s fee.' });
     await fresh(W);
     await openCurrencies();
-    V().holdRows[1].tap(); await settle();
-    eq(V().holdDoneLabel, 'NEXT', 'a cent of dollars is not nothing: NEXT');
-    V().holdDone(); await settle(); await settle();
+    V().holdRows[1].tap(); await settle(); await settle();
+    eq(A.state.screen, 'swapConfirm', 'a cent of dollars is not nothing: the swap');
     ok(A.state.screen === 'swapConfirm' && /too little to swap/.test(V().cfChip) && /stays/.test(V().cfChip), 'too little to swap: the confirmation says it stays', V().cfChip);
     ok(/under your bitcoin/.test(V().cfChip), 'and where home shows it', V().cfChip);
     eq(V().cfCtaLabel, 'KEEP IT AND HOLD BITCOIN', 'and offers to keep it');

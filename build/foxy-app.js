@@ -8388,9 +8388,9 @@ class Component extends DCLogic {
    * wallet (`setWalletChoice`), and MENU › CURRENCIES asks it again, at the
    * mint this phone is on, and says which.
    *
-   * A choice of one currency changes what home shows:
-   *   the other at nought     DONE: kept, and home shows the one balance
-   *   the other holding some  NEXT: the swap's own confirmation for the whole of
+   * A tile is the answer: its tap goes on at once (`holdTap`). A choice of one currency changes what home shows:
+   *   the other at nought     kept, and home shows the one balance
+   *   the other holding some  the swap's own confirmation for the whole of
    *                           it into the one chosen, with its fee (26i-swap.js,
    *                           `swapSpec`); the choice is kept only once the swap
    *                           has landed (`holdSwapLanded`), and CANCEL, back, or
@@ -8481,6 +8481,21 @@ class Component extends DCLogic {
   holdLater() {
     this._holdLater = true;
     this.setState({ screen: 'home', stack: [], holdPick: '', holdFirst: false });
+  }
+
+  /* A tap on a tile (the keeper, 2026-12-03): that choice, and on at once, as DONE or NEXT did for it. Only a tap on the
+   * question as it stands goes on: one landing as the screen leaves (a double tap) does nothing, so a choice is never
+   * kept twice and no second swap is started. A tap that does not go on (offline from the menu, a choice the wallet
+   * refused) leaves the question up, to be tapped again. */
+  holdTap(hold) {
+    if (this._holdTapping || this.state.screen !== 'holdChoice') return;
+    this._holdTapping = true;
+    try {
+      this.setState({ holdPick: hold });
+      this.holdDone();
+    } finally {
+      this._holdTapping = false;
+    }
   }
 
   holdDone() {
@@ -21551,14 +21566,12 @@ class Component extends DCLogic {
     const pf = sc === 'payFrom';
     const pfOn = pf && !!(this.pfNextOn && this.pfNextOn());
     const holding = s.holdPick || '';
-    // a choice of one with money in the other: NEXT, to the swap of it (10-pin.js, `holdSwapFrom`)
-    const holdFrom = (sc === 'holdChoice' && this.holdNext && this.holdNext()) ? this.holdSwapFrom() : '';
     const holdHost = sc === 'holdChoice' ? String(this.mintHost() || '') : '';
     const holdFirstRun = sc === 'holdChoice' && !this.walletChoiceNow().hold;
     const HOLD = [
-      { key: 'dollars', name: 'DOLLARS', sub: 'Steady. For spending.', look: LOOK.usd },
-      { key: 'bitcoin', name: 'BITCOIN', sub: 'For saving.', look: LOOK.sat },
-      { key: 'both', name: 'BOTH', sub: 'Two balances, one wallet.',
+      { key: 'dollars', name: 'DOLLARS', look: LOOK.usd },
+      { key: 'bitcoin', name: 'BITCOIN', look: LOOK.sat },
+      { key: 'both', name: 'BOTH',
         look: { bg: 'linear-gradient(160deg,var(--slate-a),var(--slate-b))', ink: '#FFFFFF', inkRgb: '255,255,255',
           blend: 'normal', edge: 'var(--slate-edge)', sym: '$ ₿' } },
     ];
@@ -21615,17 +21628,14 @@ class Component extends DCLogic {
       isHoldChoice: sc === 'holdChoice',
       // the mint the choice is made at, by its address
       // (the first run's asking names no step and no mint, and the tiles take the room: the keeper, 2026-11-22)
+      /* (no line under the title, none on the tiles, and no DONE or NEXT: a tile is the answer, the keeper, 2026-12-03;
+       * from the menu the mint line stays, as the choice is that mint's) */
       holdMint: holdFirstRun ? '' : holdHost ? 'At ' + holdHost : '',
-      holdSub: holdFirstRun ? 'Which currency would you like to hold? You can change this later.'
-        : 'What do you want to hold at this mint? You can change it any time from the menu.',
       holdStep: '',
-      holdDoneLabel: holdFrom ? 'NEXT' : 'DONE',
-      holdNote: holdFrom ? 'Your ' + this.unitFigure(this.unitBalance(holdFrom), holdFrom) + ' in ' + this.unitWord(holdFrom).toLowerCase()
-        + ' is swapped into ' + this.unitWord(holdFrom === 'usd' ? 'sat' : 'usd').toLowerCase() + ' first. You see the fee before anything moves.' : '',
       /* In the currency tiles' look (`TILE`, the keeper's design of 2026-11-06): each choice a tile with its sign faint at the
-       * right and its word 40px at the bottom left, the line under it smaller. */
+       * right and its word 40px at the bottom left. */
       holdRows: HOLD.map(h => Object.assign({}, h.look, TILE[HOLD_TILE[h.key]], {
-        name: h.name, sub: h.sub,
+        name: h.name,
         sign: TILE[HOLD_TILE[h.key]].sign, signOne: h.key !== 'both', signTwo: h.key === 'both',
         signA: '$', signB: '\u20bf', signInkA: 'rgba(15,42,51,.16)', signInkB: 'rgba(26,10,2,.18)',
         labelPx: '40px', radius: '30px',
@@ -21637,14 +21647,10 @@ class Component extends DCLogic {
         outline: holding === h.key ? '4px solid ' + (h.key === 'dollars' ? 'var(--acc)' : '#FFFFFF') : 'none',
         tickBg: h.key === 'dollars' ? 'var(--acc)' : '#FFFFFF', tickInk: h.key === 'dollars' ? '#FFFFFF' : '#D9561C',
         opacity: (!holding || holding === h.key) ? '1' : '.55',
-        tap: () => this.setState({ holdPick: h.key }),
+        // a tap goes on at once, as DONE or NEXT did (10-pin.js, `holdTap`)
+        tap: () => this.holdTap(h.key),
       })),
       holdBack: () => this.holdLater(),
-      holdDone: () => this.holdDone(),
-      holdDoneBg: holding ? 'var(--acc)' : 'rgba(var(--ink-rgb),.14)',
-      holdDoneFur: holding ? FUR_CTA : 'none,none,none',
-      holdDoneInk: holding ? '#fff' : 'rgba(var(--ink-rgb),.4)',
-      holdDoneSh: holding ? 'inset 0 2px 0 rgba(255,255,255,.4),inset 0 -4px 0 rgba(0,0,0,.16),0 12px 24px rgba(var(--acc-rgb),.34)' : 'none',
     };
   }
 
