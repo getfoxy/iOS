@@ -1249,7 +1249,7 @@
             fp: receivedCodeMarks(tok.proofs, opts).fp,
             expect: fixed ? fixed.amounts.reduce(function (n, a) { return n + Number(a); }, 0)
               : (incomingProofs.length ? sumProofs(incomingProofs) - swapFeeFor(w, incomingProofs) : undefined),
-            fixed: fixed ? [{ keysetId: fixed.keyset, start: Number(fixed.counter), count: fixed.amounts.length }] : undefined,
+            fixed: fixed ? [cardSpecRange(fixed)] : undefined,
             spends: fixed ? incomingProofs.map(function (p) { return String(p.secret); }) : undefined,
             // a cashier's payment at this phone's till: what the cashier said of its sale (08d-till.js `tillSaleRec`)
             till: (opts && opts.till && opts.tillRec) || undefined });

@@ -155,8 +155,9 @@ async function payOffline(R, card, sats, o) {
     online(R);
     await R.W.claimUnclaimed();
     await settle();
-    const swap = H.mint.posted.slice(posted0).filter((p) => p.path === '/v1/swap');
     const rec = R.W.cardKept(id) || {};
+    // (the card-signed swap; what it landed is then swapped into the seed's own, made with no counter offline: `_cardReseed`)
+    const swap = H.mint.posted.slice(posted0).filter((p) => p.path === '/v1/swap' && p.B_.join() === (rec.request ? rec.request.outputs.map((x) => x.B_).join() : ''));
     ok(rec.state === 'settled' && swap.length === 1 && swap[0].B_.length === rec.request.outputs.length && swap[0].B_.join() === rec.request.outputs.map((x) => x.B_).join(),
        'online, the till posts the swap the card signed, its change in it', JSON.stringify({ state: rec.state, n: swap.length }));
     const rows = owedRows(R).filter((r) => r.card === card.key);

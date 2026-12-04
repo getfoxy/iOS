@@ -2751,6 +2751,66 @@
       return at ? requestRunOf(at, unitOf(unit) || 'sat').n : 0;
     },
 
+    /* Pieces at the connected mint in `unit` made from outputs with no counter (a card's payments taken with no route, 08a-flashcard.js
+     * `cardFreePrepare`), swapped into the seed's own, CARD_SWAP_MOST at a time, so that the words bring them back. A swap of this
+     * phone's own pieces, as a heal is, and held to the heal's cap (`counterOutOfKind`); its landing ends any run there. Resolves
+     * { reseeded } or { skipped }; never rejects. */
+    _cardReseed: function (unit) {
+      var u = unitOf(unit) || 'sat';
+      var w = null;
+      try { w = u === 'sat' ? need() : unitWalletNow(u); } catch (e) { w = null; }
+      if (!w || !routeOpen()) return Promise.resolve({ skipped: 'no route' });
+      var at = mintOf(w);
+      var free = {};
+      cardFreeHeld().forEach(function (s) { free[s] = true; });
+      var tidy = function () {
+        var held = {};
+        everyHeldProof().forEach(function (p) { if (p && p.secret) held[p.secret] = true; });
+        var left = cardFreeHeld().filter(function (s) { return held[s]; });
+        if (left.length !== cardFreeHeld().length) save(CARD_FREE, left);
+      };
+      /* Not while anything else may be spending from this pile on its own road: a payment out (a melt's hold), a conversion between
+       * units running or owed, which takes the sats a payment landed as. Asked again a while after (`cardReseedSoon`). Pieces another
+       * job has spoken for are never taken. */
+      var busy = (load(K.melting, []) || []).length > 0 || !!converting
+        || converts().some(function (r) { return r && (r.state === 'owed' || r.state === 'claimed' || r.state === 'swapping'); });
+      if (busy) { cardReseedSoon(u); return Promise.resolve({ skipped: 'busy' }); }
+      var spoken = spokenForSecrets();
+      var pieces = proofs(at, u).filter(function (p) { return p && free[p.secret] && !spoken[p.secret]; }).slice(0, CARD_SWAP_MOST);
+      if (!pieces.length) { tidy(); return Promise.resolve({ skipped: 'none' }); }
+      if (counterOutOfKind(at, u, 'heal') >= REQUEST_HEAL_BURN_MOST) return Promise.resolve({ skipped: 'heals refused' });
+      var fee = 0;
+      try { fee = swapFeeFor(w, pieces); } catch (eF) { fee = 0; }
+      var sum = sumProofs(pieces);
+      if (!(sum - fee > 0)) return Promise.resolve({ skipped: 'fee' });
+      try { roomFor('swap'); } catch (eRoom) { return Promise.resolve({ skipped: 'storage full' }); }
+      var guard = swapGuard(w, 'split', { inputs: pieces, unit: u, runKind: 'heal' });
+      return guard.run('reseed', function () {
+        return w.send(sum - fee, pieces, { includeFees: false }, {
+          send: { type: 'deterministic', counter: 0 },
+          keep: { type: 'deterministic', counter: 0 },
+        });
+      }).then(function (split) {
+        var gone = {};
+        pieces.forEach(function (p) { gone[p.secret] = true; });
+        var now = proofs(at, u).filter(function (x) { return !gone[x.secret]; }).concat((split && split.send) || [], (split && split.keep) || []);
+        setProofs(now, at, w, u);
+        if (fee > 0) chargeTopUpFee(at, fee);
+        guard.done();
+        tidy();
+        console.log('[foxy] card: ' + pieces.length + ' piece(s) taken with no route swapped into this phone\u2019s seed');
+        // and the rest, if more wait
+        return cardFreeHeld().length ? FoxyWallet._cardReseedNext(u) : { reseeded: pieces.length };
+      }, function (e) {
+        console.warn('[foxy] card: pieces taken with no route were not swapped into the seed yet:', (e && e.message) || e);
+        return retryWithoutSpent(w, e).then(null, function () { return { skipped: 'refused' }; }).then(function () { return { skipped: 'refused' }; });
+      });
+    },
+    _cardReseedNext: function (unit) {
+      setTimeout(function () { try { Promise.resolve(FoxyWallet._cardReseed(unit)).then(null, function () {}); } catch (e) {} }, 0);
+      return { reseeded: true };
+    },
+
     _requestHeal: function (unit) {
       var u = unitOf(unit) || 'sat';
       var w = null;

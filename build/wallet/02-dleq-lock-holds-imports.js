@@ -730,6 +730,8 @@
     var list = load(K.imported, []);
     var set = {};
     if (Array.isArray(list)) list.forEach(function (s) { set[s] = true; });
+    // and a card's payment taken with no route, made from outputs with no counter until swapped into the seed's own (08a `cardFreeNote`)
+    try { cardFreeHeld().forEach(function (s) { set[s] = true; }); } catch (e) {}
     return set;
   }
 

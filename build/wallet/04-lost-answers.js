@@ -122,7 +122,10 @@
   }
 
   function copyRange(r) {
-    return { keysetId: String(r.keysetId), start: Number(r.start) || 0, count: Number(r.count) || 0 };
+    var c = /** @type {any} */ ({ keysetId: String(r.keysetId), start: Number(r.start) || 0, count: Number(r.count) || 0 });
+    // (outputs made with no counter, named by themselves: a card payment's taken with no route, 08a-flashcard.js `cardFreePrepare`)
+    if (r && Array.isArray(r.free) && r.free.length) c.free = r.free;
+    return c;
   }
 
   /* The counter ranges one operation reserves, written as they are reserved.
@@ -204,12 +207,23 @@
     var max = Number(cap) || 1000;
     var ranges = (Array.isArray(outputs) ? outputs : []).map(function (r) {
       return { id: r ? String(r.keysetId || '') : '', start: Number(r && r.start) || 0,
-               count: Math.min(max, Number(r && r.count) || 0) };
+               count: Math.min(max, Number(r && r.count) || 0), free: (r && Array.isArray(r.free) && r.free.length) ? r.free : null };
     }).filter(function (r) { return r.id && r.start >= 0 && r.count > 0; });
     var rows = [];
+    /* Outputs made with no counter are asked for by their blinded messages, whole or not at all (`restoreLocked`), and what comes back
+     * is no seed's (`cardFreeNote`) */
+    var freeRow = function (r) {
+      var row = { range: { id: r.id, start: r.start, count: r.count }, proofs: /** @type {any[]} */ ([]) };
+      rows.push(row);
+      return restoreLocked(w, { locked: r.free }).then(function (got) {
+        row.proofs = got || [];
+        if (got && got.length) { try { cardFreeNote(got); } catch (e) {} }
+      });
+    };
     // asked in the mint's own batch size where it is under a hundred: a mint that caps lower refused every recovery (BKP-M4)
     var step = Math.max(1, Math.min(100, mintArrayCap(w)));
     return ranges.reduce(function (chain, r) {
+      if (r.free) return chain.then(function () { return freeRow(r); });
       var row = { range: r, proofs: [] };
       rows.push(row);
       for (var at = r.start; at < r.start + r.count; at += step) {
