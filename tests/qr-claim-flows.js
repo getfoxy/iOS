@@ -32,7 +32,7 @@
  *      LOAD_CHANGE P2 = 12); exactly three taps, each tap's held time said; a holder who leaves before "Tap to load" (the pieces owed,
  *      loaded at the next PIN tap); a swap refused for a spent piece, a swap whose answer is lost, a swap that times out: where the money
  *      and the card's ring end up in each. */
-const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS, binaryLoad } = require('./flashcard-kit');
+const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS, binaryLoad, settle: kitSettle } = require('./flashcard-kit');
 const { kit, qrPhone, relays, DAY } = require('./qr-kit');
 
 let failed = 0, passed = 0;
@@ -819,6 +819,34 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     const r3 = await pickupSign(T2);
     card.tap(); await T2.W.cardQrLoadFast(card, opts);
     ok(card.balance() - bal === 96, 'M10 the copies a kill posted put nothing on twice', JSON.stringify({ r3: r3.loadsFound, bal: card.balance() - bal }));
+    /* M11-M14: GET CHANGE's leftovers (the keeper, 2026-12-03): the small change a till made for the card's big piece, left before its load
+     * tap, goes to the card's mailbox as it is; a later pickup opens the L note and "Tap to load" puts it on. */
+    card.tap();
+    const seen = await H.W.cardLook(card, { mine: true });
+    await H.W.cardPrepare(seen, 1024);
+    card.tap(); await H.W.cardWrite(card, { pin: '1234' });
+    await kitSettle();
+    const balG = card.balance();
+    card.tap();
+    const g = await T.W.cardChangeFill(card, opts);
+    await kitSettle();
+    const gIds = (g.tap2 || []).concat(g.tap3 || []);
+    const gRows = owedRows(T).filter((x) => gIds.indexOf(x.id) >= 0);
+    ok(g.amount > 0 && gIds.length >= 1 && gRows.length === gIds.length && card.balance() === balG - g.amount,
+      'M11 GET CHANGE’s first tap: the big piece off the card, its small change made here for the load tap', JSON.stringify({ amount: g.amount, rows: gIds.length, pieces: g.pieces }));
+    // the holder leaves before the load tap: the rows named go to the mailbox as they are
+    const postsG = (T.phone.qrPosts || []).length;
+    await T.W.cardQrLeftovers(card.key, gIds, { now: true });
+    const postedG = (T.phone.qrPosts || []).slice(postsG);
+    ok(owedRows(T).filter((x) => gIds.indexOf(x.id) >= 0).length === 0 && postedG.length >= gIds.length && postedG.every((m) => Object.keys(JSON.parse(m.inner)).join() === 'v,E,n,c'),
+      'M12 left before the load tap: posted to the card’s mailbox in L notes (taken by two relays), and the till keeps nothing', JSON.stringify({ posted: postedG.length, rows: gIds.length }));
+    // a later pickup: the note opened under the PIN, nothing signed, and "Tap to load" puts the change on
+    card.sent.length = 0;
+    const rg = await pickupSign(T);
+    ok(!rg.claimed && rg.loadsFound && rg.loadsFound.amount === g.amount && !card.sent.some((a) => a.slice(0, 4) === 'b02b'),
+      'M13 the next pickup finds GET CHANGE’s change in the mailbox: ' + g.amount + ', no claim and no swap', JSON.stringify({ found: rg.loadsFound, claimed: !!rg.claimed }));
+    card.tap(); const lg = await T.W.cardQrLoadFast(card, opts);
+    ok(card.balance() === balG && lg.loaded > 0 && T.W.cardQrOwed(card.key) === 0, 'M14 and "Tap to load" puts it on: the card holds what it held before GET CHANGE, now in small change', JSON.stringify({ bal: card.balance(), balG, lg }));
   }
 
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
