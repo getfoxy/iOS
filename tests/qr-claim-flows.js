@@ -660,6 +660,36 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
       'S6  a deposit over the card’s limit: the set-up alone, and a "Tap to sign" after', JSON.stringify(done.qrSign));
   }
 
+  /* ---- T: the same first visit at a till's request (the keeper, 2026-12-03): tap 1 is the payment's own read, which finds the card new
+   * (`empty`, `fresh`, its key; nothing taken) and reads V with no PIN; the search runs while the PIN is typed; tap 2 is the set-up for its
+   * holder (`cardSetUpFor`, no owner) and the sign in the same hold (`cardSetUpForSign`); the swap with no card held; tap 3 "Tap to load". */
+  {
+    const H = await phoneWithCard();
+    const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' });
+    const K = kit(H.window);
+    const dep = await K.deposit(H, card.qrKeys(), [64, 32]);
+    H.phone.qrRelays.events.push(...dep.events);
+    let taps = 0;
+    const tapOf = (fn) => { taps += 1; card.tap(); card.sent.length = 0; return fn(); };
+    const refused = await tapOf(() => H.W.cardPay(card, { sats: 50 }).then(() => null, (e) => e));
+    ok(refused && refused.card === 'empty' && refused.fresh === true && refused.key === card.key && card.sent.some((a) => a.slice(0, 6) === 'b01f00'),
+      'T1  tap 1, the till’s request: the card is new (nothing taken), said with its key, and V read with no PIN', JSON.stringify(refused && { card: refused.card, fresh: refused.fresh }));
+    await settle(H);
+    ok(H.W.cardQrWaiting(card.key).any, 'T2  its mailbox looked in while the PIN is typed: money may be waiting');
+    const heldBefore = H.heldMint.length, circ = H.circuits.length;
+    const done = await tapOf(() => H.W.cardSetUpForSign(card, { pin: '1234', anyCard: true, unit: 'sat', only: card.key }));
+    const s2 = card.sent.map((a) => a.slice(0, 4));
+    const q = done.qrSign || {};
+    ok(!card.state.owner && q.signed && q.claimed && q.claimed.amount === 96 && s2.includes('b028') && s2.includes('b02b') && card.sent.some((a) => a.slice(0, 6) === 'b02a01'),
+      'T3  tap 2: set up for its holder (no owner) and, in the same hold, the claim signed over the till’s outputs (96)', JSON.stringify({ q, owner: card.state.owner }));
+    ok(H.heldMint.length === heldBefore, 'T4  nothing asked of the mint while the card was held', JSON.stringify(H.heldMint.slice(heldBefore)));
+    await settle(H);
+    ok(H.W.cardQrOwed(card.key) === 96 && H.circuits.slice(circ).filter((c) => c.path === '/v1/swap').length === 1, 'T5  the swap once the card was let go', String(H.W.cardQrOwed(card.key)));
+    const bal = card.balance();
+    await tapOf(() => H.W.cardQrLoadFast(card, { pin: '1234', only: card.key }));
+    ok(card.balance() - bal === 96 && taps === 3, 'T6  tap 3 "Tap to load": 96 on the holder’s card, three taps in all', JSON.stringify({ added: card.balance() - bal, taps }));
+  }
+
   /* ---- M: leftovers to the mailbox (the keeper, 2026-12-03) ----------------------------------------------------------------------
    * A holder who leaves after "Tap to sign", before "Tap to load": the till's pieces (already the card's) go as they are, sealed in L notes
    * to the card's mailbox; the till lets its copy go only once two relays took each note; a later pickup opens the note under the PIN and

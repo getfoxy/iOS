@@ -147,6 +147,59 @@
     this.paidDismiss(false);
     this.fcTillPickup(key);
   }
+  /* ---- a brand-new card at the till's request: its holder sets it up there (the keeper, 2026-12-03) -------------------------------
+   * The keeper's main flow. The till asks "Tap your card to pay $5" and a new card is tapped: tap 1 is the payment's own read, which finds
+   * the card new (`fresh`, nothing taken) and reads its printed code's keys with no PIN; the card's mailbox is looked in while its holder
+   * types a PIN twice here (CREATE A PIN, RE-ENTER PIN; the wallet's `qrEarlyLook`). Tap 2 sets the card up for its holder (`cardSetUpFor`:
+   * no owner, no limits, the till's own currency) and, where the look found money, opens and signs it in the same hold (`cardSetUpForSign`),
+   * never waiting on the mint, with Foxy waking behind the sheet; the swap goes with no card held; tap 3 is "Tap to load" (FINISH). Money
+   * found and not signed in tap 2 (the look not over, or over the card's limit) is PICKUP MONEY's own taps. Not for a cashier's till. */
+  fcTillSetUp(e) {
+    const s = this.state;
+    if (!s || !s.till || (this.tillRole && this.tillRole() === 'cashier') || !e || !e.fresh || !e.key) return false;
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !W.cardSetUpFor) return false;
+    console.log('[foxy] card: a new card at the till; its holder sets it up here');
+    this.fcTillSetUpPin(String(e.key), '');
+    return true;
+  }
+  fcTillSetUpPin(key, warn) {
+    this.fcAskPin({ title: 'CREATE A PIN', subtitle: '4 to 8 digits', warn: warn || '', onBack: () => {} }, (a) => this.fcAskPin({
+      title: 'RE-ENTER PIN', subtitle: 'Type it again', onBack: () => this.fcTillSetUpPin(key, ''),
+    }, (b) => {
+      if (a !== b) { this.fcTillSetUpPin(key, 'Those did not match. Start again.'); return; }
+      this.fcTillSetUpRun(key, a);
+    }));
+  }
+  fcTillSetUpRun(key, pin) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W) return;
+    const unit = (this.tillMain && this.tillMain() === 'usd') ? 'usd' : 'sat';
+    const sign = this.fcQrSignTap ? this.fcQrSignTap(key, 'cardSetUpForSign') : null;
+    // (the card tapped first, and no other: `wrong-card`)
+    const how = /** @type {any} */ ({ pin, anyCard: true, unit, design: this.FC_SETUP_DESIGN, only: key });
+    this.fcTap({ flow: 'setup', film: !!(sign && sign.film) }, (link, on) => {
+      on('writing');
+      how.onHold = () => on('writing');
+      return sign ? W.cardSetUpForSign(link, how) : W.cardSetUpFor(link, how);
+    }).then((card) => {
+      if (this.haptic) this.haptic('success');
+      this.toast('The card is set up for the person who holds it.');
+      this.fcTillAfterSetUp(card, pin);
+    }, (e) => this.fcFailed(e, { setUp: true, again: () => this.fcTillSetUpRun(key, pin), pinAgain: () => this.fcTillSetUpPin(key, '') }));
+  }
+  // signed in tap 2: FINISH ("Tap to load") once the swap is answered, the PIN just given bound to this card; found and not signed: PICKUP MONEY
+  fcTillAfterSetUp(card, pin) {
+    const W = this.fcW ? this.fcW() : null;
+    const key = card && card.key;
+    if (!W || !key) return;
+    const s = card.qrSign;
+    const got = s && s.signed ? (s.claimed || s.loadsFound) : null;
+    if (got) { this.fcQrFinishWhenSwapped(key, got, this.fcFlowStart(pin, key)); return; }
+    const w = W.cardQrWaiting ? W.cardQrWaiting(key) : null;
+    if ((s && s.needSign) || (w && w.any)) this.fcTillPickup(key);
+  }
+
   fcTillPickup(key) {
     const W0 = this.fcW ? this.fcW() : null;
     if (!W0 || !key || !W0.cardQrLook) return;

@@ -125,9 +125,10 @@
 
   /* The simple card's first visit (the keeper, 2026-12-03): the set-up tap signs in the same hold (`cardSetUpSign`) where the search
    * the first tap started is over and found money; the waking film plays behind the sheet then. null: a set-up alone, as ever. */
-  fcQrSignTap(key) {
+  // (`how`: the wallet's call that signs, `cardSetUpSign` for the owner's set-up, `cardSetUpForSign` for one set up for its holder)
+  fcQrSignTap(key, how) {
     const W = this.fcW ? this.fcW() : null;
-    if (!W || !W.cardSetUpSign || !key || !W.cardQrWaiting) return null;
+    if (!W || !W[how || 'cardSetUpSign'] || !key || !W.cardQrWaiting) return null;
     const w = W.cardQrWaiting(key);
     return w && w.any ? { film: true } : { film: false };
   }
@@ -138,6 +139,16 @@
     const got = s && s.signed ? (s.claimed || s.loadsFound) : null;
     if (got && card.key) { this.fcQrFinishWhenSwapped(card.key, got, this.fcFlowStart(pin, card.key)); return; }
     this.fcQrAfterSetUp(card);
+  }
+
+  /* After a set-up for its holder that signed in the same tap, once the first deposit is on (SEND's `fcSendLoad`): what the claim made is
+   * put on at FINISH ("Tap to load", the PIN the holder gave bound to this card), where the send's own load did not put it on already. */
+  fcQrAfterSendLoad(key, got, pin) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !key || !got) return;
+    const owed = W.cardQrOwed ? W.cardQrOwed(key) : 0;
+    if (!(owed > 0) && !(W.cardQrBusy && W.cardQrBusy(key))) return;
+    this.fcQrFinishWhenSwapped(key, owed > 0 ? { amount: owed, unit: got.unit } : got, this.fcFlowStart(pin, key));
   }
 
   // decision 7: right after SET_CARD succeeds, the card's mailbox looked in at once (the look tells the app, `fcQrOffer`)

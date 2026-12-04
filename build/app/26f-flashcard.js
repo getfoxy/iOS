@@ -2514,6 +2514,9 @@
         this._fcPickupTried = null;
         // that tap read no card, or the card left before signing anything more: the hold stands, said with TAP CARD
         if (resuming && e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcHeldCard(sats, pin, offline, share, send, usd, terms, e.cardUnit, e.key); return; }
+        /* A brand-new card at a till's request (the simple card's first visit, the keeper 2026-12-03): its holder sets it up here, its
+         * printed code's mailbox looked in while the PIN is typed (26zz-till-card.js `fcTillSetUp`) */
+        if (e && e.card === 'empty' && e.fresh && !send && !share && !xm && !offline && !resuming && this.fcTillSetUp && this.fcTillSetUp(e)) return;
         this._fcFrom = null;
         this.fcFailed(e, opt);
       });
@@ -8126,18 +8129,24 @@
     // (the holder's figures typed in dollars, worked out at this moment's price, or nothing written: 26j-card-wheel.js `fcSuAtPrice`)
     const c = this.fcSuAtPrice ? this.fcSuAtPrice(typed) : typed;
     if (!c) { this.fcFailed(this.fcSuNoPrice(), { setUp: true, again: () => this.fcSendSetUpRun(sats, unit, alt, typed, only), cancelled: () => this.fcSuReturn() }); return; }
-    // tap 2: the set-up alone, nothing asked of the mint while the card is held
-    this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit) }, (link, on) => {
+    /* tap 2: the set-up, nothing asked of the mint while the card is held; where the printed code's search (tap 1) found money, the PIN
+     * just given opens and signs it in the same hold, with Foxy waking behind the sheet (`cardSetUpForSign`, the keeper 2026-12-03) */
+    const sign = (only && this.fcQrSignTap) ? this.fcQrSignTap(only, 'cardSetUpForSign') : null;
+    this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit), film: !!(sign && sign.film) }, (link, on) => {
       on('writing');
       // (the dollars each number was chosen in, and the price: a card of software 1.23 keeps them in cents with its rate)
-      return W.cardSetUpFor(link, { pin: c.pin, anyCard: true, unit: c.unit, design: this.FC_SETUP_DESIGN, tapLimit: c.tapLimit, noPin: c.noPin,
-                                    tapUsd: c.tapUsd, noPinUsd: c.noPinUsd, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0),
-                                    only: only || undefined });
+      const how = { pin: c.pin, anyCard: true, unit: c.unit, design: this.FC_SETUP_DESIGN, tapLimit: c.tapLimit, noPin: c.noPin,
+                    tapUsd: c.tapUsd, noPinUsd: c.noPinUsd, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0),
+                    only: only || undefined };
+      return sign ? W.cardSetUpForSign(link, how) : W.cardSetUpFor(link, how);
     }).then((card) => {
       this._fcSuLast = null;
       this.fcNameSettle(card && card.key);
-      if (this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
-      this.fcSendLoad(card, sats, unit, alt, c.pin, { setUp: true });
+      // (signed in the set-up's tap: its pieces go on after the send's own, at FINISH; not signed, MONEY FOUND as before)
+      const qs = card && card.qrSign;
+      const got = qs && qs.signed ? (qs.claimed || qs.loadsFound) : null;
+      if (!got && this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
+      this.fcSendLoad(card, sats, unit, alt, c.pin, got ? { setUp: true, qr: got } : { setUp: true });
     }, (e) => {
       /* Cut short before the set-up was finished: the set-up again with the same PIN and the same two numbers (`cardSetUpFor` takes up a
        * set-up cut after the PIN or after the record), its entries kept as the keeper's own set-up keeps them (`fcSuKeepCard`). A wrong
@@ -8173,6 +8182,8 @@
       this.setState({ screen: 'home', stack: [], flow: 'receive', amount: '', unit: 'USD' });
       if (setUp) this.toast('The card is set up for the person who holds it.');
       this.fcWrote(r, { rounded: Number(made && made.rounded) || 0 });
+      // (money its printed code's search found, signed in the set-up's tap: FINISH puts it on next, `fcQrAfterSendLoad`)
+      if (o && o.qr && this.fcQrAfterSendLoad) this.fcQrAfterSendLoad(card.key, o.qr, pin);
     }, (e) => {
       if (this.hideMelt) this.hideMelt();
       this.refreshBalance();

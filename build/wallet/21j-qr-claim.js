@@ -90,6 +90,17 @@
           function () { card.qrSign = { signed: false, needSign: true }; return card; });
       });
     },
+    /* The same for a card set up for its holder (`cardSetUpFor`): a till's simple card set-up from its request, and SEND's (the keeper,
+     * 2026-12-03). The PIN the holder just gave opens and signs in the same hold; the swap goes once the card is let go. */
+    cardSetUpForSign: function (link, opts) {
+      var self = this;
+      var o = opts || {};
+      var t0 = Date.now();
+      return FoxyWallet.cardSetUpFor(link, o).then(function (card) {
+        return qrSetUpSign(self, link, card, o.pin, t0).then(function (s) { card.qrSign = s; return card; },
+          function () { card.qrSign = { signed: false, needSign: true }; return card; });
+      });
+    },
     /* Pieces this till made for a card that its holder left before "Tap to load" (the keeper, 2026-12-03): GET CHANGE's rows named
      * (`ids`) marked as left, and with a pickup's posted to the card's mailbox as they are after two minutes, or at once with `o.now` (the
      * screen left). Resolves how many rows went (two relays took each of their notes). */
