@@ -109,6 +109,8 @@
    * TAP AGAIN is. Never at a till over a sale's own screens, and never while another card flow is going. */
   fcPickupOffer(ev) {
     const W = this.fcW ? this.fcW() : null;
+    // (Build 32) the beta reports' `card.pickup`: from the tap that read the card (`seenAt`, with the taps then), to the money on it
+    if (ev && ev.seenAt && ev.tapsAt && this.fcBetaBegin) this.fcBetaBegin('pickup', ev.seenAt, ev.tapsAt);
     // (money another phone dropped off for the card, `cardHandOff`, is offered whatever the delivery switch says)
     const on = !!(W && ((W.cardDeliveryOn && W.cardDeliveryOn() === true) || (ev && ev.handoff && W.cardHandOff && W.cardHandOff())));
     // (who may pick it up, and when: the keeper's rules of 2026-11-27, 26y-dropoff-pickup.js `fcDpOffer`; before the busy check, which it waits out)
@@ -171,6 +173,7 @@
       }).then((r) => {
         if (r === null) return;
         if (r && r.amount > 0) {
+          if (this.fcBetaEnd) this.fcBetaEnd('pickup');
           const two = (r.also || []).some((x) => x && x.amount > 0);
           this.toast(this.fcPriceAll(r.amount, r.unit || unit, r.also) + (two ? ' are' : ' is') + ' on the card.' + (r.left > 0 ? ' More is waiting for its next tap.' : ''));
           if (this.haptic) this.haptic('success');

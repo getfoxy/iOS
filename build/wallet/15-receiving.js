@@ -124,6 +124,10 @@
       var o = opts || {};
       var started = Date.now();
       var deadline = started + (o.timeoutMs || 900000);
+      /* (Build 32) the beta reports' `receive.ln`, for a watch a person waits on (`early`, the receive screen's): from the
+       * watch's start, as the request goes up, to the money claimed, with how many times the mint was asked about the
+       * quote (`checks`, banded by the phone). Said once. */
+      var lnBegan = started, lnChecks = 0, lnSaid = !o.early;
       var done = false;
       var timer = null;
       /* The caller let go. Its own flag, because `stop` alone only clears the
@@ -405,9 +409,13 @@
         var away = awayFor() && awayW ? awayW : null;
         // two handlers, not then().catch(): only the mint's failure is the mint's failure
         // (the screen's watch: a person waits on it, so its claim is raced, `claim`'s `how`)
+        // (Build 32) the beta reports' `store.write`: the claim's store writes, for a watch a person waits on
+        var storeMark = lnSaid ? null : betaStoreMark();
         FoxyWallet.claim(quoteId, away ? { w: away } : undefined, { now: true }).then(function (got) {
+          if (!lnSaid) { lnSaid = true; betaStep('receive.ln', lnBegan, 'ok', { counts: { checks: lnChecks } }); betaStoreTell(storeMark); }
           tell(onPaid, paidSay(got, awaySay(!!away)));
         }, function (e) {
+          if (!lnSaid && !(onWord && quoteNotPaidYet(e))) { lnSaid = true; betaStep('receive.ln', lnBegan, 'failed', { counts: { checks: lnChecks } }); }
           if (onWord && quoteNotPaidYet(e)) {
             console.log('[foxy] watch: claimed on the payer’s word, and the mint has not marked the invoice paid yet; asking it');
             done = false;
@@ -490,6 +498,7 @@
               : unitWalletOn(view, unitQ).then(function (uw) { return uw.checkMintQuoteBolt11(quoteId); });
           };
           var base = awayFor() ? awayW : wallet;
+          lnChecks += 1;
           asked = hedge(function () { return askOn(w); }, function () {
             var label = newCircuitLabel();
             return Promise.resolve().then(function () { return askOn(onLabel(base, label)); }).then(function (q) {

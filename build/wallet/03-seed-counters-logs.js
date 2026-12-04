@@ -3078,16 +3078,30 @@
     if (money) { try { roomFor(money, true); } catch (eRoom) { return Promise.reject(eRoom); } }
     return new Promise(function (ok, no) {
       var settled = false, errs = [null, null], left = 2;
+      /* (Build 32) for the beta reports' `mint.race` (`betaRace`): each copy's time, the winner, and the report once the other copy has
+       * ended or its wait is over. Nothing waits on it. */
+      var times = /** @type {Array<?number>} */ ([null, null]), winner = -1, told = false, tellT = /** @type {any} */ (null);
+      var tell = function () {
+        if (told || winner < 0) return;
+        told = true;
+        if (tellT) { clearTimeout(tellT); tellT = null; }
+        betaRace(began, o.endpoint, winner === 0 ? 'first' : 'twin', Number(times[winner]), times[0]);
+      };
       [label, twinLabel].forEach(function (via, i) {
         Promise.resolve().then(function () { return FoxyWallet.nativeRequest(Object.assign({}, o, { foxyCircuit: via })); }).then(function (r) {
-          if (settled) return;
+          times[i] = Date.now() - began;
+          if (settled) { tell(); return; }
           settled = true;
+          winner = i;
+          if (i === 0) tell();
+          else tellT = setTimeout(tell, BETA_RACE_WAIT_MS);
           if (i === 1) console.log('[foxy] a raced request was answered first on the twin, in ' + (Date.now() - began) + ' ms');
           ok(r);
         }, function (e) {
           errs[i] = e;
           left -= 1;
-          if (settled || left > 0) return;
+          if (settled) { tell(); return; }
+          if (left > 0) return;
           settled = true;
           no(raceVerdict(errs));
         });

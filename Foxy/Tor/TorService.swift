@@ -207,6 +207,9 @@ enum TorService {
     /// When the set-up running now began, for its diary (`step`) and for a
     /// return that finds it still under way (`resumed`); nil while parked.
     private static var setUpBegan: Date?
+    /// (Build 32) How many times Tor's network was switched off and on (`nudge`) since `setUpBegan`: the beta reports'
+    /// `nudges` on `tor.return` and `tor.bootstrap`, whether the set-up needed the nudge.
+    private static var setUpNudges = 0
     /// The set-up running now came from Foxy's return from the background.
     private static var setUpOnReturn = false
     /// How many times the set-up running now connected a silent control link
@@ -732,6 +735,7 @@ enum TorService {
         if !continuing || setUpBegan == nil {
             setUpBegan = Date()
             setUpOnReturn = returning
+            setUpNudges = 0
             deadLinks = 0
         } else {
             // the same set-up on a link connected since: a new link, not one iOS took away (`TorReturn.linkAnswerWait`)
@@ -1846,7 +1850,8 @@ enum TorService {
         if let began = setUpBegan {
             BetaReports.note(setUpOnReturn ? "tor.return" : "tor.bootstrap",
                              ms: Int(Date().timeIntervalSince(began) * 1000), outcome: "ok",
-                             code: OrbotLink.vpnActive() ? "via.orbot" : transport == .direct ? "via.direct" : "via.bridge")
+                             code: OrbotLink.vpnActive() ? "via.orbot" : transport == .direct ? "via.direct" : "via.bridge",
+                             counts: ["nudges": setUpNudges])
         }
         step("circuit established: the route is open")
         // the diary goes on a few seconds more, for the circuits the first requests take
@@ -2347,6 +2352,7 @@ enum TorService {
         guard let ctrl = controller, !parked else { return }
         let gen = setUpGen
         nudgedAt = Date()
+        setUpNudges += 1
         print("[foxy] tor: retrying")
         step("Tor's connections started again (network off and on)")
         forgetSocksPort()                         // switching the network closes the listener

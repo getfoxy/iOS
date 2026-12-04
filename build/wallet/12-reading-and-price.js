@@ -206,15 +206,17 @@
       // mempool's onion first, which no exit node can be turned away from.
       var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
       if (mh) {
+        // (Build 32) the beta reports' `price.fetch`: from the ask to the price kept, or to its failure
+        var began = Date.now();
         return new Promise(function (ok, no) {
           var id = 'p' + Date.now() + Math.random().toString(36).slice(2, 7);
           var settled = false;
           FoxyWallet._scans[id] = {
             ok: function (text) {
               if (settled) return; settled = true;
-              try { ok(keep(Number(text))); } catch (e) { no(e); }
+              try { ok(keep(Number(text))); betaStep('price.fetch', began, 'ok'); } catch (e) { betaStep('price.fetch', began, 'failed', { code: 'bad_answer' }); no(e); }
             },
-            no: function (e) { if (!settled) { settled = true; no(new Error(e)); } }
+            no: function (e) { if (!settled) { settled = true; betaStep('price.fetch', began, 'failed'); no(new Error(e)); } }
           };
           /* A little past the native side's own limit: 12 seconds direct, 30
            * through a bridge (FoxyBridge price). Waiting 14 on a bridge dropped
@@ -225,7 +227,7 @@
           FoxyStore.post(agree ? { action: 'price', id: id, agree: true } : { action: 'price', id: id },
             { timeoutMs: agree ? (bridged ? 49000 : 29000) : (bridged ? 34000 : 14000) });
           setTimeout(function () {
-            if (!settled) { settled = true; delete FoxyWallet._scans[id]; no(new Error('price timed out')); }
+            if (!settled) { settled = true; delete FoxyWallet._scans[id]; betaStep('price.fetch', began, 'failed', { code: 'timeout' }); no(new Error('price timed out')); }
           }, agree ? (bridged ? 49000 : 29000) : (bridged ? 34000 : 14000));
         });
       }

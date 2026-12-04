@@ -875,7 +875,12 @@
      * only in a beta build, past the notice, with the switch on */
     if (!this._betaLaunchSaid && window.FoxyWallet.betaStep && typeof performance !== 'undefined' && performance.timeOrigin) {
       this._betaLaunchSaid = true;
-      window.FoxyWallet.betaStep('app.launch.home', performance.timeOrigin, 'ok');
+      /* (Build 32) a load after the run's first (the page's process died, the store read again: `__foxyPageLoad`, FoxyWebView `loadPage`)
+       * is `app.page.reload`, from the reload asked for to here */
+      const load = window.__foxyPageLoad;
+      const began = load && Number(load.n) > 1 && Number(load.at) > 0 ? Number(load.at) : 0;
+      if (began) window.FoxyWallet.betaStep('app.page.reload', began, 'ok');
+      else window.FoxyWallet.betaStep('app.launch.home', performance.timeOrigin, 'ok');
     }
     if (this.tillResume && !this._tillResumed) {
       this._tillResumed = true;

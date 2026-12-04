@@ -36,6 +36,7 @@ interface Window {
   __foxyKeyboard?: (covered: number) => void;  // the app sets it; FoxyWebView.swift calls it with the keyboard's height
   __foxyPageHash: any;                 // set by the native side at document start: the hash of the page it staged
   __foxyLaunch?: { beta?: boolean, betaSeen?: boolean, bluetooth?: string };  // set by the native side at document start (FoxyWebView.swift)
+  __foxyPageLoad?: { n: number, at: number };  // which load of the page in this run, and when it was asked for (FoxyWebView.swift `pageLoadScript`, Build 32)
   __resources: any;                    // the page loader's map of unpacked assets
   webkitAudioContext: typeof AudioContext; // an older WebKit's name for AudioContext
 }

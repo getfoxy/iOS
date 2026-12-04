@@ -7759,16 +7759,30 @@
     if (money) { try { roomFor(money, true); } catch (eRoom) { return Promise.reject(eRoom); } }
     return new Promise(function (ok, no) {
       var settled = false, errs = [null, null], left = 2;
+      /* (Build 32) for the beta reports' `mint.race` (`betaRace`): each copy's time, the winner, and the report once the other copy has
+       * ended or its wait is over. Nothing waits on it. */
+      var times = /** @type {Array<?number>} */ ([null, null]), winner = -1, told = false, tellT = /** @type {any} */ (null);
+      var tell = function () {
+        if (told || winner < 0) return;
+        told = true;
+        if (tellT) { clearTimeout(tellT); tellT = null; }
+        betaRace(began, o.endpoint, winner === 0 ? 'first' : 'twin', Number(times[winner]), times[0]);
+      };
       [label, twinLabel].forEach(function (via, i) {
         Promise.resolve().then(function () { return FoxyWallet.nativeRequest(Object.assign({}, o, { foxyCircuit: via })); }).then(function (r) {
-          if (settled) return;
+          times[i] = Date.now() - began;
+          if (settled) { tell(); return; }
           settled = true;
+          winner = i;
+          if (i === 0) tell();
+          else tellT = setTimeout(tell, BETA_RACE_WAIT_MS);
           if (i === 1) console.log('[foxy] a raced request was answered first on the twin, in ' + (Date.now() - began) + ' ms');
           ok(r);
         }, function (e) {
           errs[i] = e;
           left -= 1;
-          if (settled || left > 0) return;
+          if (settled) { tell(); return; }
+          if (left > 0) return;
           settled = true;
           no(raceVerdict(errs));
         });
@@ -16475,11 +16489,13 @@
    * only says what to send and to whom. One relay taking it is enough — the
    * receiver reads from all of theirs. `ecashId`: a payment to an Ecash ID's day key, which the phone counts as sent only
    * once the relays that ID's inbox reads took it (NostrDelivery `verdict`); every other send goes as before (Build 30). */
-  function deliverOverNostr(target, body, ecashId) {
+  /* (Build 32) `said`, where given, is told how many relays took it (`relays`), for the beta reports' `deliver.id`. */
+  function deliverOverNostr(target, body, ecashId, said) {
     var ask = /** @type {any} */ ({ target: target, body: body });
     if (ecashId === true) ask.ecashId = true;
     return bridgeAsk('nostrSend', ask, 40000).then(function (count) {
       console.log('[foxy] the payment reached', String(count), 'relay(s)');
+      if (said) said.relays = Math.max(0, Math.round(Number(count) || 0));
       return true;
     });
   }
@@ -20180,6 +20196,8 @@
    * just after Foxy came back took 2 to 4 times as long a command as one made with the phone settled (2026-11-06). The work
    * waiting runs once the last sheet is down, each in a turn of its own. */
   var cardSheets = 0;
+  // (Build 32) every card sheet opened and every tap made in one, since the page began (`cardTapCount`, the beta reports)
+  var cardTapTally = { sheets: 0, taps: 0 };
   var cardAfterQ = [];
   function cardSheetUp() { return cardSheets > 0; }
   function cardAfter(fn) {
@@ -28057,9 +28075,22 @@
         var at = askAgainStops.indexOf(letGo);
         if (at >= 0) askAgainStops.splice(at, 1);
       };
+      /* (Build 32) the beta reports' `mint.race`, where a second asking went out (`betaRace`): which answered first, and what it saved,
+       * once the first has ended too or its wait is over. Nothing waits on it. */
+      var raceAt = { first: /** @type {?number} */ (null), second: /** @type {?number} */ (null) }, raceWon = '', raceTold = false, raceT = /** @type {any} */ (null);
+      var raceTell = function () {
+        if (raceTold || !raceWon || !secondSent) return;
+        raceTold = true;
+        if (raceT) { clearTimeout(raceT); raceT = null; }
+        betaRace(began, mintOf(w), raceWon, Number(raceAt[raceWon === 'first' ? 'first' : 'second']), raceAt.first);
+      };
+      var secondSent = false;
       var won = function (which) {
         return function (r) {
-          if (settled) { console.log('[foxy] card: the ' + which + ' asking of a payment\u2019s swap answered after the other; let go'); return; }
+          raceAt[which === 'second' ? 'second' : 'first'] = Date.now() - began;
+          if (settled) { raceTell(); console.log('[foxy] card: the ' + which + ' asking of a payment\u2019s swap answered after the other; let go'); return; }
+          raceWon = which === 'second' ? 'second' : 'first';
+          if (raceWon === 'first') raceTell(); else raceT = setTimeout(raceTell, BETA_RACE_WAIT_MS);
           stop();
           if (which === 'second') console.log('[foxy] card: a payment\u2019s swap was answered on the second circuit, ' + (Date.now() - began) + ' ms after it was first sent');
           ok(r);
@@ -28074,6 +28105,7 @@
       Promise.resolve().then(function () { return first.completeSwap(pre); }).then(function (r) { shutFirst(); won('first')(r); }, function (e) {
         shutFirst();
         firstOut = false; firstErr = e;
+        if (settled) raceTell();
         if (!settled && secondOut) console.log('[foxy] card: the first asking of a payment\u2019s swap failed (' + String((e && e.message) || e).slice(0, 80) + '); the second\u2019s word is waited for');
         end();
       });
@@ -28099,6 +28131,7 @@
         try { other = onCircuit(w, 'swap-again:' + Date.now()); } catch (e0) { other = null; }
         if (!other || other === w || typeof other.completeSwap !== 'function' || !recordIsOpen(w)) return;
         secondOut = true;
+        secondSent = true;
         console.log('[foxy] card: a payment\u2019s swap has not answered in ' + wait + ' ms' + (held ? ' (the card held for its change)' : '') + '; the same swap is sent again on another circuit');
         try { torSilentAsked(); } catch (e1) {}
         /* (the record of what this swap makes is written already, by the first asking's job, `swapGuard`: the same outputs, so the view
@@ -35284,6 +35317,8 @@
       else exitsLater();
     });
     return first.then(function (got) {
+      // (Build 32) the beta reports' `clock.header`: from the first source asked to a header in hand, or none from any
+      betaStep('clock.header', began, got ? 'ok' : 'failed');
       var before = headerKept();
       if (!got) {
         say('no block header could be used: ' + notes.join('; '));
@@ -42491,10 +42526,13 @@
         if (!routeOpen()) return null;
         // to one of the sixteen keys of today (UTC), never to the delivery key itself
         var day = cidDay();
-        return deliverOverNostr(cidDropTarget(r.to, day), cidBody(r), true).then(function () {
+        var said = /** @type {{ relays?: number }} */ ({});
+        return deliverOverNostr(cidDropTarget(r.to, day), cidBody(r), true, said).then(function () {
           var at = Date.now();
           // and once more, a while later, to one of tomorrow's: a receiver that listened today before it came asks only tomorrow's
           var fields = /** @type {any} */ ({ sentAt: r.sentAt || at, lastSentAt: at, aheadDay: day + 1, aheadAt: at + cidAheadDelay() });
+          // (Build 32) the relays that took it, for the beta reports' `deliver.id` (`cidBetaDone`): a count only
+          fields.relays = Math.max(Number(r.relays) || 0, Number(said.relays) || 0);
           // the first time a relay took it: its copy to this seed's recovery key goes at the clock's next moment (`cidCopyAll`)
           if (!r.copyAt && !r.copiedAt) fields.copyAt = at;
           cidOutboxAmend(r.id, fields);
@@ -43032,6 +43070,16 @@
    * or not one did, asked of its mint (with a route): all spent is collected;
    * past its locktime with pieces unspent, those come back with this phone's
    * refund key (`cidTakeBack`). Resolves { collected, back }. */
+  /* (Build 32) The beta reports' `deliver.id`: from the first relay taking the payment (`sentAt`) to the receiver taking it ('ok') or
+   * it coming back ('cut'), with how many relays took it. A wait past an hour is said as the hour (the longest a step may be). */
+  function cidBetaDone(r, how) {
+    if (!(Number(r.sentAt) > 0)) return;
+    var began = Math.max(Number(r.sentAt), Date.now() - 3600000);
+    var relays = Number(r.relays) || 0;
+    if (how === 'ok') betaStep('deliver.id', began, 'ok', { counts: { relays: relays } });
+    else betaStep('deliver.id', began, 'cut', { counts: { relays: relays } });
+  }
+
   function cidWatchAll() {
     if (cidWatching) return cidWatching;
     var out = { collected: 0, back: 0 };
@@ -43051,6 +43099,7 @@
             var spent = states.filter(function (st) { return String(st) === 'SPENT'; }).length;
             if (spent === info.proofs.length) {
               cidOutboxAmend(r.id, { state: 'collected', doneAt: Date.now() });
+              cidBetaDone(r, 'ok');
               if (r.hash) { try { amendTx(r.hash, { cidCollected: true }); FoxyWallet.settleTx(r.hash); FoxyWallet.forgetClaimedToken(r.token); } catch (x) {} }
               console.log('[foxy] ecash id: a payment to a contact was collected');
               out.collected += 1;
@@ -43058,7 +43107,7 @@
               return null;
             }
             if (!due) return null;
-            return cidTakeBack(r, info, states).then(function (n) { if (n) out.back += 1; });
+            return cidTakeBack(r, info, states).then(function (n) { if (n) { out.back += 1; cidBetaDone(r, 'cut'); } });
           });
         }).then(null, function (e) {
           console.warn('[foxy] ecash id: a payment out could not be looked at yet:', (e && e.message) || e);
@@ -44462,7 +44511,7 @@
    *
    * `betaView` is the phone's last answer, so a build that is not a beta stops asking after the first. */
   var BETA_MINTS = { 'forge.flashapp.me': 'forge', 'mint.minibits.cash': 'minibits', 'mint.macadamia.cash': 'macadamia' };
-  var BETA_GIVEN = { code: 1, counts: 1, mint: 1, card: 1 };
+  var BETA_GIVEN = { code: 1, counts: 1, mint: 1, card: 1, saved: 1 };
   var betaView = null;
 
   // a shipped mint by name; any other mint, and anything that is not a mint's address, is "other"
@@ -44471,10 +44520,10 @@
     return Object.prototype.hasOwnProperty.call(BETA_MINTS, host) ? BETA_MINTS[host] : 'other';
   }
 
-  // a card's software by family: 2.0 to 2.3 by name, any 1.x as "1.x", anything else "other"
+  // a card's software by family: 2.0 to 2.3 and (Build 32) 3.0 to 3.3 by name, any 1.x as "1.x", anything else "other"
   function betaCardSoftware(version) {
     var v = String(version == null ? '' : version);
-    if (/^2\.[0-3]$/.test(v)) return v;
+    if (/^[23]\.[0-3]$/.test(v)) return v;
     if (/^1\.[0-9]+$/.test(v)) return '1.x';
     return 'other';
   }
@@ -44505,6 +44554,8 @@
       for (var k in BETA_GIVEN) {
         if (m[k] == null) continue;
         if (k === 'mint') msg.mint = betaMintName(m.mint);
+        // (Build 32) a race's saved time, in whole ms: the phone bands it
+        else if (k === 'saved') { var sv = Math.round(Number(m.saved)); if (isFinite(sv) && sv >= 0) msg.saved = sv; }
         else if (k === 'counts') {
           var c = {};
           for (var n in m.counts) if (typeof m.counts[n] === 'number') c[n] = m.counts[n];
@@ -44513,6 +44564,52 @@
       }
       bridgeAsk('betaStep', msg, 10000).catch(function () {});
     } catch (e) { /* a report is never worth an error */ }
+  }
+
+  /* (Build 32) The beta reports' `store.write`: one payment's writes to the native store (backlog 576). `betaStoreMark()` at the payment's
+   * start; `betaStoreTell(mark)` at its end, which waits (never in the payment's way) for every write made so far to be durable, and says
+   * how many batches became durable between the two and their waits summed (FoxyStore `measured.durableMs`). Background writes in the
+   * same moments count too. No native store (the browser, a test): nothing. */
+  function betaStoreMark() {
+    try {
+      var st = typeof FoxyStore !== 'undefined' && FoxyStore && FoxyStore.MODE && FoxyStore._state ? FoxyStore._state() : null;
+      var m = st && st.measured;
+      return m && typeof m.durableMs === 'number' ? { n: m.durableBatches, ms: m.durableMs } : null;
+    } catch (e) { return null; }
+  }
+  function betaStoreTell(mark) {
+    if (!mark) return;
+    try {
+      FoxyStore.settled().then(function () {
+        var now = betaStoreMark();
+        if (!now) return;
+        var writes = Math.max(0, now.n - mark.n), ms = Math.max(0, now.ms - mark.ms);
+        if (!writes) return;
+        var began = Date.now() - ms;
+        betaStep('store.write', began, 'ok', { counts: { writes: writes } });
+      }, function () {});
+    } catch (e) { /* a report is never worth an error */ }
+  }
+
+  // `p`, and once it has resolved, `betaStoreTell(mark)`; a rejection passes untouched
+  function betaStoreOn(mark, p) {
+    if (!mark) return p;
+    return p.then(function (v) { betaStoreTell(mark); return v; });
+  }
+
+  /* (Build 32) The beta reports' `mint.race`: one request raced on two copies, which won (`race.first`, `race.twin`, `race.second`) and the
+   * time racing saved (the first copy's answer less the winner's, both timed from the race's start; the first's own win saved none; a
+   * first copy that failed, or had not answered `BETA_RACE_WAIT_MS` on, is said as having saved that wait). Said once the other copy has
+   * ended or the wait is over, so nothing waits on it. `firstMs`: the first copy's time, null where it failed or never answered. */
+  var BETA_RACE_WAIT_MS = 30000;
+  function betaRace(began, endpoint, winner, winMs, firstMs) {
+    var saved = winner === 'first' ? 0 : Math.max(0, (firstMs === null ? BETA_RACE_WAIT_MS : firstMs) - winMs);
+    var at = Date.now() - winMs;
+    if (!(at > 0)) return;
+    began = at;
+    if (winner === 'first') betaStep('mint.race', began, 'ok', { code: 'race.first', mint: endpoint, saved: saved });
+    else if (winner === 'twin') betaStep('mint.race', began, 'ok', { code: 'race.twin', mint: endpoint, saved: saved });
+    else betaStep('mint.race', began, 'ok', { code: 'race.second', mint: endpoint, saved: saved });
   }
 
   /* The switch, the notice and the BETA REPORTS screen: 'state', 'seen', 'on', 'off' or 'clear'. Resolves
@@ -48606,6 +48703,8 @@
     var k = String(cardKey || '').toLowerCase();
     if (!k || cdpReadDue[k]) return;
     cdpReadDue[k] = true;
+    // (Build 32) the read's time and the taps by then, the tap itself counted: where the beta reports' `card.pickup` begins
+    var seenAt = Date.now(), tapsAt = { sheets: Math.max(0, cardTapTally.sheets - 1), taps: Math.max(0, cardTapTally.taps - 1) };
     var tick = function () {
       if (cardSheetUp()) { cardAfter(function () { setTimeout(tick, 0); }); return; }
       if (cdpPaying) { cdpAfterPaid(function () { setTimeout(tick, 0); }); return; }
@@ -48620,7 +48719,7 @@
         /* (`checked`: the owner's phone rebuilt every piece from the card's secret; elsewhere a delivery is proved only where its pieces
          * were held to the card's keys for its date, `cdHeldToCard`; a drop-off is not) */
         var checked = !!w.checked;
-        try { FoxyWallet._onCardWaiting({ card: k, amount: w.amount, unit: w.unit, also: w.also || [], drops: w.drops, handoff: hand, checked: checked }); } catch (e) {}
+        try { FoxyWallet._onCardWaiting({ card: k, amount: w.amount, unit: w.unit, also: w.also || [], drops: w.drops, handoff: hand, checked: checked, seenAt: seenAt, tapsAt: tapsAt }); } catch (e) {}
       }, function () {});
     };
     setTimeout(tick, 0);
@@ -52076,6 +52175,8 @@
       var took = Math.max(0, Math.round(Number(j && j.took) || 0));
       var fields = /** @type {any} */ ({ tries: (Number(row.tries) || 0) + 1, triedAt: Date.now() });
       if (took > 0) { fields.posted = Math.max(Number(row.posted) || 0, took); fields.postedAt = Date.now(); }
+      // (Build 32) when a relay first took it: where the beta reports' `deliver.qr` begins (`qrpBetaDone`)
+      if (took > 0 && !(Number(row.firstPostedAt) > 0)) fields.firstPostedAt = Date.now();
       qrpAmend(row.id, fields);
       console.log('[foxy] card code: the note went to ' + took + ' relay(s)');
       return took;
@@ -52357,6 +52458,16 @@
    *     reading of the mint's time, a take-back may be tried by the phone's (the mint refuses one too early, and it is tried again), and
    *     nothing is ever marked late.
    * Resolves { picked, back }. */
+  /* (Build 32) The beta reports' `deliver.qr`: from a relay first taking the note (`firstPostedAt`) to the card picking it up ('ok') or
+   * it coming back ('cut'), with how many relays took the note (`posted`). A wait past an hour is said as the hour. */
+  function qrpBetaDone(r, how) {
+    if (!(Number(r.firstPostedAt) > 0)) return;
+    var began = Math.max(Number(r.firstPostedAt), Date.now() - 3600000);
+    var relays = Number(r.posted) || 0;
+    if (how === 'ok') betaStep('deliver.qr', began, 'ok', { counts: { relays: relays } });
+    else betaStep('deliver.qr', began, 'cut', { counts: { relays: relays } });
+  }
+
   function qrpWatchAll() {
     if (qrpWatching) return qrpWatching;
     var out = { picked: 0, back: 0 };
@@ -52399,6 +52510,7 @@
             }
             if (!live.length) {
               qrpAmend(r.id, { state: 'picked', doneAt: Date.now() });
+              qrpBetaDone(r, 'ok');
               try { amendTx(r.hash, { qrPicked: true }); FoxyWallet.settleTx(r.hash); } catch (x) {}
               out.picked += 1;
               return null;
@@ -52429,6 +52541,7 @@
               qrpAmend(r.id, { state: 'backing', backId: taken.id });
               return cardSwapTaken(taken).then(function (got) {
                 qrpAmend(r.id, { state: 'back', doneAt: Date.now(), backAmount: (got && got.amount) || 0 });
+                qrpBetaDone(r, 'cut');
                 try { amendTx(r.hash, { qrBack: true }); } catch (x) {}
                 out.back += 1;
                 console.log('[foxy] card code: money the card did not pick up came back');
@@ -54424,15 +54537,17 @@
       // mempool's onion first, which no exit node can be turned away from.
       var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
       if (mh) {
+        // (Build 32) the beta reports' `price.fetch`: from the ask to the price kept, or to its failure
+        var began = Date.now();
         return new Promise(function (ok, no) {
           var id = 'p' + Date.now() + Math.random().toString(36).slice(2, 7);
           var settled = false;
           FoxyWallet._scans[id] = {
             ok: function (text) {
               if (settled) return; settled = true;
-              try { ok(keep(Number(text))); } catch (e) { no(e); }
+              try { ok(keep(Number(text))); betaStep('price.fetch', began, 'ok'); } catch (e) { betaStep('price.fetch', began, 'failed', { code: 'bad_answer' }); no(e); }
             },
-            no: function (e) { if (!settled) { settled = true; no(new Error(e)); } }
+            no: function (e) { if (!settled) { settled = true; betaStep('price.fetch', began, 'failed'); no(new Error(e)); } }
           };
           /* A little past the native side's own limit: 12 seconds direct, 30
            * through a bridge (FoxyBridge price). Waiting 14 on a bridge dropped
@@ -54443,7 +54558,7 @@
           FoxyStore.post(agree ? { action: 'price', id: id, agree: true } : { action: 'price', id: id },
             { timeoutMs: agree ? (bridged ? 49000 : 29000) : (bridged ? 34000 : 14000) });
           setTimeout(function () {
-            if (!settled) { settled = true; delete FoxyWallet._scans[id]; no(new Error('price timed out')); }
+            if (!settled) { settled = true; delete FoxyWallet._scans[id]; betaStep('price.fetch', began, 'failed', { code: 'timeout' }); no(new Error('price timed out')); }
           }, agree ? (bridged ? 49000 : 29000) : (bridged ? 34000 : 14000));
         });
       }
@@ -56636,6 +56751,10 @@
       var o = opts || {};
       var started = Date.now();
       var deadline = started + (o.timeoutMs || 900000);
+      /* (Build 32) the beta reports' `receive.ln`, for a watch a person waits on (`early`, the receive screen's): from the
+       * watch's start, as the request goes up, to the money claimed, with how many times the mint was asked about the
+       * quote (`checks`, banded by the phone). Said once. */
+      var lnBegan = started, lnChecks = 0, lnSaid = !o.early;
       var done = false;
       var timer = null;
       /* The caller let go. Its own flag, because `stop` alone only clears the
@@ -56917,9 +57036,13 @@
         var away = awayFor() && awayW ? awayW : null;
         // two handlers, not then().catch(): only the mint's failure is the mint's failure
         // (the screen's watch: a person waits on it, so its claim is raced, `claim`'s `how`)
+        // (Build 32) the beta reports' `store.write`: the claim's store writes, for a watch a person waits on
+        var storeMark = lnSaid ? null : betaStoreMark();
         FoxyWallet.claim(quoteId, away ? { w: away } : undefined, { now: true }).then(function (got) {
+          if (!lnSaid) { lnSaid = true; betaStep('receive.ln', lnBegan, 'ok', { counts: { checks: lnChecks } }); betaStoreTell(storeMark); }
           tell(onPaid, paidSay(got, awaySay(!!away)));
         }, function (e) {
+          if (!lnSaid && !(onWord && quoteNotPaidYet(e))) { lnSaid = true; betaStep('receive.ln', lnBegan, 'failed', { counts: { checks: lnChecks } }); }
           if (onWord && quoteNotPaidYet(e)) {
             console.log('[foxy] watch: claimed on the payer’s word, and the mint has not marked the invoice paid yet; asking it');
             done = false;
@@ -57002,6 +57125,7 @@
               : unitWalletOn(view, unitQ).then(function (uw) { return uw.checkMintQuoteBolt11(quoteId); });
           };
           var base = awayFor() ? awayW : wallet;
+          lnChecks += 1;
           asked = hedge(function () { return askOn(w); }, function () {
             var label = newCircuitLabel();
             return Promise.resolve().then(function () { return askOn(onLabel(base, label)); }).then(function (q) {
@@ -58672,7 +58796,9 @@
         : unitWalletOn(w, unit).then(function (uw) {
           return withTimeout(askedAgain(uw, 'the mint\u2019s fee quote', quoteFor), 30000, 'the mint\u2019s fee quote');
         });
-      return quoted
+      // (Build 32) the beta reports' `store.write`: this payment's store writes, said once it is paid (`betaStoreOn`)
+      var storeMark = betaStoreMark();
+      return betaStoreOn(storeMark, quoted
         .then(function (won) {
         var quote = won.got;
         w = won.w;
@@ -59136,7 +59262,7 @@
             }, function () { throw x; });
           });
         });
-      });
+      }));
     },
 
     /* Whether a melt of these inputs can hand back all it may owe in the
@@ -67946,6 +68072,8 @@
        * delivering is a fresh onion rendezvous, or the Bluetooth link that is
        * already open when this was a tap. */
       var began = Date.now(), madeAt = 0;
+      // (Build 32) the beta reports' `store.write`: this payment's store writes, said once it is delivered (`betaStoreTell`)
+      var storeMark = betaStoreMark();
       /* Lock it to the receiver where the request asks and this phone can.
        *
        * A lock means a swap at the mint — the proofs have to be made afresh —
@@ -68228,10 +68356,16 @@
         var sent;
         if (req.viaTap && FoxyWallet.tapSend) {
           over = 'bluetooth';
+          // (Build 32) the beta reports' `tap.ble.deliver`: from handing the payment to the link to the receiver's word
+          var bleBegan = Date.now();
           sent = FoxyWallet.tapSend(body).then(function (how) {
             confirmed = how === 'settled';
+            if (confirmed) betaStep('tap.ble.deliver', bleBegan, 'ok');
+            else betaStep('tap.ble.deliver', bleBegan, 'failed', { code: 'timeout' });
             return true;
           }, function (e) {
+            if (e && e.foxyRefused) betaStep('tap.ble.deliver', bleBegan, 'refused');
+            else betaStep('tap.ble.deliver', bleBegan, 'failed', { code: 'ble.lost' });
             /* They heard it and said no. Every refusal the receiver can give is
              * the same refusal over their onion — the request is not open there
              * either, the mint is the same mint — so a fallback would cost
@@ -68247,6 +68381,7 @@
           sent = byOwnTransport();
         }
         return sent.then(function () {
+          betaStoreTell(storeMark);
           /* Whether the pile could make the amount exactly, because that is the
            * difference between asking the mint nothing and handing it a swap to
            * tie a later question to (05-paying-this-mint.js).
@@ -72513,9 +72648,14 @@
      * ask for the card, not a sheet that ends in red and a card to press. A
      * sheet dismissed or timed out while it looks rejects with `fn`'s error and
      * `sheetClosed`, and the screen says what is left. */
+    /* (Build 32) The card sheets opened and the taps made in them since the page began, for a flow that spans several
+     * (`card.pay`, `card.pickup`): read at its start and at its end. Counts only. */
+    cardTapCount: function () { return { sheets: cardTapTally.sheets, taps: cardTapTally.taps }; },
     cardSession: function (text, fn, opts) {
       // the page's background work waits while this sheet is up (`cardAfter`): until the card is let go, or the tap settles
       cardSheets += 1;
+      // (Build 32) for the beta reports' `card.pay` and `card.pickup`: every sheet, and every tap in it (`cardTapCount`)
+      cardTapTally.sheets += 1;
       var down = false;
       var sheetDown = function () { if (down) return; down = true; cardSheetDown(); };
       var link = {
@@ -72636,6 +72776,7 @@
       var kept = null;
       var worst = function (e) { return (kept && e && (e.card === 'gone' || e.card === 'cancelled') && e !== kept) ? kept : e; };
       var run = function () {
+        cardTapTally.taps += 1;
         return Promise.resolve().then(function () { return fn(link); }).then(function (r) {
           if (link.released) return r;
           // `link.doneText`: what the sheet ends with, where `fn` has more to say than "done" (the change back on the card)
@@ -73194,6 +73335,8 @@
     betaStep: function (step, began, outcome, more) { betaStep(step, began, outcome, more); },
     betaReports: function (op) { return betaReports(op); },
     betaMintName: function (url) { return betaMintName(url); },
+    // (Build 32) how a card's flow ended, from its error (`betaCardOutcome`): for the app's `card.pay` and `card.pickup`
+    betaCardOutcome: function (e) { return betaCardOutcome(e); },
 
     /* ---- money sent to a Cashu Card 2.3 for pickup (08j-card-delivery.js) ----
      *
@@ -74076,6 +74219,10 @@
         /* (Build 31) the twin beside it (`warmTwin`): kept in the phone's second slot, beside the spare's, never in place of it. A
          * phone before Build 31 reads only `true`, and asks this one as any question. */
         if (o.foxyWarm) msg.warm = o.foxyWarm === 'twin' ? 'twin' : true;
+        /* (Build 32) Not a mint's question (`foxyText`: a block explorer, the help chat; `foxyNoPace`: an address's server, a
+         * bank's): the phone leaves it out of the beta reports' mint steps, where it was counted as `mint.other` and its long
+         * waits as a mint's timeouts. The block header has its own step (`clock.header`). */
+        if (o.foxyText || o.foxyNoPace) msg.notMint = true;
         return msg;
       }
       var run = ask(o.foxyCircuit ? String(o.foxyCircuit) : '').then(function answered(text) {
@@ -75894,4 +76041,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'c4cde1f2974b2e53cd9fe7fa2cfb85f6ff066d461f3a9d4c458d58cefc38aa0e';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '19f431f0da84b569fd28d419afe733f164953c7e6eda81c2a5e39b8808890239';

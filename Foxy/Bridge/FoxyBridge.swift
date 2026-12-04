@@ -766,8 +766,13 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// One step for the beta reports' queue. Every field is checked against the
     /// fixed lists there and the whole step dropped on any mismatch; off a beta
     /// build, before the notice, or with the switch off, nothing is kept.
+    ///
+    /// (Build 32) Answered at once and kept on the reports' own queue (`BetaReports.flushQueue`): keeping one writes the
+    /// queue's file, which on the main thread sat in the way of the payment the step measured. The page never reads the
+    /// answer.
     private func handleBetaStep(id: String, body: [String: Any]) {
-        resolve(id: id, text: BetaReports.shared.record(body) ? "kept" : "dropped", error: nil)
+        resolve(id: id, text: "queued", error: nil)
+        BetaReports.flushQueue.async { BetaReports.shared.record(body) }
     }
 
     /// The BETA REPORTS switch, the notice, DELETE, and what is waiting, word for
@@ -1992,6 +1997,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         var sent = Sent(url: url, method: method, circuit: circuit, began: Date(), mark: mark, warm: warm, job: job,
                         slot: slot ?? Route.spareSlot)
         sent.clock = (body["clock"] as? Bool) == true
+        sent.notMint = (body["notMint"] as? Bool) == true
         #if canImport(Tor)
         if warm { TorService.spareAsked(circuit) }
         #endif
@@ -2015,6 +2021,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         var slot = Route.spareSlot
         /// The page asks for the mint's clock (`clock`): the answer's `Date` header goes back after the status, as unix seconds.
         var clock = false
+        /// (Build 32) The page says this is no mint's question (`notMint`: a block explorer, an address's server, the help
+        /// chat): left out of the beta reports' mint steps, where it was `mint.other` and its long waits a mint's timeouts.
+        var notMint = false
 
         /// The diary's line for this request, in every build (NetDiary).
         func diary(_ outcome: String) {
@@ -2023,7 +2032,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                                 circuit: circuit, ms: ms, outcome: outcome, mark: mark))
             /* and for the beta reports: what it asked, a shipped mint by name or
              * "other", and the outcome as a fixed code. Never the host or the path. */
-            if !warm {
+            if !warm, !notMint {
                 let said = BetaSchema.fromDiary(outcome)
                 BetaReports.note(BetaSchema.mintStep(path: url.path), ms: ms, outcome: said.outcome,
                                  code: said.code, mint: BetaSchema.mintName(host: url.host))

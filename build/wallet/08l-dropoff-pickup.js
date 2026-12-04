@@ -66,6 +66,8 @@
     var k = String(cardKey || '').toLowerCase();
     if (!k || cdpReadDue[k]) return;
     cdpReadDue[k] = true;
+    // (Build 32) the read's time and the taps by then, the tap itself counted: where the beta reports' `card.pickup` begins
+    var seenAt = Date.now(), tapsAt = { sheets: Math.max(0, cardTapTally.sheets - 1), taps: Math.max(0, cardTapTally.taps - 1) };
     var tick = function () {
       if (cardSheetUp()) { cardAfter(function () { setTimeout(tick, 0); }); return; }
       if (cdpPaying) { cdpAfterPaid(function () { setTimeout(tick, 0); }); return; }
@@ -80,7 +82,7 @@
         /* (`checked`: the owner's phone rebuilt every piece from the card's secret; elsewhere a delivery is proved only where its pieces
          * were held to the card's keys for its date, `cdHeldToCard`; a drop-off is not) */
         var checked = !!w.checked;
-        try { FoxyWallet._onCardWaiting({ card: k, amount: w.amount, unit: w.unit, also: w.also || [], drops: w.drops, handoff: hand, checked: checked }); } catch (e) {}
+        try { FoxyWallet._onCardWaiting({ card: k, amount: w.amount, unit: w.unit, also: w.also || [], drops: w.drops, handoff: hand, checked: checked, seenAt: seenAt, tapsAt: tapsAt }); } catch (e) {}
       }, function () {});
     };
     setTimeout(tick, 0);

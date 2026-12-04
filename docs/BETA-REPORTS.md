@@ -67,7 +67,7 @@ The body is one JSON object, keys sorted, exactly 4,096 or 16,384 bytes (padded 
 | `events` | 1 to 100 steps, each as below |
 | `pad` | only `0` characters, as many as make the body exactly 4,096 or 16,384 bytes |
 
-Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, `counts`, `mint` and `card`. Nothing else.
+Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, `counts`, `mint`, `card` and `saved`. Nothing else.
 
 | key | value |
 |---|---|
@@ -77,14 +77,16 @@ Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, 
 | `hour` | `YYYY-MM-DDTHH:00Z`, the UTC hour it happened in |
 | `net` | one of the networks below |
 | `code` | one of the codes below |
-| `counts` | an object of at most six of the counts below, each a band: `pieces` is `0`, `1-4`, `5-12`, `13-24` or `25+`; the rest are `0`, `1`, `2`, `3`, `4-6` or `7+` |
+| `counts` | an object of the counts below, each a band: `pieces` is `0`, `1-4`, `5-12`, `13-24` or `25+`; `writes` is `0`, `1`, `2`, `3`, `4-6`, `7-9`, `10-14` or `15+`; the rest are `0`, `1`, `2`, `3`, `4-6` or `7+` |
 | `mint` | one of the mints below |
 | `card` | one of the card software values below |
+| `saved` | `mint.race` only: the time racing saved, a band: `0`, `1-499`, `500-1999`, `2000-4999` or `5000+` (ms) |
 
 Steps: `app.launch.home`, `app.page.reload`, `tor.bootstrap`, `tor.return`, `mint.info`, `mint.keys`,
 `mint.keysets`, `mint.swap`, `mint.checkstate`, `mint.restore`, `mint.quote.mint`, `mint.mint`, `mint.quote.melt`,
 `mint.melt`, `mint.other`, `clock.header`, `price.fetch`, `card.setup`, `card.load.write`, `card.pay.sign`,
-`card.read`, `tap.ble.deliver`
+`card.read`, `tap.ble.deliver`, `pay.tap`, `receive.ln`, `card.pay`, `card.pickup`, `deliver.id`, `deliver.qr`,
+`mint.race`, `store.write`
 
 Outcomes: `ok`, `refused`, `failed`, `cut`
 
@@ -94,15 +96,15 @@ Codes: `http.200`, `http.201`, `http.204`, `http.400`, `http.401`, `http.403`, `
 `sw.6A86`, `sw.6A88`, `sw.6D00`, `sw.6E00`, `sw.6F00`, `sw.other`, `timeout`, `cancelled`, `no_stream`,
 `connection_lost`, `offline`, `no_connection`, `no_such_host`, `tls`, `bad_answer`, `too_large`, `no_route`,
 `put_away`, `nfc.session_ended`, `nfc.lost`, `nfc.refused`, `ble.none`, `ble.lost`, `via.direct`, `via.bridge`,
-`via.orbot`, `other`
+`via.orbot`, `race.first`, `race.twin`, `race.second`, `other`
 
 Mints: `forge`, `minibits`, `macadamia`, `other`
 
-Cards: `2.3`, `2.2`, `2.1`, `2.0`, `1.x`, `other`
+Cards: `3.3`, `3.2`, `3.1`, `3.0`, `2.3`, `2.2`, `2.1`, `2.0`, `1.x`, `other`
 
 Networks: `wifi`, `cellular`, `wired`, `other`, `none`, `unknown`
 
-Counts: `pieces`, `outputs`, `inputs`, `retries`, `tries`, `taps`
+Counts: `pieces`, `outputs`, `inputs`, `retries`, `tries`, `taps`, `checks`, `sheets`, `relays`, `writes`, `nudges`
 
 `tests/beta-reports.js` fails when these lists and the app's differ.
 
@@ -121,11 +123,31 @@ Counts: `pieces`, `outputs`, `inputs`, `retries`, `tries`, `taps`
 ## What the app measures now
 
 - `tor.bootstrap` and `tor.return`: from a Tor set-up's start to its first circuit, with `via.direct`, `via.bridge`
-  or `via.orbot`.
+  or `via.orbot`, and `nudges`: how many times Tor's network was switched off and on to get there (0: no nudge needed).
 - `mint.*`: every mint request, by what it asks, with its status or failure as a code and the mint as a shipped name or
-  `other` (the page's spare circuit being opened is not counted).
-- `app.launch.home`: from the page's start to the wallet ready.
+  `other` (the page's spare circuit being opened is not counted, nor, from Build 32, a request through the same road
+  that is no mint's: a block explorer, a Lightning address's or a bank's server, the help chat; those were `mint.other`,
+  their long waits counted as a mint's timeouts. A mint's quote socket for instant pay never went this way.)
+- `app.launch.home`: from the page's start to the wallet ready; `app.page.reload`, for a load after the run's first
+  (the page's process died, the store read again), from the reload asked for to the wallet ready.
+- `clock.header`: from the first block-header source asked to a header in hand, or none. `price.fetch`: the price
+  asked of the phone to its answer.
+- `tap.ble.deliver`: a payment handed to the Bluetooth link to the receiver's word (`timeout` where it said nothing).
+- `pay.tap`: the payer's tap, from the phones linked to PAID, or `cut` where it came to nothing.
+- `receive.ln`: a Lightning receive on the receive screen, from its request to the money claimed, with `checks`, the
+  times the mint was asked about the quote.
+- `card.pay`: a card payment from its first tap to done (its change tap included), and `card.pickup`: money waiting for
+  a card, from the tap that read it to the money on the card; each with `sheets` and `taps`.
+- `deliver.id` and `deliver.qr`: a payment to an Ecash ID or a card's printed code, from a relay first taking it to the
+  receiver taking it (`ok`) or it coming back (`cut`), with `relays`, how many took it. Past an hour it is said as the hour.
+- `mint.race`: a request raced on two copies: which answered first (`race.first`, `race.twin`, or `race.second`, the card
+  swap's copy sent after a wait), the winner's time, and `saved`: the first copy's answer less the winner's (a first copy
+  that failed or had not answered 30 seconds on counts as 30 seconds).
+- `store.write`: one payment's writes to the native store (a token sent, a Lightning payment, a Lightning receive):
+  `writes`, the batches made durable, and the time each waited for its write, summed. Writes in the background in the
+  same moments count too.
 - `card.setup` (with the mint), and `card.read`, `card.load.write` (with `pieces`) and `card.pay.sign` (with
   `inputs`), each with the card's software family. Cut short and refused set-ups too; the others when they finish.
 
-The other steps are listed so they can be measured later without a change to the collector.
+A step is kept by the phone on the reports' own queue, never on the thread of the step it measured, and the page never
+waits for it.

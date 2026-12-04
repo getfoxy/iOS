@@ -3191,9 +3191,14 @@
      * ask for the card, not a sheet that ends in red and a card to press. A
      * sheet dismissed or timed out while it looks rejects with `fn`'s error and
      * `sheetClosed`, and the screen says what is left. */
+    /* (Build 32) The card sheets opened and the taps made in them since the page began, for a flow that spans several
+     * (`card.pay`, `card.pickup`): read at its start and at its end. Counts only. */
+    cardTapCount: function () { return { sheets: cardTapTally.sheets, taps: cardTapTally.taps }; },
     cardSession: function (text, fn, opts) {
       // the page's background work waits while this sheet is up (`cardAfter`): until the card is let go, or the tap settles
       cardSheets += 1;
+      // (Build 32) for the beta reports' `card.pay` and `card.pickup`: every sheet, and every tap in it (`cardTapCount`)
+      cardTapTally.sheets += 1;
       var down = false;
       var sheetDown = function () { if (down) return; down = true; cardSheetDown(); };
       var link = {
@@ -3314,6 +3319,7 @@
       var kept = null;
       var worst = function (e) { return (kept && e && (e.card === 'gone' || e.card === 'cancelled') && e !== kept) ? kept : e; };
       var run = function () {
+        cardTapTally.taps += 1;
         return Promise.resolve().then(function () { return fn(link); }).then(function (r) {
           if (link.released) return r;
           // `link.doneText`: what the sheet ends with, where `fn` has more to say than "done" (the change back on the card)

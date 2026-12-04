@@ -168,7 +168,9 @@
         : unitWalletOn(w, unit).then(function (uw) {
           return withTimeout(askedAgain(uw, 'the mint\u2019s fee quote', quoteFor), 30000, 'the mint\u2019s fee quote');
         });
-      return quoted
+      // (Build 32) the beta reports' `store.write`: this payment's store writes, said once it is paid (`betaStoreOn`)
+      var storeMark = betaStoreMark();
+      return betaStoreOn(storeMark, quoted
         .then(function (won) {
         var quote = won.got;
         w = won.w;
@@ -632,7 +634,7 @@
             }, function () { throw x; });
           });
         });
-      });
+      }));
     },
 
     /* Whether a melt of these inputs can hand back all it may owe in the

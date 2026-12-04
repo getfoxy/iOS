@@ -110,11 +110,14 @@ extension BetaReports {
     static let flushQueue = DispatchQueue(label: "foxy.beta-reports", qos: .utility)
 
     /// One step measured in native code, through the same check as the page's.
-    static func note(_ step: String, ms: Int, outcome: String, code: String? = nil, mint: String? = nil) {
+    static func note(_ step: String, ms: Int, outcome: String, code: String? = nil, mint: String? = nil,
+                     counts: [String: Int]? = nil) {
         var given: [String: Any] = ["step": step, "ms": ms, "outcome": outcome]
         if let code { given["code"] = code }
         if let mint { given["mint"] = mint }
-        shared.record(given)
+        if let counts { given["counts"] = counts }
+        // (Build 32) off the caller's thread: keeping one writes a file, and the caller is a request or Tor's set-up
+        flushQueue.async { shared.record(given) }
     }
 
     /// The page's state for the switch, the notice and the BETA REPORTS screen.

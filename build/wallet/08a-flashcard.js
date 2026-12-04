@@ -3524,6 +3524,8 @@
    * just after Foxy came back took 2 to 4 times as long a command as one made with the phone settled (2026-11-06). The work
    * waiting runs once the last sheet is down, each in a turn of its own. */
   var cardSheets = 0;
+  // (Build 32) every card sheet opened and every tap made in one, since the page began (`cardTapCount`, the beta reports)
+  var cardTapTally = { sheets: 0, taps: 0 };
   var cardAfterQ = [];
   function cardSheetUp() { return cardSheets > 0; }
   function cardAfter(fn) {
@@ -11401,9 +11403,22 @@
         var at = askAgainStops.indexOf(letGo);
         if (at >= 0) askAgainStops.splice(at, 1);
       };
+      /* (Build 32) the beta reports' `mint.race`, where a second asking went out (`betaRace`): which answered first, and what it saved,
+       * once the first has ended too or its wait is over. Nothing waits on it. */
+      var raceAt = { first: /** @type {?number} */ (null), second: /** @type {?number} */ (null) }, raceWon = '', raceTold = false, raceT = /** @type {any} */ (null);
+      var raceTell = function () {
+        if (raceTold || !raceWon || !secondSent) return;
+        raceTold = true;
+        if (raceT) { clearTimeout(raceT); raceT = null; }
+        betaRace(began, mintOf(w), raceWon, Number(raceAt[raceWon === 'first' ? 'first' : 'second']), raceAt.first);
+      };
+      var secondSent = false;
       var won = function (which) {
         return function (r) {
-          if (settled) { console.log('[foxy] card: the ' + which + ' asking of a payment\u2019s swap answered after the other; let go'); return; }
+          raceAt[which === 'second' ? 'second' : 'first'] = Date.now() - began;
+          if (settled) { raceTell(); console.log('[foxy] card: the ' + which + ' asking of a payment\u2019s swap answered after the other; let go'); return; }
+          raceWon = which === 'second' ? 'second' : 'first';
+          if (raceWon === 'first') raceTell(); else raceT = setTimeout(raceTell, BETA_RACE_WAIT_MS);
           stop();
           if (which === 'second') console.log('[foxy] card: a payment\u2019s swap was answered on the second circuit, ' + (Date.now() - began) + ' ms after it was first sent');
           ok(r);
@@ -11418,6 +11433,7 @@
       Promise.resolve().then(function () { return first.completeSwap(pre); }).then(function (r) { shutFirst(); won('first')(r); }, function (e) {
         shutFirst();
         firstOut = false; firstErr = e;
+        if (settled) raceTell();
         if (!settled && secondOut) console.log('[foxy] card: the first asking of a payment\u2019s swap failed (' + String((e && e.message) || e).slice(0, 80) + '); the second\u2019s word is waited for');
         end();
       });
@@ -11443,6 +11459,7 @@
         try { other = onCircuit(w, 'swap-again:' + Date.now()); } catch (e0) { other = null; }
         if (!other || other === w || typeof other.completeSwap !== 'function' || !recordIsOpen(w)) return;
         secondOut = true;
+        secondSent = true;
         console.log('[foxy] card: a payment\u2019s swap has not answered in ' + wait + ' ms' + (held ? ' (the card held for its change)' : '') + '; the same swap is sent again on another circuit');
         try { torSilentAsked(); } catch (e1) {}
         /* (the record of what this swap makes is written already, by the first asking's job, `swapGuard`: the same outputs, so the view

@@ -225,6 +225,10 @@ final class BetaReportsTests: XCTestCase {
             with("counts", ["pieces": -1]), with("counts", "pieces 21"), with("counts", ["pieces": 21, "sats": 5]),
             with("ms", "5635"), with("ms", true), with("ms", -1), with("ms", 1e12), with("ms", Double.nan),
             with("ms", BetaSchema.longestMs + 1),
+            // (Build 32) a race's saved time: a whole number of ms within the hour, nothing else
+            with("saved", "1-499"), with("saved", -1), with("saved", true), with("saved", 1.5e12), with("saved", BetaSchema.longestMs + 1),
+            with("counts", ["writes": "7"]), with("counts", ["relays": -2]), with("card", "3.4"), with("card", "3.x"),
+            with("code", "race.third"), with("step", "store.read"),
         ]
         // a missing required field
         for k in ["step", "ms", "outcome"] { var g = good; g.removeValue(forKey: k); hostile.append(g) }
@@ -481,6 +485,86 @@ final class BetaReportsTests: XCTestCase {
         for step in BetaSchema.steps where step.hasPrefix("mint.") { XCTAssertTrue(BetaSchema.steps.contains(step)) }
         XCTAssertEqual(BetaSchema.phoneField("iPhone17,1"), "iPhone17,1")
         XCTAssertEqual(BetaSchema.phoneField("iPhone of Bob"), "other")
+    }
+
+    // MARK: Build 32
+
+    /// Every new step, code, count and the `saved` field is kept, banded, and goes out as the collector expects.
+    func testBuild32StepsCountsAndSavedAreKeptAndBanded() throws {
+        let r = reports()
+        r.markSeen()
+        let given: [[String: Any]] = [
+            ["step": "pay.tap", "ms": 4210, "outcome": "ok"],
+            ["step": "receive.ln", "ms": 12_345, "outcome": "ok", "counts": ["checks": 5]],
+            ["step": "card.pay", "ms": 6100, "outcome": "cut", "counts": ["sheets": 2, "taps": 3], "card": "3.3"],
+            ["step": "card.pickup", "ms": 9100, "outcome": "ok", "counts": ["sheets": 2, "taps": 2], "card": "3.0"],
+            ["step": "deliver.id", "ms": 3_600_000, "outcome": "ok", "counts": ["relays": 4]],
+            ["step": "deliver.qr", "ms": 61_000, "outcome": "cut", "counts": ["relays": 2]],
+            ["step": "mint.race", "ms": 930, "outcome": "ok", "code": "race.twin", "mint": "forge", "saved": 1234],
+            ["step": "mint.race", "ms": 800, "outcome": "ok", "code": "race.first", "mint": "other", "saved": 0],
+            ["step": "mint.race", "ms": 4400, "outcome": "ok", "code": "race.second", "mint": "minibits", "saved": 30_000],
+            ["step": "store.write", "ms": 41, "outcome": "ok", "counts": ["writes": 8]],
+            ["step": "tor.return", "ms": 7300, "outcome": "ok", "code": "via.direct", "counts": ["nudges": 1]],
+            ["step": "tap.ble.deliver", "ms": 380, "outcome": "failed", "code": "timeout"],
+            ["step": "clock.header", "ms": 2200, "outcome": "ok"],
+            ["step": "price.fetch", "ms": 1500, "outcome": "failed", "code": "timeout"],
+            ["step": "app.page.reload", "ms": 3100, "outcome": "ok"],
+            ["step": "card.read", "ms": 700, "outcome": "ok", "card": "3.1"],
+            ["step": "card.read", "ms": 700, "outcome": "ok", "card": "3.2"],
+        ]
+        for g in given { XCTAssertTrue(r.record(g), "\(g)") }
+        let w = r.waiting
+        XCTAssertEqual(w.count, given.count)
+        XCTAssertEqual(w[1].counts, ["checks": "4-6"])
+        XCTAssertEqual(w[2].counts, ["sheets": "2", "taps": "3"])
+        XCTAssertEqual(w[6].saved, "500-1999")
+        XCTAssertEqual(w[7].saved, "0")
+        XCTAssertEqual(w[8].saved, "5000+")
+        XCTAssertEqual(w[9].counts, ["writes": "7-9"])
+        XCTAssertEqual(w[10].counts, ["nudges": "1"])
+        XCTAssertEqual(w[6].wireText, "{\"code\":\"race.twin\",\"hour\":\"2026-11-14T16:00Z\",\"mint\":\"forge\",\"ms\":930,\"net\":\"wifi\",\"outcome\":\"ok\",\"saved\":\"500-1999\",\"step\":\"mint.race\"}")
+        XCTAssertNil(w[0].saved)
+        XCTAssertFalse(w[0].wireText.contains("saved"), "no saved where none was given")
+        // and the batch carries them
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 1)
+        let top = try XCTUnwrap(JSONSerialization.jsonObject(with: posts[0].1) as? [String: Any])
+        let events = try XCTUnwrap(top["events"] as? [[String: Any]])
+        XCTAssertEqual(events.count, given.count)
+        for e in events {
+            XCTAssertTrue(Set(e.keys).isSubset(of: ["step", "ms", "outcome", "code", "counts", "mint", "card", "saved", "hour", "net"]))
+            if let sv = e["saved"] { XCTAssertTrue(BetaSchema.savedBands.contains(sv as? String ?? "")) }
+            for (_, v) in (e["counts"] as? [String: String]) ?? [:] { XCTAssertTrue(BetaSchema.bands.contains(v)) }
+        }
+    }
+
+    func testBuild32Bands() {
+        XCTAssertEqual(BetaSchema.band("writes", 0), "0")
+        XCTAssertEqual(BetaSchema.band("writes", 3), "3")
+        XCTAssertEqual(BetaSchema.band("writes", 5), "4-6")
+        XCTAssertEqual(BetaSchema.band("writes", 8), "7-9")
+        XCTAssertEqual(BetaSchema.band("writes", 12), "10-14")
+        XCTAssertEqual(BetaSchema.band("writes", 40), "15+")
+        XCTAssertEqual(BetaSchema.band("checks", 40), "7+")
+        XCTAssertEqual(BetaSchema.savedBand(0), "0")
+        XCTAssertEqual(BetaSchema.savedBand(499), "1-499")
+        XCTAssertEqual(BetaSchema.savedBand(500), "500-1999")
+        XCTAssertEqual(BetaSchema.savedBand(4999), "2000-4999")
+        XCTAssertEqual(BetaSchema.savedBand(5000), "5000+")
+        for n in [0, 1, 499, 500, 1999, 2000, 4999, 5000, 3_600_000] { XCTAssertTrue(BetaSchema.savedBands.contains(BetaSchema.savedBand(n))) }
+        for n in 0...40 { XCTAssertTrue(BetaSchema.bands.contains(BetaSchema.band("writes", n))) }
+    }
+
+    /// A queue kept by Build 31 (no `saved` anywhere) is read back whole by Build 32.
+    func testAnEarlierBuildsQueueIsStillRead() throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let old = #"[{"id":"0011223344556677","step":"mint.swap","ms":5600,"outcome":"ok","code":"http.200","mint":"minibits","hour":"2026-11-14T16:00Z","net":"wifi","sendAfter":498520}]"#
+        try Data(old.utf8).write(to: dir.appendingPathComponent("queue.json"))
+        try Data(#"{"off":false,"seen":true}"#.utf8).write(to: dir.appendingPathComponent("state.json"))
+        let r = reports()
+        XCTAssertEqual(r.waiting.count, 1)
+        XCTAssertNil(r.waiting[0].saved)
     }
 
     /// Red team 2026-11-23: switched off while a batch is out, the queue's file is not written again when the collector

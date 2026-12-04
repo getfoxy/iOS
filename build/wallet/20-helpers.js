@@ -2932,6 +2932,8 @@
        * delivering is a fresh onion rendezvous, or the Bluetooth link that is
        * already open when this was a tap. */
       var began = Date.now(), madeAt = 0;
+      // (Build 32) the beta reports' `store.write`: this payment's store writes, said once it is delivered (`betaStoreTell`)
+      var storeMark = betaStoreMark();
       /* Lock it to the receiver where the request asks and this phone can.
        *
        * A lock means a swap at the mint — the proofs have to be made afresh —
@@ -3214,10 +3216,16 @@
         var sent;
         if (req.viaTap && FoxyWallet.tapSend) {
           over = 'bluetooth';
+          // (Build 32) the beta reports' `tap.ble.deliver`: from handing the payment to the link to the receiver's word
+          var bleBegan = Date.now();
           sent = FoxyWallet.tapSend(body).then(function (how) {
             confirmed = how === 'settled';
+            if (confirmed) betaStep('tap.ble.deliver', bleBegan, 'ok');
+            else betaStep('tap.ble.deliver', bleBegan, 'failed', { code: 'timeout' });
             return true;
           }, function (e) {
+            if (e && e.foxyRefused) betaStep('tap.ble.deliver', bleBegan, 'refused');
+            else betaStep('tap.ble.deliver', bleBegan, 'failed', { code: 'ble.lost' });
             /* They heard it and said no. Every refusal the receiver can give is
              * the same refusal over their onion — the request is not open there
              * either, the mint is the same mint — so a fallback would cost
@@ -3233,6 +3241,7 @@
           sent = byOwnTransport();
         }
         return sent.then(function () {
+          betaStoreTell(storeMark);
           /* Whether the pile could make the amount exactly, because that is the
            * difference between asking the mint nothing and handing it a swap to
            * tie a later question to (05-paying-this-mint.js).

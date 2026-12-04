@@ -61,6 +61,14 @@ enum BetaSchema {
         "card.setup", "card.load.write", "card.pay.sign", "card.read",
         // tap to pay over Bluetooth
         "tap.ble.deliver",
+        // (Build 32) whole payments, end to end: a tap payment to PAID, a Lightning receive from its request to the money
+        // in (with the quote checks it took), a card payment and a card pickup from the first tap to done (with the sheets
+        // and taps), and a delivery by Ecash ID or printed code from sent to received (with the relays that answered)
+        "pay.tap", "receive.ln", "card.pay", "card.pickup", "deliver.id", "deliver.qr",
+        // (Build 32) a request raced on two copies: which copy won (`race.*`) and the time racing saved (`saved`)
+        "mint.race",
+        // (Build 32) one payment's writes to the native store: how many (`writes`) and their time in all
+        "store.write",
     ]
 
     /// ok, refused (the other side said no), failed (no answer, or a broken
@@ -78,6 +86,8 @@ enum BetaSchema {
         "tls", "bad_answer", "too_large", "no_route", "put_away",
         "nfc.session_ended", "nfc.lost", "nfc.refused", "ble.none", "ble.lost",
         "via.direct", "via.bridge", "via.orbot",
+        // (Build 32) which copy of a raced request won: the first, the twin beside it, or the second sent after a wait
+        "race.first", "race.twin", "race.second",
         "other",
     ]
 
@@ -91,16 +101,18 @@ enum BetaSchema {
     ]
 
     /// A card's software, by version family only.
-    static let cards: Set<String> = ["2.3", "2.2", "2.1", "2.0", "1.x", "other"]
+    static let cards: Set<String> = ["3.3", "3.2", "3.1", "3.0", "2.3", "2.2", "2.1", "2.0", "1.x", "other"]
 
     /// The kind of network (NetworkKind): no carrier, no network name.
     static let nets: Set<String> = ["wifi", "cellular", "wired", "other", "none", "unknown"]
 
     /// Counts, each kept only as a band (`band`).
-    static let countNames: Set<String> = ["pieces", "outputs", "inputs", "retries", "tries", "taps"]
+    static let countNames: Set<String> = ["pieces", "outputs", "inputs", "retries", "tries", "taps",
+                                          // (Build 32)
+                                          "checks", "sheets", "relays", "writes", "nudges"]
 
     /// The fields an event may be given. Nothing else.
-    static let eventFields: Set<String> = ["step", "ms", "outcome", "code", "counts", "mint", "card"]
+    static let eventFields: Set<String> = ["step", "ms", "outcome", "code", "counts", "mint", "card", "saved"]
 
     /// The bridge's own fields on a page's message, which are not the event's.
     static let carrierFields: Set<String> = ["action", "id", "w", "wg", "dl"]
@@ -119,6 +131,17 @@ enum BetaSchema {
             default: return "25+"
             }
         }
+        // a payment's store writes run to a dozen (backlog 576): bands that tell 5 from 8
+        if name == "writes" {
+            switch n {
+            case ..<1: return "0"
+            case 1, 2, 3: return String(n)
+            case 4...6: return "4-6"
+            case 7...9: return "7-9"
+            case 10...14: return "10-14"
+            default: return "15+"
+            }
+        }
         switch n {
         case ..<1: return "0"
         case 1, 2, 3: return String(n)
@@ -126,7 +149,20 @@ enum BetaSchema {
         default: return "7+"
         }
     }
-    static let bands: Set<String> = ["0", "1", "2", "3", "4-6", "7+", "1-4", "5-12", "13-24", "25+"]
+    static let bands: Set<String> = ["0", "1", "2", "3", "4-6", "7+", "1-4", "5-12", "13-24", "25+", "7-9", "10-14", "15+"]
+
+    /// (Build 32) The time a race saved, in ms, as a band: what the winner's copy beat the first copy's answer by
+    /// (the first copy's own time where it won, or never answered within the page's wait).
+    static func savedBand(_ ms: Int) -> String {
+        switch ms {
+        case ..<1: return "0"
+        case 1..<500: return "1-499"
+        case 500..<2000: return "500-1999"
+        case 2000..<5000: return "2000-4999"
+        default: return "5000+"
+        }
+    }
+    static let savedBands: Set<String> = ["0", "1-499", "500-1999", "2000-4999", "5000+"]
 
     /// A duration to two significant figures (5,635 ms is 5,600): enough for a
     /// median, too coarse to match against a mint's own record of one request.
@@ -235,6 +271,8 @@ struct BetaEvent: Codable, Equatable {
     let counts: [String: String]?
     let mint: String?
     let card: String?
+    /// (Build 32) A race's saved time, as a band (`savedBand`).
+    var saved: String? = nil
     let hour: String
     let net: String
     /// The hour (since 1970) from which it may be sent.
@@ -264,6 +302,11 @@ struct BetaEvent: Codable, Equatable {
             guard let c = raw as? String, BetaSchema.cards.contains(c) else { return nil }
             card = c
         } else { card = nil }
+        let saved: String?
+        if let raw = fields["saved"] {
+            guard let n = whole(raw), n >= 0, n <= BetaSchema.longestMs else { return nil }
+            saved = BetaSchema.savedBand(n)
+        } else { saved = nil }
         var counts: [String: String]?
         if let raw = fields["counts"] {
             guard let dict = raw as? [String: Any], dict.count <= BetaSchema.countNames.count else { return nil }
@@ -278,7 +321,7 @@ struct BetaEvent: Codable, Equatable {
         let hourNow = Int(floor(now.timeIntervalSince1970 / 3600))
         let delay = min(max(delayHours, 1), 6)
         return BetaEvent(id: id, step: step, ms: BetaSchema.roundMs(ms), outcome: outcome, code: code,
-                         counts: counts, mint: mint, card: card, hour: BetaSchema.hourText(hourNow), net: net,
+                         counts: counts, mint: mint, card: card, saved: saved, hour: BetaSchema.hourText(hourNow), net: net,
                          sendAfter: hourNow + delay)
     }
 
@@ -303,6 +346,7 @@ struct BetaEvent: Codable, Equatable {
         if let counts { o["counts"] = counts }
         if let mint { o["mint"] = mint }
         if let card { o["card"] = card }
+        if let saved { o["saved"] = saved }
         return o
     }
 

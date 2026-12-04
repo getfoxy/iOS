@@ -6,3 +6,5 @@
     betaStep: function (step, began, outcome, more) { betaStep(step, began, outcome, more); },
     betaReports: function (op) { return betaReports(op); },
     betaMintName: function (url) { return betaMintName(url); },
+    // (Build 32) how a card's flow ended, from its error (`betaCardOutcome`): for the app's `card.pay` and `card.pickup`
+    betaCardOutcome: function (e) { return betaCardOutcome(e); },

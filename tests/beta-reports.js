@@ -84,6 +84,19 @@ const SHIPPED = (() => {
     ok(['2100', 'cashuB', 'lnbc', 'Bob', '203.0.113', 'mint.minibits.cash', 'twenty'].every((s) => text.indexOf(s) < 0),
       'nothing private rides along', text);
 
+    // (Build 32) a race's saved time goes as whole ms, for the phone to band; anything else is left behind
+    sent.length = 0;
+    W.betaStep('mint.race', began, 'ok', { code: 'race.twin', mint: 'https://forge.flashapp.me', saved: 1234.6 });
+    W.betaStep('mint.race', began, 'ok', { code: 'race.first', saved: 'a lot' });
+    W.betaStep('mint.race', began, 'ok', { code: 'race.first', saved: -5 });
+    await wait(30);
+    ok(sent.length === 3 && sent[0].saved === 1235 && !('saved' in sent[1]) && !('saved' in sent[2]) && sent[0].mint === 'forge',
+      'saved goes only as a whole number of ms', JSON.stringify(sent));
+    ok(typeof W.cardTapCount === 'function' && JSON.stringify(Object.keys(W.cardTapCount()).sort()) === '["sheets","taps"]',
+      'the wallet counts card sheets and taps, and only counts');
+    ok(W.betaCardOutcome({ card: 'gone' }) === 'cut' && W.betaCardOutcome({ card: 'refused' }) === 'refused' && W.betaCardOutcome(new Error('x')) === 'failed',
+      'a card flow\'s outcome from its error');
+
     sent.length = 0;
     W.betaStep('mint.info', began, 'ok', { mint: 'https://my-own-mint.example/' });
     W.betaStep('mint.info', 'not a time', 'ok');
@@ -123,7 +136,7 @@ const SHIPPED = (() => {
 
   // ---- 2: every call in the sources, against the phone's lists ----
   {
-    ok(STEPS.size > 10 && CODES.size > 30 && OUTCOMES.size === 4 && FIELDS.size === 7, 'the phone\'s lists were read',
+    ok(STEPS.size > 10 && CODES.size > 30 && OUTCOMES.size === 4 && FIELDS.size === 8, 'the phone\'s lists were read',
       [STEPS.size, CODES.size, OUTCOMES.size, FIELDS.size].join(' '));
     const files = ['build/app', 'build/wallet'].flatMap((d) => fs.readdirSync(path.join(ROOT, d))
       .filter((f) => f.endsWith('.js')).map((f) => path.join(d, f)));
@@ -140,12 +153,13 @@ const SHIPPED = (() => {
       const where = c.file + ' ' + c.step;
       ok(STEPS.has(c.step), where + ': the step is on the phone\'s list');
       const outs = [...c.outcome.matchAll(/'([^']*)'/g)].map((x) => x[1]);
-      ok(outs.every((o) => OUTCOMES.has(o)) && (outs.length > 0 || /^betaCardOutcome\(/.test(c.outcome)),
+      ok(outs.every((o) => OUTCOMES.has(o)) && (outs.length > 0 || /^(W\.)?betaCardOutcome\(/.test(c.outcome)),
         where + ': its outcome is ' + (outs.join('/') || c.outcome));
-      ok(/^(began|loadBegan|performance\.timeOrigin)$/.test(c.began), where + ': timed from when it began (' + c.began + ')');
+      // (Build 32: a step's own start may be named for it, `bleBegan`, `lnBegan`)
+      ok(/^(began|[a-z][a-zA-Z]*Began|performance\.timeOrigin)$/.test(c.began), where + ': timed from when it began (' + c.began + ')');
       const given = [...c.more.matchAll(/(?:^\{|,)\s*([a-zA-Z]+):/g)].map((x) => x[1]);
-      ok(given.every((k) => ['code', 'counts', 'mint', 'card'].indexOf(k) >= 0 || COUNTS.has(k)),
-        where + ': gives only code, counts, mint and card', given.join(' '));
+      ok(given.every((k) => ['code', 'counts', 'mint', 'card', 'saved'].indexOf(k) >= 0 || COUNTS.has(k)),
+        where + ': gives only code, counts, mint, card and saved', given.join(' '));
       for (const lit of [...c.more.matchAll(/code:\s*'([^']*)'/g)].map((x) => x[1])) ok(CODES.has(lit), where + ': code ' + lit);
       for (const k of [...c.more.matchAll(/counts:\s*\{([^}]*)\}/g)].flatMap((x) => [...x[1].matchAll(/([a-zA-Z]+):/g)].map((y) => y[1]))) {
         ok(COUNTS.has(k), where + ': count ' + k);
@@ -158,6 +172,24 @@ const SHIPPED = (() => {
       ok(lits.every((s) => STEPS.has(s)) && (lits.length > 0 || /BetaSchema\.mintStep\(/.test(c[1])),
         'native step ' + c[1].trim() + ' is on the list');
     }
+    // (Build 32) every step on the phone's list is measured somewhere: none listed and never said (the four that never reported)
+    const said = new Set(calls.map((c) => c.step));
+    for (const c of native.matchAll(/"((?:tor|app|mint|clock|price|card|tap|pay|receive|deliver|store)\.[a-z.]+)"/g)) said.add(c[1]);
+    const unsaid = [...STEPS].filter((st) => !said.has(st) && !/^mint\./.test(st));
+    ok(unsaid.length === 0, 'every listed step is measured somewhere (the mint.* steps by the phone, from the request\'s path)', unsaid.join(' '));
+    for (const st of ['pay.tap', 'receive.ln', 'card.pay', 'card.pickup', 'deliver.id', 'deliver.qr', 'mint.race', 'store.write', 'tap.ble.deliver',
+      'clock.header', 'price.fetch', 'app.page.reload']) ok(said.has(st), 'Build 32: ' + st + ' is measured');
+    ok(['race.first', 'race.twin', 'race.second'].every((c) => CODES.has(c)), 'the race\'s winners are codes');
+    ok(['3.0', '3.1', '3.2', '3.3'].every((c) => CARDS.has(c)), 'cards 3.0 to 3.3 are named');
+    ok(['checks', 'sheets', 'relays', 'writes', 'nudges'].every((c) => COUNTS.has(c)) && FIELDS.has('saved'), 'the new counts and `saved`');
+    // a mint's request that is no mint's question is said so, and the phone leaves it out of mint.*
+    const lock = read('build/wallet/22-screen-lock.js');
+    ok(/if \(o\.foxyText \|\| o\.foxyNoPace\) msg\.notMint = true;/.test(lock) && /if !warm, !notMint \{/.test(read('Foxy/Bridge/FoxyBridge.swift')),
+      'a request to a block explorer, an address\'s server or the chat is not counted as mint.other');
+    // the phone keeps a step off the main thread, and answers at once
+    ok(/resolve\(id: id, text: "queued", error: nil\)\s*\n\s*BetaReports\.flushQueue\.async \{ BetaReports\.shared\.record\(body\) \}/.test(read('Foxy/Bridge/FoxyBridge.swift'))
+      && /flushQueue\.async \{ shared\.record\(given\) \}/.test(read('Foxy/Debug/BetaReportsApp.swift')),
+      'a step is answered at once and kept on the reports\' own queue, never on the measured step\'s thread');
     ok(SWIFT.indexOf('static let destination = "http://x27dyh5ij5keg2vyp4nom7e3k4rxn62ne7tscxvw2qbsb7rikxbcjiid.onion/r"\n') >= 0,
       'the address beta reports go to is the collector\u2019s onion, set once the keeper said yes (FoxyBeta RUNBOOK.md)');
     ok(/static let capacity = 500\n/.test(SWIFT), 'the queue holds at most 500 steps');

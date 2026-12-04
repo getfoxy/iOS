@@ -1140,8 +1140,38 @@
    * whether "nothing was taken" is a true thing to add (it is for a payment
    * and a withdrawal, and means nothing for a read).
    */
+  /* ---- (Build 32) the beta reports' `card.pay` and `card.pickup`: from the first tap to done, with the sheets and taps between
+   * (`cardTapCount`). Begun as the flow begins (a payment's first tap, `fcPayStart`; a pickup's read, `fcPickupOffer`); said once, as it
+   * ends: done, or failed (`fcFailed`, the card's error read by `betaCardOutcome`). A new one of the same kind replaces one never ended.
+   * Never waits on anything. */
+  fcBetaBegin(kind, began, at) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !W.betaStep || !W.cardTapCount) return;
+    this._fcBeta = this._fcBeta || {};
+    this._fcBeta[kind] = { began: Number(began) || Date.now(), at: at || W.cardTapCount() };
+  }
+  fcBetaEnd(kind, e) {
+    const W = this.fcW ? this.fcW() : null;
+    const b = this._fcBeta && this._fcBeta[kind];
+    if (!b || !W || !W.betaStep || !W.cardTapCount) return;
+    this._fcBeta[kind] = null;
+    // (a flow begun and left, ADD LATER say, is not ended by a failure an hour on)
+    if (e && Date.now() - b.began > 600000) return;
+    const now = W.cardTapCount();
+    const sheets = Math.max(0, now.sheets - b.at.sheets), taps = Math.max(0, now.taps - b.at.taps);
+    const began = b.began;
+    if (kind === 'pay') {
+      if (!e) W.betaStep('card.pay', began, 'ok', { counts: { sheets: sheets, taps: taps } });
+      else W.betaStep('card.pay', began, W.betaCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
+    } else if (!e) W.betaStep('card.pickup', began, 'ok', { counts: { sheets: sheets, taps: taps } });
+    else W.betaStep('card.pickup', began, W.betaCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
+  }
+
   fcFailed(e, o) {
     const opt = o || {};
+    // (Build 32) a card flow the beta reports were timing ends here, as it failed: whichever was going
+    this.fcBetaEnd('pay', e || {});
+    this.fcBetaEnd('pickup', e || {});
     // the receive's invoice, held while the card paid (`fcHoldInvoice`), is asked again: the card's payment did not land
     if (this._fcHeldWatch) this.fcLetInvoice();
     const kind = String((e && e.card) || '');
@@ -2151,6 +2181,8 @@
   fcPayStart(sats, offline, share, send, usd, terms) {
     // a new payment: no card yet that a PIN would be for (`_fcPinCard`, set by the card's answer)
     this._fcPinCard = null;
+    // (Build 32) the beta reports' `card.pay`, from this first tap (`fcBetaBegin`)
+    this.fcBetaBegin('pay');
     this.fcPayRun(sats, '', offline, false, share, send, usd, terms);
   }
 
@@ -2374,7 +2406,7 @@
           this.fcAnimHook('fcAnimPaid', !!(chA && !chA.written && !chA.unmade && owedA > 0) || backA > 0, !!(chA && chA.unmade && owedA > 0));
         }
         // paying out of this phone: the card has paid this phone, and the payment it is for is made now
-        if (send) { this.fcOutPay(r, send, sats); return; }
+        if (send) { this.fcBetaEnd('pay'); this.fcOutPay(r, send, sats); return; }
         this.haptic && this.haptic('success');
         // the unit the card paid in, and what it paid in it: a dollar card's cents, a bitcoin card's sats
         const unit = this.fcUnitOf(r);
@@ -2423,6 +2455,7 @@
          * the history pass says PAYMENT RECEIVED, as for any payment. A share of a bill has the entry noted on its row,
          * and is ticked from it, since the entry is settled. */
         if (r && r.kept) {
+          this.fcBetaEnd('pay');
           if (opt.share) this.fcShareNote(opt.share, r.hash);
           if (r.hash) opt.entry = r.hash;
           this.fcMoved(opt);
@@ -2445,6 +2478,8 @@
         const tailLater = !!(ch && !ch.written && !ch.unmade && owe > 0 && ch.card
           && ((ch.held && ch.tailLater) || (!pin && !send && this.fcTailOnly(r && r.hash, ch.card))));
         const receiving = !!(ch && !ch.written && !ch.unmade && owe > 0) && !tailLater;
+        // (Build 32) the beta reports' `card.pay`: done here, unless a change tap is still to come (`fcWriteRunNow` ends it then)
+        if (!receiving) this.fcBetaEnd('pay');
         // the change went back in the same sheet: the payment is whole, and its PAYMENT RECEIVED goes up now
         if (ch && ch.written && owe > 0) this.fcReleaseConfirm('the change is back on the card');
         // no change to take after all (too small, or not made): the confirmation is not held for it
@@ -3948,7 +3983,8 @@
                  // (money made for one card between its taps, `fcNotYet`: the write held to that card, any other refused before anything is written)
                  return W.cardWrite(link, Object.assign({ progress }, how, opt.only ? { only: opt.only } : {}));
                })
-      .then((r) => this.fcWrote(r, opt),
+      // (Build 32) a payment's change tap ends its `card.pay` (`fcBetaEnd`; nothing where no payment is being timed)
+      .then((r) => { if (changeTap) this.fcBetaEnd('pay'); return this.fcWrote(r, opt); },
             /* Not the owner after all (another card was tapped), or not the tap
              * after a payment after all: the PIN is what writes then. */
             /* And a card that wants its PIN where none was given (a card of 1.21 and on wants it for every load, its owner's too): the
