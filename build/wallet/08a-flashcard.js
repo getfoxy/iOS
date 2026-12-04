@@ -3445,6 +3445,8 @@
       /* The card's software, and its design where the read has it, close the line: so a log can say which card was read. */
       // (3.3: the printed code's keys, kept with the card's row for its mailbox, 08n-qr-taps.js)
       try { if (c && c.qrKeys && c.key) qrKeysNote(c.key, c.qrKeys, (c.record && c.record.mint) || ''); } catch (eQr) {}
+      // (a brand-new card's keys, read with no PIN: its mailbox looked in once it is let go, while its PIN is typed, `qrEarlyLook`)
+      try { if (c && c.earlyKeys && c.qrKeys && c.key) qrEarlyLook(c.key, (c.record && c.record.mint) || mintUrl || ''); } catch (eQe) {}
       var kind = (c && c.info && c.info.version ? ', software ' + c.info.version : '') + (c && c.design ? ', design ' + c.design : '');
       try { console.log('[foxy] card: read in ' + (Date.now() - began) + ' ms (' + took.join(', ') + kind + ')'); } catch (e) {}
       betaStep('card.read', began, 'ok', { card: betaCardSoftware(c && c.info && c.info.version) });
@@ -3512,7 +3514,15 @@
       return cardClock(t, card, one, o);
     }).then(function (clock) {
       if (clock) mark('clock');
-      // (3.3: the printed code's keys are read only with the PIN given in a tap, never here: 08n-qr-taps.js `qrReadKeys`)
+      /* (3.3: the printed code's keys are read only with the PIN given in a tap (08n-qr-taps.js `qrReadKeys`), but for a brand-new card,
+       * one that has no PIN yet: its first set-up tap reads V with nothing given (QR_KEYS P1 = 0, the factory's print, a way the card
+       * closes for good once a PIN is set), and its mailbox is looked in while the holder types the PIN (`qrEarlyLook`, from `said`):
+       * MONEY FOUND at once when the set-up ends (the keeper, 2026-12-03). Never asked of a card whose PIN is set) */
+      /* (not in the set-up's own tap, `o.setUpTap`: the PIN is typed by then, and the set-up reads the keys under it, `qrSetUpKeys`) */
+      if (!o.setUpTap && card.info && !card.info.pinSet && qrCardHas(card.info)) {
+        card.earlyKeys = true;
+        return qrReadKeys(t, card).then(function () { mark('printed keys'); return clock; });
+      }
       return clock;
     }).then(function () {
       if (one && one.key) return one.key;

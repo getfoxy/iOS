@@ -19151,6 +19151,8 @@
       /* The card's software, and its design where the read has it, close the line: so a log can say which card was read. */
       // (3.3: the printed code's keys, kept with the card's row for its mailbox, 08n-qr-taps.js)
       try { if (c && c.qrKeys && c.key) qrKeysNote(c.key, c.qrKeys, (c.record && c.record.mint) || ''); } catch (eQr) {}
+      // (a brand-new card's keys, read with no PIN: its mailbox looked in once it is let go, while its PIN is typed, `qrEarlyLook`)
+      try { if (c && c.earlyKeys && c.qrKeys && c.key) qrEarlyLook(c.key, (c.record && c.record.mint) || mintUrl || ''); } catch (eQe) {}
       var kind = (c && c.info && c.info.version ? ', software ' + c.info.version : '') + (c && c.design ? ', design ' + c.design : '');
       try { console.log('[foxy] card: read in ' + (Date.now() - began) + ' ms (' + took.join(', ') + kind + ')'); } catch (e) {}
       betaStep('card.read', began, 'ok', { card: betaCardSoftware(c && c.info && c.info.version) });
@@ -19218,7 +19220,15 @@
       return cardClock(t, card, one, o);
     }).then(function (clock) {
       if (clock) mark('clock');
-      // (3.3: the printed code's keys are read only with the PIN given in a tap, never here: 08n-qr-taps.js `qrReadKeys`)
+      /* (3.3: the printed code's keys are read only with the PIN given in a tap (08n-qr-taps.js `qrReadKeys`), but for a brand-new card,
+       * one that has no PIN yet: its first set-up tap reads V with nothing given (QR_KEYS P1 = 0, the factory's print, a way the card
+       * closes for good once a PIN is set), and its mailbox is looked in while the holder types the PIN (`qrEarlyLook`, from `said`):
+       * MONEY FOUND at once when the set-up ends (the keeper, 2026-12-03). Never asked of a card whose PIN is set) */
+      /* (not in the set-up's own tap, `o.setUpTap`: the PIN is typed by then, and the set-up reads the keys under it, `qrSetUpKeys`) */
+      if (!o.setUpTap && card.info && !card.info.pinSet && qrCardHas(card.info)) {
+        card.earlyKeys = true;
+        return qrReadKeys(t, card).then(function () { mark('printed keys'); return clock; });
+      }
       return clock;
     }).then(function () {
       if (one && one.key) return one.key;
@@ -49274,12 +49284,27 @@
   /* Right after SET_CARD succeeds on a card of 3.3: its mailbox looked in at once (this phone's first look of it), and the app told what
    * waits (`_onCardQrWaiting`, `setUp: true`) so MONEY FOUND comes up: ADD NOW is one held tap with the new PIN, which also gives the
    * holder's yes to a currency the card has never held. Resolves what waits. */
+  /* A brand-new card's first set-up tap read its printed keys with no PIN (`cardLook`): its mailbox is looked in now, once the card is let
+   * go, while the holder types the PIN, and kept for `qrAfterSetUp`, which then has MONEY FOUND at once (the keeper, 2026-12-03). Started
+   * once a card; a set-up given up leaves it to be dropped at the next. */
+  var qrEarly = /** @type {Object<string, Promise<any>|undefined>} */ ({});
+  function qrEarlyLook(key, mint) {
+    var row = qrRow(key);
+    if (!row.V || qrEarly[key]) return;
+    if (mint && !row.mint) qrEdit(key, function (r) { r.mint = mint; });
+    var p = cardWhenFree(function () { return qrLook(key, row.firstDone ? 'routine' : 'first', { tap: true }); }).then(null, function () { return null; });
+    qrEarly[key] = p;
+    qrWork(p);
+  }
   function qrAfterSetUp(key, mint) {
     var row = qrRow(key);
     if (!row.V) return Promise.resolve(qrWaiting(key));
     if (mint) qrEdit(key, function (r) { r.mint = mint; });
     delete qrTold[key];
-    return qrLook(key, row.firstDone ? 'routine' : 'first', { tap: true }).then(function (w) {
+    var early = qrEarly[key];
+    delete qrEarly[key];
+    var look = early ? early.then(function (w) { return w || qrWaiting(key); }) : qrLook(key, row.firstDone ? 'routine' : 'first', { tap: true });
+    return look.then(function (w) {
       if (w.any && typeof FoxyWallet._onCardQrWaiting === 'function') {
         try { FoxyWallet._onCardQrWaiting(Object.assign({ card: key, setUp: true }, w)); } catch (e) {}
       }
@@ -66219,7 +66244,7 @@
       var finishing = false;
       // what the set-up writes, for the read after it (`cardSetUpAfter`)
       var out = {};
-      return cardLook(link, { short: true }).then(function (c) {
+      return cardLook(link, { short: true, setUpTap: true }).then(function (c) {
         card = c;
         /* `o.only`: the key of the card the set-up began on (its entries kept after NO CONNECTION, 26j-card-wheel.js `fcSetUpSteps`).
          * Any other card held up is refused before anything is written to it. */
@@ -66329,7 +66354,7 @@
        * The card proves its key in this tap too (AUTH, a fresh nonce): its PIN key's signature covers no nonce, and a card replaying another
        * card's key and that signature would otherwise be set up and then written to as that card (review M1). */
       var out = {};
-      return cardLook(link, { short: true }).then(function (c) {
+      return cardLook(link, { short: true, setUpTap: true }).then(function (c) {
         card = c;
         if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is another card. Hold up the card you began setting up, or go back and start again.');
         if (card.info.locked) throw cardRefused('6986');
@@ -72179,4 +72204,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd718b69cc68eba1940018672f0413d23df511ee51ff2398975e48e7de66b9689';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'cc92b99cb2b725d1c8f882a0f49300da5d6d3ac4c50a1074230e69ee405ad3ae';

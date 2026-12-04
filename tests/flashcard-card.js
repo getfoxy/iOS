@@ -988,7 +988,9 @@ function makeCard(opts) {
     switch (ins) {
       case 0x1f: {
         // (the printed code's keys to the PIN given in this tap alone: the keeper, 2026-12-03)
-        if (p1 === 0) { if (s.pinState === 0) return '6a97'; if (!pinGiven()) return '6982'; return '33' + QR_Wx + QR_Vx + '9000'; }
+        /* (P1 = 0 with nothing given on a card that has never had a PIN: the factory's print, closed for good once a PIN is set (APDU.md
+         * QR_KEYS); a brand-new card's first set-up tap reads V so) */
+        if (p1 === 0) { if (s.pinState === 0) return s.hadPin ? '6a97' : '33' + QR_Wx + QR_Vx + '9000'; if (!pinGiven()) return '6982'; return '33' + QR_Wx + QR_Vx + '9000'; }
         if (p1 === 1) {
           // v sealed exactly as c is (GET_CARD P1 = 3), under the label CashuCard/qr-seal and this command's own byte
           const toRefund = !isZeroHex(s.record.refund);

@@ -386,6 +386,32 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     ok(w2.verified.sat === 64, 'H5  then the amount is proved', JSON.stringify(w2));
   }
 
+  /* ---- H6-H9: a brand-new card's first tap reads V with no PIN, and its mailbox is looked in while the PIN is typed (the keeper,
+   * 2026-12-03): MONEY FOUND at once when the set-up ends; V never asked without the PIN once one is set ---- */
+  {
+    const H = await phoneWithCard();
+    const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' });
+    const K = kit(H.window);
+    const dep = await K.deposit(H, card.qrKeys(), [32]);
+    H.phone.qrRelays.events.push(...dep.events);
+    card.tap(); card.sent.length = 0;
+    await H.W.cardLook(card);
+    const first = card.sent.filter((a) => a.slice(0, 4) === 'b01f');
+    ok(first.length === 1 && first[0].slice(4, 6) === '00' && !card.sent.some((a) => a.slice(0, 4) === 'b040'),
+      'H6  a brand-new card’s first tap: QR_KEYS P1 = 0 with no PIN (none set yet), and nothing else asked for it', JSON.stringify(first));
+    await settle(H);
+    const before = H.W.cardQrWaiting(card.key);
+    ok(before.any, 'H7  its mailbox looked in once the card is let go, before the set-up (while the PIN is typed)', JSON.stringify(before));
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    H.told.length = 0;
+    const t0 = Date.now();
+    const w = await H.W.cardQrAfterSetUp(card.key, MINT);
+    ok(w.any && H.told.some((t) => t.card === card.key && t.setUp) && Date.now() - t0 < 1000, 'H8  set-up ends: MONEY FOUND at once, from the look already made', JSON.stringify({ any: w.any, ms: Date.now() - t0 }));
+    card.tap(); card.sent.length = 0;
+    await H.W.cardLook(card);
+    ok(!card.sent.some((a) => a.slice(0, 4) === 'b01f'), 'H9  once its PIN is set, a read with no PIN never asks for V');
+  }
+
   /* ---- I: units ---------------------------------------------------------------------------------------------------------------- */
   {
     const H = await phoneWithCard({ units: ['sat', 'usd'] });

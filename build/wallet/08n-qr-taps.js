@@ -1751,12 +1751,27 @@
   /* Right after SET_CARD succeeds on a card of 3.3: its mailbox looked in at once (this phone's first look of it), and the app told what
    * waits (`_onCardQrWaiting`, `setUp: true`) so MONEY FOUND comes up: ADD NOW is one held tap with the new PIN, which also gives the
    * holder's yes to a currency the card has never held. Resolves what waits. */
+  /* A brand-new card's first set-up tap read its printed keys with no PIN (`cardLook`): its mailbox is looked in now, once the card is let
+   * go, while the holder types the PIN, and kept for `qrAfterSetUp`, which then has MONEY FOUND at once (the keeper, 2026-12-03). Started
+   * once a card; a set-up given up leaves it to be dropped at the next. */
+  var qrEarly = /** @type {Object<string, Promise<any>|undefined>} */ ({});
+  function qrEarlyLook(key, mint) {
+    var row = qrRow(key);
+    if (!row.V || qrEarly[key]) return;
+    if (mint && !row.mint) qrEdit(key, function (r) { r.mint = mint; });
+    var p = cardWhenFree(function () { return qrLook(key, row.firstDone ? 'routine' : 'first', { tap: true }); }).then(null, function () { return null; });
+    qrEarly[key] = p;
+    qrWork(p);
+  }
   function qrAfterSetUp(key, mint) {
     var row = qrRow(key);
     if (!row.V) return Promise.resolve(qrWaiting(key));
     if (mint) qrEdit(key, function (r) { r.mint = mint; });
     delete qrTold[key];
-    return qrLook(key, row.firstDone ? 'routine' : 'first', { tap: true }).then(function (w) {
+    var early = qrEarly[key];
+    delete qrEarly[key];
+    var look = early ? early.then(function (w) { return w || qrWaiting(key); }) : qrLook(key, row.firstDone ? 'routine' : 'first', { tap: true });
+    return look.then(function (w) {
       if (w.any && typeof FoxyWallet._onCardQrWaiting === 'function') {
         try { FoxyWallet._onCardQrWaiting(Object.assign({ card: key, setUp: true }, w)); } catch (e) {}
       }
