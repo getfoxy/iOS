@@ -27,6 +27,14 @@
  *      circuit's delay alone: the stand-in's own signing is not network)
  * Each with the books off by 0.
  */
+/* (every case's pages stay in this one process to the end, where the kit checks that no page asked its mint while a card was held, and
+ * T alone makes 240: at the mint-race tip node's default 4 GB heap held 4,220 MB at the last check, and the merged Build 31, a little
+ * more per page, ran out in T. The same in both trees, the kit's pages and not one page growing: as tests/store-prefix.js does, it runs
+ * again in a child given more.) */
+if (require('v8').getHeapStatistics().heap_size_limit < 6000 * 1024 * 1024) {
+  const r = require('child_process').spawnSync(process.execPath, ['--max-old-space-size=8192', __filename, ...process.argv.slice(2)], { stdio: 'inherit', env: process.env });
+  process.exit(r.status === null ? 1 : r.status);
+}
 const { funded, newCard, binaryLoad, settle, OTHER_WORDS, MINT } = require('./flashcard-kit');
 const { booksWrong } = require('./harness');
 
