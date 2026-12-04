@@ -658,9 +658,20 @@ final class NostrInbox {
         NostrEvent.hex((try? NostrCrypto.newKey())?.prefix(8).map { $0 } ?? (0..<8).map { _ in UInt8.random(in: 0...255) })
     }
 
-    /// What the payment request names: this inbox's key and its relays.
+    /// The one relay a request names (Build 30, to make its code short enough for one still QR): the first of this inbox's
+    /// relays that `RelayHealth` does not skip, else the first. The inbox itself still listens on all of `relays`, so a payer
+    /// holding an older request that names three still reaches it.
+    var hintRelay: String {
+        let urls = Self.relays.prefix(Self.mostRelays).compactMap { URL(string: $0) }
+        let listening = Set(live.compactMap { relayURLs[$0]?.absoluteString })
+        let pick = urls.first { listening.contains($0.absoluteString) } ?? health.usable(Array(urls)).first
+        return pick?.absoluteString ?? Self.relays.first ?? ""
+    }
+
+    /// What the payment request names: this inbox's key and one relay (`hintRelay`).
     var nprofile: String? {
-        closed ? nil : Bech32.nprofile(pubkey: pubkey, relays: Array(Self.relays.prefix(Self.mostRelays)))
+        guard !closed else { return nil }
+        return Bech32.nprofile(pubkey: pubkey, relays: hintRelay.isEmpty ? [] : [hintRelay])
     }
 
     /// Whether a relay is listening: one whose first REQ went (`live`). A socket still in its circuit and handshake is not: an

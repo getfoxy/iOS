@@ -2820,7 +2820,7 @@ else:
 # OnionInbox is the only thing in Foxy that listens. Tor forwards the onion's
 # port 80 to it, so it binds to 127.0.0.1 and nothing off the phone can reach
 # it directly; every other app on the phone can reach a loopback port, though,
-# which is why the path carries 128 random bits and anything else is answered
+# which is why the path carries 64 random bits and anything else is answered
 # 404 before a byte of body is read. The caps keep a payer from spending this
 # phone's memory, and close() must take the address down with the listener, or
 # an address for a request that is gone stays published.
@@ -2847,8 +2847,11 @@ else:
          'the inbox no longer binds to 127.0.0.1 with params.requiredLocalEndpoint: it would listen on the network'),
         (listeners and all('params' in args for args in listeners),
          'the inbox listener is made without those parameters: ' + '; '.join(listeners)[:120]),
-        (re.search(r'path\s*=\s*"/"\s*\+\s*MintCircuit\.label\(', inbox_code),
-         'the inbox path is no longer MintCircuit.label: any app on the phone could reach it by port alone'),
+        # Build 30 (keeper's 2026-12-02 decision, item 524(a)): the path is 64 random bits (16 hex), `OnionInbox.newPath`, not
+        # MintCircuit.label's 128, so the request's code is short enough for one still QR
+        (re.search(r'path\s*=\s*"/"\s*\+\s*Self\.newPath\(\)', inbox_code)
+         and re.search(r'static func newPath\(\)[^}]*?\[UInt8\]\(repeating: 0, count: 8\)[^}]*?SecRandomCopyBytes', inbox_code, re.S),
+         'the inbox path is no longer drawn from 8 random bytes (OnionInbox.newPath): any app on the phone could reach it by port alone'),
         (re.search(r'SecRandomCopyBytes', route_src) and re.search(r'static func label\(', route_src),
          'MintCircuit.label no longer draws random bytes, so the inbox path could be guessed'),
         (re.search(r'==\s*path\s*else\s*\{\s*return \.refuse\(404\)', parse_body),

@@ -490,8 +490,8 @@
     /* Too dense as creqA, and one still code as creqB (S3, `reqStill`): that code, with a smaller TAP disc over it. */
     const still = (creq && this.qrDense(creq)) ? this.reqStill(creq) : null;
     const dense = !!(creq && this.qrDense(creq)) && !still;
-    v.tapDiscW = (still ? this.REQ_STILL_DISC - 8 : 58) + 'px';
-    v.tapDiscBoxW = (still ? this.REQ_STILL_DISC : 66) + 'px';
+    v.tapDiscW = (this.REQ_TAP_DISC - 8) + 'px';
+    v.tapDiscBoxW = this.REQ_TAP_DISC + 'px';
     /* THIS request's frame, not whichever one the animator happens to hold.
      *
      * The token screen has always checked that (`_tokQr.token === tk`). This

@@ -3772,9 +3772,15 @@ class Component extends DCLogic {
    * And are smaller. A fragment of 200 made a frame of 97 modules, which is
    * 2.3 points each in the 240-point box this screen has on the smallest
    * phone, under the 3 a camera wants; the test meant to hold that line
-   * measured a frame less than half as long as a real one. At 150, in the
-   * compact mode, a frame is 69 modules and 3.1 points. */
-  REQ_QR = { fragment: 150, everyMs: 200, ecc: 'Q' };
+   * measured a frame less than half as long as a real one. At 150 a frame at
+   * 'Q' is 69 modules, which is 2.79 points each in the 215 points the code
+   * fills in the box of the smallest phone (a 667-point screen: the box is
+   * 34vh, 227, less 6 of padding each side; the iPhone SE 2nd and 3rd
+   * generation), under the 3 a camera wants. The keeper's decision 7
+   * (2026-12-03, option A): bigger modules, more frames. At 100 a frame is
+   * 61 modules (3.12 points in 215, 3.30 in 228) and a request is 39 frames
+   * where it was 26. A fragment of 120 (33 frames) is 65 modules, 2.95. */
+  REQ_QR = { fragment: 100, everyMs: 200, ecc: 'Q' };
 
   /* S3 (the keeper's 2026-11-26): a request too dense for one code as creqA is shown as one still code where its creqB
    * form at level M fits in 80 modules (`reqStillCode`, 20-helpers.js), and animated as before where it does not. False
@@ -3783,9 +3789,11 @@ class Component extends DCLogic {
    * creqB, as creqB1 and CREQB1, from any wallet. */
   REQ_QR_STILL = false;
 
-  /* The TAP disc over that still code, in points across, its 4-point ring included (58 + 8 over every other code). At
-   * level M a disc of 66 over the 228 points the code is drawn in hides about 8% of its modules, over half the 15% M
-   * repairs; one of 54 hides about 5.5%, under half (tests/qr-readable.js does the sum for the real code). */
+  /* The TAP disc over every request code (still or animated), in points across, its 4-point ring included. It was 66 (58 + 8)
+   * over the 228 points a code fills in the 240-point box, which hides about 8.2% of the modules of a short creqA at level M,
+   * over half the 15% M repairs; 54 hides about 5.7%, under half. Found in Build 30 (BACKLOG item 524(c)): tests/qr-readable.js
+   * had modelled the badge as 50 over 240, which hides 4.3% and hid the difference; it now does the sum for the disc as drawn. */
+  REQ_TAP_DISC = 54;
   REQ_STILL_DISC = 54;
 
   /* The still code for a request, asked once per request as `qrDense` is (null: none, or switched off). */
@@ -18765,8 +18773,8 @@ class Component extends DCLogic {
     /* Too dense as creqA, and one still code as creqB (S3, `reqStill`): that code, with a smaller TAP disc over it. */
     const still = (creq && this.qrDense(creq)) ? this.reqStill(creq) : null;
     const dense = !!(creq && this.qrDense(creq)) && !still;
-    v.tapDiscW = (still ? this.REQ_STILL_DISC - 8 : 58) + 'px';
-    v.tapDiscBoxW = (still ? this.REQ_STILL_DISC : 66) + 'px';
+    v.tapDiscW = (this.REQ_TAP_DISC - 8) + 'px';
+    v.tapDiscBoxW = this.REQ_TAP_DISC + 'px';
     /* THIS request's frame, not whichever one the animator happens to hold.
      *
      * The token screen has always checked that (`_tokQr.token === tk`). This
