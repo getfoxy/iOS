@@ -1,7 +1,7 @@
 'use strict';
 /* qr-claim-attacks.js — the red team of qr/phone (b30/REVIEW-qr-phone.md), its attacks ported as checks, and the fixes' own.
  *
- *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|stamp|relayid|crowd|opencost|drops|fee|till|limit|mint|quotes2|all]
+ *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|stamp|relayid|crowd|opencost|drops|fee|till|limit|mint|quotes2|tidy|all]
  *
  *   race   H1: a swap whose answer comes after its claim was dropped: no restore while the swap is in flight, the claim not dropped, and
  *               an answer after a drop taken as a signed restore: reopened, and the money on the card, nothing left dropped;
@@ -28,7 +28,9 @@
  *   mint   outside review of Build 31, H8: a look reads with the card's mint's keysets, not the connected wallet's; where none are to be
  *          had, nothing is marked seen and a later look finds the money;
  *   quotes2 outside review of Build 31, H2 and L2: 32 unpaid quotes never push out a paid one that comes after; quotes the mint has said
- *          nothing of are never let go (the new note waits, unseen); ISSUED and EXPIRED quotes let go; a convert's junk kept by hash. */
+ *          nothing of are never let go (the new note waits, unseen); ISSUED and EXPIRED quotes let go; a convert's junk kept by hash;
+ *   tidy   outside review of Build 31, H10: spent deposits let go, the rest bounded (a new one waits, unseen); a give-away lets the last
+ *          holder's L notes go and keeps a signed convert; bodies let go from memory leave its count. */
 const crypto = require('crypto');
 const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS } = require('./flashcard-kit');
 const { kit, qrPhone, relays, DAY } = require('./qr-kit');
@@ -902,6 +904,58 @@ function swiftRelays(count, o) {
     ok(row5.junk.indexOf(Q.seenHash('unpaid05')) >= 0 && row5.junk.indexOf('unpaid05') < 0,
       'Q5  (L2) a paid quote that is not the card’s is junk under its hash, not its raw id', JSON.stringify({ hashed: row5.junk.indexOf(Q.seenHash('unpaid05')) >= 0, raw: row5.junk.indexOf('unpaid05') >= 0 }));
     H.mint.handle = origHandle;
+  }
+
+  /* ---- tidy (outside review of Build 31, H10): spent deposits let go and the rest bounded; a give-away lets the last holder's L notes go
+   * and keeps a signed convert; bodies let go from memory are let go from its count ---- */
+  if (only === 'all' || only === 'tidy') {
+    const rel = relays(2);
+    const H = await phoneWithCard({ relays: rel });
+    const card = await ownedCard(H);
+    const K = kit(H.window);
+    const Q = H.W._qr();
+    await tap(H, card);
+    const dep = await K.deposit(H, card.qrKeys(), [64, 8]);
+    rel.events.push(...dep.events);
+    await H.W.cardQrLook(card.key, { mint: MINT });
+    const E = Object.keys(Q.row(card.key).deposits)[0];
+    ok(!!E, 'T0  a deposit filed');
+    Q.edit(card.key, (r) => { r.deposits[E].pieces.forEach((p, i) => { p.state = i ? 'UNSPENT' : 'SPENT'; }); });
+    ok(!!Q.row(card.key).deposits[E], 'T1  a deposit with a piece not spent is kept');
+    Q.edit(card.key, (r) => { r.deposits[E].pieces.forEach((p) => { p.state = 'SPENT'; }); });
+    ok(!Q.row(card.key).deposits[E], 'T2  a deposit whose every piece is spent, named by no claim, is let go');
+    // at the most deposits kept: a new one waits, not marked seen
+    Q.edit(card.key, (r) => { for (let i = 0; i < 256; i++) r.deposits['x' + i] = { E: 'x' + i, L: 1, unit: 'sat', pieces: [{ Y: 'y' + i, a: 1, state: 'UNSPENT' }] }; });
+    const dep2 = await K.deposit(H, card.qrKeys(), [16]);
+    rel.events.push(...dep2.events);
+    const seen0 = Q.row(card.key).seen.length;
+    await H.W.cardQrLook(card.key, { mint: MINT });
+    const row3 = Q.row(card.key);
+    ok(Object.keys(row3.deposits).length === 256 && !row3.deposits[dep2.E] && row3.seen.length === seen0,
+      'T3  at 256 deposits a new one waits for a later look, not marked seen, none let go for it', JSON.stringify({ n: Object.keys(row3.deposits).length, seenAdded: row3.seen.length - seen0 }));
+    Q.edit(card.key, (r) => { for (let i = 0; i < 256; i++) delete r.deposits['x' + i]; });
+    const w4 = await H.W.cardQrLook(card.key, { mint: MINT });
+    ok(!!Q.row(card.key).deposits[dep2.E] && w4.verified.sat === 16, 'T4  and the next look, with room, files it: 16', JSON.stringify(w4.verified));
+    // a give-away: the L notes' entries, hashes and mailbox ids go; a signed convert stays
+    Q.edit(card.key, (r) => { r.loads = { L1: { E: 'L1', unit: 'sat', pieces: [], filed: true } }; r.ly = ['abcd']; r.mbJunk = ['mbx']; r.converts = [{ quote: 'q1', E: 'e1', state: 'signed', outs: [] }]; });
+    await H.W.cardQrGivenAway(card.key);
+    const row5 = Q.row(card.key);
+    ok(!Object.keys(row5.loads).length && !row5.ly.length && !(row5.mbJunk || []).length && row5.converts.length === 1 && row5.converts[0].state === 'signed',
+      'T5  a give-away lets the last holder’s L notes, their hashes and mailbox ids go, and keeps a convert the card signed', JSON.stringify({ loads: Object.keys(row5.loads).length, ly: row5.ly.length, mbJunk: (row5.mbJunk || []).length, converts: row5.converts.length }));
+    // a till's bodies in memory: those the queue's bound lets go are let go, and a give-away gives their bytes back
+    const T = await phoneWithCard({ relays: rel, words: OTHER_WORDS });
+    T.W._qrPowBits = 0; T.W._qrQueueMost = 2;
+    const card2 = await ownedCard(H);
+    const QT = T.W._qr();
+    await tap(T, card2);
+    for (let i = 0; i < 10; i++) rel.events.push(K.junk(card2.qrKeys().V, today(), { bits: 0 }));
+    await T.W.cardQrLook(card2.key, { mint: MINT, kind: 'till' });
+    const per = 200 + 54;
+    const held = QT.memHeld ? QT.memHeld() : -1, counted = QT.memBytes ? QT.memBytes() : -1;
+    ok(held > 0 && held <= 2 * per + 64 && counted === held, 'T6  a till holds the bodies of the E’s its queue keeps alone (2 of 10), counted as held', JSON.stringify({ held, counted, queue: QT.row(card2.key).queue.length }));
+    await T.W.cardQrGivenAway(card2.key);
+    const after = QT.memBytes ? QT.memBytes() : -1;
+    ok(after === 0, 'T7  a give-away lets them go, and the count with them', String(after));
   }
 
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
