@@ -125,4 +125,49 @@ final class TorObserverOrderTests: XCTestCase {
         wait(for: [all], timeout: 20)
         ctrl.disconnect()
     }
+    // MARK: Outside review of Build 31, M4: a control link let go is freed with its socket
+
+    private func openFds() -> Int { (0..<4096).reduce(0) { $0 + (fcntl(Int32($1), F_GETFD) != -1 ? 1 : 0) } }
+
+    /// The channel's cleanup closed `self->sock`, so it held the controller, which holds the channel: a controller let go
+    /// (TorService.closeLink: QUIT, then dropped) was never freed, nor its socket. Now the cleanup closes the fd by value.
+    func testAControllerLetGoIsFreedWithItsSocket() throws {
+        let server = try FakeControlPort()
+        defer { server.close() }
+        weak var gone: TorController?
+        autoreleasepool {
+            let ctrl = TorController(socketHost: "127.0.0.1", port: server.port)
+            XCTAssertTrue(ctrl.isConnected, "the stand-in control port took no connection")
+            let answered = expectation(description: "GETINFO answered")
+            ctrl.getInfoForKeys(["version"]) { _ in answered.fulfill() }
+            wait(for: [answered], timeout: 5)
+            gone = ctrl
+        }
+        let end = Date().addingTimeInterval(3)
+        while gone != nil && Date() < end { Thread.sleep(forTimeInterval: 0.05) }
+        XCTAssertNil(gone, "a controller let go is still alive: its channel's cleanup holds it")
+    }
+
+    /// A refused connect left its socket open (and Foxy's `connect()` after a failed init made two).
+    func testARefusedLinkLeavesNoSocketOpen() throws {
+        // a port nobody listens on: bound, read and closed
+        let fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) } }
+        Darwin.close(fd)
+        let port = in_port_t(bigEndian: addr.sin_port)
+        let before = openFds()
+        for _ in 0..<10 {
+            autoreleasepool {
+                let ctrl = TorController(socketHost: "127.0.0.1", port: port)
+                if !ctrl.isConnected { try? ctrl.connect() }
+            }
+        }
+        XCTAssertLessThan(openFds() - before, 5, "refused control links left their sockets open")
+    }
 }

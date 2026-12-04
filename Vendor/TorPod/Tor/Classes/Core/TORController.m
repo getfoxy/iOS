@@ -139,6 +139,10 @@ static NSString * const TORControllerEndReplyLineSeparator = @" ";
                 *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil];
             }
 
+            // Foxy: a refused connect closes its socket (foxy-observer-race.patch)
+            if (self->sock >= 0) close(self->sock);
+            self->sock = -1;
+
             return NO;
         }
     }
@@ -170,6 +174,10 @@ static NSString * const TORControllerEndReplyLineSeparator = @" ";
                 *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil];
             }
 
+            // Foxy: a refused connect closes its socket (foxy-observer-race.patch)
+            if (self->sock >= 0) close(self->sock);
+            self->sock = -1;
+
             return NO;
         }
     }
@@ -179,8 +187,11 @@ static NSString * const TORControllerEndReplyLineSeparator = @" ";
     
     __weak TORController *weakSelf = self;
 
-    _channel = dispatch_io_create(DISPATCH_IO_STREAM, self->sock, [self.class controlQueue], ^(int __unused error) {
-        close(self->sock);
+    // Foxy: the cleanup closes the fd by value. Capturing self there made a cycle (self holds _channel, the channel
+    // its cleanup block), so neither a dropped controller nor its socket was ever let go. (foxy-observer-race.patch)
+    int fd = self->sock;
+    _channel = dispatch_io_create(DISPATCH_IO_STREAM, fd, [self.class controlQueue], ^(int __unused error) {
+        close(fd);
         
         TORController *strongSelf = weakSelf;
         if (strongSelf)
@@ -684,9 +695,13 @@ static NSString * const TORControllerEndReplyLineSeparator = @" ";
     // _blocks changes only on the control queue. Inserting it in the write's done
     // block let a fast reply reach the read handler first, where no observer took
     // it, and the caller waited for an answer that had already come and gone.
-    // A write that fails takes its observer out again. (foxy-observer-race.patch)
-    dispatch_io_t channel = _channel;
+    // A write that fails takes its observer out again. _channel is read on the control
+    // queue, where it is let go, and a channel gone meanwhile writes nothing. (foxy-observer-race.patch)
     dispatch_async([self.class controlQueue], ^{
+        dispatch_io_t channel = self->_channel;
+        if (!channel) {
+            return;
+        }
         if (observer) {
             [self->_blocks insertObject:observer atIndex:0];
         }
