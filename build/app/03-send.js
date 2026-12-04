@@ -570,6 +570,8 @@
     /* Twice: at 30 s for a payment that settles quickly, and at 150 s, past the
      * two minutes before the sweep gives back a hold that reads UNPAID or
      * PENDING with its ecash untouched. */
+    /* And at once when the mint's socket for the held melt (build 30, `_meltPushWatch`) started a sweep that settled it. */
+    if (W && W.onMeltsSettled) W.onMeltsSettled(() => { this.refreshBalance(); this.loadHistory(); });
     if (W && W.sweepMelts) {
       [30000, 150000].forEach(ms => setTimeout(() => {
         W.sweepMelts().then(() => this.refreshBalance()).catch(() => {});

@@ -597,7 +597,8 @@
          * before it returns, and `pay` reads this mark as it is called, as the late claim's own claim does. */
         var was = walkCalling;
         walkCalling = true;
-        try { return FoxyWallet.moveRun(pl, onStage, { visit: true }); }
+        // (the far mint made ready while the melt runs, `warm`, as every crossing a person waits on: the XS log's unwarmed crossings took 13 to 19 s)
+        try { return FoxyWallet.moveRun(pl, onStage, { visit: true, warm: true }); }
         finally { walkCalling = was; }
       }).then(function (done) {
         dropCarryJob(id);

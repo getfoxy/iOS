@@ -808,7 +808,7 @@ else:
     # build-tor.sh uses, and the keys the sources must be signed with. Every file
     # in Vendor/TorPod outside Tor/ and the built tor.xcframework is listed.
     podrest = {k: v for k, v in want18.items() if not k.startswith(('Tor/', 'tor.xcframework'))}
-    for need in ('Tor.podspec', 'LICENSE', 'mmap-cache.patch', 'fix_includes.pl'):
+    for need in ('Tor.podspec', 'LICENSE', 'mmap-cache.patch', 'fix_includes.pl', 'foxy-observer-race.patch'):
         if need not in podrest:
             problems18.append('Vendor/Tor.sha256 does not list Vendor/TorPod/' + need)
     for rel, digest in sorted(podrest.items()):

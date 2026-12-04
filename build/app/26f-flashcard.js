@@ -1140,6 +1140,8 @@
    */
   fcFailed(e, o) {
     const opt = o || {};
+    // the receive's invoice, held while the card paid (`fcHoldInvoice`), is asked again: the card's payment did not land
+    if (this._fcHeldWatch) this.fcLetInvoice();
     const kind = String((e && e.card) || '');
     const said = String((e && e.message) || 'That did not work.');
     // whatever is said next is said on its own: the screen of a tap that ended asking for the PIN, and no pad followed, goes
@@ -1573,8 +1575,34 @@
   /* Money has moved by a card and the screens catch up. A payment is
    * announced by the history pass like any other; a holder's own move is said
    * by the flow that made it (16-history-lists.js keeps the pass quiet). */
+  /* The receive screen's invoice watch held while a card that has signed pays the screen directly (`fcPayRun`'s `onPay`), for at most
+   * a minute; let go when that payment fails (`fcFailed`), and stopped with the receive when it lands (`fcMoved`, `closeReceive`). */
+  fcHoldInvoice() {
+    const W = this.fcW();
+    const hash = String((this.state && this.state.invoiceHash) || '');
+    if (!W || !W.watchHold || !hash || !this._watching || this.state.screen !== 'confirm') return;
+    if (W.watchHold(hash, 60000)) {
+      this._fcHeldWatch = hash;
+      console.log('[foxy] card: signed for this receive; its invoice is asked nothing while the mint answers the card');
+    }
+  }
+
+  fcLetInvoice() {
+    const hash = this._fcHeldWatch;
+    this._fcHeldWatch = '';
+    const W = this.fcW();
+    if (hash && W && W.watchHold) W.watchHold(hash, 0);
+  }
+
   fcMoved(o) {
     const opt = o || {};
+    /* A card paid this screen directly: its invoice is marked so (`quoteByCard`), kept, and asked once a launch until it expires, not on
+     * every return to Foxy (the XS log, 2026-11-29) */
+    if (this._fcHeldWatch && opt.paying && !opt.usd && !opt.btc && !opt.xm) {
+      const W = this.fcW();
+      try { if (W && W.quoteByCard) W.quoteByCard(this._fcHeldWatch); } catch (e) {}
+    }
+    this._fcHeldWatch = '';
     /* A dollar receive paid by a bitcoin card is not over when the card has paid: the receive screen stays, watching its
      * invoice, and the sats pay that invoice (`fcUsdPay`). A dollar card paid it in cents, and there is no invoice in it
      * (`fcPayRun` puts `usd` down for that). */
@@ -2267,6 +2295,11 @@
                    /* The payment's entry has a name from here, before the mint is asked: a share of a bill has it noted on its
                     * row, so that the share is ticked whenever the payment lands, however late (`fcShareNote`). */
                    if (share && info && info.hash && (step === 'checking' || step === 'mint')) this.fcShareNote(share, info.hash);
+                   /* The card has signed to pay this screen directly (its own pieces, swapped at this phone's mint): the receive's invoice
+                    * beside it is not what is being paid, and is asked nothing while the card's swap is with the mint (`watchHold`; the XS
+                    * log, 2026-11-29). Its record stays, and a socket's PAID still asks. A payment into the invoice itself (a dollar code
+                    * paid by sats, a bitcoin code by cents, a card at another mint) keeps its watch as it was. */
+                   if ((step === 'checking' || step === 'mint') && !send && !share && !opt.usd && !opt.btc && !opt.xm && !offline) this.fcHoldInvoice();
                    on(step, info);
                    /* (the card let go with a tail planned and no PIN: no PIN is asked for change pieces, the keeper 2026-11-27; the card's own change
                     * goes on with no PIN and the tail is dropped off for its next tap with the PIN, `fcChangeTail`. `fcTailPinStart` is no longer
@@ -4782,7 +4815,9 @@
     // (`rate`: the rate its owner just said yes to, `fcRateAsk`, written at this read)
     // the mint asked now about change an earlier read saw, so that the tap has the answer in hand and is not held for it
     if (W.cardChangeAhead) W.cardChangeAhead();
-    this.fcTap({ flow: 'read' }, (link, on, progress) => W.cardLook(link, Object.assign({ mine: true, price, change: true, real: true, on, progress }, rate > 0 ? { rate } : {}))
+    /* (`proveLater`: a card whose key was proved while the app has been up is not asked to prove it again first; it proves it before
+     * anything more than a look, 08a-flashcard.js `cardLater`, backlog 501) */
+    this.fcTap({ flow: 'read' }, (link, on, progress) => W.cardLook(link, Object.assign({ mine: true, price, change: true, real: true, on, progress, proveLater: true }, rate > 0 ? { rate } : {}))
       .then((card) => {
         if (card && card.owes && card.owes.wrote > 0) link.doneText = 'Done. See the screen.';
         return card;

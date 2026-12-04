@@ -121,7 +121,7 @@ final class TapRadioTests: XCTestCase {
         XCTAssertTrue(finish.contains("sendTimer?.invalidate()"))
         let asking = try part(payer, from: "waitingOnPerson = true", to: "onStage(.asking)")
         XCTAssertTrue(asking.contains("sendTimer?.invalidate()"))
-        let pump = try part(payer, from: "private func pumpWrites(to p: CBPeripheral) {", to: "guard let piece")
+        let pump = try part(payer, from: "private func pumpWrites(to p: CBPeripheral, wake: TapWritePump.Wake = .go) {", to: "let step = pump.pump(")
         XCTAssertTrue(pump.contains("finishSend(.lost("), "a payment with no door to write to waits for ever")
     }
 

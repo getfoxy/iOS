@@ -326,6 +326,8 @@
     },
 
     tagsFor: function (hash) { return load('foxy.txmeta', {})[hash] || {}; },
+    /* Every entry's tags at once, by hash: one read of the store for a list of entries (SPD-09). */
+    allTags: function () { var all = load('foxy.txmeta', {}); return all && typeof all === 'object' ? all : {}; },
 
     book: function () { return load('foxy.contacts', []); },
 

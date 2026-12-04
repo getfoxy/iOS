@@ -50,4 +50,28 @@ final class MintPushTests: XCTestCase {
         let big = note("s1", "q1", "PAID").replacingOccurrences(of: "\"state\"", with: "\"pad\":\"" + String(repeating: "x", count: 17_000) + "\",\"state\"")
         XCTAssertNil(MintPush.state(in: big, subId: "s1", quote: "q1"), "a frame over 16 KB")
     }
+
+    /// Build 30, melt push: a melt quote's subscribe names NUT-17's `bolt11_melt_quote`, and reads NUT-05's states
+    /// (UNPAID, PENDING, PAID), not a mint quote's ISSUED; a mint quote's reading is as before (no PENDING).
+    func testAMeltQuotesSubscribeAndStates() throws {
+        let text = try XCTUnwrap(MintPush.subscribe(quote: "m-1", subId: "s1", kind: .melt))
+        let o = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        let params = try XCTUnwrap(o["params"] as? [String: Any])
+        XCTAssertEqual(params["kind"] as? String, "bolt11_melt_quote")
+        XCTAssertEqual(params["filters"] as? [String], ["m-1"])
+        XCTAssertNil(MintPush.subscribe(quote: "m\"1", subId: "s1", kind: .melt))
+        func note(_ state: String) -> String {
+            "{\"jsonrpc\":\"2.0\",\"method\":\"subscribe\",\"params\":{\"subId\":\"s1\",\"payload\":{\"quote\":\"m1\",\"state\":\"\(state)\"}}}"
+        }
+        for state in ["UNPAID", "PENDING", "PAID"] {
+            XCTAssertEqual(MintPush.state(in: note(state), subId: "s1", quote: "m1", kind: .melt), state)
+        }
+        XCTAssertNil(MintPush.state(in: note("ISSUED"), subId: "s1", quote: "m1", kind: .melt), "not a melt quote's state")
+        XCTAssertNil(MintPush.state(in: note("FAILED"), subId: "s1", quote: "m1", kind: .melt))
+        XCTAssertNil(MintPush.state(in: note("PENDING"), subId: "s1", quote: "m1"), "a mint quote has no PENDING")
+        XCTAssertEqual(MintPush.Kind.melt.waiting, "PENDING")
+        XCTAssertEqual(MintPush.Kind.mint.waiting, "UNPAID")
+        XCTAssertEqual(MintPush.mostMeltOpen, 1)
+        XCTAssertLessThanOrEqual(MintPush.longestMelt, 5 * 60)
+    }
 }

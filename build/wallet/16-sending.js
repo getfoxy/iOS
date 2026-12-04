@@ -516,7 +516,8 @@
             }
 
             if (state === 'PENDING') {
-              // already held, from before the request went out
+              // already held, from before the request went out; followed by the mint's socket where it pushes (a nudge)
+              FoxyWallet._meltPushWatch(quote.quote, at, unit);
               return { hash: quote.quote, unit: unit, amount: satsOf(quote.amount), fee: 0, feeSats: 0, pending: true };
             }
 
@@ -602,6 +603,8 @@
                  * them. A payment that is really routing has its inputs PENDING at
                  * the mint, so all UNSPENT after an answer means it did not take them.
                  * A melt that never answered is left held: it may not have arrived. */
+                // still routing: followed by the mint's socket where it pushes (a nudge; the sweep's GET decides)
+                if (r.state === 'PENDING') FoxyWallet._meltPushWatch(quote.quote, at, unit);
                 if (r.state !== 'PENDING' || !answered) throw stillHeld();
                 return statesOf(after, split.send || []).then(function (states) {
                   if (allUnspent(states)) {

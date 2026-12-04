@@ -212,7 +212,7 @@
      * run from the destination it found nothing to spend (seen in the
      * simulator). */
     // a visit too: what is left at the mint it leaves is not a choice of it; `moveRun` saves the phone where it lands
-    W.connect(this.state.trFrom, null, null, { remember: false }).then(() => W.moveRun(plan, fox ? this.foxHears('trMove') : () => {})).then(done => {
+    W.connect(this.state.trFrom, null, null, { remember: false }).then(() => W.moveRun(plan, fox ? this.foxHears('trMove') : () => {}, { warm: true })).then(done => {
       if (fox) this.foxEnd('trMove', true); else this.hideMelt();
       this.setState({ trBusy: false, trPlan: null, trStep: '', trErr: '' });
       this.refreshBalance();

@@ -807,4 +807,182 @@ final class TapOutboxTests: XCTestCase {
         XCTAssertEqual(back, frame)
         XCTAssertNil(out.take())
     }
+
+    // MARK: build 30, SPD-15: writes without response, all but each message's last piece
+
+    /// A receiver that offers writes without response: a payment of many pieces goes all but its last that way, at the
+    /// smaller of the two sizes, and the last piece of every message still goes with a response (the acknowledged write
+    /// a refusal or a dropped link fails on). The pieces still make the same message at the far end.
+    func testAPaymentGoesQuickButItsLastPieceIsAcknowledged() {
+        let body = Data((0..<4096).map { UInt8($0 & 0xff) })
+        let frame = Data([UInt8(body.count >> 8), UInt8(body.count & 0xff)]) + body
+        let plan = TapOutbox.plan(frameBytes: frame.count, question: false, offersQuick: true, withResponse: 512, withoutResponse: 182)
+        XCTAssertTrue(plan.quick)
+        XCTAssertEqual(plan.size, 182, "no piece larger than a write without response takes")
+        var out = TapOutbox()
+        out.add(frame, size: plan.size, quick: plan.quick)
+        out.add(Data([0, 1, 7]), size: plan.size, quick: true)      // a one-piece word behind it
+        var kinds: [Bool] = []
+        var bytes = TapProtocol.Bytes()
+        bytes.limit = TapProtocol.maxPayment
+        var done: [Data] = []
+        while !out.isEmpty {
+            kinds.append(out.nextIsQuick)
+            let piece = out.take()!
+            out.written()
+            if case .done(let m) = bytes.add(piece) { done.append(m); bytes = TapProtocol.Bytes(); bytes.limit = TapProtocol.maxPayment }
+        }
+        let pieces = (frame.count + 181) / 182
+        XCTAssertEqual(kinds.count, pieces + 1)
+        XCTAssertEqual(Array(kinds.prefix(pieces - 1)), Array(repeating: true, count: pieces - 1), "every piece but the last quick")
+        XCTAssertEqual(kinds[pieces - 1], false, "the payment's last piece goes with a response")
+        XCTAssertEqual(kinds[pieces], false, "a one-piece word goes with a response")
+        XCTAssertEqual(done, [body, Data([7])], "the far end reads the same messages")
+    }
+
+    /// The fallback: a receiver whose characteristic does not offer writes without response (a Foxy from before build 30,
+    /// Android) gets every piece with a response, at the size used before.
+    func testAReceiverThatDoesNotOfferItGetsEveryPieceWithAResponse() {
+        let plan = TapOutbox.plan(frameBytes: 4098, question: false, offersQuick: false, withResponse: 512, withoutResponse: 182)
+        XCTAssertFalse(plan.quick)
+        XCTAssertEqual(plan.size, 512, "the size used before build 30")
+        var out = TapOutbox()
+        out.add(Data(repeating: 1, count: 4098), size: plan.size, quick: plan.quick)
+        while !out.isEmpty {
+            XCTAssertFalse(out.nextIsQuick)
+            _ = out.take(); out.written()
+        }
+        // and an older receiver's small size floor is kept
+        XCTAssertEqual(TapOutbox.plan(frameBytes: 100, question: false, offersQuick: false, withResponse: 0, withoutResponse: 0).size, 20)
+    }
+
+    /// The question "what became of it" is never quick (its failure is judged apart, `TapWriteFailure`), nor is a message
+    /// of one piece, nor `add` without `quick`.
+    func testTheQuestionAndOnePieceWordsAreNeverQuick() {
+        XCTAssertFalse(TapOutbox.plan(frameBytes: 4098, question: true, offersQuick: true, withResponse: 512, withoutResponse: 182).quick)
+        XCTAssertEqual(TapOutbox.plan(frameBytes: 4098, question: true, offersQuick: true, withResponse: 512, withoutResponse: 182).size, 512)
+        XCTAssertFalse(TapOutbox.plan(frameBytes: 150, question: false, offersQuick: true, withResponse: 512, withoutResponse: 182).quick)
+        var out = TapOutbox()
+        out.add(Data(repeating: 2, count: 500), size: 100, question: true, quick: true)
+        out.add(Data(repeating: 3, count: 500), size: 100)
+        while !out.isEmpty {
+            XCTAssertFalse(out.nextIsQuick)
+            _ = out.take(); out.written()
+        }
+    }
+
+    /// The radio side, read from TapLink.swift (the simulator has no Bluetooth): the receiving characteristic offers
+    /// writes without response; a quick piece is written only while `canSendWriteWithoutResponse` says CoreBluetooth will
+    /// keep it, and the pump resumes on `peripheralIsReady(toSendWriteWithoutResponse:)`; every other write is with a
+    /// response; and a payment is still done only on the receiver's sealed answer.
+    func testTheRadioPacesQuickWritesAndKeepsTheAcknowledgedOnes() throws {
+        let text = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bluetooth/TapLink.swift"), encoding: .utf8)
+        XCTAssertTrue(text.contains("CBMutableCharacteristic(type: inId, properties: [.write, .writeWithoutResponse]"))
+        let quickWrites = text.components(separatedBy: "type: .withoutResponse)").count - 1
+        XCTAssertEqual(quickWrites, 1, "one place writes without response")
+        // the pacing is `TapWritePump`'s (pinned by the pump tests below); the sink asks CoreBluetooth, and the one quick write is its
+        XCTAssertTrue(text.contains("var canSendQuick: Bool { p.canSendWriteWithoutResponse }"), "a quick write not paced by CoreBluetooth")
+        XCTAssertTrue(text.contains("func writeQuick(_ piece: Data) { p.writeValue(piece, for: ch, type: .withoutResponse) }"))
+        XCTAssertTrue(text.contains("let step = pump.pump(&outgoing, into: Sink(p, ch), wake: wake)"))
+        XCTAssertTrue(text.contains("func peripheralIsReady(toSendWriteWithoutResponse p: CBPeripheral)"))
+        XCTAssertTrue(text.contains("pumpWrites(to: p, wake: .ready)"))
+        // a stall is looked at again on a clock, not only on a ready that may never come (review M1)
+        let stalled = try XCTUnwrap(text.range(of: "case .stalled:"))
+        let arm = String(text[stalled.upperBound...].prefix(500))
+        XCTAssertTrue(arm.contains("Timer.scheduledTimer(withTimeInterval: TapWritePump.retryAfter, repeats: false)"))
+        XCTAssertTrue(arm.contains("guard p === self.target else { return }"))
+        XCTAssertTrue(arm.contains("self.pumpWrites(to: p, wake: .retry)"))
+        XCTAssertTrue(text.contains("offersQuick: inCharacteristic(of: p)?.properties.contains(.writeWithoutResponse) == true"),
+                      "quick only where the receiver's characteristic offers it")
+        XCTAssertEqual(text.components(separatedBy: "p.writeValue(piece, for: ch, type: .withResponse)").count - 1, 1)
+        XCTAssertTrue(text.contains("finishSend(.answered(what))"), "the payment is done on the receiver's own answer")
+    }
+
+    // MARK: build 30, review M1: a stall that no ready ends
+
+    /// A stand-in for the receiver's characteristic: says whether CoreBluetooth will take a quick write, and keeps what
+    /// was written and how. It never calls ready: the tests decide when the pump runs.
+    private final class FakeLink: TapWriteSink {
+        var canSendQuick: Bool
+        var writes: [(data: Data, quick: Bool)] = []
+        init(canSendQuick: Bool) { self.canSendQuick = canSendQuick }
+        func writeQuick(_ piece: Data) { writes.append((piece, true)) }
+        func writeAcknowledged(_ piece: Data) { writes.append((piece, false)) }
+    }
+
+    /// Runs the pump as `TapPayer` does: every acknowledged write is answered at once, every stall is woken by the retry
+    /// clock (never by a ready), up to `wakes` times. Returns how many retries it took.
+    private func drive(_ out: inout TapOutbox, _ pump: inout TapWritePump, _ link: FakeLink, wakes: Int = 50) -> Int {
+        var retries = 0
+        var wake = TapWritePump.Wake.go
+        while true {
+            switch pump.pump(&out, into: link, wake: wake) {
+            case .idle: return retries
+            case .acknowledged: out.written(); wake = .go
+            case .stalled:
+                if retries == wakes { return retries }
+                retries += 1; wake = .retry
+            }
+        }
+    }
+
+    /// The finding: CoreBluetooth says it cannot take a quick write and the ready never comes. The payment no longer
+    /// waits on SENDING until its clock gives up: after `missesBeforeSlow` retries that still find it unable, the rest of
+    /// that message goes with a response, and the whole message reaches the far end in order.
+    func testAStallWithNoReadyGoesOnWithResponses() {
+        let frame = Data((0..<4098).map { UInt8($0 % 251) })
+        var out = TapOutbox()
+        out.add(frame, size: 182, quick: true)
+        let pieces = out.count
+        var pump = TapWritePump()
+        let link = FakeLink(canSendQuick: false)
+        let retries = drive(&out, &pump, link)
+        XCTAssertTrue(out.isEmpty, "the pieces sat waiting for a ready that never came")
+        XCTAssertEqual(retries, TapWritePump.missesBeforeSlow, "it went on after the misses, no later")
+        XCTAssertEqual(link.writes.count, pieces)
+        XCTAssertFalse(link.writes.contains { $0.quick }, "nothing was handed over quick while CoreBluetooth said no")
+        XCTAssertEqual(link.writes.reduce(Data()) { $0 + $1.data }, frame, "the far end reads the same message")
+        XCTAssertEqual(pump.stalls, 1)
+        XCTAssertFalse(pump.readyCame)
+        XCTAssertEqual(pump.wentSlow, 1)
+        // and the retry clock is short: the whole wait is a fraction of a second, not the 35 s answer clock
+        XCTAssertLessThanOrEqual(TapWritePump.retryAfter * Double(TapWritePump.missesBeforeSlow), 0.3)
+    }
+
+    /// A stall the retry clock finds over goes on quick, and the misses start again from nothing; only the message that
+    /// stalled goes slow, the next one is quick again.
+    func testARetryThatFindsItReadyStaysQuickAndOnlyTheStalledMessageGoesSlow() {
+        var pump = TapWritePump()
+        var out = TapOutbox()
+        out.add(Data(repeating: 1, count: 1000), size: 100, quick: true)     // 10 pieces, 9 quick
+        let link = FakeLink(canSendQuick: false)
+        XCTAssertEqual(pump.pump(&out, into: link, wake: .go), .stalled)
+        XCTAssertEqual(pump.pump(&out, into: link, wake: .retry), .stalled)
+        XCTAssertEqual(pump.pump(&out, into: link, wake: .retry), .stalled)
+        link.canSendQuick = true
+        XCTAssertEqual(pump.pump(&out, into: link, wake: .retry), .acknowledged)
+        XCTAssertEqual(link.writes.map(\.quick), Array(repeating: true, count: 9) + [false])
+        out.written()
+        // two misses then a quick write: the count started again, so three more are needed before slow
+        link.canSendQuick = false
+        out.add(Data(repeating: 2, count: 300), size: 100, quick: true)     // 3 pieces, 2 quick
+        out.add(Data(repeating: 3, count: 300), size: 100, quick: true)
+        link.writes = []
+        XCTAssertEqual(pump.pump(&out, into: link, wake: .go), .stalled)
+        XCTAssertEqual(pump.pump(&out, into: link, wake: .retry), .stalled)
+        XCTAssertEqual(pump.pump(&out, into: link, wake: .retry), .stalled)
+        XCTAssertEqual(pump.pump(&out, into: link, wake: .retry), .acknowledged, "slow after three misses")
+        out.written()
+        XCTAssertEqual(pump.pump(&out, into: link, wake: .go), .acknowledged)
+        out.written()
+        XCTAssertEqual(pump.pump(&out, into: link, wake: .go), .acknowledged)
+        out.written()
+        XCTAssertEqual(link.writes.map(\.quick), [false, false, false], "the stalled message went with responses")
+        XCTAssertTrue(out.nextIsQuick, "the next message is quick again")
+        // a ready that finds it still unable is not a miss
+        XCTAssertEqual(pump.pump(&out, into: link, wake: .ready), .stalled)
+        XCTAssertTrue(pump.readyCame)
+        XCTAssertEqual(pump.stalls, 3)
+        XCTAssertEqual(pump.wentSlow, 1)
+    }
 }

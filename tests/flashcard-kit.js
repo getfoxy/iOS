@@ -97,6 +97,14 @@ function page(o) {
             return null;
           }
         }
+        /* An answer that comes late (`ctx.late(message)`: the milliseconds it takes, or nothing for an answer at once): the mint does
+         * what it is asked when it is asked, and the bridge hears it that long after. */
+        const lateMs = ctx.late ? ctx.late(m) : 0;
+        if (lateMs > 0) {
+          const done = (ctx.fate && ctx.fate(m)) || at.handle(m);
+          setTimeout(() => reply(w, m.id, done), lateMs);
+          return null;
+        }
         return reply(w, m.id, (ctx.fate && ctx.fate(m)) || at.handle(m));
       }
       if (m.action === 'inboxAnswer') return reply(w, m.id, 'ok');

@@ -40,7 +40,10 @@
   var BRING_WHOLE = { 'foxy.cashu.outtoken': 1 };
 
   function bringSkipped(k) {
-    return typeof k !== 'string' || k.indexOf('foxy.') !== 0 || k.indexOf('foxy.store.') === 0 || BRING_SKIP[k] === 1;
+    /* (nor the lists of pieces whose DLEQ was checked, `dleqOkKey`: what this wallet checks it marks itself, and a store brought in
+     * could otherwise mark pieces as checked that never were; review 2 of b30/speed5-fix, F5) */
+    return typeof k !== 'string' || k.indexOf('foxy.') !== 0 || k.indexOf('foxy.store.') === 0 || BRING_SKIP[k] === 1
+      || k === 'foxy.cashu.dleqok' || k.indexOf('foxy.cashu.dleqok.') === 0;
   }
 
   /// The record the launch left in the file, or null. Only while the file is the truth.

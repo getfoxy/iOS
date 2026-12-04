@@ -437,6 +437,9 @@
    * sharing has to happen before the waiting, or there is nothing left to
    * share by the time the second caller is let through. */
   var sweeping = null;
+  /* Held melts the phone's NUT-17 socket was asked to follow (`_meltPushWatch`, build 30): the mint each was asked at, by
+   * quote. Asked once a quote, never again, so a socket that fails or ends cannot loop. */
+  var meltPushAt = {};
 
   /* The quote sweep in flight, if one is: { mint, run }.
    *
@@ -468,6 +471,12 @@
   var QUOTE_QUIET_MS = 60 * 60 * 1000;
   var QUOTE_GONE_MS = 7 * 24 * 3600 * 1000;
   var quoteQuietAsked = /** @type {!Object<string, boolean>} */ ({});
+  /* An invoice a card paid the screen of (`quoteSidelined`): when the sweep last heard it UNPAID, by quote. Asked at the first sweep
+   * after the card paid, and then not again for QUOTE_SIDELINED_AGAIN_MS: someone may still pay the code that was on the screen,
+   * and that payment is claimed in this launch, at the first return sweep after it, not only at the next launch (review of
+   * b30/speed5, L5); and ten such invoices are not asked on every return. */
+  var QUOTE_SIDELINED_AGAIN_MS = 10 * 60 * 1000;
+  var quoteSideAsked = /** @type {!Object<string, number>} */ ({});
   /* An invoice record that is old, has no expiry known, and holds nothing: not paid and not collected, no outputs a claim
    * reserved (it may be ISSUED), not marked paid, no till's outputs, no share of a bill being collected, no swap's leg.
    * A record written with no time (`at`) is as old as any. */
@@ -478,6 +487,18 @@
     if (splitHoldsQuote(e.quote)) return false;
     var at = Number(e.at) || 0;
     return !(at > 0) || Date.now() - at > QUOTE_QUIET_MS;
+  }
+  /* An invoice whose screen a card paid directly (`quoteByCard`, the card's own pieces swapped in): the code was shown and can
+   * still be paid, so its record and key stay, but nobody is waiting on it. Asked once in QUOTE_SIDELINED_AGAIN_MS, not on every return (the XS log,
+   * 2026-11-29: ten such invoices asked again on each return, each on its own old circuit), until five minutes past its expiry,
+   * when the sweep asks it as any other and drops it unpaid. One that holds anything is asked as before. */
+  function quoteSidelined(e) {
+    if (!e || !(Number(e.byCard) > 0)) return false;
+    if (e.unclaimed || e.paid || e.state === 'PAID' || e.state === 'ISSUED' || e.swap) return false;
+    if ((e.outputs && e.outputs.length) || (e.tillLocked && e.tillLocked.length) || (e.tillRelocked && e.tillRelocked.length)) return false;
+    if (splitHoldsQuote(e.quote)) return false;
+    var exp = Number(e.expiry) || 0;
+    return !(exp > 0) || exp + 300 >= Math.floor(Date.now() / 1000);
   }
   /* Claimed invoices told to the page (`onSwept`), when there are any. */
   function toldSwept(claimed) {

@@ -2742,7 +2742,7 @@
     W.receiveToken(this.state.nmToken, { visit: true }).then(r => {
       // claimed at their mint: the first mint has answered
       if (fox) this.foxStep('nmMove', 'answered');
-      return W.moveRun(plan, fox ? this.foxHears('nmMove') : () => {}).then(done => this.hushSweepEntries().then(() => done)).then(done => {
+      return W.moveRun(plan, fox ? this.foxHears('nmMove') : () => {}, { warm: true }).then(done => this.hushSweepEntries().then(() => done)).then(done => {
         /* The move's own history entries are marked seen, and taken out of the
          * confirmation queue, before anything reloads history. walletReady ran
          * first, queued the claim at this mint as a payment received, and it
@@ -2915,7 +2915,7 @@
     // sitting on the source mint's balance afterwards.
     W.sweepQuote(from, left)
       // the change's mint as a visit: the person did not choose it (the wallet's `mintChosen`); `moveRun` saves home
-      .then(plan => W.connect(from, null, null, { remember: false }).then(() => W.moveRun(plan, fox ? this.foxHears('nmMove') : () => {})))
+      .then(plan => W.connect(from, null, null, { remember: false }).then(() => W.moveRun(plan, fox ? this.foxHears('nmMove') : () => {}, { warm: true })))
       .then(r => this.hushSweepEntries()
         .then(() => done(r.sats, 'moved ' + r.sats + ', ' + (r.leftBehind || 0) + ' still left')))
       .catch(e => {

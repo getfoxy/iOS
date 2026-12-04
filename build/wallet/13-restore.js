@@ -187,7 +187,12 @@
                * advertising a smaller max_array_length (NUT-06) would refuse
                * the batch, and a refused batch ends the walk — which for a
                * restore means ecash that is there and not found. */
-              var size = Math.min(FoxyWallet.RESTORE_BATCH || 100, mintArrayCap(ww));
+              /* 500 a batch where the mint takes that many (Forge says 1,000), not 100: the same counters walked and the same
+               * gap (RESTORE_GAP, counted in counters) in a fifth of the requests, each a round trip over Tor and a hit on the
+               * mint's per-address limit. An onion mint too: a restore is a POST, and only GETs to an onion go through OnionPost
+               * (FoxyBridge.swift `sendMintRequest`); a POST's answer is read up to Route.largestAnswer (4 MB), and 500
+               * signatures are about 150 KB. A mint that takes fewer says so (NUT-06, `mintArrayCap`). */
+              var size = Math.min(FoxyWallet.RESTORE_BATCH || 500, mintArrayCap(ww));
               var start = 0, empty = 0, last = null, found = [], aside = [], loose = null, looseSeen = false;
               /* This mint's own keyset, as far as anything shows: this phone has used it here (`keysetHomesKnown`). A
                * proved signature in the walk shows it as well (`finish`). */
@@ -623,8 +628,8 @@
           if (Array.isArray(r.dleqInvalid)) {
             var bad = {};
             r.dleqInvalid.forEach(function (s) { bad[s] = 1; });
-            var failing = list.filter(function (p) { return bad[p.secret] && !dleqSeen[p.secret]; });
-            failing.forEach(function (p) { dleqSeen[p.secret] = 1; });
+            var failing = list.filter(function (p) { return bad[p.secret] && dleqSeen[dleqSeenKey(p)] !== '!'; });
+            failing.forEach(function (p) { dleqSeen[dleqSeenKey(p)] = '!'; });
             if (failing.length) reportInvalidDleq(r.host || hostOf(r.url), failing.length, 'restore');
             return;
           }

@@ -88,6 +88,35 @@
       return !!(w && w.kick(ms, opts));
     },
 
+    /* The watch on this invoice asks its mint nothing for `ms` (a minute at most; 0 lets it go now): a card has signed to pay
+     * the receive screen directly, so the invoice beside it is not the one being paid, and its questions only crowd the card's
+     * swap on the same mint (the XS log, 2026-11-29: a poll a second through a 26 s swap). Nothing else changes: the record
+     * stays, the socket stays, a kick (the socket's PAID, a payer's word) ends the hold at once, and the clock picks up where it
+     * was when the hold ends. False when nothing is watching it. */
+    /* The receive screen's invoice `quoteId` was not what paid it: a card paid the screen directly (26f-flashcard.js, `fcMoved`). Its
+     * record is kept, marked (`byCard`), and the sweep asks it at its next pass and then once in QUOTE_SIDELINED_AGAIN_MS until it has
+     * expired (`quoteSidelined`), so a payment made to the code after the card paid is claimed in this launch. False where there is
+     * no such record. */
+    quoteByCard: function (quoteId) {
+      var id = String(quoteId || '');
+      if (!id) return false;
+      var hit = false;
+      var list = load(K.quotes, []).map(function (e) {
+        if (!e || e.quote !== id) return e;
+        hit = true;
+        return Object.assign({}, e, { byCard: Date.now() });
+      });
+      if (!hit) return false;
+      save(K.quotes, list);
+      delete quoteSideAsked[id];
+      return true;
+    },
+
+    watchHold: function (quoteId, ms) {
+      var w = FoxyWallet._watches && FoxyWallet._watches[String(quoteId || '')];
+      return !!(w && w.hold(ms));
+    },
+
     /* Watch a quote until it is paid, then CLAIM it. The claim is the step a
      * server-backed wallet does not have: until it runs, the sats sit at the
      * mint and this device holds nothing. */
@@ -165,6 +194,8 @@
       /* A kick on the word of the mint itself (`watchKick`'s `paid`): the next thing this watch does is the claim, not
        * a question. Taken by `settle(true)` when nothing is in flight, else by the answer to what is. */
       var sure = false;
+      // asked nothing until then (`watchHold`): a card is paying the screen directly
+      var heldUntil = 0;
       var mine = {
         /* The phone's socket said this quote's state (`_quotePushed`), from the mint it was opened to (`mint`; a push
          * that names another is not this watch's). It never slows the poll, which keeps its own pace beside the socket
@@ -193,8 +224,19 @@
         // whether the socket has proved itself, and the wait the watch's clock would take now (pay-speed reads both)
         works: function () { return socketWorks; },
         nextWait: function () { return nextDelay(); },
+        hold: function (ms) {
+          if (done || halted) return false;
+          var n = Math.max(0, Math.min(Number(ms) || 0, 60000));
+          heldUntil = n ? Date.now() + n : 0;
+          // let go: asked now, in place of the pass the hold put off
+          if (!n && !asking) { if (timer) clearTimeout(timer); timer = null; poll(); }
+          return true;
+        },
+        // whether it is held now (pay-speed reads it)
+        held: function () { return Date.now() < heldUntil; },
         kick: function (ms, ko) {
           if (done || halted) return false;
+          heldUntil = 0;
           fastUntil = Date.now() + Math.max(1000, Math.min(Number(ms) || 20000, 60000));
           // never away: a claim from another mint goes through the pass that makes its wallet (`awayW`)
           if (ko && ko.paid && !awayFor() && !mintBusy(askedMint())) {
@@ -411,6 +453,8 @@
       function poll() {
         if (done || halted) return;
         timer = null;
+        /* Held (`watchHold`): no question while a card pays the screen; the pass is put off to the hold's end, and nothing else. */
+        if (Date.now() < heldUntil) { timer = setTimeout(poll, heldUntil - Date.now()); return; }
         pushLed = false;
         /* the socket again, if it has gone and its rule allows (`pushStart`). Never the pass that stops asking: a throw in
          * it is only "no socket this time", and the poll below goes on and arms the next one as without instant pay. */
@@ -861,6 +905,11 @@
          * and not collected, outputs a claim reserved, a share of a bill, a swap's leg) is asked as before, every sweep. */
         .filter(function (e) {
           return Number(e.expiry) > 0 || !quoteQuiet(e) || !quoteQuietAsked[e.quote];
+        })
+        // nor, more than once in QUOTE_SIDELINED_AGAIN_MS, an invoice a card paid the screen of instead (`quoteSidelined`)
+        .filter(function (e) {
+          var heard = quoteSideAsked[e.quote] || 0;
+          return !quoteSidelined(e) || !(heard > 0 && Date.now() - heard < QUOTE_SIDELINED_AGAIN_MS);
         });
       if (!pending.length) return Promise.resolve([]);
 
@@ -881,6 +930,7 @@
             /* Answered UNPAID: an old quiet one is not asked again this launch. Not on any other answer (PAID, ISSUED, a state
              * this does not know), which goes on as before, nor when nothing was asked (no route), asked at the next sweep. */
             if (q && q.state === 'UNPAID' && quoteQuiet(entry)) quoteQuietAsked[entry.quote] = true;
+            if (q && q.state === 'UNPAID' && quoteSidelined(entry)) quoteSideAsked[entry.quote] = Date.now();
             /* ISSUED is claimed, but not necessarily by an answer that arrived.
              * It used to be dropped here in silence, and a claim whose answer
              * was lost left its sats reachable only by a full seed restore. */
@@ -1683,6 +1733,58 @@
       return answer;
     },
 
+    /* A held melt followed by the phone's NUT-17 socket (`mintQuoteSubscribe` with `kind: 'melt'`, build 30): a payment
+     * the mint answered PENDING, at the connected mint, when it lists `bolt11_melt_quote` for the unit, on the circuit the
+     * sweep asks that quote on ('melt:' + quote) and over Tor alone, as an invoice's socket is. Asked once a quote
+     * (`meltPushAt`), with no clock of its own: a socket that cannot open, or ends, leaves the melt to what followed it
+     * before (the pending screen's sweeps at 30 s and 150 s, and every resume's).
+     *
+     * A nudge, never a word to settle on: what the socket says only starts the sweep (`_meltPushed`), which asks the mint
+     * over HTTP (`checkMeltQuoteBolt11`) and settles on that answer alone, by the same rules as on resume. Nothing is
+     * settled, and no melt is sent again, on the socket's word. */
+    _meltPushWatch: function (quoteId, at, unit) {
+      if (FoxyWallet.MINT_PUSH !== true || !bridged() || !routeOpen()) return false;
+      var q = String(quoteId || '');
+      if (!q || Object.prototype.hasOwnProperty.call(meltPushAt, q)) return false;
+      var here = canonicalMint(String(mintUrl || ''));
+      if (!at || !here || canonicalMint(String(at)) !== here || !wallet || !meltPushes(wallet, unit)) return false;
+      meltPushAt[q] = String(at);
+      Promise.resolve(bridgeAsk('mintQuoteSubscribe',
+        { url: String(at), quote: q, kind: 'melt', circuit: circuitFor('melt:' + q) }, 15000)).then(function () {
+        console.log('[foxy] held melt', q, ': the mint\u2019s socket is open; the sweeps go on beside it');
+      }, function () {
+        // refused, or no answer in fifteen seconds: let go all the same, so a socket opened late is not kept
+        Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { url: String(at), quote: q, kind: 'melt' }, 15000)).then(null, function () {});
+        console.log('[foxy] held melt', q, ': the mint\u2019s socket could not be opened; the sweeps go on as before');
+      });
+      return true;
+    },
+
+    /* The phone's socket for a held melt said its state (`_meltPushWatch`), or that it ended (`CLOSED`). PAID or UNPAID
+     * is a reason to ask the mint now (`sweepMelts`), and only that: the sweep's own GET decides. A sweep already out may
+     * have asked before the mint's word changed, so a PAID that finds the melt still held after it asks once more. Any
+     * other word does nothing. */
+    _meltPushed: function (quote, state, mint) {
+      var q = typeof quote === 'string' ? quote : '';
+      if (!q || !Object.prototype.hasOwnProperty.call(meltPushAt, q)) return false;
+      if (mint !== undefined && canonicalMint(String(mint)) !== canonicalMint(meltPushAt[q])) return false;
+      if (state !== 'PAID' && state !== 'UNPAID') return state === 'PENDING' || state === 'CLOSED';
+      var meltHeldStill = function () { return load(K.melting, []).some(function (e) { return e && e.quote === q; }); };
+      if (!meltHeldStill()) return true;
+      var meltSettledTold = function (settled) {
+        if (settled && settled.length && typeof FoxyWallet._onMeltsSettled === 'function') {
+          try { FoxyWallet._onMeltsSettled(settled); } catch (e) {}
+        }
+        return settled;
+      };
+      FoxyWallet.sweepMelts().then(meltSettledTold).then(function () {
+        if (state === 'PAID' && meltHeldStill()) return FoxyWallet.sweepMelts().then(meltSettledTold);
+      }).then(null, function () {});
+      return true;
+    },
+    /* fn(settled), when a sweep a socket started settled a held melt: the screen shows the balance and history again. */
+    onMeltsSettled: function (fn) { FoxyWallet._onMeltsSettled = typeof fn === 'function' ? fn : null; },
+
     /* `other`: { w, here } — a wallet for a mint the phone is not connected
      * to, and that mint's address. Only the melts held there are looked at. */
     _sweepMeltsOnce: function (other) {
@@ -1871,6 +1973,8 @@
               });
             }
             console.log('[foxy] held melt', entry.quote, 'still', state || 'unknown');
+            // still routing at the connected mint: its socket, if the mint pushes melt quotes (asked once a quote)
+            if (state === 'PENDING' && !other) FoxyWallet._meltPushWatch(entry.quote, here, unit);
           });
           }).catch(function (e) {
             console.warn('[foxy] could not check held melt', entry.quote,

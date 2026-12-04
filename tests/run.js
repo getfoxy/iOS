@@ -992,33 +992,35 @@ const eq = (got, want, what) =>
     return ctx;
   }
 
-  await test('restore walks batches of 100 until ten come back empty', async () => {
-    const ctx = restoreMint({ 0: 2, 100: 1 });
+  /* Batches of 500 since build 30 (the keeper's build-5 list, BACKLOG 566: bigger restore batches), 100 before: the same gap of
+   * 1,000 empty counters ends the walk, in a fifth of the requests. */
+  await test('restore walks batches of 500 until two come back empty (1,000 empty counters)', async () => {
+    const ctx = restoreMint({ 0: 2, 500: 1 });
     const rows = await ctx.W.scanSeed({ candidate: await typedOnPhone(ctx, WORDS) }, ['https://m.test']);
     const row = rows.find(r => r.state === 'done');
     if (!row) return 'no finished row: ' + JSON.stringify(rows);
-    if (JSON.stringify(ctx.calls) !== '[0,100,200,300,400,500,600,700,800,900,1000,1100]') return 'batches asked: ' + JSON.stringify(ctx.calls);
+    if (JSON.stringify(ctx.calls) !== '[0,500,1000,1500]') return 'batches asked: ' + JSON.stringify(ctx.calls);
     if (row.partial) return 'marked partial with nothing failing';
-    if (row.counters['00b4cd27d8861a44'] !== 101) return 'counter: ' + JSON.stringify(row.counters);
+    if (row.counters['00b4cd27d8861a44'] !== 501) return 'counter: ' + JSON.stringify(row.counters);
     return eq(row.count, 3, 'proofs found');
   });
 
   await test('a restore batch that fails once is tried again and the walk finishes', async () => {
-    const ctx = restoreMint({ 0: 1, 100: 'failOnce' });
+    const ctx = restoreMint({ 0: 1, 500: 'failOnce' });
     const rows = await ctx.W.scanSeed({ candidate: await typedOnPhone(ctx, WORDS) }, ['https://m.test']);
     const row = rows.find(r => r.state === 'done');
     if (!row) return 'no finished row';
-    if (ctx.calls.filter(c => c === 100).length !== 2) return 'batch 100 asked ' + ctx.calls.filter(c => c === 100).length + ' times';
+    if (ctx.calls.filter(c => c === 500).length !== 2) return 'batch 500 asked ' + ctx.calls.filter(c => c === 500).length + ' times';
     if (row.partial) return 'marked partial although the retry worked';
     return eq(row.count, 2, 'proofs found');
   });
 
   await test('a restore batch that keeps failing marks the scan partial and keeps what it found', async () => {
-    const ctx = restoreMint({ 0: 2, 100: 'fail' });
+    const ctx = restoreMint({ 0: 2, 500: 'fail' });
     const rows = await ctx.W.scanSeed({ candidate: await typedOnPhone(ctx, WORDS) }, ['https://m.test']);
     const row = rows.find(r => r.state === 'done');
     if (!row) return 'no finished row: ' + JSON.stringify(rows.map(r => r.state));
-    if (ctx.calls.filter(c => c === 100).length !== 3) return 'batch 100 asked ' + ctx.calls.filter(c => c === 100).length + ' times, wanted 3';
+    if (ctx.calls.filter(c => c === 500).length !== 3) return 'batch 500 asked ' + ctx.calls.filter(c => c === 500).length + ' times, wanted 3';
     if (!row.partial) return 'not marked partial';
     if (!row.missing.includes('00b4cd27d8861a44')) return 'failed keyset not named';
     return eq(row.count, 2, 'proofs kept from before the failure');
@@ -1057,6 +1059,9 @@ const eq = (got, want, what) =>
     };
     const ctx = load({ cashu });
     ctx.W.RESTORE_RETRY_MS = 1;
+    /* (the asking-ahead rules on batches of 100, the size these cases were written for: a walk of 500 a batch ends after two empty
+     * ones, so it has never more than two to ask ahead; build 30 moved the default to 500, BACKLOG 566) */
+    ctx.W.RESTORE_BATCH = 100;
     return Object.assign(ctx, { st });
   }
 
@@ -1070,6 +1075,26 @@ const eq = (got, want, what) =>
     if (!a || !b) return 'rows: ' + JSON.stringify([rowsOne, rowsMany].map(r => r.map(x => x.state)));
     if (one.st.most !== 1) return 'one at a time asked ' + one.st.most + ' at once';
     if (many.st.most !== 3) return 'asked ahead ' + many.st.most + ' at once, wanted 3';
+    if (JSON.stringify([...many.st.calls].sort((x, y) => x - y)) !== JSON.stringify(one.st.calls)) return 'batches: ' + many.st.calls + ' vs ' + one.st.calls;
+    if (b.count !== a.count || b.count !== 3) return 'proofs ' + b.count + ' vs ' + a.count;
+    return eq(JSON.stringify(b.counters), JSON.stringify(a.counters), 'counters');
+  });
+
+  /* Review of b30/speed5, L2: the batch of 500 (the default since build 30) asks ahead too. Its gap (RESTORE_GAP, 1,000 counters) is two
+   * batches, so a walk has at most two out at once, never a batch past the last one a walk of one batch after another asks, and finds
+   * the same pieces and counters. */
+  await test('PERF-APP-11 at the default batch of 500 a restore asks ahead within its gap, and asks the same batches as one after another', async () => {
+    const one = aheadMint({ 0: 2, 500: 1 });
+    one.W.RESTORE_BATCH = 0;
+    one.W.RESTORE_AHEAD = 1;
+    const rowsOne = await one.W.scanSeed({ candidate: await typedOnPhone(one, WORDS) }, ['https://m.test']);
+    const many = aheadMint({ 0: 2, 500: 1 });
+    many.W.RESTORE_BATCH = 0;
+    const rowsMany = await many.W.scanSeed({ candidate: await typedOnPhone(many, WORDS) }, ['https://m.test']);
+    const a = rowsOne.find(r => r.state === 'done'), b = rowsMany.find(r => r.state === 'done');
+    if (!a || !b) return 'rows: ' + JSON.stringify([rowsOne, rowsMany].map(r => r.map(x => x.state)));
+    if (JSON.stringify(one.st.calls) !== JSON.stringify([0, 500, 1000, 1500])) return 'one at a time, batches of 500 from 0 to 1,500: ' + one.st.calls;
+    if (many.st.most !== 2) return 'asked ahead ' + many.st.most + ' at once, wanted 2 (the gap is two batches of 500)';
     if (JSON.stringify([...many.st.calls].sort((x, y) => x - y)) !== JSON.stringify(one.st.calls)) return 'batches: ' + many.st.calls + ' vs ' + one.st.calls;
     if (b.count !== a.count || b.count !== 3) return 'proofs ' + b.count + ' vs ' + a.count;
     return eq(JSON.stringify(b.counters), JSON.stringify(a.counters), 'counters');

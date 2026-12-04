@@ -15,7 +15,9 @@
    * reported, not deleted. A token from someone else is checked before it is
    * swapped, and refused if a DLEQ it carries fails. A proof with no DLEQ is
    * accepted, as in Nutshell and cashu.me: many mints do not include one. */
-  var dleqSeen = {};
+  /* The pieces checked here this session, by everything the verdict is of (`dleqSeenKey`: keyset, amount, secret and C): 'ok' where
+   * the DLEQ held, '!' where it failed. A piece that differs in any of them is checked again; two pieces with one secret are two. */
+  var dleqSeen = /** @type {Object<string, string>} */ (Object.create(null));
   var dleqQuiet = {};
 
   function keysetFor(w, id) {
@@ -187,10 +189,15 @@
   function checkIssued(list, where, w, mint) {
     var ww = w || wallet;
     if (!ww) return;
-    var fresh = (list || []).filter(function (p) { return p && p.secret && !dleqSeen[p.secret]; });
+    var fresh = (list || []).filter(function (p) { return p && p.secret && !dleqSeenNow(p); });
     if (!fresh.length) return;
-    var r = dleqAudit(ww, fresh);
-    fresh.forEach(function (p) { if (p.dleq && keysetFor(ww, p.id)) dleqSeen[p.secret] = 1; });
+    var bad = /** @type {Array<string>} */ ([]);
+    var r = dleqAudit(ww, fresh, bad);
+    var failed = /** @type {Object<string, boolean>} */ (Object.create(null));
+    bad.forEach(function (s) { failed[s] = true; });
+    fresh.forEach(function (p) {
+      if (p.dleq && keysetFor(ww, p.id)) dleqSeen[dleqSeenKey(p)] = failed[p.secret] ? '!' : 'ok';
+    });
     var host = hostOf(mint || mintOf(ww) || mintUrl || '');
     if (r.invalid) {
       reportInvalidDleq(host, r.invalid, where);
@@ -198,6 +205,180 @@
       dleqQuiet[host] = 1;
       console.warn('[foxy] DLEQ: ' + host + ' issues proofs without a DLEQ; its signatures cannot be checked');
     }
+  }
+
+  // this piece, as it is now, was checked this session (`checkIssued`), whatever the verdict
+  function dleqSeenNow(p) {
+    return typeof dleqSeen[dleqSeenKey(p)] === 'string';
+  }
+  // what a verdict is of: the piece's keyset, amount, secret and C (as JSON, so no field runs into the next)
+  function dleqSeenKey(p) { return JSON.stringify([String(p.id), String(p.amount), String(p.secret), String(p.C)]); }
+
+  /* ---- which stored pieces have had their DLEQ checked (review of b30/speed5, M1) ----------------------------------------------
+   *
+   * A write to a pile checks the pieces it has not checked before, not the whole pile again after every launch (SPD-02: about half
+   * a second on the first payment). What "checked before" means is written down, beside each pile, so it holds across launches:
+   * the pieces whose DLEQ held against the mint's keys. Every piece not marked is checked at the next write, as before: one stored
+   * while its keyset's keys were not loaded (`unknown`), the old single pile moved (`migrateProofs`), what a restore found at a mint
+   * the phone was not on, anything written by a path that checks nothing. And once a launch, off the payment path, every pile's
+   * unmarked pieces are checked by the keys this phone has for that mint (`dleqSweepSoon`). A piece whose DLEQ failed is never
+   * marked: it is reported again at the next launch, as it always was.
+   *
+   * Not money and not a record anything is recovered from: a list lost costs one more check of each piece, never a check skipped. So
+   * it never takes room money needs (a full store once cost a phone a payment, 2026-11-28): each piece is 14 characters (`dleqMarkOf`,
+   * ten bytes of a SHA-256), the list holds the pile's pieces of now and no others, it is written with `save` (refused quietly, never
+   * thrown) and only where the store keeps room for a swap after it (`dleqListRoom`), and it is the first thing let go when the store
+   * is short (`dleqListsDrop`: a must-write refused, `mustSave`, and a tight trim, `trimStore`). */
+  var DLEQ_OK = 'foxy.cashu.dleqok';
+  var DLEQ_MARK_LEN = 14;
+  // the list of the pile `pileKey`: foxy.cashu.dleqok followed by what follows foxy.cashu.proofs in the pile's key
+  function dleqOkKey(pileKey) {
+    var k = String(pileKey || '');
+    return DLEQ_OK + (k.indexOf(K.proofs) === 0 ? k.slice(K.proofs.length) : '.' + k);
+  }
+  /* A piece's mark: the first ten bytes of the SHA-256 of [keyset, amount, secret, C] (as JSON, so no field runs into the next:
+   * everything the verdict is of but the proof's own e, s and r; review 2 of b30/speed5-fix, F2), in base64 without its padding.
+   * 80 bits: no other piece is made to match one. Worked out once a piece while the page is up (`dleqMarkMemo`, at most
+   * DLEQ_MARK_MEMO_MAX, more than the largest pile a till holds, so a write never works out the whole pile again; none for a
+   * piece longer than DLEQ_MARK_MEMO_TEXT), not once a write. '' for a piece with no secret or C. */
+  var DLEQ_MARK_MEMO_MAX = 16384;
+  var DLEQ_MARK_MEMO_TEXT = 400;
+  var dleqMarkMemo = new Map();
+  function dleqMarkOf(p) {
+    if (!p || typeof p.secret !== 'string' || typeof p.C !== 'string' || !p.secret || !p.C) return '';
+    var text = JSON.stringify([String(p.id), String(p.amount), p.secret, p.C]);
+    var hit = dleqMarkMemo.get(text);
+    if (hit) return hit;
+    var b = sha256(Array.prototype.slice.call(new TextEncoder().encode(text))).slice(0, 10);
+    var mark = btoa(String.fromCharCode.apply(null, b)).replace(/=+$/, '');
+    if (text.length <= DLEQ_MARK_MEMO_TEXT) {
+      dleqMarkMemo.set(text, mark);
+      if (dleqMarkMemo.size > DLEQ_MARK_MEMO_MAX) dleqMarkMemo.delete(dleqMarkMemo.keys().next().value);
+    }
+    return mark;
+  }
+  // the marks of the pile `pileKey`, as a set; none where the list is missing or not one
+  function dleqMarks(pileKey) {
+    var m = load(dleqOkKey(pileKey), null);
+    var out = /** @type {Object<string, boolean>} */ (Object.create(null));
+    if (typeof m !== 'string') return out;
+    for (var i = 0; i + DLEQ_MARK_LEN <= m.length; i += DLEQ_MARK_LEN) out[m.substr(i, DLEQ_MARK_LEN)] = true;
+    return out;
+  }
+  function dleqMarked(marks, p) {
+    var k = dleqMarkOf(p);
+    return !!k && marks[k] === true;
+  }
+  // whether the store keeps room for a swap (and its reserve) once `text` is written under `key`
+  function dleqListRoom(key, text) {
+    try {
+      var had = FoxyStore.getItem(key);
+      var grow = webkitBytes(text) - (had === null ? -webkitBytes(key) : webkitBytes(had));
+      return storeBytes() - reserveBytes() + Math.max(0, grow) + STORE_ROOM.swap <= storeCap();
+    } catch (e) { return false; }
+  }
+  // every pile's list let go; how many
+  function dleqListsDrop() {
+    var keys = [];
+    try {
+      for (var i = 0; i < FoxyStore.length; i++) {
+        var k = FoxyStore.key(i);
+        if (k && (k === DLEQ_OK || k.indexOf(DLEQ_OK + '.') === 0)) keys.push(k);
+      }
+    } catch (e) {}
+    keys.forEach(function (k) { try { FoxyStore.removeItem(k); } catch (e) {} });
+    if (keys.length) console.warn('[foxy] storage: ' + keys.length + ' list(s) of pieces already checked let go to make room; their pieces are checked again');
+    return keys.length;
+  }
+  /* The pile `pileKey` holds `list` now: its list is the pieces of it marked before (`had`) and those checked this session and found
+   * good, and nothing else (a piece spent leaves it at this write). Written only where it changed, and only where the store has room
+   * to spare (`dleqListRoom`); otherwise, and with nothing marked, taken away. Never throws. */
+  function dleqMarksKeep(pileKey, list, had) {
+    try {
+      if (storageNewer) return;
+      var marks = had || dleqMarks(pileKey);
+      var out = /** @type {Object<string, boolean>} */ (Object.create(null)), text = '', changed = false, n = 0;
+      (list || []).forEach(function (p) {
+        var k = dleqMarkOf(p);
+        if (!k || out[k]) return;
+        var was = marks[k] === true;
+        if (!was && dleqSeen[dleqSeenKey(p)] !== 'ok') return;
+        out[k] = true;
+        text += k;
+        n += 1;
+        if (!was) changed = true;
+      });
+      if (!changed && Object.keys(marks).length === n) return;
+      var key = dleqOkKey(pileKey);
+      if (!n || !dleqListRoom(key, JSON.stringify(text))) { FoxyStore.removeItem(key); return; }
+      save(key, text);
+    } catch (e) { /* a list not written costs a check, nothing more */ }
+  }
+
+  /* Once a launch, some time after the first connect and never while a payment holds the pieces or a card is held: the pieces of
+   * every pile not marked as checked, checked by the keys this phone has for that pile's mint (the wallet it is on, or the keys kept
+   * for a mint it is not on, `tillKeysAt`), a few at a time with a pause between, and marked. A piece whose keys are not here is
+   * left for a later write or launch. `FoxyWallet._dleqSweepDelay` sets the wait (tests); without the phone, none runs. */
+  var DLEQ_SWEEP_MS = 15000;
+  var DLEQ_SWEEP_STEP = 8;
+  var dleqSwept = /** @type {?Promise<number>} */ (null);
+  function dleqSweepSoon() {
+    if (dleqSwept) return dleqSwept;
+    var said = FoxyWallet._dleqSweepDelay;
+    var ms = (typeof said === 'number') ? said : (bridged() ? DLEQ_SWEEP_MS : -1);
+    if (!(ms >= 0)) return Promise.resolve(0);
+    dleqSwept = new Promise(function (ok) { setTimeout(ok, ms); }).then(dleqSweep).then(null, function (e) {
+      console.warn('[foxy] DLEQ: the check of the stored pieces stopped:', (e && e.message) || e);
+      return 0;
+    });
+    return dleqSwept;
+  }
+  // resolves once no payment holds the pieces and no card is held
+  function dleqIdle() {
+    var busy = proofDepth > 0;
+    try { busy = busy || !cardIsFree(); } catch (e) {}
+    return busy ? new Promise(function (ok) { setTimeout(ok, 500); }).then(dleqIdle) : Promise.resolve();
+  }
+  /* Resolves how many pieces were checked. Each pile's pieces to check are worked out once (review 2 of b30/speed5-fix, F1 and F3):
+   * a piece is tried at most once a pass, whatever its verdict, so a pass always ends (two pieces of one secret that fail, a piece
+   * with an empty secret, a list that cannot be written: each tried once, never picked again); each step checks DLEQ_SWEEP_STEP of
+   * them and reads nothing else; and the pile's list is written once, at the end, from the pile as it is then. */
+  function dleqSweep() {
+    var checked = 0;
+    var began = Date.now();
+    return piles().reduce(function (chain, pl) {
+      return chain.then(function () {
+        var w = null;
+        try { w = tillKeysAt(pl.mint, pl.unit); } catch (e) { w = null; }
+        if (!w) return undefined;
+        var todo = null, at = 0;
+        var step = function () {
+          return dleqIdle().then(function () {
+            if (!todo) {
+              var list = load(pl.key, []);
+              if (!Array.isArray(list)) return undefined;
+              var marks = dleqMarks(pl.key);
+              // (the pieces `checkIssued` takes: a secret that is not empty, as it reads it)
+              todo = list.filter(function (p) {
+                return p && p.secret && typeof p.secret === 'string' && p.dleq && !dleqMarked(marks, p) && !dleqSeenNow(p) && keysetFor(w, p.id);
+              });
+            }
+            var part = todo.slice(at, at + DLEQ_SWEEP_STEP);
+            at += part.length;
+            if (part.length) { checkIssued(part, 'stored', w, pl.mint); checked += part.length; }
+            if (at < todo.length) return new Promise(function (ok) { setTimeout(ok, 20); }).then(step);
+            // the list, once, from the pile as it is now (a write in between has kept it already, from what it wrote)
+            var now = load(pl.key, []);
+            if (Array.isArray(now)) dleqMarksKeep(pl.key, now, null);
+            return undefined;
+          });
+        };
+        return step();
+      });
+    }, Promise.resolve()).then(function () {
+      if (checked) console.log('[foxy] DLEQ: ' + checked + ' stored piece(s) not checked before, checked now (' + (Date.now() - began) + ' ms)');
+      return checked;
+    });
   }
 
   /* One at a time through the proof list.

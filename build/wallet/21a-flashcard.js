@@ -856,7 +856,7 @@
         if (r.sw === '6982') throw cardError('locked', 'This card is locked. It can be reset only with its PIN.');
         if (r.sw !== '9000') throw cardRefused(r.sw, 'to be reset');
         // the card is another card now: its key, and the proof of it, are asked for again in this tap
-        if (link && link.one) { delete link.one.key; link.one.proved = null; }
+        if (link && link.one) { delete link.one.key; link.one.proved = null; delete link.one.later; }
         cardForget(card.key, !!o.abandon);
         // and it comes off MY CARDS (`cardResetOff`)
         cardResetOff(card.key);
@@ -2333,6 +2333,8 @@
     /* The mint asked, before a tap, about the change an earlier read of a card (`key`, or every card) saw and had no answer for: the next
      * tap then has the answer in hand, and the card is never held waiting on the network (`cardChangeAhead`). Never touches a card. */
     cardChangeAhead: function (key) { return cardChangeAhead(key); },
+    // the keys of the mint's keysets this phone has not loaded, asked before a card tap that may need them (08a-flashcard.js `cardKeysAhead`)
+    cardKeysAhead: function () { return cardKeysAhead(); },
 
     /* What is waiting to be written onto cards: [{ id, card, sats, kind, mint, out, payment }]. Not what cannot be: a card's
      * own change (1.12) that its card no longer has the means to finish (`cardStuck`) is kept, and not promised. `out`: it
@@ -3026,6 +3028,8 @@
             link.one.told = false; link.one.key = ''; link.one.paid = 0; link.one.proved = null;
             // and what was read of its places is not known to hold any more: it was out of the field (`cardPlacesNote`)
             delete link.one.places;
+            // and a proof put off is the earlier card's, not this one's (`cardLater`)
+            delete link.one.later;
           }, function (e) {
             var x = cardError('cancelled', 'The card was not tapped.');
             x.unsupported = /unknown action/i.test(String((e && e.message) || ''));
@@ -3038,6 +3042,9 @@
        * comes after takes the circuit made ready, and is not the one that waits
        * for a new one (`warmMint`). */
       if (opts && opts.warm) { try { FoxyWallet.warmMint(); } catch (e) {} }
+      /* and the keys of the mint's keysets this phone has not loaded, asked now, before a card is held, so that no tap is held for them
+       * (`cardKeysAhead`, backlog 501) */
+      if (opts && opts.warm) { try { cardKeysAhead(); } catch (eK) {} }
       // and the newest block header, if the one kept is old: for the next tap, not this one (`cardClock`); a throw here must not leave the sheet counted up
       try { headerSoon(); } catch (eH) { /* the next tap fetches it */ }
       /* How the sheet ends, named for the phone (`outcome`), which holds the one table of outcomes to the tick or the "!" (Foxy/Flashcard/

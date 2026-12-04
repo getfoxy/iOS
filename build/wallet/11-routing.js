@@ -533,6 +533,8 @@
         var firstTimeHere = rememberMint(u);
         // the phone's own mint from now, and so one the person chose (`mintsChosen`); a visit is neither
         if (!opts || opts.remember !== false) { save(K.mint, u); chooseMint(u); }
+        // once a launch, some time from now and off the payment path: stored pieces never checked are checked (`dleqSweepSoon`)
+        dleqSweepSoon();
         /* Offline, everything below is a request. The wallet is built, the
          * balance is readable and locked ecash can be taken; nothing is swept
          * and nothing is probed until there is a route to do it over. */

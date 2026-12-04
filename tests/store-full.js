@@ -653,8 +653,11 @@ async function judge(c, name, how) {
     c.storage.setItem('foxy.cashu.swaps', JSON.stringify([{ id: 'send-x', kind: 'send', mint: MINT, outputs: [{ keysetId: '00ab', start: 1, count: 2 }], locked: [{ amount: 1, id: '00ab', B_: '02', secret: 'aa', r: '1' }] }]));
     c.storage.setItem('foxy.cashu.held', JSON.stringify({ 'send-x': { mint: MINT, unit: 'sat', proofs: [{ amount: 1, secret: 'h' }] } }));
     noBooks(c, 'a hold and a record are put in its store behind the wallet\u2019s back');
+    /* (the lists of pieces whose DLEQ was checked are let go first by a tight trim: they only spare a check, and a full store once
+     * cost a payment; build 30, the coordinator's rule on b30/speed5-fix) */
+    const LISTS = Array.from({ length: c.storage.length }, (_, i) => c.storage.key(i)).filter((k) => /^foxy\.cashu\.dleqok(\.|$)/.test(k));
     const MUST = Array.from({ length: c.storage.length }, (_, i) => c.storage.key(i))
-      .filter((k) => k !== 'foxy.txmeta' && k !== 'foxy.cashu.audit');
+      .filter((k) => k !== 'foxy.txmeta' && k !== 'foxy.cashu.audit' && LISTS.indexOf(k) < 0);
     const keep = {};
     MUST.forEach((k) => { keep[k] = c.storage.getItem(k); });
     const before = bytesOf(c.storage);
@@ -666,6 +669,7 @@ async function judge(c, name, how) {
     ok(!same.length && MUST.some((k) => /proofs/.test(k)) && MUST.indexOf('foxy.cashu.swaps') >= 0 && MUST.indexOf('foxy.cashu.held') >= 0
        && MUST.indexOf('foxy.cashu.outtoken') >= 0 && MUST.indexOf('foxy.flashcard.owed') >= 0 && MUST.indexOf('foxy.flashcard.cards') >= 0,
        'and touches nothing else: the piles, the swap records, the holds, the last token, the card’s owed rows and its file, the keys', same.join(', '));
+    ok(LISTS.length > 0 && LISTS.every((k) => c.storage.getItem(k) === null), 'and the lists of pieces already checked are let go first', LISTS.join(', '));
     ok(m.unclaimed.token.length === 200006 && m.owedCard.token.length === 40006, 'a token nobody has claimed keeps its text, and so does a card’s load not yet on the card');
     ok(realLoad && !m[realLoad].token && Object.keys(m).filter((h) => /^claimed-/.test(h)).length === 40
        && Object.keys(m).filter((h) => /^claimed-/.test(h)).every((h) => m[h].note === 'note ' + h.slice(8)),
@@ -972,7 +976,19 @@ async function judge(c, name, how) {
     c.W.tag('cosmetic', { note: 'x'.repeat(2000) });
     const afterCosmetic = c.W._reserve();
     c.refuse = null;
-    // a must-write that grows by a known amount, refused once by the store
+    /* a must-write refused with a list of pieces already checked in the store: the list goes first, and the reserve is untouched
+     * (build 30: a list only spares a check) */
+    const lists = () => Array.from({ length: c.storage.length }, (_, i) => c.storage.key(i)).filter((k) => /^foxy\.cashu\.dleqok(\.|$)/.test(k));
+    c.storage.setItem('foxy.cashu.dleqok.' + MINT + '.test', JSON.stringify('AAAAAAAAAAAAAA'));
+    c.storage.setItem('test.money', JSON.stringify('a'));
+    let first = true;
+    c.refuse = (k) => { if (k === 'test.money' && first) { first = false; return true; } return false; };
+    let threwL = null;
+    try { c.W._mustSave('test.money', 'b'.repeat(500)); } catch (e) { threwL = e; }
+    c.refuse = null;
+    ok(!threwL && lists().length === 0 && c.W._reserve() === whole && JSON.parse(c.storage.getItem('test.money')).length === 500,
+       'a must-write refused lets the lists of pieces already checked go first, and the reserve is untouched', JSON.stringify({ lists: lists(), reserve: whole - c.W._reserve(), threw: threwL && threwL.message }));
+    // a must-write that grows by a known amount, refused once by the store (no list left to let go: the reserve answers it)
     const grow = 3000;
     c.storage.setItem('test.money', JSON.stringify('a'));
     let once = true;

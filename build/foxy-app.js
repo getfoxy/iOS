@@ -1713,6 +1713,8 @@ class Component extends DCLogic {
     /* Twice: at 30 s for a payment that settles quickly, and at 150 s, past the
      * two minutes before the sweep gives back a hold that reads UNPAID or
      * PENDING with its ecash untouched. */
+    /* And at once when the mint's socket for the held melt (build 30, `_meltPushWatch`) started a sweep that settled it. */
+    if (W && W.onMeltsSettled) W.onMeltsSettled(() => { this.refreshBalance(); this.loadHistory(); });
     if (W && W.sweepMelts) {
       [30000, 150000].forEach(ms => setTimeout(() => {
         W.sweepMelts().then(() => this.refreshBalance()).catch(() => {});
@@ -6256,7 +6258,7 @@ class Component extends DCLogic {
     W.receiveToken(this.state.nmToken, { visit: true }).then(r => {
       // claimed at their mint: the first mint has answered
       if (fox) this.foxStep('nmMove', 'answered');
-      return W.moveRun(plan, fox ? this.foxHears('nmMove') : () => {}).then(done => this.hushSweepEntries().then(() => done)).then(done => {
+      return W.moveRun(plan, fox ? this.foxHears('nmMove') : () => {}, { warm: true }).then(done => this.hushSweepEntries().then(() => done)).then(done => {
         /* The move's own history entries are marked seen, and taken out of the
          * confirmation queue, before anything reloads history. walletReady ran
          * first, queued the claim at this mint as a payment received, and it
@@ -6429,7 +6431,7 @@ class Component extends DCLogic {
     // sitting on the source mint's balance afterwards.
     W.sweepQuote(from, left)
       // the change's mint as a visit: the person did not choose it (the wallet's `mintChosen`); `moveRun` saves home
-      .then(plan => W.connect(from, null, null, { remember: false }).then(() => W.moveRun(plan, fox ? this.foxHears('nmMove') : () => {})))
+      .then(plan => W.connect(from, null, null, { remember: false }).then(() => W.moveRun(plan, fox ? this.foxHears('nmMove') : () => {}, { warm: true })))
       .then(r => this.hushSweepEntries()
         .then(() => done(r.sats, 'moved ' + r.sats + ', ' + (r.leftBehind || 0) + ' still left')))
       .catch(e => {
@@ -14982,6 +14984,9 @@ class Component extends DCLogic {
     const stamp = W.historyStamp ? W.historyStamp() : null;
     W.transactions(500).then(all => {
       this._histStamp = stamp;
+      /* The entries' tags, read from the store once for this whole load (SPD-09): a read a row was 1.45 s at 500 rows. */
+      const tagsAll = W.allTags ? W.allTags() : null;
+      const tagsOf = (h) => (tagsAll ? (tagsAll[h] || {}) : (W.tagsFor(h) || {}));
       // One mint at a time: a balance belongs to a mint, so its history should
       // too. Entries written before mints were recorded carry none, and show
       // everywhere rather than vanishing.
@@ -15012,7 +15017,7 @@ class Component extends DCLogic {
         const d = this.txWhen(t);
         const key = d.toDateString() === now.toDateString() ? 'TODAY'
           : d.toDateString() === yest.toDateString() ? 'YESTERDAY' : 'EARLIER';
-        const meta = W.tagsFor(t.hash) || {};
+        const meta = tagsOf(t.hash);
         /* The take-back of a lost card (RESTORE LOST CARD, `lost`) is in home's list, the one list it can be in, and says what it
          * was: "From card" alone read as a card tapped here. */
         // a payment to an exchange from SEND > BANK ACCOUNT (26q-bank.js): "To Strike", whatever its address or invoice
@@ -15334,7 +15339,7 @@ class Component extends DCLogic {
          * announced as one: 3 sats sold, a confirmation for 4, and then a
          * second for 1 sat withdrawn. It is still
          * in the list, where it belongs; it just does not interrupt anybody. */
-        const tags = W.tagsFor(t.hash) || {};
+        const tags = tagsOf(t.hash);
         if (tags.change) { this.txIsNew(t.hash); return; }
         /* Money moved between this phone and a card somebody was holding to
          * it: a top-up, a withdrawal, a renewal, a lost card taken back. The
@@ -23131,7 +23136,7 @@ class Component extends DCLogic {
      * run from the destination it found nothing to spend (seen in the
      * simulator). */
     // a visit too: what is left at the mint it leaves is not a choice of it; `moveRun` saves the phone where it lands
-    W.connect(this.state.trFrom, null, null, { remember: false }).then(() => W.moveRun(plan, fox ? this.foxHears('trMove') : () => {})).then(done => {
+    W.connect(this.state.trFrom, null, null, { remember: false }).then(() => W.moveRun(plan, fox ? this.foxHears('trMove') : () => {}, { warm: true })).then(done => {
       if (fox) this.foxEnd('trMove', true); else this.hideMelt();
       this.setState({ trBusy: false, trPlan: null, trStep: '', trErr: '' });
       this.refreshBalance();
@@ -27727,7 +27732,7 @@ class Component extends DCLogic {
     const heard = fox ? this.foxHears('carryMove') : () => {};
     const walk = (W.carryHome && job.id)
       ? W.carryHome(job.id, job.terms.plan, heard)
-      : W.moveRun(job.terms.plan, heard).then(done => ({ state: 'home', sats: done && done.sats, done: done }),
+      : W.moveRun(job.terms.plan, heard, { warm: true }).then(done => ({ state: 'home', sats: done && done.sats, done: done }),
           e => ({ state: 'stuck', why: W.reason ? W.reason(e) : String((e && e.message) || e) }));
     return walk.then((r) => {
       const quiet = (r && r.state === 'home' && this.hushSweepEntries) ? this.hushSweepEntries() : Promise.resolve();
@@ -29891,6 +29896,8 @@ class Component extends DCLogic {
    */
   fcFailed(e, o) {
     const opt = o || {};
+    // the receive's invoice, held while the card paid (`fcHoldInvoice`), is asked again: the card's payment did not land
+    if (this._fcHeldWatch) this.fcLetInvoice();
     const kind = String((e && e.card) || '');
     const said = String((e && e.message) || 'That did not work.');
     // whatever is said next is said on its own: the screen of a tap that ended asking for the PIN, and no pad followed, goes
@@ -30324,8 +30331,34 @@ class Component extends DCLogic {
   /* Money has moved by a card and the screens catch up. A payment is
    * announced by the history pass like any other; a holder's own move is said
    * by the flow that made it (16-history-lists.js keeps the pass quiet). */
+  /* The receive screen's invoice watch held while a card that has signed pays the screen directly (`fcPayRun`'s `onPay`), for at most
+   * a minute; let go when that payment fails (`fcFailed`), and stopped with the receive when it lands (`fcMoved`, `closeReceive`). */
+  fcHoldInvoice() {
+    const W = this.fcW();
+    const hash = String((this.state && this.state.invoiceHash) || '');
+    if (!W || !W.watchHold || !hash || !this._watching || this.state.screen !== 'confirm') return;
+    if (W.watchHold(hash, 60000)) {
+      this._fcHeldWatch = hash;
+      console.log('[foxy] card: signed for this receive; its invoice is asked nothing while the mint answers the card');
+    }
+  }
+
+  fcLetInvoice() {
+    const hash = this._fcHeldWatch;
+    this._fcHeldWatch = '';
+    const W = this.fcW();
+    if (hash && W && W.watchHold) W.watchHold(hash, 0);
+  }
+
   fcMoved(o) {
     const opt = o || {};
+    /* A card paid this screen directly: its invoice is marked so (`quoteByCard`), kept, and asked once a launch until it expires, not on
+     * every return to Foxy (the XS log, 2026-11-29) */
+    if (this._fcHeldWatch && opt.paying && !opt.usd && !opt.btc && !opt.xm) {
+      const W = this.fcW();
+      try { if (W && W.quoteByCard) W.quoteByCard(this._fcHeldWatch); } catch (e) {}
+    }
+    this._fcHeldWatch = '';
     /* A dollar receive paid by a bitcoin card is not over when the card has paid: the receive screen stays, watching its
      * invoice, and the sats pay that invoice (`fcUsdPay`). A dollar card paid it in cents, and there is no invoice in it
      * (`fcPayRun` puts `usd` down for that). */
@@ -31018,6 +31051,11 @@ class Component extends DCLogic {
                    /* The payment's entry has a name from here, before the mint is asked: a share of a bill has it noted on its
                     * row, so that the share is ticked whenever the payment lands, however late (`fcShareNote`). */
                    if (share && info && info.hash && (step === 'checking' || step === 'mint')) this.fcShareNote(share, info.hash);
+                   /* The card has signed to pay this screen directly (its own pieces, swapped at this phone's mint): the receive's invoice
+                    * beside it is not what is being paid, and is asked nothing while the card's swap is with the mint (`watchHold`; the XS
+                    * log, 2026-11-29). Its record stays, and a socket's PAID still asks. A payment into the invoice itself (a dollar code
+                    * paid by sats, a bitcoin code by cents, a card at another mint) keeps its watch as it was. */
+                   if ((step === 'checking' || step === 'mint') && !send && !share && !opt.usd && !opt.btc && !opt.xm && !offline) this.fcHoldInvoice();
                    on(step, info);
                    /* (the card let go with a tail planned and no PIN: no PIN is asked for change pieces, the keeper 2026-11-27; the card's own change
                     * goes on with no PIN and the tail is dropped off for its next tap with the PIN, `fcChangeTail`. `fcTailPinStart` is no longer
@@ -33533,7 +33571,9 @@ class Component extends DCLogic {
     // (`rate`: the rate its owner just said yes to, `fcRateAsk`, written at this read)
     // the mint asked now about change an earlier read saw, so that the tap has the answer in hand and is not held for it
     if (W.cardChangeAhead) W.cardChangeAhead();
-    this.fcTap({ flow: 'read' }, (link, on, progress) => W.cardLook(link, Object.assign({ mine: true, price, change: true, real: true, on, progress }, rate > 0 ? { rate } : {}))
+    /* (`proveLater`: a card whose key was proved while the app has been up is not asked to prove it again first; it proves it before
+     * anything more than a look, 08a-flashcard.js `cardLater`, backlog 501) */
+    this.fcTap({ flow: 'read' }, (link, on, progress) => W.cardLook(link, Object.assign({ mine: true, price, change: true, real: true, on, progress, proveLater: true }, rate > 0 ? { rate } : {}))
       .then((card) => {
         if (card && card.owes && card.owes.wrote > 0) link.doneText = 'Done. See the screen.';
         return card;
@@ -44463,7 +44503,11 @@ class Component extends DCLogic {
     if (!(land > 0)) { put({ state: 'no', why: 'There is no price to work out what the dollars come to.' }); return; }
     Promise.resolve()
       // (`notWhileHeld`: each of its questions to a mint waits while a card is held, the withdrawal's tap among them; M3)
-      .then(() => W.transferQuote(w.card, land, Object.assign({ to, quoteOnly: true, notWhileHeld: true }, w.unit === 'usd' ? { unit: 'usd' } : {})))
+      /* (`stillWanted`: once a mint is picked off the list, or the list is gone, a mint still being asked is asked no further: its
+       * invoice and the card's mint's fee quote for it were made for a crossing nobody would make, each on a new circuit, while the
+       * card was being withdrawn; the XS log, 2026-11-29) */
+      .then(() => W.transferQuote(w.card, land, Object.assign({ to, quoteOnly: true, notWhileHeld: true,
+        stillWanted: () => !!(this._fcWd && this._fcWd.run === run && (this.state.wdPick || this.state.fcPick)) }, w.unit === 'usd' ? { unit: 'usd' } : {})))
       .then((plan) => {
         // the fee in the card's own unit: sats over what lands, or the dollar quote's cents over what the invoice cost
         const fee = w.unit === 'usd' ? Math.max(0, Math.round(Number(plan.feeUnit) || 0)) : Math.max(0, Math.round(Number(plan.feeSats) || 0));
@@ -44472,6 +44516,7 @@ class Component extends DCLogic {
         console.log('[foxy] card: ' + (w.move ? 'TRANSFER TO ' : 'WITHDRAW TO ') + String(to).replace(/^https?:\/\//, '') + ' costs about ' + this.unitFigure(fee, w.unit));
         put({ state: 'ok', fee, rank });
       }, (e) => {
+        if (e && e.foxyNotWanted) { console.log('[foxy] card: ' + String(to).replace(/^https?:\/\//, '') + ' asked no further, another mint was picked'); return; }
         put({ state: 'no', why: (W.reason ? W.reason(e) : String((e && e.message) || e)) });
       });
   }
@@ -44695,7 +44740,8 @@ class Component extends DCLogic {
     ask(first, 3)
       .then((plan) => {
         if (fox) this.foxStep('wdMove', 'answered');
-        return W.moveRun(plan, fox ? this.foxHears('wdMove') : () => {}, { visit: true });
+        // (the far mint made ready while the melt runs, `warm`, as the crossing a tap makes is: 2026-11-28, 3.3 s warmed against 13 to 19 s not)
+        return W.moveRun(plan, fox ? this.foxHears('wdMove') : () => {}, { visit: true, warm: true });
       })
       .then((done) => {
         // saved there again only where the person chose it (09-melt-paste-switch.js `connectBack`)
