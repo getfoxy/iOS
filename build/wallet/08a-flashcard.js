@@ -6393,9 +6393,12 @@
     var most = (have || []).slice().sort(function (a, b) { return satsOf(b.amount) - satsOf(a.amount); })[0];
     return most && satsOf(most.amount) > 1 ? [most] : [];
   }
-  /* The fast PIN load (card 3.3): pieces put on by LOAD_PROOF three to a command, plain (P1 = 0). One cost a piece for it and for the
-   * shaped change of a PIN payment: the chip's 63 ms a piece measured on a desk reader, half again for a phone's NFC (about 95 ms). */
-  var CARD_FAST_PIECE_MS = Math.round(63 * 1.5);
+  /* The fast PIN load (card 3.3): pieces put on by LOAD_PROOF with the mint's proof (P1 = 1, the 33-byte C, one a command, sent eight to a
+   * list), so every piece the card holds keeps its proof (Build 31). One cost a piece for it and for the shaped change of a PIN payment.
+   * Plain, three a command, was 63 ms a piece on a desk reader; with the proof it is estimated at 88 ms (a J3R180's 116 ms for the 04 form
+   * with its proof, 209 bytes, less its 27.5 ms curve test: 177 bytes and the proof's write, not yet measured on a 3.3 chip), half again
+   * for a phone's NFC (about 132 ms). */
+  var CARD_FAST_PIECE_MS = Math.round(88 * 1.5);
   /* GET CHANGE's load tap: as many pieces as fit the most a card is held (CARD_HOLD_MOST_MS) at that cost, less the tap's own read and PIN
    * (`cardLoadOwnMs`) and the keysets it would teach (`cardTeachCount`). What does not fit goes on at a third tap. */
   function cardFillTapCap(card) {
@@ -7827,8 +7830,11 @@
               return null;
             });
           };
-          /* (`card.fastPlain`: GET CHANGE's load on a card of 3.3, three pieces a command with no proof sent, the keeper's fast PIN load) */
-          var proved = function (piece) { return !(card.fastPlain && cardFast33(card)) && !noRoom && !!(card.info && card.info.proofs) && !!piece.proof; };
+          /* (`card.fastPlain`: GET CHANGE's load on a card of 3.3, the keeper's fast PIN load. Since Build 31 its pieces go on with the
+           * mint's proof, as every load's do (an offline payee checks it, and a piece with none may be refused), in the 33-byte form: the
+           * card tests no curve, the phone having checked each piece itself (`cardLoaderHeld`), and no form is timed (`fastForm`)) */
+          var fastForm = !!(card.fastPlain && cardFast33(card));
+          var proved = function (piece) { return !noRoom && !!(card.info && card.info.proofs) && !!piece.proof; };
           var send = function (some) {
             tell({ step: 'writing', i: written + 1, n: Math.max(toWrite, written + 1) });
             if (!loadBegan) loadBegan = Date.now();
@@ -7855,7 +7861,7 @@
           var sendProved = function (piece, force) {
             tell({ step: 'writing', i: written + 1, n: Math.max(toWrite, written + 1) });
             if (!loadBegan) loadBegan = Date.now();
-            var form = cardProvedApdu(card, piece, ru, force);
+            var form = cardProvedApdu(card, piece, ru, force || (fastForm ? 'compressed' : undefined));
             return cardLoadSend(t, card, 1, '', 2, 'a piece', ru, form.apdu).then(function (d) {
               if (form.whole) wholeSent += 1;
               // the place, and 01 where the proof was kept or 00 where the card has no room for proofs: the piece is on it either way
@@ -7889,7 +7895,7 @@
             if (some.length < 2 || !t.canMany()) return null;
             tell({ step: 'writing', i: written + 1, n: Math.max(toWrite, written + 1) });
             if (!loadBegan) loadBegan = Date.now();
-            var forms = some.map(function (piece) { return cardProvedApdu(card, piece, ru); });
+            var forms = some.map(function (piece) { return cardProvedApdu(card, piece, ru, fastForm ? 'compressed' : undefined); });
             var apdus = forms.map(function (f) { return f.apdu; });
             return t.many(apdus).then(function (got) {
               if (!got) return null;
@@ -7932,7 +7938,7 @@
           /* A card not timed yet, on a write long enough to be worth it: its first two pieces, one in each form, timed (`cardFormPicked`) */
           var probe = function () {
             var key = String((card && card.key) || '');
-            if (!cardWholeC(card) || cardFormPick[key] || todo.length < CARD_FORM_PROBE || !proved(todo[0]) || !proved(todo[1])) return null;
+            if (fastForm || !cardWholeC(card) || cardFormPick[key] || todo.length < CARD_FORM_PROBE || !proved(todo[0]) || !proved(todo[1])) return null;
             var at = Date.now(), small = 0;
             return sendProved(todo[0], 'compressed').then(function () {
               small = Date.now() - at;

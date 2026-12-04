@@ -6,8 +6,10 @@
  * A card 3.3 holds one big piece (4,096 sats) and some small ones. At a stranger's till, under the PIN:
  *   1. the first tap signs over only the big piece; the small ones stay on the card;
  *   2. with no card held the till makes the pieces: up to 45, none above a whole set's top, within the card's places;
- *   3. the second tap puts them on by the fast PIN load: LOAD_PROOF three pieces a command, plain, held no longer than 8 s in the
- *      stand-in, to the card on the screen alone;
+ *   3. the second tap puts them on by the fast PIN load: LOAD_PROOF with the mint's proof (P1 = 1, the 33-byte C, one piece a command,
+ *      sent eight to a list), so every piece the card holds keeps its proof for an offline payee (Build 31, item 1: before it the load
+ *      was plain, three a command, and the pieces had no proof on the card); held no longer than 8 s in the stand-in, to the card on the
+ *      screen alone;
  *   4. where the mint takes few outputs a request, the pieces are made in two swaps, and what the second tap does not hold goes on at
  *      a third;
  *   5. a card of 3.2 is unchanged: all of its pieces come off, as RENEW. */
@@ -70,12 +72,17 @@ async function run(version, slowOwn) {
     const held2 = Date.now() - t0;
     const after2 = amounts(card);
     const L = loads(card);
-    const plain3 = L.filter((a) => a.slice(4, 6) === '00' && parseInt(a.slice(8, 10), 16) >= 3 * 81).length;
+    const plain = L.filter((a) => a.slice(4, 6) === '00').length;
     const proved = L.filter((a) => a.slice(4, 6) === '01').length;
+    // (P2 bit 3 clear: the 33-byte C, no curve test on the chip, the phone having checked each piece itself)
+    const wide = L.filter((a) => (parseInt(a.slice(6, 8), 16) & 8) !== 0).length;
+    const newPlaces = card.state.slots.map((x, i) => (x && x.status === 1 && before.indexOf(parseInt(x.data.substr(16, 8), 16)) < 0 ? i : -1)).filter((i) => i >= 0);
+    const unproved = card.state.slots.map((x, i) => (x && x.status === 1 && !(card.state.dleq && card.state.dleq[i]) ? i : -1)).filter((i) => i >= 0);
     ok(!w.failed && after2.reduce((a, b) => a + b, 0) === before.reduce((a, b) => a + b, 0) && after2.length === before.length - 1 + r.pieces && Math.max(...after2.filter((x) => before.indexOf(x) < 0 || true)) <= 2048,
       '3  the second tap puts them all on: the balance whole, no piece above a set’s top', JSON.stringify({ failed: w.failed, after: after2.length, sum: after2.reduce((a, b) => a + b, 0) }));
-    ok(proved === 0 && plain3 >= Math.floor(r.pieces / 3) && L.length <= Math.ceil(r.pieces / 3) + 1,
-      '3b by the fast PIN load: LOAD_PROOF three pieces a command, plain', JSON.stringify({ commands: L.length, plain3, proved, pieces: r.pieces }));
+    ok(plain === 0 && wide === 0 && proved === r.pieces,
+      '3b by the fast PIN load with the mint\u2019s proof: LOAD_PROOF P1 = 1, the 33-byte C, one piece a command', JSON.stringify({ commands: L.length, plain, proved, wide, pieces: r.pieces }));
+    ok(unproved.length === 0, '3e every piece on the card keeps the mint\u2019s proof (an offline payee can check it)', JSON.stringify({ unproved: unproved.length, newPlaces: newPlaces.length }));
     ok(held2 < 8000, '3c held no longer than 8 s in the stand-in', String(held2));
     // a load tap to another card is refused before anything is written
     const other = newCard(R, undefined, { version: '3.3' });

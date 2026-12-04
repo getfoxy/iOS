@@ -1970,7 +1970,7 @@
           card.price = o.price;
           card.onHold = o.onHold;
           /* (GET CHANGE's load taps, `cardChangeFill`: `o.rows`, the rows of this tap alone, the rest left for the next; `o.fast`, the fast
-           * PIN load on a card of 3.3, three pieces a command) */
+           * PIN load on a card of 3.3, each piece with the mint's proof in the 33-byte form, `cardWriteOwed`) */
           card.fastPlain = !!o.fast && !!pin;
           return cardWriteOwed(t, card, o.progress, Array.isArray(o.rows) && o.rows.length ? o.rows : undefined);
         });
@@ -2653,7 +2653,7 @@
       }).then(null, failed);
     },
     /* A load tap of GET CHANGE: the rows named (`o.rows`), under the PIN, to the card on the screen alone (`o.only`), by the fast PIN load on
-     * a card of 3.3 (LOAD_PROOF three pieces a command). Resolves `cardWrite`'s answer. */
+     * a card of 3.3 (LOAD_PROOF with the mint's proof, the 33-byte form, eight to a list). Resolves `cardWrite`'s answer. */
     cardChangeLoad: function (link, opts) {
       var o = opts || {};
       return FoxyWallet.cardWrite(link, { pin: o.pin, only: o.only, progress: o.progress, rows: o.rows, fast: true });
