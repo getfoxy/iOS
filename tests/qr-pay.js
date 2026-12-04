@@ -517,6 +517,45 @@ const fakeKeys = (c) => {
     D.now = real;
     const row = rows(c).find((x) => x.id === r.id) || {};
     ok(!r.err && row.day === today() && row.L === (today() + 15) * DAY, 'D2  paid with the phone’s clock 20 days ahead: dated by the mint’s day, L two weeks from the mint’s now', JSON.stringify({ err: r.err, day: row.day, today: today() }));
+    /* H7 (outside review of Build 31): the note goes to the mint's day's box too, not the phone's: 20 days ahead it sat in a box the card
+     * would not read until that day, past L. And a note not yet taken is posted again by the mint's time, not given up by the phone's. */
+    const pure = c.W._qr();
+    const lastPost = (c.phone.qrPosts || [])[(c.phone.qrPosts || []).length - 1] || {};
+    ok(lastPost.box === pure.boxOf(row.V, today()).box, 'D3  and its note went to the box of the mint’s day, not the phone’s', JSON.stringify({ box: lastPost.box }));
+    const all = rows(c).map((x) => (x.id === r.id ? Object.assign({}, x, { posted: 0 }) : x));
+    c.storage.setItem('foxy.qrpay', JSON.stringify(all));
+    const posts0 = (c.phone.qrPosts || []).length;
+    D.now = () => real.call(D) + 20 * 86400000;
+    // (any answer from the mint brings its time, as the catch-up's own requests do before it posts)
+    await c.W.nativeRequest({ endpoint: CARDM + '/v1/info', method: 'GET', foxyFresh: true }).then(null, () => null);
+    const reposted = await c.W._qrPay().post();
+    D.now = real;
+    const again = (c.phone.qrPosts || []).slice(posts0);
+    ok(reposted === 1 && again.length === 1 && again[0].box === pure.boxOf(row.V, today()).box,
+      'D4  a note not yet taken, the phone’s clock 20 days ahead: posted again by the mint’s time, to the mint’s day', JSON.stringify({ reposted, n: again.length }));
+  }
+
+  /* M11 (outside review of Build 31): the mint's clock is read from good answers only, and one reading far from this phone's is not
+   * believed alone. At 68b3f450 any answer's Date was noted, and one far ahead marked a payer's refund 'late' (the money went to the
+   * card). A deposit dated today: L is fifteen days on, 'late' twenty-nine. */
+  if (want('D')) {
+    const c = pg({ words: OTHER_WORDS });
+    await fundAt(c, CARDM, 1000);
+    const code = codeOf(CARDM, fakeKeys(c));
+    await c.W.qrPay(code, 128, { unit: 'sat' });
+    const ahead = 40 * DAY * 1000;
+    // the next `n` answers of the mint carry a Date forty days ahead; the rest the real time
+    const farFor = (n) => { let left = n; Object.defineProperty(c, 'mintAhead', { configurable: true, get: () => (left-- > 0 ? ahead : 0) }); };
+    const mintNow = () => c.W._qrPay().mintNow(CARDM);
+    await c.W.nativeRequest({ endpoint: CARDM + '/v1/info', method: 'GET', foxyFresh: true }).then(null, () => null);
+    farFor(2);
+    for (let i = 0; i < 2; i++) await c.W.nativeRequest({ endpoint: CARDM + '/v1/none-such', method: 'GET', foxyFresh: true }).then(null, () => null);
+    const t5 = mintNow();
+    ok(t5 !== null && Math.abs(t5 - Date.now()) < DAY * 1000, 'D5  two error answers with a Date forty days ahead: not read as the mint’s clock', String(t5 && Math.round((t5 - Date.now()) / 86400000)));
+    farFor(1);
+    await c.W.qrPayCatchUp();
+    const s6 = rows(c)[0].state;
+    ok(s6 !== 'late', 'D6  one good answer forty days ahead, alone (the one the look reads): not believed, the refund not given up', s6);
   }
 
   /* G: at a mint that charges input fees (finding 8): the deposit is made (exactOut), a claim of all its pieces leaves the amount, and

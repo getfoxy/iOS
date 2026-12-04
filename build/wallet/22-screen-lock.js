@@ -607,7 +607,8 @@
         var head = s.slice(0, nl).split(' ');
         var code = Number(head[0]) || 0;
         var raw = s.slice(nl + 1);
-        if (head.length === 2 && code > 0) mintClockNote(String(o.endpoint || ''), Number(head[1]));
+        // (from a good answer only: an error page's Date says nothing of the mint's clock, M11)
+        if (head.length === 2 && code >= 200 && code < 300) mintClockNote(String(o.endpoint || ''), Number(head[1]));
         /* Too many requests (429). A mint counts them by where they come
          * from, and through Tor that is an exit shared with strangers:
          * forge.flashapp.me turned away nineteen requests in twenty-one from
