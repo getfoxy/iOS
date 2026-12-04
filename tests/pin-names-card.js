@@ -367,7 +367,7 @@ const where = (list) => list.map((c) => c.file + ':' + c.line + ' ' + c.fn + ': 
     ['a flow (fcFlowOnly)', app, 'W.cardRenew(link, Object.assign({ pin, on, progress }, this.fcFlowOnly(f)))', 'W.cardRenew(link, Object.assign({ pin, on, progress }, {}))'],
     ['a drop-off (card: flow.card)', 'build/app/26v-card-delivery.js', 'W.cardPickup(link, { pin: flow.pin, card: flow.card })', 'W.cardPickup(link, { pin: flow.pin })'],
     ['an options object built above', app, 'const how = Object.assign(owner ? { owner: true } : { pin: pin || undefined }, x.key ? { only: x.key } : {});', 'const how = Object.assign(owner ? { owner: true } : { pin: pin || undefined }, {});'],
-    ['a card asked for its keys with no card named', app, 'W.cardKeysAsk(link, c, pin, { only: card.key })', 'W.cardKeysAsk(link, c, pin)'],
+    ['a card asked for its keys with no card named', app, 'W.cardKeysAsk(link, c, pin, { only: card.key, unit: cu })', 'W.cardKeysAsk(link, c, pin, { unit: cu })'],
     ['card: on a function that does not take it', app, W7507, 'return W.cardWrite(link, { pin: pin || undefined, progress, card: card.key });'],
     ['a PIN-first call (gone since 2026-11-24)', app, W7507, 'return W.cardWrite(link, { pin: pin || undefined, progress, pinFirst: true });'],
     ["the till's payment (.call on a choice of two)", app, 'pinCard ? { only: pinCard } : {},', '{},'],
@@ -382,9 +382,9 @@ const where = (list) => list.map((c) => c.file + ':' + c.line + ' ' + c.fn + ': 
   }
   // the card named is the one this same tap read: that binds the write to the read, not to the card the PIN was typed for (re-review N1)
   for (const [what, from, to] of [
-    ["SEND's keys asked of the card read in the tap", 'W.cardKeysAsk(link, card, pin, { only: pinFor }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));',
-      'W.cardKeysAsk(link, card, pin, { only: card.key }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));'],
-    ['a load held to the card its own tap read', 'W.cardKeysAsk(link, c, pin, { only: card.key })', 'W.cardKeysAsk(link, c, pin, { only: c.key })'],
+    ["SEND's keys asked of the card read in the tap", 'W.cardKeysAsk(link, card, pin, { only: pinFor, unit }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));',
+      'W.cardKeysAsk(link, card, pin, { only: card.key, unit }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));'],
+    ['a load held to the card its own tap read', 'W.cardKeysAsk(link, c, pin, { only: card.key, unit: cu })', 'W.cardKeysAsk(link, c, pin, { only: c.key, unit: cu })'],
   ]) {
     const t = real.find(([f]) => f === app)[1];
     ok(t.includes(from), 'the call to break is in ' + app + ' (' + what + ')');
@@ -396,9 +396,9 @@ const where = (list) => list.map((c) => c.file + ':' + c.line + ' ' + c.fn + ': 
     const file = 'build/wallet/21a-flashcard.js';
     const t = real.find(([f]) => f === file)[1];
     const a1 = "        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');\n        // a card that has a PIN is written with it";
-    const a2 = 'return FoxyWallet.cardKeysAsk(link, card, o.pin, { only: o.only || (o.anyCard === true ? card.key : undefined) });';
+    const a2 = 'return FoxyWallet.cardKeysAsk(link, card, o.pin, { only: o.only || (o.anyCard === true ? card.key : undefined), unit: o.unit });';
     ok(t.includes(a1) && t.includes(a2), 'cardAdd compares its card, and names it to cardKeysAsk');
-    const b = check(swap(file, a1, '        // a card that has a PIN is written with it').map(([f, x]) => [f, f === file ? x.replace(a2, 'return FoxyWallet.cardKeysAsk(link, card, o.pin, { only: card.key });') : x]));
+    const b = check(swap(file, a1, '        // a card that has a PIN is written with it').map(([f, x]) => [f, f === file ? x.replace(a2, 'return FoxyWallet.cardKeysAsk(link, card, o.pin, { only: card.key, unit: o.unit });') : x]));
     ok(b.deaf.some((c) => c.fn === 'cardAdd') || (b.calls.length && !b.calls.some((c) => c.fn === 'cardAdd')), 'caught: cardAdd that never compares its card (its `o.pin` is not its card)', where(b.deaf));
   }
 
@@ -449,7 +449,7 @@ const where = (list) => list.map((c) => c.file + ':' + c.line + ' ' + c.fn + ': 
       return at > 0 && end > at ? text.slice(at, end) : '';
     };
     const order = (b) => {
-      const marks = ['const why = this.fcSendPinOk(card);', 'if (this.fcPinStale(pinGen)) {', 'pinFor = card.key;', 'W.cardKeysAsk(link, card, pin, { only: pinFor })'];
+      const marks = ['const why = this.fcSendPinOk(card);', 'if (this.fcPinStale(pinGen)) {', 'pinFor = card.key;', 'W.cardKeysAsk(link, card, pin, { only: pinFor, unit })'];
       const at = marks.map((m) => b.indexOf(m));
       const binds = (b.match(/\bpinFor\s*=[^=]/g) || []).length;
       return at.every((x) => x > 0) && at[0] < at[1] && at[1] < at[2] && at[2] < at[3] && binds === 1;

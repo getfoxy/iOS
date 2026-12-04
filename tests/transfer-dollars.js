@@ -86,7 +86,7 @@ async function run() {
       reason: (e) => String((e && e.message) || e),
     } };
     const a = new Function('return {' + ['trHeldAt(url) {', 'trPick(url) {', 'trPickTo(mint) {', 'trFromSats() {', 'trFromText() {', 'trNext() {', 'quoteTransfer() {',
-      'transferSpec() {', 'transferSpecUsd() {', 'fcUnitAsk(then, card, both) {', 'fcPickUnit(o, then) {', 'currencyPick(unit) {'].map(method).join(',\n') + '}')();
+      'transferSpec() {', 'transferSpecUsd() {', 'fcUnitAsk(then, card) {', 'fcPickUnit(o, then) {', 'currencyPick(unit) {'].map(method).join(',\n') + '}')();
     Object.assign(a, {
       quoted, toasts: [],
       state: { screen: 'switchMint', stack: ['home'], trStep: 'from', trUnit: 'sat' },

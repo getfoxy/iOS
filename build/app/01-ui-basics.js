@@ -948,16 +948,15 @@ class Component extends DCLogic {
   }
 
   /* A card on CURRENCY: the balance for this payment, and this one only. */
-  /* Except setting up a Foxy Card (`currencyFlow: 'card'`, 26f-flashcard.js `fcUnitAsk`): the pick is what that card will
-   * hold, and nothing of this phone's own choice is written. Back to the card's screen, and on with the set-up. */
+  /* Except a Foxy Card's question (`currencyFlow: 'card'`, 26f-flashcard.js `fcUnitAsk`): the pick is that card flow's, and
+   * nothing of this phone's own choice is written. Back to where it was asked, and on with the flow. */
   currencyPick(unit) {
     const s = this.state;
     if (s.currencyFlow === 'card') {
       const then = this._fcUnitThen;
       this._fcUnitThen = null;
-      // (BOTH, offered only where a card of software 1.23 is set up: `curBoth`)
-      const picked = unit === 'usd' ? 'usd' : (unit === 'both' && s.curBoth) ? 'both' : 'sat';
-      this.setState(p => ({ screen: p.currencyNext || 'flashcard', stack: p.stack.slice(0, -1), currencyFlow: '', curCard: null, curBoth: false }));
+      const picked = unit === 'usd' ? 'usd' : 'sat';
+      this.setState(p => ({ screen: p.currencyNext || 'flashcard', stack: p.stack.slice(0, -1), currencyFlow: '', curCard: null }));
       if (then) then(picked);
       return;
     }

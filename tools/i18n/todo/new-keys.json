@@ -1,7 +1,7 @@
 {
  "_": "Every key a language does not have yet. Translate each \"en\" into a file {key: translation} (the key is the English for web.exact and ios.exact, the pattern key for patterns) and check it with: node tools/i18n/apply.js <code> <file.json> --check. Glossary: tools/i18n/todo/GLOSSARY.md.",
  "counts": {
-  "webExact": 1860,
+  "webExact": 1857,
   "webPatterns": 921,
   "webUnits": 3,
   "iosExact": 14,
@@ -212,14 +212,6 @@
     "note": "text on a screen.",
     "from": [
      "build/wallet/10-connection.js:163"
-    ],
-    "missing": "all"
-   },
-   "A card holds one of them. To change it later, RESET the card and set it up again.": {
-    "en": "A card holds one of them. To change it later, RESET the card and set it up again.",
-    "note": "a line under a title (a question or an explanation).",
-    "from": [
-     "build/app/25-render-confirm-and-blocked.js:349"
     ],
     "missing": "all"
    },
@@ -1686,14 +1678,6 @@
     "note": "text on a screen. ALL CAPS: a title or button.",
     "from": [
      "build/app/24-render-receive-and-send.js:900"
-    ],
-    "missing": "all"
-   },
-   "DOLLARS or BITCOIN: the card holds that one, and ADD FUNDS never asks. BOTH: it holds either, and ADD FUNDS asks which each time.": {
-    "en": "DOLLARS or BITCOIN: the card holds that one, and ADD FUNDS never asks. BOTH: it holds either, and ADD FUNDS asks which each time.",
-    "note": "a line under a title (a question or an explanation).",
-    "from": [
-     "build/app/25-render-confirm-and-blocked.js:348"
     ],
     "missing": "all"
    },
@@ -12922,14 +12906,6 @@
     "note": "text on a screen.",
     "from": [
      "build/app/26f-flashcard.js:6871"
-    ],
-    "missing": "all"
-   },
-   "What will this card hold?": {
-    "en": "What will this card hold?",
-    "note": "a line under a title (a question or an explanation).",
-    "from": [
-     "build/app/25-render-confirm-and-blocked.js:319"
     ],
     "missing": "all"
    },

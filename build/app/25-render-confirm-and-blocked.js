@@ -196,7 +196,7 @@
       grey: { bg: 'linear-gradient(160deg,#2A3034,#1C2124)', ink: 'rgba(255,255,255,.55)', inkRgb: '255,255,255',
         blend: 'normal', edge: 'rgba(255,255,255,.1)', badgeBg: 'rgba(255,255,255,.14)', badgeInk: 'rgba(255,255,255,.55)' },
     };
-    // (setting up a Foxy Card: what the card will hold, `fcUnitAsk`; nothing of this phone's own choice is written for it)
+    // (a Foxy Card's question, `fcUnitAsk`; nothing of this phone's own choice is written for it)
     const cardFlow = s.currencyFlow === 'card';
     /* (a card of software 1.23 asked which of its currencies, 26f-flashcard.js `fcPickUnit`: its own question, its own balances, and a
      * currency that cannot do what is asked greyed with why: `curCard` { question, foot, bal, short, mark }) */
@@ -223,28 +223,11 @@
       // bitcoin as its dollar worth alone where there is a price (the owner: "show the dollar amount only"), its sats otherwise
       return (this.satUsd && this.satUsd()) ? '$ ' + this.usd(n * this.satUsd()) : this.unitFigure(n, 'sat');
     };
-    // (a card's set-up asks from its own list, FC_SETUP_UNITS in 26j-card-wheel.js)
-    const units = (cardFlow && Array.isArray(this.FC_SETUP_UNITS)) ? this.FC_SETUP_UNITS.filter((u) => !!LOOK[u]) : ['usd', 'sat'];
-    /* A card of software 1.23 being set up (`curBoth`, `fcSuUnit`): BOTH is a third card of the same shape, in the slate of home's
-     * buttons, its two balances on the one line where the others say CURRENT BALANCE. Three cards are drawn a size smaller to fit. */
-    const both = cardFlow && !cc && !!s.curBoth;
-    if (both) {
-      LOOK.both = { bg: 'linear-gradient(160deg,var(--slate-a),var(--slate-b))', ink: 'var(--ink)', inkRgb: 'var(--ink-rgb)', blend: 'normal',
-        edge: 'var(--slate-edge)', badgeBg: 'rgba(var(--ink-rgb),.12)', badgeInk: 'var(--ink)', sym: '$\u20bf' };
-      units.push('both');
-    }
-    const three = units.length > 2;
-    const setUp = cardFlow && !cc;
+    const units = ['usd', 'sat'];
     // a receive's question shows no balances either (the design's rule): what is held says nothing about what to receive
     const receiving = !cardFlow && s.flow === 'receive';
-    /* A card's set-up, as designed: tall tiles with the badge and the word and nothing else, and BOTH split between the two,
-     * dollars' frost and bitcoin's fur. */
-    if (both && setUp) {
-      LOOK.both = { bg: 'linear-gradient(115deg,#D6EEF7 0%,#B9DCEA 49.8%,transparent 50.2%),' + LOOK.sat.bg, ink: '#FFFFFF', inkRgb: '255,255,255',
-        blend: 'normal,' + LOOK.sat.blend, edge: 'rgba(255,255,255,.22)', badgeBg: '#FFFFFF', badgeInk: '#10161B', sym: '$\u20bf' };
-    }
-    /* The tiles' look (the keeper's design of 2026-11-06, "Currency"): dollars in frost, bitcoin in orange, BOTH split between the
-     * two, each with its sign large and faint at the right and its word at the bottom left. Their own colours, not LOOK's, which PAY
+    /* The tiles' look (the keeper's design of 2026-11-06, "Currency"): dollars in frost, bitcoin in orange (and, for the question of
+     * what to hold, BOTH split between the two), each with its sign large and faint at the right and its word at the bottom left. Their own colours, not LOOK's, which PAY
      * FROM's rows still wear; the question of what to hold wears these too (`holdRows`). */
     const TILE = {
       usd: { bg: 'linear-gradient(160deg,#D6EEF4 0%,#BFE3EC 100%)', ink: '#0F2A33', inkRgb: '15,42,51', blend: 'normal', edge: 'rgba(255,255,255,.22)',
@@ -258,30 +241,28 @@
     // (and the question of what to hold, below: its three choices by the tile each wears)
     const HOLD_TILE = { dollars: 'usd', bitcoin: 'sat', both: 'both' };
     const cards = (sc === 'currency' || pick) ? units.map(u => {
-      const tag = u === 'both' ? '' : whyNot(u);
+      const tag = whyNot(u);
       // (a card's question may mark a currency it still offers, `curCard.mark`: said where a greyed one says why, and not greyed)
       const mark = (!tag && cc && cc.mark && cc.mark[u]) || '';
       const look = Object.assign({}, LOOK[u], TILE[u] || {}, tag ? LOOK.grey : {}, tag ? { signInk: TILE.grey.signInk } : {});
       const chosen = pick && u === current && !tag;
       return Object.assign(look, {
         sym: LOOK[u].sym,
-        name: u === 'both' ? 'BOTH' : this.unitWord(u),
-        // (setting a card up shows no balances: they would read as what the card already holds)
-        balance: (setUp || receiving) ? '' : u === 'both' ? balanceText('usd') + ' \u00b7 ' + balanceText('sat') : balanceText(u),
-        labelShown: u !== 'both' && !setUp && !receiving,
-        badgePx: setUp ? '60px' : three ? '52px' : '92px', badgeFont: setUp ? (u === 'both' ? '20px' : '30px') : three ? '28px' : '50px',
+        name: this.unitWord(u),
+        balance: receiving ? '' : balanceText(u),
+        labelShown: !receiving,
+        badgePx: '92px', badgeFont: '50px',
         nameSize: '40px',
-        balSize: three ? '20px' : '24px', gap: setUp ? '8px' : three ? '4px' : '10px', pad: three ? '12px 22px' : '22px',
+        balSize: '24px', gap: '10px', pad: '22px',
         radius: '30px',
-        /* The tile: its sign large and faint at the right (BOTH has the two, side by side at the top), its word 40px at the bottom
-         * left, and under the word, where one is shown, the balance and why it cannot pay. The badge's keys are kept for the
-         * questions that still read them; the tiles draw no badge. */
-        sign: u === 'both' ? '' : (TILE[u] ? TILE[u].sign : LOOK[u].sym), signOne: u !== 'both', signTwo: u === 'both',
+        /* The tile: its sign large and faint at the right, its word 40px at the bottom left, and under the word, where one is
+         * shown, the balance and why it cannot pay. The badge's keys are kept for the questions that still read them; the tiles
+         * draw no badge. */
+        sign: TILE[u] ? TILE[u].sign : LOOK[u].sym, signOne: true, signTwo: false,
         signA: '$', signB: '\u20bf', signInkA: 'rgba(15,42,51,.16)', signInkB: 'rgba(26,10,2,.18)',
         labelPx: '40px',
-        balShown: !setUp && !receiving,
-        symOne: !(setUp && u === 'both'), symTwo: setUp && u === 'both',
-        // (BOTH's word is in dark ink on its split, as the others', and needs no shadow)
+        balShown: !receiving,
+        symOne: true, symTwo: false,
         nameShadow: 'none',
         tag: tag || mark, tagShown: !!(tag || mark),
         shadow: tag ? 'none' : 'inset 0 1px 0 rgba(255,255,255,.35)',
@@ -316,7 +297,6 @@
       curQuestion: pf ? String(s.payFromAsk || 'Pay from')
         : pick ? 'Pay ' + this.sendAmountText() + ' from'
         : cc ? String(cc.question || '')
-        : cardFlow ? 'What will this card hold?'
         : flow === 'receive' ? 'What do you want to receive?' : 'What do you want to send?',
       curCards: cards,
       curCardsFlex: pf ? '0' : '1',
@@ -335,10 +315,8 @@
       curGap: pf ? '16px' : '12px',
       // the question: in grey under the rule on the tiles' screens (as designed); PAY FROM has its title alone (1p)
       curAskAbove: false, curAskBelow: !pf,
-      // (the set-up's tiles stand alone, with nothing under them)
-      // (PAY FROM has no line under its tiles either: the keeper, 2026-11-06)
-      curFootShown: !setUp && !pf && !(flow === 'receive' && !pick && !cc && !both && !cardFlow),
-      curTilesOnly: setUp,
+      // (PAY FROM has no line under its tiles: the keeper, 2026-11-06)
+      curFootShown: !pf && !(flow === 'receive' && !pick && !cc && !cardFlow),
       curFoot: pf ? (this.pfFoot ? this.pfFoot() : '')
         : pick
         ? (neither ? 'Neither balance covers this. You hold ' + this.unitFigure(this.unitBalance('usd'), 'usd')
@@ -348,8 +326,6 @@
             + ' cannot cover this one.'
           : 'The one you pick is remembered for your next payment.')
         : cc ? String(cc.foot || '')
-        : both ? 'DOLLARS or BITCOIN: the card holds that one, and ADD FUNDS never asks. BOTH: it holds either, and ADD FUNDS asks which each time.'
-        : cardFlow ? 'A card holds one of them. To change it later, RESET the card and set it up again.'
         : flow === 'receive' ? ''
         : 'Asked once. After this, change it with the WALLET button before you pay.',
       curBack: pf ? () => this.pfBack() : () => this.back(),

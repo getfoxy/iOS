@@ -1234,6 +1234,9 @@
        * weigh bitcoin at; both currencies asked at once; money of the currency the card keeps that kind as the other of; no room for
        * another kind; a new currency only its owner may start; and a limit in sats with no price to turn it into dollars. */
       'no-rate': () => ({ tone: 'warn', title: 'CARD NEEDS ITS OWNER', reason: said, chip: opt.taken ? 'Nothing was taken.' : '' }),
+      // (a card with no owner, a limit and no rate: no phone can give it one, so the words say what can be done, the wallet's `cardRateBeforeSats`)
+      'no-rate-holder': () => ({ tone: 'warn', title: 'NO BITCOIN ON THIS CARD', reason: said, chip: '' }),
+      'rate-unknown': () => ({ tone: 'warn', title: 'NO BITCOIN ON THIS CARD', reason: said, chip: '' }),
       'two-units': () => ({ tone: 'warn', title: 'ONE CURRENCY AT A TIME', reason: said, chip: '' }),
       'unit-taken': () => ({ tone: 'warn', title: 'THE OTHER CURRENCY', reason: said, chip: '' }),
       'table-full': () => ({ tone: 'warn', title: 'NO ROOM ON THE CARD', reason: said, chip: '' }),
@@ -5238,19 +5241,17 @@
       this.fcFailed({ card: 'for-holder', message: 'This phone began setting this card up for the person who holds it. Send it money to finish.' });
       return;
     }
-    /* A card holds no money without a PIN: the owner's steps, in his order (26j-card-wheel.js): the PIN twice, what it holds, then
-     * its two numbers on SET AMOUNT, and one tap. */
+    /* A card holds no money without a PIN: the owner's steps, in his order (26j-card-wheel.js): the PIN twice, then its two numbers
+     * on SET AMOUNT, and one tap. Its currency is not asked: dollars where this phone's mint issues them, else bitcoin. */
     this.fcSetUpSteps({});
   }
 
-  /* WHAT WILL THIS CARD HOLD? (25-render-confirm-and-blocked.js, `renderCurrency`, its `card` flow): the two balances' own
-   * cards, each with what this phone holds of it, which is what can be loaded. The pick is this card's and nobody's
-   * remembered choice (`currencyPick` writes nothing for it); `then(unit)` goes on with it. Back is the card's screen. `both`: a card of
-   * software 1.23 being set up, which is offered BOTH as well (`then('both')`). */
-  fcUnitAsk(then, card, both) {
+  /* A card's question on the CURRENCY screen (25-render-confirm-and-blocked.js, `renderCurrency`, its `card` flow), asked in the flow's
+   * own words (`card`, `fcPickUnit`). The pick is that flow's and nobody's remembered choice (`currencyPick` writes nothing for it);
+   * `then(unit)` goes on with it. Back is where it was asked from. */
+  fcUnitAsk(then, card) {
     this._fcUnitThen = then;
-    this.setState(p => ({ screen: 'currency', currencyFlow: 'card', currencyNext: p.screen, stack: p.stack.concat([p.screen]), curCard: card || null,
-                          curBoth: !card && !!both }));
+    this.setState(p => ({ screen: 'currency', currencyFlow: 'card', currencyNext: p.screen, stack: p.stack.concat([p.screen]), curCard: card || null }));
   }
 
   /* Which of a card's two currencies (software 1.23): the same CURRENCY screen, asked in this flow's words. `o`: { question, foot, bal (the
@@ -7825,7 +7826,9 @@
           /* the card's keys for the load's date, under the PIN in this tap, where this phone does not hold them (`cardKeysAsk`); and the
            * card let go: the mint makes its pieces with no card held, and they go on in a tap of their own (`fcSendLoad`) */
           // (to the card the PIN was typed for, `pinFor`, the card read first)
-          return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin, { only: pinFor }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));
+          // (and, for sats to a dollar card with no owner, its rate in the same tap: refused before anything is made where it has a limit and none)
+          // (the unit loaded: a dollar card is loaded in the unit sent, `fcSendPrepare`; `alt` is a bitcoin card's sats, and a bitcoin card has no rate to ask)
+          return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin, { only: pinFor, unit }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));
         });
       })
       .then((r) => {
@@ -8212,7 +8215,12 @@
      * them under its PIN in a tap first (`fcXlKeys`), as a load at its own mint asks in its own tap. Not known, nothing crosses, and the
      * load ends with nothing taken (`fcXlFailed`): it crossed first, paid its fee, and was then refused at the card's mint. */
     const known = W.cardLoadKeysKnown ? Promise.resolve().then(() => W.cardLoadKeysKnown(card)) : Promise.resolve(true);
-    known.then((yes) => (yes ? null : this.fcXlKeys(card, x.pinSet ? pin : '', this.fcXlLand(x), x.cardUnit, pinGen))).then(() => {
+    /* (and sats for a dollar card with no owner whose rate this phone was not told: asked in that same tap, `fcXlKeys`, and refused before
+     * anything crosses where it has a limit and none, the wallet's `cardSatsBlocked`) */
+    const rateNeeded = () => !!(W.cardSatsBlocked && W.cardSatsBlocked(card, x.cardUnit));
+    known.then((yes) => ((yes && !rateNeeded()) ? null : this.fcXlKeys(card, x.pinSet ? pin : '', this.fcXlLand(x), x.cardUnit, pinGen))).then(() => {
+      const no = W.cardSatsBlocked ? W.cardSatsBlocked(card, x.cardUnit) : null;
+      if (no) throw no;
       if (this.showMelt) this.showMelt('Moving ' + this.fcPrice(this.fcXlLand(x), x.cardUnit) + ' to ' + to + '…', 0, { mint: to });
       return W.cardLoadAcross(plan, card, () => {});
     }).then((done) => {
@@ -8239,7 +8247,11 @@
         e.card = 'wrong-card';
         throw e;
       }
-      return W.cardKeysAsk(link, c, pin, { only: card.key });
+      // (what the card said of its rate and limits in this tap, onto the card the load is made for)
+      return W.cardKeysAsk(link, c, pin, { only: card.key, unit: cu }).then((keys) => {
+        if (c.info && c.info.rateSaid && card.info) ['rate', 'rateSaid', 'limit', 'tapLimit', 'noPin'].forEach((k) => { card.info[k] = c.info[k]; });
+        return keys;
+      });
     }));
   }
 
@@ -8297,6 +8309,8 @@
       });
       return;
     }
+    // (the card's own refusal of bitcoin, before anything crossed: its own words, which say nothing was taken)
+    if (e && (e.card === 'no-rate-holder' || e.card === 'rate-unknown')) { this.blockedCard('fc-xl-not', { tone: 'warn', title: 'NO BITCOIN ON THIS CARD', reason: said }); return; }
     this.blockedCard('fc-xl-not', { tone: 'warn', title: 'NOT ON THE CARD', reason: said + ' Nothing was taken.' });
   }
 
@@ -8321,7 +8335,8 @@
   fcSendSetUp(sats, unit, alt, info) {
     // (the card read at SEND's first tap: the set-up's tap is held to it, and takes that tap's proof for it)
     const only = (info && info.key) ? String(info.key) : '';
-    this.fcSetUpSteps({ other: true, unit: unit === 'usd' ? 'usd' : 'sat', info: info || null, keepPin: !!(info && info.keepPin),
+    // (its main currency is not what is being sent: dollars where this phone's mint issues them, as any card's, 26j-card-wheel.js `fcSuUnit`)
+    this.fcSetUpSteps({ other: true, info: info || null, keepPin: !!(info && info.keepPin),
                         run: (c) => this.fcSendSetUpRun(sats, unit, alt, c, only) });
   }
 
@@ -8330,7 +8345,7 @@
     if (!W || (this.fcSuStale && this.fcSuStale(typed))) return;
     // (the holder's figures typed in dollars, worked out at this moment's price, or nothing written: 26j-card-wheel.js `fcSuAtPrice`)
     const c = this.fcSuAtPrice ? this.fcSuAtPrice(typed) : typed;
-    if (!c) { this.fcFailed(this.fcSuNoPrice(), { setUp: true, again: () => this.fcSendSetUpRun(sats, unit, alt, typed, only), cancelled: () => this.fcSuReturn() }); return; }
+    if (!c) { this.fcFailed(this.fcSuNoPrice(typed), { setUp: true, again: () => this.fcSendSetUpRun(sats, unit, alt, typed, only), cancelled: () => this.fcSuReturn() }); return; }
     // tap 2: the set-up alone, nothing asked of the mint while the card is held
     this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit) }, (link, on) => {
       on('writing');

@@ -6,9 +6,8 @@
  * A card holds one kind of money, chosen when it is set up: bitcoin, or the mint's dollars. The wallet's side is
  * tests/flashcard-usd.js. This is the screens over it:
  *
- *   1  set-up: the PIN twice, then at a mint with two balances WHAT WILL THIS CARD HOLD? on the CURRENCY screen (no balances on the
- *      tiles, BOTH the third), writing nothing of the phone's own choice, and the card set up in dollars; at a mint with one balance
- *      no currency is asked
+ *   1  set-up: the PIN twice, then the amounts, no currency asked anywhere (the keeper, 2026-12-03): at a mint with dollars the card
+ *      is set up in dollars (a card of both), writing nothing of the phone's own choice; at a mint with one balance, in bitcoin
  *   2  the card's screen: one dollar pill, no SWAP, its limits in dollars whatever the price
  *   3  ADD FUNDS: the dollar keypad, capped by this phone's dollars, the PIN, the stage in dollars
  *   4  a dollar receive paid by a dollar card: CARD before the code exists, the PIN pad in dollars, the cents straight in,
@@ -239,9 +238,9 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
   /* ---- 1: set-up --------------------------------------------------------------------------------------------- */
   {
     const { H, holder } = await world();
-    /* The set-up's own steps (26j-card-wheel.js, `fcSetUpSteps`): the PIN typed twice, CURRENCY where the mint has two balances, then
-     * its two amounts (NO PIN AMOUNT, NO PIN MAXIMUM; no MAX PER SECOND since the keeper's word of 2026-11-27), each passed by SKIP
-     * here, the last of which is the one tap. */
+    /* The set-up's own steps (26j-card-wheel.js, `fcSetUpSteps`): the PIN typed twice, then its two amounts (NO PIN AMOUNT, NO PIN
+     * MAXIMUM; no MAX PER SECOND since the keeper's word of 2026-11-27), each passed by SKIP here, the last of which is the one tap.
+     * No CURRENCY step (the keeper, 2026-12-03): the card's main currency is dollars where its mint issues them, else bitcoin. */
     const pinTwice = (a) => { pad(a).type(PIN); pad(a).type(PIN); };
     const skipAmounts = (a) => { a.fcSuSkip(); a.fcSuSkip(); };
     const k = newCard(H);
@@ -253,44 +252,25 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     holder.fcSetUp();
     ok(!!pad(holder) && pad(holder).title === 'CREATE A PIN' && H.sheet.length === sheets, 'SET UP: its PIN first, nothing tapped yet', pad(holder) && pad(holder).title);
     pinTwice(holder);
-    ok(!pad(holder) && holder.state.screen === 'currency' && holder.state.currencyFlow === 'card' && holder.state.stack.slice(-1)[0] === 'flashcard' && H.sheet.length === sheets,
-       'at a mint with two balances the PIN given twice is followed by the CURRENCY screen, nothing tapped yet', holder.state.screen + ' ' + holder.state.currencyFlow);
-    let cv = holder.renderCurrency({ s: holder.state, sc: 'currency' });
-    // (a card keeps dollars and bitcoin side by side: BOTH is the third choice, its tile the two signs)
-    ok(cv.curTitle === 'CURRENCY' && cv.curQuestion === 'What will this card hold?' && cv.curCards.map((x) => x.name).join() === 'DOLLARS,BITCOIN,BOTH'
-       && cv.curCards.every((x) => x.balance === '' && !x.balShown && x.radius === '30px')
-       && cv.curCards.slice(0, 2).every((x) => x.signOne && !!x.sign) && cv.curCards[2].signTwo === true,
-       'it asks "What will this card hold?", with the balances as designed: the sign and the word, no figure on any (the phone\'s would read as the card\'s)', JSON.stringify([cv.curQuestion, cv.curCards.map((x) => x.name + ' ' + x.balance)]));
-    ok(cv.curFootShown === false && cv.curTilesOnly === true, 'and nothing under the tiles', cv.curFoot);
-    // back is the card's screen, with nothing tapped
-    cv.curBack();
-    ok(holder.state.screen === 'flashcard' && H.sheet.length === sheets && !k.state.owner, 'back from it is the card’s screen, and nothing was tapped');
+    // (a mint with dollars: no CURRENCY screen, straight to NO PIN AMOUNT in dollars)
+    ok(!pad(holder) && holder.state.screen === 'amount' && holder.state.flow === 'cardSuNoPinTx' && holder.state.currencyFlow !== 'card'
+       && holder.fcTypedUnit() === 'usd' && H.sheet.length === sheets,
+       'at a mint with dollars the PIN given twice is followed by NO PIN AMOUNT in dollars, with no CURRENCY screen, nothing tapped yet', holder.state.screen + ' ' + holder.state.flow + ' ' + holder.state.currencyFlow);
+    ok(holder.usdKeypad() === true, 'on the dollar keypad, with no ₿ toggle (`usdKeypad`)', holder.state.flow);
+    // back off NO PIN AMOUNT leaves the set-up for the card's screen, with nothing tapped (there is no question before it)
+    holder.back();
+    ok(holder.state.screen === 'flashcard' && !holder._fcSu && H.sheet.length === sheets && !k.state.owner, 'back off NO PIN AMOUNT is the card’s screen, and nothing was tapped',
+       holder.state.screen);
     holder.fcSetUp();
     pinTwice(holder);
-    cv = holder.renderCurrency({ s: holder.state, sc: 'currency' });
-    cv.curCards[0].tap();
-    ok(holder.state.screen === 'amount' && holder.state.flow === 'cardSuNoPinTx' && holder.fcTypedUnit() === 'usd' && H.sheet.length === sheets,
-       'DOLLARS: then what it pays with no PIN, typed in cents, nothing tapped yet', holder.state.screen + ' ' + holder.state.flow);
-    ok(holder.usdKeypad() === true, 'on the dollar keypad, with no ₿ toggle (`usdKeypad`)', holder.state.flow);
     skipAmounts(holder);
     ok(holder.state.screen === 'flashcard', 'the amounts passed: back on the card’s screen, and the tap begins', holder.state.screen);
     await until('the card to be set up', () => !!k.state.owner && holder.state.fc && holder.state.fc.owner);
     await settle();
-    ok(k.state.record.unit === 1 && holder.state.fc.unit === 'usd' && holder.toasts.indexOf('The card is set up. It holds dollars.') >= 0,
-       'the card is set up in dollars: its record says 01, and the screen says so', JSON.stringify({ unit: k.state.record.unit, fc: holder.state.fc.unit }));
-    ok(JSON.stringify(H.W.walletChoice()) === choice && (H.W.cardsList()[0] || {}).unit === 'usd',
-       'this phone’s own remembered balances are unchanged, and its list of cards says the card holds dollars', JSON.stringify(H.W.walletChoice()));
-    // BITCOIN at the same question sets one up in bitcoin
-    const k2 = newCard(H);
-    H.nfc = k2;
-    holder.goFlashcard();
-    await until('the second card to be read', () => !!holder.state.fc && holder.state.fc.key === k2.key);
-    holder.fcSetUp();
-    pinTwice(holder);
-    holder.renderCurrency({ s: holder.state, sc: 'currency' }).curCards[1].tap();
-    skipAmounts(holder);
-    await until('the second card to be set up', () => !!k2.state.owner && holder.state.fc && holder.state.fc.owner);
-    ok(k2.state.record.unit === 0 && holder.state.fc.unit === 'sat', 'BITCOIN: the card is set up in bitcoin');
+    ok(k.state.record.unit === 1 && holder.state.fc.unit === 'usd' && holder.toasts.indexOf('The card is set up. It holds dollars and bitcoin.') >= 0,
+       'the card is set up in dollars, a card of both: its record says 01, and the screen says so', JSON.stringify({ unit: k.state.record.unit, fc: holder.state.fc.unit }));
+    ok(JSON.stringify(H.W.walletChoice()) === choice && (H.W.cardsList()[0] || {}).unit === 'usd' && (H.W.cardsKnown()[k.key] || {}).hold === 'both',
+       'this phone’s own remembered balances are unchanged, and its list of cards says the card holds dollars, and bitcoin beside them', JSON.stringify(H.W.walletChoice()));
     // a mint with one balance asks no currency
     const S = await funded({}, 1000);
     const one = screenOn(S, { screen: 'home' });
@@ -302,6 +282,9 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     pinTwice(one);
     ok(one.state.screen === 'amount' && one.state.flow === 'cardSuNoPinTx' && one.state.currencyFlow !== 'card',
        'at a mint with one balance SET UP asks no currency: the PIN, then the amounts', one.state.screen + ' ' + one.state.flow);
+    // (its main currency decided, not left open: bitcoin, at a mint with no dollar keyset)
+    ok(!!one._fcSu && one._fcSu.unit === 'sat' && one.fcSuMainUnit() === 'sat' && one.fcTypedUnit() === 'sat', 'and its main currency is decided as bitcoin, with no dollars at its mint',
+       JSON.stringify(one._fcSu && one._fcSu.unit));
     skipAmounts(one);
     await until('that card to be set up', () => !!k3.state.owner && one.state.fc && one.state.fc.owner);
     ok(k3.state.record.unit === 0 && one.state.fc.unit === 'sat' && one.toasts.indexOf('The card is set up.') >= 0, 'in bitcoin');

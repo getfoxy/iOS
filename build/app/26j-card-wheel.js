@@ -4,12 +4,11 @@
    *
    *   CREATE A PIN       the PIN pad every card PIN is typed on (`fcAskPin`), four to eight digits
    *   RE-ENTER PIN       the same again; two that differ start it again
-   *   CURRENCY           what the card holds, on the CURRENCY screen (`fcUnitAsk`), at a mint with two balances; at a mint
-   *                      with one, nothing is asked and the card holds bitcoin. Its rows are FC_SETUP_UNITS, and on a card of
-   *                      software 1.23 a third, BOTH. DOLLARS or BITCOIN there is this phone's promise to offer only that one
-   *                      when it adds to the card (kept beside the card's row, 08a-flashcard.js `cardHoldNote`); BOTH sets the
-   *                      card up in dollars, the owner's dollars first, and ADD FUNDS asks which every time. The card itself is
-   *                      told nothing of it: it takes either currency whatever was chosen
+   *   (no CURRENCY)      what the card counts in, its main currency, is not asked (the keeper, 2026-12-03): dollars where the
+   *                      card's mint issues dollars (a dollar keyset among its keysets), else bitcoin (`fcSuMainUnit`). Its limits are
+   *                      in it, it is shown first, and it is what the PIN alone loads. A card of software 1.23 and on at a mint of
+   *                      both is set up as one of both (kept beside the card's row, 08a-flashcard.js `cardHoldNote`): ADD FUNDS asks
+   *                      which every time, and the other currency is counted against its limits at the rate
    *   NO PIN AMOUNT      SET AMOUNT for the most one payment may be without the PIN: this phone's own rule, kept on this phone
    *                      (the wallet's `cardSetNoPinTx`); the card has no such figure, and the phone asks for the PIN above it at
    *                      a tap it reads (`cardNeedsPin`)
@@ -35,11 +34,11 @@
    *   the tap            one tap writes all of it (`fcSetUpStepsRun`), with Keep holding on the sheet while the card holds
    *
    * The same steps set a card up for somebody else, from SEND > FOXY CARD on a new card (`fcSendSetUp`): the holder types the
-   * PIN on this phone, and the words say it is theirs; what the card holds is what is being sent, so CURRENCY is not asked; and
-   * the tap writes no owner and no key of this phone's, then the money under the holder's PIN.
+   * PIN on this phone, and the words say it is theirs; its main currency is chosen as for the owner's own card, whatever is
+   * being sent; and the tap writes no owner and no key of this phone's, then the money under the holder's PIN.
    *
    * The way back is the round back button of the pad and of SET AMOUNT: one step back (from SET AMOUNT, to its question; from
-   * NO PIN AMOUNT, to CURRENCY where it was asked; from NO PIN MAXIMUM, to NO PIN AMOUNT), and from the first, to where the set-up began. A question's card goes when
+   * NO PIN MAXIMUM, to NO PIN AMOUNT), and from the first, to where the set-up began. A question's card goes when
    * it is tapped beside, and the set-up with it.
    *
    * A card set up for its holder (`other`) is not asked NO PIN AMOUNT: the rule would be kept on this phone, which is not the one the
@@ -56,15 +55,19 @@
    * sheet is opened. A tap that fails, or is cancelled, comes back to the same choice, TRY AGAIN with everything as it was or BACK
    * to the last step to change an entry (`fcSuReturn`), and never to the start. */
 
-  /* What a card can hold, as the set-up's CURRENCY step offers it, in order. */
-  FC_SETUP_UNITS = ['usd', 'sat'];
-
   /* The set-up's steps from the first. `o`: { other, unit, run, keepPin } — `other` for a card set up for somebody else (`fcSendSetUp`), `keepPin` for one of those taken up again on a card that keeps its PIN (asked once),
-   * `unit` the card's where it is not asked, `run(choice)` what the tap does with { pin, unit, noPin, tapLimit, noPinUsd, tapUsd,
+   * `unit` the card's where it is given (else its main currency is chosen, `fcSuUnit`), `run(choice)` what the tap does with { pin, unit, noPin, tapLimit, noPinUsd, tapUsd,
    * noPinTx, noPinTxUsd, noPinTxUnit } (this phone's own set-up when none is given). */
   /* (`key`: the card on the screen as the set-up begins, this phone's own set-up only. A TRY AGAIN after NO CONNECTION writes its
    * entries to that card alone: another card held up is refused, `wrong-card`, and nothing is written to it.) */
   fcSetUpSteps(o) {
+    /* (its main currency is the mint's to say, `fcSuMainUnit`: where this phone does not know yet which currencies the mint issues, the
+     * set-up does not begin, rather than take bitcoin for a mint that may issue dollars) */
+    if (!(o && o.unit) && !this.fcSuMintUnits().length) {
+      console.log('[foxy] card: set-up not begun: the mint’s currencies are not known on this phone yet');
+      this.toast('Foxy doesn’t know yet which currencies this mint issues. Connect, then set the card up again.', true);
+      return;
+    }
     const fc = this.state && this.state.fc;
     const key = (!o || !o.other) && fc && fc.key ? String(fc.key) : '';
     this._fcSu = Object.assign({ pin: '', unit: '', noPin: 0, tapLimit: 0, noPinUsd: 0, tapUsd: 0, noPinTx: 0, noPinTxUsd: 0, key }, o || {});
@@ -104,16 +107,33 @@
     }));
   }
 
-  // CURRENCY: asked only where this phone's mint has two balances, and never for a card set up for somebody else
+  /* The card's main currency, asked of nobody (the keeper, 2026-12-03): `fcSuMainUnit`. The owner's own card of software 1.23 and on
+   * at a mint of both is set up as a card of both ('both': a dollar record, ADD FUNDS asking which); a holder's card, set up from SEND,
+   * in dollars there. Then the amounts. */
   fcSuUnit() {
     const su = this._fcSu;
     if (!su) return;
-    if (!su.other && !su.unit && this.twoUnitsOn && this.twoUnitsOn()) {
-      const fc = this.state.fc;
-      this.fcUnitAsk((unit) => { su.unit = unit; this.fcSuNoPin(); }, null, !!(fc && fc.v123));
-      return;
+    const fc = this.state.fc;
+    // (`unit` given where the set-up began, `fcSetUpSteps`'s `o.unit`, is kept: no caller in the app gives one now)
+    if (!su.unit) {
+      const main = this.fcSuMainUnit();
+      // (a card of both only where the mint issues both: at a mint of dollars alone, a dollar card)
+      const both = main === 'usd' && this.fcSuMintUnits().indexOf('sat') >= 0;
+      su.unit = (both && !su.other && fc && fc.v123) ? 'both' : main;
     }
     this.fcSuNoPin();
+  }
+
+  /* A new card's main currency: dollars where this phone's mint, the card's, has a dollar keyset among its active keysets (the wallet's
+   * `mintUnits`), else bitcoin. */
+  fcSuMainUnit() {
+    return this.fcSuMintUnits().indexOf('usd') >= 0 ? 'usd' : 'sat';
+  }
+
+  // the currencies this phone's mint issues on its active keysets, as this phone knows them (the wallet's `mintUnits`): [] where it knows none
+  fcSuMintUnits() {
+    const W = /** @type {any} */ (window).FoxyWallet;
+    try { return (W && W.mintUnits) ? (W.mintUnits() || []).slice() : []; } catch (e) { return []; }
   }
 
   /* The unit the card will hold, for its two amounts: what was chosen, or bitcoin. (BOTH is set up in dollars: dollars.) */
@@ -239,8 +259,8 @@
     if (w === 'tap') { su.tapLimit = 0; su.tapUsd = 0; su.tapRate = 0; this.fcSuGo(); } else if (w === 'noPinTx') { su.noPinTx = 0; su.noPinTxUsd = 0; this.fcSuNoPinDay(); } else { su.noPin = 0; su.noPinUsd = 0; su.noPinHand = false; this.fcSuGo(); }
   }
 
-  /* The round back button on SET AMOUNT (01-ui-basics.js, `back`), a step back: off NO PIN AMOUNT, CURRENCY again where it was asked
-   * (the choice open once more), and otherwise out of the set-up to the screen it was asked over, with nothing written; off NO PIN MAXIMUM,
+  /* The round back button on SET AMOUNT (01-ui-basics.js, `back`), a step back: off NO PIN AMOUNT, out of the set-up to the screen it
+   * was asked over, with nothing written; off NO PIN MAXIMUM,
    * NO PIN AMOUNT; off the rate typed, MAX PER SECOND where it came from there, NO PIN MAXIMUM otherwise. True where it was the set-up's. */
   /* (and on MAX PER SECOND, while the set-up asks it: NO PIN MAXIMUM, `fcSpeedBack`) */
   fcSuAmountBack() {
@@ -256,8 +276,6 @@
     // (the first amount asked: NO PIN AMOUNT, or NO PIN MAXIMUM for a card set up for its holder)
     if (which === 'noPinTx' || which === 'noPin') {
       this.fcSuLeave();
-      // the step before was CURRENCY (asked only of the owner's own card, at a mint with two balances): that question again, not the start
-      if (su.unit && !su.other && this.twoUnitsOn && this.twoUnitsOn()) { su.unit = ''; this.fcSuUnit(); return true; }
       this._fcSu = null;
       return true;
     }
@@ -435,11 +453,17 @@
    * age. Just before the write they are worked out again from those dollars at this phone's own price (`fcRatePrice`, none older
    * than a day); with no such price, null, and nothing is written (`no-price`). Figures typed in sats, and a dollar card's cents,
    * are as typed. */
+  /* A dollar card (at a mint of dollars, `fcSuUnit`) given a limit on the card (NO PIN MAXIMUM, or a limit on a payment) is given its
+   * rate with it, at this phone's price (the wallet's `cardPinLimits`, `cardFirstSetUp`): a card with a limit and no rate refuses
+   * bitcoin, its other currency, in loads and payments alike (the card spec's "Two units on one card", 6A99). With no such price, null,
+   * and nothing is written, as for a bitcoin card's dollars. (NO PIN AMOUNT is this phone's own rule, not the card's: no rate for it.) */
   fcSuAtPrice(c) {
     const usd = [c.tapUsd, c.noPinUsd, c.noPinTxUnit === 'usd' ? 0 : c.noPinTxUsd].some((v) => Number(v) > 0);
-    if (!usd) return c;
+    const rated = (c.unit === 'usd' || c.unit === 'both') && (Number(c.tapLimit) > 0 || Number(c.noPin) > 0);
+    if (!usd && !rated) return c;
     const p = this.fcRatePrice ? this.fcRatePrice() : 0;
     if (!(p > 0)) return null;
+    if (!usd) return c;
     const at = (d) => Math.round(Number(d) / p * 1e8);
     const out = Object.assign({}, c);
     if (Number(c.tapUsd) > 0) out.tapLimit = at(c.tapUsd);
@@ -448,9 +472,13 @@
     return out;
   }
 
-  // the refusal for a set-up whose dollars have no price to be written at, in the wallet's words for it (08a-flashcard.js, `cardNoPrice`)
-  fcSuNoPrice() {
-    const e = /** @type {any} */ (new Error('This phone has no Bitcoin price, so the card was not set up: a card of bitcoin needs a price for its limits. Get online once and try again.'));
+  /* the refusal for a set-up whose limits have no price to be written at, in the wallet's words for it (08a-flashcard.js, `cardNoPrice`);
+   * for a dollar card (`c.unit`), the rate its limits need to count bitcoin */
+  fcSuNoPrice(c) {
+    const dollars = !!c && (c.unit === 'usd' || c.unit === 'both');
+    const e = /** @type {any} */ (new Error(dollars
+      ? 'This phone has no Bitcoin price, so the card was not set up: its limits need a price to count bitcoin against them. Get online once and try again.'
+      : 'This phone has no Bitcoin price, so the card was not set up: a card of bitcoin needs a price for its limits. Get online once and try again.'));
     e.card = 'no-price';
     return e;
   }
@@ -464,17 +492,16 @@
     const c = this.fcSuAtPrice(typed);
     const again = () => this.fcSetUpStepsRun(typed);
     if (!c) {
-      this.fcFailed(this.fcSuNoPrice(), { setUp: true, again, cancelled: () => this.fcSuReturn() });
+      this.fcFailed(this.fcSuNoPrice(typed), { setUp: true, again, cancelled: () => this.fcSuReturn() });
       return;
     }
     // (and the price: a card of software 1.23 keeps its numbers in cents and is given its rate at it, 08a-flashcard.js `cardSetUpCents`)
     // (`anyCard`: a blank card's set-up, whose PIN is the one being given to whatever card is held up, the wallet's one exception)
     const how = /** @type {any} */ ({ pin: c.pin, anyCard: true, recoverable: true, design: this.FC_SETUP_DESIGN, tapLimit: c.tapLimit, noPin: c.noPin,
                                       tapUsd: c.tapUsd, noPinUsd: c.noPinUsd, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) });
-    /* (a card of 1.23: BOTH is a dollar record, and what was chosen is kept on this phone as `hold`, which the card is never told) */
+    /* (a card of 1.23 at a mint of both: a dollar record, and 'both' kept on this phone as `hold`, which the card is never told) */
     if (c.unit) how.unit = c.unit === 'both' ? 'usd' : c.unit;
-    const fc = this.state.fc;
-    if (fc && fc.v123 && c.unit) how.hold = c.unit;
+    if (c.unit === 'both') how.hold = 'both';
     // (the route looked at again as the tap fires: lost since NEXT, it is NO CONNECTION, nothing asked of the card)
     const W2 = /** @type {any} */ (W);
     if (W2.routeOpen && !W2.routeOpen()) { this.fcSuRouteThen(again); return; }

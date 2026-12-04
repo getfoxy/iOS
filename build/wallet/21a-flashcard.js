@@ -189,6 +189,8 @@
      * nothing where it holds none: the choice made at set-up is what the screen shows, not only what the card holds yet. A card
      * set up here for one currency lists that one; a card read as a guest, or set up on another phone, lists what it holds or
      * may (format 5). A card before 1.23 has no `units` and is null here whatever its row says: one pill, as ever.) */
+    /* Whether sats for `card` would be refused before anything is made (`cardSatsBlocked`): the error, or null. Asks nothing. */
+    cardSatsBlocked: function (card, unit) { return cardSatsBlocked(card, unit); },
     cardUnits: function (card) {
       if (!card || !card.units) return null;
       var ru = card.record && card.record.unit === 'usd' ? 'usd' : 'sat';
@@ -496,6 +498,10 @@
          * not a second read from SELECT (`cardHolderAfter`). The money is made after this tap, with no card held, and goes on in a tap of
          * its own (26f-flashcard.js `fcSendLoad`). */
         return cardHolderAfter(link, t, card, { mint: mint, unit: unit, design: design, out: out });
+      }).then(function (c) {
+        // (its rate is the one this set-up just wrote with its numbers, `cardPinLimits`: noted in this page's memory, so its first deposit of sats is not refused as unknown)
+        if (c && c.key) cardRateWritten[c.key] = cardRateOf(cardPriceFor(o.price));
+        return c;
       });
     },
 
@@ -1733,6 +1739,9 @@
       var asked = (opts && opts.unit !== undefined && opts.unit !== null && opts.unit !== '') ? unitOf(opts.unit) : '';
       // (a card of 1.23 read without its pieces sorted by unit is sorted here, so it is never taken for a card of its record's unit alone)
       if (card && cardIs123(card) && card.record && !card.units) cardSortUnits(card);
+      // (sats for a dollar card with no owner whose rate is not known to take them: nothing made, `cardSatsBlocked`)
+      var blocked = cardSatsBlocked(card, asked);
+      if (blocked) return Promise.reject(blocked);
       if (card && card.units && (asked === 'sat' || asked === 'usd' || !asked)) {
         card = cardInUnit(card, asked || unit);
         unit = card.record.unit;
@@ -1745,6 +1754,8 @@
        * said its rate (to its holder) and this phone is not its owner, which would give it one at the write. */
       if (card && card.info && card.info.units && unit === 'sat' && card.info.rateSaid && !(Number(card.info.rate) > 0) && !card.mine
           && ((Number(card.info.limit) || 0) > 0 || (Number(card.info.tapLimit) || 0) > 0 || (Number(card.info.noPin && card.info.noPin.limit) || 0) > 0)) {
+        // (a card with no owner has no phone to set it: the words say what can be done, `cardNoRateHolder`)
+        if (!card.info.owner) return Promise.reject(cardError('no-rate-holder', CARD_NO_RATE_HOLDER_WORDS));
         return Promise.reject(cardError('no-rate', 'This card cannot take bitcoin until its owner’s phone sets it again. Nothing was put on it.'));
       }
       var w0;
@@ -2041,7 +2052,7 @@
         if ((o.pin === undefined || o.pin === null || o.pin === '') && card.info.pinSet) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
         /* (the keys the load is locked to: from c on the holder's phone, and on any other asked of the card under the PIN in this tap,
          * `cardKeysAsk`) */
-        return FoxyWallet.cardKeysAsk(link, card, o.pin, { only: o.only || (o.anyCard === true ? card.key : undefined) });
+        return FoxyWallet.cardKeysAsk(link, card, o.pin, { only: o.only || (o.anyCard === true ? card.key : undefined), unit: o.unit });
       }).then(function () {
         // the first tap is over: the card let go before the mint is asked
         /* (A note, re-review of ccce61fc, L5: the call still holds `link` in `cardHolding` until it ends, through the making and the second
@@ -2090,7 +2101,8 @@
         if (pin === undefined || pin === null || pin === '') throw cardError('keys-needed', CARD_KEYS_PIN_WORDS);
         var pinHex = cardPinHex(pin);
         var t = cardTalk(link);
-        return cardVerify(t, card, pinHex).then(function () { return cardGroupKeys(t, card, date); }).then(function (keys) {
+        /* (`ko.unit` 'sat' to a dollar card with no owner: its rate asked in this same tap, before anything is made, `cardRateBeforeSats`) */
+        return cardVerify(t, card, pinHex).then(function () { return cardRateBeforeSats(t, card, ko.unit); }).then(function () { return cardGroupKeys(t, card, date); }).then(function (keys) {
           cardDateTaken(card.key, date);
           return keys;
         });
