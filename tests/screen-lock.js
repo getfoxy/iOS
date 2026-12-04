@@ -344,13 +344,14 @@ const PIN = { 'foxy.pin.v1': JSON.stringify({ salt: 'aa', hash: 'bb' }) };
       t.cards[0].onClose();
       t.cards[0].onClose();
       await settle();
-      ok(t.W.pinIsSet() === false && JSON.stringify(said) === '[false]' && t.toasts.join('|') === 'No PIN was set.|No PIN was set.',
+      ok(t.W.pinIsSet() === false && JSON.stringify(said) === '[false]' && t.toasts.join('|') === 'No PIN was set.',
          'the PIN warning closed with no PIN set answers onDone(false), once (the till’s SECURE FOXY card comes back)', JSON.stringify(said));
       const u = mount({}, 'yes');
       const said2 = [];
       u.app.pinConfirmWarning('4917', (v) => { said2.push(v); });
-      u.cards[0].go();
+      // (as the card's close does: onClose first, then SET THE PIN's handler)
       u.cards[0].onClose();
+      u.cards[0].go();
       await settle();
       ok(JSON.stringify(said2) === '[true]', '  and one set, then closed, answers true alone', JSON.stringify(said2));
     }

@@ -449,7 +449,7 @@ const where = (list) => list.map((c) => c.file + ':' + c.line + ' ' + c.fn + ': 
       return at > 0 && end > at ? text.slice(at, end) : '';
     };
     const order = (b) => {
-      const marks = ['const why = this.fcSendPinOk(card);', 'if (this.fcPinStale(pinGen)) {', 'pinFor = card.key;', 'W.cardKeysAsk(link, card, pin, { only: pinFor, unit })'];
+      const marks = ['const why = this.fcSendPinOk(card, unit, alt);', 'if (this.fcPinStale(pinGen)) {', 'pinFor = card.key;', 'W.cardKeysAsk(link, card, pin, { only: pinFor, unit })'];
       const at = marks.map((m) => b.indexOf(m));
       const binds = (b.match(/\bpinFor\s*=[^=]/g) || []).length;
       return at.every((x) => x > 0) && at[0] < at[1] && at[1] < at[2] && at[2] < at[3] && binds === 1;
@@ -460,7 +460,7 @@ const where = (list) => list.map((c) => c.file + ':' + c.line + ' ' + c.fn + ': 
     const moved = b0.replace('            pinFor = card.key;\n', '').replace("          if (pin && !card.info.pinSet) pin = '';", "          if (pin && !card.info.pinSet) pin = '';\n          if (pin) pinFor = card.key;");
     ok(moved !== b0 && !order(moved), 'caught: a binding made before the PIN’s checks');
     // or with the checks taken out
-    const noChecks = b0.replace('const why = this.fcSendPinOk(card);', "const why = '';");
+    const noChecks = b0.replace('const why = this.fcSendPinOk(card, unit, alt);', "const why = '';");
     ok(noChecks !== b0 && !order(noChecks), 'caught: the PIN’s checks taken out');
   }
 

@@ -7889,7 +7889,7 @@
                 auth: ['not-a-card', 'That card could not prove it is the card it says it is.'],
                 locked: ['locked', 'This card is locked: nothing more can be written to it.'],
                 blocked: ['blocked', 'This card is blocked: its PIN was typed wrong too many times.'],
-                unit: ['wrong-unit', 'This card holds ' + (card.record && card.record.unit === 'usd' ? 'dollars' : 'bitcoin') + ' only.'],
+                unit: ['wrong-unit', card.record && card.record.unit === 'usd' ? 'This card holds dollars, so it is loaded from your dollars.' : 'This card holds bitcoin, so it is loaded from your bitcoin.'],
               }[why] || ['no-record', 'Set this card up first.'];
               const ns = /** @type {any} */ (new Error(say[1]));
               ns.card = say[0];

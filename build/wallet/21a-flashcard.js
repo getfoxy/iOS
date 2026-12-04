@@ -2263,7 +2263,7 @@
         if (card && card.info && card.info.pin === 'blocked') return Promise.reject(cardRefused('6983'));
         if (card && card.info && !card.info.units && card.record && ko.unit
             && (card.record.unit === 'usd' ? 'usd' : 'sat') !== (ko.unit === 'usd' ? 'usd' : 'sat')) {
-          return Promise.reject(cardError('wrong-unit', 'This card holds ' + (card.record.unit === 'usd' ? 'dollars' : 'bitcoin') + ' only. Nothing was asked of it.'));
+          return Promise.reject(cardError('wrong-unit', card.record.unit === 'usd' ? 'This card holds dollars, so it is loaded from your dollars.' : 'This card holds bitcoin, so it is loaded from your bitcoin.'));
         }
       }
       if (!card || !card.key || !card.record || !card.info) return Promise.resolve(null);

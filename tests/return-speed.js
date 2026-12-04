@@ -238,7 +238,7 @@ const up = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true });
     global.setTimeout = (f, ms) => { const t = { f, ms, live: true }; timers.push(t); return t; };
     global.clearTimeout = (t) => { if (t && typeof t === 'object') t.live = false; };
     try {
-      for (const tillScreen of [true, false]) {
+      for (const [tillScreen, waitRunsOutLocked] of [[true, false], [false, false], [true, true]]) {
         timers.length = 0;
         const said = [];
         let wake = null, unlock = null, owed = false;
@@ -266,6 +266,11 @@ const up = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true });
         r.watchWake();
         wake(40);
         await tick(0);
+        // (the wait runs out while the lock is still up: the Ecash ID listens once Foxy is unlocked, not never)
+        if (waitRunsOutLocked) {
+          timers.filter((x) => x.live && x.ms >= 5000 && x.ms <= 60000).forEach((x) => { x.live = false; x.f(); });
+          ok(said.indexOf('cid') < 0, 'M1: a wait that runs out under the lock opens nothing under it', JSON.stringify(said));
+        }
         // the unlock (10-pin.js `unlocked`): the gate first, then wakeWork
         r._pinLocked = false;
         W.cashuIdGateOpened();
@@ -273,6 +278,10 @@ const up = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true });
         await tick(5);
         const now = said.slice();
         const both = now.indexOf('till') >= 0 && now.indexOf('cid') >= 0;
+        if (waitRunsOutLocked) {
+          ok(now.indexOf('cid') >= 0, 'M1: and once unlocked, the Ecash ID listens (its wait has run)', JSON.stringify(now));
+          continue;
+        }
         ok(!both, 'M1: a locked return ' + (tillScreen ? 'to a keeper’s till screen' : 'with cashier codes and no till screen')
           + ': the two inboxes are not opened in the same moment', JSON.stringify(now));
         const waiting = timers.filter((x) => x.live && x.ms >= 5000 && x.ms <= 60000);

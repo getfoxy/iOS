@@ -414,8 +414,8 @@
     const cidWaits = armed.wait > 0 && armed.tillScreen;
     // (-1: the till's listen is the armed wait's, `_tillListenT`; what the till has to send goes at once)
     if (this.tillWake) this.tillWake(tillWaits ? -1 : 0);
-    // (the Ecash ID's, when it waits, is the armed wait's own: `_cidWakeT`)
-    if (this.cidWake && !cidWaits) this.cidWake();
+    // (the Ecash ID's, when it waits, is the armed wait's own: `_cidWakeT`; one that ran out under the lock listens now)
+    if (this.cidWake && (!cidWaits || (armed.cidFired && !armed.cidDone))) this.cidWake();
   }
 
   /* The return's wait for one of its two inboxes (DEP-T5), decided the moment Foxy comes back (`watchWake`), before the lock
@@ -428,12 +428,14 @@
     this.inboxWakeStop();
     const wait = this.cidWake ? this.cidWakeWait() : 0;
     const tillScreen = !!(this.state && this.state.till);
-    const armed = this._wakeArmed = { wait, tillScreen };
+    const armed = this._wakeArmed = { wait, tillScreen, cidFired: false, cidDone: false };
     if (!(wait > 0)) return armed;
     if (tillScreen) {
       this._cidWakeT = setTimeout(() => {
         this._cidWakeT = null;
-        if (this.cidWake) this.cidWake();
+        armed.cidFired = true;
+        // (under the lock the wake's own listen waits for `inboxWake`, after the unlock)
+        if (this.cidWake && !this._pinLocked) { armed.cidDone = true; this.cidWake(); }
         // the wake's wait was the Ecash ID's gate too (`_cashuIdGate`): a listen the route's return held back goes now
         const W = window.FoxyWallet;
         if (W && W.cashuIdGateOpened) W.cashuIdGateOpened();

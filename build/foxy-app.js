@@ -9167,7 +9167,8 @@ class Component extends DCLogic {
        * no lock at all. */
       /* And whoever waits on the set-up is told it was given up (outside review of Build 31, L12): the till's SECURE FOXY card,
        * held back while the PIN was set, never came back. */
-      onClose: () => { if (!W.pinIsSet()) { this.toast('No PIN was set.', true); done(false); } },
+      /* (a tick later: `close()` runs onClose before SET THE PIN's own handler, as 11-cards.js says, so the answer waits for it) */
+      onClose: () => setTimeout(() => { if (!told && !W.pinIsSet()) { this.toast('No PIN was set.', true); done(false); } }, 0),
       go: () => {
         try {
           W.pinSet(pin);
@@ -11270,8 +11271,8 @@ class Component extends DCLogic {
     const cidWaits = armed.wait > 0 && armed.tillScreen;
     // (-1: the till's listen is the armed wait's, `_tillListenT`; what the till has to send goes at once)
     if (this.tillWake) this.tillWake(tillWaits ? -1 : 0);
-    // (the Ecash ID's, when it waits, is the armed wait's own: `_cidWakeT`)
-    if (this.cidWake && !cidWaits) this.cidWake();
+    // (the Ecash ID's, when it waits, is the armed wait's own: `_cidWakeT`; one that ran out under the lock listens now)
+    if (this.cidWake && (!cidWaits || (armed.cidFired && !armed.cidDone))) this.cidWake();
   }
 
   /* The return's wait for one of its two inboxes (DEP-T5), decided the moment Foxy comes back (`watchWake`), before the lock
@@ -11284,12 +11285,14 @@ class Component extends DCLogic {
     this.inboxWakeStop();
     const wait = this.cidWake ? this.cidWakeWait() : 0;
     const tillScreen = !!(this.state && this.state.till);
-    const armed = this._wakeArmed = { wait, tillScreen };
+    const armed = this._wakeArmed = { wait, tillScreen, cidFired: false, cidDone: false };
     if (!(wait > 0)) return armed;
     if (tillScreen) {
       this._cidWakeT = setTimeout(() => {
         this._cidWakeT = null;
-        if (this.cidWake) this.cidWake();
+        armed.cidFired = true;
+        // (under the lock the wake's own listen waits for `inboxWake`, after the unlock)
+        if (this.cidWake && !this._pinLocked) { armed.cidDone = true; this.cidWake(); }
         // the wake's wait was the Ecash ID's gate too (`_cashuIdGate`): a listen the route's return held back goes now
         const W = window.FoxyWallet;
         if (W && W.cashuIdGateOpened) W.cashuIdGateOpened();
@@ -36743,7 +36746,7 @@ class Component extends DCLogic {
                 auth: ['not-a-card', 'That card could not prove it is the card it says it is.'],
                 locked: ['locked', 'This card is locked: nothing more can be written to it.'],
                 blocked: ['blocked', 'This card is blocked: its PIN was typed wrong too many times.'],
-                unit: ['wrong-unit', 'This card holds ' + (card.record && card.record.unit === 'usd' ? 'dollars' : 'bitcoin') + ' only.'],
+                unit: ['wrong-unit', card.record && card.record.unit === 'usd' ? 'This card holds dollars, so it is loaded from your dollars.' : 'This card holds bitcoin, so it is loaded from your bitcoin.'],
               }[why] || ['no-record', 'Set this card up first.'];
               const ns = /** @type {any} */ (new Error(say[1]));
               ns.card = say[0];
