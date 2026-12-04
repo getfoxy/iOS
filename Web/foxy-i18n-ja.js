@@ -2169,6 +2169,7 @@
     "This payment is over what the card can spend in one tap.": "この支払いは、カードが1回で使える額を超えています。",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "この支払いはまだ処理中です。Foxyがecashを保持しており、Mintが応答したら決済します。もう一度支払わないでください。",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "この支払いは、保管者にロックするには少なすぎます。その記録はこの端末に保管されています。",
+    "This payment needs too many of the card’s pieces. Try a smaller amount.": "この支払いにはカードのピースが多すぎます。少ない金額でお試しください。",
     "This payment was requested on another device, so only that one can claim it.": "この支払いは別の端末で求められたため、その端末だけが受け取れます。",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "この支払いの交換を、カードが署名したとおりに準備できなかったため、送信していません。",
     "This phone already has that ecash.": "この端末にはすでにそのecashがあります。",

@@ -82,10 +82,35 @@ async function binaryLoad(ctx, card, sats) {
   const l = await B.W.cardQrLoadFast(card, { pin: '1234', only: card.key });
   const heldLoad = Date.now() - t0;
   ok(l.change && l.change.amount === 24 && l.added.sat === 24 && card.balance() === 24 && pending(card).length === 0, '3  "Tap to load" puts the 24 on', JSON.stringify({ change: l.change, added: l.added, bal: card.balance() }));
-  ok(count(card, '19', '01') >= 1 && count(card, '27', '12') === 2 && count(card, '38') === 0,
-    '3b by the fast load: GET_CHANGE P2 = 01, LOAD_CHANGE P2 = 12 twice, no KEYSET_KEYS', JSON.stringify({ fastGet: count(card, '19', '01'), fastLoad: count(card, '27', '12'), keys: count(card, '38') }));
+  const multi = card.sent.filter((a) => a.slice(0, 8) === 'b027ff12');
+  ok(count(card, '19', '01') >= 1 && count(card, '27', '12') === 1 && multi.length === 1 && multi[0].slice(8, 10) === 'c4' && count(card, '38') === 0,
+    '3b by the fast load of several (candidate 5): GET_CHANGE P2 = 01, one LOAD_CHANGE P2 = 12, P1 = FF with both entries, no KEYSET_KEYS', JSON.stringify({ fastGet: count(card, '19', '01'), fastLoad: count(card, '27', '12'), multi: multi.map((a) => a.slice(0, 10)), keys: count(card, '38') }));
   ok(pickupRows(B).length === 0, '3c and the kept answers are let go');
   console.log('      held in the stand-in: search ' + heldSearch + ' ms, load ' + heldLoad + ' ms (two pieces of change)');
+
+  // 4. the phone keeps its own pick of a 3.3 card's pieces to 32 (candidate 3: the card refuses a 33rd, 6A92)
+  {
+    let n = 0;
+    const pool = (list) => list.map((a) => ({ amount: a, secret: 'p' + (n++) + '-' + a, id: 'k' }));
+    const stub = { getFeesForProofs: () => 0 };
+    const info = (v) => ({ info: { shaped: true, ownChange: true, wide: true, many: true, empty: 60, spent: 0, slots: 128, version: v }, record: { unit: 'sat' } });
+    const ones = Array(40).fill(1);
+    const p32 = H.W.cardPickAll(stub, pool(ones), 40, null, info('3.2'), null, false, true);
+    const p33 = H.W.cardPickAll(stub, pool(ones), 40, null, info('3.3'), null, false, true);
+    const p33b = H.W.cardPickAll(stub, pool(ones.concat([64])), 40, null, info('3.3'), null, false, true);
+    ok(p32 && p32.length === 40 && !p33 && p33b && p33b.length <= 32,
+      '4  a 3.3 card is asked for 32 pieces at the most (40 ones: none on 3.3, all 40 on 3.2; with a 64 too, at most 32)', JSON.stringify({ p32: p32 && p32.length, p33: p33 && p33.length, p33b: p33b && p33b.length }));
+  }
+  // 5. SPEND_ALL_BEGIN's 6A92 on a 3.3 card is "too many pieces", not "no time"
+  {
+    const send0 = card.send.bind(card);
+    card.send = (a) => (String(a).toLowerCase().slice(0, 4) === 'b022' ? Promise.resolve('6a92') : send0(a));
+    online(R);
+    card.tap();
+    const e = await R.W.cardPay(card, { sats: 5, pin: '1234' }).then(() => null, (x) => x);
+    card.send = send0;
+    ok(e && e.card === 'too-many-pieces' && /too many of the card/.test(e.message), '5  BEGIN 6A92 is said as too many pieces', JSON.stringify(e && { card: e.card, message: e.message }));
+  }
 
   console.log(failed ? failed + ' check(s) failed' : 'all checks passed');
   process.exit(failed ? 1 : 0);

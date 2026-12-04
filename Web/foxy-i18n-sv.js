@@ -2169,6 +2169,7 @@
     "This payment is over what the card can spend in one tap.": "Den här betalningen överstiger det kortet kan spendera i en blippning.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Den här betalningen pågår fortfarande. Foxy håller ecashen och avslutar den när minten svarar. Betala inte detta igen.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Den här betalningen är för liten för att låsas till ägaren. Dess post sparas på den här telefonen.",
+    "This payment needs too many of the card’s pieces. Try a smaller amount.": "Den här betalningen behöver för många av kortets delar. Prova ett mindre belopp.",
     "This payment was requested on another device, so only that one can claim it.": "Den här betalningen begärdes på en annan enhet, så bara den kan lösa in den.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "Den här betalningens växling kunde inte läggas upp som kortet signerade för den, så den skickades inte.",
     "This phone already has that ecash.": "Den här telefonen har redan den ecashen.",

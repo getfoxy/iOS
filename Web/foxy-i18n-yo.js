@@ -2169,6 +2169,7 @@
     "This payment is over what the card can spend in one tap.": "Ìsanwó yìí ju ohun tí káàdì lè lò ní ìfi kàn kan lọ.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Ìsanwó yìí ṣì ń lọ lọ́wọ́. Foxy ń di ecash náà mú, yóò sì parí rẹ̀ nígbà tí mint bá dáhùn. Má tún san èyí.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Ìsanwó yìí kéré jù láti tì mọ́ olùpamọ́. A pa àkọsílẹ̀ rẹ̀ mọ́ lórí fóònù yìí.",
+    "This payment needs too many of the card’s pieces. Try a smaller amount.": "Ìsanwó yìí nílò ọ̀pọ̀ jù nínú àwọn ègé káàdì náà. Gbìyànjú iye tó kéré sí i.",
     "This payment was requested on another device, so only that one can claim it.": "A béèrè ìsanwó yìí lórí ẹ̀rọ mìíràn, nítorí náà ẹ̀rọ yẹn nìkan ló lè gbà á.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "A kò lè ṣètò pààrọ̀ ìsanwó yìí bí káàdì ṣe fọwọ́ sí i, nítorí náà a kò fi ránṣẹ́.",
     "This phone already has that ecash.": "Fóònù yìí ti ní ecash yẹn.",

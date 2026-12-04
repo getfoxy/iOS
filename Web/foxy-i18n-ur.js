@@ -2169,6 +2169,7 @@
     "This payment is over what the card can spend in one tap.": "یہ ادائیگی اس سے زیادہ ہے جو کارڈ ایک ٹیپ میں خرچ کر سکتا ہے۔",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "یہ ادائیگی ابھی جاری ہے۔ Foxy ecash روکے ہوئے ہے اور مینٹ کے جواب پر اسے طے کرے گا۔ اسے دوبارہ ادا نہ کریں۔",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "یہ ادائیگی مالک کے لیے لاک کرنے کے لحاظ سے بہت چھوٹی ہے۔ اس کا ریکارڈ اس فون پر رکھا ہے۔",
+    "This payment needs too many of the card’s pieces. Try a smaller amount.": "اس ادائیگی کے لیے کارڈ کے بہت زیادہ ٹکڑے چاہئیں۔ کم رقم آزمائیں۔",
     "This payment was requested on another device, so only that one can claim it.": "اس ادائیگی کی درخواست کسی اور ڈیوائس پر کی گئی تھی، اس لیے صرف وہی اسے وصول کر سکتی ہے۔",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "اس ادائیگی کا تبادلہ ویسے ترتیب نہیں دیا جا سکا جیسے کارڈ نے دستخط کیے تھے، اس لیے نہیں بھیجا گیا۔",
     "This phone already has that ecash.": "اس فون کے پاس وہ ecash پہلے ہی ہے۔",

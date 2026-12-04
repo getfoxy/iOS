@@ -1721,26 +1721,47 @@ function makeCard(opts) {
         if (s.pinState === 0) return '6a97';
         /* 3.3, the fast load (D262): P2 = 12, an opening's (P1 00 to 07) or a claim row's (08 to 17) C (33) ‖ e ‖ s from a reader that
          * unblinded it with the r the card gave; no curve arithmetic here */
-        if (V33 && p2 === 0x12 && p1 < CH + QR_ROWS) {
-          const row = p1 >= CH;
-          const x = row ? s.qr.rows[p1 - CH] : s.openings[p1];
-          const done = () => { if (row) qrRowDone(p1 - CH); else s.openings[p1] = { state: 'empty' }; };
+        // (candidate 5: P1 = FF, one or two entries of the number ‖ C ‖ e ‖ s, 98 bytes each, each its own transaction, in order; a place a piece)
+        const fastOne = (n, d) => {
+          if (!(n < CH + QR_ROWS)) return '6a83';
+          const row = n >= CH;
+          const x = row ? s.qr.rows[n - CH] : s.openings[n];
+          const done = () => { if (row) qrRowDone(n - CH); else s.openings[n] = { state: 'empty' }; };
           if (x.state !== 'pending') return '6a88';
           if (onCard(x.nonce) >= 0 || (row && paidHas(x.nonce))) { done(); return '6a94'; }
           if (emptySlot() < 0) return '6a84';
-          if (data.length !== 97) return '6700';
-          if (!isCompressed(data.subarray(0, 33))) return '6a80';
-          const C = hex(data.subarray(0, 33));
+          if (d.length !== 97) return '6700';
+          if (!isCompressed(d.subarray(0, 33))) return '6a80';
+          const C = hex(d.subarray(0, 33));
           const piece = Buffer.from(x.keyset + u32(x.amount) + x.nonce + C + u32(x.date), 'hex');
-          const at = loadOne(piece, Buffer.concat([data.subarray(33, 97), Buffer.from(x.r, 'hex')]), -1);
+          const at = loadOne(piece, Buffer.concat([d.subarray(33, 97), Buffer.from(x.r, 'hex')]), -1);
           if (at === '6a94') { done(); return at; }
           if (typeof at === 'string') return at;
           const unit = logUnit(placeUnit(s.slots[at]));
-          if (!row && unit === 0 && (s.marks.counted & (1 << p1)) !== 0) s.spent = s.spent > x.amount ? s.spent - x.amount : 0;
+          if (!row && unit === 0 && (s.marks.counted & (1 << n)) !== 0) s.spent = s.spent > x.amount ? s.spent - x.amount : 0;
           done();
           s.fastLoaded = (s.fastLoaded || 0) + 1;
           logLoaded([x.amount], unit);
-          return byte(at) + (s.dleq ? '01' : '00') + hex(piece) + '9000';
+          return { at, piece };
+        };
+        if (V33 && p2 === 0x12 && p1 === 0xff) {
+          if (data.length !== 98 && data.length !== 196) return '6700';
+          s.fastCommands = (s.fastCommands || 0) + 1;
+          let places = '';
+          for (let k = 0; k < data.length; k += 98) {
+            const r = fastOne(data[k], data.subarray(k + 1, k + 98));
+            if (typeof r === 'string') return r;
+            places += byte(r.at);
+          }
+          return places + '9000';
+        }
+        /* 3.3, the fast load (D262): P2 = 12, an opening's (P1 00 to 0F) or a claim row's (10 to 2F) C (33) ‖ e ‖ s from a reader that
+         * unblinded it with the r the card gave; no curve arithmetic here */
+        if (V33 && p2 === 0x12 && p1 < CH + QR_ROWS) {
+          s.fastCommands = (s.fastCommands || 0) + 1;
+          const r = fastOne(p1, data);
+          if (typeof r === 'string') return r;
+          return byte(r.at) + (s.dleq ? '01' : '00') + hex(r.piece) + '9000';
         }
         if ((p2 & 2) === 0) return '6a86';
         // 3.3: P1 = 08 to 17 are the claim's rows (5.5, 16 of them), loaded as the change's openings are

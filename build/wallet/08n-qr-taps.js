@@ -1526,31 +1526,35 @@
       if (!mine.length) return null;
       var D = Number(c.D) || 0;
       return cardGroupKeys(t, card, D, true).then(function (keys) {
-        return mine.reduce(function (chain, row) {
-          return chain.then(function () {
-            var o = c.outs[row.i], sg = sigs[row.i];
-            var K = String(o.K || qrMintKey(o.id, o.amount, c.unit)).toLowerCase();
-            var C = '';
-            try {
-              var secret = cardSecret(row.nonce, keys.key, D, keys.refund, card.info && card.info.format);
-              var Y = qrY(secret);
-              var rr = BigInt('0x' + row.r) % qrN;
-              // (the row is the claim's: B_ rebuilt from the card's own nonce and r)
-              if (qrC(qrPt(Y).add(qrMulG(rr))) !== o.B_) return null;
-              C = qrC(qrPt(String(sg.C_).toLowerCase()).subtract(qrPt(K).multiply(rr)));
-              if (!sg.dleq || !qrDleqOk(Y, C, K, rr, sg.dleq.e, sg.dleq.s)) return null;
-            } catch (e) { return null; }
-            return t.ask(cardCommand(CARD_INS.loadChange, QR_ROW_AT + row.i, C + String(sg.dleq.e).toLowerCase() + String(sg.dleq.s).toLowerCase(), 83, 0x12)).then(function (x) {
-              if (x.sw !== '9000' && x.sw !== '6a94' && x.sw !== '6a88') return null;
-              if (x.sw === '9000') { out.loaded += 1; out.fast += 1; }
-              qrSetClaim(card.key, c.cid, function (y) {
-                if (y.outs[row.i]) y.outs[row.i].loaded = true;
-                if (y.outs.every(function (z) { return z.loaded; })) y.state = 'done';
-              });
-              return null;
-            });
+        // (each row's C worked out here, then put on two a command: the fast load of several, `cardFastMany`, candidate 5)
+        var ins = [], of = [];
+        mine.forEach(function (row) {
+          var o = c.outs[row.i], sg = sigs[row.i];
+          var K = String(o.K || qrMintKey(o.id, o.amount, c.unit)).toLowerCase();
+          var C = '';
+          try {
+            var secret = cardSecret(row.nonce, keys.key, D, keys.refund, card.info && card.info.format);
+            var Y = qrY(secret);
+            var rr = BigInt('0x' + row.r) % qrN;
+            // (the row is the claim's: B_ rebuilt from the card's own nonce and r)
+            if (qrC(qrPt(Y).add(qrMulG(rr))) !== o.B_) return;
+            C = qrC(qrPt(String(sg.C_).toLowerCase()).subtract(qrPt(K).multiply(rr)));
+            if (!sg.dleq || !qrDleqOk(Y, C, K, rr, sg.dleq.e, sg.dleq.s)) return;
+          } catch (e) { return; }
+          ins.push({ n: QR_ROW_AT + row.i, data: C + String(sg.dleq.e).toLowerCase() + String(sg.dleq.s).toLowerCase(), piece: null });
+          of.push(row);
+        });
+        if (!ins.length) return null;
+        // (each row marked as its command comes back: a card lifted part way leaves the rows before it loaded)
+        return cardFastMany(t, ins, function (j, x) {
+          if (!x) return;
+          if (!x.gone) { out.loaded += 1; out.fast += 1; }
+          var row = of[j];
+          qrSetClaim(card.key, c.cid, function (y) {
+            if (y.outs[row.i]) y.outs[row.i].loaded = true;
+            if (y.outs.every(function (z) { return z.loaded; })) y.state = 'done';
           });
-        }, Promise.resolve(null));
+        }).then(function () { return null; });
       });
     });
   }

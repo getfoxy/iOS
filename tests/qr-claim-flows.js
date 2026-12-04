@@ -471,7 +471,9 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     held.load = r3.held;
     const s3 = card.sent;
     ok(r3.fast === claim.outs.length && r3.left === 0 && r3.added.sat === 216 && card.balance() - bal === 216, 'P9  "Tap to load": every piece by the fast load, 216 added', JSON.stringify(r3) + ' ' + (card.balance() - bal));
-    ok(s3.some((a) => a.slice(0, 6) === 'b02c04') && s3.filter((a) => a.slice(0, 4) === 'b027' && a.slice(6, 8) === '12').length === claim.outs.length, 'P10 CLAIM_READ P1 = 04 and LOAD_CHANGE P2 = 12, one a piece');
+    // (candidate 5: the fast load of several, LOAD_CHANGE P2 = 12, P1 = FF, two pieces a command)
+    const fast3 = s3.filter((a) => a.slice(0, 4) === 'b027' && a.slice(6, 8) === '12');
+    ok(s3.some((a) => a.slice(0, 6) === 'b02c04') && fast3.length === Math.ceil(claim.outs.length / 2) && fast3.every((a) => a.slice(4, 6) === 'ff'), 'P10 CLAIM_READ P1 = 04 and LOAD_CHANGE P2 = 12, P1 = FF, two pieces a command', JSON.stringify(fast3.map((a) => a.slice(0, 10))));
     ok(taps === 3, 'P11 exactly three taps after the PIN: search, sign, load', String(taps));
     // (and none in any of the three: the till's spare circuit, opened again after the swap took it, waits for the card to be let go)
     ok(T.heldMint.length === 0, 'P11b no mint request while any of the three taps held the card', JSON.stringify(T.heldMint));

@@ -1,7 +1,7 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 1,
+  "web.exact": 0,
   "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
@@ -10,17 +10,7 @@
   "recheck": 2
  },
  "web": {
-  "exact": {
-   "CHECK BALANCE": {
-    "en": "CHECK BALANCE",
-    "note": "a button or a label. ALL CAPS: a title or button.",
-    "from": [
-     "build/app/24-render-receive-and-send.js:450",
-     "build/app/26zz-till-card.js:86"
-    ],
-    "missing": "all"
-   }
-  },
+  "exact": {},
   "patterns": {},
   "units": {}
  },

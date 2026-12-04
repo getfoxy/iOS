@@ -2169,6 +2169,7 @@
     "This payment is over what the card can spend in one tap.": "Questo pagamento supera quanto la carta può spendere con un tap.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Questo pagamento è ancora in corso. Foxy tiene l'ecash e lo regolerà quando il mint risponde. Non pagarlo di nuovo.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Questo pagamento è troppo piccolo per essere bloccato sul titolare. Il suo registro è conservato su questo telefono.",
+    "This payment needs too many of the card’s pieces. Try a smaller amount.": "Questo pagamento richiede troppi pezzi della carta. Prova un importo più piccolo.",
     "This payment was requested on another device, so only that one can claim it.": "Questo pagamento è stato richiesto su un altro dispositivo, quindi solo quello può riscattarlo.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "La conversione di questo pagamento non si è potuta preparare come la carta l'aveva firmata, quindi non è stata inviata.",
     "This phone already has that ecash.": "Questo telefono ha già quell'ecash.",

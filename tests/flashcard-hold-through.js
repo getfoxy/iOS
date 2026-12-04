@@ -30,6 +30,8 @@
  *  15  the swap's first circuit silent with the card held: sent again at 1.2 s on another circuit, the change on in the same sheet
  */
 const { funded, newCard, binaryLoad, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
+// (card 3.3 candidate 5: the paying till's change goes on by the fast load of several, two pieces a LOAD_CHANGE)
+const PAIRS = /^3\.([3-9])/.test(String(process.env.FOXY_CARD_VERSION || ''));
 const { appOn, until, pad, card, family, watchBehind, settle } = require('./flashcard-ui-kit');
 const { booksWrong } = require('./harness');
 
@@ -226,7 +228,7 @@ async function done(w, cond, what) {
     const seen = pay(w, c, 4096 - 7);
     await done(w, () => c.balance() === 7);
     const loads = c.sent.filter((a) => /^b027/i.test(a)).length;
-    ok(begins(w) === 1 && w.R.sheet.some((x) => /^again: /.test(x)) && c.balance() === 7 && owedTo(w, c).length === 0 && loads === 3,
+    ok(begins(w) === 1 && w.R.sheet.some((x) => /^again: /.test(x)) && c.balance() === 7 && owedTo(w, c).length === 0 && loads === (PAIRS ? 2 : 3),
        '4  lifted after 1 of 3 pieces: that one stays on, the other two go on in the same sheet, none twice', JSON.stringify({ sheets: w.R.sheet, loads, card: c.balance() }));
     ok(!/1g/.test(seen.schemes()), '4  and no CARD LOST for money that went on', seen.schemes());
     const again4 = w.R.sheet.filter((x) => /^again:/.test(x));
@@ -442,7 +444,7 @@ async function done(w, cond, what) {
     const againLine = w.R.sheet.filter((x) => /^again:/.test(x))[0] || '';
     const own = owedTo(w, c).filter((r) => r.own).reduce((n, r) => n + (Number(r.sats) || 0), 0);
     const tail = owedTo(w, c).filter((r) => !r.own).reduce((n, r) => n + (Number(r.sats) || 0), 0);
-    ok(endAt.length >= 1 && endAt[0] - at < 3000 && held <= 2 && c.balance() === 2048 && tail === 7,
+    ok(endAt.length >= 1 && endAt[0] - at < 3000 && held <= 2 && c.balance() === (PAIRS ? 3072 : 2048) && tail === 7,
        '14 lifted part way through its own change, the tail’s swap slow: the card let go within the cap, never held for the tail’s 4 s; the 7 still owed',
        JSON.stringify({ endMs: endAt[0] - at, heldSwaps: held, card: c.balance(), own, tail }));
     ok(againLine === 'again: Hold to add ₿' + (4024 - 2048).toLocaleString('en-US') + ' change' || againLine === '',

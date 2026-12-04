@@ -2169,6 +2169,7 @@
     "This payment is over what the card can spend in one tap.": "Tato platba přesahuje to, co karta může utratit jedním přiložením.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Tato platba stále probíhá. Foxy drží ecash a vypořádá ho, až mint odpoví. Neplaťte to znovu.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Tato platba je příliš malá na zamčení ke správci. Její záznam je uchován v tomto telefonu.",
+    "This payment needs too many of the card’s pieces. Try a smaller amount.": "Tato platba potřebuje příliš mnoho kousků z karty. Zkuste menší částku.",
     "This payment was requested on another device, so only that one can claim it.": "Tato platba byla požadována na jiném zařízení, proto ji může vybrat jen to.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "Směnu této platby nešlo připravit tak, jak ji karta podepsala, proto nebyla odeslána.",
     "This phone already has that ecash.": "Tento telefon už ten ecash má.",

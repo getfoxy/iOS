@@ -2169,6 +2169,7 @@
     "This payment is over what the card can spend in one tap.": "Wannan biya ya fi abin da kati zai iya kashewa a taɓawa ɗaya.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Wannan biya yana nan yana wucewa. Foxy yana riƙe da ecash kuma zai daidaita shi idan mint ya amsa. Kada ka sake biyan wannan.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Wannan biya ya yi ƙanƙanta don a kulle shi ga mai riƙo. Ana ajiye bayaninsa a wannan wayar.",
+    "This payment needs too many of the card’s pieces. Try a smaller amount.": "Wannan biyan yana bukatar gutsuttsura da yawa daga katin. Gwada ƙaramin adadi.",
     "This payment was requested on another device, so only that one can claim it.": "An nemi wannan biya a wata na'ura, don haka ita kaɗai za ta iya karɓarsa.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "Ba a iya shirya musayar wannan biya yadda kati ya sa hannu ba, don haka ba a tura shi ba.",
     "This phone already has that ecash.": "Wannan wayar tana da wannan ecash tuni.",

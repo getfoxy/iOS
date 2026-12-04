@@ -2169,6 +2169,7 @@
     "This payment is over what the card can spend in one tap.": "Malipo haya yanazidi kile ambacho kadi inaweza kutumia kwa mgusano mmoja.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Malipo haya bado yanapita. Foxy inashikilia ecash na itayakamilisha mint ikijibu. Usilipe haya tena.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Malipo haya ni madogo mno kufungwa kwa mtunzaji. Rekodi yake imehifadhiwa kwenye simu hii.",
+    "This payment needs too many of the card’s pieces. Try a smaller amount.": "Malipo haya yanahitaji vipande vingi mno vya kadi. Jaribu kiasi kidogo zaidi.",
     "This payment was requested on another device, so only that one can claim it.": "Malipo haya yaliombwa kwenye kifaa kingine, kwa hiyo hicho tu kinaweza kuyadai.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "Ubadilishaji wa malipo haya haukuweza kupangwa kama kadi ilivyosaini, kwa hiyo haukutumwa.",
     "This phone already has that ecash.": "Simu hii tayari ina ecash hiyo.",
