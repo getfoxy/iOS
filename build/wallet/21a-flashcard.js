@@ -2741,13 +2741,20 @@
         return Promise.reject(cardError('other-mint', 'This card\u2019s money is at ' + hostOf(card.record.mint) + '.', { mint: canonicalMint(card.record.mint) }));
       }
       if (!routeOpen()) return Promise.reject(cardError('no-route', 'There is no connection to the mint.'));
-      /* (2.3: each piece's secret under the card's keys for its date; where this phone does not know them all, nothing is asked: the card's
-       * pieces are taken as it says them, as after a short read) */
-      var proofs;
-      try { proofs = card.pieces.map(function (x) { return cardProofOf(x, card, cardFullId(w, x.keyset)); }); } catch (eK) {
-        if (!(eK && eK.card === 'keys-unknown')) return Promise.reject(eK);
-        return Promise.resolve({ sats: card.balance, spent: 0, at: 0, unchecked: true });
-      }
+      /* (2.3: each piece's secret under the card's keys for its date. The pieces of a date whose keys this phone does not know are taken as
+       * the card says them, and the rest asked: the same pieces the spent check before a taking-off counts (`cardMintProofs`), so the word
+       * kept covers what it asks for. Before, one such piece left every piece unasked and no word kept, and a till's GET CHANGE on a card
+       * its owner had loaded under a date the till never heard was check-first at every tap. None known: nothing asked, as before) */
+      var proofs = [], pieces = [], unknownKeys = 0;
+      try {
+        card.pieces.forEach(function (x) {
+          try { proofs.push(cardProofOf(x, card, cardFullId(w, x.keyset))); pieces.push(x); } catch (eK) {
+            if (!(eK && eK.card === 'keys-unknown')) throw eK;
+            unknownKeys += 1;
+          }
+        });
+      } catch (eK2) { return Promise.reject(eK2); }
+      if (!proofs.length) return Promise.resolve({ sats: card.balance, spent: 0, at: 0, unchecked: true });
       var asking = onCircuit(w, 'card:' + card.key.slice(-16));
       // and the pieces in its used places, where the read has them (`cardUsedAsk`): for the next write to free, with no card held
       cardUsedAsk(card);
@@ -2760,7 +2767,7 @@
           proofs.forEach(function (pr, i) {
             var st = (states && states[i]) || {};
             if (String(st.state || st.State || '').toUpperCase() !== 'SPENT') return;
-            var x = card.pieces[i];
+            var x = pieces[i];
             spent += satsOf(pr.amount);
             spentIn[(x && (x.unit === 'usd' || x.unit === 'sat')) ? x.unit : ru] += satsOf(pr.amount);
             if (x && x.nonce) gone.push(String(x.nonce));
@@ -2774,7 +2781,10 @@
           // every piece good: written down with the time, for a phone that later has no connection to ask again
           /* `spentIn`: the same by currency, for a card of 1.23 that holds both (what it holds in each, less that, is what it can spend);
            * `left`: what the card can spend in its record's currency, which is what its screen says it holds once the mint has answered */
-          return { sats: card.balance, spent: spent, spentIn: spentIn, left: Math.max(0, card.balance - spentIn[ru]), at: spent > 0 ? 0 : cardCheckedNote(card) };
+          // (`unknownKeys`: pieces of a date whose keys this phone does not know, taken as the card says them; not every piece good then)
+          var res = /** @type {any} */ ({ sats: card.balance, spent: spent, spentIn: spentIn, left: Math.max(0, card.balance - spentIn[ru]), at: (spent > 0 || unknownKeys > 0) ? 0 : cardCheckedNote(card) });
+          if (unknownKeys > 0) res.unknownKeys = unknownKeys;
+          return res;
         }, function () { throw cardError('no-route', 'The mint did not answer.'); });
     },
 

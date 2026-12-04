@@ -849,6 +849,34 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     const r3 = await pickupSign(T2);
     card.tap(); await T2.W.cardQrLoadFast(card, opts);
     ok(card.balance() - bal === share, 'M10 the copies a kill posted put nothing on twice', JSON.stringify({ r3: r3.loadsFound, bal: card.balance() - bal }));
+    /* M15-M16: GET CHANGE on the same card at the same till right after its mixed pickup (D271), the owner having loaded it since under a
+     * date this till has never heard: it goes through (a tap that asks the mint first is let go and the next goes on), the big piece off and
+     * its change made for the load tap. Before the fix the till learnt no keys for that date, the mint's word never covered those pieces,
+     * and every tap was check-first. */
+    {
+      // (the owner's load under a date of its own, new to this till: none of its own dates reused, a second past any the till has heard)
+      H.storage.removeItem('foxy.flashcard.dates');
+      await new Promise((go) => setTimeout(go, 1100));
+      card.tap();
+      const seenM = await H.W.cardLook(card, { mine: true });
+      await H.W.cardPrepare(seenM, 1024);
+      card.tap(); await H.W.cardWrite(card, { pin: '1234' });
+      await kitSettle();
+      const balM = card.balance();
+      const tries = [];
+      const fillM = (k) => { card.tap(); return T.W.cardChangeFill(card, opts).catch(async (e) => {
+        tries.push((e && e.card) || String(e));
+        if (!(e && e.card === 'check-first') || k >= 3) throw e;
+        await e.checking;
+        return fillM(k + 1);
+      }); };
+      const gM = await fillM(0).then((x) => x, (e) => ({ failed: (e && e.card) || String(e) }));
+      await kitSettle();
+      ok(gM.amount > 0 && tries.length <= 1 && card.balance() === balM - gM.amount,
+        'M15 GET CHANGE right after a mixed pickup at the same till: through at the first tap or the one after the mint is asked', JSON.stringify({ amount: gM.amount, failed: gM.failed, tries }));
+      card.tap(); const lM = await T.W.cardChangeLoad(card, Object.assign({ rows: (gM.tap2 || []).concat(gM.tap3 || []) }, opts)).then((x) => x, (e) => ({ failed: (e && e.card) || String(e) }));
+      ok(!lM.failed && card.balance() === balM, 'M16 and its load tap puts the change back: the card holds what it held', JSON.stringify({ lM: lM.failed || lM.written, bal: card.balance(), balM }));
+    }
   }
   {
     /* M11-M14: GET CHANGE's leftovers (the keeper, 2026-12-03): the small change a till made for the card's big piece, left before its load
