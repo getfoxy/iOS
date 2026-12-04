@@ -293,6 +293,30 @@ const fakeKeys = (c) => {
     ok(r && r.posted === 4 && rows(c)[0].state === 'out' && rows(c)[0].mint === CARDM, 'X4  then paid there, the note posted', JSON.stringify(r));
   }
 
+  /* ---- X5 (outside review of Build 31, H6): a payment of several parts to a card at a mint that charges fees, crossed for what the
+   * app asks: the card's mint check prices it with that mint's own fee (`need`), so every part goes. At 68b3f450 the crossing was
+   * priced with no fee, and the last part ran short there (PARTIAL 294912/300000 at 100 ppk). ---- */
+  {
+    const A = 300000;
+    const c = pg({ words: OTHER_WORDS, feePpk: 100 });
+    await fundAt(c, HOME, A * 2 + 5000);
+    const code = codeOf(CARDM, fakeKeys(c));
+    const q = c.W.qrPayQuote(code, A, 'sat');
+    const chk = await c.W.qrPayMintCheck(code, 'sat', A);
+    // what the app crosses (26z1-qr-pay.js `qrpSend`)
+    const need = Math.max(1, Math.round(Number(q.total) || A), Math.round(Number(chk && chk.need) || 0));
+    const plan = await c.W.transferQuote(HOME, need, { to: CARDM, land: true });
+    await c.W.moveRun(plan, () => {}, { visit: true });
+    const r = await c.W.qrPay(code, A, { unit: 'sat' }).then((x) => x, (e) => ({ err: e.message }));
+    ok(q.parts > 1 && !r.err && !r.partial && r.amount === A, 'X5  several parts across mints at 100 ppk: crossed by the card mint’s fee, every part goes',
+      JSON.stringify({ parts: q.parts, awayTotal: q.total, need: chk && chk.need, amount: r.amount, partial: r.partial, err: r.err, left: await bal(c) }));
+    const app = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26z1-qr-pay.js'), 'utf8');
+    ok(/W\.qrPayMintCheck\(text, unit, amount\)/.test(app) && /Math\.round\(Number\(chk && chk\.need\) \|\| 0\)/.test(app),
+      'X5  and the app crosses that figure');
+    ok(/if \(!W \|\| !W\.qrPay \|\| s\.qrpBusy \|\| this\._qrpSending\) return;/.test(app) && /this\._qrpSending = true;\n\s*this\.setState\(\{ qrpBusy: true \}\);/.test(app),
+      'X6  SEND is one at a time from the tap, before the mint check (H6b)');
+  }
+
   /* ---- K: a kill at each write ---------------------------------------------------------------------------------------------- */
   const payer = async () => { const c = pg({ words: OTHER_WORDS }); await fundAt(c, CARDM, 1000); return c; };
   {

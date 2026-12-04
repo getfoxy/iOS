@@ -313,8 +313,11 @@
 
   /* The card's mint asked before any money moves (spec 3.1 step 2; review finding 9): NUT-07, 09, 11 and 12 said, and an active keyset
    * of `unit`. A hostile code can name any https host as the card's mint, and the crossing would strand the sats there. Resolves
-   * { mint, host, used } (`used`: this phone has used that mint before); refuses as the deposit itself would. */
-  function qrpMintCheck(link, unit) {
+   * { mint, host, used } (`used`: this phone has used that mint before); refuses as the deposit itself would. With `amount` (cents for
+   * dollars), and the card's mint not this phone's: `need`, what must land there for the payment to go, priced with that mint's own fee
+   * (the wallet just loaded for the check: nothing more is asked), each part's reserve and each part's swap (outside review of Build 31,
+   * H6: the crossing was priced with no fee at all, and a payment of several parts ran short at the card's mint), and `parts`. */
+  function qrpMintCheck(link, unit, amount) {
     var read = qrpRead(link);
     if (!read) return Promise.reject(new Error('That is not a Foxy Card’s code.'));
     var u = unitOf(unit) || 'sat';
@@ -338,7 +341,19 @@
       }
       var used = false;
       try { used = !!FoxyWallet.mintUsedBefore(m); } catch (e3) { used = false; }
-      return { mint: m, host: hostOf(m), used: used };
+      var out = /** @type {any} */ ({ mint: m, host: hostOf(m), used: used });
+      var A = Math.round(Number(amount) || 0);
+      if (!here && A > 0) {
+        var feeOf = qrpFeeFn(u, w) || function () { return 0; };
+        var parts = qrpParts(A, qrpCap(u), feeOf);
+        // each part is a swap of its own there, from what landed: the crossing's own landing pad (feeForInputs(dest, 32) + 1,
+        // `transferQuote`'s `land`) covers one; the others are added here
+        var pad = 0;
+        try { pad = feeForInputs(w, 32) + 1; } catch (e4) { pad = 1; }
+        out.need = parts.reduce(function (n, p) { return n + p.total; }, 0) + Math.max(0, parts.length - 1) * pad;
+        out.parts = parts.length;
+      }
+      return out;
     }, function (e) {
       if (e && /can’t hold/.test(String(e.message))) throw e;
       throw new Error('This card can’t hold that.');
