@@ -49797,7 +49797,7 @@
     var row = qrRow(key);
     if (!row.V) return Promise.resolve(qrWaiting(key));
     var k = kind || (row.firstDone ? 'routine' : 'first');
-    var budget = { dleq: QR_DLEQ_LOOK };
+    var budget = /** @type {any} */ ({ dleq: QR_DLEQ_LOOK, held: [], heldNow: false });
     // (the card's mint's keysets made ready first where the phone is at another mint, H8; nothing asked where it is that mint)
     var run = qrWalletLoad(row.mint).then(function () { return qrV(key); }).then(function (v) {
       if (k !== 'till' && !v && !row.firstDone) k = 'till';
@@ -49834,11 +49834,16 @@
       };
       /* (notes in a keyset of the card's mint not known here: asked of the mint by id once the boxes are read, and where any was settled,
        * the days read again in this same look, so a deposit is found or let go now, review of b32/ext-qrnotes M1, M2) */
-      // (a round: the mint asked of the ids wanted, and the days read again where any was settled; at most QR_KEYS_ROUNDS reads a look)
+      /* (a round: the mint asked of the ids wanted, and the notes held back for them filed again from memory, never the relays asked again;
+       * at most QR_KEYS_ROUNDS a look; what is still held at the end leaves its day open, read again at a later look) */
       var round = function (left) {
-        return qrKeysFetch(row.mint).then(function (n) { return n > 0 && left > 0 ? readAll().then(function () { return round(left - 1); }) : null; });
+        if (!budget.held.length || left < 1) return Promise.resolve(null);
+        return qrKeysFetch(row.mint, budget).then(function (n) { return n > 0 ? qrHeldRefile(key, budget).then(function () { return round(left - 1); }) : null; });
       };
-      var looked = readAll().then(function () { return round(QR_KEYS_ROUNDS - 1); });
+      var looked = readAll().then(function () { return round(QR_KEYS_ROUNDS); }).then(function () {
+        var still = budget.held.splice(0);
+        if (still.length) qrEdit(key, function (r) { still.forEach(function (h) { if (r.days[h.day]) r.days[h.day].done = false; }); });
+      });
       return looked.then(function () {
         qrEdit(key, function (r) { r.lookDay = qrToday(); r.lookAt = Date.now(); if (k === 'first' || k === 'till') r.firstDone = r.firstDone || k === 'first'; });
         return o.noCheck ? null : qrCheck(key);
@@ -49953,7 +49958,8 @@
    * or any other (429, 5xx, another code), stays wanted. With no list, the ids are asked by id alone. Resolves how many were settled. */
   var qrKeysList = /** @type {Object<string, any>} */ ({});
   var QR_KEYS_LIST_MS = 60000;
-  function qrKeysFetch(mint) {
+  function qrKeysFetch(mint, look) {
+    var lk = look || {};
     var m = '';
     try { m = canonicalMint(String(mint || '')); } catch (e) { m = ''; }
     if (!m || !Object.keys(qrKeysWant[m] || {}).length) return Promise.resolve(0);
@@ -49969,14 +49975,23 @@
       var st = Number(e && e.status), code = Number(e && e.code);
       return !!e && (st === 400 || st === 404 || code === 12001 || code === 12002);
     };
+    var ask = function () {
+      lk.listAsked = true;
+      return qrAsk(m + '/v1/keysets', 'GET', null).then(function (j) {
+        if (!j || !Array.isArray(j.keysets)) return null;
+        var meta = {};
+        j.keysets.forEach(function (k) { if (k && k.id) meta[String(k.id).toLowerCase()] = k; });
+        qrKeysList[m] = { at: Date.now(), meta: meta };
+        return meta;
+      }, function () { return null; });
+    };
     var cached = qrKeysList[m];
-    var list = (cached && Date.now() - cached.at < QR_KEYS_LIST_MS) ? Promise.resolve(cached.meta) : qrAsk(m + '/v1/keysets', 'GET', null).then(function (j) {
-      if (!j || !Array.isArray(j.keysets)) return null;
-      var meta = {};
-      j.keysets.forEach(function (k) { if (k && k.id) meta[String(k.id).toLowerCase()] = k; });
-      qrKeysList[m] = { at: Date.now(), meta: meta };
-      return meta;
-    }, function () { return null; });
+    /* (a kept list that does not name a wanted id is asked for again before that id is called unknown, a keyset may be newer; the list is
+     * asked at most once a look, `look.listAsked`) */
+    var fresh = cached && Date.now() - cached.at < QR_KEYS_LIST_MS;
+    var list = lk.listAsked ? Promise.resolve(cached ? cached.meta : null)
+      : fresh ? Promise.resolve(cached.meta).then(function (meta) { return Object.keys(qrKeysWant[m] || {}).every(function (id) { return !!meta[id]; }) ? meta : ask(); })
+      : ask();
     return list.then(function (meta) {
       var ids = Object.keys(qrKeysWant[m] || {});
       if (meta) ids = ids.filter(function (id) { if (meta[id]) return true; put(id, 'none'); return false; });
@@ -50052,7 +50067,10 @@
       var outer = /** @type {any} */ (qrOuterOpen(ev, got.box.box, got.box.b));
       if (!outer) { handled.push(qrSeenHash(id)); return qrSleep(0).then(function () { return step(i + 1); }); }
       if (v) {
-        return qrFileAsync(key, outer, qrSOf(v, outer.E), day, budget).then(function (r) {
+        var sv = qrSOf(v, outer.E);
+        budget.heldNow = false;
+        return qrFileAsync(key, outer, sv, day, budget).then(function (r) {
+          if (qrHeld(budget, r, { id: id, outer: outer, s: sv, day: day })) return step(i + 1);
           if (r === 'capped') capped = true; else handled.push(qrSeenHash(id));
           return qrSleep(0).then(function () { return step(i + 1); });
         });
@@ -50062,7 +50080,9 @@
       var row = qrRow(key);
       var q = row.queue.filter(function (x) { return x.E === outer.E; })[0] || (row.tried || []).filter(function (x) { return x.E === outer.E; })[0];
       if (q && q.s) {
+        budget.heldNow = false;
         return qrFileAsync(key, outer, q.s, day, budget).then(function (r) {
+          if (qrHeld(budget, r, { id: id, outer: outer, s: q.s, day: day })) return step(i + 1);
           if (r === 'capped') capped = true; else handled.push(qrSeenHash(id));
           return qrSleep(0).then(function () { return step(i + 1); });
         });
@@ -50085,6 +50105,38 @@
         Object.keys(qrOuterMem[key] || {}).forEach(function (E) { if (!kept[E]) qrMemDrop(key, E); });
         // (what the work budget did not reach: the day stays open, and the next look reads it again)
         if (capped && r.days[day]) r.days[day].done = false;
+      });
+      return null;
+    });
+  }
+  /* A note held back only for its keyset's keys (`budget.heldNow`, set by `qrFileAsync` / `qrFileLeft`), kept in memory for the look's
+   * settling rounds (`budget.held`), which file it again once the mint has been asked of the keyset, with no relay asked again (the keeper's
+   * speed: one made-up note costs no more requests than none). True where it was kept so. */
+  function qrHeld(budget, r, h) {
+    var held = r === 'capped' && budget.heldNow && Array.isArray(budget.held);
+    budget.heldNow = false;
+    if (held) budget.held.push(h);
+    return held;
+  }
+  /* The look's held notes filed again from memory: those filed or junk now marked seen; one still waiting for its keyset kept for the next
+   * round; one capped for another reason (the look's budget) leaves its day open, as a look does. */
+  function qrHeldRefile(key, budget) {
+    var list = budget.held.splice(0);
+    var seen = [], open = [];
+    return list.reduce(function (c, h) {
+      return c.then(function () {
+        budget.heldNow = false;
+        return qrFileAsync(key, h.outer, h.s, h.day, budget).then(function (r) {
+          if (qrHeld(budget, r, h)) return null;
+          if (r === 'capped') open.push(h.day); else seen.push(qrSeenHash(h.id));
+          return qrSleep(0);
+        });
+      });
+    }, Promise.resolve(null)).then(function () {
+      if (!seen.length && !open.length) return null;
+      qrEdit(key, function (r) {
+        r.seen = (r.seen || []).concat(seen).slice(-QR_SEEN_MOST);
+        open.forEach(function (d) { if (r.days[d]) r.days[d].done = false; });
       });
       return null;
     });
@@ -50183,7 +50235,7 @@
     if (!note.proofs.every(function (p) { return p.a <= 1048576; })) return Promise.resolve('junk');
     // (the card's mint's keys not here now: read again at a later look, never marked seen, H8)
     var Ks = note.proofs.map(function (p) { return keyOf(p.id, p.a); });
-    if (Ks.some(function (k) { return k === null; })) return Promise.resolve('capped');
+    if (Ks.some(function (k) { return k === null; })) { budget.heldNow = true; return Promise.resolve('capped'); }
     if (!Ks.every(function (k) { return !!k; })) return Promise.resolve('junk');
     if (budget.dleq < 1) return Promise.resolve('capped');
     var keys = qrFromS(s, row.W);
@@ -51119,7 +51171,7 @@
     if (budget.dleq < note.proofs.length) return 'capped';
     var row = qrRow(key);
     var keyOf = qrKeyOf(note.unit, row.mint);
-    if (note.proofs.some(function (p) { return keyOf(p.id, p.a) === null; })) return 'capped';
+    if (note.proofs.some(function (p) { return keyOf(p.id, p.a) === null; })) { budget.heldNow = true; return 'capped'; }
     var had = qrLeftYsHeld(key, row);
     var good = [];
     for (var i = 0; i < note.proofs.length; i++) {
@@ -76128,4 +76180,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'e5496d55d0f2814ad2256a93659e77b4481db31ce8b627d34ed1272c302b070f';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'e627ef5ccd65af242416aa5e54b93edba6b9d6fc815623db2ebad26b52dea7e1';

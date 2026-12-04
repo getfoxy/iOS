@@ -878,18 +878,62 @@ function swiftRelays(count, o) {
       await P.W.connect('https://n.test', null, null, { remember: true });
       shape(P, o);
       const seen0 = P.W._qr().row(c.key).seen.length;
+      const asks0 = rel.asks.length, t0 = Date.now();
       const w1 = await P.W.cardQrLook(c.key, { mint: MINT });
+      const ms = Date.now() - t0, relayAsks = rel.asks.length - asks0;
       const row = P.W._qr().row(c.key);
-      return { w1, seenAdded: row.seen.length - seen0, deposits: Object.keys(row.deposits).length, asked: P.circuits.filter((x) => /^\/v1\/keys\//.test(x.path)).length };
+      return { w1, seenAdded: row.seen.length - seen0, deposits: Object.keys(row.deposits).length, asked: P.circuits.filter((x) => /^\/v1\/keys\//.test(x.path)).length, relayAsks, ms };
     };
     const r1 = await run({ hideAll: true });
     ok(r1.w1.verified.sat === 80 && r1.deposits === 1 && r1.asked >= 1, 'K1  (M1) a keyset the wallet here does not list: asked of the mint by its id, and the deposit found in the same look: 80', JSON.stringify(r1));
     const r2 = await run({ noKeys: true });
     ok(r2.w1.verified.sat === 80 && r2.deposits === 1, 'K2  (M2) a retired keyset (listed, no keys): its keys asked of the mint, and the deposit found: 80', JSON.stringify(r2));
     const r5 = await run({ hideAll: true, flood: 40 });
+    /* K7 (the keeper's speed): the notes held back for their keyset filed again from memory once the mint is asked, never the boxes read
+     * again: a look with one made-up note asks the relays as often as one with none */
+    const r70 = await run({ hideAll: true, flood: 0 }), r71 = await run({ hideAll: true, flood: 1 });
+    console.log('      relay requests a look (time): 0 made-up notes ' + r70.relayAsks + ' (' + r70.ms + ' ms), 1: ' + r71.relayAsks + ' (' + r71.ms + ' ms), 40: ' + r5.relayAsks + ' (' + r5.ms + ' ms)');
+    ok(r71.relayAsks === r70.relayAsks && r5.relayAsks === r70.relayAsks && r70.w1.verified.sat === 80 && r71.w1.verified.sat === 80,
+      'K7  one made-up note, or forty, cost the look no more relay requests than none, and the deposit is found', JSON.stringify({ n0: r70.relayAsks, n1: r71.relayAsks, n40: r5.relayAsks }));
     ok(r5.w1.verified.sat === 80 && r5.deposits === 1, 'K5  (N1) 40 notes naming made-up keyset ids ahead of it: one look settles them by the mint’s list and finds the deposit: 80', JSON.stringify(r5));
     const r6 = await run({ noKeys: true, busy: true });
     ok(r6.seenAdded === 0 && r6.w1.may === true && r6.deposits === 0, 'K6  (low) a mint that answers 429 for the keyset: not taken as “unknown”, the note held back, unseen', JSON.stringify(r6));
+    /* K8: the mint's list kept from a look a moment ago, made before a new keyset: asked again before an id it does not name is called unknown */
+    {
+      const { P, c, rel, K } = await mintPhone();
+      await P.W.connect('https://n.test', null, null, { remember: true });
+      const orig = P.mint.handle.bind(P.mint);
+      let lists = 0;
+      P.mint.handle = (m) => {
+        const pth = path(m), got = orig(m);
+        if (!/^https:\/\/m\.test/.test(String(m.url || '')) || (pth !== '/v1/keysets' && pth !== '/v1/keys')) return got;
+        if (pth === '/v1/keysets') lists += 1;
+        // (the sat keyset unknown to the wallet's load and to the first list a look asks: made just after)
+        if (pth === '/v1/keys' || lists <= 2) { const j = body(got); j.keysets = (j.keysets || []).filter((k) => (k.unit || 'sat') !== 'sat'); return '200\n' + JSON.stringify(j); }
+        return got;
+      };
+      // a look that keeps the list: one note naming a made-up keyset
+      const CT = P.window.CashuTS, V = c.qrKeys().V, day = today();
+      const sha = (...b) => crypto.createHash('sha256').update(Buffer.concat(b.map((x) => (typeof x === 'string' ? Buffer.from(x, 'utf8') : Buffer.from(x))))).digest();
+      const e = K.scalar(crypto.randomBytes(32)), E = K.c33(K.mulG(e));
+      const sk = sha('CashuCard/qr-note', Buffer.from(K.x(CT.pointFromHex('02' + V).multiply(e)), 'hex'));
+      const G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+      rel.events.push(K.wrap(V, day, K.seal(sha('CashuCard/qr-enc', sk), E, day, JSON.stringify({ k: 'p', mint: MINT, unit: 'sat', L: (day + 15) * DAY, R: G, proofs: [{ j: 0, id: '00' + crypto.randomBytes(7).toString('hex'), a: 1, C: G, e: '11'.repeat(32), s: '22'.repeat(32) }] })), { bits: 0 }));
+      P.W._qrPowBits = 0;
+      await P.W.cardQrLook(c.key, { mint: MINT });
+      const listed1 = lists;
+      // then a deposit in the new keyset, looked at within the minute
+      P.mint.handle = (m) => orig(m);
+      const dep = await K.deposit(P, c.qrKeys(), [64, 16]);
+      P.mint.handle = (m) => {
+        const pth = path(m), got = orig(m);
+        if (/^https:\/\/m\.test/.test(String(m.url || '')) && pth === '/v1/keysets') lists += 1;
+        return got;
+      };
+      rel.events.push(...dep.events);
+      const w8 = await P.W.cardQrLook(c.key, { mint: MINT });
+      ok(w8.verified.sat === 80 && lists > listed1, 'K8  a kept list that does not name the deposit’s keyset is asked for again before calling it unknown: 80 found', JSON.stringify({ verified: w8.verified, lists, listed1 }));
+    }
     const r3 = await run({ noKeys: true, refuse: true });
     ok(r3.seenAdded >= 1 && r3.w1.may === false && r3.deposits === 0, 'K3  (M2) a keyset the mint will not give: junk after that answer, marked seen, nothing “may be waiting”', JSON.stringify(r3));
     // L2: the wallet for the card's mint, its load begun as a card is taken (a look started just before a tap): no mint request while held
