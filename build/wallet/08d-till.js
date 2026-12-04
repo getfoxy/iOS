@@ -2799,9 +2799,10 @@
     var row = tillCashierNow();
     var inv = String(bolt11 || '').trim().replace(/^lightning:/i, '');
     var h = invoicePaymentHash(inv);
-    if (!row || !row.pass || !inv) return false;
+    var passId = (row && row.pass) ? String(row.pass.id) : '';
+    if (!passId || !inv) return false;
     return load(K.quotes, []).some(function (e) {
-      return e && e.till === true && e.tillPass === row.pass.id && !!e.lockPub && ((!!h && e.payHash === h) || e.tillBolt11 === inv);
+      return e && e.till === true && e.tillPass === passId && !!e.lockPub && ((!!h && e.payHash === h) || e.tillBolt11 === inv);
     });
   }
 
