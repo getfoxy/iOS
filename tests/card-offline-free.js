@@ -36,7 +36,11 @@ if (!process.argv[2]) {
   let failed = 0;
   for (const name of SCENARIOS) {
     // (five hundred payments' records and pages outgrow node's default heap: the child is given more)
-    const r = spawnSync(process.execPath, ['--max-old-space-size=6144', __filename, name], { timeout: 3000000, encoding: 'utf8', env: process.env, maxBuffer: 1 << 28 });
+    /* (50 minutes a scenario; `kills`, the catch-up killed at each of its writes and launched again, takes about 52 on a full check's
+     * Mac and was ended at 50 with its checks unfinished: it is given 80. What it checks is unchanged. The keeper's standing rule,
+     * Build 31.) */
+    const childMs = name === 'kills' ? 80 * 60 * 1000 : 50 * 60 * 1000;
+    const r = spawnSync(process.execPath, ['--max-old-space-size=6144', __filename, name], { timeout: childMs, encoding: 'utf8', env: process.env, maxBuffer: 1 << 28 });
     process.stdout.write(String(r.stdout || '').split('\n').filter((l) => /^(ok|FAIL) /.test(l)).map((l) => l + '\n').join(''));
     if (r.error || r.signal || r.status !== 0) { console.log('FAIL  ' + name + ' — exited ' + (r.status || r.signal || (r.error && r.error.code))); failed += 1; }
   }
