@@ -2154,13 +2154,22 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     }
 
     /// An HTTP `Date` header (RFC 9110 IMF-fixdate, "Sun, 06 Nov 1994 08:49:37 GMT") as unix seconds, or nil.
-    static func httpDate(_ value: String?) -> Int? {
-        guard let value, !value.isEmpty, value.utf8.count <= 64 else { return nil }
+    /// One formatter for every mint answer's `Date` (a DateFormatter is costly to make, and one was made for each answer); its use
+    /// held under a lock, as answers come back on several queues.
+    static let httpDateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "GMT")
         f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-        guard let d = f.date(from: value) else { return nil }
+        return f
+    }()
+    private static let httpDateLock = NSLock()
+    static func httpDate(_ value: String?) -> Int? {
+        guard let value, !value.isEmpty, value.utf8.count <= 64 else { return nil }
+        httpDateLock.lock()
+        let parsed = httpDateFormatter.date(from: value)
+        httpDateLock.unlock()
+        guard let d = parsed else { return nil }
         let s = Int(d.timeIntervalSince1970)
         return s > 0 ? s : nil
     }

@@ -269,6 +269,39 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(err && again.cta === 'TRY AGAIN' && moves === 1 && W.calls.crossings.length === 1 && payTries === 2 && connects.includes('https://other.example.com') && !A.state.qrpErr,
       '16 crossed, then the payment failed: TRY AGAIN pays from what crossed, and never crosses a second time', JSON.stringify([err, again.cta, moves, W.calls.crossings.length, payTries, connects, A.state.qrpErr]));
   }
+  {
+    // 17: crossed, the payment failed, CANCEL, and the same code scanned again: paid from what crossed, never crossed a second time
+    const W = stubWallet();
+    W.qrPayMintCheck = () => Promise.resolve({ used: false });
+    const connects = [];
+    W.connect = (to) => { connects.push(to); W.mintUrl = String(to).replace(/\/+$/, ''); return Promise.resolve(); };
+    let payTries = 0;
+    W.qrPay = (t, amount, opts) => { payTries += 1; W.calls.pays.push({ t, amount, opts }); return payTries === 1 ? Promise.reject(new Error('The mint did not answer.')) : Promise.resolve({ id: 'q1', hash: 'token-q1', amount, unit: opts.unit, posted: 4 }); };
+    W.transferQuote = (from, sats, o) => { W.calls.crossings.push([from, sats, o && o.to]); return Promise.resolve({ net: sats, feeSats: 1 }); };
+    await fresh(W);
+    const cm = A.crossMintCard, mv = A.crossMove, home = A.crossComeHome;
+    A.crossMintCard = () => Promise.resolve(true);
+    let moves = 0;
+    A.crossMove = (plan, theirs, mine) => { moves += 1; W.mintUrl = theirs; A._crossCameFrom = mine; return Promise.resolve(); };
+    A.crossComeHome = () => { W.mintUrl = MINT; A._crossCameFrom = null; };
+    const payOnce = async () => {
+      A.acceptTarget(ELSEWHERE);
+      A.setState({ amount: '500', unit: 'SATS' });
+      await settle();
+      V().next();
+      await settle();
+      A.confirmSpec().go();
+      await settle();
+    };
+    await payOnce();
+    const err = A.state.qrpErr;
+    { const sp = A.confirmSpec(); (sp.close || (sp.secondary && sp.secondary.go))(); }
+    await settle();
+    await payOnce();
+    A.crossMintCard = cm; A.crossMove = mv; A.crossComeHome = home;
+    ok(err && moves === 1 && W.calls.crossings.length === 1 && payTries === 2 && !A.state.qrpErr,
+      '17 crossed, failed, CANCEL, the same code scanned again: paid from what crossed, never crossed a second time', JSON.stringify([err, moves, W.calls.crossings.length, payTries, A.state.qrpErr]));
+  }
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

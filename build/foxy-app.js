@@ -48915,8 +48915,9 @@ class Component extends DCLogic {
       asset: '', network: '', amount: '', unit: 'USD', ctSearch: false,
       wallet: '', walletAuto: false, walletTapped: false, feeQ: null, qrpBusy: false, qrpErr: '',
     }));
-    // (a crossing made for an earlier code is that payment's, never this one's)
-    this._qrpCrossed = null;
+    /* (a crossing made for another code is that payment's, never this one's; the same code scanned again after CANCEL pays from what
+     * crossed for it, and crosses no second time) */
+    if (this._qrpCrossed && this._qrpCrossed.text !== String(text || '').trim()) this._qrpCrossed = null;
     return true;
   }
 
@@ -48993,7 +48994,7 @@ class Component extends DCLogic {
       return Promise.resolve(W.qrPay(text, amount, { unit: unit })).then((r) => {
         this.hideMelt();
         this.setState({ qrpBusy: false, qrpErr: '' });
-        if (this._qrpCrossed && this._qrpCrossed.key === key) this._qrpCrossed = null;
+        if (this._qrpCrossed && this._qrpCrossed.text === text) this._qrpCrossed = null;
         this._seenTx = this._seenTx || {};
         ((r && r.hashes) || (r && r.hash ? [r.hash] : [])).forEach((h) => { this._seenTx[h] = true; });
         this.loadHistory();
@@ -49012,8 +49013,11 @@ class Component extends DCLogic {
     if (q.here) { checked.then(() => pay()).catch(failed); return; }
     const mine = String(W.mintUrl || '').replace(/\/+$/, '');
     const theirs = q.mint;
-    // crossed already for this payment: back to the card's mint, and paid from what crossed there
-    const crossed = this._qrpCrossed && this._qrpCrossed.key === key && this._qrpCrossed.mint === theirs ? this._qrpCrossed : null;
+    /* crossed already for this code (this payment, or the same code scanned again after CANCEL) and enough for this one: back to the
+     * card's mint, and paid from what crossed there */
+    const need0 = Math.max(1, Math.round(Number(q.total) || amount));
+    const c0 = this._qrpCrossed;
+    const crossed = c0 && c0.text === text && c0.unit === unit && c0.mint === theirs && Number(c0.need) >= need0 ? c0 : null;
     if (crossed) {
       console.log('[foxy] card code: the sats crossed already for this payment; paid from ' + theirs + ', not crossed again');
       if (!this._crossCameFrom) this._crossCameFrom = crossed.home;
@@ -49031,7 +49035,7 @@ class Component extends DCLogic {
       return this.crossMintCard(quoting, theirs, mine).then((yes) => {
         if (!yes) return null;
         return quoting.then((plan) => this.crossMove(plan, theirs, mine)).then(() => {
-          this._qrpCrossed = { key: key, mint: theirs, home: mine };
+          this._qrpCrossed = { key: key, text: text, unit: unit, need: need, mint: theirs, home: mine };
           this.setState({ crossBusy: false, crossQ: null });
           return pay().then(() => { if (this.crossComeHome) this.crossComeHome(); }, (e) => { if (this.crossComeHome) this.crossComeHome(); throw e; });
         });
