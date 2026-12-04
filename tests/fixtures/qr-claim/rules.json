@@ -141,6 +141,7 @@
     16
    ],
    "claim_fee": 0,
+   "card_gets": 2000,
    "lightning_ok_16": true
   },
   {
@@ -160,6 +161,7 @@
     1
    ],
    "claim_fee": 1,
+   "card_gets": 2000,
    "lightning_ok_16": true
   },
   {
@@ -184,6 +186,7 @@
     2
    ],
    "claim_fee": 2,
+   "card_gets": 7000,
    "lightning_ok_16": true
   },
   {
@@ -212,6 +215,7 @@
     1
    ],
    "claim_fee": 0,
+   "card_gets": 7167,
    "lightning_ok_16": true
   },
   {
@@ -231,6 +235,7 @@
     1024
    ],
    "claim_fee": 0,
+   "card_gets": 7168,
    "lightning_ok_16": true
   },
   {
@@ -249,6 +254,7 @@
     1
    ],
    "claim_fee": 1,
+   "card_gets": 5000,
    "lightning_ok_16": true
   },
   {
@@ -269,6 +275,7 @@
     1
    ],
    "claim_fee": 1,
+   "card_gets": 32000,
    "lightning_ok_16": true
   },
   {
@@ -297,6 +304,7 @@
     1
    ],
    "claim_fee": 0,
+   "card_gets": 32767,
    "lightning_ok_16": true
   },
   {
@@ -313,6 +321,7 @@
     8192
    ],
    "claim_fee": 0,
+   "card_gets": 32768,
    "lightning_ok_16": true
   },
   {
@@ -326,7 +335,96 @@
     2
    ],
    "claim_fee": 1,
+   "card_gets": 1,
    "lightning_ok_16": true
+  },
+  {
+   "unit": "usd",
+   "A": 2046,
+   "cap": 1024,
+   "input_fee_ppk": 100,
+   "total": 2048,
+   "reserve": 2,
+   "pieces": [
+    1024,
+    1024
+   ],
+   "claim_fee": 1,
+   "card_gets": 2047,
+   "lightning_ok_16": true
+  },
+  {
+   "unit": "sat",
+   "A": 2046,
+   "cap": 4096,
+   "input_fee_ppk": 100,
+   "total": 2048,
+   "reserve": 2,
+   "pieces": [
+    2048
+   ],
+   "claim_fee": 1,
+   "card_gets": 2047,
+   "lightning_ok_16": true
+  },
+  {
+   "unit": "usd",
+   "A": 6143,
+   "cap": 1024,
+   "input_fee_ppk": 100,
+   "total": 6144,
+   "reserve": 1,
+   "pieces": [
+    1024,
+    1024,
+    1024,
+    1024,
+    1024,
+    1024
+   ],
+   "claim_fee": 1,
+   "card_gets": 6143,
+   "lightning_ok_16": true
+  },
+  {
+   "unit": "sat",
+   "A": 196608,
+   "cap": 8192,
+   "input_fee_ppk": 1000,
+   "total": 196636,
+   "reserve": 28,
+   "pieces": [
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    8192,
+    16,
+    8,
+    4
+   ],
+   "claim_fee": 27,
+   "card_gets": 196609,
+   "lightning_ok_16": false
   }
  ],
  "L_canonical": {

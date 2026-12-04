@@ -150,6 +150,24 @@ const fakeKeys = (c) => {
     }
     const r = VEC('rules.json');
     ok(r.sat_cap.every((x) => P.satCap(x.price_cents_per_btc / 100) === x.sat_cap), 'V8  the sat cap at each price (2.7 item 8)', JSON.stringify(r.sat_cap.map((x) => P.satCap(x.price_cents_per_btc / 100))));
+    /* the fee reserve (the keeper, 2026-12-04): the smallest total whose claim leaves at least the amount, as the vectors' ref.py */
+    const feeAt = (ppk) => (k) => Math.ceil(k * ppk / 1000);
+    const badSplit = r.splits.filter((x) => { const t = P.total(x.A, x.cap, feeAt(x.input_fee_ppk)); return t.total !== x.total || t.pieces.join() !== x.pieces.join() || t.total - t.reserve !== x.card_gets; });
+    ok(badSplit.length === 0, 'V9  every split vector: its total, its pieces, and what the card gets (' + r.splits.length + ')', JSON.stringify(badSplit.map((x) => x.A)));
+    const pv = VEC('parts.json');
+    const badParts = pv.parts.filter((x) => {
+      const got = P.parts(x.A, x.cap, feeAt(x.input_fee_ppk));
+      return got.length !== x.parts.length || got.some((g, i) => g.amount !== x.parts[i].A || g.total !== x.parts[i].total || g.pieces.join() !== x.parts[i].pieces.join() || g.total - g.reserve !== x.parts[i].card_gets);
+    });
+    ok(badParts.length === 0, 'V10 every parts vector cut the same (' + pv.parts.length + ')', JSON.stringify(badParts.map((x) => x.A)));
+    ok(pv.no_cut.every((x) => { try { P.parts(x.A, x.cap, feeAt(x.input_fee_ppk)); return !x.refused; } catch (e) { return x.refused; } }), 'V11 2,046 at 100 ppk and a million sats at 1,000 ppk are cut, not refused');
+    // no amount refused: every amount to 20,000 at 0, 100 and 1,000 ppk, in both units' caps, and each leaves at least itself
+    let refused = [];
+    for (const ppk of [0, 100, 1000]) for (const cap of [1024, 4096]) for (let A = 1; A <= 20000; A++) {
+      try { const ps = P.parts(A, cap, feeAt(ppk)); if (ps.reduce((n, p) => n + p.total - p.reserve, 0) < A || ps.some((p) => p.total - p.reserve < p.amount)) refused.push(ppk + ':' + cap + ':' + A + ' short'); } catch (e) { refused.push(ppk + ':' + cap + ':' + A); }
+      if (refused.length > 5) break;
+    }
+    ok(refused.length === 0, 'V12 no amount is refused (1 to 20,000 at 0, 100 and 1,000 ppk, caps 1,024 and 4,096), and each claim leaves at least the amount', refused.join(' '));
   }
 
   /* ---- S: the scanner ------------------------------------------------------------------------------------------------------ */

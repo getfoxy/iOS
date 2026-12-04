@@ -164,15 +164,16 @@
     return x;
   }
   function qrpCap(unit) { return unit === 'usd' ? QR_PIECE_CAP.usd : qrpSatCap(cardPriceFor(0)); }
-  /* The deposit's total for an amount A (2.7 item 9): T from A up, until T less the fee of claiming split(T) is A; at most 64 rounds.
-   * `feeOf(n)`: the mint's fee for n inputs. */
+  /* The deposit's total for an amount A (2.7 item 9, the keeper 2026-12-04): the smallest T at or above A whose pieces, all claimed,
+   * leave at least A, T - fee(split(T)) >= A, counted up from A one at a time (the vectors' ref.py `with_reserve`). It was "exactly A",
+   * which had no answer for about 5% of amounts at 100 ppk (2,046 bounced between 2,047 and 2,048) and for large ones at 1,000 ppk: those
+   * were refused. The card may get a unit or so more than A; the payer pays T and sees it before paying. `feeOf(n)`: the mint's fee for n
+   * inputs. */
   function qrpTotal(A, cap, feeOf) {
-    var T = A;
-    for (var i = 0; i < 64; i++) {
+    for (var T = A; T <= A + 1e7; T++) {
       var pieces = qrSplit(T, cap);
       var fee = Math.max(0, Math.round(Number(feeOf(pieces.length)) || 0));
-      if (T - fee === A) return { total: T, pieces: pieces, reserve: fee };
-      T = A + fee;
+      if (T - fee >= A) return { total: T, pieces: pieces, reserve: fee };
     }
     throw new Error('Foxy could not cut that payment for the card. Nothing was sent.');
   }
