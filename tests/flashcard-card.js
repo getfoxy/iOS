@@ -1125,31 +1125,39 @@ function makeCard(opts) {
         }
         if (!x.k) return '6985';
         /* D267, P1 = 01: an output the till made, amount (4) ‖ B_ (33), only under the PIN given to read in this tap (6982 with none, or a
-         * PIN to pay alone); no row, no r, no answer. A claim's outputs are all the card's or all the till's (6A80); 45 at the most (6A92) */
+         * PIN to pay alone), P2 the outputs' unit (00 sat, 01 usd; 6A86 another); no row, no r, no answer. D271 (candidate 9): mixed with the
+         * card's own in any order under the one SIG_ALL, the till's at most a tenth (checked at SIGN); 45 of the till's at the most (6A92).
+         * D269/D270: the till's sum held to the limit on one payment and to what the day has left, in the card's unit at the larger of its
+         * two readings (as the card's unit, and as the other unit turned at the rate, rounded up): 6A8F at the output whose sum on its face
+         * passes the room, and at SIGN for the larger reading; 6A99 the other unit on a card with a limit and no rate. */
         if (p1 === 1) {
           if (!pinGiven() || s.payPin) { qrGiveUp(); return '6982'; }
+          if (p2 !== 0 && p2 !== 1) { qrGiveUp(); return '6a86'; }
           if (data.length !== 37) { qrGiveUp(); return '6700'; }
           const a1 = data.readUInt32BE(0);
-          if (a1 === 0 || !isCompressed(data.subarray(4, 37)) || (x.outs.length && !x.till)) { qrGiveUp(); return '6a80'; }
-          if (x.outs.length >= QR_TILL_OUT_MOST) { qrGiveUp(); return '6a92'; }
-          /* (the keeper, 2026-12-03: a claim of the till's outputs counts against the card's day and its limit on one payment, as a payment
-           * does: past what is left of the day, or past the limit on one payment, 6A8F, the payment path's word, and the claim given up.
-           * Counted in the card's unit: the till's outputs name no keyset) */
+          if (a1 === 0 || !isCompressed(data.subarray(4, 37))) { qrGiveUp(); return '6a80'; }
+          if (x.unit >= 0 && p2 !== x.unit) { qrGiveUp(); return '6a9a'; }
+          if ((x.tillN || 0) >= QR_TILL_OUT_MOST) { qrGiveUp(); return '6a92'; }
+          const limited = s.record.limit !== 0 || s.tapLimit !== 0;
+          if (limited && p2 !== s.record.unit && s.rate === 0) { qrGiveUp(); return '6a99'; }
           const tillSum = (x.tillSum || 0) + a1;
           if (s.record.limit !== 0 && tillSum > s.record.limit - (dayIsOver() ? 0 : s.spent)) { qrGiveUp(); return '6a8f'; }
           if (s.tapLimit && tillSum > s.tapLimit) { qrGiveUp(); return '6a8f'; }
           x.tillSum = tillSum;
-          if (x.outs.length === 0) x.hin = hex(sha256(Buffer.from(x.inputs, 'utf8')));
+          x.tillN = (x.tillN || 0) + 1;
+          x.unit = p2;
+          if (!x.hin) x.hin = hex(sha256(Buffer.from(x.inputs, 'utf8')));
           x.till = true;
-          x.outs.push({ amount: a1, B: hex(data.subarray(4, 37)) });
+          x.outs.push({ amount: a1, B: hex(data.subarray(4, 37)), till: true });
           return '9000';
         }
         if (p1 !== 0) { qrGiveUp(); return '6a86'; }
-        if (x.till) { qrGiveUp(); return '6a80'; }
         if (data.length !== 45) { qrGiveUp(); return '6700'; }
         const amount = data.readUInt32BE(0);
         if (amount === 0 || !isCompressed(data.subarray(4, 37))) { qrGiveUp(); return '6a80'; }
-        if (x.outs.length >= QR_ROWS) { qrGiveUp(); return '6a92'; }
+        // (D271: the card's rows numbered by its own outputs alone, at most 16)
+        const cardN = x.cardN || 0;
+        if (cardN >= QR_ROWS) { qrGiveUp(); return '6a92'; }
         const keyset = hex(data.subarray(37, 45));
         const e = entryOf(keyset);
         if (e < 0 || (s.book.table[e].state & ENTRY_KEYS) === 0) { qrGiveUp(); return '6a9f'; }
@@ -1158,14 +1166,16 @@ function makeCard(opts) {
         x.unit = unitBit;
         const lim = qrDayLimitCheck(amount, unitBit);
         if (lim) { qrGiveUp(); return lim; }
-        if (x.outs.length === 0) {
-          x.hin = hex(sha256(Buffer.from(x.inputs, 'utf8')));
+        if (!x.cid) {
+          if (!x.hin) x.hin = hex(sha256(Buffer.from(x.inputs, 'utf8')));
           const kb = Buffer.alloc(4); kb.writeUInt32BE(q.counter + 1);
           x.cid = hex(sha256(Buffer.concat([ascii('CashuCard/qr-claim'), Buffer.from(x.E, 'hex'), Buffer.from(x.hin, 'hex'), kb])));
         }
-        const i = x.outs.length;
+        const i = cardN;
         const out = qrRowOut(x.cid, i, x.D);
         q.rows[i] = { state: 'draft', amount, keyset, K: hex(data.subarray(4, 37)), B: out.B, shown: false, nonce: out.nonce, r: out.r, date: x.D };
+        x.cardN = cardN + 1;
+        x.cardSum = (x.cardSum || 0) + amount;
         x.outs.push({ amount, B: out.B });
         return out.B + '9000';
       }
@@ -1188,30 +1198,22 @@ function makeCard(opts) {
           return '9000';
         }
         if (!x.outs.length) { qrGiveUp(); return '6985'; }
-        /* D267: a claim of the till's outputs owes no row. Signed as any claim; then the ring entry written finished, the counter stepped, and
-         * nothing else: no record, and the day of loads not counted (the till's LOAD_PROOF counts them) */
+        /* D272 (candidate 10): a claim with the till's outputs and none of the card's is 6A8F on every card, nothing written. D271: mixed, the
+         * till's sum at most a tenth (nine times it no more than the card's outputs' sum), else 6A8F. The till's sum held at its larger
+         * reading to the room (the limit on one payment, and the day's left), and counted at it in the day's spending. */
         if (x.till) {
           if (!pinGiven() || s.payPin) { qrGiveUp(); return '6982'; }
-          if (qrDropped() >= 2) { qrGiveUp(); return '6a84'; }
-          if (q.ring.length >= QR_RING && !q.ring.some((e) => e.state === 'finished' || e.state === 'forgotten')) { qrGiveUp(); return '6a84'; }
-          const msgT = x.inputs + x.outs.map((y) => String(y.amount) + y.B).join('');
-          const sigT = CT.schnorrSignDigest(own(sha256(Buffer.from(msgT, 'utf8'))), own(Buffer.from(qrHex64(x.key), 'hex')));
-          if (o.qrFailSign) { qrGiveUp(); return '6f00'; }
-          const kb = Buffer.alloc(4); kb.writeUInt32BE(q.counter + 1);
-          const cidT = hex(sha256(Buffer.concat([ascii('CashuCard/qr-claim'), Buffer.from(x.E, 'hex'), Buffer.from(x.hin, 'hex'), kb])));
-          if (q.ring.length >= QR_RING) q.ring.splice(q.ring.findIndex((e) => e.state === 'finished' || e.state === 'forgotten'), 1);
-          q.ring.push({ cid: cidT, E: x.E, D: x.D, n: x.outs.length, state: 'finished', loaded: 0 });
-          q.counter += 1;
-          s.tillClaims = (s.tillClaims || 0) + 1;
-          // (and the day charged with it, as a payment's is: a day over begins again here)
-          if (s.record.limit !== 0) {
-            if (dayIsOver() || s.windowStart === 0) { s.windowStart = s.now; s.spent = 0; }
-            s.spent += x.tillSum || 0;
-          }
-          qrSession = null;
-          return (typeof sigT === 'string' ? sigT : hex(sigT)) + '9000';
+          if (!x.cardN) { qrGiveUp(); return '6a8f'; }
+          if (9 * (x.tillSum || 0) > (x.cardSum || 0)) { qrGiveUp(); return '6a8f'; }
+          const face = x.tillSum || 0;
+          // (the larger of its two readings: as the card's unit, and as the other unit turned at the rate, rounded up; naming the unit never lowers it)
+          const larger = s.rate !== 0 ? Math.max(face, turn(face)) : face;
+          x.tillLarger = larger;
+          if (s.record.limit !== 0 && larger > s.record.limit - (dayIsOver() ? 0 : s.spent)) { qrGiveUp(); return '6a8f'; }
+          if (s.tapLimit && larger > s.tapLimit) { qrGiveUp(); return '6a8f'; }
         }
-        const n = x.outs.length;
+        // (the card's rows alone, D271: the till's outputs owe none)
+        const n = x.cardN || 0;
         // the day of loads with room for n, and the claim loads of that day at most 150
         const pastDay = windowIsOver(s.marks.loadDay, DAY);
         if ((pastDay ? 0 : s.marks.loads) + n > LOADS_A_DAY) { qrGiveUp(); return '6a8f'; }
@@ -1236,6 +1238,14 @@ function makeCard(opts) {
         countLoads(n);
         if (claimDay) { q.claimLoadsDay = s.now || 1; q.claimLoads = 0; }
         q.claimLoads += n;
+        // (D272: the till's share counted at its larger reading in the day's spending, the one figure the holder's payments are held to)
+        if (x.till) {
+          s.tillClaims = (s.tillClaims || 0) + 1;
+          if (s.record.limit !== 0) {
+            if (dayIsOver() || s.windowStart === 0) { s.windowStart = s.now; s.spent = 0; }
+            s.spent += x.tillLarger || 0;
+          }
+        }
         qrSession = null;
         return sig + '9000';
       }

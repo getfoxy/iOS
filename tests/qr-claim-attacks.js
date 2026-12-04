@@ -566,15 +566,18 @@ function swiftRelays(count, o) {
     // (a slow tap: its read and PIN taken to cost 7 of the 8 s, so a "Tap to load" holds few pieces, GET CHANGE's rule)
     T.W._tapCosts = { loadOwn: 7000 };
     const r = await T.W.cardQrAdd(card, opts);
-    ok(r.claimed && r.claimed.amount === 96 && card.state.qr.record === null && card.state.qr.counter === counter0 + 1, 'T3 with the PIN to read: the till\u2019s outputs signed, no row owed on the card', JSON.stringify({ claimed: r.claimed, counter: card.state.qr.counter }));
+    const c3 = T.W._qr().row(card.key).claims.find((c) => c.cid === r.cid) || { outs: [] };
+    const n3 = c3.outs.filter((o) => !o.till).length, t3 = c3.outs.filter((o) => o.till).reduce((a, o) => a + o.amount, 0);
+    ok(r.claimed && r.claimed.amount === 96 && card.state.qr.record && card.state.qr.record.n === n3 && n3 >= 1 && t3 > 0 && 9 * t3 <= 96 - t3 && card.state.qr.counter === counter0 + 1,
+      'T3 with the PIN to read: a mixed claim signed (D271), the card owing its own outputs\u2019 rows alone, the till\u2019s share at most a tenth', JSON.stringify({ claimed: r.claimed, counter: card.state.qr.counter, n3, t3 }));
     await settle(T);
     const bal = card.balance();
     const cap = T.W._qr().row(card.key).claims.find((c) => c.cid === r.cid).tillCap;
     const each = [];
     for (let k = 0; k < 10; k++) { card.tap(); const l = await T.W.cardQrLoadFast(card, opts); each.push({ left: l.left, proved: l.proved }); if (!(l.left > 0)) break; }
     T.W._tapCosts = undefined;
-    ok(each.length > 1 && each[0].left > 0 && each.every((x) => x.proved > 0 && x.proved <= cap) && each[each.length - 1].left === 0 && card.balance() - bal === 96,
-      'T4 "Tap to load" holds what one tap holds (GET CHANGE\u2019s rule); the rest goes on at the next', JSON.stringify({ cap, each, added: card.balance() - bal }));
+    ok(each.every((x) => x.proved <= cap) && each.some((x) => x.proved > 0) && each[each.length - 1].left === 0 && card.balance() - bal === 96,
+      'T4 "Tap to load" holds what one tap holds (GET CHANGE\u2019s rule) of the till\u2019s pieces, the card\u2019s rows by the fast form; all 96 on', JSON.stringify({ cap, each, added: card.balance() - bal }));
   }
 
   /* ---- limit (the keeper, 2026-12-03): a claim of the till's outputs counts against the card's day and its limit on one payment ---- */
@@ -599,13 +602,16 @@ function swiftRelays(count, o) {
       card.tap(); const l = await T.W.cardQrLoadFast(card, opts);
       return { r, sent, l, added: card.balance() - bal, card, T };
     };
-    // L1: the day's limit as the card says it (64 left) under the deposit (96): the card's own outputs from the start, loaded fast with the tag
+    const tillShare = (x) => { const c = x.T.W._qr().row(x.card.key).claims.find((y) => y.cid === x.r.cid) || { outs: [] }; return c.outs.filter((o) => o.till).reduce((a, o) => a + o.amount, 0); };
+    // L1: the day's limit as the card says it (64 left) under the deposit (96), no rate: a mixed claim (D271), the till's share (a tenth at most)
+    // within the day; the card's own outputs loaded fast with the tag; the day charged the till's share alone (D272)
     {
-      const x = await pickup((card) => { card.state.record.limit = 64; card.state.spent = 0; card.state.windowStart = 0; });
+      const x = await pickup((card) => { card.state.record.limit = 64; card.state.spent = 0; card.state.windowStart = 0; card.state.rate = 0; });
       const tillOuts = x.sent.filter((a) => a.slice(0, 6) === 'b02a01').length, ownOuts = x.sent.filter((a) => a.slice(0, 6) === 'b02a00').length;
-      ok(x.r.claimed && x.r.claimed.amount === 96 && tillOuts === 0 && ownOuts >= 1 && ownOuts <= 16 && x.added === 96 && x.l.fast === ownOuts && x.card.state.spent === 0,
-        'L1 over what is left of the day: the card\u2019s own outputs (at most 16), loaded by the fast load with its tag; the day not charged',
-        JSON.stringify({ claimed: x.r.claimed, failed: x.r.failed, tillOuts, ownOuts, added: x.added, fast: x.l.fast, spent: x.card.state.spent }));
+      const t = tillShare(x);
+      ok(x.r.claimed && x.r.claimed.amount === 96 && tillOuts > 0 && ownOuts >= 1 && ownOuts <= 16 && x.added === 96 && x.l.fast === ownOuts && x.card.state.spent === t && 9 * t <= 96 - t,
+        'L1 within what is left of the day: mixed, the card\u2019s own outputs (at most 16) loaded by the fast load with its tag; the day charged the till\u2019s share (' + t + ') alone',
+        JSON.stringify({ claimed: x.r.claimed, failed: x.r.failed, tillOuts, ownOuts, added: x.added, fast: x.l.fast, spent: x.card.state.spent, t }));
     }
     // L2: a limit on one payment the till cannot read (32): the card refuses the till's outputs 6A8F, and the same tap claims with its own
     {
@@ -620,7 +626,25 @@ function swiftRelays(count, o) {
     {
       const x = await pickup((card) => { card.state.record.limit = 1000; card.state.spent = 0; card.state.windowStart = 0; });
       const tillOuts = x.sent.filter((a) => a.slice(0, 6) === 'b02a01').length;
-      ok(x.r.claimed && tillOuts > 0 && x.added === 96 && x.card.state.spent === 96, 'L3 within the day: the till\u2019s outputs, the day charged 96', JSON.stringify({ tillOuts, added: x.added, spent: x.card.state.spent }));
+      const t = tillShare(x);
+      ok(x.r.claimed && tillOuts > 0 && x.added === 96 && x.card.state.spent === t && t > 0, 'L3 within the day: mixed, the day charged the till\u2019s share (' + t + ')', JSON.stringify({ tillOuts, added: x.added, spent: x.card.state.spent }));
+    }
+    /* L4-L5 (candidate 10, D272): on a card with a rate the till's share counts at its larger reading (as the card's unit, and as the other
+     * unit turned at the rate): a sat card at 100,000 sats a dollar counts a share of s sats as 1,000 s. Past the day's room: the card's own
+     * outputs alone, the day not charged; within it: mixed, the day charged the larger reading. */
+    {
+      const x = await pickup((card) => { card.state.record.limit = 5000; card.state.spent = 0; card.state.windowStart = 0; card.state.rate = 100000; });
+      const tillOuts = x.sent.filter((a) => a.slice(0, 6) === 'b02a01').length;
+      // (the phone counts it so where it has read the rate; the card refuses it at SIGN, 6A8F, where it has not, and the same tap claims again)
+      ok(x.r.claimed && x.r.claimed.amount === 96 && tillShare(x) === 0 && x.added === 96 && x.card.state.spent === 0,
+        'L4 a rate makes the till\u2019s share count about 1,000 times (its larger reading) past the day\u2019s 5,000: claimed with the card\u2019s own outputs alone, the day not charged',
+        JSON.stringify({ claimed: x.r.claimed, failed: x.r.failed, tillOuts, added: x.added, spent: x.card.state.spent }));
+    }
+    {
+      const x = await pickup((card) => { card.state.record.limit = 1000000; card.state.spent = 0; card.state.windowStart = 0; card.state.rate = 100000; });
+      const t = tillShare(x);
+      ok(x.r.claimed && t > 0 && x.added === 96 && x.card.state.spent === t * 1000,
+        'L5 within the day at that rate: mixed, the day charged the till\u2019s share at its larger reading (' + t + ' \u00d7 1,000)', JSON.stringify({ t, added: x.added, spent: x.card.state.spent }));
     }
   }
 

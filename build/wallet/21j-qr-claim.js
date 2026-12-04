@@ -113,9 +113,8 @@
     cardQrOwed: function (cardKey) {
       var key = String(cardKey || '').toLowerCase();
       // (and the till's pickups made here for the card, not yet on it: "Tap to load" with the PIN puts them on, `qrTillRows`)
-      return qrRow(key).claims.filter(function (c) { return c.state === 'swapped'; }).reduce(function (s, c) {
-        return s + c.outs.filter(function (x) { return !x.loaded; }).reduce(function (a, x) { return a + x.amount; }, 0);
-      }, 0) + qrTillRows(key).reduce(function (s, r) { return s + cardRowAmt(r); }, 0);
+      return qrRow(key).claims.filter(function (c) { return c.state === 'swapped'; }).reduce(function (s, c) { return s + qrCardOwedOf(c); }, 0)
+        + qrTillRows(key).reduce(function (s, r) { return s + cardRowAmt(r); }, 0);
     },
     cardQrBusy: function (cardKey) { return qrRow(String(cardKey || '').toLowerCase()).claims.some(function (c) { return c.state !== 'done' && c.state !== 'forgotten'; }); },
     /* ---- paying a card's printed code from this phone (08o-qr-pay.js) ----
