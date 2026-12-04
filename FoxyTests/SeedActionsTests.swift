@@ -653,6 +653,54 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertFalse(left.contains { $0.contains("replaced") }, "nothing was set aside: \(left)")
     }
 
+    // MARK: H14 (outside review of Build 31): the card viewing keys go with the seed
+
+    /// DELETE ALL DATA and an adoption of other words let every card's viewing key go (`foxy.card.view.v1.*`): the next
+    /// wallet reads no notes about the old one's cards. A card's secret c stays (the keeper, 2026-11-23); the same words
+    /// adopted again, or an adoption declined, keep them. On a keychain of the test's own (SeedStore.calls).
+    func testH14WipeAndAdoptLetTheCardViewingKeysGo() throws {
+        final class Keychain {
+            var items: [String: Data] = [:]
+            func calls() -> SeedStore.Calls {
+                func account(_ q: CFDictionary) -> String { ((q as NSDictionary)[kSecAttrAccount as String] as? String) ?? "" }
+                return SeedStore.Calls(
+                    update: { _, _ in errSecItemNotFound },
+                    add: { _ in errSecIO },
+                    delete: { q in self.items.removeValue(forKey: account(q)) == nil ? errSecItemNotFound : errSecSuccess },
+                    copy: { q, out in
+                        let d = q as NSDictionary
+                        guard (d[kSecMatchLimit as String] as? String) == (kSecMatchLimitAll as String) else { return errSecItemNotFound }
+                        if self.items.isEmpty { return errSecItemNotFound }
+                        out?.pointee = self.items.keys.sorted().map { [kSecAttrAccount as String: $0] } as CFArray
+                        return errSecSuccess
+                    })
+            }
+        }
+        let was = SeedStore.calls
+        let keychain = Keychain()
+        SeedStore.calls = keychain.calls()
+        defer { SeedStore.calls = was }
+        env.forgetCardViews = { SeedEnvironment.forgetCardViewsInKeychain() }
+        let view = CardViewKeys.account(cardKey), secret = CardSecrets.prefix + cardKey
+        func fill() { keychain.items[view] = Data("v".utf8); keychain.items[secret] = Data("c".utf8) }
+
+        fill()
+        XCTAssertEqual(run(SeedActions.wipe(env)).text, #"{"created":true,"wiped":true}"#)
+        XCTAssertNil(keychain.items[view], "DELETE ALL DATA lets the card's viewing key go")
+        XCTAssertNotNil(keychain.items[secret], "and keeps its secret c")
+
+        fill()
+        let same = try env.candidates.add(made)
+        XCTAssertEqual(run(SeedActions.adopt(same, env: env) { true }).text, #"{"adopted":false,"same":true}"#)
+        XCTAssertNotNil(keychain.items[view], "the same words adopted again keep it")
+        let other = try env.candidates.add(typedOther)
+        XCTAssertEqual(run(SeedActions.adopt(other, env: env) { false }).error, "Nothing was changed.")
+        XCTAssertNotNil(keychain.items[view], "an adoption declined keeps it")
+        XCTAssertEqual(run(SeedActions.adopt(other, env: env) { true }).text, #"{"adopted":true}"#)
+        XCTAssertNil(keychain.items[view], "other words adopted let it go")
+        XCTAssertNotNil(keychain.items[secret], "and keep the card's secret c")
+    }
+
     // MARK: L5: a wipe that could not delete
 
     func testAWipeThatLeavesTheSeedMovesNothing() throws {

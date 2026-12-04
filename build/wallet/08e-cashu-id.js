@@ -287,6 +287,7 @@
     /* And what this phone heard under the seed it had: the last day a listen finished, and the ANY WALLET codes it
      * showed. Kept, the restored words' ID was asked only from that day on, and the old seed's codes were listened for
      * under the new one's keys (red team 2026-11-22, EID-S1). These two alone: nothing about money is touched. */
+    cidHeardOwed = [];
     try { FoxyStore.removeItem(CID_HEARD); FoxyStore.removeItem(CID_ANY_KEYS); }
     catch (e) { console.warn('[foxy] ecash id: what the last seed heard could not be let go:', (e && e.message) || e); }
     /* The IDs the words give, a thousand deep: this phone's rows may be another seed's, so they go, and the names come
@@ -646,6 +647,11 @@
   function cidIdsHeard(list, day) {
     var d = Math.floor(Number(day)) || 0;
     if (!(d > 0) || !list.length) return 0;
+    /* Deliveries read while the wallet is still the one built from storage are held in memory (`cidEarly`), not taken.
+     * Marked heard now, a day held there and lost (the app shut, the connect failing, the hold full) was never asked for
+     * again: ID-locked money stranded (outside review of Build 31, H13). So the day waits in memory too, and is marked
+     * only once `cidOnConnect` has taken every held delivery with none missed. */
+    if (cidHeardHeld()) { if (cidHeardOwed.length < 64) cidHeardOwed.push({ list: list.slice(), day: d }); return 0; }
     var st = cidIdsLoad();
     var n = 0;
     list.forEach(function (x) {
@@ -2637,6 +2643,15 @@
    * the relays still have it, and the inbox is opened again after the connect. */
   var cidEarly = /** @type {string[]} */ ([]);
   var cidEarlyMissed = false;
+  // `cidOnConnect` taking what was held, until it has ended
+  var cidEarlyDraining = false;
+  // the days heard while deliveries may be held here (`cidIdsHeard`): [{ list, day }], marked after a clean drain
+  var cidHeardOwed = /** @type {{ list: string[], day: number }[]} */ ([]);
+
+  // whether a day heard now must wait: a delivery may be held in memory, or is being taken, or one was let go
+  function cidHeardHeld() {
+    return !!((wallet && wallet.foxyFromCache) || cidEarly.length || cidEarlyMissed || cidEarlyDraining);
+  }
 
   function cidHoldEarly(body) {
     if (!wallet || !wallet.foxyFromCache || !routeOpen()) return false;
@@ -2660,13 +2675,27 @@
       var missed = cidEarlyMissed;
       cidEarly = [];
       cidEarlyMissed = false;
+      cidEarlyDraining = true;
+      var clean = !missed;
       held.reduce(function (chain, text) {
-        return chain.then(function () { return cidArrived(text).then(null, function () { return 'refused'; }); });
+        return chain.then(function () {
+          // (held again, or failed: not taken, so the days it came on are asked again)
+          return cidArrived(text).then(function (st) { if (st === 'held') clean = false; return st; }, function () { clean = false; return 'refused'; });
+        });
       }, Promise.resolve()).then(function () {
+        cidEarlyDraining = false;
+        /* The days heard meanwhile (H13): marked only when every held delivery was taken in and none was let go; otherwise
+         * forgotten, so the next listen asks those days again. Still from storage (no connect yet): kept for the next one. */
+        if (!(wallet && wallet.foxyFromCache)) {
+          var owed = cidHeardOwed;
+          cidHeardOwed = [];
+          if (clean && !cidHeardHeld()) owed.forEach(function (x) { cidIdsHeard(x.list, x.day); });
+        }
         // (a listen too full to hold what it read is opened afresh; and only once Foxy is unlocked: `cidListenIfOpen`)
         if (missed) cidOpenedAt = 0;
         cidListenIfOpen();
       }).then(null, function (e) {
+        cidEarlyDraining = false;
         console.warn('[foxy] ecash id: after the connect:', (e && e.message) || e);
       });
     }, 0);
@@ -2855,8 +2884,8 @@
       cidOpenedAt = got ? Date.now() : 0;
       if (got) {
         // the ANY WALLET codes are marked when their own REQs have ended (`_cashuIdAnyHeard`), not here; every ID asked is heard
+        // (held, with ID 0's `foxy.cid.heard`, while deliveries wait in memory for the real connect: `cidHeardHeld`)
         cidIdsHeard(plan.ids.map(function (x) { return String(x[0]); }), plan.today);
-        save(CID_HEARD, Math.max(plan.today, Math.floor(Number(load(CID_HEARD, 0)) || 0)));
         cidDayArm();
       }
       cidLastListen = { ids: plan.ids.length, got: got };

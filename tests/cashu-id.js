@@ -1106,6 +1106,40 @@ async function run() {
     await storeSettled(Q);
     ok(readAgain === 'seen' && order.filter((x) => x.said === 'paid').length === 1 && (await balance(Q)) === qMid + 12,
       'S4: read again, it is neither said nor counted twice', JSON.stringify({ readAgain, said: order.map((x) => x.said), got: (await balance(Q)) - qMid }));
+
+    /* H13 (outside review of Build 31): a listen that ends while the wallet is still the one built from storage marks no day
+     * heard, as what it read is only held in memory; the days are marked once every held delivery is taken, none let go.
+     * Marked at once, a day whose deliveries were held and lost (the app shut, the connect failing, the hold full) was never
+     * asked for again, and money locked to the ID was stranded. */
+    {
+      const today = utcDay();
+      Q.W._cashuIdFreshMs = 1;
+      Q.put('foxy.cid.heard', today - 3);
+      await Q.W.connect(MINT, null, null, { fromCache: true });
+      await wait(20);
+      await Q.W.cashuIdListen();
+      ok(Q.W.fromCache() && Q.store('foxy.cid.heard', 0) === today - 3,
+        'H13: a listen that ends before the real connect leaves the heard-day where it was', String(Q.store('foxy.cid.heard', 0) - today));
+      await Q.W.connect(MINT, { remember: true });
+      ok(await until(() => Q.store('foxy.cid.heard', 0) === today, 3000),
+        'H13: and the real connect, with nothing held, marks it', String(Q.store('foxy.cid.heard', 0) - today));
+      // a hold too full: one delivery let go, so the days of that listen are asked again after the connect
+      Q.put('foxy.cid.heard', today - 3);
+      await Q.W.connect(MINT, null, null, { fromCache: true });
+      await wait(20);
+      await Q.W.cashuIdListen();
+      const held = [];
+      for (let i = 0; i < 21; i++) held.push(await Q.W._cashuIdArrived(JSON.stringify({ v: 2, type: 'foxy-cashu-id', junk: i })));
+      ok(held.every((x) => x === 'held') && Q.store('foxy.cid.heard', 0) === today - 3, 'H13: twenty-one read before the connect: held (one let go), and nothing marked',
+        JSON.stringify(held.slice(-2)) + ' ' + (Q.store('foxy.cid.heard', 0) - today));
+      const o3 = Q.said.open.length;
+      await Q.W.connect(MINT, { remember: true });
+      const again = await until(() => Q.said.open.slice(o3).some((o) => (o.days || []).indexOf(today - 2) >= 0), 3000);
+      ok(again, 'H13: after the connect the inbox is asked again from the day after the last one marked, not only today',
+        JSON.stringify(Q.said.open.slice(o3).map((o) => o.days)));
+      await wait(100);
+      Q.W._cashuIdFreshMs = 0;
+    }
     // a payment from an earlier test build, whose envelope still names a chain index (`i`, the row's `wi`): taken all the same
     relay = [];
     await B.W.cashuIdPay(mine.text, 11);

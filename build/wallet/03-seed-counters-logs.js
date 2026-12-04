@@ -590,6 +590,8 @@
       dropLockPool();
       // and the Ecash ID shown for the seed that went (08e-cashu-id.js)
       cidForget();
+      // and every card viewing key read under it (08n-qr-taps.js): the next wallet reads no notes about its cards (H14)
+      qrVHeld = {};
     }
     if (seedGone) nativeSeedKnown = false;
   }
