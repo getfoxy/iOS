@@ -582,6 +582,36 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
          'P a locked send the mint made and answered "spent" (one request, no race): looked for before it is let go, the money found, the books off by 0',
          JSON.stringify({ copies: held.n, r, before, bal, open: openSwapsOf(H), books: books.join(' | ').slice(0, 100) }));
     }
+    /* (and that look failing: the mint made the locked send and answered "spent", and its first two NUT-09 lookups answer 503. At
+     * ab276d8b the inputs stayed in the pile and `retryWithoutSpent` made the send again from other pieces: paid twice, 8334 of 9000.
+     * Now it waits with its record, as the same send with no answer does, and the next settle finds it: 8667, one swap. The C1
+     * verifier's vx31a-single-spent.js, its control vx31a-single-silent.js.) */
+    for (const say of ['spent', 'silent']) {
+      hush();
+      const H = await funded({}, 9000);
+      const held = { n: 0, swaps: 0, failed: 0 };
+      H.hold = (m, at, reply) => {
+        if (String(m.method).toUpperCase() !== 'POST') return false;
+        const p = new URL(m.url).pathname;
+        if (/\/v1\/restore$/.test(p) && held.n >= 1 && held.failed < 2) { held.failed += 1; setTimeout(() => reply('503\n<html>Service Unavailable</html>'), 10); return true; }
+        if (/\/v1\/swap$/.test(p)) held.swaps += 1;
+        if (!/\/v1\/swap$/.test(p) || held.n >= 1) return false;
+        held.n += 1;
+        at.handle(m);
+        setTimeout(() => (say === 'silent' ? reply(null, 'mintRequest did not answer.') : reply(OTHER.spent)), 60);
+        return true;
+      };
+      const before = await H.W.balanceSats();
+      const r = await H.W.sendToken(333, { lockTo: G_PUB }).then((x) => ({ token: !!x.token }), (e) => ({ err: String(e.message).slice(0, 70) }));
+      H.hold = null;
+      await recover(H);
+      loud();
+      const bal = await H.W.balanceSats();
+      const books = booksWrong(H);
+      ok(held.swaps === 1 && held.failed === 2 && bal === before - 333 && openSwapsOf(H) === 0 && !books.length,
+         'P a locked send the mint made, answered ' + (say === 'silent' ? 'nothing' : '"spent"') + ', its lookups 503: not sent again, it waits with its record and is found (one payment of 333)',
+         JSON.stringify({ swaps: held.swaps, failed: held.failed, r, before, bal, open: openSwapsOf(H), books: books.join(' | ').slice(0, 100) }));
+    }
     ok(lost.length === 0 && cases === 36, 'P the made copy answered 408 or 425, the other refused as spent, signed, outputs pending or issued (' + cases + ' cases: plain send, locked send, a Lightning claim, in both orders): the money found, nothing lost, the books off by 0',
        lost.slice(0, 4).join(' | '));
   }
