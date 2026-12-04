@@ -61,9 +61,16 @@ function kit(w) {
       n8.writeBigUInt64BE(BigInt(n));
       if (zeros(sha(c, n8).toString('hex')) < want) continue;
       const tags = opts.tags ? opts.tags(box, n8.toString('hex')) : [['p', box], ['work', n8.toString('hex')]];
-      const id = sha(JSON.stringify([0, pub, at, 1059, tags, content])).toString('hex');
-      return { id, pubkey: pub, created_at: at, kind: 1059, tags, content, sig: '00'.repeat(64) };
+      return resign({ pubkey: pub, created_at: at, kind: 1059, tags, content }, sk);
     }
+  };
+  /* the event's id worked out again and signed (BIP-340) by its throwaway key: after a test changes a field (a reader checks both) */
+  const keys = new Map();
+  const resign = (ev, sk) => {
+    if (sk !== undefined) keys.set(ev.pubkey, sk);
+    const id = sha(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content])).toString('hex');
+    const sig = String(CT.schnorrSignDigest(own(Buffer.from(id, 'hex')), h64(keys.get(ev.pubkey)))).toLowerCase();
+    return Object.assign(ev, { id, sig });
   };
   /* A deposit to a card's printed keys { W, V } at `mint` (the test's fake mint): pieces of `amounts` in `unit`, a P note (and a Q note
    * where `quote`), posted on `day` (today where not said). `o.lockTo`: another W the pieces are locked to (junk for this card).
@@ -159,7 +166,7 @@ function kit(w) {
     const e = scalar(crypto.randomBytes(32));
     return wrap(V, day, JSON.stringify({ v: 1, E: c33(mulG(e)), n: crypto.randomBytes(12).toString('hex'), c: crypto.randomBytes(40).toString('base64url') }), o);
   };
-  return { deposit, quoteDeposit, wrap, junk, seal, keysetOf, mulG, c33, x, scalar };
+  return { deposit, quoteDeposit, wrap, junk, seal, keysetOf, mulG, c33, x, scalar, resign: (ev) => resign(ev) };
 }
 
 /* The relays: every event posted, answered to `qrBoxAsk` as the phone answers (FoxyBridge+QrBox.swift): one box, `since` and each

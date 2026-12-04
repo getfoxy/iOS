@@ -1,7 +1,7 @@
 'use strict';
 /* qr-claim-attacks.js — the red team of qr/phone (b30/REVIEW-qr-phone.md), its attacks ported as checks, and the fixes' own.
  *
- *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|stamp|drops|fee|till|limit|all]
+ *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|stamp|relayid|crowd|opencost|drops|fee|till|limit|all]
  *
  *   race   H1: a swap whose answer comes after its claim was dropped: no restore while the swap is in flight, the claim not dropped, and
  *               an answer after a drop taken as a signed restore: reopened, and the money on the card, nothing left dropped;
@@ -15,6 +15,10 @@
  *   stamp  4.1 of 2026-12-03 (the work on a fixed-size commitment): a till queues only a note whose own stamp has 20 bits; a good stamp
  *          under a third tag, the tags reordered, or the same stamp at another second (a second event id under one stamp), and an old
  *          note with NIP-13 work on its id, are never queued, and no key agreement is spent on them;
+ *   relayid red team F1 (qr-pow/REDTEAM.md, rt-relay.js id): one relay serving a broken copy under a real note's id, or a copy whose
+ *          signature does not check, hides nothing, now or later; ids a relay makes up are dropped, none marked seen;
+ *   crowd  red team F2 (rt-crowd.js): eight 20-bit junk notes under a real deposit's E never make a till give the E up;
+ *   opencost red team F3 (rt-relay.js cpu): a till never opens a note under 20 bits of work;
  *   drops  M4: a drop by another reader is forgotten here after its 10-minute check; an owned card at a till that is not its owner's
  *               phone is not given up there, quietly;
  *   fee    LOW: a claim's fee is the inputs' keysets';
@@ -45,6 +49,7 @@ async function phoneWithCard(o) {
 }
 const tap = async (H, card, o) => { card.tap(); return H.W.cardQrTap(card, Object.assign({ pin: '1234', only: card.key }, o || {})); };
 const settle = async (H) => { for (let i = 0; i < 3; i++) await H.W._qr().settle(); };
+const sentTo = (card, ins) => card.sent.filter((a) => a.slice(0, 4) === 'b0' + ins);
 const qrBytes = (H) => String(H.storage.getItem('foxy.card.qr') || '').length;
 const holderCard = async (H) => { const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' }); await H.W.cardSetUpFor(card, { pin: '1234' }); card.tap(); await H.W.cardLook(card); return card; };
 const ownedCard = async (H) => { const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' }); await H.W.cardSetUp(card, { pin: '1234', recoverable: true }); card.tap(); await H.W.cardLook(card, { mint: true }); return card; };
@@ -317,13 +322,14 @@ function swiftRelays(count, o) {
     const third = K.junk(V, day, { bits: 20, tags: (box, n) => [['p', box], ['work', n], ['t', 'x']] });
     const swapped = K.junk(V, day, { bits: 20, tags: (box, n) => [['work', n], ['p', box]] });
     const moved = K.junk(V, day, { bits: 20 });
-    moved.created_at += 1; moved.id = idOf(moved);
+    moved.created_at += 1; K.resign(moved);
     // an old note: NIP-13 work of 20 bits on its id (the form before 2026-12-03)
     const old = K.junk(V, day, { bits: 0 });
     const head = '[0,"' + old.pubkey + '",' + old.created_at + ',1059,[["p","' + old.tags[0][1] + '"],["nonce","', tail = '","20"]],' + JSON.stringify(old.content) + ']';
     let k = 0;
     for (; ; k++) { const h = crypto.createHash('sha256').update(head + k + tail).digest(); if (h[0] === 0 && h[1] === 0 && h[2] < 16) break; }
-    old.tags = [['p', old.tags[0][1]], ['nonce', String(k), '20']]; old.id = idOf(old);
+    old.tags = [['p', old.tags[0][1]], ['nonce', String(k), '20']]; K.resign(old);
+    ok(/^00000/.test(idOf(old)), 'S0b (the old note re-signed keeps its NIP-13 id)');
     const Q = H.W._qr();
     ok([third, swapped, moved, old].every((ev) => Q.workBits(ev) < 20) && Q.workBits(control) >= 20 && Q.zeroBits(old.id) >= 20,
       'S0  the reader counts 20 bits on the good stamp alone (third tag, reordered, a second later, NIP-13 on the id: under 20)',
@@ -336,6 +342,133 @@ function swiftRelays(count, o) {
     ok(q.length === 1 && !!want && q[0].E === want.E, 'S1  a till queues only the note with its own 20-bit stamp; a reused or reshaped stamp and NIP-13 work are never queued', q.length + ' ' + (q[0] && want && q[0].E === want.E));
     await tap(H, card);
     ok(sent(card, '1f').filter((a) => a.slice(4, 6) === '02').length - before === 1, 'S2  and it spends one key agreement, on that note alone');
+  }
+
+  /* ---- relayid (red team F1) ---- */
+  if (only === 'all' || only === 'relayid') {
+    const setUpCard = async (H) => { const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' }); await H.W.cardSetUp(card, { pin: '1234', recoverable: true, anyCard: true }); card.tap(); await H.W.cardLook(card, { mine: true }); return card; };
+    const flip = (ev) => Object.assign({}, ev, { content: ev.content.slice(0, 10) + (ev.content[10] === 'A' ? 'B' : 'A') + ev.content.slice(11) });
+    /* relays: relay 0 answers `bad(ev)` for each event while `hostileOn`, the rest honest */
+    const hostile = (count, bad) => {
+      const r = relays(count), honest = r.answer;
+      r.hostileOn = true;
+      r.answer = (m) => { const out = JSON.parse(honest(m)); if (r.hostileOn) out.relays[0].events = out.relays[0].events.map(bad); return JSON.stringify(out); };
+      return r;
+    };
+    // a viewer: relay 0 sends each real note with one character of its content changed, under the real id
+    for (const [name, bad] of [['content changed', flip], ['signature broken', (ev) => Object.assign({}, ev, { sig: ev.sig.slice(0, 127) + (ev.sig[127] === '0' ? '1' : '0') })]]) {
+      const rel = hostile(2, bad);
+      const H = await phoneWithCard({ relays: rel });
+      const card = await setUpCard(H);
+      const K = kit(H.window);
+      await tap(H, card);
+      const dep = await K.deposit(H, card.qrKeys(), [256, 32]);
+      rel.events.push(...dep.events);
+      const w1 = await H.W.cardQrLook(card.key, { mint: MINT });
+      ok(w1.verified.sat === 288, 'F1a viewer: one relay sending a copy under the real id (' + name + ') hides nothing: the other relay’s note is found', JSON.stringify(w1.verified));
+      rel.hostileOn = false;
+      const w2 = await H.W.cardQrLook(card.key, { mint: MINT });
+      ok(w2.verified.sat === 288, 'F1b and a later look still has it (' + name + ')', JSON.stringify(w2.verified));
+    }
+    // the hostile relay second, the first one down for this look: no copy that checks this time, nothing marked, found at the next look
+    {
+      const rel = relays(2), honest = rel.answer;
+      rel.answer = (m) => { const out = JSON.parse(honest(m)); out.relays[0] = { ok: false, events: [], full: false }; out.relays[1].events = out.relays[1].events.map(flip); return JSON.stringify(out); };
+      const H = await phoneWithCard({ relays: rel });
+      const card = await setUpCard(H);
+      const K = kit(H.window);
+      await tap(H, card);
+      const dep = await K.deposit(H, card.qrKeys(), [128]);
+      rel.events.push(...dep.events);
+      await H.W.cardQrLook(card.key, { mint: MINT });
+      rel.answer = honest;
+      H.W._qr().edit(card.key, (r) => { Object.keys(r.days).forEach((k) => { r.days[k].done = false; r.days[k].cur = []; }); });
+      const w = await H.W.cardQrLook(card.key, { mint: MINT });
+      ok(w.verified.sat === 128, 'F1c viewer: a look that met only the broken copy marks nothing, so the next look finds the deposit', JSON.stringify(w.verified));
+    }
+    // a till: relay 0 moves the stamp's second under the real id (its work would count 0)
+    {
+      const rel = hostile(4, (ev) => Object.assign({}, ev, { created_at: ev.created_at - 1 }));
+      const H = await phoneWithCard({ relays: rel });
+      const card = await setUpCard(H);
+      const Tl = await phoneWithCard({ relays: rel, words: OTHER_WORDS });
+      await tap(Tl, card);
+      const K = kit(H.window);
+      const dep = await K.deposit(H, card.qrKeys(), [64]);
+      rel.events.push(...dep.events);
+      await Tl.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+      const q1 = (Tl.W._qr().row(card.key).queue || []).length;
+      rel.hostileOn = false;
+      await Tl.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+      const q2 = (Tl.W._qr().row(card.key).queue || []).length;
+      ok(q1 === 1 && q2 === 1, 'F1d till: one relay shifting created_at under the real id does not drop the real note', q1 + ',' + q2);
+    }
+    // a relay making up ids: one real note under 40 invented ids
+    {
+      const rel = relays(2);
+      const H = await phoneWithCard({ relays: rel });
+      const card = await setUpCard(H);
+      const K = kit(H.window);
+      await tap(H, card);
+      const dep = await K.deposit(H, card.qrKeys(), [16]);
+      for (let i = 0; i < 40; i++) rel.events.push(Object.assign({}, dep.events[0], { id: crypto.randomBytes(32).toString('hex') }));
+      rel.events.push(dep.events[0]);
+      const w = await H.W.cardQrLook(card.key, { mint: MINT });
+      const seen = (H.W._qr().row(card.key).seen || []).length;
+      ok(seen <= 2 && w.verified.sat === 16, 'F1e ids a relay made up are dropped, none marked seen; the note itself is found once', 'seen ' + seen + ' ' + JSON.stringify(w.verified));
+    }
+  }
+
+  /* ---- crowd (red team F2) ---- */
+  if (only === 'all' || only === 'crowd') {
+    for (const junkN of [0, 8, 12]) {
+      const rel = relays(4);
+      const H = await phoneWithCard({ relays: rel, feePpk: 0 });
+      const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' });
+      await H.W.cardSetUp(card, { pin: '1234', recoverable: true, anyCard: true });
+      card.tap(); await H.W.cardLook(card, { mine: true });
+      const Tl = await phoneWithCard({ relays: rel, words: OTHER_WORDS, feePpk: 0 });
+      await tap(Tl, card);                                         // the till reads V
+      const K = kit(H.window);
+      const dep = await K.deposit(H, card.qrKeys(), [128, 64]);
+      const at = dep.events[0].created_at;
+      rel.events.push(...dep.events);
+      // anyone with V: E read from the real note, junk under that E a few seconds later (read first, newest first)
+      for (let i = 1; i <= junkN; i++) {
+        const inner = JSON.stringify({ v: 1, E: dep.E, n: crypto.randomBytes(12).toString('hex'), c: crypto.randomBytes(60).toString('base64url') });
+        rel.events.push(K.wrap(card.qrKeys().V, today(), inner, { at: at + i }));
+      }
+      await Tl.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+      const r1 = await tap(Tl, card);
+      await settle(Tl);
+      const w1 = Tl.W.cardQrWaiting(card.key);
+      await Tl.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+      const r2 = await tap(Tl, card);
+      await settle(Tl);
+      const w2 = Tl.W.cardQrWaiting(card.key);
+      const row = Tl.W._qr().row(card.key);
+      const found = (w1.verified.sat || 0) + (w2.verified.sat || 0) + ((r2 && r2.claimed && r2.claimed.amount) || 0);
+      const agreements = sentTo(card, '1f').filter((a) => a.slice(4, 6) === '02').length;
+      const eJunk = crypto.createHash('sha256').update('E:' + dep.E).digest('hex').slice(0, 10);
+      ok(found >= 192 && row.junk.indexOf(eJunk) < 0 && agreements === 1,
+        'F2' + (junkN ? 'a' : '0') + ' ' + junkN + ' 20-bit junk notes under the real E: the till still finds 192, one key agreement for the E',
+        'opened ' + (r1 && r1.opened) + ', found ' + found + ', agreements ' + agreements + ', junk ' + row.junk.length + ', tried ' + (row.tried || []).length);
+    }
+  }
+
+  /* ---- opencost (red team F3) ---- */
+  if (only === 'all' || only === 'opencost') {
+    const rel = relays(2);
+    const H = await phoneWithCard({ relays: rel });
+    const card = await holderCard(H);
+    const K = kit(H.window);
+    await tap(H, card);
+    for (let i = 0; i < 30; i++) rel.events.push(K.junk(card.qrKeys().V, today(), { bits: 0 }));
+    rel.events.push(K.junk(card.qrKeys().V, today(), { bits: 20 }));
+    H.W._qrOpens = 0;
+    await H.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+    const row = H.W._qr().row(card.key);
+    ok(H.W._qrOpens === 1 && row.queue.length === 1 && row.seen.length >= 30, 'F3  a till opens only the note with 20 bits of work; the 30 with none are marked seen unopened', 'opened ' + H.W._qrOpens + ', queue ' + row.queue.length + ', seen ' + row.seen.length);
   }
 
   /* ---- drops (M4) ---- */
