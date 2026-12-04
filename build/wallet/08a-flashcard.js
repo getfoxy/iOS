@@ -5837,12 +5837,18 @@
    * room it has — so the small denominations an offline exact payment needs are
    * kept stocked as the card is spent from. Too many for a drawer, it is the
    * plain powers of two. */
-  function cardChangeCut(w, sats, card, except) {
+  /** @param {number=} most */
+  function cardChangeCut(w, sats, card, except, most) {
     var top = cardMaxPiece(w);
     // no card read (a lost answer found later): its drawer is not known, so the plain powers of two
     if (!card) return cardLadder(sats, 64, top, null, true).denominations;
     var held = cardHeldAmounts(card, except);
-    return cardChangeFor(sats, cardRoomFor(card, except), top, held, cardIsDeep(card), cardDepthFor(card), true,
+    /* (`most`: a card 3.3's change with the PIN, shaped to that many pieces at the most in the card's free places, `cardHoldFits`; the
+     * change tap's own four seconds do not bound it, the fast PIN load being what puts it on) */
+    var info = card.info || {};
+    var room = Number(most) > 0 ? Math.max(1, Math.min(Number(most), (Number(info.empty) || 0) + (Number(info.spent) || 0) + ((except && except.length) || 0)))
+                                : cardRoomFor(card, except);
+    return cardChangeFor(sats, room, top, held, cardIsDeep(card), cardDepthFor(card), true,
                          cardFillPlan(w, card, held.reduce(function (a, b) { return a + b; }, 0) + Math.max(0, Math.floor(Number(sats) || 0))));
   }
   // a card's unit as its drawer is cut ('usd' or 'sat'), for the whole sets its change fills first
@@ -14393,6 +14399,16 @@
       if (card.offlineChange) cardTailPrime(card, cu);
       if (offline && offBar && offBar !== 'off') console.log('[foxy] card: offline, so exact pieces only (' + offBar + ')');
       ownChange = all4 && cardOwnChange(card) && !o.all && (!offline || !!card.offlineChange);
+      /* Card 3.3, a payment with the PIN, online and to be held for its change (the keeper, 2026-12-03: "PIN payments on 3.3 shape change
+       * to fill the drawer, up to ~16 pieces, total hold under ~5 s (till-made, LOAD_PROOF)"): the card makes none of it; this phone makes
+       * it all, shaped to the drawer (`cardHoldFits`' count, `cardChangeCut`), and it goes on by the fast PIN load in the same held tap.
+       * A payment with no PIN, and a card before 3.3, as before. */
+      card.shaped33 = false;
+      if (ownChange && !offline && !!pin && cardFast33(card) && Math.round(Number(o.holdThrough) || 0) > 0 && !o.hold && !o.holdFor && !o.swapLater
+          && !o.lift && !!link && typeof link.release === 'function' && !link.released) {
+        ownChange = false;
+        card.shaped33 = true;
+      }
       /* A signature this phone asked this card for and never saw, had again
        * (`cardAskedBack`). A payment's is held as a payment the card left part
        * way through always was: this tap finishes it if it is for the same
@@ -15171,7 +15187,7 @@
        * cap, and goes on in the same tap: `cardHoldTail`) */
       var tailFirst = (holdOn && !released && Math.round(Number(row.over) || 0) > 0) ? cardHoldTail(t, link, o, card, row, holdOn, function () { released = true; on('checking', holdOn.step); }) : Promise.resolve();
       return tailFirst.then(function () {
-        return holdOn && holdOn.tailCap ? holdOn.tailCap(function () { return cardOweBack(row, w, card, signedNonces, got, { ownFirst: !!(holdOn && holdOn.ownFirst), making: function () { on(released ? 'making' : 'change', { hash: row.id }); } }); })
+        return holdOn && holdOn.tailCap ? holdOn.tailCap(function () { return cardOweBack(row, w, card, signedNonces, got, { ownFirst: !!(holdOn && holdOn.ownFirst), most: holdOn.shapedMost || 0, making: function () { on(released ? 'making' : 'change', { hash: row.id }); } }); })
           : cardOweBack(row, w, card, signedNonces, got, { ownFirst: !!(holdOn && holdOn.ownFirst), making: function () { on(released ? 'making' : 'change', { hash: row.id }); } });
       })
         .then(function (owe) {
@@ -15358,6 +15374,8 @@
    * Only this payment's own swap is asked with the card held: every other ask of the mint still waits for it to be let go (`cardWhenFree`). */
   // the most a page may hold a card for the mint's answer (its own cap, FC_HOLD_THROUGH_MS, is less)
   var CARD_HOLD_MOST_MS = 8000;
+  // (card 3.3, a payment with the PIN: its change shaped to at most this many pieces, the whole tap under this long; `cardHoldFits`)
+  var CARD_SHAPED_MOST = 15, CARD_SHAPED_TAP_MS = 5000;
   /* iOS ends a tag session a minute after it began: a hold is begun only where the cap, the pieces (CARD_HOLD_PIECE_MS each, two spare)
    * and what the session has had already fit in CARD_HOLD_SESSION_MS, so the change is never cut off by the system's minute part way */
   var CARD_HOLD_SESSION_MS = 52000;
@@ -15377,6 +15395,9 @@
     if (!(own > 0) && !(pinIn && tail > 0)) return false;
     if ((moreRows && moreRows.length) || (letGoAfter && letGoAfter.length) || pickup) return false;
     cap = Math.min(cap, CARD_HOLD_MOST_MS);
+    // (card 3.3 with the PIN, its change all made here, `shaped33`: a piece at the fast PIN load's cost, CARD_FAST_PIECE_MS)
+    var shaped = !!(card && card.shaped33 && pinIn && !(own > 0) && tail > 0);
+    var pieceMs = shaped ? CARD_FAST_PIECE_MS : CARD_HOLD_PIECE_MS;
     // the pieces of change the card made: its outputs in the swap's record (`cardSwapFor`), at most CARD_CHANGE_MOST
     var pieces = 0;
     try {
@@ -15387,21 +15408,37 @@
     // (and the tail's, made here: as many as its bits, put on in this tap only with the PIN)
     if (pinIn && tail > 0) { for (var v = tail; v > 0; v = Math.floor(v / 2)) pieces += v % 2; }
     var age = Number(link.begunAt) > 0 ? Date.now() - Number(link.begunAt) : 0;
+    /* (shaped: the smallest of the free openings, at most CARD_SHAPED_MOST (a payment's 16 outputs, one the till's), the card's free places,
+     * and what the fast PIN load puts on in CARD_SHAPED_TAP_MS less the time the tap has taken to the signature; the keeper, 2026-12-03) */
+    var most = 0;
+    if (shaped) {
+      var info = card.info || {}, signedN = 0;
+      try { signedN = ((FoxyWallet.tokenInfo(row.token) || {}).proofs || []).length; } catch (eS) { signedN = 0; }
+      var places = (Number(info.empty) || 0) + (Number(info.spent) || 0) + signedN;
+      // (the free openings of a card 3.3, of its sixteen, `cardChangeCap`; `cardOpeningsFree` counts a card's eight before 3.3)
+      var usedN = Number(card.openingsN);
+      var freeOpen = (card.openingsN !== undefined && card.openingsN !== null && isFinite(usedN) && usedN >= 0) ? Math.max(0, cardChangeCap(card) - Math.floor(usedN))
+        : (info.changeOwed ? CARD_CHANGE_PIECES_UNREAD : cardChangeCap(card));
+      most = Math.min(Math.min(CARD_SHAPED_MOST, freeOpen), places, Math.floor((CARD_SHAPED_TAP_MS - age) / CARD_FAST_PIECE_MS));
+      if (!(most >= 1)) most = 1;
+      pieces = Math.max(pieces, most);
+    }
     /* (the cap bounds the mint's answer and the card's own part done meanwhile, `cardHoldPrep`, a key shown a piece; then a piece a
      * CARD_HOLD_PIECE_MS: in iOS's minute, and in CARD_HOLD_MOST_MS from now, the most a card is held. Held to again before the write,
      * `cardHoldRoom`) */
-    var need = cap + (pieces + 2) * CARD_HOLD_PIECE_MS;
+    var need = cap + (pieces + 2) * pieceMs;
     if (age + need > CARD_HOLD_SESSION_MS) {
       console.log('[foxy] card: let go, not held for its change: the sheet has been up ' + age + ' ms, and the change might not fit in its minute');
       return false;
     }
-    var squeezed = cap + pieces * CARD_HOLD_PIECE_MS > CARD_HOLD_MOST_MS;
-    if (squeezed) cap = Math.max(1, CARD_HOLD_MOST_MS - pieces * CARD_HOLD_PIECE_MS);
+    var squeezed = cap + pieces * pieceMs > CARD_HOLD_MOST_MS;
+    if (squeezed) cap = Math.max(1, CARD_HOLD_MOST_MS - pieces * pieceMs);
     if (squeezed && !(cap >= 500)) {
       console.log('[foxy] card: let go, not held for its change: ' + pieces + ' piece(s) would not fit in the hold\u2019s ' + CARD_HOLD_MOST_MS + ' ms');
       return false;
     }
-    return { cap: cap, pieces: pieces, prep: null, answeredAt: 0, card: card ? card.key : '', at: Date.now(), begunAt: Number(link.begunAt) || 0 };
+    return { cap: cap, pieces: pieces, prep: null, answeredAt: 0, card: card ? card.key : '', at: Date.now(), begunAt: Number(link.begunAt) || 0,
+             shapedMost: shaped ? most : 0, pieceMs: pieceMs };
   }
 
   /* The swap raced against the cap with the card held. Resolves what the swap gives, the card held where it answered first (the card's part
@@ -15591,7 +15628,7 @@
       if (Array.isArray(r.blind)) pieces += r.blind.filter(function (b) { return b && !b.written; }).length;
       else { try { pieces += ((FoxyWallet.tokenInfo(r.token) || {}).proofs || []).length; } catch (e) { pieces += 1; } }
     });
-    var now = Date.now(), need = pieces * CARD_HOLD_PIECE_MS;
+    var now = Date.now(), need = pieces * (Number(hold.pieceMs) > 0 ? Number(hold.pieceMs) : CARD_HOLD_PIECE_MS);
     var inHold = now - (Number(hold.at) || now) + need <= CARD_HOLD_MOST_MS;
     var inSession = !(Number(hold.begunAt) > 0) || now - Number(hold.begunAt) + need <= CARD_HOLD_SESSION_MS;
     if (!inHold || !inSession) console.log('[foxy] card: ' + pieces + ' piece(s) would not fit ' + (inHold ? 'in the sheet\u2019s minute' : 'in the hold\u2019s ' + CARD_HOLD_MOST_MS + ' ms') + '; the card is let go and they go on as today');
@@ -15670,6 +15707,8 @@
      * more; the next tap with the PIN does them, as ever. Red team of 17f11275, L1) */
     card.spentFreed = Promise.resolve(false);
     card.heldNoTeach = true;
+    // (card 3.3 with the PIN, its change made here: the fast PIN load, each piece with its proof, `cardWriteOwed`)
+    if (hold.shapedMost > 0 && pinIn) card.fastPlain = true;
     // (when the mint answered: the write's plan paces the screen's bar from it, `cardWriteOwed`)
     card.heldFrom = from;
     return Promise.resolve(hold.prep).then(function (openings) {
@@ -15860,7 +15899,7 @@
                                         // (made on a card's visit to its mint, as part of it: `cardVisit`)
                                         cardVisit: !!cardAway || undefined,
                                         refundTo: dated ? refundKey : undefined, sigAll: sigAll,
-                                        denominations: cardChangeCut(w, back, card, signedNonces),
+                                        denominations: cardChangeCut(w, back, card, signedNonces, o.most),
                                         purpose: 'change', forHash: row.id, owed: owed })
       .then(function (made) {
         // what the send made, in its unit (`cardMade`): `settleChangeMade` reads the entry's own names

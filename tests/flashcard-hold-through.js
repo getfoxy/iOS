@@ -28,6 +28,8 @@
  *  12  the change's drop-off held from the card's signature until its change is on (no drop-off while the same payment holds its card)
  *  13  the stand-in's timings: hold length and the mint's answer to the last LOAD_CHANGE, for 1, 3, 5 and 8 pieces
  *  15  the swap's first circuit silent with the card held: sent again at 1.2 s on another circuit, the change on in the same sheet
+ *  16  a card 3.3 with the PIN: its change all made by the till, shaped up to 15 pieces, on in the PIN tap by LOAD_PROOF with proofs;
+ *      with no PIN a card 3.3 makes its own change as before
  */
 const { funded, newCard, binaryLoad, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
 // (card 3.3 candidate 5: the paying till's change goes on by the fast load of several, two pieces a LOAD_CHANGE)
@@ -66,8 +68,8 @@ async function world(o) {
   return { H, R, till, released, handOff };
 }
 // a card of one `load` (4,096 by default), under the PIN 1234, with a no-PIN allowance over any payment here unless `noPin` is 0
-async function aCard(w, load, noPin) {
-  const c = newCard(w.H);
+async function aCard(w, load, noPin, version) {
+  const c = version ? newCard(w.H, undefined, { version }) : newCard(w.H);
   await w.H.W.cardSetUp(c, { pin: '1234', recoverable: false });
   await binaryLoad(w.H, c, load || 4096, { pin: '1234' });
   c.tap();
@@ -499,6 +501,55 @@ async function done(w, cond, what) {
     ok(w.R.W._askAgainOpen() === 0, '15 and no asking-again timer is left', String(w.R.W._askAgainOpen()));
     w.R.hang = null;
     booksGood('15 sent again in the hold', w.R, w.H);
+  }
+
+  /* ---- 16: a card 3.3 paying with the PIN (the keeper, 2026-12-03): the change all made by the till, shaped to fill the drawer (up to
+   * 15 pieces, the whole tap under about 5 s at the fast load's cost), put on in the PIN tap by LOAD_PROOF with each piece's proof; the
+   * card makes none of it (no change opening, no LOAD_CHANGE). A payment with no PIN, and a card 3.2, as in 1 and 8. */
+  {
+    const w = await world();
+    const c = await aCard(w, 4096, 0, '3.3');
+    mintAfter(w, c, 40);
+    // (change of 4,095: a whole set of twelve pieces, more than the eight a card before 3.3 makes itself)
+    pay(w, c, 1);
+    await until('16 the pad', () => !!pad(w.till));
+    const at = c.sent.length;
+    pad(w.till).type('1234');
+    await done(w, () => c.balance() === 4095);
+    const tapCmds = c.sent.slice(at);
+    const proved = tapCmds.filter((a) => /^b03001/.test(a)).length;
+    const unproved = c.state.slots.map((x, i) => (x && x.status === 1 && !(c.state.dleq && c.state.dleq[i]) ? i : -1)).filter((i) => i >= 0);
+    const amounts = c.state.slots.filter((x) => x && x.status === 1).map((x) => parseInt(x.data.substr(16, 8), 16)).sort((a, b) => a - b);
+    ok(begins(w) === 2 && c.balance() === 4095 && owedTo(w, c).length === 0 && proved >= 12 && proved <= 15 && !tapCmds.some((a) => /^b027/.test(a))
+       && !c.state.openings.some((x) => x.state === 'pending') && unproved.length === 0,
+       '16 a card 3.3 with the PIN: the till makes all of its change (12 pieces and up to 15, shaped to the drawer), on in the PIN tap by LOAD_PROOF with proofs; no LOAD_CHANGE',
+       JSON.stringify({ sheets: begins(w), card: c.balance(), owed: owedTo(w, c).length, proved, amounts, unproved: unproved.length }));
+    booksGood('16 a card 3.3 with the PIN', w.R, w.H);
+  }
+  {
+    // (a slow mint, past the cap: the card let go, and the change goes on at a quick second tap, the PIN still bound: not typed again)
+    const w = await world();
+    w.till.FC_HOLD_THROUGH_MS = 300;
+    const c = await aCard(w, 4096, 0, '3.3');
+    mintAfter(w, c, 1500);
+    pay(w, c, 1);
+    await until('16c the pad', () => !!pad(w.till));
+    pad(w.till).type('1234');
+    await done(w, () => c.balance() === 4095 && begins(w) >= 3);
+    const pads = w.till.toasts.filter((x) => /PIN/.test(String(x))).length;
+    ok(c.balance() === 4095 && owedTo(w, c).length === 0 && begins(w) === 3 && c.sent.filter((a) => /^b03001/.test(a)).length >= 12 && !pad(w.till) && pads === 0,
+       '16c a slow mint: the card let go at the cap, the change on at a second tap with the PIN still bound (no PIN asked again)',
+       JSON.stringify({ card: c.balance(), owed: owedTo(w, c).length, sheets: begins(w), ends: w.R.ends.map((e) => e.outcome) }));
+  }
+  {
+    // (and with no PIN, a card 3.3 makes its own change as before: held, LOAD_CHANGE, no LOAD_PROOF)
+    const w = await world();
+    const c = await aCard(w, 4096, undefined, '3.3');
+    mintAfter(w, c, 40);
+    pay(w, c, 4096 - 7);
+    await done(w, () => c.balance() === 7);
+    ok(begins(w) === 1 && c.balance() === 7 && !c.sent.some((a) => /^b030/.test(a)) && c.sent.some((a) => /^b027/.test(a)),
+       '16b a card 3.3 with no PIN: its own change as before (LOAD_CHANGE, no LOAD_PROOF), one sheet', JSON.stringify({ sheets: begins(w), card: c.balance() }));
   }
 
   console.log(failed || until.failed ? '\n' + (failed + (until.failed || 0)) + ' FAILED' : '\nall passed');
