@@ -37,6 +37,12 @@
       && window.webkit.messageHandlers.foxy);
   }
 
+  /* (Build 32, review L1) Whether the phone has said beta reports are being kept: a beta build, the notice seen, the switch on. Work done
+   * only for a report (the store's timing, a race's wait) is done only then; with no answer yet, not at all. */
+  function betaOn() {
+    return !!(betaNative() && betaView && betaView.beta && betaView.on && betaView.seen);
+  }
+
   /* One step: its name, when it began (Date.now() then), how it ended, and at most a code, counts, a mint's URL (sent
    * as its shipped name or "other") and a card's software. Never throws and never waits: a report is never in the way
    * of a payment. */
@@ -67,6 +73,7 @@
    * how many batches became durable between the two and their waits summed (FoxyStore `measured.durableMs`). Background writes in the
    * same moments count too. No native store (the browser, a test): nothing. */
   function betaStoreMark() {
+    if (!betaOn()) return null;
     try {
       var st = typeof FoxyStore !== 'undefined' && FoxyStore && FoxyStore.MODE && FoxyStore._state ? FoxyStore._state() : null;
       var m = st && st.measured;
@@ -94,17 +101,24 @@
   }
 
   /* (Build 32) The beta reports' `mint.race`: one request raced on two copies, which won (`race.first`, `race.twin`, `race.second`) and the
-   * time racing saved (the first copy's answer less the winner's, both timed from the race's start; the first's own win saved none; a
-   * first copy that failed, or had not answered `BETA_RACE_WAIT_MS` on, is said as having saved that wait). Said once the other copy has
+   * time racing saved: the first copy's answer less the winner's, both timed from the race's start (the first's own win saved none).
+   * Where the first copy failed, or had not answered `BETA_RACE_WAIT_MS` on, there is no time to set against the winner's: no `saved` is
+   * sent, so a band means time really saved (review L4), and a race step with none is one the race rescued. Said once the other copy has
    * ended or the wait is over, so nothing waits on it. `firstMs`: the first copy's time, null where it failed or never answered. */
   var BETA_RACE_WAIT_MS = 30000;
   function betaRace(began, endpoint, winner, winMs, firstMs) {
-    var saved = winner === 'first' ? 0 : Math.max(0, (firstMs === null ? BETA_RACE_WAIT_MS : firstMs) - winMs);
     var at = Date.now() - winMs;
     if (!(at > 0)) return;
     began = at;
-    if (winner === 'first') betaStep('mint.race', began, 'ok', { code: 'race.first', mint: endpoint, saved: saved });
-    else if (winner === 'twin') betaStep('mint.race', began, 'ok', { code: 'race.twin', mint: endpoint, saved: saved });
+    if (winner === 'first') { betaStep('mint.race', began, 'ok', { code: 'race.first', mint: endpoint, saved: 0 }); return; }
+    var code = winner === 'twin' ? 'race.twin' : 'race.second';
+    if (firstMs === null) {
+      if (code === 'race.twin') betaStep('mint.race', began, 'ok', { code: 'race.twin', mint: endpoint });
+      else betaStep('mint.race', began, 'ok', { code: 'race.second', mint: endpoint });
+      return;
+    }
+    var saved = Math.max(0, firstMs - winMs);
+    if (code === 'race.twin') betaStep('mint.race', began, 'ok', { code: 'race.twin', mint: endpoint, saved: saved });
     else betaStep('mint.race', began, 'ok', { code: 'race.second', mint: endpoint, saved: saved });
   }
 

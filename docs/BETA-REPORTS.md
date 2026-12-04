@@ -133,16 +133,26 @@ Counts: `pieces`, `outputs`, `inputs`, `retries`, `tries`, `taps`, `checks`, `sh
 - `clock.header`: from the first block-header source asked to a header in hand, or none. `price.fetch`: the price
   asked of the phone to its answer.
 - `tap.ble.deliver`: a payment handed to the Bluetooth link to the receiver's word (`timeout` where it said nothing).
-- `pay.tap`: the payer's tap, from the phones linked to PAID, or `cut` where it came to nothing.
+- `pay.tap`: the payer's tap, from the phones linked to PAID, or `cut` where it came to nothing. **It includes the
+  person's own time**: reading the confirmation and pressing PAY.
 - `receive.ln`: a Lightning receive on the receive screen, from its request to the money claimed, with `checks`, the
-  times the mint was asked about the quote.
+  times the mint was asked about the quote, and `retries`, the claims that failed before the one that took it. **It
+  includes the payer's time to pay.** Said once, at the end: `ok` whenever a claim took the money, `failed` only where
+  the watch gave up (bad signatures, or its last try, left to the next sweep).
 - `card.pay`: a card payment from its first tap to done (its change tap included), and `card.pickup`: money waiting for
-  a card, from the tap that read it to the money on the card; each with `sheets` and `taps`.
+  a card, from the tap that read it to the money on the card; each with `sheets` and `taps`. Both include the person's
+  time (the PIN, the second tap). A card paying out of this phone (SEND on the card's screen) ends when the card has
+  paid this phone, before this phone pays the invoice it was for. A flow that ends more than ten minutes after it began
+  (a pickup set aside with ADD LATER and finished later, say) is not said at all, either way.
 - `deliver.id` and `deliver.qr`: a payment to an Ecash ID or a card's printed code, from a relay first taking it to the
-  receiver taking it (`ok`) or it coming back (`cut`), with `relays`, how many took it. Past an hour it is said as the hour.
+  receiver taking it (`ok`) or it coming back (`cut`), with `relays`, how many took it. Past an hour it is said as the
+  hour. The receiver's own time is in it (when they open Foxy, when the card is tapped). `relays` counts the relays
+  Foxy posts to; where those follow a person's own relay settings, an unusual count could mark that person in a very
+  small beta.
 - `mint.race`: a request raced on two copies: which answered first (`race.first`, `race.twin`, or `race.second`, the card
-  swap's copy sent after a wait), the winner's time, and `saved`: the first copy's answer less the winner's (a first copy
-  that failed or had not answered 30 seconds on counts as 30 seconds).
+  swap's copy sent after a wait), the winner's time, and `saved`: the first copy's answer less the winner's. Where the
+  first copy failed, or had not answered 30 seconds on, there is nothing to set against the winner and no `saved` is
+  sent: a `race.twin` or `race.second` with no `saved` is a request the race rescued.
 - `store.write`: one payment's writes to the native store (a token sent, a Lightning payment, a Lightning receive):
   `writes`, the batches made durable, and the time each waited for its write, summed. Writes in the background in the
   same moments count too.
@@ -150,4 +160,28 @@ Counts: `pieces`, `outputs`, `inputs`, `retries`, `tries`, `taps`, `checks`, `sh
   `inputs`), each with the card's software family. Cut short and refused set-ups too; the others when they finish.
 
 A step is kept by the phone on the reports' own queue, never on the thread of the step it measured, and the page never
-waits for it.
+waits for it. Work done only for a report (the store's timing, a race's 30-second wait for the slower copy) is done only
+while the phone says beta reports are on.
+
+### Times of the long steps (the keeper decides)
+
+Every time is rounded to two figures (`BetaSchema.roundMs`). For the long steps (`pay.tap`, `receive.ln`, `card.pay`,
+`card.pickup`, `deliver.id`, `deliver.qr`) two figures is a narrow window: `receive.ln` 34,000 ms is 33.5 to 34.5 s, and the
+mint sees when that quote was made and when it was minted. Someone holding both the mint's records and the collector's
+could match the one quote, and through the week's tag tie its amount to that phone's other steps that week. Not done
+today. `BetaSchema.msFor` is the one place a step's time is made coarse: `longStepsInBands` sends these steps as the floor
+of a log band instead (1, 2, 5, 10, 20, 30 s, 1, 2, 5, 10, 30 min, 1 h). Those are two-figure numbers, so the collector
+takes them with no change.
+
+### Known, left as they are
+
+- Each step kept rewrites the queue's own small file on the reports' queue; nothing waits on it, but it shares the disk
+  with the wallet's store writes that `store.write` times.
+- A step measured just before DELETE can be kept just after it (switching off is not affected).
+
+### Before a build with new steps goes to testers
+
+The collector refuses a whole batch with any step, code, count, card or field it does not know, and a phone keeps only
+its newest 500 steps while it waits. So the collector that knows them is deployed first: for Build 32, FoxyBeta
+`beta-measure` (c8226a7 or later), before Build 32 is uploaded to TestFlight. This goes in the release steps of every
+build that changes `BetaSchema`.

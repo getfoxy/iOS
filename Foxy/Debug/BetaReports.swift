@@ -174,6 +174,27 @@ enum BetaSchema {
         return Int((Double(m) / Double(scale)).rounded()) * scale
     }
 
+    /* (Build 32, review M2: the keeper decides.) The steps that run long: a person's whole payment, a delivery, a pickup. Two figures
+     * of one of these (receive.ln 34,000 ms is 33.5 to 34.5 s) could be matched against a mint's or a relay's own times for the one
+     * quote or note it was. `msFor` is the one place a step's time is made coarse: with `longStepsInBands` on, these go as the floor of
+     * a log band (`logBandMs`: 1, 2, 5, 10, 20, 30 s, 1, 2, 5, 10, 30 min, 1 h), which is itself a two-figure number, so the collector
+     * takes it unchanged. Off (today), every step is rounded by `roundMs` as before. */
+    static let longSteps: Set<String> = ["pay.tap", "receive.ln", "card.pay", "card.pickup", "deliver.id", "deliver.qr"]
+    static let longStepsInBands = false
+    static let logBandFloorsMs = [1_000, 2_000, 5_000, 10_000, 20_000, 30_000, 60_000, 120_000, 300_000, 600_000, 1_800_000, 3_600_000]
+
+    /// The floor of `ms`'s log band (under a second, `roundMs`).
+    static func logBandMs(_ ms: Int) -> Int {
+        let m = min(max(ms, 0), longestMs)
+        guard m >= logBandFloorsMs[0] else { return roundMs(m) }
+        return logBandFloorsMs.last(where: { $0 <= m }) ?? logBandFloorsMs[0]
+    }
+
+    /// A step's time as it is kept: the one place it is made coarse.
+    static func msFor(step: String, ms: Int, inBands: Bool = longStepsInBands) -> Int {
+        inBands && longSteps.contains(step) ? logBandMs(ms) : roundMs(ms)
+    }
+
     /// The hour an event happened in, UTC: "2026-11-14T16:00Z". Never a minute.
     static func hour(of date: Date) -> String {
         hourText(Int(floor(date.timeIntervalSince1970 / 3600)))
@@ -320,7 +341,7 @@ struct BetaEvent: Codable, Equatable {
         guard BetaSchema.nets.contains(net) else { return nil }
         let hourNow = Int(floor(now.timeIntervalSince1970 / 3600))
         let delay = min(max(delayHours, 1), 6)
-        return BetaEvent(id: id, step: step, ms: BetaSchema.roundMs(ms), outcome: outcome, code: code,
+        return BetaEvent(id: id, step: step, ms: BetaSchema.msFor(step: step, ms: ms), outcome: outcome, code: code,
                          counts: counts, mint: mint, card: card, saved: saved, hour: BetaSchema.hourText(hourNow), net: net,
                          sendAfter: hourNow + delay)
     }

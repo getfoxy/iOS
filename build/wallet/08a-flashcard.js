@@ -11418,7 +11418,7 @@
           raceAt[which === 'second' ? 'second' : 'first'] = Date.now() - began;
           if (settled) { raceTell(); console.log('[foxy] card: the ' + which + ' asking of a payment\u2019s swap answered after the other; let go'); return; }
           raceWon = which === 'second' ? 'second' : 'first';
-          if (raceWon === 'first') raceTell(); else raceT = setTimeout(raceTell, BETA_RACE_WAIT_MS);
+          if (raceWon === 'first') raceTell(); else if (betaOn()) raceT = setTimeout(raceTell, BETA_RACE_WAIT_MS);
           stop();
           if (which === 'second') console.log('[foxy] card: a payment\u2019s swap was answered on the second circuit, ' + (Date.now() - began) + ' ms after it was first sent');
           ok(r);

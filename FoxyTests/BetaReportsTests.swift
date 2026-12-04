@@ -556,6 +556,21 @@ final class BetaReportsTests: XCTestCase {
         for n in 0...40 { XCTAssertTrue(BetaSchema.bands.contains(BetaSchema.band("writes", n))) }
     }
 
+    /// (review M2) The one switch for long steps: off, every step is rounded as before; on, a long step goes as its log band's floor,
+    /// which is itself a two-figure number (so the collector's check takes it), and a short step is rounded as before.
+    func testLongStepsHaveOneSwitchForLogBands() {
+        XCTAssertFalse(BetaSchema.longStepsInBands, "the keeper has not decided: off")
+        XCTAssertEqual(BetaSchema.msFor(step: "receive.ln", ms: 34_123), 34_000)
+        XCTAssertEqual(BetaSchema.msFor(step: "receive.ln", ms: 34_123, inBands: true), 30_000)
+        XCTAssertEqual(BetaSchema.msFor(step: "deliver.qr", ms: 61_000, inBands: true), 60_000)
+        XCTAssertEqual(BetaSchema.msFor(step: "card.pickup", ms: 999, inBands: true), 1_000)
+        XCTAssertEqual(BetaSchema.msFor(step: "pay.tap", ms: 450, inBands: true), 450)
+        XCTAssertEqual(BetaSchema.msFor(step: "mint.swap", ms: 34_123, inBands: true), 34_000, "a short step is never banded")
+        XCTAssertEqual(BetaSchema.logBandMs(BetaSchema.longestMs), BetaSchema.longestMs)
+        for f in BetaSchema.logBandFloorsMs { XCTAssertEqual(BetaSchema.roundMs(f), f, "\(f) is a two-figure number") }
+        for st in BetaSchema.longSteps { XCTAssertTrue(BetaSchema.steps.contains(st)) }
+    }
+
     /// A queue kept by Build 31 (no `saved` anywhere) is read back whole by Build 32.
     func testAnEarlierBuildsQueueIsStillRead() throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

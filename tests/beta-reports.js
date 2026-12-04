@@ -21,7 +21,7 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
-const { loadReal, openMenuSection } = require('./harness');
+const { loadReal, openMenuSection, fakeMint, nativePhone } = require('./harness');
 
 let failed = 0;
 let passed = 0;
@@ -233,6 +233,72 @@ const SHIPPED = (() => {
     ok(same(listIn('Cards:'), CARDS), 'its card software is the phone\'s');
     ok(same(listIn('Networks:'), NETS), 'its networks are the phone\'s');
     ok(same(listIn('Counts:'), COUNTS), 'its counts are the phone\'s');
+  }
+
+  // ---- 3b (Build 32 review): receive.ln is said once, at the end, and store.write only with reports on ----
+  {
+    const run = async (on) => {
+      const phone = nativePhone({ words: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about' });
+      let mint = null, posts = 0, puts = 0;
+      const steps = [];
+      const answer = (w, id, text, err) => setTimeout(() => w.FoxyWallet._scanResult(id, text, err), 0);
+      const ctx = loadReal({
+        bridge: (w, m) => {
+          if (m.action === 'betaStep') { steps.push(m); return answer(w, m.id, 'queued'); }
+          if (m.action === 'betaReports') return answer(w, m.id, JSON.stringify({ beta: on, on, seen: on, count: 0, addressed: true, envelope: '', waiting: [] }));
+          if (m.action === 'storePut') puts += 1;
+          if (m.action === 'mintRequest') {
+            const p = new URL(m.url).pathname;
+            // the first four claims fail (a Tor blip): the watch's retries take the money
+            if (p === '/v1/mint/bolt11' && posts++ < 4) return answer(w, m.id, null, 'failed: connection lost');
+            return answer(w, m.id, mint.handle(m));
+          }
+          if (m.action === 'mintQuoteSubscribe') return answer(w, m.id, null, 'no');
+          const got = phone.answer(w, m);
+          if (!got) return answer(w, m.id, null, 'not in this test');
+          return Promise.resolve(got).then((r) => answer(w, m.id, r[0], r[1]));
+        },
+        before: (w) => {
+          phone.attach(w);
+          mint = fakeMint(w, { quotesUnpaid: true });
+          // the watch's waits (12 s, 36 s, a minute) made short
+          const set = w.setTimeout.bind(w);
+          w.setTimeout = (fn, ms, ...a) => set(fn, Math.min(Number(ms) || 0, 30), ...a);
+        },
+      });
+      const W = ctx.window.FoxyWallet;
+      await W.betaReports('state');
+      await W.seedReady(); await W.connect('https://m.test');
+      const inv = await W.invoice(100, '');
+      const paid = [];
+      W.watch(inv.hash, (x) => paid.push(x), { early: true });
+      await wait(100);
+      mint.payQuote(inv.hash);
+      for (let i = 0; i < 200 && !paid.length; i++) await wait(25);
+      await wait(200);
+      return { paid: paid.length, posts, steps };
+    };
+    const r = await run(true);
+    const ln = r.steps.filter((x) => x.step === 'receive.ln');
+    ok(r.paid === 1 && r.posts >= 5, 'a receive whose first claims failed is paid by a retry', JSON.stringify({ paid: r.paid, posts: r.posts }));
+    ok(ln.length === 1 && ln[0].outcome === 'ok' && ln[0].counts && ln[0].counts.retries === 4 && ln[0].counts.checks >= 1,
+      'receive.ln is said once, ok, with the claims that failed first (review M1)', JSON.stringify(ln));
+    const off = await run(false);
+    ok(off.paid === 1 && off.steps.length === 0, 'with reports off nothing is sent, store.write and receive.ln included (review L1)',
+      JSON.stringify(off.steps.map((x) => x.step)));
+    // the sources: only the giving-up places say failed; the store's timing waits on reports being on; a rescued race has no saved
+    const recv = read('build/wallet/15-receiving.js');
+    ok((recv.match(/betaStep\('receive\.ln', lnBegan, 'failed'/g) || []).length === 2
+      && /if \(badSignatures\(e\)\) \{\s*\n\s*if \(!lnSaid\) \{ lnSaid = true; betaStep\('receive\.ln', lnBegan, 'failed'/.test(recv),
+      'receive.ln says failed only where the watch gives up');
+    const bw = read('build/wallet/08j-beta.js');
+    ok(/function betaStoreMark\(\) \{\s*\n\s*if \(!betaOn\(\)\) return null;/.test(bw), 'the store\'s timing only with reports on');
+    ok(/if \(firstMs === null\) \{[\s\S]*?\{ code: 'race\.twin', mint: endpoint \}\);[\s\S]*?\{ code: 'race\.second', mint: endpoint \}\);/.test(bw),
+      'a race the first copy failed carries no saved (review L4)');
+    const fc = read('build/app/26f-flashcard.js');
+    ok(/fcBetaBegin\(kind, began, at\) \{\s*\n\s*try \{/.test(fc) && /fcBetaEnd\(kind, e\) \{\s*\n\s*try \{/.test(fc)
+      && /if \(!\(Date\.now\(\) - b\.began <= this\.FC_BETA_MOST_MS\)\) return;/.test(fc),
+      'a card flow\'s report cannot throw, and one over ten minutes says nothing either way (review L7, L8)');
   }
 
   // ---- 4: the page ----

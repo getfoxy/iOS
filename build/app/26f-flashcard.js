@@ -1130,6 +1130,40 @@
     }));
   }
 
+  /* ---- (Build 32) the beta reports' `card.pay` and `card.pickup`: from the first tap to done, with the sheets and taps between
+   * (`cardTapCount`). Begun as the flow begins (a payment's first tap, `fcPayStart`; a pickup's read, `fcPickupOffer`); said once, as it
+   * ends: done, or failed (`fcFailed`, the card's error read by `betaCardOutcome`). A new one of the same kind replaces one never ended.
+   * Never waits on anything. */
+  /* (review L8) Each in a try/catch: a report never breaks the card flow it times. (review L7) A flow over `FC_BETA_MOST_MS` old, ended
+   * either way, says nothing: a pickup set aside and finished much later is not one long pickup. */
+  FC_BETA_MOST_MS = 600000;
+  fcBetaBegin(kind, began, at) {
+    try {
+      const W = this.fcW ? this.fcW() : null;
+      if (!W || !W.betaStep || !W.cardTapCount) return;
+      const t = at && typeof at === 'object' && Number(at.sheets) >= 0 && Number(at.taps) >= 0 ? { sheets: Number(at.sheets), taps: Number(at.taps) } : W.cardTapCount();
+      this._fcBeta = this._fcBeta || {};
+      this._fcBeta[kind] = { began: Number(began) || Date.now(), at: t };
+    } catch (x) { /* a report is never worth an error */ }
+  }
+  fcBetaEnd(kind, e) {
+    try {
+      const W = this.fcW ? this.fcW() : null;
+      const b = this._fcBeta && this._fcBeta[kind];
+      if (!b || !W || !W.betaStep || !W.cardTapCount) return;
+      this._fcBeta[kind] = null;
+      if (!(Date.now() - b.began <= this.FC_BETA_MOST_MS)) return;
+      const now = W.cardTapCount();
+      const sheets = Math.max(0, now.sheets - b.at.sheets), taps = Math.max(0, now.taps - b.at.taps);
+      const began = b.began;
+      if (kind === 'pay') {
+        if (!e) W.betaStep('card.pay', began, 'ok', { counts: { sheets: sheets, taps: taps } });
+        else W.betaStep('card.pay', began, W.betaCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
+      } else if (!e) W.betaStep('card.pickup', began, 'ok', { counts: { sheets: sheets, taps: taps } });
+      else W.betaStep('card.pickup', began, W.betaCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
+    } catch (x) { /* a report is never worth an error */ }
+  }
+
   /* ---- what went wrong, as a card --------------------------------------------
    *
    * Every refusal the wallet or the card can give, by its kind, in the words
@@ -1140,33 +1174,6 @@
    * whether "nothing was taken" is a true thing to add (it is for a payment
    * and a withdrawal, and means nothing for a read).
    */
-  /* ---- (Build 32) the beta reports' `card.pay` and `card.pickup`: from the first tap to done, with the sheets and taps between
-   * (`cardTapCount`). Begun as the flow begins (a payment's first tap, `fcPayStart`; a pickup's read, `fcPickupOffer`); said once, as it
-   * ends: done, or failed (`fcFailed`, the card's error read by `betaCardOutcome`). A new one of the same kind replaces one never ended.
-   * Never waits on anything. */
-  fcBetaBegin(kind, began, at) {
-    const W = this.fcW ? this.fcW() : null;
-    if (!W || !W.betaStep || !W.cardTapCount) return;
-    this._fcBeta = this._fcBeta || {};
-    this._fcBeta[kind] = { began: Number(began) || Date.now(), at: at || W.cardTapCount() };
-  }
-  fcBetaEnd(kind, e) {
-    const W = this.fcW ? this.fcW() : null;
-    const b = this._fcBeta && this._fcBeta[kind];
-    if (!b || !W || !W.betaStep || !W.cardTapCount) return;
-    this._fcBeta[kind] = null;
-    // (a flow begun and left, ADD LATER say, is not ended by a failure an hour on)
-    if (e && Date.now() - b.began > 600000) return;
-    const now = W.cardTapCount();
-    const sheets = Math.max(0, now.sheets - b.at.sheets), taps = Math.max(0, now.taps - b.at.taps);
-    const began = b.began;
-    if (kind === 'pay') {
-      if (!e) W.betaStep('card.pay', began, 'ok', { counts: { sheets: sheets, taps: taps } });
-      else W.betaStep('card.pay', began, W.betaCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
-    } else if (!e) W.betaStep('card.pickup', began, 'ok', { counts: { sheets: sheets, taps: taps } });
-    else W.betaStep('card.pickup', began, W.betaCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
-  }
-
   fcFailed(e, o) {
     const opt = o || {};
     // (Build 32) a card flow the beta reports were timing ends here, as it failed: whichever was going

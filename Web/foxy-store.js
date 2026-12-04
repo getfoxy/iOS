@@ -328,6 +328,7 @@
     if (g !== gen) return;
     down = String(why || 'down');
     open = null;
+    postedAt = {};
     tell({ down: down });
   }
 

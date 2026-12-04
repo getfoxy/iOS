@@ -3094,7 +3094,8 @@
           settled = true;
           winner = i;
           if (i === 0) tell();
-          else tellT = setTimeout(tell, BETA_RACE_WAIT_MS);
+          // (the wait for the first copy's answer only where reports are kept, review L1)
+          else if (betaOn()) tellT = setTimeout(tell, BETA_RACE_WAIT_MS);
           if (i === 1) console.log('[foxy] a raced request was answered first on the twin, in ' + (Date.now() - began) + ' ms');
           ok(r);
         }, function (e) {
