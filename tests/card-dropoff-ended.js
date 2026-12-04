@@ -304,7 +304,10 @@ const ownerRound = async (H) => { await H.W.cardDropPost(); await H.W.cardDropOw
     const st = await S.W.dropIdRefresh(tag);
     ok(g2.state === 'deleted' && st === 'ended' && H.W.dropOffList(key).every((x) => x.state === 'deleted'),
        '7  a read that finds the card another phone’s ends its Drop Off IDs, and the person’s Foxy reads "ended"', JSON.stringify({ state: g2.state, st }));
-    ok(mineRow() && mineRow().handed === true && mineRow().removable === true, '7  and then it can be taken off MY CARDS', JSON.stringify(mineRow()));
+    /* (build 30, card-money item 5: a card proved to be another phone's, with nothing tied to it and its Drop Off IDs ended, comes off
+     * MY CARDS by itself, its row kept and marked; before, it stayed there marked handed over until taken off by hand) */
+    const kept7 = H.W.cardsKnown()[key];
+    ok(!mineRow() && !!kept7 && kept7.removed > 0 && kept7.hiddenWhy === 'handed', '7  and then it is off MY CARDS, its row kept', JSON.stringify(mineRow() || (kept7 && kept7.hiddenWhy)));
   }
 
   /* ---- 7b (N1, sign-glitch): one failed owner signature ends nothing ----------------------------------------------------------- */

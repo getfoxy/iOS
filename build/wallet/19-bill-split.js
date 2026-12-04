@@ -1243,11 +1243,13 @@
            * keeps is what the token came to for this phone, so that what is not found of it later is the mint's fee and not the card's change. */
           var forCard = (fixed && fixed.change && Array.isArray(fixed.change.outs)) ? fixed.change.outs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0) : 0;
           guard = swapGuard(w, 'receive', { unit: unit, amount: tok.amount - forCard, into: into || undefined, entry: entryHash,
+            // (what kind of swap it is, for the ledger of counters reserved: an Ecash ID pool's, say; `counterOutLabel`)
+            runKind: (opts && typeof opts.runKind === 'string') ? opts.runKind : undefined,
             // its QUICK CODE's fingerprint, for the entry a relaunch writes if the app dies with the swap at the mint (`recoverSwaps`)
             fp: receivedCodeMarks(tok.proofs, opts).fp,
             expect: fixed ? fixed.amounts.reduce(function (n, a) { return n + Number(a); }, 0)
               : (incomingProofs.length ? sumProofs(incomingProofs) - swapFeeFor(w, incomingProofs) : undefined),
-            fixed: fixed ? [{ keysetId: fixed.keyset, start: Number(fixed.counter), count: fixed.amounts.length }] : undefined,
+            fixed: fixed ? [cardSpecRange(fixed)] : undefined,
             spends: fixed ? incomingProofs.map(function (p) { return String(p.secret); }) : undefined,
             // a cashier's payment at this phone's till: what the cashier said of its sale (08d-till.js `tillSaleRec`)
             till: (opts && opts.till && opts.tillRec) || undefined });
@@ -1346,6 +1348,11 @@
           });
           // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
           Object.assign(entryU, receivedCodeMarks(tok.proofs, opts));
+          // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
+          if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) {
+            entryU.cardSigned = String(opts.cardSigned);
+            if (typeof opts.cardSignedOf === 'string' && opts.cardSignedOf) entryU.cardSignedOf = opts.cardSignedOf;
+          }
           if (changeU > 0 || toCardU > 0) {
             entryU.grossAmount = Number(opts && opts.grossAmount) || (got + toCardU);
             entryU.changeAmount = changeU + toCardU;
@@ -1434,6 +1441,11 @@
         };
         // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
         Object.assign(entry, receivedCodeMarks(tok.proofs, opts));
+        // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
+        if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) {
+          /** @type {any} */ (entry).cardSigned = String(opts.cardSigned);
+          if (typeof opts.cardSignedOf === 'string' && opts.cardSignedOf) /** @type {any} */ (entry).cardSignedOf = opts.cardSignedOf;
+        }
         // the over-payment breakdown, where the caller has one, so an amend
         // does not drop what the arrival wrote
         if ((opts && Number(opts.changeSats) > 0) || toCard > 0) {
@@ -1653,6 +1665,9 @@
        * pile — so a phone that had been paid while offline was told
        * "you hold 0" when it tried to pay part of it. Only with no route:
        * with one, the claim swaps them into the pile before a send is reached. */
+      // (the pile as this send read it, for its write below: `pileSince`)
+      var readPile = /** @type {Object<string, boolean>} */ ({});
+      try { proofs(at).forEach(function (p) { if (p && p.secret) readPile[p.secret] = true; }); } catch (eR) {}
       var held = sendCover(w, want, opts && typeof opts.lockTo === 'string' ? opts.lockTo : '');
       var have = held.have;
       var stuck = held.stuck;
@@ -2028,7 +2043,7 @@
          * (`keepSentToken`), and a relaunch that finds both lets the record go
          * and adds nothing (`swapFinished`), so the token's pieces are never
          * restored as balance while it is out. */
-        setProofs((split.keep || []).concat(stuck), at, w);
+        setProofs(pileSince(at, readPile, have.concat(stuck), (split.keep || []).concat(stuck)), at, w);
         /* Change for an over-payment was set aside from the balance when the
          * payment landed (`holdChange`). Its pieces have just left the pile,
          * so it is let go here and nowhere later: between this line and the

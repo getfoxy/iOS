@@ -721,10 +721,33 @@
           m[name] = function () {
             if (!mintOpen(w)) return noRecord('mint.' + name);
             var implM = Object.getPrototypeOf(m)[name];
-            return (typeof implM === 'function' ? implM : origM).apply(this, arguments);
+            var args = arguments;
+            // (the mint's signatures on this phone's own outputs: a landing in the ledger of counters reserved, `counterOutSigned`)
+            return Promise.resolve((typeof implM === 'function' ? implM : origM).apply(this, args)).then(function (res) {
+              try { counterOutSigned(mintOf(w), name, args, res); } catch (eL) { console.warn('[foxy] a landing could not be read for the ledger of counters:', (eL && eL.message) || eL); }
+              return res;
+            }, function (e) {
+              /* (refused, or no answer: its outputs are no landing, and they stay known by blinded message, for another copy of the
+               * request whose answer may still come, `counterOutSigned`) */
+              throw e;
+            });
           };
         } catch (x) {}
       });
+      // and its restores (NUT-09), which say which of this phone's outputs the mint has signed: no record is needed to ask
+      if (typeof m.restore === 'function') {
+        var origR = m.restore;
+        try {
+          m.restore = function () {
+            var implR = Object.getPrototypeOf(m).restore;
+            var argsR = arguments;
+            return Promise.resolve((typeof implR === 'function' ? implR : origR).apply(this, argsR)).then(function (res) {
+              try { counterOutSigned(mintOf(w), 'restore', argsR, res); } catch (eL) {}
+              return res;
+            });
+          };
+        } catch (x) {}
+      }
     }
     return w;
   }
@@ -809,11 +832,16 @@
         placeholderOnly(seed);
         var amounts = C.splitAmount(amount, keyset.keys, customSplit);
         var got = takeSecrets(ns, keyset.id, counter, amounts.length);
-        return amounts.map(function (a, i) { return outputFromSecret(a, keyset.id, got[i]); });
+        var outs = amounts.map(function (a, i) { return outputFromSecret(a, keyset.id, got[i]); });
+        // (this wallet's own seed's, kept by blinded message for the mint's answer: a landing, `counterOutSigned`)
+        if (ns === '') counterOutSeen(outs, keyset.id, counter);
+        return outs;
       },
       createSingleDeterministicData: function (amount, seed, counter, keysetId) {
         placeholderOnly(seed);
-        return outputFromSecret(amount, keysetId, takeSecrets(ns, keysetId, counter, 1)[0]);
+        var one = outputFromSecret(amount, keysetId, takeSecrets(ns, keysetId, counter, 1)[0]);
+        if (ns === '') counterOutSeen([one], keysetId, counter);
+        return one;
       },
       createRandomData: function (amount, keyset, customSplit) {
         return C.OutputData.createRandomData(amount, keyset, customSplit);
@@ -842,10 +870,14 @@
     var C = window.CashuTS;
     plainCreator = {
       createDeterministicData: function (amount, seed, counter, keyset, customSplit) {
-        return C.OutputData.createDeterministicData(amount, seed, counter, keyset, customSplit);
+        var outs = C.OutputData.createDeterministicData(amount, seed, counter, keyset, customSplit);
+        counterOutSeen(outs, keyset.id, counter);
+        return outs;
       },
       createSingleDeterministicData: function (amount, seed, counter, keysetId) {
-        return C.OutputData.createSingleDeterministicData(amount, seed, counter, keysetId);
+        var one = C.OutputData.createSingleDeterministicData(amount, seed, counter, keysetId);
+        counterOutSeen([one], keysetId, counter);
+        return one;
       },
       createRandomData: function (amount, keyset, customSplit) {
         return C.OutputData.createRandomData(amount, keyset, customSplit);
@@ -1662,6 +1694,272 @@
     save(K.keysetHomes, raw);
   }
 
+  /* ---- the counters reserved and not yet signed: one ledger (build 30, card-money-fix3) ---------------------------------------------
+   *
+   * A restore from the words walks each keyset's counters in counter order and gives up after RESTORE_GAP (1,000) empty ones in a row,
+   * so money signed past a longer run of counters the mint never signed is not found. Any swap or mint whose outputs the mint refuses
+   * leaves its counters empty: a request payment of forged pieces, a lost card's planted pieces taken back, a card copy paying a till
+   * with pieces already spent, an Ecash ID pool's refused piece. Each of those once counted the run at its own call site (the request
+   * path's `foxy.req.run`, the take-back's `runCounted` rows and their floor, the in-memory sets out), and each round of review found a
+   * call site that did not: the take-backs, the kills, and then the till (review of b30/card-money-fix2, H1), and counts that a landing
+   * could no longer end (H2, M1, M3). So the run is no longer counted anywhere. It is computed from this ledger, written in the one place
+   * every reservation passes (`countersAt`, the counter source of every wallet `newWallet` makes):
+   *   - a reservation is written here (`counterOutBegin`) before the phone is asked to move the counter, in the same synchronous step; a
+   *     write the store refuses refuses the reservation (`unsent`), so no counter moves that this ledger does not hold. Its start is
+   *     filled in when the phone answers; a kill before that leaves it with no start, placed by the next answer for its keyset, whose
+   *     start is after it (`lt`);
+   *   - a landing, any swap, mint, melt's change or NUT-09 restore the mint answered with signatures on this phone's own outputs, takes
+   *     off every range of that keyset that ends at or before the highest counter signed (`counterOutLanded`, read from the outputs the
+   *     phone made, `counterOutSeen`, as the mint's answer comes back, `moneyGuarded`): what matters to a restore is the run after the
+   *     last signed counter, in counter order, and a landing of OLDER counters is no end to newer ones;
+   *   - the run at a mint and unit (`counterOutRun`) is what is left, per keyset, the longest: nothing else is kept that could drift, be
+   *     pinned or be lost on a kill. A keyset the mint lists as no longer active signs nothing more, and its ranges are left out;
+   *   - every reservation says its kind (request, take-back, till, ecash-id, heal, ordinary): cashu-ts asks for counters with no word of
+   *     why, so the kind is named where the room is taken (`runClaim`, `swapGuard`'s `runKind`) and stamped on the ranges as the wallet
+   *     reports them reserved (`counterOutLabel`);
+   *   - the budgets (07-request-delivery.js `runAhead`, `runClaim`) read the run, with the room taken by what is about to reserve, and a
+   *     reservation that would pass its budget is refused before any counter moves. */
+  var COUNTER_OUT_KEY = 'foxy.counter.out';
+  var COUNTER_KINDS = ['request', 'take-back', 'till', 'ecash-id', 'heal', 'ordinary'];
+  // this page's session: a range with no start from another one lies before every counter the phone answers in this one
+  var COUNTER_OUT_SESSION = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  // the ledger as this page last held it, where the store refused the write: counted for this session, written at the next write
+  var counterOutHeld = /** @type {any} */ (null);
+  var counterOutFolded = /** @type {string|null} */ (null);
+  // the first counter the phone answered this session, per keyset: every range of an earlier session lies before it
+  var counterOutFloor = /** @type {Object<string, number>} */ ({});
+  // the counter each of this phone's own outputs was made at, by its blinded message, until the mint answers for it
+  var counterOfOutput = new Map();
+  var COUNTER_OF_OUTPUT_MOST = 2000;
+
+  function counterOutGood(x) {
+    if (!x || typeof x !== 'object' || typeof x.m !== 'string' || typeof x.k !== 'string') return false;
+    if (!(Number.isSafeInteger(x.n) && x.n > 0)) return false;
+    if (x.s !== null && !(Number.isSafeInteger(x.s) && x.s >= 0)) return false;
+    if (x.lt !== undefined && x.lt !== null && !(Number.isSafeInteger(x.lt) && x.lt >= 0)) return false;
+    return true;
+  }
+  /* The ledger: { v: 1, q, mig, e: [{ q, m, u, k, s, n, kind, ss, at, done?, lt? }] }: each range its mint, unit ('' unknown), keyset
+   * ('' for a count carried from before, with no keyset), start (null not known yet), count, kind and session. Older counts are folded
+   * in as they are found (`counterOutFromOld`, 08a-flashcard.js). */
+  function counterOutRead() {
+    var led = counterOutHeld;
+    if (!led) {
+      var v = null;
+      try { v = JSON.parse(FoxyStore.getItem(COUNTER_OUT_KEY) || 'null'); } catch (e) { v = null; }
+      var list = (v && typeof v === 'object' && Array.isArray(v.e)) ? v.e.filter(counterOutGood) : [];
+      led = { v: 1, q: Math.max(0, Number(v && v.q) || 0), mig: !!(v && v.mig), e: list,
+              land: (v && v.land && typeof v.land === 'object' && !Array.isArray(v.land)) ? v.land : {} };
+      list.forEach(function (x) { if (Number(x.q) > led.q) led.q = Number(x.q); });
+    }
+    var old = null;
+    try { old = FoxyStore.getItem('foxy.req.run'); } catch (eO) { old = null; }
+    // (one the store would not let go of is carried once a session, not at every read)
+    if (old !== null && old === counterOutFolded) old = null;
+    if (!led.mig || old !== null) {
+      if (old !== null) counterOutFolded = old;
+      try { counterOutFromOld(led); } catch (eM) { console.warn('[foxy] counts from before the ledger could not be read:', (eM && eM.message) || eM); }
+      led.mig = true;
+      // (a fresh install carries nothing: nothing is written until its first reservation)
+      if (!led.e.length && old === null) counterOutWrite(led, 'later');
+      else if (counterOutWrite(led, false) && old !== null) { try { FoxyStore.removeItem('foxy.req.run'); } catch (eR) {} }
+    }
+    return led;
+  }
+  // `must`: a reservation's own write, which refuses the reservation where it does not land (thrown, `unsent`). Answers whether it landed.
+  /* `must` 'later': kept for this session and written with the next write (a start the phone answered, a range's kind): what is on disk
+   * meanwhile counts as much or more, never less, so a kill before it costs nothing but an over-count a landing ends. */
+  function counterOutWrite(led, must) {
+    if (must === 'later') { counterOutHeld = led; return true; }
+    if (must) { mustSave(COUNTER_OUT_KEY, led, true); counterOutHeld = null; return true; }
+    if (save(COUNTER_OUT_KEY, led)) { counterOutHeld = null; return true; }
+    counterOutHeld = led;
+    console.warn('[foxy] the ledger of counters reserved could not be written; it is kept for this session');
+    return false;
+  }
+  function counterOutUnit(m, k) {
+    try { return k ? (keysetUnit(m, k) || '') : ''; } catch (e) { return ''; }
+  }
+  /* Written before the phone is asked for `n` counters on `keysetId` at `mint` (from `start`, where the caller names it): the range's
+   * number, or a throw (`unsent`) where the store refused it, and nothing is reserved. */
+  function counterOutBegin(mint, keysetId, n, start) {
+    var led = counterOutRead();
+    var m = canonicalMint(String(mint || '')), k = String(keysetId || '').toLowerCase();
+    led.q += 1;
+    var e = /** @type {any} */ ({ q: led.q, m: m, u: counterOutUnit(m, k), k: k, s: start == null ? null : Number(start), n: Math.floor(n),
+                                  kind: 'ordinary', ss: COUNTER_OUT_SESSION, at: Date.now() });
+    led.e.push(e);
+    counterOutWrite(led, true);
+    return e.q;
+  }
+  /* The phone answered range `q` from `start`. Ranges of its keyset with no start that came before it (another session's, or one this
+   * session whose asking failed) lie before `start`: they are placed (`lt`), and so is a count carried from before with no keyset, at
+   * this mint and unit. */
+  function counterOutAnswered(q, start) {
+    var led = counterOutRead();
+    var me = /** @type {any} */ (null);
+    led.e.forEach(function (/** @type {any} */ x) { if (x.q === q) me = x; });
+    if (!me) return;
+    var s = Number(start);
+    if (!Number.isSafeInteger(s) || s < 0) return;
+    if (me.s === null) me.s = s;
+    var k = me.k;
+    if (counterOutFloor[k] === undefined || s < counterOutFloor[k]) counterOutFloor[k] = s;
+    led.e.forEach(function (x) {
+      if (x === me || x.s !== null || (x.lt !== undefined && x.lt !== null)) return;
+      var before = x.ss !== COUNTER_OUT_SESSION || (x.done && x.q < q);
+      if (!before) return;
+      if (x.k === k) { x.lt = s; return; }
+      if (x.k === '' && x.m === me.m && (!x.u || !me.u || x.u === me.u)) { x.k = k; x.lt = s; }
+    });
+    counterOutWrite(led, 'later');
+  }
+  // the phone did not answer range `q`: it may have moved the counter all the same, and the range stays until an answer after it
+  function counterOutFailed(q) {
+    var led = counterOutRead();
+    led.e.forEach(function (x) { if (x.q === q) x.done = true; });
+    counterOutWrite(led, 'later');
+  }
+  /* The ranges of `kind` the wallet reported reserved (`r`, { keysetId, start, count }): named so in the ledger. Answers the counters
+   * named, for a claim's room (`runClaim`). */
+  function counterOutLabel(r, kind) {
+    if (!r || COUNTER_KINDS.indexOf(kind) < 0) return 0;
+    var k = String(r.keysetId || '').toLowerCase(), s = Number(r.start), n = 0;
+    var led = counterOutRead();
+    /* A kind once named stays (a claim's watch sees every reservation on its wallet, a heal's among them), but a heal's own naming wins:
+     * a heal named a till's would escape the heal cap (review of b30/card-money-fix3, L2). A heal's is written at once, so a kill does
+     * not lose it (L3); the others with the next write. */
+    led.e.forEach(function (x) {
+      if (x.k !== k || x.s !== s || x.ss !== COUNTER_OUT_SESSION || x.kind === kind) return;
+      if (x.kind !== 'ordinary' && kind !== 'heal') return;
+      x.kind = kind;
+      n += x.n;
+    });
+    if (n) counterOutWrite(led, kind === 'heal' ? false : 'later');
+    return n;
+  }
+  /* Outputs this phone made from its own seed at `counter` on `keysetId`, kept by blinded message for the mint's answer. */
+  function counterOutSeen(outs, keysetId, counter) {
+    var k = String(keysetId || '').toLowerCase();
+    (outs || []).forEach(function (o, i) {
+      var b = '';
+      try { b = String((o && o.blindedMessage && o.blindedMessage.B_) || '').toLowerCase(); } catch (e) { b = ''; }
+      if (!b || !k) return;
+      counterOfOutput.delete(b);
+      counterOfOutput.set(b, { k: k, c: Number(counter) + i });
+    });
+    while (counterOfOutput.size > COUNTER_OF_OUTPUT_MOST) counterOfOutput.delete(counterOfOutput.keys().next().value);
+  }
+  /* The mint at `mint` answered `name` (swap, mint, mintBatch, melt, restore) with `res`, for the request `args`: the highest counter of
+   * this phone's own it signed, per keyset, is a landing there (`counterOutLanded`). A melt signs the first of its blank outputs, as many
+   * as its change; a restore names the outputs it holds signatures for. */
+  function counterOutSigned(mint, name, args, res) {
+    /* A refusal or a failure proves nothing about which counters the mint signed: the same outputs may be signed by another copy of the
+     * request still out (a card swap's hedged second asking, `cardSwapHedged`, refused "pending" or "already signed" before the first
+     * copy's answer lands). Forgotten here, that answer found no counter, and its range stayed reserved and not signed until a later
+     * landing on the keyset. Only an answer with signatures, or a restore, clears an output (`counterOfOutput` keeps the newest
+     * COUNTER_OF_OUTPUT_MOST). */
+    if (!res) return;
+    var signed = [];
+    if (name === 'restore') {
+      signed = (res && Array.isArray(res.outputs)) ? res.outputs : [];
+    } else {
+      var payload = name === 'swap' ? args[0] : args[1];
+      var outs = (payload && Array.isArray(payload.outputs)) ? payload.outputs : [];
+      var n = name === 'melt' ? ((res && Array.isArray(res.change)) ? res.change.length : 0)
+                              : ((res && Array.isArray(res.signatures)) ? res.signatures.length : 0);
+      signed = outs.slice(0, n);
+      // (the rest of them, signed or refused, are no longer waited for)
+      outs.slice(n).forEach(function (o) { var b = String((o && o.B_) || '').toLowerCase(); if (b) counterOfOutput.delete(b); });
+    }
+    var top = /** @type {Object<string, number>} */ ({});
+    signed.forEach(function (o) {
+      var b = String((o && o.B_) || '').toLowerCase();
+      var at = b ? counterOfOutput.get(b) : null;
+      if (!at) return;
+      counterOfOutput.delete(b);
+      if (top[at.k] === undefined || at.c > top[at.k]) top[at.k] = at.c;
+    });
+    if (Object.keys(top).length) counterOutLanded(top, mint);
+  }
+  /* Counters signed at last, the highest per keyset (`top`): every range of that keyset that ends at or before it is off the ledger, and
+   * one it cuts keeps its part after. A range with no start goes where it is placed before it (`lt`), or where it is another session's
+   * and the counter signed is one this session reserved (`counterOutFloor`). Only at the mint that signed: another mint listing the same
+   * keyset id (it is public, and a phone's counters for it are one sequence) signing there says nothing of what this one holds. */
+  /* (and the highest counter this mint has signed on each slot, `land`: ranges another mint reserved on the slot before it are no run
+   * here, `counterOutRun`) */
+  function counterOutLanded(top, mint) {
+    var led = counterOutRead(), changed = false, at = canonicalMint(String(mint || ''));
+    if (!led.land || typeof led.land !== 'object') led.land = {};
+    Object.keys(top).forEach(function (k) {
+      var sl = counterSlot(k), key = at + '|' + sl;
+      if (sl && !(Number(led.land[key]) >= top[k])) { led.land[key] = top[k]; changed = true; }
+    });
+    led.e = led.e.filter(function (x) {
+      var L = top[x.k];
+      if (L === undefined || x.m !== at) return true;
+      if (x.s !== null) {
+        if (x.s + x.n - 1 <= L) { changed = true; return false; }
+        if (x.s <= L) { x.n -= (L - x.s + 1); x.s = L + 1; changed = true; }
+        return true;
+      }
+      if (x.lt !== undefined && x.lt !== null && x.lt <= L + 1) { changed = true; return false; }
+      if (x.ss !== COUNTER_OUT_SESSION && counterOutFloor[x.k] !== undefined && L >= counterOutFloor[x.k]) { changed = true; return false; }
+      return true;
+    });
+    if (changed) counterOutWrite(led, false);
+  }
+  // the counters of `kind` reserved at `mint` in `unit` and not signed since: what a heal the mint turned down left (`_requestHeal`)
+  function counterOutOfKind(mint, unit, kind) {
+    var m = canonicalMint(String(mint || '')), u = unitOf(unit) || 'sat', n = 0;
+    counterOutRead().e.forEach(function (x) { if (x.m === m && x.kind === kind && (!x.u || x.u === u)) n += x.n; });
+    return n;
+  }
+  /* The run at `mint` in `unit`: per counter slot (`counterSlot`: a 00 keyset's index, a 01 keyset's id, one sequence of the phone's
+   * counters), the counters reserved after the last one this mint signed there, and the longest of them. A restore walks a slot's
+   * counters at this mint, and counters reserved on it at another address, or for another mint listing the same keyset id or index,
+   * are empty here too: they count, unless this mint has signed past them (`land`, review of b30/card-money-fix3, M3). Ranges of a
+   * keyset this phone knows in another unit are not this unit's slots; one whose unit is not known is counted in every unit (high,
+   * never low). A keyset the mint lists as no longer active signs nothing more there: left out while it is so listed, and counted
+   * again should the mint list it active again (M1; L1). */
+  function counterOutRun(mint, unit) {
+    var m = canonicalMint(String(mint || '')), u = unitOf(unit) || 'sat';
+    var led = counterOutRead();
+    var setsOf = /** @type {Object<string, any>} */ ({});
+    var sets = function (at) {
+      if (!(at in setsOf)) { try { setsOf[at] = keysetsOf(at); } catch (e) { setsOf[at] = null; } }
+      return setsOf[at];
+    };
+    var retired = function (at, k) { var ss = sets(at); return !!(ss && ss[k] && ss[k].active === false); };
+    var slots = /** @type {Object<string, boolean>} */ ({});
+    var here = sets(m);
+    if (here) Object.keys(here).forEach(function (k) { if (here[k].unit === u && here[k].active !== false && counterSlot(k)) slots[counterSlot(k)] = true; });
+    led.e.forEach(function (x) {
+      if (x.m !== m || !x.k || !counterSlot(x.k)) return;
+      var xu = x.u || counterOutUnit(m, x.k);
+      if ((!xu || xu === u) && !retired(m, x.k)) slots[counterSlot(x.k)] = true;
+    });
+    var land = (led.land && typeof led.land === 'object') ? led.land : {};
+    var per = /** @type {Object<string, number>} */ ({}), carried = 0;
+    led.e.forEach(function (x) {
+      if (!x.k) { if (x.m === m && (!x.u || x.u === u)) carried += x.n; return; }
+      var sl = counterSlot(x.k);
+      if (!sl || !slots[sl] || retired(x.m, x.k)) return;
+      if (x.m === m) {
+        var xu = x.u || counterOutUnit(m, x.k);
+        if (xu && xu !== u) return;
+      } else {
+        var L = Number(land[m + '|' + sl]);
+        if (x.s !== null && isFinite(L) && x.s + x.n - 1 <= L) return;
+      }
+      per[sl] = (per[sl] || 0) + x.n;
+    });
+    var most = 0;
+    Object.keys(per).forEach(function (k) { if (per[k] > most) most = per[k]; });
+    // (a count from before with no keyset yet lies on the slot that unit is signed in: added to the longest)
+    return most + carried;
+  }
+
   /* The phone's counters, as a wallet at `url` reserves them: the same store (`sharedCounters`), with each slot's first
    * mint written down as outputs are reserved on it. `newWallet` hands this to every wallet built on the shared one;
    * one per mint, so every wallet object at a mint shares the same source object, as they shared `sharedCounters`. */
@@ -1670,11 +1968,25 @@
     var at = canonicalMint(String(url || ''));
     if (countersByMint[at]) return countersByMint[at];
     return (countersByMint[at] = {
+      /* Every reservation is written in the ledger of counters reserved and not yet signed before the phone is asked to move the
+       * counter (`counterOutBegin`); a ledger the store will not take refuses it, and nothing moves. */
       reserve: function (id, n) {
-        return sharedCounters.reserve(id, n).then(function (r) { if (n > 0) noteKeysetHome(id, at); return r; });
+        var q = 0;
+        if (n > 0) { try { q = counterOutBegin(at, id, n, null); } catch (e) { return Promise.reject(unsentFromPhone(e)); } }
+        return sharedCounters.reserve(id, n).then(function (r) {
+          if (q) { try { counterOutAnswered(q, r && r.start); } catch (eA) {} }
+          if (n > 0) noteKeysetHome(id, at);
+          return r;
+        }, function (e) { if (q) { try { counterOutFailed(q); } catch (eF) {} } throw e; });
       },
       reserveAt: function (id, start, n) {
-        return sharedCounters.reserveAt(id, start, n).then(function (r) { if (n > 0) noteKeysetHome(id, at); return r; });
+        var q = 0;
+        if (n > 0) { try { q = counterOutBegin(at, id, n, start); } catch (e) { return Promise.reject(unsentFromPhone(e)); } }
+        return sharedCounters.reserveAt(id, start, n).then(function (r) {
+          if (q) { try { counterOutAnswered(q, r && r.start); } catch (eA) {} }
+          if (n > 0) noteKeysetHome(id, at);
+          return r;
+        }, function (e) { if (q) { try { counterOutFailed(q); } catch (eF) {} } throw e; });
       },
       advanceToAtLeast: function (id, to) { return sharedCounters.advanceToAtLeast(id, to); },
       setNext: function (id, next) { return sharedCounters.setNext(id, next); },

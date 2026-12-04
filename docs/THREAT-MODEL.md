@@ -1834,8 +1834,11 @@ Superseded from the earlier list:
   constant bounds how far past the last reserved index a lock private key may
   be asked for. For payments to a request, which anyone who has seen its QR
   can post (forged pieces, or genuine ones the sender spends between the
-  phone's checkstate and its swap), the run is measured per mint and unit
-  (`foxy.req.run`): such swaps go one at a time, one that could take the run
+  phone's checkstate and its swap), the run is computed per mint and unit
+  from one ledger of every counter reserved and not yet signed, written as
+  it is reserved and ended in counter order by each landing
+  (`foxy.counter.out`; a till's card payments, a lost card's take-backs and
+  ANY WALLET's deliveries ask the same budget): such swaps go one at a time, one that could take the run
   past 500 is preceded by a swap of one of the phone's own pieces whose
   signed outputs end it, and with no piece to do that with, past 800 a
   payment by message is refused with nothing reserved until a payment that

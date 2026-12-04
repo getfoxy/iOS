@@ -719,6 +719,23 @@
   }
 
   function proofs(url, unit) { return pileAt(proofKey(url, unit)); }
+  /* The pile a job writes back after waiting on the mint, from the pile as it is now rather than as the job read it: `read`, the secrets
+   * of the pile when the job read it; `took`, what the job took from it (its inputs and what it left alone); `back`, what it puts back
+   * (its change and what it did not use). Pieces that came in meanwhile stay, and one of `back` that was in the pile when read and has
+   * left it meanwhile (a card payment's tail set apart for its card, 08a2-offline-tail.js `cardTailSettled`) is not put back. Written
+   * whole from the old read, the first went and the second came back as spent money in the balance (review of b30/card-money-fix3,
+   * the ledger race). */
+  function pileSince(url, read, took, back, unit) {
+    var now = proofs(url, unit);
+    var nowHas = /** @type {Object<string, boolean>} */ ({}), mine = /** @type {Object<string, boolean>} */ ({});
+    now.forEach(function (p) { if (p && p.secret) nowHas[p.secret] = true; });
+    (took || []).forEach(function (p) { if (p && p.secret) mine[p.secret] = true; });
+    var seen = /** @type {Object<string, boolean>} */ ({}), out = /** @type {Array<any>} */ ([]);
+    var add = function (p) { if (p && p.secret && !seen[p.secret]) { seen[p.secret] = true; out.push(p); } };
+    (back || []).forEach(function (p) { if (!(p && p.secret && read[p.secret] && !nowHas[p.secret])) add(p); });
+    now.forEach(function (p) { if (p && p.secret && !read[p.secret] && !mine[p.secret]) add(p); });
+    return out;
+  }
 
   /* Pieces kept out of every pick and every balance, in memory, by the swap
    * record they went into: { id: { key, secrets } }.

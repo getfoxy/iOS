@@ -192,7 +192,12 @@ const booksGood = (name, ...pages) => {
     online(R);
     await R.W.claimUnclaimed();
     await settle();
-    const swapsPosted = A.H.mint.posted.slice(posted0).filter((p) => p.path === '/v1/swap');
+    /* (and after it, the swap of what landed into the seed's own: its outputs were made with no counter, taken with no route, the keeper's
+     * decision of 3 December; 08a-flashcard.js `cardFreePrepare`, `_cardReseed`. Not the card's swap: told apart by its outputs) */
+    const allSwaps = A.H.mint.posted.slice(posted0).filter((p) => p.path === '/v1/swap');
+    const cardOuts = rec.request.outputs.map((x) => x.B_);
+    const swapsPosted = allSwaps.filter((p) => p.B_.some((b) => cardOuts.includes(b)));
+    ok(allSwaps.length === 2 && swapsPosted.length === 1, 'and one more swap after it, of what landed into the seed\u2019s own', String(allSwaps.length));
     const after = R.W.cardKept(id);
     ok(after.state === 'settled' && after.endedAt > 0 && after.tries === 1 && R.W.cardKeptWaiting().length === 0 && !unclaimedRows(R)[id] && swaps(R).length === 0,
        'online, it is swapped in: the record is settled, the row and the swap’s row are gone', JSON.stringify({ state: after.state, tries: after.tries }));
@@ -1121,7 +1126,8 @@ const booksGood = (name, ...pages) => {
     online(R);
     await R.W.claimUnclaimed();
     await settle();
-    const order = H.mint.posted.slice(posted0).filter((p) => p.path === '/v1/swap').map((p) => p.B_.join());
+    // (the swaps of the card-signed outputs; the swaps into the seed's own after them are not the walk's order, `_cardReseed`)
+    const order = H.mint.posted.slice(posted0).filter((p) => p.path === '/v1/swap').map((p) => p.B_.join()).filter((b) => b === outsA || b === outsB);
     ok(pa.kept && pb.kept && order.length === 2 && order[0] === outsA && order[1] === outsB && (await bal(R)) === 600,
        'two kept payments are posted the nearest date first, whatever order they came in', JSON.stringify({ first: order[0] === outsA }));
     booksGood('the books add up', R, H);

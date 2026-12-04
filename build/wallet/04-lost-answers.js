@@ -55,14 +55,38 @@
    * (a confirmed payout's change counters, `onchainFollow`). `mintRefused` counts any 4xx without a code, and 408, 425 and
    * 429 are "not now" (asked too often, too soon, or too slowly), which the wallet tries again everywhere else: read as a
    * refusal, a restore turned away as busy cleared the counters and booked the whole reserve as fee (review of lows-b, 1).
-   * Here only a coded refusal, the wallet's own definite one, or a 400 or 404 with no code is final. */
+   * Here only a coded refusal, the wallet's own definite one, or a 400 with no code is final. A 404 with no code of the mint's is
+   * no answer at a melt or a swap: a proxy's page has said nothing of what was done (backlog 478). At a restore it is the mint's
+   * having no restore route (`restoreRouteMissing`). */
   function mintRefusedOutright(e) {
     if (!mintRefused(e)) return false;
     if (e.definite || alreadySigned(e) || badSignatures(e) || mintCodeOf(e)) return true;
     var body = (e.body && typeof e.body === 'object') ? e.body : null;
     if (e.code === 0 || (body && body.code === 0)) return true;
     var status = Number(e.status || (e.response && e.response.status)) || 0;
-    return status === 400 || status === 404;
+    return status === 400;
+  }
+  /* A NUT-09 restore answered 404 with no code of the mint's: the mint has no restore route, and so no change to give back by one. Final
+   * for the restore alone (16a-onchain.js `onchainFollow`), never for a melt or a swap, whose 404 says nothing (`mintRefusedOutright`).
+   * Read as no answer, a mint with no NUT-09 was asked for ever, and the change it can never give kept it on the list for good
+   * (`mintRemoveHolds`; review of b30/card-money, L1). */
+  /* Whether the mint's info lists NUT-09 (the restore): true, false, or null where its info is not here to say. A 404 at the restore
+   * is the mint having no restore route only where its info does not list one (16a-onchain.js `onchainFollow`): a mint that has NUT-09
+   * can answer 404 with no code all the same (a proxy, a deploy, a hidden service's front end), and read as final, the payout's
+   * change was given up and its counters, the only note of where it is, dropped (review of b30/card-money-fix, M2). */
+  function mintListsRestore(w) {
+    var info = null;
+    try { info = (w && typeof w.getMintInfo === 'function') ? w.getMintInfo() : null; } catch (e) { info = null; }
+    var nuts = info && typeof info === 'object' ? info.nuts : null;
+    if (!nuts || typeof nuts !== 'object') return null;
+    var n9 = nuts['9'] || nuts[9];
+    return !!(n9 && n9.supported === true);
+  }
+  function restoreRouteMissing(e) {
+    if (!e || e.definite || mintCodeOf(e)) return false;
+    var body = (e.body && typeof e.body === 'object') ? e.body : null;
+    if (e.code === 0 || (body && body.code === 0)) return false;
+    return Number(e.status || (e.response && e.response.status)) === 404;
   }
 
   /* What a melt cost beyond its amount: the inputs it spent (with the split's
@@ -98,7 +122,10 @@
   }
 
   function copyRange(r) {
-    return { keysetId: String(r.keysetId), start: Number(r.start) || 0, count: Number(r.count) || 0 };
+    var c = /** @type {any} */ ({ keysetId: String(r.keysetId), start: Number(r.start) || 0, count: Number(r.count) || 0 });
+    // (outputs made with no counter, named by themselves: a card payment's taken with no route, 08a-flashcard.js `cardFreePrepare`)
+    if (r && Array.isArray(r.free) && r.free.length) c.free = r.free;
+    return c;
   }
 
   /* The counter ranges one operation reserves, written as they are reserved.
@@ -109,7 +136,8 @@
    * counters names counters that belong to an EARLIER operation, and restoring
    * those later would bring back that operation's outputs — a token already
    * handed to someone, counted again. */
-  function outputsRecorder(w, initial, write) {
+  /* `kind`: what the ranges it records are named in the ledger of counters reserved (`counterOutLabel`), where the caller says. */
+  function outputsRecorder(w, initial, write, kind) {
     var list = (Array.isArray(initial) ? initial : []).filter(function (r) {
       return r && r.keysetId && Number(r.count) > 0;
     }).map(copyRange);
@@ -121,7 +149,7 @@
     var watches = [];
     var quiet = false;
     /* Every counter reserved, and of those the ones an attempt the mint refused as already signed: those are signed (by an
-     * earlier operation), every other is one the mint has signed none of unless this swap was made (`burnt`, `swapBurnt`). */
+     * earlier operation), every other is one the mint has signed none of unless this swap was made (`burnt`, said on the error as `foxyReserved`). */
     var countOf = function (r) { var c = Number(r && r.count); return c > 0 && isFinite(c) ? c : 0; };
     var reservedN = list.reduce(function (n, r) { return n + countOf(r); }, 0), signedN = 0;
     /* `after`: written once the request has had its answer (a refusal's ranges
@@ -141,6 +169,7 @@
         var mine = [];
         var off = watchReserved(w, function (r) {
           if (quiet) return;
+          if (kind) { try { counterOutLabel(r, kind); } catch (eK) {} }
           reservedN += countOf(r);
           mine.push(r);
           list.push(r);
@@ -178,12 +207,24 @@
     var max = Number(cap) || 1000;
     var ranges = (Array.isArray(outputs) ? outputs : []).map(function (r) {
       return { id: r ? String(r.keysetId || '') : '', start: Number(r && r.start) || 0,
-               count: Math.min(max, Number(r && r.count) || 0) };
+               count: Math.min(max, Number(r && r.count) || 0), free: (r && Array.isArray(r.free) && r.free.length) ? r.free : null };
     }).filter(function (r) { return r.id && r.start >= 0 && r.count > 0; });
     var rows = [];
+    /* Outputs made with no counter are asked for by their blinded messages, whole or not at all (`restoreLocked`), and what comes back
+     * is no seed's (`cardFreeNote`) */
+    var freeRow = function (r) {
+      var row = { range: { id: r.id, start: r.start, count: r.count }, proofs: /** @type {any[]} */ ([]) };
+      rows.push(row);
+      return restoreLocked(w, { locked: r.free }).then(function (got) {
+        // (marked before they are filed; refused, nothing of this range is filed now: `cardFreeNote` throws, and it is asked again later)
+        if (got && got.length) cardFreeNote(got);
+        row.proofs = got || [];
+      });
+    };
     // asked in the mint's own batch size where it is under a hundred: a mint that caps lower refused every recovery (BKP-M4)
     var step = Math.max(1, Math.min(100, mintArrayCap(w)));
     return ranges.reduce(function (chain, r) {
+      if (r.free) return chain.then(function () { return freeRow(r); });
       var row = { range: r, proofs: [] };
       rows.push(row);
       for (var at = r.start; at < r.start + r.count; at += step) {
@@ -2326,21 +2367,6 @@
   var SWAP_LOOK_MS = 5000;
   var SWAP_LOOKS_MOST = 12;
 
-  /* The counters a swap that failed had reserved, which the mint signed none of as far as this phone knows: the error's
-   * `foxyReserved` and, for a request's (`into`), kept until `swapBurntTake` asks, since what reaches the caller may be
-   * another error than the one thrown here. 0 when it reserved nothing, or the swap was found made after all (`recovered`).
-   * Read by a request payment that failed, for the run of empty counters (07-request-delivery.js `requestRunAdd`). */
-  var swapBurntInto = /** @type {Object<string, number>} */ ({});
-  function swapBurnt(rec, recorder, e) {
-    var n = (e && e.recovered) ? 0 : recorder.burnt();
-    try { if (e && typeof e === 'object') e.foxyReserved = n; } catch (x) { /* kept by `into` all the same */ }
-    if (rec.into) swapBurntInto[rec.into] = (swapBurntInto[rec.into] || 0) + n;
-  }
-  function swapBurntTake(into) {
-    var n = Number(swapBurntInto[into]) || 0;
-    delete swapBurntInto[into];
-    return n;
-  }
 
   function swapGuard(w, kind, meta) {
     var rec = {
@@ -2471,11 +2497,14 @@
     /* Before the request, a refusal is remembered (`refused`) and thrown into
      * cashu-ts, which drops it: the gate is what stops the request. After the
      * answer it is written as before. */
+    /* The kind of swap this is, for the ledger of counters reserved (`counterOutLabel`): a request payment's (`into` a `req-` entry), or
+     * what the caller says (`runKind`: a heal, an Ecash ID pool's). */
+    var runKind = (meta && typeof meta.runKind === 'string') ? meta.runKind : (rec.into && /^req-/.test(rec.into) ? 'request' : '');
     var recorder = outputsRecorder(w, fixed || [], function (list, after) {
       rec.outputs = list;
       if (after) writeSwap(rec);
       else writeBefore();
-    });
+    }, runKind);
     /* A locked send's outputs carry no counter and no seed can rebuild them,
      * so they are written down as they are made rather than named by a range
      * (03-seed-counters-logs.js). Synchronously, before the request: that is
@@ -2679,7 +2708,11 @@
        * what the mint has seen of its seed: then they are moved on, as any
        * other swap's are before it tries again (`onceMoreIfSigned`), so
        * that the next payment set out here is not refused the same way. */
-      if (fixed && alreadySigned(e)) { try { skipSignedCounters(w, COUNTER_SKIPS[1]).then(null, function () {}); } catch (x0) {} }
+      /* (Not for outputs made with no counter, a card's payment taken with no route (`cardFreePrepare`, `free` on its ranges): their
+       * secrets are random, so "already signed" says nothing of this phone's counters, and moving them spent a session's skips for
+       * nothing; review of b30/card-money-fix3, L4.) */
+      var counted = (fixed || []).some(function (r) { return r && !(Array.isArray(r.free) && r.free.length) && Number(r.count) > 0; });
+      if (fixed && counted && alreadySigned(e)) { try { skipSignedCounters(w, COUNTER_SKIPS[1]).then(null, function () {}); } catch (x0) {} }
       /* "Already spent", in any of its forms (`spentSaid`), to a swap whose outputs are this phone's from its seed: the inputs are
        * spent, and this very swap may be what spent them (its request delivered twice, its first answer lost; one answer of the
        * mint's is never the end of it). Not an ending until the mint has been asked for these outputs (NUT-09): they restore, and
@@ -2750,8 +2783,6 @@
       if (phase === 'parked') throw parkedError();
     }
 
-    // the run of unsigned counters at this mint and unit as the swap began: signed outputs end it (`requestRunClear`)
-    var runSince = requestRunSince(rec.mint, rec.unit);
     return {
       record: rec,
       run: function (label, fn) {
@@ -2762,12 +2793,14 @@
         var going;
         // a record that could not be written before anything was asked (`fixed`) is a refusal, not a throw
         try { going = this._run(label, fn); } catch (e) { settled(); return Promise.reject(e); }
-        return going.then(function (r) {
+        // (what it reserved is in the ledger of counters from the moment it was reserved, and its landing is read from the mint's answer:
+        // 03-seed-counters-logs.js `counterOutBegin`, `counterOutSigned`. Nothing is counted or cleared here.)
+        return going.then(function (r) { settled(); return r; }, function (e) {
           settled();
-          // its outputs signed, after every counter the run counts there (red team of b5/request-burn-29, MEDIUM)
-          if (recorder.list().length) { try { requestRunClear(rec.mint, rec.unit, runSince); } catch (eC) {} }
-          return r;
-        }, function (e) { settled(); swapBurnt(rec, recorder, e); throw e; });
+          // what it reserved and the mint signed none of, said on the error for the caller's own counts (an Ecash ID request's refusals)
+          try { if (e && typeof e === 'object') e.foxyReserved = (e.recovered ? 0 : recorder.burnt()); } catch (x) {}
+          throw e;
+        });
       },
       _run: function (label, fn) {
         asked = label;

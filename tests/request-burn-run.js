@@ -1,10 +1,10 @@
 'use strict';
 /* request-burn-run.js — however request payments are refused, the counters they leave unsigned never reach the gap a restore
  * from the words gives up at (review of b32/lows-sweep, MEDIUM 1 to 3; backlog 494 a; build/wallet/07-request-delivery.js
- * REQUEST_RUN_KEY `foxy.req.run`, REQUEST_SWAP_MOST, REQUEST_RUN_MOST, REQUEST_RUN_HARD,
- * REQUEST_SPENT_MOST, REQUEST_TURN_MOST_MS, `requestTurn`, `requestSwapOut`, `requestOut`, `requestWaiting`, `requestRuns`,
- * `requestRunKey`, `requestRunOf`, `requestRunMem`, `requestRunBurns`, `requestRunAdd`, `requestRunClear`; 20-helpers.js `_requestPaid`,
- * `_requestHeal`; 04-lost-answers.js `swapGuard`'s `foxyReserved`, `swapBurnt`, `swapBurntInto`, `swapBurntTake`; 99-proof-lock-and-export.js, the lock around `_requestHeal`).
+ * REQUEST_SWAP_MOST, REQUEST_RUN_MOST, REQUEST_RUN_HARD, REQUEST_SPENT_MOST, REQUEST_TURN_MOST_MS, `requestTurn`, `requestSwapOut`,
+ * `requestOut`, `requestWaiting`, `requestRunKey`, `requestRunOf`, `runAhead`; the run itself since card-money-fix3 the ledger of
+ * counters reserved, 03-seed-counters-logs.js `foxy.counter.out`, `counterOutRun`, read here by tests/counter-ledger-kit.js;
+ * 20-helpers.js `_requestPaid`, `_requestHeal`; 99-proof-lock-and-export.js, the lock around `_requestHeal`).
  *
  *     node tests/request-burn-run.js
  *
@@ -249,10 +249,11 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
     ok(r1.said.length === 1 && /^422 /.test(r1.said[0]) && swapsIn(r1.asked) === 0, '4  a real payment by inbox is then answered 422 with no swap',
       JSON.stringify(r1));
     ok(rx.W.requestRunStopped('sat') === true, '4  and the receive screen is told payments by message are stopped here (`requestRunStopped`)');
-    // a day after the last burn, moved back by hand: the stop still holds (it ended here, and one swap a day passed the gap)
-    const runs = rx.json('foxy.req.run', {});
-    Object.keys(runs).forEach((k) => { runs[k].at = Date.now() - 25 * 3600 * 1000; });
-    rx.storage.setItem('foxy.req.run', JSON.stringify(runs));
+    // a day after the last burn, moved back by hand: the stop still holds (it ended here, and one swap a day passed the gap; the ledger
+    // of counters reserved, card-money-fix3, keeps no clock that could end it, and its ranges are dated back all the same)
+    const led = JSON.parse(rx.storage.getItem('foxy.counter.out') || '{"e":[]}');
+    (led.e || []).forEach((x) => { x.at = Date.now() - 25 * 3600 * 1000; });
+    rx.storage.setItem('foxy.counter.out', JSON.stringify(led));
     const r3 = await post(rx, request(rx).id, await realOf(120, true), 'real2');
     ok(r3.said.length === 1 && /^422 /.test(r3.said[0]) && swapsIn(r3.asked) === 0, '4  a day after the last burn the stop still holds: 422, no swap', JSON.stringify(r3));
     // one that cannot be refused: locked to this request's key alone, no locktime, its DLEQ (`held`)
@@ -260,7 +261,7 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
     ok(!!lr.lockTo, '4  a request names a lock key', JSON.stringify(lr).slice(0, 200));
     const r4 = await post(rx, lr.id, await realOf(120, true, lr.lockTo), 'held');
     ok(r4.said.length === 1 && /^200/.test(r4.said[0]), '4  a payment locked to this phone with its DLEQ lands through the stop', JSON.stringify(r4.said));
-    ok(!Object.keys(rx.json('foxy.req.run', {})).length, '4  and its landing ends the run', JSON.stringify(rx.json('foxy.req.run', {})));
+    ok(require('./counter-ledger-kit').runOf(rx) === 0, '4  and its landing ends the run', JSON.stringify(rx.json('foxy.counter.out', {})).slice(0, 300));
     ok(rx.W.requestRunStopped('sat') === false, '4  and the screen\u2019s word for it goes');
     const r5 = await post(rx, request(rx).id, await realOf(120, true), 'real3');
     ok(r5.said.length === 1 && /^200/.test(r5.said[0]), '4  after which a payment by inbox lands again', JSON.stringify(r5.said));
@@ -268,7 +269,7 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
   }
 
   if (scenario === 'honest') {
-    const runNow = () => Object.values(rx.json('foxy.req.run', {})).reduce((n, r) => Math.max(n, Number(r && r.n) || 0), 0);
+    const runNow = () => require('./counter-ledger-kit').runOf(rx);
     const r1 = await post(rx, request(rx).id, await realOf(120, false), 'h1');
     ok(r1.said.length === 1 && /^200/.test(r1.said[0]), '6  an honest payment by message lands', JSON.stringify(r1.said));
     ok(JSON.stringify(r1.asked) === JSON.stringify(['/v1/checkstate', '/v1/swap']), '6  asking the mint only its checkstate and its swap', JSON.stringify(r1.asked));
@@ -310,7 +311,7 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
   }
 
   if (scenario === 'clears') {
-    const runNow = () => Object.values(rx.json('foxy.req.run', {})).reduce((n, r) => Math.max(n, Number(r && r.n) || 0), 0);
+    const runNow = () => require('./counter-ledger-kit').runOf(rx);
     await post(rx, request(rx).id, [forged(rx, ks)], 'c1');
     ok(runNow() > 0, '8  a forged post leaves a run', String(runNow()));
     await rx.W.claim((await rx.W.invoice(50, '')).hash);

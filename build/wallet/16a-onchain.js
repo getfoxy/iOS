@@ -983,9 +983,19 @@
             /* Not only where the answer named change. A mint that signs change without sending it, and a restore that
              * failed on this pass (a 5xx, a dropped circuit), read as "no change": the counters went and the unused
              * reserve was booked as fee (ONC-H1). Only a mint that refused the restore outright has none to give: a coded
-             * refusal, or a 400 or 404 with no code. A 408, 425 or 429 is "not now", and is asked again at the next follow. */
-            if (((q && q.change) || []).length || !mintRefusedOutright(e)) throw e;
-            return [];
+             * refusal, a 400 with no code, or a 404 with no code (`restoreRouteMissing`: the mint has no NUT-09 route, and asked for
+             * ever it was held on the list for good, review of b30/card-money L1). A 408, 425 or 429 is "not now", and is asked
+             * again at the next follow. */
+            if (((q && q.change) || []).length) throw e;
+            if (mintRefusedOutright(e)) return [];
+            if (!restoreRouteMissing(e)) throw e;
+            /* (a 404 with no code is final only where the mint's info does not list NUT-09, or a day or more after the first such 404:
+             * else it is no answer, and asked again at the next follow; review of b30/card-money-fix, M2) */
+            if (mintListsRestore(w) === false) return [];
+            var first404 = Number(hit.restore404At) || 0;
+            if (first404 > 0 && Date.now() - first404 >= ONCHAIN_RESTORE_404_APART) return [];
+            if (!(first404 > 0)) noteOnchainOut(quoteId, { restore404At: Date.now() });
+            throw e;
           })
           : Promise.resolve([]);
         return restoring.then(function (change) {

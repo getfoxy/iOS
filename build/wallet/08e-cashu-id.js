@@ -1566,7 +1566,8 @@
         /* On the circuit kept ready (`now`): somebody is waiting for this payment, and it is the first thing a return does.
          * Never `noPrecheck`: the mint's spent check stays, or ecash already spent, sent in a flood, would burn counters
          * whose gaps a restore has to walk. A drained one (`quiet`) is nobody's wait, and leaves the circuit to one that is. */
-        return FoxyWallet.receiveToken(token, { memo: memo, away: away, now: !d.quiet }).then(function (r) {
+        // (held to the request rule: a replay of one taken already is refused, and burns, `requestTurned`)
+        return requestTurned(mint, unit, away, function () { return FoxyWallet.receiveToken(token, { memo: memo, away: away, now: !d.quiet, runKind: 'ecash-id' }); }).then(function (r) {
           cidSeenAdd(proofs);
           cidInboxDrop(at);
           cidOfferDrop(at);
@@ -2198,7 +2199,7 @@
    * an amount it issues, a C on the curve): each went to the swap, was refused, and left its counters unsigned, 65 a delivery
    * and past the restore gap after about sixteen. Now:
    *   - its swaps take a turn as a request's do (`requestTurn`, `requestSwapOut`), their refusals add to the run of that mint
-   *     and unit (`requestRunAdd`), a landing ends it (`requestRunClear`), and a heal or the stop come as they do for a request;
+   *     and unit (the ledger of counters reserved, `counterOutRun`), a landing ends it, and a heal or the stop come as they do for a request;
    *   - refusals are counted by the request (`foxy.cid.poolrefused`, by its row): from REQUEST_REFUSED_MOST in the day after
    *     the last, as a request after its third, only pieces whose mint's signature is proved here (`mintSigned`) go to the swap.
    * A delivery not swapped for either reason is kept in the inbox (`cidInboxKeep`) while its request's lock row lives
@@ -2321,10 +2322,10 @@
     var token;
     try { token = encodeToken(mint, cidForMint(proofs, null), unit); }
     catch (e) { held(); return Promise.resolve(refuse('it would not make a token')); }
-    var burnsAt = requestRunSince(mint, unit), swaps0 = loadSwaps().length;
-    return FoxyWallet.receiveToken(token, { memo: memo, away: away }).then(function (r) {
-      // signed outputs: the run ends, and so does the request's count of refusals
-      requestRunClear(mint, unit, burnsAt);
+    var swaps0 = loadSwaps().length;
+    // (its counters are in the ledger of counters reserved as they are reserved, named so, and its landing ends the run as far as they go)
+    return FoxyWallet.receiveToken(token, { memo: memo, away: away, runKind: 'ecash-id' }).then(function (r) {
+      // signed outputs: the request's count of refusals ends
       if (row) cidPoolRefusedNote(row, true);
       cidInboxDrop(poolKey);
       cidSeenAdd(proofs);
@@ -2340,11 +2341,10 @@
       return 'taken';
     }, function (e) {
       var why = String((e && e.message) || e);
-      /* What its swap reserved and the mint signed none of, added to the run (`requestRunAdd`), unless a record of it is kept to be
-       * asked about (an answer lost); and counted on its request (`cidPoolRefusals`). */
+      /* What its swap reserved and the mint signed none of stays in the ledger of counters reserved (`counterOutRun`); unless a record
+       * of it is kept to be asked about (an answer lost), the refusal is counted on its request (`cidPoolRefusals`). */
       var burnt = Number(e && e.foxyReserved) || 0;
       if (loadSwaps().length <= swaps0) {
-        requestRunAdd(mint, unit, burnt);
         if (row && burnt > 0) cidPoolRefusedNote(row, false);
         cidPoolKeptRefused(poolKey, proofs, e);
       }
@@ -2560,7 +2560,7 @@
       return cidFromName(d.got).then(function (name) {
         var memo = 'From ' + (name || 'someone') + ', unblinded';
         var away = canonicalMint(mintUrl || '') !== mint;
-        return FoxyWallet.receiveToken(encodeToken(mint, signed, unit), { memo: memo, away: away }).then(function (r) {
+        return requestTurned(mint, unit, away, function () { return FoxyWallet.receiveToken(encodeToken(mint, signed, unit), { memo: memo, away: away, runKind: 'ecash-id' }); }).then(function (r) {
           cidSeenAdd(proofs);
           delete cidBareWaiting[key];
           cidInboxDrop(key);

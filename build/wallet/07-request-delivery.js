@@ -116,8 +116,8 @@
    *     REQUEST_RUN_MOST; otherwise it waits for one out to settle (`requestTurn`). Posts that arrive together therefore
    *     cannot all pass a check made before any of them is refused (review MEDIUM 1), and payers who pay together at once
    *     are not made to queue in the ordinary case: four fit at a fresh run;
-   *   - a refused one adds the counters it reserved to the run (`requestRunAdd`, from `swapGuard`'s `foxyReserved`); one
-   *     that lands ends it (`requestRunClear`): its outputs are signed past every counter the run counts;
+   *   - a refused one leaves the counters it reserved in the run (the ledger, `counterOutRun`, holds them from the moment they
+   *     were reserved); one that lands ends it as far as its own counters go (`counterOutLanded`);
    *   - before a swap that could take the run past REQUEST_RUN_MOST, one of this phone's own pieces is swapped first, and
    *     the mint's signature on those outputs ends the run (`_requestHeal`);
    *   - with no piece to do that with, a swap that could take it past REQUEST_RUN_HARD is not made: a payment by message is
@@ -140,64 +140,60 @@
   var REQUEST_RUN_HARD = 800;
   // a tap's line (`requestTurn`'s `most`): the run with every counter skip a session may make (SKIP_BUDGET) stays under RESTORE_GAP
   var REQUEST_TAP_MOST = RESTORE_GAP - SKIP_BUDGET - 1;
-  var REQUEST_RUN_KEY = 'foxy.req.run';
-  // the run as this page last knew it, per mint and unit: a write the store refuses is still counted for this session
-  var requestRunMem = /** @type {Object<string, {n: number, at: number}>} */ ({});
-  /* Burns added since the page began: a landing that began before the latest burn does not end the run, since that burn's
-   * counters may lie after its own (`requestRunClear`). */
-  var requestRunBurns = 0;
-  /* And per mint and unit (`requestRunSince`): a landing ends its own mint's and unit's run unless a burn THERE was added after
-   * it began; a burn at another mint or unit says nothing of these counters (red team of b5/request-burn-29, LOW). */
-  var requestRunBurnsAt = /** @type {Object<string, number>} */ ({});
-  function requestRunSince(mint, unit) { return requestRunBurnsAt[requestRunKey(mint, unit)] || 0; }
+  /* The run itself is no longer counted here (build 30, card-money-fix3): it is computed from the ledger of counters reserved and not
+   * yet signed (03-seed-counters-logs.js `counterOutRun`), which every reservation writes and every landing ends in counter order. A
+   * refused swap's counters are in it from the moment they were reserved, so nothing is added on a refusal, and a swap that lands takes
+   * off its own counters and every one before them, so nothing is cleared by hand. */
   // the request swaps out now, per mint and unit (`requestTurn`, `requestSwapOut`), and the turns waiting for one to settle
   var requestOut = /** @type {Object<string, number>} */ ({});
   var requestWaiting = /** @type {Array<function(): void>} */ ([]);
   function requestRunKey(mint, unit) { return canonicalMint(String(mint || '')) + '|' + (unitOf(unit) || 'sat'); }
-  function requestRuns() {
-    try {
-      var v = JSON.parse(FoxyStore.getItem(REQUEST_RUN_KEY) || 'null');
-      return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
-    } catch (e) { return {}; }
-  }
+  // the run at `mint` in `unit`, as the ledger computes it ({ n }; the name kept for its many readers)
   function requestRunOf(mint, unit) {
-    var k = requestRunKey(mint, unit);
-    var read = function (r) {
-      var n = Number(r && typeof r === 'object' ? r.n : 0), at = Number(r && r.at);
-      return { n: Number.isSafeInteger(n) && n > 0 ? n : 0, at: isFinite(at) && at > 0 ? at : 0 };
-    };
-    var a = read(requestRuns()[k]), b = read(requestRunMem[k]);
-    return a.n >= b.n ? (a.n ? a : b) : b;
+    var n = 0;
+    try { n = counterOutRun(mint, unit); } catch (e) { n = 0; }
+    return { n: n };
   }
-  function requestRunAdd(mint, unit, n) {
-    var add = Math.floor(Number(n) || 0);
-    if (!(add > 0)) return;
-    requestRunBurns += 1;
+  /* ---- the one budget every reservation that the mint may refuse asks (build 30, card-money-fix3) -------------------------------
+   * Room is the run, every request swap out (REQUEST_SWAP_MOST each, `requestOut`), and every room taken and not yet reserved
+   * (`runClaims`): what is about to reserve is counted before its counters move. A claim lives in memory only from the moment room is
+   * found to the moment its reservation is made: a kill in between leaves the reservation on the ledger, or none. Each budget asks
+   * this with its own line: a lost card's take-back CARD_REFUSED_OUTS_MOST (300) and its one pass REQUEST_RUN_MOST, a payment by
+   * message REQUEST_RUN_MOST then REQUEST_RUN_HARD, a tap and a till's card payment REQUEST_TAP_MOST. */
+  var runClaims = /** @type {Object<string, Array<any>>} */ ({});
+  function runAhead(mint, unit) {
     var k = requestRunKey(mint, unit);
-    requestRunBurnsAt[k] = (requestRunBurnsAt[k] || 0) + 1;
-    var now = { n: requestRunOf(mint, unit).n + add, at: Date.now() };
-    requestRunMem[k] = now;
-    var all = requestRuns();
-    all[k] = now;
-    try { FoxyStore.setItem(REQUEST_RUN_KEY, JSON.stringify(all)); }
-    catch (e) { console.warn('[foxy] the run of a refused request swap could not be written; it is counted for this session'); }
-    console.warn('[foxy] a request swap was refused: ' + add + ' counter(s) the mint never signed, ' + now.n + ' in a row at ' + hostOf(mint));
+    var held = (runClaims[k] || []).reduce(function (n, c) { return n + Math.max(0, c.n - c.used); }, 0);
+    return requestRunOf(mint, unit).n + (requestOut[k] || 0) * REQUEST_SWAP_MOST + held;
   }
-  /* `since`: `requestRunSince(mint, unit)` as the swap that landed began; a burn added there after that is left counted. Any swap
-   * or mint claim this phone makes there whose outputs are signed ends it (`swapGuard`, `mintQuoteProofs`), not only a request's:
-   * their outputs come after every counter the run counts (red team of b5/request-burn-29, MEDIUM: a stop with no heal had no
-   * end but a request payment that could not be refused). */
-  function requestRunClear(mint, unit, since) {
-    var k = requestRunKey(mint, unit);
-    if (since !== undefined && since !== (requestRunBurnsAt[k] || 0)) return;
-    delete requestRunMem[k];
-    var all = requestRuns();
-    if (!Object.prototype.hasOwnProperty.call(all, k)) return;
-    delete all[k];
+  /* Room for `outs` more counters of `kind` at `mint` in `unit`, where the run with them stays within `most`: a claim, or null with nothing
+   * taken. `w`: the wallet that will reserve them, whose reservations are named `kind` in the ledger and come off the claim as they are
+   * written there. Synchronous: the caller reserves only after it, and ends it (`runClaimEnd`) once its reservation is made or given up. */
+  function runClaim(mint, unit, kind, outs, most, w) {
+    var k = requestRunKey(mint, unit), n = Math.max(1, Math.floor(Number(outs) || 0));
+    if (runAhead(mint, unit) + n > most) return null;
+    var c = /** @type {any} */ ({ k: k, kind: kind, n: n, used: 0, off: null });
+    (runClaims[k] = runClaims[k] || []).push(c);
     try {
-      if (Object.keys(all).length) FoxyStore.setItem(REQUEST_RUN_KEY, JSON.stringify(all));
-      else FoxyStore.removeItem(REQUEST_RUN_KEY);
-    } catch (e) { /* counted higher than it is: safe, and cleared at the next landing */ }
+      if (w && w.on && typeof w.on.countersReserved === 'function') {
+        c.off = w.on.countersReserved(function (r) {
+          if (!r || !(Number(r.count) > 0)) return;
+          var named = 0;
+          try { named = counterOutLabel({ keysetId: r.keysetId, start: Number(r.start) || 0 }, kind); } catch (e) { named = 0; }
+          c.used += named;
+        });
+      }
+    } catch (eW) { c.off = null; }
+    return c;
+  }
+  function runClaimEnd(c) {
+    if (!c || c.ended) return;
+    c.ended = true;
+    if (typeof c.off === 'function') { try { c.off(); } catch (e) {} }
+    var l = runClaims[c.k] || [];
+    var at = l.indexOf(c);
+    if (at >= 0) l.splice(at, 1);
+    if (!l.length) delete runClaims[c.k];
   }
   /* A request swap that can be refused is out: counted as the most it can reserve (REQUEST_SWAP_MOST) until `job`'s promise
    * settles. A turn that waits for room is looked at again then (`requestTurn`). `taken`: counted already, by the turn that
@@ -222,6 +218,11 @@
    * that pass every gate cannot spend the person's money a sat at a time without end (review of b5/request-burn: 9 heals for 60
    * refusals, about 1 sat each at a mint that charges). Past it a heal is skipped and the stop's rule holds. */
   var REQUEST_HEAL_FEES_DAY = 21;
+  /* And what heals the mint turned down may leave unsigned (card-money-fix3): a heal is a swap like any other, its counters on the ledger
+   * of counters reserved, and one refused (a mint that will not swap this phone's own piece) ends nothing and burns its outputs. Every
+   * budget met asks a heal, so with no bound they could go on burning past every line. Past REQUEST_HEAL_BURN_MOST of them since the
+   * last landing there (the ledger's ranges named a heal's), no heal is asked until one lands; the stop's rule holds meanwhile. */
+  var REQUEST_HEAL_BURN_MOST = 64;
   var REQUEST_HEAL_FEE_KEY = 'foxy.req.healfee';
   function requestHealFeesLeft(mint, unit) {
     var all = load(REQUEST_HEAL_FEE_KEY, {});
@@ -274,8 +275,8 @@
       };
       var look = function () {
         var out = requestOut[k] || 0;
-        var run = requestRunOf(mint, unit);
-        var ahead = run.n + (out + 1) * REQUEST_SWAP_MOST;
+        // (the run, every request swap out and every room taken for another kind of swap: `runAhead`; review of b30/card-money-fix2, M2)
+        var ahead = runAhead(mint, unit) + REQUEST_SWAP_MOST;
         if (ahead <= REQUEST_RUN_MOST) return done('go');
         var left = REQUEST_TURN_MOST_MS - (Date.now() - began);
         if (out > 0 && left > 0) {
@@ -297,6 +298,22 @@
         return done('stop');
       };
       look();
+    });
+  }
+  /* A take-in that can be refused, held to the request rule (`requestTurn`, `requestSwapOut`), as an ANY WALLET delivery is: an Ecash ID
+   * payment, TAKE IT ANYWAY, a cashier's delivery to the till. Their pieces are proved and locked to this phone, so only a replay of one
+   * already taken can be refused, and a new phone restored from the words has no list of those (review of b30/card-money-fix3, M2).
+   * Stopped, it rejects `foxyRunStop` with nothing reserved, and the caller keeps the delivery for later. */
+  function requestTurned(mint, unit, away, job) {
+    var heal = function () { return away ? null : FoxyWallet._requestHeal(unit); };
+    return requestTurn(mint, unit, heal).then(function (ready) {
+      if (ready === 'stop') {
+        var stopped = /** @type {any} */ (new Error('the run of counters refused swaps left unsigned at ' + hostOf(mint) + ' is stopped; not asked now'));
+        stopped.foxyRunStop = true;
+        stopped.unsent = true;
+        throw stopped;
+      }
+      return requestSwapOut(mint, unit, job, true);
     });
   }
   function reopenTaken(id, wasTaken, closed, refused, spent) {
@@ -2720,7 +2737,10 @@
         return true;
       });
       if (!list.length || list.length > PAYMENT_PROOFS_MAX || lockedProofs(list).length) return false;
-      if (dleqAudit(wallet, list).invalid) return false;
+      /* Only pieces whose mint's signature is proved here (every one's DLEQ): a refund is a swap like any other, and forged pieces with
+       * no DLEQ, sent again and again by a tap that names no request, burnt counters with no budget asked (review of
+       * b30/card-money-fix3, H1: 200 taps, a run of 1,005). */
+      if (!mintSigned(wallet, list)) return false;
       /* In the unit it came in, by its pieces as well as its label: a refund
        * of dollars goes back as dollars, by the dollar wallet, and a label
        * that does not match its pieces is not sent anywhere. */
@@ -2731,7 +2751,18 @@
       var hash = 'req-refused-' + (id || Date.now().toString(36)) + '-' + Date.now().toString(36);
       console.log('[foxy] a payment this phone will not keep is being sent back to the payer, locked to them');
       if (FoxyWallet.tapChangeDue) FoxyWallet.tapChangeDue();
-      FoxyWallet.receiveToken(token, { hash: hash, plain: true, memo: 'ecash, refused' }).then(function (r) {
+      /* And the request rule's turn, with a tap's line (REQUEST_TAP_MOST): its swap can still be refused (pieces spent since), and is
+       * held to the one budget; with no room, after one heal, nothing is taken and the pieces stay the payer's. */
+      var heal = function () { return FoxyWallet._requestHeal(u); };
+      requestTurn(at, u, heal, REQUEST_TAP_MOST).then(function (ready) {
+        if (ready === 'stop') {
+          console.warn('[foxy] a refused payment was not taken in to send back: ' + requestRunOf(at, u).n + ' counters in a row at '
+            + hostOf(at) + ' are reserved and not signed; the pieces stay the payer\u2019s');
+          return null;
+        }
+        return requestSwapOut(at, u, function () { return refundTake(); }, true);
+      }).then(null, function (x) { console.warn('[foxy] a refused payment could not be taken in to send back:', x && x.message); });
+      var refundTake = function () { return FoxyWallet.receiveToken(token, { hash: hash, plain: true, memo: 'ecash, refused' }).then(function (r) {
         var job = { id: 'r' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), kind: 'refusal',
                     home: at, from: at, net: 0, ask: (r && r.sats) || 0, at: Date.now(), state: 'paid',
                     reqId: id, hash: hash, payerKey: key, kept: (r && r.sats) || 0, paidAt: Date.now() };
@@ -2748,7 +2779,7 @@
           + (out && out.handed ? ', handed over the link' : out && out.state === 'refunded' ? ', as a code to scan' : ''));
       }, function (x) {
         console.warn('[foxy] a refused payment could not be taken in to send back:', x && x.message);
-      });
+      }); };
       return true;
     } catch (x) {
       console.warn('[foxy] the refund of a refused payment could not be started:', x && x.message);

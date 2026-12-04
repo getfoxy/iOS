@@ -862,6 +862,8 @@
 
   function dropMelt(quoteId) {
     save(K.melting, load(K.melting, []).filter(function (e) { return e.quote !== quoteId; }));
+    // (a swap into the seed's own that waited for this melt goes now, 08a-flashcard.js `cardReseedWake`)
+    cardReseedWake();
   }
   /* Whether a hold really went. `save` can be refused, and anything that is
    * done once per hold — charging what its split cost — must not be done
@@ -911,6 +913,8 @@
     var list = load(K.imported, []);
     var set = {};
     if (Array.isArray(list)) list.forEach(function (s) { set[s] = true; });
+    // and a card's payment taken with no route, made from outputs with no counter until swapped into the seed's own (08a `cardFreeNote`)
+    try { cardFreeHeld().forEach(function (s) { set[s] = true; }); } catch (e) {}
     return set;
   }
 

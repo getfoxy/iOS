@@ -2574,7 +2574,19 @@
               var onIt = cdOnCardNonces(r.card);
               var live = ps.filter(function (p, i) { var parts = cardSecretParts(p.secret); return states[i] === 'UNSPENT' && !(parts && onIt[parts.nonce]); });
               if (!live.length) { cdAmend(r.id, { state: 'oncard', spentSeen: Date.now() }); return null; }
-              return cardSwapPlan(uw, live).then(function (plan) {
+              /* Room in the one budget a lost card's take-back asks BEFORE its swap reserves counters (08a-flashcard.js `cardRunClaim`,
+               * card-money-fix3): pieces a stranger dropped off can be refused, and their counters with them, which stay on the ledger of
+               * counters reserved until a landing after them. With no room the row waits for a later round. A set worth no more than the
+               * fee asks none: its plan is refused before anything is reserved. */
+              var feeL = swapFeeFor(uw, live);
+              var claim = null;
+              if (sumProofs(live) - (isFinite(feeL) && feeL > 0 ? feeL : 0) > 0) {
+                claim = cardRunClaim(uw, r.unit, 'take-back', cardGroupOuts(uw, live), CARD_REFUSED_OUTS_MOST);
+                if (!claim) { console.warn('[foxy] card: money not picked up waits to be taken back: the run of counters the mint signed nothing for is at its budget'); return null; }
+              }
+              var planned = cardSwapPlan(uw, live);
+              planned.then(function () { runClaimEnd(claim); }, function () { runClaimEnd(claim); });
+              return planned.then(function (plan) {
                 var gkey = cardRefundPriv(r.card, key, plan.inputs[0].secret, file.refundKey);
                 if (!gkey) throw cardError('no-key', 'This phone does not hold the card’s secret that money was locked under.');
                 var by = CT.signP2PKProofs([plan.inputs[0]], gkey, undefined, plan.message)[0];

@@ -48,6 +48,8 @@
    'tidyChange', 'mergePile',
    // and swaps one piece of it to end a run of counters refused request payments left unsigned (20-helpers.js)
    '_requestHeal',
+   // and swaps a card's payments taken with no route into the seed's own pieces (08a-flashcard.js `cardFreePrepare`)
+   '_cardReseed',
    /* The on-chain paths read the pile, await the mint, then write it back —
     * the same read-then-write every name above is here for. Outside the lock,
     * ecash that arrived while a payout's split was in flight was wiped by the

@@ -36188,7 +36188,7 @@ class Component extends DCLogic {
       this.forceUpdate();
       // in the card's own unit: a dollar card's cents are back in this phone's dollars
       const u = this.fcUnitOf(r);
-      // what this RESTORE did not take back and is not known to be spent (the wallet's `unrestored`, `pending`, `noAnswer`, `unknown`, `noKey`)
+      // what this RESTORE did not take back and is not known to be spent (the wallet's `unrestored`, `pending`, `noAnswer`, `paused`, `unknown`, `noKey`)
       const open = this.fcBackOpen(r, u);
       // and what it has given up as spent by somebody else (`spentElsewhere`: refused as already spent twice, a day apart)
       const gone = Math.max(0, Math.round(Number(r && r.spentElsewhere) || 0));
@@ -36236,6 +36236,15 @@ class Component extends DCLogic {
     if (n('unrestored') > 0) out.push('The mint says ' + this.fcSats(n('unrestored'), u) + ' of it was already spent. If this phone spent it, it comes back here.');
     if (n('pending') > 0) out.push('The mint says ' + this.fcSats(n('pending'), u) + ' of it is being spent right now. Tap RESTORE LOST CARD again later.');
     if (n('noAnswer') > 0) out.push('The mint did not answer for ' + this.fcSats(n('noAnswer'), u) + ' of it. Tap RESTORE LOST CARD again later.');
+    /* (what waits while the run of counters the mint signed nothing for is at its budget, `paused`: pieces the mint turned down as
+     * pieces it never made, not split again (`pausedRefused`), and pieces never sent at all, held back so that a restore from the
+     * words still finds what comes after them. The next swap this phone makes at the mint in the card's unit, a payment received
+     * included, ends that run; for a dollar card that is dollars. Review of b30/card-money-fix, M3) */
+    const turnedDown = Math.min(n('paused'), n('pausedRefused'));
+    const heldBack = n('paused') - turnedDown;
+    if (turnedDown > 0) out.push(this.fcSats(turnedDown, u) + ' of it waits: the mint turned down pieces in it that it never made.');
+    if (heldBack > 0) out.push(this.fcSats(heldBack, u) + ' of it waits, so that a restore from your words still finds all of your money.');
+    if (n('paused') > 0) out.push(u === 'usd' ? 'Tap RESTORE LOST CARD again after this phone next receives dollars at this mint.' : 'Tap RESTORE LOST CARD again after this phone next receives bitcoin at this mint.');
     if (n('unknown') + n('noKey') > 0) out.push('This phone can\u2019t unlock ' + this.fcSats(n('unknown') + n('noKey'), u) + ' of it.');
     return out.join(' ');
   }

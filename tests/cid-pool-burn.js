@@ -2,7 +2,7 @@
 /* cid-pool-burn.js — deliveries to ANY WALLET's published key cannot leave a run of unsigned counters past the gap a restore
  * from the words gives up at (review of the outside audit C, B4-H10; build/wallet/08e-cashu-id.js `cidPoolTake`,
  * `cidPoolSwap`, `cidPoolRow`, `cidPoolRefusals`, `cidPoolRefusedNote`, CID_POOL_REFUSED `foxy.cid.poolrefused`,
- * CID_POOL_REST_MS; 07-request-delivery.js `requestTurn`, `requestSwapOut`, `requestRunAdd`, `requestRunClear`).
+ * CID_POOL_REST_MS; 07-request-delivery.js `requestTurn`, `requestSwapOut`; the run, the ledger of counters reserved, `counterOutRun`).
  *
  *     node tests/cid-pool-burn.js
  *

@@ -1792,10 +1792,7 @@
             }, function (e) {
               // stopped by the run (`requestTurn`): nothing was asked of the mint, and the row waits for the run to end
               if (e && e.foxyRunStop) { console.warn('[foxy] a payment for a request waits: ' + e.message); return null; }
-              /* What its swap left unsigned, counted in the run of such counters where no record is kept to be asked about
-               * (07-request-delivery.js `requestRunAdd`, backlog 498): a row asked again that is refused again burns them too. */
-              var lateBurnt = swapBurntTake('req-' + id);
-              if (!loadSwaps().some(function (r) { return r && r.into === 'req-' + id; })) requestRunAdd(where || unclaimedMint(one), ru, lateBurnt);
+              // (what its swap left unsigned is in the ledger of counters reserved from the moment it was reserved: `counterOutBegin`)
               // a card's payment kept with no route is its record's to settle, whatever the mint said (08a-flashcard.js)
               if (one.cardKept) return cardKeptFailed(id, one, e, claimText);
               var why = String((e && e.message) || '');
@@ -2419,8 +2416,6 @@
           arrivingHold(p.id, { amount: Math.max(0, satsOf(p.amount) - (Number(p.inFee) || 0)), unit: pu, mint: p.mint, hash: into });
         };
         var claim = function () {
-          // the run's burns as this claim begins: one added after it is not ended by this landing (`requestRunClear`)
-          var burnsAt = requestRunSince(p.mint, pu);
           // `keptSats`: an over-payment's change goes straight back, so the
           // entry records the payment, not the piece that carried it
           return FoxyWallet.receiveToken(token, pu === 'sat'
@@ -2436,8 +2431,7 @@
               dropOpenRequest(p.id);
               dropUnclaimed(p.id);
               dropLockKey(p.id);
-              // signed outputs at last: the run of refused request swaps' empty counters ends here (`requestRunClear`, backlog 498)
-              requestRunClear(p.mint, pu, burnsAt);
+              // (signed outputs at last: the run ends there as far as they go, read from the mint's answer, `counterOutSigned`)
               if (arriving) { arriving = false; arrivingLetGo(p.id); }
               console.log('[foxy] pay steps: a request was paid and is now swapped in');
               // this phone's, at their mint: written on its job before anybody is told
@@ -2551,9 +2545,6 @@
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
           claim().then(null, function (e) {
-            // what its swap left unsigned, counted where no record is kept to be asked about (`requestRunAdd`)
-            var heldBurnt = swapBurntTake(into);
-            if (!loadSwaps().some(function (r) { return r && r.into === into; })) requestRunAdd(p.mint, pu, heldBurnt);
             /* Beaten to it, which is not an error.
              *
              * Any screen the money could leave from claims what is waiting first
@@ -2647,10 +2638,7 @@
            * here arrived as the very refusal this is meant to stop. */
           var unsure = unverified || ownSwap || (!spent
             && loadSwaps().some(function (r) { return r && r.into === into; }));
-          /* What its swap reserved and the mint signed none of, added to the run of such counters (`requestRunAdd`, backlog
-           * 498): every refusal, "spent" included. Not where the answer is not known yet: its record is asked about later. */
-          var burnt = swapBurntTake(into);
-          if (!unsure) requestRunAdd(p.mint, pu, burnt);
+          // (what its swap reserved and the mint signed none of stays in the ledger of counters reserved: `counterOutRun`)
           if (unverified) unclaimedNotVerified(p.id, null, e);
           // nothing taken and nothing kept: the request and its twin are open again, as they were (neon HIGH-03)
           // (and counted, where the mint or this wallet said no for good: `reopenTaken`, review R2)
@@ -2758,13 +2746,95 @@
       return !(hp && (hp.fee <= 0 || requestHealFeesLeft(at, u) >= hp.fee));
     },
 
+    /* The run of counters reserved and not yet signed at the connected mint in `unit`, as the ledger computes it
+     * (03-seed-counters-logs.js `counterOutRun`, a retired keyset's ranges left out): what the budgets read, for the tests. */
+    _runOf: function (unit) {
+      var at = canonicalMint(String(mintUrl || ''));
+      return at ? requestRunOf(at, unitOf(unit) || 'sat').n : 0;
+    },
+
+    /* Pieces at the connected mint in `unit` made from outputs with no counter (a card's payments taken with no route, 08a-flashcard.js
+     * `cardFreePrepare`), swapped into the seed's own, CARD_SWAP_MOST at a time, so that the words bring them back. A swap of this
+     * phone's own pieces, as a heal is: held to the heal's cap (`counterOutOfKind`), and it takes room in the one budget before its
+     * counters are reserved (`cardRunClaim`, a tap's line REQUEST_TAP_MOST), so that refusals of it never carry the run past the gap
+     * (review of b30/card-money-fix3, M1: 975 became 1,039). Its landing ends any run there. Resolves { reseeded } or { skipped };
+     * never rejects. When to call it again is 08a-flashcard.js `cardReseedAfter`'s. */
+    _cardReseed: function (unit) {
+      var u = unitOf(unit) || 'sat';
+      var w = null;
+      try { w = u === 'sat' ? need() : unitWalletNow(u); } catch (e) { w = null; }
+      if (!w || !routeOpen()) return Promise.resolve({ skipped: 'no route' });
+      var at = mintOf(w);
+      var free = {};
+      cardFreeHeld().forEach(function (s) { free[s] = true; });
+      var tidy = function () {
+        var held = {};
+        everyHeldProof().forEach(function (p) { if (p && p.secret) held[p.secret] = true; });
+        var left = cardFreeHeld().filter(function (s) { return held[s]; });
+        if (left.length !== cardFreeHeld().length) save(CARD_FREE, left);
+      };
+      /* Not while anything else may be spending from this pile on its own road: a payment out (a melt's hold), a conversion between
+       * units running or owed, which takes the sats a payment landed as (`cardReseedBusy`). Asked again after a back-off, and as soon as
+       * that ends (`cardReseedWake`). Pieces another job has spoken for are never taken. */
+      if (cardReseedBusy()) return Promise.resolve({ skipped: 'busy' });
+      var spoken = spokenForSecrets();
+      var pieces = proofs(at, u).filter(function (p) { return p && free[p.secret] && !spoken[p.secret]; }).slice(0, CARD_SWAP_MOST);
+      if (!pieces.length) { tidy(); return Promise.resolve({ skipped: 'none' }); }
+      if (counterOutOfKind(at, u, 'heal') >= REQUEST_HEAL_BURN_MOST) return Promise.resolve({ skipped: 'heals refused' });
+      var feeOf = function (list) { try { return swapFeeFor(w, list); } catch (eF) { return 0; } };
+      var fee = feeOf(pieces);
+      /* A fee the pieces do not pay (a lone 1-sat piece at a mint that charges input fees): swapped with the smallest of this phone's own
+       * pieces that pays it, rather than left out of the seed for good (review of b30/card-money-fix3, L2) */
+      if (!(sumProofs(pieces) - fee > 0)) {
+        var own = proofs(at, u).filter(function (p) { return p && p.secret && !free[p.secret] && !spoken[p.secret]; })
+          .sort(function (a, b) { return (satsOf(a.amount) || 0) - (satsOf(b.amount) || 0); });
+        var add = null;
+        for (var i = 0; i < own.length && !add; i++) {
+          var tryWith = pieces.concat([own[i]]);
+          if (sumProofs(tryWith) - feeOf(tryWith) > 0) add = own[i];
+        }
+        if (!add) return Promise.resolve({ skipped: 'fee' });
+        pieces = pieces.concat([add]);
+        fee = feeOf(pieces);
+      }
+      var sum = sumProofs(pieces);
+      try { roomFor('swap'); } catch (eRoom) { return Promise.resolve({ skipped: 'storage full' }); }
+      // room in the one budget for its outputs, every power of two in what it is worth and one more, taken before it reserves them
+      var outs = 1, v = Math.max(0, Math.floor(sum - fee));
+      while (v > 0) { outs += 1; v = Math.floor(v / 2); }
+      var room = cardRunClaim(w, u, 'heal', outs, REQUEST_TAP_MOST);
+      if (!room) return Promise.resolve({ skipped: 'no room' });
+      var roomEnd = function () { runClaimEnd(room); room = null; };
+      var guard = swapGuard(w, 'split', { inputs: pieces, unit: u, runKind: 'heal' });
+      return guard.run('reseed', function () {
+        return w.send(sum - fee, pieces, { includeFees: false }, {
+          send: { type: 'deterministic', counter: 0 },
+          keep: { type: 'deterministic', counter: 0 },
+        });
+      }).then(function (split) {
+        roomEnd();
+        var gone = {};
+        pieces.forEach(function (p) { gone[p.secret] = true; });
+        var now = proofs(at, u).filter(function (x) { return !gone[x.secret]; }).concat((split && split.send) || [], (split && split.keep) || []);
+        setProofs(now, at, w, u);
+        if (fee > 0) chargeTopUpFee(at, fee);
+        guard.done();
+        tidy();
+        console.log('[foxy] card: ' + pieces.length + ' piece(s) taken with no route swapped into this phone\u2019s seed');
+        return { reseeded: pieces.length };
+      }, function (e) {
+        roomEnd();
+        console.warn('[foxy] card: pieces taken with no route were not swapped into the seed yet:', (e && e.message) || e);
+        return retryWithoutSpent(w, e).then(null, function () { return { skipped: 'refused' }; }).then(function () { return { skipped: 'refused' }; });
+      });
+    },
+
     _requestHeal: function (unit) {
       var u = unitOf(unit) || 'sat';
       var w = null;
       try { w = u === 'sat' ? need() : unitWalletNow(u); } catch (e) { w = null; }
       if (!w) return Promise.resolve({ skipped: 'no wallet' });
       var at = mintOf(w);
-      var since = requestRunSince(at, u);
       var picked = requestHealPiece(w, at, u);
       var pick = picked ? picked.piece : null, pickFee = picked ? picked.fee : 0;
       if (!pick) return Promise.resolve({ skipped: 'no piece to swap' });
@@ -2774,8 +2844,13 @@
         return Promise.resolve({ skipped: 'daily cap' });
       }
       try { roomFor('swap'); } catch (eRoom) { return Promise.resolve({ skipped: 'storage full' }); }
+      // heals the mint turned down since the last landing there, no more than REQUEST_HEAL_BURN_MOST of their counters (`counterOutOfKind`)
+      if (counterOutOfKind(at, u, 'heal') >= REQUEST_HEAL_BURN_MOST) {
+        console.warn('[foxy] a run of counters at ' + hostOf(at) + ' is not healed: the mint has turned down the heals since its last signed swap there');
+        return Promise.resolve({ skipped: 'heals refused' });
+      }
       var piece = pick, fee = pickFee;
-      var guard = swapGuard(w, 'split', { inputs: [piece], unit: u });
+      var guard = swapGuard(w, 'split', { inputs: [piece], unit: u, runKind: 'heal' });
       return guard.run('heal', function () {
         return w.send(satsOf(piece.amount) - fee, [piece], { includeFees: false }, {
           send: { type: 'deterministic', counter: 0 },
@@ -2787,12 +2862,10 @@
         setProofs(now, at, w, u);
         if (fee > 0) { chargeTopUpFee(at, fee); requestHealFeesNote(at, u, fee); }
         guard.done();
-        requestRunClear(at, u, since);
         console.log('[foxy] a ' + formatAmount(satsOf(piece.amount), u) + ' piece swapped at ' + hostOf(at)
           + ' to end a run of counters refused payments left unsigned');
         return { healed: true };
       }, function (e) {
-        requestRunAdd(at, u, e && e.foxyReserved);
         return retryWithoutSpent(w, e).then(null, function () { return { skipped: 'refused' }; });
       });
     },

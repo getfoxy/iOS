@@ -366,21 +366,29 @@ const flows = [];
     g.begin(); sawKey(); info(59, 0, 1000, 500, { unit: 0 });
     sign(true, 'the 5,000 sats the yes was for, on a bitcoin card', 0, 5000, 500);
     g.end();
+    /* M04 (backlog 551, Android's RECORD_KEPT_AT_INFO): the record a card proved itself with is kept at GET_INFO, where "has an owner" is
+     * first known in a tap that reads GET_KEY, AUTH, the grant, GET_CARD and GET_INFO. It was kept nowhere, so a later read saying the
+     * other unit was believed: here a yes in dollars for a card that proved itself a bitcoin card, which counts the number in sats */
+    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 5000 }, unit: 'usd' });
+    g.begin(); sawKey(); info(59, 0, 1000, 500, { unit: 1 });
+    sign(false, 'M04: $50 said yes to, 5,000 sats written to a card kept as a bitcoin card at its read, which now says dollars', 0, 5000, 500);
+    g.end();
     /* K: a lift and a yes to the daily limit in one tap. After the lift the card is seen lifted; the daily limit's yes holds the limit on
      * one payment to what it was before the lift, never the 0 the lift left. And a card left lifted by an earlier tap, its lift kept. */
+    /* (the bitcoin card it proved itself above: since M04 its record is kept, and a yes in dollars is no yes for it) */
     g.approve({ label: 'set-limit', lift: true });
-    g.approve({ label: 'set-limit', figures: ['day'], numbers: { day: 3000 }, unit: 'usd' });
-    g.begin(); sawKey(); info(59, 2000, 1000, 500);
+    g.approve({ label: 'set-limit', figures: ['day'], numbers: { day: 3000 }, unit: 'sat' });
+    g.begin(); sawKey(); info(59, 2000, 1000, 500, { unit: 0 });
     sign(true, 'the lift', 0, 0, 500, R);
     sign(false, 'K: the daily limit’s yes taking off the limit on one payment', 3000, 0, 500, R);
     sign(true, 'the daily limit chosen, the limit on one payment as it was before the lift', 3000, 1000, 500, R);
     g.end();
     g.approve({ label: 'set-limit', lift: true });
-    g.begin(); sawKey(); info(59, 2000, 1000, 500);
+    g.begin(); sawKey(); info(59, 2000, 1000, 500, { unit: 0 });
     sign(true, 'a lift, and the card leaves lifted', 0, 0, 500, R);
     g.end();
-    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd' });
-    g.begin(); sawKey(); info(59, 0, 0, 500);
+    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'sat' });
+    g.begin(); sawKey(); info(59, 0, 0, 500, { unit: 0 });
     sign(false, 'K: a card left lifted: a yes to the limit on one payment leaving the daily limit lifted', 0, 700, 500, R);
     sign(true, 'the daily limit as it was before the lift', 2000, 700, 500, R);
     g.end();

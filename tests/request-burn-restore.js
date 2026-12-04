@@ -174,9 +174,10 @@ async function restored() {
   };
   const pileSats = () => pileOf(rx).reduce((n, p) => n + (Number(p && p.amount) || 0), 0);
   const age = (ms) => {
-    const runs = rx.json('foxy.req.run', {});
-    Object.keys(runs).forEach((k) => { runs[k].at = Date.now() - ms; });
-    rx.storage.setItem('foxy.req.run', JSON.stringify(runs));
+    // (the ledger of counters reserved, card-money-fix3, keeps no clock; its ranges are dated back all the same)
+    const led = rx.json('foxy.counter.out', { e: [] });
+    (led.e || []).forEach((x) => { x.at = Date.now() - ms; });
+    rx.storage.setItem('foxy.counter.out', JSON.stringify(led));
     const c = rx.json('foxy.cid.poolrefused', {});
     Object.keys(c).forEach((k) => { c[k].at = Date.now() - ms; });
     rx.storage.setItem('foxy.cid.poolrefused', JSON.stringify(c));
@@ -220,8 +221,7 @@ async function restored() {
     const req = await rx.W.cashuIdAnyRequest({ unit: 'sat' });
     const d = await deliver(req, await realOf(64, { lockTo: req.pub }));
     ok(d.st === 'taken' && Number(await rx.W.balanceSats()) === 64, '2  one that cannot be refused (locked to this phone, no locktime, its DLEQ) lands by ANY WALLET', JSON.stringify(d));
-    const runs = rx.json('foxy.req.run', {});
-    ok(!Object.keys(runs).length, '2  and its landing ends the run', JSON.stringify(runs));
+    ok(require('./counter-ledger-kit').runOf(rx) === 0, '2  and its landing ends the run', JSON.stringify(rx.json('foxy.counter.out', {})).slice(0, 300));
     const r2 = await post(request(120).id, await realOf(120), 'real-after');
     ok(r2.said.length === 1 && /^200/.test(r2.said[0]), '2  after which a payment by message lands again', JSON.stringify(r2.said));
     ok(rx.longest <= 800, '2  the longest run, all told, at or under 800', 'longest ' + rx.longest);
@@ -248,7 +248,7 @@ async function restored() {
       sw.forEach((r) => { r.at = Number(r.at) - 200; delete r.tried; delete r.lastTry; });
       snap['foxy.cashu.swaps'] = JSON.stringify(sw);
       const before = rx.run;
-      const runN = () => Object.values(rx.json('foxy.req.run', {})).reduce((n, r) => Math.max(n, Number(r && r.n) || 0), 0);
+      const runN = () => require('./counter-ledger-kit').runOf(rx);
       rx = page(PHONE_WORDS, { phone: rx.phone, storage: snap, run: rx.run, longest: rx.longest });
       await rx.W.connect(MINT, { remember: true });
       for (let i = 0; i < 3; i++) { await rx.W.recoverSwaps(); await settle(400); }

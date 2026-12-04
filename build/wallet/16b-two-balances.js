@@ -1368,7 +1368,8 @@
         console.warn('[foxy] ' + what + ': the swap stopped:', (e && e.message) || e);
         return null;
       });
-      var free = function (r) { converting = null; return r; };
+      // (and a swap into the seed's own that waited for it goes now, 08a-flashcard.js `cardReseedWake`)
+      var free = function (r) { converting = null; cardReseedWake(); return r; };
       converting = run.then(free, free);
       return converting;
     },
