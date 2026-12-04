@@ -16,7 +16,7 @@
     if (this.offlineNow && this.offlineNow()) { this.offlineNo('Paying a Foxy Card'); return false; }
     this.setState(p => ({
       screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'send',
-      recipient: String(text || '').trim(), recipientKind: 'qrcard', recipientName: 'Foxy Card',
+      recipient: String(text || '').trim(), recipientKind: 'qrcard', recipientName: '',
       asset: '', network: '', amount: '', unit: 'USD', ctSearch: false,
       wallet: '', walletAuto: false, walletTapped: false, feeQ: null, qrpBusy: false, qrpErr: '',
     }));
@@ -52,7 +52,7 @@
     const fee = q && q.here ? Math.max(0, (q.total - amount) + (Number(q.fee) || 0)) : 0;
     const fig = (n) => (unit === 'usd' ? this.unitFigure(n, 'usd') : this.money(n).main);
     const back = { label: 'CANCEL', go: () => this.setState({ screen: 'home', stack: [], qrpBusy: false, qrpErr: '' }) };
-    const rows = [this.cfRow('TO', 'FOXY CARD'), this.cfRow('AT', String(at).toUpperCase(), { half: true })];
+    const rows = [this.cfRow('TO', 'FOXY CARD'), this.cfRow('MINT', String(at).toUpperCase(), { half: true })];
     const look = (sp) => (!this.cfPayLook ? sp : this.cfPayLook(Object.assign(sp, { close: back.go }), {
       gets: figure.main, fee: fig(fee), paying: fig(amount + fee), receiver: 'FOXY CARD',
       word: String(at).toUpperCase() + ' · ' + this.unitWord(unit), go: null,

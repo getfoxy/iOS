@@ -105,7 +105,7 @@
       if (T - fee === A) return { total: T, pieces: pieces, reserve: fee };
       T = A + fee;
     }
-    throw new Error('Foxy could not work out the pieces for that card. Nothing was sent.');
+    throw new Error('Foxy could not cut that payment for the card. Nothing was sent.');
   }
 
   /* ---- the swap's outputs: each piece j in the deposit form, blinded by ρ_j (03-seed-counters-logs.js `p2bkOutputs` asks here) ---- */
@@ -119,7 +119,7 @@
       .sort(function (a, b) { return b - a; });
     // exactly the pieces worked out for the card, or nothing is made (the card's claim takes these and no others)
     if (amounts.join(',') !== src.pieces.join(',')) {
-      throw new Error('That payment could not be cut the way the card takes it. Nothing was sent.');
+      throw new Error('Foxy could not cut that payment for the card. Nothing was sent.');
     }
     return amounts.map(function (a, j) {
       var secret = qrDepSecret(qrNonceJ(src.s, j), src.Kp, src.L, src.R);
@@ -242,16 +242,16 @@
     var read = qrpRead(link);
     if (!read) return Promise.reject(new Error('That is not a Foxy Card’s code.'));
     var unit = unitOf(o.unit) || 'sat';
-    if (unit !== 'sat' && unit !== 'usd') return Promise.reject(new Error('A Foxy Card takes dollars or sats.'));
+    if (unit !== 'sat' && unit !== 'usd') return Promise.reject(new Error('This card can’t hold that.'));
     var A = Math.round(Number(amount) || 0);
     if (!(A > 0)) return Promise.reject(new Error('Type an amount first.'));
-    if (!routeOpen()) return Promise.reject(new Error('Paying a Foxy Card needs a connection. Nothing was sent.'));
+    if (!routeOpen()) return Promise.reject(new Error('There is no connection to the mint. Nothing was sent.'));
     if (canonicalMint(String(mintUrl || '')) !== canonicalMint(read.mint)) {
-      return Promise.reject(new Error('That card’s money is at ' + hostOf(read.mint) + '. Nothing was sent.'));
+      return Promise.reject(new Error('That card’s money is at ' + hostOf(read.mint) + '. Switch to it first.'));
     }
     // a mint that does not honour a lock (NUT-11) would let anyone spend the card's money
-    if (!tillMintLocks(mintUrl)) return Promise.reject(new Error(hostOf(canonicalMint(mintUrl)) + ' does not say it honours a lock (NUT-11), so a card cannot be paid from it. Nothing was sent.'));
-    if (qrpPaying) return Promise.reject(new Error('A payment to a card is being made. Try again in a moment.'));
+    if (!tillMintLocks(mintUrl)) return Promise.reject(new Error('This card can’t hold that.'));
+    if (qrpPaying) return Promise.reject(new Error('Money for this card is still being sent. Nothing more was sent.'));
     var w0;
     try { w0 = needLocal(); } catch (e) { return Promise.reject(e); }
     var t;
@@ -284,7 +284,7 @@
       if (!(err && (err.storageFull || err.definite))) qrpMakingDrop(row);
       throw err;
     }).then(function (filled) {
-      if (filled.state !== 'out') throw new Error('That money was made but is not as the card reads it, so it was not sent. It comes back to you after ' + 'its date.');
+      if (filled.state !== 'out') throw new Error('That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after ' + 'its date.');
       return qrpPost(filled).then(function (n) { return n; }, function (x) {
         console.warn('[foxy] card code: the note was not posted yet:', (x && x.message) || x);
         return 0;
@@ -398,14 +398,14 @@
               return null;
             }
             var key = qrpKeys(r.e, r.W, r.V);
-            if (key.R !== r.R) throw new Error('the receipt does not give the key that payment comes back to');
+            if (key.R !== r.R) { console.warn('[foxy] card code: a receipt does not give the key its payment comes back to'); return null; }
             return cardSwapPlan(uw, live).then(function (plan) {
               var by = CT.signP2PKProofs([plan.inputs[0]], key.rPay, undefined, plan.message)[0];
               var one = /** @type {any} */ ({ id: plan.inputs[0].id, amount: plan.inputs[0].amount, secret: plan.inputs[0].secret, C: plan.inputs[0].C,
                                               witness: typeof by.witness === 'string' ? by.witness : JSON.stringify(by.witness) });
               var good = false;
               try { good = CT.isP2PKSpendAuthorised(one, undefined, plan.message) === true; } catch (e2) { good = false; }
-              if (!good) throw new Error('the mint would not take the refund key yet');
+              if (!good) { console.warn('[foxy] card code: the refund key does not sign for that money yet'); return null; }
               cardSwapWrite(plan, null);
               var pieces = [one].concat(plan.inputs.slice(1));
               var taken = Object.assign({ id: 'qrpback-' + plan.id, token: encodeToken(mintOf(uw), pieces, r.unit), worth: sumProofs(pieces), over: 0, all: true,
