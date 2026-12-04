@@ -48860,8 +48860,8 @@ class Component extends DCLogic {
    * Beside DISMISS, two buttons in the screen's own outline style, for the card that has just paid (`_fcPaidCard`, noted as the card
    * signed, `fcHoldConfirm`), and the same on a card payment's failure screen for the card that was tapped (`fcTillFailPills`):
    * CHECK BALANCE, the card's PIN and a held tap that reads its balance and its history as a guest (the wallet's
-   * `cardGuestLook`); GET CHANGE, the card's PIN and RENEW's two taps, which take its pieces off and put them back cut small at the mint
-   * (the wallet's `cardRenew` and `cardWrite`). Both keep the PIN-before-tap rules: the PIN is bound to the card that paid (`fcFlowStart`,
+   * `cardGuestLook`); GET CHANGE, the card's PIN and two taps (three where the pieces do not fit the held limit), which take its big pieces
+   * off and put them back as up to 45 pieces of small change (the wallet's `cardChangeFill` and `cardChangeLoad`, `fcTillChangeLoad`). Both keep the PIN-before-tap rules: the PIN is bound to the card that paid (`fcFlowStart`,
    * any other card refused `wrong-card`) and let go with the lock. Neither opens a card's screen in the till (it has none): BALANCE says what it
    * read on one of the till's own notices. */
   fcTillCardOn(s) {
@@ -48907,17 +48907,40 @@ class Component extends DCLogic {
       const W = this.fcW ? this.fcW() : null;
       if (!W) return;
       const flow = this.fcFlowStart(pin, key);
-      this.fcTap({ flow: 'renew', warm: true }, (link, on, progress) => W.cardRenew(link, Object.assign({ pin: flow.pin, on, progress }, this.fcFlowOnly(flow))))
-        .then((r) => {
-          const owed = (r.owed || []).reduce((n, x) => n + (Math.round(Number(String(x.amount))) || 0), 0);
-          this.fcWriteRun(flow.pin, Object.assign({ notYet: true, renewed: true, sats: owed || r.amount, only: key }, r.unit === 'usd' ? { unit: 'usd' } : {}));
-        }, (e) => {
+      /* (the keeper, 2026-12-03: GET CHANGE fills up to 45 pieces. The first tap signs over the card's big pieces alone, `cardChangeFill`;
+       * the load taps put the small change on by the fast PIN load, `fcTillChangeLoad`, the PIN still bound to this card) */
+      this.fcTap({ flow: 'renew', warm: true }, (link, on, progress) => W.cardChangeFill(link, Object.assign({ pin: flow.pin, on, progress }, this.fcFlowOnly(flow))))
+        .then((r) => this.fcTillChangeLoad(flow, key, r, r.tap2 || r.rows || [], r.tap3 || [], tapped), (e) => {
           if (this.fcCheckFirst(e, () => this.fcTillChange(tapped))) return;
           if (e && e.withdrew > 0) { this.fcOffNotOn(e, flow.pin, key); return; }
           flow.pin = '';
           this.fcFailed(e, { again: () => this.fcTillChange(tapped) });
         });
     });
+  }
+
+  /* GET CHANGE's load taps: the rows of this tap (`rows`) by the fast PIN load, held no longer than the card's held limit; what the wallet
+   * left for a third tap (`rest`) is asked for once this one is done ("Hold for the rest."). The PIN goes to the card that asked alone,
+   * and is let go once the last tap is done or fails. A tap left part way is asked again for what is still owed of these rows. */
+  fcTillChangeLoad(flow, key, r, rows, rest, tapped) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !rows.length) { flow.pin = ''; return; }
+    const unit = r.unit === 'usd' ? 'usd' : 'sat';
+    const third = !!(r.tap2 && rows !== r.tap2);
+    return this.fcTap({ flow: 'load', amount: this.stageMoney(r.amount, unit), pieces: Number(r.pieces) || 0, sheet: third ? 'Hold for the rest.' : '' },
+      (link, on, progress) => { on('writing'); return W.cardChangeLoad(link, Object.assign({ pin: flow.pin, rows, progress }, this.fcFlowOnly(flow))); })
+      .then((w) => {
+        if (rest.length) return this.fcTillChangeLoad(flow, key, r, rest, [], tapped);
+        flow.pin = '';
+        this.fcWrote(w, Object.assign({ renewed: true, sats: r.amount, only: key }, unit === 'usd' ? { unit: 'usd' } : {}));
+        return null;
+      }, (e) => {
+        const owed = (W.cardOwed ? W.cardOwed() : []).map((x) => x.id);
+        const left = rows.filter((id) => owed.indexOf(id) >= 0).concat(rest);
+        if (!left.length || !this.fcFlowLive(flow)) { flow.pin = ''; this.fcFailed(e, {}); return null; }
+        this.fcFailed(e, { again: () => this.fcTillChangeLoad(flow, key, r, left, [], tapped) });
+        return null;
+      });
   }
 
   /* ---- PICKUP MONEY at the till (the keeper, 2026-12-03): the till looks in a card's printed-code mailbox only when its holder asks ----

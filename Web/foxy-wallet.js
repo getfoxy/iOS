@@ -22089,6 +22089,27 @@
     return Math.max(1, Math.floor(((kind === 'change' ? CARD_CHANGE_TAP_MS : CARD_TAP_MS) - own - cardTeachCount(card, kind !== 'change' && !!((card && card.whole) || card || {}).pinGiven) * CARD_TEACH_MS) / (kind === 'change' ? CARD_PIECE_MS : cardProvedMs(card))));
   }
 
+  /* GET CHANGE (the keeper, 2026-12-03: "GET CHANGE fills up to 45 pieces"): of a card's pieces, the big ones, which are taken off and come
+   * back as small change. Big is above the top of a whole set (CARD_SET_TOP: 2,048 sats, 256 cents), which no drawer plan keeps; where the
+   * card holds none, its one largest piece, where that is more than 1. [] where there is nothing to break. */
+  function cardBigPieces(have, unit) {
+    var top = CARD_SET_TOP[unit === 'usd' ? 'usd' : 'sat'];
+    var big = (have || []).filter(function (p) { return satsOf(p.amount) > top; });
+    if (big.length) return big;
+    var most = (have || []).slice().sort(function (a, b) { return satsOf(b.amount) - satsOf(a.amount); })[0];
+    return most && satsOf(most.amount) > 1 ? [most] : [];
+  }
+  /* The fast PIN load (card 3.3): pieces put on by LOAD_PROOF three to a command, plain (P1 = 0). One cost a piece for it and for the
+   * shaped change of a PIN payment: the chip's 63 ms a piece measured on a desk reader, half again for a phone's NFC (about 95 ms). */
+  var CARD_FAST_PIECE_MS = Math.round(63 * 1.5);
+  /* GET CHANGE's load tap: as many pieces as fit the most a card is held (CARD_HOLD_MOST_MS) at that cost, less the tap's own read and PIN
+   * (`cardLoadOwnMs`) and the keysets it would teach (`cardTeachCount`). What does not fit goes on at a third tap. */
+  function cardFillTapCap(card) {
+    var teach = 0;
+    try { teach = cardTeachCount(card, true); } catch (e) { teach = 0; }
+    return Math.max(1, Math.floor((CARD_HOLD_MOST_MS - cardLoadOwnMs() - teach * CARD_TEACH_MS) / CARD_FAST_PIECE_MS));
+  }
+
   /* Whether a card was taught a keyset's keys, by its table as last read in this time in the field: true, false, or null where its
    * table was not read. */
   function cardKeysetTaught(card, short) {
@@ -23512,7 +23533,8 @@
               return null;
             });
           };
-          var proved = function (piece) { return !noRoom && !!(card.info && card.info.proofs) && !!piece.proof; };
+          /* (`card.fastPlain`: GET CHANGE's load on a card of 3.3, three pieces a command with no proof sent, the keeper's fast PIN load) */
+          var proved = function (piece) { return !(card.fastPlain && cardFast33(card)) && !noRoom && !!(card.info && card.info.proofs) && !!piece.proof; };
           var send = function (some) {
             tell({ step: 'writing', i: written + 1, n: Math.max(toWrite, written + 1) });
             if (!loadBegan) loadBegan = Date.now();
@@ -30014,7 +30036,7 @@
         }
         // all of a card that holds both, its other unit named for the next taking-off (`cardWithdraw` takes it in the same tap)
         var otherU = pu.unit === 'usd' ? 'sat' : 'usd';
-        if (o.all && !o.from && !o.unit && card.units[otherU].balance > 0) {
+        if (o.all && !o.big && !o.from && !o.unit && card.units[otherU].balance > 0) {
           allOther = otherU;
           // the card is kept for that, in the same tap
           /* (`noHeldAsk`: and this unit's swap waits until the other has been signed for and the card let go, `swapLater` on the result,
@@ -30220,7 +30242,8 @@
         return offline ? cardExactPick(w, have, rest, least(limit, one)) : cardPick(w, have, rest, limit, card, one);
       };
       if (o.all) {
-        picked = have;
+        // (GET CHANGE on a card of 3.3, `o.big`: only its big pieces signed over, the small change left on it, `cardBigPieces`)
+        picked = (o.big && cardFast33(card)) ? cardBigPieces(have, (card.viewUnit || (card.record && card.record.unit)) === 'usd' ? 'usd' : 'sat') : have;
         // what the card is to let go of, a signature for each date's pieces as a taking-off has (`cardAllGroups`)
         if (burnPieces.length) burnGroups = cardAllGroups(burnPieces, (card.info && card.info.many) ? cardAllWide(card) : CARD_ALL_MOST);
         // every piece on it spent: nothing to swap, only the pieces to let go, under the PIN and the lifted limit as any taking-off
@@ -67208,6 +67231,9 @@
        * larger ones (`cardCutUnder`), and `above` says how much. */
       var cut = cardLoadCut(w, card, want);
       var ladder = cut.ladder;
+      /* (`opts.split`, GET CHANGE's pieces: made in swaps of at most `opts.split` outputs and no more than the mint takes in one request
+       * with seventeen left for this phone's own, each its own row, so the load taps write whole rows, `cardChangeFill`) */
+      var chunk = (opts && Number(opts.split) > 0) ? Math.max(1, Math.min(Math.floor(Number(opts.split)), mintArrayCap(w) - 17)) : 0;
       if (cut.full) return Promise.reject(cardError('full', CARD_FULL_WORDS));
       if (ladder.above > 0) console.log('[foxy] card: ' + cardSaid(ladder.above, unit) + ' of a top-up go on in pieces above the card\u2019s limit on one tap: the places for smaller ran out');
       /* Whether this mint's ecash fits a card, asked before any is made. It
@@ -67224,12 +67250,30 @@
       var date = lock.date;
       var keys = lock.keys;
       cardDateTaken(card.key, date);
+      var makeSome = function (sats, denominations) {
+        return FoxyWallet.sendToken(sats, { unit: unit, lockTo: keys.key, lockUntil: date || undefined,
+                                            refundTo: date ? keys.refund : undefined, sigAll: cardIsAll(card),
+                                            denominations: denominations, purpose: 'card', cardVisit: onVisit || undefined });
+      };
+      var dens = ladder.denominations || [];
+      if (chunk > 0 && dens.length > chunk && dens.reduce(function (a, b) { return a + b; }, 0) === ladder.sats) {
+        var parts = [];
+        for (var at = 0; at < dens.length; at += chunk) parts.push(dens.slice(at, at + chunk));
+        console.log('[foxy] card: ' + dens.length + ' pieces made in ' + parts.length + ' swaps of at most ' + chunk);
+        return parts.reduce(function (chain, part) {
+          return chain.then(function (list) {
+            return makeSome(part.reduce(function (a, b) { return a + b; }, 0), part).then(fileMade).then(function (m) { return list.concat([m]); });
+          });
+        }, Promise.resolve(/** @type {any[]} */ ([]))).then(function (list) {
+          var sum = list.reduce(function (n, m) { return n + (Number(m.amount) || 0); }, 0);
+          return Object.assign({}, list[0], cardGot(unit, sum), { rows: list.map(function (m) { return m.id; }), hashes: list.map(function (m) { return m.hash; }),
+                                                                 sizes: list.map(function (m) { return m.pieces; }), pieces: list.reduce(function (n, m) { return n + m.pieces; }, 0) });
+        });
+      }
       // `ladder.sats` is the cut's figure, in the card's unit (cents for a dollar card)
-      return FoxyWallet.sendToken(ladder.sats, { unit: unit, lockTo: keys.key, lockUntil: date || undefined,
-                                                 refundTo: date ? keys.refund : undefined, sigAll: cardIsAll(card),
-                                                 denominations: ladder.denominations, purpose: 'card', cardVisit: onVisit || undefined });
-      })
-        .then(function (made) {
+      return makeSome(ladder.sats, ladder.denominations).then(fileMade).then(function (m) { return chunk > 0 ? Object.assign(m, { rows: [m.id], hashes: [m.hash], sizes: [m.pieces] }) : m; });
+      });
+      function fileMade(made) {
           var n = cardMade(made);
           /* Filed first, whatever else is true of it. From this line the
            * pieces exist, only this card can spend them, and this row is how
@@ -67249,7 +67293,7 @@
           console.log('[foxy] card: ' + cardSaid(n, unit) + ' made for a card, in ' + cardPiecesOf(made.token, card).length + ' pieces'
             + (ladder.extra ? ' (' + ladder.extra + ' more than asked, so there are fewer)' : '') + '; to be written at the next tap');
           return Object.assign({ id: row.id }, cardGot(unit, n), { hash: made.hash, rounded: ladder.extra, pieces: cardPiecesOf(made.token, card).length });
-        });
+      }
       }
     },
 
@@ -67379,7 +67423,10 @@
           // (1.23: the price a rate is written at where the card wants one, and the held tap's askings for the screen)
           card.price = o.price;
           card.onHold = o.onHold;
-          return cardWriteOwed(t, card, o.progress);
+          /* (GET CHANGE's load taps, `cardChangeFill`: `o.rows`, the rows of this tap alone, the rest left for the next; `o.fast`, the fast
+           * PIN load on a card of 3.3, three pieces a command) */
+          card.fastPlain = !!o.fast && !!pin;
+          return cardWriteOwed(t, card, o.progress, Array.isArray(o.rows) && o.rows.length ? o.rows : undefined);
         });
       }).then(function (r) {
         wrote = r;
@@ -68003,6 +68050,67 @@
       }).then(function (made) {
         return { hashes: hashes, card: off.card, unit: off.unit, amount: off.amount, also: off.also, made: made, owed: FoxyWallet.cardOwed().filter(function (r) { return r.card === off.card.key; }), write: true };
       }).then(null, failed);
+    },
+
+    /* GET CHANGE at a till (the keeper, 2026-12-03: "GET CHANGE fills up to 45 pieces"), under the PIN, bound to the card that paid (`o.only`).
+     * The first tap of three at the most: on a card of 3.3 the card signs over only its big pieces (`cardBigPieces`; a card before 3.3
+     * all of them, as RENEW) and is let go. With no card held the mint swaps them and the pieces for the card are made, up to 45 shaped as
+     * small change (`cardPrepare`: the top-up's long load, `cardTapTopUp`, within the card's places, `cardRoomFor`), in swaps the mint
+     * takes and the load tap holds (`opts.split`, `cardFillTapCap`). Resolves RENEW's answer and `rows`, `tap2` (the rows of the next tap,
+     * as many pieces as fit the held limit by the fast PIN load) and `tap3` (the rest, for a third tap). The load taps are the caller's:
+     * `cardChangeLoad` with the same PIN. */
+    cardChangeFill: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
+      var o = opts || {};
+      var hashes = [], off = /** @type {any} */ (null);
+      var failed = function (e) {
+        if (e && typeof e === 'object') {
+          e.hashes = hashes;
+          if (off && off.amount > 0) { e.withdrew = off.amount; e.unit = off.unit; e.stage = 'off'; if (off.card && !e.after) e.after = off.card; }
+        }
+        throw e;
+      };
+      var cap = 0;
+      /* (the keys the new pieces are locked to, asked of the card under the PIN in this same tap where this phone does not know them,
+       * `cardKeysAsk`, as ADD FUNDS asks them: a till is not the card's holder) */
+      var keysFirst = cardLook(link, {}).then(function (seen) {
+        if (o.only && seen.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
+        return FoxyWallet.cardLoadKeysKnown(seen).then(function (known) {
+          return known ? null : FoxyWallet.cardKeysAsk(link, seen, o.pin, { only: o.only || seen.key });
+        }, function () { return FoxyWallet.cardKeysAsk(link, seen, o.pin, { only: o.only || seen.key }); });
+      });
+      return keysFirst.then(function () {
+        return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, only: o.only || undefined, noHeldAsk: true, big: true });
+      }).then(function (got) {
+        hashes.push(got.hash);
+        off = { amount: got.amount, unit: got.unit || 'sat', card: got.card || null };
+        var card = got.card;
+        if (!card || !card.key) throw cardError('gone', 'The card was taken away.');
+        if (!(got.amount > 0)) throw cardError('nothing', 'There is nothing on the card to break into change.');
+        if (typeof o.on === 'function') { try { o.on('making'); } catch (e) {} }
+        cap = cardFillTapCap(card);
+        return cardWhenFree(function () {
+          var how = /** @type {any} */ ({ split: cap });
+          if (card.units) how.unit = got.unit || 'sat';
+          if (o.only) how.only = o.only;
+          return FoxyWallet.cardPrepare(card, got.amount, how);
+        });
+      }).then(function (m) {
+        (m.hashes || [m.hash]).forEach(function (h) { if (h) hashes.push(h); });
+        var rows = m.rows || [m.id], sizes = m.sizes || [m.pieces], tap2 = [], tap3 = [], n = 0;
+        rows.forEach(function (id, i) {
+          if (!tap2.length || (!tap3.length && n + sizes[i] <= cap)) { tap2.push(id); n += sizes[i]; } else tap3.push(id);
+        });
+        return { hashes: hashes, card: off.card, unit: off.unit, amount: off.amount, made: [m], pieces: m.pieces, rows: rows, tap2: tap2, tap3: tap3, cap: cap,
+                 owed: FoxyWallet.cardOwed().filter(function (r) { return r.card === off.card.key; }), write: true };
+      }).then(null, failed);
+    },
+    /* A load tap of GET CHANGE: the rows named (`o.rows`), under the PIN, to the card on the screen alone (`o.only`), by the fast PIN load on
+     * a card of 3.3 (LOAD_PROOF three pieces a command). Resolves `cardWrite`'s answer. */
+    cardChangeLoad: function (link, opts) {
+      var o = opts || {};
+      return FoxyWallet.cardWrite(link, { pin: o.pin, only: o.only, progress: o.progress, rows: o.rows, fast: true });
     },
 
     /* Before a holder's taking-off of all of a card (RENEW, RESET, a limit's re-cut): the mint asked about the pieces a card's last read
@@ -71602,7 +71710,7 @@
   /* Every API that takes a card's link holds it for as long as it runs (`cardHeldRun`, 08a-flashcard.js): the mint is asked of a card's
    * change only once every link is let go (`cardWhenFree`). */
   ['cardAdd', 'cardChangePin', 'cardClaim', 'cardEmptyAndReset', 'cardGiveUp', 'cardGuestLook', 'cardKeysAsk', 'cardLook', 'cardMend', 'cardPay',
-   'cardPickup', 'cardPickupPay', 'cardDropPay', 'cardDropAdd', 'cardQrTap', 'cardQrLoad', 'cardQrSearch', 'cardQrAdd', 'cardQrLoadFast', 'cardRenew', 'cardRepoint', 'cardReset', 'cardSetLimit', 'cardSetUp', 'cardSetUpFor', 'cardTransfer',
+   'cardPickup', 'cardPickupPay', 'cardDropPay', 'cardDropAdd', 'cardQrTap', 'cardQrLoad', 'cardQrSearch', 'cardQrAdd', 'cardQrLoadFast', 'cardRenew', 'cardChangeFill', 'cardChangeLoad', 'cardRepoint', 'cardReset', 'cardSetLimit', 'cardSetUp', 'cardSetUpFor', 'cardTransfer',
    'cardWithdraw', 'cardWrite'].forEach(function (name) {
     var fn = FoxyWallet[name];
     if (typeof fn !== 'function') return;
@@ -71625,4 +71733,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '84307eb7724b71d41a6446595bb6e95a4c1eeff3ab67a6dac2c05378baddc814';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0c7d9d82a70756717d55e8e9cae41aeb593401bb074d91797b6aaa2c16bc3ca0';

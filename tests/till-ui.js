@@ -2826,7 +2826,10 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.fcTap = (o, fn) => { tapped.push(o.flow); return Promise.resolve(fn({ say() {} }, () => {}, () => {})); };
     A.fcW = () => Object.assign({}, W, {
       cardGuestLook: (link, o) => { guests.push(o); return Promise.resolve({ key: KEY, units: { sat: { sum: 4200 } }, receipts: { list: [{ time: 1796000000, sats: 700, unit: 'sat' }] } }); },
-      cardRenew: (link, o) => { renews.push(o); return Promise.resolve({ owed: [{ amount: 3500 }], amount: 3500, unit: 'sat', hashes: [] }); },
+      // (the keeper, 2026-12-03: GET CHANGE fills up to 45 pieces; its first tap is `cardChangeFill`, its load taps `cardChangeLoad`)
+      cardChangeFill: (link, o) => { renews.push(o); return Promise.resolve({ owed: [{ amount: 3500 }], amount: 3500, unit: 'sat', hashes: [], pieces: 30, rows: ['r1', 'r2'], tap2: ['r1'], tap3: ['r2'] }); },
+      cardChangeLoad: (link, o) => { writes.push({ pin: o.pin, o }); return Promise.resolve({ amount: 0, sats: 0, card: null, left: 0 }); },
+      cardOwed: () => [],
     });
     A.fcWriteRun = (pin, o) => { writes.push({ pin, o }); };
     A.setState({ paidHash: 'card-pay-1' }); await settle();
@@ -2840,8 +2843,9 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.setState({ screen: 'paid', stack: ['amount'], paidHash: 'card-pay-2', payOut: false }); await settle();
     w.document.querySelector('[data-paid-change]').click(); await settle(); await settle(); await settle();
     ok(renews.length === 1 && renews[0].only === KEY && renews[0].pin === '1234' && tapped.indexOf('renew') >= 0,
-      '28f GET CHANGE: the PIN, then RENEW’s first tap bound to the card that paid', JSON.stringify(renews));
-    ok(writes.length === 1 && writes[0].o.only === KEY && writes[0].o.sats === 3500, '28g and the second tap puts its money back cut small, on that card alone', JSON.stringify(writes));
+      '28f GET CHANGE: the PIN, then the first tap (its big pieces off) bound to the card that paid', JSON.stringify(renews));
+    ok(writes.length === 2 && writes.every((x) => x.o.only === KEY && x.pin === '1234') && writes[0].o.rows.join() === 'r1' && writes[1].o.rows.join() === 'r2',
+      '28g and the load taps put the small change on, the second tap\u2019s rows then the third\u2019s, on that card alone', JSON.stringify(writes.map((x) => ({ only: x.o.only, rows: x.o.rows }))));
     // the lock lets the PIN go: a flow bound with fcFlowStart is not live past the lock
     const flow = A.fcFlowStart('1234', KEY);
     if (A.lockNow) A.lockNow(); else if (A.pinLock) A.pinLock();
@@ -2922,7 +2926,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const wasW = A.fcW;
     A.fcW = () => Object.assign({}, wasW(), {
       cardGuestLook: (link, o) => { guests.push(o); return Promise.reject(Object.assign(new Error('No card was tapped.'), { card: 'cancelled', quiet: true })); },
-      cardRenew: (link, o) => { renews.push(o); return Promise.reject(Object.assign(new Error('No card was tapped.'), { card: 'cancelled', quiet: true })); },
+      cardChangeFill: (link, o) => { renews.push(o); return Promise.reject(Object.assign(new Error('No card was tapped.'), { card: 'cancelled', quiet: true })); },
     });
     const askedAt = asked.length;
     pill('CHECK BALANCE').click(); await settle(); await settle();

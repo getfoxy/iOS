@@ -6383,6 +6383,27 @@
     return Math.max(1, Math.floor(((kind === 'change' ? CARD_CHANGE_TAP_MS : CARD_TAP_MS) - own - cardTeachCount(card, kind !== 'change' && !!((card && card.whole) || card || {}).pinGiven) * CARD_TEACH_MS) / (kind === 'change' ? CARD_PIECE_MS : cardProvedMs(card))));
   }
 
+  /* GET CHANGE (the keeper, 2026-12-03: "GET CHANGE fills up to 45 pieces"): of a card's pieces, the big ones, which are taken off and come
+   * back as small change. Big is above the top of a whole set (CARD_SET_TOP: 2,048 sats, 256 cents), which no drawer plan keeps; where the
+   * card holds none, its one largest piece, where that is more than 1. [] where there is nothing to break. */
+  function cardBigPieces(have, unit) {
+    var top = CARD_SET_TOP[unit === 'usd' ? 'usd' : 'sat'];
+    var big = (have || []).filter(function (p) { return satsOf(p.amount) > top; });
+    if (big.length) return big;
+    var most = (have || []).slice().sort(function (a, b) { return satsOf(b.amount) - satsOf(a.amount); })[0];
+    return most && satsOf(most.amount) > 1 ? [most] : [];
+  }
+  /* The fast PIN load (card 3.3): pieces put on by LOAD_PROOF three to a command, plain (P1 = 0). One cost a piece for it and for the
+   * shaped change of a PIN payment: the chip's 63 ms a piece measured on a desk reader, half again for a phone's NFC (about 95 ms). */
+  var CARD_FAST_PIECE_MS = Math.round(63 * 1.5);
+  /* GET CHANGE's load tap: as many pieces as fit the most a card is held (CARD_HOLD_MOST_MS) at that cost, less the tap's own read and PIN
+   * (`cardLoadOwnMs`) and the keysets it would teach (`cardTeachCount`). What does not fit goes on at a third tap. */
+  function cardFillTapCap(card) {
+    var teach = 0;
+    try { teach = cardTeachCount(card, true); } catch (e) { teach = 0; }
+    return Math.max(1, Math.floor((CARD_HOLD_MOST_MS - cardLoadOwnMs() - teach * CARD_TEACH_MS) / CARD_FAST_PIECE_MS));
+  }
+
   /* Whether a card was taught a keyset's keys, by its table as last read in this time in the field: true, false, or null where its
    * table was not read. */
   function cardKeysetTaught(card, short) {
@@ -7806,7 +7827,8 @@
               return null;
             });
           };
-          var proved = function (piece) { return !noRoom && !!(card.info && card.info.proofs) && !!piece.proof; };
+          /* (`card.fastPlain`: GET CHANGE's load on a card of 3.3, three pieces a command with no proof sent, the keeper's fast PIN load) */
+          var proved = function (piece) { return !(card.fastPlain && cardFast33(card)) && !noRoom && !!(card.info && card.info.proofs) && !!piece.proof; };
           var send = function (some) {
             tell({ step: 'writing', i: written + 1, n: Math.max(toWrite, written + 1) });
             if (!loadBegan) loadBegan = Date.now();
@@ -14308,7 +14330,7 @@
         }
         // all of a card that holds both, its other unit named for the next taking-off (`cardWithdraw` takes it in the same tap)
         var otherU = pu.unit === 'usd' ? 'sat' : 'usd';
-        if (o.all && !o.from && !o.unit && card.units[otherU].balance > 0) {
+        if (o.all && !o.big && !o.from && !o.unit && card.units[otherU].balance > 0) {
           allOther = otherU;
           // the card is kept for that, in the same tap
           /* (`noHeldAsk`: and this unit's swap waits until the other has been signed for and the card let go, `swapLater` on the result,
@@ -14514,7 +14536,8 @@
         return offline ? cardExactPick(w, have, rest, least(limit, one)) : cardPick(w, have, rest, limit, card, one);
       };
       if (o.all) {
-        picked = have;
+        // (GET CHANGE on a card of 3.3, `o.big`: only its big pieces signed over, the small change left on it, `cardBigPieces`)
+        picked = (o.big && cardFast33(card)) ? cardBigPieces(have, (card.viewUnit || (card.record && card.record.unit)) === 'usd' ? 'usd' : 'sat') : have;
         // what the card is to let go of, a signature for each date's pieces as a taking-off has (`cardAllGroups`)
         if (burnPieces.length) burnGroups = cardAllGroups(burnPieces, (card.info && card.info.many) ? cardAllWide(card) : CARD_ALL_MOST);
         // every piece on it spent: nothing to swap, only the pieces to let go, under the PIN and the lifted limit as any taking-off

@@ -481,6 +481,7 @@ check "card pickup rules: owner, till, no owner, offline (3.2)" 1 node tests/fla
 # the printed-QR claim (Cashu Card 3.3): the shared vectors on the phone and the card model, and the phone's flows on the model's 3.3 stand-in
 check "printed-QR claim: the shared vectors" 1 node tests/qr-claim-vectors.js
 check "printed-QR claim: look, sort, claim, swap, load, refusals, tears, dates" 1 node tests/qr-claim-flows.js
+check "GET CHANGE fills a card 3.3: big pieces off, up to 45 small on by the fast PIN load" 1 env FOXY_CARD_VERSION=3.2 node tests/card-get-change-33.js
 check "flashcard wrong-unit words" 1 node tests/flashcard-wrong-unit-words.js
 check "flashcard first load in whole sets, and the pieces a card pays with" 1 node tests/flashcard-sets.js
 check "flashcard change: all of it made by the card up to its free openings, paid with the fewest pieces of change" 1 node tests/flashcard-change-eight.js
