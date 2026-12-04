@@ -42,6 +42,8 @@ const STORE = read('Foxy/Bridge/FoxyBridge+Store.swift');
 const CARDMAIL = read('Foxy/Bridge/FoxyBridge+CardMail.swift');
 // a mint quote's NUT-17 socket, on (instant pay; FoxyBridge+MintPush.swift, PERF-APP-06)
 const MINTPUSH = read('Foxy/Bridge/FoxyBridge+MintPush.swift');
+// a Cashu Card 3.3's printed code: its mailbox, the notes posted to it, and its viewing keys (FoxyBridge+QrBox.swift)
+const QRBOX = read('Foxy/Bridge/FoxyBridge+QrBox.swift');
 const DOC = read('docs/THREAT-MODEL.md');
 
 /* The tokens the table may use, and the Swift each one means. A token with no
@@ -87,6 +89,12 @@ const TOKENS = {
   'ecash id ids': /Self\.cashuIdListen(Ids|Pick)\(/,
   // a card's boxes (FoxyBridge+CardMail.swift): at most four REQs of at most 48 keys of 64 hex each, reaching back no more than 24 days
   'card box': /Self\.cardMailAsks\(/,
+  // a printed code's mailbox (FoxyBridge+QrBox.swift): ONE box of 32 hex bytes, its window and byte cap checked by QrBox.check
+  'qr box': /QrBox\.check\(/,
+  // a note posted to a printed code's box: the box and the sealed inner layer, shape and size checked by QrNote.check
+  'qr note': /QrNote\.check\(/,
+  // a card's viewing keys, kept, read and wiped on a queue of their own, one request at a time (CardViewKeys)
+  'card view keys queue': /CardViewKeys\.queue\.async/,
   // the screen kept lit: the flag is the only thing this action touches
   'screen only': /isIdleTimerDisabled = on/,
   // tap to pay over Bluetooth (FoxyBridge+Tap.swift)
@@ -137,7 +145,7 @@ for (const m of BRIDGE.matchAll(/"([A-Za-z][A-Za-z0-9]*)": FoxyBridge\.([A-Za-z]
 
 /* A Swift function body, by brace matching from its declaration. */
 function body(name) {
-  for (const source of [BRIDGE, SEED, DELIVERY, TAP, CARD, TILL, CASHUID, STORE, CARDMAIL, MINTPUSH]) {
+  for (const source of [BRIDGE, SEED, DELIVERY, TAP, CARD, TILL, CASHUID, STORE, CARDMAIL, MINTPUSH, QRBOX]) {
     const at = source.search(new RegExp('\\n {4}(?:private )?(?:static )?func ' + name + '\\('));
     if (at < 0) continue;
     let depth = 0;

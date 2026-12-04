@@ -1,7 +1,7 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 1,
+  "web.exact": 0,
   "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
@@ -10,16 +10,7 @@
   "recheck": 2
  },
  "web": {
-  "exact": {
-   "Neither copy of the request was answered with what became of it.": {
-    "en": "Neither copy of the request was answered with what became of it.",
-    "note": "an error message shown on the screen.",
-    "from": [
-     "build/wallet/03-seed-counters-logs.js:3077"
-    ],
-    "missing": "all"
-   }
-  },
+  "exact": {},
   "patterns": {},
   "units": {}
  },

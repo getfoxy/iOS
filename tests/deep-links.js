@@ -420,6 +420,8 @@ const BUSY_SCREENS = ['amount', 'bkStart', 'confirm', 'crossConfirm', 'depConfir
   'swapConfirm', 'swapDone',
   // an Ecash ID payment being decided (26o-cashu-id.js)
   'cidConfirm',
+  // a payment to a card's printed code being decided (26z1-qr-pay.js)
+  'qrpConfirm',
   // SEND > BANK ACCOUNT's username or River's invoice being given (26q-bank.js)
   'bankAsk',
   // ACCEPT TIPS? being answered while a till opens or a cashier code is made (26p-till-tips.js)
