@@ -49556,7 +49556,9 @@ class Component extends DCLogic {
           // (the amount the card took, verified by its own answer to each piece: what was added, not what was hoped for)
           const added = r && r.added ? (claimed.unit === 'usd' ? r.added.usd : r.added.sat) : 0;
           if (r && r.loaded > 0) { this.fcDpLand(key, r, { amount: added > 0 ? added : claimed.amount, unit: claimed.unit }); if (this.haptic) this.haptic('success'); }
-        }, (e) => this.fcFailed(e, { again: () => this.fcQrFinish(key, claimed, flow) }));
+        }, (e) => this.fcFailed(e, { again: () => this.fcQrFinish(key, claimed, flow),
+          // (a wrong PIN: let go, and FINISH asks it again, never the same one sent twice; review of b32/ext-qrnotes H1)
+          pinAgain: () => { if (flow) flow.pin = ''; this.fcQrFinish(key, claimed, null); } }));
       } },
       plain: { label: 'ADD LATER', go: () => { end(); if (W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null); } },
     });

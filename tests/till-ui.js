@@ -3354,6 +3354,37 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(asked === 1 && taps.map((t) => t.kind).join() === 'load' && taps[0].pin === '1234', '35e FINISH with no PIN in hand: the PIN asked, then the load with it', JSON.stringify({ asked, taps }));
     if (A.hideStage) A.hideStage('cardDrop');
     shutCard();
+    /* 35f (review of b32/ext-qrnotes H1): a wrong PIN at FINISH; TRY AGAIN asks the PIN again and never sends the wrong one twice (an owned
+     * card blocks for good at the third) */
+    {
+      const pins = ['9999', '1234'];
+      taps.length = 0; asked = 0; owed = 300;
+      waiting = Object.assign({}, waiting, { may: false, owed: { usd: 0, sat: 300 } });
+      A.fcAskPin = (o, then) => { asked += 1; then(pins.shift() || '1234'); };
+      A.fcW = () => Object.assign({}, W, {
+        cardQrWaiting: () => waiting, cardQrOwed: () => owed,
+        cardQrTap: (link, o) => { taps.push({ kind: 'tap', pin: pinOf(o.pin) }); return Promise.resolve({}); },
+        cardQrLoadFast: (link, o) => {
+          const p = pinOf(o.pin);
+          taps.push({ kind: 'load', pin: p });
+          if (p !== '1234') { const e = new Error('Wrong PIN. 2 tries left.'); e.card = 'wrong-pin'; e.tries = 2; return Promise.reject(e); }
+          owed = 0; return Promise.resolve({ loaded: 1, left: 0, added: { sat: 300, usd: 0 } });
+        },
+        cardQrLoad: () => { taps.push({ kind: 'load-no-pin' }); return Promise.resolve({ loaded: 0, left: 0 }); },
+        cardQrLetGo: () => true, cardQrLeftovers: () => Promise.resolve(0),
+      });
+      A.fcQrRun(K35, {}); await settle(); await settle();
+      for (let round = 0; round < 3 && taps.filter((t) => t.pin === '1234').length === 0; round++) {
+        if (solid()) solid().click();
+        await settle(); await settle();
+        press(stage(), 'TRY AGAIN') || press(w.document.body, 'TRY AGAIN');
+        await settle(); await settle();
+      }
+      const loads = taps.filter((t) => t.kind === 'load').map((t) => t.pin);
+      ok(loads.join() === '9999,1234' && asked === 2, '35f a wrong PIN at FINISH: TRY AGAIN asks the PIN again, the wrong one sent once only', JSON.stringify({ loads, asked }));
+      if (A.hideStage) A.hideStage('cardDrop');
+      shutCard();
+    }
     A.fcTap = was.tap; A.fcW = was.w; A.fcAskPin = was.pin; A.toast = was.toast; A.FC_QR_POLL_MS = was.poll;
   }
 
