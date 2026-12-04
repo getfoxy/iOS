@@ -1,7 +1,7 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 0,
+  "web.exact": 14,
   "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
@@ -10,7 +10,124 @@
   "recheck": 2
  },
  "web": {
-  "exact": {},
+  "exact": {
+   "Foxy Card": {
+    "en": "Foxy Card",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26z1-qr-pay.js:97"
+    ],
+    "missing": "all"
+   },
+   "Foxy could not cut that payment for the card.": {
+    "en": "Foxy could not cut that payment for the card.",
+    "note": "an error message shown on the screen.",
+    "from": [
+     "build/wallet/08o-qr-pay.js:108",
+     "build/wallet/08o-qr-pay.js:122"
+    ],
+    "missing": "all"
+   },
+   "Foxy could not cut that payment for the card. Nothing was sent.": {
+    "en": "Foxy could not cut that payment for the card. Nothing was sent.",
+    "note": "an error message shown on the screen.",
+    "from": [
+     "build/wallet/08o-qr-pay.js:108",
+     "build/wallet/08o-qr-pay.js:122"
+    ],
+    "missing": "all"
+   },
+   "How much to send to this Foxy Card?": {
+    "en": "How much to send to this Foxy Card?",
+    "note": "a title.",
+    "from": [
+     "build/app/23-render-home-and-amount.js:678"
+    ],
+    "missing": "all"
+   },
+   "It goes on the card at its next tap with the PIN. Not picked up in two weeks, it comes back to you.": {
+    "en": "It goes on the card at its next tap with the PIN. Not picked up in two weeks, it comes back to you.",
+    "note": "a title.",
+    "from": [
+     "build/app/26z1-qr-pay.js:71"
+    ],
+    "missing": "all"
+   },
+   "Paying a Foxy Card": {
+    "en": "Paying a Foxy Card",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26z1-qr-pay.js:16"
+    ],
+    "missing": "all"
+   },
+   "SEND TO THIS FOXY CARD": {
+    "en": "SEND TO THIS FOXY CARD",
+    "note": "a button or a label. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26z1-qr-pay.js:73"
+    ],
+    "missing": "all"
+   },
+   "Sending to the Foxy Card": {
+    "en": "Sending to the Foxy Card",
+    "note": "a title.",
+    "from": [
+     "build/app/26z1-qr-pay.js:90"
+    ],
+    "missing": "all"
+   },
+   "Sending to the Foxy Card…": {
+    "en": "Sending to the Foxy Card…",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26z1-qr-pay.js:90"
+    ],
+    "missing": "all"
+   },
+   "That is a Foxy Card’s code. WITHDRAW to this phone and pay it from there.": {
+    "en": "That is a Foxy Card’s code. WITHDRAW to this phone and pay it from there.",
+    "note": "a short message at the bottom of the screen (toast).",
+    "from": [
+     "build/app/12-receive.js:1295"
+    ],
+    "missing": "all"
+   },
+   "That is not a Foxy Card’s code.": {
+    "en": "That is not a Foxy Card’s code.",
+    "note": "a short message at the bottom of the screen (toast).",
+    "from": [
+     "build/app/26z1-qr-pay.js:15",
+     "build/app/26z1-qr-pay.js:66"
+    ],
+    "missing": "all"
+   },
+   "The card hears of it once a relay will take it.": {
+    "en": "The card hears of it once a relay will take it.",
+    "note": "a short message at the bottom of the screen (toast).",
+    "from": [
+     "build/app/26z1-qr-pay.js:98"
+    ],
+    "missing": "all"
+   },
+   "This card’s mint is not yours. Send it sats.": {
+    "en": "This card’s mint is not yours. Send it sats.",
+    "note": "an error message shown on the screen.",
+    "from": [
+     "build/app/26z1-qr-pay.js:67",
+     "build/app/26z1-qr-pay.js:109"
+    ],
+    "missing": "all"
+   },
+   "You have never used this mint.": {
+    "en": "You have never used this mint.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26z1-qr-pay.js:76"
+    ],
+    "missing": "all"
+   }
+  },
   "patterns": {},
   "units": {}
  },

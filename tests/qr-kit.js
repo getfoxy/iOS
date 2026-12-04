@@ -1,7 +1,7 @@
 'use strict';
 /* qr-kit.js: what the printed-QR suites share (Cashu Card 3.3, card33-qr SPEC.md). A payer that does what the mint's page does (3.2,
  * 3.3: a fresh e, the deposit's keys, pieces in the deposit form minted or swapped at the test's mint, the notes Q and P sealed and
- * wrapped to the day's box with 20 bits of work), the relays that hold the notes (the phone's `qrBoxAsk`, FoxyBridge+QrBox.swift), and
+ * wrapped to the day's box with 20 bits of work on its fixed-size commitment), the relays that hold the notes (the phone's `qrBoxAsk`, FoxyBridge+QrBox.swift), and
  * the keychain's viewing keys (`cardViewKey`). Written apart from the wallet's own code (08m-qr-claim.js), on node's crypto, so that
  * the two agree only where both follow the spec; tests/qr-claim-vectors.js holds both to the shared vectors. */
 const crypto = require('crypto');
@@ -42,7 +42,9 @@ function kit(w) {
     return Buffer.concat([Buffer.from([2]), nonce, ct, mac]).toString('base64');
   };
   const zeros = (hex) => { let n = 0; for (const ch of hex) { const v = parseInt(ch, 16); if (v === 0) { n += 4; continue; } n += v < 2 ? 3 : v < 4 ? 2 : v < 8 ? 1 : 0; break; } return n; };
-  /* the outer kind-1059 event to the day's box, its nonce tag ground to `bits` of work (20 where not said; 0 for none) */
+  /* the outer kind-1059 event to the day's box, its work (4.1 of 2026-12-03: H(c ‖ u64(n)), c = H("CashuCard/qr-work" ‖ x(pubkey) ‖ box ‖
+   * u64(created_at) ‖ H(content)), tags [["p", box], ["work", n as 16 hex]]) ground to `bits` (20 where not said; 0 for none, n = 0).
+   * `o.tags(box, workHex)`: other tags to post instead (a test of what the reader counts) */
   const wrap = (V, day, inner, o) => {
     const opts = o || {};
     const b = scalar(Buffer.concat([Buffer.from('CashuCard/qr-box'), Buffer.from(V, 'hex'), u32(day)]));
@@ -52,11 +54,23 @@ function kit(w) {
     const content = nip44(sk, box, inner);
     const at = opts.at !== undefined ? opts.at : Math.floor(Date.now() / 1000);
     const want = opts.bits === undefined ? 20 : opts.bits;
+    const at8 = Buffer.alloc(8); at8.writeBigUInt64BE(BigInt(at));
+    const c = sha('CashuCard/qr-work', Buffer.from(pub, 'hex'), Buffer.from(box, 'hex'), at8, sha(content));
+    const n8 = Buffer.alloc(8);
     for (let n = 0; ; n++) {
-      const tags = [['p', box], ['nonce', String(n), String(want)]];
-      const id = sha(JSON.stringify([0, pub, at, 1059, tags, content])).toString('hex');
-      if (zeros(id) >= want) return { id, pubkey: pub, created_at: at, kind: 1059, tags, content, sig: '00'.repeat(64) };
+      n8.writeBigUInt64BE(BigInt(n));
+      if (zeros(sha(c, n8).toString('hex')) < want) continue;
+      const tags = opts.tags ? opts.tags(box, n8.toString('hex')) : [['p', box], ['work', n8.toString('hex')]];
+      return resign({ pubkey: pub, created_at: at, kind: 1059, tags, content }, sk);
     }
+  };
+  /* the event's id worked out again and signed (BIP-340) by its throwaway key: after a test changes a field (a reader checks both) */
+  const keys = new Map();
+  const resign = (ev, sk) => {
+    if (sk !== undefined) keys.set(ev.pubkey, sk);
+    const id = sha(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content])).toString('hex');
+    const sig = String(CT.schnorrSignDigest(own(Buffer.from(id, 'hex')), h64(keys.get(ev.pubkey)))).toLowerCase();
+    return Object.assign(ev, { id, sig });
   };
   /* A deposit to a card's printed keys { W, V } at `mint` (the test's fake mint): pieces of `amounts` in `unit`, a P note (and a Q note
    * where `quote`), posted on `day` (today where not said). `o.lockTo`: another W the pieces are locked to (junk for this card).
@@ -152,7 +166,43 @@ function kit(w) {
     const e = scalar(crypto.randomBytes(32));
     return wrap(V, day, JSON.stringify({ v: 1, E: c33(mulG(e)), n: crypto.randomBytes(12).toString('hex'), c: crypto.randomBytes(40).toString('base64url') }), o);
   };
-  return { deposit, quoteDeposit, wrap, junk, seal, keysetOf, mulG, c33, x, scalar };
+  return { deposit, quoteDeposit, wrap, junk, seal, keysetOf, mulG, c33, x, scalar, resign: (ev) => resign(ev) };
+}
+
+/* A kind-1059 wrap of `inner` to `box` (x hex) from a throwaway key, on node's crypto alone (ECDH on secp256k1 gives the x NIP-44 needs),
+ * its work on the fixed-size commitment (4.1 of 2026-12-03: c = H("CashuCard/qr-work" ‖ x(pubkey) ‖ box ‖ u64(created_at) ‖ H(content)),
+ * work = H(c ‖ u64(n)), tags exactly [["p", box], ["work", n as 16 hex]]) ground to `bits` (20 where not said), and signed (BIP-340) by
+ * the throwaway key with `CT` (the page's CashuTS). The phone's stand-in for `QrNote.stamp`. */
+function wrapTo(box, inner, o, CT) {
+  const opts = o || {};
+  const ecdh = crypto.createECDH('secp256k1');
+  ecdh.generateKeys();
+  const pub = ecdh.getPublicKey(null, 'compressed').subarray(1).toString('hex');
+  const shared = ecdh.computeSecret(Buffer.from('02' + box, 'hex'));
+  const conv = hmac(Buffer.from('nip44-v2'), shared);
+  const nonce = crypto.randomBytes(32);
+  const keys = hkdfExpand(conv, nonce, 76);
+  const plain = Buffer.from(inner, 'utf8');
+  const padded = Buffer.alloc(2 + padLen(plain.length));
+  padded.writeUInt16BE(plain.length, 0); plain.copy(padded, 2);
+  const c = crypto.createCipheriv('chacha20', keys.subarray(0, 32), Buffer.concat([Buffer.alloc(4), keys.subarray(32, 44)]));
+  const ct = Buffer.concat([c.update(padded), c.final()]);
+  const mac = hmac(keys.subarray(44, 76), Buffer.concat([nonce, ct]));
+  const content = Buffer.concat([Buffer.from([2]), nonce, ct, mac]).toString('base64');
+  const at = opts.at !== undefined ? opts.at : Math.floor(Date.now() / 1000);
+  const want = opts.bits === undefined ? 20 : opts.bits;
+  const zeros = (hex) => { let n = 0; for (const ch of hex) { const v = parseInt(ch, 16); if (v === 0) { n += 4; continue; } n += v < 2 ? 3 : v < 4 ? 2 : v < 8 ? 1 : 0; break; } return n; };
+  const at8 = Buffer.alloc(8); at8.writeBigUInt64BE(BigInt(at));
+  const commit = sha('CashuCard/qr-work', Buffer.from(pub, 'hex'), Buffer.from(box, 'hex'), at8, sha(content));
+  const n8 = Buffer.alloc(8);
+  for (let n = 0; ; n++) {
+    n8.writeBigUInt64BE(BigInt(n));
+    if (zeros(sha(commit, n8).toString('hex')) < want) continue;
+    const tags = [['p', box], ['work', n8.toString('hex')]];
+    const id = sha(JSON.stringify([0, pub, at, 1059, tags, content])).toString('hex');
+    const sig = CT ? String(CT.schnorrSignDigest(Uint8Array.from(Buffer.from(id, 'hex')), ecdh.getPrivateKey('hex'))).toLowerCase() : '00'.repeat(64);
+    return { id, pubkey: pub, created_at: at, kind: 1059, tags, content, sig };
+  }
 }
 
 /* The relays: every event posted, answered to `qrBoxAsk` as the phone answers (FoxyBridge+QrBox.swift): one box, `since` and each
@@ -183,6 +233,22 @@ function qrPhone(words, rel) {
   phone.viewKeys = new Map();
   phone.answer = (w, m) => {
     if (m.action === 'qrBoxAsk') return Promise.resolve([phone.qrRelays.answer(m), null]);
+    /* a note this phone posts about money it sent to a card's printed code (FoxyBridge+QrBox.swift `QrNote`): checked as the phone checks
+     * it, wrapped to the box from a throwaway key (NIP-44 v2), ground to 20 bits and kept by every relay that is up; answers how many took it */
+    if (m.action === 'qrNotePost') {
+      phone.qrPosts = (phone.qrPosts || []).concat([m]);
+      let inner = null;
+      try { inner = JSON.parse(m.inner); } catch (e) { inner = null; }
+      if (typeof m.box !== 'string' || !/^[0-9a-f]{64}$/.test(m.box) || !inner || Object.keys(inner).join() !== 'v,E,n,c' || inner.v !== 1
+          || !/^0[23][0-9a-f]{64}$/.test(inner.E) || !/^[0-9a-f]{24}$/.test(inner.n) || !/^[A-Za-z0-9_-]{22,}$/.test(inner.c) || Buffer.byteLength(m.inner) > 48 * 1024) {
+        return Promise.resolve([null, 'That is not a note Foxy will post.']);
+      }
+      if (phone.qrPostFails) return Promise.resolve([null, 'The note could not be made.']);
+      const ev = wrapTo(m.box, m.inner, {}, w && w.CashuTS);
+      const up = [...Array(phone.qrRelays.count).keys()].filter((i) => !phone.qrRelays.down.has(i)).length;
+      if (up > 0) phone.qrRelays.events.push(ev);
+      return Promise.resolve([JSON.stringify({ took: up, relays: phone.qrRelays.count }), null]);
+    }
     if (m.action === 'cardViewKey') {
       const key = typeof m.key === 'string' && /^0[23][0-9a-f]{64}$/.test(m.key) ? m.key : '';
       if (!key) return Promise.resolve([null, 'That is not a card.']);
@@ -200,4 +266,4 @@ function qrPhone(words, rel) {
   return phone;
 }
 
-module.exports = { kit, relays, qrPhone, scalar, sha, u32, DAY, N, G };
+module.exports = { kit, relays, qrPhone, wrapTo, scalar, sha, u32, DAY, N, G };

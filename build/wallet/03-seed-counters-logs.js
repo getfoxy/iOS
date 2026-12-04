@@ -786,6 +786,9 @@
   }
 
   function p2bkOutputs(C, p2pk, amount, keyset, customSplit) {
+    // a deposit to a card's printed code: each piece in the deposit form, blinded as the card's viewer rebuilds it (08o-qr-pay.js)
+    var deposit = qrpOutputsFor(C, p2pk, amount, keyset, customSplit);
+    if (deposit) return deposit;
     if (!p2pk || !p2pk.blindKeys || p2pk.sigFlag === 'SIG_ALL'
         || typeof p2bkSources[String(Array.isArray(p2pk.pubkey) ? p2pk.pubkey[0] : p2pk.pubkey || '').toLowerCase()] !== 'function') {
       return C.OutputData.createP2PKData(p2pk, amount, keyset, customSplit);

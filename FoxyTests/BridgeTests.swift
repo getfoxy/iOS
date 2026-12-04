@@ -21,7 +21,7 @@ final class BridgeTests: XCTestCase {
 
     func testTheTableHoldsExactlyTheDocumentedActions() throws {
         let documented = try documentedActions()
-        XCTAssertEqual(documented.count, 109, "THREAT-MODEL.md §1 lists \(documented.sorted())")
+        XCTAssertEqual(documented.count, 110, "THREAT-MODEL.md §1 lists \(documented.sorted())")
         XCTAssertEqual(Set(FoxyBridge.handlers.keys), documented)
         // the near-invisible paste control is gone (the keeper, 2026-11-24): every PASTE is `clipboard`, behind iOS's Allow Paste
         XCTAssertNil(FoxyBridge.handlers["pasteStart"])
@@ -209,6 +209,16 @@ final class BridgeTests: XCTestCase {
             XCTAssertFalse(FoxyBridge.movesMoney(method: "POST", path: path), path)
         }
         XCTAssertFalse(FoxyBridge.movesMoney(method: "GET", path: "/v1/swap"))
+    }
+
+    /// The mint's clock handed to the page (`clock`): a `Date` header read as unix seconds, and nothing for anything else.
+    func testAMintsDateHeaderIsReadAsUnixSeconds() {
+        XCTAssertEqual(FoxyBridge.httpDate("Sun, 06 Nov 1994 08:49:37 GMT"), 784111777)
+        XCTAssertEqual(FoxyBridge.httpDate("Thu, 03 Dec 2026 12:00:00 GMT"), 1796299200)
+        XCTAssertNil(FoxyBridge.httpDate(nil))
+        XCTAssertNil(FoxyBridge.httpDate(""))
+        XCTAssertNil(FoxyBridge.httpDate("yesterday"))
+        XCTAssertNil(FoxyBridge.httpDate(String(repeating: "x", count: 200)))
     }
 }
 

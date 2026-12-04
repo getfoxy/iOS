@@ -674,6 +674,8 @@
         : s.flow === 'swap' ? 'How much to swap?'
         // a contact's Ecash ID (26o-cashu-id.js)
         : (s.flow === 'send' && s.recipientKind === 'cashuid') ? this.cidAmountQuestion()
+        // a Foxy Card's printed code (26z1-qr-pay.js)
+        : (s.flow === 'send' && s.recipientKind === 'qrcard') ? 'How much to send to this Foxy Card?'
         // an exchange's account, from SEND > BANK ACCOUNT (26q-bank.js)
         : (s.flow === 'send' && this.bankNow && this.bankNow()) ? this.bankAmountQuestion()
         // a till cap, from SETTINGS (26j-till-caps.js)
@@ -747,6 +749,12 @@
         if (this.state.flow === 'send' && this.state.recipientKind === 'cashuid') {
           if (this.keypadWallet) this.keypadWallet();
           this.cidNext();
+          return;
+        }
+        // a Foxy Card's printed code: its own confirmation (26z1-qr-pay.js)
+        if (this.state.flow === 'send' && this.state.recipientKind === 'qrcard') {
+          if (this.keypadWallet) this.keypadWallet();
+          this.qrpNext();
           return;
         }
         /* One wallet holding one asset, so there is nothing to pick: a send

@@ -52,7 +52,12 @@ const ok = (good, name, detail) => { if (good) { passed += 1; console.log('ok   
   /* ---- the note ---- */
   const n = V('note.json');
   ok(Object.entries(n.nip44_padded_len).every(([k, v]) => Q.nip44Len(Number(k)) === v), 'NIP-44 v2 padding');
-  ok(Q.eventId(n.Q.event) === n.Q.event.id && Q.zeroBits(n.Q.event.id) === n.Q.id_leading_zero_bits, 'the event id, and its work counted here');
+  ok(Q.eventId(n.Q.event) === n.Q.event.id, 'the event id');
+  ok(Q.workCommit(n.Q.event, n.box_day).map((b) => ('0' + b.toString(16)).slice(-2)).join('') === n.Q.work_commit, 'the work’s commitment c (pubkey, box, time, H(content))');
+  ok(Q.workBits(n.Q.event) === n.Q.work_bits && n.Q.work_bits >= 20, 'the note’s work counted here (H(c ‖ u64(n)), never the tag’s word)', Q.workBits(n.Q.event));
+  for (const wc of n.Q.work_cases) ok(Q.workBits(wc.event) === wc.work_bits, 'work counted: ' + wc.name, Q.workBits(wc.event) + ' vs ' + wc.work_bits);
+  const old13 = Q.outerOpen(n.Q.work_cases[1].event, n.box_day, n.b_day);
+  ok(old13 && old13.E === n.E && old13.bits === 0, 'the old NIP-13 form still opens (a viewer may read it) but counts no work, so a till drops it', old13 && old13.bits);
   const outer = Q.outerOpen(n.Q.event, n.box_day, n.b_day);
   ok(outer && outer.E === n.E, 'the outer wrap opened with the day’s b');
   const inner = outer && Q.innerOpen(outer, Q.sOf(n.v, n.E), n.day);
