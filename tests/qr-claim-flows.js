@@ -575,7 +575,8 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     H.hang = () => ({ reach: true, failAfter: 20 });
     const rb = await post([16]);
     H.hang = null;
-    await settle(H);
+    // (the lost answer is heard only after the mint swapped, tests/flashcard-kit.js; and the restore it starts waited for, as P21 waits)
+    for (let k = 0; k < 10 && ['sent', 'signed'].indexOf(stateOf(rb.cid)) >= 0; k++) await settle(H);
     ok(rb.claimed && stateOf(rb.cid) === 'done' && H.W.cardQrOwed(card.key) === 16, 'P19 a swap whose answer is lost: the restore finds what the mint signed, made here for the card', stateOf(rb.cid));
     const bal = card.balance();
     card.tap(); const lb = await H.W.cardQrLoadFast(card, opts);

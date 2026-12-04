@@ -93,7 +93,9 @@ function page(o) {
           if (hang) {
             const done = hang.reach ? at.handle(m) : null;
             if (hang.answerAfter != null) setTimeout(() => reply(w, m.id, done), hang.answerAfter);
-            else if (hang.failAfter != null) setTimeout(() => reply(w, m.id, null, 'mintRequest did not answer.'), hang.failAfter);
+            /* (the failure heard `failAfter` ms after the mint has done what it was asked, where it was reached: a lost answer is lost after
+             * the mint answered, never before it swapped, review 2 of qr/phone LOW 6, P19's flake) */
+            else if (hang.failAfter != null) Promise.resolve(done).then(null, () => null).then(() => setTimeout(() => reply(w, m.id, null, 'mintRequest did not answer.'), hang.failAfter));
             return null;
           }
         }
