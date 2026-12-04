@@ -95,7 +95,19 @@ const WAIT_STEP_31 = 2, WAIT_SECOND_31 = 2, HISTORY_ASKINGS_31 = 3, RESET_ASKING
  * (only its first byte, 02 or 03); the 04 form keeps its test. Every other answer is 3.1's. */
 const VERSION_32 = '0302';
 /* Software 3.3 (the printed-QR claim, card33-qr SPEC.md section 5; the applet is being built on card-3.3-claim): 3.2's wire answering
- * 03 03, with byte 56 bit 3 (the printed-QR profile) and the claim's commands (`qrAnswer` below). A stand-in until the applet lands. */
+ * 03 03, with byte 56 bit 3 (the printed-QR profile) and the claim's commands (`qrAnswer` below). A stand-in until the applet lands.
+ * Held to candidate 14 (cashucard 39c42b1b, D276; tests/card-33-conformance.js): candidate 13's wire, and SET_PIN on a card with a PIN
+ * takes a new one only under that PIN, given to read in this tap, and on a used card in a held tap; no forgotten PIN is replaced,
+ * whatever its wrong tries (6982), so no history or claim is wiped by it.
+ * Where it still differs from candidate 14, none of it on a path the phone takes today (the review of b32/card33-wire, LOW-6); a
+ * phone change must not lean on any of these without the applet:
+ *   - the fast load (LOAD_CHANGE P2 = 12) frees an opening whose nonce is on the paid list; the applet answers 6A94 and keeps it (a real
+ *     opening's nonce is never on the paid list);
+ *   - the no-PIN by-price tries: after `untry` takes the count back to 0, the next BEGIN starts a new card day here; the applet keeps
+ *     the old day (at most one extra no-PIN BEGIN allowed here);
+ *   - CLAIM_BEGIN's mode R never answers 6A99;
+ *   - the mend (LOAD_CHANGE P2 = 22) is not modelled (the phone sends P2 02 and 12 only);
+ *   - 3.3's sealed-PIN extra wait is not modelled (only how long a wrong-PIN wait lasts). */
 const VERSION_33 = '0303';
 const CLAIM_ASKINGS_32 = 5, HISTORY_ASKINGS_32 = 4, RESET_ASKINGS_32 = 6, PIN_STRETCH_32 = 22, PIN_OWED_MOST_32 = 22527;
 const OPENER_AID = 'f04341534855434152444d';
@@ -2394,8 +2406,11 @@ function makeCard(opts) {
         if (p1 > 1) return '6a86';
         if (s.locked) return '6986';
         if (s.owner) return '6a91';
-        /* (the keeper, 2026-12-04, card 3.3 candidate 14: a card with no owner no longer replaces a forgotten PIN: on 3.3 SET_PIN takes a
-         * new PIN only under the PIN it has, in a held tap on a used card; a blocked one is 6982. Before 3.3, D195's rule as it was) */
+        /* (the keeper, 2026-12-04, card 3.3 candidate 14, 39c42b1b processSetPin: a card with no owner no longer replaces a forgotten
+         * PIN: on 3.3 SET_PIN takes a new PIN only under the PIN it has, given to read in this tap (requirePinSetAndVerified: not the PIN
+         * to pay alone), in a held tap on a used card (requireHeld: 6985 in a time in the field that paid, 6982 with the history not
+         * held for); a blocked one, or three wrong tries in a row, is 6982 like any PIN not given. requireNoClaim(false): a claim owed
+         * blocks it, a dropped ring entry does not. Before 3.3, D195's rule as it was) */
         const forgotten = !V33 && (s.pinState === 2 || s.marks.wrong >= 3);
         const first = s.pinState === 0;
         const setUp = !first && !forgotten;

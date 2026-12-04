@@ -1,7 +1,8 @@
 'use strict';
-/* card-33-conformance.js — the 3.3 stand-in (tests/flashcard-card.js, `version: '3.3'`) held to Cashu Card 3.3 candidate 13
- * (cashucard 6d7872fb) on the printed-QR claim's wire and the PIN to pay's loads: a table of APDU exchanges, each with the answer the
- * applet gives and where that answer is written (APDU.md at 6d7872fb, CashuApplet.java, or the applet's own JUnit test). A future
+/* card-33-conformance.js — the 3.3 stand-in (tests/flashcard-card.js, `version: '3.3'`) held to Cashu Card 3.3 candidate 14
+ * (cashucard 39c42b1b; rows 0 to 31 written against candidate 13, 6d7872fb, whose answers candidate 14 keeps) on the printed-QR claim's
+ * wire, the PIN to pay's loads before and after a payment, and SET_PIN with no forgotten PIN (D276): a table of APDU exchanges, each with
+ * the answer the applet gives and where that answer is written (APDU.md, CashuApplet.java, or the applet's own JUnit test). A future
  * applet change that moves one of these answers shows here as a failing line, before the page's suites pass against a card that is
  * no longer the real one.
  *
@@ -157,6 +158,82 @@ const tap = async (card, pin) => { card.tap(); await card.send(SELECT); if (pin)
   ok(await card3.send('b02c000000') === '6982', '30  and the PIN to pay reads no claim (CLAIM_READ P1 = 0: 6982, readerTold)');
   await tap(card3, PIN);
   ok(sw(await card3.send('b0300002' + '51' + piece)) === '9000', '31  the PIN to read loads it as ever: its place');
+
+  /* ---- the PIN to pay's loads after a payment signed in the selection (the review of b32/card33-wire, MEDIUM-2; what the phone's H3 fix
+   * leans on). The answers are the applet's at 39c42b1b: CashuApplet processLoadProof (`payOnly`: payLoad's count, sum, unit and keyset,
+   * then `loadOne`/`asIf`, the answer `buf[0] = done`), RedTeamC8FixedTest payPinLoadBoundToThePayment (L2) and RedTeamC9FixedTest
+   * payPinNamedKeysetTellsNothing (L2b). ---- */
+  const card4 = readyCard(c);
+  card4.tap(); await card4.send(SELECT); await card4.send('b0410000043132333400');
+  const ks = keysetId.slice(0, 16);
+  const pieceOf = (keyset, amount, nonce) => keyset + ('0000000' + amount.toString(16)).slice(-8) + (nonce || crypto.randomBytes(32).toString('hex')) + '02' + crypto.randomBytes(32).toString('hex') + '00000000';
+  const loadP = (cd, p) => cd.send('b0300002' + '51' + p);
+  const held8 = crypto.randomBytes(32).toString('hex');
+  await tap(card4, PIN);
+  ok(sw(await loadP(card4, pieceOf(ks, 8, held8))) === '9000' && sw(await loadP(card4, pieceOf(ks, 8))) === '9000' && sw(await loadP(card4, pieceOf(ks, 8))) === '9000', '32  three pieces of 8 on under the PIN to read');
+  const G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+  const out37 = (a) => ('0000000' + a.toString(16)).slice(-8) + G;
+  // a payment by its price (SPEND_ALL_BEGIN P1 = 06: unit, price, the till's 16 bytes), its till outputs, SIGN through its wait
+  const payBy = async (cd, price, outs, named) => {
+    const b = await cd.send('b0220600' + '15' + '00' + ('0000000' + price.toString(16)).slice(-8) + crypto.randomBytes(16).toString('hex'));
+    const data = (named || '') + outs.map(out37).join('');
+    const o = await cd.send('b023' + (named ? '01' : '00') + '00' + byte(data.length / 2) + data);
+    let s = '';
+    for (let k = 0; k < 64; k++) { s = await cd.send('b024000000'); if (s !== '00019000') break; }
+    return { begin: sw(b), outputs: o, sign: sw(s) === '9000' && body(s).length === 128 };
+  };
+  const pieces4 = () => card4.state.slots.filter((x) => x && x.status === 1).length;
+  await tap(card4, PIN_PAY);
+  const p1 = await payBy(card4, 5, [1, 4]);
+  ok(p1.begin === '9000' && p1.outputs === '9000' && p1.sign, '33  under the PIN to pay alone, a payment of 5 by its price signed, its till outputs 1 and 4 (count 2, sum 5)', JSON.stringify(p1));
+  const n0 = pieces4();
+  ok(await loadP(card4, pieceOf('ab'.repeat(8), 1)) === '6a8f' && pieces4() === n0,
+    '34  the keyset limit: a piece of another keyset than the payment’s (its first spent piece’s) 6A8F, nothing written (L2: "another keyset than the payment’s")');
+  ok(await loadP(card4, pieceOf(ks, 3)) === '019000' && pieces4() === n0 + 1,
+    '35  the count byte: a piece of 3 within the bound answers 01 9000, the count that went on, not a place (processLoadProof: buf[0] = done)');
+  ok(await loadP(card4, pieceOf(ks, 4)) === '6a8f' && pieces4() === n0 + 1, '36  the sum limit: a piece of 4 with 2 of the sum left 6A8F (L2: "over the outputs’ sum")');
+  ok(await loadP(card4, pieceOf(ks, 1, held8)) === '019000' && pieces4() === n0 + 1,
+    '37  as if: a nonce the card holds answers 01 9000 as a piece that went on, nothing written (L2: a held nonce, `asIf`)');
+  ok(await loadP(card4, pieceOf(ks, 1)) === '6a8f' && pieces4() === n0 + 1, '38  the count limit: the as-if piece took the second output, so the next is 6A8F (L2: "past the outputs’ count")');
+  // the PAY_AS_IF mark: SPEND_ALL_OUTPUTS P1 = 01 naming a keyset the table does not hold
+  await tap(card4, PIN_PAY);
+  const notHeld = 'cd'.repeat(8);
+  const p2 = await payBy(card4, 8, [8], notHeld);
+  const n1 = pieces4();
+  const entries = JSON.stringify(card4.state.book.table.map((e) => e.keyset));
+  ok(p2.sign && await loadP(card4, pieceOf(notHeld, 1)) === '019000' && pieces4() === n1 && JSON.stringify(card4.state.book.table.map((e) => e.keyset)) === entries,
+    '39  as if, the keyset named not held (PAY_AS_IF): a load in it answers 01 9000, nothing written, no keyset entered (L2b)', JSON.stringify(p2));
+  ok(await loadP(card4, pieceOf(notHeld, 1)) === '6a8f', '40  and the bound holds for it: a second past the one output 6A8F (L2b)');
+
+  /* ---- SET_PIN on a card 3.3 with a PIN (candidate 14, D276, the keeper 2026-12-04): APDU.md SET_PIN at 39c42b1b ("on a card with a
+   * PIN, 6982 with its PIN not given to read in this tap (whatever its wrong tries)"), CashuApplet processSetPin (requirePinSetAndVerified,
+   * then requireHeld on a used card: TAP_READ not set 6982), HandOverTest aForgottenPinKeepsTheMoneysRecord, HoldNoLongerThanNeededTest ---- */
+  const WRONG = 'b04000000439393939';
+  const through = async (cd, apdu) => { let a = ''; for (let k = 0; k < 4000; k++) { a = await cd.send(apdu); if (a !== '6a98') break; } return a; };
+  // (SET_PIN wants nothing unspent or owed, requireNothingOwed: the card emptied first, a payment of all its places under the PIN)
+  await tap(card4, PIN);
+  const places = card4.state.slots.map((x, i) => (x && x.status === 1 ? i : -1)).filter((i) => i >= 0);
+  const all = await card4.send('b0220200' + byte(places.length) + places.map(byte).join(''));
+  const total = parseInt(body(all).slice(0, 8), 16);
+  const allOut = await card4.send('b0230000' + '25' + out37(total));
+  let allSig = '';
+  for (let k = 0; k < 64; k++) { allSig = await card4.send('b024000000'); if (allSig !== '00019000') break; }
+  ok(sw(all) === '9000' && allOut === '9000' && sw(allSig) === '9000' && pieces4() === 0, '41a the card emptied: every place paid', JSON.stringify({ all: sw(all), allOut, allSig: sw(allSig), left: pieces4() }));
+  await tap(card4);
+  const wrongs = [];
+  for (let k = 0; k < 3; k++) wrongs.push(await through(card4, WRONG));
+  ok(wrongs.join() === '63c1,63c2,63c3', '41  three wrong tries in a row on a card with no owner: 63C1, 63C2, 63C3, never blocked', wrongs.join());
+  ok(await card4.send('b04100000435363738') === '6982', '42  SET_PIN after three wrong tries: 6982, no forgotten PIN replaced (D276; until candidate 14 9000)');
+  ok(card4.state.log.taps > 0 && card4.state.pin === '31323334', '43  and the PIN and the card’s history stay (HandOverTest: the forgotten PIN not replaced)');
+  ok(await through(card4, PIN) === '9000', '44  the right PIN, after its wait, opens it');
+  const s45 = await card4.send('b04100000435363738'); ok(s45 === '6982', '45  under the PIN, on a used card with no held tap: 6982 (requireHeld, TAP_READ not set)', s45);
+  await tap(card4, PIN_PAY);
+  ok(await card4.send('b04100000435363738') === '6982', '46  under the PIN to pay alone: 6982 (requirePinSetAndVerified: pinVerifiedFlag 1 alone)');
+  await tap(card4, PIN);
+  const heldLog = await through(card4, 'b018000000');
+  ok(sw(heldLog) === '9000' && await card4.send('b04100000435363738') === '9000', '47  under the PIN in a held tap: the PIN replaced (9000)', sw(heldLog));
+  await tap(card4);
+  ok(await card4.send(PIN) === '63c1' && await through(card4, 'b04000000435363738') === '9000', '48  the old PIN is wrong now, the new one opens it');
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

@@ -607,7 +607,10 @@
    * (`forMs`) takes it down by itself when it outlives what it waited for, as every stage does. */
   fcFamilyScreen(kind, spec, forMs) {
     const root = this.fcFamilyBuild(kind);
-    const wrap = (b) => (b ? { label: b.label, go: () => { this.hideStage(kind); if (typeof b.go === 'function') b.go(); } } : null);
+    /* `spec.left`: what leaving the screen any other way than by its buttons does (another screen over it, the back of the app), called
+     * once by `hideStage`; a button takes it off first, its own `go` being the screen's end (b32 review LOW-3) */
+    if (root && typeof spec.left === 'function') /** @type {any} */ (root)._fcLeft = spec.left;
+    const wrap = (b) => (b ? { label: b.label, go: () => { if (root) /** @type {any} */ (root)._fcLeft = null; this.hideStage(kind); if (typeof b.go === 'function') b.go(); } } : null);
     this.fcFamilyFill(root, Object.assign({}, spec, { solid: wrap(spec.solid), plain: wrap(spec.plain) }));
     if (forMs > 0) this._stageT = setTimeout(() => this.hideStage(kind), forMs);
     if (this.syncPreview) this.syncPreview();

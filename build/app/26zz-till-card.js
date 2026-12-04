@@ -165,15 +165,16 @@
     if (!W || !W.cardSetUpFor) return false;
     console.log('[foxy] card: a new card at the till; its holder sets it up here');
     this.fcTillReqKeep(String(e.key));
-    this.fcTillSetUpPin(String(e.key));
+    // (with the card's software as the payment's read found it: CREATE A PIN says a card 3.3's PIN can never be replaced, `fcSuPinHint`)
+    this.fcTillSetUpPin(String(e.key), String(e.version || ''));
     return true;
   }
   /* The holder's steps, the phone set-up's own for a card set up for its holder (26j-card-wheel.js `fcSetUpSteps` with `other`, the keeper
    * 2026-12-03): CREATE A PIN, RE-ENTER PIN, then NO PIN MAXIMUM on SET AMOUNT with its own words, default and SKIP (none: every payment
    * asks the PIN). SET AMOUNT gives the request back as it is left (`fcSuLeave`). The mailbox search runs on through all of it. */
-  fcTillSetUpPin(key) {
+  fcTillSetUpPin(key, version) {
     const unit = (this.tillMain && this.tillMain() === 'usd') ? 'usd' : 'sat';
-    this.fcSetUpSteps({ other: true, tillSetUp: true, unit, info: { key }, run: (c) => this.fcTillSetUpRun(key, c) });
+    this.fcSetUpSteps({ other: true, tillSetUp: true, unit, info: { key, version: version || '' }, run: (c) => this.fcTillSetUpRun(key, c) });
   }
   fcTillSetUpRun(key, typed) {
     const W = this.fcW ? this.fcW() : null;

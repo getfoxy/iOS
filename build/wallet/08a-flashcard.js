@@ -2291,18 +2291,22 @@
    * begun is kept through it. Said on the talk as `pinPaid`, never `pinShown`: nothing that wants the PIN to read or to load is asked
    * under it. `key0`: the PIN key and its sixteen bytes asked before a payment was begun, GET_NONCE giving a payment up.) */
   /* (review M9) The PIN a card object's selection was given, kept off the object itself: the card goes back to the page (`fcWithdrew`,
-   * `_fcCard`) and outlives a put-away, so it carries only that a PIN was given and for what (`pinGivenAs`, '1/' + P2); the PIN's own hex
-   * is held here, by the object, for as long as the object lives. */
+   * `_fcCard`) and outlives a put-away, so it carries only that a PIN was given and for what (`pinGivenAs`, '1/' + P2). Held here, by the
+   * object, for as long as the object lives: not the PIN's hex but a hash of it with the card's key (`cardPinGivenMark`), which says
+   * whether the same PIN is given again and nothing of the PIN itself (b32 review LOW-2). */
   var cardPinGivenHex = new WeakMap();
+  function cardPinGivenMark(card, pinHex, p2) {
+    return hexOf(sha256(cardBytesOf(String(pinHex || '')).concat(cardBytesOf(String((card && card.key) || ''))))) + '/' + p2;
+  }
   function cardVerify(t, card, pinHex, purpose, key0) {
     // no PIN given: none is shown (a card with no PIN asks for none, and one with a PIN that has an allowance may sign without it; the card says if it will not)
     if (!pinHex) return Promise.resolve();
     var p2 = (purpose === 1 && cardFast33(card)) ? 1 : 0;
     // (said on the tap's talk once the card takes it: what wants the PIN given in the tap, teaching its keysets, can then be asked)
-    var shown = function (d) { if (p2 === 1) t.pinPaid = true; else t.pinShown = true; if (card) { card.pinGivenAs = '1/' + p2; cardPinGivenHex.set(card, pinHex + '/' + p2); } return d; };
+    var shown = function (d) { if (p2 === 1) t.pinPaid = true; else t.pinShown = true; if (card) { card.pinGivenAs = '1/' + p2; cardPinGivenHex.set(card, cardPinGivenMark(card, pinHex, p2)); } return d; };
     // (given already in this selection, as the same PIN for the same purpose: not sent again, `cardLook`'s `pinFirst`; each read is a card
     // object of its own, made after its SELECT)
-    if (card && card.pinGivenAs === '1/' + p2 && cardPinGivenHex.get(card) === pinHex + '/' + p2) { if (p2 === 1) t.pinPaid = true; else t.pinShown = true; return Promise.resolve(); }
+    if (card && card.pinGivenAs === '1/' + p2 && cardPinGivenHex.get(card) === cardPinGivenMark(card, pinHex, p2)) { if (p2 === 1) t.pinPaid = true; else t.pinShown = true; return Promise.resolve(); }
     var send = function (apdu) {
       if (card && card.info && card.info.owner) return t.want(apdu, 'its PIN');
       /* on a card with no owner 63CX counts the wrong tries in a row, not the tries left: it never blocks, its next try waits longer */
@@ -3798,7 +3802,10 @@
       /* (card 3.3 whose places are hidden, read for all of it with the PIN in hand, `o.pinFirst`: the PIN given to read first, and its
        * counts asked again, so that what it holds is read; `cardUnderPin` does not send it again) */
       if (o.pinFirst && card.info.placesHidden && cardFast33(card)) {
-        // (the card the PIN was typed for, `o.only`, held to before the PIN goes anywhere: never sent to another card, review C2)
+        /* (the card the PIN was typed for, `o.only`, held to before the PIN goes anywhere: never sent to another card, review C2; and with
+         * no card named, no PIN is sent at all, failing closed as `cardPinUnbound` does: only `anyCard`, a blank card's set-up, names
+         * whatever card is held up, review LOW-1) */
+        if (!o.only && o.anyCard !== true) throw cardError('no-card', 'That PIN is for one card, and no card was named, so nothing was sent to the card. Start again from the card\u2019s screen.');
         if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         return cardVerify(t, card, o.pinFirst, 0).then(function () {
           return t.want(cardCommand(CARD_INS.info, 4, '', 0), 'to say what it is');
@@ -10311,7 +10318,8 @@
      * the simple card's first visit, the keeper 2026-12-03, 26zz-till-card.js `fcTillSetUp`) */
     if (!card.info.setUp) {
       var fresh = !!card.key && !card.info.pinSet && !card.info.owner && !!card.info.guests && !card.info.locked;
-      return cardError('empty', 'There is no money on this card.', fresh ? { fresh: true, key: card.key } : undefined);
+      // (and its software, for what its set-up says: a card 3.3's PIN can never be replaced, 26j-card-wheel.js `fcSuPinHint`)
+      return cardError('empty', 'There is no money on this card.', fresh ? { fresh: true, key: card.key, version: String(card.info.version || '') } : undefined);
     }
     var cu = card.record.unit;
     if (cu !== 'sat' && cu !== 'usd') return cardError('not-a-card', 'That card holds something other than bitcoin or dollars.');
@@ -15332,7 +15340,7 @@
                     // (card 3.3: a payment is by its price, and nothing of the card's pieces is read, `cardPriceStart`)
                     price: !o.lift && !o.all,
                     // (card 3.3, all of it or a holder's taking-off with the PIN: given to read before the pieces are read)
-                    pinFirst: (o.lift || o.all) && pin ? pin : '', only: o.only || '' };
+                    pinFirst: (o.lift || o.all) && pin ? pin : '', only: o.only || '', anyCard: o.anyCard === true };
     return cardLook(link, lookHow).then(function (c) {
       /* Change picked up for this card at an earlier tap goes on before anything else, and the openings this phone holds nothing for are
        * noted for the mint once the card is let go (`cardPickupTap`); a till with no route reads them too, for the openings it has free.

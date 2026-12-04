@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Ця картка заблокована. Від її решти можна відмовитися лише з її PIN.",
     "This card is locked: nothing more can be written to it.": "Ця картка заблокована: на неї більше нічого не можна записати.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Ця картка нова, і її програму не можна налаштувати на чужому телефоні. Той, хто її тримає, спершу налаштовує її на своїй Foxy.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Ця картка не прив’язана до жодного телефону, тому її PIN не можна скинути. Запам’ятайте його.",
     "This card must be renewed by its owner before it can pay.": "Цю картку має оновити її власник, перш ніж вона зможе платити.",
     "This card still has money on its way. Let that finish first, then reset it.": "На цій картці ще є гроші в дорозі. Спершу дайте цьому завершитись, потім скиньте її.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "Цю картку налаштовано як готівку, і вона не може тримати частину, яку можна забрати назад.",

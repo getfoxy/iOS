@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Thẻ này bị khóa. Chỉ từ bỏ được tiền thừa của nó bằng PIN của nó.",
     "This card is locked: nothing more can be written to it.": "Thẻ này bị khóa: không ghi thêm gì vào nó được.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Thẻ này mới, và phần mềm của nó không thiết lập được trên điện thoại của người khác. Người giữ nó thiết lập trên Foxy của chính họ trước.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Thẻ này không gắn với điện thoại nào, nên không đặt lại được PIN của nó. Hãy nhớ kỹ.",
     "This card must be renewed by its owner before it can pay.": "Thẻ này phải được chủ thẻ gia hạn trước khi trả được.",
     "This card still has money on its way. Let that finish first, then reset it.": "Thẻ này vẫn còn tiền đang trên đường. Hãy để nó xong trước, rồi đặt lại.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "Thẻ này được thiết lập như tiền mặt và không giữ được mảnh có thể lấy lại.",

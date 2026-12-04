@@ -928,6 +928,7 @@
     this._fcPadEl = this.pinOverlay({
       title: opt.title || 'CARD PIN',
       subtitle: opt.subtitle || '',
+      hint: opt.hint || '',
       warn: opt.warn || '',
       cta: opt.cta || 'NEXT',
       gate: true,

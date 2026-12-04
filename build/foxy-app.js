@@ -8816,6 +8816,14 @@ class Component extends DCLogic {
       sub = el('flex:none;align-self:stretch;padding:14px 0 8px;font-size:22px;font-weight:600;letter-spacing:-0.005em;'
         + 'line-height:1.3;color:var(--ink,#F5F1EC);text-align:center;text-wrap:pretty', _tx(o.subtitle || ''));
       root.appendChild(sub);
+      /* (`o.hint`: a line under the subtitle, in the lock's own subtitle style, where a pad has something to say beside it: CREATE A PIN
+       * for a simple card 3.3, whose PIN can never be replaced. None where it is not given.) */
+      if (o.hint) {
+        const hint = el('flex:none;align-self:stretch;margin-top:2px;font-size:17px;font-weight:500;line-height:1.4;'
+          + 'color:rgba(var(--ink-rgb,245,241,236),.6);text-align:center;text-wrap:pretty', _tx(o.hint));
+        hint.setAttribute('data-pin-hint', '1');
+        root.appendChild(hint);
+      }
     } else {
       title = el('font-size:26px;font-weight:800;letter-spacing:-0.02em;'
         + 'color:var(--ink,#F5F1EC);text-align:center', _tx(o.title || ''));
@@ -28581,9 +28589,13 @@ class Component extends DCLogic {
     // and the tap animation's clock (26h-tap-anim.js): nothing ticks behind another screen
     if (old.getAttribute('data-stage') === 'card' && this.fcAnimHook) this.fcAnimHook('fcAnimPause');
     const was = old.getAttribute('data-stage');
+    // what the screen asked to be done when it is left other than by its buttons (`fcFamilyScreen`'s `spec.left`), once
+    const left = /** @type {any} */ (old)._fcLeft;
+    /** @type {any} */ (old)._fcLeft = null;
     // the fox's video let go of with its screen (26r-fox-wait.js)
     if (this.foxRelease) this.foxRelease(old);
     if (old.parentNode) old.parentNode.removeChild(old);
+    if (typeof left === 'function') { try { left(); } catch (e) { console.warn('[foxy] screen: what its leaving does failed: ' + ((e && e.message) || e)); } }
     if (this.syncPreview) this.syncPreview();
     // a card screen coming down may be the end of a card flow, and what waited for it is raised (26f-flashcard.js)
     if (was === 'card' || was === 'cardReady' || was === 'cardBack' || was === 'cardAgain') this.cardFlowMayHaveEnded();
@@ -29732,6 +29744,7 @@ class Component extends DCLogic {
     this._fcPadEl = this.pinOverlay({
       title: opt.title || 'CARD PIN',
       subtitle: opt.subtitle || '',
+      hint: opt.hint || '',
       warn: opt.warn || '',
       cta: opt.cta || 'NEXT',
       gate: true,
@@ -39708,7 +39721,10 @@ class Component extends DCLogic {
    * (`forMs`) takes it down by itself when it outlives what it waited for, as every stage does. */
   fcFamilyScreen(kind, spec, forMs) {
     const root = this.fcFamilyBuild(kind);
-    const wrap = (b) => (b ? { label: b.label, go: () => { this.hideStage(kind); if (typeof b.go === 'function') b.go(); } } : null);
+    /* `spec.left`: what leaving the screen any other way than by its buttons does (another screen over it, the back of the app), called
+     * once by `hideStage`; a button takes it off first, its own `go` being the screen's end (b32 review LOW-3) */
+    if (root && typeof spec.left === 'function') /** @type {any} */ (root)._fcLeft = spec.left;
+    const wrap = (b) => (b ? { label: b.label, go: () => { if (root) /** @type {any} */ (root)._fcLeft = null; this.hideStage(kind); if (typeof b.go === 'function') b.go(); } } : null);
     this.fcFamilyFill(root, Object.assign({}, spec, { solid: wrap(spec.solid), plain: wrap(spec.plain) }));
     if (forMs > 0) this._stageT = setTimeout(() => this.hideStage(kind), forMs);
     if (this.syncPreview) this.syncPreview();
@@ -40936,6 +40952,9 @@ class Component extends DCLogic {
     this.fcAskPin({
       title: 'CREATE A PIN',
       subtitle: '4 to 8 digits',
+      /* (a simple card set up for its holder, software 3.3 and on: its PIN can never be replaced, the keeper 2026-12-04 (card 3.3 candidate
+       * 14, D276), so the holder is told to remember it, on CREATE A PIN alone; a card before 3.3 keeps its old rule and is told nothing) */
+      hint: this.fcSuPinHint(su),
       warn: warn || '',
       onBack: () => { this._fcSu = null; this.fcNameAgain(); },
     }, (a) => this.fcAskPin({
@@ -40948,6 +40967,18 @@ class Component extends DCLogic {
       su.pin = a;
       this.fcSuUnit();
     }));
+  }
+
+  /* The line CREATE A PIN shows under "4 to 8 digits" for a simple card set up for its holder (`other`: SEND > FOXY CARD on a new card, and a
+   * till's new card, `tillSetUp`) whose software is 3.3 or later (`info.version`, as the card was read before the set-up): a card with no
+   * owner whose PIN can never be replaced, forgotten or not (the keeper, 2026-12-04; card 3.3 candidate 14, D276). '' for any other set-up,
+   * this phone's own card (it has an owner), and a card whose software is not known to be 3.3 or later. */
+  fcSuPinHint(su) {
+    if (!su || !su.other || su.keepPin) return '';
+    const v = String((su.info && su.info.version) || '').split('.');
+    const major = Number(v[0]) || 0, minor = Number(v[1]) || 0;
+    if (!(major > 3 || (major === 3 && minor >= 3))) return '';
+    return 'This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.';
   }
 
   /* The card's main currency, asked of nobody (the keeper, 2026-12-03): `fcSuMainUnit`. The owner's own card of software 1.23 and on
@@ -49552,6 +49583,8 @@ class Component extends DCLogic {
           pinAgain: () => { if (flow) flow.pin = ''; if (this.fcAskPin) this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcQrFinish(key, claimed, this.fcFlowStart(p2, key))); } }));
       } },
       plain: { label: 'ADD LATER', go: () => { end(); if (W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null); } },
+      // (the screen left with neither FINISH nor ADD LATER: the PIN held for FINISH let go at once, not at a lock or a newer flow, b32 review LOW-3)
+      left: () => end(),
     });
   }
 
@@ -49928,15 +49961,16 @@ class Component extends DCLogic {
     if (!W || !W.cardSetUpFor) return false;
     console.log('[foxy] card: a new card at the till; its holder sets it up here');
     this.fcTillReqKeep(String(e.key));
-    this.fcTillSetUpPin(String(e.key));
+    // (with the card's software as the payment's read found it: CREATE A PIN says a card 3.3's PIN can never be replaced, `fcSuPinHint`)
+    this.fcTillSetUpPin(String(e.key), String(e.version || ''));
     return true;
   }
   /* The holder's steps, the phone set-up's own for a card set up for its holder (26j-card-wheel.js `fcSetUpSteps` with `other`, the keeper
    * 2026-12-03): CREATE A PIN, RE-ENTER PIN, then NO PIN MAXIMUM on SET AMOUNT with its own words, default and SKIP (none: every payment
    * asks the PIN). SET AMOUNT gives the request back as it is left (`fcSuLeave`). The mailbox search runs on through all of it. */
-  fcTillSetUpPin(key) {
+  fcTillSetUpPin(key, version) {
     const unit = (this.tillMain && this.tillMain() === 'usd') ? 'usd' : 'sat';
-    this.fcSetUpSteps({ other: true, tillSetUp: true, unit, info: { key }, run: (c) => this.fcTillSetUpRun(key, c) });
+    this.fcSetUpSteps({ other: true, tillSetUp: true, unit, info: { key, version: version || '' }, run: (c) => this.fcTillSetUpRun(key, c) });
   }
   fcTillSetUpRun(key, typed) {
     const W = this.fcW ? this.fcW() : null;

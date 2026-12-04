@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Leli khadi likhiyiwe. Ushintshi lwalo lungeqiwa nge-PIN yalo kuphela.",
     "This card is locked: nothing more can be written to it.": "Leli khadi likhiyiwe: akukho okunye okungabhalwa kulo.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Leli khadi lisha, futhi isofthiwe yalo ayikwazi ukusethwa efonini yomunye umuntu. Oliphethe uliseth ku-Foxy yakhe kuqala.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Leli khadi aliboshelwe kunoma iyiphi ifoni, ngakho i-PIN yalo ayikwazi ukusethwa kabusha. Yikhumbule.",
     "This card must be renewed by its owner before it can pay.": "Leli khadi kufanele livuselelwe umnini walo ngaphambi kokuba likhokhe.",
     "This card still has money on its way. Let that finish first, then reset it.": "Leli khadi lisenemali isendleleni. Yivumele iqede kuqala, bese uliseth kabusha.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "Leli khadi lisethwe njengemali futhi alikwazi ukuphatha ucezu olungathathwa emuva.",

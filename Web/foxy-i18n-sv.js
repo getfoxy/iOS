@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Det här kortet är låst. Dess växel kan bara ges upp med dess PIN.",
     "This card is locked: nothing more can be written to it.": "Det här kortet är låst: inget mer kan skrivas till det.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Det här kortet är nytt, och dess programvara kan inte ställas in på någon annans telefon. Dess innehavare ställer in det på sin egen Foxy först.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Det här kortet är inte knutet till någon telefon, så dess PIN kan inte återställas. Kom ihåg den.",
     "This card must be renewed by its owner before it can pay.": "Det här kortet måste förnyas av sin ägare innan det kan betala.",
     "This card still has money on its way. Let that finish first, then reset it.": "Det här kortet har fortfarande pengar på väg. Låt det bli klart först och återställ det sedan.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "Det här kortet ställdes in som kontanter och kan inte hålla en del som kan tas tillbaka.",

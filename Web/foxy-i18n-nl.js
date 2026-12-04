@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Deze kaart is vergrendeld. Zijn wisselgeld kan alleen met zijn pincode worden opgegeven.",
     "This card is locked: nothing more can be written to it.": "Deze kaart is vergrendeld: er kan niets meer naar geschreven worden.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Deze kaart is nieuw, en zijn software kan niet op de telefoon van een ander worden ingesteld. Wie hem vasthoudt stelt hem eerst in op zijn eigen Foxy.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Deze kaart is aan geen enkele telefoon gebonden, dus zijn pincode kan niet opnieuw worden ingesteld. Onthoud hem.",
     "This card must be renewed by its owner before it can pay.": "Deze kaart moet door zijn eigenaar worden vernieuwd voordat hij kan betalen.",
     "This card still has money on its way. Let that finish first, then reset it.": "Deze kaart heeft nog geld onderweg. Laat dat eerst afronden en reset hem dan.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "Deze kaart is als contant geld ingesteld en kan geen stuk bevatten dat kan worden teruggenomen.",

@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "این کارت قفل است. باقی‌مانده‌اش را فقط با PIN آن می‌توان واگذار کرد.",
     "This card is locked: nothing more can be written to it.": "این کارت قفل است: چیز بیشتری روی آن نوشته نمی‌شود.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "این کارت نو است و نرم‌افزارش را نمی‌توان روی گوشی دیگران تنظیم کرد. نگهدارنده‌اش اول آن را روی Foxy خودش تنظیم می‌کند.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "این کارت به هیچ گوشی‌ای گره نخورده است، پس PIN آن را نمی‌توان بازنشانی کرد. آن را به خاطر بسپارید.",
     "This card must be renewed by its owner before it can pay.": "این کارت باید پیش از اینکه بتواند پرداخت کند توسط صاحبش تمدید شود.",
     "This card still has money on its way. Let that finish first, then reset it.": "این کارت هنوز پولی در راه دارد. بگذارید آن تمام شود، سپس بازنشانی‌اش کنید.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "این کارت به‌عنوان پول نقد تنظیم شده و نمی‌تواند قطعه‌ای را که پس گرفتنی است نگه دارد.",

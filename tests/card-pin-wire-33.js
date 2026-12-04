@@ -125,6 +125,104 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   if (found && found.later) found.later();
   ok(released === 1, 'M9  MONEY FOUND for a new currency, NOT NOW: the pickup’s held PIN and road let go', String(released));
 
+  /* ---- b32 review LOW-1: cardLook's PIN-first read with no card named sends no PIN (fails closed, as `cardPinUnbound`) ---- */
+  B.tap(); B.sent.length = 0;
+  const pinHex = Buffer.from('1234', 'ascii').toString('hex');
+  const noOnly = await H.W.cardLook(B, { pinFirst: pinHex }).then(() => 'went through', (e) => (e && e.card) || String(e && e.message));
+  ok(noOnly === 'no-card' && ver(B).length === 0, 'LOW-1 a PIN-first read naming no card: no-card, no VERIFY_PIN sent', JSON.stringify({ noOnly, v: ver(B).length }));
+  B.tap(); B.sent.length = 0;
+  const named = await H.W.cardLook(B, { pinFirst: pinHex, only: B.key }).then(() => 'went through', (e) => (e && e.card) || String(e && e.message));
+  ok(named === 'went through' && ver(B).length === 1, 'LOW-1 and naming the card it is: the PIN given once', JSON.stringify({ named, v: ver(B).length }));
+
+  /* ---- b32 review LOW-2: the PIN's hex is not held for the card object's life (a hash of it with the card's key instead): no string
+   * "<PIN hex>/<P2>" anywhere in this process's heap after a PIN-first read, while the card object lives ---- */
+  {
+    const D = newCard(H, undefined, { version: '3.3' });
+    await H.W.cardSetUp(D, { pin: '6071', recoverable: true, anyCard: true });
+    D.tap();
+    const keep = await H.W.cardLook(D, { pinFirst: Buffer.from('6071', 'ascii').toString('hex'), only: D.key });
+    // (the needle as bytes alone: as a string it would be in the heap itself)
+    const needle = Buffer.concat([Buffer.from(Buffer.from('6071', 'ascii').toString('hex'), 'ascii'), Buffer.from([0x2f, 0x30])]);
+    const v8 = require('v8');
+    let found = false, tail = Buffer.alloc(0);
+    await new Promise((res, rej) => {
+      const snap = v8.getHeapSnapshot();
+      snap.on('data', (chunk) => { const t = Buffer.concat([tail, chunk]); if (t.indexOf(needle) >= 0) found = true; tail = t.subarray(Math.max(0, t.length - needle.length)); });
+      snap.on('end', res); snap.on('error', rej);
+    });
+    ok(keep && keep.pinGivenAs === '1/0' && !found, 'LOW-2 with the card object alive, the PIN’s hex is nowhere in the heap as "<hex>/0"', JSON.stringify({ given: keep && keep.pinGivenAs, found }));
+  }
+
+  /* ---- b32 review LOW-3: MONEY FOUND left with neither FINISH nor ADD LATER lets the PIN held for FINISH go ---- */
+  {
+    const a3 = appOn(H, { screen: 'home', stack: [] });
+    a3.fcQrPinLive = lift('26z-qr-claim.js', 'fcQrPinLive(flow) {');
+    a3.fcQrFinish = lift('26z-qr-claim.js', 'fcQrFinish(key, claimed, flow) {');
+    a3.fcPriceAll = () => '8 sats';
+    let letGo = 0;
+    const W3 = a3.fcW();
+    W3.cardQrLetGo = () => { letGo += 1; };
+    const hold3 = (p) => (a3.fcPinHold ? a3.fcPinHold(p) : W3.cardPinHold(p));
+    const f3 = a3.fcFlowStart(hold3('1234'), A.key);
+    a3.fcQrFinish(A.key, { amount: 8, unit: 'sat' }, f3);
+    const up = a3.stageUp('cardDrop');
+    const pinBefore = !!f3.pin;
+    a3.hideStage();
+    ok(up && pinBefore && f3.pin === '' && letGo === 1, 'LOW-3 MONEY FOUND left another way: the flow’s PIN cleared and the pickup let go, once', JSON.stringify({ up, pinBefore, pin: !!f3.pin, letGo }));
+    // FINISH keeps it for its tap (its button takes the leaving off first)
+    const f4 = a3.fcFlowStart(hold3('1234'), A.key);
+    let tapped = '';
+    a3.fcTap = (o, fn) => { tapped = f4.pin ? 'with the PIN' : 'no PIN'; return new Promise(() => {}); };
+    a3.fcQrFinish(A.key, { amount: 8, unit: 'sat' }, f4);
+    const solidBtn = a3._fcDoc.querySelector('#foxy-stage [data-tp-solid]');
+    if (solidBtn && typeof solidBtn._go === 'function') solidBtn._go();
+    ok(tapped === 'with the PIN', 'LOW-3 and FINISH still taps with the held PIN', tapped);
+  }
+
+  /* ---- the set-up's PIN warning (the keeper, 2026-12-04; card 3.3 candidate 14, D276: a simple card's PIN can never be replaced): on
+   * CREATE A PIN for a card set up for its holder, SEND > FOXY CARD and the till's new card alike, on 3.3 only ---- */
+  {
+    const WARN = 'This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.';
+    const a4 = appOn(H, { screen: 'home', stack: [] });
+    const doc = a4._fcDoc;
+    const shown = () => { const h = doc.querySelector('[data-pin-hint]'); const t = doc.querySelector('[data-pin-title]'); return { title: t ? t.textContent : '', hint: h ? h.textContent : '' }; };
+    const pad = (o) => { if (a4.pinDismiss) a4.pinDismiss(); a4._fcSu = null; a4.fcSetUpSteps(Object.assign({ unit: 'sat', run: () => {} }, o)); return shown(); };
+    const s33 = pad({ other: true, info: { key: 'k', version: '3.3' } });
+    const s32 = pad({ other: true, info: { key: 'k', version: '3.2' } });
+    const sOwn = pad({ info: { version: '3.3' } });
+    const sKeep = pad({ other: true, keepPin: true, info: { key: 'k', version: '3.3', keepPin: true } });
+    ok(s33.title === 'CREATE A PIN' && s33.hint === WARN && s32.title === 'CREATE A PIN' && s32.hint === '' && sOwn.hint === '' && sKeep.hint === '',
+      'WARN CREATE A PIN for a card 3.3 set up for its holder says its PIN can’t be reset; a card 3.2, this phone’s own card and a set-up taken up again do not', JSON.stringify({ s33, s32, sOwn, sKeep }));
+    // the till's new card: the payment's read of a fresh card 3.3 carries its software, and the till's CREATE A PIN says it
+    const F = newCard(H, undefined, { version: '3.3' });
+    F.tap();
+    const fresh = await H.W.cardPay(F, { sats: 1 }).then(() => null, (e) => e);
+    a4.fcTillSetUp = lift('26zz-till-card.js', 'fcTillSetUp(e) {');
+    a4.fcTillSetUpPin = lift('26zz-till-card.js', 'fcTillSetUpPin(key, version) {') || lift('26zz-till-card.js', 'fcTillSetUpPin(key) {');
+    a4.fcTillReqKeep = () => {};
+    a4.state.till = true;
+    if (a4.pinDismiss) a4.pinDismiss();
+    a4._fcSu = null;
+    const took = a4.fcTillSetUp(fresh);
+    const sTill = shown();
+    ok(fresh && fresh.card === 'empty' && fresh.fresh && fresh.version === '3.3' && took === true && sTill.title === 'CREATE A PIN' && sTill.hint === WARN,
+      'WARN the till’s new card 3.3: its holder’s CREATE A PIN says the same', JSON.stringify({ e: fresh && { card: fresh.card, fresh: fresh.fresh, version: fresh.version }, took, sTill }));
+    const F2 = newCard(H, undefined, { version: '3.2' });
+    F2.tap();
+    const fresh2 = await H.W.cardPay(F2, { sats: 1 }).then(() => null, (e) => e);
+    if (a4.pinDismiss) a4.pinDismiss();
+    a4._fcSu = null;
+    a4.fcTillSetUp(fresh2);
+    const sTill2 = shown();
+    ok(fresh2 && fresh2.fresh && sTill2.title === 'CREATE A PIN' && sTill2.hint === '', 'WARN and a till’s new card 3.2 is told nothing (its old rule)', JSON.stringify(sTill2));
+    // (and translated: the German pack's line)
+    const de = require('vm');
+    let pack = null;
+    de.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'Web', 'foxy-i18n-de.js'), 'utf8'), { window: { FoxyI18n: { register(c, p) { pack = p; } } } });
+    ok(pack && pack.exact && /PIN nicht zurückgesetzt/.test(pack.exact[WARN] || ''), 'WARN the line is in the language packs (de)', pack && pack.exact && pack.exact[WARN]);
+    if (a4.pinDismiss) a4.pinDismiss();
+  }
+
   /* ---- M12 ---- */
   const S3 = newCard(H, undefined, { version: '3.3' });
   await H.W.cardSetUp(S3, { pin: '1234', recoverable: true, anyCard: true });

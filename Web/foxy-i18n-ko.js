@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "이 카드는 잠겨 있습니다. 거스름돈은 PIN으로만 포기할 수 있습니다.",
     "This card is locked: nothing more can be written to it.": "이 카드는 잠겨 있습니다. 더 이상 쓸 수 없습니다.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "이 카드는 새 카드이며 소프트웨어를 다른 사람의 휴대폰에서 설정할 수 없습니다. 가진 사람이 먼저 자기 Foxy에서 설정합니다.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "이 카드는 어느 휴대폰에도 연결되어 있지 않아 PIN을 재설정할 수 없습니다. 꼭 기억하세요.",
     "This card must be renewed by its owner before it can pay.": "이 카드는 결제하기 전에 주인이 갱신해야 합니다.",
     "This card still has money on its way. Let that finish first, then reset it.": "이 카드에는 아직 오는 중인 돈이 있습니다. 먼저 끝낸 뒤 초기화하세요.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "이 카드는 현금으로 설정되어 되찾을 수 있는 조각을 담을 수 없습니다.",

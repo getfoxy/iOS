@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Ekpuchiri kaadị a. Enwere ike ịhapụ ego fọdụrụ ya naanị site na PIN ya.",
     "This card is locked: nothing more can be written to it.": "Ekpuchiri kaadị a: enweghị ike ide ihe ọzọ na ya.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Kaadị a bụ ọhụrụ, enweghịkwa ike itọlite ngwa ya n'ekwentị onye ọzọ. Onye na-ejide ya na-atọlite ya na Foxy nke ya n'ọkwa mbụ.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Ejikọtaghị kaadị a na ekwentị ọ bụla, ya mere enweghị ike ịtọgharị PIN ya. Cheta ya.",
     "This card must be renewed by its owner before it can pay.": "Onye nwe ya aghaghị imeghachi kaadị a tupu o nwee ike ịkwụ ụgwọ.",
     "This card still has money on its way. Let that finish first, then reset it.": "Kaadị a ka nwere ego na-abịa. Hapụ nke ahụ ka o mezue n'ọkwa mbụ, wee resetị ya.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "E setịpụrụ kaadị a dị ka ego mkpụrụ, ọ nweghịkwa ike ijide iberibe enwere ike iweghachi.",

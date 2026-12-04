@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Hierdie kaart is gesluit. Sy kleingeld kan net met sy PIN prysgegee word.",
     "This card is locked: nothing more can be written to it.": "Hierdie kaart is gesluit: niks meer kan daarheen geskryf word nie.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Hierdie kaart is nuut, en sy sagteware kan nie op iemand anders se foon opgestel word nie. Sy houer stel dit eers op sy eie Foxy op.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Hierdie kaart is nie aan enige foon gebind nie, so sy PIN kan nie herstel word nie. Onthou dit.",
     "This card must be renewed by its owner before it can pay.": "Hierdie kaart moet deur sy eienaar vernuwe word voor dit kan betaal.",
     "This card still has money on its way. Let that finish first, then reset it.": "Hierdie kaart het nog geld onderweg. Laat dit eers klaar word, stel dit dan terug.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "Hierdie kaart is as kontant opgestel en kan nie 'n stuk hou wat teruggeneem kan word nie.",

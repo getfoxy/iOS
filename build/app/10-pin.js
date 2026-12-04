@@ -494,6 +494,14 @@
       sub = el('flex:none;align-self:stretch;padding:14px 0 8px;font-size:22px;font-weight:600;letter-spacing:-0.005em;'
         + 'line-height:1.3;color:var(--ink,#F5F1EC);text-align:center;text-wrap:pretty', _tx(o.subtitle || ''));
       root.appendChild(sub);
+      /* (`o.hint`: a line under the subtitle, in the lock's own subtitle style, where a pad has something to say beside it: CREATE A PIN
+       * for a simple card 3.3, whose PIN can never be replaced. None where it is not given.) */
+      if (o.hint) {
+        const hint = el('flex:none;align-self:stretch;margin-top:2px;font-size:17px;font-weight:500;line-height:1.4;'
+          + 'color:rgba(var(--ink-rgb,245,241,236),.6);text-align:center;text-wrap:pretty', _tx(o.hint));
+        hint.setAttribute('data-pin-hint', '1');
+        root.appendChild(hint);
+      }
     } else {
       title = el('font-size:26px;font-weight:800;letter-spacing:-0.02em;'
         + 'color:var(--ink,#F5F1EC);text-align:center', _tx(o.title || ''));

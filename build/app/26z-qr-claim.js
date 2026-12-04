@@ -153,6 +153,8 @@
           pinAgain: () => { if (flow) flow.pin = ''; if (this.fcAskPin) this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcQrFinish(key, claimed, this.fcFlowStart(p2, key))); } }));
       } },
       plain: { label: 'ADD LATER', go: () => { end(); if (W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null); } },
+      // (the screen left with neither FINISH nor ADD LATER: the PIN held for FINISH let go at once, not at a lock or a newer flow, b32 review LOW-3)
+      left: () => end(),
     });
   }
 

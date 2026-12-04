@@ -117,6 +117,26 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     ok(!H.phone.viewKeys.has(card.key), 'J1  a give-away from this phone wipes v');
   }
 
+  /* ---- A20: the owed tap reads each record it needs once (b32 review LOW-4: the hold no longer than it needs) ---- */
+  {
+    const H = await phoneWithCard();
+    const card = await setUpCard(H);
+    const K = kit(H.window);
+    const dep = await K.deposit(H, card.qrKeys(), [256, 32, 8, 4]);
+    H.phone.qrRelays.events.push(...dep.events);
+    await tap(H, card);
+    await H.W.cardQrLook(card.key, { mint: MINT });
+    await tap(H, card);
+    await settle(H);
+    card.tap(); card.sent.length = 0;
+    const r = await H.W.cardQrTap(card, { pin: '1234', only: card.key });
+    const p0 = card.sent.filter((a) => a.slice(0, 6) === 'b02c00'), p1 = card.sent.filter((a) => a.slice(0, 6) === 'b02c01');
+    console.log('      commands a tap (the owed tap, one claim of 4 rows): ' + card.sent.length);
+    ok(r.owed && r.loaded === 4 && p0.length === 1 && p0[0].slice(6, 8) === '00' && p1.length === 2,
+      'A20 a PIN tap with one claim owed: CLAIM_READ P1 = 0 once (its record, named by its rows), the row pages once; its 4 pieces on',
+      JSON.stringify({ loaded: r.loaded, p0: p0.map((a) => a.slice(0, 8)), p1: p1.length, n: card.sent.length }));
+  }
+
   /* ---- B: a till without v ------------------------------------------------------------------------------------------------ */
   {
     const rel = relays(4);   // the phone's four relays (FoxyBridge+QrBox.swift)
@@ -995,7 +1015,7 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     await settle(H);
     const left = q.rows.filter((x) => x.state === 'pending');
     ok(r.claimed && card.balance() - before === r.claimed.amount && left.length === 2 && left.every((x) => x.rec === 0),
-      'R' + (how === 'fast' ? '1' : '2') + '  ' + (how === 'fast' ? '"Tap to load" (CLAIM_READ P1 = 04)' : 'the next PIN tap (CLAIM_READ P1 = 00 P2 0..3, P1 = 01)')
+      'R' + (how === 'fast' ? '1' : '2') + '  ' + (how === 'fast' ? '"Tap to load" (CLAIM_READ P1 = 04)' : 'the next PIN tap (CLAIM_READ P1 = 01 once, then P1 = 00 for each record its owed rows name)')
       + ' finds the claim in record 1, rows 2 on, by B_: all of it on, the other reader’s rows left', JSON.stringify({ added: card.balance() - before, want: r.claimed && r.claimed.amount, left: left.map((x) => [x.rec, x.j]), got }));
   }
 

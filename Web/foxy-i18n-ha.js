@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Wannan kati a kulle yake. Za a iya barin canjinsa da PIN ɗinsa kaɗai.",
     "This card is locked: nothing more can be written to it.": "Wannan kati a kulle yake: ba za a iya rubuta wani abu a kansa ba.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Wannan kati sabo ne, kuma ba za a iya kafa manhajarsa a wayar wani ba. Mai riƙe da shi yana kafa shi a Foxy ɗinsa tukuna.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Ba a ɗaure wannan kati da kowace waya ba, don haka ba za a iya sake saita PIN ɗinsa ba. Ka tuna da shi.",
     "This card must be renewed by its owner before it can pay.": "Dole mai wannan kati ya sabunta shi kafin ya iya biya.",
     "This card still has money on its way. Let that finish first, then reset it.": "Wannan kati har yanzu yana da kuɗi a kan hanya. Bari wannan ya ƙare tukuna, sannan ka sake saita shi.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "An kafa wannan kati a matsayin kuɗi kuma ba zai iya riƙe yanki da za a iya karɓa ba.",

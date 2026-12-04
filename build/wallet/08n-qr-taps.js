@@ -1784,31 +1784,38 @@
    * them all), kept for restore only (never sent: F-M2). */
   function qrOwedTap(t, card, out) {
     out.owed = true;
-    /* (card 3.3 candidate 6, D268: up to four claims owed at once, each in its own record, CLAIM_READ P1 = 0 with P2 the record; the
-     * records read in turn, each owed one dealt with as its own) */
+    /* (card 3.3 candidate 6, D268: up to four claims owed at once, each in its own record, CLAIM_READ P1 = 0 with P2 the record; each owed
+     * one dealt with as its own. b32 review LOW-4, the hold no longer than it needs: the rows read once (P1 = 1, three a page) and shared
+     * by every record; each owed row's state byte names its record, so only those records are read, once each, not all four) */
+    var rows = /** @type {any[]} */ ([]);
     var recs = [];
-    var readRec = function (r) {
-      if (r > 3) return Promise.resolve(null);
-      return t.want(cardCommand(QR_INS.read, 0, '', 0, r), 'to say its pickup').then(function (d) {
-        var h = String(d || '').toLowerCase();
-        if (h.slice(0, 2) === '01' && h.length >= 270) recs.push({ rec: r, h: h });
-        return readRec(r + 1);
-      });
-    };
-    var rowsOnce = null;
-    return readRec(0).then(function () {
-      return recs.reduce(function (chain, x) { return chain.then(function () { return qrOwedRec(t, card, out, x.rec, x.h, function () { return rowsOnce || (rowsOnce = qrReadRows(t)); }); }); }, Promise.resolve(null));
+    return qrRowPages(t).then(function (all) {
+      rows = all;
+      var need = [];
+      all.forEach(function (x) { if (x.owed && need.indexOf(x.rec) < 0) need.push(x.rec); });
+      need.sort(function (a, b) { return a - b; });
+      return need.reduce(function (chain, r) {
+        return chain.then(function () {
+          return t.want(cardCommand(QR_INS.read, 0, '', 0, r), 'to say its pickup').then(function (d) {
+            var h = String(d || '').toLowerCase();
+            if (h.slice(0, 2) === '01' && h.length >= 270) recs.push({ rec: r, h: h });
+          });
+        });
+      }, Promise.resolve(null));
+    }).then(function () {
+      return recs.reduce(function (chain, x) { return chain.then(function () { return qrOwedRec(t, card, out, x.rec, x.h, rows); }); }, Promise.resolve(null));
     });
   }
   // one owed record (`r`, its 135 bytes `h`): this phone's swapped, loaded; refused, dropped; another reader's, its rows kept for restore
-  function qrOwedRec(t, card, out, r, h, rowsOf) {
+  // (`rowsRead`: every row of the card as this tap read it once, `qrRowPages`, shared by the records)
+  function qrOwedRec(t, card, out, r, h, rowsRead) {
     var cid = h.substr(68, 64);
     var mine = qrRow(card.key).claims.filter(function (c) { return c.cid === cid; })[0];
-    if (mine && mine.state === 'swapped') return qrLoadRows(t, card, mine, out);
+    if (mine && mine.state === 'swapped') return qrLoadRows(t, card, mine, out, rowsRead);
     if (mine && mine.state === 'refused') return qrDrop(t, card, mine, out);
     if (mine) return null;
     // another reader's: its rows (those of its record, each its output j), for restore only
-    return rowsOf().then(function (all) {
+    return Promise.resolve(rowsRead).then(function (all) {
       var rows = all.filter(function (x) { return x.rec === r && (x.owed || x.draft); });
       {
         var claim = { cid: cid, E: h.substr(2, 66), mode: 'P', D: parseInt(h.substr(132, 8), 16) || 0, inputs: [],
@@ -2211,11 +2218,14 @@
 
   /* The owed rows of a claim swapped (or restored) here go on: largest first, KEYSET_KEYS P1 = 3 where a row's key is not shown, then
    * LOAD_CHANGE P1 = 08 + i with the mint's C_, K, e and s; as many as a tap holds (6), the rest at the next tap. */
-  function qrLoadRows(t, card, c, out) {
+  /* `rowsRead`: the card's rows as this tap has read them already (an array, or a promise of one), shared by every claim loaded in the tap
+   * (b32 review LOW-4: the pages read once a tap, not once a claim). Rows a claim loads stay listed for the next claim, which matches none
+   * of them: each claim's rows are its own by B_, and what it has loaded is marked on the claim. */
+  function qrLoadRows(t, card, c, out, rowsRead) {
     var sigs = c.sigs || [];
     /* (card 3.3 candidate 13: the rows are read under the PIN alone, CLAIM_READ P1 = 1, HIGH-4; the owed rows, ROW_OWED in the state byte,
      * each this claim's by its B_, whatever row of the card holds it: D268) */
-    return qrRowPages(t).then(function (all) { return all.filter(function (r) { return r.owed; }); }).then(function (rows) {
+    return Promise.resolve(rowsRead || qrRowPages(t)).then(function (all) { return all.filter(function (r) { return r.owed; }); }).then(function (rows) {
       rows = rows.filter(function (r) { var k = qrOutOfB(c, r.B_), o = c.outs[k]; return o && !o.loaded && sigs[k]; }).sort(function (a, b) { return b.amount - a.amount; }).slice(0, QR_LOADS_TAP);
       return rows.reduce(function (chain, r) {
         return chain.then(function () {
@@ -2267,12 +2277,15 @@
       });
     }).then(function () {
       var mine = qrRow(card.key).claims.filter(function (x) { return x.state === 'swapped'; });
+      /* (b32 review LOW-4: the card's pages read once in the tap and shared by every claim, the fast load's P1 = 04 and the slow load's
+       * P1 = 01 alike: two swapped claims no longer page the card twice) */
+      var shared = { fast: null, slow: null };
       return mine.reduce(function (chain, x) {
         return chain.then(function () {
           var before = sumLoaded(x);
-          return qrFastLoad(t, card, x, out).then(function () {
+          return qrFastLoad(t, card, x, out, shared).then(function () {
             var y = qrClaimOf(card.key, x.cid);
-            if (y && y.state === 'swapped' && !qrCardDone(y)) return qrLoadRows(t, card, y, out);
+            if (y && y.state === 'swapped' && !qrCardDone(y)) return qrLoadRows(t, card, y, out, shared.slow || (shared.slow = qrRowPages(t)));
             return null;
           }).then(function () {
             var z = qrClaimOf(card.key, x.cid);
@@ -2304,7 +2317,8 @@
       return out;
     });
   }
-  function qrFastLoad(t, card, c, out) {
+  // (`shared`: { fast } the tap's one read of the pages, kept for the next claim of the tap, b32 review LOW-4)
+  function qrFastLoad(t, card, c, out, shared) {
     var sigs = c.sigs || [];
     var rows = [];
     var page = function (from) {
@@ -2316,7 +2330,10 @@
         return got === 3 ? page(last + 1) : null;
       });
     };
-    return page(0).then(function () {
+    var read = shared && shared.fast ? shared.fast : page(0).then(function () { return rows; });
+    if (shared && !shared.fast) shared.fast = read;
+    return read.then(function (got) {
+      rows = got.map(function (x) { return { i: x.i, nonce: x.nonce, r: x.r }; });
       /* (D268: a row's number is not its claim's output j, and P1 = 04 names no j: each row's B_ is rebuilt from the card's own nonce and
        * r, and names the output it is, or none of this claim's) */
       if (!rows.length || !c.outs.some(function (o, k) { return o && !o.till && !o.loaded && sigs[k]; })) return null;
