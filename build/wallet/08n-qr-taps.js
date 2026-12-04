@@ -613,7 +613,7 @@
             if (k && k.keys && typeof k.keys === 'object') Object.keys(k.keys).forEach(function (a) { var h = String(k.keys[a]).toLowerCase(); if (/^0[23][0-9a-f]{64}$/.test(h)) keys[a] = h; });
             if (!k || !Object.keys(keys).length) { put(id, 'none'); return; }
             var mt = meta[id] || {};
-            put(id, { unit: String(k.unit || mt.unit || 'sat').toLowerCase(), keys: keys, ppk: Number(mt.input_fee_ppk) || 0 });
+            put(id, { unit: String(k.unit || mt.unit || 'sat').toLowerCase(), keys: keys, ppk: satsOf(mt.input_fee_ppk || 0) });
           }, function (e) { if (refused(e)) put(id, 'none'); });
         });
       }, Promise.resolve(null));
