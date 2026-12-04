@@ -690,6 +690,65 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     ok(card.balance() - bal === 96 && taps === 3, 'T6  tap 3 "Tap to load": 96 on the holder’s card, three taps in all', JSON.stringify({ added: card.balance() - bal, taps }));
   }
 
+  /* ---- Q: PICKUP MONEY in one tap when the mint is quick (the keeper, 2026-12-03): "Tap to add" with `oneTap` signs, swaps in the same
+   * hold on the warm circuit, and where the mint answers within the 2 s budget (QR_ONE_TAP_MS) loads in that hold too; a slow mint: the card
+   * let go, "Tap to load" after, nothing lost; an answer just after the budget: never loaded twice. */
+  {
+    const rel = relays(4);
+    const H = await phoneWithCard({ relays: rel });
+    const card = await setUpCard(H);
+    const T = await phoneWithCard({ relays: rel, words: OTHER_WORDS, spare: true });
+    const K = kit(H.window);
+    const opts = { pin: '1234', only: card.key };
+    const swapsOf = () => T.circuits.filter((c) => c.path === '/v1/swap').length;
+    const searchLook = async (amounts) => {
+      const d = await K.deposit(H, card.qrKeys(), amounts);
+      rel.events.push(...d.events);
+      T.W._qr().edit(card.key, (r) => { r.lookAt = 0; Object.keys(r.days).forEach((k) => { r.days[k].done = false; r.days[k].cur = []; }); });
+      card.tap(); await T.W.cardQrSearch(card, opts);
+      await T.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+      await T.W.cardQrWarm(card.key);
+    };
+    // a quick mint: one tap
+    await searchLook([64, 32]);
+    let bal = card.balance(), sw = swapsOf();
+    card.tap(); card.sent.length = 0;
+    const q1 = await T.W.cardQrAdd(card, Object.assign({ oneTap: true }, opts));
+    ok(q1.claimed && q1.oneTap === 'loaded' && q1.loadedNow && q1.loadedNow.amount === 96 && q1.left === 0 && card.balance() - bal === 96
+      && card.sent.some((a) => a.slice(0, 4) === 'b02b') && card.sent.some((a) => a.slice(0, 4) === 'b030'),
+      'Q1  a quick mint: signed, swapped and loaded in the one tap (96 on), nothing left for "Tap to load"', JSON.stringify({ oneTap: q1.oneTap, now: q1.loadedNow, left: q1.left, added: card.balance() - bal }));
+    await settle(T);
+    ok(swapsOf() - sw === 1 && T.W.cardQrOwed(card.key) === 0 && card.balance() - bal === 96, 'Q2  one swap, nothing owed after, nothing put on twice', JSON.stringify({ swaps: swapsOf() - sw, owed: T.W.cardQrOwed(card.key) }));
+    // a slow mint: past the budget the card is let go; "Tap to load" after, nothing lost
+    T.W._qrOneTapMs = 100;
+    T.hang = () => ({ reach: true, answerAfter: 400 });
+    await searchLook([32, 16]);
+    bal = card.balance(); sw = swapsOf();
+    card.tap();
+    const t0 = Date.now();
+    const q3 = await T.W.cardQrAdd(card, Object.assign({ oneTap: true }, opts));
+    const held3 = Date.now() - t0;
+    ok(q3.claimed && q3.oneTap === 'late' && !q3.loadedNow && card.balance() === bal && held3 < 400, 'Q3  a slow mint: the card let go at the budget, nothing loaded in that tap', JSON.stringify({ oneTap: q3.oneTap, held3 }));
+    await new Promise((go) => setTimeout(go, 500)); await settle(T);
+    T.hang = null;
+    ok(T.W.cardQrOwed(card.key) === 48 && swapsOf() - sw === 1, 'Q4  its swap answered after: 48 kept for "Tap to load", swapped once', String(T.W.cardQrOwed(card.key)));
+    card.tap(); const l4 = await T.W.cardQrLoadFast(card, opts);
+    ok(card.balance() - bal === 48 && l4.left === 0 && T.W.cardQrOwed(card.key) === 0, 'Q5  the two-tap fallback: "Tap to load" puts the 48 on, nothing lost', JSON.stringify({ added: card.balance() - bal, l4 }));
+    // an answer just after the budget: never loaded in the tap that let the card go, and loaded once at "Tap to load"
+    T.hang = () => ({ reach: true, answerAfter: 130 });
+    await searchLook([16, 8]);
+    bal = card.balance();
+    card.tap();
+    const q6 = await T.W.cardQrAdd(card, Object.assign({ oneTap: true }, opts));
+    await new Promise((go) => setTimeout(go, 300)); await settle(T);
+    T.hang = null;
+    ok(q6.oneTap === 'late' && card.balance() === bal && T.W.cardQrOwed(card.key) === 24, 'Q6  an answer just after the budget: nothing loaded once the card was let go, 24 kept', JSON.stringify({ oneTap: q6.oneTap, owed: T.W.cardQrOwed(card.key), added: card.balance() - bal }));
+    card.tap(); await T.W.cardQrLoadFast(card, opts);
+    card.tap(); await T.W.cardQrLoadFast(card, opts);
+    ok(card.balance() - bal === 24 && T.W.cardQrOwed(card.key) === 0, 'Q7  and "Tap to load" twice puts it on once: 24, not 48', String(card.balance() - bal));
+    T.W._qrOneTapMs = 0;
+  }
+
   /* ---- M: leftovers to the mailbox (the keeper, 2026-12-03) ----------------------------------------------------------------------
    * A holder who leaves after "Tap to sign", before "Tap to load": the till's pieces (already the card's) go as they are, sealed in L notes
    * to the card's mailbox; the till lets its copy go only once two relays took each note; a later pickup opens the note under the PIN and

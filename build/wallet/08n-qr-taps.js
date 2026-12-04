@@ -1009,6 +1009,12 @@
       if (opts.add) return null;
       return qrConvertTap(t, card, Math.min(2, Math.floor(ka / 2)), opts, out);
     }).then(function () {
+      // (PICKUP MONEY in one tap, the keeper 2026-12-03: the swap in this hold on the warm circuit, and the load where it answers in time)
+      if (!out.oneTapCid) return null;
+      var cid1 = out.oneTapCid;
+      out.oneTapCid = '';
+      return qrOneTap(t, card, cid1, opts, out);
+    }).then(function () {
       // (notes a till opened in this tap: asked of the mint once the card is let go, so the next tap can claim them)
       if ((out.opened > 0 || out.filed > 0) && !out.filedHere) {
         var k0 = card.key;
@@ -1034,7 +1040,50 @@
         }
       }
       return out;
-    }).then(null, function (e) { if (e && e.qrSearchDone) return out; throw e; });
+    }).then(null, function (e) {
+      // (a claim signed for one tap whose tap ended before its swap went: the swap as ever, once the card is let go)
+      if (out.oneTapCid && card) { qrSwapSoon(card.key, out.oneTapCid); out.oneTapCid = ''; }
+      if (e && e.qrSearchDone) return out;
+      throw e;
+    });
+  }
+
+  /* PICKUP MONEY in one tap (the keeper, 2026-12-03): a claim just signed over the till's outputs is swapped in the same hold, on the circuit
+   * kept warm since the search found money. Where the mint answers within QR_ONE_TAP_MS, the pieces are filed and put on by the fast PIN
+   * load in this same tap, as many loads as fit what is left of the most a card is held (CARD_HOLD_MOST_MS at CARD_FAST_PIECE_MS a piece);
+   * the rest, if any, at "Tap to load". Past the budget the card is let go and nothing more is done in this tap: the swap goes on by itself
+   * and its pieces wait for "Tap to load" (an answer just after the budget is never loaded here, so nothing goes on twice). Sets on `out`:
+   * `oneTap` ('loaded', 'late' or 'full'), `loadedNow` { amount, unit } and `left` (still owed by this till). */
+  var QR_ONE_TAP_MS = 2000;
+  function qrOneTapMs() { return (QR_TESTS && Number(FoxyWallet._qrOneTapMs) > 0) ? Number(FoxyWallet._qrOneTapMs) : QR_ONE_TAP_MS; }
+  function qrOneTap(t, card, cid, opts, out) {
+    var key = card.key;
+    var swap = qrSwap(key, cid).then(null, function () { return qrRestore(key, cid); });
+    qrWork(swap);
+    var late = false, timer = null;
+    var budget = new Promise(function (go) { timer = setTimeout(function () { late = true; go('late'); }, qrOneTapMs()); });
+    var owedNow = function () { return qrTillRows(key).reduce(function (s, r) { return s + cardRowAmt(r); }, 0); };
+    return Promise.race([swap, budget]).then(function (r) {
+      clearTimeout(timer);
+      if (late || r !== 'swapped') { out.oneTap = 'late'; out.left = owedNow(); return null; }
+      var rows = qrTillRows(key).filter(function (x) { return x.qr === cid; });
+      var fit = Math.floor((CARD_HOLD_MOST_MS - (Date.now() - (Number(opts.t0) || Date.now()))) / CARD_FAST_PIECE_MS);
+      var ids = [], n = 0;
+      rows.forEach(function (x, i) {
+        var k = 0;
+        try { k = ((FoxyWallet.tokenInfo(x.token) || {}).proofs || []).length; } catch (e) { k = 1; }
+        if (ids.length === i && n + k <= fit) { ids.push(x.id); n += k; }
+      });
+      if (!ids.length) { out.oneTap = 'full'; out.left = owedNow(); return null; }
+      card.fastPlain = true;
+      return cardWriteOwed(t, card, opts.progress, ids).then(function (w) {
+        var got = [{ unit: w.unit, amount: w.amount }].concat(w.also || []).filter(function (x) { return x && x.amount > 0; });
+        out.loaded += Number(w.written) || 0;
+        out.oneTap = 'loaded';
+        out.loadedNow = got.length ? { amount: got[0].amount, unit: got[0].unit === 'usd' ? 'usd' : 'sat' } : null;
+        out.left = owedNow();
+      });
+    });
   }
 
   // the keyset in the card's table and taught, with the holder's say for a currency the card has never held (KEEPER-DECISIONS 3)
@@ -1131,11 +1180,15 @@
                       outs: outs.map(function (x, i) { return plan.till ? { i: i, amount: x.amount, id: x.id, B_: x.B_, K: x.K, secret: x.secret, r: x.r } : { i: i, amount: x.amount, id: x.id, B_: x.B_, K: x.K }; }),
                       sig: String(sig).toLowerCase(), signWall: signWall, signMono: signMono, boot: QR_BOOT, sender: true, state: 'signed', till: !!opts.till, warm: !!opts.add, at: signWall };
         if (plan.till) { claim.tillOuts = true; claim.tillCap = cardFillTapCap(card); }
+        /* (PICKUP MONEY in one tap, `opts.oneTap`: the pieces filed in loads that fit what is left of this hold after the swap's budget, so
+         * the first of them goes on in this same tap; the rest at "Tap to load", `qrOneTap`) */
+        if (plan.till && opts.oneTap) claim.tillCap = Math.max(1, Math.min(claim.tillCap, Math.floor((CARD_HOLD_MOST_MS - (Date.now() - (Number(opts.t0) || Date.now())) - qrOneTapMs()) / CARD_FAST_PIECE_MS)));
         // (kept before the swap can go: F-M1, F-M2)
         qrEdit(card.key, function (r) { r.claims = r.claims.filter(function (c) { return c.cid !== cid; }).concat([claim]); }, true);
         out.claimed = { amount: outs.reduce(function (s, x) { return s + x.amount; }, 0), unit: plan.unit, cls: plan.cls };
         out.cid = cid;
-        qrSwapSoon(card.key, cid);
+        // (in one tap: the swap goes in this hold, `qrOneTap`, and never twice)
+        if (plan.till && opts.oneTap) out.oneTapCid = cid; else qrSwapSoon(card.key, cid);
         return null;
       });
     });

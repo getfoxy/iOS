@@ -3130,6 +3130,32 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(s31.setUps.length === 1 && s31.setUps[0].how === 'sign' && s31.setUps[0].only === S31KEY && s31.films[0] === true && s31.sendLoads.length === 1
       && s31.sendLoads[0].o && s31.sendLoads[0].o.qr && s31.sendLoads[0].o.qr.amount === 600,
       '31f SEND’s set-up for a holder: signed in the same hold, with the film, its pieces on at FINISH after the send’s own', JSON.stringify({ setUps: s31.setUps, sendLoads: s31.sendLoads }));
+    // PICKUP MONEY in one tap where the mint is quick (the keeper, 2026-12-03): "Tap to add" asks `oneTap`; loaded in it, ON THE CARD at once
+    const adds = [];
+    let addSays = { claimed: { amount: 600, unit: 'sat' }, loadedNow: { amount: 600, unit: 'sat' }, left: 0, oneTap: 'loaded' };
+    const Wq = Object.assign({}, Ws, {
+      cardLastRead: () => ({ key: S31KEY, info: {} }), cardQrHas: () => true,
+      cardQrSearch: () => Promise.resolve({ search: true }),
+      cardQrLook: () => Promise.resolve({ any: true, may: true, notes: 1, verified: { usd: 0, sat: 0 }, pending: { usd: 0, sat: 0 }, late: { usd: 0, sat: 0 }, units: [] }),
+      cardQrWarm: () => Promise.resolve(true),
+      cardQrAdd: (link, o) => { adds.push(o); return Promise.resolve(addSays); },
+    });
+    A.fcW = () => Wq;
+    const pinWas = A.fcAskPin;
+    A.fcAskPin = (o, then) => then('1234');
+    s31.loads.length = 0;
+    A.setState({ screen: 'amount', stack: [], paidSays: '' }); await settle();
+    A.fcTillPickup(S31KEY); await settle(); await settle();
+    s31solid().click(); await settle(); await settle();
+    ok(adds.length === 1 && adds[0].oneTap === true && adds[0].only === S31KEY && s31.loads.length === 0 && A.state.screen === 'paid' && A.state.paidSays === 'ON THE CARD',
+      '31m PICKUP MONEY, a quick mint: "Tap to add" in one tap (`oneTap`), loaded in it, ON THE CARD with no "Tap to load"', JSON.stringify({ adds, loads: s31.loads.length, screen: A.state.screen }));
+    A.paidDismiss(false); await wait(600); await settle();
+    // part loaded in the hold (the rest past it), or a slow mint: FINISH ("Tap to load") for what is left
+    addSays = { claimed: { amount: 600, unit: 'sat' }, loadedNow: { amount: 400, unit: 'sat' }, left: 200, oneTap: 'loaded' };
+    A.fcTillPickup(S31KEY); await settle(); await settle();
+    s31solid().click(); await settle(); await settle();
+    ok(!!s31solid() && /FINISH/.test(s31solid().textContent) && /MONEY FOUND/.test(w.document.body.textContent), '31n part loaded in the hold: FINISH ("Tap to load") for the rest');
+    A.fcAskPin = pinWas;
     A.fcSendLoad = sendWas;
     if (A.hideStage) A.hideStage('cardDrop');
     shutCard();

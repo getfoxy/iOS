@@ -30,8 +30,9 @@
     /* The till's pickup (the keeper, 2026-12-03), after PICKUP MONEY and the PIN, each tap with that PIN on that card:
      *   `cardQrSearch(link, { pin, only })` "Tap to search": the printed code's keys and the pickup's counts, and the card goes; then
      *     `cardQrLook(key, { kind: 'till' })` with no card held, whose `notes` is the count of payments that may wait (no amount);
-     *   `cardQrAdd(link, { pin, only, unitOk })` "Tap to add": the notes opened, checked offline, the claim signed; the card goes, and the
-     *     swap goes on the circuit kept warm (`cardQrWarm`);
+     *   `cardQrAdd(link, { pin, only, unitOk, oneTap })` "Tap to add": the notes opened, checked offline, the claim signed; the card goes, and
+     *     the swap goes on the circuit kept warm (`cardQrWarm`); with `oneTap` the swap goes in the same hold, and where the mint answers within
+     *     2 s the pieces go on in it too (`loadedNow`, `left`; the keeper 2026-12-03);
      *   `cardQrLoadFast(link, { pin, only })` "Tap to load": the pieces put on by the fast load; `added` by unit.
      * Each resolves with `held`, the ms the card was held for. */
     cardQrSearch: function (link, opts) {
@@ -48,7 +49,8 @@
       if (unbound) return Promise.reject(unbound);
       if (!o.pin) return Promise.reject(cardError('pin-needed', 'Card needs PIN entered.'));
       var t0 = Date.now();
-      return qrTap(this, link, Object.assign({}, o, { add: true, till: true })).then(function (r) { r.held = Date.now() - t0; return r; });
+      // (`oneTap`, PICKUP MONEY: the swap in this hold and the load where the mint answers in time, `qrOneTap`)
+      return qrTap(this, link, Object.assign({}, o, { add: true, till: true, oneTap: !!o.oneTap, t0: t0 })).then(function (r) { r.held = Date.now() - t0; return r; });
     },
     cardQrLoadFast: function (link, opts) {
       var o = opts || {};

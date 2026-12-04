@@ -251,7 +251,12 @@
       // "Tap to add": the claim signed in one short tap; FINISH comes once its swap is answered
       const add = (unitOk) => {
         if (!live()) { done(); return null; }
-        return this.fcTap({ flow: 'load', warm: true }, (link) => W.cardQrAdd(link, { pin: flow.pin, only: key, unitOk: !!unitOk })).then((r) => {
+        /* (the keeper, 2026-12-03: one tap where the mint is quick, `oneTap`: signed, swapped on the warm circuit and loaded in the same hold
+         * when the mint answers within 2 s; otherwise the card is let go and "Tap to load" follows, as before) */
+        return this.fcTap({ flow: 'load', warm: true }, (link) => W.cardQrAdd(link, { pin: flow.pin, only: key, unitOk: !!unitOk, oneTap: true })).then((r) => {
+          const now = r && r.loadedNow && r.loadedNow.amount > 0 ? r.loadedNow : null;
+          if (now && r.left > 0) { this.fcQrFinish(key, { amount: r.left, unit: now.unit }, flow); return null; }
+          if (now) { done(); this.fcDpLand(key, r, { amount: now.amount, unit: now.unit }); return null; }
           // (a claim signed, or pieces a till left for the card found in its mailbox: FINISH once they are ready, "Tap to load")
           const got = (r && r.claimed) || (r && r.loadsFound && r.loadsFound.amount > 0 ? r.loadsFound : null);
           if (got) { this.fcQrFinishWhenSwapped(key, got, flow); return null; }
