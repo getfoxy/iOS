@@ -1152,7 +1152,7 @@
         if (!ids.length) return null;
         card.fastPlain = true;
         return cardWriteOwed(t, card, opts.progress, ids).then(function (w) {
-          qrWriteLeft(key, ids, w);
+          qrWriteLeft(card, ids, w);
           [{ unit: w.unit, amount: w.amount }].concat(w.also || []).forEach(function (x) { if (x && x.amount > 0) got[x.unit === 'usd' ? 'usd' : 'sat'] += x.amount; });
           out.loaded += Number(w.written) || 0;
         });
@@ -1613,12 +1613,27 @@
   }
   /* After a write of a card's pickup rows (`ids`) in a tap that ended with the card still held: the rows it left are rows the card would
    * not take (review 2 H1), never asked again (`qrLeftStuck`). A card lifted part way, or a row left only for want of the PIN, keeps them. */
-  // (the reasons a write leaves a row that a later tap may put on: the card lifted, the PIN, the mint not asked lately, the card's keys not said)
-  var QR_WRITE_AGAIN = ['gone', 'pin-needed', 'unchecked', 'keys-unsaid', 'keys-needed', 'no-route', 'keys-changed'];
-  function qrWriteLeft(key, ids, w) {
-    if (!w || !Array.isArray(w.left) || QR_WRITE_AGAIN.indexOf(String(w.why || '')) >= 0) return;
-    console.log('[foxy] card: a pickup row it would not take (' + (w.why || 'refused') + ')');
-    qrLeftStuck(key, w.left.filter(function (id) { return ids.indexOf(id) >= 0; }));
+  /* (the reasons a write leaves a row that a later tap may put on: the card lifted, the PIN, the mint not asked lately, the card's keys not
+   * said; and the card's refusals that pass, review 3 M1: full for now (6A84), its limit or its loads for the day (6A8F), and a row the
+   * write never reached once it had stopped. Each row is decided by what stopped that row itself (`whyOf`), not the write's first `why`.) */
+  var QR_WRITE_AGAIN = ['gone', 'pin-needed', 'unchecked', 'keys-unsaid', 'keys-needed', 'no-route', 'keys-changed',
+                        'full', 'limit', 'loads-today', 'untried'];
+  function qrWriteLeft(card, ids, w) {
+    if (!w || !Array.isArray(w.left)) return;
+    var key = card.key;
+    var whyOf = (w.whyOf && typeof w.whyOf === 'object') ? w.whyOf : {};
+    var stuck = w.left.filter(function (id) {
+      return ids.indexOf(id) >= 0 && QR_WRITE_AGAIN.indexOf(String(whyOf[id] || w.why || '')) < 0;
+    });
+    /* (a row kept that the write began on is in doubt, `cardOwedDoubted`: it goes on at a later tap only once the mint has been asked of it,
+     * so it is asked here once the card is let go, never while it is held; else a till that keeps it would never put it on) */
+    var kept = w.left.filter(function (id) { return ids.indexOf(id) >= 0 && stuck.indexOf(id) < 0; });
+    if (kept.length && cardStore(CARD_OWED).some(function (r) { return r && kept.indexOf(r.id) >= 0 && cardOwedDoubted(r); })) {
+      qrWork(cardWhenFree(function () { return cardOwedPrune(card); }).then(null, function () { return 0; }));
+    }
+    if (!stuck.length) return;
+    console.log('[foxy] card: a pickup row it would not take (' + (whyOf[stuck[0]] || w.why || 'refused') + ')');
+    qrLeftStuck(key, stuck);
   }
   /* Rows of a card's owed pieces that a tap with the card held and its PIN given could not put on (review 2 H1: FINISH never asks for them
    * again). One from the mailbox: let go here, its id kept on the card's row (`mbJunk`, bounded); its note is still in the mailbox for the
@@ -2121,7 +2136,7 @@
       });
       card.fastPlain = true;
       return cardWriteOwed(t, card, opts.progress, ids).then(function (w) {
-        qrWriteLeft(card.key, ids, w);
+        qrWriteLeft(card, ids, w);
         out.loaded += Number(w.written) || 0;
         out.proved = (out.proved || 0) + (Number(w.written) || 0);
         [{ unit: w.unit, amount: w.amount }].concat(w.also || []).forEach(function (x) { if (x && x.amount > 0) out.added[x.unit === 'usd' ? 'usd' : 'sat'] += x.amount; });

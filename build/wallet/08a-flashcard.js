@@ -7743,6 +7743,12 @@
     var heldPlan = card.heldNoTeach ? { held: true, heldAt: Number(card.heldFrom) || Date.now(), holdPieceMs: CARD_HOLD_PIECE_MS } : {};
     tell(Object.assign({ step: 'plan', n: toWrite, teach: teachDue, pieceMs: ownMs }, heldPlan));
     var done = [], left = heldForPin.slice(), sats = 0, back = 0, change = 0, refund = 0, stopped = null, misfit = null, mended = 0, refusedMend = 0;
+    /* (why each row left was left, row by row, `whyOf`: the write's `why` is the first reason any row stopped, and a till decides each
+     * pickup row from what stopped that row itself, 08n-qr-taps.js `qrWriteLeft`, review 3 M1. `untried`: the write had stopped before
+     * this row, so the card said nothing of it.) */
+    var whyOf = /** @type {Object<string, string>} */ ({});
+    heldForPin.forEach(function (id) { whyOf[id] = 'pin-needed'; });
+    var whyCode = function (e) { return String((e && e.card) || 'refused'); };
     // (a card of 1.23 written in both units in one tap: what went on in each, never added across them)
     var byUnit = /** @type {Object<string, number>} */ ({});
     /* For the one line this write leaves in the log (how many pieces went on, how many with the mint's proof, how many of those the card kept,
@@ -7769,9 +7775,10 @@
     walk = walk.then(function () { return cardWriteKeys(t, card, mine); }).then(function (ids) { otherKeys = ids; });
     mine.forEach(function (row) {
       walk = walk.then(function () {
-        if (stopped) { left.push(row.id); return null; }
+        if (stopped) { left.push(row.id); whyOf[row.id] = 'untried'; return null; }
         if (otherKeys[row.id]) {
           left.push(row.id);
+          whyOf[row.id] = otherKeys[row.id] === 'changed' ? 'keys-changed' : otherKeys[row.id] === 'unchecked' ? 'keys-needed' : 'keys-unsaid';
           /* (another phone's drop-off whose date the card under its PIN would give no keys for, or other keys: not offered again in this
            * session, and not counted toward a payment, 08l-dropoff-pickup.js `cdpRefuse`; red team M3) */
           if (otherKeys[row.id] === 'changed' || otherKeys[row.id] === 'unsaid') { try { cdpRefuse(card, row); } catch (eR) {} }
@@ -7789,6 +7796,7 @@
          * they would go on again, spent. Not asked lately (no route, or a write in a tap that did not ask), it waits, owed as it was. */
         if (cardOwedDoubted(row) && !cardDoubtAnswered(row, card)) {
           left.push(row.id);
+          whyOf[row.id] = 'unchecked';
           misfit = misfit || cardError('unchecked', 'The mint has not been asked about that money yet.');
           return null;
         }
@@ -7841,6 +7849,7 @@
         } catch (e) {
           misfit = misfit || e;
           left.push(row.id);
+          whyOf[row.id] = whyCode(e);
           // (another phone's drop-off the card's own keys refuse: its pieces are not offered again in this session, 08j `cdHandOffMisfit`)
           if (e && e.card === 'misfit' && (row.handoff || (row._drop && row._drop.handoff))) { try { cdHandOffMisfit(card, row); } catch (eM) {} }
           return null;
@@ -8041,11 +8050,12 @@
           var each = probe() || next(0);
           return each.then(function () {
             // a piece the card refused as paid before: the row stays owed, and is struck off only on the mint's word that it is spent
-            if (doubted.length) { left.push(row.id); return; }
+            if (doubted.length) { left.push(row.id); whyOf[row.id] = 'doubted'; return; }
             /* (3.0: change the card said it has no opening for, or has already: still owed, as it was, and tried again at its next tap;
              * the card's word ends nothing, `cardKeepsClaims`) */
             if (prep.stuck.some(function (x) { return x.why === 'unlisted'; })) {
               left.push(row.id);
+              whyOf[row.id] = 'unlisted';
               /* (what of it did go on, each piece proved and off the row as it was, is on the card: counted in what this tap wrote, as
                * the rest will be at the tap that puts it on, and on file as it was proved, `landed` above; red team M4) */
               var on = pieces.reduce(function (n, p) { return n + satsOf(p.amount); }, 0);
@@ -8090,8 +8100,8 @@
             if (row.kind === 'change' && row.forHash) { try { amendTx(row.forHash, { changeState: 'given back', changeKept: true }); } catch (x) {} }
             // change this phone fetched for a payment it does not know the entry of (`cardOwnerChange`)
             else if (row.fetched) { try { cardFetchedNote(row); } catch (x2) {} }
-          }, function (e) { stopped = e; left.push(row.id); });
-        }, function (e) { stopped = e; left.push(row.id); });
+          }, function (e) { stopped = e; left.push(row.id); whyOf[row.id] = whyCode(e); });
+        }, function (e) { stopped = e; left.push(row.id); whyOf[row.id] = whyCode(e); });
       });
     });
     /* Then, with the PIN in this tap, the card taught the keys of its mint's keysets it holds untaught, those of the pieces just written
@@ -8178,6 +8188,7 @@
                // (rows held for a tap with the PIN, `heldForPin`, said last: any other reason a row stopped is said first)
                words: why ? String(why.message || '') : (pinWanted && !keysStuck && !keyStuck) ? String(pinWanted.message) : '' });
       if (also) out.also = also;
+      out.whyOf = whyOf;
       out.pieces = newly;
       out.written = written;
       out.wroteAmount = wroteAmount;

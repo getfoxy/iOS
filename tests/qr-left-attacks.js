@@ -137,6 +137,43 @@ const owedRows = (P, key) => JSON.parse(P.storage.getItem('foxy.flashcard.owed')
   card.tap(); const l13 = await T.W.cardQrLoadFast(card, opts);
   ok(l13.left === 0 && T.W.cardQrOwed(card.key) === 0 && owedRows(T, card.key).every((x) => x.id !== 'mbjunk13'),
     'S13 "Tap to load" that cannot put it on lets it go: FINISH does not ask "Tap the card again." for it', JSON.stringify({ l13, owed: T.W.cardQrOwed(card.key) }));
+  /* S14-S17 (review 3 M1): two real leftovers of the card's (locked to its own keys) found at the till; at "Tap to load" the card takes the
+   * first and refuses the second for a reason that passes: full for now (6A84), or its limit / loads for the day (6A8F). The refused one stays
+   * owed at this till, and goes on at a later "Tap to load" once the card has room. */
+  const fullThenRoom = async (tag, sw, D2) => {
+    const gk2 = card.groupKeys(D2);
+    await forgeLocked(16, 1, { lockTo: gk2.P, lockUntil: D2, refundTo: gk2.R });
+    await forgeLocked(32, 1, { lockTo: gk2.P, lockUntil: D2, refundTo: gk2.R });
+    const owed0 = T.W.cardQrOwed(card.key);
+    for (let k = 0; k < 6 && T.W.cardQrOwed(card.key) - owed0 < 48; k++) await pickup();
+    const foundAt = T.W.cardQrOwed(card.key) - owed0;
+    const send0 = card.send.bind(card);
+    let loads = 0;
+    card.send = (a) => {
+      if (String(a).toLowerCase().slice(0, 4) === 'b030') { loads += 1; if (loads > 1) return Promise.resolve(sw); }
+      return send0(a);
+    };
+    const b0 = card.balance();
+    let lf = null, ef = '';
+    card.tap(); try { lf = await T.W.cardQrLoadFast(card, opts); } catch (e) { ef = (e && e.card) || String(e); }
+    card.send = send0;
+    await settle(T);
+    const added0 = card.balance() - b0;
+    const owedMid = T.W.cardQrOwed(card.key);
+    const b1 = card.balance();
+    card.tap(); const l2 = await T.W.cardQrLoadFast(card, opts);
+    await settle(T);
+    return { foundAt, added0, owedMid, l: lf && lf.left, ef, added1: card.balance() - b1, owedEnd: T.W.cardQrOwed(card.key), left2: l2.left };
+  };
+  const D14 = D + 86400;
+  const r14 = await fullThenRoom('full', '6a84', D14);
+  ok(r14.foundAt === 48 && r14.added0 > 0 && r14.added0 < 48 && r14.owedMid === 48 - r14.added0,
+    'S14 the card full for now (6A84) after one of two real leftovers: the other stays owed at this till', JSON.stringify(r14));
+  ok(r14.added1 === 48 - r14.added0 && r14.owedEnd === 0, 'S15 and the same till puts it on at the next "Tap to load", once the card has room', JSON.stringify(r14));
+  const r16 = await fullThenRoom('limit', '6a8f', D14 + 86400);
+  ok(r16.foundAt === 48 && r16.added0 > 0 && r16.added0 < 48 && r16.owedMid === 48 - r16.added0,
+    'S16 the card at its limit or loads for the day (6A8F) after one of two: the other stays owed at this till', JSON.stringify(r16));
+  ok(r16.added1 === 48 - r16.added0 && r16.owedEnd === 0, 'S17 and the same till puts it on at a later "Tap to load"', JSON.stringify(r16));
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });
