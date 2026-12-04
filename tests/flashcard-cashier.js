@@ -47,6 +47,20 @@ const store = (c, k, d) => { try { const v = JSON.parse(c.storage.getItem(k)); r
 const outbox = (c) => store(c, 'foxy.till.outbox', []);
 const lockOf = (pr) => { try { return JSON.parse(pr.secret)[1].data; } catch (e) { return ''; } };
 const deliveriesOf = (passId) => relay.filter((r) => { try { return String(JSON.parse(r.body).id || '').indexOf('till:' + passId + ':') === 0; } catch (e) { return false; } });
+/* Money onto a card as one piece (a made-up drawer, as tests/flashcard-change-tap.js loads it): a payment of 1 from it leaves 1,023 of
+ * change, eight pieces of which the card makes itself and the rest (a tail of 3) the till makes. */
+async function onePiece(ctx, card, sats, pin) {
+  card.tap();
+  const seen = await ctx.W.cardLook(card);
+  const sizes = [];
+  for (let i = 0; i < 46; i++) for (let k = 0; k < 8; k++) sizes.push({ nonce: 'x'.repeat(i + 1) + k, amount: Math.pow(2, i) });
+  const u = seen.record.unit === 'usd' ? 'usd' : 'sat';
+  const units = Object.assign({}, seen.units, { [u]: Object.assign({}, seen.units[u], { pieces: seen.units[u].pieces.concat(sizes) }) });
+  await ctx.W.cardPrepare(Object.assign({}, seen, { pieces: seen.pieces.concat(sizes), units }), sats);
+  card.tap();
+  return ctx.W.cardWrite(card, { pin });
+}
+const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch (e) { return []; } };
 
 (async () => {
   const K = await funded({ words: KEEPER, bridge: tillBridge }, 0);
@@ -250,6 +264,87 @@ const deliveriesOf = (passId) => relay.filter((r) => { try { return String(JSON.
     for (const d of deliveriesOf(pass2.id)) await K2.W._tillArrived(pass2.id, d.body);
     const kRow = store(K2, 'foxy.cashu.log', []).find((e) => e && e.till === true && e.unit === 'usd') || {};
     ok(kRow.dir === 'in' && kRow.amount === 50, 'and the keeper has its cents', JSON.stringify(kRow));
+  }
+
+
+  /* ---- 7: change the till makes, at a cashier's till (the keeper, 2026-12-04: "a cashier till should work like a regular till"): the
+   * card makes eight pieces of its change, and the till the rest in the same swap, locked to the card and owed to it; the price locked
+   * to the keeper; nothing in the cashier's pile, before or after the change goes on. Fails on d19e85a2: the payment was not set out. ---- */
+  {
+    relay = [];
+    const c7 = newCard(H);
+    await H.W.cardSetUp(c7, { pin: '1234' });
+    await onePiece(H, c7, 1024, '1234');
+    ok(c7.balance() === 1024, 'a card of one 1,024 piece', String(c7.balance()));
+    const req = C.W.decodeRequest(C.W.paymentRequest(1, { unit: 'sat', lockPub: pass.lock, purpose: 'till' })) || {};
+    const lock7 = String((store(C, 'foxy.req.open', {})[req.id] || {}).tillLock || '').toLowerCase();
+    const owed0 = C.W.cardOwed().length;
+    c7.tap();
+    const paid = await C.W.cardPay(c7, { sats: 1, pin: '1234', tillReq: req.id }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    ok(paid && !paid.refused && paid.amount === 1 && paid.change && paid.change.sats === 1023,
+      'the card pays 1 at the cashier’s till, and 1,023 of change is the card’s', JSON.stringify(paid));
+    ok((await C.W.balanceSats()) === 0, 'the cashier’s pile stays at 0', String(await C.W.balanceSats()));
+    const row = outbox(C).find((r) => r.hash === (paid && paid.hash)) || {};
+    ok(row.amount === 1 && !row.notSale && (row.proofs || []).every((p) => lockOf(p).toLowerCase() === lock7),
+      'the keeper’s: the price alone, locked to the sale’s key, a sale', JSON.stringify({ a: row.amount, ns: row.notSale }));
+    const owed = C.W.cardOwed().filter((r) => r.card === c7.key);
+    const tb = owed.filter((r) => r.tillBack);
+    ok(owed.length > owed0 && owed.every((r) => r.kind === 'change') && owed.reduce((n, r) => n + r.sats, 0) === 1023,
+      'owed to the card as change, all 1,023 of it', JSON.stringify(owed.map((r) => [r.kind, r.sats, !!r.tillBack])));
+    ok(tb.length === 1 && tb[0].sats === 3 && tb[0].forHash === paid.hash
+       && tokProofs(C.W, tb[0].token).every((p) => lockOf(p).toLowerCase() !== lock7 && lockOf(p).length === 66),
+      'the till’s part (3) made in the same swap, locked to the card, never to the keeper', JSON.stringify(tb.map((r) => [r.sats, r.forHash])));
+    c7.tap();
+    const wrote = await C.W.cardWrite(c7, { pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    ok(c7.balance() === 1023 && C.W.cardOwed().filter((r) => r.card === c7.key).length === 0 && (await C.W.balanceSats()) === 0,
+      'the next tap with the PIN puts all of it on; the cashier’s pile still 0', JSON.stringify({ card: c7.balance(), wrote: wrote && (wrote.sats || wrote.refused) }));
+    ok(await until(() => deliveriesOf(pass.id).length >= 1, 5000), 'the price is sent to the keeper');
+    const k0 = await K.W.balanceSats();
+    for (const d of deliveriesOf(pass.id)) await K.W._tillArrived(pass.id, d.body);
+    ok((await K.W.balanceSats()) === k0 + 1, 'and the keeper has the 1 sat, and nothing of the card’s change', String((await K.W.balanceSats()) - k0));
+  }
+
+  /* ---- 8: the same with the mint's answer lost and Foxy launched again: the recovery files the price for the keeper and the till's
+   * part of the change for the card, once; the cashier's pile 0 throughout ------------------------------------------------------------ */
+  {
+    relay = [];
+    const c8 = newCard(H);
+    await H.W.cardSetUp(c8, { pin: '1234' });
+    await onePiece(H, c8, 512, '1234');
+    const req = C.W.decodeRequest(C.W.paymentRequest(1, { unit: 'sat', lockPub: pass.lock, purpose: 'till' })) || {};
+    const lock8 = String((store(C, 'foxy.req.open', {})[req.id] || {}).tillLock || '').toLowerCase();
+    let reached = 0;
+    C.hang = () => { reached += 1; return { reach: true }; };
+    c8.tap();
+    const first = await Promise.race([C.W.cardPay(c8, { sats: 1, pin: '1234', tillReq: req.id }).then((x) => ({ paid: x.amount }), (e) => ({ refused: e && e.card })),
+      wait(1500).then(() => ({ out: true }))]);
+    ok(first.out && reached >= 1 && c8.balance() < 512, 'the card signed for 1 with 511 of change; the answer is out', JSON.stringify({ first, reached }));
+    const kept = snap(C.storage);
+    const C3 = await funded({ sharedMint: K.mint, phone: C.phone, words: CASHIER, storage: kept, bridge: tillBridge }, 0);
+    noBooks(C3, 'a cashier’s till rows are the keeper’s money (forKeeper)');
+    C3.W._tillRetryMs = 40;
+    C.hang = null;
+    await within(Promise.resolve(C3.W.recoverSwaps()).then(() => null, () => null), 30000);
+    await within(Promise.resolve(C3.W.cardSettle()).then(() => null, () => null), 30000);
+    await settle();
+    const rows = outbox(C3).filter((r) => (r.proofs || []).some((p) => lockOf(p).toLowerCase() === lock8));
+    ok(rows.length === 1 && rows[0].amount === 1 && rows[0].proofs.every((p) => lockOf(p).toLowerCase() === lock8),
+      'the recovery files the price for the keeper, once, and nothing else with it', JSON.stringify(rows.map((r) => r.amount)));
+    const owed = C3.W.cardOwed().filter((r) => r.card === c8.key);
+    ok(owed.filter((r) => r.tillBack).length === 1 && owed.reduce((n, r) => n + (r.sats || 0), 0) === 511,
+      'and the till’s part of the change for the card, the card’s own beside it: 511 owed to it', JSON.stringify(owed.map((r) => [r.kind, r.sats, !!r.tillBack])));
+    ok((await C3.W.balanceSats()) === 0, 'the cashier’s pile stays at 0 after the recovery', String(await C3.W.balanceSats()));
+    await within(Promise.resolve(C3.W.recoverSwaps()).then(() => null, () => null), 30000);
+    await within(Promise.resolve(C3.W.cardSettle()).then(() => null, () => null), 30000);
+    ok(C3.W.cardOwed().filter((r) => r.card === c8.key && r.tillBack).length === 1 && (await C3.W.balanceSats()) === 0, 'asked again, nothing is owed twice');
+    c8.tap();
+    await C3.W.cardWrite(c8, { pin: '1234' }).then(null, () => null);
+    /* (after a relaunch the change is dropped off for the card, as a keeper's till's is, and put on once the mint has said with no card
+     * held that it is unspent: `cardHandOffFresh`, as the app asks it before the sheet) */
+    await within(Promise.resolve(C3.W.cardHandOffFresh(c8.key)).then(() => null, () => null), 20000);
+    if (C3.W.cardOwed().filter((r) => r.card === c8.key).length) { c8.tap(); await C3.W.cardWrite(c8, { pin: '1234' }).then(null, () => null); }
+    ok(c8.balance() === 511 && C3.W.cardOwed().filter((r) => r.card === c8.key).length === 0 && (await C3.W.balanceSats()) === 0,
+      'the next tap puts the 511 on the card; the cashier’s pile still 0', JSON.stringify({ card: c8.balance() }));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');

@@ -2518,7 +2518,9 @@
                                // (the card's change from a payment taken with no route: it may have been picked up at another phone)
                                elsewhere: !!r.elsewhere,
                                // the card's own change (its openings, LOAD_CHANGE), which goes on with no PIN; anything else is a load, which wants it
-                               own: !!r.blind });
+                               own: !!r.blind,
+                               // (change a cashier's till made for the card in the payment's own swap, 08d-till.js `tillCardBackSplit`)
+                               tillBack: !!r.tillBack });
       });
     },
     /* The card's own change that could not be finished and is kept: [{ id, card, sats, forHash, why, blind }], `blind`

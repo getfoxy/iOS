@@ -2711,6 +2711,29 @@
              unit: recordUnit(pick), pass: pass };
   }
 
+  /* Whether a card payment at this cashier's till may be held for the till's own invoice, from the card's mint (`opts`, the wallet's
+   * `cardPay`; 26f-flashcard.js `fcXmBegin`): this phone on a visit to that mint (`cardAway`), which the code lists and which is not
+   * its default; the card the confirmation was for (`only`), the fee it showed (`feeMost`), and never kept by this phone (`holdKeep`)
+   * nor all of a card, a lift, a tap held for a write or a payment kept with no route. */
+  function tillCrossOk(opts) {
+    var o = opts || {};
+    var row = tillCashierNow();
+    if (!row || !row.pass || !cardAway || !o.holdFor || o.holdKeep || o.all || o.lift || o.hold || o.offline || o.trusted || o.swapLater) return false;
+    if (!o.only || o.feeMost === undefined || o.feeMost === null) return false;
+    var at = canonicalMint(String(mintUrl || ''));
+    if (at !== canonicalMint(String(cardAway.mint || '')) || at === canonicalMint(String(row.pass.mint || ''))) return false;
+    return tillHasMint(row.pass, at);
+  }
+
+  /* Whether `bolt11` is an invoice this cashier made for the till by the code it works now: a card's pieces held at another mint are
+   * melted for it alone (16-sending.js `pay`, `held`). */
+  function tillInvoiceOurs(bolt11) {
+    var row = tillCashierNow();
+    var h = invoicePaymentHash(String(bolt11 || ''));
+    if (!row || !row.pass || !h) return false;
+    return load(K.quotes, []).some(function (e) { return e && e.till === true && e.tillPass === row.pass.id && !!e.lockPub && e.payHash === h; });
+  }
+
   /* Pieces locked to a sale key this phone issued (`tillIssuedRows`), as a card's payment here makes them: filed for the keeper,
    * with the sale they pay, as `tillTake` files a token. No question to the mint: the mint has just signed them for this phone,
    * and nobody else holds their secrets. `o.hash`: the payment's name (the card's row, `card-…`), the history row's and the
@@ -2720,6 +2743,8 @@
   function tillKeeperFile(proofs, at, unit, o) {
     var opts = o || {};
     var list = (Array.isArray(proofs) ? proofs : []).filter(function (p) { return p && typeof p.secret === 'string'; });
+    // (the card's change made in the same swap: the card's, owed to it, never the keeper's, `tillCardBackSplit`)
+    list = tillCardBackSplit(list, at, unit);
     if (!list.length) return null;
     var want = String(lockedTo(list[0]) || '').toLowerCase();
     var issued = want ? tillIssuedAny(want) : null;
@@ -2776,6 +2801,59 @@
     return out;
   }
 
+  /* The change a card's payment at this cashier's till made for the card, in the same swap as the keeper's price (08a-flashcard.js
+   * `cardSwapPlan`'s `keeper`, the keeper 2026-12-04: "a cashier till should work like a regular till"): the swap's last `back.n`
+   * outputs, locked to the card. Wherever the swap's outputs come back (its answer, `cardSwapFixedOn`; a lost answer found,
+   * `recoverSwaps`; a restore by blinded message; any write of a pile, `tillDivertLocked`), those are found by their secrets on the
+   * swap's row (`free`) and filed as the card's change, owed to it as a keeper's till files the change it makes (`cardOweBack`: a
+   * CARD_OWED row of kind 'change' for the payment, `forHash`), so its change tap, the next tap or the drop-off puts them on. Never in
+   * the pile and never the keeper's. Filed once: the row's `tillBack` id, and the swap's row marked `backFiled`. Returns the list
+   * without them; throws where the row cannot be written (`mustSave`), and the caller then keeps what it has (its swap's record). */
+  function tillSecretHex(s) {
+    var b = [];
+    var t = String(s || '');
+    for (var i = 0; i < t.length; i++) { var c = t.charCodeAt(i); if (c > 127) return ''; b.push(c); }
+    return hexOf(b);
+  }
+  function tillBackSecrets(r) {
+    var n = (r && r.keeper && r.keeper.back) ? Math.round(Number(r.keeper.back.n) || 0) : 0;
+    if (!(n > 0) || !Array.isArray(r.free) || r.free.length < n) return [];
+    return r.free.slice(r.free.length - n).map(function (x) { return String((x && x.secret) || '').toLowerCase(); }).filter(Boolean);
+  }
+  function tillCardBackSplit(list, at, unit, spec) {
+    if (!Array.isArray(list) || !list.length) return list;
+    var rows = spec ? [spec] : cardStore(CARD_SWAPS).filter(function (r) { return r && r.keeper && r.keeper.back; });
+    var by = /** @type {Object<string, any>} */ ({});
+    rows.forEach(function (r) { tillBackSecrets(r).forEach(function (h) { by[h] = r; }); });
+    if (!Object.keys(by).length) return list;
+    var out = [], groups = /** @type {Object<string, any[]>} */ ({}), rowOf = /** @type {Object<string, any>} */ ({});
+    list.forEach(function (p) {
+      var r = (p && typeof p.secret === 'string') ? by[tillSecretHex(p.secret)] : null;
+      if (!r) { out.push(p); return; }
+      (groups[r.id] = groups[r.id] || []).push(p);
+      rowOf[r.id] = r;
+    });
+    Object.keys(groups).forEach(function (id) { tillCardBackFile(rowOf[id], groups[id], at, unit); });
+    return out;
+  }
+  function tillCardBackFile(r, proofs, at, unit) {
+    var back = r.keeper.back;
+    var id = 'tb-' + String(r.id);
+    var now = cardSwapRow(String(r.id));
+    if ((now && now.keeper && now.keeper.backFiled) || r.keeper.backFiled || cardStore(CARD_OWED).some(function (x) { return x && x.id === id; })) return;
+    var u = unitOf(unit) || 'sat';
+    var sum = Math.max(0, Math.round(sumProofs(proofs)));
+    var row = Object.assign({ id: id, card: String(back.card || ''), token: encodeToken(canonicalMint(at || mintUrl || ''), proofs, u), kind: 'change',
+                              forHash: 'card-' + String(r.id), at: Date.now(), tillBack: true }, cardFig(u, sum));
+    mustSave(CARD_OWED, cardStore(CARD_OWED).concat([row]));
+    try {
+      mustSave(CARD_SWAPS, cardStore(CARD_SWAPS).map(function (x) {
+        return (x && x.id === r.id && x.keeper) ? Object.assign({}, x, { keeper: Object.assign({}, x.keeper, { backFiled: true }) }) : x;
+      }));
+    } catch (e) { console.warn('[foxy] till: a card’s change was filed, and its swap’s row could not say so:', (e && e.message) || e); }
+    console.log('[foxy] till: ' + formatAmount(sum, u) + ' of change made in a card payment’s swap at a cashier’s till, owed to the card');
+  }
+
   /* Every write of a pile asks this first (01-storage-and-piles.js `setProofs`): pieces locked to a sale key this phone issued
    * as a cashier never go into it. They are a card payment's outputs, brought back by some road that files into the pile (a
    * lost answer found, `recoverSwaps`; a restore by blinded message, `restoreRanges`), and are filed for the keeper instead
@@ -2783,6 +2861,8 @@
    * written: the record that brought them stays for the next try. */
   function tillDivertLocked(list, url, unit) {
     if (!Array.isArray(list) || !list.length) return list;
+    // (and the change a card payment's swap at this till made for the card: owed to it, `tillCardBackSplit`)
+    if (list.some(function (p) { return p && typeof p.secret === 'string' && p.secret.replace(/^\s+/, '').charAt(0) === '['; })) list = tillCardBackSplit(list, url, unit);
     var keys = null;
     var out = [], groups = /** @type {Object<string, any[]>} */ ({});
     list.forEach(function (p) {
