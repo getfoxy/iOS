@@ -1,0 +1,142 @@
+'use strict';
+/* L notes from a stranger (review 2 of qr/phone, H1): anyone holding the printed code's W and V can post an L note to the card's mailbox.
+ *   S0-S7 (the reviewer's): pieces of the stranger's own, plain, each with a valid DLEQ: never MONEY FOUND, never owed, never posted again.
+ *   S9-S12: pieces in the card's exact locked form: locked to another key, or to the card's key with another refund key: dropped; locked to
+ *   the card's own keys for a date (real money for the card): counted once however many notes carry it, and it goes on.
+ */
+const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS } = require('./flashcard-kit');
+const { qrPhone, relays, kit } = require('./qr-kit');
+
+let failed = 0, passed = 0;
+const ok = (good, name, detail) => {
+  if (good) { passed += 1; console.log('ok    ' + name); } else { failed += 1; console.log('FAIL  ' + name + (detail !== undefined ? '  (' + detail + ')' : '')); }
+};
+async function phoneWithCard(o) {
+  const opts = o || {};
+  const rel = opts.relays || relays(2);
+  const H = await funded({ feePpk: 0, phone: qrPhone(opts.words, rel), words: opts.words, spare: !!opts.spare }, 20000);
+  H.mintUrl = MINT;
+  H.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(Math.floor(Date.now() / 1000) - 600, CHEAP), at: Date.now(), height: 800000 }));
+  H.W._cardProofMs = 0; H.W._qrNoGaps = true;
+  H.told = [];
+  H.W._onCardQrWaiting = (v) => H.told.push(v);
+  return H;
+}
+async function setUpCard(H) {
+  const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' });
+  await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+  card.tap();
+  await H.W.cardLook(card, { mine: true });
+  return card;
+}
+const settle = (H) => H.W._qr().settle();
+const owedRows = (P, key) => JSON.parse(P.storage.getItem('foxy.flashcard.owed') || '[]').filter((x) => x && x.card === key);
+
+(async () => {
+  const rel = relays(4);
+  const H = await phoneWithCard({ relays: rel });
+  const card = await setUpCard(H);
+  const T = await phoneWithCard({ relays: rel, words: OTHER_WORDS, spare: true });
+  // the stranger: a third phone with money of its own, which knows only the printed code (W, V, the mint)
+  const S = await phoneWithCard({ relays: rel, words: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong' });
+  const keys = card.qrKeys();
+  const forge = async (amount, n) => {
+    const made = await S.W.sendToken(amount, { unit: 'sat' });
+    const token = typeof made === 'string' ? made : (made.token || made.text || made.encoded);
+    const info = S.W.tokenInfo(token);
+    const hasR = (info.proofs || []).every((p) => p.dleq && p.dleq.r);
+    S.W._qr().edit(card.key, (r) => { r.V = keys.V; r.W = keys.W; r.mint = MINT; });
+    const rows = [];
+    for (let i = 0; i < (n || 1); i++) rows.push({ id: 'fake' + Date.now() + '-' + i, card: card.key, token, kind: 'load', qr: 'fake' + i, at: 0, unit: 'sat', sats: amount, amount });
+    S.storage.setItem('foxy.flashcard.owed', JSON.stringify(JSON.parse(S.storage.getItem('foxy.flashcard.owed') || '[]').concat(rows)));
+    await S.W.cardQrLeftovers(card.key, [], { now: true });
+    return { token, hasR, left: owedRows(S, card.key).length };
+  };
+  const f = await forge(64, 1);
+  ok(f.hasR && f.left === 0, 'S0  the stranger posted an L note of its own plain pieces (64), with DLEQ r, to the card’s mailbox', JSON.stringify(f));
+
+  const opts = { pin: '1234', only: card.key };
+  const pickup = async () => {
+    T.W._qr().edit(card.key, (r) => { r.lookAt = 0; Object.keys(r.days).forEach((k) => { r.days[k].done = false; r.days[k].cur = []; }); });
+    card.tap(); await T.W.cardQrSearch(card, opts);
+    const w = await T.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+    card.tap(); const r = await T.W.cardQrAdd(card, Object.assign({ oneTap: true }, opts));
+    await settle(T);
+    return { w, r };
+  };
+  const p1 = await pickup();
+  const found = p1.r && p1.r.loadsFound;
+  ok(!(found && found.amount > 0), 'S1  the till does not offer the stranger’s 64 as money found for the card', JSON.stringify({ found, notes: p1.w && p1.w.notes }));
+  const owed1 = T.W.cardQrOwed(card.key);
+  ok(owed1 === 0, 'S2  nothing the card cannot take is owed to it on the till', String(owed1));
+  const bal = card.balance();
+  let l = null, err = '';
+  card.tap(); try { l = await T.W.cardQrLoadFast(card, opts); } catch (e) { err = (e && e.card) || String(e); }
+  ok(!(l && l.left > 0), 'S3  "Tap to load" does not leave the stranger’s pieces owed (FINISH would ask "Tap the card again." for ever)', JSON.stringify({ l, err, added: card.balance() - bal, owed: T.W.cardQrOwed(card.key) }));
+  card.tap(); try { l = await T.W.cardQrLoadFast(card, opts); } catch (e) { err = (e && e.card) || String(e); }
+  ok(!(l && l.left > 0), 'S4  a second "Tap to load": still owed?', JSON.stringify({ l, err, owed: T.W.cardQrOwed(card.key), rows: owedRows(T, card.key).map((x) => ({ id: x.id, qr: x.qr, stuck: !!x.stuck })) }));
+  // S5: a real deposit after the junk: does it still go on?
+  const K = kit(H.window);
+  const dep = await K.deposit(H, card.qrKeys(), [32, 16]);
+  rel.events.push(...dep.events);
+  const p5 = await pickup();
+  const bal5 = card.balance();
+  card.tap(); const l5 = await T.W.cardQrLoadFast(card, opts);
+  card.tap(); const l5b = await T.W.cardQrLoadFast(card, opts);
+  ok(card.balance() - bal5 + (p5.r && p5.r.loadedNow ? p5.r.loadedNow.amount : 0) === 48, 'S5  a real deposit of 48 after the junk still goes on', JSON.stringify({ claimed: p5.r && p5.r.claimed, now: p5.r && p5.r.loadedNow, l5, l5b, added: card.balance() - bal5, owed: T.W.cardQrOwed(card.key) }));
+  // S6: the same 64-sat piece in 20 more notes: what MONEY FOUND says
+  await forge(64, 20);
+  const p6 = await pickup();
+  ok(!(p6.r && p6.r.loadsFound && p6.r.loadsFound.amount > 64), 'S6  the same piece in 20 notes is not shown as 20 times the money', JSON.stringify({ found: p6.r && p6.r.loadsFound, owed: T.W.cardQrOwed(card.key), rows: owedRows(T, card.key).length }));
+  // S7: ADD LATER: the till posts the stranger's junk again, as the card's own leftovers
+  const posts0 = (T.phone.qrPosts || []).length;
+  await T.W.cardQrLeftovers(card.key, [], { now: true });
+  const reposted = (T.phone.qrPosts || []).length - posts0;
+  ok(reposted === 0, 'S7  ADD LATER does not post the stranger’s pieces to the card’s mailbox again as this till’s leftovers', JSON.stringify({ reposted, owedRowsAfter: owedRows(T, card.key).length }));
+  // S9-S12: the card's locked form. Its keys for a date (the stand-in's own), and another key
+  const D = Math.floor(Date.now() / 1000) + 40 * 86400;
+  const gk = card.groupKeys(D);
+  // (another key: the curve's generator, a valid point that is not the card's)
+  const otherKey = require('./qr-kit').G;
+  const forgeLocked = async (amount, n, lock) => {
+    const made = await S.W.sendToken(amount, Object.assign({ unit: 'sat', sigAll: true }, lock));
+    const token = typeof made === 'string' ? made : (made.token || made.text || made.encoded);
+    const rows = [];
+    for (let i = 0; i < n; i++) rows.push({ id: 'lock' + Date.now() + '-' + i, card: card.key, token, kind: 'load', qr: 'lock' + i, at: 0, unit: 'sat', sats: amount, amount });
+    S.storage.setItem('foxy.flashcard.owed', JSON.stringify(JSON.parse(S.storage.getItem('foxy.flashcard.owed') || '[]').concat(rows)));
+    await S.W.cardQrLeftovers(card.key, [], { now: true });
+    return token;
+  };
+  const owedBefore = T.W.cardQrOwed(card.key);
+  await forgeLocked(32, 2, { lockTo: otherKey, lockUntil: D, refundTo: gk.R });
+  await forgeLocked(16, 2, { lockTo: gk.P, lockUntil: D, refundTo: otherKey });
+  const p9 = await pickup();
+  ok(!(p9.r && p9.r.loadsFound && p9.r.loadsFound.amount > 0) && T.W.cardQrOwed(card.key) === owedBefore,
+    'S9  pieces in the card’s form locked to another key, or to its key with another refund key: not found, not owed', JSON.stringify({ found: p9.r && p9.r.loadsFound, owed: T.W.cardQrOwed(card.key) }));
+  await forgeLocked(64, 12, { lockTo: gk.P, lockUntil: D, refundTo: gk.R });
+  // (a till opens at most 8 notes a tap: the stranger's junk ahead of them in the queue takes some pickups)
+  let found10 = 0;
+  const seen10 = [];
+  for (let k = 0; k < 8 && T.W.cardQrOwed(card.key) === owedBefore; k++) {
+    const p10 = await pickup();
+    const f = p10.r && p10.r.loadsFound ? p10.r.loadsFound.amount : 0;
+    found10 += f; seen10.push(f);
+  }
+  for (let k = 0; k < 3; k++) { const p = await pickup(); const f = p.r && p.r.loadsFound ? p.r.loadsFound.amount : 0; found10 += f; seen10.push(f); }
+  ok(found10 === 64, 'S10 the card’s own locked 64 in 12 notes: found once, 64', JSON.stringify(seen10));
+  ok(T.W.cardQrOwed(card.key) - owedBefore === 64, 'S11 owed once: 64', String(T.W.cardQrOwed(card.key) - owedBefore));
+  const bal12 = card.balance();
+  card.tap(); const l12 = await T.W.cardQrLoadFast(card, opts);
+  ok(card.balance() - bal12 === 64 && T.W.cardQrOwed(card.key) === 0, 'S12 and "Tap to load" puts the 64 on, once', JSON.stringify({ l12, added: card.balance() - bal12 }));
+  // S13: a row the card will not take (a stranger's plain pieces filed by an earlier build): "Tap to load" once, then never asked again
+  const junkMade = await S.W.sendToken(8, { unit: 'sat' });
+  const junkTok = typeof junkMade === 'string' ? junkMade : (junkMade.token || junkMade.text || junkMade.encoded);
+  T.storage.setItem('foxy.flashcard.owed', JSON.stringify(JSON.parse(T.storage.getItem('foxy.flashcard.owed') || '[]').concat([
+    { id: 'mbjunk13', card: card.key, token: junkTok, kind: 'load', forHash: 'mb:junk13', qr: 'mb:junk13', at: Date.now(), fromMailbox: true, unit: 'sat', sats: 8, amount: 8 }])));
+  ok(T.W.cardQrOwed(card.key) === 8, 'S13a an old row of 8 the card cannot take, owed on the till', String(T.W.cardQrOwed(card.key)));
+  card.tap(); const l13 = await T.W.cardQrLoadFast(card, opts);
+  ok(l13.left === 0 && T.W.cardQrOwed(card.key) === 0 && owedRows(T, card.key).every((x) => x.id !== 'mbjunk13'),
+    'S13 "Tap to load" that cannot put it on lets it go: FINISH does not ask "Tap the card again." for it', JSON.stringify({ l13, owed: T.W.cardQrOwed(card.key) }));
+  console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

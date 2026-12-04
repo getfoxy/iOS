@@ -1,0 +1,104 @@
+'use strict';
+/* L notes flood the card's own phone (review 2 of qr/phone, H2): a stranger who holds the printed code's W and V posts many L notes.
+ *   S8 (the reviewer's): the same 12 plain pieces in 40 notes: no owed row, the store unchanged.
+ *   S14-S16: the same piece in the card's own locked form in 30 notes: one row; 14 notes of distinct pieces in that form: the rows of
+ *   notes kept within the card's bound by count and bytes, the rest waiting; the work stamp asked on this phone's path too.
+ */
+const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS } = require('./flashcard-kit');
+const { qrPhone, relays, kit } = require('./qr-kit');
+
+let failed = 0, passed = 0;
+const ok = (good, name, detail) => {
+  if (good) { passed += 1; console.log('ok    ' + name); } else { failed += 1; console.log('FAIL  ' + name + (detail !== undefined ? '  (' + detail + ')' : '')); }
+};
+async function phoneWithCard(o) {
+  const opts = o || {};
+  const rel = opts.relays || relays(2);
+  const H = await funded({ feePpk: 0, phone: qrPhone(opts.words, rel), words: opts.words, spare: !!opts.spare }, 20000);
+  H.mintUrl = MINT;
+  H.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(Math.floor(Date.now() / 1000) - 600, CHEAP), at: Date.now(), height: 800000 }));
+  H.W._cardProofMs = 0; H.W._qrNoGaps = true;
+  H.told = [];
+  H.W._onCardQrWaiting = (v) => H.told.push(v);
+  return H;
+}
+async function setUpCard(H) {
+  const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' });
+  await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+  card.tap();
+  await H.W.cardLook(card, { mine: true });
+  return card;
+}
+const settle = (H) => H.W._qr().settle();
+const owedRows = (P, key) => JSON.parse(P.storage.getItem('foxy.flashcard.owed') || '[]').filter((x) => x && x.card === key);
+
+(async () => {
+  // S8: the owner's phone (v): a stranger's L notes of 12 real 1-sat pieces each, the same 12 in every note, 40 notes
+  const rel = relays(2);
+  const H = await phoneWithCard({ relays: rel });
+  const card = await setUpCard(H);
+  card.tap(); await H.W.cardQrTap(card, { pin: '1234', only: card.key });
+  const S = await phoneWithCard({ relays: rel, words: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong' });
+  const keys = card.qrKeys();
+  const made = await S.W.sendToken(12, { unit: 'sat', denominations: new Array(12).fill(1) });
+  const token = typeof made === 'string' ? made : (made.token || made.text || made.encoded);
+  S.W._qr().edit(card.key, (r) => { r.V = keys.V; r.W = keys.W; r.mint = MINT; });
+  const rows = [];
+  for (let i = 0; i < 40; i++) rows.push({ id: 'fake-' + i, card: card.key, token, kind: 'load', qr: 'fake' + i, at: 0, unit: 'sat', sats: 12, amount: 12 });
+  S.storage.setItem('foxy.flashcard.owed', JSON.stringify(rows));
+  await S.W.cardQrLeftovers(card.key, [], { now: true });
+  const size = () => { let n = 0; for (let i = 0; i < H.storage.length; i++) { const k = H.storage.key(i); n += (H.storage.getItem(k) || '').length; } return n; };
+  const owedLen = () => (H.storage.getItem('foxy.flashcard.owed') || '').length;
+  const s0 = size(), o0 = owedLen();
+  const looks = [];
+  for (let k = 0; k < 3; k++) {
+    H.W._qr().edit(card.key, (r) => { r.lookAt = 0; r.seen = []; Object.keys(r.days).forEach((d) => { r.days[d].done = false; r.days[d].cur = []; }); });
+    const t0 = Date.now();
+    const w = await H.W.cardQrLook(card.key, { mint: MINT });
+    await settle(H);
+    looks.push({ ms: Date.now() - t0, store: size() - s0, owed: owedLen() - o0, loads: Object.keys(H.W._qr().row(card.key).loads).length, rows: owedRows(H, card.key).length });
+  }
+  ok(looks[looks.length - 1].rows <= 1, 'S8  the owner phone does not file 40 copies of a stranger’s 12 sat as owed rows', JSON.stringify(looks));
+  // S14: one piece in the card's own locked form (real money for the card), in 30 notes: one row of 16
+  const D = Math.floor(Date.now() / 1000) + 40 * 86400;
+  const gk = card.groupKeys(D);
+  const lockedRows = async (amount, n, distinct) => {
+    const rows2 = [];
+    let tok = null;
+    for (let i = 0; i < n; i++) {
+      if (!tok || distinct) {
+        const m = await S.W.sendToken(amount, { unit: 'sat', sigAll: true, lockTo: gk.P, lockUntil: D, refundTo: gk.R });
+        tok = typeof m === 'string' ? m : (m.token || m.text || m.encoded);
+      }
+      rows2.push({ id: 'lk-' + Date.now() + '-' + i, card: card.key, token: tok, kind: 'load', qr: 'lk' + i, at: 0, unit: 'sat', sats: amount, amount });
+    }
+    S.storage.setItem('foxy.flashcard.owed', JSON.stringify(rows2));
+    await S.W.cardQrLeftovers(card.key, [], { now: true });
+  };
+  const look = async () => {
+    H.W._qr().edit(card.key, (r) => { r.lookAt = 0; Object.keys(r.days).forEach((d) => { r.days[d].done = false; r.days[d].cur = []; }); });
+    await H.W.cardQrLook(card.key, { mint: MINT });
+    await settle(H);
+  };
+  const mbRows = () => owedRows(H, card.key).filter((x) => x.fromMailbox);
+  await lockedRows(16, 30, false);
+  await look();
+  const w14 = H.W.cardQrWaiting(card.key);
+  const amt = (x) => Number(x.amount || x.sats || 0);
+  ok(mbRows().length === 1 && amt(mbRows()[0]) === 16, 'S14 the card’s own 16 in 30 notes: one row of 16 on its phone', JSON.stringify({ rows: mbRows().map(amt), w: w14.verified }));
+  // S15: 14 notes, each a piece of its own in that form: at most 8 rows of notes kept, within 48 KB, the rest waiting in their entries
+  await lockedRows(2, 14, true);
+  for (let k = 0; k < 3; k++) await look();
+  const bytes = mbRows().reduce((n, x) => n + String(x.token || '').length, 0);
+  const loads = Object.keys(H.W._qr().row(card.key).loads).length;
+  ok(mbRows().length <= 8 && bytes <= 48 * 1024 && loads <= 32, 'S15 14 notes of distinct pieces: at most 8 rows of notes, 48 KB, 32 entries', JSON.stringify({ rows: mbRows().length, bytes, loads }));
+  // S16: an L note with no work stamp is never opened on the card's own phone either
+  const opens0 = H.W._qrOpens || 0;
+  const wrapped = require('./qr-kit').kit(H.window);
+  rel.events.push(wrapped.junk(card.qrKeys().V, Math.floor(Date.now() / 1000 / 86400), { bits: 0 }));
+  rel.events.push(wrapped.junk(card.qrKeys().V, Math.floor(Date.now() / 1000 / 86400), { bits: 20 }));
+  await look();
+  ok((H.W._qrOpens || 0) === opens0 + 1, 'S16 a note with no work stamp is not opened on the card’s own phone (one with 20 bits is)', String((H.W._qrOpens || 0) - opens0));
+  console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

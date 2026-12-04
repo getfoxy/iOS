@@ -487,6 +487,8 @@ check "card 3.3 change under the PIN: PICKUP MONEY, the fast load's tag, BEGIN's
 check "card 3.3 paid by its price: the card picks, no balance or piece read, the PIN to pay alone" 1 env FOXY_CARD_VERSION=3.2 node tests/card-pay-price-33.js
 # the printed-QR claim's red team, the till's outputs under the PIN to read (D267), and their limits (the keeper, 2026-12-03)
 check "printed-QR claim attacks: race, hide, store, quotes, cpu, queue, drops, fee, till outputs, limits" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-claim-attacks.js
+check "printed-QR claim: a stranger's L notes never shown, owed or posted again; only the card's own locked pieces count, once" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-left-attacks.js
+check "printed-QR claim: L notes on the card's own phone, bounded by count and bytes, with the work stamp" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-left-flood.js
 check "printed-QR pay from the phone: vectors, scan, deposit claimed by the card, refund, cross-mint, kills" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-pay.js
 check "printed-QR pay from the phone: the screens" 1 node tests/qr-pay-ui.js
 check "flashcard wrong-unit words" 1 node tests/flashcard-wrong-unit-words.js
