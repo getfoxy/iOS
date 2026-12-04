@@ -497,7 +497,8 @@
         }) : fc;
         this.setState(Object.assign({ screen: toCard ? 'flashcard' : 'home', fc: fcNext, stack: [], amount: '', asset: '', network: '', unit: 'USD', payOut: false, paidSays: '', paidPlace: null, paidUnit: '', paidAmount: null, paidAsked: 0, paidAskedSats: 0, paidAskOwn: false, paidAskAgeMs: 0, paidConvert: false, paidRow: null, paidBulk: null, recv: Object.assign({}, this.state.recv, { live: 'gone' }) },
           // in the till, its SET AMOUNT for the next customer (26m-till.js, `homeState`)
-          toCard || !this.state.till ? {} : this.homeState()));
+          // (a card set up from a request of the till's, the keeper 2026-12-03: that request again, where it is still to be paid, `fcTillReqBack`)
+          toCard || !this.state.till ? {} : ((this.fcTillReqBack && this.fcTillReqBack()) || this.homeState())));
         // (after the screen it interrupted is put back, above)
         if (history) setTimeout(() => this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histCid: null })), 0);
       } finally {

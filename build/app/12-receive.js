@@ -1494,6 +1494,8 @@
   announcePayment(ev) {
     const W = window.FoxyWallet;
     this.refreshBalance();
+    // (the request a till's card set-up began at, paid: DISMISS after the set-up goes to SET AMOUNT, 26zz-till-card.js `fcTillReqSeen`)
+    if (this.fcTillReqSeen) this.fcTillReqSeen(ev);
 
     /* A cashier's till says PAID for the till's money alone: this phone's own, arriving in the shift, waits for the end
      * of it (26m-till.js `tillHoldsPaid`, red team 2026-11-22, POS-C4). */

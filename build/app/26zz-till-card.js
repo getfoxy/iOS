@@ -160,6 +160,7 @@
     const W = this.fcW ? this.fcW() : null;
     if (!W || !W.cardSetUpFor) return false;
     console.log('[foxy] card: a new card at the till; its holder sets it up here');
+    this.fcTillReqKeep(String(e.key));
     this.fcTillSetUpPin(String(e.key), '');
     return true;
   }
@@ -197,7 +198,41 @@
     const got = s && s.signed ? (s.claimed || s.loadsFound) : null;
     if (got) { this.fcQrFinishWhenSwapped(key, got, this.fcFlowStart(pin, key)); return; }
     const w = W.cardQrWaiting ? W.cardQrWaiting(key) : null;
-    if ((s && s.needSign) || (w && w.any)) this.fcTillPickup(key);
+    if ((s && s.needSign) || (w && w.any)) { this.fcTillPickup(key); return; }
+    // (nothing found: the screen never left the request, which is the till's to go on with)
+    this._fcTillReq = null;
+  }
+
+  /* The request a till's set-up began at (the keeper, 2026-12-03): DISMISS on the screen that ends that set-up (ON THE CARD, with or without
+   * money found and loaded) comes back to the same request, the same amount and code, ready for the card to pay it. Where the request was
+   * paid meanwhile, or has run out, or the set-up is long gone (FC_TILL_REQ_MS), the till's SET AMOUNT as ever. Kept in memory only. */
+  FC_TILL_REQ_MS = 15 * 60000;
+  FC_TILL_REQ_KEYS = ['screen', 'stack', 'flow', 'amount', 'unit', 'invoice', 'invoiceHash', 'invoiceIsAddress', 'invoiceErr', 'recvRail', 'recvUnit',
+    'recvAmount', 'recvExpiresAt', 'recvResolved', 'recv', 'note'];
+  fcTillReqKeep(key) {
+    const s = this.state || {};
+    if (!s.till || (s.screen !== 'confirm' && s.screen !== 'fcXmConfirm')) { this._fcTillReq = null; return; }
+    const kept = {};
+    this.FC_TILL_REQ_KEYS.forEach((k) => { if (k in s) kept[k] = s[k]; });
+    kept.stack = (s.stack || []).slice();
+    this._fcTillReq = { key: String(key || ''), at: Date.now(), paid: false, state: kept };
+  }
+  // a payment that came in for the kept request: it is paid, and DISMISS goes to SET AMOUNT (12-receive.js `announcePayment`)
+  fcTillReqSeen(ev) {
+    const r = this._fcTillReq;
+    if (r && ev && ev.hash && r.state.invoiceHash && String(ev.hash) === String(r.state.invoiceHash)) r.paid = true;
+  }
+  // what DISMISS puts back (`paidDismiss`, in the till): the kept request where it is still to be paid, or null; taken once
+  fcTillReqBack() {
+    const r = this._fcTillReq;
+    const s = this.state || {};
+    this._fcTillReq = null;
+    if (!r || !s.till || s.paidSays !== 'ON THE CARD' || r.paid || Date.now() - r.at > this.FC_TILL_REQ_MS) return null;
+    const ends = Number(r.state.recvExpiresAt) || 0;
+    if (ends > 0 && Date.now() >= ends) return null;
+    if (!r.state.invoice) return null;
+    console.log('[foxy] card: set up at the till; back to the request it began at');
+    return Object.assign({}, r.state, { recvResolved: false });
   }
 
   fcTillPickup(key) {

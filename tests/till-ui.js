@@ -3100,6 +3100,28 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     s31solid().click(); await settle(); await settle();
     ok(s31.loads.length === 1 && s31.loads[0].pin === '1234' && s31.loads[0].only === S31KEY && s31.taps === 3,
       '31e FINISH: "Tap to load" with the PIN just given, bound to that card: three taps in all', JSON.stringify({ loads: s31.loads, taps: s31.taps }));
+    // (the keeper, 2026-12-03) DISMISS on ON THE CARD: back on the same $5 request, the same code, ready for the card to pay it
+    ok(A.state.screen === 'paid' && A.state.paidSays === 'ON THE CARD', '31g the load ends on ON THE CARD', A.state.screen + ' ' + A.state.paidSays);
+    A.paidDismiss(false); await wait(600); await settle();
+    ok(A.state.screen === 'confirm' && A.state.invoice === 'lnbcsat-x' && A.state.invoiceHash === 'h-req-5' && A.state.till && (A.state.stack || []).join() === 'amount',
+      '31h DISMISS: back on the same request (the same amount and code), not SET AMOUNT', JSON.stringify({ screen: A.state.screen, invoice: A.state.invoice, stack: A.state.stack }));
+    s31payOk = true;
+    const paysAt = s31.pays;
+    A.fcPayRun(500, '', false, false, null, null, undefined, undefined); await settle(); await settle();
+    ok(s31.pays === paysAt + 1 && !card() && !pinUp() && A.state.paidSays !== 'ON THE CARD', '31i and the card pays it: taken, nothing refused, no set-up asked again', JSON.stringify({ pays: s31.pays - paysAt, card: card().slice(0, 60) }));
+    ok(tillAmount() && !A._fcTillReq, '31j the request paid, the till goes on to its SET AMOUNT as ever, nothing kept', A.state.screen + ' ' + A.state.flow);
+    // a request paid meanwhile, or run out: DISMISS after the set-up goes to SET AMOUNT
+    const onCard = async (patch, then) => {
+      A.setState(Object.assign({ screen: 'confirm', stack: ['amount'], invoice: 'lnbcsat-y', invoiceHash: 'h-req-6', recvRail: 'LIGHTNING', recvExpiresAt: null }, patch)); await settle();
+      A.fcTillReqKeep(S31KEY);
+      if (then) then();
+      A.setState({ screen: 'paid', stack: ['home'], payOut: true, paidSays: 'ON THE CARD', paidTo: 'FOXY CARD', paidUnit: 'sat', paidAmount: 600 }); await settle();
+      A.paidDismiss(false); await wait(600); await settle();
+    };
+    await onCard({}, () => A.fcTillReqSeen({ hash: 'h-req-6' }));
+    ok(tillAmount(), '31k the request paid while the card was set up: DISMISS goes to SET AMOUNT', A.state.screen);
+    await onCard({ recvExpiresAt: Date.now() - 1000 });
+    ok(tillAmount(), '31l the request run out: DISMISS goes to SET AMOUNT', A.state.screen);
     // SEND's set-up for a holder (`fcSendSetUpRun`): signed the same way where the card's search found money
     const sendWas = A.fcSendLoad;
     A.fcSendLoad = (cardR, sats, unit, alt, pin, o) => { s31.sendLoads.push({ key: cardR && cardR.key, pin, o }); };
