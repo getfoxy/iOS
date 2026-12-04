@@ -2458,7 +2458,7 @@
     if (rec.forKeeper && meta && meta.keeperBack && typeof meta.keeperBack === 'object' && Math.round(Number(meta.keeperBack.n) || 0) > 0) {
       var kb = meta.keeperBack;
       rec.keeperBack = { id: String(kb.id || ''), key: String(kb.key || ''), card: String(kb.card || ''), n: Math.round(Number(kb.n) || 0),
-                         amount: Math.round(Number(kb.amount) || 0) };
+                         amount: Math.round(satsOf(kb.amount) || 0) };
     }
     /* The history entry a send will write when it has its token (`sendToken`):
      * with the token written down under it, a relaunch that finds this record
