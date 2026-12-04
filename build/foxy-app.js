@@ -49406,7 +49406,9 @@ class Component extends DCLogic {
    *   - nothing verified: "Money may be waiting.", no amount (pending money is never added to a figure);
    *   - money in a currency the card has never held says so on the chip, and ADD NOW is then the holder's yes to it (KEEPER-DECISIONS 3).
    * ADD NOW: the card's PIN and one held tap (`cardQrTap`), which picks the first deposit up; the swap goes by itself after it, and FINISH,
-   * a tap with no PIN (`cardQrLoad`), puts the pieces on. Right after a card's set-up the look is made at once (KEEPER-DECISIONS 7,
+   * a tap with the same PIN (`cardQrLoadFast`), puts the pieces on: a card of 3.3 takes no load with no PIN (6982, outside review of
+   * Build 31, C4.3). Where all that waits is already owed to the card (a till's leftovers from its mailbox, H11), ADD NOW is FINISH's
+   * tap at once, with no claim. Right after a card's set-up the look is made at once (KEEPER-DECISIONS 7,
    * `fcQrAfterSetUp`). RESET CARD warns where a deposit may still be on its way (decision 5, `fcQrResetWarn`). */
   FC_QR_SWAP_WAIT_MS = 6 * 60000;
   FC_QR_POLL_MS = 1000;
@@ -49450,23 +49452,31 @@ class Component extends DCLogic {
     return held.length > 0 && units.some((u) => held.indexOf(u) < 0);
   }
 
-  /* ADD NOW: the PIN, the claim tap, the swap (by itself, within minutes), then FINISH, one tap with no PIN that puts the pieces on. A
-   * refusal or a failure leaves the money waiting. `o.unitOk`: the holder was told it is a currency the card has never held. */
+  /* ADD NOW: the PIN, the claim tap, the swap (by itself, within minutes), then FINISH, one tap with the same PIN that puts the pieces on.
+   * A refusal or a failure leaves the money waiting. `o.unitOk`: the holder was told it is a currency the card has never held. */
   fcQrRun(key, o) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !W.cardQrTap) return;
     const opts = o || {};
     this.fcAskPin({ subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (pin) => {
       const flow = this.fcFlowStart(pin, key);
+      // (all that waits is owed to the card already, H11: FINISH's tap with this PIN at once, no claim tap before it)
+      const owedNow = this.fcQrOwedOnly(key);
+      if (owedNow) { this.fcQrFinish(key, owedNow, flow); return; }
       this.fcTap({ flow: 'load', warm: true }, (link) => W.cardQrTap(link, { pin: flow.pin, only: key, unitOk: !!opts.unitOk, till: !!(this.state && this.state.till) }))
         .then((r) => {
-          flow.pin = '';
           if (!r || !r.claimed) {
+            // (owed to the card already, or the till's leftovers opened in this tap: FINISH with this PIN, once they are filed, H11)
+            const owed = W.cardQrOwed ? W.cardQrOwed(key) : 0;
+            if (owed > 0) { this.fcQrFinish(key, { amount: owed, unit: (r && r.loadsFound && r.loadsFound.unit) || 'sat' }, flow); return; }
+            if (r && r.loadsFound && r.loadsFound.amount > 0) { this.fcQrFinishWhenSwapped(key, r.loadsFound, flow); return; }
+            flow.pin = '';
             // (nothing to pick up in this tap: a till's notes opened, a pickup finished or given up; what is left is offered again by the look)
             if (!(r && (r.opened || r.loaded || r.dropped || r.forgotten || r.reopened))) this.toast('That money can’t go on this card. Nothing was put on it.', true);
             return;
           }
-          this.fcQrFinishWhenSwapped(key, r.claimed);
+          // (FINISH with the PIN given here, bound to this card: no load with no PIN, C4.3)
+          this.fcQrFinishWhenSwapped(key, r.claimed, flow);
         }, (e) => {
           flow.pin = '';
           // (a currency the card has never held: said, and ADD NOW is then the holder's yes to it, review LOW)
@@ -49474,6 +49484,18 @@ class Component extends DCLogic {
           this.fcFailed(e, { again: () => this.fcQrRun(key, opts) });
         });
     });
+  }
+  /* What waits for a card when all of it is owed to it already (a till's leftovers from its mailbox, filed here): { amount, unit } for
+   * FINISH, else null (a deposit, a quote or a note that may still wait wants the claim tap first). */
+  fcQrOwedOnly(key) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !W.cardQrWaiting || !W.cardQrOwed) return null;
+    const w = W.cardQrWaiting(key);
+    const owed = W.cardQrOwed(key);
+    if (!w || !w.owed || !(owed > 0) || w.may) return null;
+    const more = ['usd', 'sat'].some((u) => ((w.verified && w.verified[u]) || 0) + ((w.pending && w.pending[u]) || 0) + ((w.late && w.late[u]) || 0) > ((w.owed && w.owed[u]) || 0));
+    if (more) return null;
+    return w.owed.usd > 0 && !w.owed.sat ? { amount: w.owed.usd, unit: 'usd' } : { amount: owed, unit: 'sat' };
   }
   // MONEY FOUND for money in a currency the card has never held: said on the chip, and ADD NOW is the holder's yes to it
   fcQrNewUnitAsk(key, add) {
@@ -49486,7 +49508,7 @@ class Component extends DCLogic {
       add: () => (typeof add === 'function' ? add() : this.fcQrRun(key, { unitOk: true })), later: () => {},
     });
   }
-  // once the claim's swap is answered, FINISH puts its pieces on (one tap, no PIN)
+  // once the claim's swap is answered, FINISH puts its pieces on (one tap with the PIN, `flow`)
   fcQrFinishWhenSwapped(key, claimed, flow) {
     const W = this.fcW ? this.fcW() : null;
     const until = Date.now() + this.FC_QR_SWAP_WAIT_MS;
@@ -49519,9 +49541,9 @@ class Component extends DCLogic {
       chip: { icon: 'lock', text: 'Only this card can take it.' },
       solid: { label: 'FINISH', go: () => {
         /* (the PIN checked when FINISH is pressed, not when it was drawn: after a lock it is let go and asked again, bound to this card,
-         * review 2 LOW 1) */
-        if (flow && flow.pin && !this.fcQrPinLive(flow)) {
-          flow.pin = '';
+         * review 2 LOW 1; and asked where none was given, as a card of 3.3 takes no load with no PIN, outside review of Build 31, C4.3) */
+        if (!this.fcQrPinLive(flow)) {
+          if (flow) flow.pin = '';
           if (W.cardQrLoadFast && this.fcAskPin) {
             this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcQrFinish(key, claimed, this.fcFlowStart(p2, key)));
             return;

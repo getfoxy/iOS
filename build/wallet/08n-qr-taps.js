@@ -833,7 +833,8 @@
   function qrWaiting(key) {
     var row = qrRow(key);
     var now = qrNowS();
-    var out = { verified: { usd: 0, sat: 0 }, pending: { usd: 0, sat: 0 }, late: { usd: 0, sat: 0 }, may: false, hidden: false, units: /** @type {Array<string>} */ ([]), any: false, notes: 0 };
+    var out = { verified: { usd: 0, sat: 0 }, pending: { usd: 0, sat: 0 }, late: { usd: 0, sat: 0 }, may: false, hidden: false, units: /** @type {Array<string>} */ ([]), any: false, notes: 0,
+                owed: { usd: 0, sat: 0 } };
     var held = qrHeldYs(row);
     Object.keys(row.deposits).forEach(function (E) {
       var d = row.deposits[E];
@@ -860,6 +861,18 @@
       out.verified[d.unit] += n;
       if (out.units.indexOf(d.unit) < 0) out.units.push(d.unit);
     });
+    /* (outside review of Build 31, H11: pieces from the card's mailbox already filed here as owed rows, checked unspent at the mint and held
+     * to the card's keys: verified money, so MONEY FOUND shows on the card's own phone too, and `owed` says what of it "Tap to load" with
+     * the PIN puts on with no claim) */
+    var mbE = {};
+    cardStore(CARD_OWED).forEach(function (r) {
+      if (!r || r.card !== key || !r.fromMailbox || r.stuck || r.mb) return;
+      var u = cardRowUnit(r) === 'usd' ? 'usd' : 'sat', n = cardRowAmt(r);
+      if (!(n > 0)) return;
+      out.verified[u] += n; out.owed[u] += n;
+      if (out.units.indexOf(u) < 0) out.units.push(u);
+      mbE['m:' + String(r.qr || r.id)] = true;
+    });
     Object.keys(row.days).forEach(function (d) { if (row.days[d] && row.days[d].hidden) out.hidden = true; });
     if (out.hidden) out.may = true;
     // (a till's queue not opened yet: notes seen, nothing known of them)
@@ -874,6 +887,7 @@
     });
     Object.keys(row.quotes).forEach(function (id) { var x = row.quotes[id]; if (!x.covered && !x.junk && x.state === 'PAID' && qrClassOf(x.L, now) !== 'window') Es['q:' + id] = true; });
     Object.keys(row.loads).forEach(function (E) { if (!row.loads[E].filed && row.loads[E].pieces.length) Es['l:' + E] = true; });
+    Object.keys(mbE).forEach(function (k) { Es[k] = true; });
     out.notes = Object.keys(Es).length;
     // (a day of the window a look could not read to its end: a relay cut, or the work budget: a later look reads it, and meanwhile it
     // may hide a deposit, review H2)
