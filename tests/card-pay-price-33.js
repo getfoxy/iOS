@@ -14,6 +14,7 @@
  *   4  flags bit 0 clear with no PIN: asked with the card held (`askPin`), VERIFY_PIN P2 = 01, no second BEGIN; without `askPin`, pin-needed
  *   5  6A89 said as the payer not having enough; two no-PIN payments given up a day, then 6982, said as the PIN wanted
  *   6  SPEND_ALL_AGAIN P1 = 0 without the PIN only with the till's 16 bytes
+ *   6b and the claim of a no-PIN payment whose answer was lost asks P1 = 0 with that payment's stored 16 bytes (`cardClaimsAsked`)
  *   7  a card 3.2 is paid as before: by named places, its short listing read
  *   8  `cardOpeningsFree`: sixteen on a card 3.3, eight before
  *   9  the APDUs a payment takes, a card 3.2 against a card 3.3, said in the log
@@ -160,6 +161,27 @@ async function aCard(H, version, noPin) {
     const right = await card.send('b0250000' + '10' + till16 + '40');
     ok(without === '6982' && wrong === '6982' && right.slice(-4) === '9000' && right.length === 132,
       '6  SPEND_ALL_AGAIN P1 = 0 with no PIN: 6982 without the till’s 16 bytes, the signature with them', JSON.stringify({ without, wrong, right: right.slice(-4) }));
+  }
+
+  // 6b. the claim path: a no-PIN payment's SIGN answer lost, its digest not answered (P1 = 1, 6A88), and the card's last signature asked
+  // (P1 = 0) with the 16 bytes its BEGIN gave, kept on the payment's row
+  {
+    const card = await aCard(H, '3.3');
+    online(R);
+    card.tap(); card.sent.length = 0;
+    card.loseAnswerOf('24', 1);
+    const r1 = await pay(R, card, { sats: 300 });
+    const till16 = card.sent.filter((a) => ins(a) === '22')[0].slice(20, 52);
+    card.tap(); card.sent.length = 0;
+    const send0 = card.send.bind(card);
+    card.send = (a) => (/^b02501/.test(a) ? Promise.resolve('6a88') : send0(a));
+    const r2 = await pay(R, card, { sats: 300 });
+    await settle();
+    const again0 = card.sent.filter((a) => ins(a) === '25' && p1(a) === 0);
+    ok(r1.refused === 'interrupted' && !r2.refused && again0.length >= 1 && again0[0] === 'b0250000' + '10' + till16 + '40',
+      '6b the claim of a no-PIN payment whose answer was lost: SPEND_ALL_AGAIN P1 = 0 with its stored 16 bytes, the signature had, no PIN asked',
+      JSON.stringify({ r1: r1.refused, r2: r2.refused, again0 }));
+    card.send = send0;
   }
 
   // 7. a card 3.2: as before

@@ -12394,15 +12394,30 @@
     });
     walk = walk.then(function () {
       if (!missed.length) return null;
-      // the card's last signature (P1 = 0), taken only where it verifies against a claim's own digest and key
-      return t.ask(cardCommand(CARD_INS.again, 0, '', 64)).then(function (r) {
-        if (r.sw !== '9000') return;
-        missed.forEach(function (row) {
-          if (!holds(row, r.data)) return;
-          take(row, r.data);
-          console.log('[foxy] card: a payment it did not keep the receipt of gave its signature as its last; that payment is in hand');
+      /* the card's last signature (P1 = 0), taken only where it verifies against a claim's own digest and key. (Card 3.3, D263: asked
+       * with no PIN, a no-PIN signature is given only to the till that gave its BEGIN's sixteen bytes, kept on the payment's row
+       * (`till16`): each such claim asks with its own, and one that has none, or with the PIN given, asks with none, as before.) */
+      var tills = [], bare = !!pinHex;
+      missed.forEach(function (row) {
+        var b = (!pinHex && row.asked && /^[0-9a-f]{32}$/.test(String(row.asked.till16 || ''))) ? String(row.asked.till16) : '';
+        if (!b) bare = true; else if (tills.indexOf(b) < 0) tills.push(b);
+      });
+      var tries = Promise.resolve();
+      (bare ? [''] : []).concat(tills).forEach(function (b) {
+        tries = tries.then(function () {
+          if (missed.every(function (row) { return found.some(function (f) { return f.spec.id === row.id || f.spec.id === row.fp; }); })) return null;
+          return t.ask(cardCommand(CARD_INS.again, 0, b, 64)).then(function (r) {
+            if (r.sw !== '9000') return;
+            missed.forEach(function (row) {
+              if (found.some(function (f) { return f.spec.id === row.id || f.spec.id === row.fp; })) return;
+              if (!holds(row, r.data)) return;
+              take(row, r.data);
+              console.log('[foxy] card: a payment it did not keep the receipt of gave its signature as its last; that payment is in hand');
+            });
+          });
         });
       });
+      return tries;
     });
     return walk.then(function () {
       if (found.length) console.log('[foxy] card: a signature it gave as it was taken away is had again; that payment is in hand');
