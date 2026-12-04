@@ -1,7 +1,7 @@
 'use strict';
 /* qr-claim-attacks.js — the red team of qr/phone (b30/REVIEW-qr-phone.md), its attacks ported as checks, and the fixes' own.
  *
- *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|stamp|relayid|crowd|opencost|drops|fee|till|limit|mint|all]
+ *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|stamp|relayid|crowd|opencost|drops|fee|till|limit|mint|quotes2|all]
  *
  *   race   H1: a swap whose answer comes after its claim was dropped: no restore while the swap is in flight, the claim not dropped, and
  *               an answer after a drop taken as a signed restore: reopened, and the money on the card, nothing left dropped;
@@ -26,7 +26,9 @@
  *   limit  the keeper, 2026-12-03: such a claim counts against the card's day and its limit on one payment; past them, the card's own
  *          outputs (said before by the day the card shows, or after the card's 6A8F, in the same tap);
  *   mint   outside review of Build 31, H8: a look reads with the card's mint's keysets, not the connected wallet's; where none are to be
- *          had, nothing is marked seen and a later look finds the money. */
+ *          had, nothing is marked seen and a later look finds the money;
+ *   quotes2 outside review of Build 31, H2 and L2: 32 unpaid quotes never push out a paid one that comes after; quotes the mint has said
+ *          nothing of are never let go (the new note waits, unseen); ISSUED and EXPIRED quotes let go; a convert's junk kept by hash. */
 const crypto = require('crypto');
 const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS } = require('./flashcard-kit');
 const { kit, qrPhone, relays, DAY } = require('./qr-kit');
@@ -809,6 +811,97 @@ function swiftRelays(count, o) {
     P.mint.handle = orig;
     const w3 = await P.W.cardQrLook(card2.key, { mint: MINT });
     ok(w3.verified.sat === 80, 'X3  and the next look, the mint back, finds it: 80', JSON.stringify(w3.verified));
+  }
+
+  /* ---- quotes2 (outside review of Build 31, H2 and L2): 32 unpaid quotes never hide a paid one; issued or expired quotes let go ---- */
+  if (only === 'all' || only === 'quotes2') {
+    const rel = relays(2);
+    const H = await phoneWithCard({ relays: rel });
+    const card = await ownedCard(H);
+    const K = kit(H.window);
+    H.W._qrPowBits = 0;
+    await tap(H, card);
+    const V = card.qrKeys().V;
+    const origHandle = H.mint.handle.bind(H.mint);
+    const said = new Map();
+    H.mint.handle = function (msg) {
+      if (msg && msg.action === 'mintRequest' && msg.method === 'GET') {
+        const m = /\/v1\/mint\/quote\/bolt11\/([^/?]+)/.exec(msg.url || '');
+        if (m && said.has(m[1])) return '200\n' + JSON.stringify(Object.assign({ quote: m[1], amount: 100, pubkey: '02' + '11'.repeat(32) }, said.get(m[1])));
+      }
+      return origHandle(msg);
+    };
+    const qNote = (id) => {
+      const CT = H.window.CashuTS;
+      const sha = (...b) => crypto.createHash('sha256').update(Buffer.concat(b.map((x) => (typeof x === 'string' ? Buffer.from(x, 'utf8') : Buffer.from(x))))).digest();
+      const day = today();
+      const e = K.scalar(crypto.randomBytes(32));
+      const E = K.c33(K.mulG(e));
+      const s = sha('CashuCard/qr-note', Buffer.from(K.x(CT.pointFromHex('02' + V).multiply(e)), 'hex'));
+      const plain = JSON.stringify({ k: 'q', mint: MINT, unit: 'sat', L: (day + 15) * DAY, quote: id, amount: 100 });
+      return K.wrap(V, day, K.seal(sha('CashuCard/qr-enc', s), E, day, plain), { bits: 0 });
+    };
+    // 32 free quotes the mint says are UNPAID
+    for (let i = 0; i < 32; i++) { const id = 'unpaid' + String(i).padStart(2, '0'); said.set(id, { state: 'UNPAID' }); rel.events.push(qNote(id)); }
+    await H.W.cardQrLook(card.key, { mint: MINT });
+    // a real Lightning deposit, paid, its Q note posted
+    const legit = await K.quoteDeposit(H, card.qrKeys(), 1000, { unit: 'sat' });
+    rel.events.push(legit.events[0]);
+    const w2 = await H.W.cardQrLook(card.key, { mint: MINT });
+    const row2 = H.W._qr().row(card.key);
+    ok(!!row2.quotes[legit.quote] && w2.may === true && Object.keys(row2.quotes).length <= 32,
+      'Q1  32 unpaid quotes kept: a paid Lightning deposit that comes after is kept (an unpaid one goes), and the money “may be waiting”',
+      JSON.stringify({ kept: !!row2.quotes[legit.quote], may: w2.may, n: Object.keys(row2.quotes).length }));
+    // 32 quotes the mint has said nothing of yet: the new note is not let go and not marked seen
+    const rel3 = relays(2);
+    const P = await phoneWithCard({ relays: rel3 });
+    const c3 = await ownedCard(P);
+    const K3 = kit(P.window);
+    P.W._qrPowBits = 0;
+    await tap(P, c3);
+    const quiet = P.mint.handle.bind(P.mint);
+    P.mint.handle = (m) => (/\/v1\/mint\/quote\/bolt11\/q3-/.test(String(m.url || '')) ? '503\n{"detail":"test: down"}' : quiet(m));
+    const V3 = c3.qrKeys().V;
+    const q3 = (id) => {
+      const CT = P.window.CashuTS;
+      const sha = (...b) => crypto.createHash('sha256').update(Buffer.concat(b.map((x) => (typeof x === 'string' ? Buffer.from(x, 'utf8') : Buffer.from(x))))).digest();
+      const day = today(); const e = K3.scalar(crypto.randomBytes(32)); const E = K3.c33(K3.mulG(e));
+      const s = sha('CashuCard/qr-note', Buffer.from(K3.x(CT.pointFromHex('02' + V3).multiply(e)), 'hex'));
+      return K3.wrap(V3, day, K3.seal(sha('CashuCard/qr-enc', s), E, day, JSON.stringify({ k: 'q', mint: MINT, unit: 'sat', L: (day + 15) * DAY, quote: id, amount: 100 })), { bits: 0 });
+    };
+    for (let i = 0; i < 32; i++) rel3.events.push(q3('q3-' + i));
+    await P.W.cardQrLook(c3.key, { mint: MINT });
+    const legit3 = await K3.quoteDeposit(P, c3.qrKeys(), 500, { unit: 'sat' });
+    rel3.events.push(legit3.events[0]);
+    const seen0 = P.W._qr().row(c3.key).seen.length;
+    await P.W.cardQrLook(c3.key, { mint: MINT });
+    const row3 = P.W._qr().row(c3.key);
+    ok(!row3.quotes[legit3.quote] && row3.seen.length === seen0 && Object.keys(row3.quotes).length === 32,
+      'Q2  32 quotes the mint has said nothing of: the new note waits (not marked seen), none let go', JSON.stringify({ seenAdded: row3.seen.length - seen0, n: Object.keys(row3.quotes).length }));
+    // the mint answers again: the 32 are UNPAID, and the next look keeps the paid one
+    P.mint.handle = (m) => {
+      const q = /\/v1\/mint\/quote\/bolt11\/(q3-[^/?]+)/.exec(String(m.url || ''));
+      return q ? '200\n' + JSON.stringify({ quote: q[1], state: 'UNPAID', amount: 100, pubkey: '02' + '11'.repeat(32) }) : quiet(m);
+    };
+    await P.W.cardQrLook(c3.key, { mint: MINT });
+    const w3 = await P.W.cardQrLook(c3.key, { mint: MINT });
+    ok(!!P.W._qr().row(c3.key).quotes[legit3.quote] && w3.may === true, 'Q3  and a later look keeps the paid one', JSON.stringify({ kept: !!P.W._qr().row(c3.key).quotes[legit3.quote], may: w3.may }));
+    // issued and expired quotes let go, remembered by hash, their notes not filed again (unpaid00 went for the paid one, Q1)
+    said.set('unpaid02', { state: 'ISSUED' }); said.set('unpaid03', { state: 'EXPIRED' });
+    await H.W.cardQrLook(card.key, { mint: MINT });
+    const row4 = H.W._qr().row(card.key);
+    // (the wallet's `qrSeenHash`: the first ten hex of SHA-256 of the id)
+    const Q = { seenHash: (id) => crypto.createHash('sha256').update(Buffer.from(String(id), 'utf8')).digest('hex').slice(0, 10) };
+    ok(!row4.quotes.unpaid02 && !row4.quotes.unpaid03 && row4.junk.indexOf(Q.seenHash('unpaid02')) >= 0 && row4.junk.indexOf(Q.seenHash('unpaid03')) >= 0,
+      'Q4  a quote the mint says is ISSUED or EXPIRED is let go, and remembered as its hash', JSON.stringify({ issued: !!row4.quotes.unpaid02, expired: !!row4.quotes.unpaid03 }));
+    // L2: a PAID quote whose key is not the card's: junk, and remembered by its hash as every other check compares
+    said.set('unpaid05', { state: 'PAID' });
+    await H.W.cardQrLook(card.key, { mint: MINT });
+    await tap(H, card);
+    const row5 = H.W._qr().row(card.key);
+    ok(row5.junk.indexOf(Q.seenHash('unpaid05')) >= 0 && row5.junk.indexOf('unpaid05') < 0,
+      'Q5  (L2) a paid quote that is not the card’s is junk under its hash, not its raw id', JSON.stringify({ hashed: row5.junk.indexOf(Q.seenHash('unpaid05')) >= 0, raw: row5.junk.indexOf('unpaid05') >= 0 }));
+    H.mint.handle = origHandle;
   }
 
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');

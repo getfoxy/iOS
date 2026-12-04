@@ -50025,16 +50025,28 @@
     if (!note || !qrMintOk(row, note.mint)) return Promise.resolve('junk');
     if (note.kind === 'q') {
       if ((row.junk || []).indexOf(qrSeenHash(note.quote)) >= 0) return Promise.resolve('junk');
-      qrEdit(key, function (r) {
-        if (!r.quotes[note.quote]) r.quotes[note.quote] = { E: outer.E, s: s, unit: note.unit, L: note.L, amount: note.amount, state: '', at: 0, seenAt: Date.now() };
+      /* (outside review of Build 31, H2: at QR_QUOTES_MOST the note just added was the one let go, and its note marked seen: 32 free unpaid
+       * quotes hid every later Lightning deposit. Room is made first, never by the new note: junk, then issued or covered, then the oldest
+       * the mint said is UNPAID. A quote the mint has said nothing of yet, or PAID and not issued, is never let go; where nothing may go,
+       * the note is 'capped': not marked seen, read again once the mint has been asked of the others.) */
+      return Promise.resolve(qrEdit(key, function (r) {
+        if (r.quotes[note.quote]) return 'filed';
         var ids = Object.keys(r.quotes);
-        if (ids.length > QR_QUOTES_MOST) {
-          // (the oldest seen, of those the mint has said nothing of, go first)
-          ids.sort(function (a, b) { var x = r.quotes[a], y = r.quotes[b]; return ((x.state ? 1 : 0) - (y.state ? 1 : 0)) || (Number(x.seenAt || 0) - Number(y.seenAt || 0)); });
-          ids.slice(0, ids.length - QR_QUOTES_MOST).forEach(function (q) { delete r.quotes[q]; });
+        var need = ids.length + 1 - QR_QUOTES_MOST;
+        if (need > 0) {
+          var rank = function (x) { return x.junk ? 0 : (x.covered || x.state === 'ISSUED' || x.state === 'EXPIRED') ? 1 : x.state === 'UNPAID' ? 2 : 9; };
+          var go = ids.filter(function (q) { return rank(r.quotes[q]) < 9; }).sort(function (a, b) {
+            var x = r.quotes[a], y = r.quotes[b];
+            return (rank(x) - rank(y)) || (Number(x.seenAt || 0) - Number(y.seenAt || 0));
+          });
+          // (never one a convert signed and has not minted: its pieces are still to come from the mint)
+          go = go.filter(function (q) { return !r.converts.some(function (cv) { return cv.quote === q && cv.state === 'signed'; }); });
+          if (go.length < need) return 'capped';
+          go.slice(0, need).forEach(function (q) { delete r.quotes[q]; });
         }
-      });
-      return Promise.resolve('filed');
+        r.quotes[note.quote] = { E: outer.E, s: s, unit: note.unit, L: note.L, amount: note.amount, state: '', at: 0, seenAt: Date.now() };
+        return 'filed';
+      }));
     }
     // (an L note filed after a turn of the page's own: a look that opens many holds it for one note's proofs at a time, review 3 LOW 3)
     if (note.kind === 'l') return qrSleep(0).then(function () { return qrFileLeft(key, outer.E, note, budget); });
@@ -50120,6 +50132,12 @@
             if (Number.isInteger(j.amount)) x.amount = j.amount;
             x.pubkey = String(j.pubkey || '').toLowerCase();
             x.at = Date.now();
+            /* (issued or expired: nothing more to come of it, let go and remembered as its hash so its note is not filed again, H2; kept
+             * while a convert this phone signed for it has not minted, whose pieces it still names) */
+            if ((x.state === 'ISSUED' || x.state === 'EXPIRED') && !r.converts.some(function (cv) { return cv.quote === id && cv.state === 'signed'; })) {
+              delete r.quotes[id];
+              r.junk = r.junk.concat([qrSeenHash(id)]);
+            }
           });
         }, function (e) {
           // (a quote the mint says it does not know: junk after that one clear answer, remembered as its hash, asked no more)
@@ -51354,7 +51372,7 @@
         // (Le 42: the card says R_pay after x(K_q) only where 66 bytes are asked for, CashuApplet.java processClaimBegin)
         return t.want(cardCommand(QR_INS.begin, 2, data, 0x42), 'to check a payment waiting').then(function (ans) {
           var a = String(ans).toLowerCase();
-          if (a.substr(0, 66) !== x.pubkey) { qrEdit(card.key, function (r) { if (r.quotes[x.id]) r.quotes[x.id].junk = true; r.junk.push(x.id); }); return null; }
+          if (a.substr(0, 66) !== x.pubkey) { qrEdit(card.key, function (r) { if (r.quotes[x.id]) r.quotes[x.id].junk = true; r.junk.push(qrSeenHash(x.id)); }); return null; }
           var R = a.length >= 132 ? a.substr(66, 66) : '';
           if (!qrPoint33(R)) { console.log('[foxy] card: a quote waiting for it is the card’s, but the card did not say its refund key; not converted'); return null; }
           var Bs = [];
