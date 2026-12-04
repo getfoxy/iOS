@@ -170,8 +170,10 @@ function kit(w) {
 }
 
 /* A kind-1059 wrap of `inner` to `box` (x hex) from a throwaway key, on node's crypto alone (ECDH on secp256k1 gives the x NIP-44 needs),
- * ground to `bits` (20 where not said). The phone's stand-in for `QrNote.stamp`. */
-function wrapTo(box, inner, o) {
+ * its work on the fixed-size commitment (4.1 of 2026-12-03: c = H("CashuCard/qr-work" ‖ x(pubkey) ‖ box ‖ u64(created_at) ‖ H(content)),
+ * work = H(c ‖ u64(n)), tags exactly [["p", box], ["work", n as 16 hex]]) ground to `bits` (20 where not said), and signed (BIP-340) by
+ * the throwaway key with `CT` (the page's CashuTS). The phone's stand-in for `QrNote.stamp`. */
+function wrapTo(box, inner, o, CT) {
   const opts = o || {};
   const ecdh = crypto.createECDH('secp256k1');
   ecdh.generateKeys();
@@ -190,10 +192,16 @@ function wrapTo(box, inner, o) {
   const at = opts.at !== undefined ? opts.at : Math.floor(Date.now() / 1000);
   const want = opts.bits === undefined ? 20 : opts.bits;
   const zeros = (hex) => { let n = 0; for (const ch of hex) { const v = parseInt(ch, 16); if (v === 0) { n += 4; continue; } n += v < 2 ? 3 : v < 4 ? 2 : v < 8 ? 1 : 0; break; } return n; };
+  const at8 = Buffer.alloc(8); at8.writeBigUInt64BE(BigInt(at));
+  const commit = sha('CashuCard/qr-work', Buffer.from(pub, 'hex'), Buffer.from(box, 'hex'), at8, sha(content));
+  const n8 = Buffer.alloc(8);
   for (let n = 0; ; n++) {
-    const tags = [['p', box], ['nonce', String(n), String(want)]];
+    n8.writeBigUInt64BE(BigInt(n));
+    if (zeros(sha(commit, n8).toString('hex')) < want) continue;
+    const tags = [['p', box], ['work', n8.toString('hex')]];
     const id = sha(JSON.stringify([0, pub, at, 1059, tags, content])).toString('hex');
-    if (zeros(id) >= want) return { id, pubkey: pub, created_at: at, kind: 1059, tags, content, sig: '00'.repeat(64) };
+    const sig = CT ? String(CT.schnorrSignDigest(Uint8Array.from(Buffer.from(id, 'hex')), ecdh.getPrivateKey('hex'))).toLowerCase() : '00'.repeat(64);
+    return { id, pubkey: pub, created_at: at, kind: 1059, tags, content, sig };
   }
 }
 
@@ -236,7 +244,7 @@ function qrPhone(words, rel) {
         return Promise.resolve([null, 'That is not a note Foxy will post.']);
       }
       if (phone.qrPostFails) return Promise.resolve([null, 'The note could not be made.']);
-      const ev = wrapTo(m.box, m.inner, {});
+      const ev = wrapTo(m.box, m.inner, {}, w && w.CashuTS);
       const up = [...Array(phone.qrRelays.count).keys()].filter((i) => !phone.qrRelays.down.has(i)).length;
       if (up > 0) phone.qrRelays.events.push(ev);
       return Promise.resolve([JSON.stringify({ took: up, relays: phone.qrRelays.count }), null]);

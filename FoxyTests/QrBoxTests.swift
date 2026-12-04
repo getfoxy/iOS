@@ -245,11 +245,17 @@ final class QrBoxTests: XCTestCase {
         let ev = try QrNote.stamp(box: box, inner: inner, now: now)
         XCTAssertEqual(ev.kind, 1059)
         XCTAssertEqual(ev.createdAt, now)
+        // exactly [["p", box], ["work", n as 16 lowercase hex]] (SPEC.md 4.1 of 2026-12-03): one stamp, one id
         XCTAssertEqual(ev.tags.count, 2)
         XCTAssertEqual(ev.tags[0], ["p", NostrEvent.hex(box)])
-        XCTAssertEqual(ev.tags[1].first, "nonce")
-        XCTAssertEqual(ev.tags[1].last, "20")
-        XCTAssertGreaterThanOrEqual(QrNote.zeroBits(NostrEvent.bytes(ev.id)), 20, "20 leading zero bits of its id")
+        XCTAssertEqual(ev.tags[1].count, 2)
+        XCTAssertEqual(ev.tags[1].first, "work")
+        let nHex = try XCTUnwrap(ev.tags[1].last)
+        XCTAssertEqual(nHex.count, 16)
+        XCTAssertTrue(nHex.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) })
+        let n = try XCTUnwrap(UInt64(nHex, radix: 16))
+        let c = QrNote.workCommit(pubkey: NostrEvent.bytes(ev.pubkey), box: box, createdAt: ev.createdAt, content: ev.content)
+        XCTAssertGreaterThanOrEqual(QrNote.zeroBits(QrNote.workHash(c, n)), 20, "20 leading zero bits of SHA-256(c ‖ u64(n))")
         XCTAssertEqual(NostrEvent.withID(ev).id, ev.id, "the id is the event's own (NIP-01)")
         XCTAssertTrue(NostrCrypto.verify(NostrEvent.bytes(ev.sig), digest: NostrEvent.bytes(ev.id), pubkey: NostrEvent.bytes(ev.pubkey)))
         // the card's viewer opens it with the day's b, and finds the inner layer exactly
@@ -259,7 +265,21 @@ final class QrBoxTests: XCTestCase {
         XCTAssertNotEqual(try QrNote.stamp(box: box, inner: inner, now: now, bits: 8).pubkey, ev.pubkey)
     }
 
-    func testANoteGoesToEveryRelayAndSaysHowManyTookIt() {
+    /// The commitment and the work hash as the shared vectors have them (note Q's event, `work_commit`, `work_hash`: ref.py outer_event).
+    func testTheWorkIsTheVectorsWork() throws {
+        let q = try XCTUnwrap(try noteVector()["Q"] as? [String: Any])
+        let ev = try XCTUnwrap(q["event"] as? [String: Any])
+        let tags = try XCTUnwrap(ev["tags"] as? [[String]])
+        let c = QrNote.workCommit(pubkey: NostrEvent.bytes(try XCTUnwrap(ev["pubkey"] as? String)), box: NostrEvent.bytes(tags[0][1]),
+                                  createdAt: try XCTUnwrap((ev["created_at"] as? NSNumber)?.intValue), content: try XCTUnwrap(ev["content"] as? String))
+        XCTAssertEqual(NostrEvent.hex(c), q["work_commit"] as? String)
+        let n = try XCTUnwrap(UInt64(tags[1][1], radix: 16))
+        XCTAssertEqual(NostrEvent.hex(QrNote.workHash(c, n)), q["work_hash"] as? String)
+        XCTAssertEqual(QrNote.zeroBits(QrNote.workHash(c, n)), (q["work_bits"] as? NSNumber)?.intValue)
+    }
+
+    /// Answered once two relays have said OK (SPEC.md 3.2 step 4), and every relay is still posted to.
+    func testANoteGoesToEveryRelayAndIsAnsweredAtTwo() {
         let saved = NostrDelivery.publishOne
         defer { NostrDelivery.publishOne = saved }
         var asked: [String] = []
@@ -271,11 +291,52 @@ final class QrBoxTests: XCTestCase {
         let ev = NostrEvent.Event(id: String(repeating: "0", count: 64), pubkey: String(repeating: "1", count: 64), createdAt: now, kind: 1059,
                                   tags: [], content: "x", sig: String(repeating: "2", count: 128))
         let got = expectation(description: "answered")
+        var answers = 0
         QrNote.post(ev) { took in
-            XCTAssertEqual(took, 3)
+            answers += 1
+            XCTAssertEqual(took, 2)
             got.fulfill()
         }
         wait(for: [got], timeout: 5)
         XCTAssertEqual(asked, QrBox.relays)
+        XCTAssertEqual(answers, 1, "answered once")
+    }
+
+    /// A relay that never answers does not hold the payer: two OKs are the answer at once (review of qr/app-pay, finding 6).
+    func testADeadRelayDoesNotHoldTheAnswer() {
+        let saved = NostrDelivery.publishOne
+        defer { NostrDelivery.publishOne = saved }
+        var late: ((String?) -> Void)?
+        NostrDelivery.publishOne = { _, _, relay, done in
+            if relay.host == "relay.minibits.cash" { late = done; return }    // silent, as a dead relay is for 25 s
+            done(relay.host == "purplerelay.com" ? "no" : nil)
+        }
+        let ev = NostrEvent.Event(id: String(repeating: "0", count: 64), pubkey: String(repeating: "1", count: 64), createdAt: now, kind: 1059,
+                                  tags: [], content: "x", sig: String(repeating: "2", count: 128))
+        let got = expectation(description: "answered with one relay still out")
+        QrNote.post(ev) { took in
+            XCTAssertEqual(took, 2)
+            got.fulfill()
+        }
+        wait(for: [got], timeout: 2)
+        late?(nil)    // its answer, after: nothing more is said
+        let quiet = expectation(description: "nothing more")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { quiet.fulfill() }
+        wait(for: [quiet], timeout: 2)
+    }
+
+    /// Fewer than two relays took it: answered once every relay has answered, with how many did.
+    func testFewerThanTwoIsSaidOnceAllHaveAnswered() {
+        let saved = NostrDelivery.publishOne
+        defer { NostrDelivery.publishOne = saved }
+        NostrDelivery.publishOne = { _, _, relay, done in done(relay.host == "relay.primal.net" ? nil : "no") }
+        let ev = NostrEvent.Event(id: String(repeating: "0", count: 64), pubkey: String(repeating: "1", count: 64), createdAt: now, kind: 1059,
+                                  tags: [], content: "x", sig: String(repeating: "2", count: 128))
+        let got = expectation(description: "answered")
+        QrNote.post(ev) { took in
+            XCTAssertEqual(took, 1)
+            got.fulfill()
+        }
+        wait(for: [got], timeout: 5)
     }
 }

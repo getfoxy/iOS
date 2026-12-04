@@ -204,7 +204,7 @@ enum QrBox {
 /// `qrNotePost {box, inner}`: the box a 32-byte x (lowercase hex), the inner layer the compact {"v":1,"E","n","c"} and nothing else,
 /// at most `mostInner` bytes. Answers {"took": n, "relays": 4}: how many relays said OK.
 enum QrNote {
-    /// The work every note shows (4.1): 20 leading zero bits of its id.
+    /// The work every note shows (4.1): 20 leading zero bits of SHA-256(c ‖ u64(n)) (`workHash`), no longer of its id.
     static let bits = 20
     static let mostInner = 48 * 1024
 
@@ -236,49 +236,68 @@ enum QrNote {
         return n
     }
 
-    /// The stamp: the one place a note's work is done (NIP-13). The wrap's id is ground by its `nonce` tag until it shows `bits`
-    /// leading zero bits, the hash of everything before the nonce's digits kept and copied for each try; then the throwaway key
-    /// signs it. (When the work moves to its own wrapper, this is what moves.)
-    static func stamp(box: [UInt8], inner: String, now: Int = Int(Date().timeIntervalSince1970), bits: Int = QrNote.bits) throws -> NostrEvent.Event {
-        let key = try NostrCrypto.newKey()
-        let pub = NostrEvent.hex(try NostrCrypto.publicKey(of: key))
-        let content = try NostrCrypto.encrypt(Array(inner.utf8), conversationKey: NostrCrypto.conversationKey(secret: key, peer: box))
-        let boxHex = NostrEvent.hex(box)
-        let head = "[0,\"\(pub)\",\(now),1059,[[\"p\",\"\(boxHex)\"],[\"nonce\",\""
-        let tail = Data("\",\"\(bits)\"]],\(NostrEvent.string(content))]".utf8)
-        var start = SHA256()
-        start.update(data: Data(head.utf8))
-        var nonce = 0
-        while true {
-            var h = start
-            h.update(data: Data(String(nonce).utf8))
-            h.update(data: tail)
-            let id = [UInt8](h.finalize())
-            if zeroBits(id) >= bits {
-                let event = NostrEvent.Event(id: NostrEvent.hex(id), pubkey: pub, createdAt: now, kind: 1059,
-                                             tags: [["p", boxHex], ["nonce", String(nonce), String(bits)]], content: content, sig: "")
-                // the id as NostrEvent would work it out from the event, before it is signed
-                guard NostrEvent.withID(event).id == event.id else { throw NostrCrypto.Failure.platform }
-                return try NostrEvent.signed(event, with: key)
-            }
-            nonce += 1
-        }
+    /// The work's commitment (4.1 of 2026-12-03), once a note: c = SHA-256("CashuCard/qr-work" ‖ x(pubkey) ‖ box_day ‖ u64(created_at)
+    /// ‖ SHA-256(content)), u64 big-endian, the content as its UTF-8 text. Bound to the throwaway key, the box, the second and the content.
+    static func workCommit(pubkey: [UInt8], box: [UInt8], createdAt: Int, content: String) -> [UInt8] {
+        var h = SHA256()
+        h.update(data: Data("CashuCard/qr-work".utf8))
+        h.update(data: Data(pubkey))
+        h.update(data: Data(box))
+        h.update(data: Data(u64(UInt64(createdAt))))
+        h.update(data: Data(SHA256.hash(data: Data(content.utf8))))
+        return [UInt8](h.finalize())
     }
 
-    /// The stamped note posted to every relay; `done` on the main queue with how many took it, once each has answered or run out of
-    /// patience.
+    /// The work of try n: SHA-256(c ‖ u64(n)), 40 bytes, one block whatever the note's size.
+    static func workHash(_ c: [UInt8], _ n: UInt64) -> [UInt8] {
+        [UInt8](SHA256.hash(data: Data(c + u64(n))))
+    }
+
+    static func u64(_ v: UInt64) -> [UInt8] { (0..<8).map { UInt8(truncatingIfNeeded: v >> (56 - 8 * UInt64($0))) } }
+
+    /// The stamp: the one place a note's work is done (SPEC.md 4.1 of 2026-12-03; NIP-13 on the id before). n is ground from 0 until
+    /// SHA-256(c ‖ u64(n)) shows `bits` leading zero bits; the tags are exactly [["p", box], ["work", n as 16 lowercase hex]], so one
+    /// stamp makes one event id; then the throwaway key signs it.
+    static func stamp(box: [UInt8], inner: String, now: Int = Int(Date().timeIntervalSince1970), bits: Int = QrNote.bits) throws -> NostrEvent.Event {
+        let key = try NostrCrypto.newKey()
+        let pubBytes = try NostrCrypto.publicKey(of: key)
+        let pub = NostrEvent.hex(pubBytes)
+        let content = try NostrCrypto.encrypt(Array(inner.utf8), conversationKey: NostrCrypto.conversationKey(secret: key, peer: box))
+        let boxHex = NostrEvent.hex(box)
+        let c = workCommit(pubkey: pubBytes, box: box, createdAt: now, content: content)
+        var n: UInt64 = 0
+        while zeroBits(workHash(c, n)) < bits { n += 1 }
+        let event = NostrEvent.withID(NostrEvent.Event(id: "", pubkey: pub, createdAt: now, kind: 1059,
+                                                       tags: [["p", boxHex], ["work", NostrEvent.hex(u64(n))]], content: content, sig: ""))
+        return try NostrEvent.signed(event, with: key)
+    }
+
+    /// What the page is told as soon as this many relays have said OK (SPEC.md 3.2 step 4; `NostrDelivery.quorum`).
+    static let enough = 2
+
+    /// The stamped note posted to every relay. `done` once, on the main queue: as soon as `enough` relays have taken it, or once every
+    /// relay has answered or run out of patience, with how many took it. The rest are still posted to after the answer (review of
+    /// qr/app-pay, finding 6: one dead relay held SENDING… for its 25 s).
     static func post(_ event: NostrEvent.Event, relays: [String] = QrBox.relays, done: @escaping (Int) -> Void) {
         let message = "[\"EVENT\",\(NostrEvent.json(event))]"
         let urls = relays.compactMap { URL(string: $0) }
         guard !urls.isEmpty else { DispatchQueue.main.async { done(0) }; return }
+        let lock = NSLock()
         var took = 0
         var left = urls.count
+        var said = false
         let release = Route.hold()
         for url in urls {
             NostrDelivery.publishOne(message, event.id, url) { refusal in
+                lock.lock()
                 if refusal == nil { took += 1 } else { print("[foxy] qr note: " + (url.host ?? "?") + " did not take it") }
                 left -= 1
-                if left == 0 { release(); done(took) }
+                let tell = !said && (took >= min(enough, urls.count) || left == 0)
+                if tell { said = true }
+                let now = took, over = left == 0
+                lock.unlock()
+                if tell { DispatchQueue.main.async { done(now) } }
+                if over { release() }
             }
         }
     }
