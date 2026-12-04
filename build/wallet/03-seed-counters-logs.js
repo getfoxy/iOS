@@ -2925,7 +2925,7 @@
   function viewNow(w) {
     var label = takeSpare();
     warmSpareSoon();
-    return onLabel(w, label || circuitFor(''), { race: true });
+    return onLabel(w, label || newCircuitLabel(), { race: true });
   }
 
   function needNow() {
@@ -3019,7 +3019,7 @@
    * card's pickup asked for at its tap (08a-flashcard.js) */
   function raceView(w) {
     if (!w) return w;
-    return onLabel(w, w.foxyCircuit || circuitFor(''), { race: true });
+    return onLabel(w, w.foxyCircuit || newCircuitLabel(), { race: true });
   }
   function raceable(o) {
     if (String((o && o.method) || '').toUpperCase() !== 'POST') return false;
@@ -3068,6 +3068,16 @@
     for (var i = 1; i < list.length; i++) {
       var r = raceOpenness(list[i]);
       if (r > rank) { best = list[i]; rank = r; }
+    }
+    /* A refusal the other copy may have caused (3) beside a copy turned away with 408, 425 or 429 (2): a front end that answers 408 after
+     * passing the request on (Envoy's stream idle timeout) leaves the made copy's fate open, and the refusal may be of its making; neither
+     * answer may decide. Said as no answer (no status), so the record looks for the payment first: NUT-09, `findLocked` (outside review
+     * of Build 31, C1: a locked send lost 512 sats for good, a plain send stranded them, a claim made on the twin ended at 0 of 600). */
+    if (rank === 3 && list.some(function (x) { return raceOpenness(x) === 2; })) {
+      var unsure = /** @type {any} */ (new Error('Neither copy of the request was answered with what became of it.'));
+      unsure.foxyRaceUnsure = true;
+      unsure.foxyRaceErrs = list;
+      return unsure;
     }
     return best;
   }

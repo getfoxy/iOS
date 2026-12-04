@@ -15,6 +15,13 @@
  *   4. the seed's counters (review of b5/card-planted, fix 2): with 64 planted pieces one RESTORE burned 678 outputs in refused swaps in
  *      a row, and a restore from the words stops at 1,000. Now splitting stops once the run passes CARD_REFUSED_OUTS_MOST (300), the
  *      rest waits, and asked again at the next RESTORE a row posts the outputs it was made with: no new counter is used. */
+/* (every page of the suite stays in this one process to the end, for the books check; the splitting RESTORE's kill loop alone held
+ * 3,778 MB at Build 30 and 3,965 MB at Build 31 after a full collection, and the whole file ran out of node's default 4 GB heap in
+ * Build 31's full check, 32 minutes in. As tests/store-prefix.js and tests/swap-race-calls.js do, it runs again in a child given more.) */
+if (require('v8').getHeapStatistics().heap_size_limit < 6000 * 1024 * 1024) {
+  const r = require('child_process').spawnSync(process.execPath, ['--max-old-space-size=8192', __filename, ...process.argv.slice(2)], { stdio: 'inherit', env: process.env });
+  process.exit(r.status === null ? 1 : r.status);
+}
 const { funded, newCard, settle, page, MINT } = require('./flashcard-kit');
 const { plant, snapOf, stored, quiet, fateFor, ANSWERS, TAKEN, CARDS } = require('./card-planted-kit');
 const { noBooks, books } = require('./harness');
@@ -700,7 +707,7 @@ function sourcePins() {
   const fs = require('fs'), path = require('path');
   const rd = (f) => fs.readFileSync(path.join(__dirname, '..', 'build', 'wallet', f), 'utf8');
   const rdAny = rd;
-  const a = rd('21a-flashcard.js'), j = rd('08j-card-delivery.js'), f = rd('08a-flashcard.js');
+  const a = rd('21a-flashcard.js'), j = rd('08j-card-delivery.js'), f = rd('08a-flashcard.js'), q = rd('08o-qr-pay.js');
   const calls = (src) => (src.match(/cardSwapPlan\(/g) || []).length;
   /* (card-money-fix3: the counting moved to the ledger every reservation writes, 03-seed-counters-logs.js `countersAt`; what each call
    * site holds now is the budget's room, `runClaim`, taken before its swap is set out) */
@@ -708,6 +715,8 @@ function sourcePins() {
      'source: RESTORE LOST CARD sets a set’s swap out only after the budget gave it room (`takeBudget`, `passTake`)');
   ok(calls(j) === 1 && /claim = cardRunClaim\(uw, r\.unit, 'take-back', cardGroupOuts\(uw, live\)[^;]*;\s*if \(!claim\)[^\n]*return null; \}\s*\}\s*var planned = cardSwapPlan\(uw, live\)/.test(j),
      'source: money not picked up asks the budget before its take-back swap is set out (08j `cdTakeBack`)');
+  ok(calls(q) === 1 && /claim = cardRunClaim\(uw, r\.unit, 'take-back', cardGroupOuts\(uw, live\)[^;]*;\s*if \(!claim\)[^\n]*return null; \}\s*\}\s*var planned = cardSwapPlan\(uw, live\)/.test(q),
+     'source: a printed code\u2019s payment not picked up asks the budget before its take-back swap is set out (08o `qrpWatchAll`, as 08j)');
   ok(/var take = function \(\) \{ return cardRunClaim\(/.test(a) && /var first = !cardAllFormat\(row\.format\) && !cardRowSetOut\(back\);[\s\S]{0,160}takeBudget\(uw, u, cardRowOuts\(back\)\)/.test(a),
      'source: an older card’s row, whose swap is set out as it is first sent, asks the budget before it is sent');
   ok(/if \(row && row\.lost && !cardLostRunCount\(row\)\) \{[\s\S]{0,200}\}\s*\/\*[\s\S]{0,300}\*\/\s*return cardSwapTaken\(row, true\)/.test(a),
@@ -718,7 +727,7 @@ function sourcePins() {
   ok(/reserve: function \(id, n\) \{\s*var q = 0;\s*if \(n > 0\) \{ try \{ q = counterOutBegin\(at, id, n, null\); \}[^\n]*\n\s*return sharedCounters\.reserve\(id, n\)/.test(s3)
      && /reserveAt: function \(id, start, n\) \{\s*var q = 0;\s*if \(n > 0\) \{ try \{ q = counterOutBegin\(at, id, n, start\); \}[^\n]*\n\s*return sharedCounters\.reserveAt\(id, start, n\)/.test(s3),
      'source: every reservation is written in the ledger before the phone is asked to move the counter (`countersAt`)');
-  const every = ['08a-flashcard.js', '08j-card-delivery.js', '21a-flashcard.js'].reduce((n, x) => n + calls(rd(x)), 0);
+  const every = ['08a-flashcard.js', '08j-card-delivery.js', '08o-qr-pay.js', '21a-flashcard.js'].reduce((n, x) => n + calls(rd(x)), 0);
   const all = fs.readdirSync(path.join(__dirname, '..', 'build', 'wallet')).filter((x) => /\.js$/.test(x)).reduce((n, x) => n + calls(rd(x)), 0);
   ok(all === every && calls(f) === 2, 'source: cardSwapPlan is called nowhere else (its definition and the card payment’s, the take-backs’ above)', JSON.stringify({ all, every, f: calls(f) }));
 }

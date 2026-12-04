@@ -692,7 +692,7 @@
        * would never be sats anyway. */
       var unit = recordUnit(entry);
       // (a person waits, and the invoice is not a till's locked one: raced, `claim`'s `how`)
-      if (how && how.now && !entry.lockPub) w = onLabel(w, w.foxyCircuit || circuitFor(''), { race: true });
+      if (how && how.now && !entry.lockPub) w = onLabel(w, w.foxyCircuit || newCircuitLabel(), { race: true });
       return unitWalletOn(w, unit).then(function (w) {
       // a till's invoice: minted locked to the keeper, into the outbox and not the pile (08d-till.js)
       if (entry.lockPub) return tillClaimQuote(w, entry, quoteId, archived, unit);
