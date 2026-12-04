@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "لم يُنقل شيء ولم يُزل.",
     "Nothing was paid. Either of you can get online for a new price.": "لم يُدفع شيء. يستطيع أيٌّ منكما الاتصال للحصول على سعر جديد.",
     "Nothing was sent again.": "لم يُرسل شيء مرة أخرى.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "لم يُرسل شيء إلى البطاقة. قُفل Foxy أو غادرته، لذلك مُسح PIN. اكتبه مرة أخرى.",
     "Nothing was sent, and nothing was moved.": "لم يُرسل شيء، ولم يُنقل شيء.",
     "Nothing was sent, and your sats are where they were.": "لم يُرسل شيء، وsats الخاصة بك حيث كانت.",
     "Nothing was sent.": "لم يُرسل شيء.",

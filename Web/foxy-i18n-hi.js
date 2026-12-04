@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "कुछ भी हिलाया या हटाया नहीं गया।",
     "Nothing was paid. Either of you can get online for a new price.": "कुछ नहीं चुकाया गया। नई कीमत के लिए आप में से कोई भी ऑनलाइन आ सकता है।",
     "Nothing was sent again.": "कुछ दोबारा नहीं भेजा गया।",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "कार्ड को कुछ नहीं भेजा गया। Foxy लॉक हो गया या आपने उसे छोड़ दिया, इसलिए PIN मिटा दिया गया। उसे फिर से टाइप करें।",
     "Nothing was sent, and nothing was moved.": "कुछ नहीं भेजा गया, और कुछ नहीं हिला।",
     "Nothing was sent, and your sats are where they were.": "कुछ नहीं भेजा गया, और आपके sats वहीं हैं जहाँ थे।",
     "Nothing was sent.": "कुछ भी नहीं भेजा गया।",

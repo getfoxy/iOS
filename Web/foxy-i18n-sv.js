@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "Inget flyttades eller togs bort.",
     "Nothing was paid. Either of you can get online for a new price.": "Inget betalades. Någon av er kan gå online för ett nytt pris.",
     "Nothing was sent again.": "Inget skickades igen.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "Inget skickades till kortet. Foxy låstes eller så lämnade du appen, så PIN-koden rensades. Skriv den igen.",
     "Nothing was sent, and nothing was moved.": "Inget skickades, och inget flyttades.",
     "Nothing was sent, and your sats are where they were.": "Inget skickades, och dina sats ligger där de låg.",
     "Nothing was sent.": "Inget skickades.",

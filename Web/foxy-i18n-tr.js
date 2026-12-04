@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "Hiçbir şey taşınmadı ya da kaldırılmadı.",
     "Nothing was paid. Either of you can get online for a new price.": "Hiçbir şey ödenmedi. İkinizden biri yeni fiyat için çevrimiçi olabilir.",
     "Nothing was sent again.": "Hiçbir şey yeniden gönderilmedi.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "Karta hiçbir şey gönderilmedi. Foxy kilitlendi ya da ondan çıktınız, bu yüzden PIN silindi. Tekrar yazın.",
     "Nothing was sent, and nothing was moved.": "Hiçbir şey gönderilmedi ve hiçbir şey taşınmadı.",
     "Nothing was sent, and your sats are where they were.": "Hiçbir şey gönderilmedi ve sat'larınız olduğu yerde.",
     "Nothing was sent.": "Hiçbir şey gönderilmedi.",

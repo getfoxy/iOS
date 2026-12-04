@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "چیزی جابه‌جا یا حذف نشد.",
     "Nothing was paid. Either of you can get online for a new price.": "چیزی پرداخت نشد. هر یک از شما می‌توانید برای قیمت جدید آنلاین شوید.",
     "Nothing was sent again.": "چیزی دوباره فرستاده نشد.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "چیزی به کارت فرستاده نشد. Foxy قفل شد یا از آن بیرون رفتید، پس PIN پاک شد. آن را دوباره تایپ کنید.",
     "Nothing was sent, and nothing was moved.": "چیزی فرستاده نشد، و چیزی جابه‌جا نشد.",
     "Nothing was sent, and your sats are where they were.": "چیزی فرستاده نشد، و sats شما همان‌جا که بود است.",
     "Nothing was sent.": "چیزی ارسال نشد.",

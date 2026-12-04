@@ -5,9 +5,11 @@
  *      refused (A DIFFERENT CARD), nothing is asked of B under the PIN (no VERIFY_PIN), its tries stay 3, and nothing is put on it.
  *   2. The wallet's cardAdd asked with A's key and B held up: refused before any VERIFY_PIN, B's tries unchanged.
  *   3. cardKeysAsk: a PIN with no card named, or named for another card, is refused before anything is sent.
- *   4. The card first, then its PIN (the keeper, 2026-11-24, in place of PIN-first): SEND > FOXY CARD from home, with a card this phone
- *      knows to want its PIN, opens no pad before a card is read; the first tap reads card A and asks for its PIN (TAP AGAIN); with B
- *      held up the PIN is refused and B is asked nothing; with A held up again the money goes on A.
+ *   4. The amount, then the PIN, then the tap (the keeper, 2026-12-02, option B; this replaces 2026-11-24's "card first, then PIN",
+ *      which this section pinned until Build 30): SEND > FOXY CARD from home, with a card this phone knows to want its PIN, opens the
+ *      pad (TAP CARD) before any card is asked anything, and two taps put the money on A. The PIN is bound to whichever card is tapped:
+ *      typed for A with B held up, it goes to B alone (B refuses it, WRONG PIN), A is asked nothing, and nothing goes on either card.
+ *      The guards the PIN must pass first are tests/send-pin-first.js.
  *
  *     node tests/send-pin-card.js
  */
@@ -73,45 +75,56 @@ const verifies = (c) => c.sent.filter((a) => /^b040/i.test(a)).length;
     ok(none === 'no-card' && other === 'wrong-card' && sent === 0, 'cardKeysAsk: a PIN with no card named is no-card, one for another card wrong-card, nothing sent', none + ' / ' + other);
   }
 
-  /* ---- 4: SEND > FOXY CARD from home: the card first, then its PIN, and the PIN reaches the card read first alone ------------------- */
+  /* ---- 4: SEND > FOXY CARD from home: the amount, the PIN, then the card; two taps; the PIN bound to the card tapped ------------- */
   {
     const app = appOn(H);
     await app.refreshBalance();
-    // (the card last read is A, this phone's own, which wants its PIN: what used to open the PIN pad before any tap)
+    // (the card last read is A, this phone's own, which wants its PIN: the pad comes first)
     H.nfc = A;
     A.tap();
     await H.W.cardLook(A, { short: true });
     app.setState({ screen: 'home', stack: [], fc: null });
-    // (whether a PIN pad was up when the card was first asked anything: it must not be, the card is read first)
-    let padAtRead = null;
-    const send0 = A.send;
-    A.send = function (apdu) { if (padAtRead === null) padAtRead = !!pad(app); return send0.apply(A, arguments); };
+    const sentA = A.sent.length;
+    let taps = 0;
+    const tap0 = app.fcTap;
+    app.fcTap = function () { taps += 1; return tap0.apply(this, arguments); };
     app.fcSendCard();
     keyIn(app, 300);
-    await until('the PIN pad after the read', () => !!pad(app));
-    A.send = send0;
-    ok(padAtRead === false, 'SEND > FOXY CARD opens no PIN pad before the card is read: the card is asked first', String(padAtRead));
-    ok(pad(app).title === 'CARD PIN' && pad(app).cta === 'TAP AGAIN', 'the first tap reads card A and asks its PIN: CARD PIN, TAP AGAIN', pad(app).title + ' | ' + pad(app).cta);
-    H.nfc = B;
-    B.tap();
-    B.sent.length = 0;
-    const triesB = B.state.tries;
-    pad(app).type('1234');
-    await until('the refusal', () => !!card(app));
-    ok(/DIFFERENT CARD/.test(card(app).title) && verifies(B) === 0 && B.state.tries === triesB, 'held up instead, B is refused and asked nothing under A’s PIN', card(app).title + ', ' + verifies(B) + ' VERIFY');
-    // and with A held up again, from the start: its PIN goes to A, and the money goes on it
-    card(app).press(card(app).has('TRY AGAIN') ? 'TRY AGAIN' : (card(app).has('CLOSE') ? 'CLOSE' : 'DONE'));
+    await until('the PIN pad before any tap', () => !!pad(app));
+    ok(pad(app).title === 'CARD PIN' && pad(app).cta === 'TAP CARD' && taps === 0 && A.sent.length === sentA,
+      'SEND > FOXY CARD: the PIN pad comes before the tap (CARD PIN, TAP CARD), and no card is asked anything first', pad(app).title + ' | ' + pad(app).cta + ', taps ' + taps);
     const before = A.balance();
-    H.nfc = A;
-    A.tap();
-    app.setState({ screen: 'home', stack: [], fc: null });
-    app.fcSendCard();
-    keyIn(app, 300);
-    await until('the PIN pad for A', () => !!pad(app));
     pad(app).type('1234');
     await until('the money on A', () => A.balance() > before, 60000);
     await settle();
-    ok(A.balance() - before === 300, 'with A held up, its PIN goes to it and the 300 go on A', String(A.balance() - before));
+    ok(A.balance() - before === 300 && taps === 2, 'its PIN goes to A, and the 300 go on A in two taps', (A.balance() - before) + ' in ' + taps + ' taps');
+    app.fcTap = tap0;
+    // A's PIN typed, and B held up: bound to B, the card tapped, and to it alone; B refuses it, and nothing is made
+    card(app) && card(app).press(card(app).has('DONE') ? 'DONE' : 'CLOSE');
+    H.nfc = B;
+    B.tap();
+    B.sent.length = 0;
+    A.sent.length = 0;
+    const triesB = B.state.tries, owed0 = H.W.cardOwed().length, haveB = B.balance();
+    app.setState({ screen: 'home', stack: [], fc: null });
+    app.fcSendCard();
+    keyIn(app, 300);
+    await until('the PIN pad', () => !!pad(app));
+    pad(app).type('1234');
+    await until('the refusal', () => !!card(app) && /WRONG PIN/.test(card(app).title), 60000);
+    await settle();
+    ok(verifies(B) === 1 && B.state.tries === triesB - 1 && A.sent.length === 0,
+      'held up instead, B is the card the PIN goes to: one VERIFY_PIN to B, which refuses it; A is asked nothing', verifies(B) + ' VERIFY to B, tries ' + B.state.tries + ', A asked ' + A.sent.length);
+    /* (this phone is B's holder, so B's keys come from this phone and the PIN is first shown to B in the write: the pieces made are
+     * owed to B, the card the PIN was bound to, and to no other card) */
+    const newOwed = H.W.cardOwed().slice(owed0);
+    ok(B.balance() === haveB && newOwed.every((r) => r.card === B.key), 'and nothing goes on B; anything made is owed to B alone, never to A',
+      B.balance() + ' / ' + JSON.stringify(newOwed.map((r) => String(r.card).slice(0, 8))));
+    // B's tries back for what follows
+    card(app).press(card(app).has('CANCEL') ? 'CANCEL' : 'CLOSE');
+    H.nfc = B;
+    B.tap();
+    await H.W.cardLook(B, { short: true });
   }
 
   /* ---- 5: money waiting for two cards, off any card's screen: the card first, then its PIN, held to that card ------------------- */

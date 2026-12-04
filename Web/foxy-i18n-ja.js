@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "何も移動も削除もされていません。",
     "Nothing was paid. Either of you can get online for a new price.": "何も支払われていません。どちらかがオンラインになれば、新しい価格を取得できます。",
     "Nothing was sent again.": "再送信したものはありません。",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "カードには何も送信していません。Foxyがロックされたか、アプリを離れたため、PINは消去されました。もう一度入力してください。",
     "Nothing was sent, and nothing was moved.": "何も送信も移動もしていません。",
     "Nothing was sent, and your sats are where they were.": "何も送信しておらず、satsはそのままです。",
     "Nothing was sent.": "何も送信されませんでした。",

@@ -97,7 +97,8 @@
       subtitle: 'Type it again',
       onBack: () => this.fcSuPin(''),
     }, (b) => {
-      if (a !== b) { this.fcSuPin('Those did not match. Start again.'); return; }
+      // (each is held, `fcAskPin`: compared through the one accessor, `fcPinSame`)
+      if (!this.fcPinSame(a, b)) { this.fcSuPin('Those did not match. Start again.'); return; }
       su.pin = a;
       this.fcSuUnit();
     }));

@@ -72,7 +72,9 @@ const ok = (good, name, detail) => {
 };
 const eq = (got, want, name) => ok(JSON.stringify(got) === JSON.stringify(want), name,
   'got ' + JSON.stringify(got) + ', wanted ' + JSON.stringify(want));
-setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 120000).unref();
+/* (900 s: the whole suite took longer than 120 s on a loaded Mac, and the watchdog ended it before its last sections ran; review of
+ * b30/card-pin-till, L5) */
+setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 900000).unref();
 
 // ---- the page, as render-snapshots.js builds it -------------------------------------------------
 const shell = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shell', 'page.json'), 'utf8'));
@@ -610,17 +612,41 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok((A._cardQueue || []).some((c) => c.kind === 'secureFoxy') && /SET A LOCK FIRST/.test(card()),
       'queued: SECURE FOXY waits behind SET A LOCK FIRST (' + pill + ')', JSON.stringify((A._cardQueue || []).map((c) => c.kind)));
     press(A._blockedEl, pill); await settle();
+    /* (held back while the lock is set: drawn as SET A LOCK FIRST closed, on a slow Mac it came up in place of IF YOU FORGET THIS PIN,
+     * and SET THE PIN was never pressed; the flake of Build 30's runs) */
+    ok(!(A._cardQueue || []).some((c) => c.kind === 'secureFoxy') && A._blockedKind !== 'secureFoxy',
+      'queued: SECURE FOXY is held back while the lock is set, so it cannot come up in its place (' + pill + ')', JSON.stringify((A._cardQueue || []).map((c) => c.kind)));
     if (pill === 'CREATE PIN') {
       await typePinAs('1111', 'NEXT'); await typePinAs('1111', 'NEXT');
       press(A._blockedEl, 'SET THE PIN'); await settle();
     }
     await wait(300); await settle(); await noTips(); await wait(300); await settle();
     ok(!!A.state.till && !/SECURE FOXY/.test(card()) && !(A._cardQueue || []).some((c) => c.kind === 'secureFoxy'),
-      'queued: the till opens with no SECURE FOXY over it, and none left waiting (' + pill + ')', card().slice(0, 40));
+      'queued: the till opens with no SECURE FOXY over it, and none left waiting (' + pill + ')',
+      JSON.stringify({ till: !!A.state.till, card: card().slice(0, 30), kind: A._blockedKind || '', queue: (A._cardQueue || []).map((c) => c.kind), pad: pinUp() ? A._pinEl.textContent.slice(0, 30) : '', screen: A.state.screen }));
     A.balNow = was;
     shutCard();
     if (A._pinEl) A.pinDismiss();
     if (A.state.till) { A.tillEnd(); await settle(); }
+  }
+  {
+    // the PIN given up (CANCEL on CHOOSE A PIN): the SECURE FOXY held back is put back, not lost
+    const W = stubWallet({});
+    W.bridged = () => true;
+    try { w.localStorage.removeItem('foxy.secure.asked'); } catch (e) {}
+    await fresh(W, { balSats: 2100 });
+    const was = A.balNow;
+    A.balNow = () => ({ sats: 2100 });
+    A.tillGate(() => A.tillOpen(), 'To open the till.'); await settle();
+    A.offerSecureFoxy(); await settle();
+    press(A._blockedEl, 'CREATE PIN'); await settle();
+    if (pinUp()) press(A._pinEl, 'CANCEL');
+    await wait(300); await settle();
+    ok(!A.state.till && (A._blockedKind === 'secureFoxy' || (A._cardQueue || []).some((c) => c.kind === 'secureFoxy')),
+      'queued: the PIN given up, SECURE FOXY is put back', JSON.stringify({ kind: A._blockedKind || '', queue: (A._cardQueue || []).map((c) => c.kind) }));
+    A.balNow = was;
+    shutCard(); shutCard();
+    if (A._pinEl) A.pinDismiss();
   }
   {
     // a till that has lost its lock: closing it and the cashier codes ask the phone's own passcode or face, never SET A LOCK FIRST
@@ -2804,6 +2830,68 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.shakenForLogs(); await settle();
     ok(/COPY YOUR LOGS/.test(card()), 'control: out of the till a shake still offers the logs', card().slice(0, 80));
     shutCard();
+  }
+
+  // ---- 28. B4-H11 (Build 30): a payment to an earlier request of the keeper's leaves the sale's code up, and its PAID waits ----------
+  {
+    const W = stubWallet({});
+    await keeperTill(W); await noTips();
+    shutCard();
+    const wasDecode = W.decodeRequest;
+    W.decodeRequest = (t) => ({ id: String(t).replace(/^creq-/, '') });
+    A.setState({ screen: 'confirm', stack: ['amount'] }); await settle();
+    A._creqs = { 'm|500|receive|$0': { text: 'creq-sale1' } };
+    const said = [];
+    const wasAnnounce = A.announcePayment;
+    A.requestPaidHere({ stage: 'arrived', id: 'old9', purpose: 'receive', unit: 'sat', sats: 100 }); await settle();
+    A.requestPaidHere({ stage: 'paid', id: 'old9', purpose: 'receive', unit: 'sat', amount: 100, sats: 100 }); await settle(); await settle();
+    ok(A.state.screen === 'confirm' && !!(A._creqs && A._creqs['m|500|receive|$0']),
+      'B4-H11: a payment to an earlier request leaves the sale’s code up, and its request as it was', A.state.screen);
+    A.announcePayment = (ev) => { said.push(String(ev.hash)); return wasAnnounce.call(A, ev); };
+    A.announcePayment({ dir: 'in', sats: 100, hash: 'req-old9' }); await settle();
+    ok(A.state.screen === 'confirm' && said.length === 1, 'B4-H11: and its PAYMENT RECEIVED is not raised over the sale’s code', A.state.screen);
+    // the sale's own request paid: the code goes, as ever
+    A.requestPaidHere({ stage: 'paid', id: 'sale1', purpose: 'receive', unit: 'sat', amount: 500, sats: 500 }); await settle(); await settle();
+    ok(A.state.screen !== 'confirm', 'B4-H11: the sale’s own request paid takes the code down as before', A.state.screen);
+    A.announcePayment = wasAnnounce;
+    W.decodeRequest = wasDecode;
+    A._tillHeldQr = []; A._paidQueue = [];
+    shutCard();
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle(); shutCard();
+  }
+
+  // ---- 29. B4-H11 after a trip to the background: the sale's request made before it is still the sale's own (review of b30, L3) -------
+  {
+    const W = stubWallet({});
+    await keeperTill(W); await noTips();
+    shutCard();
+    const wasDecode = W.decodeRequest;
+    W.decodeRequest = (t) => ({ id: String(t).replace(/^creq-/, '') });
+    A.setState({ screen: 'confirm', stack: ['amount'], amount: '5', unit: 'USD' }); await settle();
+    A._creqs = { 'm|500|receive|$0': { text: 'creq-sale3' } };
+    // the app goes to the background and comes back: `_creqs` emptied (inboxWake), and the code's request made again
+    A.inboxWake(); await settle();
+    const emptied = !(A._creqs && A._creqs['m|500|receive|$0'] && A._creqs['m|500|receive|$0'].text === 'creq-sale3');
+    A._creqs = { 'm|500|receive|$0': { text: 'creq-sale4' } };
+    A.setState({ stack: ['amount'] }); await settle();
+    ok(emptied && A.state.screen === 'confirm' && A.tillForeignRequest({ id: 'sale3', stage: 'paid' }) === false,
+      'B4-H11 after the background: a request the sale made before the trip is still the sale’s own', JSON.stringify({ emptied, screen: A.state.screen }));
+    // and paid, it takes the code down as the sale's own does
+    A.requestPaidHere({ stage: 'paid', id: 'sale3', purpose: 'receive', unit: 'sat', amount: 500, sats: 500 }); await settle(); await settle();
+    ok(A.state.screen !== 'confirm', 'B4-H11 after the background: the payer who scanned before it closes the sale', A.state.screen);
+    // the next sale: the last sale's requests are not its own
+    shutCard();
+    A.setState({ screen: 'confirm', stack: ['amount'], amount: '7', unit: 'USD' }); await settle();
+    A._creqs = { 'm|700|receive|$0': { text: 'creq-sale5' } };
+    A.setState({ stack: ['amount'] }); await settle();
+    ok(A.tillForeignRequest({ id: 'sale3', stage: 'paid' }) === true && A.tillForeignRequest({ id: 'sale4', stage: 'paid' }) === true
+      && A.tillForeignRequest({ id: 'sale5', stage: 'paid' }) === false, 'B4-H11: and the next sale counts only its own requests', '');
+    W.decodeRequest = wasDecode;
+    A._tillHeldQr = []; A._paidQueue = [];
+    shutCard();
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle(); shutCard();
   }
 
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));

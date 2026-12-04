@@ -1893,8 +1893,43 @@
     } catch (e) { /* a log line is never worth a tap */ }
   }
 
-  /* A PIN as the card takes it: its digits, as text. Four to eight. */
+  /* ---- a card PIN held by the page ---------------------------------------------
+   * A PIN the page keeps for later (a TAP CARD, a TRY AGAIN, the change tap after a payment, a flow's own timer) is a held value, never
+   * a string: `cardPinHold` makes it as the pad answers, and `cardPinRead` is the one way to read it. It reads '' once the app has been
+   * locked or put away since it was typed (`cardPinsForget`, which both raise: the page's `fcPinsForget`), so no path the page keeps can
+   * send a PIN typed before a lock, whether or not it remembered to check (the review of b30/card-pin-till-fix: the third time the
+   * check was bypassed, CRD-H5, M1, M1b/M1c). The PIN itself is in a map the holder cannot be read from. `cardPinHex`, the one call
+   * that turns a PIN into what the card is sent, reads a holder through `cardPinRead`. (A plain string is what the tests and the
+   * wallet's own callers give; the page gives none: tests/send-pin-first.js §13.) */
+  var cardPinHeld = new WeakMap();
+  var cardPinGenNow = 0;
+  function cardPinHold(pin) {
+    var text = String(pin === undefined || pin === null ? '' : pin);
+    if (!text) return '';
+    var h = Object.freeze({ gen: cardPinGenNow });
+    cardPinHeld.set(h, text);
+    return h;
+  }
+  function cardPinIsHeld(h) {
+    return !!h && typeof h === 'object' && cardPinHeld.has(h);
+  }
+  function cardPinRead(h) {
+    if (!cardPinIsHeld(h)) return (typeof h === 'string') ? h : '';
+    return h.gen === cardPinGenNow ? cardPinHeld.get(h) : '';
+  }
+  function cardPinsForget() {
+    cardPinGenNow += 1;
+    return cardPinGenNow;
+  }
+
+  /* A PIN as the card takes it: its digits, as text. Four to eight. A held PIN (`cardPinHold`) is read here, and one a lock or a
+   * put-away came after reads as none: refused as no PIN, before anything is sent (`gone`). */
   function cardPinHex(pin) {
+    if (cardPinIsHeld(pin)) {
+      var held = cardPinRead(pin);
+      if (!held) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.', { gone: true });
+      pin = held;
+    }
     var text = String(pin === undefined || pin === null ? '' : pin);
     if (!/^[0-9]{4,8}$/.test(text)) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
     var out = '';
@@ -3514,6 +3549,8 @@
       return t.want(cardCommand(CARD_INS.card, 0, '', 0), 'to give its record');
     }).then(function (d) {
       card.record = cardRecordOf(d);
+      // (and the mint its record names, on the last card read: SEND > FOXY CARD reads first, with no PIN typed, a card it knows to be at another mint)
+      if (lastCardRead && lastCardRead.key === card.key) lastCardRead.mint = (card.record && card.record.mint) || '';
       /* `recordSet`: the card's own word that it has a record, which its rules go by (from 1.22 a PIN put on a card with a record
        * is kept, and a new one wants it given). A record the card maker wrote (`cardFactoryRecord`: its design and no mint) is no
        * set-up and names no mint: the card reads as new, in the design it was printed in, and set-up writes its record over it. */

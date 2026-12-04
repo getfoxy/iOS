@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "ไม่ได้ย้ายหรือลบอะไร",
     "Nothing was paid. Either of you can get online for a new price.": "ไม่ได้จ่ายอะไร ฝ่ายใดฝ่ายหนึ่งออนไลน์เพื่อรับราคาใหม่ได้",
     "Nothing was sent again.": "ไม่ได้ส่งอะไรซ้ำ",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "ไม่ได้ส่งอะไรไปที่บัตร Foxy ถูกล็อกหรือคุณออกจากแอป จึงล้าง PIN แล้ว พิมพ์อีกครั้ง",
     "Nothing was sent, and nothing was moved.": "ไม่ได้ส่งอะไรและไม่ได้ย้ายอะไร",
     "Nothing was sent, and your sats are where they were.": "ไม่ได้ส่งอะไร และ sats ของคุณอยู่ที่เดิม",
     "Nothing was sent.": "ไม่มีการส่งเงินใดๆ",

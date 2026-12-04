@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "Nada foi movido nem removido.",
     "Nothing was paid. Either of you can get online for a new price.": "Nada foi pago. Qualquer um de vós pode ligar-se para obter um novo preço.",
     "Nothing was sent again.": "Nada foi enviado de novo.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "Nada foi enviado ao cartão. O Foxy foi bloqueado ou saiu dele, por isso o PIN foi apagado. Escreva-o de novo.",
     "Nothing was sent, and nothing was moved.": "Nada foi enviado, e nada foi movido.",
     "Nothing was sent, and your sats are where they were.": "Nada foi enviado, e os seus sats estão onde estavam.",
     "Nothing was sent.": "Nada foi enviado.",

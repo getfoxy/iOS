@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "E kwagaghị ma ọ bụ wepụ ihe ọ bụla.",
     "Nothing was paid. Either of you can get online for a new price.": "A kwụghị ihe ọ bụla. Otu n'ime unu nwere ike ịbanye n'ịntanetị maka ọnụ ahịa ọhụrụ.",
     "Nothing was sent again.": "E zigaghachighị ihe ọ bụla.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "E zigaghị ihe ọ bụla na kaadị. E kpọchiri Foxy ma ọ bụ ị hapụrụ ya, ya mere e hichapụrụ PIN. Tinye ya ọzọ.",
     "Nothing was sent, and nothing was moved.": "E zigaghị ihe ọ bụla, e kwagaghịkwa ihe ọ bụla.",
     "Nothing was sent, and your sats are where they were.": "E zigaghị ihe ọ bụla, sats gị nọkwa ebe ha nọ.",
     "Nothing was sent.": "Ezigaghị ihe ọ bụla.",

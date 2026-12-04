@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "Tiada apa-apa dipindahkan atau dibuang.",
     "Nothing was paid. Either of you can get online for a new price.": "Tiada apa-apa dibayar. Salah seorang daripada anda boleh dalam talian untuk harga baharu.",
     "Nothing was sent again.": "Tiada apa-apa dihantar semula.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "Tiada apa-apa dihantar ke kad. Foxy dikunci atau anda meninggalkannya, jadi PIN dipadam. Taip semula.",
     "Nothing was sent, and nothing was moved.": "Tiada apa-apa dihantar, dan tiada apa-apa dipindahkan.",
     "Nothing was sent, and your sats are where they were.": "Tiada apa-apa dihantar, dan sat anda berada di tempat asalnya.",
     "Nothing was sent.": "Tiada apa yang dihantar.",

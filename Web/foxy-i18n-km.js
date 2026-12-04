@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "គ្មានអ្វីត្រូវបានផ្លាស់ទី ឬដកចេញទេ។",
     "Nothing was paid. Either of you can get online for a new price.": "គ្មានអ្វីត្រូវបានបង់ទេ។ អ្នកណាម្នាក់ក្នុងចំណោមអ្នកអាចមកអនឡាញដើម្បីបានតម្លៃថ្មី។",
     "Nothing was sent again.": "គ្មានអ្វីត្រូវបានផ្ញើម្ដងទៀតទេ។",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "គ្មានអ្វីត្រូវបានផ្ញើទៅកាតទេ។ Foxy ត្រូវបានចាក់សោ ឬអ្នកបានចាកចេញពីវា ដូច្នេះ PIN ត្រូវបានលុប។ សូមវាយវាម្ដងទៀត។",
     "Nothing was sent, and nothing was moved.": "គ្មានអ្វីត្រូវបានផ្ញើ ហើយគ្មានអ្វីត្រូវបានផ្លាស់ទីទេ។",
     "Nothing was sent, and your sats are where they were.": "គ្មានអ្វីត្រូវបានផ្ញើ ហើយ sats របស់អ្នកនៅកន្លែងដើម។",
     "Nothing was sent.": "គ្មានអ្វីត្រូវបានផ្ញើទេ។",

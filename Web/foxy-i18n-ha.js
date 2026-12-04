@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "Ba a motsa ko cire komai ba.",
     "Nothing was paid. Either of you can get online for a new price.": "Ba a biya komai ba. Ko wanne daga cikinku zai iya shiga intanet don sabon farashi.",
     "Nothing was sent again.": "Ba a sake tura komai ba.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "Ba a tura komai ga kati ba. An kulle Foxy ko ka bar shi, don haka an goge PIN. Sake buga shi.",
     "Nothing was sent, and nothing was moved.": "Ba a tura komai ba, kuma ba a motsa komai ba.",
     "Nothing was sent, and your sats are where they were.": "Ba a tura komai ba, kuma sats ɗinka suna inda suke.",
     "Nothing was sent.": "Ba a tura komai ba.",

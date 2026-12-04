@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "Niks is geskuif of verwyder nie.",
     "Nothing was paid. Either of you can get online for a new price.": "Niks is betaal nie. Een van julle kan aanlyn kom vir 'n nuwe prys.",
     "Nothing was sent again.": "Niks is weer gestuur nie.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "Niks is na die kaart gestuur nie. Foxy is gesluit of jy het dit verlaat, so die PIN is uitgevee. Tik dit weer.",
     "Nothing was sent, and nothing was moved.": "Niks is gestuur nie, en niks is geskuif nie.",
     "Nothing was sent, and your sats are where they were.": "Niks is gestuur nie, en jou sats is waar hulle was.",
     "Nothing was sent.": "Niks is gestuur nie.",

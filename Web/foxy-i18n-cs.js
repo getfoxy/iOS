@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "Nic nebylo přesunuto ani odebráno.",
     "Nothing was paid. Either of you can get online for a new price.": "Nic nebylo zaplaceno. Kdokoli z vás se může připojit a získat novou cenu.",
     "Nothing was sent again.": "Nic nebylo odesláno znovu.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "Kartě nebylo nic odesláno. Foxy byl zamčen nebo jste ho opustili, proto byl PIN smazán. Zadejte ho znovu.",
     "Nothing was sent, and nothing was moved.": "Nic nebylo odesláno a nic nebylo přesunuto.",
     "Nothing was sent, and your sats are where they were.": "Nic nebylo odesláno a vaše sats jsou tam, kde byly.",
     "Nothing was sent.": "Nic nebylo odesláno.",

@@ -173,6 +173,14 @@
      * the truth: this is what the read says. A till knows `net` to be at least the price and the mint's fee. */
     cardNeedsPin: function (card, net) { return cardNeedsPin(card, net); },
 
+    /* A card PIN the page keeps, held (08a-flashcard.js `cardPinHold`): made as the pad answers, read only through `cardPinRead`, which
+     * gives '' once `cardPinsForget` (the app's lock and its put-away, the page's `fcPinsForget`) came after it was typed. */
+    cardPinHold: function (pin) { return cardPinHold(pin); },
+    cardPinRead: function (h) { return cardPinRead(h); },
+    cardPinIsHeld: function (h) { return cardPinIsHeld(h); },
+    cardPinsForget: function () { return cardPinsForget(); },
+    cardPinGen: function () { return cardPinGenNow; },
+
     /* A card of software 1.23 (dollars and sats at its one mint): what it holds in each, as `cardLook` sorted its pieces, sats first:
      * [{ unit, balance, pieces }], one entry for each unit it holds or may (a card of format 5 lists both, a card of one unit its record's);
      * null for a card before 1.23. `cardBoth`: whether it holds both, or may (format 5). `cardInUnit`: the card as one of its units, its
@@ -2059,14 +2067,18 @@
     /* On the holder's phone the keys come from c alone: nothing is asked, and a c it does not trust now is `keys-needed` (CARD_KEYS_CHECK_WORDS).
      * Any other phone asks the card every time, in this tap: keys heard in an earlier tap (or said by a payment) are never what a load is
      * locked to. */
-    /* `opts.only`: the key of the card the PIN was typed for, read before the PIN was asked (the keeper, 2026-11-24: card first, then
-     * PIN). A PIN is sent to `card` only where that is the card named (`wrong-card` otherwise, and `no-card` with none named: re-review
+    /* `opts.only`: the key of the card the PIN was typed for: the card read before the PIN was asked, or, with the PIN typed first (the
+     * keeper, 2026-12-02, option B), the card read in this tap, named by the page once it passed the PIN's checks. A PIN is sent to `card` only where that is the card named (`wrong-card` otherwise, and `no-card` with none named: re-review
      * N1, 2026-11-24, a PIN typed for one card sent to the next one read). */
     cardKeysAsk: function (link, card, pin, opts) {
       var ko = opts || {};
       if (pin !== undefined && pin !== null && pin !== '') {
         if (!(typeof ko.only === 'string' && ko.only)) return Promise.reject(cardPinUnbound({ pin: pin }));
         if (card && card.key && card.key !== ko.only) return Promise.reject(cardError('wrong-card', 'That is not the card the PIN was typed for. Nothing was asked of it.'));
+        /* And never to a card that has not proved itself (AUTH) in the read it comes from, nor to one that is not set up with a PIN: the PIN
+         * may have been typed before the card was tapped (the keeper, 2026-12-02, option B), and these are asked before VERIFY_PIN. */
+        if (card && card.key && card.proved !== true) return Promise.reject(cardError('not-a-card', 'That card could not prove it is the card it says it is.'));
+        if (card && card.info && !(card.info.setUp && card.info.pinSet)) return Promise.reject(cardError('no-record', 'Set this card up first.'));
       }
       if (!card || !card.key || !card.record || !card.info) return Promise.resolve(null);
       return cardSecretsLoad(card.key).then(function () {

@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "Walang nailipat o naalis.",
     "Nothing was paid. Either of you can get online for a new price.": "Walang nabayaran. Maaaring mag-online ang sinuman sa inyo para sa bagong presyo.",
     "Nothing was sent again.": "Walang naipadala ulit.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "Walang naipadala sa card. Na-lock ang Foxy o iniwan mo ito, kaya binura ang PIN. I-type ulit ito.",
     "Nothing was sent, and nothing was moved.": "Walang naipadala, at walang nailipat.",
     "Nothing was sent, and your sats are where they were.": "Walang naipadala, at nasa dati nilang lugar ang mga sat mo.",
     "Nothing was sent.": "Walang naipadala.",

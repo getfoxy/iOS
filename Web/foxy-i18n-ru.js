@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "Ничего не перенесено и не удалено.",
     "Nothing was paid. Either of you can get online for a new price.": "Ничего не оплачено. Любой из вас может выйти онлайн за новой ценой.",
     "Nothing was sent again.": "Ничего не отправлено повторно.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "На карту ничего не отправлено. Foxy заблокировался или вы из него вышли, поэтому PIN стёрт. Введите его снова.",
     "Nothing was sent, and nothing was moved.": "Ничего не отправлено и ничего не перенесено.",
     "Nothing was sent, and your sats are where they were.": "Ничего не отправлено, ваши sats там, где были.",
     "Nothing was sent.": "Ничего не отправлено.",

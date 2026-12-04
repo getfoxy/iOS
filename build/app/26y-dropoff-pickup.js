@@ -268,7 +268,8 @@
         const lock2 = this._lockGen;
         const fresh = W.cardHandOffFresh ? W.cardHandOffFresh(dc.key).then(null, () => null) : Promise.resolve(null);
         fresh.then(() => {
-          if (this._pinLocked || this._lockGen !== lock2) { pin = ''; console.log('[foxy] card: the app locked while the mint was asked; the pickup tap is not made'); return; }
+          // (and a put-away with no lock: the held PIN no longer reads, `fcPinRead`)
+          if (this._pinLocked || this._lockGen !== lock2 || !this.fcPinLive(pin)) { pin = ''; console.log('[foxy] card: the app locked while the mint was asked; the pickup tap is not made'); return; }
           this._fcDpTried = { key: dc.key, at: Date.now() };
           /* (this flow's alone: its card, when, and the lock as it was; a cancelled sheet, an error or the lock lets it go, `fcDpAfterError`,
            * and a paying tap uses it only for the card its PIN is for, `fcDpTake`; red team M1. The PIN goes to that card alone, its TRY

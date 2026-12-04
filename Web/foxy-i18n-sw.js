@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "Hakuna kilichohamishwa wala kuondolewa.",
     "Nothing was paid. Either of you can get online for a new price.": "Hakuna kilicholipwa. Yeyote kati yenu anaweza kuingia mtandaoni kupata bei mpya.",
     "Nothing was sent again.": "Hakuna kilichotumwa tena.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "Hakuna kilichotumwa kwa kadi. Foxy ilifungwa au uliiacha, kwa hiyo PIN ilifutwa. Iandike tena.",
     "Nothing was sent, and nothing was moved.": "Hakuna kilichotumwa, na hakuna kilichohamishwa.",
     "Nothing was sent, and your sats are where they were.": "Hakuna kilichotumwa, na sats zako ziko mahali zilipokuwa.",
     "Nothing was sent.": "Hakuna kilichotumwa.",

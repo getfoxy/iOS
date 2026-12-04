@@ -6,6 +6,8 @@
  *   H14  FOXY-HIGH-14: no card is asked for under FOXY IS LOCKED or with Foxy put away (`fcTap`); the 2.5 s sheet asked again
  *        (`fcResumeNow`, `fcWriteAgain`, `fcReceiveNow`) is let go with its PIN as the app locks (`fcPinsForget`), and what each
  *        says when no card is read is said after the unlock, with no PIN; Foxy put away moves the card flow's mark on (`putAway`)
+ *   B4-H11 (Build 30): with a keeper's sale code up, every arrival that is not the sale's own (its invoice, a request on its screen,
+ *        what the keeper did there) is held, and said once the code is down; a payment to another request leaves the code up
  *   H15  FOXY-HIGH-15: a keeper's till holds an Ecash ID (or on-chain, take-back, own-move) arrival while a sale's QR is up
  *        (`tillHoldsPaid`); "is arriving" is never said in a till (`cidArrivingSaid`); the cards a till shows are a list of
  *        its own (`tillLaterCard`), every other kept for after it
@@ -47,7 +49,7 @@ function method(sig) {
   return SRC.slice(at + 3, i + 1);
 }
 const SIGS = ['fcTap(o, fn) {', 'fcResumeNow(sats, pin, offline, share, send, usd, terms) {', 'fcReceiveNow(sats, paid, o) {', 'fcWriteAgain(o, w) {',
-  'fcPinsForget() {', 'fcLostHeld(sats, offline, share, send, usd, terms) {', 'fcLostRelease(forHash) {', 'putAway(on) {', 'tillHoldsPaid(ev) {', 'tillQrUp() {', 'tillOwnWay(ev, row) {', 'tillRole() {', 'cidArrivingSaid(v) {',
+  'fcPinsForget() {', 'fcLostHeld(sats, offline, share, send, usd, terms) {', 'fcLostRelease(forHash) {', 'putAway(on) {', 'tillHoldsPaid(ev) {', 'tillSaleOwn(ev, hash) {', 'tillSaleReqIds() {', 'tillForeignRequest(ev) {', 'tillHoldPaid(ev) {', 'tillQrHeldLetGo() {', 'tillHeldLetGo() {', 'tillQrUp() {', 'tillOwnWay(ev, row) {', 'tillRole() {', 'cidArrivingSaid(v) {',
   'tillLaterCard(kind, over) {', 'listenWallet() {', 'closeReceive(paidBy) {', 'componentWillUnmount() {', 'syncInbox() {',
   'inboxRetryLater() {', 'inboxOpened(url) {', 'fcSheetWaitMs() {'];
 const missing = SIGS.filter((s) => !method(s));
@@ -197,14 +199,56 @@ function win(W) {
     ok(a.tillHoldsPaid({ dir: 'in', hash: 'x', cid: 'in', sats: 1 }) === true, 'H15: a payment to the Ecash ID with a sale’s QR up is held');
     ok(a.tillHoldsPaid({ dir: 'in', hash: 'r1', sats: 1 }) === true, 'H15: and one whose history row has the ID’s mark');
     ok(a.tillHoldsPaid({ dir: 'in', hash: 'onchain-abc', sats: 1 }) === true, 'H15: and one on chain');
+    // (B4-H11, Build 30: the sale's own is what its screen shows, here its invoice)
+    a.state = { till: { role: 'keeper' }, screen: 'confirm', invoiceHash: 'sale' };
     ok(a.tillHoldsPaid({ dir: 'in', hash: 'sale', sats: 21 }) === false, 'H15: a sale’s own payment is not held');
-    ok(a.tillHoldsPaid({ dir: 'in', hash: 'r2', cid: 'in', sats: 1 }) === false, 'H15: nor a till row');
+    /* (was "nor a till row": not held. Replaced by B4-H11, the outside audit's finding the keeper put in Build 30: a till row that is
+     * not the sale's own, a cashier's delivery, raised PAYMENT RECEIVED over the sale's code; it is held now while the code is up) */
+    ok(a.tillHoldsPaid({ dir: 'in', hash: 'r2', cid: 'in', sats: 1 }) === true, 'H15 / B4-H11: a till row that is not the sale’s own is held while its code is up');
     a.state = { till: { role: 'keeper' }, screen: 'amount' };
     ok(a.tillHoldsPaid({ dir: 'in', hash: 'x', cid: 'in', sats: 1 }) === false, 'H15: with no QR up, the keeper’s own arrival is said as before');
     a.state = { till: { role: 'cashier' }, screen: 'amount' };
     ok(a.tillHoldsPaid({ dir: 'in', hash: 'x', sats: 1 }) === true, 'H15: a cashier still holds every arrival of its own');
     a.state = {};
     ok(a.tillHoldsPaid({ dir: 'in', hash: 'x', cid: 'in', sats: 1 }) === false, 'H15: out of the till, nothing is held');
+  }
+  console.log('B4-H11  the keeper’s till: only the sale’s own arrival is said over its code');
+  {
+    // the requests on screen: their text decodes to their id (the wallet's decodeRequest)
+    const W = { tillRowOf: () => null, decodeRequest: (t) => ({ id: String(t).replace(/^creq-/, '') }) };
+    const a = app({}, win(W));
+    a._creqs = { 'm|500|receive|$0': { text: 'creq-now1' } };
+    a.state = { till: { role: 'keeper' }, screen: 'confirm', invoiceHash: 'inv-now' };
+    ok(a.tillHoldsPaid({ dir: 'in', hash: 'req-old7', sats: 100 }) === true, 'B4-H11: a payment to an earlier request of the keeper’s, with a sale’s code up, is held');
+    ok(a.tillHoldsPaid({ dir: 'in', hash: 'inv-old', sats: 100 }) === true, 'B4-H11: and an earlier invoice swept in meanwhile');
+    ok(a.tillHoldsPaid({ dir: 'in', hash: 'req-now1', sats: 500 }) === false, 'B4-H11: the sale’s own request is not held');
+    ok(a.tillHoldsPaid({ dir: 'in', hash: 'inv-now', sats: 500 }) === false, 'B4-H11: nor the sale’s own invoice');
+    ok(a.tillHoldsPaid({ dir: 'in', hash: 'tok', sats: 500, force: true }) === false, 'B4-H11: nor a token the keeper scanned on this screen');
+    ok(a.tillHoldsPaid({ dir: 'in', hash: 'tok', sats: 500, force: true, again: true }) === true, 'B4-H11: but one said again is not taken as the keeper’s own act');
+    ok(a.tillForeignRequest({ id: 'old7', stage: 'paid' }) === true && a.tillForeignRequest({ id: 'now1', stage: 'paid' }) === false,
+      'B4-H11: a payment to another request than the one on screen is told apart from the sale’s');
+    // held while the code is up, and said once it is down, not before
+    const queued = [];
+    a.nextPaidScreen = () => { queued.push((a._paidQueue || []).map((q) => q.hash).join(',')); };
+    a.tillHoldPaid({ dir: 'in', hash: 'req-old7', sats: 100 });
+    a.tillQrHeldLetGo();
+    const whileUp = queued.length;
+    a.state = { till: { role: 'keeper' }, screen: 'amount' };
+    a.tillQrHeldLetGo();
+    ok(whileUp === 0 && queued.length === 1 && /req-old7/.test(queued[0]) && !(a._tillHeldPaid || []).length,
+      'B4-H11: held while the code is up, said once it is down (not kept to the end of the till)', JSON.stringify({ whileUp, queued }));
+    // and the till's end says both kinds held: the code's and the shift's
+    queued.length = 0;
+    a._paidQueue = [];
+    a.state = { till: { role: 'keeper' }, screen: 'confirm', invoiceHash: 'inv-now' };
+    a.tillHoldPaid({ dir: 'in', hash: 'req-old8', sats: 100 });
+    a.tillHoldPaid({ dir: 'in', hash: 'onchain-x', sats: 100 });
+    a.state = {};
+    a.tillHeldLetGo();
+    ok(queued.length === 1 && /req-old8/.test(queued[0]) && /onchain-x/.test(queued[0]) && !(a._tillHeldQr || []).length && !(a._tillHeldPaid || []).length,
+      'B4-H11: the till’s end says what either hold kept', JSON.stringify(queued));
+    a.state = { till: { role: 'cashier' }, screen: 'confirm' };
+    ok(a.tillForeignRequest({ id: 'old7', stage: 'paid' }) === false, 'B4-H11: a cashier’s till is left as it was');
   }
   {
     const toasts = [];

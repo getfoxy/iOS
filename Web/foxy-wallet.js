@@ -17596,8 +17596,43 @@
     } catch (e) { /* a log line is never worth a tap */ }
   }
 
-  /* A PIN as the card takes it: its digits, as text. Four to eight. */
+  /* ---- a card PIN held by the page ---------------------------------------------
+   * A PIN the page keeps for later (a TAP CARD, a TRY AGAIN, the change tap after a payment, a flow's own timer) is a held value, never
+   * a string: `cardPinHold` makes it as the pad answers, and `cardPinRead` is the one way to read it. It reads '' once the app has been
+   * locked or put away since it was typed (`cardPinsForget`, which both raise: the page's `fcPinsForget`), so no path the page keeps can
+   * send a PIN typed before a lock, whether or not it remembered to check (the review of b30/card-pin-till-fix: the third time the
+   * check was bypassed, CRD-H5, M1, M1b/M1c). The PIN itself is in a map the holder cannot be read from. `cardPinHex`, the one call
+   * that turns a PIN into what the card is sent, reads a holder through `cardPinRead`. (A plain string is what the tests and the
+   * wallet's own callers give; the page gives none: tests/send-pin-first.js §13.) */
+  var cardPinHeld = new WeakMap();
+  var cardPinGenNow = 0;
+  function cardPinHold(pin) {
+    var text = String(pin === undefined || pin === null ? '' : pin);
+    if (!text) return '';
+    var h = Object.freeze({ gen: cardPinGenNow });
+    cardPinHeld.set(h, text);
+    return h;
+  }
+  function cardPinIsHeld(h) {
+    return !!h && typeof h === 'object' && cardPinHeld.has(h);
+  }
+  function cardPinRead(h) {
+    if (!cardPinIsHeld(h)) return (typeof h === 'string') ? h : '';
+    return h.gen === cardPinGenNow ? cardPinHeld.get(h) : '';
+  }
+  function cardPinsForget() {
+    cardPinGenNow += 1;
+    return cardPinGenNow;
+  }
+
+  /* A PIN as the card takes it: its digits, as text. Four to eight. A held PIN (`cardPinHold`) is read here, and one a lock or a
+   * put-away came after reads as none: refused as no PIN, before anything is sent (`gone`). */
   function cardPinHex(pin) {
+    if (cardPinIsHeld(pin)) {
+      var held = cardPinRead(pin);
+      if (!held) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.', { gone: true });
+      pin = held;
+    }
     var text = String(pin === undefined || pin === null ? '' : pin);
     if (!/^[0-9]{4,8}$/.test(text)) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
     var out = '';
@@ -19217,6 +19252,8 @@
       return t.want(cardCommand(CARD_INS.card, 0, '', 0), 'to give its record');
     }).then(function (d) {
       card.record = cardRecordOf(d);
+      // (and the mint its record names, on the last card read: SEND > FOXY CARD reads first, with no PIN typed, a card it knows to be at another mint)
+      if (lastCardRead && lastCardRead.key === card.key) lastCardRead.mint = (card.record && card.record.mint) || '';
       /* `recordSet`: the card's own word that it has a record, which its rules go by (from 1.22 a PIN put on a card with a record
        * is kept, and a new one wants it given). A record the card maker wrote (`cardFactoryRecord`: its design and no mint) is no
        * set-up and names no mint: the card reads as new, in the design it was printed in, and set-up writes its record over it. */
@@ -63260,6 +63297,14 @@
      * the truth: this is what the read says. A till knows `net` to be at least the price and the mint's fee. */
     cardNeedsPin: function (card, net) { return cardNeedsPin(card, net); },
 
+    /* A card PIN the page keeps, held (08a-flashcard.js `cardPinHold`): made as the pad answers, read only through `cardPinRead`, which
+     * gives '' once `cardPinsForget` (the app's lock and its put-away, the page's `fcPinsForget`) came after it was typed. */
+    cardPinHold: function (pin) { return cardPinHold(pin); },
+    cardPinRead: function (h) { return cardPinRead(h); },
+    cardPinIsHeld: function (h) { return cardPinIsHeld(h); },
+    cardPinsForget: function () { return cardPinsForget(); },
+    cardPinGen: function () { return cardPinGenNow; },
+
     /* A card of software 1.23 (dollars and sats at its one mint): what it holds in each, as `cardLook` sorted its pieces, sats first:
      * [{ unit, balance, pieces }], one entry for each unit it holds or may (a card of format 5 lists both, a card of one unit its record's);
      * null for a card before 1.23. `cardBoth`: whether it holds both, or may (format 5). `cardInUnit`: the card as one of its units, its
@@ -65146,14 +65191,18 @@
     /* On the holder's phone the keys come from c alone: nothing is asked, and a c it does not trust now is `keys-needed` (CARD_KEYS_CHECK_WORDS).
      * Any other phone asks the card every time, in this tap: keys heard in an earlier tap (or said by a payment) are never what a load is
      * locked to. */
-    /* `opts.only`: the key of the card the PIN was typed for, read before the PIN was asked (the keeper, 2026-11-24: card first, then
-     * PIN). A PIN is sent to `card` only where that is the card named (`wrong-card` otherwise, and `no-card` with none named: re-review
+    /* `opts.only`: the key of the card the PIN was typed for: the card read before the PIN was asked, or, with the PIN typed first (the
+     * keeper, 2026-12-02, option B), the card read in this tap, named by the page once it passed the PIN's checks. A PIN is sent to `card` only where that is the card named (`wrong-card` otherwise, and `no-card` with none named: re-review
      * N1, 2026-11-24, a PIN typed for one card sent to the next one read). */
     cardKeysAsk: function (link, card, pin, opts) {
       var ko = opts || {};
       if (pin !== undefined && pin !== null && pin !== '') {
         if (!(typeof ko.only === 'string' && ko.only)) return Promise.reject(cardPinUnbound({ pin: pin }));
         if (card && card.key && card.key !== ko.only) return Promise.reject(cardError('wrong-card', 'That is not the card the PIN was typed for. Nothing was asked of it.'));
+        /* And never to a card that has not proved itself (AUTH) in the read it comes from, nor to one that is not set up with a PIN: the PIN
+         * may have been typed before the card was tapped (the keeper, 2026-12-02, option B), and these are asked before VERIFY_PIN. */
+        if (card && card.key && card.proved !== true) return Promise.reject(cardError('not-a-card', 'That card could not prove it is the card it says it is.'));
+        if (card && card.info && !(card.info.setUp && card.info.pinSet)) return Promise.reject(cardError('no-record', 'Set this card up first.'));
       }
       if (!card || !card.key || !card.record || !card.info) return Promise.resolve(null);
       return cardSecretsLoad(card.key).then(function () {
@@ -69172,4 +69221,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '8799171bd3565ab62a6c7a025d24c40126b5dd9ae6de56fc9fe70d11ec873f94';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0a65fb01d496cbf950c909cd038e6ae2e52521798d60eb6bd601547e12a56bbb';

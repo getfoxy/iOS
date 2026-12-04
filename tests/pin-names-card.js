@@ -11,6 +11,9 @@
  *      cardSetUpFor. Options the reader cannot see (a parameter, a value made elsewhere) are read as carrying a PIN, and such a call
  *      must be a listed exception, keyed by its own line, with its reason; a listed exception that matches nothing fails.
  *   And the wallet function called reads the card it is given (its body, or the helper it hands its options to, reads o.only/o.card).
+ *   5. SEND > FOXY CARD's PIN typed before the tap (the keeper, 2026-12-02, option B): in `fcSendRun` the PIN is bound to the card read
+ *      (`pinFor = card.key`) once, and only after the PIN's checks (`fcSendPinOk`: AUTH, set up with a PIN, this phone's mint) and the
+ *      lock's (`fcPinStale`), and before the keys are asked under it; a binding moved ahead of either is caught.
  *
  *     node tests/pin-names-card.js
  */
@@ -30,8 +33,9 @@ const PIN_FNS = ['cardSetUp', 'cardSetUpFor', 'cardGuestLook', 'cardMend', 'card
 const BY_PLACE = { cardKeysAsk: { card: 1, pin: 2, opts: 3 } };
 /* the one function that takes its card as `card:` (a drop-off's card); for any other `card:` names nothing (re-review N3) */
 const CARD_KEY_OK = ['cardPickup'];
-/* No PIN is typed before the card it is for was read (the keeper, 2026-11-24: card first, then PIN; the PIN-first rule of 2026-11-21
- * is gone): a call saying `pinFirst` is refused here, wherever it is. */
+/* A call saying `pinFirst` (a PIN for whatever card answers) is refused here, wherever it is. Since 2026-12-02 SEND > FOXY CARD asks the
+ * PIN before the tap again (the keeper's option B, in place of 2026-11-24's card first, then PIN), but never by `pinFirst`: the page
+ * binds the PIN to the card read in that tap by `only`, once the card has passed the PIN's checks (section 5). */
 const PIN_FIRST_PENDING = {};
 const ANY_CARD_OK = ['cardSetUp', 'cardSetUpFor'];
 /* "<file>:<the call's line, trimmed>" → why that call need not show its card here */
@@ -434,6 +438,30 @@ const where = (list) => list.map((c) => c.file + ':' + c.line + ' ' + c.fn + ': 
     ok(r[0] === '' && none._fcDpNext === null, 'fcDpTake: a PIN with no card named takes no pickup, and lets it go', JSON.stringify([r[0], none._fcDpNext]));
     ok(r[1] === '' && other._fcDpNext === null, 'fcDpTake: a PIN for card B takes no pickup waiting for card A, and lets it go', JSON.stringify([r[1], other._fcDpNext]));
     ok(r[2] === 'A' && !!same._fcDpNext, 'fcDpTake: a PIN for card A takes the pickup for card A, kept for its retries', JSON.stringify([r[2], same._fcDpNext]));
+  }
+
+  /* 5. SEND's PIN typed before the tap (the keeper, 2026-12-02, option B): bound to the card read, once, after its checks (Build 30) */
+  {
+    const src = fs.readFileSync(path.join(ROOT, 'build/app/26f-flashcard.js'), 'utf8');
+    const body = (text) => {
+      const at = text.indexOf('\n  fcSendRun(sats, pin, unit, alt, fig, pinFor, pinGen) {');
+      const end = text.indexOf('\n  }\n', at);
+      return at > 0 && end > at ? text.slice(at, end) : '';
+    };
+    const order = (b) => {
+      const marks = ['const why = this.fcSendPinOk(card);', 'if (this.fcPinStale(pinGen)) {', 'pinFor = card.key;', 'W.cardKeysAsk(link, card, pin, { only: pinFor })'];
+      const at = marks.map((m) => b.indexOf(m));
+      const binds = (b.match(/\bpinFor\s*=[^=]/g) || []).length;
+      return at.every((x) => x > 0) && at[0] < at[1] && at[1] < at[2] && at[2] < at[3] && binds === 1;
+    };
+    const b0 = body(src);
+    ok(!!b0 && order(b0), "fcSendRun binds SEND's PIN to the card read once, after the PIN's checks and the lock's, and before the keys are asked under it");
+    // the binding moved ahead of the checks: caught
+    const moved = b0.replace('            pinFor = card.key;\n', '').replace("          if (pin && !card.info.pinSet) pin = '';", "          if (pin && !card.info.pinSet) pin = '';\n          if (pin) pinFor = card.key;");
+    ok(moved !== b0 && !order(moved), 'caught: a binding made before the PIN’s checks');
+    // or with the checks taken out
+    const noChecks = b0.replace('const why = this.fcSendPinOk(card);', "const why = '';");
+    ok(noChecks !== b0 && !order(noChecks), 'caught: the PIN’s checks taken out');
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');

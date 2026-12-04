@@ -97,7 +97,7 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     ok(k && k.title === 'NO CONNECTION' && H.sheet.length === 0, 'TRY AGAIN with the route still down: NO CONNECTION again, still no sheet', k && k.all);
     k.press('BACK');
     s = amt(a);
-    ok(s && s.flow === 'cardSuNoPin' && s.amount === '50.00' && a._fcSu && a._fcSu.pin === '2580' && a._fcSu.noPinUsd === 50,
+    ok(s && s.flow === 'cardSuNoPin' && s.amount === '50.00' && a._fcSu && (a.fcPinRead ? a.fcPinRead(a._fcSu.pin) : a._fcSu.pin) === '2580' && a._fcSu.noPinUsd === 50,
        'BACK is NO PIN MAXIMUM again, at the $50.00 typed by hand, with the PIN kept', JSON.stringify(s));
     s.back();
     amt(a).type('6.00').next();
@@ -161,7 +161,7 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     H.nfc = null;
     amt(a).next();
     await settle();
-    ok(!card(a) && amt(a) && amt(a).flow === 'cardSuNoPin' && amt(a).amount === '30.00' && a._fcSu && a._fcSu.pin === '1357' && a._fcSu.noPinTxUsd === 10 && a._fcSu.noPinUsd === 30,
+    ok(!card(a) && amt(a) && amt(a).flow === 'cardSuNoPin' && amt(a).amount === '30.00' && a._fcSu && (a.fcPinRead ? a.fcPinRead(a._fcSu.pin) : a._fcSu.pin) === '1357' && a._fcSu.noPinTxUsd === 10 && a._fcSu.noPinUsd === 30,
        'the sheet ended with no card: back on NO PIN MAXIMUM, every entry kept ($10.00, $30.00)', JSON.stringify(amt(a)));
   }
 
@@ -371,7 +371,7 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     pad(a).type('2580');
     amt(a).next();
     const typing = a._fcSu;
-    ok(typing && typing.pin === '2580' && amt(a) && amt(a).flow === 'cardSuNoPin', 'on NO PIN MAXIMUM, the set-up holds the PIN typed');
+    ok(typing && (a.fcPinRead ? a.fcPinRead(typing.pin) : typing.pin) === '2580' && amt(a) && amt(a).flow === 'cardSuNoPin', 'on NO PIN MAXIMUM, the set-up holds the PIN typed');
     H.W.pinSet('1111');
     a.pinLock();
     await settle();

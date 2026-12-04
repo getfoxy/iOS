@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "Akukho okuthuthiwe noma okususiwe.",
     "Nothing was paid. Either of you can get online for a new price.": "Akukho okukhokhiwe. Noma ngubani kini angaxhuma ukuze athole intengo entsha.",
     "Nothing was sent again.": "Akukho okuthunyelwe futhi.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "Akukho okuthunyelwe ekhadini. I-Foxy ikhiyiwe noma uyishiyile, ngakho i-PIN isuliwe. Yithayiphe futhi.",
     "Nothing was sent, and nothing was moved.": "Akukho okuthunyelwe, futhi akukho okuthuthiwe.",
     "Nothing was sent, and your sats are where they were.": "Akukho okuthunyelwe, futhi ama-sats akho akuleyo ndawo ebekuyo.",
     "Nothing was sent.": "Akukho okuthunyelwe.",

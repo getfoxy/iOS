@@ -441,6 +441,8 @@ done
 check "hostile quote"  1 node tests/hostile-quote.js
 check "till tip bound" 1 node tests/till-tip-bound.js
 check "till lows"      1 node tests/lowsa-till.js
+# the till's screens as a keeper and a cashier see them (518 checks, B4-H11 among them; its watchdog is 900 s for a loaded Mac)
+check "till screens"   1 node tests/till-ui.js
 check "price difference" 1 node tests/price-difference.js
 check "onchain keypad" 1 node tests/onchain-keypad.js
 check "mint busy"      1 node tests/mint-busy.js
@@ -525,6 +527,9 @@ check "a card sheet's lost answer holds no PIN through the lock" 1 node tests/ca
 check "every card PIN names its card" 1 node tests/pin-names-card.js
 # a PIN typed for one card never reaches another: SEND > FOXY CARD after TAP AGAIN, cardAdd, cardKeysAsk (re-review N1, N2)
 check "a card PIN reaches its card alone" 1 node tests/send-pin-card.js
+# SEND > FOXY CARD asks the PIN before the tap (the keeper, 2026-12-02, option B): AUTH, set up with a PIN, unit and mint checked
+# before VERIFY_PIN, the PIN bound to the card tapped, and never sent after a lock (Build 30)
+check "SEND's PIN before the tap: its checks and the lock" 1 node tests/send-pin-first.js
 check "postfix: card flows (post-fix audit)" 1 node tests/postfix-card.js
 check "postfix: app races (post-fix audit)" 1 node tests/postfix-js.js
 check "on-chain old address" 1 node tests/onchain-old-address.js

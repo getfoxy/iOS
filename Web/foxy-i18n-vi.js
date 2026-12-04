@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "Không có gì được chuyển hay gỡ.",
     "Nothing was paid. Either of you can get online for a new price.": "Chưa trả gì. Một trong hai bạn có thể trực tuyến để lấy giá mới.",
     "Nothing was sent again.": "Không gửi lại gì.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "Chưa gửi gì cho thẻ. Foxy đã bị khóa hoặc bạn đã rời khỏi ứng dụng, nên PIN đã bị xóa. Hãy gõ lại.",
     "Nothing was sent, and nothing was moved.": "Chưa gửi gì, và không có gì được chuyển.",
     "Nothing was sent, and your sats are where they were.": "Chưa gửi gì, và sats của bạn vẫn ở nguyên chỗ.",
     "Nothing was sent.": "Chưa có gì được gửi.",

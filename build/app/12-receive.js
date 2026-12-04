@@ -396,6 +396,8 @@
     this._inboxUrl = null;
     this._inboxOpening = null;
     this._inboxLeftAt = 0;
+    // (a keeper's sale's requests noted first: a payer who scanned before the trip still pays the sale, 26m-till.js `tillSaleNote`)
+    if (this.tillSaleNote) this.tillSaleNote();
     this._creqs = {};
     this.syncInbox();
     // and the till's inbox and outbox, which the phone closed with the rest (26m-till.js, `tillWake`)
@@ -563,6 +565,7 @@
      * everything outright. */
     const shown = Object.keys(this._creqs || {}).length > 0;
     this._inboxUrl = null;
+    if (this.tillSaleNote) this.tillSaleNote();
     this._creqs = {};
     if (W && W.closeInbox) W.closeInbox(shown ? 90 : 0);
   }
@@ -570,10 +573,20 @@
   /* A payment for one of this phone's requests, sent straight here over Tor. */
   requestPaidHere(ev) {
     const W = window.FoxyWallet;
-    // the wait is over, whichever way it went
-    if (this.hideStage) this.hideStage('waitPayer');
     // a share of a bill: 'split:<bill>:<share>' (`spPurpose`); one of the older form, 'split:<share>', is an ordinary payment
     const split = /^split:([0-9a-z]+):(\d+)$/.exec(String(ev.purpose || ''));
+    /* A keeper's till with a sale's code up, and a payment to another request of this phone's (an earlier sale's, B4-H11): taken,
+     * and the sale's code stays up, its wait, its tap and its request untouched; its PAYMENT RECEIVED waits for the code to go
+     * (26m-till.js `tillHoldsPaid`). It closed the sale's screen, and the history pass then raised it as if it were the sale. */
+    if (!split && ev.stage !== 'ask' && this.tillForeignRequest && this.tillForeignRequest(ev)) {
+      console.log('[foxy] till: a payment to another request than the sale’s; the sale’s code stays up');
+      if (ev.stage === 'arrived') return;
+      this.refreshBalance();
+      this.loadHistory();
+      return;
+    }
+    // the wait is over, whichever way it went
+    if (this.hideStage) this.hideStage('waitPayer');
     const onIt = split ? /^sp/.test(String(this.state.screen || '')) : this.state.screen === 'confirm';
     /* A payment more than 2% under a sale the till asked for with no route (08d-till.js `tillShortAsk`): the cashier
      * says whether it pays it, the payer waiting on the answer. */

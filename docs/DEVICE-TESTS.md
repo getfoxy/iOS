@@ -2238,12 +2238,17 @@ on a real card. The sheet's lines are short from this release: `Tap behind the p
 8. **FOXY CARD on the send screen.** Send, and below TYPE a fifth button, FOXY CARD; the five buttons fit with the camera pane as
    tall as before. Press it: SET AMOUNT, NEXT. **Pass:** the sheet comes up at once. A card with no PIN has the money in that
    tap: Home, and a card `ON THE CARD`.
-9. **A card with a PIN.** Same, with a card that has one (any phone's). **Pass:** the sheet ends `Enter the card's PIN` in no red,
-   the pad comes up with `TAP AGAIN`, and the second tap writes the money. Nothing was made for the card before the PIN. A wrong
-   PIN leaves the money owed to the card; TRY AGAIN asks again.
-   - **The card first, then its PIN (2026-11-24).** Even with a card this phone knows wants its PIN, the sheet comes up first and
-     no PIN pad opens before a card is read. At the pad's `TAP AGAIN`, hold a different card. **Pass:** `A DIFFERENT CARD`, and the
-     other card's PIN tries are unchanged (nothing was asked of it). Hold the first card again from the start: the money goes on it.
+9. **A card with a PIN.** Same, with a card that has one (any phone's). **Pass (Build 30, the keeper's option B of 2026-12-02,
+   in place of 2026-11-24's card first, then PIN):** after NEXT the pad comes up first, `CARD PIN` with `TAP CARD`; type the PIN, then
+   two taps: the first reads and checks the card, the second writes the money. Nothing was made for the card before the PIN. A wrong
+   PIN leaves nothing on the card (on its holder's phone the money made is owed to it); TRY AGAIN asks again.
+   - **The PIN goes to the card tapped.** Type the PIN for card A, then hold card B (set up, with a PIN, at this mint). **Pass:** the
+     PIN goes to B alone (`WRONG PIN` where it is not B's), A is asked nothing, nothing goes on either card.
+   - **No PIN to a card that fails its checks.** After the PIN, hold a new card, a card of the other currency, or a card at another
+     mint. **Pass:** the new card's set-up, `THIS CARD HOLDS ...`, or the other mint's confirmation; none is sent the PIN typed.
+   - **Lock between the PIN and the tap.** Type the PIN, then lock the phone before the second tap (while the money is made). **Pass:**
+     after the unlock no write is made with that PIN: `NOT ON THE CARD YET`, and its TRY AGAIN asks the PIN again.
+   - **A card this phone knows has no PIN.** Read it once, then SEND > FOXY CARD. **Pass:** no pad; the sheet comes up at once.
    - **Money waiting for two cards, from Home.** With money owed to two cards, TAP CARD from Home. **Pass:** the sheet reads the card
      before the PIN pad opens, and the PIN typed goes to that card alone.
 10. **Over the per tap limit.** LIMITS, PER TAP LIMIT. **Pass:** MAX PER SECOND comes straight away (no HOW TAP LIMIT WORKS

@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "未转移或移除任何内容。",
     "Nothing was paid. Either of you can get online for a new price.": "未支付任何款项。你们任何一方联网即可获得新价格。",
     "Nothing was sent again.": "未再次发送任何内容。",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "没有向卡片发送任何内容。Foxy 已锁定或你离开了它，因此 PIN 已清除。请重新输入。",
     "Nothing was sent, and nothing was moved.": "未发送任何内容，也未转移任何资金。",
     "Nothing was sent, and your sats are where they were.": "未发送任何内容，你的 sats 原封未动。",
     "Nothing was sent.": "未发送任何内容。",

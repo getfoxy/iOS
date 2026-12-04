@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "A kò gbé nǹkan lọ tàbí yọ nǹkan kúrò.",
     "Nothing was paid. Either of you can get online for a new price.": "A kò san nǹkan. Ẹnikẹ́ni nínú yín lè wà lórí íńtánẹ́ẹ̀tì fún iye owó tuntun.",
     "Nothing was sent again.": "A kò tún fi nǹkan ránṣẹ́.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "A kò fi nǹkan ránṣẹ́ sí káàdì. A ti Foxy pa tàbí o fi í sílẹ̀, nítorí náà a pa PIN rẹ́. Tẹ ẹ́ lẹ́ẹ̀kan sí i.",
     "Nothing was sent, and nothing was moved.": "A kò fi nǹkan ránṣẹ́, a kò sì gbé nǹkan lọ.",
     "Nothing was sent, and your sats are where they were.": "A kò fi nǹkan ránṣẹ́, àwọn sats rẹ sì wà níbi tí wọ́n wà.",
     "Nothing was sent.": "A kò fi ohunkóhun ránṣẹ́.",

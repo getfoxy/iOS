@@ -998,6 +998,7 @@
     "Nothing was moved or removed.": "Tidak ada yang dipindahkan atau dihapus.",
     "Nothing was paid. Either of you can get online for a new price.": "Tidak ada yang dibayar. Salah satu dari Anda bisa online untuk harga baru.",
     "Nothing was sent again.": "Tidak ada yang dikirim lagi.",
+    "Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.": "Tidak ada yang dikirim ke kartu. Foxy terkunci atau Anda meninggalkannya, jadi PIN dihapus. Ketik lagi.",
     "Nothing was sent, and nothing was moved.": "Tidak ada yang dikirim, dan tidak ada yang dipindahkan.",
     "Nothing was sent, and your sats are where they were.": "Tidak ada yang dikirim, dan sat Anda tetap di tempatnya.",
     "Nothing was sent.": "Tidak ada yang dikirim.",
