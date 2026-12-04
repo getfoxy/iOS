@@ -1313,6 +1313,10 @@
      * and a bitcoin address on chain where the mint pays on chain (`fcOutAddress`, which asks it first). A Cashu payment
      * request is said no to here, before anything moves, and the person is left where they were. */
     const cardOut = !!(this.fcOutMode && this.fcOutMode());
+    /* A Foxy Card's printed code (26z1-qr-pay.js): paid from this phone, with no page. From a card's own SEND, said no to: a card
+     * pays Lightning. */
+    if (kind === 'qrcard' && cardOut) { this.toast('That is a Foxy Card’s code. WITHDRAW to this phone and pay it from there.', true); return false; }
+    if (kind === 'qrcard') return this.qrpStart ? this.qrpStart(t) : false;
     if (cardOut && kind === 'address') { this.fcOutAddress(t); return true; }
     if (cardOut && kind === 'request') {
       this.blockedCard('fcOutNot', {
@@ -1513,6 +1517,8 @@
   announcePayment(ev) {
     const W = window.FoxyWallet;
     this.refreshBalance();
+    // (the request a till's card set-up began at, paid: DISMISS after the set-up goes to SET AMOUNT, 26zz-till-card.js `fcTillReqSeen`)
+    if (this.fcTillReqSeen) this.fcTillReqSeen(ev);
 
     /* A cashier's till says PAID for the till's money alone: this phone's own, arriving in the shift, waits for the end
      * of it (26m-till.js `tillHoldsPaid`, red team 2026-11-22, POS-C4). */

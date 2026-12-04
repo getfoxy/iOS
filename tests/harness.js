@@ -824,7 +824,7 @@ function fakeMint(w, opts) {
       /* A quote locked to a key (NUT-20) is minted only with that key's signature over the quote id and the outputs, as
        * a real mint insists; `nut20Checked` counts the signatures it verified. */
       if (q.pubkey) {
-        if (typeof body.signature !== 'string' || !C.verifyMintQuoteSignature(q.pubkey, q.quote, body.outputs, body.signature)) {
+        if (typeof body.signature !== 'string' || !(C.verifyMintQuoteSignature(q.pubkey, q.quote, body.outputs, body.signature) || mintQuoteSigV1(q.pubkey, q.quote, body.outputs, body.signature))) {
           return no(20008, 'Signature for mint request invalid');
         }
         nut20Checked += 1;
@@ -1483,6 +1483,19 @@ function cardAuthFor(k, signer, nonceHex) {
   return { key: key.toString('hex'), apdu: 'b0150000' + '10' + mine.toString('hex') + '50', answer: theirs.toString('hex') + sig + '9000', k, signer };
 }
 // BIP-340 verification of `sigHex` over a 32-byte digest by the x of a compressed key
+/* NUT-20's v1 message, which Nutshell 0.22.1 checks first: "Cashu_MintQuoteSig_v1" ‖ u32(len(quote)) ‖ quote ‖ for each output
+ * u32(len(a)) ‖ a (minimal big-endian) ‖ u32(33) ‖ B_, its SHA-256 signed BIP-340 (a printed code's convert, card33-qr SPEC 2.7) */
+function mintQuoteSigV1(pub, quote, outputs, sigHex) {
+  const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+  const q = Buffer.from(String(quote), 'utf8');
+  const parts = [Buffer.from('Cashu_MintQuoteSig_v1'), u32(q.length), q];
+  for (const o of outputs || []) {
+    let h = BigInt(o.amount).toString(16); if (h.length % 2) h = '0' + h;
+    const a = Buffer.from(h, 'hex');
+    parts.push(u32(a.length), a, u32(33), Buffer.from(String(o.B_), 'hex'));
+  }
+  return schnorrVerify(String(pub), crypto.createHash('sha256').update(Buffer.concat(parts)).digest(), String(sigHex));
+}
 function schnorrVerify(keyHex, digest, sigHex) {
   try {
     const P0 = ptParse(Buffer.from(keyHex, 'hex'));

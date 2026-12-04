@@ -7,7 +7,7 @@
 // and agreeing to pay somebody at another mint. Both are a person looking at
 // figures and deciding, which is what this shell is for.
 // Kept as one plain array literal — a suite reads this line as JSON.
-const CONFIRM_SCREENS = ['depConfirm', 'sendConfirm', 'reqOffer', 'trConfirm', 'ocConfirm', 'priceConfirm', 'crossConfirm', 'fcMoveConfirm', 'fcLimitConfirm', 'swapConfirm', 'fcXmConfirm', 'fcXlConfirm', 'fcOuConfirm', 'cidConfirm'];
+const CONFIRM_SCREENS = ['depConfirm', 'sendConfirm', 'reqOffer', 'trConfirm', 'ocConfirm', 'priceConfirm', 'crossConfirm', 'fcMoveConfirm', 'fcLimitConfirm', 'swapConfirm', 'fcXmConfirm', 'fcXlConfirm', 'fcOuConfirm', 'cidConfirm', 'qrpConfirm'];
 // how long a fetched price still counts when a refresh fails, and how long a
 // launch with no price waits before saying so (09-melt-paste-switch.js)
 const PRICE_STANDS_MS = 3 * 60 * 1000;
@@ -473,6 +473,8 @@ class Component extends DCLogic {
     if (s.screen === 'swapConfirm') return this.swapSpec();
     // paying a contact's Ecash ID (26o-cashu-id.js)
     if (s.screen === 'cidConfirm') return this.cidSpec();
+    // a Foxy Card's printed code (26z1-qr-pay.js)
+    if (s.screen === 'qrpConfirm') return this.qrpSpec();
     // sendConfirm
     const W = window.FoxyWallet;
     // offline, an invoice from this phone's own mint: paid with a token, made once SEND is pressed (`payAsTokenSpec`)

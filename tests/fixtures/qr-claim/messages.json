@@ -1,0 +1,86 @@
+{
+ "about": "2.5: the NUT-20 v1 convert message and the NUT-11 SIG_ALL claim message; each signed BIP-340 over SHA-256(message) with aux = 32 zero bytes (a card draws fresh aux; verify, do not compare signatures made with other aux).",
+ "convert": {
+  "quote_id": "q_vector-quote_01",
+  "K_q": "03ff8450f95be08c5d16400f8bb8baa9cc75e3809a53ef03e2baa22f436eb0b4d3",
+  "q": "0cd5a3bafd40f23b4567b7e2d3f09d3d96a717b3290b9eae4e83a5a376b9622e",
+  "outputs": [
+   {
+    "amount": 4096,
+    "B_": "033509423ddad188016ccfa3377b1ed61352ecedc5178844bb8d627f0c91022ea9"
+   },
+   {
+    "amount": 512,
+    "B_": "02f4668f793e53d83d2e8c713b7cf4a5e9601fab1d48a1bfb6adc7df87291300c8"
+   },
+   {
+    "amount": 256,
+    "B_": "034d08b9e071848e61fe344f53879de5a5892e17588ea9c4f069123a43b5bf1a18"
+   },
+   {
+    "amount": 128,
+    "B_": "02c70ab81f862c76c46c200abc1f4f14ccdeb1828144754d165818600ba8ff2836"
+   },
+   {
+    "amount": 8,
+    "B_": "021b4e1956885b4eea888b10e36d1fb405b5d3ae16611e5851dc30399843eb6d5f"
+   },
+   {
+    "amount": 1,
+    "B_": "02e528b2d7ed6b55d4f92f777f464b4b2d6c1643a7cc28da338ed22bbc32b5835c"
+   }
+  ],
+  "message": "43617368755f4d696e7451756f74655369675f763100000011715f766563746f722d71756f74655f303100000002100000000021033509423ddad188016ccfa3377b1ed61352ecedc5178844bb8d627f0c91022ea90000000202000000002102f4668f793e53d83d2e8c713b7cf4a5e9601fab1d48a1bfb6adc7df87291300c800000002010000000021034d08b9e071848e61fe344f53879de5a5892e17588ea9c4f069123a43b5bf1a1800000001800000002102c70ab81f862c76c46c200abc1f4f14ccdeb1828144754d165818600ba8ff2836000000010800000021021b4e1956885b4eea888b10e36d1fb405b5d3ae16611e5851dc30399843eb6d5f00000001010000002102e528b2d7ed6b55d4f92f777f464b4b2d6c1643a7cc28da338ed22bbc32b5835c",
+  "sha256": "fccf64e3f8836abc53a4c67b7c98ac94dbd64435004659906d7e6b7e0fd5da17",
+  "signature": "18e05887081f1f36a763d509ca4264bfca8f90655cadfc4dee1030a54607ce17f8dd1bfb7c5a465211bc165aed576e969226cd802eec2c2228a862a8f351a59e",
+  "legacy_hash_never_signed": "8fed70969b626e0089411f342d8594d23597c1cb68fbd4eccb88a4b4c9ff5b80",
+  "quote_ids": {
+   "a": true,
+   "A-z_0": true,
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": true,
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": false,
+   "": false,
+   "[": false,
+   "\"": false,
+   "a b": false,
+   "q.1": false
+  }
+ },
+ "claim": {
+  "inputs": [
+   {
+    "secret": "[\"P2PK\",{\"nonce\":\"50af4b3bf00f82a5cdfc2863e7468fde23753e759c56220669e6e3487fdb1b97\",\"data\":\"0358b2064c8edbdaffed6a88bf84c156222c0ea2647ee9b7e0fb6d013e8bf08b86\",\"tags\":[[\"locktime\",\"1815696000\"],[\"refund\",\"02195e8f49fc7178993bbd6533976b3a6a6bc5e19ba9557ab32aee51536c71b113\"],[\"sigflag\",\"SIG_ALL\"]]}]",
+    "C": "020000000000000000000000000000000000000000000000000000000000000000"
+   },
+   {
+    "secret": "[\"P2PK\",{\"nonce\":\"5457ac38bd93d3826780383485f168176237fbec565bec032cc1afa5d97e2716\",\"data\":\"0358b2064c8edbdaffed6a88bf84c156222c0ea2647ee9b7e0fb6d013e8bf08b86\",\"tags\":[[\"locktime\",\"1815696000\"],[\"refund\",\"02195e8f49fc7178993bbd6533976b3a6a6bc5e19ba9557ab32aee51536c71b113\"],[\"sigflag\",\"SIG_ALL\"]]}]",
+    "C": "020101010101010101010101010101010101010101010101010101010101010101"
+   }
+  ],
+  "outputs": [
+   {
+    "amount": 2048,
+    "B_": "03aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   {
+    "amount": 8,
+    "B_": "02bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   }
+  ],
+  "message": "[\"P2PK\",{\"nonce\":\"50af4b3bf00f82a5cdfc2863e7468fde23753e759c56220669e6e3487fdb1b97\",\"data\":\"0358b2064c8edbdaffed6a88bf84c156222c0ea2647ee9b7e0fb6d013e8bf08b86\",\"tags\":[[\"locktime\",\"1815696000\"],[\"refund\",\"02195e8f49fc7178993bbd6533976b3a6a6bc5e19ba9557ab32aee51536c71b113\"],[\"sigflag\",\"SIG_ALL\"]]}]020000000000000000000000000000000000000000000000000000000000000000[\"P2PK\",{\"nonce\":\"5457ac38bd93d3826780383485f168176237fbec565bec032cc1afa5d97e2716\",\"data\":\"0358b2064c8edbdaffed6a88bf84c156222c0ea2647ee9b7e0fb6d013e8bf08b86\",\"tags\":[[\"locktime\",\"1815696000\"],[\"refund\",\"02195e8f49fc7178993bbd6533976b3a6a6bc5e19ba9557ab32aee51536c71b113\"],[\"sigflag\",\"SIG_ALL\"]]}]020101010101010101010101010101010101010101010101010101010101010101204803aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa802bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "sha256": "d6ed605e7534bb297ca457f9a77bff5a7167eb519c97191fbdc966dc5fd485ec",
+  "K_p": "0358b2064c8edbdaffed6a88bf84c156222c0ea2647ee9b7e0fb6d013e8bf08b86",
+  "claim_key": "b4f822f7c3d9bd05c54650c2417f622a2dcc2764cc127cf723f9be2aa484dbbd",
+  "signature": "f45c01da11cab1c349f2bfd37fe0583460ad51dc682637ddca19c06fc3eda0a6146ada002cbcb20c2825eb71af9ccd69b4402063689768d83d15f2ca7d029d32",
+  "witness": "{\"signatures\":[\"f45c01da11cab1c349f2bfd37fe0583460ad51dc682637ddca19c06fc3eda0a6146ada002cbcb20c2825eb71af9ccd69b4402063689768d83d15f2ca7d029d32\"]}"
+ },
+ "minimal_be": {
+  "1": "01",
+  "255": "ff",
+  "256": "0100",
+  "1024": "0400",
+  "8192": "2000",
+  "65535": "ffff",
+  "65536": "010000"
+ }
+}

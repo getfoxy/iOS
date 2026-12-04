@@ -94,6 +94,9 @@ const WAIT_STEP_31 = 2, WAIT_SECOND_31 = 2, HISTORY_ASKINGS_31 = 3, RESET_ASKING
  * limit waits as 3.1's (the keeper's choice: two a limit's worth). And LOAD_PROOF's 33-byte form takes a C with no test of the curve
  * (only its first byte, 02 or 03); the 04 form keeps its test. Every other answer is 3.1's. */
 const VERSION_32 = '0302';
+/* Software 3.3 (the printed-QR claim, card33-qr SPEC.md section 5; the applet is being built on card-3.3-claim): 3.2's wire answering
+ * 03 03, with byte 56 bit 3 (the printed-QR profile) and the claim's commands (`qrAnswer` below). A stand-in until the applet lands. */
+const VERSION_33 = '0303';
 const CLAIM_ASKINGS_32 = 5, HISTORY_ASKINGS_32 = 4, RESET_ASKINGS_32 = 6, PIN_STRETCH_32 = 22, PIN_OWED_MOST_32 = 22527;
 const OPENER_AID = 'f04341534855434152444d';
 const SLOTS = 128;
@@ -176,7 +179,7 @@ const freshLog = () => ({ taps: 0, sats: 0, refused: 0, tampers: 0, runAt: 0, ru
   ring: Array.from({ length: 8 }, () => ({ time: 0, sats: 0, pieces: 0, refused: 0, flags: 0, loads: 0, loaded: 0, told: 0 })) });
 const freshReceipts = () => ({ count: 0, ring: Array.from({ length: 16 }, () => ({ time: 0, told: 0, sats: 0, hash: '00'.repeat(32), out: '00'.repeat(33) })) });
 const freshBook = () => ({ table: Array.from({ length: ENTRIES }, () => ({ keyset: '00'.repeat(8), state: 0, top: '00'.repeat(32) })), last: 0, other: 0, units: Array.from({ length: 16 }, () => 0) });
-const freshOpenings = () => Array.from({ length: CHANGE_MOST }, () => ({ state: 'empty' }));
+const freshOpenings = (n) => Array.from({ length: n || CHANGE_MOST }, () => ({ state: 'empty' }));
 const freshRecord = () => ({ set: false, unit: 0, limit: 0, refund: '00'.repeat(33), mint: '', design: '' });
 // the paid list: the first eight bytes (16 hex) of each nonce signed for, a ring; and the signature kept beside each receipt
 const freshPaid = () => ({ rows: Array.from({ length: PAID_ROWS }, () => '00'.repeat(8)), next: 0, round: false, sigs: Array.from({ length: 16 }, () => ({ mark: 0, sig: '' })) });
@@ -188,10 +191,14 @@ function makeCard(opts) {
   const o = opts || {};
   // 3.0: the software this card answers as (`version`, or FOXY_CARD_VERSION for a whole run); 2.3 where neither says
   const SOFTWARE = o.version || process.env.FOXY_CARD_VERSION || '2.3';
-  const V32 = SOFTWARE === '3.2';
+  const V33 = SOFTWARE === '3.3';
+  /* 3.3's candidate 4: sixteen change openings (made at SET_CARD), and the claim's rows at LOAD_CHANGE P1 = 10 to 2F (16 to 47); before
+   * 3.3, eight openings and nothing after them */
+  const CH = V33 ? 16 : CHANGE_MOST;
+  const V32 = SOFTWARE === '3.2' || V33;
   const V31 = SOFTWARE === '3.1' || V32;
   const V30 = SOFTWARE === '3.0' || V31;
-  const MY_VERSION = V32 ? VERSION_32 : V31 ? VERSION_31 : V30 ? VERSION_30 : VERSION;
+  const MY_VERSION = V33 ? VERSION_33 : V32 ? VERSION_32 : V31 ? VERSION_31 : V30 ? VERSION_30 : VERSION;
   // (3.2's PIN wait where it is one, 3.1's otherwise; its payment waits are 3.1's)
   const STRETCH = V32 ? PIN_STRETCH_32 : PIN_STRETCH, OWED_MOST = V32 ? PIN_OWED_MOST_32 : PIN_OWED_MOST;
   const WAIT_FLOOR = o.legacy ? WAIT_FLOOR_OLD : WAIT_FLOOR_NEW;
@@ -236,7 +243,7 @@ function makeCard(opts) {
     /* The openings of the change the card has made for itself: { state, amount, keyset (16 hex), date, nonce (64 hex), r (64 hex),
      * K (66 hex, the mint's key it is bound to), B (66 hex, its blinded message), shown (its key shown to be its keyset's) }. A state
      * is 'empty', 'draft' (made for a payment not yet signed for) or 'pending' (owed: the piece is to come back by LOAD_CHANGE). */
-    openings: freshOpenings(),
+    openings: freshOpenings(CH),
     // the owner's public key (hex, 04 || X || Y), never read out
     owner: null,
     tagOff: false,
@@ -327,14 +334,17 @@ function makeCard(opts) {
 
   /* ---- who is told what ------------------------------------------------------------------------------------------------- */
   // the PIN given (and not blocked) or the owner's grant in this tap: told the history (the day, a spent place, the last unit)
-  const readerTold = () => (s.pinState === 1 && s.verified) || s.grant;
+  // (3.3, D263: a PIN given to pay alone, `payPin`, tells nothing: every read's test refuses it, and only the payment takes it)
+  const readerTold = () => (s.pinState === 1 && s.verified && !s.payPin) || s.grant;
+  // (3.3, D263: the balance, the places and the piece lists are the holder's: the PIN given to read, the grant, or a card with no PIN)
+  const holderReads = () => !V33 || s.pinState === 0 || readerTold();
   // the holder's say: the owner's grant on an owned card; on one with none, the PIN given in a held tap
   const holderSays = () => (s.owner ? s.grant : s.verified && s.tapRead);
   // a payment signed in this time in the field, and no RESET_CARD since it
   const tapSigned = () => s.tapPaid && !s.paidThenReset;
   // a record of a holder's: one written whose mint is not '-' alone (a factory record)
   const holderRecord = () => s.record.set && s.record.mint !== '-';
-  const pinGiven = () => s.pinState === 1 && s.verified;
+  const pinGiven = () => s.pinState === 1 && s.verified && !s.payPin;
   const loadAuthority = () => (s.pinState === 0 ? '6a97' : !pinGiven() ? '6982' : null);
   const pinIfSet = () => (s.pinState === 2 || (s.pinState !== 0 && !s.verified) ? '6982' : null);
   // a held tap: refused in a time in the field that paid, and where the history was not held for and read
@@ -454,7 +464,7 @@ function makeCard(opts) {
       freeSpent();
       if (s.dleq) s.dleq = s.dleq.map(() => '');
       if (s.outStage) s.outStage = { count: 0, outs: [], keyset: null };
-      s.openings = freshOpenings();
+      s.openings = freshOpenings(CH);
       s.record.refund = '00'.repeat(33);
       s.windowStart = 0; s.spent = 0; s.noPinStart = 0;
       s.marks.loadDay = 0; s.marks.loads = 0; s.marks.counted = 0;
@@ -569,6 +579,91 @@ function makeCard(opts) {
   };
   // a PIN set and not given in this tap (a blocked PIN counts as not given)
   const needsAllowance = () => s.pinState !== 0 && (!s.verified || s.pinState === 2);
+  /* (3.3, D263) Whether the payment in hand would be signed with no PIN within what the allowance has left, or needs no PIN: BEGIN by a
+   * price's flags bit 0, so that a till asks for the PIN first without being shown the counts. */
+  // (3.3) a no-PIN payment by a price's count taken back: at its SIGN, or by the PIN given to it
+  const untry = () => { if (s.priceTries && s.priceTries.n > 0) s.priceTries.n -= 1; };
+  const fitsAllowance = () => {
+    if (!needsAllowance()) return true;
+    if (s.pinState !== 1 || s.tries === 0 || s.noPinLimit === 0) return false;
+    let whole = s.all.total;
+    if (paymentUnit() !== s.record.unit) { if (s.rate === 0) return false; whole = turn(whole); }
+    const count = (noPinBegins() ? 0 : s.noPinSpent) + whole;
+    return count <= TOP32 && count <= s.noPinLimit;
+  };
+  /* (3.3, D265 and D267) The card's picking by a price, of unit `u`: the first date (in the places' order) whose unspent pieces of the
+   * unit cover it. Where they are all powers of two, among sets of at most RULE_MOST pieces whose change (the bits of S - P) is at most
+   * CHANGE_FIT pieces: online the fewest change pieces, then the fewest pieces, then the smaller change; offline the least change, then
+   * the fewest pieces. Where no such set covers it, or a piece is not a power of two, the fewest pieces that cover it (`cover`: the least
+   * piece that covers what is left, else one of the largest). Past PICK_MOST pieces 6A92, a change of more than CHANGE_FIT pieces 6AA0
+   * (a later date may pay it: the reason is said only where none does), no date covering 6A89. The stand-in searches the sets exactly;
+   * the applet's online search is near-best (D267: the keeper accepted it, about 93% the best). { list } the places, largest first, or
+   * { sw }. */
+  const RULE_MOST = 8, CHANGE_FIT = 15, PICK_MOST = 32;
+  const bitsOf = (n) => { let b = 0; for (let v = n; v > 0; v = Math.floor(v / 2)) b += v % 2; return b; };
+  const isPow = (a) => a > 0 && (a & (a - 1)) === 0 && a <= 0x80000000;
+  const pickByPrice = (u, price, offline) => {
+    const mine = [];
+    s.slots.forEach((x, i) => { if (x.status === 1 && placeUnit(x) === u) mine.push(i); });
+    const dates = [];
+    mine.forEach((i) => { const d = dateOf(s.slots[i]); if (dates.indexOf(d) < 0) dates.push(d); });
+    let why = '';
+    const cover = (ps) => {
+      const left = ps.slice().sort((a, b) => amountOf(s.slots[b]) - amountOf(s.slots[a]) || a - b);
+      const out = [];
+      let rest = price;
+      while (rest > 0 && left.length && out.length <= PICK_MOST) {
+        const fits = left.filter((i) => amountOf(s.slots[i]) >= rest);
+        const take = fits.length ? fits[fits.length - 1] : left[0];
+        left.splice(left.indexOf(take), 1);
+        out.push(take);
+        rest -= amountOf(s.slots[take]);
+      }
+      return rest > 0 ? null : out;
+    };
+    const rule = (ps) => {
+      const by = {};
+      ps.forEach((i) => { const a = amountOf(s.slots[i]); (by[a] = by[a] || []).push(i); });
+      const sizes = Object.keys(by).map(Number).sort((a, b) => b - a);
+      let best = null;
+      const better = (c, b) => {
+        if (!b) return true;
+        const key = (x) => (offline ? [x.change, x.n] : [x.bits, x.n, x.change]);
+        const kc = key(c), kb = key(b);
+        for (let z = 0; z < kc.length; z++) if (kc[z] !== kb[z]) return kc[z] < kb[z];
+        return false;
+      };
+      const room = sizes.map((a, k) => sizes.slice(k).reduce((m, x) => m + x * Math.min(by[x].length, RULE_MOST), 0));
+      const walk = (k, n, sum, counts) => {
+        if (sum >= price) {
+          const change = sum - price, bits = bitsOf(change);
+          if (bits <= CHANGE_FIT) { const c = { n, sum, change, bits, counts: counts.slice() }; if (better(c, best)) best = c; }
+          return;
+        }
+        if (k >= sizes.length || n >= RULE_MOST || sum + room[k] < price) return;
+        const a = sizes[k];
+        for (let c = Math.min(by[a].length, RULE_MOST - n); c >= 0; c--) { counts[k] = c; walk(k + 1, n + c, sum + a * c, counts); }
+        counts[k] = 0;
+      };
+      walk(0, 0, 0, sizes.map(() => 0));
+      if (!best) return null;
+      const out = [];
+      sizes.forEach((a, k) => { for (let c = 0; c < best.counts[k]; c++) out.push(by[a][c]); });
+      return out;
+    };
+    for (const d of dates) {
+      const ps = mine.filter((i) => dateOf(s.slots[i]) === d);
+      const sum = ps.reduce((m, i) => m + amountOf(s.slots[i]), 0);
+      if (sum < price) continue;
+      const powers = ps.every((i) => isPow(amountOf(s.slots[i])));
+      const got = (powers && rule(ps)) || cover(ps);
+      if (!got || got.length > PICK_MOST) { why = why || '6a92'; continue; }
+      const total = got.reduce((m, i) => m + amountOf(s.slots[i]), 0);
+      if (total > TOP32 || bitsOf(total - price) > CHANGE_FIT) { why = why || '6aa0'; continue; }
+      return { list: got.sort((a, b) => amountOf(s.slots[b]) - amountOf(s.slots[a]) || a - b) };
+    }
+    return { sw: why || '6a89' };
+  };
   /* SPEND_ALL_SIGN's gate: { noPin: false } with the PIN or no PIN set; { noPin: true, count } under the allowance, the count of the
    * no-PIN window with this payment's pieces whole; { sw } refused and the payment given up: 6A94 with no allowance (nothing written),
    * 6A9E past it (written in the log as a refusal over a limit). */
@@ -636,7 +731,7 @@ function makeCard(opts) {
   // anything unspent, or change owed: an owed opening whose piece is on the card already is let go, and owes nothing
   const owed = () => {
     if (unspent()) return true;
-    for (let k = 0; k < CHANGE_MOST; k++) {
+    for (let k = 0; k < CH; k++) {
       const x = s.openings[k];
       if (x.state !== 'pending') continue;
       if (onCard(x.nonce) < 0) return true;
@@ -799,7 +894,462 @@ function makeCard(opts) {
     return at;
   };
 
+  /* ---- 3.3: the printed-QR claim (card33-qr SPEC.md section 5), a stand-in until the applet lands (branch card-3.3-claim) ----------
+   * The claim key w and the viewing key v, drawn at install and kept through every reset and hand-over (`o.w`, `o.v`: 64 hex each, for
+   * a test's vectors; each negated where its y is odd, so W and V are named by their x). QR_KEYS (1F), CLAIM_BEGIN (28) modes P, Q and
+   * the reopen, CLAIM_INPUT (29), CLAIM_OUTPUT (2A), CLAIM_SIGN (2B), CLAIM_READ (2C), LOAD_CHANGE P1 = 08 to 0F for the claim's rows,
+   * RESET_CARD P1 = 02 (the drop) and 03 (the forget), GET_INFO P1 = 5, and the owed-claim and dropped-entry blocks. Statuses in the
+   * spec's order. Mode Q's BEGIN answers R_pay after x(K_q) where
+   * Le asks for 66 bytes or is 00, as the applet does (CashuApplet.java processClaimBegin). */
+  const QR_ON = V33;
+  const qrEven = (h) => {
+    let k = BigInt('0x' + h) % CURVE_N;
+    if (k === 0n) k = 1n;
+    const P = G.multiply(k).toHex(true);
+    if (P.slice(0, 2) === '03') k = CURVE_N - k;
+    return k;
+  };
+  const qrHashBig = (buf) => BigInt('0x' + hex(sha256(buf)));
+  const qrScalar = (buf) => {
+    let v = qrHashBig(buf);
+    for (let c = 0; (v === 0n || v >= CURVE_N) && c < 256; c++) v = qrHashBig(Buffer.concat([buf, Buffer.from([c])]));
+    return v;
+  };
+  const qrHex64 = (n) => n.toString(16).padStart(64, '0');
+  const qrPt = (h) => CT.pointFromHex(h);
+  const qrC = (P) => P.toHex(true).toLowerCase();
+  const qrMul = (P, k) => P.multiply(((k % CURVE_N) + CURVE_N) % CURVE_N);
+  const QR_W = QR_ON ? qrEven(o.w || crypto.randomBytes(32).toString('hex')) : 0n;
+  const QR_V = QR_ON ? qrEven(o.v || crypto.randomBytes(32).toString('hex')) : 0n;
+  const QR_Wx = QR_ON ? G.multiply(QR_W).toHex(true).slice(2) : '';
+  const QR_Vx = QR_ON ? G.multiply(QR_V).toHex(true).slice(2) : '';
+  const QR_TILL_OUT_MOST = 45;
+  const QR_ROWS = 16, QR_RING = 8, QR_KA_TAP = 16, QR_KA_DAY = 256, QR_CLAIM_LOADS = 150;
+  const qrFreshRows = () => Array.from({ length: QR_ROWS }, () => ({ state: 'empty' }));
+  if (QR_ON) {
+    s.qr = { counter: 0, record: null, rows: qrFreshRows(), ring: [], kaStart: 0, kaUsed: 0, kaRolls: 0, claimLoadsDay: 0, claimLoads: 0 };
+  }
+  // the claim in hand (RAM): any command but its next step gives it up
+  let qrSession = null;
+  let qrKaTap = 0, qrConvertsTap = 0;
+  const qrOwed = () => !!(s.qr && s.qr.record);
+  const qrDropped = () => (s.qr ? s.qr.ring.filter((e) => e.state === 'dropped').length : 0);
+  // the key-agreement day rolled by the card's clock (5.10), then `n` more counted, or '6a95'
+  const qrKa = (n) => {
+    if (qrKaTap + n > QR_KA_TAP) return '6a95';
+    const q = s.qr;
+    if (q.kaStart === 0 || (windowIsOver(q.kaStart, DAY) && q.kaRolls < (s.budget || BUDGET_DEFAULT))) {
+      if (q.kaStart !== 0) q.kaRolls += 1;
+      q.kaStart = s.now || 1; q.kaUsed = 0;
+    }
+    if (q.kaUsed + n > QR_KA_DAY) return '6a95';
+    q.kaUsed += n; qrKaTap += n;
+    return null;
+  };
+  const qrAgree = (Ebuf, k) => {
+    const E = qrPt(hex(Ebuf));
+    return Buffer.from(qrMul(E, k).toHex(true).slice(2), 'hex');
+  };
+  const qrSOf = (Ebuf) => sha256(Buffer.concat([ascii('CashuCard/qr-note'), qrAgree(Ebuf, QR_V)]));
+  const qrDepSecret = (nonce, Kp, L, R) => '["P2PK",{"nonce":"' + nonce + '","data":"' + Kp + '","tags":[["locktime","' + L + '"],["refund","' + R + '"],["sigflag","SIG_ALL"]]}]';
+  const qrEPoint = (Ebuf) => {
+    if (Ebuf.length !== 65 || !isFull(Ebuf)) return null;
+    const c = qrC(qrPt(hex(Ebuf)));
+    if (c.slice(2) === QR_Wx || c.slice(2) === QR_Vx) return null;
+    return c;
+  };
+  const qrRowOut = (cid, i, D) => {
+    const nonce = hex(sha256(Buffer.concat([ascii('CashuCard/qr-out-nonce'), Buffer.from(s.c, 'hex'), Buffer.from(cid, 'hex'), Buffer.from([i])])));
+    const r = qrHex64(qrScalar(Buffer.concat([ascii('CashuCard/qr-out-blind'), Buffer.from(s.c, 'hex'), Buffer.from(cid, 'hex'), Buffer.from([i])])));
+    return { nonce, r, B: blinded(secretFor(nonce, D), r) };
+  };
+  const qrFreeDrafts = () => { if (s.qr) s.qr.rows.forEach((x, i) => { if (x.state === 'draft') s.qr.rows[i] = { state: 'empty' }; }); };
+  const qrGiveUp = () => { qrSession = null; qrFreeDrafts(); };
+  const qrDayLimitCheck = (amount, unitBit) => {
+    if (s.record.limit === 0) return null;
+    let a = amount;
+    if (unitBit !== s.record.unit) { if (s.rate === 0) return '6a99'; a = turn(amount); }
+    return a > s.record.limit ? '6a8f' : null;
+  };
+  // a reset, a hand-over or a new record frees forgotten and finished ring entries (5.7)
+  const qrFreeRing = () => { if (s.qr) s.qr.ring = s.qr.ring.filter((e) => e.state !== 'forgotten' && e.state !== 'finished'); };
+
+  let le = -1;
+  function qrAnswer(ins, p1, p2, data) {
+    if (!QR_ON) return null;
+    const q = s.qr;
+    // the claim's next steps alone keep it
+    if (qrSession && !(ins === 0x29 || ins === 0x2a || ins === 0x2b)) qrGiveUp();
+    // the owed claim and the dropped entry block what would change c or the record (5.8)
+    const blockOwed = (ins === 0x51 && p1 === 0) || ins === 0x41 || ins === 0x32 || ins === 0x43 || ins === 0x54;
+    const blockDropped = (ins === 0x51 && p1 === 0) || ins === 0x32 || ins === 0x43;
+    if (blockOwed && qrOwed() && !(ins === 0x41 && s.pinState === 0)) return '6a8d';
+    if (blockDropped && qrDropped() > 0) return '6a8d';
+    switch (ins) {
+      case 0x1f: {
+        // (the printed code's keys to the PIN given in this tap alone: the keeper, 2026-12-03)
+        /* (P1 = 0 with nothing given on a card that has never had a PIN: the factory's print, closed for good once a PIN is set (APDU.md
+         * QR_KEYS); a brand-new card's first set-up tap reads V so) */
+        if (p1 === 0) { if (s.pinState === 0) return s.hadPin ? '6a97' : '33' + QR_Wx + QR_Vx + '9000'; if (!pinGiven()) return '6982'; return '33' + QR_Wx + QR_Vx + '9000'; }
+        if (p1 === 1) {
+          // v sealed exactly as c is (GET_CARD P1 = 3), under the label CashuCard/qr-seal and this command's own byte
+          const toRefund = !isZeroHex(s.record.refund);
+          if (s.owner ? !s.grant : (!s.verified || s.payPin || (!toRefund && !s.marks.first))) return '6982';
+          if (!toRefund) return '6a86';
+          if (!s.nonce) return '6985';
+          const nonce = s.nonce;
+          s.nonce = null;
+          const k = BigInt('0x' + freshR());
+          const E = Buffer.from(G.multiply(k).toHex(false), 'hex');
+          const shared = Buffer.from(CT.pointFromHex(s.record.refund).multiply(k).toHex(false).slice(2, 66), 'hex');
+          const block = sha256(Buffer.concat([ascii('CashuCard/qr-seal'), Buffer.from([1]), shared, E, Buffer.from(nonce, 'hex'), Buffer.from([0x1f])]));
+          const v = Buffer.from(qrHex64(QR_V), 'hex').map((x, i) => x ^ block[i]);
+          return hex(E) + hex(v) + '9000';
+        }
+        if (p1 === 2) {
+          if (s.pinState === 0) return '6a97';
+          if (!pinGiven()) return '6982';
+          if (data.length !== 65) return '6700';
+          if (!s.curveByAgreement && V30 && !o.curveOk) { /* the chip's curve test of the last SET_CARD: modelled as held */ }
+          if (!qrEPoint(data)) return '6a80';
+          const ka = qrKa(1);
+          if (ka) return ka;
+          return hex(qrSOf(data)) + '9000';
+        }
+        return '6a86';
+      }
+      case 0x28: {
+        qrGiveUp();
+        if (s.locked) return '6986';
+        if (s.pinState === 0) return '6a97';
+        if (!pinGiven()) return '6982';
+        if (!s.record.set || s.record.mint === '-') return '6a8c';
+        if (p1 === 1) {
+          if (data.length !== 106) return '6700';
+          if (qrOwed()) return '6a8d';
+          const E = qrEPoint(data.subarray(0, 65));
+          const L = data.readUInt32BE(65);
+          const R = data.subarray(69, 102);
+          if (!E || L === 0 || !isCompressed(R)) return '6a80';
+          const D = data.readUInt32BE(102);
+          if (D !== 0 && isZeroHex(s.record.refund)) return '6a8e';
+          const ka = qrKa(2);
+          if (ka) return ka;
+          const sN = qrSOf(data.subarray(0, 65));
+          const rp = qrScalar(Buffer.concat([ascii('CashuCard/qr-tweak'), sN]));
+          const Kp = qrC(G.multiply(QR_W).add(G.multiply(rp)));
+          qrSession = { mode: 'P', E, L, R: hex(R), D, Kp, key: (QR_W + rp) % CURVE_N, inputs: '', k: 0, outs: [], unit: -1 };
+          return Kp + '9000';
+        }
+        if (p1 === 2) {
+          if (data.length < 76) return '6700';
+          const E = qrEPoint(data.subarray(0, 65));
+          const L = data.readUInt32BE(65), unit = data[69], A = data.readUInt32BE(70), len = data[74];
+          const qid = data.subarray(75);
+          if (qid.length !== len) return '6700';
+          if (!E || L === 0 || A === 0 || len < 1 || len > 64 || !/^[A-Za-z0-9_-]+$/.test(qid.toString('latin1')) || (unit !== 0 && unit !== 1)) return '6a80';
+          if (qrConvertsTap >= 2) return '6a95';
+          const ka = qrKa(2);
+          if (ka) return ka;
+          qrConvertsTap += 1;
+          const sN = qrSOf(data.subarray(0, 65));
+          const z = sha256(Buffer.concat([ascii('CashuCard/qr-spend'), qrAgree(data.subarray(0, 65), QR_W)]));
+          const rp = qrScalar(Buffer.concat([ascii('CashuCard/qr-tweak'), sN]));
+          const Kp = qrC(G.multiply(QR_W).add(G.multiply(rp)));
+          const Lb = Buffer.alloc(4); Lb.writeUInt32BE(L);
+          const qk = qrScalar(Buffer.concat([ascii('CashuCard/qr-quote'), z, Lb, Buffer.from([unit])]));
+          const Rpay = qrC(G.multiply(qrScalar(Buffer.concat([ascii('CashuCard/qr-refund'), z]))));
+          const Kq = qrC(G.multiply(qk));
+          const qb = Buffer.from(qid.toString('latin1'), 'latin1');
+          const len4 = Buffer.alloc(4); len4.writeUInt32BE(qb.length);
+          qrSession = { mode: 'Q', unit, A, left: A, sN, Kp, L, R: Rpay, key: qk, j: 0, msg: Buffer.concat([ascii('Cashu_MintQuoteSig_v1'), len4, qb]) };
+          // (R_pay after x(K_q) only where 66 bytes are asked for, or Le 00, as the applet: CashuApplet.java processClaimBegin)
+          return Kq + ((le === 0 || le >= 66) ? Rpay : '') + '9000';
+        }
+        if (p1 === 3) {
+          if (data.length !== 32) return '6700';
+          if (qrOwed()) return '6a8d';
+          const e = q.ring.find((x) => x.cid === hex(data) && (x.state === 'dropped' || x.state === 'forgotten'));
+          if (!e) return '6a88';
+          qrSession = { mode: 'R', entry: e, next: 0, rows: [] };
+          return '9000';
+        }
+        return '6a86';
+      }
+      case 0x29: {
+        const x = qrSession;
+        if (!x || x.mode !== 'P' || x.outs.length) return '6985';
+        if (data.length !== 65) { qrGiveUp(); return '6700'; }
+        if (!isCompressed(data.subarray(32, 65))) { qrGiveUp(); return '6a80'; }
+        if (x.k >= 32) { qrGiveUp(); return '6a92'; }
+        x.inputs += qrDepSecret(hex(data.subarray(0, 32)), x.Kp, x.L, x.R) + hex(data.subarray(32, 65));
+        x.k += 1;
+        return '9000';
+      }
+      case 0x2a: {
+        const x = qrSession;
+        if (!x) return '6985';
+        if (x.mode === 'Q') {
+          if (data.length !== 4) { qrGiveUp(); return '6700'; }
+          if (x.j >= 16) { qrGiveUp(); return '6a92'; }
+          const a = data.readUInt32BE(0);
+          if (a === 0 || (a & (a - 1)) !== 0) { qrGiveUp(); return '6a80'; }
+          const cap = x.unit === 1 ? 1024 : 8192;
+          let capLimit = Infinity;
+          if (s.record.limit !== 0) capLimit = 8 * s.record.limit;
+          let inCard = a;
+          if (x.unit !== s.record.unit && s.record.limit !== 0) { if (s.rate === 0) { qrGiveUp(); return '6a99'; } inCard = turn(a); }
+          if (a > cap || inCard > capLimit || a > x.left) { qrGiveUp(); return '6a8f'; }
+          const j = x.j;
+          const jb = Buffer.alloc(2); jb.writeUInt16BE(j);
+          const nonce = hex(sha256(Buffer.concat([ascii('CashuCard/qr-dep-nonce'), x.sN, jb])));
+          const rho = qrHex64(qrScalar(Buffer.concat([ascii('CashuCard/qr-dep-blind'), x.sN, jb])));
+          const B = blinded(qrDepSecret(nonce, x.Kp, x.L, x.R), rho);
+          let ab = Buffer.from(a.toString(16).padStart(a.toString(16).length + (a.toString(16).length % 2), '0'), 'hex');
+          const l1 = Buffer.alloc(4); l1.writeUInt32BE(ab.length);
+          const l2 = Buffer.alloc(4); l2.writeUInt32BE(33);
+          x.msg = Buffer.concat([x.msg, l1, ab, l2, Buffer.from(B, 'hex')]);
+          x.left -= a; x.j += 1;
+          return B + '9000';
+        }
+        if (x.mode === 'R') {
+          if (data.length !== 45) { qrGiveUp(); return '6700'; }
+          const e = x.entry;
+          while (x.next < e.n && (e.loaded & (1 << x.next))) x.next += 1;
+          if (x.next >= e.n) { qrGiveUp(); return '6a84'; }
+          const i = x.next;
+          const out = qrRowOut(e.cid, i, e.D);
+          x.rows.push({ i, amount: data.readUInt32BE(0), K: hex(data.subarray(4, 37)), keyset: hex(data.subarray(37, 45)), out });
+          x.next += 1;
+          return out.B + '9000';
+        }
+        if (!x.k) return '6985';
+        /* D267, P1 = 01: an output the till made, amount (4) ‖ B_ (33), only under the PIN given to read in this tap (6982 with none, or a
+         * PIN to pay alone), P2 the outputs' unit (00 sat, 01 usd; 6A86 another); no row, no r, no answer. D271 (candidate 9): mixed with the
+         * card's own in any order under the one SIG_ALL, the till's at most a tenth (checked at SIGN); 45 of the till's at the most (6A92).
+         * D269/D270: the till's sum held to the limit on one payment and to what the day has left, in the card's unit at the larger of its
+         * two readings (as the card's unit, and as the other unit turned at the rate, rounded up): 6A8F at the output whose sum on its face
+         * passes the room, and at SIGN for the larger reading; 6A99 the other unit on a card with a limit and no rate. */
+        if (p1 === 1) {
+          if (!pinGiven() || s.payPin) { qrGiveUp(); return '6982'; }
+          if (p2 !== 0 && p2 !== 1) { qrGiveUp(); return '6a86'; }
+          if (data.length !== 37) { qrGiveUp(); return '6700'; }
+          const a1 = data.readUInt32BE(0);
+          if (a1 === 0 || !isCompressed(data.subarray(4, 37))) { qrGiveUp(); return '6a80'; }
+          if (x.unit >= 0 && p2 !== x.unit) { qrGiveUp(); return '6a9a'; }
+          if ((x.tillN || 0) >= QR_TILL_OUT_MOST) { qrGiveUp(); return '6a92'; }
+          const limited = s.record.limit !== 0 || s.tapLimit !== 0;
+          if (limited && p2 !== s.record.unit && s.rate === 0) { qrGiveUp(); return '6a99'; }
+          const tillSum = (x.tillSum || 0) + a1;
+          if (s.record.limit !== 0 && tillSum > s.record.limit - (dayIsOver() ? 0 : s.spent)) { qrGiveUp(); return '6a8f'; }
+          if (s.tapLimit && tillSum > s.tapLimit) { qrGiveUp(); return '6a8f'; }
+          x.tillSum = tillSum;
+          x.tillN = (x.tillN || 0) + 1;
+          x.unit = p2;
+          if (!x.hin) x.hin = hex(sha256(Buffer.from(x.inputs, 'utf8')));
+          x.till = true;
+          x.outs.push({ amount: a1, B: hex(data.subarray(4, 37)), till: true });
+          return '9000';
+        }
+        if (p1 !== 0) { qrGiveUp(); return '6a86'; }
+        if (data.length !== 45) { qrGiveUp(); return '6700'; }
+        const amount = data.readUInt32BE(0);
+        if (amount === 0 || !isCompressed(data.subarray(4, 37))) { qrGiveUp(); return '6a80'; }
+        // (D271: the card's rows numbered by its own outputs alone, at most 16)
+        const cardN = x.cardN || 0;
+        if (cardN >= QR_ROWS) { qrGiveUp(); return '6a92'; }
+        const keyset = hex(data.subarray(37, 45));
+        const e = entryOf(keyset);
+        if (e < 0 || (s.book.table[e].state & ENTRY_KEYS) === 0) { qrGiveUp(); return '6a9f'; }
+        const unitBit = s.book.table[e].state & 1;
+        if (x.unit >= 0 && unitBit !== x.unit) { qrGiveUp(); return '6a9a'; }
+        x.unit = unitBit;
+        const lim = qrDayLimitCheck(amount, unitBit);
+        if (lim) { qrGiveUp(); return lim; }
+        if (!x.cid) {
+          if (!x.hin) x.hin = hex(sha256(Buffer.from(x.inputs, 'utf8')));
+          const kb = Buffer.alloc(4); kb.writeUInt32BE(q.counter + 1);
+          x.cid = hex(sha256(Buffer.concat([ascii('CashuCard/qr-claim'), Buffer.from(x.E, 'hex'), Buffer.from(x.hin, 'hex'), kb])));
+        }
+        const i = cardN;
+        const out = qrRowOut(x.cid, i, x.D);
+        q.rows[i] = { state: 'draft', amount, keyset, K: hex(data.subarray(4, 37)), B: out.B, shown: false, nonce: out.nonce, r: out.r, date: x.D };
+        x.cardN = cardN + 1;
+        x.cardSum = (x.cardSum || 0) + amount;
+        x.outs.push({ amount, B: out.B });
+        return out.B + '9000';
+      }
+      case 0x2b: {
+        const x = qrSession;
+        if (!x) return '6985';
+        if (x.mode === 'Q') {
+          if (x.j === 0 || x.left !== 0) { qrGiveUp(); return '6985'; }
+          const sig = CT.schnorrSignDigest(own(sha256(x.msg)), own(Buffer.from(qrHex64(x.key), 'hex')));
+          qrSession = null;
+          return (typeof sig === 'string' ? sig : hex(sig)) + '9000';
+        }
+        if (x.mode === 'R') {
+          if (!x.rows.length) { qrGiveUp(); return '6985'; }
+          const e = x.entry;
+          x.rows.forEach((r) => { q.rows[r.i] = { state: 'pending', amount: r.amount, keyset: r.keyset, K: r.K, B: r.out.B, shown: false, nonce: r.out.nonce, r: r.out.r, date: e.D }; });
+          q.record = { E: e.E, cid: e.cid, D: e.D, n: e.n, sig: '00'.repeat(64) };
+          e.state = 'owed';
+          qrSession = null;
+          return '9000';
+        }
+        if (!x.outs.length) { qrGiveUp(); return '6985'; }
+        /* D272 (candidate 10): a claim with the till's outputs and none of the card's is 6A8F on every card, nothing written. D271: mixed, the
+         * till's sum at most a tenth (nine times it no more than the card's outputs' sum), else 6A8F. The till's sum held at its larger
+         * reading to the room (the limit on one payment, and the day's left), and counted at it in the day's spending. */
+        if (x.till) {
+          if (!pinGiven() || s.payPin) { qrGiveUp(); return '6982'; }
+          if (!x.cardN) { qrGiveUp(); return '6a8f'; }
+          if (9 * (x.tillSum || 0) > (x.cardSum || 0)) { qrGiveUp(); return '6a8f'; }
+          const face = x.tillSum || 0;
+          // (the larger of its two readings: as the card's unit, and as the other unit turned at the rate, rounded up; naming the unit never lowers it)
+          const larger = s.rate !== 0 ? Math.max(face, turn(face)) : face;
+          x.tillLarger = larger;
+          if (s.record.limit !== 0 && larger > s.record.limit - (dayIsOver() ? 0 : s.spent)) { qrGiveUp(); return '6a8f'; }
+          if (s.tapLimit && larger > s.tapLimit) { qrGiveUp(); return '6a8f'; }
+        }
+        // (the card's rows alone, D271: the till's outputs owe none)
+        const n = x.cardN || 0;
+        // the day of loads with room for n, and the claim loads of that day at most 150
+        const pastDay = windowIsOver(s.marks.loadDay, DAY);
+        if ((pastDay ? 0 : s.marks.loads) + n > LOADS_A_DAY) { qrGiveUp(); return '6a8f'; }
+        const claimDay = windowIsOver(q.claimLoadsDay, DAY) || q.claimLoadsDay === 0;
+        if ((claimDay ? 0 : q.claimLoads) + n > QR_CLAIM_LOADS) { qrGiveUp(); return '6a8f'; }
+        if (qrDropped() >= 2) { qrGiveUp(); return '6a84'; }
+        const free = q.ring.filter((e) => e.state !== 'owed' && e.state !== 'dropped');
+        if (q.ring.length >= QR_RING && !free.some((e) => e.state === 'finished' || e.state === 'forgotten')) { qrGiveUp(); return '6a84'; }
+        const msg = x.inputs + x.outs.map((y) => String(y.amount) + y.B).join('');
+        const sigRaw = CT.schnorrSignDigest(own(sha256(Buffer.from(msg, 'utf8'))), own(Buffer.from(qrHex64(x.key), 'hex')));
+        const sig = typeof sigRaw === 'string' ? sigRaw : hex(sigRaw);
+        if (o.qrFailSign) { qrGiveUp(); return '6f00'; }
+        // one transaction
+        q.rows.forEach((r) => { if (r.state === 'draft') r.state = 'pending'; });
+        q.record = { E: x.E, cid: x.cid, D: x.D, n, sig };
+        if (q.ring.length >= QR_RING) {
+          const old = q.ring.findIndex((e) => e.state === 'finished' || e.state === 'forgotten');
+          q.ring.splice(old, 1);
+        }
+        q.ring.push({ cid: x.cid, E: x.E, D: x.D, n, state: 'owed', loaded: 0 });
+        q.counter += 1;
+        countLoads(n);
+        if (claimDay) { q.claimLoadsDay = s.now || 1; q.claimLoads = 0; }
+        q.claimLoads += n;
+        // (D272: the till's share counted at its larger reading in the day's spending, the one figure the holder's payments are held to)
+        if (x.till) {
+          s.tillClaims = (s.tillClaims || 0) + 1;
+          if (s.record.limit !== 0) {
+            if (dayIsOver() || s.windowStart === 0) { s.windowStart = s.now; s.spent = 0; }
+            s.spent += x.tillLarger || 0;
+          }
+        }
+        qrSession = null;
+        return sig + '9000';
+      }
+      case 0x2c: {
+        qrFreeDrafts();
+        const told = pinGiven();
+        const rec = q.record;
+        if (p1 === 0) {
+          if (!told) return (rec ? '01' : '00') + byte(rec ? rec.n : 0) + '9000';
+          if (!rec) return '00' + '00'.repeat(134) + '9000';
+          return '01' + rec.E + rec.cid + u32(rec.D) + byte(rec.n) + rec.sig + '9000';
+        }
+        if (p1 === 1) {
+          // (candidate 2: from row P2, the next three owed rows, or in use where the PIN is given)
+          if (p2 > 31) return '6a83';
+          let out = '', k = 0;
+          for (let i = p2; i < QR_ROWS && k < 3; i++) {
+            const r = q.rows[i];
+            if (r.state === 'empty' || (!told && r.state !== 'pending')) continue;
+            out += byte(i) + byte(r.state === 'pending' ? 2 : 1) + u32(r.amount) + r.keyset + r.B + r.K + (r.shown ? '01' : '00');
+            k += 1;
+          }
+          return out + '9000';
+        }
+        if (p1 === 4) {
+          // the fast load (D262): from row P2, the next three rows' number, nonce_i and r_i, to the PIN given in this tap or the grant only
+          if (!told && !s.grant) return '6982';
+          if (p2 > 31) return '6a83';
+          let out = '', k = 0;
+          for (let i = p2; i < QR_ROWS && k < 3; i++) { const r = q.rows[i]; if (r.state !== 'pending') continue; out += byte(i) + r.nonce + r.r; k += 1; r.fast = true; }
+          return out + '9000';
+        }
+        if (p1 === 0x10) {
+          // (the applet's form: the count, then from place P2 each entry's place, cid, D, n, state and its loaded bits and three bytes more)
+          if (!told) return '6982';
+          const st = { owed: 1, finished: 2, dropped: 3, forgotten: 4 };
+          let out = byte(q.ring.length);
+          for (let k = p2; k < q.ring.length && out.length / 2 < 215; k++) { const e = q.ring[k]; out += byte(k) + e.cid + u32(e.D) + byte(e.n) + byte(st[e.state]) + byte(e.loaded) + '000000'; }
+          return out + '9000';
+        }
+        if (p1 === 0x11 || p1 === 0x12) {
+          if (!told) return '6982';
+          const e = q.ring[p2];
+          if (!e || (e.state !== 'dropped' && e.state !== 'forgotten')) return '6a88';
+          let out = '';
+          for (let i = (p1 - 0x11) * 4; i < Math.min(e.n, (p1 - 0x11) * 4 + 4); i++) if (!(e.loaded & (1 << i))) out += byte(i) + qrRowOut(e.cid, i, e.D).B;
+          return out + '9000';
+        }
+        return '6a86';
+      }
+      case 0x51: {
+        if (p1 !== 2 && p1 !== 3) return null;
+        if (p2 !== RESET_CONFIRM) return '6b00';
+        let value = data;
+        if (s.owner) {
+          const got = ownerProof(p1 === 2 ? 'reset' : 'forget', data);
+          if (got.sw) return got.sw;
+          value = got.value;
+        } else {
+          const refused = loadAuthority() || held();
+          if (refused) return refused;
+        }
+        if (value.length !== 32) return '6700';
+        const cid = hex(value);
+        if (p1 === 2) {
+          if (!q.record) return '6a88';
+          if (q.record.cid !== cid) return '6a80';
+          const e = q.ring.find((x) => x.cid === cid);
+          q.rows = qrFreshRows();
+          q.record = null;
+          if (e) e.state = 'dropped';
+          logEntry('any').flags |= 0x20;
+          return '9000';
+        }
+        const e = q.ring.find((x) => x.cid === cid && x.state === 'dropped');
+        if (!e) return '6a88';
+        e.state = 'forgotten';
+        logEntry('any').flags |= 0x40;
+        return '9000';
+      }
+      default: return null;
+    }
+  }
+  // a claim row loaded (LOAD_CHANGE P1 = 08 to 0F, and its 6A94): the row freed, the ring's bit, and with the last the record and the ring
+  const qrRowDone = (i) => {
+    const q = s.qr;
+    q.rows[i] = { state: 'empty' };
+    const e = q.record ? q.ring.find((x) => x.cid === q.record.cid) : null;
+    if (e) e.loaded |= (1 << i);
+    if (!q.rows.some((r) => r.state === 'pending')) {
+      if (e) e.state = 'finished';
+      q.record = null;
+    }
+  };
+
   function answer(apdu) {
+    const r = answerBase(apdu);
+    if (V33 && /9000$/.test(r)) {
+      const b = Buffer.from(apdu, 'hex');
+      if ((b[1] === 0x51 && b[2] === 0) || b[1] === 0x43 || b[1] === 0x32) qrFreeRing();
+    }
+    return r;
+  }
+  function answerBase(apdu) {
     const b = Buffer.from(apdu, 'hex');
     if (b.length < 4) return '6700';
     const cla = b[0], ins = b[1], p1 = b[2], p2 = b[3];
@@ -824,14 +1374,15 @@ function makeCard(opts) {
         const named = hex(data);
         const toOpener = data.length >= 5 && OPENER_AID.indexOf(named) === 0;
         if (named !== AID && !toOpener) return '6a82';
-        s.verified = false; s.nonce = null; s.grant = false; s.selected = !toOpener; s.opener = toOpener; s.all = null; s.allNet = 0; s.teach = null; s.lastList = null;
+        s.selGen = (s.selGen || 0) + 1; s.verified = false; s.payPin = false; s.nonce = null; s.grant = false; s.selected = !toOpener; s.opener = toOpener; s.all = null; s.allNet = 0; s.teach = null; s.lastList = null;
         s.held = { count: 0, mark: 0 }; s.claimHash = null; s.marks.first = false;
+        qrSession = null; qrKaTap = 0; qrConvertsTap = 0;
         if (toOpener) return '9000';
         return (o.answerVersion || MY_VERSION) + '9000';
       }
       if (!data.length || AID.indexOf(hex(data)) !== 0) return '6a82';
       // a SELECT is a new selection: the PIN given, the sixteen bytes, the grant, a payment or a teaching in hand, a held count; the first set-up ends
-      s.verified = false; s.nonce = null; s.grant = false; s.selected = true; s.all = null; s.allNet = 0; s.teach = null; s.lastList = null;
+      s.selGen = (s.selGen || 0) + 1; s.verified = false; s.payPin = false; s.nonce = null; s.grant = false; s.selected = true; s.all = null; s.allNet = 0; s.teach = null; s.lastList = null;
       s.held = { count: 0, mark: 0 }; s.claimHash = null; s.marks.first = false;
       return (o.answerVersion || VERSION) + '9000';
     }
@@ -839,8 +1390,13 @@ function makeCard(opts) {
     if (!s.selected) return '6999';
     if (cla !== 0xb0) return '6e00';
     // a payment begun is given up by anything that is not its next step; a teaching of keyset keys by anything that is not KEYSET_KEYS
-    if (ins === 0x23 || ins === 0x24 || ins === 0x26) s.teach = null;
+    /* (3.3, D263: the payment's own places read by GET_PIECES P2 = 2 keep it; and in a payment by its price, its pieces' DLEQs by
+     * handle and the PIN asked after BEGIN, before the first SIGN: no BEGIN again) */
+    const keeps = V33 && s.all && ((ins === 0x17 && p2 === 2) || (s.all.price && (ins === 0x1a || (ins === 0x40 && s.all.waits === null))));
+    if (ins === 0x23 || ins === 0x24 || ins === 0x26 || keeps) s.teach = null;
     else if (!(ins === 0x38 && s.teach)) { s.all = null; s.teach = null; }
+    // 3.3: the claim's commands, and what its marks block (`qrAnswer`)
+    if (V33) { le = b.length > 5 + (b.length > 5 ? b[4] : 0) ? b[b.length - 1] : (b.length === 5 ? b[4] : -1); const qa = qrAnswer(ins, p1, p2, data); if (qa !== null) return qa; }
     // the payment commands: none on a card with no PIN, and none in a time in the field that claimed an owner or read a guest's history
     if (ins >= 0x22 && ins <= 0x26) {
       if (s.pinState === 0) return '6a97';
@@ -851,10 +1407,14 @@ function makeCard(opts) {
       case 0x01: {
         const n = (st) => s.slots.filter((x) => x.status === st).length;
         const told = readerTold();
-        let out = [parseInt(MY_VERSION.slice(0, 2), 16), parseInt(MY_VERSION.slice(2), 16), SLOTS, n(1), n(2), n(0), 0xff, s.pinState, cardFormat(), s.tries, s.locked ? 1 : 0, s.record.set ? 1 : 0].map(byte).join('')
+        // (3.3, D263: the places' counts are the holder's: zeros to anyone else)
+        const counts = holderReads();
+        let out = [parseInt(MY_VERSION.slice(0, 2), 16), parseInt(MY_VERSION.slice(2), 16), SLOTS, counts ? n(1) : 0, counts ? n(2) : 0, counts ? n(0) : 0, 0xff, s.pinState, cardFormat(), s.tries, s.locked ? 1 : 0, s.record.set ? 1 : 0].map(byte).join('')
           + u32(s.record.limit) + (s.owner ? '01' : '00') + u32(s.now) + (told ? u32(s.windowStart) + u32(s.spent) : '00'.repeat(8))
           + (s.openings.some((x) => x.state === 'pending') ? '01' : '00');
-        if (p1 >= 1 && p1 <= 4) {
+        // 3.3: P1 = 5 (the pickup's counts) to the PIN given in this tap alone (the keeper, 2026-12-03)
+        if (V33 && p1 === 5) { if (s.pinState === 0) return '6a97'; if (!pinGiven()) return '6982'; }
+        if (p1 >= 1 && p1 <= (V33 ? 5 : 4)) {
           // the limit on one payment and the rate are the holder's: said to the holder's say in this tap, zeros to anyone else
           const holder = holderSays();
           out += u32(holder ? s.tapLimit : 0) + u32(s.noPinLimit) + u32(s.noPinSpent);
@@ -866,12 +1426,19 @@ function makeCard(opts) {
           }
           // P1 = 4: when the no-PIN window that runs began, the profiles (the certificate and keys per load), the loads left today
           // 3.0: byte 55 bit 3 is clear (D228: no wait on every payment), F7, and 77 on a card whose record is set and that was refused its paid list (D210)
-          if (p1 === 4) out += u32(told && s.noPinSpent !== 0 ? s.noPinStart : 0) + (V30 ? (s.record.set && !s.paid ? '7703' : 'f703') : 'ff03') + u16(told ? loadsLeft() : 0);
+          if (p1 >= 4) out += u32(told && s.noPinSpent !== 0 ? s.noPinStart : 0) + (V30 ? (s.record.set && !s.paid ? '77' : 'f7') + (V33 ? '0b' : '03') : 'ff03') + u16(told ? loadsLeft() : 0);
+          /* 3.3, P1 = 5: claim pieces owed, ring entries in use, entries dropped, key agreements left in the key-agreement day (counts only) */
+          if (p1 === 5) {
+            const q = s.qr;
+            const kaLeft = (q.kaStart === 0 || windowIsOver(q.kaStart, DAY)) ? QR_KA_DAY : QR_KA_DAY - q.kaUsed;
+            out += byte(q.rows.filter((r) => r.state === 'pending').length) + byte(q.ring.length) + byte(qrDropped()) + u16(kaLeft);
+          }
         }
         return out + '9000';
       }
       case 0x10: return pub + '9000';
       case 0x11: {
+        if (!holderReads()) return '6982';
         const sums = [{ n: 0, sum: 0 }, { n: 0, sum: 0 }];
         s.slots.forEach((x) => {
           if (x.status !== 1) return;
@@ -883,15 +1450,16 @@ function makeCard(opts) {
         const kept = [0, 1].filter((u) => sums[u].n > 0);
         return byte(kept.length) + kept.map((u) => byte(u) + byte(sums[u].n) + u32(sums[u].sum)).join('') + '9000';
       }
-      case 0x12: return byte(s.slots.filter((x) => x.status !== 0).length) + '9000';
+      case 0x12: return holderReads() ? byte(s.slots.filter((x) => x.status !== 0).length) + '9000' : '6982';
       case 0x13: {
+        if (!holderReads()) return '6982';
         if (p1 >= SLOTS) return '6a83';
         const slot = s.slots[p1];
         // a spent place is history: to a reader not told it, an empty one
         if (slot.status === 0 || (slot.status === 2 && !readerTold())) return '6a88';
         return byte(slot.status) + slot.data + '9000';
       }
-      case 0x14: return s.slots.map((x) => byte(x.status)).join('') + '9000';
+      case 0x14: return holderReads() ? s.slots.map((x) => byte(x.status)).join('') + '9000' : '6982';
       case 0x15: {
         if (data.length !== 16) return '6700';
         const mine = crypto.randomBytes(16);
@@ -903,7 +1471,7 @@ function makeCard(opts) {
           /* The card's secret c, sealed: to the refund key where the record has one (to the holder's say at any tap), else to the PIN
            * key with the reader's E (to the owner's grant, or on a card with no owner to the PIN given in its first set-up) */
           const toRefund = !isZeroHex(s.record.refund);
-          if (s.owner ? !s.grant : (!s.verified || (!toRefund && !s.marks.first))) return '6982';
+          if (s.owner ? !s.grant : (!s.verified || s.payPin || (!toRefund && !s.marks.first))) return '6982';
           if (!toRefund && data.length !== 65) return '6700';
           if (!s.nonce) return '6985';
           const nonce = s.nonce;
@@ -939,10 +1507,16 @@ function makeCard(opts) {
         if (p2 === 2) {
           if (data.length < 1 || data.length > 3) return '6700';
           if (Array.from(data).some((i) => i >= SLOTS)) return '6a83';
-          const told = readerTold();
-          return Array.from(data).map((i) => (s.slots[i].status === 2 && !told ? '00'.repeat(82) : byte(s.slots[i].status) + (s.slots[i].data || '00'.repeat(81)))).join('') + '9000';
+          const told = readerTold() || !!s.all;
+          /* (3.3, D263: in a payment by its price, the handles 0 to n - 1, to anyone; else the holder's) */
+          const handles = V33 && s.all && s.all.price;
+          if (!handles && !holderReads()) return '6982';
+          if (handles && Array.from(data).some((j) => j >= s.all.list.length)) return '6a83';
+          const places = handles ? Array.from(data).map((j) => s.all.list[j]) : Array.from(data);
+          return places.map((i) => (s.slots[i].status === 2 && !told ? '00'.repeat(82) : byte(s.slots[i].status) + (s.slots[i].data || '00'.repeat(81)))).join('') + '9000';
         }
         if (p2 !== 0 && p2 !== 3) return '6a86';
+        if (!holderReads()) return '6982';
         if (p1 >= SLOTS) return '6a83';
         // P2 = 3: the short listing of the unspent places, the keyset and date where they are not the entry before's
         if (p2 === 3) {
@@ -978,7 +1552,7 @@ function makeCard(opts) {
          * on a card with no owner the PIN, never in a time in the field that paid, held for ten askings and then open in that time in the field */
         const history = (receipts) => {
           if (s.pinState === 0) return null;
-          if (s.owner) return !s.grant && (receipts || !s.verified) ? '6982' : null;
+          if (s.owner) return !s.grant && (receipts || !pinGiven()) ? '6982' : null;
           if (!pinGiven()) return '6982';
           if (s.tapPaid) return '6985';
           if (s.tapRead) return null;
@@ -1015,10 +1589,28 @@ function makeCard(opts) {
       }
       case 0x19: {
         // GET_CHANGE: the owed openings, three to a page, each its number, amount, keyset, date, B_ and K; one whose piece is on the card is let go
+        /* 3.3, the fast load (D262): P2 = 01, each owed opening's number, nonce and r, three a page, to the PIN given in this tap or the
+         * owner's grant only (6982 otherwise); P2 = 00 answers as 3.2 */
+        /* (candidate 4: with neither the PIN nor the grant, only the paying till, for the openings its own payment made in this
+         * selection; 6982 where it made none. Anyone else learns only GET_INFO byte 29) */
+        const own = (x) => pinGiven() || s.grant || (x.sel !== undefined && x.sel === s.selGen);
+        if (V33 && !pinGiven() && !s.grant && !s.openings.some((x) => x.state === 'pending' && x.sel === s.selGen)) return '6982';
+        if (V33 && p2 === 1) {
+          let skip1 = p1 * CHANGE_PAGE, n1 = 0, said1 = '';
+          for (let k = 0; k < CH && n1 < CHANGE_PAGE; k++) {
+            const x = s.openings[k];
+            if (x.state !== 'pending' || !own(x)) continue;
+            if (onCard(x.nonce) >= 0) { s.openings[k] = { state: 'empty' }; continue; }
+            if (skip1 > 0) { skip1 -= 1; continue; }
+            said1 += byte(k) + x.nonce + x.r; x.fast = true;
+            n1 += 1;
+          }
+          return byte(n1) + said1 + '9000';
+        }
         let skip = p1 * CHANGE_PAGE, n = 0, said = '';
-        for (let k = 0; k < CHANGE_MOST && n < CHANGE_PAGE; k++) {
+        for (let k = 0; k < CH && n < CHANGE_PAGE; k++) {
           const x = s.openings[k];
-          if (x.state !== 'pending') continue;
+          if (x.state !== 'pending' || (V33 && !own(x))) continue;
           if (onCard(x.nonce) >= 0) { s.openings[k] = { state: 'empty' }; continue; }
           if (skip > 0) { skip -= 1; continue; }
           said += byte(k) + u32(x.amount) + x.keyset + u32(x.date) + x.B + x.K;
@@ -1027,9 +1619,15 @@ function makeCard(opts) {
         return byte(n) + said + '9000';
       }
       case 0x1a: {
-        if (p1 >= SLOTS || (p2 !== 0xff && p2 >= SLOTS)) return '6a83';
+        let asked = p2 === 0xff ? [p1] : [p1, p2];
+        // (3.3, D263: in a payment by its price, the handles, to any reader, the payment kept; otherwise places, to the reader told)
+        if (V33 && s.all && s.all.price) {
+          if (asked.some((j) => j >= s.all.list.length)) return '6a83';
+          asked = asked.map((j) => s.all.list[j]);
+        } else if (V33 && !readerTold()) return '6982';
+        if (asked.some((i) => i >= SLOTS)) return '6a83';
         let said = '';
-        for (const place of (p2 === 0xff ? [p1] : [p1, p2])) {
+        for (const place of asked) {
           const rec = (s.dleq && s.slots[place].status === 1) ? s.dleq[place] : '';
           said += rec ? '01' + rec : '00';
         }
@@ -1086,9 +1684,38 @@ function makeCard(opts) {
       case 0x22: {
         // SPEND_ALL_BEGIN: the reader builds the secrets with the keys per load (P1 bit 1), and the places a payment is made of, in order
         if ((p1 & 2) === 0) return '6a86';
+        /* 3.3 (D263, D265, D267): P1 bit 2, the payment by its price: unit (1) ‖ price (4) ‖ the till's 16 random bytes; the card picks
+         * (`pickByPrice`). Named places are the holder's (the PIN given to read, or the grant: 6982 otherwise). With neither the PIN
+         * (to read or to pay) nor the grant, two payments by a price given up a card day, each counted at its BEGIN and taken back at
+         * its SIGN or by the PIN given to it; then 6982 until the PIN. 6A89, 6A92 and 6AA0 are counted as given up. */
+        const byPrice = V33 && (p1 & 4) !== 0;
+        if (V33 && !byPrice && !readerTold()) return '6982';
+        let list, till16 = null, counted = false;
+        if (byPrice) {
+          if (data.length !== 21) return '6700';
+          if ((data[0] & 0xfe) !== 0) return '6a80';
+          const price = data.readUInt32BE(1);
+          if (price === 0) return '6a80';
+          const paying = readerTold() || (s.pinState === 1 && s.verified);
+          if (!paying) {
+            const t = s.priceTries || { day: 0, n: 0 };
+            const fresh = t.n === 0 || windowIsOver(t.day, DAY);
+            if (!fresh && t.n >= 2) return '6982';
+            s.priceTries = fresh ? { day: s.now, n: 1 } : { day: t.day, n: t.n + 1 };
+            counted = true;
+          }
+          const got = pickByPrice(data[0], price, (p1 & 8) !== 0);
+          if (got.sw) return got.sw;
+          list = got.list;
+          till16 = hex(data.subarray(5, 21));
+          s.pickedLast = { price, offline: (p1 & 8) !== 0, list: list.slice() };
+        } else {
         if (data.length < 1) return '6700';
         if (data.length > SLOTS) return '6a96';
-        const list = Array.from(data);
+        // 3.3 (candidate 3): at most 32 pieces a payment
+        if (V33 && data.length > 32) return '6a92';
+        list = Array.from(data);
+        }
         let sum = 0;
         s.lastList = list;
         for (let i = 0; i < list.length; i++) {
@@ -1114,11 +1741,14 @@ function makeCard(opts) {
         s.openings.forEach((x, k) => { if (x.state === 'draft') s.openings[k] = { state: 'empty' }; });
         const date = dateOf(s.slots[list[0]]);
         s.all = { list, total, carry, date, waits: null, waited: false, net: 0, change: 0, changes: 0, out: null,
-          text: list.map((i) => secretOf(s.slots[i]) + s.slots[i].data.substr(88, 66)).join('') };
+          text: list.map((i) => secretOf(s.slots[i]) + s.slots[i].data.substr(88, 66)).join(''), price: byPrice, till16, counted };
         if (s.outStage) s.outStage = { count: 0, outs: [], keyset: null };
         // what the pieces are worth, then the date's tweak t and refund key R + u*G
         const k = groupKeys(date);
-        return u32(total) + k.t + k.R + '9000';
+        if (!byPrice) return u32(total) + k.t + k.R + '9000';
+        // and by its price: flags (bit 0, it fits what the no-PIN allowance has left, or needs no PIN), the count, a handle a piece
+        s.beganByPrice = (s.beganByPrice || 0) + 1;
+        return u32(total) + k.t + k.R + (fitsAllowance() ? '01' : '00') + byte(list.length) + list.map((x, j) => byte(j)).join('') + '9000';
       }
       case 0x23: {
         // SPEND_ALL_OUTPUTS: the swap's outputs, 37 bytes each, hashed as the mint reads them; with P1 = 1 their keyset first
@@ -1165,7 +1795,7 @@ function makeCard(opts) {
         nextChange = null;
         const date = s.all.date;
         const point = blinded(secretFor(mine.nonce, date), mine.r);
-        s.openings[which] = { state: 'draft', amount, keyset, date, nonce: mine.nonce, r: mine.r, K: hex(data.subarray(4, 37)), B: point, shown: false };
+        s.openings[which] = { state: 'draft', amount, keyset, date, nonce: mine.nonce, r: mine.r, K: hex(data.subarray(4, 37)), B: point, shown: false, sel: s.selGen };
         stageOutput(hex(data.subarray(0, 4)), point);
         s.all.change += amount;
         s.all.changes += 1;
@@ -1248,6 +1878,9 @@ function makeCard(opts) {
         if (gate.noPin) e.flags |= 8;
         s.lastSig = sig;
         s.lastNoPin = gate.noPin;
+        // (3.3, D263: a no-PIN signature is given again without the PIN only for the 16 bytes its till gave at BEGIN)
+        s.lastTill = gate.noPin ? pay.till16 : null;
+        if (pay.counted) untry();
         s.tapOpen = true;
         s.tapPaid = true;
         s.paidThenReset = false;
@@ -1277,6 +1910,8 @@ function makeCard(opts) {
         }
         if (mark !== 2 && pinIfSet()) return '6982';
         if (mark === 0) return '6a88';
+        // (3.3, D263: P1 = 0 to a reader without the PIN, a no-PIN signature only with the 16 bytes its till gave: 6982 otherwise)
+        if (V33 && p1 !== 1 && needsAllowance() && !(s.lastTill && data.length === 16 && hex(data) === s.lastTill)) return '6982';
         return sig + '9000';
       }
       case 0x27: {
@@ -1284,11 +1919,62 @@ function makeCard(opts) {
          * PIN, under the key the opening was bound to and shown to be its keyset's; the mint's proof checked against K and the opening's
          * B_, r taken off, and the piece written as LOAD_PROOF writes one, with e, s and r as its proof. The day gives its change back. */
         if (s.pinState === 0) return '6a97';
+        /* 3.3, the fast load (D262): P2 = 12, an opening's (P1 00 to 07) or a claim row's (08 to 17) C (33) ‖ e ‖ s from a reader that
+         * unblinded it with the r the card gave; no curve arithmetic here */
+        // (candidate 5: P1 = FF, one or two entries of the number ‖ C ‖ e ‖ s ‖ tag, 106 bytes each (D267), each its own transaction, in
+        // order; a place a piece)
+        /* (D267: each entry ends with a tag, the first 8 bytes of SHA-256(r ‖ C ‖ e ‖ s), r the opening's or row's own, checked before
+         * anything else of the entry: 6982 with nothing written where it is not r's, so only a reader that was given r loads fast) */
+        const fastOne = (n, d) => {
+          if (!(n < CH + QR_ROWS)) return '6a83';
+          const row = n >= CH;
+          const x = row ? s.qr.rows[n - CH] : s.openings[n];
+          const done = () => { if (row) qrRowDone(n - CH); else s.openings[n] = { state: 'empty' }; };
+          if (x.state !== 'pending') return '6a88';
+          if (d.length !== 105) return '6700';
+          const tag = sha256(Buffer.concat([Buffer.from(x.r, 'hex'), d.subarray(0, 97)])).subarray(0, 8);
+          if (!tag.equals(d.subarray(97, 105))) return '6982';
+          if (onCard(x.nonce) >= 0 || (row && paidHas(x.nonce))) { done(); return '6a94'; }
+          if (emptySlot() < 0) return '6a84';
+          if (!isCompressed(d.subarray(0, 33))) return '6a80';
+          const C = hex(d.subarray(0, 33));
+          const piece = Buffer.from(x.keyset + u32(x.amount) + x.nonce + C + u32(x.date), 'hex');
+          const at = loadOne(piece, Buffer.concat([d.subarray(33, 97), Buffer.from(x.r, 'hex')]), -1);
+          if (at === '6a94') { done(); return at; }
+          if (typeof at === 'string') return at;
+          const unit = logUnit(placeUnit(s.slots[at]));
+          if (!row && unit === 0 && (s.marks.counted & (1 << n)) !== 0) s.spent = s.spent > x.amount ? s.spent - x.amount : 0;
+          done();
+          s.fastLoaded = (s.fastLoaded || 0) + 1;
+          logLoaded([x.amount], unit);
+          return { at, piece };
+        };
+        if (V33 && p2 === 0x12 && p1 === 0xff) {
+          if (data.length !== 106 && data.length !== 212) return '6700';
+          s.fastCommands = (s.fastCommands || 0) + 1;
+          let places = '';
+          for (let k = 0; k < data.length; k += 106) {
+            const r = fastOne(data[k], data.subarray(k + 1, k + 106));
+            if (typeof r === 'string') return r;
+            places += byte(r.at);
+          }
+          return places + '9000';
+        }
+        /* 3.3, the fast load (D262): P2 = 12, an opening's (P1 00 to 0F) or a claim row's (10 to 2F) C (33) ‖ e ‖ s from a reader that
+         * unblinded it with the r the card gave; no curve arithmetic here */
+        if (V33 && p2 === 0x12 && p1 < CH + QR_ROWS) {
+          s.fastCommands = (s.fastCommands || 0) + 1;
+          const r = fastOne(p1, data);
+          if (typeof r === 'string') return r;
+          return byte(r.at) + (s.dleq ? '01' : '00') + hex(r.piece) + '9000';
+        }
         if ((p2 & 2) === 0) return '6a86';
-        if (p1 >= CHANGE_MOST) return '6a83';
-        const x = s.openings[p1];
+        // 3.3: P1 = 08 to 17 are the claim's rows (5.5, 16 of them), loaded as the change's openings are
+        const claimRow = V33 && p1 >= CH && p1 < CH + QR_ROWS;
+        if (p1 >= CH && !claimRow) return '6a83';
+        const x = claimRow ? s.qr.rows[p1 - CH] : s.openings[p1];
         if (x.state !== 'pending') return '6a88';
-        if (onCard(x.nonce) >= 0) { s.openings[p1] = { state: 'empty' }; return '6a94'; }
+        if (onCard(x.nonce) >= 0 || (claimRow && paidHas(x.nonce))) { if (claimRow) qrRowDone(p1 - CH); else s.openings[p1] = { state: 'empty' }; return '6a94'; }
         if (emptySlot() < 0) return '6a84';
         if (data.length !== 194) return '6700';
         if (!x.shown) return '6a9f';
@@ -1307,16 +1993,21 @@ function makeCard(opts) {
         } catch (err) { return '6a80'; }
         const piece = Buffer.from(x.keyset + u32(x.amount) + x.nonce + C + u32(x.date), 'hex');
         const at = loadOne(piece, Buffer.concat([data.subarray(130, 194), Buffer.from(x.r, 'hex')]), -1);
+        if (claimRow && at === '6a94') { qrRowDone(p1 - CH); return at; }
         if (typeof at === 'string') return at;
         const unit = logUnit(placeUnit(s.slots[at]));
-        if (unit === 0 && (s.marks.counted & (1 << p1)) !== 0) s.spent = s.spent > x.amount ? s.spent - x.amount : 0;
+        if (claimRow) qrRowDone(p1 - CH);
+        else if (unit === 0 && (s.marks.counted & (1 << p1)) !== 0) s.spent = s.spent > x.amount ? s.spent - x.amount : 0;
         logLoaded([x.amount], unit);
         return byte(at) + (s.dleq ? '01' : '00') + hex(piece) + '9000';
       }
       case 0x30: {
         // LOAD_PROOF: under the PIN given in this tap, onto a record of the holder's; every piece locked to the keys of its date (P2 bit 1)
         if (s.locked) return '6986';
-        const authority = loadAuthority();
+        /* (3.3, the card soon to come: a PIN given to pay alone, VERIFY_PIN P2 = 01, takes LOAD_PROOF too, once a payment is signed in this
+         * time in the field: the till-made change of a PIN payment goes on in its own tap with no read opened. Every read still refuses it) */
+        const payLoad = V33 && s.payPin && s.pinState === 1 && s.verified && tapSigned();
+        const authority = payLoad ? null : loadAuthority();
         if (authority) return authority;
         if (!holderRecord()) return '6a8c';
         if (emptySlot() < 0) return '6a84';
@@ -1542,6 +2233,10 @@ function makeCard(opts) {
         if (!pinCheck(hex(pin))) return failPin();
         if (s.marks.wrong !== 0) { s.marks.wrong = 0; s.marks.owed = 0; }
         s.verified = true;
+        // (3.3: P2 = 01 is the PIN to pay alone; P2 = 00 the PIN to read and pay. A claim of the till's outputs wants the second, D267)
+        s.payPin = V33 && p2 === 1;
+        // (3.3, D267: a payment by its price kept through the PIN is the PIN's: the count its BEGIN made taken back)
+        if (V33 && s.all && s.all.price && s.all.counted) { s.all.counted = false; untry(); }
         // it arms the allowance only in a time in the field that signed no payment, and only where it was not armed
         // (3.0: the PIN alone arms nothing, D208)
         if (!V30 && !tapSigned() && s.armed !== 1) { s.armed = 1; s.tapArmed = true; }
@@ -1575,7 +2270,7 @@ function makeCard(opts) {
         s.marks.wrong = 0; s.marks.owed = 0;
         if (forgotten) s.marks.forget = FORGET_HISTORY;
         // 3.1 (D232): a card's first PIN stands as given for the selection that set it
-        s.verified = V31 && first;
+        s.verified = V31 && first; s.payPin = false;
         forgetOwed();
         return '9000';
       }
@@ -1722,7 +2417,7 @@ function makeCard(opts) {
       case 0x51: {
         if (p1 === 1) {
           // the let-go: one owed opening given up, its piece never loaded
-          if (p2 >= CHANGE_MOST) return '6a83';
+          if (p2 >= CH) return '6a83';
           let value = data;
           if (s.owner) {
             const got = ownerProof('reset', data);
@@ -1769,7 +2464,7 @@ function makeCard(opts) {
         if (s.dleq) s.dleq = s.dleq.map(() => '');
         if (s.outStage) s.outStage = { count: 0, outs: [], keyset: null };
         forget();
-        s.openings = freshOpenings();
+        s.openings = freshOpenings(CH);
         if (s.book) s.book = freshBook();
         s.record = freshRecord();
         s.headerHash = '00'.repeat(32); s.rolls = 0; s.budget = 0; s.armed = 0; s.rate = 0; s.noPinStart = 0; s.noPinDay = 0;
@@ -1904,8 +2599,9 @@ function makeCard(opts) {
   function showKey(data) {
     if (data.length < 3) return '6700';
     const k = data[0];
-    if (k >= CHANGE_MOST) return '6a83';
-    const x = s.openings[k];
+    const claimRow = V33 && k >= CH && k < CH + QR_ROWS;
+    if (k >= CH && !claimRow) return '6a83';
+    const x = claimRow ? s.qr.rows[k - CH] : s.openings[k];
     if (x.state !== 'pending') return '6a88';
     const depth = data[2];
     const given = 3 + depth * 32;
@@ -1982,7 +2678,7 @@ function makeCard(opts) {
       return Promise.resolve(answer(a));
     },
     /* The card is taken away and brought back: a new time in the field, and nothing of the last tap. */
-    tap() { gone = false; leaveIn = -1; leaveAt = null; loseAt = null; signAt = null; Object.assign(s, JSON.parse(JSON.stringify(tapState))); },
+    tap() { gone = false; leaveIn = -1; leaveAt = null; loseAt = null; signAt = null; Object.assign(s, JSON.parse(JSON.stringify(tapState))); qrSession = null; qrKaTap = 0; qrConvertsTap = 0; },
     /* It leaves just as the `nth` command of this instruction (two hex digits) is sent, which is not answered. */
     leaveBefore(ins, nth) { leaveAt = { ins: String(ins).toLowerCase(), nth: nth || 1 }; },
     /* (Cashu Card 2.3: every payment waits its floor, so its signature is not its first SPEND_ALL_SIGN.) It leaves as it answers the
@@ -1996,7 +2692,7 @@ function makeCard(opts) {
     leaveAfter(n) { leaveIn = n; },
     /* Another card with this one's keys and everything on it as it is now: what a copied card would be. */
     copy() {
-      const twin = makeCard({ legacy: o.legacy, teachNoEntry: o.teachNoEntry, version: V32 ? '3.2' : V31 ? '3.1' : V30 ? '3.0' : '2.3', answerVersion: o.answerVersion, curveByAgreement: o.curveByAgreement, window: o.window, key: priv, pinKey: pinPriv, c: s.c, install: s.install, floorBits: FLOOR_BITS, room });
+      const twin = makeCard({ legacy: o.legacy, teachNoEntry: o.teachNoEntry, w: V33 ? qrHex64(QR_W) : undefined, v: V33 ? qrHex64(QR_V) : undefined, version: V33 ? '3.3' : V32 ? '3.2' : V31 ? '3.1' : V30 ? '3.0' : '2.3', answerVersion: o.answerVersion, curveByAgreement: o.curveByAgreement, window: o.window, key: priv, pinKey: pinPriv, c: s.c, install: s.install, floorBits: FLOOR_BITS, room });
       Object.assign(twin.state, JSON.parse(JSON.stringify(s)), JSON.parse(JSON.stringify(tapState)));
       return twin;
     },
@@ -2023,6 +2719,8 @@ function makeCard(opts) {
     groupKeys: (date) => Object.assign({}, groupKeys(Number(date) >>> 0)),
     secretOf: (i) => secretOf(s.slots[i]),
     format: 4,
+    // 3.3: the claim key's and viewing key's x (W, V), as QR_KEYS P1 = 0 says them
+    qrKeys: () => (V33 ? { W: QR_Wx, V: QR_Vx } : null),
     protocol: V31 ? '3.1' : V30 ? '3.0' : '2.3',
     // 3.0: the next SPEND_ALL_SIGN that would sign answers 6F00 instead, nothing burned (D207)
     failSignature() { failNext = true; },

@@ -574,6 +574,11 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "cashuIdCopiesOpen": FoxyBridge.handleCashuIdCopiesOpen,
         // A Cashu Card's boxes: money sent to it for pickup, and pickup proofs (FoxyBridge+CardMail.swift)
         "cardMailLook": FoxyBridge.handleCardMailLook,
+        // A Cashu Card 3.3's daily mailbox for its printed code, one box on one circuit, and its viewing key (FoxyBridge+QrBox.swift)
+        "qrBoxAsk": FoxyBridge.handleQrBoxAsk,
+        // a note about money this phone sent to a card's printed code, stamped and posted to the four relays (FoxyBridge+QrBox.swift)
+        "qrNotePost": FoxyBridge.handleQrNotePost,
+        "cardViewKey": FoxyBridge.handleCardViewKey,
         // Tap to pay: an invoice handed between two phones over Bluetooth (FoxyBridge+Tap.swift)
         "tapReceiveStart": FoxyBridge.handleTapReceiveStart,
         "tapReceiveStop": FoxyBridge.handleTapReceiveStop,
@@ -1984,8 +1989,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         /* A job's own label, the page's (`onCircuit`): its connection to this host is kept a few seconds for its next
          * request (Route.start `pool`). A label made here, for a request that came with none, is nobody's job. */
         let job = body["circuit"] as? String == circuit
-        let sent = Sent(url: url, method: method, circuit: circuit, began: Date(), mark: mark, warm: warm, job: job,
+        var sent = Sent(url: url, method: method, circuit: circuit, began: Date(), mark: mark, warm: warm, job: job,
                         slot: slot ?? Route.spareSlot)
+        sent.clock = (body["clock"] as? Bool) == true
         #if canImport(Tor)
         if warm { TorService.spareAsked(circuit) }
         #endif
@@ -2007,6 +2013,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         var job = false
         /// Which warm slot (Route.spareSlot, Route.twinSlot), where `warm`.
         var slot = Route.spareSlot
+        /// The page asks for the mint's clock (`clock`): the answer's `Date` header goes back after the status, as unix seconds.
+        var clock = false
 
         /// The diary's line for this request, in every build (NetDiary).
         func diary(_ outcome: String) {
@@ -2128,9 +2136,12 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             }
             sent.diary("\(code)")
             let text = String(data: data ?? Data(), encoding: .utf8) ?? ""
+            /* The mint's clock where the page asked for it: "<status> <unix seconds>" on the first line, from the answer's own
+             * `Date` header (the printed-QR payer's dates go by the mint's time, never the phone's alone: card33-qr SPEC.md 2.2, 3.1). */
+            let date = sent.clock ? Self.httpDate((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date")) : nil
             // the status matters: a mint reports a refusal as JSON with a
             // 4xx, and that body is the message the app reads
-            self.resolve(id: id, text: "\(code)\n" + text, error: nil)
+            self.resolve(id: id, text: "\(code)" + (date.map { " \($0)" } ?? "") + "\n" + text, error: nil)
         }
         taskBox.value = mintTask
         if mintTask == nil {
@@ -2141,6 +2152,27 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             sent.diary(Route.shut() ? "not sent (Foxy put away)" : "not sent (no route)")
             resolve(id: id, text: nil, error: Route.refusal)
         }
+    }
+
+    /// An HTTP `Date` header (RFC 9110 IMF-fixdate, "Sun, 06 Nov 1994 08:49:37 GMT") as unix seconds, or nil.
+    /// One formatter for every mint answer's `Date` (a DateFormatter is costly to make, and one was made for each answer); its use
+    /// held under a lock, as answers come back on several queues.
+    static let httpDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "GMT")
+        f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return f
+    }()
+    private static let httpDateLock = NSLock()
+    static func httpDate(_ value: String?) -> Int? {
+        guard let value, !value.isEmpty, value.utf8.count <= 64 else { return nil }
+        httpDateLock.lock()
+        let parsed = httpDateFormatter.date(from: value)
+        httpDateLock.unlock()
+        guard let d = parsed else { return nil }
+        let s = Int(d.timeIntervalSince1970)
+        return s > 0 ? s : nil
     }
 
     func resolve(id: String, text: String?, error: String?) {

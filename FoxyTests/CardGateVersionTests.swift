@@ -46,6 +46,7 @@ final class CardGateVersionTests: XCTestCase {
         for ins: UInt8 in [0x1B, 0x50, 0x52, 0x54, 0x20, 0x12] {
             XCTAssertFalse(CardGate.instructions.contains(ins), String(format: "%02x stays out", ins))
         }
-        XCTAssertEqual(CardGate.instructions.count, 36)
+        // (and 3.3's printed-QR claim, 1F and 28 to 2C, carried to every card chosen: the page sends them to a 3.3 card alone)
+        XCTAssertEqual(CardGate.instructions.count, 42)
     }
 }

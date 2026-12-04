@@ -416,42 +416,42 @@ point-of-sale: the till, and the codes cashiers use.
 
 what the wallet holds.
 
-| Language | "CARD BALANCE" | "Cash Balance" |
+| Language | "BALANCE" | "CARD BALANCE" |
 |---|---|---|
-| Spanish (es) | SALDO DE TARJETA | Saldo en dólares |
-| Portuguese (Brazil) (pt-BR) | SALDO DO CARTÃO | Saldo em Dólares |
-| Portuguese (Portugal) (pt-PT) | SALDO DO CARTÃO | Saldo em Dólares |
-| French (fr) | SOLDE DE LA CARTE | Solde en dollars |
-| Italian (it) | SALDO CARTA | Saldo in dollari |
-| German (de) | KARTENGUTHABEN | Dollar-Guthaben |
-| Dutch (nl) | KAARTSALDO | Dollarsaldo |
-| Russian (ru) | БАЛАНС КАРТЫ | Баланс в долларах |
-| Ukrainian (uk) | БАЛАНС КАРТКИ | Баланс у доларах |
-| Polish (pl) | SALDO KARTY | Saldo w dolarach |
-| Czech (cs) | ZŮSTATEK KARTY | Zůstatek v dolarech |
-| Swedish (sv) | KORTSALDO | Dollarsaldo |
-| Finnish (fi) | KORTIN SALDO | Dollarisaldo |
-| Hausa (ha) | MA'AUNIN KATI | Ma'aunin Kuɗi |
-| Yoruba (yo) | ÌYÓKÙ OWÓ KÁÀDÌ | Ìyókù owó Dọ́là |
-| Igbo (ig) | EGO KAADỊ | Ego Dọla Fọdụrụ |
-| Afrikaans (af) | KAARTSALDO | Kontantsaldo |
-| Zulu (zu) | IBHALANSI YEKHADI | Ibhalansi Yokheshi |
-| Xhosa (xh) | IBHALANSI YEKHADI | Ibhalansi Yekheshi |
-| Swahili (sw) | SALIO LA KADI | Salio la Pesa |
-| Japanese (ja) | カード残高 | ドル残高 |
-| Korean (ko) | 카드 잔액 | 달러 잔액 |
-| Mandarin Chinese (Simplified) (zh-Hans) | 卡片余额 | 美元余额 |
-| Vietnamese (vi) | SỐ DƯ THẺ | Số dư đô la |
-| Thai (th) | ยอดคงเหลือในบัตร | ยอดคงเหลือดอลลาร์ |
-| Khmer (km) | សមតុល្យកាត | សមតុល្យដុល្លារ |
-| Hindi (hi) | कार्ड बैलेंस | डॉलर बैलेंस |
-| Indonesian (id) | SALDO KARTU | Saldo Dolar |
-| Malay (ms) | BAKI KAD | Baki Dolar |
-| Tagalog (tl) | BALANSE NG CARD | Balanse sa Dolyar |
-| Turkish (tr) | KART BAKİYESİ | Dolar Bakiyesi |
-| Arabic (ar) | رصيد البطاقة | الرصيد النقدي |
-| Farsi (Persian) (fa) | موجودی کارت | موجودی نقدی |
-| Urdu (ur) | کارڈ بیلنس | نقد بیلنس |
+| Spanish (es) | SALDO | SALDO DE TARJETA |
+| Portuguese (Brazil) (pt-BR) | SALDO | SALDO DO CARTÃO |
+| Portuguese (Portugal) (pt-PT) | SALDO | SALDO DO CARTÃO |
+| French (fr) | SOLDE | SOLDE DE LA CARTE |
+| Italian (it) | SALDO | SALDO CARTA |
+| German (de) | GUTHABEN | KARTENGUTHABEN |
+| Dutch (nl) | SALDO | KAARTSALDO |
+| Russian (ru) | БАЛАНС | БАЛАНС КАРТЫ |
+| Ukrainian (uk) | БАЛАНС | БАЛАНС КАРТКИ |
+| Polish (pl) | SALDO | SALDO KARTY |
+| Czech (cs) | ZŮSTATEK | ZŮSTATEK KARTY |
+| Swedish (sv) | SALDO | KORTSALDO |
+| Finnish (fi) | SALDO | KORTIN SALDO |
+| Hausa (ha) | ADADIN KUƊI | MA'AUNIN KATI |
+| Yoruba (yo) | ÌYỌKÙ OWÓ | ÌYÓKÙ OWÓ KÁÀDÌ |
+| Igbo (ig) | EGO FỌDỤRỤ | EGO KAADỊ |
+| Afrikaans (af) | SALDO | KAARTSALDO |
+| Zulu (zu) | IBHALANSI | IBHALANSI YEKHADI |
+| Xhosa (xh) | IBHALANSI | IBHALANSI YEKHADI |
+| Swahili (sw) | SALIO | SALIO LA KADI |
+| Japanese (ja) | 残高 | カード残高 |
+| Korean (ko) | 잔액 | 카드 잔액 |
+| Mandarin Chinese (Simplified) (zh-Hans) | 余额 | 卡片余额 |
+| Vietnamese (vi) | SỐ DƯ | SỐ DƯ THẺ |
+| Thai (th) | ยอดเงิน | ยอดคงเหลือในบัตร |
+| Khmer (km) | សមតុល្យ | សមតុល្យកាត |
+| Hindi (hi) | बैलेंस | कार्ड बैलेंस |
+| Indonesian (id) | SALDO | SALDO KARTU |
+| Malay (ms) | BAKI | BAKI KAD |
+| Tagalog (tl) | BALANSE | BALANSE NG CARD |
+| Turkish (tr) | BAKİYE | KART BAKİYESİ |
+| Arabic (ar) | الرصيد | رصيد البطاقة |
+| Farsi (Persian) (fa) | موجودی | موجودی کارت |
+| Urdu (ur) | بیلنس | کارڈ بیلنس |
 
 ## wallet
 

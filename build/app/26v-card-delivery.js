@@ -137,7 +137,7 @@
   fcDpFound(o) {
     this.fcFamilyScreen('cardDrop', {
       screen: '1e', title: 'MONEY FOUND', amount: o.proved ? String(o.amount || '') : '',
-      words: o.proved ? 'Waiting to go onto this card.' : 'Money may be waiting.',
+      words: o.words ? String(o.words) : (o.proved ? 'Waiting to go onto this card.' : 'Money may be waiting.'),
       chip: { icon: 'lock', text: o.chip !== undefined ? String(o.chip) : 'Only this card can take it.' },
       solid: { label: 'ADD NOW', go: () => { if (typeof o.add === 'function') o.add(); } },
       plain: { label: 'ADD LATER', go: () => { if (typeof o.later === 'function') o.later(); } },

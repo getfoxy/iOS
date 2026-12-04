@@ -717,6 +717,8 @@
     const lead = Math.max(0, Number(this.FC_TAP_LEAD) || 0);
     // with no lead the sheet is asked for in this very turn
     const after = (start) => (lead > 0 ? new Promise((go) => setTimeout(go, lead)).then(start) : start());
+    // (the waking film behind the sheet, for the set-up + sign tap: screen only, nothing of the card's waits on it, 26h-tap-anim.js)
+    if (o && o.film) this.fcAnimHook('fcWakeFilmOn');
     return after(() => W.cardSession((o && o.sheet) || this.FC_STEPS.hold, (link) => {
       const on = (step, info) => {
         if (this.fcTapLogStep) this.fcTapLogStep(step, info, link);
@@ -804,7 +806,7 @@
        * found. */
       if (line) this.fcTapLost();
       return line;
-    } : null }).then((r) => { free(); this.fcAnimHook('fcAnimTapEnd', tapO, true); over(false); this.fcFakeSeen(r); if (this.fcTapLogEnd) this.fcTapLogEnd(r, null); return r; },
+    } : null }).then((r) => { free(); this.fcAnimHook('fcAnimTapEnd', tapO, true); if (tapO.film) this.fcAnimHook('fcWakeFilmOff', true); over(false); this.fcFakeSeen(r); if (this.fcTapLogEnd) this.fcTapLogEnd(r, null); return r; },
             (e) => {
               this.fcFakeSeen(e);
               /* What the screen behind the sheet had seen, for the flow to settle on (`fcFailed`): the card lost mid-tap (CARD LOST,
@@ -813,7 +815,7 @@
               if (e && typeof e === 'object') {
                 try { e.tapLost = !!seen.lost; e.tapSigned = !!seen.signed; e.tapAmount = String(tapO.amount || ''); } catch (x) { /* a frozen error says nothing more */ }
               }
-              free(); this.fcAnimHook('fcAnimTapEnd', tapO, false); over(!!(e && e.card === 'pin-needed')); if (this.fcTapLogEnd) this.fcTapLogEnd(null, e); throw e;
+              free(); this.fcAnimHook('fcAnimTapEnd', tapO, false); if (tapO.film) this.fcAnimHook('fcWakeFilmOff', false); over(!!(e && e.card === 'pin-needed')); if (this.fcTapLogEnd) this.fcTapLogEnd(null, e); throw e;
             }));
   }
 
@@ -1409,6 +1411,13 @@
     if (opt.setUp && this.fcSuKeepCard && this._fcSuLast) {
       if (!spec.retry && retry && kind !== 'blocked') spec = Object.assign({}, spec, again);
       spec = this.fcSuKeepCard(spec);
+    }
+    /* (a till's card payment that failed: CHECK BALANCE, GET CHANGE and, for a card with a printed code, PICKUP MONEY, then DISMISS, the
+     * same three as PAYMENT RECEIVED, for the card that was tapped, 26zz-till-card.js `fcTillFailPills`; the keeper, 2026-12-03) */
+    const tillPills = (opt.paying && this.state && this.state.till && this.fcTillFailPills) ? this.fcTillFailPills() : [];
+    if (tillPills.length && (!spec.retry || kind === 'not-enough')) {
+      spec = Object.assign({}, spec, { pills: tillPills, pillsFirst: true, shut: { label: 'DISMISS' } });
+      delete spec.retry; delete spec.go; delete spec.back;
     }
     this.haptic && this.haptic('error');
     /* (`tapRefusal`: the answer to a tap this screen made, which in a till is the till's own: shown there, 11-cards.js `tillLaterCard`) */
@@ -2173,6 +2182,20 @@
   }
 
   fcPayAsk(sats, offline, resuming, share, send, usd, terms, cardUnit) {
+    const figure = this.fcPayFigure(sats, send, usd, terms, cardUnit);
+    this.fcAskPin({
+      title: 'CARD PIN',
+      subtitle: 'To pay ' + figure + '. The card’s owner types its PIN here.' + this.fcPayNoteWords(offline),
+      cta: 'TAP AGAIN',
+      // a card at another mint: backing out of the pad ends the visit to its mint (`fcXmHome`)
+      /* and the currency its holder chose for this payment is this payment's alone (`fcPayChoose`): backed out of, the next payment asks
+       * again */
+      onBack: () => { this._fcFrom = null; if (terms && terms.xm) this.fcXmHome(); if (this._fcTillAway) { this._fcTillAway = null; this.fcXmHome(); } },
+    }, (pin) => this.fcPayRun(sats, pin, offline, resuming, share, send, usd, terms));
+  }
+
+  // what a card payment's PIN pad says it pays (`fcPayAsk`)
+  fcPayFigure(sats, send, usd, terms, cardUnit) {
     let figure;
     // a card at another mint: the total it pays from there, its fee in it (`fcXmPay`)
     if (terms && terms.xm) {
@@ -2189,15 +2212,7 @@
     } else {
       figure = this.fcBoth(sats);
     }
-    this.fcAskPin({
-      title: 'CARD PIN',
-      subtitle: 'To pay ' + figure + '. The card’s owner types its PIN here.' + this.fcPayNoteWords(offline),
-      cta: 'TAP AGAIN',
-      // a card at another mint: backing out of the pad ends the visit to its mint (`fcXmHome`)
-      /* and the currency its holder chose for this payment is this payment's alone (`fcPayChoose`): backed out of, the next payment asks
-       * again */
-      onBack: () => { this._fcFrom = null; if (terms && terms.xm) this.fcXmHome(); if (this._fcTillAway) { this._fcTillAway = null; this.fcXmHome(); } },
-    }, (pin) => this.fcPayRun(sats, pin, offline, resuming, share, send, usd, terms));
+    return figure;
   }
 
   /* A card payment is two taps, and is said as two every time, so a person
@@ -2332,6 +2347,8 @@
                  return (dropKey ? W.cardDropPay : pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
                                                       holdMs > 0 ? { holdThrough: holdMs } : {},
                                                       pinCard ? { only: pinCard } : {},
+                                                      /* (no PIN typed: a card 3.3 whose BEGIN wants it ends the tap with nothing signed, pin-needed, and the PIN
+                                                       * is asked with the card let go, `fcPayAsk`: never a PIN pad while the card is held, review 2 M2) */
                                                       picked ? { kept: true } : {},
                                                       from ? { from: from.unit, fromKey: from.key } : {},
                                                       send ? { holdFor: true, only: send.key }
@@ -2547,6 +2564,9 @@
         this._fcPickupTried = null;
         // that tap read no card, or the card left before signing anything more: the hold stands, said with TAP CARD
         if (resuming && e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcHeldCard(sats, pin, offline, share, send, usd, terms, e.cardUnit, e.key); return; }
+        /* A brand-new card at a till's request (the simple card's first visit, the keeper 2026-12-03): its holder sets it up here, its
+         * printed code's mailbox looked in while the PIN is typed (26zz-till-card.js `fcTillSetUp`) */
+        if (e && e.card === 'empty' && e.fresh && !send && !share && !xm && !offline && !resuming && this.fcTillSetUp && this.fcTillSetUp(e)) return;
         this._fcFrom = null;
         this.fcFailed(e, opt);
       });
@@ -4228,6 +4248,8 @@
    * held whatever came kept one payment's confirmation through the next
    * payment, and raised it, with its amount, when that one's change went back. */
   fcHoldConfirm(hash) {
+    // (the card that has just paid, for the till's BALANCE and GET CHANGE on its PAYMENT RECEIVED: 26zz-till-card.js)
+    try { const W0 = this.fcW ? this.fcW() : null; const last = W0 && W0.cardLastRead ? W0.cardLastRead() : null; this._fcPaidCard = { hash: String(hash || ''), key: (last && last.key) || '' }; } catch (e0) { this._fcPaidCard = null; }
     this._holdConfirmUntil = Date.now() + this.FC_HOLD_MS;
     this._holdConfirmFor = String(hash || '');
     clearTimeout(this._holdConfirmT);
@@ -5034,8 +5056,10 @@
    * the flow is for where the caller knows it (undefined: the one on the screen). */
   fcFlowStart(pin, key) {
     this._fcFlowGen = (this._fcFlowGen || 0) + 1;
-    // (`lock`: the lock's number as the flow began, its PIN just typed: a lock since, and its taps send nothing, `fcTap`'s `pinGen`)
-    return { card: (key === undefined ? this.fcOnly() : key) || undefined, pin: pin || '', gen: this._fcFlowGen, lock: this.fcPinGen() };
+    /* (`lock`: the lock's number as the flow began, its PIN just typed: a lock since, and its taps send nothing, `fcTap`'s `pinGen`;
+     * `appLock`: the app's own lock count as it began, `_lockGen`, for the printed code's steps: a PIN never outlives a lock, review 2
+     * of qr/phone LOW 1, `fcQrFinish`) */
+    return { card: (key === undefined ? this.fcOnly() : key) || undefined, pin: pin || '', gen: this._fcFlowGen, lock: this.fcPinGen(), appLock: this._lockGen };
   }
 
   // whether `flow` is still the newest card flow (`fcFlowStart`)
@@ -5306,12 +5330,15 @@
     // (`anyCard`: a blank card's set-up, whose PIN is the one being given to whatever card is held up, the wallet's one exception)
     const how = /** @type {any} */ (Object.assign({ pin, anyCard: true, recoverable, design: this.FC_SETUP_DESIGN }, unit ? { unit } : {}));
     /* A card of 1.21 takes this phone as its owner only after about ten seconds of asking: each asking says Keep holding again. */
-    this.fcTap({ flow: 'setup', pinGen: pin ? gen : undefined }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return W.cardSetUp(link, how); })
+    const sign = this.fcQrSignTap ? this.fcQrSignTap(this.state.fc && this.state.fc.key) : null;
+    this.fcTap({ flow: 'setup', pinGen: pin ? gen : undefined, film: !!(sign && sign.film) }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return sign ? W.cardSetUpSign(link, how) : W.cardSetUp(link, how); })
       .then((card) => {
         this.fcNameSettle(card && card.key);
         this.fcShow(card);
         this.haptic && this.haptic('success');
         this.toast(unit === 'usd' ? 'The card is set up. It holds dollars.' : 'The card is set up.');
+        // (decision 7: the printed code's mailbox looked in at once, MONEY FOUND where something waits; signed in the same tap: "Tap to load")
+        if (this.fcQrAfterSetUpTap) this.fcQrAfterSetUpTap(card, pin); else if (this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
       }, (e) => this.fcFailed(e, { again: () => this.fcSetUpRun(pin, recoverable, unit, gen), pinAgain: () => this.fcSetUp() }));
   }
 
@@ -7558,6 +7585,8 @@
     if (fc.ownedHere === false && !fc.locked) { this.fcFailed({ card: 'not-owner' }); return; }
     // the money comes off at the card's own mint
     if ((this.fcAnyMoney(fc) || fc.spentOn) && !this.fcReady('Resetting a card')) return;
+    // (decision 5: a deposit to its printed code that may still be on its way is asked about first, 26z-qr-claim.js)
+    if (this.fcQrResetWarn && !this._fcQrWarned) { this.fcQrResetWarn(fc.key, () => { this._fcQrWarned = true; try { this.fcReset(); } finally { this._fcQrWarned = false; } }); return; }
     this.blockedCard('fc-reset', {
       tone: 'warn', title: 'RESET CARD',
       reason: 'This takes the card back to how it was in its packet. Its PIN, its owner, its limits and its log are wiped, and it gets a new key. It is then anyone\u2019s to set up.\n\n'
@@ -7610,6 +7639,8 @@
       .then((r) => {
         if (r && r.hash) this.txIsNew(r.hash);
         if (r && r.withdrew > 0) this.fcMoved({});
+        // (the printed code's viewing key and what was filed for it, let go here: its next holder's deposits are not this phone's)
+        if (this.fcQrGivenAway) this.fcQrGivenAway(f.card || fc.key);
         // the card on show is not that card any more
         this._fcCard = null;
         this.setState({ fc: null, screen: 'home', stack: [], flow: 'receive', amount: '', unit: 'USD' });
@@ -7635,6 +7666,8 @@
           });
           return;
         }
+        // (a pickup from its printed code not finished: the card refuses a reset, 6A8D, until it is, SPEC.md 5.8)
+        if (e && e.sw === '6a8d' && W.cardQrBusy && W.cardQrBusy(f.card || fc.key)) { this.toast('This card is finishing an old pickup. Try again in a few minutes.', true); return; }
         this.fcFailed(e, { resetting: true, again: () => this.fcResetGo() });
       });
   }
@@ -8390,17 +8423,24 @@
     // (the holder's figures typed in dollars, worked out at this moment's price, or nothing written: 26j-card-wheel.js `fcSuAtPrice`)
     const c = this.fcSuAtPrice ? this.fcSuAtPrice(typed) : typed;
     if (!c) { this.fcFailed(this.fcSuNoPrice(typed), { setUp: true, again: () => this.fcSendSetUpRun(sats, unit, alt, typed, only), cancelled: () => this.fcSuReturn() }); return; }
-    // tap 2: the set-up alone, nothing asked of the mint while the card is held
-    this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit) }, (link, on) => {
+    /* tap 2: the set-up, nothing asked of the mint while the card is held; where the printed code's search (tap 1) found money, the PIN
+     * just given opens and signs it in the same hold, with Foxy waking behind the sheet (`cardSetUpForSign`, the keeper 2026-12-03) */
+    const sign = (only && this.fcQrSignTap) ? this.fcQrSignTap(only, 'cardSetUpForSign') : null;
+    this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit), film: !!(sign && sign.film) }, (link, on) => {
       on('writing');
       // (the dollars each number was chosen in, and the price: a card of software 1.23 keeps them in cents with its rate)
-      return W.cardSetUpFor(link, { pin: c.pin, anyCard: true, unit: c.unit, design: this.FC_SETUP_DESIGN, tapLimit: c.tapLimit, noPin: c.noPin,
-                                    tapUsd: c.tapUsd, noPinUsd: c.noPinUsd, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0),
-                                    only: only || undefined });
+      const how = { pin: c.pin, anyCard: true, unit: c.unit, design: this.FC_SETUP_DESIGN, tapLimit: c.tapLimit, noPin: c.noPin,
+                    tapUsd: c.tapUsd, noPinUsd: c.noPinUsd, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0),
+                    only: only || undefined };
+      return sign ? W.cardSetUpForSign(link, how) : W.cardSetUpFor(link, how);
     }).then((card) => {
       this._fcSuLast = null;
       this.fcNameSettle(card && card.key);
-      this.fcSendLoad(card, sats, unit, alt, c.pin, { setUp: true });
+      // (signed in the set-up's tap: its pieces go on after the send's own, at FINISH; not signed, MONEY FOUND as before)
+      const qs = card && card.qrSign;
+      const got = qs && qs.signed ? (qs.claimed || qs.loadsFound) : null;
+      if (!got && this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
+      this.fcSendLoad(card, sats, unit, alt, c.pin, got ? { setUp: true, qr: got } : { setUp: true });
     }, (e) => {
       /* Cut short before the set-up was finished: the set-up again with the same PIN and the same two numbers (`cardSetUpFor` takes up a
        * set-up cut after the PIN or after the record), its entries kept as the keeper's own set-up keeps them (`fcSuKeepCard`). A wrong
@@ -8447,6 +8487,8 @@
       this.setState({ screen: 'home', stack: [], flow: 'receive', amount: '', unit: 'USD' });
       if (setUp) this.toast('The card is set up for the person who holds it.');
       this.fcWrote(r, { rounded: Number(made && made.rounded) || 0 });
+      // (money its printed code's search found, signed in the set-up's tap: FINISH puts it on next, `fcQrAfterSendLoad`)
+      if (o && o.qr && this.fcQrAfterSendLoad) this.fcQrAfterSendLoad(card.key, o.qr, pin);
     }, (e) => {
       if (this.hideMelt) this.hideMelt();
       this.refreshBalance();

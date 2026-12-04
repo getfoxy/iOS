@@ -1991,8 +1991,9 @@
             lockOut.denominations = opts.denominations.map(function (d) { return Math.round(Number(d)); });
           }
           return lockTo
-            ? (oneIn ? w.send(want, [oneIn], { includeFees: true }, { send: lockOut, keep: keepShape })
-                     : w.send(want, have, { includeFees: true }, { send: lockOut }))
+            /* (a deposit to a card's printed code, `exactOut`: its pieces carry the claim's fee already, 08o-qr-pay.js `qrpTotal`) */
+            ? (oneIn ? w.send(want, [oneIn], { includeFees: !(opts && opts.exactOut) }, { send: lockOut, keep: keepShape })
+                     : w.send(want, have, { includeFees: !(opts && opts.exactOut) }, { send: lockOut }))
             : w.send(want, have, { includeFees: true });
         }).catch(function (e) {
           /* The mint never answered, but it had signed the locked outputs and

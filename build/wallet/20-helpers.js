@@ -57,6 +57,8 @@
       /* an Ecash ID (08e-cashu-id.js), by its prefix: one mistyped or cut short is still named, and refused as one
        * ("That is not an Ecash ID.") rather than as not a payment */
       if (/^(?:ecash|foxy)id1[A-Za-z0-9_-]{8,200}$/i.test(String(text || '').trim())) return 'cashuid';
+      // a Foxy Card's printed code: the mint's page with the card's keys after the # (08o-qr-pay.js)
+      if (qrpShape(text)) return 'qrcard';
       var t = FoxyWallet.unwrap(text).replace(/^lightning:/i, '');
       if (/^ln(bc|tb|bcrt)\w{20,}$/i.test(t)) return 'invoice';
       if (/^lnurl1[02-9ac-hj-np-z]{10,}$/i.test(t)) return 'lnurl';

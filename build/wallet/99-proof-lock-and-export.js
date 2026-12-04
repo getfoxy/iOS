@@ -306,7 +306,7 @@
   /* Every API that takes a card's link holds it for as long as it runs (`cardHeldRun`, 08a-flashcard.js): the mint is asked of a card's
    * change only once every link is let go (`cardWhenFree`). */
   ['cardAdd', 'cardChangePin', 'cardClaim', 'cardEmptyAndReset', 'cardGiveUp', 'cardGuestLook', 'cardKeysAsk', 'cardLook', 'cardMend', 'cardPay',
-   'cardPickup', 'cardPickupPay', 'cardDropPay', 'cardDropAdd', 'cardRenew', 'cardRepoint', 'cardReset', 'cardSetLimit', 'cardSetUp', 'cardSetUpFor', 'cardTransfer',
+   'cardPickup', 'cardPickupPay', 'cardDropPay', 'cardDropAdd', 'cardQrTap', 'cardQrLoad', 'cardQrSearch', 'cardQrAdd', 'cardQrLoadFast', 'cardRenew', 'cardChangeFill', 'cardChangeLoad', 'cardRepoint', 'cardReset', 'cardSetLimit', 'cardSetUp', 'cardSetUpFor', 'cardSetUpSign', 'cardSetUpForSign', 'cardTransfer',
    'cardWithdraw', 'cardWrite'].forEach(function (name) {
     var fn = FoxyWallet[name];
     if (typeof fn !== 'function') return;
@@ -324,5 +324,9 @@
   FoxyWallet._dleqSweep = function () { return dleqSweep(); };
   // (for the suites: the pieces this phone just wrote, forgotten, as a minute later, `cardWroteNote`)
   FoxyWallet._cardWroteClear = function () { cardWroteHere = {}; };
+  // (for the suites: the fast load of several against a stand-in's answers, `cardFastMany`)
+  FoxyWallet._cardFastMany = function (t, entries, each) { return cardFastMany(t, entries, each); };
+  // (the openings a card has free for a payment's change, `cardOpeningsFree`: eight before 3.3, sixteen on it; for the price suite)
+  FoxyWallet._cardOpeningsFree = function (card) { return cardOpeningsFree(card); };
   window.FoxyWallet = FoxyWallet;
 })();

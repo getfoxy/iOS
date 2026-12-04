@@ -333,7 +333,7 @@
       var finishing = false;
       // what the set-up writes, for the read after it (`cardSetUpAfter`)
       var out = {};
-      return cardLook(link, { short: true }).then(function (c) {
+      return cardLook(link, { short: true, setUpTap: true }).then(function (c) {
         card = c;
         /* `o.only`: the key of the card the set-up began on (its entries kept after NO CONNECTION, 26j-card-wheel.js `fcSetUpSteps`).
          * Any other card held up is refused before anything is written to it. */
@@ -443,7 +443,7 @@
        * The card proves its key in this tap too (AUTH, a fresh nonce): its PIN key's signature covers no nonce, and a card replaying another
        * card's key and that signature would otherwise be set up and then written to as that card (review M1). */
       var out = {};
-      return cardLook(link, { short: true }).then(function (c) {
+      return cardLook(link, { short: true, setUpTap: true }).then(function (c) {
         card = c;
         if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is another card. Hold up the card you began setting up, or go back and start again.');
         if (card.info.locked) throw cardRefused('6986');
@@ -1939,6 +1939,9 @@
        * larger ones (`cardCutUnder`), and `above` says how much. */
       var cut = cardLoadCut(w, card, want);
       var ladder = cut.ladder;
+      /* (`opts.split`, GET CHANGE's pieces: made in swaps of at most `opts.split` outputs and no more than the mint takes in one request
+       * with seventeen left for this phone's own, each its own row, so the load taps write whole rows, `cardChangeFill`) */
+      var chunk = (opts && Number(opts.split) > 0) ? Math.max(1, Math.min(Math.floor(Number(opts.split)), mintArrayCap(w) - 17)) : 0;
       if (cut.full) return Promise.reject(cardError('full', CARD_FULL_WORDS));
       if (ladder.above > 0) console.log('[foxy] card: ' + cardSaid(ladder.above, unit) + ' of a top-up go on in pieces above the card\u2019s limit on one tap: the places for smaller ran out');
       /* Whether this mint's ecash fits a card, asked before any is made. It
@@ -1955,12 +1958,30 @@
       var date = lock.date;
       var keys = lock.keys;
       cardDateTaken(card.key, date);
+      var makeSome = function (sats, denominations) {
+        return FoxyWallet.sendToken(sats, { unit: unit, lockTo: keys.key, lockUntil: date || undefined,
+                                            refundTo: date ? keys.refund : undefined, sigAll: cardIsAll(card),
+                                            denominations: denominations, purpose: 'card', cardVisit: onVisit || undefined });
+      };
+      var dens = ladder.denominations || [];
+      if (chunk > 0 && dens.length > chunk && dens.reduce(function (a, b) { return a + b; }, 0) === ladder.sats) {
+        var parts = [];
+        for (var at = 0; at < dens.length; at += chunk) parts.push(dens.slice(at, at + chunk));
+        console.log('[foxy] card: ' + dens.length + ' pieces made in ' + parts.length + ' swaps of at most ' + chunk);
+        return parts.reduce(function (chain, part) {
+          return chain.then(function (list) {
+            return makeSome(part.reduce(function (a, b) { return a + b; }, 0), part).then(fileMade).then(function (m) { return list.concat([m]); });
+          });
+        }, Promise.resolve(/** @type {any[]} */ ([]))).then(function (list) {
+          var sum = list.reduce(function (n, m) { return n + (Number(m.amount) || 0); }, 0);
+          return Object.assign({}, list[0], cardGot(unit, sum), { rows: list.map(function (m) { return m.id; }), hashes: list.map(function (m) { return m.hash; }),
+                                                                 sizes: list.map(function (m) { return m.pieces; }), pieces: list.reduce(function (n, m) { return n + m.pieces; }, 0) });
+        });
+      }
       // `ladder.sats` is the cut's figure, in the card's unit (cents for a dollar card)
-      return FoxyWallet.sendToken(ladder.sats, { unit: unit, lockTo: keys.key, lockUntil: date || undefined,
-                                                 refundTo: date ? keys.refund : undefined, sigAll: cardIsAll(card),
-                                                 denominations: ladder.denominations, purpose: 'card', cardVisit: onVisit || undefined });
-      })
-        .then(function (made) {
+      return makeSome(ladder.sats, ladder.denominations).then(fileMade).then(function (m) { return chunk > 0 ? Object.assign(m, { rows: [m.id], hashes: [m.hash], sizes: [m.pieces] }) : m; });
+      });
+      function fileMade(made) {
           var n = cardMade(made);
           /* Filed first, whatever else is true of it. From this line the
            * pieces exist, only this card can spend them, and this row is how
@@ -1980,7 +2001,7 @@
           console.log('[foxy] card: ' + cardSaid(n, unit) + ' made for a card, in ' + cardPiecesOf(made.token, card).length + ' pieces'
             + (ladder.extra ? ' (' + ladder.extra + ' more than asked, so there are fewer)' : '') + '; to be written at the next tap');
           return Object.assign({ id: row.id }, cardGot(unit, n), { hash: made.hash, rounded: ladder.extra, pieces: cardPiecesOf(made.token, card).length });
-        });
+      }
       }
     },
 
@@ -2110,7 +2131,10 @@
           // (1.23: the price a rate is written at where the card wants one, and the held tap's askings for the screen)
           card.price = o.price;
           card.onHold = o.onHold;
-          return cardWriteOwed(t, card, o.progress);
+          /* (GET CHANGE's load taps, `cardChangeFill`: `o.rows`, the rows of this tap alone, the rest left for the next; `o.fast`, the fast
+           * PIN load on a card of 3.3, each piece with the mint's proof in the 33-byte form, `cardWriteOwed`) */
+          card.fastPlain = !!o.fast && !!pin;
+          return cardWriteOwed(t, card, o.progress, Array.isArray(o.rows) && o.rows.length ? o.rows : undefined);
         });
       }).then(function (r) {
         wrote = r;
@@ -2587,8 +2611,12 @@
       /* (a payment refused for want of money where an earlier payment's change is owed to the card: its openings on the error, `waiting`,
        * `cardTakeShort`) */
       /* (and in flight until it is done, for the look in the card's boxes after its tap to wait for: 08l-dropoff-pickup.js `cdpPayWatch`) */
-      return cdpPayWatch(cardTake(link, opts || {}, 'card').then(null, function (e) { cdpNoteShort(link, e); return cardTakeShort(link, e); }));
+      cardShortClear();
+      return cdpPayWatch(cardTake(link, opts || {}, 'card').then(null, function (e) { cardShortRefused(e); cdpNoteShort(link, e); return cardTakeShort(link, e); }));
     },
+    /* Whether the last card payment left card `key`'s drawer short (a big piece broken, change of more than four pieces, or refused for
+     * no piece that fits): the till's GET CHANGE glows. From that payment alone; nothing is read for it. */
+    cardDrawerShort: function (key) { return !!(key && cardShortSeen[String(key)]); },
     /* The pickup order (the keeper, 2026-11-21). `cardPickupFetch(waiting)`: the mint asked, with the card gone, for the change `waiting`
      * names (a payment's `pickup`, or a refusal's `waiting`); resolves { unit, amount, count, unmade, unmadeAmount }. `cardPickupPay(link,
      * opts)`: one tap that writes ALL the change this phone holds for the card first (LOAD_CHANGE, no PIN; not held to the change tap's
@@ -2739,6 +2767,71 @@
       }).then(null, failed);
     },
 
+    /* GET CHANGE at a till (the keeper, 2026-12-03: "GET CHANGE fills up to 45 pieces"), under the PIN, bound to the card that paid (`o.only`).
+     * The first tap of three at the most: on a card of 3.3 the card signs over only its big pieces (`cardBigPieces`; a card before 3.3
+     * all of them, as RENEW) and is let go. With no card held the mint swaps them and the pieces for the card are made, up to 45 shaped as
+     * small change (`cardPrepare`: the top-up's long load, `cardTapTopUp`, within the card's places, `cardRoomFor`), in swaps the mint
+     * takes and the load tap holds (`opts.split`, `cardFillTapCap`). Resolves RENEW's answer and `rows`, `tap2` (the rows of the next tap,
+     * as many pieces as fit the held limit by the fast PIN load) and `tap3` (the rest, for a third tap). The load taps are the caller's:
+     * `cardChangeLoad` with the same PIN. */
+    cardChangeFill: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
+      var o = opts || {};
+      var hashes = [], off = /** @type {any} */ (null);
+      var failed = function (e) {
+        if (e && typeof e === 'object') {
+          e.hashes = hashes;
+          if (off && off.amount > 0) { e.withdrew = off.amount; e.unit = off.unit; e.stage = 'off'; if (off.card && !e.after) e.after = off.card; }
+        }
+        throw e;
+      };
+      var cap = 0;
+      /* (the keys the new pieces are locked to, asked of the card under the PIN in this same tap where this phone does not know them,
+       * `cardKeysAsk`, as ADD FUNDS asks them: a till is not the card's holder) */
+      var keysFirst = cardLook(link, {}).then(function (seen) {
+        if (o.only && seen.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
+        return FoxyWallet.cardLoadKeysKnown(seen).then(function (known) {
+          return known ? null : FoxyWallet.cardKeysAsk(link, seen, o.pin, { only: o.only || seen.key });
+        }, function () { return FoxyWallet.cardKeysAsk(link, seen, o.pin, { only: o.only || seen.key }); });
+      });
+      return keysFirst.then(function () {
+        return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, only: o.only || undefined, noHeldAsk: true, big: true });
+      }).then(function (got) {
+        hashes.push(got.hash);
+        off = { amount: got.amount, unit: got.unit || 'sat', card: got.card || null };
+        var card = got.card;
+        if (!card || !card.key) throw cardError('gone', 'The card was taken away.');
+        if (!(got.amount > 0)) throw cardError('nothing', 'There is nothing on the card to renew.');
+        if (typeof o.on === 'function') { try { o.on('making'); } catch (e) {} }
+        cap = cardFillTapCap(card);
+        return cardWhenFree(function () {
+          var how = /** @type {any} */ ({ split: cap });
+          if (card.units) how.unit = got.unit || 'sat';
+          if (o.only) how.only = o.only;
+          return FoxyWallet.cardPrepare(card, got.amount, how);
+        });
+      }).then(function (m) {
+        (m.hashes || [m.hash]).forEach(function (h) { if (h) hashes.push(h); });
+        var rows = m.rows || [m.id], sizes = m.sizes || [m.pieces], tap2 = [], tap3 = [], n = 0;
+        rows.forEach(function (id, i) {
+          if (!tap2.length || (!tap3.length && n + sizes[i] <= cap)) { tap2.push(id); n += sizes[i]; } else tap3.push(id);
+        });
+        /* (a card with a printed code: its rows marked as left now, before the load tap, so a kill between the taps still posts them to its
+         * mailbox after two minutes, 08n-qr-taps.js `qrLeftSoon`; a load tap before then puts them on and nothing is posted, review 2 LOW 3) */
+        var leftKey = (off && off.card && off.card.key) || o.only || '';
+        if (leftKey && rows.length && qrRow(leftKey).V) { try { qrLeftSoon(leftKey, rows); } catch (eL) { console.warn('[foxy] card: GET CHANGE rows not marked as left: ' + ((eL && eL.message) || eL)); } }
+        return { hashes: hashes, card: off.card, unit: off.unit, amount: off.amount, made: [m], pieces: m.pieces, rows: rows, tap2: tap2, tap3: tap3, cap: cap,
+                 owed: FoxyWallet.cardOwed().filter(function (r) { return r.card === off.card.key; }), write: true };
+      }).then(null, failed);
+    },
+    /* A load tap of GET CHANGE: the rows named (`o.rows`), under the PIN, to the card on the screen alone (`o.only`), by the fast PIN load on
+     * a card of 3.3 (LOAD_PROOF with the mint's proof, the 33-byte form, eight to a list). Resolves `cardWrite`'s answer. */
+    cardChangeLoad: function (link, opts) {
+      var o = opts || {};
+      return FoxyWallet.cardWrite(link, { pin: o.pin, only: o.only, progress: o.progress, rows: o.rows, fast: true });
+    },
+
     /* Before a holder's taking-off of all of a card (RENEW, RESET, a limit's re-cut): the mint asked about the pieces a card's last read
      * showed, with no card held, where its word on them is not fresh (`cardCheck`), so the tap that follows is never refused for want of
      * it (`check-first`). Resolves whether the word is in hand; never rejects, never touches a card. */
@@ -2817,13 +2910,20 @@
         return Promise.reject(cardError('other-mint', 'This card\u2019s money is at ' + hostOf(card.record.mint) + '.', { mint: canonicalMint(card.record.mint) }));
       }
       if (!routeOpen()) return Promise.reject(cardError('no-route', 'There is no connection to the mint.'));
-      /* (2.3: each piece's secret under the card's keys for its date; where this phone does not know them all, nothing is asked: the card's
-       * pieces are taken as it says them, as after a short read) */
-      var proofs;
-      try { proofs = card.pieces.map(function (x) { return cardProofOf(x, card, cardFullId(w, x.keyset)); }); } catch (eK) {
-        if (!(eK && eK.card === 'keys-unknown')) return Promise.reject(eK);
-        return Promise.resolve({ sats: card.balance, spent: 0, at: 0, unchecked: true });
-      }
+      /* (2.3: each piece's secret under the card's keys for its date. The pieces of a date whose keys this phone does not know are taken as
+       * the card says them, and the rest asked: the same pieces the spent check before a taking-off counts (`cardMintProofs`), so the word
+       * kept covers what it asks for. Before, one such piece left every piece unasked and no word kept, and a till's GET CHANGE on a card
+       * its owner had loaded under a date the till never heard was check-first at every tap. None known: nothing asked, as before) */
+      var proofs = [], pieces = [], unknownKeys = 0;
+      try {
+        card.pieces.forEach(function (x) {
+          try { proofs.push(cardProofOf(x, card, cardFullId(w, x.keyset))); pieces.push(x); } catch (eK) {
+            if (!(eK && eK.card === 'keys-unknown')) throw eK;
+            unknownKeys += 1;
+          }
+        });
+      } catch (eK2) { return Promise.reject(eK2); }
+      if (!proofs.length) return Promise.resolve({ sats: card.balance, spent: 0, at: 0, unchecked: true });
       var asking = onCircuit(w, 'card:' + card.key.slice(-16));
       // and the pieces in its used places, where the read has them (`cardUsedAsk`): for the next write to free, with no card held
       cardUsedAsk(card);
@@ -2836,7 +2936,7 @@
           proofs.forEach(function (pr, i) {
             var st = (states && states[i]) || {};
             if (String(st.state || st.State || '').toUpperCase() !== 'SPENT') return;
-            var x = card.pieces[i];
+            var x = pieces[i];
             spent += satsOf(pr.amount);
             spentIn[(x && (x.unit === 'usd' || x.unit === 'sat')) ? x.unit : ru] += satsOf(pr.amount);
             if (x && x.nonce) gone.push(String(x.nonce));
@@ -2850,7 +2950,10 @@
           // every piece good: written down with the time, for a phone that later has no connection to ask again
           /* `spentIn`: the same by currency, for a card of 1.23 that holds both (what it holds in each, less that, is what it can spend);
            * `left`: what the card can spend in its record's currency, which is what its screen says it holds once the mint has answered */
-          return { sats: card.balance, spent: spent, spentIn: spentIn, left: Math.max(0, card.balance - spentIn[ru]), at: spent > 0 ? 0 : cardCheckedNote(card) };
+          // (`unknownKeys`: pieces of a date whose keys this phone does not know, taken as the card says them; not every piece good then)
+          var res = /** @type {any} */ ({ sats: card.balance, spent: spent, spentIn: spentIn, left: Math.max(0, card.balance - spentIn[ru]), at: (spent > 0 || unknownKeys > 0) ? 0 : cardCheckedNote(card) });
+          if (unknownKeys > 0) res.unknownKeys = unknownKeys;
+          return res;
         }, function () { throw cardError('no-route', 'The mint did not answer.'); });
     },
 

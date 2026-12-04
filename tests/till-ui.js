@@ -66,15 +66,22 @@ const { loadReal, openMenuSection, openAllMenuSections } = require('./harness');
 
 let failed = 0;
 let passed = 0;
+// The watchdog is for a scenario that never finishes, not for the whole run: the suite has grown past two minutes on a
+// loaded machine (it fired after 29a-29f with every check passing), so it waits 120 s from the last check, not from the start.
+let watchdog = null;
+const armWatchdog = () => {
+  if (watchdog) clearTimeout(watchdog);
+  watchdog = setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 120000);
+  watchdog.unref();
+};
+armWatchdog();
 const ok = (good, name, detail) => {
   console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
   if (good) passed += 1; else failed += 1;
+  armWatchdog();
 };
 const eq = (got, want, name) => ok(JSON.stringify(got) === JSON.stringify(want), name,
   'got ' + JSON.stringify(got) + ', wanted ' + JSON.stringify(want));
-/* (900 s: the whole suite took longer than 120 s on a loaded Mac, and the watchdog ended it before its last sections ran; review of
- * b30/card-pin-till, L5) */
-setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 900000).unref();
 
 // ---- the page, as render-snapshots.js builds it -------------------------------------------------
 const shell = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shell', 'page.json'), 'utf8'));
@@ -2833,7 +2840,445 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     shutCard();
   }
 
-  // ---- 28. B4-H11 (Build 30): a payment to an earlier request of the keeper's leaves the sale's code up, and its PAID waits ----------
+  // ---- 28. the till's PAYMENT RECEIVED after a card's payment: BALANCE and GET CHANGE (the keeper, 2026-12-03) -------------------------
+  {
+    const W = stubWallet({ pin: '1234' });
+    await keeperTill(W); await noTips();
+    shutCard();
+    const KEY = '02' + 'cd'.repeat(32);
+    const text = () => textOf(w);
+    A._fcPaidCard = { hash: 'card-pay-1', key: KEY };
+    A.setState({ screen: 'paid', stack: ['amount'], paidUnit: 'sat', paidAmount: 700, paidHash: 'card-pay-1', payOut: false, paidSays: '', paidPlace: null }); await settle();
+    ok(/CHECK BALANCE/.test(text()) && /GET CHANGE/.test(text()) && !!w.document.querySelector('[data-paid-balance]') && !!w.document.querySelector('[data-paid-change]'),
+      '28a the till’s PAYMENT RECEIVED after a card paid: CHECK BALANCE and GET CHANGE beside DISMISS');
+    A.setState({ paidHash: 'another-pay' }); await settle();
+    ok(!w.document.querySelector('[data-paid-balance]'), '28b not on another payment’s PAYMENT RECEIVED');
+    // BALANCE: the PIN, then a held tap bound to the card that paid, the guest's read, its balance and history on the till's notice
+    const asked = [], tapped = [], guests = [], renews = [], writes = [];
+    const was = { pin: A.fcAskPin, tap: A.fcTap, w: A.fcW, wr: A.fcWriteRun };
+    A.fcAskPin = (o, then) => { asked.push(o); then('1234'); };
+    A.fcTap = (o, fn) => { tapped.push(o.flow); return Promise.resolve(fn({ say() {} }, () => {}, () => {})); };
+    A.fcW = () => Object.assign({}, W, {
+      cardGuestLook: (link, o) => { guests.push(o); return Promise.resolve({ key: KEY, units: { sat: { sum: 4200 } }, receipts: { list: [{ time: 1796000000, sats: 700, unit: 'sat' }] } }); },
+      // (the keeper, 2026-12-03: GET CHANGE fills up to 45 pieces; its first tap is `cardChangeFill`, its load taps `cardChangeLoad`)
+      cardChangeFill: (link, o) => { renews.push(o); return Promise.resolve({ owed: [{ amount: 3500 }], amount: 3500, unit: 'sat', hashes: [], pieces: 30, rows: ['r1', 'r2'], tap2: ['r1'], tap3: ['r2'] }); },
+      cardChangeLoad: (link, o) => { writes.push({ pin: o.pin, o }); return Promise.resolve({ amount: 0, sats: 0, card: null, left: 0 }); },
+      cardOwed: () => [],
+    });
+    A.fcWriteRun = (pin, o) => { writes.push({ pin, o }); };
+    A.setState({ paidHash: 'card-pay-1' }); await settle();
+    w.document.querySelector('[data-paid-balance]').click(); await settle(); await settle(); await settle();
+    ok(asked.length === 1 && tapped[0] === 'read' && guests.length === 1 && guests[0].only === KEY && guests[0].pin === '1234',
+      '28c BALANCE: the PIN, then a tap bound to the card that paid (any other card refused)', JSON.stringify({ asked: asked.length, tapped, guests }));
+    ok(/BALANCE/.test(card()) && /4,200|4200/.test(card()), '28d and its balance and history shown on the till’s own notice, no card screen', card().slice(0, 120));
+    ok(A.state.screen !== 'flashcard', '28e no road to the card’s screens in the till');
+    shutCard();
+    A._fcPaidCard = { hash: 'card-pay-2', key: KEY };
+    A.setState({ screen: 'paid', stack: ['amount'], paidHash: 'card-pay-2', payOut: false }); await settle();
+    w.document.querySelector('[data-paid-change]').click(); await settle(); await settle(); await settle();
+    ok(renews.length === 1 && renews[0].only === KEY && renews[0].pin === '1234' && tapped.indexOf('renew') >= 0,
+      '28f GET CHANGE: the PIN, then the first tap (its big pieces off) bound to the card that paid', JSON.stringify(renews));
+    ok(writes.length === 2 && writes.every((x) => x.o.only === KEY && x.pin === '1234') && writes[0].o.rows.join() === 'r1' && writes[1].o.rows.join() === 'r2',
+      '28g and the load taps put the small change on, the second tap\u2019s rows then the third\u2019s, on that card alone', JSON.stringify(writes.map((x) => ({ only: x.o.only, rows: x.o.rows }))));
+    // the lock lets the PIN go: a flow bound with fcFlowStart is not live past the lock
+    const flow = A.fcFlowStart('1234', KEY);
+    if (A.lockNow) A.lockNow(); else if (A.pinLock) A.pinLock();
+    await settle();
+    ok(flow.card === KEY && (!flow.pin || !A.fcFlowLive(flow)), '28h the PIN is bound to the tapped card and let go with the lock', JSON.stringify({ card: flow.card, pin: !!flow.pin, live: A.fcFlowLive(flow) }));
+    A.fcAskPin = was.pin; A.fcTap = was.tap; A.fcW = was.w; A.fcWriteRun = was.wr;
+    shutCard();
+  }
+
+  // ---- 29. PICKUP MONEY: the till looks in a card's printed-code mailbox only when its holder asks (the keeper, 2026-12-03) ----------
+  {
+    const W = stubWallet({ pin: '1234' });
+    await keeperTill(W); await noTips();
+    shutCard();
+    // (section 28 ended with the lock up: open again, as the keeper would)
+    A._pinLocked = false;
+    const KEY = '02' + 'ef'.repeat(32);
+    let qr = true;
+    const asked = [], looks = [], taps = [], toastsSeen = [];
+    let lookSays = { any: true, may: true, notes: 2, verified: { usd: 0, sat: 0 }, pending: { usd: 0, sat: 0 }, late: { usd: 0, sat: 0 }, units: [] };
+    // ("Tap to search" reads the keys and counts under the PIN, the look follows with no card held; "Tap to sign" claims; "Tap to load")
+    let tapList = [{ search: true }, { claimed: { amount: 600, unit: 'sat' } }, { loaded: 3, left: 0, added: { sat: 600, usd: 0 } }];
+    let owed = 600;
+    const warms = [], letGo = [];
+    const solid = () => w.document.querySelector('#foxy-stage [data-tp-solid]') || w.document.querySelector('[data-tp-solid]');
+    const was = { pin: A.fcAskPin, tap: A.fcTap, w: A.fcW, toast: A.toast };
+    A.fcAskPin = (o, then) => { asked.push(o); then('1234'); };
+    A.fcTap = (o, fn) => Promise.resolve(fn({ say() {} }, () => {}, () => {}));
+    A.toast = (t) => { toastsSeen.push(String(t)); };
+    A.fcW = () => Object.assign({}, W, {
+      cardLastRead: () => ({ key: KEY, info: {} }),
+      cardQrHas: () => qr,
+      cardQrLook: (k, o) => { looks.push({ k, o }); return Promise.resolve(lookSays); },
+      cardQrTap: (link, o) => { taps.push(Object.assign({ kind: 'tap' }, o)); return Promise.resolve({}); },
+      cardQrSearch: (link, o) => { taps.push(Object.assign({ kind: 'search' }, o)); return Promise.resolve(tapList.shift() || {}); },
+      cardQrAdd: (link, o) => { taps.push(Object.assign({ kind: 'sign' }, o)); return Promise.resolve(tapList.shift() || {}); },
+      cardQrLoadFast: (link, o) => { taps.push(Object.assign({ kind: 'load' }, o)); return Promise.resolve(tapList.shift() || {}); },
+      cardQrLoad: (link, o) => { taps.push(Object.assign({ kind: 'load-no-pin' }, o)); return Promise.resolve({}); },
+      cardQrWarm: (k) => { warms.push(k); return Promise.resolve(true); },
+      cardQrLetGo: (k) => { letGo.push(k); return true; },
+      cardQrSettle: () => Promise.resolve(0),
+      cardQrWaiting: () => lookSays,
+      cardQrOwed: () => owed,
+    });
+    A._fcPaidCard = { hash: 'card-pay-9', key: KEY };
+    A.setState({ screen: 'paid', stack: ['amount'], paidUnit: 'sat', paidAmount: 700, paidHash: 'card-pay-9', payOut: false, paidSays: '', paidPlace: null }); await settle();
+    ok(!!w.document.querySelector('[data-paid-pickup]') && /PICKUP MONEY/.test(textOf(w)), '29a PAYMENT RECEIVED: PICKUP MONEY beside BALANCE and GET CHANGE');
+    qr = false; A.setState({ paidAmount: 701 }); await settle();
+    ok(!w.document.querySelector('[data-paid-pickup]'), '29b not for a card with no printed code');
+    qr = true; A.setState({ paidAmount: 700 }); await settle();
+    w.document.querySelector('[data-paid-pickup]').click(); await settle(); await settle(); await settle();
+    ok(asked.length === 1 && looks.length === 1 && looks[0].k === KEY && looks[0].o.kind === 'till' && taps.length === 1 && taps[0].kind === 'search',
+      '29c PIN first, "Tap to search", then the look (asked, never on its own)', JSON.stringify({ looks, taps }));
+    ok(!!(A.stageUp && A.stageUp('cardDrop')) && /MONEY FOUND/.test(w.document.body.textContent) && /2 payments may be waiting\./.test(w.document.body.textContent) && /ADD NOW/.test(solid().textContent),
+      '29d MONEY FOUND: "2 payments may be waiting." (no amount), ADD NOW; the circuit to the mint warmed', w.document.body.textContent.slice(0, 200));
+    ok(warms.length === 1 && warms[0] === KEY, '29d2 the mint’s circuit warmed as the money was found');
+    solid().click(); await settle(); await settle(); await settle();
+    ok(taps.length === 2 && taps[1].kind === 'sign' && /FINISH/.test(solid().textContent) && /Tap the card again\./.test(w.document.body.textContent),
+      '29e ADD NOW: "Tap to sign", and once the swap is answered MONEY FOUND with FINISH', JSON.stringify(taps.map((t) => t.kind)));
+    solid().click(); await settle(); await settle(); await settle();
+    ok(taps.length === 3 && taps[2].kind === 'load' && taps.slice(0, 3).every((t) => t.only === KEY && t.pin === '1234'),
+      '29e2 FINISH: "Tap to load" with the same PIN, bound to the card that was tapped: three taps', JSON.stringify(taps.map((t) => [t.kind, t.pin, t.only === KEY])));
+    ok(letGo.length >= 1, '29e3 the warm circuit let go as the pickup ends');
+    if (A.hideStage) A.hideStage('cardDrop');
+    shutCard();
+    // nothing found
+    lookSays = { any: false, may: false, notes: 0, verified: { usd: 0, sat: 0 }, pending: { usd: 0, sat: 0 }, late: { usd: 0, sat: 0 }, units: [] };
+    tapList = [{ search: true }];
+    A.fcTillPickup(KEY); await settle(); await settle();
+    ok(toastsSeen.indexOf('Nothing is waiting for this card.') >= 0 && taps.length === 4, '29f nothing found: said, and no tap after the look', String(taps.length));
+    // the failure screen of a card payment at the till: CHECK BALANCE, GET CHANGE and PICKUP MONEY, then DISMISS (the keeper, 2026-12-03)
+    A.fcFailed({ card: 'not-enough', message: 'Not enough on the card.', balance: 100 }, { paying: true }); await settle();
+    const order = ['CHECK BALANCE', 'GET CHANGE', 'PICKUP MONEY', 'DISMISS'].map((l) => card().indexOf(l));
+    ok(order.every((i) => i >= 0) && order.every((i, k) => !k || i > order[k - 1]), '29g a card payment that failed: CHECK BALANCE, GET CHANGE, PICKUP MONEY, then DISMISS', card().slice(0, 200));
+    // each with its PIN and a tap bound to the card that was tapped
+    const pill = (label) => Array.from(w.document.querySelectorAll('div')).find((d) => d.textContent === label && d.children.length === 0 && /border-radius:\s*30px/.test(d.getAttribute('style') || ''));
+    const guests = [], renews = [];
+    const wasW = A.fcW;
+    A.fcW = () => Object.assign({}, wasW(), {
+      cardGuestLook: (link, o) => { guests.push(o); return Promise.reject(Object.assign(new Error('No card was tapped.'), { card: 'cancelled', quiet: true })); },
+      cardChangeFill: (link, o) => { renews.push(o); return Promise.reject(Object.assign(new Error('No card was tapped.'), { card: 'cancelled', quiet: true })); },
+    });
+    const askedAt = asked.length;
+    pill('CHECK BALANCE').click(); await settle(); await settle();
+    ok(asked.length === askedAt + 1 && guests.length === 1 && guests[0].pin === '1234' && guests[0].only === KEY, '29g2 CHECK BALANCE: the PIN, then a tap bound to the card that was tapped', JSON.stringify(guests));
+    shutCard();
+    A.fcFailed({ card: 'not-enough', message: 'Not enough on the card.', balance: 100 }, { paying: true }); await settle();
+    pill('GET CHANGE').click(); await settle(); await settle();
+    ok(asked.length === askedAt + 2 && renews.length === 1 && renews[0].pin === '1234' && renews[0].only === KEY, '29g3 GET CHANGE: the PIN, then a tap bound to the card that was tapped', JSON.stringify(renews));
+    shutCard();
+    A.fcW = wasW;
+    qr = false;
+    A.fcFailed({ card: 'not-enough', message: 'Not enough on the card.', balance: 100 }, { paying: true }); await settle();
+    ok(!/PICKUP MONEY/.test(card()) && /CHECK BALANCE/.test(card()) && /GET CHANGE/.test(card()), '29h no PICKUP MONEY for a card with no printed code; CHECK BALANCE and GET CHANGE still');
+    shutCard();
+    /* ---- 29i-29m: change the card is owed (card 3.3): PICKUP MONEY lit from the payment's own read, and its tap puts it on under the
+     * PIN (the keeper, 2026-12-03) ---- */
+    let waits = true;
+    const wasW2 = A.fcW;
+    let searchSays = { search: true, noCode: true, change: { amount: 24, unit: 'sat' } };
+    A.fcW = () => Object.assign({}, wasW2(), {
+      cardChangeWaits: () => waits,
+      cardQrSearch: (link, o) => { taps.push(Object.assign({ kind: 'search' }, o)); return Promise.resolve(searchSays); },
+    });
+    const lit = (el) => !!el && /receivePulse/.test(el.getAttribute('style') || '') || (!!el && el.getAttribute('data-glow') === '1');
+    A._fcPaidCard = { hash: 'card-pay-10', key: KEY };
+    A.setState({ screen: 'paid', stack: ['amount'], paidUnit: 'sat', paidAmount: 702, paidHash: 'card-pay-10', payOut: false, paidSays: '', paidPlace: null }); await settle();
+    const pk = w.document.querySelector('[data-paid-pickup]');
+    ok(!!pk && lit(pk), '29i a card owed change (its read said so): PICKUP MONEY on PAYMENT RECEIVED, lit, even with no printed code', pk ? pk.getAttribute('style') : 'none');
+    A.fcFailed({ card: 'not-enough', message: 'Not enough on the card.', balance: 100 }, { paying: true }); await settle();
+    ok(lit(pill('PICKUP MONEY')), '29j and lit on the failure screen');
+    shutCard();
+    const tapsAt = taps.length, looksAt = looks.length;
+    toastsSeen.length = 0;
+    A.fcTillPickup(KEY); await settle(); await settle();
+    ok(taps.length === tapsAt + 1 && taps[tapsAt].kind === 'search' && taps[tapsAt].pin === '1234' && taps[tapsAt].only === KEY && looks.length === looksAt
+      && toastsSeen.some((t) => /is on the card\./.test(t)), '29k PICKUP MONEY: the PIN, "Tap to search" puts the change on, said; no mailbox for a card with no printed code', JSON.stringify({ toastsSeen, taps: taps.length - tapsAt }));
+    waits = false;
+    A.setState({ paidAmount: 703 }); await settle();
+    ok(!w.document.querySelector('[data-paid-pickup]'), '29l nothing owed and no printed code: no PICKUP MONEY');
+    qr = true;
+    A.setState({ paidAmount: 704 }); await settle();
+    ok(!lit(w.document.querySelector('[data-paid-pickup]')), '29m a printed code and nothing owed: PICKUP MONEY, not lit');
+    /* ---- 29n-29q: GET CHANGE lit where the payment left the card's drawer short, as the wallet judged it from that payment alone
+     * (`cardDrawerShort`; the keeper, 2026-12-03) ---- */
+    let short = true;
+    const wasW3 = A.fcW;
+    A.fcW = () => Object.assign({}, wasW3(), { cardDrawerShort: (k) => short && k === KEY });
+    A.setState({ paidAmount: 705 }); await settle();
+    ok(lit(w.document.querySelector('[data-paid-change]')), '29n PAYMENT RECEIVED after a payment that left the drawer short: GET CHANGE lit', (w.document.querySelector('[data-paid-change]') || { getAttribute: () => 'none' }).getAttribute('style'));
+    short = false;
+    A.setState({ paidAmount: 706 }); await settle();
+    ok(!lit(w.document.querySelector('[data-paid-change]')), '29o and not lit where it did not');
+    if (A.paidDismiss) A.paidDismiss(false);
+    short = true;
+    A.fcFailed({ card: 'inexact', message: 'No piece fits.', balance: 100 }, { paying: true }); await settle();
+    ok(lit(pill('GET CHANGE')), '29p the failure screen of a payment refused for no piece that fits: GET CHANGE lit');
+    shutCard();
+    short = false;
+    A.fcFailed({ card: 'not-enough', message: 'Not enough on the card.', balance: 100 }, { paying: true }); await settle();
+    ok(!lit(pill('GET CHANGE')), '29q not lit after a payment that did not leave it short');
+    shutCard();
+    A.fcW = wasW2;
+    if (A.paidDismiss) A.paidDismiss(false);
+    shutCard();
+    A.fcAskPin = was.pin; A.fcTap = was.tap; A.fcW = was.w; A.toast = was.toast;
+  }
+
+  /* ---- 30. a card 3.3 paid by its price whose BEGIN wants the PIN (review 2 of qr/phone M2): never a PIN pad while the card is held, which
+   * the phone's NFC sheet may cover; the tap ends with nothing signed, the PIN is asked with the card let go, and one more tap pays ------ */
+  {
+    const W = stubWallet({ pin: '1234' });
+    await keeperTill(W); await noTips();
+    A.setState({ screen: 'confirm', stack: ['amount'], invoice: 'lnbcsat-x', recvRail: 'LIGHTNING' }); await settle();
+    shutCard();
+    const wasFcW = A.fcW, wasTap = A.fcTap;
+    const seen = { taps: 0, asked: [], pins: [], upInTap: false };
+    const Wp = Object.assign({}, W, {
+      cardOnline: () => true, cardOwed: () => [], pendingMelts: () => [],
+      cardPay: (link, o) => {
+        seen.asked.push(typeof o.askPin);
+        if (!o.pin) return Promise.reject(Object.assign(new Error('Card needs PIN entered.'), { card: 'pin-needed', sheetText: 'Card needs PIN entered.' }));
+        seen.pins.push(o.pin);
+        return Promise.resolve({ amount: 500, sats: 500, unit: 'sat', hash: 'pin-after-' + seen.taps });
+      },
+    });
+    A.fcW = () => Wp;
+    A.fcTap = (o, fn) => { seen.taps += 1; return fn({ one: {} }, () => {}, () => {}).then((r) => { seen.upInTap = seen.upInTap || pinUp(); return r; }, (e) => { seen.upInTap = seen.upInTap || pinUp(); throw e; }); };
+    A.fcPayRun(500, '', false, false, null, null, undefined, undefined);
+    await settle();
+    ok(seen.asked[0] === 'undefined' && !seen.upInTap && seen.taps === 1, '30a no PIN pad offered while the card is held: the wallet is given no way to ask one in the tap',
+      JSON.stringify(seen));
+    ok(pinUp() && /TAP AGAIN/.test(A._pinEl.textContent), '30b the card let go with nothing signed: the PIN asked on the screen, TAP AGAIN', JSON.stringify({ up: pinUp(), text: pinUp() ? A._pinEl.textContent.slice(0, 120) : '' }));
+    await typePinAs('1234', 'TAP AGAIN');
+    await settle();
+    ok(seen.pins.join() === '1234' && seen.taps === 2, '30c one more tap carries the PIN, and the payment goes through', JSON.stringify(seen));
+    shutCard(); if (A.paidDismiss) A.paidDismiss(false); await settle();
+    A.fcW = wasFcW; A.fcTap = wasTap; A.hideStage();
+    shutCard();
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle();
+  }
+
+  /* ---- 31. a brand-new card at the till's request: its holder sets it up there (the keeper, 2026-12-03) --------------------------------
+   * Tap 1 is the payment's own read (the card new, nothing taken, its printed code's mailbox looked in while the PIN is typed); CREATE A PIN
+   * and RE-ENTER PIN; tap 2 the set-up for its holder and the sign in the same hold (`cardSetUpForSign`, the waking film behind the sheet);
+   * the swap with no card held; tap 3 "Tap to load" (FINISH) with that PIN, bound to that card. And SEND's set-up for a holder signs the same
+   * way (`fcSendSetUpRun`). */
+  const s31 = { pays: 0, setUps: [], films: [], loads: [], taps: 0, sendLoads: [] };
+  let s31owed = 0, s31payOk = false, s31waiting = true;
+  const S31KEY = '02' + 'ab'.repeat(32);
+  const s31wallet = (W) => Object.assign({}, W, {
+    cardOnline: () => true, cardOwed: () => [], pendingMelts: () => [],
+    cardPay: (link, o) => {
+      s31.pays += 1;
+      if (!s31payOk) return Promise.reject(Object.assign(new Error('There is no money on this card.'), { card: 'empty', fresh: true, key: S31KEY }));
+      return Promise.resolve({ amount: o.sats || 500, sats: o.sats || 500, unit: 'sat', hash: 'paid-after-setup-' + s31.pays, key: S31KEY });
+    },
+    cardQrWaiting: () => ({ any: s31waiting, notes: 1, may: true, verified: { usd: 0, sat: 0 }, pending: { usd: 0, sat: 0 }, late: { usd: 0, sat: 0 }, units: [] }),
+    cardSetUpFor: (link, o) => { s31.setUps.push(Object.assign({ how: 'plain' }, o)); return Promise.resolve({ key: S31KEY, info: {}, record: {} }); },
+    cardSetUpForSign: (link, o) => {
+      s31.setUps.push(Object.assign({ how: 'sign' }, o));
+      setTimeout(() => { s31owed = 600; }, 30);
+      return Promise.resolve({ key: S31KEY, info: {}, record: {}, qrSign: { signed: true, claimed: { amount: 600, unit: 'sat' } } });
+    },
+    cardQrOwed: () => s31owed,
+    cardQrBusy: () => false,
+    cardQrLoadFast: (link, o) => { s31.loads.push(o); s31owed = 0; return Promise.resolve({ loaded: 3, left: 0, added: { sat: 600, usd: 0 } }); },
+    cardQrLetGo: () => true,
+    cardQrLeftovers: () => Promise.resolve(0),
+  });
+  const s31solid = () => w.document.querySelector('#foxy-stage [data-tp-solid]') || w.document.querySelector('[data-tp-solid]');
+  const s31until = async (what, fn) => { for (let i = 0; i < 100 && !fn(); i++) await wait(20); return fn(); };
+  {
+    const W = stubWallet({ pin: '1234' });
+    await keeperTill(W); await noTips();
+    A._pinLocked = false;
+    shutCard();
+    const was = { tap: A.fcTap, w: A.fcW, poll: A.FC_QR_POLL_MS };
+    A.FC_QR_POLL_MS = 10;
+    A.fcTap = (o, fn) => { s31.taps += 1; s31.films.push(!!(o && o.film)); return Promise.resolve().then(() => fn({ one: {} }, () => {}, () => {})); };
+    const Ws = s31wallet(W);
+    A.fcW = () => Ws;
+    A.setState({ screen: 'confirm', stack: ['amount'], invoice: 'lnbcsat-x', invoiceHash: 'h-req-5', recvRail: 'LIGHTNING' }); await settle();
+    A.fcPayRun(500, '', false, false, null, null, undefined, undefined); await settle();
+    ok(s31.pays === 1 && pinUp() && /CREATE A PIN/.test(A._pinEl.textContent) && !card(), '31a a new card at the till’s request: nothing taken, CREATE A PIN for its holder', pinUp() ? A._pinEl.textContent.slice(0, 60) : card().slice(0, 80));
+    await typePinAs('1234', 'NEXT');
+    ok(pinUp() && /RE-ENTER PIN/.test(A._pinEl.textContent), '31b RE-ENTER PIN', pinUp() ? A._pinEl.textContent.slice(0, 60) : 'none');
+    await typePinAs('1234', 'NEXT'); await settle();
+    // (the keeper, 2026-12-03) the holder's no-PIN limit: the phone set-up's own NO PIN MAXIMUM on SET AMOUNT, before tap 2
+    ok(s31.setUps.length === 0 && A.state.screen === 'amount' && A.state.flow === 'cardSuNoPin' && s31.taps === 1,
+      '31b2 then the no-PIN limit, the phone set-up’s own SET AMOUNT (NO PIN MAXIMUM), with no tap yet', A.state.screen + ' ' + A.state.flow);
+    A.setState({ amount: '2000', unit: 'SATS', amountDefault: false }); await settle();
+    A.fcSuAmountNext(); await settle(); await settle();
+    const su = s31.setUps[0] || {};
+    ok(s31.setUps.length === 1 && su.how === 'sign' && su.only === S31KEY && su.pin === '1234' && su.unit === 'sat' && su.noPin === 2000 && s31.films[1] === true,
+      '31c tap 2: set up for its holder with that limit (2,000) and signed in the same hold, bound to the card tapped, the film behind the sheet', JSON.stringify({ su, films: s31.films }));
+    ok(A.state.screen === 'confirm' && A.state.invoice === 'lnbcsat-x', '31c2 the request back under the sheet once the limit is chosen', A.state.screen);
+    await s31until('FINISH', () => !!s31solid() && /FINISH/.test(s31solid().textContent));
+    ok(!!s31solid() && /FINISH/.test(s31solid().textContent) && /MONEY FOUND/.test(w.document.body.textContent), '31d once the swap is answered: MONEY FOUND with FINISH ("Tap to load")');
+    s31solid().click(); await settle(); await settle();
+    ok(s31.loads.length === 1 && s31.loads[0].pin === '1234' && s31.loads[0].only === S31KEY && s31.taps === 3,
+      '31e FINISH: "Tap to load" with the PIN just given, bound to that card: three taps in all', JSON.stringify({ loads: s31.loads, taps: s31.taps }));
+    // (the keeper, 2026-12-03) DISMISS on ON THE CARD: back on the same $5 request, the same code, ready for the card to pay it
+    ok(A.state.screen === 'paid' && A.state.paidSays === 'ON THE CARD', '31g the load ends on ON THE CARD', A.state.screen + ' ' + A.state.paidSays);
+    A.paidDismiss(false); await wait(600); await settle();
+    ok(A.state.screen === 'confirm' && A.state.invoice === 'lnbcsat-x' && A.state.invoiceHash === 'h-req-5' && A.state.till && (A.state.stack || []).join() === 'amount',
+      '31h DISMISS: back on the same request (the same amount and code), not SET AMOUNT', JSON.stringify({ screen: A.state.screen, invoice: A.state.invoice, stack: A.state.stack }));
+    s31payOk = true;
+    const paysAt = s31.pays;
+    A.fcPayRun(500, '', false, false, null, null, undefined, undefined); await settle(); await settle();
+    ok(s31.pays === paysAt + 1 && !card() && !pinUp() && A.state.paidSays !== 'ON THE CARD', '31i and the card pays it: taken, nothing refused, no set-up asked again', JSON.stringify({ pays: s31.pays - paysAt, card: card().slice(0, 60) }));
+    ok(tillAmount() && !A._fcTillReq, '31j the request paid, the till goes on to its SET AMOUNT as ever, nothing kept', A.state.screen + ' ' + A.state.flow);
+    // a request paid meanwhile, or run out: DISMISS after the set-up goes to SET AMOUNT
+    const onCard = async (patch, then) => {
+      A.setState(Object.assign({ screen: 'confirm', stack: ['amount'], invoice: 'lnbcsat-y', invoiceHash: 'h-req-6', recvRail: 'LIGHTNING', recvExpiresAt: null }, patch)); await settle();
+      A.fcTillReqKeep(S31KEY);
+      if (then) then();
+      A.setState({ screen: 'paid', stack: ['home'], payOut: true, paidSays: 'ON THE CARD', paidTo: 'FOXY CARD', paidUnit: 'sat', paidAmount: 600 }); await settle();
+      A.paidDismiss(false); await wait(600); await settle();
+    };
+    await onCard({}, () => A.fcTillReqSeen({ hash: 'h-req-6' }));
+    ok(tillAmount(), '31k the request paid while the card was set up: DISMISS goes to SET AMOUNT', A.state.screen);
+    await onCard({ recvExpiresAt: Date.now() - 1000 });
+    ok(tillAmount(), '31l the request run out: DISMISS goes to SET AMOUNT', A.state.screen);
+    // SKIP on the no-PIN limit: none, every payment asks the PIN
+    s31.setUps.length = 0;
+    A.setState({ screen: 'confirm', stack: ['amount'], invoice: 'lnbcsat-z', invoiceHash: 'h-req-7', recvRail: 'LIGHTNING' }); await settle();
+    s31payOk = false;
+    A.fcPayRun(500, '', false, false, null, null, undefined, undefined); await settle();
+    await typePinAs('1234', 'NEXT'); await typePinAs('1234', 'NEXT'); await settle();
+    A.fcSuSkip(); await settle(); await settle();
+    ok(s31.setUps.length === 1 && s31.setUps[0].noPin === 0 && !(s31.setUps[0].tapLimit > 0), '31l2 SKIP: no no-PIN limit, every payment asks the PIN', JSON.stringify(s31.setUps));
+    await s31until('FINISH', () => !!s31solid() && /FINISH/.test(s31solid().textContent));
+    if (A.hideStage) A.hideStage('cardDrop');
+    A._fcTillReq = null;
+    // SEND's set-up for a holder (`fcSendSetUpRun`): signed the same way where the card's search found money
+    const sendWas = A.fcSendLoad;
+    A.fcSendLoad = (cardR, sats, unit, alt, pin, o) => { s31.sendLoads.push({ key: cardR && cardR.key, pin, o }); };
+    s31.setUps.length = 0; s31.films.length = 0;
+    A.fcSendSetUpRun(500, 'sat', null, { pin: '2468', unit: 'sat', tapLimit: 0, noPin: 0 }, S31KEY); await settle();
+    ok(s31.setUps.length === 1 && s31.setUps[0].how === 'sign' && s31.setUps[0].only === S31KEY && s31.films[0] === true && s31.sendLoads.length === 1
+      && s31.sendLoads[0].o && s31.sendLoads[0].o.qr && s31.sendLoads[0].o.qr.amount === 600,
+      '31f SEND’s set-up for a holder: signed in the same hold, with the film, its pieces on at FINISH after the send’s own', JSON.stringify({ setUps: s31.setUps, sendLoads: s31.sendLoads }));
+    // PICKUP MONEY in one tap where the mint is quick (the keeper, 2026-12-03): "Tap to add" asks `oneTap`; loaded in it, ON THE CARD at once
+    const adds = [];
+    let addSays = { claimed: { amount: 600, unit: 'sat' }, loadedNow: { amount: 600, unit: 'sat' }, left: 0, oneTap: 'loaded' };
+    const Wq = Object.assign({}, Ws, {
+      cardLastRead: () => ({ key: S31KEY, info: {} }), cardQrHas: () => true,
+      cardQrSearch: () => Promise.resolve({ search: true }),
+      cardQrLook: () => Promise.resolve({ any: true, may: true, notes: 1, verified: { usd: 0, sat: 0 }, pending: { usd: 0, sat: 0 }, late: { usd: 0, sat: 0 }, units: [] }),
+      cardQrWarm: () => Promise.resolve(true),
+      cardQrAdd: (link, o) => { adds.push(o); return Promise.resolve(addSays); },
+    });
+    A.fcW = () => Wq;
+    const pinWas = A.fcAskPin;
+    A.fcAskPin = (o, then) => then('1234');
+    s31.loads.length = 0;
+    A.setState({ screen: 'amount', stack: [], paidSays: '' }); await settle();
+    A.fcTillPickup(S31KEY); await settle(); await settle();
+    s31solid().click(); await settle(); await settle();
+    ok(adds.length === 1 && adds[0].oneTap === true && adds[0].only === S31KEY && s31.loads.length === 0 && A.state.screen === 'paid' && A.state.paidSays === 'ON THE CARD',
+      '31m PICKUP MONEY, a quick mint: "Tap to add" in one tap (`oneTap`), loaded in it, ON THE CARD with no "Tap to load"', JSON.stringify({ adds, loads: s31.loads.length, screen: A.state.screen }));
+    A.paidDismiss(false); await wait(600); await settle();
+    // part loaded in the hold (the rest past it), or a slow mint: FINISH ("Tap to load") for what is left
+    addSays = { claimed: { amount: 600, unit: 'sat' }, loadedNow: { amount: 400, unit: 'sat' }, left: 200, oneTap: 'loaded' };
+    A.fcTillPickup(S31KEY); await settle(); await settle();
+    s31solid().click(); await settle(); await settle();
+    ok(!!s31solid() && /FINISH/.test(s31solid().textContent) && /MONEY FOUND/.test(w.document.body.textContent), '31n part loaded in the hold: FINISH ("Tap to load") for the rest');
+    A.fcAskPin = pinWas;
+    A.fcSendLoad = sendWas;
+    if (A.hideStage) A.hideStage('cardDrop');
+    shutCard();
+    A.fcTap = was.tap; A.fcW = was.w; A.FC_QR_POLL_MS = was.poll;
+  }
+
+  /* ---- 32. a cashier's till sets a new card up too (the keeper, 2026-12-03): the same flow as the keeper's till, end to end. Nothing of it
+   * goes through the cashier's takings: the till's pieces go onto the customer's card ("Tap to load"), and any left go to its mailbox. */
+  {
+    const W = stubWallet({ pin: '1234' });
+    await cashierTill(W);
+    A._pinLocked = false;
+    shutCard();
+    s31.pays = 0; s31.setUps = []; s31.films = []; s31.loads = []; s31.taps = 0; s31owed = 0; s31payOk = false; s31waiting = true;
+    const was = { tap: A.fcTap, w: A.fcW, poll: A.FC_QR_POLL_MS };
+    A.FC_QR_POLL_MS = 10;
+    A.fcTap = (o, fn) => { s31.taps += 1; s31.films.push(!!(o && o.film)); return Promise.resolve().then(() => fn({ one: {} }, () => {}, () => {})); };
+    const left = [];
+    const Ws = Object.assign(s31wallet(W), { cardQrLeftovers: (key, ids, o) => { left.push({ key, now: !!(o && o.now) }); return Promise.resolve(0); } });
+    const receives = () => (W.calls && W.calls.receives) || 0;
+    const rec0 = receives();
+    A.fcW = () => Ws;
+    ok(A.tillRole && A.tillRole() === 'cashier', '32  a cashier works the till', A.tillRole && A.tillRole());
+    A.setState({ screen: 'confirm', stack: ['amount'], invoice: 'lnbcsat-c', invoiceHash: 'h-req-c', recvRail: 'LIGHTNING' }); await settle();
+    A.fcPayRun(500, '', false, false, null, null, undefined, undefined); await settle();
+    ok(s31.pays === 1 && pinUp() && /CREATE A PIN/.test(A._pinEl.textContent), '32a a new card at a cashier\u2019s request: CREATE A PIN for its holder, as at the keeper\u2019s till', pinUp() ? A._pinEl.textContent.slice(0, 60) : card().slice(0, 80));
+    await typePinAs('1234', 'NEXT');
+    await typePinAs('1234', 'NEXT'); await settle();
+    ok(A.state.screen === 'amount' && A.state.flow === 'cardSuNoPin', '32b RE-ENTER PIN, then its no-PIN limit', A.state.screen + ' ' + A.state.flow);
+    A.setState({ amount: '2000', unit: 'SATS', amountDefault: false }); await settle();
+    A.fcSuAmountNext(); await settle(); await settle();
+    const su = s31.setUps[0] || {};
+    ok(s31.setUps.length === 1 && su.how === 'sign' && su.only === S31KEY && su.pin === '1234' && su.noPin === 2000, '32c tap 2: set up for its holder and signed in the same hold, bound to the card', JSON.stringify(su));
+    await s31until('FINISH', () => !!s31solid() && /FINISH/.test(s31solid().textContent));
+    s31solid().click(); await settle(); await settle();
+    ok(s31.loads.length === 1 && s31.loads[0].only === S31KEY && s31.taps === 3, '32d FINISH: "Tap to load" onto the customer\u2019s card, three taps in all', JSON.stringify({ loads: s31.loads.length, taps: s31.taps }));
+    ok(A.state.screen === 'paid' && A.state.paidSays === 'ON THE CARD' && receives() === rec0, '32e ON THE CARD, and nothing received into the cashier\u2019s takings', JSON.stringify({ screen: A.state.screen, says: A.state.paidSays }));
+    A.paidDismiss(false); await wait(600); await settle();
+    ok(A.state.screen === 'confirm' && A.state.invoice === 'lnbcsat-c' && A.state.invoiceHash === 'h-req-c' && A.tillRole() === 'cashier', '32f DISMISS: back on the cashier\u2019s same request', JSON.stringify({ screen: A.state.screen, invoice: A.state.invoice }));
+    A.fcTap = was.tap; A.fcW = was.w; A.FC_QR_POLL_MS = was.poll;
+    shutCard();
+    A.setState(A.homeState()); await settle();
+  }
+
+  /* ---- 33. FINISH's PIN never outlives a lock (review 2 of qr/phone LOW 1): checked when FINISH is pressed, asked again after a lock; and
+   * the wait for a swap that never answers ends with the PIN let go and the till's pieces posted to the card's mailbox ---- */
+  {
+    const W = stubWallet({ pin: '1234' });
+    await keeperTill(W); await noTips();
+    shutCard();
+    const was = { tap: A.fcTap, w: A.fcW, wait: A.FC_QR_SWAP_WAIT_MS, poll: A.FC_QR_POLL_MS };
+    const seen = { loads: [], taps: 0, left: [], letGo: 0 };
+    const Wf = Object.assign({}, W, {
+      cardQrOwed: () => 0, cardQrLetGo: () => { seen.letGo += 1; return true; },
+      cardQrLeftovers: (k, ids, o) => { seen.left.push(!!(o && o.now)); return Promise.resolve(0); },
+      cardQrLoadFast: (link, o) => { seen.loads.push(o.pin); return Promise.resolve({ loaded: 1, left: 0, added: { sat: 8, usd: 0 } }); },
+      cardQrLoad: () => Promise.resolve({ loaded: 0, left: 0 }),
+    });
+    A.fcW = () => Wf;
+    A.fcTap = (o, fn) => { seen.taps += 1; return Promise.resolve().then(() => fn({ one: {} }, () => {}, () => {})); };
+    const flow = A.fcFlowStart('1234', S31KEY);
+    A.fcQrFinish(S31KEY, { amount: 8, unit: 'sat' }, flow); await settle();
+    // a lock and an unlock after FINISH was drawn
+    A._lockGen = (A._lockGen || 0) + 1;
+    const solid = w.document.querySelector('[data-tp-solid]');
+    if (solid) solid.click();
+    await settle();
+    ok(!!solid && seen.taps === 0 && seen.loads.length === 0 && pinUp() && flow.pin === '', '33a FINISH after a lock: the old PIN let go, asked again before any tap', JSON.stringify({ taps: seen.taps, up: pinUp(), pin: flow.pin }));
+    await typePinAs('1234', 'NEXT'); await settle();
+    const solid2 = w.document.querySelector('[data-tp-solid]');
+    if (solid2) solid2.click();
+    await settle(); await settle();
+    ok(seen.loads.join() === '1234' && seen.taps === 1, '33b the PIN typed again: "Tap to load" with it', JSON.stringify(seen));
+    if (A.hideStage) A.hideStage('cardDrop');
+    shutCard();
+    // the wait for a swap that never answers
+    A.FC_QR_SWAP_WAIT_MS = 30; A.FC_QR_POLL_MS = 5;
+    const flow2 = A.fcFlowStart('1234', S31KEY);
+    seen.left = []; seen.letGo = 0;
+    A.fcQrFinishWhenSwapped(S31KEY, { amount: 8, unit: 'sat' }, flow2);
+    await wait(120); await settle();
+    ok(flow2.pin === '' && seen.letGo === 1 && seen.left.join() === 'true', '33c the wait over with nothing to load: the PIN let go, the road let go, the till\u2019s pieces to the mailbox', JSON.stringify({ pin: flow2.pin, seen }));
+    A.fcTap = was.tap; A.fcW = was.w; A.FC_QR_SWAP_WAIT_MS = was.wait; A.FC_QR_POLL_MS = was.poll;
+    shutCard();
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle();
+  }
+
+  // ---- 34. B4-H11 (Build 30): a payment to an earlier request of the keeper's leaves the sale's code up, and its PAID waits ----------
   {
     const W = stubWallet({});
     await keeperTill(W); await noTips();
@@ -2862,7 +3307,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.tillEnd(); await settle(); shutCard();
   }
 
-  // ---- 29. B4-H11 after a trip to the background: the sale's request made before it is still the sale's own (review of b30, L3) -------
+  // ---- 35. B4-H11 after a trip to the background: the sale's request made before it is still the sale's own (review of b30, L3) -------
   {
     const W = stubWallet({});
     await keeperTill(W); await noTips();

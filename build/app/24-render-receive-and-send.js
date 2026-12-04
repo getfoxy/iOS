@@ -443,6 +443,20 @@
       paidBadgeTick: s.recvResolved ? 'var(--acc)' : CTA_INK(s),
       paidLive: (s.recv && s.recv.live) !== 'gone',
       dismissPaid: () => this.paidDismiss(false),
+      // (the till, after a card's payment: CHECK BALANCE and GET CHANGE beside DISMISS, 26zz-till-card.js)
+      paidCardOn: !!(this.fcTillCardOn && this.fcTillCardOn(s)),
+      paidCardBalance: () => this.fcTillBalance(),
+      paidCardChange: () => this.fcTillChange(),
+      paidCardBalanceLabel: 'CHECK BALANCE',
+      paidCardChangeLabel: 'GET CHANGE',
+      // (lit, in the same pulse as PICKUP MONEY's, where this payment left the card's drawer short, `fcTillChangeGlow`)
+      paidCardChangeAnim: (this.fcTillCardOn && this.fcTillCardOn(s) && this.fcTillChangeGlow && this.fcTillChangeGlow()) ? 'receivePulse 2.4s ease-in-out infinite' : 'none',
+      // (and PICKUP MONEY, for a card with a printed code: the till looks in its mailbox only when its holder asks)
+      paidPickupOn: !!(this.fcTillPickupOn && this.fcTillPickupOn(s)),
+      paidPickup: () => this.fcTillPickupFromPaid(),
+      paidPickupLabel: 'PICKUP MONEY',
+      // (lit where the card's read in the payment's tap said it is owed change only its PIN puts on, `fcTillChangeWaits`)
+      paidPickupAnim: (this.fcTillPickupOn && this.fcTillPickupOn(s) && this.fcTillChangeWaits && this.fcTillChangeWaits()) ? 'receivePulse 2.4s ease-in-out infinite' : 'none',
       // the bulk RECEIVED's SEE HISTORY: DISMISS, and HISTORY over where it went, so back from HISTORY is there
       paidSeeHistory: () => this.paidDismiss(true),
     };
@@ -483,7 +497,8 @@
         }) : fc;
         this.setState(Object.assign({ screen: toCard ? 'flashcard' : 'home', fc: fcNext, stack: [], amount: '', asset: '', network: '', unit: 'USD', payOut: false, paidSays: '', paidPlace: null, paidUnit: '', paidAmount: null, paidAsked: 0, paidAskedSats: 0, paidAskOwn: false, paidAskAgeMs: 0, paidConvert: false, paidRow: null, paidBulk: null, recv: Object.assign({}, this.state.recv, { live: 'gone' }) },
           // in the till, its SET AMOUNT for the next customer (26m-till.js, `homeState`)
-          toCard || !this.state.till ? {} : this.homeState()));
+          // (a card set up from a request of the till's, the keeper 2026-12-03: that request again, where it is still to be paid, `fcTillReqBack`)
+          toCard || !this.state.till ? {} : ((this.fcTillReqBack && this.fcTillReqBack()) || this.homeState())));
         // (after the screen it interrupted is put back, above)
         if (history) setTimeout(() => this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histCid: null })), 0);
       } finally {

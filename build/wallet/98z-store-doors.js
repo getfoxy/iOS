@@ -16,7 +16,7 @@
    * With no native store (a browser or a test, MODE 0) there is no door: settled() would resolve at once, and nothing
    * here is installed. */
   var STORE_WAIT_HOOKS = [
-    '_onArriving', '_onAtRisk', '_onCardKeptLost', '_onCardPicked', '_onCardWaiting', '_onCarry', '_onCashuIdArriving', '_onCashuIdPaid',
+    '_onArriving', '_onAtRisk', '_onCardKeptLost', '_onCardPicked', '_onCardQrWaiting', '_onCardWaiting', '_onCarry', '_onCashuIdArriving', '_onCashuIdPaid',
     '_onCashuIdUnblinded', '_onCaughtUp', '_onChangeStuck', '_onChangeTaken', '_onClaimTrouble', '_onConvertDue',
     '_onHistoryChanged', '_onLateClaim', '_onMeltsSettled', '_onMoveFinished', '_onSendRebuilt', '_onSetAside', '_onSpentElsewhere',
     '_onSwept', '_onTakenBack', '_onTapChange', '_onTapPaid', '_onTrustLost', '_onTrustSettled',

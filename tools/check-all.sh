@@ -501,6 +501,19 @@ check "card drop-off by any phone" 1 node tests/card-handback.js
 # who picks up money waiting for a card, and when (the keeper's rules of 2026-11-27): the owner's phone at a connect, a till only where a
 # payment needs it (or after it, for a card with no owner), never offline; delivery switch off and on; on the run's 3.2 card
 check "card pickup rules: owner, till, no owner, offline (3.2)" 1 node tests/flashcard-dropoff-pickup.js
+# the printed-QR claim (Cashu Card 3.3): the shared vectors on the phone and the card model, and the phone's flows on the model's 3.3 stand-in
+check "printed-QR claim: the shared vectors" 1 node tests/qr-claim-vectors.js
+check "printed-QR claim: look, sort, claim, swap, load, refusals, tears, dates" 1 node tests/qr-claim-flows.js
+check "GET CHANGE fills a card 3.3: big pieces off, up to 45 small on by the fast PIN load" 1 env FOXY_CARD_VERSION=3.2 node tests/card-get-change-33.js
+# card 3.3's change under the PIN: owed change only with the PIN (PICKUP MONEY), the fast load's tag (D267), BEGIN's 6A92 and 6AA0
+check "card 3.3 change under the PIN: PICKUP MONEY, the fast load's tag, BEGIN's refusals" 1 env FOXY_CARD_VERSION=3.2 node tests/card-change-pin-33.js
+check "card 3.3 paid by its price: the card picks, no balance or piece read, the PIN to pay alone" 1 env FOXY_CARD_VERSION=3.2 node tests/card-pay-price-33.js
+# the printed-QR claim's red team, the till's outputs under the PIN to read (D267), and their limits (the keeper, 2026-12-03)
+check "printed-QR claim attacks: race, hide, store, quotes, cpu, queue, drops, fee, till outputs, limits" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-claim-attacks.js
+check "printed-QR claim: a stranger's L notes never shown, owed or posted again; only the card's own locked pieces count, once" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-left-attacks.js
+check "printed-QR claim: L notes on the card's own phone, bounded by count and bytes, with the work stamp" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-left-flood.js
+check "printed-QR pay from the phone: vectors, scan, deposit claimed by the card, refund, cross-mint, kills" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-pay.js
+check "printed-QR pay from the phone: the screens" 1 node tests/qr-pay-ui.js
 check "flashcard wrong-unit words" 1 node tests/flashcard-wrong-unit-words.js
 check "flashcard first load in whole sets, and the pieces a card pays with" 1 node tests/flashcard-sets.js
 check "flashcard change: all of it made by the card up to its free openings, paid with the fewest pieces of change" 1 node tests/flashcard-change-eight.js

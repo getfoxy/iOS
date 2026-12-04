@@ -21,7 +21,7 @@ final class BridgeTests: XCTestCase {
 
     func testTheTableHoldsExactlyTheDocumentedActions() throws {
         let documented = try documentedActions()
-        XCTAssertEqual(documented.count, 107, "THREAT-MODEL.md §1 lists \(documented.sorted())")
+        XCTAssertEqual(documented.count, 110, "THREAT-MODEL.md §1 lists \(documented.sorted())")
         XCTAssertEqual(Set(FoxyBridge.handlers.keys), documented)
         // the near-invisible paste control is gone (the keeper, 2026-11-24): every PASTE is `clipboard`, behind iOS's Allow Paste
         XCTAssertNil(FoxyBridge.handlers["pasteStart"])
@@ -209,6 +209,25 @@ final class BridgeTests: XCTestCase {
             XCTAssertFalse(FoxyBridge.movesMoney(method: "POST", path: path), path)
         }
         XCTAssertFalse(FoxyBridge.movesMoney(method: "GET", path: "/v1/swap"))
+    }
+
+    /// The mint's clock handed to the page (`clock`): a `Date` header read as unix seconds, and nothing for anything else.
+    func testAMintsDateHeaderIsReadAsUnixSeconds() {
+        XCTAssertEqual(FoxyBridge.httpDate("Sun, 06 Nov 1994 08:49:37 GMT"), 784111777)
+        XCTAssertEqual(FoxyBridge.httpDate("Thu, 03 Dec 2026 12:00:00 GMT"), 1796299200)
+        XCTAssertNil(FoxyBridge.httpDate(nil))
+        // one formatter for every answer, the same one each time, and right from many queues at once
+        XCTAssertTrue(FoxyBridge.httpDateFormatter === FoxyBridge.httpDateFormatter)
+        let wrong = NSLock()
+        var bad = 0
+        DispatchQueue.concurrentPerform(iterations: 400) { i in
+            let ok = FoxyBridge.httpDate(i % 2 == 0 ? "Sun, 06 Nov 1994 08:49:37 GMT" : "Thu, 03 Dec 2026 12:00:00 GMT") == (i % 2 == 0 ? 784111777 : 1796299200)
+            if !ok { wrong.lock(); bad += 1; wrong.unlock() }
+        }
+        XCTAssertEqual(bad, 0)
+        XCTAssertNil(FoxyBridge.httpDate(""))
+        XCTAssertNil(FoxyBridge.httpDate("yesterday"))
+        XCTAssertNil(FoxyBridge.httpDate(String(repeating: "x", count: 200)))
     }
 }
 

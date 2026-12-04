@@ -481,7 +481,7 @@
               lockOut.denominations = o.denominations.map(function (d) { return Math.round(Number(d)); });
             }
             return lockTo
-              ? w.send(want, have, { includeFees: true }, { send: lockOut })
+              ? w.send(want, have, { includeFees: !o.exactOut }, { send: lockOut })
               : w.send(want, have, { includeFees: true });
           }).catch(function (e) {
             /* The mint never answered and it had made the payment: rebuilt

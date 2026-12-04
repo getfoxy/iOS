@@ -269,6 +269,8 @@
     W._cashuIdGate = () => !this._pinLocked && !this._cidWakeT;
     // money waiting for a card read here, found in its boxes once it was let go; and a pickup proof heard (26v-card-delivery.js)
     W._onCardWaiting = (v) => { if (this.fcPickupOffer) this.fcPickupOffer(v); };
+    // (money sent to a 3.3 card's printed code: 26z-qr-claim.js `fcQrOffer`)
+    W._onCardQrWaiting = (v) => { if (this.fcQrOffer) this.fcQrOffer(v); };
     W._onCardPicked = () => { this.setState({}); };
     // payments sent straight to this phone's requests, over Tor (12-receive.js)
     if (!this._requestPaidHooked && W.onRequestPaid) {

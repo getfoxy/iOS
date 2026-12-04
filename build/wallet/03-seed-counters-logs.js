@@ -809,6 +809,9 @@
   }
 
   function p2bkOutputs(C, p2pk, amount, keyset, customSplit) {
+    // a deposit to a card's printed code: each piece in the deposit form, blinded as the card's viewer rebuilds it (08o-qr-pay.js)
+    var deposit = qrpOutputsFor(C, p2pk, amount, keyset, customSplit);
+    if (deposit) return deposit;
     if (!p2pk || !p2pk.blindKeys || p2pk.sigFlag === 'SIG_ALL'
         || typeof p2bkSources[String(Array.isArray(p2pk.pubkey) ? p2pk.pubkey[0] : p2pk.pubkey || '').toLowerCase()] !== 'function') {
       return C.OutputData.createP2PKData(p2pk, amount, keyset, customSplit);
@@ -2599,6 +2602,9 @@
   /* `trip`: a real return from the background (`_resumed`), which opens one whatever the count: at most one a trip, and a
    * till that slept between customers has its spare at the next tap (red team of b5/build29-log, M2: the card's swap rides
    * the spare). */
+  /* (and never while a call of the wallet holds a card's link: its keysets question would be a mint request in the middle of a tap,
+   * against the keeper's rule of 2026-11-21; it waits for the card to be let go, `cardWhenFree`, and is dropped if the card is held for
+   * longer than a spare is worth keeping. The coordinator, 2026-12-03, from the printed-code pickup's three taps) */
   function warmSpareSoon(trip) {
     if (FoxyWallet._spareOff) return;
     setTimeout(function () {
@@ -2610,13 +2616,14 @@
         warmSpare();
         // (and the twin, where a card's tap may come, a moment apart: `warmTwinApart`)
         if (raceWanted()) warmTwinApart();
-      });
+      }, SPARE_FOR_MS);
     }, FoxyWallet._spareAfterMs === undefined ? 1500 : FoxyWallet._spareAfterMs);
   }
-  // `fn` now, or once no card is held (`cardWhenFree`); never waited on, and nothing if the card is held past its wait
-  function whenNoCard(fn) {
+  // `fn` now, or once no card is held (`cardWhenFree`); never waited on, and nothing if the card is held past its wait (`ms`,
+  // cardWhenFree's own by default)
+  function whenNoCard(fn, ms) {
     if (!cardHolding.length) { fn(); return; }
-    cardWhenFree(function () { fn(); return null; }).then(null, function () {});
+    cardWhenFree(function () { fn(); return null; }, ms).then(null, function () {});
   }
   /* Whether the count holds the next one back: not while a till is open (a keeper's or a cashier's), nor while a card's
    * screen or a receive's amount has asked for the road in the last five minutes (`warmRoad`'s `hold`): there the next

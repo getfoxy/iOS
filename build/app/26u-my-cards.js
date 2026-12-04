@@ -294,6 +294,8 @@
     let done = false;
     try { done = !!W.cardTakeOff(key); } catch (e) { done = false; }
     if (!done) return false;
+    // (a 3.3 card's viewing key goes with it)
+    if (W.cardQrGivenAway) W.cardQrGivenAway(key).then(null, () => null);
     let left = [];
     try { left = W.cardsMine(); } catch (e) { left = []; }
     this._fcCard = null;

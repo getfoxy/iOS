@@ -583,6 +583,8 @@
          *
          * JSONInt is exported for exactly this. */
         body: o.requestBody ? serialiseBody(o.requestBody) : '',
+        // the mint's own clock back with the answer (its `Date` header after the status), for what goes by the mint's time (`mintClockNote`)
+        clock: true,
       }), 65000); };
       /* A fresh mark for each request that leaves, asked again ones included,
        * and only for a test mint (`requestMarkFor`); for any other host the
@@ -601,8 +603,11 @@
         torCarried();
         var s = String(text || '');
         var nl = s.indexOf('\n');
-        var code = Number(s.slice(0, nl)) || 0;
+        // "<status>" or "<status> <the mint's Date as unix seconds>" (FoxyBridge.swift `clock`)
+        var head = s.slice(0, nl).split(' ');
+        var code = Number(head[0]) || 0;
         var raw = s.slice(nl + 1);
+        if (head.length === 2 && code > 0) mintClockNote(String(o.endpoint || ''), Number(head[1]));
         /* Too many requests (429). A mint counts them by where they come
          * from, and through Tor that is an exit shared with strangers:
          * forge.flashapp.me turned away nineteen requests in twenty-one from
