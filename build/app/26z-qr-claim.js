@@ -123,6 +123,23 @@
     });
   }
 
+  /* The simple card's first visit (the keeper, 2026-12-03): the set-up tap signs in the same hold (`cardSetUpSign`) where the search
+   * the first tap started is over and found money; the waking film plays behind the sheet then. null: a set-up alone, as ever. */
+  fcQrSignTap(key) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !W.cardSetUpSign || !key || !W.cardQrWaiting) return null;
+    const w = W.cardQrWaiting(key);
+    return w && w.any ? { film: true } : { film: false };
+  }
+  /* After the set-up + sign tap: signed, FINISH ("Tap to load") once the swap is answered, the PIN just given bound to this card for it;
+   * not signed (the search not over, or a deposit over the card's limit), MONEY FOUND and its ADD NOW, a normal "Tap to sign". */
+  fcQrAfterSetUpTap(card, pin) {
+    const s = card && card.qrSign;
+    const got = s && s.signed ? (s.claimed || s.loadsFound) : null;
+    if (got && card.key) { this.fcQrFinishWhenSwapped(card.key, got, this.fcFlowStart(pin, card.key)); return; }
+    this.fcQrAfterSetUp(card);
+  }
+
   // decision 7: right after SET_CARD succeeds, the card's mailbox looked in at once (the look tells the app, `fcQrOffer`)
   fcQrAfterSetUp(card) {
     const W = this.fcW ? this.fcW() : null;

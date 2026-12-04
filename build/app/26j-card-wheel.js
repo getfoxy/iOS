@@ -479,7 +479,10 @@
     if (W2.routeOpen && !W2.routeOpen()) { this.fcSuRouteThen(again); return; }
     // (the card the set-up began on, and no other: `wrong-card`)
     if (c.key) how.only = c.key;
-    this.fcTap({ flow: 'setup' }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return W.cardSetUp(link, how); })
+    /* (the simple card's first visit, the keeper 2026-12-03: where its printed code's search found money, the set-up and the sign in one
+     * hold, `cardSetUpSign`, with the waking film behind the sheet) */
+    const sign = this.fcQrSignTap ? this.fcQrSignTap(c.key) : null;
+    this.fcTap({ flow: 'setup', film: !!(sign && sign.film) }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return sign ? W.cardSetUpSign(link, how) : W.cardSetUp(link, how); })
       .then((card) => {
         // written: nothing of the set-up is left to come back to
         this._fcSuLast = null;
@@ -487,8 +490,8 @@
         this.fcNoPinTxKeep(card && card.key, c);
         this.fcShow(card);
         this.haptic && this.haptic('success');
-        // (decision 7: the printed code's mailbox looked in at once, MONEY FOUND where something waits)
-        if (this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
+        // (decision 7: the printed code's mailbox looked in at once, MONEY FOUND where something waits; signed in the same tap: "Tap to load")
+        if (this.fcQrAfterSetUpTap) this.fcQrAfterSetUpTap(card, c.pin); else if (this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
         this.toast(c.unit === 'both' ? 'The card is set up. It holds dollars and bitcoin.' : c.unit === 'usd' ? 'The card is set up. It holds dollars.' : 'The card is set up.');
       }, (e) => this.fcFailed(e, { setUp: true, again, pinAgain: () => this.fcSuPinAgain(typed, (c2) => this.fcSetUpStepsRun(c2)),
                                    cancelled: () => this.fcSuReturn() }));

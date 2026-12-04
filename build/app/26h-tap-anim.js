@@ -20,6 +20,48 @@
    * Motion nothing moves: the words, the card and the bars change at the boundaries. The screens of the family that are not these
    * (ENTER PIN, CARD LOST, CHECKING, STILL CHECKING, every other flow) are drawn as they always were. */
 
+  /* ---- the waking film (the keeper, 2026-12-03): Foxy waking up (foxy-intro.mp4, 9.6 s, the Tor gate's film) behind the sheet during
+   * the simple card's set-up + sign tap, in the top half of the screen, muted and inline. Screen only: the card's work never waits on it,
+   * and the card is let go the moment its work ends. A tap over before the film: the film fades out and the tap's own DONE, under it,
+   * shows (FC_FILM_FADE_MS); a tap that runs long holds the film on its last frame, then the same fade. Under Reduce Motion, the last
+   * frame alone. */
+  FC_FILM_FADE_MS = 350;
+  fcWakeFilmOn() {
+    this.fcWakeFilmOff(false, true);
+    const box = document.createElement('div');
+    box.setAttribute('data-wake-film', '1');
+    box.style.cssText = 'position:fixed;left:0;right:0;top:0;height:50%;z-index:2147483000;pointer-events:none;background:#000;overflow:hidden;opacity:1;'
+      + 'transition:opacity ' + this.FC_FILM_FADE_MS + 'ms ease-out';
+    const still = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const last = document.createElement('img');
+    last.src = 'foxy-intro-last.png';
+    last.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
+    box.appendChild(last);
+    if (!still) {
+      const film = document.createElement('video');
+      film.src = 'foxy-intro.mp4';
+      film.muted = true; film.defaultMuted = true;
+      film.setAttribute('playsinline', ''); film.setAttribute('webkit-playsinline', ''); film.setAttribute('disablepictureinpicture', '');
+      film.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
+      // (ended: it stays on its last frame, the still under it the same picture)
+      box.appendChild(film);
+      try { const p = film.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* no film here: the still stands */ }
+    }
+    document.body.appendChild(box);
+    this._wakeFilm = box;
+    return box;
+  }
+  // the film faded out over the tap's own end (`ok`) or its failure; `now`: gone at once
+  fcWakeFilmOff(ok, now) {
+    const box = this._wakeFilm;
+    if (!box) return;
+    this._wakeFilm = null;
+    const gone = () => { const v = box.querySelector('video'); if (v) { try { v.pause(); } catch (e) {} } if (box.parentNode) box.parentNode.removeChild(box); };
+    if (now) { gone(); return; }
+    box.style.opacity = '0';
+    setTimeout(gone, this.FC_FILM_FADE_MS + 50);
+  }
+
   /* The pacing, in one place: what each tap is expected to take, measured on a chip (the hold-time log, 26v-card-tap-log.js, says
    * what a phone took: tune these from it). A set-up is paced by the wallet's own figure (`cardTapBudget().bar.setupMs`) where it
    * gives one, and by `setupMs` otherwise. */

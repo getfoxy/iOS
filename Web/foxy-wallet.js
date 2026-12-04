@@ -48560,12 +48560,16 @@
       var plan = qrPlan(card, row, opts.add ? { offline: true, till: qrTillOuts(card, opts) } : undefined);
       /* (the keeper, 2026-12-03: a claim of the till's outputs counts against the card's day and its limit on one payment. Past what is left
        * of the day as the card said it, the card's own outputs instead, at most 16, loaded fast at "Tap to load"; nothing new is shown) */
+      /* (the set-up + sign tap, `opts.tillOnly`: the till's outputs or nothing; a deposit that needs the card's own outputs is left for a
+       * normal "Tap to sign" after, `needSign`, the keeper 2026-12-03) */
+      if (plan && opts.tillOnly && (!plan.till || qrTillOverLimit(card, plan))) { out.needSign = true; return null; }
       if (plan && plan.till && qrTillOverLimit(card, plan)) plan = qrPlan(card, row, { offline: true });
       if (!plan || ka < 2) return null;
       ka -= 2;
       var tillPlan = !!plan.till;
       return qrClaimRun(t, card, plan, opts, out).then(null, function (e) {
         // (refused at the till's outputs for a limit, 6A8F, the claim given up by the card: the card's own outputs in this same tap)
+        if (tillPlan && e && e.card === 'limit' && opts.tillOnly) { out.needSign = true; return null; }
         if (!(tillPlan && e && e.card === 'limit' && ka >= 2)) throw e;
         console.log('[foxy] card: the till\u2019s outputs are over the card\u2019s limit; claimed with the card\u2019s own outputs instead');
         var plan2 = qrPlan(card, qrRow(card.key), { offline: true });
@@ -49556,13 +49560,43 @@
    * go, while the holder types the PIN, and kept for `qrAfterSetUp`, which then has MONEY FOUND at once (the keeper, 2026-12-03). Started
    * once a card; a set-up given up leaves it to be dropped at the next. */
   var qrEarly = /** @type {Object<string, Promise<any>|undefined>} */ ({});
+  // (the early look over: the set-up + sign tap signs in the same tap only then, `qrSetUpSign`)
+  var qrEarlyDone = /** @type {Object<string, boolean>} */ ({});
   function qrEarlyLook(key, mint) {
     var row = qrRow(key);
     if (!row.V || qrEarly[key]) return;
     if (mint && !row.mint) qrEdit(key, function (r) { r.mint = mint; });
-    var p = cardWhenFree(function () { return qrLook(key, row.firstDone ? 'routine' : 'first', { tap: true }); }).then(null, function () { return null; });
+    var p = cardWhenFree(function () { return qrLook(key, row.firstDone ? 'routine' : 'first', { tap: true }); }).then(null, function () { return null; })
+      .then(function (w) { qrEarlyDone[key] = true; return w; });
     qrEarly[key] = p;
     qrWork(p);
+  }
+  /* The simple card's first visit (the keeper, 2026-12-03): tap 1 read V with no PIN and started the search (`qrEarlyLook`); tap 2, this,
+   * finishes the set-up and, in the same hold, gives the PIN it was set up with, opens what the search found and signs the claim over
+   * the till's outputs (`qrTap` with `tillOnly`); the swap goes with no card held, never waited on in this tap; tap 3 is "Tap to load".
+   * Only where the search is over and found something: otherwise, or for a deposit that needs the card's own outputs, the set-up alone,
+   * and `needSign` asks for a normal "Tap to sign" after. Resolves { signed, claimed, loadsFound, needSign, held }. */
+  function qrSetUpSign(self, link, card, pin, t0) {
+    var key = card && card.key;
+    var res = /** @type {any} */ ({ signed: false, needSign: false });
+    if (!key || !pin) return Promise.resolve(res);
+    var row = qrRow(key);
+    if (!row.V || !qrCardHas(card.info)) return Promise.resolve(res);
+    if (!qrEarlyDone[key]) { res.needSign = !!qrEarly[key]; res.why = 'search'; return Promise.resolve(res); }
+    var w = qrWaiting(key);
+    if (!w.any) return Promise.resolve(res);
+    return qrTap(self, link, { pin: pin, only: key, add: true, till: true, tillOnly: true }).then(function (r) {
+      res.claimed = r.claimed || null; res.cid = r.cid || ''; res.loadsFound = r.loadsFound || null;
+      res.signed = !!(r.claimed || (r.loadsFound && r.loadsFound.amount > 0));
+      res.needSign = !!r.needSign || (!res.signed && qrWaiting(key).any);
+      res.held = Date.now() - t0;
+      return res;
+    }, function (e) {
+      if (e && e.card === 'gone') throw e;
+      console.warn('[foxy] card: set up; the sign in the same tap did not go: ' + ((e && e.message) || e) + '; a "Tap to sign" after');
+      res.needSign = true; res.held = Date.now() - t0;
+      return res;
+    });
   }
   function qrAfterSetUp(key, mint) {
     var row = qrRow(key);
@@ -70731,6 +70765,18 @@
     cardQrGivenAway: function (cardKey) { return qrGivenAway(String(cardKey || '').toLowerCase()); },
     cardQrForgetCheck: function (cardKey) { return qrForgetCheck(String(cardKey || '').toLowerCase()); },
     cardQrHas: function (card) { return !!(card && qrCardHas(card.info)); },
+    /* The set-up + sign tap (the keeper, 2026-12-03): `cardSetUp(link, opts)` and, in the same hold, `qrSetUpSign` with the PIN the card
+     * was just given. Resolves the set-up's card with `qrSign` { signed, claimed, loadsFound, needSign, held }. A card gone after its
+     * set-up keeps the set-up: the sign is asked for after. Never waits on the mint: the swap goes once the card is let go. */
+    cardSetUpSign: function (link, opts) {
+      var self = this;
+      var o = opts || {};
+      var t0 = Date.now();
+      return FoxyWallet.cardSetUp(link, o).then(function (card) {
+        return qrSetUpSign(self, link, card, o.pin, t0).then(function (s) { card.qrSign = s; return card; },
+          function () { card.qrSign = { signed: false, needSign: true }; return card; });
+      });
+    },
     /* Pieces this till made for a card that its holder left before "Tap to load" (the keeper, 2026-12-03): GET CHANGE's rows named
      * (`ids`) marked as left, and with a pickup's posted to the card's mailbox as they are after two minutes, or at once with `o.now` (the
      * screen left). Resolves how many rows went (two relays took each of their notes). */
@@ -73172,4 +73218,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '69d0c3170529aa2695f2272cd6f9a1a64ee9b3242955be1e75a6f051ad7557ac';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'e252970e70570217d1290d6bcd1d2c0610e40e233757eb553c0d8cde5c6bf655';

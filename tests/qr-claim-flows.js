@@ -594,6 +594,72 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     H.W._qrSwapWaitMs = 0;
   }
 
+  /* ---- S: the simple card's first visit (the keeper, 2026-12-03): tap 1 reads V with no PIN and starts the search; tap 2 finishes the
+   * set-up and, in the same hold, gives the PIN, opens what was found and signs over the till's outputs; the swap with no card held; tap
+   * 3 "Tap to load". Not yet searched, or over the card's limit: the set-up alone, and a "Tap to sign" after. Never waits on the mint. */
+  {
+    const H = await phoneWithCard();
+    const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' });
+    const K = kit(H.window);
+    const dep = await K.deposit(H, card.qrKeys(), [64, 32]);
+    H.phone.qrRelays.events.push(...dep.events);
+    let taps = 0;
+    const tapOf = (fn) => { taps += 1; card.tap(); card.sent.length = 0; return fn(); };
+    await tapOf(() => H.W.cardLook(card));
+    await settle(H);
+    const heldBefore = H.heldMint.length, circ = H.circuits.length;
+    const done = await tapOf(() => H.W.cardSetUpSign(card, { pin: '1234', recoverable: true, only: card.key }));
+    const s2 = card.sent.map((a) => a.slice(0, 4));
+    const q = done.qrSign || {};
+    ok(q.signed && q.claimed && q.claimed.amount === 96 && s2.includes('b028') && s2.includes('b02b') && card.sent.some((a) => a.slice(0, 6) === 'b02a01'),
+      'S1  tap 2: set up, then in the same hold the PIN, the note opened and the claim signed over the till’s outputs (96)', JSON.stringify({ q, s2: [...new Set(s2)] }));
+    ok(H.heldMint.length === heldBefore && !H.circuits.slice(circ).some((c) => c.path === '/v1/swap' && c.heldAt), 'S2  the set-up + sign tap never waits on the mint: nothing asked while the card was held', JSON.stringify(H.heldMint.slice(heldBefore)));
+    console.log('      held in the stand-in: the set-up + sign tap ' + q.held + ' ms, ' + ((H.W._qr().row(card.key).claims[0] || {}).outs || []).length + ' outputs');
+    await settle(H);
+    ok(H.W.cardQrOwed(card.key) === 96 && H.circuits.slice(circ).filter((c) => c.path === '/v1/swap').length === 1, 'S3  the swap once the card was let go: 96 ready for "Tap to load"', String(H.W.cardQrOwed(card.key)));
+    const bal = card.balance();
+    await tapOf(() => H.W.cardQrLoadFast(card, { pin: '1234', only: card.key }));
+    ok(card.balance() - bal === 96 && taps === 3, 'S4  tap 3 "Tap to load": 96 on, three taps in all', JSON.stringify({ added: card.balance() - bal, taps }));
+  }
+  {
+    // the search not over by tap 2: the set-up alone, and a normal "Tap to sign" after
+    const rel = relays(2);
+    const H = await phoneWithCard({ relays: rel });
+    const ans = rel.answer;
+    let slow = true;
+    rel.answer = (m) => ans(m);
+    const orig = H.phone.answer;
+    H.phone.answer = (w, m) => (m.action === 'qrBoxAsk' && slow ? new Promise((go) => setTimeout(go, 400)).then(() => orig(w, m)) : orig(w, m));
+    const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' });
+    const K = kit(H.window);
+    const dep = await K.deposit(H, card.qrKeys(), [32]);
+    rel.events.push(...dep.events);
+    card.tap(); await H.W.cardLook(card);
+    card.tap(); card.sent.length = 0;
+    const done = await H.W.cardSetUpSign(card, { pin: '1234', recoverable: true, only: card.key });
+    ok(done.key === card.key && done.qrSign && !done.qrSign.signed && done.qrSign.needSign && !card.sent.some((a) => a.slice(0, 4) === 'b028'),
+      'S5  the search not over by tap 2: the set-up alone, a "Tap to sign" asked for after', JSON.stringify(done.qrSign));
+    slow = false;
+    await settle(H);
+  }
+  {
+    // over the card's limit: the till's outputs would pass it, so the set-up alone, and "Tap to sign" (the card's own outputs) after
+    const H = await phoneWithCard();
+    const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' });
+    const K = kit(H.window);
+    const dep = await K.deposit(H, card.qrKeys(), [64, 32]);
+    H.phone.qrRelays.events.push(...dep.events);
+    card.tap(); await H.W.cardLook(card);
+    await settle(H);
+    const setUp = H.W.cardSetUp;
+    H.W.cardSetUp = (link, o) => setUp.call(H.W, link, o).then((c) => { card.state.record.limit = 64; card.state.spent = 0; card.state.windowStart = 0; return c; });
+    card.tap(); card.sent.length = 0;
+    const done = await H.W.cardSetUpSign(card, { pin: '1234', recoverable: true, only: card.key });
+    H.W.cardSetUp = setUp;
+    ok(done.qrSign && !done.qrSign.signed && done.qrSign.needSign && !card.sent.some((a) => a.slice(0, 4) === 'b02b'),
+      'S6  a deposit over the card’s limit: the set-up alone, and a "Tap to sign" after', JSON.stringify(done.qrSign));
+  }
+
   /* ---- M: leftovers to the mailbox (the keeper, 2026-12-03) ----------------------------------------------------------------------
    * A holder who leaves after "Tap to sign", before "Tap to load": the till's pieces (already the card's) go as they are, sealed in L notes
    * to the card's mailbox; the till lets its copy go only once two relays took each note; a later pickup opens the note under the PIN and

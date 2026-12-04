@@ -78,6 +78,18 @@
     cardQrGivenAway: function (cardKey) { return qrGivenAway(String(cardKey || '').toLowerCase()); },
     cardQrForgetCheck: function (cardKey) { return qrForgetCheck(String(cardKey || '').toLowerCase()); },
     cardQrHas: function (card) { return !!(card && qrCardHas(card.info)); },
+    /* The set-up + sign tap (the keeper, 2026-12-03): `cardSetUp(link, opts)` and, in the same hold, `qrSetUpSign` with the PIN the card
+     * was just given. Resolves the set-up's card with `qrSign` { signed, claimed, loadsFound, needSign, held }. A card gone after its
+     * set-up keeps the set-up: the sign is asked for after. Never waits on the mint: the swap goes once the card is let go. */
+    cardSetUpSign: function (link, opts) {
+      var self = this;
+      var o = opts || {};
+      var t0 = Date.now();
+      return FoxyWallet.cardSetUp(link, o).then(function (card) {
+        return qrSetUpSign(self, link, card, o.pin, t0).then(function (s) { card.qrSign = s; return card; },
+          function () { card.qrSign = { signed: false, needSign: true }; return card; });
+      });
+    },
     /* Pieces this till made for a card that its holder left before "Tap to load" (the keeper, 2026-12-03): GET CHANGE's rows named
      * (`ids`) marked as left, and with a pickup's posted to the card's mailbox as they are after two minutes, or at once with `o.now` (the
      * screen left). Resolves how many rows went (two relays took each of their notes). */

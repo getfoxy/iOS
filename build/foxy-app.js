@@ -29399,6 +29399,8 @@ class Component extends DCLogic {
     const lead = Math.max(0, Number(this.FC_TAP_LEAD) || 0);
     // with no lead the sheet is asked for in this very turn
     const after = (start) => (lead > 0 ? new Promise((go) => setTimeout(go, lead)).then(start) : start());
+    // (the waking film behind the sheet, for the set-up + sign tap: screen only, nothing of the card's waits on it, 26h-tap-anim.js)
+    if (o && o.film) this.fcAnimHook('fcWakeFilmOn');
     return after(() => W.cardSession((o && o.sheet) || this.FC_STEPS.hold, (link) => {
       const on = (step, info) => {
         if (this.fcTapLogStep) this.fcTapLogStep(step, info, link);
@@ -29482,7 +29484,7 @@ class Component extends DCLogic {
        * found. */
       if (line) this.fcTapLost();
       return line;
-    } : null }).then((r) => { free(); this.fcAnimHook('fcAnimTapEnd', tapO, true); over(false); this.fcFakeSeen(r); if (this.fcTapLogEnd) this.fcTapLogEnd(r, null); return r; },
+    } : null }).then((r) => { free(); this.fcAnimHook('fcAnimTapEnd', tapO, true); if (tapO.film) this.fcAnimHook('fcWakeFilmOff', true); over(false); this.fcFakeSeen(r); if (this.fcTapLogEnd) this.fcTapLogEnd(r, null); return r; },
             (e) => {
               this.fcFakeSeen(e);
               /* What the screen behind the sheet had seen, for the flow to settle on (`fcFailed`): the card lost mid-tap (CARD LOST,
@@ -29491,7 +29493,7 @@ class Component extends DCLogic {
               if (e && typeof e === 'object') {
                 try { e.tapLost = !!seen.lost; e.tapSigned = !!seen.signed; e.tapAmount = String(tapO.amount || ''); } catch (x) { /* a frozen error says nothing more */ }
               }
-              free(); this.fcAnimHook('fcAnimTapEnd', tapO, false); over(!!(e && e.card === 'pin-needed')); if (this.fcTapLogEnd) this.fcTapLogEnd(null, e); throw e;
+              free(); this.fcAnimHook('fcAnimTapEnd', tapO, false); if (tapO.film) this.fcAnimHook('fcWakeFilmOff', false); over(!!(e && e.card === 'pin-needed')); if (this.fcTapLogEnd) this.fcTapLogEnd(null, e); throw e;
             }));
   }
 
@@ -33897,14 +33899,15 @@ class Component extends DCLogic {
     // (`anyCard`: a blank card's set-up, whose PIN is the one being given to whatever card is held up, the wallet's one exception)
     const how = /** @type {any} */ (Object.assign({ pin, anyCard: true, recoverable, design: this.FC_SETUP_DESIGN }, unit ? { unit } : {}));
     /* A card of 1.21 takes this phone as its owner only after about ten seconds of asking: each asking says Keep holding again. */
-    this.fcTap({ flow: 'setup' }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return W.cardSetUp(link, how); })
+    const sign = this.fcQrSignTap ? this.fcQrSignTap(this.state.fc && this.state.fc.key) : null;
+    this.fcTap({ flow: 'setup', film: !!(sign && sign.film) }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return sign ? W.cardSetUpSign(link, how) : W.cardSetUp(link, how); })
       .then((card) => {
         this.fcNameSettle(card && card.key);
         this.fcShow(card);
         this.haptic && this.haptic('success');
         this.toast(unit === 'usd' ? 'The card is set up. It holds dollars.' : 'The card is set up.');
-        // (decision 7: the printed code's mailbox looked in at once, MONEY FOUND where something waits)
-        if (this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
+        // (decision 7: the printed code's mailbox looked in at once, MONEY FOUND where something waits; signed in the same tap: "Tap to load")
+        if (this.fcQrAfterSetUpTap) this.fcQrAfterSetUpTap(card, pin); else if (this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
       }, (e) => this.fcFailed(e, { again: () => this.fcSetUpRun(pin, recoverable, unit), pinAgain: () => this.fcSetUp() }));
   }
 
@@ -38143,6 +38146,48 @@ class Component extends DCLogic {
    * Motion nothing moves: the words, the card and the bars change at the boundaries. The screens of the family that are not these
    * (ENTER PIN, CARD LOST, CHECKING, STILL CHECKING, every other flow) are drawn as they always were. */
 
+  /* ---- the waking film (the keeper, 2026-12-03): Foxy waking up (foxy-intro.mp4, 9.6 s, the Tor gate's film) behind the sheet during
+   * the simple card's set-up + sign tap, in the top half of the screen, muted and inline. Screen only: the card's work never waits on it,
+   * and the card is let go the moment its work ends. A tap over before the film: the film fades out and the tap's own DONE, under it,
+   * shows (FC_FILM_FADE_MS); a tap that runs long holds the film on its last frame, then the same fade. Under Reduce Motion, the last
+   * frame alone. */
+  FC_FILM_FADE_MS = 350;
+  fcWakeFilmOn() {
+    this.fcWakeFilmOff(false, true);
+    const box = document.createElement('div');
+    box.setAttribute('data-wake-film', '1');
+    box.style.cssText = 'position:fixed;left:0;right:0;top:0;height:50%;z-index:2147483000;pointer-events:none;background:#000;overflow:hidden;opacity:1;'
+      + 'transition:opacity ' + this.FC_FILM_FADE_MS + 'ms ease-out';
+    const still = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const last = document.createElement('img');
+    last.src = 'foxy-intro-last.png';
+    last.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
+    box.appendChild(last);
+    if (!still) {
+      const film = document.createElement('video');
+      film.src = 'foxy-intro.mp4';
+      film.muted = true; film.defaultMuted = true;
+      film.setAttribute('playsinline', ''); film.setAttribute('webkit-playsinline', ''); film.setAttribute('disablepictureinpicture', '');
+      film.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
+      // (ended: it stays on its last frame, the still under it the same picture)
+      box.appendChild(film);
+      try { const p = film.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* no film here: the still stands */ }
+    }
+    document.body.appendChild(box);
+    this._wakeFilm = box;
+    return box;
+  }
+  // the film faded out over the tap's own end (`ok`) or its failure; `now`: gone at once
+  fcWakeFilmOff(ok, now) {
+    const box = this._wakeFilm;
+    if (!box) return;
+    this._wakeFilm = null;
+    const gone = () => { const v = box.querySelector('video'); if (v) { try { v.pause(); } catch (e) {} } if (box.parentNode) box.parentNode.removeChild(box); };
+    if (now) { gone(); return; }
+    box.style.opacity = '0';
+    setTimeout(gone, this.FC_FILM_FADE_MS + 50);
+  }
+
   /* The pacing, in one place: what each tap is expected to take, measured on a chip (the hold-time log, 26v-card-tap-log.js, says
    * what a phone took: tune these from it). A set-up is paced by the wallet's own figure (`cardTapBudget().bar.setupMs`) where it
    * gives one, and by `setupMs` otherwise. */
@@ -40829,7 +40874,10 @@ class Component extends DCLogic {
     if (W2.routeOpen && !W2.routeOpen()) { this.fcSuRouteThen(again); return; }
     // (the card the set-up began on, and no other: `wrong-card`)
     if (c.key) how.only = c.key;
-    this.fcTap({ flow: 'setup' }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return W.cardSetUp(link, how); })
+    /* (the simple card's first visit, the keeper 2026-12-03: where its printed code's search found money, the set-up and the sign in one
+     * hold, `cardSetUpSign`, with the waking film behind the sheet) */
+    const sign = this.fcQrSignTap ? this.fcQrSignTap(c.key) : null;
+    this.fcTap({ flow: 'setup', film: !!(sign && sign.film) }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return sign ? W.cardSetUpSign(link, how) : W.cardSetUp(link, how); })
       .then((card) => {
         // written: nothing of the set-up is left to come back to
         this._fcSuLast = null;
@@ -40837,8 +40885,8 @@ class Component extends DCLogic {
         this.fcNoPinTxKeep(card && card.key, c);
         this.fcShow(card);
         this.haptic && this.haptic('success');
-        // (decision 7: the printed code's mailbox looked in at once, MONEY FOUND where something waits)
-        if (this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
+        // (decision 7: the printed code's mailbox looked in at once, MONEY FOUND where something waits; signed in the same tap: "Tap to load")
+        if (this.fcQrAfterSetUpTap) this.fcQrAfterSetUpTap(card, c.pin); else if (this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
         this.toast(c.unit === 'both' ? 'The card is set up. It holds dollars and bitcoin.' : c.unit === 'usd' ? 'The card is set up. It holds dollars.' : 'The card is set up.');
       }, (e) => this.fcFailed(e, { setUp: true, again, pinAgain: () => this.fcSuPinAgain(typed, (c2) => this.fcSetUpStepsRun(c2)),
                                    cancelled: () => this.fcSuReturn() }));
@@ -48867,6 +48915,23 @@ class Component extends DCLogic {
       } },
       plain: { label: 'ADD LATER', go: () => { end(); if (W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null); } },
     });
+  }
+
+  /* The simple card's first visit (the keeper, 2026-12-03): the set-up tap signs in the same hold (`cardSetUpSign`) where the search
+   * the first tap started is over and found money; the waking film plays behind the sheet then. null: a set-up alone, as ever. */
+  fcQrSignTap(key) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !W.cardSetUpSign || !key || !W.cardQrWaiting) return null;
+    const w = W.cardQrWaiting(key);
+    return w && w.any ? { film: true } : { film: false };
+  }
+  /* After the set-up + sign tap: signed, FINISH ("Tap to load") once the swap is answered, the PIN just given bound to this card for it;
+   * not signed (the search not over, or a deposit over the card's limit), MONEY FOUND and its ADD NOW, a normal "Tap to sign". */
+  fcQrAfterSetUpTap(card, pin) {
+    const s = card && card.qrSign;
+    const got = s && s.signed ? (s.claimed || s.loadsFound) : null;
+    if (got && card.key) { this.fcQrFinishWhenSwapped(card.key, got, this.fcFlowStart(pin, card.key)); return; }
+    this.fcQrAfterSetUp(card);
   }
 
   // decision 7: right after SET_CARD succeeds, the card's mailbox looked in at once (the look tells the app, `fcQrOffer`)

@@ -708,6 +708,8 @@
     const lead = Math.max(0, Number(this.FC_TAP_LEAD) || 0);
     // with no lead the sheet is asked for in this very turn
     const after = (start) => (lead > 0 ? new Promise((go) => setTimeout(go, lead)).then(start) : start());
+    // (the waking film behind the sheet, for the set-up + sign tap: screen only, nothing of the card's waits on it, 26h-tap-anim.js)
+    if (o && o.film) this.fcAnimHook('fcWakeFilmOn');
     return after(() => W.cardSession((o && o.sheet) || this.FC_STEPS.hold, (link) => {
       const on = (step, info) => {
         if (this.fcTapLogStep) this.fcTapLogStep(step, info, link);
@@ -791,7 +793,7 @@
        * found. */
       if (line) this.fcTapLost();
       return line;
-    } : null }).then((r) => { free(); this.fcAnimHook('fcAnimTapEnd', tapO, true); over(false); this.fcFakeSeen(r); if (this.fcTapLogEnd) this.fcTapLogEnd(r, null); return r; },
+    } : null }).then((r) => { free(); this.fcAnimHook('fcAnimTapEnd', tapO, true); if (tapO.film) this.fcAnimHook('fcWakeFilmOff', true); over(false); this.fcFakeSeen(r); if (this.fcTapLogEnd) this.fcTapLogEnd(r, null); return r; },
             (e) => {
               this.fcFakeSeen(e);
               /* What the screen behind the sheet had seen, for the flow to settle on (`fcFailed`): the card lost mid-tap (CARD LOST,
@@ -800,7 +802,7 @@
               if (e && typeof e === 'object') {
                 try { e.tapLost = !!seen.lost; e.tapSigned = !!seen.signed; e.tapAmount = String(tapO.amount || ''); } catch (x) { /* a frozen error says nothing more */ }
               }
-              free(); this.fcAnimHook('fcAnimTapEnd', tapO, false); over(!!(e && e.card === 'pin-needed')); if (this.fcTapLogEnd) this.fcTapLogEnd(null, e); throw e;
+              free(); this.fcAnimHook('fcAnimTapEnd', tapO, false); if (tapO.film) this.fcAnimHook('fcWakeFilmOff', false); over(!!(e && e.card === 'pin-needed')); if (this.fcTapLogEnd) this.fcTapLogEnd(null, e); throw e;
             }));
   }
 
@@ -5206,14 +5208,15 @@
     // (`anyCard`: a blank card's set-up, whose PIN is the one being given to whatever card is held up, the wallet's one exception)
     const how = /** @type {any} */ (Object.assign({ pin, anyCard: true, recoverable, design: this.FC_SETUP_DESIGN }, unit ? { unit } : {}));
     /* A card of 1.21 takes this phone as its owner only after about ten seconds of asking: each asking says Keep holding again. */
-    this.fcTap({ flow: 'setup' }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return W.cardSetUp(link, how); })
+    const sign = this.fcQrSignTap ? this.fcQrSignTap(this.state.fc && this.state.fc.key) : null;
+    this.fcTap({ flow: 'setup', film: !!(sign && sign.film) }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return sign ? W.cardSetUpSign(link, how) : W.cardSetUp(link, how); })
       .then((card) => {
         this.fcNameSettle(card && card.key);
         this.fcShow(card);
         this.haptic && this.haptic('success');
         this.toast(unit === 'usd' ? 'The card is set up. It holds dollars.' : 'The card is set up.');
-        // (decision 7: the printed code's mailbox looked in at once, MONEY FOUND where something waits)
-        if (this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
+        // (decision 7: the printed code's mailbox looked in at once, MONEY FOUND where something waits; signed in the same tap: "Tap to load")
+        if (this.fcQrAfterSetUpTap) this.fcQrAfterSetUpTap(card, pin); else if (this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
       }, (e) => this.fcFailed(e, { again: () => this.fcSetUpRun(pin, recoverable, unit), pinAgain: () => this.fcSetUp() }));
   }
 

@@ -49,6 +49,36 @@ const ok = (good, name, detail) => {
   ok(pcts[5] === pcts[4] && pcts.every((p) => p < 100), 'it does not go back, and is not whole before the card has finished (the last piece of four is short of the whole)', JSON.stringify(pcts));
   ok(!bar(), 'and it goes with the screen when the tap ends');
 
+  /* The waking film (the keeper, 2026-12-03) behind the set-up + sign tap: top half, muted, inline; the card's work starts at once and
+   * never waits on it; at the tap's end the film fades out (about 350 ms) over the tap's own DONE, and is gone. */
+  {
+    const film = () => H.window.document.querySelector('[data-wake-film]');
+    const timed = async (o) => {
+      card.tap();
+      const t0 = Date.now();
+      let began = -1, during = null;
+      await app.fcTap(o, async (link, on) => {
+        began = Date.now() - t0;
+        const f = film();
+        const v = f && f.querySelector('video');
+        during = f ? { top: f.style.top, height: f.style.height, muted: !!(v && v.muted), inline: !!(v && v.hasAttribute('playsinline')) } : null;
+        on('writing');
+        await new Promise((go) => setTimeout(go, 30));
+        return {};
+      }).catch(() => null);
+      return { began, held: Date.now() - t0, during };
+    };
+    const plain = await timed({ flow: 'setup' });
+    const withFilm = await timed({ flow: 'setup', film: true });
+    const right = film();
+    ok(withFilm.during && withFilm.during.top === '0px' && withFilm.during.height === '50%' && withFilm.during.muted && withFilm.during.inline && !plain.during,
+      'the set-up + sign tap plays the waking film in the top half, muted and inline (only that tap)', JSON.stringify(withFilm.during));
+    ok(withFilm.began <= plain.began + 5 && withFilm.held <= plain.held + 15, 'the card\u2019s work starts as soon and the tap takes no longer with the film: nothing waits on it', JSON.stringify({ plain, withFilm: { began: withFilm.began, held: withFilm.held } }));
+    ok(right && right.style.opacity === '0' && /opacity 350ms/.test(right.style.transition), 'the tap over: the film fades out over 350 ms onto the tap\u2019s own DONE', right ? right.style.cssText : 'gone at once');
+    await new Promise((go) => setTimeout(go, 450));
+    ok(!film(), 'and is gone after the fade');
+  }
+
   /* A held tap (claim, reset, history): each asking moves it, and a dozen of them never reach the whole. */
   const holds = [];
   card.tap();
