@@ -1,7 +1,7 @@
 'use strict';
 /* qr-kit.js: what the printed-QR suites share (Cashu Card 3.3, card33-qr SPEC.md). A payer that does what the mint's page does (3.2,
  * 3.3: a fresh e, the deposit's keys, pieces in the deposit form minted or swapped at the test's mint, the notes Q and P sealed and
- * wrapped to the day's box with 20 bits of work), the relays that hold the notes (the phone's `qrBoxAsk`, FoxyBridge+QrBox.swift), and
+ * wrapped to the day's box with 20 bits of work on its fixed-size commitment), the relays that hold the notes (the phone's `qrBoxAsk`, FoxyBridge+QrBox.swift), and
  * the keychain's viewing keys (`cardViewKey`). Written apart from the wallet's own code (08m-qr-claim.js), on node's crypto, so that
  * the two agree only where both follow the spec; tests/qr-claim-vectors.js holds both to the shared vectors. */
 const crypto = require('crypto');
@@ -42,7 +42,9 @@ function kit(w) {
     return Buffer.concat([Buffer.from([2]), nonce, ct, mac]).toString('base64');
   };
   const zeros = (hex) => { let n = 0; for (const ch of hex) { const v = parseInt(ch, 16); if (v === 0) { n += 4; continue; } n += v < 2 ? 3 : v < 4 ? 2 : v < 8 ? 1 : 0; break; } return n; };
-  /* the outer kind-1059 event to the day's box, its nonce tag ground to `bits` of work (20 where not said; 0 for none) */
+  /* the outer kind-1059 event to the day's box, its work (4.1 of 2026-12-03: H(c ‖ u64(n)), c = H("CashuCard/qr-work" ‖ x(pubkey) ‖ box ‖
+   * u64(created_at) ‖ H(content)), tags [["p", box], ["work", n as 16 hex]]) ground to `bits` (20 where not said; 0 for none, n = 0).
+   * `o.tags(box, workHex)`: other tags to post instead (a test of what the reader counts) */
   const wrap = (V, day, inner, o) => {
     const opts = o || {};
     const b = scalar(Buffer.concat([Buffer.from('CashuCard/qr-box'), Buffer.from(V, 'hex'), u32(day)]));
@@ -52,11 +54,23 @@ function kit(w) {
     const content = nip44(sk, box, inner);
     const at = opts.at !== undefined ? opts.at : Math.floor(Date.now() / 1000);
     const want = opts.bits === undefined ? 20 : opts.bits;
+    const at8 = Buffer.alloc(8); at8.writeBigUInt64BE(BigInt(at));
+    const c = sha('CashuCard/qr-work', Buffer.from(pub, 'hex'), Buffer.from(box, 'hex'), at8, sha(content));
+    const n8 = Buffer.alloc(8);
     for (let n = 0; ; n++) {
-      const tags = [['p', box], ['nonce', String(n), String(want)]];
-      const id = sha(JSON.stringify([0, pub, at, 1059, tags, content])).toString('hex');
-      if (zeros(id) >= want) return { id, pubkey: pub, created_at: at, kind: 1059, tags, content, sig: '00'.repeat(64) };
+      n8.writeBigUInt64BE(BigInt(n));
+      if (zeros(sha(c, n8).toString('hex')) < want) continue;
+      const tags = opts.tags ? opts.tags(box, n8.toString('hex')) : [['p', box], ['work', n8.toString('hex')]];
+      return resign({ pubkey: pub, created_at: at, kind: 1059, tags, content }, sk);
     }
+  };
+  /* the event's id worked out again and signed (BIP-340) by its throwaway key: after a test changes a field (a reader checks both) */
+  const keys = new Map();
+  const resign = (ev, sk) => {
+    if (sk !== undefined) keys.set(ev.pubkey, sk);
+    const id = sha(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content])).toString('hex');
+    const sig = String(CT.schnorrSignDigest(own(Buffer.from(id, 'hex')), h64(keys.get(ev.pubkey)))).toLowerCase();
+    return Object.assign(ev, { id, sig });
   };
   /* A deposit to a card's printed keys { W, V } at `mint` (the test's fake mint): pieces of `amounts` in `unit`, a P note (and a Q note
    * where `quote`), posted on `day` (today where not said). `o.lockTo`: another W the pieces are locked to (junk for this card).
@@ -152,7 +166,7 @@ function kit(w) {
     const e = scalar(crypto.randomBytes(32));
     return wrap(V, day, JSON.stringify({ v: 1, E: c33(mulG(e)), n: crypto.randomBytes(12).toString('hex'), c: crypto.randomBytes(40).toString('base64url') }), o);
   };
-  return { deposit, quoteDeposit, wrap, junk, seal, keysetOf, mulG, c33, x, scalar };
+  return { deposit, quoteDeposit, wrap, junk, seal, keysetOf, mulG, c33, x, scalar, resign: (ev) => resign(ev) };
 }
 
 /* A kind-1059 wrap of `inner` to `box` (x hex) from a throwaway key, on node's crypto alone (ECDH on secp256k1 gives the x NIP-44 needs),

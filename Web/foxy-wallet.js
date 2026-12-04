@@ -46878,7 +46878,7 @@
   };
   // the QR's version byte, the card protocol 3.3
   var QR_VERSION = 0x33;
-  // the proof of work a note must show (NIP-13), counted here, never read from its tag: all of 20 bits or more counts as equal
+  // the work a note must show (4.1 of 2026-12-03, qrWorkBits): counted here, never read from its tag; all of 20 bits or more counts as equal
   var QR_POW_BITS = 20;
   // the classes' edges (2.7 item 11): verified with at least 10 days left, pending with at least 2, late from L + 14 days
   var QR_VERIFIED_LEFT = 10 * QR_DAY, QR_PENDING_LEFT = 2 * QR_DAY, QR_LATE_AFTER = 14 * QR_DAY;
@@ -47106,7 +47106,7 @@
       return qrHex(sha256(qrText(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content]))));
     } catch (e) { return ''; }
   }
-  // the leading zero bits of an id (NIP-13), counted here
+  // the leading zero bits of a hash (hex), counted here
   function qrZeroBits(idHex) {
     var n = 0;
     for (var i = 0; i < idHex.length; i++) {
@@ -47116,6 +47116,28 @@
       break;
     }
     return n;
+  }
+  /* The note's work (4.1 of 2026-12-03; it was NIP-13 on the id before): the leading zero bits of H(c ‖ u64(n)), where
+   * c = H("CashuCard/qr-work" ‖ x(pubkey) ‖ box ‖ u64(created_at) ‖ H(content)) and n is the 8 bytes of the tag ["work", 16 hex]. One
+   * SHA-256 block a try whatever the note's size, bound to the key, the box, the time and the exact content. Counted only where the tags
+   * are exactly [["p", 64 hex], ["work", 16 hex]] (lowercase), else 0: no other tag can make a second event id under one stamp. */
+  function qrWorkCommit(ev, boxHex) {
+    var at = Number(ev.created_at);
+    return qrH(qrText('CashuCard/qr-work'), qrBytes(ev.pubkey), qrBytes(boxHex), qrU32(Math.floor(at / 4294967296)), qrU32(at), sha256(qrText(ev.content)));
+  }
+  function qrWorkBits(ev) {
+    var t = ev && ev.tags;
+    if (!Array.isArray(t) || t.length !== 2) return 0;
+    var p = t[0], w = t[1];
+    if (!Array.isArray(p) || p.length !== 2 || p[0] !== 'p' || !/^[0-9a-f]{64}$/.test(String(p[1]))) return 0;
+    if (!Array.isArray(w) || w.length !== 2 || w[0] !== 'work' || typeof w[1] !== 'string' || !/^[0-9a-f]{16}$/.test(w[1])) return 0;
+    if (typeof ev.pubkey !== 'string' || !/^[0-9a-f]{64}$/.test(ev.pubkey) || !Number.isInteger(ev.created_at) || ev.created_at < 0 || typeof ev.content !== 'string') return 0;
+    return qrZeroBits(qrHex(qrH(qrWorkCommit(ev, p[1]), qrBytes(w[1]))));
+  }
+  // the event's BIP-340 signature by its own pubkey over `id` (worked out here, qrEventId), red team F1
+  function qrEventSigOk(ev, id) {
+    if (!ev || !/^[0-9a-f]{128}$/.test(String(ev.sig || '')) || !/^[0-9a-f]{64}$/.test(String(ev.pubkey || '')) || !/^[0-9a-f]{64}$/.test(String(id || ''))) return false;
+    try { return window.CashuTS.schnorrVerifyDigest(String(ev.sig), new Uint8Array(qrBytes(id)), '02' + ev.pubkey) === true; } catch (e) { return false; }
   }
   /* The outer wrap of one event in the box of `day`, opened with that day's b: { id, bits, at, E, n, c } (the inner layer still sealed),
    * or null where it is no note of this box (another kind or p tag, a wrap that does not open, an inner layer that is not the v1 form). */
@@ -47130,7 +47152,7 @@
     var inner = null;
     try { inner = JSON.parse(text); } catch (e) { inner = null; }
     if (!inner || inner.v !== 1 || !qrPoint33(inner.E) || !/^[0-9a-f]{24}$/.test(String(inner.n || '')) || typeof inner.c !== 'string') return null;
-    return { id: id, bits: qrZeroBits(id), at: ev.created_at, E: inner.E, n: inner.n, c: inner.c };
+    return { id: id, bits: qrWorkBits(ev), at: ev.created_at, E: inner.E, n: inner.n, c: inner.c };
   }
   /* The inner layer opened with s: the plaintext's JSON and its text, or null. AAD = E (33) ‖ u32(day): the day of the box it came from. */
   function qrInnerOpen(outer, sHex, day) {
@@ -47328,7 +47350,7 @@
     var r = all.cards[key];
     if (!r || typeof r !== 'object') r = all.cards[key] = {};
     ['days', 'deposits', 'quotes'].forEach(function (k) { if (!r[k] || typeof r[k] !== 'object') r[k] = {}; });
-    ['queue', 'claims', 'junk', 'converts', 'seen'].forEach(function (k) { if (!Array.isArray(r[k])) r[k] = []; });
+    ['queue', 'claims', 'junk', 'converts', 'seen', 'tried'].forEach(function (k) { if (!Array.isArray(r[k])) r[k] = []; });
     // (kept by an earlier build: no note's body, and no E of a note that was never filed, stays in the store)
     delete r.outer; delete r.opened;
     return r;
@@ -47338,6 +47360,7 @@
   function qrPrune(r) {
     r.seen = r.seen.slice(-QR_SEEN_MOST);
     r.junk = r.junk.slice(-QR_JUNK_MOST);
+    r.tried = r.tried.slice(-QR_TRIED_MOST);
     r.queue = qrQueueCap(r.queue);
     var oldest = qrToday() - QR_FIRST_DAYS - 9;
     Object.keys(r.days).forEach(function (d) { if (Number(d) < oldest) delete r.days[d]; });
@@ -47390,7 +47413,7 @@
     qrEdit(cardKey, function (r) {
       // (other printed keys under the same card key: what was filed for the old ones is let go, claims not settled kept)
       if (r.V && r.V !== keys.V) {
-        r.deposits = {}; r.quotes = {}; r.queue = []; r.seen = []; r.days = {}; r.firstDone = false; r.viewer = false; delete qrOuterMem[cardKey];
+        r.deposits = {}; r.quotes = {}; r.queue = []; r.seen = []; r.tried = []; r.days = {}; r.firstDone = false; r.viewer = false; delete qrOuterMem[cardKey];
         r.claims = r.claims.filter(function (c) { return c.state !== 'done' && c.state !== 'forgotten'; });
       }
       r.W = keys.W; r.V = keys.V;
@@ -47524,6 +47547,9 @@
    *     PIN tap that opens them, and a page loaded again reads them from the relays again. */
   var QR_CONTENT_MOST = 24 * 1024, QR_PLAIN_MOST = 16 * 1024, QR_DLEQ_LOOK = 256, QR_DLEQ_CHUNK = 4;
   var QR_SEEN_MOST = 1024, QR_QUEUE_MOST = 256, QR_QUOTES_MOST = 32, QR_JUNK_MOST = 512, QR_OUTER_MEM = 2 * 1024 * 1024;
+  /* The E's a till's card has answered s for whose notes filed nothing yet (red team F2, 2026-12-03): kept with s, so a later note under
+   * the E is filed with no new key agreement. Never an E marked junk: junk is marked by note (its own id), never by E. */
+  var QR_TRIED_MOST = 64;
   var qrOuterMem = /** @type {Object<string, Object<string, Array<any>>>} */ ({});
   var qrOuterBytes = 0;
   function qrSeenHash(id) { return qrHex(sha256(qrText(String(id)))).slice(0, 10); }
@@ -47541,7 +47567,7 @@
     // `since` for new notes from this phone's own clock: its last look at this box less an hour, never an event's time
     var since = Math.max(start - 3600, st.done && st.at ? st.at - 3600 : start - 3600);
     var top = Math.min(start + QR_DAY + 3600, nowS + 900);
-    var events = {}, bytes = 0, rounds = 0, big = {}, stepped = false, overfull = false;
+    var events = {}, good = {}, from = {}, bytes = 0, rounds = 0, big = {}, stepped = false, overfull = false;
     // (a day read to its end before is read again from `since`, every relay's cursor begun again: only what came since is new)
     var cur = (!st.done && Array.isArray(st.cur)) ? st.cur.slice() : [];
     st.done = false;
@@ -47563,9 +47589,20 @@
             var size = typeof ev.content === 'string' ? ev.content.length : 0;
             // (longer than any note: counted, and never hashed or opened)
             if (size > QR_CONTENT_MOST) { var bk = String(ev.id || '') + ':' + ev.created_at; if (!big[bk]) { big[bk] = 1; bytes += size; } return; }
-            // (keyed by the id the relay gave: the real id is worked out when the note is sorted, with the page let breathe, review H4)
-            var id = /^[0-9a-f]{64}$/.test(String(ev.id || '')) ? String(ev.id) : '';
-            if (!id || events[id]) return;
+            /* (keyed by the id worked out here, never the id a relay gave, red team F1: a copy whose own id is not the id it came with is
+             * dropped, nothing marked. Under one id every field is fixed but the signature: each relay's first copy of an id is weighed once,
+             * and a copy whose signature checks always takes the place of one that does not (F1-bis), so no relay's copies can crowd out
+             * another relay's good one; a check at most once a relay an id) */
+            var id = qrEventId(ev);
+            if (!id || String(ev.id || '') !== id) return;
+            if (from[i + ':' + id]) return;
+            from[i + ':' + id] = 1;
+            if (events[id]) {
+              if (events[id].sig === ev.sig) return;
+              if (good[id] === undefined) good[id] = qrEventSigOk(events[id], id);
+              if (!good[id] && qrEventSigOk(ev, id)) { events[id] = ev; good[id] = true; }
+              return;
+            }
             size += 400;
             if (bytes + size > cap) return;
             bytes += size;
@@ -47601,7 +47638,7 @@
     };
     return step().then(function () {
       qrEdit(key, function (r) { r.days[day] = st; });
-      return { events: events, bytes: bytes, done: st.done, box: bx };
+      return { events: events, good: good, bytes: bytes, done: st.done, box: bx };
     });
   }
 
@@ -47698,7 +47735,8 @@
     if (qrOuterBytes + size > QR_OUTER_MEM) return false;
     var m = qrOuterMem[key] = qrOuterMem[key] || {};
     var list = m[E] = m[E] || [];
-    if (list.some(function (y) { return y.id === x.id; }) || list.length >= 8) return false;
+    if (list.some(function (y) { return y.id === x.id; })) return true;
+    if (list.length >= 8) return false;
     list.push(x);
     qrOuterBytes += size;
     return true;
@@ -47727,7 +47765,12 @@
     var step = function (i) {
       if (i >= each.length) return Promise.resolve(null);
       var id = each[i];
+      // a till counts the work first, before any key agreement or signature (red team F3): under 20 bits, seen and never opened
+      if (!v && qrWorkBits(got.events[id]) < qrPowBits()) { handled.push(qrSeenHash(id)); return step(i + 1); }
+      // the copy kept, its BIP-340 signature checked (F1); not good: nothing marked, a good copy may still come from another relay
       var ev = got.events[id];
+      if (!((got.good || {})[id] === true || ((got.good || {})[id] === undefined && qrEventSigOk(ev, id)))) return qrSleep(0).then(function () { return step(i + 1); });
+      if (QR_TESTS) FoxyWallet._qrOpens = (Number(FoxyWallet._qrOpens) || 0) + 1;
       var outer = /** @type {any} */ (qrOuterOpen(ev, got.box.box, got.box.b));
       if (!outer) { handled.push(qrSeenHash(id)); return qrSleep(0).then(function () { return step(i + 1); }); }
       if (v) {
@@ -47739,7 +47782,7 @@
       // a till: no card key agreement is ever spent on a note under 20 bits of work; all work of 20 bits or more counts as equal
       if (outer.bits < qrPowBits()) { handled.push(qrSeenHash(id)); return step(i + 1); }
       var row = qrRow(key);
-      var q = row.queue.filter(function (x) { return x.E === outer.E; })[0];
+      var q = row.queue.filter(function (x) { return x.E === outer.E; })[0] || (row.tried || []).filter(function (x) { return x.E === outer.E; })[0];
       if (q && q.s) {
         return qrFileAsync(key, outer, q.s, day, budget).then(function (r) {
           if (r === 'capped') capped = true; else handled.push(qrSeenHash(id));
@@ -47747,8 +47790,9 @@
         });
       }
       if ((q && q.junk) || (row.junk || []).indexOf(qrSeenHash('E:' + outer.E)) >= 0) { handled.push(qrSeenHash(id)); return step(i + 1); }
-      // (kept in memory until its E is opened; not marked handled, so a page loaded again reads it again)
-      qrMemAdd(key, outer.E, { id: outer.id, n: outer.n, c: outer.c, day: day });
+      // (kept in memory until its E is opened; not marked handled, so a page loaded again reads it again; a body refused for room keeps
+      // the day open, so the next look reads it again, F2)
+      if (!qrMemAdd(key, outer.E, { id: outer.id, n: outer.n, c: outer.c, day: day })) capped = true;
       if (!q && !fresh.some(function (x) { return x.E === outer.E; })) fresh.push({ E: outer.E, rank: qrHex(qrH(qrBytes(secret), qrBytes(outer.id))) });
       return step(i + 1);
     };
@@ -47790,23 +47834,26 @@
       return n;
     });
   }
-  /* A till's E's opened under the PIN, filed with the s each gave, from the bodies this page holds; an E that files nothing is junk. */
+  /* A till's E's opened under the PIN, filed with the s each gave, from the bodies this page holds; an E that files nothing keeps its s. */
   function qrFileOpened(key) {
     var row = qrRow(key);
     var budget = { dleq: QR_DLEQ_LOOK };
     return row.queue.filter(function (x) { return x.s && !x.filed && !x.junk; }).reduce(function (chain, q) {
       return chain.then(function () {
         var list = qrMemTake(key, q.E);
-        var filed = false;
+        var filed = false, doneIds = [];
         return list.reduce(function (c2, x) {
-          return c2.then(function () { return qrFileAsync(key, { E: q.E, n: x.n, c: x.c }, q.s, x.day, budget).then(function (r) { if (r === 'filed') filed = true; }); });
+          return c2.then(function () { return qrFileAsync(key, { E: q.E, n: x.n, c: x.c }, q.s, x.day, budget).then(function (r) { if (r === 'filed') filed = true; if (r !== 'capped') doneIds.push(x.id); }); });
         }, Promise.resolve(null)).then(function () {
           if (!list.length) return null;
           qrEdit(key, function (r) {
+            // (an E that filed nothing leaves the queue but keeps its s, never marked junk: its notes are junk by their own ids, F2)
             r.queue.forEach(function (y) { if (y.E === q.E) { if (filed) y.filed = true; else y.junk = true; } });
-            if (!filed) r.junk = r.junk.concat([qrSeenHash('E:' + q.E)]);
+            if (!filed) r.tried = r.tried.filter(function (y) { return y.E !== q.E; }).concat([{ E: q.E, s: q.s, at: Date.now() }]).slice(-QR_TRIED_MOST);
             r.queue = qrQueueCap(r.queue);
-            r.seen = (r.seen || []).concat(list.map(function (x) { return qrSeenHash(x.id); })).slice(-QR_SEEN_MOST);
+            // (marked by note: the bodies filed or found junk; one the look's budget did not reach is read again and filed with the E's s)
+            r.seen = (r.seen || []).concat(list.filter(function (x) { return doneIds.indexOf(x.id) >= 0; }).map(function (x) { return qrSeenHash(x.id); })).slice(-QR_SEEN_MOST);
+            list.forEach(function (x) { if (doneIds.indexOf(x.id) < 0 && r.days[x.day]) r.days[x.day].done = false; });
           });
           return null;
         });
@@ -49018,7 +49065,7 @@
   function qrGivenAway(key) {
     return qrWipe(key).then(function () {
       qrEdit(key, function (r) {
-        r.deposits = {}; r.quotes = {}; r.queue = []; r.seen = []; r.days = {}; r.firstDone = false;
+        r.deposits = {}; r.quotes = {}; r.queue = []; r.seen = []; r.tried = []; r.days = {}; r.firstDone = false;
         delete qrOuterMem[key];
         r.claims = r.claims.filter(function (c) { return c.state !== 'done' && c.state !== 'forgotten'; });
       });
@@ -69982,7 +70029,7 @@
     _qr: function () {
       if (!QR_TESTS) return null;
       return { fromS: qrFromS, sOf: qrSOf, nonceJ: qrNonceJ, rhoJ: function (s, j) { return qr64(qrRhoJ(s, j)); }, depSecret: qrDepSecret, Y: qrY,
-               boxOf: qrBoxOf, dleqOk: qrDleqOk, nip44Open: qrNip44Open, nip44Len: qrNip44Len, eventId: qrEventId, zeroBits: qrZeroBits,
+               boxOf: qrBoxOf, dleqOk: qrDleqOk, nip44Open: qrNip44Open, nip44Len: qrNip44Len, eventId: qrEventId, zeroBits: qrZeroBits, workBits: qrWorkBits, workCommit: qrWorkCommit, eventSigOk: qrEventSigOk,
                outerOpen: qrOuterOpen, innerOpen: qrInnerOpen, noteOf: qrNoteOf, piecesOf: qrPiecesOf, classOf: qrClassOf, split: qrSplit,
                fee: qrFee, claimMessage: qrClaimMessage, hin: qrHin, cid: qrCid, convertMessage: function (q, o) { return qrHex(qrConvertMessage(q, o)); },
                sigOk: function (sig, msgHex, key) { return qrSigOk(sig, qrBytes(msgHex), key); }, keysOf: qrKeysOf, fragment: qrFragment,
@@ -72374,4 +72421,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0bf8a177baebd3098d2b50d282b11293f7eaa892ffd869d5fb1e80677df035f9';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '85ebd8c3a76870699804a0f9213af9556514863b80a0a96ccc2968c8283d66fd';

@@ -26,7 +26,7 @@
   };
   // the QR's version byte, the card protocol 3.3
   var QR_VERSION = 0x33;
-  // the proof of work a note must show (NIP-13), counted here, never read from its tag: all of 20 bits or more counts as equal
+  // the work a note must show (4.1 of 2026-12-03, qrWorkBits): counted here, never read from its tag; all of 20 bits or more counts as equal
   var QR_POW_BITS = 20;
   // the classes' edges (2.7 item 11): verified with at least 10 days left, pending with at least 2, late from L + 14 days
   var QR_VERIFIED_LEFT = 10 * QR_DAY, QR_PENDING_LEFT = 2 * QR_DAY, QR_LATE_AFTER = 14 * QR_DAY;
@@ -254,7 +254,7 @@
       return qrHex(sha256(qrText(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content]))));
     } catch (e) { return ''; }
   }
-  // the leading zero bits of an id (NIP-13), counted here
+  // the leading zero bits of a hash (hex), counted here
   function qrZeroBits(idHex) {
     var n = 0;
     for (var i = 0; i < idHex.length; i++) {
@@ -264,6 +264,28 @@
       break;
     }
     return n;
+  }
+  /* The note's work (4.1 of 2026-12-03; it was NIP-13 on the id before): the leading zero bits of H(c ‖ u64(n)), where
+   * c = H("CashuCard/qr-work" ‖ x(pubkey) ‖ box ‖ u64(created_at) ‖ H(content)) and n is the 8 bytes of the tag ["work", 16 hex]. One
+   * SHA-256 block a try whatever the note's size, bound to the key, the box, the time and the exact content. Counted only where the tags
+   * are exactly [["p", 64 hex], ["work", 16 hex]] (lowercase), else 0: no other tag can make a second event id under one stamp. */
+  function qrWorkCommit(ev, boxHex) {
+    var at = Number(ev.created_at);
+    return qrH(qrText('CashuCard/qr-work'), qrBytes(ev.pubkey), qrBytes(boxHex), qrU32(Math.floor(at / 4294967296)), qrU32(at), sha256(qrText(ev.content)));
+  }
+  function qrWorkBits(ev) {
+    var t = ev && ev.tags;
+    if (!Array.isArray(t) || t.length !== 2) return 0;
+    var p = t[0], w = t[1];
+    if (!Array.isArray(p) || p.length !== 2 || p[0] !== 'p' || !/^[0-9a-f]{64}$/.test(String(p[1]))) return 0;
+    if (!Array.isArray(w) || w.length !== 2 || w[0] !== 'work' || typeof w[1] !== 'string' || !/^[0-9a-f]{16}$/.test(w[1])) return 0;
+    if (typeof ev.pubkey !== 'string' || !/^[0-9a-f]{64}$/.test(ev.pubkey) || !Number.isInteger(ev.created_at) || ev.created_at < 0 || typeof ev.content !== 'string') return 0;
+    return qrZeroBits(qrHex(qrH(qrWorkCommit(ev, p[1]), qrBytes(w[1]))));
+  }
+  // the event's BIP-340 signature by its own pubkey over `id` (worked out here, qrEventId), red team F1
+  function qrEventSigOk(ev, id) {
+    if (!ev || !/^[0-9a-f]{128}$/.test(String(ev.sig || '')) || !/^[0-9a-f]{64}$/.test(String(ev.pubkey || '')) || !/^[0-9a-f]{64}$/.test(String(id || ''))) return false;
+    try { return window.CashuTS.schnorrVerifyDigest(String(ev.sig), new Uint8Array(qrBytes(id)), '02' + ev.pubkey) === true; } catch (e) { return false; }
   }
   /* The outer wrap of one event in the box of `day`, opened with that day's b: { id, bits, at, E, n, c } (the inner layer still sealed),
    * or null where it is no note of this box (another kind or p tag, a wrap that does not open, an inner layer that is not the v1 form). */
@@ -278,7 +300,7 @@
     var inner = null;
     try { inner = JSON.parse(text); } catch (e) { inner = null; }
     if (!inner || inner.v !== 1 || !qrPoint33(inner.E) || !/^[0-9a-f]{24}$/.test(String(inner.n || '')) || typeof inner.c !== 'string') return null;
-    return { id: id, bits: qrZeroBits(id), at: ev.created_at, E: inner.E, n: inner.n, c: inner.c };
+    return { id: id, bits: qrWorkBits(ev), at: ev.created_at, E: inner.E, n: inner.n, c: inner.c };
   }
   /* The inner layer opened with s: the plaintext's JSON and its text, or null. AAD = E (33) ‖ u32(day): the day of the box it came from. */
   function qrInnerOpen(outer, sHex, day) {

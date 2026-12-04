@@ -113,7 +113,7 @@
     _qr: function () {
       if (!QR_TESTS) return null;
       return { fromS: qrFromS, sOf: qrSOf, nonceJ: qrNonceJ, rhoJ: function (s, j) { return qr64(qrRhoJ(s, j)); }, depSecret: qrDepSecret, Y: qrY,
-               boxOf: qrBoxOf, dleqOk: qrDleqOk, nip44Open: qrNip44Open, nip44Len: qrNip44Len, eventId: qrEventId, zeroBits: qrZeroBits,
+               boxOf: qrBoxOf, dleqOk: qrDleqOk, nip44Open: qrNip44Open, nip44Len: qrNip44Len, eventId: qrEventId, zeroBits: qrZeroBits, workBits: qrWorkBits, workCommit: qrWorkCommit, eventSigOk: qrEventSigOk,
                outerOpen: qrOuterOpen, innerOpen: qrInnerOpen, noteOf: qrNoteOf, piecesOf: qrPiecesOf, classOf: qrClassOf, split: qrSplit,
                fee: qrFee, claimMessage: qrClaimMessage, hin: qrHin, cid: qrCid, convertMessage: function (q, o) { return qrHex(qrConvertMessage(q, o)); },
                sigOk: function (sig, msgHex, key) { return qrSigOk(sig, qrBytes(msgHex), key); }, keysOf: qrKeysOf, fragment: qrFragment,
