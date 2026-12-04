@@ -48,8 +48,10 @@ const SENDS = {
   '19-bill-split.js': 4,
   /* _requestHeal (backlog 498): one of the phone's own pieces swapped to end a run of counters refused request payments left
    * unsigned, on the connected wallet (`need()`) or its dollar twin (`unitWalletNow`), both built on the seed; deterministic
-   * outputs, as `tidyChange`'s. */
-  '20-helpers.js': 1,
+   * outputs, as `tidyChange`'s.
+   * _cardReseed (Build 30, card-money-fix3): a card's payments taken with no route (outputs with no counter) swapped into the seed's
+   * own, on the same wallet as the heal (`need()` or `unitWalletNow`), deterministic outputs, under the heal's cap and the budget. */
+  '20-helpers.js': 2,
 };
 
 const isFn = (n) => ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n);
