@@ -30,24 +30,53 @@
  *
  * Each scenario runs in a child process. FOXY_WALLET_JS runs it against another joined wallet (on d57b3406, 1 fails: about 90 taken;
  * on 63dc142c, 3 to 9 fail). */
-const { spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 const SCENARIOS = ['five', 'land', 'kills', 'room', 'spin', 'fee', 'mark', 'signed', 'race', 'hedge'];
-if (!process.argv[2]) {
-  let failed = 0;
-  for (const name of SCENARIOS) {
-    // (five hundred payments' records and pages outgrow node's default heap: the child is given more)
-    /* (50 minutes a scenario; `kills`, the catch-up killed at each of its writes and launched again, takes about 52 on a full check's
-     * Mac and was ended at 50 with its checks unfinished: it is given 80. What it checks is unchanged. The keeper's standing rule,
-     * Build 31.) */
-    const childMs = name === 'kills' ? 80 * 60 * 1000 : 50 * 60 * 1000;
-    const r = spawnSync(process.execPath, ['--max-old-space-size=6144', __filename, name], { timeout: childMs, encoding: 'utf8', env: process.env, maxBuffer: 1 << 28 });
-    process.stdout.write(String(r.stdout || '').split('\n').filter((l) => /^(ok|FAIL) /.test(l)).map((l) => l + '\n').join(''));
-    if (r.error || r.signal || r.status !== 0) { console.log('FAIL  ' + name + ' — exited ' + (r.status || r.signal || (r.error && r.error.code))); failed += 1; }
-  }
-  console.log(failed ? '\n' + failed + ' scenario(s) failed' : '\nall card-offline-free checks pass');
-  process.exit(failed ? 1 : 0);
-}
+/* Each child's ok and FAIL lines go to this output as they come, not when it ends: the full check marks a stage whose log has not
+ * grown for 15 minutes as hung (tools/check-all.sh, FOXY_STAGE_SILENT), and `kills` runs for about 52. A child that has printed
+ * anything in the last minute (its progress lines, `kills`'s rounds) also gets one line here saying it is at work; a child that
+ * prints nothing for 15 minutes is still caught as hung. (Build 31: Build 30's merge meant to make this stream, and the change was
+ * lost.) FOXY_OFFLINE_FREE_ONLY=a,b runs only those scenarios, for a quick look; the full check never sets it. */
+const runChild = (name, ms) => new Promise((resolve) => {
+  // (five hundred payments' records and pages outgrow node's default heap: the child is given more)
+  const ch = spawn(process.execPath, ['--max-old-space-size=6144', __filename, name], { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const began = Date.now();
+  let buf = '', active = false, signal = null;
+  const line = (l) => { if (/^(ok|FAIL) /.test(l)) process.stdout.write(l + '\n'); };
+  ch.stdout.setEncoding('utf8');
+  ch.stdout.on('data', (d) => {
+    active = true; buf += d;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); }
+  });
+  ch.stderr.on('data', () => { active = true; });
+  const beat = setInterval(() => {
+    if (!active) return;
+    active = false;
+    process.stdout.write('..    ' + name + ' at work, ' + Math.round((Date.now() - began) / 60000) + ' min\n');
+  }, 60000);
+  // (the child's time, as spawnSync's `timeout` gave it: SIGTERM, and the scenario fails as exited SIGTERM)
+  const timer = setTimeout(() => { signal = 'SIGTERM'; ch.kill('SIGTERM'); }, ms);
+  ch.on('error', (err) => { clearInterval(beat); clearTimeout(timer); resolve({ error: err }); });
+  ch.on('close', (status, sig) => { clearInterval(beat); clearTimeout(timer); if (buf) line(buf); resolve({ status, signal: sig || signal }); });
+});
 const scenario = process.argv[2];
+if (!scenario) {
+  (async () => {
+    let failed = 0;
+    const only = process.env.FOXY_OFFLINE_FREE_ONLY ? process.env.FOXY_OFFLINE_FREE_ONLY.split(',') : null;
+    for (const name of SCENARIOS.filter((n) => !only || only.includes(n))) {
+      /* (50 minutes a scenario; `kills`, the catch-up killed at each of its writes and launched again, takes about 52 on a full check's
+       * Mac and was ended at 50 with its checks unfinished: it is given 80. What it checks is unchanged. The keeper's standing rule,
+       * Build 31.) */
+      const childMs = name === 'kills' ? 80 * 60 * 1000 : 50 * 60 * 1000;
+      const r = await runChild(name, childMs);
+      if (r.error || r.signal || r.status !== 0) { console.log('FAIL  ' + name + ' — exited ' + (r.status || r.signal || (r.error && r.error.code))); failed += 1; }
+    }
+    console.log(failed ? '\n' + failed + ' scenario(s) failed' : '\nall card-offline-free checks pass');
+    process.exit(failed ? 1 : 0);
+  })();
+}
 const { funded, newCard, settle, page, MINT, OTHER_WORDS } = require('./flashcard-kit');
 const { snapOf, quiet } = require('./card-planted-kit');
 const { runOf } = require('./counter-ledger-kit');
@@ -152,6 +181,7 @@ async function kills() {
   const bad = [];
   let n = 1;
   for (; n < 200; n++) {
+    console.log('..    kills: round ' + n);
     const t = await takeOffline(N);
     const { R } = t;
     const want = t.paid * AMT;
@@ -359,7 +389,7 @@ async function hedge() {
      JSON.stringify({ paid: paid && (paid.err || paid.sats), held, swapsPosted: said, run: R.W._runOf('sat'), ledger: runOf(R) }));
 }
 
-(async () => {
+if (scenario) (async () => {
   if (scenario === 'hedge') await hedge();
   else if (scenario === 'room') await room();
   else if (scenario === 'spin') await spin();
