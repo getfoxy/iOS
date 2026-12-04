@@ -580,7 +580,7 @@ function swiftRelays(count, o) {
     const r = await T.W.cardQrAdd(card, opts);
     const c3 = T.W._qr().row(card.key).claims.find((c) => c.cid === r.cid) || { outs: [] };
     const n3 = c3.outs.filter((o) => !o.till).length, t3 = c3.outs.filter((o) => o.till).reduce((a, o) => a + o.amount, 0);
-    ok(r.claimed && r.claimed.amount === 96 && card.state.qr.record && card.state.qr.record.n === n3 && n3 >= 1 && t3 > 0 && 9 * t3 <= 96 - t3 && card.state.qr.counter === counter0 + 1,
+    ok(r.claimed && r.claimed.amount === 96 && card.state.qr.recs[0] && card.state.qr.recs[0].n === n3 && n3 >= 1 && t3 > 0 && 9 * t3 <= 96 - t3 && card.state.qr.counter === counter0 + 1,
       'T3 with the PIN to read: a mixed claim signed (D271), the card owing its own outputs\u2019 rows alone, the till\u2019s share at most a tenth', JSON.stringify({ claimed: r.claimed, counter: card.state.qr.counter, n3, t3 }));
     await settle(T);
     const bal = card.balance();

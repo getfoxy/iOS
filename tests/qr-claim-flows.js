@@ -503,7 +503,7 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     ok(claim && cardN >= 1 && cardN <= 16 && tillN >= 1 && tillN <= 45 && cardOuts === cardN && tillOuts === tillN && 9 * tillSum <= cardSum && lastTill < firstCard && rowsInOrder,
       'P6  a mixed claim (D271): the till’s small change first (' + tillN + ', ' + tillSum + ', at most a tenth), then the card’s outputs (' + cardN + ', ' + cardSum + '), its rows 0 up',
       JSON.stringify({ outs: claim && claim.outs.map((o) => (o.till ? 't' : 'c') + o.amount).join(' ') }));
-    ok(card.state.qr && card.state.qr.record && card.state.qr.record.n === cardN && card.state.qr.ring.some((e) => e.state === 'owed' && e.n === cardN) && (await info5(card)).owed === cardN,
+    ok(card.state.qr && card.state.qr.recs[0] && card.state.qr.recs[0].n === cardN && card.state.qr.ring.some((e) => e && e.state === 'owed' && e.n === cardN) && (await info5(card)).owed === cardN,
       'P6b the card owes its own outputs’ rows alone (n = ' + cardN + '), as a claim it built', JSON.stringify(card.state.qr && card.state.qr.ring));
     await settle(T);
     const owedRows = () => JSON.parse(T.storage.getItem('foxy.flashcard.owed') || '[]').filter((x) => x && x.card === card.key && x.qr);

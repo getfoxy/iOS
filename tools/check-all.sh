@@ -503,6 +503,7 @@ check "card drop-off by any phone" 1 node tests/card-handback.js
 check "card pickup rules: owner, till, no owner, offline (3.2)" 1 node tests/flashcard-dropoff-pickup.js
 # the printed-QR claim (Cashu Card 3.3): the shared vectors on the phone and the card model, and the phone's flows on the model's 3.3 stand-in
 check "printed-QR claim: the shared vectors" 1 node tests/qr-claim-vectors.js
+check "card 3.3 stand-in: the applet's answers (candidate 13)" 1 node tests/card-33-conformance.js
 check "printed-QR claim: look, sort, claim, swap, load, refusals, tears, dates" 1 node tests/qr-claim-flows.js
 check "GET CHANGE fills a card 3.3: big pieces off, up to 45 small on by the fast PIN load" 1 env FOXY_CARD_VERSION=3.2 node tests/card-get-change-33.js
 # card 3.3's change under the PIN: owed change only with the PIN (PICKUP MONEY), the fast load's tag (D267), BEGIN's 6A92 and 6AA0
