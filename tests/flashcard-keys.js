@@ -13,6 +13,8 @@
  * card's money comes back after its date with r + u. Nothing is ever locked to P. The card is the model (tests/flashcard-card.js),
  * the mint the harness's, which checks every signature against the key the secret names.
  */
+const fs = require('fs');
+const path = require('path');
 const { funded, newCard, binaryLoad, why, OTHER_WORDS } = require('./flashcard-kit');
 
 let failed = 0;
@@ -647,6 +649,49 @@ const OTHER_C = '5a'.repeat(32);
     ce.tap(); const t2 = Date.now(); await S3.W.cardLook(ce);
     const second = Date.now() - t2;
     ok(second < 2500, '21  a keychain that does not answer holds one tap of the session, not every one', second + ' ms');
+  }
+
+  /* ---- M10 (outside review of Build 31): option B's PIN tap refuses a locked card and a blocked one before VERIFY_PIN ------------
+   * (SEND > FOXY CARD with the PIN typed before the tap, on a phone that does not hold the card: `cardKeysAsk`, and the app's
+   * `fcSendPinOk`.) At 68b3f450 the PIN went to the card first, and only `cardPrepare` refused it after. */
+  {
+    const HM = await funded({}, 3000);
+    const RM = await funded({ sharedMint: HM.mint, words: OTHER_WORDS }, 3000);
+    for (const how of ['locked', 'blocked']) {
+      const A = newCard(HM, undefined, { version: '3.3' });
+      await HM.W.cardSetUp(A, { pin: '1234', recoverable: true, anyCard: true });
+      if (how === 'locked') A.state.locked = true; else { A.state.pinState = 2; A.state.tries = 0; }
+      A.tap(); A.sent.length = 0;
+      const c = await RM.W.cardLook(A, { short: true });
+      const before = A.sent.filter((a) => a.slice(0, 4) === 'b040').length;
+      const r = await why(RM.W.cardKeysAsk(A, c, '1234', { only: c.key, unit: 'sat' }));
+      const sent = A.sent.filter((a) => a.slice(0, 4) === 'b040').length - before;
+      ok(sent === 0 && r === how, 'M10 a ' + how + ' card read for SEND > FOXY CARD is refused before its PIN is sent (VERIFY_PIN sent ' + sent + ')', r);
+    }
+    // a card before 1.23 (no `units`), sent the other unit than its record's: refused before VERIFY too
+    const B = newCard(HM, undefined, { version: '3.3' });
+    await HM.W.cardSetUp(B, { pin: '1234', recoverable: true, anyCard: true });
+    B.tap(); B.sent.length = 0;
+    const cb = await RM.W.cardLook(B, { short: true });
+    const old = Object.assign({}, cb, { info: Object.assign({}, cb.info, { units: false }), record: Object.assign({}, cb.record, { unit: 'usd' }) });
+    const ru = await why(RM.W.cardKeysAsk(B, old, '1234', { only: cb.key, unit: 'sat' }));
+    ok(ru === 'wrong-unit' && B.sent.filter((a) => a.slice(0, 4) === 'b040').length === 0, 'M10 a card before 1.23 sent the other unit is refused before its PIN is sent', ru);
+    // and the app's own check (26f-flashcard.js `fcSendPinOk`), lifted
+    const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26f-flashcard.js'), 'utf8');
+    const at = src.indexOf('  fcSendPinOk(');
+    const body = src.slice(at, src.indexOf('\n  }\n', at) + 4);
+    const C = new Function('return class { ' + body + ' }')();
+    const app = new C();
+    const Wst = { mintUrl: 'https://m.test', cardHold: () => '' };
+    app.fcW = () => Wst; app.fcMintKey = (u) => u;
+    const base = { proved: true, info: { setUp: true, pinSet: true, units: true }, record: { mint: 'https://m.test', unit: 'sat' } };
+    const said = (patch, unit, alt) => app.fcSendPinOk(Object.assign({}, base, patch), unit, alt);
+    ok(said({}) === '' && said({ info: Object.assign({}, base.info, { locked: true }) }) === 'locked'
+      && said({ info: Object.assign({}, base.info, { pin: 'blocked' }) }) === 'blocked'
+      && said({ info: Object.assign({}, base.info, { units: false }), record: { mint: 'https://m.test', unit: 'usd' } }, 'sat') === 'unit'
+      && said({ info: Object.assign({}, base.info, { units: false }) }, 'usd', true) === ''
+      && said({ record: { mint: 'https://m.test', unit: 'usd' } }, 'sat') === '',
+      'M10 fcSendPinOk: locked, blocked and (before 1.23) the other unit fail before the PIN is sent; a 1.23+ card decides its unit itself');
   }
 
   console.log(failed ? failed + ' flashcard-keys check(s) failed' : 'all flashcard-keys checks pass');

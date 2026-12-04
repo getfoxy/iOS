@@ -2257,6 +2257,14 @@
          * may have been typed before the card was tapped (the keeper, 2026-12-02, option B), and these are asked before VERIFY_PIN. */
         if (card && card.key && card.proved !== true) return Promise.reject(cardError('not-a-card', 'That card could not prove it is the card it says it is.'));
         if (card && card.info && !(card.info.setUp && card.info.pinSet)) return Promise.reject(cardError('no-record', 'Set this card up first.'));
+        /* Nor to a card that takes no money now: locked, or its PIN blocked (outside review of Build 31, M10). `cardPrepare` refused
+         * them anyway, but only after the PIN had gone to the card. And a card before 1.23 (no `units`) takes only its record's unit. */
+        if (card && card.info && card.info.locked) return Promise.reject(cardRefused('6986'));
+        if (card && card.info && card.info.pin === 'blocked') return Promise.reject(cardRefused('6983'));
+        if (card && card.info && !card.info.units && card.record && ko.unit
+            && (card.record.unit === 'usd' ? 'usd' : 'sat') !== (ko.unit === 'usd' ? 'usd' : 'sat')) {
+          return Promise.reject(cardError('wrong-unit', 'This card holds ' + (card.record.unit === 'usd' ? 'dollars' : 'bitcoin') + ' only. Nothing was asked of it.'));
+        }
       }
       if (!card || !card.key || !card.record || !card.info) return Promise.resolve(null);
       return cardSecretsLoad(card.key).then(function () {

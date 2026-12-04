@@ -36572,13 +36572,20 @@ class Component extends DCLogic {
   /* The checks a card held up must pass before a PIN typed ahead of the tap is sent to it (the keeper, 2026-12-02, option B), each made
    * in the tap before VERIFY_PIN: it proved itself in this tap (AUTH, `cardLook`), it is set up and has a PIN, and its money is at this
    * phone's mint (the unit is `fcSendGuard`'s, and a card at another mint goes `fcXlAway`'s way with no PIN sent). '' where it passes,
-   * or what it failed. */
-  fcSendPinOk(card) {
+   * or what it failed. And it takes money now: not locked, its PIN not blocked, and a card before 1.23 (no `units`) that this phone
+   * does not hold is sent its record's unit (`unit`, `alt` as `fcSendGuard` has them; outside review of Build 31, M10). */
+  fcSendPinOk(card, unit, alt) {
     const W = this.fcW();
     if (!card || card.proved !== true) return 'auth';
     if (!card.info || !card.info.setUp || !card.info.pinSet) return 'set-up';
+    if (card.info.locked) return 'locked';
+    if (card.info.pin === 'blocked') return 'blocked';
     const at = card.record && card.record.mint;
     if (!W || !at || !W.mintUrl || this.fcMintKey(at) !== this.fcMintKey(W.mintUrl)) return 'mint';
+    if (unit && !card.info.units && !(W.cardHold && W.cardHold(card))) {
+      const own = card.record && card.record.unit === 'usd' ? 'usd' : 'sat';
+      if (own !== (unit === 'usd' ? 'usd' : 'sat') && !(own === 'sat' && alt)) return 'unit';
+    }
     return '';
   }
 
@@ -36724,11 +36731,17 @@ class Component extends DCLogic {
           /* The PIN's checks, made before VERIFY_PIN (the keeper, 2026-12-02, option B; `fcSendPinOk`): proved, set up, with a PIN, at this
            * phone's mint, in the unit sent (`fcSendGuard`, above). A card that fails one is refused, and the PIN is not sent to it. */
           if (pin) {
-            const why = this.fcSendPinOk(card);
+            const why = this.fcSendPinOk(card, unit, alt);
             if (why) {
               pin = '';
-              const ns = /** @type {any} */ (new Error(why === 'auth' ? 'That card could not prove it is the card it says it is.' : 'Set this card up first.'));
-              ns.card = why === 'auth' ? 'not-a-card' : 'no-record';
+              const say = {
+                auth: ['not-a-card', 'That card could not prove it is the card it says it is.'],
+                locked: ['locked', 'This card is locked: nothing more can be written to it.'],
+                blocked: ['blocked', 'This card is blocked: its PIN was typed wrong too many times.'],
+                unit: ['wrong-unit', 'This card holds ' + (card.record && card.record.unit === 'usd' ? 'dollars' : 'bitcoin') + ' only.'],
+              }[why] || ['no-record', 'Set this card up first.'];
+              const ns = /** @type {any} */ (new Error(say[1]));
+              ns.card = say[0];
               throw ns;
             }
             // and a PIN typed before the app locked is never sent after it is unlocked: let go, and the tap ends as a cancel
