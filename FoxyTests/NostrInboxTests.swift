@@ -1221,3 +1221,49 @@ final class NostrInboxTests: XCTestCase {
         }
     }
 }
+
+/// A card's box-0 look is made at a relay other than the one its hand-off look was just made at, where there is another
+/// (review of b30 mailbox-fix L-c): `NostrInbox.ordered` tries the relays to keep apart from last, and the bridge keeps
+/// each kind of box's relays from the other kind's looks for `cardMailApartFor` (`cardMailAvoid`, `cardMailNoted`).
+final class CardMailApartTests: XCTestCase {
+
+    private let urls = ["wss://a.example", "wss://b.example", "wss://c.example", "wss://d.example"].map { URL(string: $0)! }
+
+    func testOrderedTriesTheRelayToAvoidLast() {
+        let avoid: Set<String> = ["b.example"]
+        for _ in 0..<200 {
+            let order = NostrInbox.ordered(urls, avoiding: avoid)
+            XCTAssertEqual(order.count, 4)
+            XCTAssertEqual(Set(order), Set(urls), "every relay is still in the order, the avoided one as a last resort")
+            XCTAssertEqual(order.last?.host, "b.example")
+            XCTAssertNotEqual(order.first?.host, "b.example")
+        }
+        // with nothing to avoid, any relay may come first (the order stays random)
+        var firsts = Set<String>()
+        for _ in 0..<400 { firsts.insert(NostrInbox.ordered(urls, avoiding: []).first?.host ?? "") }
+        XCTAssertEqual(firsts.count, 4)
+        // every relay avoided: all of them are still tried
+        XCTAssertEqual(Set(NostrInbox.ordered(urls, avoiding: Set(urls.compactMap { $0.host }))), Set(urls))
+    }
+
+    func testBoxZeroKeepsApartFromTheHandOffLook() {
+        let now = Date()
+        var record: [String: CardMailHosts] = [:]
+        record = FoxyBridge.cardMailNoted(box: "hand", hosts: ["a.example"], record: record, now: now)
+        XCTAssertEqual(FoxyBridge.cardMailAvoid(box: "zero", record: record, now: now.addingTimeInterval(2)), ["a.example"])
+        XCTAssertEqual(FoxyBridge.cardMailAvoid(box: "hand", record: record, now: now.addingTimeInterval(2)), [], "a kind is not kept from its own relays")
+        XCTAssertEqual(FoxyBridge.cardMailAvoid(box: nil, record: record, now: now), [], "a look that names no box keeps from nothing")
+        // a deeper round of the hand-off look at another relay: both kept from box 0
+        record = FoxyBridge.cardMailNoted(box: "hand", hosts: ["c.example"], record: record, now: now.addingTimeInterval(5))
+        XCTAssertEqual(FoxyBridge.cardMailAvoid(box: "zero", record: record, now: now.addingTimeInterval(6)), ["a.example", "c.example"])
+        // and box 0's relays from the next hand-off look
+        record = FoxyBridge.cardMailNoted(box: "zero", hosts: ["b.example"], record: record, now: now.addingTimeInterval(7))
+        XCTAssertEqual(FoxyBridge.cardMailAvoid(box: "hand", record: record, now: now.addingTimeInterval(8)), ["b.example"])
+        // long after, nothing is kept apart
+        XCTAssertEqual(FoxyBridge.cardMailAvoid(box: "zero", record: record, now: now.addingTimeInterval(FoxyBridge.cardMailApartFor + 10)), [])
+        // a look long after replaces the old relays of its kind rather than adding to them
+        let later = now.addingTimeInterval(FoxyBridge.cardMailApartFor + 20)
+        record = FoxyBridge.cardMailNoted(box: "hand", hosts: ["d.example"], record: record, now: later)
+        XCTAssertEqual(FoxyBridge.cardMailAvoid(box: "zero", record: record, now: later), ["d.example"])
+    }
+}

@@ -956,6 +956,10 @@
   syncTill(prevState) {
     const s = this.state || {};
     const cashier = !!s.till && s.till.role === 'cashier';
+    /* (the wallet told whether this phone is a till: a till looks in a card's boxes after a covered payment by its waits, any other phone
+     * at every tap; 08l-dropoff-pickup.js `cdpReadLook`, the keeper 2026-12-02) */
+    const Wt = this.fcW ? this.fcW() : null;
+    if (Wt && typeof Wt.cardDropTill === 'function' && Wt.cardDropTill() !== !!s.till) Wt.cardDropTill(!!s.till);
     if (cashier && !this._tillTickT) this._tillTickT = setInterval(() => this.tillTick(), 60000);
     if (!cashier && this._tillTickT) { clearInterval(this._tillTickT); this._tillTickT = null; }
     // the till ended: what was kept for after it is shown now (11-cards.js `tillLater`)

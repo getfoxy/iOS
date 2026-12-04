@@ -15,7 +15,7 @@ const RUN = [
   'flashcard-claims', 'flashcard-claims-mint', 'flashcard-counts', 'flashcard-clock', 'flashcard-header-floor', 'flashcard-nopin', 'flashcard-pin-tap', 'flashcard-reset',
   'card-spent-on-card', 'card-notice', 'flashcard-change', 'flashcard-change-tap', 'flashcard-owed', 'flashcard-setup', 'flashcard-holder',
   'card-delivery', 'card-dropoff', 'card-dropoff-away', 'card-delivery-ui', 'card-delivery-flood',
-  'card-dropoff-unanswered', 'card-delivery-stranger', 'card-dropoff-bounds', 'card-dropoff-redteam', 'card-log-lines', 'card-setup',
+  'card-dropoff-unanswered', 'card-delivery-stranger', 'card-mailbox-rules', 'card-dropoff-bounds', 'card-dropoff-redteam', 'card-log-lines', 'card-setup',
   'flashcard-mend', 'flashcard-owner-vectors', 'flashcard-keys', 'flashcard-teach', 'flashcard-setup-teach', 'flashcard-change-moved',
   'flashcard-visit-claim', 'flashcard-owner-c-sealed', 'flashcard-rate-agreed', 'flashcard-rate-ten', 'flashcard-change-tap-loads', 'flashcard-change-tail', 'flashcard-change-eight', 'flashcard-pin-before-change',
   'flashcard-cert', 'flashcard-money', 'flashcard-sigall', 'flashcard-stale-lift', 'flashcard-gate', 'flashcard-takeback',

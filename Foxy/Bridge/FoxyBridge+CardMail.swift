@@ -21,7 +21,41 @@ import Foundation
 /// came back for those REQs was cut short, and only those, and a look may ask again
 /// `until` before that second. A REQ may name its own `until`. A second look ends the
 /// first. Foxy leaving the foreground ends it too (`closeInboxForBackground`).
+///
+/// `box` ("hand" for the hand-off box, "zero" for box 0): a look in one kind of
+/// box is made at a relay the other kind's looks of the last `cardMailApartFor`
+/// were not made at, where another relay is there. The page looks in the two one
+/// after the other, and a relay that had both in a row could tie them by their
+/// timing (review of b30 mailbox-fix L-c). The relays stay here; the page is
+/// never told which.
+
+/// The relays (by host) one kind of a card's box was looked in at, and when last.
+struct CardMailHosts: Equatable {
+    var hosts: Set<String>
+    var at: Date
+}
+
 extension FoxyBridge {
+
+    /// How long a look's relays are kept from the other kind of box's looks.
+    static let cardMailApartFor: TimeInterval = 10 * 60
+
+    /// The relays a look in `box` keeps apart from: every relay the other kind's looks were made at within `cardMailApartFor`.
+    /// None for a look that names no box.
+    static func cardMailAvoid(box: String?, record: [String: CardMailHosts], now: Date) -> Set<String> {
+        guard let box else { return [] }
+        return record.filter { $0.key != box && now.timeIntervalSince($0.value.at) < cardMailApartFor }
+            .reduce(into: Set<String>()) { $0.formUnion($1.value.hosts) }
+    }
+
+    /// `record` with the relays a look in `box` was made at: added to that kind's own within `cardMailApartFor`, else in their place.
+    static func cardMailNoted(box: String, hosts: Set<String>, record: [String: CardMailHosts], now: Date) -> [String: CardMailHosts] {
+        guard !hosts.isEmpty else { return record }
+        var out = record
+        let had = record[box].flatMap { now.timeIntervalSince($0.at) < cardMailApartFor ? $0.hosts : nil } ?? []
+        out[box] = CardMailHosts(hosts: had.union(hosts), at: now)
+        return out
+    }
 
     /// The most REQs one look sends: three weeks of nine boxes are one.
     static let cardMailMostAsks = 4
@@ -72,6 +106,9 @@ extension FoxyBridge {
         if let wanted = body["relays"] as? NSNumber, CFGetTypeID(wanted) != CFBooleanGetTypeID() {
             inbox.relaysWanted = max(1, min(3, wanted.intValue))
         }
+        let box = (body["box"] as? String).flatMap { $0 == "hand" || $0 == "zero" ? $0 : nil }
+        inbox.avoid = Self.cardMailAvoid(box: box, record: cardMailHosts, now: Date())
+        cardMailBox = box
         cardMailInbox = inbox
         cardMailAnswer = { [weak self] found in self?.resolve(id: id, text: found, error: nil) }
         inbox.open { [weak self, weak inbox] ok in
@@ -88,6 +125,11 @@ extension FoxyBridge {
         dispatchPrecondition(condition: .onQueue(.main))
         let open = cardMailInbox
         let waiting = cardMailAnswer
+        // (the relays this look was made at, for the other kind of box's looks to keep apart from, `cardMailAvoid`)
+        if let open, let box = cardMailBox {
+            cardMailHosts = Self.cardMailNoted(box: box, hosts: open.hostsTried, record: cardMailHosts, now: Date())
+        }
+        cardMailBox = nil
         cardMailInbox = nil
         cardMailAnswer = nil
         open?.close()

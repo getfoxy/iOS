@@ -11,7 +11,8 @@
  *   1. the owner's phone, at a connect: MONEY WAITING for its card, ADD IT NOW, the PIN, the tap, ON THE CARD over the card's screen;
  *      LATER keeps it waiting, MY CARDS says so, and the tile offers it again;
  *   2. an owned card at another phone's payment: short and covered (put on first, in the payment's tap, and paid), short and not covered
- *      (refused as before, nothing picked up), not short (left alone, nothing offered);
+ *      (refused as before, nothing picked up), not short (offered once paid, as for a card with no owner: the keeper's decision 5 of
+ *      2026-12-03, option B; it was left alone, nothing offered);
  *   3. a card with no owner: needed (put on first and paid), not needed (offered after the payment, CHECK, the PIN, the tap), LATER;
  *   4. an offline till never looks; two cards: a pickup for one never writes the other; the mint saying spent writes nothing; a card lifted
  *      mid-pickup leaves what did not go on waiting. Books off by nothing at every step.
@@ -163,16 +164,16 @@ async function run(delivery) {
     ok(owed === 500 && handOffs().length >= 2, tag + '1  the maker’s write broke: 500 owed there and dropped off for the card');
     const a = app(H, { screen: 'home' });
     H.W._cardDropOnConnect();
-    await famUp(a, 'MONEY WAITING');
+    await famUp(a, 'MONEY FOUND');
     let f = fam(a);
     const want = '₿' + total;
-    ok(f && f.amount.replace(/\s/g, '') === want && f.has('ADD IT NOW') && f.has('LATER') && /maya/i.test(f.chip),
+    ok(f && f.amount.replace(/\s/g, '') === want && f.has('ADD NOW') && f.has('ADD LATER') && /maya/i.test(f.chip),
        tag + '1  at a connect the owner’s phone looks in its cards’ boxes: MONEY WAITING ' + want + ' for Maya, ADD IT NOW or LATER', f && f.all + ' | ' + f.amount + ' | ' + f.chip);
     ok(card1.balance() === 0 && (await H.W.balanceSats()) === 20000 - (delivery ? 300 : 0), tag + '1  none of it is the owner’s balance, and nothing is on the card yet');
     const b1 = await books(all, cards, H);
     ok(b1 === b0, tag + '1  books off by nothing: what S made waits for the card', b1 + ' vs ' + b0);
     // LATER: it stays waiting, MY CARDS says so, and the tile offers it again
-    f.press('LATER');
+    f.press('ADD LATER');
     await settle();
     const w1 = H.W.cardDropWaiting(card1.key);
     const tile = a.myCardsVals().rows.filter((r) => /maya/i.test(r.name))[0];
@@ -181,11 +182,11 @@ async function run(delivery) {
     await settle();
     ok(!fam(a), tag + '1  the next connect does not say the same again');
     tile.tap();
-    await famUp(a, 'MONEY WAITING');
+    await famUp(a, 'MONEY FOUND');
     f = fam(a);
-    ok(f && f.has('ADD IT NOW'), tag + '1  the tile pressed offers it again');
+    ok(f && f.has('ADD NOW'), tag + '1  the tile pressed offers it again');
     // ADD IT NOW: the PIN, the tap, ON THE CARD over the card's screen
-    f.press('ADD IT NOW');
+    f.press('ADD NOW');
     await until('the PIN pad', () => !!pad(a));
     ok(/To put ₿/.test(pad(a).sub), tag + '1  ADD IT NOW asks the card’s PIN', pad(a).sub);
     H.nfc = card1;
@@ -202,8 +203,8 @@ async function run(delivery) {
       ok(a.toasts.indexOf('More is waiting for its next tap.') >= 0, tag + '1  more than one tap takes: said, and the rest offered again');
       a.state.screen = 'home'; a.state.stack = [];
       a.fcDpNotice({ card: card1.key }, true);
-      await famUp(a, 'MONEY WAITING');
-      fam(a).press('ADD IT NOW');
+      await famUp(a, 'MONEY FOUND');
+      fam(a).press('ADD NOW');
       await until('the PIN pad', () => !!pad(a));
       card1.tap();
       pad(a).type('1234');
@@ -228,10 +229,10 @@ async function run(delivery) {
     const a = app(H, { screen: 'home' });
     H.window.Date.now = ((real) => () => real() + 31 * 60 * 1000)(H.window.Date.now.bind(H.window.Date));
     H.W._cardDropOnConnect();
-    await famUp(a, 'MONEY WAITING');
+    await famUp(a, 'MONEY FOUND');
     const f = fam(a);
     ok(f && /leo/i.test(f.chip) && f.amount.replace(/\s/g, '') === '₿400', tag + '1b  a second card: its own notice, for Leo, ₿400', f && f.chip + ' ' + f.amount);
-    f.press('ADD IT NOW');
+    f.press('ADD NOW');
     await until('the PIN pad', () => !!pad(a));
     // the wrong card held up: refused, nothing written to it, and the money waits
     H.nfc = card1;
@@ -266,7 +267,7 @@ async function run(delivery) {
     const tb0 = await T.W.balanceSats();
     const have = card1.balance();
     const t = app(T, { screen: 'confirm' });
-    // not short: paid, nothing picked up, nothing offered
+    // not short: paid, nothing picked up in the payment, and what waits offered after it
     t.asking = 100;
     T.nfc = card1;
     card1.tap();
@@ -274,9 +275,16 @@ async function run(delivery) {
     await payThrough(t, card1, '1234', () => card1.balance() < have);
     await settle(); await settle();
     ok(card1.balance() === have - 100 && (await T.W.balanceSats()) === tb0 + 100, tag + '2  not short: paid 100', card1.balance() + ' ' + have);
+    /* (the keeper, 2026-12-03, decision 5 option B: "Always. Any phone collects an owned card's waiting money at any tap." It used to be
+     * left alone here, nothing offered; now it is offered once the payment is made, as for a card with no owner. LATER keeps it waiting
+     * for the short payments below) */
+    await famUp(t, 'MONEY FOUND');
     const W2 = T.W.cardDropWaiting(card1.key).amount;
-    ok(T.W.cardDropOwner(card1.key) === 'owned' && W2 >= owed && !(fam(t) && /WAITING/.test(fam(t).title)),
-       tag + '2  not short: the till found what waits and left it alone, offering nothing', JSON.stringify({ who: T.W.cardDropOwner(card1.key), w: T.W.cardDropWaiting(card1.key), owed, f: fam(t) && fam(t).title }));
+    ok(T.W.cardDropOwner(card1.key) === 'owned' && W2 >= owed && fam(t).has('ADD NOW') && fam(t).has('ADD LATER') && fam(t).amount === '' && /Money may be waiting/.test(fam(t).all),
+       tag + '2  not short: the till found what waits for the owned card and, the payment made, offers it: ADD NOW or ADD LATER', JSON.stringify({ who: T.W.cardDropOwner(card1.key), w: T.W.cardDropWaiting(card1.key), owed, f: fam(t) && fam(t).all }));
+    fam(t).press('ADD LATER');
+    await settle();
+    ok(T.W.cardDropWaiting(card1.key).amount === W2 && card1.balance() === have - 100, tag + '2  ADD LATER: nothing written, and it still waits', JSON.stringify({ w: T.W.cardDropWaiting(card1.key), card: card1.balance() }));
     // short and not covered: refused as before
     const h1 = card1.balance();
     const b2 = await books(all, cards, T);
@@ -334,10 +342,10 @@ async function run(delivery) {
     card3.tap();
     t.payByCard();
     await payThrough(t, card3, '5555', () => card3.balance() < h0);
-    ok(card3.balance() === h0 - 50 && !(fam(t) && /WAITING/.test(fam(t).title)), tag + '3  no owner, not needed: the payment first, with no PIN asked for what waits', String(card3.balance()));
-    await famUp(t, 'MONEY MAY BE WAITING');
-    ok(T2.W.cardDropOwner(card3.key) === 'none' && fam(t).has('CHECK') && fam(t).has('LATER'), tag + '3  then, the payment made, what waits is offered: CHECK or LATER', fam(t) && fam(t).all);
-    fam(t).press('LATER');
+    ok(card3.balance() === h0 - 50 && !(fam(t) && /WAITING|FOUND/.test(fam(t).title)), tag + '3  no owner, not needed: the payment first, with no PIN asked for what waits', String(card3.balance()));
+    await famUp(t, 'MONEY FOUND');
+    ok(T2.W.cardDropOwner(card3.key) === 'none' && fam(t).has('ADD NOW') && fam(t).has('ADD LATER') && fam(t).amount === '' && /Money may be waiting/.test(fam(t).all), tag + '3  then, the payment made, what waits is offered: CHECK or LATER', fam(t) && fam(t).all);
+    fam(t).press('ADD LATER');
     await settle();
     const W3 = T2.W.cardDropWaiting(card3.key).amount;
     ok(card3.balance() === h0 - 50 && W3 === owed, tag + '3  LATER: nothing written, and it still waits', W3 + ' ' + owed);
@@ -367,10 +375,10 @@ async function run(delivery) {
     card3.tap();
     t.payByCard();
     await payThrough(t, card3, '5555', () => card3.balance() < h2);
-    await famUp(t, 'MONEY MAY BE WAITING');
+    await famUp(t, 'MONEY FOUND');
     const W4 = T2.W.cardDropWaiting(card3.key).amount;
     const b4 = await books(all3, cards3, T2);
-    fam(t).press('CHECK');
+    fam(t).press('ADD NOW');
     await until('PIN', () => !!pad(t));
     card3.tap();
     pad(t).type('5555');
@@ -387,12 +395,12 @@ async function run(delivery) {
     const a = app(H, { screen: 'home' });
     H.window.Date.now = ((real) => () => real() + 6 * 60 * 1000)(H.window.Date.now.bind(H.window.Date));
     H.W._cardDropOnConnect();
-    await famUp(a, 'MONEY WAITING');
+    await famUp(a, 'MONEY FOUND');
     ok(/leo/i.test(fam(a).chip), tag + '5  Leo’s notice');
     const before = card2.balance();
     const b0 = await books(all, cards, H);
     // the lock comes up while the mint is asked: no tap, the PIN let go
-    fam(a).press('ADD IT NOW');
+    fam(a).press('ADD NOW');
     await until('PIN', () => !!pad(a));
     const sheets = H.sheet.length;
     H.nfc = card2;
@@ -522,9 +530,9 @@ async function run(delivery) {
     const h0 = card3.balance();
     t.asking = 50; T6.nfc = card3; card3.tap(); t.payByCard();
     await payThrough(t, card3, '5555', () => card3.balance() < h0);
-    await famUp(t, 'MONEY MAY BE WAITING');
+    await famUp(t, 'MONEY FOUND');
     ok(fam(t).amount === '', tag + '6  a stranger’s piece in the box: offered with no amount promised');
-    fam(t).press('LATER');
+    fam(t).press('ADD LATER');
     await settle();
     const h1 = card3.balance(); const tb = await T6.W.balanceSats();
     t.state.screen = 'confirm'; t.asking = h1 + 500; card3.tap(); t.payByCard();
@@ -553,7 +561,7 @@ async function run(delivery) {
   });
 
   /* ---- 1c: the owner's own phone, a payment more than the card holds (Build 29; last, so its tap and its clock leave the other parts alone) -------------------------------------------------- *
-   * Not picked up in the payment (rule 1: the owner's own flows), but the refusal says money waits for the card and offers ADD IT NOW, the
+   * Not picked up in the payment (rule 1: the owner's own flows), but the refusal says money waits for the card and offers ADD NOW, the
    * owner's path: it said only "It holds ₿21". */
   await section(tag + '1c owner short', async () => {
     const cardO = newCard(H);
@@ -566,8 +574,8 @@ async function run(delivery) {
     const a = app(H, { screen: 'home' });
     H.window.Date.now = ((real) => () => real() + 31 * 60 * 1000)(H.window.Date.now.bind(H.window.Date));
     H.W._cardDropOnConnect();
-    await famUp(a, 'MONEY WAITING');
-    fam(a).press('LATER');
+    await famUp(a, 'MONEY FOUND');
+    fam(a).press('ADD LATER');
     await settle();
     const waits = H.W.cardDropWaiting(cardO.key).amount;
     const has = cardO.balance();
@@ -582,8 +590,8 @@ async function run(delivery) {
     a.payByCard();
     await until('the refusal over the till', () => !!pad(a) || (!!upCard(a) && /NOT ENOUGH/.test(upCard(a).title || '')));
     const ct = upCard(a);
-    ok(!pad(a) && ct && !ct.has('ADD IT NOW') && !/waiting/i.test(ct.reason || '') && cardO.balance() === has && H.W.cardDropWaiting(cardO.key).amount === waits,
-       tag + '1c  over a till the owner’s short payment is refused as before: no ADD IT NOW, no word of the money waiting, nothing picked up', ct && (ct.all || ct.reason));
+    ok(!pad(a) && ct && !ct.has('ADD NOW') && !/waiting/i.test(ct.reason || '') && cardO.balance() === has && H.W.cardDropWaiting(cardO.key).amount === waits,
+       tag + '1c  over a till the owner’s short payment is refused as before: no ADD NOW, no word of the money waiting, nothing picked up', ct && (ct.all || ct.reason));
     if (upCard(a)) a.dismissCard(a._blockedKind);
     await settle();
     a.state.till = false;
@@ -593,13 +601,13 @@ async function run(delivery) {
     a.payByCard();
     await until('the refusal', () => !!pad(a) || (!!upCard(a) && /NOT ENOUGH/.test(upCard(a).title || '')));
     const c = upCard(a);
-    ok(!pad(a) && c && /^It holds ₿40\. ₿\d+ is waiting for your card\. Add it now with the card’s PIN, then pay again\./.test(c.reason || '') && c.has('ADD IT NOW') && c.has('CLOSE'),
-       tag + '1c  the refusal says money waits for the card, with ADD IT NOW; no PIN asked, nothing picked up in the payment', c && (c.all || c.reason));
+    ok(!pad(a) && c && /^It holds ₿40\. ₿\d+ is waiting for your card\. Add it now with the card’s PIN, then pay again\./.test(c.reason || '') && c.has('ADD NOW') && c.has('CLOSE'),
+       tag + '1c  the refusal says money waits for the card, with ADD NOW; no PIN asked, nothing picked up in the payment', c && (c.all || c.reason));
     ok(cardO.balance() === has && H.W.cardDropWaiting(cardO.key).amount === waits && (await books(all, cardsO, H)) === b0,
        tag + '1c  nothing was taken or put on; books off by nothing');
-    c.press('ADD IT NOW');
+    c.press('ADD NOW');
     await until('the PIN pad', () => !!pad(a));
-    ok(/^To put ₿/.test(pad(a).sub), tag + '1c  ADD IT NOW asks the card’s PIN to put it on (the owner’s own path)', pad(a).sub);
+    ok(/^To put ₿/.test(pad(a).sub), tag + '1c  ADD NOW asks the card’s PIN to put it on (the owner’s own path)', pad(a).sub);
     cardO.tap();
     pad(a).type('1234');
     await until('ON THE CARD', () => a.state.screen === 'paid');
