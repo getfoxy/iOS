@@ -293,7 +293,7 @@
     // `since` for new notes from this phone's own clock: its last look at this box less an hour, never an event's time
     var since = Math.max(start - 3600, st.done && st.at ? st.at - 3600 : start - 3600);
     var top = Math.min(start + QR_DAY + 3600, nowS + 900);
-    var events = {}, alts = {}, bytes = 0, rounds = 0, big = {}, stepped = false, overfull = false;
+    var events = {}, good = {}, from = {}, bytes = 0, rounds = 0, big = {}, stepped = false, overfull = false;
     // (a day read to its end before is read again from `since`, every relay's cursor begun again: only what came since is new)
     var cur = (!st.done && Array.isArray(st.cur)) ? st.cur.slice() : [];
     st.done = false;
@@ -316,13 +316,17 @@
             // (longer than any note: counted, and never hashed or opened)
             if (size > QR_CONTENT_MOST) { var bk = String(ev.id || '') + ':' + ev.created_at; if (!big[bk]) { big[bk] = 1; bytes += size; } return; }
             /* (keyed by the id worked out here, never the id a relay gave, red team F1: a copy whose own id is not the id it came with is
-             * dropped, nothing marked; under one id every field is fixed but the signature, so other signatures of it are kept aside, a few,
-             * for the sort to take the first that checks) */
+             * dropped, nothing marked. Under one id every field is fixed but the signature: each relay's first copy of an id is weighed once,
+             * and a copy whose signature checks always takes the place of one that does not (F1-bis), so no relay's copies can crowd out
+             * another relay's good one; a check at most once a relay an id) */
             var id = qrEventId(ev);
             if (!id || String(ev.id || '') !== id) return;
+            if (from[i + ':' + id]) return;
+            from[i + ':' + id] = 1;
             if (events[id]) {
-              var al = alts[id] = alts[id] || [];
-              if (events[id].sig !== ev.sig && al.length < 3 && !al.some(function (a) { return a.sig === ev.sig; })) al.push(ev);
+              if (events[id].sig === ev.sig) return;
+              if (good[id] === undefined) good[id] = qrEventSigOk(events[id], id);
+              if (!good[id] && qrEventSigOk(ev, id)) { events[id] = ev; good[id] = true; }
               return;
             }
             size += 400;
@@ -360,7 +364,7 @@
     };
     return step().then(function () {
       qrEdit(key, function (r) { r.days[day] = st; });
-      return { events: events, alts: alts, bytes: bytes, done: st.done, box: bx };
+      return { events: events, good: good, bytes: bytes, done: st.done, box: bx };
     });
   }
 
@@ -489,9 +493,9 @@
       var id = each[i];
       // a till counts the work first, before any key agreement or signature (red team F3): under 20 bits, seen and never opened
       if (!v && qrWorkBits(got.events[id]) < qrPowBits()) { handled.push(qrSeenHash(id)); return step(i + 1); }
-      // the first copy whose BIP-340 signature checks (F1); none: nothing marked, a good copy may still come from another relay
-      var ev = [got.events[id]].concat((got.alts || {})[id] || []).filter(function (x) { return qrEventSigOk(x, id); })[0];
-      if (!ev) return qrSleep(0).then(function () { return step(i + 1); });
+      // the copy kept, its BIP-340 signature checked (F1); not good: nothing marked, a good copy may still come from another relay
+      var ev = got.events[id];
+      if (!((got.good || {})[id] === true || ((got.good || {})[id] === undefined && qrEventSigOk(ev, id)))) return qrSleep(0).then(function () { return step(i + 1); });
       if (QR_TESTS) FoxyWallet._qrOpens = (Number(FoxyWallet._qrOpens) || 0) + 1;
       var outer = /** @type {any} */ (qrOuterOpen(ev, got.box.box, got.box.b));
       if (!outer) { handled.push(qrSeenHash(id)); return qrSleep(0).then(function () { return step(i + 1); }); }

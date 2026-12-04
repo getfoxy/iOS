@@ -15,8 +15,8 @@
  *   stamp  4.1 of 2026-12-03 (the work on a fixed-size commitment): a till queues only a note whose own stamp has 20 bits; a good stamp
  *          under a third tag, the tags reordered, or the same stamp at another second (a second event id under one stamp), and an old
  *          note with NIP-13 work on its id, are never queued, and no key agreement is spent on them;
- *   relayid red team F1 (qr-pow/REDTEAM.md, rt-relay.js id): one relay serving a broken copy under a real note's id, or a copy whose
- *          signature does not check, hides nothing, now or later; ids a relay makes up are dropped, none marked seen;
+ *   relayid red team F1 (qr-pow/REDTEAM.md, rt-relay.js id, alts): one relay serving a broken copy under a real note's id, or copies
+ *          whose signatures do not check (F1-bis: four of them), hides nothing, now or later; ids a relay makes up are dropped, none marked seen;
  *   crowd  red team F2 (rt-crowd.js): eight 20-bit junk notes under a real deposit's E never make a till give the E up;
  *   opencost red team F3 (rt-relay.js cpu): a till never opens a note under 20 bits of work;
  *   drops  M4: a drop by another reader is forgotten here after its 10-minute check; an owned card at a till that is not its owner's
@@ -402,6 +402,21 @@ function swiftRelays(count, o) {
       await Tl.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
       const q2 = (Tl.W._qr().row(card.key).queue || []).length;
       ok(q1 === 1 && q2 === 1, 'F1d till: one relay shifting created_at under the real id does not drop the real note', q1 + ',' + q2);
+    }
+    // F1-bis (re-test of 3ac013cf, rt-relay.js alts): relay 0 gives each real note 4 times under its real id, each with a made-up signature
+    for (const copies of [0, 4]) {
+      const rel = relays(2), honest = rel.answer;
+      rel.answer = (m) => { const out = JSON.parse(honest(m));
+        if (copies) out.relays[0].events = [].concat(...out.relays[0].events.map((ev) => Array.from({ length: copies }, () => Object.assign({}, ev, { sig: crypto.randomBytes(64).toString('hex') }))));
+        return JSON.stringify(out); };
+      const H = await phoneWithCard({ relays: rel });
+      const card = await setUpCard(H);
+      const K = kit(H.window);
+      await tap(H, card);
+      const dep = await K.deposit(H, card.qrKeys(), [256, 32]);
+      rel.events.push(...dep.events);
+      const w1 = await H.W.cardQrLook(card.key, { mint: MINT });
+      ok(w1.verified.sat === 288, 'F1f ' + (copies ? 'relay 0 sends ' + copies + ' copies with made-up signatures under the real id: the other relay’s good copy still wins' : 'control: both relays honest') + ', 288 found', JSON.stringify(w1.verified));
     }
     // a relay making up ids: one real note under 40 invented ids
     {
