@@ -521,6 +521,7 @@
     // (the suites: a card held as a wallet call holds one, until the returned call; and the five minutes a card's screen holds the road for, over)
     _cardHeldTest: function () { var link = {}; cardHeldOpen(link); return function () { cardHeldClose(link, true); }; },
     _holdOver: function () { spareHoldUntil = 0; },
+    _holdFor: function (ms) { spareHoldUntil = Date.now() + (Number(ms) || 0); },
     /* For the tests: whether a job's circuit came from the spare, and how it went (`spareRode`). */
     _spareRode: function (label) { return spareRode(label); },
 

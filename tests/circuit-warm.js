@@ -71,6 +71,8 @@ function page() {
   ctx.W._nodeProbeDelay = [86400000, 86400000];
   // no circuit kept ready opens by itself behind a job in this suite: what is opened is what the test asked for
   ctx.W._spareAfterMs = 1e9;
+  // (and the twin, where one is opened, at once: Build 31 opens it a moment after the spare)
+  ctx.W._twinApartMs = 0;
   return ctx;
 }
 

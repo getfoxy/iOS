@@ -8269,7 +8269,8 @@
       return Promise.resolve(Object.assign({}, none, { unmade: (waiting && waiting.ask && waiting.ask.length) || 0,
         unmadeAmount: ((waiting && waiting.ask) || []).reduce(function (n, it) { return n + it.op.amount; }, 0) }));
     }
-    return cardFetching(w, waiting.card, waiting.ask).then(function (r) {
+    // (PICKUP MONEY: the holder waits on it, so its restore is raced, `raceView`)
+    return cardFetching(raceView(w), waiting.card, waiting.ask).then(function (r) {
       var got = r.rows.reduce(function (n, row) { return n + cardRowAmt(row); }, 0);
       var count = r.rows.reduce(function (n, row) { return n + row.blind.length; }, 0);
       var later = r.unmade.concat(r.blocked.map(function (x) { return x.item; }));
@@ -8785,7 +8786,7 @@
           ask.forEach(function (it) { it.state = 'offline'; });
         } else {
           // (asked of the mint only once the card is let go, `cardWhenFree`: never while it is held)
-          var asking = cardWhenFree(function () { return cardFetching(w, card, ask); });
+          var asking = cardWhenFree(function () { return cardFetching(raceView(w), card, ask); });
           // what the mint said, on the openings: a row (fetched), nothing (not made yet), or something that cannot be done from here
           var apply = function (r) {
             var rowOf = {}, why = {};
@@ -8910,7 +8911,7 @@
       // an answer kept from an asking after an earlier tap, or before this one (`cardChangeAhead`), is in hand: written now
       var kept = cardGuestKept(card.key, good);
       if (kept) delete cardGuestAnswers[card.key];
-      var asking = kept ? Promise.resolve(kept) : cardWhenFree(function () { return cardAskChange(w, card, good); });
+      var asking = kept ? Promise.resolve(kept) : cardWhenFree(function () { return cardAskChange(raceView(w), card, good); });
       return (kept ? Promise.resolve({ value: kept }) : cardWithin(asking, wait >= 0 ? wait : CARD_FETCH_WAIT)).then(function (res) {
         /* The card is not held for the mint: an answer that comes after the tap is kept in memory, never filed, for the holder's next tap,
          * and the openings stay on the card until then (`cardGuestAnswers`, `cardChangeAhead`). */
@@ -9204,7 +9205,7 @@
   function cardPickupWalletNow(mint) {
     if (cardHolding.length) { cardHeldAsks.push('a card\u2019s mint, for its change'); console.warn('[foxy] card: a card\u2019s mint was asked while a card was held'); }
     var label = 'pickup:' + hexOf(Array.prototype.slice.call(window.crypto.getRandomValues(new Uint8Array(8))));
-    if (wallet && canonicalMint(mintOf(wallet)) === canonicalMint(mint)) return Promise.resolve(onLabel(wallet, label));
+    if (wallet && canonicalMint(mintOf(wallet)) === canonicalMint(mint)) return Promise.resolve(onLabel(wallet, label, { race: true }));
     var ow = newWallet(mint, {});
     // (its info, keysets and keys asked on this asking's own circuit too: the mint never sees them on another of this phone's)
     var m0 = ow.mint;
@@ -10774,17 +10775,11 @@
    * still be met. */
   var CARD_SWAP_AGAIN_MS = 3000;
   var CARD_SWAP_AGAIN_HELD_MS = 1200;
-  /* (Build 31) Raced: where a second circuit is kept ready at the mint beside the spare (`takeTwin`, 03-seed-counters-logs.js), the second
-   * asking goes on it at once, not after a silence on a circuit built then: the swap goes out on two built circuits together and the first
-   * answer that is the swap made is the answer. Nothing else changes: the very same request (`pre`), so the same counters and outputs
-   * whichever is answered and never a second reservation; the swap's record written once, before either leaves (`swapGuard`); the answer
-   * taken once (`settled`); a refusal of either waited past while the other is out; and where both fail, the first's failure is the swap's,
-   * a lost answer then found by the record's restore of those blinded messages (NUT-09), as ever. No twin ready: as before. */
   function cardSwapHedged(w, pre, superseded) {
     var held = cardHolding.length > 0;
-    var twinRoad = '';
-    try { if (recordIsOpen(w) && !(typeof superseded === 'function' && superseded())) twinRoad = takeTwin(); } catch (eT) { twinRoad = ''; }
-    var wait = twinRoad ? 0 : Number(FoxyWallet._cardSwapAgainMs) > 0 ? Number(FoxyWallet._cardSwapAgainMs) : (held ? CARD_SWAP_AGAIN_HELD_MS : CARD_SWAP_AGAIN_MS);
+    /* (Build 31: the race itself is under the library, `w` being a view a person waits on, `racedAsk`; the second asking here, on a
+     * circuit built then, still waits as in Build 29, behind the two already out) */
+    var wait = Number(FoxyWallet._cardSwapAgainMs) > 0 ? Number(FoxyWallet._cardSwapAgainMs) : (held ? CARD_SWAP_AGAIN_HELD_MS : CARD_SWAP_AGAIN_MS);
     /* the first asking's road: the job's own; or, where the mint has not answered on that yet, the spare kept ready, which the mint has
      * answered on and no other job has had (`takeSpare`: one spare to one job, and another opened behind it). Never a circuit another job
      * was answered on: at a till that chained every customer's swap to one circuit, and to the till's own traffic (red team of 803b45cc) */
@@ -10794,7 +10789,7 @@
       var road = (mine && !circuitAnswered(mine) && recordIsOpen(w) && spareReady()) ? takeSpare() : '';
       if (road) { try { warmSpareSoon(); } catch (eS0) {} }
       if (road) {
-        first = onLabel(w, road);
+        first = onLabel(w, road, { race: !!(w && w.foxyRace) });
         /* (the job's watch goes with it: its guard is told the swap is out, and times its silence, `swapOut`; and a refusal its record set
          * stands on it, `foxyRefuse`) */
         try { first.foxyOnSwap = w.foxyOnSwap; if (w.foxyRefuse) first.foxyRefuse = w.foxyRefuse; } catch (eW) {}
@@ -10803,7 +10798,7 @@
       }
     } catch (eR) { first = w; }
     return new Promise(function (ok, no) {
-      var settled = false, firstOut = true, firstErr = /** @type {any} */ (null), secondOut = false, began = Date.now();
+      var settled = false, firstOut = true, firstErr = /** @type {any} */ (null), secondOut = false, secondErr = /** @type {any} */ (null), began = Date.now();
       var timer = /** @type {any} */ (null);
       var letGo = function () { clearTimeout(timer); timer = null; };
       askAgainStops.push(letGo);
@@ -10822,10 +10817,11 @@
           ok(r);
         };
       };
+      /* (every asking failed: never one's refusal while another's fate is open, `raceVerdict`; review of 29d6c7e8, H1) */
       var end = function () {
         if (settled || firstOut || secondOut) return;
         stop();
-        no(firstErr);
+        no(secondErr ? raceVerdict([firstErr, secondErr]) : firstErr);
       };
       Promise.resolve().then(function () { return first.completeSwap(pre); }).then(function (r) { shutFirst(); won('first')(r); }, function (e) {
         shutFirst();
@@ -10842,27 +10838,23 @@
         // (the swap found made at the mint already, while its request is out, `swapGuard`: nothing to send again)
         try { if (typeof superseded === 'function' && superseded()) return; } catch (eS) {}
         var other = null;
-        try { other = twinRoad ? onLabel(w, twinRoad) : onCircuit(w, 'swap-again:' + Date.now()); } catch (e0) { other = null; }
+        try { other = onCircuit(w, 'swap-again:' + Date.now()); } catch (e0) { other = null; }
         if (!other || other === w || typeof other.completeSwap !== 'function' || !recordIsOpen(w)) return;
         secondOut = true;
-        if (twinRoad) {
-          console.log('[foxy] card: a payment\u2019s swap is sent on two circuits kept ready at once' + (held ? ' (the card held for its change)' : '') + '; the first answer is taken');
-        } else {
-          console.log('[foxy] card: a payment\u2019s swap has not answered in ' + wait + ' ms' + (held ? ' (the card held for its change)' : '') + '; the same swap is sent again on another circuit');
-          try { torSilentAsked(); } catch (e1) {}
-        }
+        console.log('[foxy] card: a payment\u2019s swap has not answered in ' + wait + ' ms' + (held ? ' (the card held for its change)' : '') + '; the same swap is sent again on another circuit');
+        try { torSilentAsked(); } catch (e1) {}
         /* (the record of what this swap makes is written already, by the first asking's job, `swapGuard`: the same outputs, so the view
          * the second goes on is opened by it for this one call, `recordOpen`, and shut when it is answered) */
         shutSecond = recordOpen(other);
         Promise.resolve().then(function () { return other.completeSwap(pre); }).then(function (r) { shutSecond(); won('second')(r); }, function (e2) {
           shutSecond();
           secondOut = false;
+          secondErr = e2;
           if (!settled) console.log('[foxy] card: the second asking of a payment\u2019s swap was refused (' + String((e2 && e2.message) || e2).slice(0, 80) + ')' + (firstOut ? '; the first\u2019s answer is waited for' : ''));
           end();
         });
       };
-      // (raced: sent in the same turn as the first, not a timer's turn behind it, which a busy page made up to a tenth of a second)
-      if (twinRoad) second(); else timer = setTimeout(second, wait);
+      timer = setTimeout(second, wait);
     });
   }
 

@@ -85,8 +85,8 @@ final class RouteTests: XCTestCase {
     }
 
     /// Build 31: the page's twin circuit (`warm: "twin"`) is kept in a slot of its own beside the spare's (`true`), never in its
-    /// place; anything else the page might send is no warm request. And the twin's slot replaces only the twin's (source).
-    func testTheTwinIsKeptInASlotOfItsOwn() throws {
+    /// place; anything else the page might send is no warm request.
+    func testTheTwinIsKeptInASlotOfItsOwn() {
         XCTAssertEqual(Route.warmSlot(true), Route.spareSlot)
         XCTAssertEqual(Route.warmSlot(NSNumber(value: true)), Route.spareSlot, "as the page's JSON true arrives")
         XCTAssertEqual(Route.warmSlot("twin"), Route.twinSlot)
@@ -95,12 +95,43 @@ final class RouteTests: XCTestCase {
         XCTAssertNil(Route.warmSlot(nil))
         XCTAssertNil(Route.warmSlot("spare2"))
         XCTAssertNil(Route.warmSlot(1.5))
-        let root = repoRoot()
-        let src = try String(contentsOf: root.appendingPathComponent("Foxy/Network/Route.swift"), encoding: .utf8)
-        let start = try XCTUnwrap(src.components(separatedBy: "private static func startWarm(").dropFirst().first)
-        XCTAssertTrue(start.prefix(1400).contains("before = all[slot]; all[slot] = kept"), "a newer warm one replaces its own slot's only")
-        let bridge = try String(contentsOf: root.appendingPathComponent("Foxy/Bridge/FoxyBridge.swift"), encoding: .utf8)
-        XCTAssertTrue(bridge.contains("let slot = Route.warmSlot(body[\"warm\"])"), "the bridge reads the slot the page asked for")
+    }
+
+    private final class Box {}
+
+    /// The two slots, behaviourally (review of 29d6c7e8, L4): a twin kept never lets the spare's go, a newer spare replaces only the
+    /// spare's, each is taken by the first request on its own circuit to its host, a stale one is let go at the next take, and a failed
+    /// one leaves only if it is still the one kept.
+    func testWarmSlotsKeepTheSpareAndTheTwinApart() {
+        let slots = WarmSlots<Box>()
+        let usable: (TimeInterval, Bool) -> Bool = { age, same in Route.warmUsable(age: age, sameListener: same) }
+        let spare1 = Box(), twin = Box(), spare2 = Box()
+        XCTAssertNil(slots.put(slot: Route.spareSlot, circuit: "s1", host: "Mint.test", port: 9050, session: spare1, at: 100))
+        XCTAssertNil(slots.put(slot: Route.twinSlot, circuit: "t1", host: "mint.test", port: 9050, session: twin, at: 100), "the twin replaces nothing")
+        XCTAssertEqual(slots.count, 2)
+        XCTAssertTrue(slots.put(slot: Route.spareSlot, circuit: "s2", host: "mint.test", port: 9050, session: spare2, at: 101) === spare1,
+                      "a newer spare replaces the spare's only")
+        XCTAssertEqual(slots.count, 2)
+        XCTAssertNil(slots.take(circuit: "t1", host: "other.test", port: 9050, now: 102, usable: usable).session, "another host: not taken")
+        XCTAssertTrue(slots.take(circuit: "t1", host: "mint.test", port: 9050, now: 102, usable: usable).session === twin, "the twin's job takes the twin's")
+        XCTAssertNil(slots.take(circuit: "t1", host: "mint.test", port: 9050, now: 102, usable: usable).session, "once")
+        XCTAssertEqual(slots.count, 1, "and the spare's is still kept")
+        XCTAssertFalse(slots.dropIfSame(slot: Route.spareSlot, session: spare1), "a replaced one's failure does not drop the newer")
+        XCTAssertEqual(slots.count, 1)
+        let late = slots.take(circuit: "x", host: "mint.test", port: 9050, now: 101 + Route.warmFor + 1, usable: usable)
+        XCTAssertNil(late.session)
+        XCTAssertTrue(late.stale.count == 1 && late.stale[0] === spare2, "older than its allowance: let go at the next take")
+        XCTAssertEqual(slots.count, 0)
+        _ = slots.put(slot: Route.twinSlot, circuit: "t2", host: "mint.test", port: 9050, session: twin, at: 200)
+        let moved = slots.take(circuit: "t2", host: "mint.test", port: 9051, now: 201, usable: usable)
+        XCTAssertNil(moved.session, "Tor's listener moved: not handed out")
+        XCTAssertEqual(moved.stale.count, 1)
+        _ = slots.put(slot: Route.twinSlot, circuit: "t3", host: "mint.test", port: 9050, session: twin, at: 300)
+        XCTAssertTrue(slots.dropIfSame(slot: Route.twinSlot, session: twin))
+        _ = slots.put(slot: Route.spareSlot, circuit: "s3", host: "mint.test", port: 9050, session: spare1, at: 300)
+        _ = slots.put(slot: Route.twinSlot, circuit: "t4", host: "mint.test", port: 9050, session: twin, at: 300)
+        XCTAssertEqual(slots.drain().count, 2, "put away: both let go")
+        XCTAssertEqual(slots.count, 0)
     }
 
     func testMintAddressesAreHttpsOrHttpToAnOnion() {

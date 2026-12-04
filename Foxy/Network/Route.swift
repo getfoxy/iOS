@@ -334,41 +334,23 @@ enum Route {
      * it), and when the spare's own request fails. What it carries across is the spare's public question
      * and the job, which already share the circuit: nothing a job did not
      * already share. */
-    private struct Warm {
-        let circuit: String
-        let host: String
-        let port: UInt16
-        let session: URLSession
-        let at: TimeInterval
-    }
-    /// By slot (`spareSlot`, `twinSlot`): two at most, one each.
-    private static let warm = Locked<[String: Warm]>([:])
+    /// By slot (`spareSlot`, `twinSlot`): two at most, one each (WarmSlots).
+    private static let warm = WarmSlots<URLSession>()
 
     /// The spare's request (or the twin's, `slot`), on a session kept for its circuit's job.
     private static func startWarm(_ request: URLRequest, circuit: String, slot: String,
                                   _ done: @escaping (Data?, URLResponse?, Error?) -> Void) -> URLSessionDataTask {
         let warmSession = TorService.socksSession(circuit: circuit)
-        let kept = Warm(circuit: circuit, host: (request.url?.host ?? "").lowercased(), port: TorService.socksPort,
-                        session: warmSession, at: ProcessInfo.processInfo.systemUptime)
         let slot = slot == twinSlot ? twinSlot : spareSlot
         // a spare before this one (in its own slot) is nobody's now: let go once what it has out is over
-        var before: Warm?
-        warm.exchange { all in var all = all; before = all[slot]; all[slot] = kept; return all }
-        before?.session.finishTasksAndInvalidate()
+        warm.put(slot: slot, circuit: circuit, host: request.url?.host ?? "", port: TorService.socksPort,
+                 session: warmSession, at: ProcessInfo.processInfo.systemUptime)?.finishTasksAndInvalidate()
         let task = warmSession.dataTask(with: request)
         redirectGuard.collect(task, limit: largestAnswer) { data, response, error in
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             if error != nil || code != 200 {
                 // a circuit the mint did not answer on: its connection is not kept
-                var mine = false
-                warm.exchange { all in
-                    guard let now = all[slot], now.session === warmSession else { return all }
-                    mine = true
-                    var left = all
-                    left[slot] = nil
-                    return left
-                }
-                if mine {
+                if warm.dropIfSame(slot: slot, session: warmSession) {
                     warmSession.invalidateAndCancel()
                 } else {
                     // the spare was taken by its job already: the job must not reuse the session whose circuit just failed
@@ -385,33 +367,15 @@ enum Route {
     /// and the session let go if it is stale, otherwise.
     private static func takeWarm(circuit: String, host: String?,
                                  now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> URLSession? {
-        var taken: Warm?
-        var stale: [Warm] = []
-        warm.exchange { all in
-            var left = all
-            for (slot, kept) in all {
-                if !warmUsable(age: now - kept.at, sameListener: kept.port == TorService.socksPort) {
-                    stale.append(kept)
-                    left[slot] = nil
-                    continue
-                }
-                if taken == nil, kept.circuit == circuit, kept.host == (host ?? "").lowercased() {
-                    taken = kept
-                    left[slot] = nil
-                }
-            }
-            return left
-        }
-        stale.forEach { $0.session.invalidateAndCancel() }
-        return taken?.session
+        let got = warm.take(circuit: circuit, host: host, port: TorService.socksPort, now: now, usable: warmUsable)
+        got.stale.forEach { $0.invalidateAndCancel() }
+        return got.session
     }
 
     /// Let go of the kept session: Foxy is being put away (`shutDoor`), or
     /// Tor's network is going off (TorService.setConf).
     static func dropWarm() {
-        var gone: [Warm] = []
-        warm.exchange { all in gone = Array(all.values); return [:] }
-        gone.forEach { $0.session.invalidateAndCancel() }
+        warm.drain().forEach { $0.invalidateAndCancel() }
     }
 
     /// Tor's network is going off (TorService.setConf, DisableNetwork=1):

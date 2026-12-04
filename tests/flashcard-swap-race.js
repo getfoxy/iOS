@@ -19,6 +19,8 @@
  *      once
  *   4  killed: the receiving page cut at every write of a raced payment (each of two orders of the answers), launched again on its
  *      storage and settled: paid once or not at all, the card's price taken exactly then, no row left open, the books off by 0
+ *   6  the spare refused by a firewall with no code (403, 400), the twin's swap made and its answer lost: found, nothing lost (H1)
+ *   7  the swap refused at its own gate (its record could not be written): neither copy leaves (M1)
  *   5  the road's keeper: armed by a till's screen, renews both before they grow old, backs off when nothing takes them, stops when Foxy
  *      is put away and starts again on a return, opens nothing while a card is held, and ends when no tap may come
  */
@@ -190,10 +192,12 @@ const only = (n) => !process.env.FOXY_RACE_ONLY || process.env.FOXY_RACE_ONLY.sp
     const r = await R.W.cardPay(card, { sats: 1000, pin: '1234' }).then((x) => x, (e) => ({ refused: (e && (e.card || e.message)) || String(e) }));
     await wait(400); await settle();
     loud();
-    ok(!!spare && !!twin && spare !== twin && swaps.length === 2 && new Set(swaps.map((s) => s.circuit)).size === 2
-       && swaps.every((s) => s.circuit === spare || s.circuit === twin),
+    // (a third, Build 29's asking again on a circuit built then, goes only where neither has answered by its time, 120 ms here)
+    const two = swaps.slice(0, 2);
+    ok(!!spare && !!twin && spare !== twin && two.length === 2 && new Set(two.map((s) => s.circuit)).size === 2
+       && two.every((s) => s.circuit === spare || s.circuit === twin),
        '2 the swap went on the spare and the twin together, both opened ahead', JSON.stringify({ spare: !!spare, twin: !!twin, swaps: swaps.map((s) => s.circuit === spare ? 'spare' : s.circuit === twin ? 'twin' : 'other') }));
-    ok(swaps.length === 2 && swaps[0].body === swaps[1].body, '2 the two requests are the very same body: the same outputs, the same counters');
+    ok(swaps.length >= 2 && swaps.every((x) => x.body === swaps[0].body), '2 every copy is the very same body: the same outputs, the same counters');
     ok(!r.refused && r.sats === 1000 && paidEntries(R, 1000).length === 1 && (await R.W.balanceSats()) === 1000 && card.balance() < had,
        '2 paid once: one entry, the till holds 1,000', JSON.stringify({ r: r.refused || r.sats, entries: paidEntries(R, 1000).length, bal: await R.W.balanceSats() }));
     ok(!openSwaps(R).length && !failedEntries(R).length && !R.W.cardAskedOpen() && R.W._askAgainOpen() === 0,
@@ -218,6 +222,50 @@ const only = (n) => !process.env.FOXY_RACE_ONLY || process.env.FOXY_RACE_ONLY.sp
     ok((r.sats === 1000 || r.refused === 'waiting') && paidEntries(R, 1000).length === 1 && (await R.W.balanceSats()) === 1000 && !openSwaps(R).length && !R.W.cardAskedOpen(),
        '3 the twin’s answer lost, the spare refused as spent: found by its outputs, paid once', JSON.stringify({ r: r.refused || r.sats, entries: paidEntries(R, 1000).length, bal: await R.W.balanceSats(), open: openSwaps(R).length }));
     booksGood('3 lost and found', R, H);
+  }
+
+  /* ---- 6: the spare refused by a firewall (a code-less 403), the twin's swap made and its answer lost (review of 29d6c7e8, H1) ----- */
+  if (only(6)) {
+    for (const say of ['403\n<html>Forbidden</html>', '400\n{"detail":"Bad request"}']) {
+      hush();
+      const { H, R, card } = await till();
+      await until('the road ready', ready(R, true));
+      const spare = R.W._spare(), twin = R.W._twin();
+      const log = [];
+      R.hang = (m) => { log.push(m.circuit === spare ? 'spare' : m.circuit === twin ? 'twin' : 'other'); return m.circuit === spare ? null : { reach: true, failAfter: 200 }; };
+      R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) && m.circuit === spare ? say : null);
+      R.late = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) && m.circuit === spare ? 40 : 0);
+      const had = card.balance();
+      card.tap();
+      const r = await R.W.cardPay(card, { sats: 1000, pin: '1234' }).then((x) => x, (e) => ({ refused: (e && (e.card || e.message)) || String(e) }));
+      R.hang = null; R.fate = null; R.late = null;
+      for (let k = 0; k < 2; k++) { await R.W.recoverSwaps().then(null, () => null); await R.W.cardSettle().then(null, () => null); await wait(300); await settle(); }
+      const owed = R.W.cardOwed().filter((x) => x.card === card.key).reduce((n, x) => n + (x.sats || 0), 0);
+      loud();
+      ok(log.indexOf('spare') >= 0 && log.indexOf('twin') >= 0 && (await R.W.balanceSats()) === 1000 && had - card.balance() - owed === 1000,
+         '6 the spare refused ' + say.split('\n')[0] + ' with no code, the twin’s swap made and lost: found by its outputs, the till holds 1,000 and the card’s change is owed to it',
+         JSON.stringify({ log, r: r.refused || r.sats, bal: await R.W.balanceSats(), taken: had - card.balance(), owed }));
+      booksGood('6 ' + say.split('\n')[0], R, H);
+    }
+  }
+
+  /* ---- 7: the swap refused at its own gate (its record not on disk as it leaves): no copy leaves (review of 29d6c7e8, M1) ------- */
+  if (only(7)) {
+    hush();
+    const { R, card } = await till();
+    await until('the road ready', ready(R, true));
+    const sent = [];
+    R.hang = (m) => { sent.push(m.circuit); return null; };
+    // (the record written, and then not read back whole as the swap leaves: the gate's own check, `onDisk`, refuses it as unsent)
+    const store = R.window.FoxyStore, get = store.getItem;
+    store.getItem = function (k) { return k === 'foxy.cashu.swaps' ? '[]' : get.apply(this, arguments); };
+    card.tap();
+    const r = await R.W.cardPay(card, { sats: 1000, pin: '1234' }).then((x) => x, (e) => ({ refused: (e && (e.card || e.message)) || String(e) }));
+    store.getItem = get;
+    R.hang = null;
+    await wait(300); await settle();
+    loud();
+    ok(sent.length === 0 && !!r.refused && (await R.W.balanceSats()) === 0, '7 the swap’s record not on disk as it leaves (its gate refuses it): neither copy left', JSON.stringify({ sent: sent.length, r: r.refused || r.sats }));
   }
 
   /* ---- 4: killed at every write -------------------------------------------------------------------------------------------------- */
@@ -299,6 +347,7 @@ const only = (n) => !process.env.FOXY_RACE_ONLY || process.env.FOXY_RACE_ONLY.sp
     const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS, spare: true }, 0);
     const W = R.W;
     W._spareAfterMs = 0;
+    W._twinApartMs = 30;
     W._keepEveryMs = 120;
     W._keepMostMs = 480;
     // (the circuits kept ready live 300 ms here, not five minutes: each tick must renew them)
@@ -343,7 +392,18 @@ const only = (n) => !process.env.FOXY_RACE_ONLY || process.env.FOXY_RACE_ONLY.sp
     loud();
     ok(heldOpened === 0 && W._keepArmed() && !!W._spare() && !!W._twin(), '5 a card held: nothing opened, not even the spare after a return; let go, both opened and the keeper goes on',
        JSON.stringify({ heldOpened, after: opened() - n3, spare: !!W._spare(), twin: !!W._twin() }));
+    // a screen's hold that ends before the next tick, no till: that tick renews nothing and ends (review of 29d6c7e8, L2)
+    W._keepEveryMs = 200; W._keepMostMs = 200; W._spareForMs = 150;
+    W._resumed(1);
+    await until('both kept ready', () => !!W._spare() && !!W._twin(), 2000);
+    W._holdFor(120);
+    const n4 = opened();
+    await wait(500); await settle();
+    ok(opened() === n4 && !W._keepArmed(), '5 a hold ending before the next tick (a plain receive’s screen), no till: nothing renewed, the keeper ends',
+       JSON.stringify({ opened: opened() - n4, armed: W._keepArmed() }));
+    W._spareForMs = 0;
     // no tap may come (the hold's five minutes over, no till): the next tick ends it
+    await W.warm(undefined, { hold: true });
     W._holdOver();
     await wait(1500);
     ok(!W._keepArmed(), '5 no tap may come: it ends, and is armed again only by a screen or a return');
