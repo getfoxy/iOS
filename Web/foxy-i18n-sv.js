@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Du har bitcoin i Foxy nu. Vad ska stå framför den?",
     "You have dollars in Foxy now. What should stand in front of them?": "Du har dollar i Foxy nu. Vad ska stå framför dem?",
     "You have money in Foxy now. What should stand in front of it?": "Du har pengar i Foxy nu. Vad ska stå framför dem?",
+    "You have never used this mint.": "Du har aldrig använt den här minten.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "Du har nu riktig bitcoin. Skriv ner dina 12 ord — de är den enda vägen tillbaka till den här plånboken.",
     "You need<br>to scan": "Du måste<br>skanna",
     "You owe the<br>payer change": "Du är skyldig<br>betalaren växel",

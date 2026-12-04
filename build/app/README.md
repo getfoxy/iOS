@@ -67,6 +67,6 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26x-language.js` | 157 | `langMode`, `langValue`, `langOpen`, `langChoose` |
 | `26y-dropoff-pickup.js` | 313 | `fcDpOffer`, `fcDpWhenFree`, `fcDpStep`, `fcDpStranger`, `fcDpNotice`, `fcDpNext`, `fcDpOwnerRun`, `fcDpLand`, `fcDpTileWarn`, `fcDpTileTap`, `fcDpShort`, `fcDpTake`, `fcDpAfterError`, `fcDpNeed` |
 | `26z-qr-claim.js` | 149 | `fcQrOffer`, `fcQrSums`, `fcQrNewUnit`, `fcQrRun`, `fcQrNewUnitAsk`, `fcQrFinishWhenSwapped`, `fcQrFinish`, `fcQrAfterSetUp`, `fcQrResetWarn`, `fcQrGivenAway` |
-| `26z1-qr-pay.js` | 123 | `qrpStart`, `qrpNext`, `qrpQuoteNow`, `qrpSpec`, `qrpSend` |
+| `26z1-qr-pay.js` | 148 | `qrpStart`, `qrpNext`, `qrpQuoteNow`, `qrpSpec`, `qrpSend` |
 | `26zz-till-card.js` | 207 | `fcTillCardOn`, `fcTillBalance`, `fcTillBalanceShow`, `fcTillChange`, `fcTillChangeLoad`, `fcTillFailPills`, `fcTillChangeGlow`, `fcTillPickupKey`, `fcTillChangeWaits`, `fcTillPickupOn`, `fcTillPickupFromPaid`, `fcTillPickup` |
 | `27-render-mints-restore-backup.js` | 412 | `renderMints`, `renderNewMint`, `renderRestore`, `renderBackup` |

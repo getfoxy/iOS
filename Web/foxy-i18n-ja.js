@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Foxyにビットコインがあります。前に何を付けますか？",
     "You have dollars in Foxy now. What should stand in front of them?": "Foxyにドルがあります。前に何を付けますか？",
     "You have money in Foxy now. What should stand in front of it?": "Foxyにお金があります。前に何を付けますか？",
+    "You have never used this mint.": "このMintを使ったことはありません。",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "実際のビットコインを保有しています。12個の単語を書き留めてください。このウォレットへ戻る唯一の手段です。",
     "You need<br>to scan": "スキャンが<br>必要です",
     "You owe the<br>payer change": "支払う人に<br>おつりを返す側です",

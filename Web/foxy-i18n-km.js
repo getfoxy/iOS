@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "ឥឡូវអ្នកមាន bitcoin ក្នុង Foxy។ តើអ្វីគួរនៅពីមុខវា?",
     "You have dollars in Foxy now. What should stand in front of them?": "ឥឡូវអ្នកមានដុល្លារក្នុង Foxy។ តើអ្វីគួរនៅពីមុខវា?",
     "You have money in Foxy now. What should stand in front of it?": "ឥឡូវអ្នកមានប្រាក់ក្នុង Foxy។ តើអ្វីគួរនៅពីមុខវា?",
+    "You have never used this mint.": "អ្នកមិនដែលប្រើ Mint នេះទេ។",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "ឥឡូវអ្នកកាន់ Bitcoin ពិតហើយ។ សូមសរសេរពាក្យទាំង 12 ទុក — វាជាមធ្យោបាយតែមួយគត់ដើម្បីចូលកាបូបនេះវិញ។",
     "You need<br>to scan": "អ្នកត្រូវ<br>ស្កេន",
     "You owe the<br>payer change": "អ្នកជំពាក់<br>ប្រាក់អាប់អ្នកបង់",

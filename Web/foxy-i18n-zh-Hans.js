@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "你现在在 Foxy 中有比特币了。前面该放什么？",
     "You have dollars in Foxy now. What should stand in front of them?": "你现在在 Foxy 中有美元了。前面该放什么？",
     "You have money in Foxy now. What should stand in front of it?": "你现在在 Foxy 中有资金了。前面该放什么？",
+    "You have never used this mint.": "你从未使用过这个铸币厂。",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "你现在持有真实比特币。请抄写下这 12 个助记词——这是恢复此钱包的唯一途径。",
     "You need<br>to scan": "你需要<br>扫描",
     "You owe the<br>payer change": "你欠付款人<br>找零",

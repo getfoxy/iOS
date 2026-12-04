@@ -101,13 +101,16 @@
     // (a look already running may have read the mint before the card claimed: this one waits for it and looks again)
     qrPayCatchUp: function () {
       qrpMakingFinish();
-      return qrpPostAll().then(function () { return qrpWatching; }).then(null, function () { return null; }).then(function () { return qrpWatchAll(); });
+      return qrpPostAll().then(function () { return qrpWatching; }).then(null, function () { return null; }).then(function () { return qrpWatchAll(); })
+        .then(function (r) { return qrpWatchAway().then(function () { return r; }, function () { return r; }); });
     },
+    // the card's mint asked before any money moves or crosses: { mint, host, used }, or the refusal (`qrpMintCheck`)
+    qrPayMintCheck: function (text, unit) { return qrpMintCheck(text, unit); },
     // (tests: the payer's arithmetic, `QRP_TESTS` only)
     _qrPay: function () {
       if (!QRP_TESTS) return null;
       return { keys: qrpKeys, seal: qrpSeal, plainP: qrpPlainP, total: qrpTotal, satCap: qrpSatCap, read: qrpRead, rows: qrpRows,
-               watch: qrpWatchAll, post: qrpPostAll, finish: qrpMakingFinish, LOf: qrpLOf };
+               watch: qrpWatchAll, post: qrpPostAll, finish: qrpMakingFinish, LOf: qrpLOf, parts: qrpParts, mintNow: qrpMintNowMs };
     },
     // (tests: the pure parts, `QR_TESTS` only)
     _qr: function () {

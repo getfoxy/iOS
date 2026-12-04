@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Sinulla on nyt bitcoinia Foxyssa. Mikä sen eteen pitäisi laittaa?",
     "You have dollars in Foxy now. What should stand in front of them?": "Sinulla on nyt dollareita Foxyssa. Mikä niiden eteen pitäisi laittaa?",
     "You have money in Foxy now. What should stand in front of it?": "Sinulla on nyt rahaa Foxyssa. Mikä sen eteen pitäisi laittaa?",
+    "You have never used this mint.": "Et ole koskaan käyttänyt tätä mintiä.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "Sinulla on nyt oikeaa bitcoinia. Kirjoita 12 sanaasi ylös — ne ovat ainoa tapa päästä takaisin tähän lompakkoon.",
     "You need<br>to scan": "Sinun täytyy<br>skannata",
     "You owe the<br>payer change": "Sinun on maksettava<br>maksajalle vaihtorahaa",

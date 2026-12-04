@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "이제 Foxy에 비트코인이 있습니다. 앞에 무엇이 붙어야 할까요?",
     "You have dollars in Foxy now. What should stand in front of them?": "이제 Foxy에 달러가 있습니다. 앞에 무엇이 붙어야 할까요?",
     "You have money in Foxy now. What should stand in front of it?": "이제 Foxy에 돈이 있습니다. 앞에 무엇이 붙어야 할까요?",
+    "You have never used this mint.": "이 Mint를 사용한 적이 없습니다.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "이제 실제 비트코인을 보유하고 있습니다. 12개 단어를 적어 두세요. 이 지갑으로 돌아올 수 있는 유일한 방법입니다.",
     "You need<br>to scan": "스캔이<br>필요함",
     "You owe the<br>payer change": "결제자에게<br>줄 거스름돈 있음",

@@ -33,7 +33,15 @@ const today = () => Math.floor(Date.now() / 1000 / DAY);
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const b32 = (hex) => { const b = Buffer.from(hex, 'hex'); let bits = 0, val = 0, out = ''; for (const x of b) { val = (val << 8) | x; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) out += B32[(val << (5 - bits)) & 31]; return out; };
 const codeOf = (mint, keys, ver) => mint + '/c#' + b32((ver || '33') + keys.W + keys.V);
-const zeros = (hex) => { let n = 0; for (const ch of hex) { const v = parseInt(ch, 16); if (v === 0) { n += 4; continue; } n += v < 2 ? 3 : v < 4 ? 2 : v < 8 ? 1 : 0; break; } return n; };
+
+/* The mint's clock on its answers, as a real mint's `Date` header comes back where the page asks (`clock`, FoxyBridge.swift): the
+ * real time (this file's own, kept before any test moves a page's clock), or `ctx.mintAhead` ms off it; `ctx.noDate` for a mint that
+ * says none. */
+const REAL_NOW = Date.now.bind(Date);
+const withClock = (m, t, c) => {
+  if (!m.clock || typeof t !== 'string' || (c && c.noDate)) return t;
+  return t.replace(/^(\d+)\n/, (x, code) => code + ' ' + Math.floor((REAL_NOW() + ((c && c.mintAhead) || 0)) / 1000) + '\n');
+};
 
 /* ---- a page on one or two fake mints, killed at its next swap where `st.kill` (the mint acting on it first where `st.acts`) ---- */
 const dump = (c) => { const o = {}; for (let i = 0; i < c.storage.length; i++) o[c.storage.key(i)] = c.storage.getItem(c.storage.key(i)); return o; };
@@ -59,7 +67,7 @@ function pg(o) {
           st.dead = true;
           return null;
         }
-        return reply(w, m.id, mint.handle(m));
+        return reply(w, m.id, withClock(m, mint.handle(m), ctx));
       }
       const got = phone.answer(w, m);
       if (!got) return reply(w, m.id, null, 'not in this test');
@@ -196,7 +204,11 @@ const fakeKeys = (c) => {
     ok(r && r.amount === 300 && r.posted === 4, 'F2  paid: the note taken by the four relays', JSON.stringify(r));
     ok((await Pp.W.balanceSats()) === before - 300, 'F3  300 left the balance, nothing else', before + ' -> ' + (await Pp.W.balanceSats()));
     const ev = rel.events[rel.events.length - 1];
-    ok(ev && ev.kind === 1059 && zeros(ev.id) >= 20, 'F4  a kind-1059 note with 20 bits of work');
+    const K4 = H.W._qr();
+    ok(ev && ev.kind === 1059 && ev.tags.length === 2 && ev.tags[1][0] === 'work' && /^[0-9a-f]{16}$/.test(ev.tags[1][1]) && K4.workBits(ev) >= 20
+       && K4.eventSigOk(ev, K4.eventId(ev)),
+       'F4  a kind-1059 note with 20 bits of work on its commitment (tags p and work, nothing else), signed by its throwaway key',
+       JSON.stringify(ev && { tags: ev.tags, bits: K4.workBits(ev) }));
     ok(Pp.phone.qrPosts.length === 1 && !/"proofs"|cashu/.test(Pp.phone.qrPosts[0].inner), 'F5  the phone is handed the sealed layer only: no proof, no token in the clear');
     const log = (Pp.store ? null : JSON.parse(Pp.storage.getItem('foxy.cashu.log') || '[]')).find((e) => e.hash === r.hash) || {};
     ok(log.dir === 'out' && log.memo === 'to a Foxy Card' && log.qrCard, 'F6  its history entry is a send to a Foxy Card', JSON.stringify([log.dir, log.memo]));
@@ -332,6 +344,191 @@ const fakeKeys = (c) => {
     const c2 = await reopen(c);
     for (let i = 0; i < 3; i++) { await c2.W.cardSettle().then(() => {}, () => {}); await c2.W.qrPayCatchUp(); }
     ok(rows(c2)[0].state === 'back' && (await bal(c2)) === mid + 256, 'K10 opened again: the take-back is finished from its record', rows(c2)[0].state + ' ' + mid + ' -> ' + (await bal(c2)));
+  }
+
+  /* ---- the review of qr/app-pay (b30/REVIEW-qr-app-pay.md), each finding as it was proved there ---------------------------------- */
+  const ONLY = process.env.ONLY || '';
+  const want = (k) => !ONLY || ONLY.split(',').includes(k);
+  const THIRD_WORDS = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
+  /* A: more than 32 pieces (finding 1). Made as several deposits of at most 32 each, each its own e, note and receipt; every note read
+   * by the card's side; the card's phone finds all of it, and its PIN taps claim all of it. */
+  if (want('A')) {
+    const rel2 = relays(4);
+    let shared2 = null;
+    const phone2 = async (words, sats) => {
+      const P = await funded(Object.assign({ phone: qrPhone(words, rel2), words, spare: false }, shared2 ? { sharedMint: shared2 } : {}), sats);
+      shared2 = shared2 || P.mint;
+      P.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(Math.floor(Date.now() / 1000) - 600, CHEAP), at: Date.now(), height: 800000 }));
+      P.W._cardProofMs = 0; P.W._qrNoGaps = true;
+      return P;
+    };
+    const H = await phone2(PHONE_WORDS, 20000);
+    const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardLook(card, { mine: true });
+    const Pp = await phone2(THIRD_WORDS, 140000);
+    const code = codeOf(MINT, card.qrKeys());
+    const A = 4096 * 30 + 4095;
+    const q = Pp.W.qrPayQuote(code, A, 'sat');
+    const before = await Pp.W.balanceSats();
+    const r = await Pp.W.qrPay(code, A, { unit: 'sat' }).then((x) => x, (e) => ({ err: e.message }));
+    const rs = Pp.W.qrPayRows();
+    const K = Pp.W._qr();
+    const raw = JSON.parse(Pp.storage.getItem('foxy.qrpay') || '[]');
+    const notes = raw.map((x) => K.noteOf({ j: JSON.parse(x.plain), text: x.plain }));
+    ok(q.pieces.length > 32 && q.parts >= 2 && r && !r.err && r.amount === A && rs.length === q.parts && rs.every((x) => x.state === 'out' && x.posted === 4)
+       && raw.every((x) => JSON.parse(x.plain).proofs.length <= 32) && new Set(raw.map((x) => x.E)).size === raw.length,
+      'A1  ' + q.pieces.length + ' pieces: ' + q.parts + ' deposits of at most 32, each with its own E, note and receipt, all posted',
+      JSON.stringify({ parts: q.parts, r, rows: rs.map((x) => [x.state, x.posted]), proofs: raw.map((x) => x.plain && JSON.parse(x.plain).proofs.length) }));
+    ok(notes.every((n) => n && n.kind === 'p'), 'A2  the card’s side reads every one of those notes', JSON.stringify(notes.map((n) => !!n)));
+    ok((await Pp.W.balanceSats()) === before - rs.reduce((n, x) => n + x.total, 0), 'A3  what left the balance is the deposits’ totals, nothing else');
+    card.tap();
+    await H.W.cardQrTap(card, { pin: '1234', only: card.key });
+    const wv = await H.W.cardQrLook(card.key, { mint: MINT });
+    ok(wv.verified.sat === A, 'A4  the card’s phone finds it whole: ' + A + ' verified', JSON.stringify(wv.verified));
+    let claimed = 0;
+    for (let i = 0; i < 12 && claimed < A; i++) {
+      card.tap();
+      const t = await H.W.cardQrTap(card, { pin: '1234', only: card.key }).then((x) => x, () => null);
+      claimed += (t && t.claimed && t.claimed.amount) || 0;
+      await H.W._qr().settle();
+    }
+    ok(claimed === A, 'A5  and the PIN taps claim all of it', claimed + ' of ' + A);
+  }
+  /* A6: dollars from about $205 up (finding 1's dollar case): 24,575 cents is 33 pieces, made as two deposits */
+  if (want('A')) {
+    const c = pg({ words: OTHER_WORDS, mints: { [HOME]: null, [CARDM]: null } });
+    c.mints[HOME] = fakeMint(c.window, { p2pk: true, fill: 7 });
+    c.mints[CARDM] = fakeMint(c.window, { p2pk: true, fill: 9, units: ['sat', 'usd'] });
+    await c.W.connect(CARDM, null, null, { remember: true });
+    await c.W.claim((await c.W.invoice(30000, '', { unit: 'usd' })).hash);
+    const code = codeOf(CARDM, fakeKeys(c));
+    const r = await c.W.qrPay(code, 24575, { unit: 'usd' }).then((x) => x, (e) => ({ err: e.message }));
+    const raw = rows(c);
+    const K = c.W._qr();
+    ok(r && !r.err && r.amount === 24575 && raw.length === 2 && raw.every((x) => x.state === 'out' && JSON.parse(x.plain).proofs.length <= 32 && K.noteOf({ j: JSON.parse(x.plain), text: x.plain })),
+      'A6  $245.75 (33 pieces of at most $10.24): two deposits, each a note the card reads', JSON.stringify({ r, rows: raw.map((x) => [x.state, x.plain && JSON.parse(x.plain).proofs.length]) }));
+  }
+
+  /* E: a take-back the mint refuses once (finding 2): kept, its pieces asked again, out again, and tried again; back only once the money
+   * is here */
+  if (want('E')) {
+    const c = pg({ words: OTHER_WORDS });
+    await fundAt(c, CARDM, 1000);
+    const code = codeOf(CARDM, fakeKeys(c));
+    c.W._qrPayDay = today() - 16;
+    c.W._qrpBackWaits = [0];
+    await c.W.qrPay(code, 256, { unit: 'sat' });
+    const mid = await bal(c);
+    c.mints[CARDM].refuseSwaps(1, 400, 'Witness is missing or locktime not expired');
+    await c.W.qrPayCatchUp();
+    const s1 = rows(c)[0].state;
+    await c.W.cardSettle().then(() => {}, () => {});
+    await c.W.qrPayCatchUp();
+    const s2 = rows(c)[0].state;
+    ok(s1 !== 'back' && s2 === 'out' && (await bal(c)) === mid, 'E1  refused once: never marked back while its money is still at the mint; out again, to be tried again', s1 + ' then ' + s2);
+    for (let i = 0; i < 2; i++) { await c.W.cardSettle().then(() => {}, () => {}); await c.W.qrPayCatchUp(); }
+    ok(rows(c)[0].state === 'back' && (await bal(c)) === mid + 256, 'E2  tried again: the money comes back, and only then is it back', rows(c)[0].state + ' ' + mid + ' -> ' + (await bal(c)));
+  }
+
+  /* C: a payment at another mint than the phone's (finding 3): its mint visited when due, the take-back made there, the phone home */
+  if (want('C')) {
+    const c = pg({ words: OTHER_WORDS });
+    await fundAt(c, HOME, 3000);
+    await fundAt(c, CARDM, 1000);
+    const code = codeOf(CARDM, fakeKeys(c));
+    c.W._qrPayDay = today() - 16;
+    await c.W.qrPay(code, 256, { unit: 'sat' });
+    await c.W.connect(HOME, null, null, { remember: true });
+    await c.W.qrPayCatchUp();
+    for (let i = 0; i < 40 && canon(c.W.mintUrl) !== HOME; i++) await wait(25);
+    const st = rows(c)[0].state;
+    ok(st === 'back' && canon(c.W.mintUrl) === HOME, 'C1  L passed and the phone at its own mint: the card’s mint is visited, the money taken back, the phone home again', st + ' at ' + c.W.mintUrl);
+    await c.W.connect(CARDM, null, null, { remember: false });
+    ok((await bal(c)) >= 1000 - 256 + 256 - 2, 'C2  and the money is in this phone’s balance at that mint', String(await bal(c)));
+    await c.W.connect(HOME, null, null, { remember: true });
+  }
+
+  /* D: the phone's clock (finding 4): a month ahead for one look marks nothing late; a deposit made with the phone's clock weeks
+   * ahead is dated by the mint's */
+  if (want('D')) {
+    const c = pg({ words: OTHER_WORDS });
+    await fundAt(c, CARDM, 1000);
+    const code = codeOf(CARDM, fakeKeys(c));
+    c.W._qrPayDay = today() - 16;
+    await c.W.qrPay(code, 256, { unit: 'sat' });
+    c.W._qrPayDay = undefined;
+    const mid = await bal(c);
+    const D = c.window.Date; const real = D.now;
+    D.now = () => real.call(D) + 30 * 86400000;
+    await c.W.qrPayCatchUp();
+    const s1 = rows(c)[0].state;
+    D.now = real;
+    await c.W.qrPayCatchUp();
+    const s2 = rows(c)[0].state;
+    ok(s1 !== 'late' && s2 === 'back' && (await bal(c)) === mid + 256, 'D1  a clock a month ahead for one look: nothing late, and the take-back still runs in its window', s1 + ' then ' + s2 + ', ' + mid + ' -> ' + (await bal(c)));
+    D.now = () => real.call(D) + 20 * 86400000;
+    const r = await c.W.qrPay(code, 64, { unit: 'sat' }).then((x) => x, (e) => ({ err: e.message }));
+    D.now = real;
+    const row = rows(c).find((x) => x.id === r.id) || {};
+    ok(!r.err && row.day === today() && row.L === (today() + 15) * DAY, 'D2  paid with the phone’s clock 20 days ahead: dated by the mint’s day, L two weeks from the mint’s now', JSON.stringify({ err: r.err, day: row.day, today: today() }));
+  }
+
+  /* G: at a mint that charges input fees (finding 8): the deposit is made (exactOut), a claim of all its pieces leaves the amount, and
+   * what the confirmation shows is what left the balance */
+  if (want('G')) {
+    const c = pg({ words: OTHER_WORDS, feePpk: 100 });
+    await fundAt(c, CARDM, 3000);
+    const code = codeOf(CARDM, fakeKeys(c));
+    const q = c.W.qrPayQuote(code, 500, 'sat');
+    const before = await bal(c);
+    const r = await c.W.qrPay(code, 500, { unit: 'sat' }).then((x) => x, (e) => ({ err: e.message }));
+    const spent = before - (await bal(c));
+    const row = rows(c)[0] || {};
+    ok(!r.err && row.state === 'out' && row.total - Math.ceil(row.pieces.length * 100 / 1000) === 500 && row.total > 500,
+      'G1  at a fee mint: the deposit carries its claim’s fee, and a claim of all of it leaves 500', JSON.stringify({ err: r.err, state: row.state, total: row.total, pieces: row.pieces }));
+    ok(500 + (q.total - 500) + q.fee === spent, 'G2  PAYING on the confirmation is what left the balance', JSON.stringify({ total: q.total, fee: q.fee, spent }));
+  }
+
+  /* U: a dollar deposit's fee reserve is the dollar keyset's fee (finding 7) */
+  if (want('U')) {
+    const c = pg({ words: OTHER_WORDS, mints: { [HOME]: null, [CARDM]: null } });
+    c.mints[HOME] = fakeMint(c.window, { p2pk: true, fill: 7 });
+    c.mints[CARDM] = fakeMint(c.window, { p2pk: true, fill: 9, units: ['sat', 'usd'], usdFeePpk: 200 });
+    await c.W.connect(CARDM, null, null, { remember: true });
+    await c.W.claim((await c.W.invoice(3000, '', { unit: 'usd' })).hash);
+    const code = codeOf(CARDM, fakeKeys(c));
+    const q = c.W.qrPayQuote(code, 1500, 'usd');
+    const r = await c.W.qrPay(code, 1500, { unit: 'usd' }).then((x) => x, (e) => ({ err: e.message }));
+    const row = rows(c)[0] || {};
+    ok(q.reserve > 0 && !r.err && row.state === 'out' && row.total - Math.ceil(row.pieces.length * 200 / 1000) === 1500,
+      'U1  $15.00 at a dollar fee of 200 ppk: its reserve is that fee, and a claim of all of it leaves $15.00', JSON.stringify({ reserve: q.reserve, err: r.err, total: row.total, pieces: row.pieces }));
+  }
+
+  /* M: the card's mint asked before money moves (finding 9): no locks (NUT-11), no pay; a mint never used is said */
+  if (want('M')) {
+    const NOLOCK = 'https://nolock.test';
+    const c = pg({ words: OTHER_WORDS });
+    c.mints[NOLOCK] = fakeMint(c.window, { fill: 3 });
+    await fundAt(c, HOME, 1000);
+    const keys = fakeKeys(c);
+    const no = await c.W.qrPayMintCheck(codeOf(NOLOCK, keys), 'sat').then(() => 'ok', (e) => e.message);
+    ok(/can’t hold/.test(no), 'M1  a code naming a mint with no locks (NUT-11): refused before anything crosses', no);
+    const yes = await c.W.qrPayMintCheck(codeOf(CARDM, keys), 'sat').then((x) => x, (e) => ({ err: e.message }));
+    ok(yes && yes.host === 'forge.test' && yes.used === false, 'M2  a mint that can hold it, never used here: its host, and said never used', JSON.stringify(yes));
+    const usd = await c.W.qrPayMintCheck(codeOf(CARDM, keys), 'usd').then(() => 'ok', (e) => e.message);
+    ok(/can’t hold/.test(usd), 'M3  dollars to a mint with no dollar keyset: refused', usd);
+  }
+
+  /* S5: a host in capitals, and the scheme, read in small letters (URLs are case-blind there) */
+  {
+    const c = kitPage({});
+    const keys = fakeKeys(c);
+    const frag = codeOf('https://x.test', keys).split('#')[1];
+    const up = c.W.qrPayRead('HTTPS://FORGE.FLASHAPP.ME/c#' + frag);
+    ok(up && up.mint === 'https://forge.flashapp.me' && up.page === 'https://forge.flashapp.me/c' && c.W.classify('https://FORGE.flashapp.me/c#' + frag) === 'qrcard',
+      'S5  a host in capitals is read in small letters', JSON.stringify(up));
   }
 
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');

@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Nyní máte ve Foxy bitcoin. Co má stát před ním?",
     "You have dollars in Foxy now. What should stand in front of them?": "Nyní máte ve Foxy dolary. Co má stát před nimi?",
     "You have money in Foxy now. What should stand in front of it?": "Nyní máte ve Foxy peníze. Co má stát před nimi?",
+    "You have never used this mint.": "Tento mint jste ještě nikdy nepoužili.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "Nyní držíte skutečný bitcoin. Napište si svých 12 slov — jsou jedinou cestou zpět do této peněženky.",
     "You need<br>to scan": "Musíte<br>skenovat",
     "You owe the<br>payer change": "Dlužíte<br>plátci drobné",

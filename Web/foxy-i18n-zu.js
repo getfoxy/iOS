@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Usunayo i-bitcoin ku-Foxy. Yini okufanele ibe ngaphambi kwayo?",
     "You have dollars in Foxy now. What should stand in front of them?": "Usunamadola ku-Foxy. Yini okufanele ibe ngaphambi kwawo?",
     "You have money in Foxy now. What should stand in front of it?": "Usunayo imali ku-Foxy. Yini okufanele ibe ngaphambi kwayo?",
+    "You have never used this mint.": "Awukaze uyisebenzise le-mint.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "Usuphethe i-bitcoin yangempela manje. Bhala phansi amagama akho ayi-12 — iwona kuphela indlela yokubuyela kulesi sikhwama.",
     "You need<br>to scan": "Udinga<br>ukuskena",
     "You owe the<br>payer change": "Ukweleta<br>umkhokhi ushintshi",

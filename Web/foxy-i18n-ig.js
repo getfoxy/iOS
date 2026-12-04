@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Ị nwere bitcoin na Foxy ugbu a. Gịnị kwesịrị iguzo n'ihu ya?",
     "You have dollars in Foxy now. What should stand in front of them?": "Ị nwere dọla na Foxy ugbu a. Gịnị kwesịrị iguzo n'ihu ha?",
     "You have money in Foxy now. What should stand in front of it?": "Ị nwere ego na Foxy ugbu a. Gịnị kwesịrị iguzo n'ihu ya?",
+    "You have never used this mint.": "Ị jibeghị mint a mbụ.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "Ị ji ezigbo bitcoin ugbu a. Dee okwu 12 gị ala — ha bụ naanị ụzọ isi lọghachi n'akpa ego a.",
     "You need<br>to scan": "Ị ga-achọ<br>ịskan",
     "You owe the<br>payer change": "I ji onye na-akwụ<br>ụgwọ ego fọdụrụ",

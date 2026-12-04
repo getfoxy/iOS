@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "اکنون در Foxy Bitcoin دارید. چه چیزی جلوی آن بنشیند؟",
     "You have dollars in Foxy now. What should stand in front of them?": "اکنون در Foxy دلار دارید. چه چیزی جلوی آن بنشیند؟",
     "You have money in Foxy now. What should stand in front of it?": "اکنون در Foxy پول دارید. چه چیزی جلوی آن بنشیند؟",
+    "You have never used this mint.": "شما هرگز از این مینت استفاده نکرده‌اید.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "اکنون Bitcoin واقعی دارید. 12 کلمه خود را یادداشت کنید — این‌ها تنها راه بازگشت به این کیف پول هستند.",
     "You need<br>to scan": "شما باید<br>اسکن کنید",
     "You owe the<br>payer change": "شما به پرداخت‌کننده<br>باقی‌مانده بدهکارید",

@@ -49120,7 +49120,10 @@
   var QRP_BACK_FOR = 14 * QRP_DAY;
   /* The printed prefix: https, a host, a path of at most 32 characters (the whole prefix with `#` is 33 or fewer, 1.2, plus room for a
    * port), then the 104 base32 characters of 0x33 ‖ x(W) ‖ x(V). A receipt (`#R…`, 3.4) is not this. */
-  var QRP_PAGE = /^https:\/\/((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]{1,5})?)(\/[A-Za-z0-9._~\/-]{0,32})?#([A-Za-z2-7]{104})$/;
+  /* (the scheme and the host case-blind, as URLs are: a host in capitals is read in small letters; the path is kept as printed) */
+  var QRP_PAGE = /^https:\/\/((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]{1,5})?)(\/[A-Za-z0-9._~\/-]{0,32})?#([A-Za-z2-7]{104})$/i;
+  // the most pieces one P note holds (4.2): a deposit of more is made as several, each its own e, row and note (`qrpParts`)
+  var QRP_NOTE_MOST = 32;
   var QRP_HEX33 = /^0[23][0-9a-f]{64}$/;
   // the deposit being made, by its lock key: the swap's outputs are made from it (`qrpOutputsFor`)
   var qrpSources = /** @type {Object<string, any>} */ (Object.create(null));
@@ -49179,9 +49182,75 @@
     return { E: E, s: f.s, kEnc: f.kEnc, rp: f.rp, Kp: f.Kp, rPay: qr64(rPay), R: qrC(qrMulG(rPay)) };
   }
   function qrpDayOf(ms) { return Math.floor((ms == null ? Date.now() : Number(ms)) / 1000 / QRP_DAY); }
-  // the day a deposit is dated: today; in the suites, `_qrPayDay` (a deposit made weeks ago, to see it come back)
-  function qrpDepositDay() { return (QRP_TESTS && Number.isInteger(FoxyWallet._qrPayDay)) ? FoxyWallet._qrPayDay : qrpDayOf(); }
   function qrpLOf(day) { return (Number(day) + 15) * QRP_DAY; }
+
+  /* ---- the mint's clock (2.2, 3.1): L and "late" go by the mint's time, never by this phone's alone ----
+   *
+   * Each answer from a mint carries its `Date` header back (22-screen-lock.js `clock`, FoxyBridge.swift `httpDate`), noted here by
+   * origin with this page's monotonic clock beside it. A reading is good for QRP_CLOCK_FRESH_MS, and only while the phone's own clock
+   * has moved as much as the monotonic one since (no jump, no sleep between): a phone clock moved a month ahead reads nothing new from
+   * an old note of the mint's time. */
+  var QRP_CLOCK_FRESH_MS = 10 * 60 * 1000;
+  var qrpClocks = /** @type {Object<string, any>} */ (Object.create(null));
+  function qrpOrigin(u) { try { return new URL(String(u || '')).origin.toLowerCase(); } catch (e) { return ''; } }
+  function qrpMono() { try { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0; } catch (e) { return 0; } }
+  function mintClockNote(endpoint, secs) {
+    var s = Number(secs);
+    if (!(s > 1.5e9 && s < 1e11)) return;
+    var at = qrpOrigin(endpoint);
+    if (at) qrpClocks[at] = { ms: s * 1000, mono: qrpMono(), wall: Date.now() };
+  }
+  // the mint's time now, in ms, from a fresh reading of it, or null
+  function qrpMintNowMs(mint) {
+    var c = qrpClocks[qrpOrigin(mint)];
+    if (!c) return null;
+    var mono = qrpMono() - c.mono, wall = Date.now() - c.wall;
+    if (!(mono >= 0) || mono > QRP_CLOCK_FRESH_MS || Math.abs(wall - mono) > 60000) return null;
+    return c.ms + mono;
+  }
+  /* The mint's time asked for now (its `/v1/info`, never from the cache, `foxyFresh`), in ms; this phone's where it did not say
+   * (logged). More than an hour apart, the mint's is used, and said in the log (3.1). */
+  function qrpClockOf(mint) {
+    var had = qrpMintNowMs(mint);
+    if (had !== null) return Promise.resolve(had);
+    return FoxyWallet.nativeRequest({ endpoint: String(mint).replace(/\/+$/, '') + '/v1/info', method: 'GET', foxyFresh: true })
+      .then(null, function () { return null; }).then(function () {
+        var t = qrpMintNowMs(mint);
+        if (t === null) { console.warn('[foxy] card code: ' + hostOf(mint) + ' gave no time; this phone’s clock is used'); return Date.now(); }
+        if (Math.abs(t - Date.now()) > 3600000) console.warn('[foxy] card code: this phone’s clock is ' + Math.round((Date.now() - t) / 60000) + ' minutes off the mint’s; the mint’s is used');
+        return t;
+      });
+  }
+  /* The fee of claiming n pieces of `unit` at this phone's mint: the unit's own keyset's (a dollar deposit's reserve is the dollar
+   * keyset's fee, review finding 7), or null where it is not known. */
+  function qrpFeeFn(unit, w0) {
+    if (!w0) return null;
+    if ((unitOf(unit) || 'sat') === 'sat') return function (n) { return feeForInputs(w0, n); };
+    var fw = null;
+    try { fw = feeWalletFor('usd', w0); } catch (e) { fw = null; }
+    return fw ? function (n) { return feeForInputs(fw, n); } : null;
+  }
+  /* The deposit cut into parts of at most QRP_NOTE_MOST pieces each, the fee reserve of each in it (review finding 1: one P note
+   * of more than 32 proofs is dropped by every reader). Each part is a deposit of its own: its own e, receipt and note. Whole parts
+   * of 24 caps leave room for a reserve's pieces; the rest after them, and where that is too many pieces, its caps and its tail apart. */
+  function qrpParts(A, cap, feeOf) {
+    var whole = qrpTotal(A, cap, feeOf);
+    if (whole.pieces.length <= QRP_NOTE_MOST) return [Object.assign({ amount: A }, whole)];
+    var out = [], left = A, step = 24 * cap;
+    while (left > 0) {
+      var a = Math.min(left, step);
+      var t = qrpTotal(a, cap, feeOf);
+      // (a rest of many small pieces: its whole caps first, and its tail as a part of its own)
+      if (t.pieces.length > QRP_NOTE_MOST && a > cap && a % cap) {
+        a -= a % cap;
+        t = qrpTotal(a, cap, feeOf);
+      }
+      if (t.pieces.length > QRP_NOTE_MOST) throw new Error('Foxy could not cut that payment for the card. Nothing was sent.');
+      out.push(Object.assign({ amount: a }, t));
+      left -= a;
+    }
+    return out;
+  }
   /* The sat piece cap at a price in dollars a bitcoin (2.7 item 8): the largest power of two x with x × cents ≤ 1,024 × 10^8; 4096
    * with no price. */
   function qrpSatCap(dollars) {
@@ -49311,7 +49380,8 @@
   /* ---- paying ---- */
 
   /* What paying `amount` (cents for dollars) to the code would take, at this phone's mint: { total, pieces, reserve, fee, short, why,
-   * here }. `here` false: the card's money is at another mint than this phone's (the app crosses first, by Lightning). */
+   * here, parts }. `here` false: the card's money is at another mint than this phone's (the app crosses first, by Lightning). `parts`:
+   * how many deposits it is made as (more than 32 pieces is more than one, `qrpParts`). */
   function qrpQuote(link, amount, unit) {
     var read = qrpRead(link);
     if (!read) throw new Error('That is not a Foxy Card’s code.');
@@ -49321,19 +49391,61 @@
     var here = canonicalMint(String(mintUrl || '')) === canonicalMint(read.mint);
     var w = null;
     try { w = needLocal(); } catch (e) { w = null; }
-    var feeOf = function (n) { return w ? feeForInputs(w, n) : 0; };
-    var t = qrpTotal(A, qrpCap(u), here ? feeOf : function () { return 0; });
+    var zero = function () { return 0; };
+    var parts = qrpParts(A, qrpCap(u), (here && qrpFeeFn(u, w)) || zero);
+    var total = parts.reduce(function (n, p) { return n + p.total; }, 0);
     var lack = null;
-    try { lack = here && FoxyWallet.sendShortfall ? FoxyWallet.sendShortfall(t.total, { unit: u, locked: true }) : null; } catch (e) { lack = null; }
+    try { lack = here && FoxyWallet.sendShortfall ? FoxyWallet.sendShortfall(total, { unit: u, locked: true }) : null; } catch (e) { lack = null; }
     var fee = Math.max(0, Math.round(Number(lack && lack.fee) || 0));
-    return { total: t.total, pieces: t.pieces, reserve: t.reserve, fee: fee, short: !!(lack && lack.short), why: lack ? lack.why : '',
-             here: here, mint: read.mint, unit: u, amount: A };
+    // (each part is a swap of its own: the fee of each, as the pile is now)
+    if (here && parts.length > 1 && FoxyWallet.sendShortfall) {
+      try {
+        fee = parts.reduce(function (n, p) { var l = FoxyWallet.sendShortfall(p.total, { unit: u, locked: true }); return n + Math.max(0, Math.round(Number(l && l.fee) || 0)); }, 0);
+      } catch (e) {}
+    }
+    return { total: total, pieces: parts.reduce(function (l, p) { return l.concat(p.pieces); }, /** @type {number[]} */ ([])), reserve: parts.reduce(function (n, p) { return n + p.reserve; }, 0),
+             fee: fee, short: !!(lack && lack.short), why: lack ? lack.why : '', here: here, mint: read.mint, unit: u, amount: A, parts: parts.length };
+  }
+
+  /* The card's mint asked before any money moves (spec 3.1 step 2; review finding 9): NUT-07, 09, 11 and 12 said, and an active keyset
+   * of `unit`. A hostile code can name any https host as the card's mint, and the crossing would strand the sats there. Resolves
+   * { mint, host, used } (`used`: this phone has used that mint before); refuses as the deposit itself would. */
+  function qrpMintCheck(link, unit) {
+    var read = qrpRead(link);
+    if (!read) return Promise.reject(new Error('That is not a Foxy Card’s code.'));
+    var u = unitOf(unit) || 'sat';
+    try { assertRoute(); } catch (e) { return Promise.reject(e); }
+    var m = canonicalMint(read.mint);
+    var here = canonicalMint(String(mintUrl || '')) === m;
+    var got = here ? Promise.resolve(needLocal()) : Promise.resolve().then(function () {
+      var w = newWallet(m, {});
+      return withTimeout(w.loadMint(), 25000, hostOf(m)).then(function () { return w; });
+    });
+    return got.then(function (w) {
+      var info = null, sets = [];
+      try { info = w.getMintInfo(); } catch (e) { info = null; }
+      try { sets = (w.keyChain && w.keyChain.getKeysets) ? w.keyChain.getKeysets() : []; } catch (e2) { sets = []; }
+      var nuts = (info && (info.nuts || (info.cache && info.cache.nuts))) || {};
+      var said = function (n) { var x = nuts[n] || nuts[String(n)]; return !!x && (x.supported === undefined || x.supported === true || Array.isArray(x.supported)); };
+      var unitOk = (sets || []).some(function (k) { return k && (k.unit || 'sat') === u && k.active !== false; });
+      if (![7, 9, 11, 12].every(said) || !unitOk) {
+        console.warn('[foxy] card code: ' + hostOf(m) + ' is not a mint a card’s money can be sent to (' + [7, 9, 11, 12].filter(function (n) { return !said(n); }).join(',') + (unitOk ? '' : ' no ' + u + ' keyset') + ')');
+        throw new Error('This card can’t hold that.');
+      }
+      var used = false;
+      try { used = !!FoxyWallet.mintUsedBefore(m); } catch (e3) { used = false; }
+      return { mint: m, host: hostOf(m), used: used };
+    }, function (e) {
+      if (e && /can’t hold/.test(String(e.message))) throw e;
+      throw new Error('This card can’t hold that.');
+    });
   }
 
   /* The deposit: `amount` in `unit` (cents for dollars) to the card whose printed code is `link`, from this phone's own pile at the
-   * card's mint, which must be the mint this phone is on (the app crosses first where it is not). Resolves { id, hash, amount, total,
-   * unit, L, back, posted }. The receipt row is written before anything is spent; the note is posted after the money is made, and
-   * again at each catch-up until two relays hold it. */
+   * card's mint, which must be the mint this phone is on (the app crosses first where it is not). More than 32 pieces is made as
+   * several deposits, one after the other, each with its own e, receipt and note (`qrpParts`). The day and L are the mint's (its
+   * clock, `qrpClockOf`). Resolves { id, ids, hash, hashes, amount, total, unit, L, back, posted, parts, partial, error }: `amount` what
+   * went, `partial` where a later part did not (its `error`); the parts made are out. */
   function qrpPay(link, amount, opts) {
     var o = opts || {};
     var read = qrpRead(link);
@@ -49351,26 +49463,58 @@
     if (qrpPaying) return Promise.reject(new Error('Money for this card is still being sent. Nothing more was sent.'));
     var w0;
     try { w0 = needLocal(); } catch (e) { return Promise.reject(e); }
-    var t;
-    try { t = qrpTotal(A, qrpCap(unit), function (n) { return feeForInputs(w0, n); }); } catch (e) { return Promise.reject(e); }
+    var feeOf = qrpFeeFn(unit, w0);
+    if (!feeOf) return Promise.reject(new Error('Foxy could not cut that payment for the card. Nothing was sent.'));
+    var parts;
+    try { parts = qrpParts(A, qrpCap(unit), feeOf); } catch (e) { return Promise.reject(e); }
+    var group = parts.length > 1 ? 'qrg' + Date.now().toString(36) + hexOf(window.CashuTS.createRandomSecretKey()).slice(0, 6) : '';
+    var run = qrpClockOf(read.mint).then(function (nowMs) {
+      var day = (QRP_TESTS && Number.isInteger(FoxyWallet._qrPayDay)) ? FoxyWallet._qrPayDay : qrpDayOf(nowMs);
+      var L = qrpLOf(day);
+      var done = [];
+      return parts.reduce(function (chain, part, i) {
+        return chain.then(function () {
+          return qrpPayOne(read, part, unit, day, L, w0, group, i, parts.length).then(function (r) { done.push(r); });
+        });
+      }, Promise.resolve()).then(function () { return null; }, function (err) {
+        // the first part not made: nothing went, and that is the refusal; a later one: the parts made are out, and said
+        if (!done.length) throw err;
+        console.warn('[foxy] card code: ' + done.length + ' of ' + parts.length + ' parts went; the rest did not:', (err && err.message) || err);
+        return err;
+      }).then(function (err) {
+        var first = done[0];
+        return { id: first.id, ids: done.map(function (d) { return d.id; }), hash: first.hash, hashes: done.map(function (d) { return d.hash; }),
+                 amount: done.reduce(function (n, d) { return n + d.amount; }, 0), total: done.reduce(function (n, d) { return n + d.total; }, 0),
+                 unit: unit, L: L, back: L + QRP_BACK_FOR, posted: done.reduce(function (n, d) { return Math.min(n, d.posted); }, Infinity),
+                 parts: done.length, partial: !!err, error: err || null };
+      });
+    });
+    var over = function () { if (qrpPaying === run) qrpPaying = null; };
+    qrpPaying = run;
+    run.then(over, over);
+    return run;
+  }
+
+  /* One deposit of `part` ({ amount, total, pieces }): the receipt first, then the money, then its note. Resolves { id, hash, amount,
+   * total, posted }. */
+  function qrpPayOne(read, part, unit, day, L, w0, group, i, of) {
     var e = qrpDrawE();
     var k = qrpKeys(e, read.W, read.V);
-    var day = qrpDepositDay();
-    var L = qrpLOf(day);
     var id = 'qrp' + Date.now().toString(36) + hexOf(window.CashuTS.createRandomSecretKey()).slice(0, 8);
     var hash = 'token-' + id;
     /* The receipt first (e, the day, the unit: everything the refund needs), then the money. A row that cannot be written spends
      * nothing; a kill after it is finished at the next launch from the swap's own record (`qrpMakingFinish`). */
-    var row = { id: id, state: 'making', mint: canonicalMint(read.mint), unit: unit, amount: A, total: t.total, pieces: t.pieces,
+    var row = /** @type {any} */ ({ id: id, state: 'making', mint: canonicalMint(read.mint), unit: unit, amount: part.amount, total: part.total, pieces: part.pieces,
                 W: read.W, V: read.V, e: e, E: k.E, s: k.s, kEnc: k.kEnc, Kp: k.Kp, R: k.R, day: day, L: L,
-                hash: hash, at: Date.now(), posted: 0, tries: 0 };
+                hash: hash, at: Date.now(), posted: 0, tries: 0 });
+    if (group) { row.group = group; row.part = i + 1; row.of = of; }
     try { qrpPut(row); } catch (x) {
       return Promise.reject(new Error('This phone could not write the payment down, so nothing was sent. ' + ((x && x.storageFull) ? storeFullWay() : 'Try again in a moment.')));
     }
-    qrpSources[k.Kp] = { s: k.s, Kp: k.Kp, L: L, R: k.R, pieces: t.pieces };
+    qrpSources[k.Kp] = { s: k.s, Kp: k.Kp, L: L, R: k.R, pieces: part.pieces };
     qrpMakingNow = id;
-    var run = FoxyWallet.sendToken(t.total, { unit: unit, lockTo: k.Kp, lockUntil: L, refundTo: k.R, sigAll: true, exactOut: true,
-                                              denominations: t.pieces, purpose: 'card', hash: hash }).then(function (made) {
+    return FoxyWallet.sendToken(part.total, { unit: unit, lockTo: k.Kp, lockUntil: L, refundTo: k.R, sigAll: true, exactOut: true,
+                                              denominations: part.pieces, purpose: 'card', hash: hash }).then(function (made) {
       delete qrpSources[k.Kp];
       qrpMakingNow = '';
       return qrpFill(row, made.token, made.hash || hash, w0);
@@ -49386,13 +49530,9 @@
         console.warn('[foxy] card code: the note was not posted yet:', (x && x.message) || x);
         return 0;
       }).then(function (n) {
-        return { id: id, hash: filled.hash, amount: A, total: t.total, unit: unit, L: L, back: L + QRP_BACK_FOR, posted: n };
+        return { id: id, hash: filled.hash, amount: part.amount, total: part.total, posted: n };
       });
     });
-    var done = function () { if (qrpPaying === run) qrpPaying = null; };
-    qrpPaying = run;
-    run.then(done, done);
-    return run;
   }
 
   /* A making row with its token: checked piece by piece, its note's plaintext kept, out. Its history entry says it went to a Foxy Card. */
@@ -49457,9 +49597,26 @@
 
   /* ---- picked up, or back (3.4) ---- */
 
-  /* Each row out (or kept) at this phone's mint: all of its pieces spent, picked up; from L to L + 14 days the pieces still unspent come
-   * back by the refund key, in a swap signed by r_pay over every input and output (SIG_ALL), written down before it goes
-   * (`cardSwapWrite`, CARD_TAKEN) as a card's money not picked up comes back (08j `cdTakeBack`). Resolves { picked, back }. */
+  /* A take-back that did not go is tried again at a later catch-up: at the next one first, then after these waits (by the number of
+   * tries; the last for every one after it). `_qrpBackWaits` in the suites. */
+  var QRP_BACK_WAITS_MS = [0, 2 * 60000, 10 * 60000, 3600000, 6 * 3600000];
+  function qrpBackWait(tries) {
+    var waits = (QRP_TESTS && Array.isArray(FoxyWallet._qrpBackWaits)) ? FoxyWallet._qrpBackWaits : QRP_BACK_WAITS_MS;
+    return Number(waits[Math.min(Math.max(0, tries - 1), waits.length - 1)]) || 0;
+  }
+
+  /* Each row out, kept or being taken back at this phone's mint, looked at with the mint (its pieces' states, which carry the mint's
+   * clock back, `qrpMintNowMs`):
+   *   - every piece spent: picked up, or, for a take-back, back once its money has arrived here (its history entry, `txSeen`);
+   *   - a take-back with a piece still unspent and no row of it left (refused, or let go): out again, and tried again after a wait
+   *     (review finding 2: a refusal struck the row, and the receipt was marked back with the money still at the mint);
+   *   - from L to L + 14 days by the mint's time, the pieces still unspent come back by the refund key, in a swap signed by r_pay over
+   *     every input and output (SIG_ALL), written down before it goes (`cardSwapWrite`, CARD_TAKEN) as a card's money not picked up
+   *     comes back (08j `cdTakeBack`);
+   *   - past L + 14 days by the mint's time, what is left is the card's ("late"). Never by this phone's clock alone (finding 4): with no
+   *     reading of the mint's time, a take-back may be tried by the phone's (the mint refuses one too early, and it is tried again), and
+   *     nothing is ever marked late.
+   * Resolves { picked, back }. */
   function qrpWatchAll() {
     if (qrpWatching) return qrpWatching;
     var out = { picked: 0, back: 0 };
@@ -49467,33 +49624,54 @@
     try { w0 = need(); } catch (e) { return Promise.resolve(out); }
     if (!routeOpen()) return Promise.resolve(out);
     var here = mintOf(w0);
-    // a take-back a kill left half way: its swap's row is settled by the card's own catch-up (`cardSettle`); once it has gone, it is back
-    qrpRows().forEach(function (r) {
-      if (r.state === 'backing' && !cardStore(CARD_TAKEN).some(function (x) { return x && x.id === r.backId; })) qrpAmend(r.id, { state: 'back', doneAt: Date.now() });
-    });
-    var rows = qrpRows().filter(function (r) { return (r.state === 'out' || r.state === 'kept') && r.token && r.mint === here; });
+    var rows = qrpRows().filter(function (r) { return (r.state === 'out' || r.state === 'kept' || r.state === 'backing') && r.token && r.mint === here; });
     if (!rows.length) return Promise.resolve(out);
     var CT = window.CashuTS;
     var run = rows.reduce(function (chain, r) {
       return chain.then(function () {
-        var now = Math.floor(Date.now() / 1000);
+        // (a take-back still on file is the settling's: `cardSettle` finishes it, and this row after it)
+        if (r.state === 'backing' && cardStore(CARD_TAKEN).some(function (x) { return x && x.id === r.backId; })) return null;
         var ps = ((FoxyWallet.tokenInfo(r.token) || {}).proofs) || [];
         if (!ps.length) return null;
         return cardWalletFor(r.unit, w0, false).then(function (uw) {
           return statesOf(uw, ps).then(function (states) {
             if (states.some(function (x) { return !x || x === 'PENDING'; })) return null;
             var live = ps.filter(function (p, i) { return states[i] === 'UNSPENT'; });
+            if (r.state === 'backing') {
+              if (live.length) {
+                var tries = (Number(r.backTries) || 0) + 1;
+                qrpAmend(r.id, { state: 'out', backId: '', backTries: tries, backNext: Date.now() + qrpBackWait(tries) });
+                console.warn('[foxy] card code: a take-back did not go and its money is still at the mint; tried again later (' + tries + ')');
+                return null;
+              }
+              if (FoxyWallet.txSeen(r.backId)) {
+                qrpAmend(r.id, { state: 'back', doneAt: Date.now() });
+                try { amendTx(r.hash, { qrBack: true }); } catch (x0) {}
+                out.back += 1;
+                return null;
+              }
+              // (spent, and nothing here yet: a swap's record still waiting is the recovery's; none, and the card took it)
+              if (loadSwaps().some(function (x) { return x && x.into === r.backId; })) return null;
+              qrpAmend(r.id, { state: 'picked', doneAt: Date.now() });
+              try { amendTx(r.hash, { qrPicked: true }); FoxyWallet.settleTx(r.hash); } catch (x1) {}
+              out.picked += 1;
+              return null;
+            }
             if (!live.length) {
               qrpAmend(r.id, { state: 'picked', doneAt: Date.now() });
               try { amendTx(r.hash, { qrPicked: true }); FoxyWallet.settleTx(r.hash); } catch (x) {}
               out.picked += 1;
               return null;
             }
-            // the payer's two weeks: from L, until L + 14 days, when what is left is the card's
-            if (now < Number(r.L) || now >= Number(r.L) + QRP_BACK_FOR) {
-              if (now >= Number(r.L) + QRP_BACK_FOR) qrpAmend(r.id, { state: 'late', doneAt: Date.now() });
+            // the payer's two weeks, by the mint's time: from L, until L + 14 days, when what is left is the card's
+            var mintMs = qrpMintNowMs(here);
+            var now = Math.floor((mintMs !== null ? mintMs : Date.now()) / 1000);
+            if (now >= Number(r.L) + QRP_BACK_FOR) {
+              if (mintMs !== null) qrpAmend(r.id, { state: 'late', doneAt: Date.now() });
               return null;
             }
+            if (now < Number(r.L)) return null;
+            if (Number(r.backNext) > Date.now()) return null;
             var key = qrpKeys(r.e, r.W, r.V);
             if (key.R !== r.R) { console.warn('[foxy] card code: a receipt does not give the key its payment comes back to'); return null; }
             return cardSwapPlan(uw, live).then(function (plan) {
@@ -49514,6 +49692,9 @@
                 try { amendTx(r.hash, { qrBack: true }); } catch (x) {}
                 out.back += 1;
                 console.log('[foxy] card code: money the card did not pick up came back');
+              }, function (e3) {
+                // (left `backing`: the next look asks the mint again, and only the money arriving makes it back)
+                console.warn('[foxy] card code: a take-back did not go yet:', (e3 && e3.message) || e3);
               });
             }, function (e) {
               if (!(e && e.card === 'not-enough')) throw e;
@@ -49532,12 +49713,48 @@
     return run;
   }
 
-  // the catch-up on a connect and a return: rows a kill left finished, notes not yet held posted, rows looked at
+  /* Rows at other mints than this phone's that are due a look (review finding 3: the cross-mint flow always takes the phone home, so
+   * its rows were never looked at): from a day before L by this phone's clock to two days after L + 14 days, or a take-back on its
+   * way; not one waiting out a retry. Each such mint is visited (`cardVisit`: never saved as this phone's mint, home after), its rows
+   * looked at there, at most once in QRP_AWAY_GAP_MS a mint. Resolves the mints visited. */
+  var QRP_AWAY_GAP_MS = 30 * 60000;
+  var qrpAwayAsked = /** @type {Object<string, number>} */ (Object.create(null));
+  function qrpAwayDue(here) {
+    var now = Date.now() / 1000, at = {};
+    qrpRows().forEach(function (r) {
+      if (!r || !r.token || !r.mint || r.mint === here) return;
+      var due = r.state === 'backing' || ((r.state === 'out' || r.state === 'kept') && now >= Number(r.L) - QRP_DAY
+        && now < Number(r.L) + QRP_BACK_FOR + 2 * QRP_DAY && !(Number(r.backNext) > Date.now()));
+      if (due) at[r.mint] = true;
+    });
+    return Object.keys(at);
+  }
+  function qrpWatchAway() {
+    var here = '';
+    try { here = mintOf(need()); } catch (e) { return Promise.resolve([]); }
+    if (!routeOpen() || cardAway) return Promise.resolve([]);
+    var gap = (QRP_TESTS && Number(FoxyWallet._qrpAwayGapMs) >= 0 && FoxyWallet._qrpAwayGapMs !== undefined) ? Number(FoxyWallet._qrpAwayGapMs) : QRP_AWAY_GAP_MS;
+    var mints = qrpAwayDue(here).filter(function (m) { return !(Date.now() - (qrpAwayAsked[m] || 0) < gap); });
+    var seen = /** @type {string[]} */ ([]);
+    return mints.reduce(function (chain, m) {
+      return chain.then(function () {
+        qrpAwayAsked[m] = Date.now();
+        console.log('[foxy] card code: a payment at ' + hostOf(m) + ' is due a look there');
+        return cardVisit(m).then(function (v) {
+          return qrpWatchAll().then(null, function () { return null; }).then(function () { seen.push(m); return v.end(); }, function () { return v.end(); });
+        }, function (e) {
+          console.warn('[foxy] card code: ' + hostOf(m) + ' could not be visited yet:', (e && e.message) || e);
+        });
+      });
+    }, Promise.resolve()).then(function () { return seen; });
+  }
+
+  // the catch-up on a connect and a return: rows a kill left finished, notes not yet held posted, rows looked at here and at their mints
   function qrpCatchUp() {
     try {
       qrpMakingFinish();
       if (!qrpRows().length) return;
-      qrpPostAll().then(function () { return qrpWatchAll(); }).then(null, function () {});
+      qrpPostAll().then(function () { return qrpWatchAll(); }).then(function () { return qrpWatchAway(); }).then(null, function () {});
     } catch (e) {
       console.warn('[foxy] card code: catching up failed:', (e && e.message) || e);
     }
@@ -70017,13 +70234,16 @@
     // (a look already running may have read the mint before the card claimed: this one waits for it and looks again)
     qrPayCatchUp: function () {
       qrpMakingFinish();
-      return qrpPostAll().then(function () { return qrpWatching; }).then(null, function () { return null; }).then(function () { return qrpWatchAll(); });
+      return qrpPostAll().then(function () { return qrpWatching; }).then(null, function () { return null; }).then(function () { return qrpWatchAll(); })
+        .then(function (r) { return qrpWatchAway().then(function () { return r; }, function () { return r; }); });
     },
+    // the card's mint asked before any money moves or crosses: { mint, host, used }, or the refusal (`qrpMintCheck`)
+    qrPayMintCheck: function (text, unit) { return qrpMintCheck(text, unit); },
     // (tests: the payer's arithmetic, `QRP_TESTS` only)
     _qrPay: function () {
       if (!QRP_TESTS) return null;
       return { keys: qrpKeys, seal: qrpSeal, plainP: qrpPlainP, total: qrpTotal, satCap: qrpSatCap, read: qrpRead, rows: qrpRows,
-               watch: qrpWatchAll, post: qrpPostAll, finish: qrpMakingFinish, LOf: qrpLOf };
+               watch: qrpWatchAll, post: qrpPostAll, finish: qrpMakingFinish, LOf: qrpLOf, parts: qrpParts, mintNow: qrpMintNowMs };
     },
     // (tests: the pure parts, `QR_TESTS` only)
     _qr: function () {
@@ -70610,6 +70830,8 @@
          *
          * JSONInt is exported for exactly this. */
         body: o.requestBody ? serialiseBody(o.requestBody) : '',
+        // the mint's own clock back with the answer (its `Date` header after the status), for what goes by the mint's time (`mintClockNote`)
+        clock: true,
       }), 65000); };
       /* A fresh mark for each request that leaves, asked again ones included,
        * and only for a test mint (`requestMarkFor`); for any other host the
@@ -70626,8 +70848,11 @@
         torCarried();
         var s = String(text || '');
         var nl = s.indexOf('\n');
-        var code = Number(s.slice(0, nl)) || 0;
+        // "<status>" or "<status> <the mint's Date as unix seconds>" (FoxyBridge.swift `clock`)
+        var head = s.slice(0, nl).split(' ');
+        var code = Number(head[0]) || 0;
         var raw = s.slice(nl + 1);
+        if (head.length === 2 && code > 0) mintClockNote(String(o.endpoint || ''), Number(head[1]));
         /* Too many requests (429). A mint counts them by where they come
          * from, and through Tor that is an exit shared with strangers:
          * forge.flashapp.me turned away nineteen requests in twenty-one from
@@ -72421,4 +72646,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '85ebd8c3a76870699804a0f9213af9556514863b80a0a96ccc2968c8283d66fd';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '763a36d238f7c8349a08312603d93462620c411e4dff5ab6a3d3e2f7703ce48d';

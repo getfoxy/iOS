@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Тепер у вас у Foxy є bitcoin. Що має стояти перед ним?",
     "You have dollars in Foxy now. What should stand in front of them?": "Тепер у вас у Foxy є долари. Що має стояти перед ними?",
     "You have money in Foxy now. What should stand in front of it?": "Тепер у вас у Foxy є гроші. Що має стояти перед ними?",
+    "You have never used this mint.": "Ви ще не користувалися цим мінтом.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "Тепер у вас справжній Bitcoin. Запишіть 12 слів — це єдиний спосіб повернути доступ до цього гаманця.",
     "You need<br>to scan": "Вам потрібно<br>сканувати",
     "You owe the<br>payer change": "Ви винні<br>платнику решту",

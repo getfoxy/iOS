@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Kana da bitcoin a Foxy yanzu. Me ya kamata ya tsaya a gabansa?",
     "You have dollars in Foxy now. What should stand in front of them?": "Kana da daloli a Foxy yanzu. Me ya kamata ya tsaya a gabansu?",
     "You have money in Foxy now. What should stand in front of it?": "Kana da kuɗi a Foxy yanzu. Me ya kamata ya tsaya a gabansa?",
+    "You have never used this mint.": "Baka taɓa amfani da wannan mint ba.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "Kana riƙe da bitcoin na gaske yanzu. Rubuta kalmominka 12 — su ne hanya ɗaya tilo ta komawa cikin wannan walat ɗin.",
     "You need<br>to scan": "Kana buƙatar<br>skena",
     "You owe the<br>payer change": "Kana bin<br>mai biya canji",

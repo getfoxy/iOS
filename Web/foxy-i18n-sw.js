@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Sasa una bitcoin kwenye Foxy. Nini kiwe mbele yake?",
     "You have dollars in Foxy now. What should stand in front of them?": "Sasa una dola kwenye Foxy. Nini kiwe mbele yake?",
     "You have money in Foxy now. What should stand in front of it?": "Sasa una pesa kwenye Foxy. Nini kiwe mbele yake?",
+    "You have never used this mint.": "Hujawahi kutumia mint hii.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "Sasa una Bitcoin halisi. Andika maneno yako 12 — ndiyo njia pekee ya kurudi kwenye pochi hii.",
     "You need<br>to scan": "Unahitaji<br>kuchanganua",
     "You owe the<br>payer change": "Unadaiwa<br>chenji na mlipaji",

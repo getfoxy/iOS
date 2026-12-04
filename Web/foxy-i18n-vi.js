@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Giờ bạn có bitcoin trong Foxy. Nên đặt gì ở phía trước nó?",
     "You have dollars in Foxy now. What should stand in front of them?": "Giờ bạn có đô la trong Foxy. Nên đặt gì ở phía trước chúng?",
     "You have money in Foxy now. What should stand in front of it?": "Giờ bạn có tiền trong Foxy. Nên đặt gì ở phía trước nó?",
+    "You have never used this mint.": "Bạn chưa từng dùng Mint này.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "Bạn đang giữ bitcoin thật. Hãy ghi lại 12 từ — đó là cách duy nhất để lấy lại ví này.",
     "You need<br>to scan": "Bạn cần<br>quét",
     "You owe the<br>payer change": "Bạn nợ<br>người trả tiền thừa",

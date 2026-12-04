@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "May bitcoin ka na sa Foxy. Ano ang dapat ilagay sa harap nito?",
     "You have dollars in Foxy now. What should stand in front of them?": "May dolyar ka na sa Foxy. Ano ang dapat ilagay sa harap nito?",
     "You have money in Foxy now. What should stand in front of it?": "May pera ka na sa Foxy. Ano ang dapat ilagay sa harap nito?",
+    "You have never used this mint.": "Hindi mo pa nagamit ang mint na ito.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "May totoong Bitcoin ka na ngayon. Isulat ang 12 salita mo — iyon lang ang tanging paraan para makabalik sa wallet na ito.",
     "You need<br>to scan": "Kailangan<br>mong mag-scan",
     "You owe the<br>payer change": "May utang kang<br>sukli sa nagbayad",

@@ -1,7 +1,7 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 13,
+  "web.exact": 14,
   "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
@@ -116,6 +116,14 @@
     "from": [
      "build/app/26z1-qr-pay.js:67",
      "build/app/26z1-qr-pay.js:109"
+    ],
+    "missing": "all"
+   },
+   "You have never used this mint.": {
+    "en": "You have never used this mint.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26z1-qr-pay.js:76"
     ],
     "missing": "all"
    }

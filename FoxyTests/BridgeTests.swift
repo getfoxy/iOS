@@ -210,6 +210,16 @@ final class BridgeTests: XCTestCase {
         }
         XCTAssertFalse(FoxyBridge.movesMoney(method: "GET", path: "/v1/swap"))
     }
+
+    /// The mint's clock handed to the page (`clock`): a `Date` header read as unix seconds, and nothing for anything else.
+    func testAMintsDateHeaderIsReadAsUnixSeconds() {
+        XCTAssertEqual(FoxyBridge.httpDate("Sun, 06 Nov 1994 08:49:37 GMT"), 784111777)
+        XCTAssertEqual(FoxyBridge.httpDate("Thu, 03 Dec 2026 12:00:00 GMT"), 1796299200)
+        XCTAssertNil(FoxyBridge.httpDate(nil))
+        XCTAssertNil(FoxyBridge.httpDate(""))
+        XCTAssertNil(FoxyBridge.httpDate("yesterday"))
+        XCTAssertNil(FoxyBridge.httpDate(String(repeating: "x", count: 200)))
+    }
 }
 
 /// The keeper's yeses before a card session, as the bridge holds them: each is

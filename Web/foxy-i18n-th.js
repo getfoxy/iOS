@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "ตอนนี้คุณมี bitcoin ใน Foxy จะให้อะไรอยู่ข้างหน้า?",
     "You have dollars in Foxy now. What should stand in front of them?": "ตอนนี้คุณมีดอลลาร์ใน Foxy จะให้อะไรอยู่ข้างหน้า?",
     "You have money in Foxy now. What should stand in front of it?": "ตอนนี้คุณมีเงินใน Foxy จะให้อะไรอยู่ข้างหน้า?",
+    "You have never used this mint.": "คุณยังไม่เคยใช้ Mint นี้",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "ตอนนี้คุณถือครอง Bitcoin จริงแล้ว โปรดจด 12 คำไว้ เพราะเป็นทางเดียวที่จะกลับเข้ากระเป๋านี้ได้",
     "You need<br>to scan": "คุณต้อง<br>สแกน",
     "You owe the<br>payer change": "คุณต้องทอน<br>เงินให้ผู้จ่าย",

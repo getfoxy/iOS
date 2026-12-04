@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Anda kini ada bitcoin dalam Foxy. Apa yang patut ada di hadapannya?",
     "You have dollars in Foxy now. What should stand in front of them?": "Anda kini ada dolar dalam Foxy. Apa yang patut ada di hadapannya?",
     "You have money in Foxy now. What should stand in front of it?": "Anda kini ada wang dalam Foxy. Apa yang patut ada di hadapannya?",
+    "You have never used this mint.": "Anda tidak pernah menggunakan mint ini.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "Anda kini memegang Bitcoin sebenar. Catat 12 perkataan anda — ia satu-satunya jalan kembali ke dompet ini.",
     "You need<br>to scan": "Anda perlu<br>mengimbas",
     "You owe the<br>payer change": "Anda berhutang<br>wang baki kepada pembayar",

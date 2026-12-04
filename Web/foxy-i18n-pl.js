@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Masz teraz bitcoin w Foxy. Co ma przed nim stać?",
     "You have dollars in Foxy now. What should stand in front of them?": "Masz teraz dolary w Foxy. Co ma przed nimi stać?",
     "You have money in Foxy now. What should stand in front of it?": "Masz teraz pieniądze w Foxy. Co ma przed nimi stać?",
+    "You have never used this mint.": "Nigdy nie używałeś tego mintu.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "Masz teraz prawdziwego bitcoina. Zapisz swoje 12 słów — to jedyny sposób na odzyskanie tego portfela.",
     "You need<br>to scan": "Musisz<br>zeskanować",
     "You owe the<br>payer change": "Jesteś winien<br>płatnikowi resztę",

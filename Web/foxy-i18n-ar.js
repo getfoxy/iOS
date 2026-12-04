@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "لديك بيتكوين في Foxy الآن. ماذا يوضع أمامه؟",
     "You have dollars in Foxy now. What should stand in front of them?": "لديك دولارات في Foxy الآن. ماذا يوضع أمامها؟",
     "You have money in Foxy now. What should stand in front of it?": "لديك مال في Foxy الآن. ماذا يوضع أمامه؟",
+    "You have never used this mint.": "لم تستخدم هذا المينت من قبل.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "أنت تملك Bitcoin حقيقياً الآن. اكتب كلماتك الـ 12 — فهي الطريق الوحيد للعودة إلى هذه المحفظة.",
     "You need<br>to scan": "عليك<br>أن تمسح",
     "You owe the<br>payer change": "عليك<br>باقٍ للدافع",

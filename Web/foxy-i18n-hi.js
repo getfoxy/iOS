@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "अब Foxy में आपके पास bitcoin है। इसके आगे क्या लगे?",
     "You have dollars in Foxy now. What should stand in front of them?": "अब Foxy में आपके पास डॉलर हैं। इनके आगे क्या लगे?",
     "You have money in Foxy now. What should stand in front of it?": "अब Foxy में आपके पास पैसा है। इसके आगे क्या लगे?",
+    "You have never used this mint.": "आपने यह mint पहले कभी इस्तेमाल नहीं किया है।",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "अब आपके पास असली Bitcoin है। अपने 12 शब्द लिख लें — इस वॉलेट में वापस आने का यही एकमात्र रास्ता है।",
     "You need<br>to scan": "आपको<br>स्कैन करना है",
     "You owe the<br>payer change": "आपको भुगतानकर्ता का<br>बकाया देना है",

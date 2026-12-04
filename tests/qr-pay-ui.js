@@ -201,6 +201,74 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await settle();
     ok(A.confirmSpec().cta === 'NOT ENOUGH' && /Send it sats/.test(A.confirmSpec().warn), '12 dollars do not cross: said on the confirmation', A.confirmSpec().warn);
   }
+  /* ---- the card's mint (review of qr/app-pay, finding 9): named by its host, a mint never used said so, asked before any money
+   * crosses, and a crossing made once for a payment ---- */
+  {
+    const W = stubWallet();
+    W.mintUsedBefore = (m) => String(m).replace(/\/+$/, '') === MINT;
+    await fresh(W);
+    A.acceptTarget(ELSEWHERE);
+    A.setState({ amount: '500', unit: 'SATS' });
+    await settle();
+    V().next();
+    await settle();
+    const spec = A.confirmSpec();
+    ok(/OTHER\.EXAMPLE\.COM/.test(String(spec.from && spec.from.word)) && spec.warn === 'You have never used this mint.',
+      '13 the card’s mint by its host, and a mint this phone never used said so', JSON.stringify([spec.from && spec.from.word, spec.warn]));
+    A.acceptTarget(CODE);
+    A.setState({ amount: '300', unit: 'SATS' });
+    await settle();
+    V().next();
+    await settle();
+    ok(!A.confirmSpec().warn, '14 and nothing said of a mint it has used', A.confirmSpec().warn);
+  }
+  {
+    const W = stubWallet();
+    let asked = 0;
+    W.qrPayMintCheck = () => { asked += 1; return Promise.reject(new Error('This card can’t hold that.')); };
+    await fresh(W);
+    A.acceptTarget(ELSEWHERE);
+    A.setState({ amount: '500', unit: 'SATS' });
+    await settle();
+    V().next();
+    await settle();
+    let card = false;
+    const was = A.crossMintCard; A.crossMintCard = () => { card = true; return Promise.resolve(true); };
+    A.confirmSpec().go();
+    await settle();
+    A.crossMintCard = was;
+    ok(asked === 1 && !card && W.calls.crossings.length === 0 && W.calls.pays.length === 0 && /can’t hold/.test(A.state.qrpErr),
+      '15 a mint that cannot hold a card’s money (no locks, no keyset of the unit): refused before anything crosses', JSON.stringify([asked, card, W.calls.crossings.length, A.state.qrpErr]));
+  }
+  {
+    const W = stubWallet();
+    W.qrPayMintCheck = () => Promise.resolve({ used: false });
+    const connects = [];
+    W.connect = (to) => { connects.push(to); W.mintUrl = String(to).replace(/\/+$/, ''); return Promise.resolve(); };
+    let payTries = 0;
+    W.qrPay = (t, amount, opts) => { payTries += 1; W.calls.pays.push({ t, amount, opts }); return payTries === 1 ? Promise.reject(new Error('The mint did not answer.')) : Promise.resolve({ id: 'q1', hash: 'token-q1', amount, unit: opts.unit, posted: 4 }); };
+    W.transferQuote = (from, sats, o) => { W.calls.crossings.push([from, sats, o && o.to]); return Promise.resolve({ net: sats, feeSats: 1 }); };
+    await fresh(W);
+    A.acceptTarget(ELSEWHERE);
+    A.setState({ amount: '500', unit: 'SATS' });
+    await settle();
+    V().next();
+    await settle();
+    const cm = A.crossMintCard, mv = A.crossMove, home = A.crossComeHome;
+    A.crossMintCard = () => Promise.resolve(true);
+    let moves = 0;
+    A.crossMove = (plan, theirs, mine) => { moves += 1; W.mintUrl = theirs; A._crossCameFrom = mine; return Promise.resolve(); };
+    A.crossComeHome = () => { W.mintUrl = MINT; A._crossCameFrom = null; };
+    A.confirmSpec().go();
+    await settle();
+    const err = A.state.qrpErr;
+    const again = A.confirmSpec();
+    again.go();
+    await settle();
+    A.crossMintCard = cm; A.crossMove = mv; A.crossComeHome = home;
+    ok(err && again.cta === 'TRY AGAIN' && moves === 1 && W.calls.crossings.length === 1 && payTries === 2 && connects.includes('https://other.example.com') && !A.state.qrpErr,
+      '16 crossed, then the payment failed: TRY AGAIN pays from what crossed, and never crosses a second time', JSON.stringify([err, again.cta, moves, W.calls.crossings.length, payTries, connects, A.state.qrpErr]));
+  }
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Artık Foxy'de bitcoin'iniz var. Önüne ne gelsin?",
     "You have dollars in Foxy now. What should stand in front of them?": "Artık Foxy'de dolarınız var. Önüne ne gelsin?",
     "You have money in Foxy now. What should stand in front of it?": "Artık Foxy'de paranız var. Önüne ne gelsin?",
+    "You have never used this mint.": "Bu mint'i hiç kullanmadın.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "Artık gerçek Bitcoin tutuyorsunuz. 12 kelimenizi yazın — bu cüzdana geri dönmenin tek yolu bunlardır.",
     "You need<br>to scan": "Taramanız<br>gerek",
     "You owe the<br>payer change": "Ödeyene para üstü<br>borçlusunuz",

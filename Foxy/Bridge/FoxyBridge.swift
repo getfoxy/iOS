@@ -1991,7 +1991,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         /* A job's own label, the page's (`onCircuit`): its connection to this host is kept a few seconds for its next
          * request (Route.start `pool`). A label made here, for a request that came with none, is nobody's job. */
         let job = body["circuit"] as? String == circuit
-        let sent = Sent(url: url, method: method, circuit: circuit, began: Date(), mark: mark, warm: warm, job: job)
+        var sent = Sent(url: url, method: method, circuit: circuit, began: Date(), mark: mark, warm: warm, job: job)
+        sent.clock = (body["clock"] as? Bool) == true
         #if canImport(Tor)
         if warm { TorService.spareAsked(circuit) }
         #endif
@@ -2011,6 +2012,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         var warm = false
         /// The circuit is a job's, the page's own label (Route.start `pool`).
         var job = false
+        /// The page asks for the mint's clock (`clock`): the answer's `Date` header goes back after the status, as unix seconds.
+        var clock = false
 
         /// The diary's line for this request, in every build (NetDiary).
         func diary(_ outcome: String) {
@@ -2132,9 +2135,12 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             }
             sent.diary("\(code)")
             let text = String(data: data ?? Data(), encoding: .utf8) ?? ""
+            /* The mint's clock where the page asked for it: "<status> <unix seconds>" on the first line, from the answer's own
+             * `Date` header (the printed-QR payer's dates go by the mint's time, never the phone's alone: card33-qr SPEC.md 2.2, 3.1). */
+            let date = sent.clock ? Self.httpDate((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date")) : nil
             // the status matters: a mint reports a refusal as JSON with a
             // 4xx, and that body is the message the app reads
-            self.resolve(id: id, text: "\(code)\n" + text, error: nil)
+            self.resolve(id: id, text: "\(code)" + (date.map { " \($0)" } ?? "") + "\n" + text, error: nil)
         }
         taskBox.value = mintTask
         if mintTask == nil {
@@ -2145,6 +2151,18 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             sent.diary(Route.shut() ? "not sent (Foxy put away)" : "not sent (no route)")
             resolve(id: id, text: nil, error: Route.refusal)
         }
+    }
+
+    /// An HTTP `Date` header (RFC 9110 IMF-fixdate, "Sun, 06 Nov 1994 08:49:37 GMT") as unix seconds, or nil.
+    static func httpDate(_ value: String?) -> Int? {
+        guard let value, !value.isEmpty, value.utf8.count <= 64 else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "GMT")
+        f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        guard let d = f.date(from: value) else { return nil }
+        let s = Int(d.timeIntervalSince1970)
+        return s > 0 ? s : nil
     }
 
     func resolve(id: String, text: String?, error: String?) {

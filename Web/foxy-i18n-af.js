@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "Jy het nou bitcoin in Foxy. Wat moet voor dit staan?",
     "You have dollars in Foxy now. What should stand in front of them?": "Jy het nou dollars in Foxy. Wat moet voor hulle staan?",
     "You have money in Foxy now. What should stand in front of it?": "Jy het nou geld in Foxy. Wat moet voor dit staan?",
+    "You have never used this mint.": "Jy het nog nooit hierdie mint gebruik nie.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "Jy hou nou regte Bitcoin. Skryf jou 12 woorde neer — dit is die enigste pad terug na hierdie beursie.",
     "You need<br>to scan": "Jy moet<br>skandeer",
     "You owe the<br>payer change": "Jy skuld die<br>betaler kleingeld",

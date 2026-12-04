@@ -2525,6 +2525,7 @@
     "You have bitcoin in Foxy now. What should stand in front of it?": "O ní bitcoin nínú Foxy báyìí. Kí ni kí ó dúró níwájú rẹ̀?",
     "You have dollars in Foxy now. What should stand in front of them?": "O ní dọ́là nínú Foxy báyìí. Kí ni kí ó dúró níwájú wọn?",
     "You have money in Foxy now. What should stand in front of it?": "O ní owó nínú Foxy báyìí. Kí ni kí ó dúró níwájú rẹ̀?",
+    "You have never used this mint.": "O kò tíì lo mint yìí rí.",
     "You hold real bitcoin now. Write down your 12 words — they are the only way back into this wallet.": "O ní bitcoin gidi báyìí. Kọ àwọn ọ̀rọ̀ 12 rẹ sílẹ̀ — àwọn nìkan ni ọ̀nà padà sínú àpò owó yìí.",
     "You need<br>to scan": "O nílò<br>láti ṣàyẹ̀wò",
     "You owe the<br>payer change": "O jẹ olùsanwó<br>ní ṣẹ́ńjì",
