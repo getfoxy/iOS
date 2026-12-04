@@ -150,6 +150,7 @@ function stubWallet(o) {
   const calls = { requests: [], invoices: [], joins: [], leaves: 0, listens: 0, delivers: 0, taken: [], scans: 0, primes: 0,
     biometric: [], pays: 0, passMakes: 0, passUnits: [], passOpts: [], keeperOpens: [], keeperCloses: 0, received: [], warms: 0,
     tipsSet: [], tipTaken: [], passEnds: [], cidAdds: [] };
+  const pinHeld = new WeakMap(), pinGen = { n: 0 };
   const W = {
     connected: true,
     mintUrl: MINT,
@@ -173,6 +174,14 @@ function stubWallet(o) {
     pinCheck: (pin) => !!opt.pin && pin === opt.pin,
     // the set-up flows SET PIN and FACE ID LOCK (10-pin.js `pinSetup`, `chooseProtection`)
     pinSet(pin) { calls.pinSets = (calls.pinSets || []).concat([String(pin)]); opt.pin = String(pin); },
+    /* a card PIN held as the wallet holds it (08a-flashcard.js `cardPinHold`, Build 30): the page keeps the handle, its digits read only
+     * through cardPinRead, '' once cardPinsForget came after it (a lock, a put-away). (Build 31's merge: qr/phone's card-PIN sections
+     * were written before Build 30 held PINs, and with no holder here the pad's PIN reached the flow as ''.) */
+    cardPinHold: (pin) => { const t = String(pin === undefined || pin === null ? '' : pin); if (!t) return ''; const h = Object.freeze({ gen: pinGen.n }); pinHeld.set(h, t); return h; },
+    cardPinRead: (h) => ((h && typeof h === 'object' && pinHeld.has(h)) ? (h.gen === pinGen.n ? pinHeld.get(h) : '') : (typeof h === 'string' ? h : '')),
+    cardPinIsHeld: (h) => !!h && typeof h === 'object' && pinHeld.has(h),
+    cardPinsForget: () => { pinGen.n += 1; return pinGen.n; },
+    cardPinGen: () => pinGen.n,
     setSeedProtection(mode) { calls.protects = (calls.protects || []).concat([mode]); opt.choice = mode; if (mode === 'device') opt.face = true; return Promise.resolve(); },
     reason: (e) => String((e && e.message) || e),
     unitName: (u) => String(u).toUpperCase(),
@@ -324,6 +333,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
 
 (async () => {
   const { w, errors } = mount();
+  // a PIN the page handed the wallet, as its digits: the held PIN read through the wallet on the page (`cardPinRead`), a plain one as it is
+  const pinOf = (p) => ((w.FoxyWallet && w.FoxyWallet.cardPinRead) ? w.FoxyWallet.cardPinRead(p) : p);
   for (let t = 0; t < 100 && !w.__logic; t++) await wait(100);
   await wait(400);
   const A = w.__logic;
@@ -3042,7 +3053,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       cardPay: (link, o) => {
         seen.asked.push(typeof o.askPin);
         if (!o.pin) return Promise.reject(Object.assign(new Error('Card needs PIN entered.'), { card: 'pin-needed', sheetText: 'Card needs PIN entered.' }));
-        seen.pins.push(o.pin);
+        seen.pins.push(pinOf(o.pin));
         return Promise.resolve({ amount: 500, sats: 500, unit: 'sat', hash: 'pin-after-' + seen.taps });
       },
     });
@@ -3079,15 +3090,15 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       return Promise.resolve({ amount: o.sats || 500, sats: o.sats || 500, unit: 'sat', hash: 'paid-after-setup-' + s31.pays, key: S31KEY });
     },
     cardQrWaiting: () => ({ any: s31waiting, notes: 1, may: true, verified: { usd: 0, sat: 0 }, pending: { usd: 0, sat: 0 }, late: { usd: 0, sat: 0 }, units: [] }),
-    cardSetUpFor: (link, o) => { s31.setUps.push(Object.assign({ how: 'plain' }, o)); return Promise.resolve({ key: S31KEY, info: {}, record: {} }); },
+    cardSetUpFor: (link, o) => { s31.setUps.push(Object.assign({ how: 'plain' }, o, { pin: pinOf(o.pin) })); return Promise.resolve({ key: S31KEY, info: {}, record: {} }); },
     cardSetUpForSign: (link, o) => {
-      s31.setUps.push(Object.assign({ how: 'sign' }, o));
+      s31.setUps.push(Object.assign({ how: 'sign' }, o, { pin: pinOf(o.pin) }));
       setTimeout(() => { s31owed = 600; }, 30);
       return Promise.resolve({ key: S31KEY, info: {}, record: {}, qrSign: { signed: true, claimed: { amount: 600, unit: 'sat' } } });
     },
     cardQrOwed: () => s31owed,
     cardQrBusy: () => false,
-    cardQrLoadFast: (link, o) => { s31.loads.push(o); s31owed = 0; return Promise.resolve({ loaded: 3, left: 0, added: { sat: 600, usd: 0 } }); },
+    cardQrLoadFast: (link, o) => { s31.loads.push(Object.assign({}, o, { pin: pinOf(o.pin) })); s31owed = 0; return Promise.resolve({ loaded: 3, left: 0, added: { sat: 600, usd: 0 } }); },
     cardQrLetGo: () => true,
     cardQrLeftovers: () => Promise.resolve(0),
   });
@@ -3245,7 +3256,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const Wf = Object.assign({}, W, {
       cardQrOwed: () => 0, cardQrLetGo: () => { seen.letGo += 1; return true; },
       cardQrLeftovers: (k, ids, o) => { seen.left.push(!!(o && o.now)); return Promise.resolve(0); },
-      cardQrLoadFast: (link, o) => { seen.loads.push(o.pin); return Promise.resolve({ loaded: 1, left: 0, added: { sat: 8, usd: 0 } }); },
+      cardQrLoadFast: (link, o) => { seen.loads.push(pinOf(o.pin)); return Promise.resolve({ loaded: 1, left: 0, added: { sat: 8, usd: 0 } }); },
       cardQrLoad: () => Promise.resolve({ loaded: 0, left: 0 }),
     });
     A.fcW = () => Wf;
