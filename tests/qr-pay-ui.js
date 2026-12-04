@@ -1,0 +1,206 @@
+'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
+/* qr-pay-ui.js — paying a Foxy Card's printed code, as a person sees it (build/app/26z1-qr-pay.js, 12-receive.js `acceptTarget`).
+ *
+ *     node tests/qr-pay-ui.js
+ *
+ * The scan of a card's code opens SET AMOUNT for it ("How much to send to this Foxy Card?"); NEXT, the confirmation with the fee, the
+ * card and SEND TO THIS FOXY CARD, which pays it by `qrPay` in the keypad's balance; a junk or altered code is refused where it was
+ * scanned; offline, nothing opens; from a card's own SEND it is said no to; at another mint, the crossing's confirmation comes first and
+ * dollars are refused. Mounted as render-snapshots.js mounts the app, on a stand-in wallet (the real one's `classify` and `qrPayRead`). */
+process.env.TZ = 'UTC';
+const { JSDOM, VirtualConsole } = require('jsdom');
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.join(__dirname, '..');
+const { loadReal } = require('./harness');
+
+let failed = 0;
+let passed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (good) passed += 1; else failed += 1;
+};
+setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 120000).unref();
+
+// ---- the page, as render-snapshots.js builds it -------------------------------------------------
+const shell = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shell', 'page.json'), 'utf8'));
+const assets = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shell', 'manifest.json'), 'utf8'));
+const markup = fs.readFileSync(path.join(ROOT, 'build', 'markup.html'), 'utf8');
+const app = fs.readFileSync(path.join(ROOT, 'build', 'foxy-app.js'), 'utf8');
+const RENDERER = fs.readFileSync(path.join(ROOT, 'build', 'foxy-render.js'), 'utf8');
+const unpack = (uuid) => fs.readFileSync(path.join(ROOT, assets.find((a) => a.uuid === uuid).file), 'utf8');
+const REACT = unpack('8d4aa6b2-16cb-4c42-a6f2-d85feb8c0047');
+const REACT_DOM = unpack('93c76fbd-259d-463c-a60d-5ed97ad7e690');
+const open = shell.open.replace(/data-props="([^"]*)"/, (m, v) => {
+  const props = JSON.parse(v.replace(/&quot;/g, '"'));
+  props.startStatic = { default: true };
+  return 'data-props="' + JSON.stringify(props).replace(/"/g, '&quot;') + '"';
+});
+const page = markup
+  .replace(/<script src="64b433ba-[^"]*"><\/script>/, '')
+  .replace(shell.marker, () => open + app + '</script>');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function mount() {
+  const errors = [];
+  const vc = new VirtualConsole();
+  vc.on('error', (...a) => errors.push(a.map(String).join(' ').slice(0, 300)));
+  vc.on('jsdomError', (e) => errors.push('jsdom: ' + String(e && e.message).slice(0, 300)));
+  const dom = new JSDOM(page, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://foxy.test/index.html', virtualConsole: vc });
+  const w = dom.window;
+  w.matchMedia = w.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
+  w.ResizeObserver = w.ResizeObserver || class { observe() {} unobserve() {} disconnect() {} };
+  w.IntersectionObserver = w.IntersectionObserver || class { observe() {} unobserve() {} disconnect() {} };
+  w.HTMLCanvasElement.prototype.getContext = () => null;
+  w.scrollTo = () => {};
+  const run = (text) => { const s = w.document.createElement('script'); s.textContent = text; w.document.head.appendChild(s); };
+  run('(function(){var n=Number.prototype.toLocaleString;Number.prototype.toLocaleString=function(l,o){return n.call(this,l===undefined?"en-US":l,o);};})();');
+  run(REACT);
+  run(REACT_DOM);
+  const dc = w.document.querySelector('script[type="text/x-dc"]');
+  run('window.__foxyComponentFactory = function (DCLogic, StreamableLogic, React) {\n' + dc.textContent
+    + '\n;return (typeof Component!=="undefined"&&Component)||undefined;\n};');
+  run('(function(){var f=window.__foxyComponentFactory;window.__foxyComponentFactory=function(a,b,R){'
+    + 'var C=f(a,b,R);return class extends C{constructor(p){super(p);window.__logic=this;}};};})();');
+  run(RENDERER);
+  return { dom, w, errors };
+}
+
+const MINT = 'https://forge.example.com';
+const PRICE = 80000;
+const REAL = loadReal().W;
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const b32 = (hex) => { const b = Buffer.from(hex, 'hex'); let bits = 0, val = 0, out = ''; for (const x of b) { val = (val << 8) | x; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) out += B32[(val << (5 - bits)) & 31]; return out; };
+// x of 2·G and 3·G: two keys with points
+const X2 = 'c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5';
+const X3 = 'f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9';
+const CODE = MINT + '/c#' + b32('33' + X2 + X3);
+const ELSEWHERE = 'https://other.example.com/c#' + b32('33' + X2 + X3);
+
+function stubWallet() {
+  const calls = { pays: [], quotes: [], crossings: [] };
+  const W = {
+    connected: true, mintUrl: MINT,
+    mintHost() { return String(W.mintUrl).replace(/^https?:\/\//, ''); },
+    mints: () => [MINT],
+    qr: (text) => 'data:image/svg+xml;stub,' + encodeURIComponent(String(text).slice(0, 24)),
+    classify: (t) => REAL.classify(t),
+    tagsFor: () => ({}), tag() {}, backedUp: () => true,
+    pinIsSet: () => false, faceLock: () => false, screenLocked: () => false, secureChoice: () => 'none',
+    reason: (e) => String((e && e.message) || e),
+    unitName: (u) => String(u).toUpperCase(),
+    balances: () => [{ unit: 'sat', amount: 50000, mint: MINT }],
+    balanceAt: (m) => (String(m || '').replace(/\/+$/, '') === MINT ? 50000 : 0), balanceSats: () => Promise.resolve(50000), balanceOf: (u) => (u === 'usd' ? 0 : 50000),
+    rate: () => Promise.resolve(PRICE), agreedRate: () => Promise.resolve(PRICE),
+    transactions: () => Promise.resolve([]),
+    book: () => [], remember() {},
+    listen() { return () => {}; },
+    privacy: () => ({ tor: 'up', progress: 100, everUp: true, unprotected: false, offline: false, network: 'wifi', orbot: 'none', vpn: false }),
+    mintUnits: () => ['sat'], twoUnits: () => false, walletChoice: () => ({ hold: '' }), heldIn: () => 0, recoveringIn: () => 0,
+    watch: () => () => {}, warm: () => Promise.resolve(true), defaultRail: () => 'LIGHTNING',
+    lastToken: () => ({}), clearLastToken() {}, pendingMelts: () => [], splitPending: () => null,
+    stopPreview() {}, notify() {},
+    // ---- paying a card's printed code (build/wallet/21j-qr-claim.js) ----
+    qrPayRead: (t) => REAL.qrPayRead(t),
+    qrPayQuote(t, amount, unit) {
+      calls.quotes.push([t, amount, unit]);
+      const r = REAL.qrPayRead(t);
+      const here = r && r.mint === String(W.mintUrl);
+      return { total: amount + (here ? 1 : 0), pieces: [], reserve: here ? 1 : 0, fee: here ? 2 : 0, short: false, why: '', here, mint: r.mint, unit, amount };
+    },
+    qrPay(t, amount, opts) { calls.pays.push({ t, amount, opts }); return Promise.resolve({ id: 'q1', hash: 'token-q1', amount, unit: opts.unit, posted: 4 }); },
+    transferQuote(from, sats, o) { calls.crossings.push([from, sats, o && o.to]); return new Promise(() => {}); },
+  };
+  W.calls = calls;
+  return W;
+}
+async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
+
+(async () => {
+  const { w, errors } = mount();
+  for (let t = 0; t < 100 && !w.__logic; t++) await wait(100);
+  await wait(400);
+  const A = w.__logic;
+  if (!A) { console.log('FAIL  the app did not mount\n      ' + errors.join(' | ')); process.exit(1); }
+  try { w.sessionStorage.setItem('foxyBallRolled', '1'); } catch (e) {}
+  const initial = Object.assign({}, A.state);
+  let toasts = [];
+  A.toast = (m) => { toasts.push(String(m)); };
+  const V = () => A.renderVals();
+  const fresh = async (W, state) => {
+    w.FoxyWallet = W;
+    toasts = [];
+    A.setState(Object.assign({}, initial, { walletLive: true, balSats: 50000, balUsdCents: null, livePrice: PRICE,
+      satUsd: PRICE / 1e8, screen: 'home', stack: [], open0: false, menuSettingsOpen: false, till: null, history: [], menuReturn: null }, state || {}));
+    await settle();
+  };
+
+  {
+    const W = stubWallet();
+    await fresh(W);
+    ok(A.acceptTarget(CODE) === true && A.state.screen === 'amount' && A.state.flow === 'send' && A.state.recipientKind === 'qrcard',
+      '1  the scan of a card’s code opens SET AMOUNT for it', JSON.stringify([A.state.screen, A.state.recipientKind]));
+    await settle();
+    ok(V().amountSubtitle === 'How much to send to this Foxy Card?', '2  asking how much to send to this Foxy Card', V().amountSubtitle);
+    A.setState({ amount: '300', unit: 'SATS' });
+    await settle();
+    V().next();
+    await settle();
+    ok(A.state.screen === 'qrpConfirm' && A.state.qrpAmount === 300 && A.state.qrpUnit === 'sat', '3  NEXT: the confirmation, 300 sats', JSON.stringify([A.state.screen, A.state.qrpAmount, A.state.qrpUnit]));
+    const spec = A.confirmSpec();
+    ok(spec.cta === 'SEND TO THIS FOXY CARD' && spec.rows.some((r) => r.label === 'TO' && r.value === 'FOXY CARD'), '4  SEND TO THIS FOXY CARD, to the Foxy Card', JSON.stringify([spec.cta, spec.rows.map((r) => r.label + ' ' + r.value)]));
+    ok(/two weeks/.test(String(spec.subtitle)), '5  and once, what happens if it is not picked up', spec.subtitle);
+    spec.go();
+    await settle();
+    ok(W.calls.pays.length === 1 && W.calls.pays[0].amount === 300 && W.calls.pays[0].opts.unit === 'sat' && W.calls.pays[0].t === CODE, '6  SEND pays the card 300 sats by qrPay', JSON.stringify(W.calls.pays));
+    ok(!A.state.qrpBusy && !errors.length, '7  and the screen is no longer busy, nothing thrown', errors.join(' | '));
+  }
+  {
+    const W = stubWallet();
+    await fresh(W);
+    const bad = [CODE.slice(0, -1), CODE.replace('#', '#R'), CODE.replace('https://', 'http://'), MINT + '/c#' + b32('34' + X2 + X3)];
+    const went = bad.filter((t) => { toasts = []; return A.acceptTarget(t) || A.state.screen !== 'home'; });
+    ok(!went.length && W.calls.pays.length === 0, '8  an altered code: nothing opens, nothing is paid', went.join(' '));
+  }
+  {
+    const W = stubWallet();
+    W.privacy = () => ({ tor: 'connecting', progress: 0, everUp: false, unprotected: false, offline: true, network: 'none', orbot: 'none', vpn: false });
+    await fresh(W);
+    let said = '';
+    const no = A.offlineNo; A.offlineNo = (what) => { said = what; };
+    const was = A.offlineNow; A.offlineNow = () => true;
+    A.acceptTarget(CODE);
+    A.offlineNo = no; A.offlineNow = was;
+    ok(said === 'Paying a Foxy Card' && A.state.screen === 'home', '9  offline: said so, nothing opens', said);
+  }
+  {
+    const W = stubWallet();
+    await fresh(W);
+    const was = A.fcOutMode; A.fcOutMode = () => true;
+    const r = A.acceptTarget(CODE);
+    A.fcOutMode = was;
+    ok(r === false && A.state.screen === 'home' && toasts.some((t) => /Foxy Card’s code/.test(t)), '10 from a card’s own SEND: said no to', toasts.join(' | '));
+  }
+  {
+    const W = stubWallet();
+    await fresh(W);
+    A.acceptTarget(ELSEWHERE);
+    A.setState({ amount: '500', unit: 'SATS' });
+    await settle();
+    V().next();
+    await settle();
+    let crossCard = null;
+    const was = A.crossMintCard; A.crossMintCard = (plan, theirs, mine) => { crossCard = [theirs, mine]; return Promise.resolve(false); };
+    A.confirmSpec().go();
+    await settle();
+    A.crossMintCard = was;
+    ok(W.calls.crossings.length === 1 && W.calls.crossings[0][2] === 'https://other.example.com' && crossCard && crossCard[0] === 'https://other.example.com' && W.calls.pays.length === 0,
+      '11 another mint: the crossing is quoted and its confirmation comes first; declined, nothing is paid', JSON.stringify([W.calls.crossings, crossCard]));
+    A.setState({ screen: 'qrpConfirm', qrpUnit: 'usd', qrpAmount: 500 });
+    await settle();
+    ok(A.confirmSpec().cta === 'NOT ENOUGH' && /Send it sats/.test(A.confirmSpec().warn), '12 dollars do not cross: said on the confirmation', A.confirmSpec().warn);
+  }
+  console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

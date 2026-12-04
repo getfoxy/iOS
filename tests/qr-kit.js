@@ -155,6 +155,34 @@ function kit(w) {
   return { deposit, quoteDeposit, wrap, junk, seal, keysetOf, mulG, c33, x, scalar };
 }
 
+/* A kind-1059 wrap of `inner` to `box` (x hex) from a throwaway key, on node's crypto alone (ECDH on secp256k1 gives the x NIP-44 needs),
+ * ground to `bits` (20 where not said). The phone's stand-in for `QrNote.stamp`. */
+function wrapTo(box, inner, o) {
+  const opts = o || {};
+  const ecdh = crypto.createECDH('secp256k1');
+  ecdh.generateKeys();
+  const pub = ecdh.getPublicKey(null, 'compressed').subarray(1).toString('hex');
+  const shared = ecdh.computeSecret(Buffer.from('02' + box, 'hex'));
+  const conv = hmac(Buffer.from('nip44-v2'), shared);
+  const nonce = crypto.randomBytes(32);
+  const keys = hkdfExpand(conv, nonce, 76);
+  const plain = Buffer.from(inner, 'utf8');
+  const padded = Buffer.alloc(2 + padLen(plain.length));
+  padded.writeUInt16BE(plain.length, 0); plain.copy(padded, 2);
+  const c = crypto.createCipheriv('chacha20', keys.subarray(0, 32), Buffer.concat([Buffer.alloc(4), keys.subarray(32, 44)]));
+  const ct = Buffer.concat([c.update(padded), c.final()]);
+  const mac = hmac(keys.subarray(44, 76), Buffer.concat([nonce, ct]));
+  const content = Buffer.concat([Buffer.from([2]), nonce, ct, mac]).toString('base64');
+  const at = opts.at !== undefined ? opts.at : Math.floor(Date.now() / 1000);
+  const want = opts.bits === undefined ? 20 : opts.bits;
+  const zeros = (hex) => { let n = 0; for (const ch of hex) { const v = parseInt(ch, 16); if (v === 0) { n += 4; continue; } n += v < 2 ? 3 : v < 4 ? 2 : v < 8 ? 1 : 0; break; } return n; };
+  for (let n = 0; ; n++) {
+    const tags = [['p', box], ['nonce', String(n), String(want)]];
+    const id = sha(JSON.stringify([0, pub, at, 1059, tags, content])).toString('hex');
+    if (zeros(id) >= want) return { id, pubkey: pub, created_at: at, kind: 1059, tags, content, sig: '00'.repeat(64) };
+  }
+}
+
 /* The relays: every event posted, answered to `qrBoxAsk` as the phone answers (FoxyBridge+QrBox.swift): one box, `since` and each
  * relay's `until`, `limit`, newest first, a relay's page full where it has more. `count` relays alike (2); `asks` every ask made. */
 function relays(count) {
@@ -183,6 +211,22 @@ function qrPhone(words, rel) {
   phone.viewKeys = new Map();
   phone.answer = (w, m) => {
     if (m.action === 'qrBoxAsk') return Promise.resolve([phone.qrRelays.answer(m), null]);
+    /* a note this phone posts about money it sent to a card's printed code (FoxyBridge+QrBox.swift `QrNote`): checked as the phone checks
+     * it, wrapped to the box from a throwaway key (NIP-44 v2), ground to 20 bits and kept by every relay that is up; answers how many took it */
+    if (m.action === 'qrNotePost') {
+      phone.qrPosts = (phone.qrPosts || []).concat([m]);
+      let inner = null;
+      try { inner = JSON.parse(m.inner); } catch (e) { inner = null; }
+      if (typeof m.box !== 'string' || !/^[0-9a-f]{64}$/.test(m.box) || !inner || Object.keys(inner).join() !== 'v,E,n,c' || inner.v !== 1
+          || !/^0[23][0-9a-f]{64}$/.test(inner.E) || !/^[0-9a-f]{24}$/.test(inner.n) || !/^[A-Za-z0-9_-]{22,}$/.test(inner.c) || Buffer.byteLength(m.inner) > 48 * 1024) {
+        return Promise.resolve([null, 'That is not a note Foxy will post.']);
+      }
+      if (phone.qrPostFails) return Promise.resolve([null, 'The note could not be made.']);
+      const ev = wrapTo(m.box, m.inner, {});
+      const up = [...Array(phone.qrRelays.count).keys()].filter((i) => !phone.qrRelays.down.has(i)).length;
+      if (up > 0) phone.qrRelays.events.push(ev);
+      return Promise.resolve([JSON.stringify({ took: up, relays: phone.qrRelays.count }), null]);
+    }
     if (m.action === 'cardViewKey') {
       const key = typeof m.key === 'string' && /^0[23][0-9a-f]{64}$/.test(m.key) ? m.key : '';
       if (!key) return Promise.resolve([null, 'That is not a card.']);
@@ -200,4 +244,4 @@ function qrPhone(words, rel) {
   return phone;
 }
 
-module.exports = { kit, relays, qrPhone, scalar, sha, u32, DAY, N, G };
+module.exports = { kit, relays, qrPhone, wrapTo, scalar, sha, u32, DAY, N, G };

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// A Cashu Card 3.3's daily mailbox: the notes payers post about money sent to the card's printed code (card33-qr SPEC.md 4, 6.2).
@@ -194,6 +195,94 @@ enum QrBox {
     }
 }
 
+
+/// A note about money this phone sent to a card's printed code (card33-qr SPEC.md 3.5, 4.1): the page's own inner layer (sealed in
+/// the page, 08o-qr-pay.js), wrapped here to the day's box from a throwaway key (NIP-44 v2), stamped with its work and signed, and
+/// posted to every relay of `QrBox.relays` over Tor, each on a circuit of its own (`NostrDelivery.publishOne`). No random wait.
+///
+/// `qrNotePost {box, inner}`: the box a 32-byte x (lowercase hex), the inner layer the compact {"v":1,"E","n","c"} and nothing else,
+/// at most `mostInner` bytes. Answers {"took": n, "relays": 4}: how many relays said OK.
+enum QrNote {
+    /// The work every note shows (4.1): 20 leading zero bits of its id.
+    static let bits = 20
+    static let mostInner = 48 * 1024
+
+    /// The page's ask, or nil.
+    static func check(_ body: [String: Any]) -> (box: [UInt8], inner: String)? {
+        guard let box = body["box"] as? String, box.utf8.count == 64,
+              box.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              let inner = body["inner"] as? String, inner.utf8.count <= mostInner,
+              let data = inner.data(using: .utf8),
+              let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], o.count == 4,
+              (o["v"] as? NSNumber)?.intValue == 1,
+              let E = o["E"] as? String, E.utf8.count == 66, E.hasPrefix("02") || E.hasPrefix("03"),
+              E.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              let n = o["n"] as? String, n.utf8.count == 24, n.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              let c = o["c"] as? String, c.utf8.count >= 22,
+              c.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 })
+        else { return nil }
+        return (NostrEvent.bytes(box), inner)
+    }
+
+    /// Leading zero bits of a 32-byte id.
+    static func zeroBits(_ id: [UInt8]) -> Int {
+        var n = 0
+        for byte in id {
+            if byte == 0 { n += 8; continue }
+            n += byte.leadingZeroBitCount
+            break
+        }
+        return n
+    }
+
+    /// The stamp: the one place a note's work is done (NIP-13). The wrap's id is ground by its `nonce` tag until it shows `bits`
+    /// leading zero bits, the hash of everything before the nonce's digits kept and copied for each try; then the throwaway key
+    /// signs it. (When the work moves to its own wrapper, this is what moves.)
+    static func stamp(box: [UInt8], inner: String, now: Int = Int(Date().timeIntervalSince1970), bits: Int = QrNote.bits) throws -> NostrEvent.Event {
+        let key = try NostrCrypto.newKey()
+        let pub = NostrEvent.hex(try NostrCrypto.publicKey(of: key))
+        let content = try NostrCrypto.encrypt(Array(inner.utf8), conversationKey: NostrCrypto.conversationKey(secret: key, peer: box))
+        let boxHex = NostrEvent.hex(box)
+        let head = "[0,\"\(pub)\",\(now),1059,[[\"p\",\"\(boxHex)\"],[\"nonce\",\""
+        let tail = Data("\",\"\(bits)\"]],\(NostrEvent.string(content))]".utf8)
+        var start = SHA256()
+        start.update(data: Data(head.utf8))
+        var nonce = 0
+        while true {
+            var h = start
+            h.update(data: Data(String(nonce).utf8))
+            h.update(data: tail)
+            let id = [UInt8](h.finalize())
+            if zeroBits(id) >= bits {
+                let event = NostrEvent.Event(id: NostrEvent.hex(id), pubkey: pub, createdAt: now, kind: 1059,
+                                             tags: [["p", boxHex], ["nonce", String(nonce), String(bits)]], content: content, sig: "")
+                // the id as NostrEvent would work it out from the event, before it is signed
+                guard NostrEvent.withID(event).id == event.id else { throw NostrCrypto.Failure.platform }
+                return try NostrEvent.signed(event, with: key)
+            }
+            nonce += 1
+        }
+    }
+
+    /// The stamped note posted to every relay; `done` on the main queue with how many took it, once each has answered or run out of
+    /// patience.
+    static func post(_ event: NostrEvent.Event, relays: [String] = QrBox.relays, done: @escaping (Int) -> Void) {
+        let message = "[\"EVENT\",\(NostrEvent.json(event))]"
+        let urls = relays.compactMap { URL(string: $0) }
+        guard !urls.isEmpty else { DispatchQueue.main.async { done(0) }; return }
+        var took = 0
+        var left = urls.count
+        let release = Route.hold()
+        for url in urls {
+            NostrDelivery.publishOne(message, event.id, url) { refusal in
+                if refusal == nil { took += 1 } else { print("[foxy] qr note: " + (url.host ?? "?") + " did not take it") }
+                left -= 1
+                if left == 0 { release(); done(took) }
+            }
+        }
+    }
+}
+
 extension FoxyBridge {
     func handleQrBoxAsk(id: String, body: [String: Any]) {
         guard let ask = QrBox.check(body, now: Int(Date().timeIntervalSince1970)) else {
@@ -204,6 +293,27 @@ extension FoxyBridge {
         QrBox.run(ask, relays: QrBox.relays, circuit: MintCircuit.label(nil), patience: QrBox.patience,
                   connect: { url, circuit in Route.startSocket(url, circuit: circuit).map { URLSessionRelaySocket(task: $0.task, session: $0.session) } }) { [weak self] results in
             self?.resolve(id: id, text: QrBox.answer(results), error: nil)
+        }
+    }
+
+    /// qrNotePost {box, inner}: a note about money sent to a card's printed code, stamped and posted over Tor (QrNote).
+    func handleQrNotePost(id: String, body: [String: Any]) {
+        guard let ask = QrNote.check(body) else {
+            resolve(id: id, text: nil, error: "That is not a note Foxy will post.")
+            return
+        }
+        outOverTor.exchange { $0.union([id]) }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let event: NostrEvent.Event
+            do { event = try QrNote.stamp(box: ask.box, inner: ask.inner) } catch {
+                DispatchQueue.main.async { self?.resolve(id: id, text: nil, error: "The note could not be made.") }
+                return
+            }
+            DispatchQueue.main.async {
+                QrNote.post(event) { took in
+                    self?.resolve(id: id, text: "{\"took\":\(took),\"relays\":\(QrBox.relays.count)}", error: nil)
+                }
+            }
         }
     }
 

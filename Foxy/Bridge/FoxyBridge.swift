@@ -576,6 +576,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "cardMailLook": FoxyBridge.handleCardMailLook,
         // A Cashu Card 3.3's daily mailbox for its printed code, one box on one circuit, and its viewing key (FoxyBridge+QrBox.swift)
         "qrBoxAsk": FoxyBridge.handleQrBoxAsk,
+        // a note about money this phone sent to a card's printed code, stamped and posted to the four relays (FoxyBridge+QrBox.swift)
+        "qrNotePost": FoxyBridge.handleQrNotePost,
         "cardViewKey": FoxyBridge.handleCardViewKey,
         // Tap to pay: an invoice handed between two phones over Bluetooth (FoxyBridge+Tap.swift)
         "tapReceiveStart": FoxyBridge.handleTapReceiveStart,

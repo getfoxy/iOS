@@ -217,4 +217,65 @@ final class QrBoxTests: XCTestCase {
         XCTAssertLessThan(three.took, 1.4, "a relay that did not answer in its full patience is not waited on again")
         XCTAssertFalse(three.results[3].ok)
     }
+
+    // MARK: a note about money this phone sent to a card's printed code (QrNote)
+
+    private func noteVector() throws -> [String: Any] {
+        let url = repoRoot().appendingPathComponent("tests/fixtures/qr-claim/note.json")
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    }
+
+    func testANoteIsOnlyTheInnerLayerToOneBox() throws {
+        let v = try noteVector()
+        let inner = try XCTUnwrap((v["P"] as? [String: Any])?["inner"] as? String)
+        let boxDay = try XCTUnwrap(v["box_day"] as? String)
+        XCTAssertNotNil(QrNote.check(["box": boxDay, "inner": inner]))
+        XCTAssertNil(QrNote.check(["box": boxDay.uppercased(), "inner": inner]), "a box is 32 lowercase hex bytes")
+        XCTAssertNil(QrNote.check(["box": boxDay, "inner": "{\"v\":1,\"E\":\"02\",\"n\":\"00\",\"c\":\"x\"}"]))
+        XCTAssertNil(QrNote.check(["box": boxDay, "inner": "hello"]), "nothing but the inner layer is posted")
+        XCTAssertNil(QrNote.check(["box": boxDay, "inner": inner.replacingOccurrences(of: "{\"v\":1,", with: "{\"v\":1,\"x\":2,")]))
+        XCTAssertNil(QrNote.check(["box": boxDay, "inner": String(repeating: "a", count: QrNote.mostInner + 1)]))
+    }
+
+    func testTheStampShowsTwentyBitsAndTheBoxOpensIt() throws {
+        let v = try noteVector()
+        let inner = try XCTUnwrap((v["P"] as? [String: Any])?["inner"] as? String)
+        let box = NostrEvent.bytes(try XCTUnwrap(v["box_day"] as? String))
+        let b = NostrEvent.bytes(try XCTUnwrap(v["b_day"] as? String))
+        let ev = try QrNote.stamp(box: box, inner: inner, now: now)
+        XCTAssertEqual(ev.kind, 1059)
+        XCTAssertEqual(ev.createdAt, now)
+        XCTAssertEqual(ev.tags.count, 2)
+        XCTAssertEqual(ev.tags[0], ["p", NostrEvent.hex(box)])
+        XCTAssertEqual(ev.tags[1].first, "nonce")
+        XCTAssertEqual(ev.tags[1].last, "20")
+        XCTAssertGreaterThanOrEqual(QrNote.zeroBits(NostrEvent.bytes(ev.id)), 20, "20 leading zero bits of its id")
+        XCTAssertEqual(NostrEvent.withID(ev).id, ev.id, "the id is the event's own (NIP-01)")
+        XCTAssertTrue(NostrCrypto.verify(NostrEvent.bytes(ev.sig), digest: NostrEvent.bytes(ev.id), pubkey: NostrEvent.bytes(ev.pubkey)))
+        // the card's viewer opens it with the day's b, and finds the inner layer exactly
+        let opened = NostrCrypto.decrypt(ev.content, conversationKey: try NostrCrypto.conversationKey(secret: b, peer: NostrEvent.bytes(ev.pubkey)))
+        XCTAssertEqual(opened.map { String(decoding: $0, as: UTF8.self) }, inner)
+        // and a second note of the same inner is another throwaway key
+        XCTAssertNotEqual(try QrNote.stamp(box: box, inner: inner, now: now, bits: 8).pubkey, ev.pubkey)
+    }
+
+    func testANoteGoesToEveryRelayAndSaysHowManyTookIt() {
+        let saved = NostrDelivery.publishOne
+        defer { NostrDelivery.publishOne = saved }
+        var asked: [String] = []
+        NostrDelivery.publishOne = { message, _, relay, done in
+            asked.append(relay.absoluteString)
+            XCTAssertTrue(message.hasPrefix("[\"EVENT\",{\"id\":"))
+            done(relay.host == "purplerelay.com" ? "no" : nil)
+        }
+        let ev = NostrEvent.Event(id: String(repeating: "0", count: 64), pubkey: String(repeating: "1", count: 64), createdAt: now, kind: 1059,
+                                  tags: [], content: "x", sig: String(repeating: "2", count: 128))
+        let got = expectation(description: "answered")
+        QrNote.post(ev) { took in
+            XCTAssertEqual(took, 3)
+            got.fulfill()
+        }
+        wait(for: [got], timeout: 5)
+        XCTAssertEqual(asked, QrBox.relays)
+    }
 }

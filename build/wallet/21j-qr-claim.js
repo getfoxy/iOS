@@ -89,6 +89,26 @@
       }, 0) + qrTillRows(key).reduce(function (s, r) { return s + cardRowAmt(r); }, 0);
     },
     cardQrBusy: function (cardKey) { return qrRow(String(cardKey || '').toLowerCase()).claims.some(function (c) { return c.state !== 'done' && c.state !== 'forgotten'; }); },
+    /* ---- paying a card's printed code from this phone (08o-qr-pay.js) ----
+     *
+     * `qrPayRead(text)`: { mint, W, V } of a card's printed code, or null. `qrPayQuote(text, amount, unit)`: what it would take here.
+     * `qrPay(text, amount, { unit })`: the deposit, made and posted. `qrPayRows()`: the receipts. `qrPayCatchUp()`: rows a kill left,
+     * notes not yet held, and the money not picked up by its date taken back. */
+    qrPayRead: function (text) { return qrpRead(text); },
+    qrPayQuote: function (text, amount, unit) { return qrpQuote(text, amount, unit); },
+    qrPay: function (text, amount, opts) { return qrpPay(text, amount, opts); },
+    qrPayRows: function () { return qrpRows().map(function (r) { return { id: r.id, state: r.state, mint: r.mint, unit: r.unit, amount: r.amount, total: r.total, L: r.L, hash: r.hash, posted: Number(r.posted) || 0 }; }); },
+    // (a look already running may have read the mint before the card claimed: this one waits for it and looks again)
+    qrPayCatchUp: function () {
+      qrpMakingFinish();
+      return qrpPostAll().then(function () { return qrpWatching; }).then(null, function () { return null; }).then(function () { return qrpWatchAll(); });
+    },
+    // (tests: the payer's arithmetic, `QRP_TESTS` only)
+    _qrPay: function () {
+      if (!QRP_TESTS) return null;
+      return { keys: qrpKeys, seal: qrpSeal, plainP: qrpPlainP, total: qrpTotal, satCap: qrpSatCap, read: qrpRead, rows: qrpRows,
+               watch: qrpWatchAll, post: qrpPostAll, finish: qrpMakingFinish, LOf: qrpLOf };
+    },
     // (tests: the pure parts, `QR_TESTS` only)
     _qr: function () {
       if (!QR_TESTS) return null;
