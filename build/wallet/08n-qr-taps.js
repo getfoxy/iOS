@@ -299,6 +299,37 @@
   // (tests: a smaller queue, `_qrQueueMost`)
   function qrQueueMost() { return (QR_TESTS && Number(FoxyWallet._qrQueueMost) > 0) ? Number(FoxyWallet._qrQueueMost) : QR_QUEUE_MOST; }
 
+  /* (review 3, H4b: each event's id is a hash of its whole text in this page's own sha256, about 2 ms an event of 10 KB, and a page of a
+   * relay's events was hashed in one turn, about 90 ms. Worked out here first, as the walk below would, a turn of the page's own given
+   * whenever one has run QR_ID_TURN_MS; one copy's text hashed once however many relays bring it. Nothing is decided here: the walk
+   * below checks every id as before.) */
+  var QR_ID_TURN_MS = 15;
+  function qrEventIds(got, nowS) {
+    var idOf = new Map(), byText = /** @type {Object<string, string>} */ ({});
+    var all = [];
+    ((got && got.relays) || []).forEach(function (r) {
+      ((r && r.events) || []).forEach(function (ev) {
+        if (!ev || !Number.isInteger(ev.created_at) || ev.created_at > nowS + 900) return;
+        if (typeof ev.content === 'string' && ev.content.length > QR_CONTENT_MOST) return;
+        all.push(ev);
+      });
+    });
+    var at = 0;
+    var run = function () {
+      var t0 = Date.now();
+      while (at < all.length) {
+        var ev = all[at++];
+        var text = '';
+        try { text = JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content]); } catch (e) { text = ''; }
+        var id = (text && Object.prototype.hasOwnProperty.call(byText, text)) ? byText[text] : qrEventId(ev);
+        if (text) byText[text] = id;
+        idOf.set(ev, id);
+        if (Date.now() - t0 >= QR_ID_TURN_MS && at < all.length) return qrSleep(0).then(run);
+      }
+      return Promise.resolve(idOf);
+    };
+    return run();
+  }
   function qrReadDay(key, day, cap, kind) {
     var row = qrRow(key);
     var V = row.V;
@@ -316,6 +347,9 @@
       rounds += 1;
       var untils = cur.map(function (c) { return (c && Number(c.until) > 0) ? Number(c.until) : null; });
       return qrBoxAsk(bx.box, since, untils.length ? untils : [null], Math.max(1, cap - bytes)).then(function (got) {
+        return qrEventIds(got, nowS).then(function (ids) { return { got: got, ids: ids }; });
+      }).then(function (gi) {
+        var got = gi.got, idOf = gi.ids;
         var more = false;
         got.relays.forEach(function (r, i) {
           var was = cur[i] && Number(cur[i].until) > 0 ? Number(cur[i].until) : top;
@@ -334,7 +368,7 @@
              * dropped, nothing marked. Under one id every field is fixed but the signature: each relay's first copy of an id is weighed once,
              * and a copy whose signature checks always takes the place of one that does not (F1-bis), so no relay's copies can crowd out
              * another relay's good one; a check at most once a relay an id) */
-            var id = qrEventId(ev);
+            var id = idOf.has(ev) ? idOf.get(ev) : qrEventId(ev);
             if (!id || String(ev.id || '') !== id) return;
             if (from[i + ':' + id]) return;
             from[i + ':' + id] = 1;
