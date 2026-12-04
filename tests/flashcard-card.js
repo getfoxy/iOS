@@ -1721,16 +1721,21 @@ function makeCard(opts) {
         if (s.pinState === 0) return '6a97';
         /* 3.3, the fast load (D262): P2 = 12, an opening's (P1 00 to 07) or a claim row's (08 to 17) C (33) ‖ e ‖ s from a reader that
          * unblinded it with the r the card gave; no curve arithmetic here */
-        // (candidate 5: P1 = FF, one or two entries of the number ‖ C ‖ e ‖ s, 98 bytes each, each its own transaction, in order; a place a piece)
+        // (candidate 5: P1 = FF, one or two entries of the number ‖ C ‖ e ‖ s ‖ tag, 106 bytes each (D267), each its own transaction, in
+        // order; a place a piece)
+        /* (D267: each entry ends with a tag, the first 8 bytes of SHA-256(r ‖ C ‖ e ‖ s), r the opening's or row's own, checked before
+         * anything else of the entry: 6982 with nothing written where it is not r's, so only a reader that was given r loads fast) */
         const fastOne = (n, d) => {
           if (!(n < CH + QR_ROWS)) return '6a83';
           const row = n >= CH;
           const x = row ? s.qr.rows[n - CH] : s.openings[n];
           const done = () => { if (row) qrRowDone(n - CH); else s.openings[n] = { state: 'empty' }; };
           if (x.state !== 'pending') return '6a88';
+          if (d.length !== 105) return '6700';
+          const tag = sha256(Buffer.concat([Buffer.from(x.r, 'hex'), d.subarray(0, 97)])).subarray(0, 8);
+          if (!tag.equals(d.subarray(97, 105))) return '6982';
           if (onCard(x.nonce) >= 0 || (row && paidHas(x.nonce))) { done(); return '6a94'; }
           if (emptySlot() < 0) return '6a84';
-          if (d.length !== 97) return '6700';
           if (!isCompressed(d.subarray(0, 33))) return '6a80';
           const C = hex(d.subarray(0, 33));
           const piece = Buffer.from(x.keyset + u32(x.amount) + x.nonce + C + u32(x.date), 'hex');
@@ -1745,11 +1750,11 @@ function makeCard(opts) {
           return { at, piece };
         };
         if (V33 && p2 === 0x12 && p1 === 0xff) {
-          if (data.length !== 98 && data.length !== 196) return '6700';
+          if (data.length !== 106 && data.length !== 212) return '6700';
           s.fastCommands = (s.fastCommands || 0) + 1;
           let places = '';
-          for (let k = 0; k < data.length; k += 98) {
-            const r = fastOne(data[k], data.subarray(k + 1, k + 98));
+          for (let k = 0; k < data.length; k += 106) {
+            const r = fastOne(data[k], data.subarray(k + 1, k + 106));
             if (typeof r === 'string') return r;
             places += byte(r.at);
           }

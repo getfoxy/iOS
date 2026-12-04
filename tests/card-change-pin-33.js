@@ -76,6 +76,25 @@ async function binaryLoad(ctx, card, sats) {
   ok(r.changeNoted === 2 && count(card, '19', '00') >= 1 && card.balance() === 0, '2  "Tap to search" reads the two openings under the PIN', JSON.stringify({ noted: r.changeNoted }));
   await settle(); await B.W._cardPickupRun(); await settle();
   ok(B.W.cardPickupWaiting(card.key).amount === 24, '2b the mint asked with no card held: 24 signed, kept for the next PIN tap', JSON.stringify(B.W.cardPickupWaiting(card.key)));
+  // 2c. D267: a fast entry whose tag is not of the opening's r (a reader that was never given r) is refused 6982, nothing written
+  {
+    const crypto = require('crypto');
+    card.tap();
+    await card.send('00a404000bf04341534855434152440100');
+    await card.send('b04000000431323334');
+    const g = (await card.send('b019000100')).slice(0, -4);
+    const n = parseInt(g.substr(2, 2), 16), r0 = g.substr(68, 64);
+    const C = '02' + crypto.createHash('sha256').update('not a piece').digest('hex');
+    const es = crypto.randomBytes(64).toString('hex');
+    const tagOf = (r) => crypto.createHash('sha256').update(Buffer.from(r + C + es, 'hex')).digest('hex').slice(0, 16);
+    const hexN = (x) => x.toString(16).padStart(2, '0');
+    const bad = await card.send('b027' + hexN(n) + '12' + '69' + C + es + tagOf(crypto.randomBytes(32).toString('hex')) + '53');
+    const badShort = await card.send('b027' + hexN(n) + '12' + '61' + C + es + '53');
+    const badMany = await card.send('b027ff12' + '6a' + hexN(n) + C + es + tagOf('00'.repeat(32)) + '00');
+    ok(bad.slice(-4) === '6982' && badShort.slice(-4) === '6700' && badMany.slice(-4) === '6982' && card.balance() === 0 && pending(card).length === 2 && r0.length === 64,
+      '2c the card refuses a fast entry whose tag is not of its opening\u2019s r (6982), and the old 97-byte form (6700): nothing written',
+      JSON.stringify({ bad: bad.slice(-4), badShort: badShort.slice(-4), badMany: badMany.slice(-4), bal: card.balance(), owed: pending(card).length }));
+  }
   // 3. "Tap to load" (FINISH), with the PIN: the fast load
   card.tap(); card.sent.length = 0;
   t0 = Date.now();
@@ -83,8 +102,8 @@ async function binaryLoad(ctx, card, sats) {
   const heldLoad = Date.now() - t0;
   ok(l.change && l.change.amount === 24 && l.added.sat === 24 && card.balance() === 24 && pending(card).length === 0, '3  "Tap to load" puts the 24 on', JSON.stringify({ change: l.change, added: l.added, bal: card.balance() }));
   const multi = card.sent.filter((a) => a.slice(0, 8) === 'b027ff12');
-  ok(count(card, '19', '01') >= 1 && count(card, '27', '12') === 1 && multi.length === 1 && multi[0].slice(8, 10) === 'c4' && count(card, '38') === 0,
-    '3b by the fast load of several (candidate 5): GET_CHANGE P2 = 01, one LOAD_CHANGE P2 = 12, P1 = FF with both entries, no KEYSET_KEYS', JSON.stringify({ fastGet: count(card, '19', '01'), fastLoad: count(card, '27', '12'), multi: multi.map((a) => a.slice(0, 10)), keys: count(card, '38') }));
+  ok(count(card, '19', '01') >= 1 && count(card, '27', '12') === 1 && multi.length === 1 && multi[0].slice(8, 10) === 'd4' && count(card, '38') === 0,
+    '3b by the fast load of several (candidate 5; D267: 106 bytes an entry with its tag): GET_CHANGE P2 = 01, one LOAD_CHANGE P2 = 12, P1 = FF with both entries, no KEYSET_KEYS', JSON.stringify({ fastGet: count(card, '19', '01'), fastLoad: count(card, '27', '12'), multi: multi.map((a) => a.slice(0, 10)), keys: count(card, '38') }));
   ok(pickupRows(B).length === 0, '3c and the kept answers are let go');
   console.log('      held in the stand-in: search ' + heldSearch + ' ms, load ' + heldLoad + ' ms (two pieces of change)');
 
@@ -110,6 +129,16 @@ async function binaryLoad(ctx, card, sats) {
     const e = await R.W.cardPay(card, { sats: 5, pin: '1234' }).then(() => null, (x) => x);
     card.send = send0;
     ok(e && e.card === 'too-many-pieces' && /too many of the card/.test(e.message), '5  BEGIN 6A92 is said as too many pieces', JSON.stringify(e && { card: e.card, message: e.message }));
+  }
+  // 5b. D267: BEGIN's 6AA0 on a 3.3 card (the change would not fit a payment's 16 outputs) is said plainly, as too many pieces
+  {
+    const send0 = card.send.bind(card);
+    card.send = (a) => (String(a).toLowerCase().slice(0, 4) === 'b022' ? Promise.resolve('6aa0') : send0(a));
+    online(R);
+    card.tap();
+    const e = await R.W.cardPay(card, { sats: 5, pin: '1234' }).then(() => null, (x) => x);
+    card.send = send0;
+    ok(e && e.card === 'too-much-change' && /too many of the card/.test(e.message), '5b BEGIN 6AA0 (D267: the change would not fit) is said as too many pieces, not a broken card', JSON.stringify(e && { card: e.card, message: e.message }));
   }
 
   // 6. whether a payment left the drawer short, judged from that payment alone (GET CHANGE lit at the till)

@@ -1754,6 +1754,9 @@
     if (w === '6a91') return cardError('not-owner', 'This phone does not hold the seed phrase this card was set up with, so it cannot change the card’s PIN or limit.');
     /* (card 3.3: at SPEND_ALL_BEGIN 6A92 is a payment of more than 32 pieces, candidate 3; elsewhere it is still "no time") */
     if (w === '6a92' && doing === CARD_BEGIN_DOING) return cardError('too-many-pieces', 'This payment needs too many of the card\u2019s pieces. Try a smaller amount.', { sw: w });
+    /* (card 3.3, D267: at SPEND_ALL_BEGIN 6AA0 is change that would not fit a payment's 16 outputs, 15 with the till's; nothing burned and
+     * no no-PIN try counted. Said as the 6A92 above is: fewer pieces, a smaller amount) */
+    if (w === '6aa0' && doing === CARD_BEGIN_DOING) return cardError('too-much-change', 'This payment needs too many of the card\u2019s pieces. Try a smaller amount.', { sw: w });
     if (w === '6a92') return cardError('no-time', 'The card has not been told the time.');
     if (w === '6a93') return cardError('wrong-signer', 'That card keeps its time by another signer than this Foxy.');
     if (w === '6a84') return cardError('full', 'The card has no room for more.');
@@ -9082,7 +9085,7 @@
           C = qrC(qrPt(String(b.C_)).subtract(qrPt(K).multiply(rr)));
           if (!qrDleqOk(Y, C, K, rr, e, sv)) return null;
         } catch (eF) { return null; }
-        return { n: op.number, data: C + e + sv, piece: { keyset: String(op.keyset).toLowerCase(), amount: op.amount, nonce: String(fNonce).toLowerCase(), C: C, date: D } };
+        return { n: op.number, data: C + e + sv + cardFastTag(fR, C, e, sv), piece: { keyset: String(op.keyset).toLowerCase(), amount: op.amount, nonce: String(fNonce).toLowerCase(), C: C, date: D } };
       });
     };
     var todo = [];
@@ -11547,7 +11550,7 @@
   /* ---- a payment that left the drawer short (the keeper, 2026-12-03): the till's GET CHANGE glows after it ----------------------
    * Judged from what that payment already showed, nothing more read: a big piece broken (the change at least the price: a piece of twice
    * the price or more paid it), change of more than CARD_SHORT_PIECES pieces, or a payment refused for no piece that fits (`inexact`,
-   * `too-many`, `too-many-pieces`). One payment at a time: each payment's start clears the last one's (`cardShortClear`). */
+   * `too-many`, `too-many-pieces`, `too-much-change`). One payment at a time: each payment's start clears the last one's (`cardShortClear`). */
   var CARD_SHORT_PIECES = 4;
   var cardShortSeen = /** @type {Object<string, boolean>} */ ({});
   function cardShortJudge(w, back, want) {
@@ -11557,7 +11560,7 @@
   function cardShortClear() { cardShortSeen = {}; }
   function cardShortRefused(e) {
     var k = e && e.card;
-    if (!(k === 'inexact' || k === 'too-many' || k === 'too-many-pieces')) return;
+    if (!(k === 'inexact' || k === 'too-many' || k === 'too-many-pieces' || k === 'too-much-change')) return;
     if (lastCardRead && lastCardRead.key) cardShortSeen[lastCardRead.key] = true;
   }
 
@@ -15483,10 +15486,16 @@
       C = qrC(qrPt(String(b.C_)).subtract(qrPt(K).multiply(rr)));
       if (!qrDleqOk(Y, C, K, rr, e, sv)) return null;
     } catch (eF) { return null; }
-    return { n: fr.number, data: C + e + sv, piece: { keyset: cardShortId(b.id), amount: satsOf(b.amount), nonce: String(fr.nonce).toLowerCase(), C: C, date: Number(date) || 0 } };
+    return { n: fr.number, data: C + e + sv + cardFastTag(fr.r, C, e, sv), piece: { keyset: cardShortId(b.id), amount: satsOf(b.amount), nonce: String(fr.nonce).toLowerCase(), C: C, date: Number(date) || 0 } };
   }
-  /* The fast load of several (card 3.3 candidate 5, D265): LOAD_CHANGE P2 = 12, P1 = FF, two entries a command (98 bytes each: the
-   * opening's or row's number ‖ C ‖ e ‖ s), each loaded in its own transaction in order; the answer is a place a piece. A refusal is the
+  /* A fast entry's tag (card 3.3, D267, the red team of candidate 5's F1): the first 8 bytes of SHA-256(r ‖ C ‖ e ‖ s), r the 32 bytes
+   * the card gave for that opening or row (GET_CHANGE P2 = 1, CLAIM_READ P1 = 4). The card checks it before anything else of the entry
+   * and answers 6982, with nothing written, where it is not r's: only a reader the card gave r to loads fast, and the tag binds its C. */
+  function cardFastTag(r, C, e, s) {
+    return hexOf(sha256(Array.prototype.slice.call(bytesOfHex(String(r) + String(C) + String(e) + String(s))))).slice(0, 16).toLowerCase();
+  }
+  /* The fast load of several (card 3.3 candidate 5, D265): LOAD_CHANGE P2 = 12, P1 = FF, two entries a command (106 bytes each since
+   * D267: the opening's or row's number ‖ C ‖ e ‖ s ‖ tag, `cardFastTag`), each loaded in its own transaction in order; the answer is a place a piece. A refusal is the
    * first failing entry's, the ones before it on the card: the pair is then sent again one at a time (P1 the number), where an entry
    * already on answers 6A88. Resolves an answer for each entry, in order: { place, piece } (place -1 where it went on in a refused
    * pair and its place was not said), { gone: true } (6A88 or 6A94: done with, or on the card already), or null (not taken). `each(i, answer)`

@@ -1468,7 +1468,7 @@
   /* "Tap to load" (the keeper, 2026-12-03), with the PIN given in this tap: the fast load (D262, card 3.3) of each swapped claim's rows.
    * Each owed row's nonce_i and r_i (CLAIM_READ P1 = 04, three a page from row P2), the card's keys for the claim's date (GROUP_KEYS), the
    * row's secret rebuilt and held to its B_ (B_ = hash_to_curve(secret) + r·G), the mint's DLEQ proof checked for that B_ and K, C = C_ − r·K
-   * worked out here, and LOAD_CHANGE P2 = 12 with C ‖ e ‖ s: no curve arithmetic on the card. A card that does not answer P1 = 04 (or a row
+   * worked out here, and LOAD_CHANGE P2 = 12 with C ‖ e ‖ s ‖ tag (D267, `cardFastTag`): no curve arithmetic on the card. A card that does not answer P1 = 04 (or a row
    * that does not hold) is loaded as "Finish adding" loads it (`qrLoadRows`). Resolves { loaded, left, added (by unit), fast }. */
   function qrLoadFastTap(self, link, o) {
     var opts = o || {};
@@ -1541,7 +1541,9 @@
             C = qrC(qrPt(String(sg.C_).toLowerCase()).subtract(qrPt(K).multiply(rr)));
             if (!sg.dleq || !qrDleqOk(Y, C, K, rr, sg.dleq.e, sg.dleq.s)) return;
           } catch (e) { return; }
-          ins.push({ n: QR_ROW_AT + row.i, data: C + String(sg.dleq.e).toLowerCase() + String(sg.dleq.s).toLowerCase(), piece: null });
+          var e1 = String(sg.dleq.e).toLowerCase(), s1 = String(sg.dleq.s).toLowerCase();
+          // (D267: the entry's tag, `cardFastTag`, of the row's own r as the card gave it)
+          ins.push({ n: QR_ROW_AT + row.i, data: C + e1 + s1 + cardFastTag(row.r, C, e1, s1), piece: null });
           of.push(row);
         });
         if (!ins.length) return null;
