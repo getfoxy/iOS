@@ -668,6 +668,72 @@ function swiftRelays(count, o) {
     }
   }
 
+  /* ---- proof (review 3 LOW 2): a till's output whose signature came back with a proof that does not hold ---- */
+  if (only === 'all' || only === 'proof') {
+    /* The swap's answer with the DLEQ of the till's first output spoiled (`bad` answers spoiled, swap or restore): the output keeps its secret
+     * and r, the claim is not marked filed, and it is asked of the mint again (NUT-09) at once and at a later tap, then filed. */
+    const run = async (bad) => {
+      const rel = relays(2);
+      const H = await phoneWithCard({ relays: rel });
+      const card = await ownedCard(H);
+      const T = await phoneWithCard({ relays: rel, words: OTHER_WORDS });
+      const K = kit(H.window);
+      const d = await K.deposit(H, card.qrKeys(), [64, 32]);
+      rel.events.push(...d.events);
+      const opts = { pin: '1234', only: card.key };
+      card.tap(); await T.W.cardQrSearch(card, opts);
+      await T.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+      let spoiled = 0;
+      T.fate = (m) => {
+        const path = new URL(m.url).pathname;
+        if (!(path === '/v1/swap' || path === '/v1/restore') || spoiled >= bad) return null;
+        const body = JSON.parse(m.body || '{}');
+        // (the till's first output, wherever the claim put it)
+        const till = new Set();
+        T.W._qr().row(card.key).claims.forEach((c) => c.outs.forEach((o) => { if (o.till) till.add(o.B_); }));
+        const at = (body.outputs || []).findIndex((o) => till.has(o.B_));
+        if (at < 0) return null;
+        const ans = T.mint.handle(m);
+        const [head, ...rest] = String(ans).split('\n');
+        const j = JSON.parse(rest.join('\n'));
+        const outsOf = j.outputs || body.outputs;
+        const k = outsOf.findIndex((o) => till.has(o.B_));
+        const sigs = j.signatures || j.promises || [];
+        if (k < 0 || !sigs[k] || !sigs[k].dleq) return null;
+        const e = String(sigs[k].dleq.e);
+        sigs[k].dleq.e = (e[0] === '0' ? '1' : '0') + e.slice(1);
+        spoiled += 1;
+        return head + '\n' + JSON.stringify(j);
+      };
+      card.tap();
+      const r = await T.W.cardQrAdd(card, opts).then((x) => x, (e) => ({ failed: (e && (e.card || e.message)) || String(e) }));
+      await settle(T);
+      const claimOf = () => T.W._qr().row(card.key).claims.find((c) => c.cid === r.cid) || { outs: [] };
+      const tillSum = claimOf().outs.filter((o) => o.till).reduce((n, o) => n + o.amount, 0);
+      const rowsSum = () => JSON.parse(T.storage.getItem('foxy.flashcard.owed') || '[]').filter((x) => x && x.qr === r.cid).reduce((n, x) => n + (x.sats || x.amount || 0), 0);
+      const first = { spoiled, filed: !!claimOf().filed, rows: rowsSum(), tillSum, tries: claimOf().tillTries, kept: claimOf().outs.filter((o) => o.till && o.secret && o.r).length };
+      // a later tap at the same till, the card let go after it
+      card.tap(); await T.W.cardQrSearch(card, opts).catch(() => null);
+      await settle(T);
+      T.fate = null;
+      const bal = card.balance();
+      for (let k = 0; k < 4 && rowsSum() > 0; k++) { card.tap(); await T.W.cardQrLoadFast(card, opts).catch(() => null); await settle(T); }
+      return { r, first, later: { filed: !!claimOf().filed, rows0: rowsSum(), tries: claimOf().tillTries, kept: claimOf().outs.filter((o) => o.till && o.secret).length }, added: card.balance() - bal, tillSum };
+    };
+    {
+      const x = await run(1);
+      ok(x.r.claimed && x.first.spoiled === 1 && x.first.tillSum > 0 && x.first.filed && x.first.rows === x.first.tillSum && x.first.kept === 0,
+        'P1 a till\u2019s output whose proof did not hold is asked of the mint again at once (NUT-09) and filed: all the till\u2019s share owed', JSON.stringify(x.first));
+    }
+    {
+      const x = await run(2);
+      ok(x.first.spoiled === 2 && !x.first.filed && x.first.kept === 1 && x.first.rows < x.first.tillSum,
+        'P2 asked again and spoiled again: the output keeps its secret and r, and the claim is not marked filed', JSON.stringify(x.first));
+      ok(x.later.filed && x.later.kept === 0 && x.later.rows0 === 0 && x.added === x.r.claimed.amount,
+        'P3 and filed at a later tap at the same till, then on the card', JSON.stringify({ later: x.later, added: x.added, tillSum: x.tillSum }));
+    }
+  }
+
   /* ---- fee (LOW) ---- */
   if (only === 'all' || only === 'fee') {
     const H = await phoneWithCard();
