@@ -263,7 +263,29 @@ function page(o) {
   ctx.phone = phone;
   ctx.W._nodeProbeDelay = [86400000, 86400000];
   pagesMade.push(ctx);
+  if (process.env.FOXY_HELD_PIN === '1') heldPins(ctx.W);
   return ctx;
+}
+
+/* FOXY_HELD_PIN=1 (tests/held-pin-runs.js): every PIN a suite gives the wallet's card calls as digits is given as the page gives it, held
+ * (08a-flashcard.js `cardPinHold`: the pad's PIN is a handle, its digits read only by the wallet's `cardPinRead`). The suites were written
+ * with digits; the page has given held PINs since Build 30, so this runs the same checks the way the page calls. (Build 31's merge.) */
+function heldPins(W) {
+  if (!W || !W.cardPinHold || W._heldPins) return;
+  W._heldPins = true;
+  for (const k of Object.keys(W)) {
+    if (!/^card/.test(k) || /^cardPin/.test(k) || typeof W[k] !== 'function') continue;
+    const fn = W[k];
+    W[k] = function (...args) {
+      const o = args[1];
+      if (o && typeof o === 'object' && typeof o.pin === 'string' && o.pin) {
+        // (the same options object, as the suite passed it, some suites reading back what the wallet wrote into it; held from now on, as a
+        // flow keeps the pad's PIN for its next tap)
+        o.pin = W.cardPinHold(o.pin);
+      }
+      return fn.apply(this, args);
+    };
+  }
 }
 
 /* Connected at MINT, with `sats` claimed from an invoice (0 for none). */

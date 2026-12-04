@@ -514,6 +514,7 @@ check "printed-QR claim: a stranger's L notes never shown, owed or posted again;
 check "printed-QR claim: L notes on the card's own phone, bounded by count and bytes, with the work stamp" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-left-flood.js
 check "printed-QR pay from the phone: vectors, scan, deposit claimed by the card, refund, cross-mint, kills" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-pay.js
 check "printed-QR pay from the phone: the screens" 1 node tests/qr-pay-ui.js
+check "printed-QR and card 3.3 calls take the PIN held, as the page gives it; one a lock came after is refused" 1 env FOXY_CARD_VERSION=3.2 node tests/held-pin-runs.js
 check "flashcard wrong-unit words" 1 node tests/flashcard-wrong-unit-words.js
 check "flashcard first load in whole sets, and the pieces a card pays with" 1 node tests/flashcard-sets.js
 check "flashcard change: all of it made by the card up to its free openings, paid with the fewest pieces of change" 1 node tests/flashcard-change-eight.js
