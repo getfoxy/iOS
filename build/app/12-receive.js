@@ -400,20 +400,30 @@
     if (this.tillSaleNote) this.tillSaleNote();
     this._creqs = {};
     this.syncInbox();
-    // and the till's inbox and outbox, which the phone closed with the rest (26m-till.js, `tillWake`)
-    if (this.tillWake) this.tillWake();
-    // and the Ecash ID's, closed the same way (26o-cashu-id.js, `cidWake`)
+    /* The till's inbox and the Ecash ID's, which the phone closed with the rest, are opened again here (26m-till.js `tillWake`,
+     * 26o-cashu-id.js `cidWake`). Not in the same moment where this phone listens on cashier codes: the two inboxes opened
+     * together tie the codes to this phone's own Ecash ID at the relays. One of them waits 5 to 60 seconds, at random (red
+     * team 2026-11-22, DEP-T5). Which one (Build 30, the keeper): with a till's screen open, the Ecash ID's, as before, for
+     * the sale; with none, the till's, so a payment to the Ecash ID that came while Foxy was away lands in seconds. */
+    const wait = this.cidWake ? this.cidWakeWait() : 0;
+    const tillScreen = !!(this.state && this.state.till);
+    clearTimeout(this._cidWakeT);
+    this._cidWakeT = null;
+    if (this.tillWake) this.tillWake(wait > 0 && !tillScreen ? wait : 0);
     if (this.cidWake) {
-      /* Not in the same moment as the till's where this phone listens on cashier codes: the two inboxes opened together tie the
-       * codes to this phone's own Ecash ID at the relays. 5 to 60 seconds later, at random (red team 2026-11-22, DEP-T5). */
-      const wait = this.cidWakeWait();
-      clearTimeout(this._cidWakeT);
-      if (wait > 0) this._cidWakeT = setTimeout(() => { this._cidWakeT = null; this.cidWake(); }, wait);
-      else this.cidWake();
+      if (wait > 0 && tillScreen) {
+        this._cidWakeT = setTimeout(() => {
+          this._cidWakeT = null;
+          this.cidWake();
+          // the wake's wait was the Ecash ID's gate too (`_cashuIdGate`): a listen the route's return held back goes now
+          const W = window.FoxyWallet;
+          if (W && W.cashuIdGateOpened) W.cashuIdGateOpened();
+        }, wait);
+      } else this.cidWake();
     }
   }
 
-  // how long the Ecash ID's inbox waits on a return (`inboxWake`): 0, or 5 to 60 seconds where the till's inbox opens too
+  // how long one of the two inboxes waits on a return (`inboxWake`): 0, or 5 to 60 seconds where the till's inbox opens too
   cidWakeWait() {
     const W = window.FoxyWallet;
     let till = !!(this.state && this.state.till);

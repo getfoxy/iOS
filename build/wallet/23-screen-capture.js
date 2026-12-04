@@ -162,6 +162,8 @@
        * phone's session (2026-11-28). */
       var trip = (Number(away) || 0) > 0;
       if (trip) dropSpare();
+      // the moment Foxy came to the front, for the Ecash ID's "landed N s after" log line (`cidLandedSaid`)
+      if (trip) cidFrontNow();
       // a real trip opens one whatever the count of unused ones (`warmSpareSoon`'s `trip`), one a trip
       warmSpareSoon(trip);
       // a late copy's wait still running (nothing stopped it as Foxy left): the time away does not count toward it
@@ -182,6 +184,10 @@
      * mint switch another go. */
     resumeSweeps: function () {
       var awayNow = function () { FoxyWallet._sweepAway().then(null, function () { return []; }); };
+      /* The Ecash ID's catch-up first, apart from the sweeps and before them (Build 30): its inbox listens now (once Foxy
+       * is unlocked: `cidListenIfOpen`) and its outbox goes, not behind two to three minutes of mints asked one by one. The
+       * rest of it (a payment being made when Foxy closed, after the swaps are rebuilt) stays after them (`cidCatchUp`). */
+      cidCatchUpFirst();
       // (each step paused after only when it asked a mint something: `sweepStep`)
       return sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })()
         .then(sweepStep(function () { return FoxyWallet.sweepMelts(); }))

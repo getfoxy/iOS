@@ -4013,9 +4013,12 @@
   /* A payment handed to the relays the request names, as a NIP-17 private
    * message (Foxy/Nostr). The phone does the wrapping and the sending; the page
    * only says what to send and to whom. One relay taking it is enough — the
-   * receiver reads from all of theirs. */
-  function deliverOverNostr(target, body) {
-    return bridgeAsk('nostrSend', { target: target, body: body }, 40000).then(function (count) {
+   * receiver reads from all of theirs. `ecashId`: a payment to an Ecash ID's day key, which the phone counts as sent only
+   * once the relays that ID's inbox reads took it (NostrDelivery `verdict`); every other send goes as before (Build 30). */
+  function deliverOverNostr(target, body, ecashId) {
+    var ask = /** @type {any} */ ({ target: target, body: body });
+    if (ecashId === true) ask.ecashId = true;
+    return bridgeAsk('nostrSend', ask, 40000).then(function (count) {
       console.log('[foxy] the payment reached', String(count), 'relay(s)');
       return true;
     });

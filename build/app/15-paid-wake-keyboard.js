@@ -264,6 +264,9 @@
     /* and one locked to the ID key itself, unblinded: asked, never signed for by itself. Set at boot as the others are, not only on
      * a return (26o-cashu-id.js `cidWake`): a cold start's listen found one and nobody was asked (neon audit REL-CONN-32). */
     W._onCashuIdUnblinded = (v) => { if (this.cidBareCard) this.cidBareCard(v); };
+    /* What holds the Ecash ID's listen back (08e-cashu-id.js `cidListenIfOpen`): the lock up, or the wake's own wait for it
+     * running (12-receive.js `inboxWake`). The route's return and the sweeps' catch-up listen at once otherwise. */
+    W._cashuIdGate = () => !this._pinLocked && !this._cidWakeT;
     // money waiting for a card read here, found in its boxes once it was let go; and a pickup proof heard (26v-card-delivery.js)
     W._onCardWaiting = (v) => { if (this.fcPickupOffer) this.fcPickupOffer(v); };
     W._onCardPicked = () => { this.setState({}); };

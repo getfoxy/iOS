@@ -464,11 +464,16 @@ test('DEP-T5 POS-M2', async () => {
   const r = new R();
   const order = [];
   global.window = { FoxyWallet: { tillPasses: () => [{ id: 'x' }] }, crypto: globalThis.crypto };
-  r.state = { till: null };
-  r.syncInbox = () => {}; r.tillWake = () => order.push('till'); r.cidWake = () => order.push('cid');
+  /* Which inbox waits changed in Build 30 (the keeper): with a till's screen open the Ecash ID's waits, as before; with none,
+   * the till's inbox waits and the Ecash ID's opens at once (tests/return-speed.js holds that half). The guard is the same:
+   * never both in the same moment. */
+  r.state = { till: { role: 'keeper' } };
+  r.syncInbox = () => {}; r.tillWake = (after) => order.push('till' + (after > 0 ? ' later' : '')); r.cidWake = () => order.push('cid');
   r.inboxWake();
-  ok(order.join() === 'till' && !!r._cidWakeT, 'DEP-T5 a phone with cashier codes opens its Ecash ID’s inbox later, not with the till’s', order.join());
+  ok(order.join() === 'till' && !!r._cidWakeT, 'DEP-T5 a phone with cashier codes and a till open opens its Ecash ID’s inbox later, not with the till’s', order.join());
   clearTimeout(r._cidWakeT);
+  order.length = 0; r.state = { till: null }; r.inboxWake();
+  ok(order.join() === 'till later,cid' && !r._cidWakeT, 'DEP-T5 with no till open, the till’s inbox waits instead', order.join());
   const w = r.cidWakeWait ? (() => { const v = []; for (let i = 0; i < 50; i++) v.push(r.cidWakeWait()); return v; })() : [];
   ok(w.length && w.every((x) => x >= 5000 && x <= 60000) && new Set(w).size > 5, 'DEP-T5 between 5 and 60 seconds, at random');
   global.window.FoxyWallet.tillPasses = () => [];

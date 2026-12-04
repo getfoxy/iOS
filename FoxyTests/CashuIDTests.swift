@@ -250,16 +250,18 @@ final class CashuIDTests: XCTestCase {
     }
 
     /// One listen of several IDs (`CashuID.listenAsks`): one ID alone is the eleven REQs every listen always was; many are
-    /// packed three (index, day) pairs a REQ, each group's REQs a power of two, sent oldest group first, today's last and
-    /// the IDs given last in the last REQs; the counts tests/cashu-ids.js prices the table by.
+    /// packed three (index, day) pairs a REQ, each group's REQs a power of two; today's group first (Build 30, the keeper:
+    /// its last eight, the IDs given last, which stay open), then the older groups newest first, then the rest of today's;
+    /// the counts tests/cashu-ids.js prices the table by.
     func testListenAsksPackEveryIDTheWayTheDocSays() throws {
         let today = 20_770
         let one = CashuID.listenAsks(ids: [.init(index: 0, oldest: today)], today: today)
         XCTAssertEqual(one.count, 11)
-        XCTAssertEqual(one.map(\.group), Array((0..<11).reversed()))
+        XCTAssertEqual(one.map(\.group), Array(0..<11), "today's group first, then the older ones newest first")
         for ask in one { XCTAssertEqual(ask.since, (today - ask.group * 3 - 2) * 86_400 - 172_800) }
-        XCTAssertEqual(one.last?.pairs, [.init(index: 0, day: today)])
-        XCTAssertEqual(one.dropLast().filter { !$0.pairs.isEmpty }.count, 0)
+        XCTAssertEqual(one.first?.pairs, [.init(index: 0, day: today)])
+        XCTAssertEqual(one.dropFirst().filter { !$0.pairs.isEmpty }.count, 0)
+        XCTAssertEqual(CashuID.todayFirst(one), 1, "today's REQ is kept open")
         let away = CashuID.listenAsks(ids: [.init(index: 0, oldest: today - 40)], today: today)
         XCTAssertEqual(away.count, 11, "a month away: the same eleven")
         XCTAssertEqual(away.flatMap(\.pairs).count, 33)
@@ -276,7 +278,11 @@ final class CashuIDTests: XCTestCase {
         var byGroup: [Int: Int] = [:]
         for ask in fifty { byGroup[ask.group, default: 0] += 1 }
         XCTAssertTrue(byGroup.values.allSatisfy { $0 > 0 && ($0 & ($0 - 1)) == 0 }, "a power of two a group")
-        XCTAssertEqual(fifty.last?.pairs.last?.index, 0, "the ID given last is in the last REQ sent")
+        // today's group: 32 REQs; its last eight go first and stay open, the ID given last among them; the rest of it goes last
+        XCTAssertEqual(CashuID.todayFirst(fifty), CashuID.todayKeptOpen)
+        XCTAssertEqual(fifty.prefix(CashuID.todayKeptOpen).last?.pairs.last?.index, 0, "the ID given last is not in the REQs kept open")
+        XCTAssertEqual(Array(fifty.dropFirst(CashuID.todayKeptOpen).prefix(10).map(\.group)), Array(1...10), "the older groups, newest first")
+        XCTAssertTrue(fifty.suffix(byGroup[0]! - CashuID.todayKeptOpen).allSatisfy { $0.group == 0 }, "the rest of today's, last")
         XCTAssertEqual(fifty.flatMap(\.pairs).count, 50)
         XCTAssertEqual(Set(fifty.flatMap(\.pairs)).count, 50, "no pair twice")
         // an index named twice, one past the last, a day after today: dropped

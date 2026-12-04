@@ -197,7 +197,9 @@ instant. A payer whose clock is a day behind posts to
 yesterday's and today's keys, and is still heard; one a day ahead is heard a
 day late.
 
-**Two relays a listen, one at a time.** The REQs go to one relay of the three,
+**Two relays a listen, one at a time.** The REQs go to one relay of the ones
+listened on (the three a payment goes to, less relay.damus.io, which a payer
+still posts to and Foxy no longer asks: Build 30),
 picked at random, on a circuit of its own; once it has ended every REQ, the
 same REQs go to a second (`cashuIdRelaysWanted`). A payer's wrap can sit at one
 relay of the three, and a day one relay answered empty was never asked again.
@@ -205,7 +207,13 @@ One that fails, drops the socket, refuses a REQ (CLOSED), sends a NOTICE before
 ending them, or leaves thirty seconds without ending the next of them or
 sending a wrap (`relayDeadline`, counted from the first REQ having gone, so a
 slow circuit is not counted) is let go and the next is tried. A payment is
-still posted to all three.
+still posted to all three. Its sender counts it as sent once two relays this
+listen reads have taken it (relay.damus.io does not count toward the two), or
+once one of them has and the rest have answered or three seconds have passed
+(NostrDelivery `quorum`). Only this inbox leaves relay.damus.io out: the till's,
+a request's, the card box and ANY WALLET listen on every relay, damus too.
+A relay skipped for refusing listens is asked again where skipping it would
+leave this listen fewer than its two relays.
 
 **A REQ cut short is not heard.** A relay answers at most 500 wraps a page,
 and a REQ is read back eight pages. A REQ whose answer was cut (its last page
@@ -299,9 +307,12 @@ one day is the same REQs (two laid side by side leave no real key alone) and
 the next day's are others, its `since` two days before its
 group's oldest day. One ID alone is the eleven REQs above. At most sixteen REQs
 are open at once: the rest wait, and each that ends is closed (`CLOSE`) for the
-next while any wait. They are sent oldest group first and today's last, the
-IDs that matter most last, so the REQs that stay open, for a payment arriving
-while Foxy is in front, are today's keys of ID 0 and the hot IDs. The phone
+next while any wait. Today's group goes first (Build 30), so a payment made
+while Foxy was away is read in the listen's first seconds: the last eight of
+its REQs (the IDs that matter most, given last) go first and stay open for a
+payment arriving while Foxy is in front, then the older groups, newest first,
+then the rest of today's group, last, where the REQs sent last stay open as
+before. The phone
 hands each ID back as heard as soon as its REQs have all ended
 (`_cashuIdHeard`): a listen cut short keeps what it finished.
 

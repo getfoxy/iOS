@@ -126,6 +126,23 @@ extension FoxyBridge {
         any.enumerated().filter { !cutAsks.contains($0.offset / NostrInbox.askKeys) }.map { $0.element }
     }
 
+    /// The most wrap ids the page may name as handled already (`cashuIdSkip`): the page keeps 512 (08e-cashu-id.js `cidWraps`).
+    static let cashuIdMostSkip = 1_024
+
+    /// The page's `skip`: the ids of wraps whose payment it has handled already, kept in its memory (08e-cashu-id.js
+    /// `cidWraps`), each 64 hex characters, lowercased, at most `cashuIdMostSkip`; anything else dropped.
+    static func cashuIdSkip(_ value: Any?) -> Set<String> {
+        var out = Set<String>()
+        for item in (value as? [Any]) ?? [] {
+            guard let text = item as? String, text.utf8.count == 64 else { continue }
+            let lower = text.lowercased()
+            guard lower.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { continue }
+            out.insert(lower)
+            if out.count == cashuIdMostSkip { break }
+        }
+        return out
+    }
+
     /// The page's `any`: 4-byte request ids in hex, each once, at most `cashuIdMostAny`.
     static func cashuIdAnyIds(_ value: Any?) -> [[UInt8]] {
         var out: [[UInt8]] = []
@@ -207,6 +224,7 @@ extension FoxyBridge {
         if short { print("[foxy] ecash id inbox: the listen asks less than the page named; its answer will not mark them heard") }
         let plan = CashuID.listenAsks(ids: pick.ids, today: today)
         let any = Self.cashuIdAnyIds(body["any"])
+        let skip = Self.cashuIdSkip(body["skip"])
         // an ANY WALLET request is heard for a year; its payments reach back as far as a payment waits, rounded to the day
         let lastingSince = (today - 32) * 86_400
         let ticket = UUID()
@@ -245,7 +263,7 @@ extension FoxyBridge {
             })
             let anyHex = any.map { NUT13.hex($0) }
             DispatchQueue.main.async {
-                self.listenCashuIdDays(id: id, read: hand, any: anyHex, plan: plan, today: today, short: short, ticket: ticket)
+                self.listenCashuIdDays(id: id, read: hand, any: anyHex, plan: plan, today: today, short: short, skip: skip, ticket: ticket)
             }
         }
     }
@@ -255,7 +273,8 @@ extension FoxyBridge {
     /// requests' ids, handed back to the page (`_cashuIdAnyHeard`) once every relay has ended their REQs or failed.
     private func listenCashuIdDays(id: String, read hand: HandOff<Result<(days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted],
                                                                      salt: [UInt8]), Error>>,
-                                   any: [String], plan: [CashuID.ListenAsk], today: Int, short: Bool = false, ticket: UUID) {
+                                   any: [String], plan: [CashuID.ListenAsk], today: Int, short: Bool = false,
+                                   skip: Set<String> = [], ticket: UUID) {
         dispatchPrecondition(condition: .onQueue(.main))
         var wanted: (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted], salt: [UInt8])
         // taken, not copied: once the switch is over nothing but `wanted` holds the secrets, and its wipe reaches them
@@ -278,7 +297,14 @@ extension FoxyBridge {
             return
         }
         inbox.relaysWanted = Self.cashuIdRelaysWanted
+        // never relay.damus.io (`NostrInbox.notListened`): this inbox alone, which asks one relay at a time (Build 30)
+        inbox.listenOn = NostrInbox.listenRelays
         inbox.onPaymentFrom = { [weak self] body, index in self?.cashuIdArrived(body, index: index) }
+        // with the wrap's id, which the page keeps in memory once it has handled it (`cidWraps`); and those it has, skipped
+        inbox.onPaymentWrap = { [weak self] body, index, wrap in self?.cashuIdArrived(body, index: index, wrap: wrap) }
+        inbox.skipWraps = skip
+        // today's keys, sent first (`CashuID.listenAsks`), stay open to hear a payment made while Foxy is in front
+        inbox.stayOpen = CashuID.todayFirst(plan)
         /* Each ID whose REQs have all ended at the relay listening is heard for the day, and handed back as such
          * (`_cashuIdHeard`): a listen cut short keeps what it finished. A move to another relay keeps the count: a REQ the
          * last relay ended stays ended (its keys were answered to their end there), and only the ones it had not end at the
@@ -300,6 +326,7 @@ extension FoxyBridge {
         let lasting = wanted.lasting.isEmpty ? nil
             : NostrInbox(asks: wanted.lasting, label: "ecash id any wallet", pages: Self.cashuIdPages, everyRelay: true,
                          onPayment: { [weak self] body in self?.cashuIdArrived(body, index: 0) })
+        lasting?.skipWraps = skip
         lasting?.onEnded = { [weak self, weak lasting] in
             // only now does the page count these requests as asked (a listen put away before this asks them again);
             // never one whose REQ a relay cut short or dropped lines from: the page asks that one again
@@ -483,10 +510,10 @@ extension FoxyBridge {
     /// One delivery. Nobody to answer, as with any payment over Nostr; the page
     /// decides whether it is one it takes (`_cashuIdArrived`).
     /// `index`: the ID whose key the wrap opened with, which the page signs with.
-    private func cashuIdArrived(_ payment: String, index: Int) {
+    private func cashuIdArrived(_ payment: String, index: Int, wrap: String = "") {
         print("[foxy] ecash id: a delivery arrived (\(payment.utf8.count) bytes)")
         evaluate("window.FoxyWallet && window.FoxyWallet._cashuIdArrived && window.FoxyWallet._cashuIdArrived("
-                 + Self.literalStatic(payment) + ", \(max(0, index)))")
+                 + Self.literalStatic(payment) + ", \(max(0, index)), " + Self.literalStatic(wrap) + ")")
     }
 
     /// One of this phone's own copies, read back after a restore. The page

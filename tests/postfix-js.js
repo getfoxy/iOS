@@ -149,6 +149,8 @@ async function run() {
       function cidListenPlan(){ return { days:[1], any:[], ids:[[0,1]], today:1, pairs:1 }; }
       function cidIdsHeard(){} function save(){} function load(k,d){ return d; }
       function cidRecovering(){ return false; } function cidDrain(){ return Promise.resolve(); }
+      // (Build 30: the wraps already taken, handed to the phone to skip, and the front-to-landed log line)
+      var cidWraps = []; function cidLandedSaid(){}
       ${grab(F, 'function cidListenGone')}
       ${grab(F, 'function cidDayArm')}
       ${grab(F, 'function cidListenNow')}

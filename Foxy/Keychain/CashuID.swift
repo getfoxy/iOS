@@ -356,8 +356,12 @@ enum CashuID {
     /// roughly how many keys are asked, in powers of two a group, not how many days each ID was away. Every REQ of a
     /// group reaches back to two days (NIP-59's backdating) before its oldest day.
     ///
-    /// Sent oldest groups first and today's group last, its filler first and then its real REQs in the order of the
-    /// IDs given: the page puts the IDs that matter most last, and the REQs sent last are the ones that stay open.
+    /// Sent today's group first (Build 30, the keeper): a payment made while Foxy was away is on today's keys, and is read
+    /// in the first seconds of the listen, not after every older day. Each group is its filler first and then its real
+    /// REQs in the order of the IDs given (the page puts the IDs that matter most last). Of today's group, its last
+    /// `todayKeptOpen` REQs go first, and the inbox keeps them open (`todayFirst`, NostrInbox `stayOpen`) to hear payments
+    /// made while Foxy is in front; then the older groups, newest first; then the rest of today's group, last, where the
+    /// REQs sent last stay open as before.
     static func listenAsks(ids given: [ListenID], today: Int) -> [ListenAsk] {
         let first = today - (windowDays - 1)
         var ids: [ListenID] = []
@@ -384,7 +388,22 @@ enum CashuID {
             }
             out += filler + full
         }
-        return out
+        // (built oldest group first, as before; sent as the doc comment says)
+        let todays = out.filter { $0.group == 0 }
+        let kept = Array(todays.suffix(todayKeptOpen))
+        let rest = Array(todays.dropLast(kept.count))
+        // the older groups newest first, each in its own order
+        let older = (1..<groups).flatMap { g in out.filter { $0.group == g } }
+        return kept + older + rest
+    }
+
+    /// How many of today's REQs go first and stay open: half of the sixteen an Ecash ID's inbox holds open at once
+    /// (NostrInbox `mostOpenAsks`), so the older groups still go eight at a time.
+    static let todayKeptOpen = 8
+
+    /// The REQs at the head of a listen's plan that are today's (`listenAsks`): the ones the inbox keeps open.
+    static func todayFirst(_ plan: [ListenAsk]) -> Int {
+        plan.prefix(while: { $0.group == 0 }).count
     }
 
     // MARK: The drop boxes: the delivery key's rotating children

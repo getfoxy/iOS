@@ -1,0 +1,290 @@
+'use strict';
+/* return-speed.js — a payment to the Ecash ID that came while Foxy was in the background lands within seconds of the
+ * return, not minutes (Build 30, the keeper's "return speed" items).
+ *
+ *     node tests/return-speed.js
+ *
+ *   gate      the listen goes the moment Foxy is unlocked AND the route is open, whichever comes second (`cidListenIfOpen`,
+ *             `cidGateOpen`, `cidListenOwed`, `cidGateOpened` / `cashuIdGateOpened`); held back while the lock is up, from the
+ *             route's return (`cidOnRoute`), the sweeps' catch-up (`cidCatchUp`) and a connect (`cidOnConnect`) alike
+ *   first     a return's sweeps start with the Ecash ID's listen, not end with it (`resumeSweeps`, `cidCatchUpFirst`)
+ *   wraps     the wraps already taken are kept in memory, handed to the phone to skip, and forgotten with the lock
+ *   till      the 5 to 60 second wait (red team DEP-T5) moves to the till's inbox where no till's screen is open
+ *   wake      the wake's own listen only with the route open and the lock off (`cidWake`)
+ *   now       a fresh delivery's swap goes on the circuit kept ready (`now`), with its spent check kept (no `noPrecheck`)
+ *   log       the time from Foxy coming to the front to each payment landing is logged
+ *   flag      a payment to an Ecash ID's day keys, and only such a payment, tells the phone so (`ecashId`): only it waits
+ *             for the relays the ID's inbox reads (NostrDelivery `verdict`, review 2 of b30/return-speed, M1)
+ */
+const fs = require('fs');
+const path = require('path');
+const { loadReal, nativePhone, PHONE_WORDS } = require('./harness');
+
+const ROOT = path.join(__dirname, '..');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const wallet = (f) => read('build/wallet/' + f);
+const app = (f) => read('build/app/' + f);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms) => { const end = Date.now() + (ms || 3000); while (Date.now() < end) { if (await fn()) return true; await wait(10); } return !!(await fn()); };
+
+let failed = 0;
+const ok = (good, what, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + what + (good || detail === undefined ? '' : ' — ' + detail));
+  if (!good) failed += 1;
+};
+
+function fnSrc(text, name) {
+  const re = new RegExp('^([ \\t]*)function ' + name + '\\s*\\(', 'm');
+  const m = re.exec(text);
+  if (!m) throw new Error('no function ' + name);
+  const end = text.indexOf('\n' + m[1] + '}', m.index);
+  return text.slice(m.index, end + m[1].length + 2);
+}
+function methodSrc(text, name) {
+  const re = new RegExp('^([ \\t]*)(async )?' + name + '\\s*\\([^)]*\\)\\s*\\{', 'm');
+  const m = re.exec(text);
+  if (!m) throw new Error('no method ' + name);
+  const end = text.indexOf('\n' + m[1] + '}', m.index);
+  return text.slice(m.index, end + m[1].length + 2);
+}
+function liftAuto(text, names, deps) {
+  const d = deps || {};
+  const own = new Set(names);
+  const scope = new Proxy(d, {
+    has: (t, k) => typeof k === 'string' && !own.has(k) && (k in t || !(k in globalThis)),
+    get: (t, k) => (k in t ? t[k] : (k in globalThis ? globalThis[k] : () => undefined)),
+  });
+  const body = 'with (scope) {\n' + names.map((n) => fnSrc(text, n)).join('\n') + '\nreturn {' + names.join(',') + '};\n}';
+  return new Function('scope', body)(scope);
+}
+
+/* A page whose Ecash ID is in use, with a bridge that counts the listens. */
+function page() {
+  const phone = nativePhone({ words: PHONE_WORDS });
+  const said = { open: [] };
+  const reply = (w, id, t, e) => setTimeout(() => w.FoxyWallet._scanResult(id, t, e), 0);
+  const ctx = loadReal({
+    bridge: (w, m) => {
+      if (m.action === 'cashuIdInboxOpen') { said.open.push(m); return reply(w, m.id, '1'); }
+      if (m.action === 'cashuIdCopiesOpen') return reply(w, m.id, '1');
+      if (m.action === 'cashuIdInboxClose') return reply(w, m.id, 'ok');
+      const got = phone.answer(w, m);
+      if (!got) return reply(w, m.id, null, 'not in this test');
+      return Promise.resolve(got).then((r) => reply(w, m.id, r[0], r[1]));
+    },
+    before: (w) => { phone.attach(w); },
+  });
+  ctx.W._nodeProbeDelay = [86400000, 86400000];
+  ctx.storage.setItem('foxy.cid.shown', JSON.stringify(Date.now()));
+  ctx.said = said;
+  return ctx;
+}
+// one part of the suite: a throw (a function the old code did not have) is that part's failure, and the rest still run
+const section = async (name, fn) => { try { await fn(); } catch (e) { ok(false, name + ': threw', (e && e.message) || String(e)); } };
+const down = (W) => W._privacy({ tor: 'parked', progress: 0, everUp: true });
+const up = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true });
+
+(async () => {
+  /* ---- gate: unlocked AND route open, whichever comes second ---- */
+  await section('gate', async () => {
+    // (the launch's own connect listens once; what is counted is from the return on)
+    const A = page();
+    let locked = true;
+    A.W._cashuIdGate = () => !locked;
+    await wait(80);
+    A.said.open.length = 0;
+    A.W._resumed(30);
+    down(A.W);
+    up(A.W);
+    await wait(60);
+    ok(A.said.open.length === 0, 'gate: the route opening while the lock is up does not listen', String(A.said.open.length));
+    locked = false;
+    A.W.cashuIdGateOpened();
+    ok(await until(() => A.said.open.length === 1), 'gate: the lock coming off listens at once, the route being open', String(A.said.open.length));
+    // the other order: unlocked with no route, then the route opens
+    const B = page();
+    let lockedB = true;
+    B.W._cashuIdGate = () => !lockedB;
+    await wait(80);
+    B.said.open.length = 0;
+    B.W._resumed(30);
+    down(B.W);
+    lockedB = false;
+    B.W.cashuIdGateOpened();
+    await wait(60);
+    ok(B.said.open.length === 0, 'gate: no listen with the route down', String(B.said.open.length));
+    up(B.W);
+    ok(await until(() => B.said.open.length === 1), 'gate: the route opening listens at once once unlocked', String(B.said.open.length));
+  });
+
+  /* ---- first: the Ecash ID's listen before the sweeps, not after them ---- */
+  await section('first', async () => {
+    // (the launch's own listen settled first; the return itself starts no sweeps here: the app's handler is a stand-in)
+    const C = page();
+    await wait(80);
+    C.W.onResume(() => {});
+    C.W._resumed(30);
+    C.said.open.length = 0;
+    const order = [];
+    let release;
+    const held = new Promise((r) => { release = r; });
+    C.W.sweepQuotes = () => { order.push('sweep'); return held; };
+    const before = C.said.open.length;
+    const swept = C.W.resumeSweeps();
+    ok(await until(() => C.said.open.length > before, 1500), 'first: a return listens while the sweeps are still at their first mint',
+      'listens ' + (C.said.open.length - before) + ', ' + order.join());
+    release([]);
+    await Promise.race([swept, wait(3000)]);
+    const src = wallet('23-screen-capture.js');
+    const rs = src.slice(src.indexOf('resumeSweeps: function'), src.indexOf('resumeSweeps: function') + 1200);
+    ok(rs.indexOf('cidCatchUpFirst()') >= 0 && rs.indexOf('cidCatchUpFirst()') < rs.indexOf('sweepQuotes'),
+      'first: the catch-up comes ahead of the sweeps in resumeSweeps');
+  });
+
+  /* ---- wraps: in memory, skipped by the phone, forgotten with the lock ---- */
+  await section('wraps', async () => {
+    const deps = { CID_WRAPS_MOST: 3, cidWraps: [], CID_WRAP_DONE: { taken: 1, seen: 1, there: 1, back: 1 } };
+    const L = liftAuto(wallet('08e-cashu-id.js'), ['cidWrapId', 'cidWrapSeen', 'cidWrapDone', 'cidWrapsForget'], deps);
+    const id = (n) => n.toString(16).padStart(64, '0');
+    L.cidWrapDone(id(1), 'taken');
+    L.cidWrapDone(id(2), 'kept');
+    L.cidWrapDone(id(3), 'refused');
+    L.cidWrapDone('not a wrap id', 'taken');
+    L.cidWrapDone(id(4).toUpperCase(), 'seen');
+    ok(L.cidWrapSeen(id(1)) && L.cidWrapSeen(id(4)) && !L.cidWrapSeen(id(2)) && !L.cidWrapSeen(id(3)),
+      'wraps: only a payment taken or found taken is remembered', JSON.stringify(deps.cidWraps));
+    for (let n = 5; n < 9; n++) L.cidWrapDone(id(n), 'taken');
+    ok(deps.cidWraps.length === 3 && !L.cidWrapSeen(id(1)) && L.cidWrapSeen(id(8)), 'wraps: capped, the oldest let go first');
+    L.cidWrapsForget();
+    ok(!L.cidWrapSeen(id(8)) && deps.cidWraps.length === 0, 'wraps: forgotten all at once');
+    const D = page();
+    await D.W.cashuIdListen();
+    const m = D.said.open[D.said.open.length - 1] || {};
+    ok(Array.isArray(m.skip), 'wraps: every listen hands the phone the wraps to skip', JSON.stringify(Object.keys(m)));
+    ok(typeof D.W.cashuIdForgetSeen === 'function', 'wraps: the wallet can forget them');
+    const w = wallet('08e-cashu-id.js') + wallet('21c-cashu-id.js');
+    ok(!/FoxyStore\.setItem\([^)]*cidWraps|save\([^)]*cidWraps/.test(w), 'wraps: never written to storage');
+    const pin = app('10-pin.js');
+    const at = pin.indexOf('this._pinLocked = true;');
+    ok(at > 0 && pin.slice(at, at + 400).indexOf('W.cashuIdForgetSeen()') > 0, 'wraps: the lock going up forgets them');
+    const arrived = fnSrc(w, 'cidWrapSeen') && w.slice(w.indexOf('_cashuIdArrived: function'), w.indexOf('_cashuIdArrived: function') + 300);
+    ok(/_cashuIdArrived: function \(body, index, wrap\)[\s\S]*if \(cidWrapSeen\(wrap\)\) return Promise\.resolve\('seen'\);/.test(arrived),
+      'wraps: one that reaches the page anyway is answered seen at once');
+  });
+
+  /* ---- till: the DEP-T5 wait moves to the till's inbox where no till's screen is open ---- */
+  await section('till', async () => {
+    const recv = app('12-receive.js');
+    const R = new Function('return class { ' + methodSrc(recv, 'inboxWake') + methodSrc(recv, 'cidWakeWait')
+      + methodSrc(app('26m-till.js'), 'tillWake') + ' }')();
+    const timers = [];
+    const realSet = global.setTimeout;
+    global.setTimeout = (f, ms) => { timers.push({ f, ms }); return timers.length; };
+    try {
+      const said = [];
+      global.window = { crypto: globalThis.crypto, FoxyWallet: {
+        tillPasses: () => [{ id: 'x' }],
+        tillListen: () => { said.push('till listen'); }, tillDeliver: () => { said.push('till send'); },
+        cashuIdGateOpened: () => {},
+      } };
+      const r = new R();
+      r.state = { till: null, screen: 'home' };
+      r.syncInbox = () => {};
+      r.cidWake = () => said.push('cid');
+      r.inboxWake();
+      ok(said.join() === 'till send,cid', 'till: with no till screen, the Ecash ID listens at once and the till sends at once', said.join());
+      const t = timers.find((x) => x.ms >= 5000 && x.ms <= 60000);
+      ok(!!t && !r._cidWakeT && !!r._tillListenT, 'till: the till’s inbox listens 5 to 60 seconds later (DEP-T5 kept)', JSON.stringify(timers.map((x) => x.ms)));
+      said.length = 0; if (t) t.f();
+      ok(said.join() === 'till listen', 'till: and then it listens', said.join());
+      // a till's screen open: as before, the till first and the Ecash ID later
+      said.length = 0; timers.length = 0;
+      r.state = { till: { role: 'keeper' }, screen: 'till' };
+      r.inboxWake();
+      ok(said.join() === 'till listen,till send' && !!r._cidWakeT, 'till: with a till screen open, the Ecash ID waits as before', said.join());
+      const c = timers.find((x) => x.ms >= 5000 && x.ms <= 60000);
+      said.length = 0; if (c) c.f();
+      ok(said.join() === 'cid', 'till: and listens after its wait', said.join());
+      // no cashier codes: both at once
+      said.length = 0; timers.length = 0;
+      window.FoxyWallet.tillPasses = () => [];
+      r.state = { till: null, screen: 'home' };
+      r.inboxWake();
+      ok(said.join() === 'till listen,till send,cid' && timers.length === 0, 'till: with no cashier codes, both at once', said.join());
+    } finally { global.setTimeout = realSet; }
+  });
+
+  /* ---- wake: the wake's own listen only with the route open and the lock off ---- */
+  await section('wake', async () => {
+    const K = new Function('return class { ' + methodSrc(app('26o-cashu-id.js'), 'cidWake') + ' }')();
+    const k = new K();
+    let listens = 0;
+    let route = false;
+    global.window = { FoxyWallet: { cashuIdListen: () => { listens += 1; }, cashuIdDeliver: () => {}, routeOpen: () => route } };
+    k.refreshBalance = () => {}; k.loadHistory = () => {};
+    k.cidWake();
+    ok(listens === 0, 'wake: no listen with the route down (the route’s return listens)', String(listens));
+    route = true; k._pinLocked = true;
+    k.cidWake();
+    ok(listens === 0, 'wake: no listen with the lock up', String(listens));
+    k._pinLocked = false;
+    k.cidWake();
+    ok(listens === 1, 'wake: a listen unlocked with the route open', String(listens));
+    const boot = app('15-paid-wake-keyboard.js');
+    ok(/W\._cashuIdGate = \(\) => !this\._pinLocked && !this\._cidWakeT;/.test(boot), 'wake: the app tells the wallet what holds the listen back');
+  });
+
+  /* ---- now: the swap on the circuit kept ready, its spent check kept ---- */
+  await section('now', async () => {
+    const take = fnSrc(wallet('08e-cashu-id.js'), 'cidTakeIn');
+    ok(/receiveToken\(token, \{ memo: memo, away: away, now: !d\.quiet \}\)/.test(take), 'now: a fresh delivery’s swap goes on the circuit kept ready');
+    ok(!/noPrecheck/.test(take.replace(/\/\*[\s\S]*?\*\//g, '')), 'now: the mint’s spent check is never skipped');
+  });
+
+  /* ---- log: front to landed ---- */
+  await section('log', async () => {
+    const lines = [];
+    const deps = { cidFrontAt: Date.now() - 4200, console: { log: (s) => lines.push(s) } };
+    const L = liftAuto(wallet('08e-cashu-id.js'), ['cidLandedSaid'], deps);
+    L.cidLandedSaid('a payment landed');
+    ok(/^\[foxy\] ecash id: a payment landed 4\.\d s after Foxy came to the front$/.test(lines[0] || ''), 'log: the seconds from the front to the landing', lines[0]);
+    const take = fnSrc(wallet('08e-cashu-id.js'), 'cidTakeIn');
+    ok(/a payment was taken in at[^\n]*\n\s*cidLandedSaid\('a payment landed'\);/.test(take), 'log: said as each payment is taken in');
+    const sc = wallet('23-screen-capture.js');
+    ok(/if \(trip\) cidFrontNow\(\);/.test(sc), 'log: the clock starts as Foxy comes to the front from a real trip away');
+  });
+
+  /* ---- flag: only a payment to an Ecash ID tells the phone so (review 2 of b30/return-speed, M1) ---- */
+  await section('flag', async () => {
+    const asked = [];
+    const D = liftAuto(wallet('07-request-delivery.js'), ['deliverOverNostr'], {
+      bridgeAsk: (action, body) => { asked.push({ action, body }); return Promise.resolve('2'); },
+      console: { log: () => {} },
+    });
+    await D.deliverOverNostr('nprofile1x', '{}', true);
+    await D.deliverOverNostr('nprofile1y', '{}');
+    ok(asked[0] && asked[0].body.ecashId === true, 'flag: a payment to an Ecash ID tells the phone so', JSON.stringify(asked[0]));
+    ok(asked[1] && !('ecashId' in asked[1].body) && Object.keys(asked[1].body).join() === 'target,body',
+      'flag: any other send goes as before, with no flag', JSON.stringify(asked[1]));
+    // the two sends to an Ecash ID's day keys (the first wrap and the next day's) say so, and no other send does
+    const sent = [];
+    const row = { id: 'r1', token: 'cashuB', E: 'e', to: 'aa', state: 'out', lockUntil: 9e9, aheadAt: 1, aheadDay: 6 };
+    const deps = {
+      cidSending: null, cidAheadSending: null, cidOutboxRows: () => [row], cidDue: () => true, cidAheadDue: () => true,
+      routeOpen: () => true, cidDay: () => 5, cidDropTarget: (to, day) => 'drop:' + to + ':' + day, cidBody: () => '{}',
+      deliverOverNostr: function () { sent.push(Array.prototype.slice.call(arguments)); return new Promise(() => {}); },
+    };
+    const C = liftAuto(wallet('08e-cashu-id.js'), ['cidDeliverAll', 'cidAheadAll'], deps);
+    C.cidDeliverAll(); C.cidAheadAll();
+    await wait(20);
+    ok(sent.length === 2 && sent.every((x) => /^drop:/.test(x[0]) && x[2] === true), 'flag: the first wrap and the next day’s go flagged', JSON.stringify(sent));
+    const all = ['07-request-delivery.js', '08d-till.js', '08e-cashu-id.js', '08j-card-delivery.js', '08k-card-dropoff.js', '20-helpers.js']
+      .map((f) => wallet(f)).join('\n');
+    const calls = all.match(/deliverOverNostr\([^\n]*/g) || [];
+    const flagged = calls.filter((c) => /,\s*true\)\.then/.test(c));
+    ok(flagged.length === 2 && flagged.every((c) => /cidDropTarget\(/.test(c)), 'flag: only the sends to an Ecash ID’s day keys are flagged', flagged.join(' | '));
+  });
+
+  console.log(failed ? '\n' + failed + ' failed' : '\nall return speed checks pass');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('THREW', (e && e.stack) || e); process.exit(1); });

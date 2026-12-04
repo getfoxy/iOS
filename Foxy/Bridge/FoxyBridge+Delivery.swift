@@ -317,8 +317,10 @@ extension FoxyBridge {
                  + Self.literalStatic(payment) + ", " + Self.literalStatic(key) + ")")
     }
 
-    /// {target, body}: a payment handed to the relays a request's nprofile
-    /// names, over Tor (NostrDelivery). Answers how many took it.
+    /// {target, body, ecashId}: a payment handed to the relays a request's nprofile
+    /// names, over Tor (NostrDelivery). Answers how many took it. `ecashId` true: a payment to one of an Ecash ID's day keys
+    /// (08e-cashu-id.js), settled only by the relays its day inbox listens on (NostrDelivery `verdict`); absent or anything
+    /// but true, every relay counts, as for every other wallet (review 2 of b30/return-speed, M1).
     func handleNostrSend(id: String, body: [String: Any]) {
         guard let target = body["target"] as? String, !target.isEmpty else {
             resolve(id: id, text: nil, error: "That request names no Nostr address.")
@@ -352,12 +354,14 @@ extension FoxyBridge {
             /* A delivery out from here: a move between networks waits for it (review L2). Here and not at the top, so an
              * alert about a new relay left open holds no move and no nudge (review round 2 N1). */
             self?.outOverTor.exchange { $0.union([id]) }
-            NostrDelivery.send(payload: sent, receiver: receiver, relays: relays) { result in
+            NostrDelivery.send(payload: sent, receiver: receiver, relays: relays,
+                               toEcashID: (body["ecashId"] as? Bool) == true) { result in
                 switch result {
                 case .success(let answer):
                     print("[foxy] nostr: \(answer.accepted.count) relay(s) took the payment, "
                           + "\(answer.refused.count) did not")
-                    guard !answer.accepted.isEmpty else {
+                    // refused: no relay took it, or, to an Ecash ID, none its inbox reads (M2): the payer keeps it and tries again
+                    guard answer.verdict == .taken, !answer.accepted.isEmpty else {
                         let why = answer.refused.values.first ?? "no relay took it"
                         self?.resolve(id: id, text: nil, error: "No relay took the payment: " + why)
                         return

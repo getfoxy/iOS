@@ -905,6 +905,8 @@
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;
+    // the Ecash ID's wraps remembered as taken, in memory only, are forgotten with the lock (08e-cashu-id.js `cidWraps`)
+    if (W.cashuIdForgetSeen) W.cashuIdForgetSeen();
     /* A listen for a tap stops now (26d-tap.js `syncTap`, whose `wouldListen` asks `_pinLocked`): it was asked only on a
      * render, and coming back from the background the lock went up before anything rendered, so a nearby phone could link
      * and put an offer under the lock. A payment or change already crossing is left alone there (external audit
@@ -929,6 +931,8 @@
       if (gen !== this._lockGen || !this._pinLocked) return;
       this._pinLocked = false;
       this.pinDismiss();
+      // a listen of the Ecash ID's inbox the lock held back goes now, if the route is open (08e-cashu-id.js `cidGateOpened`)
+      if (W.cashuIdGateOpened) W.cashuIdGateOpened();
       // what was under the lock is in reach again, the scan screen's camera with it
       this.lockInert(false);
       if (this.syncPreview) this.syncPreview();

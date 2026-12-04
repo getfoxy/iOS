@@ -76,7 +76,7 @@ function page(words, opts) {
         return reply(w, m.id, '3');
       }
       // (w and dl are the store's stamps on a gated message: Web/foxy-store.js)
-      if (m.action === 'cashuIdInboxOpen') { said.open.push({ days: m.days, any: m.any, ids: m.ids, since: m.since, fields: Object.keys(m).filter((k) => k !== 'w' && k !== 'wg' && k !== 'dl').sort().join(',') }); return reply(w, m.id, said.answer || '1'); }
+      if (m.action === 'cashuIdInboxOpen') { said.open.push({ days: m.days, any: m.any, ids: m.ids, since: m.since, skip: m.skip, fields: Object.keys(m).filter((k) => k !== 'w' && k !== 'wg' && k !== 'dl').sort().join(',') }); return reply(w, m.id, said.answer || '1'); }
       if (m.action === 'cashuIdCopiesOpen') { said.copies.push(m.since); return reply(w, m.id, '1'); }
       if (m.action === 'cashuIdInboxClose') { said.close += 1; return reply(w, m.id, 'ok'); }
       if (m.action === 'cashuIdSign') said.sign += 1;
@@ -549,7 +549,7 @@ async function run() {
     const o = A.said.open[A.said.open.length - 1] || {};
     const today = utcDay();
     ok(A.said.open.length === A2opens + 1 && Array.isArray(o.days) && o.days.length === 33 && o.days[0] === today && o.days[32] === today - 32
-      && Array.isArray(o.any) && o.any.length === 0 && o.since === undefined && o.fields === 'action,any,days,id,ids,today'
+      && Array.isArray(o.any) && o.any.length === 0 && o.since === undefined && o.fields === 'action,any,days,id,ids,skip,today' && Array.isArray(o.skip) && o.skip.length === 0
       && JSON.stringify(o.ids) === JSON.stringify([[0, today - 32]]),
       'M2 + DROP: once shown, a phone that never listened asks the keys of every day of the window (thirty to collect, two of NIP-59 backdating), and never the delivery key itself',
       JSON.stringify(o).slice(0, 200));
@@ -1086,7 +1086,7 @@ async function run() {
     Q.W._onCashuIdArriving = (v) => order.push({ said: 'arriving', v });
     Q.W._onCashuIdPaid = (v) => order.push({ said: 'paid', v });
     await Q.W.connect(MINT, { remember: true });
-    ok(await until(async () => (await balance(Q)) === qBefore + 30, 3000), 'S3: and taken the moment the mint is connected for real', String((await balance(Q)) - qBefore));
+    ok(await until(async () => (await balance(Q)) === qBefore + 30, 8000), 'S3: and taken the moment the mint is connected for real', String((await balance(Q)) - qBefore));
     ok(order.length === 2 && order[0].said === 'arriving' && order[1].said === 'paid', 'S4: said as arriving before it is said as paid',
       JSON.stringify(order.map((x) => x.said)));
     ok(order[0] && order[0].v.amount === 30 && order[0].v.unit === 'sat' && typeof order[0].v.name === 'string',
