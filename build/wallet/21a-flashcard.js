@@ -2633,7 +2633,7 @@
         off = { amount: got.amount, unit: got.unit || 'sat', card: got.card || null };
         var card = got.card;
         if (!card || !card.key) throw cardError('gone', 'The card was taken away.');
-        if (!(got.amount > 0)) throw cardError('nothing', 'There is nothing on the card to break into change.');
+        if (!(got.amount > 0)) throw cardError('nothing', 'There is nothing on the card to renew.');
         if (typeof o.on === 'function') { try { o.on('making'); } catch (e) {} }
         cap = cardFillTapCap(card);
         return cardWhenFree(function () {
