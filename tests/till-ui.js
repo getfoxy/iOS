@@ -3171,6 +3171,44 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.fcTap = was.tap; A.fcW = was.w; A.FC_QR_POLL_MS = was.poll;
   }
 
+  /* ---- 32. a cashier's till sets a new card up too (the keeper, 2026-12-03): the same flow as the keeper's till, end to end. Nothing of it
+   * goes through the cashier's takings: the till's pieces go onto the customer's card ("Tap to load"), and any left go to its mailbox. */
+  {
+    const W = stubWallet({ pin: '1234' });
+    await cashierTill(W);
+    A._pinLocked = false;
+    shutCard();
+    s31.pays = 0; s31.setUps = []; s31.films = []; s31.loads = []; s31.taps = 0; s31owed = 0; s31payOk = false; s31waiting = true;
+    const was = { tap: A.fcTap, w: A.fcW, poll: A.FC_QR_POLL_MS };
+    A.FC_QR_POLL_MS = 10;
+    A.fcTap = (o, fn) => { s31.taps += 1; s31.films.push(!!(o && o.film)); return Promise.resolve().then(() => fn({ one: {} }, () => {}, () => {})); };
+    const left = [];
+    const Ws = Object.assign(s31wallet(W), { cardQrLeftovers: (key, ids, o) => { left.push({ key, now: !!(o && o.now) }); return Promise.resolve(0); } });
+    const receives = () => (W.calls && W.calls.receives) || 0;
+    const rec0 = receives();
+    A.fcW = () => Ws;
+    ok(A.tillRole && A.tillRole() === 'cashier', '32  a cashier works the till', A.tillRole && A.tillRole());
+    A.setState({ screen: 'confirm', stack: ['amount'], invoice: 'lnbcsat-c', invoiceHash: 'h-req-c', recvRail: 'LIGHTNING' }); await settle();
+    A.fcPayRun(500, '', false, false, null, null, undefined, undefined); await settle();
+    ok(s31.pays === 1 && pinUp() && /CREATE A PIN/.test(A._pinEl.textContent), '32a a new card at a cashier\u2019s request: CREATE A PIN for its holder, as at the keeper\u2019s till', pinUp() ? A._pinEl.textContent.slice(0, 60) : card().slice(0, 80));
+    await typePinAs('1234', 'NEXT');
+    await typePinAs('1234', 'NEXT'); await settle();
+    ok(A.state.screen === 'amount' && A.state.flow === 'cardSuNoPin', '32b RE-ENTER PIN, then its no-PIN limit', A.state.screen + ' ' + A.state.flow);
+    A.setState({ amount: '2000', unit: 'SATS', amountDefault: false }); await settle();
+    A.fcSuAmountNext(); await settle(); await settle();
+    const su = s31.setUps[0] || {};
+    ok(s31.setUps.length === 1 && su.how === 'sign' && su.only === S31KEY && su.pin === '1234' && su.noPin === 2000, '32c tap 2: set up for its holder and signed in the same hold, bound to the card', JSON.stringify(su));
+    await s31until('FINISH', () => !!s31solid() && /FINISH/.test(s31solid().textContent));
+    s31solid().click(); await settle(); await settle();
+    ok(s31.loads.length === 1 && s31.loads[0].only === S31KEY && s31.taps === 3, '32d FINISH: "Tap to load" onto the customer\u2019s card, three taps in all', JSON.stringify({ loads: s31.loads.length, taps: s31.taps }));
+    ok(A.state.screen === 'paid' && A.state.paidSays === 'ON THE CARD' && receives() === rec0, '32e ON THE CARD, and nothing received into the cashier\u2019s takings', JSON.stringify({ screen: A.state.screen, says: A.state.paidSays }));
+    A.paidDismiss(false); await wait(600); await settle();
+    ok(A.state.screen === 'confirm' && A.state.invoice === 'lnbcsat-c' && A.state.invoiceHash === 'h-req-c' && A.tillRole() === 'cashier', '32f DISMISS: back on the cashier\u2019s same request', JSON.stringify({ screen: A.state.screen, invoice: A.state.invoice }));
+    A.fcTap = was.tap; A.fcW = was.w; A.FC_QR_POLL_MS = was.poll;
+    shutCard();
+    A.setState(A.homeState()); await settle();
+  }
+
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
   ok(!errs.length, 'no errors on the page', errs.slice(0, 3).join(' | '));
   console.log('');

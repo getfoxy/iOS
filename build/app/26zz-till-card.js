@@ -153,10 +153,11 @@
    * types a PIN twice here and chooses its no-PIN limit (CREATE A PIN, RE-ENTER PIN, NO PIN MAXIMUM; the wallet's `qrEarlyLook`). Tap 2 sets
    * the card up for its holder (`cardSetUpFor`: no owner, that limit, the till's own currency) and, where the look found money, opens and signs it in the same hold (`cardSetUpForSign`),
    * never waiting on the mint, with Foxy waking behind the sheet; the swap goes with no card held; tap 3 is "Tap to load" (FINISH). Money
-   * found and not signed in tap 2 (the look not over, or over the card's limit) is PICKUP MONEY's own taps. Not for a cashier's till. */
+   * found and not signed in tap 2 (the look not over) is PICKUP MONEY's own taps. The keeper's till and a cashier's alike. */
   fcTillSetUp(e) {
     const s = this.state;
-    if (!s || !s.till || (this.tillRole && this.tillRole() === 'cashier') || !e || !e.fresh || !e.key) return false;
+    // (a cashier's till too, the keeper 2026-12-03: nothing in it goes through the till's takings, only onto the card or to its mailbox)
+    if (!s || !s.till || !e || !e.fresh || !e.key) return false;
     const W = this.fcW ? this.fcW() : null;
     if (!W || !W.cardSetUpFor) return false;
     console.log('[foxy] card: a new card at the till; its holder sets it up here');

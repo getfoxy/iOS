@@ -43813,9 +43813,9 @@ class Component extends DCLogic {
      * agrees to first (`fcOtherAgree`, `fcOuConfirm`): the payer pays the fee and sees it. Thrown out, no card could pay a
      * till across currencies (review, card-in-till); its TAP CARD and its back return to the till's receive screen. */
     // (and the till's own lists, CASHIER CODES among them, the tip's SET AMOUNT, and ACCEPT TIPS? while it asks: 26p-till-tips.js)
-    /* (and the no-PIN limit of a card its holder sets up at a keeper's till, the phone set-up's own NO PIN MAXIMUM, while that set-up
-     * asks it: 26zz-till-card.js `fcTillSetUpPin`, the keeper 2026-12-03) */
-    const suLimit = s.screen === 'amount' && s.flow === 'cardSuNoPin' && !!(this._fcSu && this._fcSu.tillSetUp) && s.till.role === 'keeper';
+    /* (and the no-PIN limit of a card its holder sets up at a till, keeper's or cashier's, the phone set-up's own NO PIN MAXIMUM, while that
+     * set-up asks it: 26zz-till-card.js `fcTillSetUpPin`, the keeper 2026-12-03) */
+    const suLimit = s.screen === 'amount' && s.flow === 'cardSuNoPin' && !!(this._fcSu && this._fcSu.tillSetUp);
     const kept = (this.TILL_SCREENS.indexOf(s.screen) >= 0 && (s.screen !== 'amount' || s.flow === 'receive' || s.flow === 'tillTip' || suLimit))
       || (s.screen === 'switchMint' && !!s.tillList) || (s.screen === 'tillTips' && !!this._tillTipsFlow);
     /* And the price a payer's tap asks the till to agree to (26d-tap.js `tapPriceOffered`, PRICE CONFIRM): thrown out, an
@@ -49276,10 +49276,11 @@ class Component extends DCLogic {
    * types a PIN twice here and chooses its no-PIN limit (CREATE A PIN, RE-ENTER PIN, NO PIN MAXIMUM; the wallet's `qrEarlyLook`). Tap 2 sets
    * the card up for its holder (`cardSetUpFor`: no owner, that limit, the till's own currency) and, where the look found money, opens and signs it in the same hold (`cardSetUpForSign`),
    * never waiting on the mint, with Foxy waking behind the sheet; the swap goes with no card held; tap 3 is "Tap to load" (FINISH). Money
-   * found and not signed in tap 2 (the look not over, or over the card's limit) is PICKUP MONEY's own taps. Not for a cashier's till. */
+   * found and not signed in tap 2 (the look not over) is PICKUP MONEY's own taps. The keeper's till and a cashier's alike. */
   fcTillSetUp(e) {
     const s = this.state;
-    if (!s || !s.till || (this.tillRole && this.tillRole() === 'cashier') || !e || !e.fresh || !e.key) return false;
+    // (a cashier's till too, the keeper 2026-12-03: nothing in it goes through the till's takings, only onto the card or to its mailbox)
+    if (!s || !s.till || !e || !e.fresh || !e.key) return false;
     const W = this.fcW ? this.fcW() : null;
     if (!W || !W.cardSetUpFor) return false;
     console.log('[foxy] card: a new card at the till; its holder sets it up here');
