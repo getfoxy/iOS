@@ -17,6 +17,7 @@
  *   6b and the claim of a no-PIN payment whose answer was lost asks P1 = 0 with that payment's stored 16 bytes (`cardClaimsAsked`)
  *   7  a card 3.2 is paid as before: by named places, its short listing read
  *   8  `cardOpeningsFree`: sixteen on a card 3.3, eight before
+ *   8b its owner's phone (`mine`, MY CARDS) gives the grant before reading its pieces, and sees the real drawer
  *   9  the APDUs a payment takes, a card 3.2 against a card 3.3, said in the log
  */
 const { funded, newCard, binaryLoad, settle, OTHER_WORDS } = require('./flashcard-kit');
@@ -203,6 +204,20 @@ async function aCard(H, version, noPin) {
     await pay(R, card, { sats: 1000, offline: true });
     counts['3.2 no PIN, offline'] = card.sent.length;
     online(R);
+  }
+
+  // 8b. the owner's read of a card 3.3: the grant (ALLOW_LOAD) before the pieces (GET_PIECES), so the drawer is seen
+  {
+    const card = newCard(H, undefined, { version: '3.3' });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    await binaryLoad(H, card, 4096, { pin: '1234' });
+    card.tap(); card.sent.length = 0;
+    const read = await H.W.cardLook(card, { mine: true });
+    const iGrant = card.sent.findIndex((a) => ins(a) === '45'), iPieces = card.sent.findIndex((a) => ins(a) === '17');
+    ok(read.info.owner && read.balance === 4096 && read.pieces.length >= 1 && iGrant >= 0 && iPieces > iGrant
+      && card.sent.filter((a) => ins(a) === '45').length === 1,
+      '8b its owner’s read: the grant once, before the pieces; the real drawer seen',
+      JSON.stringify({ owner: read.info.owner, balance: read.balance, pieces: read.pieces.length, iGrant, iPieces }));
   }
 
   // 8. the openings a card has free

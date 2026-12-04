@@ -3619,6 +3619,21 @@
           return cardSlotsRead(t, card.info, card.bare);
         });
       }
+      /* (card 3.3 whose places are hidden, read by its owner's phone, `o.mine`: the owner's grant first, and its counts asked again, so that
+       * the owner sees the real drawer; the grant is not asked again for the owner's part below, `card._granted`. Read before it, the
+       * places and pieces said none) */
+      if (o.mine && card.info.owner && !card.info.locked && card.info.placesHidden && cardFast33(card)) {
+        card._granted = cardGrantSaid(t, card.key);
+        return card._granted.then(function (s2) {
+          if (s2 !== 'yes') return cardSlotsRead(t, card.info, card.bare);
+          return t.want(cardCommand(CARD_INS.info, 4, '', 0), 'to say what it is').then(function (d) {
+            var again = cardInfoOf(d);
+            ['unspent', 'spent', 'empty', 'placesHidden', 'windowStart', 'spentToday', 'noPinStart', 'loadsLeft'].forEach(function (k) { card.info[k] = again[k]; });
+            mark('grant first');
+            return cardSlotsRead(t, card.info, card.bare);
+          });
+        });
+      }
       return cardSlotsRead(t, card.info, card.bare);
     }).then(function (slots) {
       mark(card.byPrice ? 'by its price' : 'pieces');
@@ -3689,7 +3704,8 @@
       /* Whether this phone is the owner, and a limit it lifted and did not put back */
       /* (`mine` null where this phone could not sign the grant: nothing is known of whose card it is, and nothing is taken from it,
        * `cardSeenNote`; `grantSaid` says which) */
-      var granted = cardGrantSaid(t, card.key).then(function (s2) { card.grantSaid = s2; return s2 === 'yes' ? true : (s2 === 'refused' ? false : null); });
+      var granted = (card._granted || cardGrantSaid(t, card.key)).then(function (s2) { card.grantSaid = s2; return s2 === 'yes' ? true : (s2 === 'refused' ? false : null); });
+      delete card._granted;
       return cardOwnerPart(t, card, granted, o, mark).then(function (c) { mark('log'); return said(c); });
     });
   }
