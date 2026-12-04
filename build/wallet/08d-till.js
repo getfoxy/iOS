@@ -1672,6 +1672,19 @@
     tillOutboxRows().forEach(function (r) { r.proofs.forEach(function (p) { if (p && p.secret) have[p.secret] = true; }); });
     return (proofs || []).some(function (p) { return p && have[p.secret]; });
   }
+  /* The pieces of `proofs` the outbox does not hold yet: a group only partly filed has the rest filed, never dropped (review of
+   * b32/cashier-card, L2). */
+  function tillOutboxLacks(proofs) {
+    var have = {};
+    tillOutboxRows().forEach(function (r) { r.proofs.forEach(function (p) { if (p && p.secret) have[p.secret] = true; }); });
+    return (proofs || []).filter(function (p) { return p && !have[p.secret]; });
+  }
+  /* The outbox row filed under `hash` (a card's payment at this till: the card row's name), or null. */
+  function tillOutboxRowOf(hash) {
+    var h = String(hash || '');
+    if (!h) return null;
+    return tillOutboxRows().filter(function (r) { return r.hash === h; })[0] || null;
+  }
 
   /* Rows sent long enough ago go, with their proofs: past a week after the
    * code ended nobody will ask this phone for them again. Unsent rows are
@@ -2345,15 +2358,16 @@
     try {
       already = tillOutboxHolds(fresh);
       if (!already) {
+        /* (`tillShut`: the sale was paid by a card first, `tillSaleShut`: this goes to the keeper as no sale, to give back) */
         tillOutboxAdd({ proofs: fresh, mint: at, unit: unit, amount: got, to: entry.tillTo, passId: entry.tillPass,
-                        exp: entry.tillExp, hash: quoteId, tip: Number(entry.tillTip) || 0, nonce: entry.tillNonce,
-                        payHash: entry.payHash });
+                        exp: entry.tillExp, hash: quoteId, tip: entry.tillShut ? 0 : Number(entry.tillTip) || 0, nonce: entry.tillNonce,
+                        payHash: entry.payHash, notSale: !!entry.tillShut });
       }
     } finally { free(); }
     drop();
     noteClaimed(quoteId, got);
     if (!already) {
-      try { tillLogIn(quoteId, got, unit, at, entry.tillPass, { payHash: entry.payHash }); }
+      try { tillLogIn(quoteId, got, unit, at, entry.tillPass, entry.tillShut ? { payHash: entry.payHash, notSale: true } : { payHash: entry.payHash }); }
       catch (e) { console.warn('[foxy] till: the history row for an invoice could not be written:', (e && e.message) || e); }
       console.log('[foxy] till: an invoice was paid, ' + formatAmount(got, unit) + ' locked to the keeper; sending');
     }
@@ -2692,7 +2706,11 @@
   /* The sale a card pays at this till: the open request `reqId` the receive screen shows, or its other half in the card's unit
    * at a till that takes both (`pairRequests`), so a card pays in what it holds. { lock, nonce, reqId, unit, pass }, or null
    * where this phone works no till as a cashier, or `reqId` is none of its code's open requests. */
-  function tillCardSale(reqId, unit) {
+  /* `unit` null: the request itself, whatever its unit (asked before the card is read). With a unit, the request in that unit, the
+   * request or its paired other half, and none where neither is in it; with `want`, none where that request is not for exactly
+   * `want` in its unit: a card is asked the sale's price, and a figure that is not it is never set out (review of b32/cashier-card, M1:
+   * such a payment was filed as no sale, and the screen said PAID). */
+  function tillCardSale(reqId, unit, want) {
     var row = tillCashierNow();
     if (!row || !row.pass) return null;
     var pass = row.pass;
@@ -2703,12 +2721,62 @@
     };
     var main = mine(String(reqId || ''));
     if (!main) return null;
-    var u = unitOf(unit) || 'sat';
     var twinId = typeof main.twin === 'string' ? main.twin : '';
     var twin = twinId ? mine(twinId) : null;
+    if (unit === null || unit === undefined) {
+      return { lock: String(main.tillLock).toLowerCase(), nonce: String(main.tillNonce), reqId: String(reqId), unit: recordUnit(main), pass: pass };
+    }
+    var u = unitOf(unit) || 'sat';
     var pick = (twin && recordUnit(main) !== u && recordUnit(twin) === u) ? twin : main;
+    if (recordUnit(pick) !== u) {
+      console.warn('[foxy] till: a card in ' + u + ' at a cashier’s till whose sale asks nothing in it; not set out');
+      return null;
+    }
+    var n = Math.round(satsOf(pick.amount) || 0);
+    if (want !== undefined && want !== null && (!(n > 0) || n !== Math.round(Number(want) || 0))) {
+      console.warn('[foxy] till: a card asked ' + Math.round(Number(want) || 0) + ' at a cashier’s till for a sale of ' + n + '; not set out');
+      return null;
+    }
     return { lock: String(pick.tillLock).toLowerCase(), nonce: String(pick.tillNonce), reqId: pick === main ? String(reqId) : twinId,
              unit: recordUnit(pick), pass: pass };
+  }
+
+  /* The card swap's row whose keeper's lock is `pub` (08a-flashcard.js `cardSwapRowOf`'s `keeper`), or null: it keeps the sale's note
+   * (`sale`, this phone's `foxy.till.issued` row as it was), the sale's other requests (`sib`) and its invoice (`quote`). */
+  /* (and the row just landed, kept in memory as its answer came, `tillSwapLanded`: the swap's row goes as its answer is taken, before
+   * what it made is filed, 19-bill-split.js `receiveToken`) */
+  var tillSwapsLanded = /** @type {any[]} */ ([]);
+  function tillSwapLanded(spec) {
+    if (!spec || !spec.keeper || !spec.keeper.lock) return;
+    tillSwapsLanded = tillSwapsLanded.filter(function (r) { return r.id !== spec.id; }).concat([{ id: spec.id, keeper: spec.keeper }]).slice(-8);
+  }
+  function tillSwapSale(pub) {
+    var mine = function (r) { return r && r.keeper && sameLockKey(String(r.keeper.lock || ''), pub); };
+    return cardStore(CARD_SWAPS).filter(mine)[0] || tillSwapsLanded.filter(mine).slice(-1)[0] || null;
+  }
+
+  /* A sale paid whole by a card: its other requests (`ids`) closed as its other half is (`closeTwin`), so a payment to one is refused
+   * as already paid and nothing is taken, and its invoices (`quotes`) marked, so one paid later goes to the keeper as no sale
+   * (`tillQuoteLanded`). Only this code's (`passId`). */
+  function tillSaleShut(ids, quotes, by, passId) {
+    var hit = false;
+    (Array.isArray(ids) ? ids : []).forEach(function (id) {
+      var o = typeof id === 'string' && Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
+      if (!o || o.purpose !== 'till' || o.tillPass !== passId || o.closed || o.twinPaid) return;
+      o.twinPaid = String(by || 'card');
+      hit = true;
+      try { if (lockKeys()[id]) markLockTaken(id, 'twin:' + String(by || 'card')); } catch (e) { /* the open request's mark refuses it all the same */ }
+    });
+    if (hit) { saveOpenRequests(); console.log('[foxy] till: a sale paid by card; its other requests are closed'); }
+    var qs = (Array.isArray(quotes) ? quotes : []).filter(function (q) { return typeof q === 'string' && q; });
+    if (!qs.length) return;
+    [K.quotes, K.quotesOld].forEach(function (key) {
+      var list = load(key, []), h = false;
+      (Array.isArray(list) ? list : []).forEach(function (e) {
+        if (e && e.till === true && e.tillPass === passId && qs.indexOf(e.quote) >= 0 && !e.tillShut) { e.tillShut = String(by || 'card'); h = true; }
+      });
+      if (h) mustSave(key, list);
+    });
   }
 
   /* Whether a card payment at this cashier's till may be held for the till's own invoice, from the card's mint (`opts`, the wallet's
@@ -2747,11 +2815,14 @@
     list = tillCardBackSplit(list, at, unit);
     if (!list.length) return null;
     var want = String(lockedTo(list[0]) || '').toLowerCase();
-    var issued = want ? tillIssuedAny(want) : null;
+    // (and the sale a card swap's row keeps, where this phone's note of it has been pruned since: `tillSwapSale`, review L1)
+    var swapRow = want ? tillSwapSale(want) : null;
+    var issued = want ? (tillIssuedAny(want) || (swapRow && swapRow.keeper.sale) || null) : null;
     if (!issued || !list.every(function (p) { return onlyLockedTo(p, want); })) {
       throw new Error('That ecash is not locked to the keeper, so this till cannot take it. Pay the request on screen.');
     }
-    if (tillOutboxHolds(list)) return null;
+    list = tillOutboxLacks(list);
+    if (!list.length) return null;
     var row = tillCashierNow();
     var pass = (row && row.pass && row.pass.id === issued.pass) ? row.pass : null;
     var late = pass ? null : tillLateFor(issued, canonicalMint(at || ''), row && row.pass, row && row.since);
@@ -2792,6 +2863,10 @@
     if (whole) {
       if (reqId) dropOpenRequest(reqId);
       tillIssuedPaid(want, { value: value, unit: u, amount: kept, rate: across ? across.rate : 0 });
+      /* and the sale's other requests and its invoice, which the screen showed beside the card's (its QR, its other half, the tap's):
+       * paid now, so a payer of any of them later is told it was paid and nothing is taken, or for an invoice the keeper has it as no
+       * sale (review of b32/cashier-card, M2) */
+      if (swapRow) tillSaleShut(swapRow.keeper.sib, swapRow.keeper.quote, hash, issued.pass);
     }
     try {
       if (!txSeen(hash)) tillLogIn(hash, kept, u, at, issued.pass, { notSale: !whole, across: whole ? across : null, fp: piecesFingerprint(list) });
@@ -2868,7 +2943,8 @@
     list.forEach(function (p) {
       var to = (p && typeof p.secret === 'string' && p.secret.replace(/^\s+/, '').charAt(0) === '[') ? String(lockedTo(p) || '').toLowerCase() : '';
       if (to) {
-        if (keys === null) keys = tillIssuedRows();
+        if (keys === null) keys = tillIssuedRows().concat(cardStore(CARD_SWAPS).filter(function (r) { return r && r.keeper && r.keeper.sale; })
+          .map(function (r) { return { k: String(r.keeper.lock) }; }));
         if (keys.some(function (r) { return sameLockKey(r.k, to); })) {
           var x = to.length === 66 ? to.slice(2) : to;
           (groups[x] = groups[x] || []).push(p);
@@ -2878,8 +2954,8 @@
       out.push(p);
     });
     Object.keys(groups).forEach(function (k) {
-      // (filed already by the road that brought them, `recoverSwaps`: only kept out of the pile)
-      if (tillOutboxHolds(groups[k])) return;
+      // (filed already by the road that brought them, `recoverSwaps`: only kept out of the pile; a part not filed is filed, review L2)
+      if (!tillOutboxLacks(groups[k]).length) return;
       console.error('[foxy] till: ' + groups[k].length + ' piece(s) locked to the keeper were on their way into this phone’s pile; filed for the keeper instead');
       tillKeeperFile(groups[k], url, unit, {});
     });

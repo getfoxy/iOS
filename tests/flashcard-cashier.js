@@ -60,6 +60,7 @@ async function onePiece(ctx, card, sats, pin) {
   card.tap();
   return ctx.W.cardWrite(card, { pin });
 }
+const TILLNONCE = /^[0-9a-f]{32}$/;
 const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch (e) { return []; } };
 
 (async () => {
@@ -345,6 +346,61 @@ const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch 
     if (C3.W.cardOwed().filter((r) => r.card === c8.key).length) { c8.tap(); await C3.W.cardWrite(c8, { pin: '1234' }).then(null, () => null); }
     ok(c8.balance() === 511 && C3.W.cardOwed().filter((r) => r.card === c8.key).length === 0 && (await C3.W.balanceSats()) === 0,
       'the next tap puts the 511 on the card; the cashier’s pile still 0', JSON.stringify({ card: c8.balance() }));
+  }
+
+
+  /* ---- 9: the red team of d19e85a2 (b32/REVIEW-cashier-card.md) -------------------------------------------------------------------- */
+  {
+    relay = [];
+    const c9 = newCard(H);
+    await H.W.cardSetUp(c9, { pin: '1234' });
+    await binaryLoad(H, c9, 2000, { pin: '1234' });
+    // M1 A: a figure that is not the request's price is never set out: the card asked nothing, nothing filed
+    const reqA = C.W.decodeRequest(C.W.paymentRequest(300, { unit: 'sat', lockPub: pass.lock, purpose: 'till' })) || {};
+    const n0 = outbox(C).length, b0 = c9.balance();
+    c9.tap();
+    const wrong = await C.W.cardPay(c9, { sats: 200, pin: '1234', tillReq: reqA.id }).then((x) => ({ paid: x.amount }), (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    ok(!!wrong.refused && c9.balance() === b0 && outbox(C).length === n0 && (await C.W.balanceSats()) === 0,
+      'M1: a card asked 200 for a sale of 300 is never set out: nothing taken, nothing filed', JSON.stringify(wrong));
+    // M1 C: the request closed while the card's swap is with the mint: filed for the keeper as no sale, and said so (no PAID)
+    const reqC = C.W.decodeRequest(C.W.paymentRequest(256, { unit: 'sat', lockPub: pass.lock, purpose: 'till' })) || {};
+    C.hang = () => ({ reach: true, answerAfter: 900 });
+    c9.tap();
+    const going = C.W.cardPay(c9, { sats: 256, pin: '1234', tillReq: reqC.id }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    await wait(300);
+    C.W.closeRequests('till');
+    const closedPaid = await within(going, 30000);
+    C.hang = null;
+    const rowC = outbox(C).find((r) => r.hash === (closedPaid && closedPaid.hash)) || {};
+    ok(closedPaid && closedPaid.notSale === true && rowC.notSale === true && (await C.W.balanceSats()) === 0,
+      'M1: a sale closed mid-swap: the keeper has it as no sale, and the result says not a sale', JSON.stringify({ ns: closedPaid && closedPaid.notSale, row: rowC.notSale }));
+    // M2: the sale's other requests on screen (its QR, its other half) and its invoice close as the card pays it whole
+    const reqM = C.W.decodeRequest(C.W.paymentRequest(128, { unit: 'sat', lockPub: pass.lock, purpose: 'till' })) || {};
+    const reqQ = C.W.decodeRequest(C.W.paymentRequest(128, { unit: 'sat', lockPub: pass.lock, purpose: 'till' })) || {};
+    c9.tap();
+    const paidM = await C.W.cardPay(c9, { sats: 128, pin: '1234', tillReq: reqM.id, tillSiblings: [reqM.id, reqQ.id] }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    const openQ = store(C, 'foxy.req.open', {})[reqQ.id] || {};
+    ok(paidM && paidM.amount === 128 && !paidM.notSale && !!openQ.twinPaid, 'M2: the card pays the sale whole, and its QR’s request is closed as paid', JSON.stringify({ paid: paidM && paidM.amount, twinPaid: openQ.twinPaid }));
+    const b1 = c9.balance();
+    c9.tap();
+    const twice = await C.W.cardPay(c9, { sats: 128, pin: '1234', tillReq: reqQ.id }).then((x) => ({ paid: x.amount }), (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    ok(!!twice.refused && c9.balance() === b1 && (await C.W.balanceSats()) === 0, 'M2: and that request never takes a second payment for the sale', JSON.stringify(twice));
+    // L1: the sale's note pruned before a lost answer is found: filed all the same, from the swap's row
+    const reqL = C.W.decodeRequest(C.W.paymentRequest(64, { unit: 'sat', lockPub: pass.lock, purpose: 'till' })) || {};
+    const lockL = String((store(C, 'foxy.req.open', {})[reqL.id] || {}).tillLock || '').toLowerCase();
+    C.hang = () => ({ reach: true });
+    c9.tap();
+    const lost = await Promise.race([C.W.cardPay(c9, { sats: 64, pin: '1234', tillReq: reqL.id }).then(() => ({ paid: true }), () => ({ refused: true })), wait(1500).then(() => ({ out: true }))]);
+    C.hang = null;
+    const keptL = snap(C.storage);
+    keptL['foxy.till.issued'] = JSON.stringify(JSON.parse(keptL['foxy.till.issued'] || '[]').filter((r) => String(r.k).toLowerCase() !== lockL));
+    const CL = await funded({ sharedMint: K.mint, phone: C.phone, words: CASHIER, storage: keptL, bridge: tillBridge }, 0);
+    noBooks(CL, 'a cashier’s till rows are the keeper’s money (forKeeper)');
+    await within(Promise.resolve(CL.W.recoverSwaps()).then(() => null, () => null), 30000);
+    await within(Promise.resolve(CL.W.cardSettle()).then(() => null, () => null), 30000);
+    const rowL = outbox(CL).filter((r) => (r.proofs || []).some((p) => lockOf(p).toLowerCase() === lockL));
+    ok(lost.out && rowL.length === 1 && rowL[0].amount === 64 && TILLNONCE.test(String(rowL[0].nonce || '')) && (await CL.W.balanceSats()) === 0,
+      'L1: a lost answer found after the sale’s note was pruned is filed for the keeper with its nonce', JSON.stringify(rowL.map((r) => [r.amount, !!r.nonce])));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');

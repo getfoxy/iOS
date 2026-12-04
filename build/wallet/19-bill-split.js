@@ -1243,8 +1243,9 @@
           var fixed = cardSwapFor(incomingProofs);
           /* A card's payment at a cashier's till swaps only into the outputs the card signed for, locked to the keeper (08a-flashcard.js
            * `cardKeeperPrepare`): anything else would be the cashier's own money, and is never asked of the mint here. */
-          /* (never met: a cashier's card rows are made with their swap's row, 08a-flashcard.js `cardSwapRowOf`. Said as no answer yet, so
-           * the card's row is kept, never as a refusal) */
+          /* (`opts.keeper`: a card's row taken at a cashier's till, swapped again by 08a-flashcard.js `cardSwapTakenOnce`: with no swap's row
+           * locked to the keeper it is never swapped as a plain receive into this phone's pile. Said as no answer yet, so the card's row is
+           * kept, never as a refusal) */
           if (opts && opts.keeper && !(fixed && fixed.keeper)) {
             console.error('[foxy] till: a card payment for the keeper has no swap locked to the keeper on record; not sent');
             throw new Error('The card has signed and the mint has not answered yet.');
