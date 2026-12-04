@@ -178,6 +178,80 @@ const deliveriesOf = (passId) => relay.filter((r) => { try { return String(JSON.
     }
   }
 
+  /* ---- 5: a brand-new card at the cashier's request: its holder sets it up at the till, it is loaded, and it pays the till ------------ */
+  {
+    relay = [];
+    const fresh = newCard(H);
+    const nOut5 = outbox(C).length;
+    const req = C.W.decodeRequest(C.W.paymentRequest(300, { unit: 'sat', lockPub: pass.lock, purpose: 'till' })) || {};
+    fresh.tap();
+    const first = await C.W.cardPay(fresh, { sats: 300, tillReq: req.id }).then((x) => ({ paid: x.amount }), (e) => ({ refused: e && e.card, fresh: !!(e && e.fresh) }));
+    ok(!!first.refused && first.fresh && (await C.W.balanceSats()) === 0, 'a new card tapped to pay the cashier: nothing taken, and it is said to be new', JSON.stringify(first));
+    fresh.tap();
+    const set = await C.W.cardSetUpFor(fresh, { pin: '2468', noPin: 0 }).then((x) => x, (e) => ({ refused: e && e.card }));
+    ok(set && !set.refused && !fresh.state.owner && fresh.state.pinState === 1, 'the cashier’s till sets it up for its holder: a PIN, no owner', JSON.stringify({ refused: set && set.refused, owner: fresh.state.owner }));
+    ok((await C.W.balanceSats()) === 0 && outbox(C).length === nOut5, 'and the cashier’s phone holds nothing for it');
+    // (the holder's phone learns the card's keys under its PIN first, as ADD FUNDS asks them of a card it is not the owner of)
+    fresh.tap();
+    const seen5 = await H.W.cardLook(fresh);
+    await H.W.cardKeysAsk(fresh, seen5, '2468');
+    await H.W.cardPrepare(seen5, 800);
+    fresh.tap();
+    await H.W.cardWrite(fresh, { pin: '2468' });
+    ok(fresh.balance() === 800, 'money goes on it (here from the holder’s own phone)', String(fresh.balance()));
+    fresh.tap();
+    const paid = await C.W.cardPay(fresh, { sats: 300, pin: '2468', tillReq: req.id }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    ok(paid && paid.amount === 300 && (await C.W.balanceSats()) === 0, 'and it pays the same request at the cashier’s till; the cashier’s pile 0', JSON.stringify(paid));
+    const row = outbox(C).find((r) => r.hash === (paid && paid.hash)) || {};
+    ok(row.amount === 300 && !row.notSale, 'into the outbox, for the keeper, as a sale', JSON.stringify({ a: row.amount, ns: row.notSale }));
+    ok(await until(() => deliveriesOf(pass.id).length >= 1, 5000), 'sent to the keeper');
+    const k0 = await K.W.balanceSats();
+    const mine5 = new Set((row.proofs || []).map((p) => p.secret));
+    for (const d of deliveriesOf(pass.id)) { if ((JSON.parse(d.body).proofs || []).some((p) => mine5.has(p.secret))) await K.W._tillArrived(pass.id, d.body); }
+    ok((await K.W.balanceSats()) === k0 + 300, 'and the keeper has it', String((await K.W.balanceSats()) - k0));
+  }
+
+  /* ---- 6: a till in both, at a mint of two balances: a dollar card pays the sale's dollar half in cents, which stay cents ------------- */
+  {
+    relay = [];
+    const PRICE = 100000;
+    const K2 = await funded({ units: ['sat', 'usd'], words: KEEPER, bridge: tillBridge }, 0);
+    const H2 = await funded({ units: ['sat', 'usd'], sharedMint: K2.mint, words: HOLDER, bridge: tillBridge }, 2000);
+    await H2.W.claim((await H2.W.invoice(5000, '', { unit: 'usd' })).hash);
+    const C2 = await funded({ units: ['sat', 'usd'], sharedMint: K2.mint, words: CASHIER, bridge: tillBridge }, 0);
+    noBooks(C2, 'a cashier’s till rows are the keeper’s money (forKeeper)');
+    K2.W._tillRetryMs = 40; C2.W._tillRetryMs = 40;
+    const made2 = await K2.W.tillPassMake({ unit: 'both' });
+    const pass2 = K2.W.tillDecode(made2.text);
+    await C2.W.tillJoin(made2.text);
+    ok(pass2 && pass2.unit === 'both' && !!C2.W.tillCashier(), 'a cashier works a till in both', JSON.stringify(pass2 && pass2.unit));
+    const dc = newCard(H2);
+    await H2.W.cardSetUp(dc, { pin: '1234', unit: 'usd', price: PRICE });
+    dc.tap();
+    await H2.W.cardAdd(dc, { amount: 2000, unit: 'usd', pin: '1234', price: PRICE });
+    ok(dc.balance() === 2000, 'a dollar card holds $20.00', String(dc.balance()));
+    // the sale: 500 sats, and its other half, $0.50, paired with it as the app pairs them (12-receive.js `tillTwinRequest`)
+    const mainText = C2.W.paymentRequest(500, { unit: 'sat', lockPub: pass2.lock, purpose: 'till' });
+    const main = C2.W.decodeRequest(mainText) || {};
+    const twin = C2.W.decodeRequest(C2.W.paymentRequest(50, { unit: 'usd', lockPub: pass2.lock, purpose: 'till', twin: String(mainText) })) || {};
+    const twinLock = (store(C2, 'foxy.req.open', {})[twin.id] || {}).tillLock;
+    dc.tap();
+    const paid = await C2.W.cardPay(dc, { asks: [{ unit: 'usd', amount: 50 }, { unit: 'sat', amount: 500 }], pin: '1234', tillReq: main.id })
+      .then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    ok(paid && paid.unit === 'usd' && paid.amount === 50, 'the dollar card pays the sale in cents', JSON.stringify(paid));
+    ok((await C2.W.balanceSats()) === 0 && (C2.W.balanceIn ? Number(C2.W.balanceIn('usd') || 0) === 0 : true), 'the cashier’s piles stay at 0, sats and dollars');
+    const row = outbox(C2).find((r) => r.hash === (paid && paid.hash)) || {};
+    ok(row.unit === 'usd' && row.amount === 50 && !row.notSale && (row.proofs || []).every((p) => lockOf(p).toLowerCase() === String(twinLock || '').toLowerCase()),
+      'into the outbox as dollars, a sale, locked to the dollar half’s key', JSON.stringify({ u: row.unit, a: row.amount, ns: row.notSale }));
+    const open2 = store(C2, 'foxy.req.open', {});
+    const shut = (id) => !(id in open2) || !!(open2[id].closed || open2[id].twinPaid);
+    ok(shut(main.id) && shut(twin.id), 'and both halves of the sale are closed', JSON.stringify(open2[main.id] ? { closed: open2[main.id].closed, twinPaid: open2[main.id].twinPaid } : 'gone'));
+    ok(await until(() => deliveriesOf(pass2.id).length >= 1, 5000), 'sent to the keeper');
+    for (const d of deliveriesOf(pass2.id)) await K2.W._tillArrived(pass2.id, d.body);
+    const kRow = store(K2, 'foxy.cashu.log', []).find((e) => e && e.till === true && e.unit === 'usd') || {};
+    ok(kRow.dir === 'in' && kRow.amount === 50, 'and the keeper has its cents', JSON.stringify(kRow));
+  }
+
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('FAIL  the suite threw: ' + ((e && e.stack) || e)); process.exit(1); });
