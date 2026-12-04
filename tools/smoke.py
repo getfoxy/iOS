@@ -518,7 +518,9 @@ needs = [
     # FOXY-HIGH-26 / B4-H16, closed by the keeper's decision of 2026-12-02 (6a): the block is added before the web view is
     # made, with WebKit's own WebRTC switch (which reaches a frame's first window) and the frame guard; WebRTCBlockTests
     # asserts that first window has no WebRTC, where it used to name the gap as a strict expected failure
-    (0 <= wv_src.find('Self.blockWebRTC(config)') < wv_src.find('WKWebView(frame: .zero, configuration: config)')
+    # (the web view is made as FoxyPageWebView, the WKWebView that refuses paste and drops: NoSystemPaste.swift, Build 30)
+    (0 <= wv_src.find('Self.blockWebRTC(config)') < wv_src.find('FoxyPageWebView(frame: .zero, configuration: config)')
+     and 'class FoxyPageWebView: WKWebView' in ''.join(open(p, encoding='utf8').read() for p in swift_files)
      and 'Reflect.apply' in wv_src[wv_src.find('static let noWebRTC'):]
      and 'switchOffWebRTC(config.preferences)' in wv_src and 'static let noFrames' in wv_src
      and 'testAFramesFirstWindowHasNoWebRTCAndTheFrameGoes' in open(os.path.join('FoxyTests', 'WebRTCBlockTests.swift')).read(),

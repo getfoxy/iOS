@@ -20,3 +20,5 @@ tests/fixtures/cashucard-cert-vectors.json:86da2016da4e06f9b287e0d36feb444a4fb01
 # 2026-11-25: the help chat's secret-refusal test (tests/help-chat.js) feeds it published BIP-32 / BIP-84 test vectors; no wallet holds them.
 2243ae4c730144699810edff877f309b57c9f62289420157926505582ea6d1f9 | tests/help-chat.js: BIP-32 test vector 1's published master key, a test input the help chat must refuse to send, not a wallet's key
 14c426fa75e9b33bf0aab45b33e9b955437cf8a9ca3d6830d579a97fda56a41e | tests/help-chat.js: BIP-84's published root key of the public test words (abandon … about), a test input the help chat must refuse to send, not a wallet's key
+# 2026-12-04: NIP-19's published example nsec (the spec's own example, hex 67dea2ed…), fed to the paste guards' tests (tests/paste-prompt.js, FoxyTests/PagePasteGuardTests.swift, SeedPhraseShapeTests.swift) as a Nostr key the page must refuse; no one's key.
+fa1ccdeec8175c634b4e9e29a985c02cd9e57dc9a26ebd15890b66a7a446f8eb | NIP-19's published example nsec, a test input the paste guards must refuse, not anyone's key
