@@ -216,8 +216,9 @@
       var row = { range: { id: r.id, start: r.start, count: r.count }, proofs: /** @type {any[]} */ ([]) };
       rows.push(row);
       return restoreLocked(w, { locked: r.free }).then(function (got) {
+        // (marked before they are filed; refused, nothing of this range is filed now: `cardFreeNote` throws, and it is asked again later)
+        if (got && got.length) cardFreeNote(got);
         row.proofs = got || [];
-        if (got && got.length) { try { cardFreeNote(got); } catch (e) {} }
       });
     };
     // asked in the mint's own batch size where it is under a hundred: a mint that caps lower refused every recovery (BKP-M4)
@@ -2706,7 +2707,11 @@
        * what the mint has seen of its seed: then they are moved on, as any
        * other swap's are before it tries again (`onceMoreIfSigned`), so
        * that the next payment set out here is not refused the same way. */
-      if (fixed && alreadySigned(e)) { try { skipSignedCounters(w, COUNTER_SKIPS[1]).then(null, function () {}); } catch (x0) {} }
+      /* (Not for outputs made with no counter, a card's payment taken with no route (`cardFreePrepare`, `free` on its ranges): their
+       * secrets are random, so "already signed" says nothing of this phone's counters, and moving them spent a session's skips for
+       * nothing; review of b30/card-money-fix3, L4.) */
+      var counted = (fixed || []).some(function (r) { return r && !(Array.isArray(r.free) && r.free.length) && Number(r.count) > 0; });
+      if (fixed && counted && alreadySigned(e)) { try { skipSignedCounters(w, COUNTER_SKIPS[1]).then(null, function () {}); } catch (x0) {} }
       /* "Already spent", in any of its forms (`spentSaid`), to a swap whose outputs are this phone's from its seed: the inputs are
        * spent, and this very swap may be what spent them (its request delivered twice, its first answer lost; one answer of the
        * mint's is never the end of it). Not an ending until the mint has been asked for these outputs (NUT-09): they restore, and

@@ -727,8 +727,8 @@
               try { counterOutSigned(mintOf(w), name, args, res); } catch (eL) { console.warn('[foxy] a landing could not be read for the ledger of counters:', (eL && eL.message) || eL); }
               return res;
             }, function (e) {
-              // (refused: its outputs are no landing; made again from their counters, they are kept again, `counterOutSeen`)
-              try { counterOutSigned(mintOf(w), name, args, null); } catch (eF) {}
+              /* (refused, or no answer: its outputs are no landing, and they stay known by blinded message, for another copy of the
+               * request whose answer may still come, `counterOutSigned`) */
               throw e;
             });
           };
@@ -1854,6 +1854,12 @@
    * this phone's own it signed, per keyset, is a landing there (`counterOutLanded`). A melt signs the first of its blank outputs, as many
    * as its change; a restore names the outputs it holds signatures for. */
   function counterOutSigned(mint, name, args, res) {
+    /* A refusal or a failure proves nothing about which counters the mint signed: the same outputs may be signed by another copy of the
+     * request still out (a card swap's hedged second asking, `cardSwapHedged`, refused "pending" or "already signed" before the first
+     * copy's answer lands). Forgotten here, that answer found no counter, and its range stayed reserved and not signed until a later
+     * landing on the keyset. Only an answer with signatures, or a restore, clears an output (`counterOfOutput` keeps the newest
+     * COUNTER_OF_OUTPUT_MOST). */
+    if (!res) return;
     var signed = [];
     if (name === 'restore') {
       signed = (res && Array.isArray(res.outputs)) ? res.outputs : [];

@@ -333,7 +333,11 @@
     var u = unitOf(t.unit) || 'sat', n = Math.round(Number(t.n) || 0);
     try {
       var pile = proofs(t.mint, u);
-      var pick = cardTailFind(pile, n);
+      /* (not a piece a swap out now has taken: run outside the proof lock, this may come while a send waits on the mint, and that piece is
+       * spent once it answers; review of b30/card-money-fix3, the ledger race) */
+      var out = /** @type {Object<string, boolean>} */ ({});
+      try { loadSwaps().forEach(function (r) { ((r && r.inputs) || []).forEach(function (p) { if (p && p.secret) out[p.secret] = true; }); }); } catch (eS) {}
+      var pick = cardTailFind(pile.filter(function (p) { return !(p && out[p.secret]); }), n);
       if (!pick) {
         // (an entry a recovery wrote at the gross already counts it: else it is counted now, so the books add up while it waits)
         cardTailEntryFix(t, true);

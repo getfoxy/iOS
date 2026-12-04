@@ -1665,6 +1665,9 @@
        * pile — so a phone that had been paid while offline was told
        * "you hold 0" when it tried to pay part of it. Only with no route:
        * with one, the claim swaps them into the pile before a send is reached. */
+      // (the pile as this send read it, for its write below: `pileSince`)
+      var readPile = /** @type {Object<string, boolean>} */ ({});
+      try { proofs(at).forEach(function (p) { if (p && p.secret) readPile[p.secret] = true; }); } catch (eR) {}
       var held = sendCover(w, want, opts && typeof opts.lockTo === 'string' ? opts.lockTo : '');
       var have = held.have;
       var stuck = held.stuck;
@@ -2040,7 +2043,7 @@
          * (`keepSentToken`), and a relaunch that finds both lets the record go
          * and adds nothing (`swapFinished`), so the token's pieces are never
          * restored as balance while it is out. */
-        setProofs((split.keep || []).concat(stuck), at, w);
+        setProofs(pileSince(at, readPile, have.concat(stuck), (split.keep || []).concat(stuck)), at, w);
         /* Change for an over-payment was set aside from the balance when the
          * payment landed (`holdChange`). Its pieces have just left the pile,
          * so it is let go here and nowhere later: between this line and the

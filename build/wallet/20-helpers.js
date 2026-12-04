@@ -2753,8 +2753,10 @@
 
     /* Pieces at the connected mint in `unit` made from outputs with no counter (a card's payments taken with no route, 08a-flashcard.js
      * `cardFreePrepare`), swapped into the seed's own, CARD_SWAP_MOST at a time, so that the words bring them back. A swap of this
-     * phone's own pieces, as a heal is, and held to the heal's cap (`counterOutOfKind`); its landing ends any run there. Resolves
-     * { reseeded } or { skipped }; never rejects. */
+     * phone's own pieces, as a heal is: held to the heal's cap (`counterOutOfKind`), and it takes room in the one budget before its
+     * counters are reserved (`cardRunClaim`, a tap's line REQUEST_TAP_MOST), so that refusals of it never carry the run past the gap
+     * (review of b30/card-money-fix3, M1: 975 became 1,039). Its landing ends any run there. Resolves { reseeded } or { skipped };
+     * never rejects. When to call it again is 08a-flashcard.js `cardReseedAfter`'s. */
     _cardReseed: function (unit) {
       var u = unitOf(unit) || 'sat';
       var w = null;
@@ -2770,20 +2772,37 @@
         if (left.length !== cardFreeHeld().length) save(CARD_FREE, left);
       };
       /* Not while anything else may be spending from this pile on its own road: a payment out (a melt's hold), a conversion between
-       * units running or owed, which takes the sats a payment landed as. Asked again a while after (`cardReseedSoon`). Pieces another
-       * job has spoken for are never taken. */
-      var busy = (load(K.melting, []) || []).length > 0 || !!converting
-        || converts().some(function (r) { return r && (r.state === 'owed' || r.state === 'claimed' || r.state === 'swapping'); });
-      if (busy) { cardReseedSoon(u); return Promise.resolve({ skipped: 'busy' }); }
+       * units running or owed, which takes the sats a payment landed as (`cardReseedBusy`). Asked again after a back-off, and as soon as
+       * that ends (`cardReseedWake`). Pieces another job has spoken for are never taken. */
+      if (cardReseedBusy()) return Promise.resolve({ skipped: 'busy' });
       var spoken = spokenForSecrets();
       var pieces = proofs(at, u).filter(function (p) { return p && free[p.secret] && !spoken[p.secret]; }).slice(0, CARD_SWAP_MOST);
       if (!pieces.length) { tidy(); return Promise.resolve({ skipped: 'none' }); }
       if (counterOutOfKind(at, u, 'heal') >= REQUEST_HEAL_BURN_MOST) return Promise.resolve({ skipped: 'heals refused' });
-      var fee = 0;
-      try { fee = swapFeeFor(w, pieces); } catch (eF) { fee = 0; }
+      var feeOf = function (list) { try { return swapFeeFor(w, list); } catch (eF) { return 0; } };
+      var fee = feeOf(pieces);
+      /* A fee the pieces do not pay (a lone 1-sat piece at a mint that charges input fees): swapped with the smallest of this phone's own
+       * pieces that pays it, rather than left out of the seed for good (review of b30/card-money-fix3, L2) */
+      if (!(sumProofs(pieces) - fee > 0)) {
+        var own = proofs(at, u).filter(function (p) { return p && p.secret && !free[p.secret] && !spoken[p.secret]; })
+          .sort(function (a, b) { return (satsOf(a.amount) || 0) - (satsOf(b.amount) || 0); });
+        var add = null;
+        for (var i = 0; i < own.length && !add; i++) {
+          var tryWith = pieces.concat([own[i]]);
+          if (sumProofs(tryWith) - feeOf(tryWith) > 0) add = own[i];
+        }
+        if (!add) return Promise.resolve({ skipped: 'fee' });
+        pieces = pieces.concat([add]);
+        fee = feeOf(pieces);
+      }
       var sum = sumProofs(pieces);
-      if (!(sum - fee > 0)) return Promise.resolve({ skipped: 'fee' });
       try { roomFor('swap'); } catch (eRoom) { return Promise.resolve({ skipped: 'storage full' }); }
+      // room in the one budget for its outputs, every power of two in what it is worth and one more, taken before it reserves them
+      var outs = 1, v = Math.max(0, Math.floor(sum - fee));
+      while (v > 0) { outs += 1; v = Math.floor(v / 2); }
+      var room = cardRunClaim(w, u, 'heal', outs, REQUEST_TAP_MOST);
+      if (!room) return Promise.resolve({ skipped: 'no room' });
+      var roomEnd = function () { runClaimEnd(room); room = null; };
       var guard = swapGuard(w, 'split', { inputs: pieces, unit: u, runKind: 'heal' });
       return guard.run('reseed', function () {
         return w.send(sum - fee, pieces, { includeFees: false }, {
@@ -2791,6 +2810,7 @@
           keep: { type: 'deterministic', counter: 0 },
         });
       }).then(function (split) {
+        roomEnd();
         var gone = {};
         pieces.forEach(function (p) { gone[p.secret] = true; });
         var now = proofs(at, u).filter(function (x) { return !gone[x.secret]; }).concat((split && split.send) || [], (split && split.keep) || []);
@@ -2799,16 +2819,12 @@
         guard.done();
         tidy();
         console.log('[foxy] card: ' + pieces.length + ' piece(s) taken with no route swapped into this phone\u2019s seed');
-        // and the rest, if more wait
-        return cardFreeHeld().length ? FoxyWallet._cardReseedNext(u) : { reseeded: pieces.length };
+        return { reseeded: pieces.length };
       }, function (e) {
+        roomEnd();
         console.warn('[foxy] card: pieces taken with no route were not swapped into the seed yet:', (e && e.message) || e);
         return retryWithoutSpent(w, e).then(null, function () { return { skipped: 'refused' }; }).then(function () { return { skipped: 'refused' }; });
       });
-    },
-    _cardReseedNext: function (unit) {
-      setTimeout(function () { try { Promise.resolve(FoxyWallet._cardReseed(unit)).then(null, function () {}); } catch (e) {} }, 0);
-      return { reseeded: true };
     },
 
     _requestHeal: function (unit) {

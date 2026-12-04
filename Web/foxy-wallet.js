@@ -3069,6 +3069,23 @@
   }
 
   function proofs(url, unit) { return pileAt(proofKey(url, unit)); }
+  /* The pile a job writes back after waiting on the mint, from the pile as it is now rather than as the job read it: `read`, the secrets
+   * of the pile when the job read it; `took`, what the job took from it (its inputs and what it left alone); `back`, what it puts back
+   * (its change and what it did not use). Pieces that came in meanwhile stay, and one of `back` that was in the pile when read and has
+   * left it meanwhile (a card payment's tail set apart for its card, 08a2-offline-tail.js `cardTailSettled`) is not put back. Written
+   * whole from the old read, the first went and the second came back as spent money in the balance (review of b30/card-money-fix3,
+   * the ledger race). */
+  function pileSince(url, read, took, back, unit) {
+    var now = proofs(url, unit);
+    var nowHas = /** @type {Object<string, boolean>} */ ({}), mine = /** @type {Object<string, boolean>} */ ({});
+    now.forEach(function (p) { if (p && p.secret) nowHas[p.secret] = true; });
+    (took || []).forEach(function (p) { if (p && p.secret) mine[p.secret] = true; });
+    var seen = /** @type {Object<string, boolean>} */ ({}), out = /** @type {Array<any>} */ ([]);
+    var add = function (p) { if (p && p.secret && !seen[p.secret]) { seen[p.secret] = true; out.push(p); } };
+    (back || []).forEach(function (p) { if (!(p && p.secret && read[p.secret] && !nowHas[p.secret])) add(p); });
+    now.forEach(function (p) { if (p && p.secret && !read[p.secret] && !mine[p.secret]) add(p); });
+    return out;
+  }
 
   /* Pieces kept out of every pick and every balance, in memory, by the swap
    * record they went into: { id: { key, secrets } }.
@@ -3932,6 +3949,8 @@
 
   function dropMelt(quoteId) {
     save(K.melting, load(K.melting, []).filter(function (e) { return e.quote !== quoteId; }));
+    // (a swap into the seed's own that waited for this melt goes now, 08a-flashcard.js `cardReseedWake`)
+    cardReseedWake();
   }
   /* Whether a hold really went. `save` can be refused, and anything that is
    * done once per hold — charging what its split cost — must not be done
@@ -5172,8 +5191,8 @@
               try { counterOutSigned(mintOf(w), name, args, res); } catch (eL) { console.warn('[foxy] a landing could not be read for the ledger of counters:', (eL && eL.message) || eL); }
               return res;
             }, function (e) {
-              // (refused: its outputs are no landing; made again from their counters, they are kept again, `counterOutSeen`)
-              try { counterOutSigned(mintOf(w), name, args, null); } catch (eF) {}
+              /* (refused, or no answer: its outputs are no landing, and they stay known by blinded message, for another copy of the
+               * request whose answer may still come, `counterOutSigned`) */
               throw e;
             });
           };
@@ -6299,6 +6318,12 @@
    * this phone's own it signed, per keyset, is a landing there (`counterOutLanded`). A melt signs the first of its blank outputs, as many
    * as its change; a restore names the outputs it holds signatures for. */
   function counterOutSigned(mint, name, args, res) {
+    /* A refusal or a failure proves nothing about which counters the mint signed: the same outputs may be signed by another copy of the
+     * request still out (a card swap's hedged second asking, `cardSwapHedged`, refused "pending" or "already signed" before the first
+     * copy's answer lands). Forgotten here, that answer found no counter, and its range stayed reserved and not signed until a later
+     * landing on the keyset. Only an answer with signatures, or a restore, clears an output (`counterOfOutput` keeps the newest
+     * COUNTER_OF_OUTPUT_MOST). */
+    if (!res) return;
     var signed = [];
     if (name === 'restore') {
       signed = (res && Array.isArray(res.outputs)) ? res.outputs : [];
@@ -8124,8 +8149,9 @@
       var row = { range: { id: r.id, start: r.start, count: r.count }, proofs: /** @type {any[]} */ ([]) };
       rows.push(row);
       return restoreLocked(w, { locked: r.free }).then(function (got) {
+        // (marked before they are filed; refused, nothing of this range is filed now: `cardFreeNote` throws, and it is asked again later)
+        if (got && got.length) cardFreeNote(got);
         row.proofs = got || [];
-        if (got && got.length) { try { cardFreeNote(got); } catch (e) {} }
       });
     };
     // asked in the mint's own batch size where it is under a hundred: a mint that caps lower refused every recovery (BKP-M4)
@@ -10614,7 +10640,11 @@
        * what the mint has seen of its seed: then they are moved on, as any
        * other swap's are before it tries again (`onceMoreIfSigned`), so
        * that the next payment set out here is not refused the same way. */
-      if (fixed && alreadySigned(e)) { try { skipSignedCounters(w, COUNTER_SKIPS[1]).then(null, function () {}); } catch (x0) {} }
+      /* (Not for outputs made with no counter, a card's payment taken with no route (`cardFreePrepare`, `free` on its ranges): their
+       * secrets are random, so "already signed" says nothing of this phone's counters, and moving them spent a session's skips for
+       * nothing; review of b30/card-money-fix3, L4.) */
+      var counted = (fixed || []).some(function (r) { return r && !(Array.isArray(r.free) && r.free.length) && Number(r.count) > 0; });
+      if (fixed && counted && alreadySigned(e)) { try { skipSignedCounters(w, COUNTER_SKIPS[1]).then(null, function () {}); } catch (x0) {} }
       /* "Already spent", in any of its forms (`spentSaid`), to a swap whose outputs are this phone's from its seed: the inputs are
        * spent, and this very swap may be what spent them (its request delivered twice, its first answer lost; one answer of the
        * mint's is never the end of it). Not an ending until the mint has been asked for these outputs (NUT-09): they restore, and
@@ -26575,23 +26605,90 @@
     var seen = /** @type {Object<string, boolean>} */ ({});
     have.forEach(function (s) { seen[s] = true; });
     (list || []).forEach(function (p) { if (p && p.secret && !seen[p.secret]) { seen[p.secret] = true; have.push(String(p.secret)); } });
-    if (!save(CARD_FREE, have)) console.warn('[foxy] card: pieces no seed makes could not be marked so; they are swapped into the seed\u2019s own at once');
+    /* Written through the store's reserve, and refused it throws: the pieces are not filed unmarked, where a restore's overwrite could
+     * take them for the seed's and `_cardReseed` would never swap them (review of b30/card-money-fix3, L1). The swap's record stays, and
+     * its outputs are asked of the mint again by their blinded messages (`restoreRanges`' `free`) when there is room. */
+    try { mustSave(CARD_FREE, have); } catch (e) {
+      console.error('[foxy] card: pieces no seed makes could not be marked so (the store is full); they are not filed now, and are asked of the mint again later');
+      throw e;
+    }
   }
   /* The swap into the seed's own, as soon as the payment that landed them is done (`FoxyWallet._cardReseedMs` can hold it longer), one
    * after another under the proof lock, and again at every connect (11-routing.js). Until then the pieces are this phone's and marked
    * no seed's (`cardFreeNote`): only the words could not bring them back. A long wait left a page a test had launched again from its
-   * store swapping pieces the page launched again also held, which no phone does, but which says the wait buys nothing. */
+   * store swapping pieces the page launched again also held, which no phone does, but which says the wait buys nothing.
+   *
+   * Several landings of one walk are swapped together (review of b30/card-money-fix3, L3): while other kept payments still wait to land,
+   * the swap waits CARD_RESEED_BATCH_MS after the last landing, and each landing starts that wait again.
+   *
+   * A swap that cannot go now (`CARD_RESEED_AGAIN`: a melt or a conversion open, no room in the budget, the mint's refusal, the heals'
+   * cap, a fee no piece pays) is tried again after CARD_RESEED_BACK, 5 s rising to 30 min, and then not again until a connect, a
+   * landing, or the melt or conversion that held it ends (`cardReseedWake`). No timer runs for ever, and none spins (review of
+   * b30/card-money-fix3, M2: at 0 ms, 3,198 calls in 2 s while a melt was open). */
   var CARD_RESEED_MS = 0;
+  var CARD_RESEED_BATCH_MS = 30000;
+  var CARD_RESEED_BACK = [5000, 30000, 120000, 600000, 1800000];
+  var CARD_RESEED_AGAIN = /** @type {Object<string, boolean>} */ ({ busy: true, 'no room': true, 'heals refused': true, refused: true, fee: true, 'storage full': true });
   var cardReseedTimer = /** @type {any} */ (null);
-  function cardReseedSoon(unit) {
-    var ms = Number(FoxyWallet._cardReseedMs) >= 0 && FoxyWallet._cardReseedMs !== undefined ? Number(FoxyWallet._cardReseedMs) : CARD_RESEED_MS;
+  var cardReseedBacking = false;
+  var cardReseedTries = 0;
+  var cardReseedWhy = '';
+  function cardReseedHeldMs() {
+    return Number(FoxyWallet._cardReseedMs) >= 0 && FoxyWallet._cardReseedMs !== undefined && FoxyWallet._cardReseedMs !== null ? Number(FoxyWallet._cardReseedMs) : -1;
+  }
+  function cardReseedArm(ms, back) {
     if (cardReseedTimer) clearTimeout(cardReseedTimer);
+    cardReseedBacking = !!back;
     cardReseedTimer = setTimeout(function () {
       cardReseedTimer = null;
+      cardReseedBacking = false;
       // (both units: a dollar card's pieces are reseeded on the dollar wallet)
-      var one = function (u) { try { return Promise.resolve(FoxyWallet._cardReseed(u)).then(null, function () {}); } catch (e) { return Promise.resolve(); } };
-      one(unit === 'usd' ? 'usd' : 'sat').then(function () { return one(unit === 'usd' ? 'sat' : 'usd'); });
-    }, ms);
+      var one = function (u) { try { return Promise.resolve(FoxyWallet._cardReseed(u)).then(null, function () { return null; }); } catch (e) { return Promise.resolve(null); } };
+      var got = /** @type {Array<any>} */ ([]);
+      one('sat').then(function (a) { got.push(a); return one('usd'); }).then(function (b) { got.push(b); cardReseedAfter(got); });
+    }, Math.max(0, ms));
+  }
+  function cardReseedAfter(got) {
+    if (got.some(function (r) { return r && r.reseeded; })) {
+      cardReseedTries = 0;
+      cardReseedWhy = '';
+      // (and the rest, if more wait: a landing's at most CARD_SWAP_MOST at a time)
+      if (cardFreeHeld().length && !cardReseedTimer) cardReseedArm(0, false);
+      return;
+    }
+    var again = got.filter(function (r) { return r && r.skipped && CARD_RESEED_AGAIN[r.skipped]; })[0];
+    if (!again) { cardReseedWhy = ''; return; }
+    cardReseedWhy = String(again.skipped);
+    if (cardReseedTimer) return;
+    if (cardReseedTries >= CARD_RESEED_BACK.length) {
+      console.log('[foxy] card: pieces taken with no route wait for the next connect to be swapped into the seed\u2019s own (' + cardReseedWhy + ')');
+      return;
+    }
+    var step = CARD_RESEED_BACK[cardReseedTries];
+    cardReseedTries += 1;
+    cardReseedArm(Math.max(step, cardReseedHeldMs()), true);
+  }
+  /* At a landing (`batch`: other kept payments still wait to land) and at a connect. A wait of the back-off is kept: these are tried under
+   * it, and once it has run out, once each. */
+  function cardReseedSoon(unit, batch) {
+    if (cardReseedTimer && cardReseedBacking) return;
+    var held = cardReseedHeldMs();
+    cardReseedArm(held >= 0 ? held : (batch ? CARD_RESEED_BATCH_MS : CARD_RESEED_MS), false);
+  }
+  // whether anything else may be spending from the pile on its own road: a payment out (a melt's hold), a conversion running or owed
+  function cardReseedBusy() {
+    return (load(K.melting, []) || []).length > 0 || !!converting
+      || converts().some(function (r) { return r && (r.state === 'owed' || r.state === 'claimed' || r.state === 'swapping'); });
+  }
+  /* A melt or a conversion ended (`dropMelt`, a conversion's end): a swap that waited for it goes now, its back-off begun again. */
+  function cardReseedWake() {
+    try {
+      if (cardReseedWhy !== 'busy' || cardReseedBusy() || !cardFreeHeld().length) return;
+      cardReseedTries = 0;
+      cardReseedWhy = '';
+      var held = cardReseedHeldMs();
+      cardReseedArm(held >= 0 ? held : 0, false);
+    } catch (e) {}
   }
   function cardFreeHeld() {
     var have = load(CARD_FREE, []);
@@ -29805,8 +29902,13 @@
     }
     // (its tail, owed to the card: out of the pile at once, before anything else can spend it, `cardTailSettled`)
     cardTailSettled(id);
-    // (pieces landed from outputs made with no counter: swapped into the seed's own a while after the last lands, `cardReseedSoon`)
-    if (rec && rec.swap && Array.isArray(rec.swap.free) && rec.swap.free.length) cardReseedSoon(recordUnit(rec));
+    // (pieces landed from outputs made with no counter: swapped into the seed's own after the last of the walk lands, `cardReseedSoon`)
+    if (rec && rec.swap && Array.isArray(rec.swap.free) && rec.swap.free.length) {
+      // (with others of the walk still to land: once, after the last, `CARD_RESEED_BATCH_MS`)
+      var stillWaiting = 0;
+      try { stillWaiting = cardKeptWaiting().filter(function (x) { return x && x.id !== id; }).length; } catch (eW) { stillWaiting = 0; }
+      cardReseedSoon(recordUnit(rec), stillWaiting > 0);
+    }
     try { amendTx('req-' + id, { cardKept: 'settled' }); } catch (e) {}
     cardSwapDrop(String(id).slice(5));
     cardKeptStrikeTaken(id);
@@ -33121,7 +33223,11 @@
     var u = unitOf(t.unit) || 'sat', n = Math.round(Number(t.n) || 0);
     try {
       var pile = proofs(t.mint, u);
-      var pick = cardTailFind(pile, n);
+      /* (not a piece a swap out now has taken: run outside the proof lock, this may come while a send waits on the mint, and that piece is
+       * spent once it answers; review of b30/card-money-fix3, the ledger race) */
+      var out = /** @type {Object<string, boolean>} */ ({});
+      try { loadSwaps().forEach(function (r) { ((r && r.inputs) || []).forEach(function (p) { if (p && p.secret) out[p.secret] = true; }); }); } catch (eS) {}
+      var pick = cardTailFind(pile.filter(function (p) { return !(p && out[p.secret]); }), n);
       if (!pick) {
         // (an entry a recovery wrote at the gross already counts it: else it is counted now, so the books add up while it waits)
         cardTailEntryFix(t, true);
@@ -34519,6 +34625,8 @@
     l.forEach(function (r, n) { if (r.id === rec.id) i = n; });
     if (i >= 0) l[i] = rec; else l.push(rec);
     mustSave(K.convert, convertPruned(l));
+    // (a conversion no longer owed: a swap into the seed's own that waited for it goes, 08a-flashcard.js `cardReseedWake`)
+    cardReseedWake();
   }
 
   /* The unit a person's choice of what to hold is: 'usd' for dollars, 'sat'
@@ -56144,7 +56252,8 @@
         console.warn('[foxy] ' + what + ': the swap stopped:', (e && e.message) || e);
         return null;
       });
-      var free = function (r) { converting = null; return r; };
+      // (and a swap into the seed's own that waited for it goes now, 08a-flashcard.js `cardReseedWake`)
+      var free = function (r) { converting = null; cardReseedWake(); return r; };
       converting = run.then(free, free);
       return converting;
     },
@@ -58408,6 +58517,9 @@
        * pile — so a phone that had been paid while offline was told
        * "you hold 0" when it tried to pay part of it. Only with no route:
        * with one, the claim swaps them into the pile before a send is reached. */
+      // (the pile as this send read it, for its write below: `pileSince`)
+      var readPile = /** @type {Object<string, boolean>} */ ({});
+      try { proofs(at).forEach(function (p) { if (p && p.secret) readPile[p.secret] = true; }); } catch (eR) {}
       var held = sendCover(w, want, opts && typeof opts.lockTo === 'string' ? opts.lockTo : '');
       var have = held.have;
       var stuck = held.stuck;
@@ -58783,7 +58895,7 @@
          * (`keepSentToken`), and a relaunch that finds both lets the record go
          * and adds nothing (`swapFinished`), so the token's pieces are never
          * restored as balance while it is out. */
-        setProofs((split.keep || []).concat(stuck), at, w);
+        setProofs(pileSince(at, readPile, have.concat(stuck), (split.keep || []).concat(stuck)), at, w);
         /* Change for an over-payment was set aside from the balance when the
          * payment landed (`holdChange`). Its pieces have just left the pile,
          * so it is let go here and nowhere later: between this line and the
@@ -62047,8 +62159,10 @@
 
     /* Pieces at the connected mint in `unit` made from outputs with no counter (a card's payments taken with no route, 08a-flashcard.js
      * `cardFreePrepare`), swapped into the seed's own, CARD_SWAP_MOST at a time, so that the words bring them back. A swap of this
-     * phone's own pieces, as a heal is, and held to the heal's cap (`counterOutOfKind`); its landing ends any run there. Resolves
-     * { reseeded } or { skipped }; never rejects. */
+     * phone's own pieces, as a heal is: held to the heal's cap (`counterOutOfKind`), and it takes room in the one budget before its
+     * counters are reserved (`cardRunClaim`, a tap's line REQUEST_TAP_MOST), so that refusals of it never carry the run past the gap
+     * (review of b30/card-money-fix3, M1: 975 became 1,039). Its landing ends any run there. Resolves { reseeded } or { skipped };
+     * never rejects. When to call it again is 08a-flashcard.js `cardReseedAfter`'s. */
     _cardReseed: function (unit) {
       var u = unitOf(unit) || 'sat';
       var w = null;
@@ -62064,20 +62178,37 @@
         if (left.length !== cardFreeHeld().length) save(CARD_FREE, left);
       };
       /* Not while anything else may be spending from this pile on its own road: a payment out (a melt's hold), a conversion between
-       * units running or owed, which takes the sats a payment landed as. Asked again a while after (`cardReseedSoon`). Pieces another
-       * job has spoken for are never taken. */
-      var busy = (load(K.melting, []) || []).length > 0 || !!converting
-        || converts().some(function (r) { return r && (r.state === 'owed' || r.state === 'claimed' || r.state === 'swapping'); });
-      if (busy) { cardReseedSoon(u); return Promise.resolve({ skipped: 'busy' }); }
+       * units running or owed, which takes the sats a payment landed as (`cardReseedBusy`). Asked again after a back-off, and as soon as
+       * that ends (`cardReseedWake`). Pieces another job has spoken for are never taken. */
+      if (cardReseedBusy()) return Promise.resolve({ skipped: 'busy' });
       var spoken = spokenForSecrets();
       var pieces = proofs(at, u).filter(function (p) { return p && free[p.secret] && !spoken[p.secret]; }).slice(0, CARD_SWAP_MOST);
       if (!pieces.length) { tidy(); return Promise.resolve({ skipped: 'none' }); }
       if (counterOutOfKind(at, u, 'heal') >= REQUEST_HEAL_BURN_MOST) return Promise.resolve({ skipped: 'heals refused' });
-      var fee = 0;
-      try { fee = swapFeeFor(w, pieces); } catch (eF) { fee = 0; }
+      var feeOf = function (list) { try { return swapFeeFor(w, list); } catch (eF) { return 0; } };
+      var fee = feeOf(pieces);
+      /* A fee the pieces do not pay (a lone 1-sat piece at a mint that charges input fees): swapped with the smallest of this phone's own
+       * pieces that pays it, rather than left out of the seed for good (review of b30/card-money-fix3, L2) */
+      if (!(sumProofs(pieces) - fee > 0)) {
+        var own = proofs(at, u).filter(function (p) { return p && p.secret && !free[p.secret] && !spoken[p.secret]; })
+          .sort(function (a, b) { return (satsOf(a.amount) || 0) - (satsOf(b.amount) || 0); });
+        var add = null;
+        for (var i = 0; i < own.length && !add; i++) {
+          var tryWith = pieces.concat([own[i]]);
+          if (sumProofs(tryWith) - feeOf(tryWith) > 0) add = own[i];
+        }
+        if (!add) return Promise.resolve({ skipped: 'fee' });
+        pieces = pieces.concat([add]);
+        fee = feeOf(pieces);
+      }
       var sum = sumProofs(pieces);
-      if (!(sum - fee > 0)) return Promise.resolve({ skipped: 'fee' });
       try { roomFor('swap'); } catch (eRoom) { return Promise.resolve({ skipped: 'storage full' }); }
+      // room in the one budget for its outputs, every power of two in what it is worth and one more, taken before it reserves them
+      var outs = 1, v = Math.max(0, Math.floor(sum - fee));
+      while (v > 0) { outs += 1; v = Math.floor(v / 2); }
+      var room = cardRunClaim(w, u, 'heal', outs, REQUEST_TAP_MOST);
+      if (!room) return Promise.resolve({ skipped: 'no room' });
+      var roomEnd = function () { runClaimEnd(room); room = null; };
       var guard = swapGuard(w, 'split', { inputs: pieces, unit: u, runKind: 'heal' });
       return guard.run('reseed', function () {
         return w.send(sum - fee, pieces, { includeFees: false }, {
@@ -62085,6 +62216,7 @@
           keep: { type: 'deterministic', counter: 0 },
         });
       }).then(function (split) {
+        roomEnd();
         var gone = {};
         pieces.forEach(function (p) { gone[p.secret] = true; });
         var now = proofs(at, u).filter(function (x) { return !gone[x.secret]; }).concat((split && split.send) || [], (split && split.keep) || []);
@@ -62093,16 +62225,12 @@
         guard.done();
         tidy();
         console.log('[foxy] card: ' + pieces.length + ' piece(s) taken with no route swapped into this phone\u2019s seed');
-        // and the rest, if more wait
-        return cardFreeHeld().length ? FoxyWallet._cardReseedNext(u) : { reseeded: pieces.length };
+        return { reseeded: pieces.length };
       }, function (e) {
+        roomEnd();
         console.warn('[foxy] card: pieces taken with no route were not swapped into the seed yet:', (e && e.message) || e);
         return retryWithoutSpent(w, e).then(null, function () { return { skipped: 'refused' }; }).then(function () { return { skipped: 'refused' }; });
       });
-    },
-    _cardReseedNext: function (unit) {
-      setTimeout(function () { try { Promise.resolve(FoxyWallet._cardReseed(unit)).then(null, function () {}); } catch (e) {} }, 0);
-      return { reseeded: true };
     },
 
     _requestHeal: function (unit) {
@@ -69812,4 +69940,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '3855888a89168d31be300ede3c8a2a08dad60a6f9060c2f245a032dd3c04970f';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '54cfe3b3566691b203a8f6edf8c64eb362873bf3358b533932479a85511dea7a';

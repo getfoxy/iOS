@@ -801,6 +801,8 @@
     l.forEach(function (r, n) { if (r.id === rec.id) i = n; });
     if (i >= 0) l[i] = rec; else l.push(rec);
     mustSave(K.convert, convertPruned(l));
+    // (a conversion no longer owed: a swap into the seed's own that waited for it goes, 08a-flashcard.js `cardReseedWake`)
+    cardReseedWake();
   }
 
   /* The unit a person's choice of what to hold is: 'usd' for dollars, 'sat'

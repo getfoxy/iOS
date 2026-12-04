@@ -14,9 +14,24 @@
  *   2  kills         the catch-up online killed at each of its writes, then launched again and online: every sat is there once, and
  *                    nothing is left waiting
  *
- * Each scenario runs in a child process. FOXY_WALLET_JS runs it against another joined wallet (on d57b3406, 1 fails: about 90 taken). */
+ *   3  room          (review of b30/card-money-fix3, M1) the swap into the seed's own takes room in the one budget: refused by the mint
+ *                    again and again, from a run of 975 or of 820, it never carries the run past a tap's line (REQUEST_TAP_MOST, 839)
+ *   4  spin          (M2) with a melt open, the swap into the seed's own waits with a back-off: a handful of tries in 2 s, not
+ *                    thousands; when the melt settles it goes at once
+ *   5  fee           (L2) a lone 1-sat piece at a mint that charges an input fee is swapped with one of this phone's own pieces
+ *   6  mark          (L1) the mark "no seed's" refused by a full store: the pieces are not filed unmarked; with room, they land marked
+ *                    and are swapped into the seed's own
+ *   7  signed        (L4) a swap of outputs made with no counter answered "already signed" moves no counter
+ *   8  race          (the ledger race) a send that waits on the mint writes its pile back from the pile as it is then: a piece set
+ *                    apart meanwhile stays apart, and one that came in meanwhile stays in
+ *
+ *   9  hedge         (the mint-race builder's finding) a card swap's second asking refused ("already signed") before the first's
+ *                    signatures land: the ledger still ends that run once they land (a refusal forgets no output)
+ *
+ * Each scenario runs in a child process. FOXY_WALLET_JS runs it against another joined wallet (on d57b3406, 1 fails: about 90 taken;
+ * on 63dc142c, 3 to 9 fail). */
 const { spawnSync } = require('child_process');
-const SCENARIOS = ['five', 'land', 'kills'];
+const SCENARIOS = ['five', 'land', 'kills', 'room', 'spin', 'fee', 'mark', 'signed', 'race', 'hedge'];
 if (!process.argv[2]) {
   let failed = 0;
   for (const name of SCENARIOS) {
@@ -167,8 +182,188 @@ async function kills() {
      JSON.stringify(bad.slice(0, 4)));
 }
 
+// what a page holds in its piles, and the secrets marked as no seed's
+const pileOf = (c) => { const out = []; for (let i = 0; i < c.storage.length; i++) { const k = c.storage.key(i); if (/^foxy\.cashu\.proofs/.test(k)) JSON.parse(c.storage.getItem(k) || '[]').forEach((p) => out.push(p)); } return out; };
+const markedOf = (c) => JSON.parse(c.storage.getItem('foxy.card.free') || '[]');
+const markedInPile = (c) => { const m = new Set(markedOf(c)); return pileOf(c).filter((p) => p && m.has(p.secret)).length; };
+async function walk(c, ms) {
+  c.W._cardReseedMs = ms;
+  online(c);
+  for (let i = 0; i < 20; i++) { await c.W.claimUnclaimed().then(() => null, () => null); await settle(); if (!c.W.cardKeptWaiting().length) break; }
+}
+
+// 3: refusals of the swap into the seed's own never carry the run past a tap's line
+async function room() {
+  const REQUEST_TAP_MOST = 1000 - 160 - 1;
+  for (const start of [975, 820]) {
+    const t = await takeOffline(6);
+    const R = t.R; noBooks(R, 'the run planted by hand');
+    await walk(R, 1e9);
+    const marked = markedInPile(R);
+    // (planted as a store from before the ledger has it, which the page carries into its ledger at its next read, at most a tap's line)
+    R.storage.setItem('foxy.req.run', JSON.stringify({ [String(R.W.mintUrl || MINT).replace(/\/+$/, '') + '|sat']: { n: start, at: Date.now() } }));
+    const planted = R.W._runOf('sat');
+    R.mint.refuseSwaps(50, 429);
+    let most = runOf(R);
+    const said = {};
+    for (let i = 0; i < 20; i++) { const r = await R.W._cardReseed('sat'); await settle(); most = Math.max(most, runOf(R)); const k = JSON.stringify(r); said[k] = (said[k] || 0) + 1; }
+    ok(marked > 0 && planted >= Math.min(start, REQUEST_TAP_MOST) && most <= REQUEST_TAP_MOST,
+       '3  from a run of ' + planted + ', twenty refused swaps into the seed\u2019s own leave it at most ' + most + ' (a tap\u2019s line ' + REQUEST_TAP_MOST + ')',
+       JSON.stringify({ marked, planted, most, said }));
+  }
+}
+
+// 4: no spin while a melt is open, and the swap goes once it settles
+async function spin() {
+  const R = await funded({ words: OTHER_WORDS, mintOpts: { meltPending: true } }, 3000); quiet(R); noBooks(R, 'a melt held open');
+  const H = await funded({ sharedMint: R.mint }, 120000); quiet(H);
+  const inv = await H.W.invoice(500, '');
+  const paid = await R.W.pay(inv.bolt11).then((x) => x, (e) => ({ err: e && e.message }));
+  const held = JSON.parse(R.storage.getItem('foxy.cashu.melting') || '[]');
+  const t = await takeOffline(3, { R, H });
+  let n = 0;
+  const orig = R.W._cardReseed;
+  R.W._cardReseed = function () { n += 1; return orig.apply(this, arguments); };
+  await walk(R, 0);
+  const n0 = n;
+  await new Promise((r) => setTimeout(r, 2000));
+  const inTwo = n - n0;
+  const marked = markedInPile(R);
+  ok(paid && paid.pending && held.length === 1 && t.paid === 3 && marked > 0 && inTwo <= 3,
+     '4  with a melt open, the swap into the seed’s own is tried ' + inTwo + ' time(s) in 2 s, not at once over and over',
+     JSON.stringify({ pending: !!(paid && paid.pending), paid: t.paid, marked, inTwo, total: n }));
+  // the melt settles: the swap goes now, not at the end of its back-off
+  R.mint.settleMelt(held[0] && held[0].quote, 'paid');
+  await R.W.sweepMelts().then(() => null, () => null);
+  for (let i = 0; i < 20 && markedInPile(R); i++) await settle();
+  ok(JSON.parse(R.storage.getItem('foxy.cashu.melting') || '[]').length === 0 && markedInPile(R) === 0,
+     '4  and when the melt settles it goes at once: none is left marked as no seed’s', 'left ' + markedInPile(R));
+}
+
+// 5: a lone 1-sat piece at a fee mint goes with one of this phone's own
+async function fee() {
+  const R = await funded({ words: OTHER_WORDS, feePpk: 100 }, 1001); quiet(R); noBooks(R, 'a piece marked by hand');
+  online(R);
+  const one = pileOf(R).filter((p) => Number(p.amount) === 1)[0];
+  R.storage.setItem('foxy.card.free', JSON.stringify([one.secret]));
+  const before = Number(await R.W.balanceSats());
+  const r = await R.W._cardReseed('sat');
+  await settle();
+  const after = Number(await R.W.balanceSats());
+  const gone = !pileOf(R).some((p) => p && p.secret === one.secret);
+  ok(r && r.reseeded && gone && markedOf(R).length === 0 && after === before - 1,
+     '5  a lone 1-sat piece no seed makes, at a mint that charges an input fee, is swapped with one of this phone’s own (fee 1)',
+     JSON.stringify({ r, gone, marked: markedOf(R).length, before, after }));
+}
+
+// 6: the mark refused by a full store
+async function mark() {
+  const t = await takeOffline(3);
+  const R = t.R;
+  noBooks(R, 'the store refusing one key');
+  // (the page's own store, as WebKit refuses a write past its cap: `FoxyStore`)
+  const St = R.window.FoxyStore, set0 = St.setItem;
+  let refused = 0;
+  St.setItem = function (k, v) { if (k === 'foxy.card.free') { refused += 1; const e = new Error('QuotaExceededError'); e.name = 'QuotaExceededError'; throw e; } return set0.apply(this, arguments); };
+  await walk(R, 1e9);
+  // (a kept payment still waiting is counted in the balance: what is in the pile is what was filed)
+  const filed = pileOf(R).length, waiting1 = R.W.cardKeptWaiting().length;
+  const unmarked = filed - markedInPile(R);
+  St.setItem = set0;
+  ok(refused > 0 && filed === 0 && unmarked === 0 && waiting1 === t.paid,
+     '6  the mark refused by a full store: no piece no seed makes is filed unmarked; the payments wait', JSON.stringify({ refused, filed, unmarked, waiting: waiting1 }));
+  await R.W.recoverSwaps().then(() => null, () => null);
+  await walk(R, 0);
+  for (let i = 0; i < 40 && markedInPile(R); i++) await settle();
+  for (let i = 0; i < 5; i++) await settle();
+  const bal2 = Number(await R.W.balanceSats());
+  ok(bal2 === t.paid * AMT && R.W.cardKeptWaiting().length === 0 && markedInPile(R) === 0,
+     '6  with room again, every payment lands marked and is swapped into the seed’s own', JSON.stringify({ balance: bal2, want: t.paid * AMT, waiting: R.W.cardKeptWaiting().length, left: markedInPile(R) }));
+}
+
+// 7: "already signed" for outputs made with no counter moves no counter
+async function signed() {
+  const t = await takeOffline(1);
+  const R = t.R;
+  noBooks(R, 'a swap answered twice');
+  const before = nextAt(R);
+  const prev = R.fate;
+  let twice = true;
+  R.fate = (m) => {
+    const u = new URL(m.url);
+    if (twice && u.pathname === '/v1/swap' && m.method === 'POST') { twice = false; R.mint.handle(m); return R.mint.handle(m); }
+    return prev ? prev(m) : null;
+  };
+  await walk(R, 1e9);
+  for (let i = 0; i < 5; i++) await settle();
+  const after = nextAt(R);
+  const moved = Object.keys(after).filter((k) => after[k] !== (before[k] || 0));
+  const bal = Number(await R.W.balanceSats());
+  ok(!twice && bal === t.paid * AMT && moved.length === 0,
+     '7  a swap of outputs made with no counter answered “already signed” lands, and moves no counter',
+     JSON.stringify({ asked: !twice, balance: bal, want: t.paid * AMT, before, after }));
+}
+
+// 8: a send that waits on the mint, while the pile changes outside the proof lock
+async function race() {
+  const R = await funded({ words: OTHER_WORDS }, 3000); quiet(R); noBooks(R, 'the pile changed by hand');
+  online(R);
+  const key = (() => { for (let i = 0; i < R.storage.length; i++) { const k = R.storage.key(i); if (/^foxy\.cashu\.proofs/.test(k)) return k; } return ''; })();
+  const pile0 = JSON.parse(R.storage.getItem(key) || '[]');
+  // one piece out of the pile before the send reads it: it comes in while the send waits (a landing)
+  const late = pile0.slice().sort((a, b) => Number(b.amount) - Number(a.amount))[0];
+  R.storage.setItem(key, JSON.stringify(pile0.filter((p) => p !== late && p.secret !== late.secret)));
+  let apart = null;
+  R.hang = (m) => {
+    R.hang = null;
+    const ins = new Set((JSON.parse(m.body || '{}').inputs || []).map((p) => p.secret));
+    const now = JSON.parse(R.storage.getItem(key) || '[]');
+    // one piece the send did not take, set apart meanwhile (a card payment's tail), and the late one in
+    apart = now.filter((p) => !ins.has(p.secret)).sort((a, b) => Number(b.amount) - Number(a.amount))[0];
+    R.storage.setItem(key, JSON.stringify(now.filter((p) => p.secret !== apart.secret).concat([late])));
+    return { reach: true, answerAfter: 50 };
+  };
+  const sent = await R.W.sendToken(7).then((x) => x, (e) => ({ err: e && e.message }));
+  await settle();
+  const pile = JSON.parse(R.storage.getItem(key) || '[]');
+  const hasLate = pile.some((p) => p.secret === late.secret), hasApart = !!apart && pile.some((p) => p.secret === apart.secret);
+  ok(sent && sent.token && !!apart && hasLate && !hasApart,
+     '8  a send that waited on the mint keeps a piece that came in meanwhile, and does not put back one set apart meanwhile',
+     JSON.stringify({ sent: !!(sent && sent.token), err: sent && sent.err, apart: apart && apart.amount, hasLate, hasApart }));
+}
+
+// 9: the losing copy's refusal first, then the winner's signatures
+async function hedge() {
+  const R = await funded({ words: OTHER_WORDS }, 0); quiet(R); noBooks(R, 'a swap asked twice');
+  const H = await funded({ sharedMint: R.mint }, 120000); quiet(H);
+  const card = newCard(H);
+  await H.W.cardSetUp(card, { pin: '1234' }); card.tap();
+  await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+  online(R);
+  // the first asking reaches the mint and is answered late; the second, sent meanwhile, is refused "already signed" at once
+  R.W._cardSwapAgainMs = 100;
+  let held = 0;
+  R.hang = (m) => { if (held) return null; held += 1; return { reach: true, answerAfter: 1500 }; };
+  card.tap();
+  const paid = await R.W.cardPay(card, { sats: 100, pin: '1234' }).then((x) => x, (e) => ({ err: (e && (e.card || e.message)) }));
+  for (let i = 0; i < 10; i++) await settle();
+  await new Promise((r) => setTimeout(r, 2000));
+  for (let i = 0; i < 5; i++) await settle();
+  const said = R.mint.posted.filter((x) => x.path === '/v1/swap').length;
+  ok(paid && !paid.err && held === 1 && said >= 2 && R.W._runOf('sat') === 0 && runOf(R) === 0,
+     '9  a card swap\u2019s second asking refused before the first\u2019s signatures land: the run ends when they land',
+     JSON.stringify({ paid: paid && (paid.err || paid.sats), held, swapsPosted: said, run: R.W._runOf('sat'), ledger: runOf(R) }));
+}
+
 (async () => {
-  if (scenario === 'five') await five();
+  if (scenario === 'hedge') await hedge();
+  else if (scenario === 'room') await room();
+  else if (scenario === 'spin') await spin();
+  else if (scenario === 'fee') await fee();
+  else if (scenario === 'mark') await mark();
+  else if (scenario === 'signed') await signed();
+  else if (scenario === 'race') await race();
+  else if (scenario === 'five') await five();
   else if (scenario === 'land') await land();
   else if (scenario === 'kills') await kills();
   process.exit(failed ? 1 : 0);
