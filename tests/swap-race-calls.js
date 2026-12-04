@@ -19,7 +19,10 @@
  *   J  a Cashu payment request (creqA) paid: its swap raced
  *   K  a Lightning receive's last step, the NUT-04 mint after the invoice is paid: raced; its polls never
  *   L  a crossing's landing: its claim raced at the mint it lands at, on a twin opened there as the crossing began
- *   T  timings: one Bluetooth pay's swap and one Lightning receive's claim, race off and on, a quarter of circuits slow
+ *   V  every pair of two copies' failures: the race ends with the most open fate (review of 163873e5)
+ *   M  the made copy answered by a proxy's 502 and the other refused as signed, spent or issued, at every raced site, both orders
+ *   T  timings: one Bluetooth pay's swap and one Lightning receive's claim, race off and on, a quarter of circuits slow (the
+ *      circuit's delay alone: the stand-in's own signing is not network)
  * Each with the books off by 0.
  */
 const { funded, newCard, binaryLoad, settle, OTHER_WORDS, MINT } = require('./flashcard-kit');
@@ -249,7 +252,8 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
     const g = copies(log, 0, '/v1/swap');
     // (its delivery to the receiver is not this test's: the stand-in has no road to it; the swap is)
     if (!made) ok(racedOn(g, road), 'J a creqA paid: its swap raced on two circuits, the same body', JSON.stringify({ g: g.map((x) => x.length), err: paid.err }));
-    else ok((await H.W.balanceSats()) >= before - 300 - 2 && openSwapsOf(H) === 0 || openSwapsOf(H) > 0, 'J both failed and one made: nothing lost (paid, or the record kept to restore)', JSON.stringify({ err: paid.err, bal: await H.W.balanceSats(), open: openSwapsOf(H) }));
+    // (nothing lost: the swap's record finished, and the 300 either out as the payment's token or back in the pile, nothing between)
+    else { const bal = await H.W.balanceSats(); ok(openSwapsOf(H) === 0 && (bal === before || bal === before - 300), 'J both failed and one made: the record finished, and the 300 paid out or back, never lost', JSON.stringify({ err: paid.err, before, bal, open: openSwapsOf(H) })); }
     booksGood('J' + (made ? ' one made' : ''), H);
   }
 
@@ -312,6 +316,161 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
     else ok(kept >= 1 && landed === 300, 'L both failed and one made: the crossing\u2019s note kept, and finished: 300 landed once', JSON.stringify({ err: r.err, kept, landed }));
   }
 
+  /* ---- V: the verdict when every copy failed, every pair (review of 163873e5): the most open fate wins, the first copy on a tie ---- */
+  {
+    hush();
+    const P = await funded({}, 0);
+    loud();
+    const mk = (status, code, detail, more) => Object.assign(new Error(detail || 'x'), { status, code, body: code ? { code, detail } : null }, more || {});
+    // each failure, and how open the request's fate is after it: 4 nothing heard, 3 heard and saying nothing of it, 2 a refusal the
+    // other copy may have caused, 1 a refusal of the request itself, 0 never sent
+    const KINDS = [
+      ['silent', () => Object.assign(new Error('mintRequest did not answer.'), {}), 4],
+      ['timeout', () => Object.assign(new Error('timed out'), { status: 0 }), 4],
+      ['502', () => mk(502, 0, 'Bad Gateway'), 3],
+      ['504', () => mk(504, 0, 'Gateway Timeout'), 3],
+      ['429', () => mk(429, 0, 'Too many'), 3],
+      ['408', () => mk(408, 0, 'Request Timeout'), 3],
+      ['425', () => mk(425, 0, 'Too Early'), 3],
+      ['signed 10002', () => mk(400, 10002, 'outputs have already been signed before.'), 2],
+      ['spent 11001', () => mk(400, 11001, 'Token already spent.'), 2],
+      ['pending 11002', () => mk(400, 11002, 'Token is pending.'), 2],
+      ['issued 20002', () => mk(400, 20002, 'quote already issued'), 2],
+      ['pending 20005', () => mk(400, 20005, 'quote is pending'), 2],
+      ['403 firewall', () => mk(403, 0, 'Forbidden'), 1],
+      ['400 not verified', () => mk(400, 10003, 'Token could not be verified'), 1],
+      ['400 unbalanced', () => mk(400, 11005, 'Transaction is not balanced'), 1],
+      ['unsent', () => Object.assign(new Error('not sent'), { unsent: true }), 0],
+    ];
+    const wrong = [];
+    for (const [na, fa, ra] of KINDS) {
+      for (const [nb, fb, rb] of KINDS) {
+        const ea = fa(), eb = fb();
+        const got = P.W._raceVerdict([ea, eb]);
+        const want = rb > ra ? eb : ea;
+        if (got !== want) wrong.push(na + ' + ' + nb + ' -> ' + (got === ea ? na : got === eb ? nb : '?'));
+      }
+    }
+    ok(wrong.length === 0, 'V every pair of failures (' + KINDS.length * KINDS.length + '): the race ends with the most open fate, the first copy on a tie', wrong.slice(0, 6).join(' | '));
+  }
+
+  /* ---- M: the made copy answered by a proxy's 502, the other refused as signed, spent or issued (review of 163873e5): at every raced
+   * site and in both orders, the money is found ------------------------------------------------------------------------------- */
+  {
+    const SAYS = {
+      signed: '400\n{"detail":"outputs have already been signed before.","code":10002}',
+      spent: '400\n{"detail":"Token already spent.","code":11001}',
+      issued: '400\n{"detail":"quote already issued","code":20002}',
+    };
+    // the first two copies of `re` held: the one on `madeOn` done by the mint and answered 502, the other refused with `say`
+    const heard = (c, re, madeOn, say) => {
+      const held = { n: 0 };
+      c.hold = (m, at, reply) => {
+        if (!(String(m.method).toUpperCase() === 'POST' && re.test(new URL(m.url).pathname)) || held.n >= 2) return false;
+        held.n += 1;
+        if (m.circuit === madeOn) { at.handle(m); setTimeout(() => reply('502\n<html>Bad Gateway</html>'), 120); } else setTimeout(() => reply(say), 20);
+        return true;
+      };
+      return held;
+    };
+    const lost = [];
+    // (and only where the request really went on two circuits: a case with one copy would prove nothing)
+    const note = (name, good, detail, held) => { if (!good || !held || held.n !== 2) lost.push(name + ' ' + detail + ' copies ' + (held && held.n)); };
+    for (const made of ['spare', 'twin']) {
+      // plain send, and locked send (the payer's swap in a tap, an Ecash ID payment), each refused as signed and as spent
+      for (const [kind, opts] of [['plain send', {}], ['locked send', { lockTo: G_PUB }]]) {
+        for (const say of ['signed', 'spent']) {
+          hush();
+          const H = await funded({ spare: true }, 9000);
+          const road = await ready(H);
+          const held = heard(H, /\/v1\/swap$/, road[made], SAYS[say]);
+          const before = await H.W.balanceSats();
+          const r = await H.W.sendToken(333, Object.assign({}, opts)).then((x) => ({ token: !!x.token }), (e) => ({ err: e.message }));
+          H.hold = null;
+          await recover(H);
+          loud();
+          const bal = await H.W.balanceSats();
+          note(kind + ', made on the ' + made + ', the other ' + say, bal === (r.token ? before - 333 : before) && openSwapsOf(H) === 0, JSON.stringify({ r, before, bal, open: openSwapsOf(H) }), held);
+        }
+      }
+      // a pasted token's claim
+      for (const say of ['signed', 'spent']) {
+        hush();
+        const H = await funded({}, 9000);
+        const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS, spare: true }, 0);
+        const sent = await H.W.sendToken(500);
+        const road = await ready(R);
+        const held = heard(R, /\/v1\/swap$/, road[made], SAYS[say]);
+        await R.W.receiveToken(sent.token, { now: true }).then(null, () => null);
+        R.hold = null;
+        await recover(R);
+        loud();
+        note('a pasted token’s claim, made on the ' + made + ', the other ' + say, (await R.W.balanceSats()) === 500, String(await R.W.balanceSats()), held);
+      }
+      // a Lightning receive's claim
+      for (const say of ['issued', 'signed']) {
+        hush();
+        const H = await funded({}, 9000);
+        const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS, spare: true }, 0);
+        const inv = await R.W.invoice(600, '');
+        await H.W.pay(inv.bolt11).then(null, () => null);
+        const road = await ready(R);
+        const held = heard(R, /\/v1\/mint\/bolt11$/, road[made], SAYS[say]);
+        await R.W.claim(inv.hash, undefined, { now: true }).then(null, () => null);
+        R.hold = null;
+        await recover(R);
+        loud();
+        note('a Lightning claim, made on the ' + made + ', the other ' + say, (await R.W.balanceSats()) === 600, String(await R.W.balanceSats()), held);
+      }
+      // a card payment's swap
+      for (const say of ['signed', 'spent']) {
+        hush();
+        const H = await funded({}, 20000);
+        const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS, spare: true }, 0);
+        R.W._checkAgainMs = 250;
+        const card = newCard(H);
+        await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+        await binaryLoad(H, card, 4096, { pin: '1234' });
+        const road = await ready(R);
+        const held = heard(R, /\/v1\/swap$/, road[made], SAYS[say]);
+        const had = card.balance();
+        card.tap();
+        await R.W.cardPay(card, { sats: 1000, pin: '1234' }).then(null, () => null);
+        R.hold = null;
+        for (let k = 0; k < 2; k++) { await R.W.recoverSwaps().then(null, () => null); await R.W.cardSettle().then(null, () => null); await wait(200); await settle(); }
+        loud();
+        const owed = R.W.cardOwed().filter((x) => x.card === card.key).reduce((n, x) => n + (x.sats || 0), 0);
+        note('a card payment, made on the ' + made + ', the other ' + say, (await R.W.balanceSats()) === 1000 && had - card.balance() - owed === 1000, JSON.stringify({ bal: await R.W.balanceSats(), taken: had - card.balance(), owed }), held);
+      }
+      // a crossing's landing
+      for (const say of ['issued', 'signed']) {
+        hush();
+        const R = await funded({ spare: true, second: true }, 4000);
+        R.W._twinApartMs = 0;
+        const plan = await R.W.transferQuote(MINT, 300, { to: 'https://n.test', land: true });
+        await until(() => !!R.W._farTwin('https://n.test'));
+        const far = R.W._farTwin('https://n.test');
+        // (the landing's own circuit is the claim's, `quote:<id>`: the made copy is the twin, or the one that is not the twin)
+        const held = { n: 0 };
+        R.hold = (m, at, reply) => {
+          if (!(String(m.method).toUpperCase() === 'POST' && /\/v1\/mint\/bolt11$/.test(new URL(m.url).pathname)) || held.n >= 2) return false;
+          held.n += 1;
+          const isMade = made === 'twin' ? m.circuit === far : m.circuit !== far;
+          if (isMade) { at.handle(m); setTimeout(() => reply('502\n<html>Bad Gateway</html>'), 120); } else setTimeout(() => reply(SAYS[say]), 20);
+          return true;
+        };
+        await R.W.moveRun(plan, () => {}, { visit: true }).then(null, () => null);
+        R.hold = null;
+        await R.W.finishMove().then(null, () => null);
+        await recover(R);
+        loud();
+        note('a crossing’s landing, made on the ' + (made === 'twin' ? 'twin' : 'claim’s own circuit') + ', the other ' + say, (await R.W.balanceSats()) === 300, String(await R.W.balanceSats()), held);
+      }
+    }
+    ok(lost.length === 0, 'M the made copy answered 502, the other refused as signed, spent or issued, at every raced site (plain send, locked send, a pasted token, a Lightning claim, a card payment, a crossing’s landing) in both orders: the money found, nothing lost',
+       lost.slice(0, 4).join(' | '));
+  }
+
   // T: timings, one Bluetooth pay's swap and one Lightning receive's claim
   {
     let a = 31 >>> 0;
@@ -322,8 +481,10 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
       c.hold = (m, at, reply) => {
         if (!(String(m.method).toUpperCase() === 'POST' && re.test(new URL(m.url).pathname))) return false;
         if (!speed.has(m.circuit)) speed.set(m.circuit, rnd() < 0.25 ? 300 + rnd() * 300 : 60 + rnd() * 100);
-        const ms = speed.get(m.circuit), sent = Date.now();
-        setTimeout(() => { const text = at.handle(m); setTimeout(() => { if (/^200\n/.test(String(text))) times.push(Date.now() - sent); reply(text); }, ms / 2); }, ms / 2);
+        /* (the circuit's delay alone is what is timed: the stand-in mint signs on this one thread, and at a tenth of real time its
+         * signing of a locked send's outputs would be counted as network ten times over; review of 163873e5) */
+        const ms = speed.get(m.circuit);
+        setTimeout(() => { const text = at.handle(m); setTimeout(() => { if (/^200\n/.test(String(text))) times.push(ms); reply(text); }, ms / 2); }, ms / 2);
         return true;
       };
     };
@@ -353,9 +514,7 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
       const name = kind === 'tap' ? 'one Bluetooth pay’s swap' : 'one Lightning receive’s claim';
       console.log('note  ' + name + ', a quarter of circuits slow, real time: before median ' + Math.round(q(off, 0.5)) + ' ms p95 ' + Math.round(q(off, 0.95))
         + ' ms; after median ' + Math.round(q(on, 0.5)) + ' ms p95 ' + Math.round(q(on, 0.95)) + ' ms (' + off.length + '/' + on.length + ' runs)');
-      /* (the claim's gain is wide; the tap's swap gains less here and its p95 over 40 runs is noisy: held to "never slower", 10% slack) */
-      const better = kind === 'receive' ? q(on, 0.95) < q(off, 0.95) : q(on, 0.95) <= q(off, 0.95) * 1.1;
-      ok(off.length === (Number(process.env.FOXY_T_RUNS) || 40) && on.length === off.length && better, 'T ' + name + (kind === 'receive' ? ': the p95 lower raced' : ': the p95 no higher raced'), Math.round(q(off, 0.95)) + ' -> ' + Math.round(q(on, 0.95)));
+      ok(off.length === (Number(process.env.FOXY_T_RUNS) || 40) && on.length === off.length && q(on, 0.95) < q(off, 0.95), 'T ' + name + ': the p95 lower raced', Math.round(q(off, 0.95)) + ' -> ' + Math.round(q(on, 0.95)));
     }
   }
 
