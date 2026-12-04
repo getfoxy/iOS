@@ -320,5 +320,7 @@
   FoxyWallet._cardHeldAsks = function () { return cardHeldAsks.slice(); };
   // (for the suites: the pieces this phone just wrote, forgotten, as a minute later, `cardWroteNote`)
   FoxyWallet._cardWroteClear = function () { cardWroteHere = {}; };
+  // (for the suites: the fast load of several against a stand-in's answers, `cardFastMany`)
+  FoxyWallet._cardFastMany = function (t, entries, each) { return cardFastMany(t, entries, each); };
   window.FoxyWallet = FoxyWallet;
 })();

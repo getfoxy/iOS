@@ -125,6 +125,54 @@ async function binaryLoad(ctx, card, sats) {
     const s2 = R.W.cardDrawerShort(card.key);
     ok(!p1.refused && s1 === true && !p2.refused && s2 === false, '6  a big piece broken for 1 leaves the drawer short; the whole of it paid does not', JSON.stringify({ p1: p1.refused || 'paid', s1, p2: p2.refused || 'paid', s2, left }));
   }
+  // 7. the fast load of several when the card refuses a pair (P1 = FF): what went on is counted, what did not stays owed
+  {
+    /* a stand-in for the card's fast form alone: openings by number, 'owed' or 'on' (its piece on the card already); `room` places free.
+     * Each entry is loaded in its own transaction, in order, and the pair stops at the first refusal, as card 3.3 does */
+    const fake = (state, room) => {
+      const one = (n) => {
+        if (state[n] !== 'owed' && state[n] !== 'on') return '6a88';
+        if (state[n] === 'on') { state[n] = 'done'; return '6a94'; }
+        if (room <= 0) return '6a84';
+        room -= 1; state[n] = 'done'; return 'ok';
+      };
+      const sent = [];
+      return { sent, ask: (a) => {
+        sent.push(a);
+        const p1 = parseInt(a.slice(4, 6), 16), lc = parseInt(a.slice(8, 10), 16), data = a.slice(10, 10 + lc * 2);
+        if (p1 === 0xff) {
+          let places = '';
+          for (let k = 0; k < data.length; k += 196) { const r = one(parseInt(data.slice(k, k + 2), 16)); if (r !== 'ok') return Promise.resolve({ sw: r, data: '' }); places += '05'; }
+          return Promise.resolve({ sw: '9000', data: places });
+        }
+        const r = one(p1);
+        if (r !== 'ok') return Promise.resolve({ sw: r, data: '' });
+        return Promise.resolve({ sw: '9000', data: '0501' + '00'.repeat(8) + '00000008' + 'ab'.repeat(32) + '02' + '11'.repeat(32) + '00000000' });
+      } };
+    };
+    const entry = (n, amount) => ({ n, data: '02' + '22'.repeat(32) + '33'.repeat(64), piece: { keyset: '00'.repeat(8), amount, nonce: String(n).repeat(64).slice(0, 64), C: '02' + '22'.repeat(32), date: 0 } });
+    const added = (out) => out.reduce((s, x) => s + (x && !x.gone && x.piece ? x.piece.amount : 0), 0);
+    // 7a the second of a pair refused for want of room (6A84): the first counted as on, the second left owed
+    const a = fake({ 1: 'owed', 2: 'owed' }, 1);
+    const outA = await H.W._cardFastMany(a, [entry(1, 16), entry(2, 8)]);
+    ok(outA[0] && outA[0].piece && !outA[0].gone && outA[1] === null && added(outA) === 16,
+      '7a a pair whose second entry is refused 6A84: the first is counted on (16), the second left owed', JSON.stringify({ out: outA.map((x) => x && (x.gone ? 'gone' : x.place)), added: added(outA) }));
+    // 7b the second refused 6A94 (its piece on the card already): the first went on and is counted, not taken as done with
+    const b = fake({ 1: 'owed', 2: 'on' }, 5);
+    const outB = await H.W._cardFastMany(b, [entry(1, 16), entry(2, 8)]);
+    ok(outB[0] && outB[0].piece && !outB[0].gone && outB[1] && outB[1].gone && added(outB) === 16,
+      '7b a pair refused 6A94 at its second entry: the first is counted on (16)', JSON.stringify({ out: outB.map((x) => x && (x.gone ? 'gone' : x.place)), added: added(outB) }));
+    // 7c the second refused 6A88 (done with already): the same
+    const c7 = fake({ 1: 'owed', 2: 'done' }, 5);
+    const outC = await H.W._cardFastMany(c7, [entry(1, 16), entry(2, 8)]);
+    ok(outC[0] && outC[0].piece && !outC[0].gone && outC[1] && outC[1].gone && added(outC) === 16,
+      '7c a pair refused 6A88 at its second entry: the first is counted on (16)', JSON.stringify({ out: outC.map((x) => x && (x.gone ? 'gone' : x.place)), added: added(outC) }));
+    // 7d the first refused 6A94: the second, never reached, goes on alone and is counted; the first is done with
+    const d = fake({ 1: 'on', 2: 'owed' }, 5);
+    const outD = await H.W._cardFastMany(d, [entry(1, 16), entry(2, 8)]);
+    ok(outD[0] && outD[0].gone && outD[1] && outD[1].piece && added(outD) === 8,
+      '7d a pair refused 6A94 at its first entry: the second goes on alone (8), the first is done with', JSON.stringify({ out: outD.map((x) => x && (x.gone ? 'gone' : x.place)), added: added(outD) }));
+  }
   console.log(failed ? failed + ' check(s) failed' : 'all checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

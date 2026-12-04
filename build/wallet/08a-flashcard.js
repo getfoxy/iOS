@@ -15469,10 +15469,11 @@
     var single = function (i, after) {
       var x = entries[i];
       return t.ask(cardCommand(CARD_INS.loadChange, x.n, x.data, 83, 0x12)).then(function (r) {
-        if (r.sw === '6a88' || r.sw === '6a94') { put(i, after && r.sw === '6a88' ? { place: -1, piece: x.piece } : { gone: true }); return; }
-        if (r.sw !== '9000' || !cardHexOk(r.data, 83)) { put(i, null); return; }
+        if (r.sw === '6a88' || r.sw === '6a94') { put(i, after && r.sw === '6a88' ? { place: -1, piece: x.piece } : { gone: true }); return r.sw; }
+        if (r.sw !== '9000' || !cardHexOk(r.data, 83)) { put(i, null); return r.sw; }
         var h = String(r.data).toLowerCase();
         put(i, { place: parseInt(h.substr(0, 2), 16) & 0x7f, piece: { keyset: h.substr(4, 16), amount: cardU32(h, 10), nonce: h.substr(28, 64), C: h.substr(92, 66), date: cardU32(h, 79) } });
+        return r.sw;
       });
     };
     var chain = Promise.resolve();
@@ -15491,7 +15492,16 @@
             /* a refusal of the pair: the first that failed said it, the ones before it on the card. One at a time again: an entry before
              * the failing one answers 6A88 now (its opening or row done with by the pair), and is counted as put on. A card that does not
              * take the form (6700, 6A86, 6B00, 6D00) put none on. */
-            /* (where the pair's refusal is itself 6A88 or 6A94, the first may be the one that failed: taken as done with, as one alone is) */
+            /* (where the pair's refusal is itself 6A88 or 6A94, either entry may be the one that failed, and the first answers 6A88 alone
+             * either way. So the second is sent alone first: every entry was read as owed in this tap, so a second that answers 6A88 now
+             * was done with by the pair, which means the first went on before it (counted, its place not said); one that answers
+             * anything else was never reached, so the first was the one refused, and is done with. The first is not sent again.) */
+            if (ids.length === 2 && (r.sw === '6a88' || r.sw === '6a94')) {
+              return single(ids[1], false).then(function (sw2) {
+                var a = ids[0];
+                put(a, sw2 === '6a88' ? { place: -1, piece: entries[a].piece } : { gone: true });
+              });
+            }
             var said = ['6700', '6a86', '6b00', '6d00', '6e00', '6a88', '6a94'].indexOf(r.sw) < 0;
             return ids.reduce(function (c, i, j) { return c.then(function () { return single(i, said && j < ids.length - 1); }); }, Promise.resolve());
           });
