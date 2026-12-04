@@ -3292,7 +3292,9 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const block = (flag) => { const at = markup.indexOf('<sc-if value="{{ ' + flag + ' }}">'); return at < 0 ? '' : markup.slice(at, markup.indexOf('\n</sc-if>', at)); };
     const typeBlock = block('isSendType'), nameBlock = block('isFcName');
     const inputOf = (b) => (b.match(/<input [^>]*>/) || [''])[0];
-    const styleOf = (el) => (el.match(/ style="([^"]*)"/) || ['', ''])[1];
+    /* (SEND > TYPE's field shares its row with PASTE, b30/native-paste, the keeper's decision "A" of 2026-12-03: flex:1;min-width:0
+     * size it in that row and are no part of its look) */
+    const styleOf = (el) => (el.match(/ style="([^"]*)"/) || ['', ''])[1].replace(/^flex:1;min-width:0;/, '');
     ok(!!nameBlock && /\{\{ fnTitle \}\}/.test(nameBlock) && nameBlock.indexOf('What should we call this card?') >= 0,
        'NAME CARD is a screen of its own, its title bound (NAME CARD, or RENAME CARD) and its question: What should we call this card?');
     ok(/sc-camel-auto-focus="\{\{ wantFocus \}\}"/.test(inputOf(nameBlock)) && /sc-camel-auto-focus="\{\{ wantFocus \}\}"/.test(inputOf(typeBlock))

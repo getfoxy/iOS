@@ -237,7 +237,7 @@ const up = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true });
   /* ---- now: the swap on the circuit kept ready, its spent check kept ---- */
   await section('now', async () => {
     const take = fnSrc(wallet('08e-cashu-id.js'), 'cidTakeIn');
-    ok(/receiveToken\(token, \{ memo: memo, away: away, now: !d\.quiet \}\)/.test(take), 'now: a fresh delivery’s swap goes on the circuit kept ready');
+    ok(/requestTurned\(mint, unit, away, function \(\) \{ return FoxyWallet\.receiveToken\(token, \{ memo: memo, away: away, now: !d\.quiet, runKind: 'ecash-id' \}\); \}\)/.test(take), 'now: a fresh delivery’s swap goes on the circuit kept ready');
     ok(!/noPrecheck/.test(take.replace(/\/\*[\s\S]*?\*\//g, '')), 'now: the mint’s spent check is never skipped');
   });
 

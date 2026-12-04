@@ -1,4 +1,11 @@
 'use strict';
+/* (every kill keeps the killed page and its relaunch in this one process, and since the ledger of counters reserved (Build 30,
+ * card-money-fix3) each operation writes six batches more, so twice as many relaunches as its batches: node's default heap ran out
+ * at about 4 GB in a melt's 40. As tests/card-offline-free.js does, it runs again in a child given more; the phone relaunches afresh.) */
+if (require('v8').getHeapStatistics().heap_size_limit < 6000 * 1024 * 1024) {
+  const r = require('child_process').spawnSync(process.execPath, ['--max-old-space-size=6144', __filename, ...process.argv.slice(2)], { stdio: 'inherit', env: process.env });
+  process.exit(r.status === null ? 1 : r.status);
+}
 /* store-prefix.js — a kill between any write and the send after it loses nothing and sends nothing unrecorded.
  *
  *     node tests/store-prefix.js              modes 2 and 3

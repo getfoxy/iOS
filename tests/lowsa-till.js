@@ -174,6 +174,8 @@ function arriveWorld(o) {
     tillKeysAnswered: () => (got) => got,
     // the code's lock is this phone's words' (review 2 of b32/replace-override, P1: replace-write-off.js holds the rest)
     tillWordsKnown: () => true,
+    // (the request rule, Build 30 card-money-fix3: a first take-in of a code goes on; its refusals are held in request-burn-run.js)
+    requestTurned: (mint, unit, away, run) => run(),
     FoxyWallet: { receiveToken: () => { calls.taken += 1; return Promise.resolve({ hash: 'h' }); } },
     console: { log() {}, warn() {}, error() {} },
   }, o && o.deps);

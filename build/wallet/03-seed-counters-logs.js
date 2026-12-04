@@ -902,6 +902,9 @@
     var err = /** @type {any} */ (new Error('Foxy could not get the secrets for this from the phone ('
       + ((e && e.message) || e) + '), so nothing was sent to the mint.'));
     err.unsent = true;
+    // a write the phone's full store refused (the ledger of counters reserved, `counterOut`, mustSave) stays one: the screens
+    // and the interleavings tell a full store by this mark
+    if (e && e.storageFull) err.storageFull = true;
     return err;
   }
 
