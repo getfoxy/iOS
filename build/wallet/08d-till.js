@@ -2899,8 +2899,22 @@
     if (!(n > 0) || !Array.isArray(r.free) || r.free.length < n) return [];
     return r.free.slice(r.free.length - n).map(function (x) { return String((x && x.secret) || '').toLowerCase(); }).filter(Boolean);
   }
+  /* The card swap's row as a swap's record names it (04-lost-answers.js `swapGuard`'s `keeperBack`, its outputs' `free`): what
+   * `tillCardBackSplit` finds the card's change by where the row itself is gone (killed between its drop and the keeper's filing,
+   * or let go by a later settle). The row, where it is still here. Null where the record names no such change. */
+  function tillBackSpecOf(rec) {
+    var kb = rec && rec.keeperBack;
+    if (!kb || !kb.id || !(Number(kb.n) > 0)) return null;
+    var row = cardSwapRow(String(kb.id));
+    if (row && row.keeper && row.keeper.back) return row;
+    var free = (Array.isArray(rec.outputs) ? rec.outputs : []).reduce(function (all, o) { return all.concat((o && Array.isArray(o.free)) ? o.free : []); }, []);
+    if (free.length < Number(kb.n)) return null;
+    return { id: String(kb.id), free: free,
+             keeper: { back: { key: kb.key, card: kb.card, n: kb.n, amount: kb.amount }, backFiled: !!kb.backFiled } };
+  }
   function tillCardBackSplit(list, at, unit, spec) {
     if (!Array.isArray(list) || !list.length) return list;
+    if (spec === null) return list;
     var rows = spec ? [spec] : cardStore(CARD_SWAPS).filter(function (r) { return r && r.keeper && r.keeper.back; });
     var by = /** @type {Object<string, any>} */ ({});
     rows.forEach(function (r) { tillBackSecrets(r).forEach(function (h) { by[h] = r; }); });
@@ -2919,12 +2933,15 @@
     var back = r.keeper.back;
     var id = 'tb-' + String(r.id);
     var now = cardSwapRow(String(r.id));
-    if ((now && now.keeper && now.keeper.backFiled) || r.keeper.backFiled || cardStore(CARD_OWED).some(function (x) { return x && x.id === id; })) return;
+    if ((now && now.keeper && now.keeper.backFiled) || r.keeper.backFiled || cardStore(CARD_OWED).some(function (x) { return x && x.id === id; })
+        || swapsSayBackFiled(String(r.id))) return;
     var u = unitOf(unit) || 'sat';
     var sum = Math.max(0, Math.round(sumProofs(proofs)));
     var row = Object.assign({ id: id, card: String(back.card || ''), token: encodeToken(canonicalMint(at || mintUrl || ''), proofs, u), kind: 'change',
                               forHash: 'card-' + String(r.id), at: Date.now(), tillBack: true }, cardFig(u, sum));
     mustSave(CARD_OWED, cardStore(CARD_OWED).concat([row]));
+    // (and the swap's records say so, for a recovery that finds the card swap's row gone, `tillBackSpecOf`)
+    try { swapsBackFiled(String(r.id)); } catch (eS) { console.warn('[foxy] till: a card’s change was filed, and its swap’s record could not say so:', (eS && eS.message) || eS); }
     try {
       mustSave(CARD_SWAPS, cardStore(CARD_SWAPS).map(function (x) {
         return (x && x.id === r.id && x.keeper) ? Object.assign({}, x, { keeper: Object.assign({}, x.keeper, { backFiled: true }) }) : x;

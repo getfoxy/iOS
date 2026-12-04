@@ -1157,6 +1157,10 @@
       var intoMint, intoWallet, guard;
       // a card's payment at a cashier's till: its swap's row says its outputs are the keeper's (08d-till.js `tillKeeperFile`)
       var forKeeper = false;
+      /* (and its card swap's row, let go only once what the swap made is filed for the keeper: the row is what finds the till's change
+       * for the card among the outputs, 08d-till.js `tillCardBackSplit`; let go first, a kill before the filing left a record whose
+       * recovery threw on the card's change for good, re-review of b32/cashier-card, N1) */
+      var dropAfter = '';
       /* The entry this receive writes, named before its swap and kept on the swap's record (`entry`): a kill after the pieces are
        * in the pile and before the entry is written leaves the record, and the recovery writes the entry under this name from it,
        * once (`recoverSwaps`, 15-receiving.js). Unnamed, a payment landed in the pile with no entry for good. */
@@ -1267,14 +1271,19 @@
             // a cashier's payment at this phone's till: what the cashier said of its sale (08d-till.js `tillSaleRec`)
             till: (opts && opts.till && opts.tillRec) || undefined,
             // a card's payment at this phone's till as a cashier: its outputs are the keeper's (08d-till.js `tillKeeperFile`)
-            forKeeper: forKeeper || undefined });
+            forKeeper: forKeeper || undefined,
+            /* (and the till's change for the card in it: which of the outputs are the card's, by the swap's row's id and their count, so a
+             * recovery with that row gone still files them for the card and never for the keeper or the pile, 15-receiving.js) */
+            keeperBack: (forKeeper && fixed.keeper.back) ? Object.assign({ id: String(fixed.id) }, fixed.keeper.back) : undefined });
           /* `superseded`: whether the swap was found at the mint while its request was still out (`swapGuard`). The
            * request may yet return, and what it would do then is not done: the card's own change is had from the mint
            * by the payment's entry, from the swap's row, which is left where it is. */
           return guard.run('receive', function (superseded) {
             if (fixed) {
               return cardSwapFixed(w, FoxyWallet.unwrap(text), fixed, superseded).then(function (made) {
-                if (!(superseded && superseded())) cardSwapDrop(fixed.id);
+                if (!(superseded && superseded())) {
+                  if (fixed.keeper) dropAfter = String(fixed.id); else cardSwapDrop(fixed.id);
+                }
                 return made;
               });
             }
@@ -1322,6 +1331,7 @@
           tillKeeperFile(fresh, intoMint, unit, { hash: entryHash });
           try { noteTaken(tok.proofs, got); } catch (eTk) {}
           guard.done();
+          if (dropAfter) cardSwapDrop(dropAfter);
           return { sats: unit === 'sat' ? got : null, unit: unit, amount: got, mint: tok.mint, host: hostOf(tok.mint), switched: switched,
                    hash: entryHash, till: true };
         }

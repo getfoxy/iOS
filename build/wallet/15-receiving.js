@@ -1524,8 +1524,12 @@
               /* (a card's payment at a cashier's till: its outputs are the keeper's, filed for the keeper under the card's row's name
                * first, 08d-till.js `tillKeeperFile`; refused, nothing is filed and the record waits. The pile's write below takes none of
                * them, `tillDivertLocked`) */
-              if (r.forKeeper) tillKeeperFile(got.take, here, unit, { hash: swapEntryHash(r) });
-              fileFound(r, got.take, uw, here);
+              /* (and the till's change for the card in the same swap: owed to the card first, by the record where the card swap's row is
+               * gone, `tillBackSpecOf`; never the keeper's and never the pile's, re-review of b32/cashier-card, N1) */
+              var takeN = got.take;
+              if (r.forKeeper && r.keeperBack) takeN = tillCardBackSplit(takeN, here, unit, tillBackSpecOf(r));
+              if (r.forKeeper) tillKeeperFile(takeN, here, unit, { hash: swapEntryHash(r) });
+              fileFound(r, takeN, uw, here);
               // what the mint made: the whole remembered answer when part of it was filed already
               var amount = sumProofs(got.whole || got.take);
               out.push({ kind: r.kind, unit: unit, amount: amount });

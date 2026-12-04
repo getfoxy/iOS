@@ -474,6 +474,65 @@ const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch 
     ok(notTill === 'refused' && C3x.W.balanceAt(MINT2) === 0, 'held pieces pay the till’s own invoice and nothing else', notTill);
   }
 
+  /* ---- 11: re-review N1. A card payment with the till's change, killed at every write after its swap reached the mint, and Foxy
+   * launched again on the storage as it stood: the recovery files the price for the keeper once and the card's change once, whatever
+   * point the kill came at, and the cashier's pile stays 0. And the reviewer's CH1: the answer lost and the card swap's row gone (a
+   * later settle let it go): filed from the swap's record all the same. Fails on 7efe8a76: killed between the row's drop and the
+   * keeper's filing (or with the row gone), every recovery threw "That ecash is not locked to the keeper" and nothing was filed. ---- */
+  {
+    relay = [];
+    const c11 = newCard(H);
+    await H.W.cardSetUp(c11, { pin: '1234' });
+    await onePiece(H, c11, 512, '1234');
+    const req = C.W.decodeRequest(C.W.paymentRequest(1, { unit: 'sat', lockPub: pass.lock, purpose: 'till' })) || {};
+    const lock11 = String((store(C, 'foxy.req.open', {})[req.id] || {}).tillLock || '').toLowerCase();
+    // a snapshot of the cashier's storage before every write from the moment the swap goes to the mint until the payment is over
+    // (the page writes through its store object, `FoxyStore`: each write is seen there, before it is made)
+    const Pr = C.window.FoxyStore, set0 = Pr.setItem, rm0 = Pr.removeItem;
+    let armed = false;
+    const snaps = [];
+    Pr.setItem = function (k, v) { if (armed) snaps.push({ before: String(k), s: snap(C.storage) }); return set0.apply(this, arguments); };
+    Pr.removeItem = function (k) { if (armed) snaps.push({ before: String(k), s: snap(C.storage) }); return rm0.apply(this, arguments); };
+    C.fate = (m) => { if (/\/v1\/swap$/.test(new URL(m.url).pathname)) armed = true; return null; };
+    c11.tap();
+    const paid = await C.W.cardPay(c11, { sats: 1, pin: '1234', tillReq: req.id }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    armed = false;
+    Pr.setItem = set0; Pr.removeItem = rm0; C.fate = null;
+    ok(paid && !paid.refused && paid.amount === 1 && paid.change && paid.change.sats === 511 && snaps.length > 3,
+      'the card pays 1 with 511 of change, ' + snaps.length + ' writes after its swap reached the mint', JSON.stringify({ paid: paid && (paid.refused || paid.amount), n: snaps.length }));
+    const judge = async (kept, name, owedWant) => {
+      const R = await funded({ sharedMint: K.mint, phone: C.phone, words: CASHIER, storage: kept, bridge: tillBridge }, 0);
+      noBooks(R, 'a cashier’s till rows are the keeper’s money (forKeeper)');
+      for (let i = 0; i < 2; i++) {
+        await within(Promise.resolve(R.W.recoverSwaps()).then(() => null, () => null), 30000);
+        await within(Promise.resolve(R.W.cardSettle()).then(() => null, () => null), 30000);
+      }
+      await settle();
+      const rows = outbox(R).filter((r) => (r.proofs || []).some((p) => lockOf(p).toLowerCase() === lock11));
+      const owed = R.W.cardOwed().filter((r) => r.card === c11.key);
+      const tb = owed.filter((r) => r.tillBack);
+      const pile = await R.W.balanceSats();
+      const left = (store(R, 'foxy.cashu.swaps', []) || []).filter((r) => r && r.forKeeper).length;
+      return { good: rows.length === 1 && rows[0].amount === 1 && tb.length === 1 && tb[0].sats === 1 && owed.reduce((n, r) => n + (r.sats || 0), 0) === (owedWant || 511)
+                     && pile === 0 && left === 0,
+               said: { name, outbox: rows.map((r) => r.amount), tb: tb.map((r) => r.sats), owed: owed.reduce((n, r) => n + (r.sats || 0), 0), pile, records: left } };
+    };
+    const bad = [];
+    for (let i = 0; i < snaps.length; i++) {
+      const j = await judge(snaps[i].s, 'killed before write ' + (i + 1) + ' (' + snaps[i].before + ')');
+      if (!j.good) bad.push(j.said);
+    }
+    ok(bad.length === 0, 'killed before any of the ' + snaps.length + ' writes and launched again: the price filed for the keeper once, the card’s 511 owed to it once, the pile 0, the record ended',
+      JSON.stringify(bad.slice(0, 3)));
+    /* CH1, as the reviewer built it: the answer lost (the first write after the swap went), and the card swap's row gone. (The card's
+     * own 510, which that row alone names, goes with it in this made-up state; a real settle lets the row go only once that is owed,
+     * 08a-flashcard.js `cardChangeOwe`. What is judged is the till's 1 for the card and the keeper's price.) */
+    const ch1 = Object.assign({}, snaps[0].s);
+    ch1['foxy.flashcard.swaps'] = JSON.stringify((JSON.parse(ch1['foxy.flashcard.swaps'] || '[]') || []).filter((r) => !(r && r.keeper)));
+    const j1 = await judge(ch1, 'CH1', 1);
+    ok(j1.good, 'CH1: the answer lost and the card swap’s row gone: the price filed once, the till’s change owed to the card once, the pile 0', JSON.stringify(j1.said));
+  }
+
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('FAIL  the suite threw: ' + ((e && e.stack) || e)); process.exit(1); });

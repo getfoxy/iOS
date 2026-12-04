@@ -9881,6 +9881,19 @@
     return { whole: o.take, left: left };
   }
 
+  /* A cashier's till filed the change it made for card swap `id` (08d-till.js `tillCardBackFile`): every record of that swap says so
+   * (`keeperBack.backFiled`), so a recovery that finds the card swap's row gone files it no second time (`tillBackSpecOf`). */
+  function swapsBackFiled(id) {
+    var l = loadSwaps(), hit = false;
+    l.forEach(function (x) {
+      if (x.keeperBack && x.keeperBack.id === id && !x.keeperBack.backFiled) { x.keeperBack = Object.assign({}, x.keeperBack, { backFiled: true }); hit = true; }
+    });
+    if (hit) save(K.swaps, l);
+  }
+  function swapsSayBackFiled(id) {
+    return loadSwaps().some(function (x) { return !!(x.keeperBack && x.keeperBack.id === id && x.keeperBack.backFiled); });
+  }
+
   function dropSwap(id) {
     letIn(id);
     if (id) delete storeOwed[id];
@@ -10907,6 +10920,14 @@
     /* A card's payment at a cashier's till (08d-till.js `tillKeeperFile`): its outputs are the keeper's, locked to the sale's key,
      * and a recovery files them for the keeper under the entry's name, never as this phone's receive (15-receiving.js `swapEntry`). */
     if (meta && meta.forKeeper === true) rec.forKeeper = true;
+    /* And the change a cashier's till made for the card in that swap (08d-till.js `tillCardBackSplit`): the card swap's row it is
+     * named on, the card, and how many of the swap's last outputs it is, so a recovery that finds that row gone still owes them to
+     * the card (`tillBackSpecOf`). Their secrets are on the record already, with its outputs (`fixed`). Nothing spendable. */
+    if (rec.forKeeper && meta && meta.keeperBack && typeof meta.keeperBack === 'object' && Math.round(Number(meta.keeperBack.n) || 0) > 0) {
+      var kb = meta.keeperBack;
+      rec.keeperBack = { id: String(kb.id || ''), key: String(kb.key || ''), card: String(kb.card || ''), n: Math.round(Number(kb.n) || 0),
+                         amount: Math.round(Number(kb.amount) || 0) };
+    }
     /* The history entry a send will write when it has its token (`sendToken`):
      * with the token written down under it, a relaunch that finds this record
      * as well knows the send finished (`swapFinished`), and adds nothing. */
@@ -39632,8 +39653,22 @@
     if (!(n > 0) || !Array.isArray(r.free) || r.free.length < n) return [];
     return r.free.slice(r.free.length - n).map(function (x) { return String((x && x.secret) || '').toLowerCase(); }).filter(Boolean);
   }
+  /* The card swap's row as a swap's record names it (04-lost-answers.js `swapGuard`'s `keeperBack`, its outputs' `free`): what
+   * `tillCardBackSplit` finds the card's change by where the row itself is gone (killed between its drop and the keeper's filing,
+   * or let go by a later settle). The row, where it is still here. Null where the record names no such change. */
+  function tillBackSpecOf(rec) {
+    var kb = rec && rec.keeperBack;
+    if (!kb || !kb.id || !(Number(kb.n) > 0)) return null;
+    var row = cardSwapRow(String(kb.id));
+    if (row && row.keeper && row.keeper.back) return row;
+    var free = (Array.isArray(rec.outputs) ? rec.outputs : []).reduce(function (all, o) { return all.concat((o && Array.isArray(o.free)) ? o.free : []); }, []);
+    if (free.length < Number(kb.n)) return null;
+    return { id: String(kb.id), free: free,
+             keeper: { back: { key: kb.key, card: kb.card, n: kb.n, amount: kb.amount }, backFiled: !!kb.backFiled } };
+  }
   function tillCardBackSplit(list, at, unit, spec) {
     if (!Array.isArray(list) || !list.length) return list;
+    if (spec === null) return list;
     var rows = spec ? [spec] : cardStore(CARD_SWAPS).filter(function (r) { return r && r.keeper && r.keeper.back; });
     var by = /** @type {Object<string, any>} */ ({});
     rows.forEach(function (r) { tillBackSecrets(r).forEach(function (h) { by[h] = r; }); });
@@ -39652,12 +39687,15 @@
     var back = r.keeper.back;
     var id = 'tb-' + String(r.id);
     var now = cardSwapRow(String(r.id));
-    if ((now && now.keeper && now.keeper.backFiled) || r.keeper.backFiled || cardStore(CARD_OWED).some(function (x) { return x && x.id === id; })) return;
+    if ((now && now.keeper && now.keeper.backFiled) || r.keeper.backFiled || cardStore(CARD_OWED).some(function (x) { return x && x.id === id; })
+        || swapsSayBackFiled(String(r.id))) return;
     var u = unitOf(unit) || 'sat';
     var sum = Math.max(0, Math.round(sumProofs(proofs)));
     var row = Object.assign({ id: id, card: String(back.card || ''), token: encodeToken(canonicalMint(at || mintUrl || ''), proofs, u), kind: 'change',
                               forHash: 'card-' + String(r.id), at: Date.now(), tillBack: true }, cardFig(u, sum));
     mustSave(CARD_OWED, cardStore(CARD_OWED).concat([row]));
+    // (and the swap's records say so, for a recovery that finds the card swap's row gone, `tillBackSpecOf`)
+    try { swapsBackFiled(String(r.id)); } catch (eS) { console.warn('[foxy] till: a card’s change was filed, and its swap’s record could not say so:', (eS && eS.message) || eS); }
     try {
       mustSave(CARD_SWAPS, cardStore(CARD_SWAPS).map(function (x) {
         return (x && x.id === r.id && x.keeper) ? Object.assign({}, x, { keeper: Object.assign({}, x.keeper, { backFiled: true }) }) : x;
@@ -58555,8 +58593,12 @@
               /* (a card's payment at a cashier's till: its outputs are the keeper's, filed for the keeper under the card's row's name
                * first, 08d-till.js `tillKeeperFile`; refused, nothing is filed and the record waits. The pile's write below takes none of
                * them, `tillDivertLocked`) */
-              if (r.forKeeper) tillKeeperFile(got.take, here, unit, { hash: swapEntryHash(r) });
-              fileFound(r, got.take, uw, here);
+              /* (and the till's change for the card in the same swap: owed to the card first, by the record where the card swap's row is
+               * gone, `tillBackSpecOf`; never the keeper's and never the pile's, re-review of b32/cashier-card, N1) */
+              var takeN = got.take;
+              if (r.forKeeper && r.keeperBack) takeN = tillCardBackSplit(takeN, here, unit, tillBackSpecOf(r));
+              if (r.forKeeper) tillKeeperFile(takeN, here, unit, { hash: swapEntryHash(r) });
+              fileFound(r, takeN, uw, here);
               // what the mint made: the whole remembered answer when part of it was filed already
               var amount = sumProofs(got.whole || got.take);
               out.push({ kind: r.kind, unit: unit, amount: amount });
@@ -64148,6 +64190,10 @@
       var intoMint, intoWallet, guard;
       // a card's payment at a cashier's till: its swap's row says its outputs are the keeper's (08d-till.js `tillKeeperFile`)
       var forKeeper = false;
+      /* (and its card swap's row, let go only once what the swap made is filed for the keeper: the row is what finds the till's change
+       * for the card among the outputs, 08d-till.js `tillCardBackSplit`; let go first, a kill before the filing left a record whose
+       * recovery threw on the card's change for good, re-review of b32/cashier-card, N1) */
+      var dropAfter = '';
       /* The entry this receive writes, named before its swap and kept on the swap's record (`entry`): a kill after the pieces are
        * in the pile and before the entry is written leaves the record, and the recovery writes the entry under this name from it,
        * once (`recoverSwaps`, 15-receiving.js). Unnamed, a payment landed in the pile with no entry for good. */
@@ -64258,14 +64304,19 @@
             // a cashier's payment at this phone's till: what the cashier said of its sale (08d-till.js `tillSaleRec`)
             till: (opts && opts.till && opts.tillRec) || undefined,
             // a card's payment at this phone's till as a cashier: its outputs are the keeper's (08d-till.js `tillKeeperFile`)
-            forKeeper: forKeeper || undefined });
+            forKeeper: forKeeper || undefined,
+            /* (and the till's change for the card in it: which of the outputs are the card's, by the swap's row's id and their count, so a
+             * recovery with that row gone still files them for the card and never for the keeper or the pile, 15-receiving.js) */
+            keeperBack: (forKeeper && fixed.keeper.back) ? Object.assign({ id: String(fixed.id) }, fixed.keeper.back) : undefined });
           /* `superseded`: whether the swap was found at the mint while its request was still out (`swapGuard`). The
            * request may yet return, and what it would do then is not done: the card's own change is had from the mint
            * by the payment's entry, from the swap's row, which is left where it is. */
           return guard.run('receive', function (superseded) {
             if (fixed) {
               return cardSwapFixed(w, FoxyWallet.unwrap(text), fixed, superseded).then(function (made) {
-                if (!(superseded && superseded())) cardSwapDrop(fixed.id);
+                if (!(superseded && superseded())) {
+                  if (fixed.keeper) dropAfter = String(fixed.id); else cardSwapDrop(fixed.id);
+                }
                 return made;
               });
             }
@@ -64313,6 +64364,7 @@
           tillKeeperFile(fresh, intoMint, unit, { hash: entryHash });
           try { noteTaken(tok.proofs, got); } catch (eTk) {}
           guard.done();
+          if (dropAfter) cardSwapDrop(dropAfter);
           return { sats: unit === 'sat' ? got : null, unit: unit, amount: got, mint: tok.mint, host: hostOf(tok.mint), switched: switched,
                    hash: entryHash, till: true };
         }
@@ -76463,4 +76515,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '2c2d3fda0f944e205860ca95f15145968059b6836e16ba713fb3c3033ac84959';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd6b0b1236b893e1872fe92e966bb8db0ff0e29ce55d9b9a7f04c327fd993043b';

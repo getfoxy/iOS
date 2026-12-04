@@ -1413,6 +1413,19 @@
     return { whole: o.take, left: left };
   }
 
+  /* A cashier's till filed the change it made for card swap `id` (08d-till.js `tillCardBackFile`): every record of that swap says so
+   * (`keeperBack.backFiled`), so a recovery that finds the card swap's row gone files it no second time (`tillBackSpecOf`). */
+  function swapsBackFiled(id) {
+    var l = loadSwaps(), hit = false;
+    l.forEach(function (x) {
+      if (x.keeperBack && x.keeperBack.id === id && !x.keeperBack.backFiled) { x.keeperBack = Object.assign({}, x.keeperBack, { backFiled: true }); hit = true; }
+    });
+    if (hit) save(K.swaps, l);
+  }
+  function swapsSayBackFiled(id) {
+    return loadSwaps().some(function (x) { return !!(x.keeperBack && x.keeperBack.id === id && x.keeperBack.backFiled); });
+  }
+
   function dropSwap(id) {
     letIn(id);
     if (id) delete storeOwed[id];
@@ -2439,6 +2452,14 @@
     /* A card's payment at a cashier's till (08d-till.js `tillKeeperFile`): its outputs are the keeper's, locked to the sale's key,
      * and a recovery files them for the keeper under the entry's name, never as this phone's receive (15-receiving.js `swapEntry`). */
     if (meta && meta.forKeeper === true) rec.forKeeper = true;
+    /* And the change a cashier's till made for the card in that swap (08d-till.js `tillCardBackSplit`): the card swap's row it is
+     * named on, the card, and how many of the swap's last outputs it is, so a recovery that finds that row gone still owes them to
+     * the card (`tillBackSpecOf`). Their secrets are on the record already, with its outputs (`fixed`). Nothing spendable. */
+    if (rec.forKeeper && meta && meta.keeperBack && typeof meta.keeperBack === 'object' && Math.round(Number(meta.keeperBack.n) || 0) > 0) {
+      var kb = meta.keeperBack;
+      rec.keeperBack = { id: String(kb.id || ''), key: String(kb.key || ''), card: String(kb.card || ''), n: Math.round(Number(kb.n) || 0),
+                         amount: Math.round(Number(kb.amount) || 0) };
+    }
     /* The history entry a send will write when it has its token (`sendToken`):
      * with the token written down under it, a relaunch that finds this record
      * as well knows the send finished (`swapFinished`), and adds nothing. */
