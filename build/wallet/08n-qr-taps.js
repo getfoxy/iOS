@@ -448,30 +448,37 @@
     }).then(function (v) {
       var days = qrDays(row, k);
       var total = 0;
-      var boxCap = k === 'till' ? QR_TILL_BOX_MOST : QR_BOX_MOST;
-      var one = function (day) {
-        if (total >= QR_LOOK_MOST) return Promise.resolve(null);
-        return qrReadDay(key, day, Math.min(boxCap, QR_LOOK_MOST - total), k).then(function (got) {
-          total += got.bytes;
-          return qrIngest(key, day, got, v, budget);
-        });
-      };
-      var all;
-      // (a till's ask: every box at once, each on its own circuit; their notes sorted one box after another, never two at once)
-      if (k === 'till') {
-        var sorting = Promise.resolve(null);
-        all = Promise.all(days.map(function (day) {
+      var readAll = function () {
+        total = 0;
+        var boxCap = k === 'till' ? QR_TILL_BOX_MOST : QR_BOX_MOST;
+        var one = function (day) {
           if (total >= QR_LOOK_MOST) return Promise.resolve(null);
           return qrReadDay(key, day, Math.min(boxCap, QR_LOOK_MOST - total), k).then(function (got) {
             total += got.bytes;
-            sorting = sorting.then(function () { return qrIngest(key, day, got, v, budget); });
-            return sorting;
+            return qrIngest(key, day, got, v, budget);
           });
-        }));
-      } else all = days.reduce(function (chain, d, i) {
-        return chain.then(function () { return i ? qrSleep(qrGapMs(o.tap ? 'tap' : 'look')) : null; }).then(function () { return one(d); });
-      }, Promise.resolve(null));
-      return all.then(function () {
+        };
+        var all;
+        // (a till's ask: every box at once, each on its own circuit; their notes sorted one box after another, never two at once)
+        if (k === 'till') {
+          var sorting = Promise.resolve(null);
+          all = Promise.all(days.map(function (day) {
+            if (total >= QR_LOOK_MOST) return Promise.resolve(null);
+            return qrReadDay(key, day, Math.min(boxCap, QR_LOOK_MOST - total), k).then(function (got) {
+              total += got.bytes;
+              sorting = sorting.then(function () { return qrIngest(key, day, got, v, budget); });
+              return sorting;
+            });
+          }));
+        } else all = days.reduce(function (chain, d, i) {
+          return chain.then(function () { return i ? qrSleep(qrGapMs(o.tap ? 'tap' : 'look')) : null; }).then(function () { return one(d); });
+        }, Promise.resolve(null));
+        return all;
+      };
+      /* (notes in a keyset of the card's mint not known here: asked of the mint by id once the boxes are read, and where any was settled,
+       * the days read again in this same look, so a deposit is found or let go now, review of b32/ext-qrnotes M1, M2) */
+      var looked = readAll().then(function () { return qrKeysFetch(row.mint); }).then(function (n) { return n > 0 ? readAll() : null; });
+      return looked.then(function () {
         qrEdit(key, function (r) { r.lookDay = qrToday(); r.lookAt = Date.now(); if (k === 'first' || k === 'till') r.firstDone = r.firstDone || k === 'first'; });
         return o.noCheck ? null : qrCheck(key);
       });
@@ -510,15 +517,47 @@
     try { if (wallet && canonicalMint(mintOf(wallet)) === m) return wallet; } catch (e2) {}
     return qrMintWallets[m] || null;
   }
-  // a wallet for the card's mint made ready, never while a card is held (none is then: its keys are 'not here', and nothing is let go)
+  /* A wallet for the card's mint made ready, never while a card is held (none is then: its keys are 'not here', and nothing is let go).
+   * Built here, with no seed, on a circuit of its own; each of its requests waits for every card to be let go, so a tap that starts while it
+   * loads is never joined by a mint request (review of b32/ext-qrnotes L2). One load a mint at a time. */
+  var qrWalletLoading = /** @type {Object<string, Promise<any>|undefined>} */ ({});
   function qrWalletLoad(mint) {
     if (!mint || qrWalletOf(mint) || (QR_TESTS && FoxyWallet._qrMintKeys)) return Promise.resolve(null);
     if (cardHolding.length) return Promise.resolve(null);
     var m = canonicalMint(String(mint));
-    return cardPickupWalletNow(m).then(function (w) { if (w) qrMintWallets[m] = w; return null; }, function () { return null; });
+    if (qrWalletLoading[m]) return /** @type {Promise<any>} */ (qrWalletLoading[m]);
+    var p = Promise.resolve().then(function () {
+      var label = 'qrkeys:' + newCircuitLabel();
+      var ow = newWallet(m, {});
+      var m0 = ow.mint;
+      if (m0 && typeof m0._request === 'function') {
+        var orig = m0._request;
+        m0._request = function (o) {
+          return cardWhenFree(function () {
+            return orig === FoxyWallet.nativeRequest ? FoxyWallet.nativeRequest(Object.assign({}, o, { foxyCircuit: label })) : orig.call(m0, o);
+          });
+        };
+      }
+      return withTimeout(Promise.resolve().then(function () { return ow.loadMint(); }), 60000, hostOf(m)).then(function () { qrMintWallets[m] = ow; return null; });
+    }).then(null, function () { return null; });
+    qrWalletLoading[m] = p;
+    var done = function () { delete qrWalletLoading[m]; };
+    p.then(done, done);
+    return p;
+  }
+  /* Keysets of the card's mint the wallet here does not hold the keys of (review of b32/ext-qrnotes M1, M2): one made after the wallet was
+   * loaded (rotated while Foxy stays open), or one the mint has retired (listed by /v1/keysets, given no keys by /v1/keys). A note in one
+   * is 'capped' and the id wanted; the look asks the mint for it by its id (`qrKeysFetch`, /v1/keys/{id}, no card held, a few a look), and
+   * judges the note on that answer: its keys, or junk where the mint says it has no such keyset. Kept by mint for the session, bounded. */
+  var qrKeysExtra = /** @type {Object<string, Object<string, any>>} */ ({});
+  var qrKeysWant = /** @type {Object<string, Object<string, boolean>>} */ ({});
+  var QR_KEYS_WANT_MOST = 32, QR_KEYS_FETCH_LOOK = 4, QR_KEYS_EXTRA_MOST = 256;
+  function qrMintOfWallet(w, mint) {
+    try { return canonicalMint(String(mint !== undefined ? mint : mintOf(w))); } catch (e) { return ''; }
   }
   /* the mint's key for an amount in a keyset of the card's mint, of `unit`: '' for none, null where this phone cannot say now (no wallet
-   * for that mint here, or a keyset it lists whose keys are not loaded): never junk for that, 'capped' (`_qrMintKeys`: a test's mint) */
+   * for that mint here, or a keyset whose keys it has not asked the mint for yet): never junk for that, 'capped' (`_qrMintKeys`: a test's
+   * mint) */
   function qrKeyOf(unit, mint) {
     return function (id, amount) {
       var hook = QR_TESTS && FoxyWallet._qrMintKeys;
@@ -527,11 +566,58 @@
       if (!w) return null;
       try {
         var ks = keysetFor(w, String(id));
-        if (!ks) return keysetIdsFor(w).some(function (x) { return String(x).toLowerCase() === String(id).toLowerCase(); }) ? null : '';
-        if (!ks.keys || String(ks.unit || 'sat').toLowerCase() !== unit) return '';
-        return String(ks.keys[String(amount)] || '').toLowerCase();
+        if (ks && ks.keys) {
+          if (String(ks.unit || 'sat').toLowerCase() !== unit) return '';
+          return String(ks.keys[String(amount)] || '').toLowerCase();
+        }
+        var m = qrMintOfWallet(w, mint), lid = String(id).toLowerCase();
+        var x = (qrKeysExtra[m] || {})[lid];
+        if (x === 'none') return '';
+        if (x && typeof x === 'object') return x.unit !== unit ? '' : String(x.keys[String(amount)] || '').toLowerCase();
+        var want = qrKeysWant[m] = qrKeysWant[m] || {};
+        // (a flood of made-up ids: past the bound, an id not asked for is junk as before; those wanted already are asked)
+        if (!want[lid] && Object.keys(want).length >= QR_KEYS_WANT_MOST) return '';
+        want[lid] = true;
+        return null;
       } catch (e) { return ''; }
     };
+  }
+  // the fee of a keyset the mint gave here by its id (`qrKeysExtra`), per thousand: 0 for none known
+  function qrExtraPpk(m, id) { var x = (qrKeysExtra[m] || {})[String(id).toLowerCase()]; return x && typeof x === 'object' ? Number(x.ppk) || 0 : 0; }
+  /* The keysets wanted for a mint asked of it, no card held (`qrAsk`): /v1/keysets once for their units and fees, then /v1/keys/{id} for at
+   * most QR_KEYS_FETCH_LOOK of them. An id the mint answers with its keys is kept; one it answers it does not know, or will not give, is
+   * kept as 'none' (junk from then on); one with no answer stays wanted. Resolves how many were settled. */
+  function qrKeysFetch(mint) {
+    var m = '';
+    try { m = canonicalMint(String(mint || '')); } catch (e) { m = ''; }
+    var ids = Object.keys(qrKeysWant[m] || {}).slice(0, QR_KEYS_FETCH_LOOK);
+    if (!m || !ids.length) return Promise.resolve(0);
+    var meta = {};
+    var settled = 0;
+    var put = function (id, v) {
+      var x = qrKeysExtra[m] = qrKeysExtra[m] || {};
+      if (Object.keys(x).length >= QR_KEYS_EXTRA_MOST) delete x[Object.keys(x)[0]];
+      x[id] = v;
+      if (qrKeysWant[m]) delete qrKeysWant[m][id];
+      settled += 1;
+    };
+    var refused = function (e) { return !!e && (Number(e.status) >= 400 && Number(e.status) < 500 || Number(e.code) > 0 || /not found|unknown|no keyset/i.test(String(e.message || ''))); };
+    return qrAsk(m + '/v1/keysets', 'GET', null).then(function (j) {
+      ((j && j.keysets) || []).forEach(function (k) { if (k && k.id) meta[String(k.id).toLowerCase()] = k; });
+    }, function () { return null; }).then(function () {
+      return ids.reduce(function (c, id) {
+        return c.then(function () {
+          return qrAsk(m + '/v1/keys/' + encodeURIComponent(id), 'GET', null).then(function (j) {
+            var k = ((j && j.keysets) || []).filter(function (x) { return x && String(x.id).toLowerCase() === id; })[0];
+            var keys = {};
+            if (k && k.keys && typeof k.keys === 'object') Object.keys(k.keys).forEach(function (a) { var h = String(k.keys[a]).toLowerCase(); if (/^0[23][0-9a-f]{64}$/.test(h)) keys[a] = h; });
+            if (!k || !Object.keys(keys).length) { put(id, 'none'); return; }
+            var mt = meta[id] || {};
+            put(id, { unit: String(k.unit || mt.unit || 'sat').toLowerCase(), keys: keys, ppk: Number(mt.input_fee_ppk) || 0 });
+          }, function (e) { if (refused(e)) put(id, 'none'); });
+        });
+      }, Promise.resolve(null));
+    }).then(function () { return settled; });
   }
   function qrMintKey(id, amount, unit, mint) { return qrKeyOf(unit === 'usd' ? 'usd' : 'sat', mint)(id, amount) || qrKeyOf(unit === 'usd' ? 'sat' : 'usd', mint)(id, amount) || ''; }
   // the card's mint, as its record names it (kept from a read), and the notes' mint held to it
@@ -1052,6 +1138,7 @@
       if (hook) f = hook[id] ? Number(hook[id].ppk) || 0 : 0;
       else {
         try { var k = keysetFor(w0, id); var meta = k && typeof k.toMintKeys === 'function' ? k.toMintKeys() : null; f = Number((meta && meta.input_fee_ppk) || (k && k.fee) || 0) || 0; } catch (e) { f = 0; }
+        if (!f && w0) f = qrExtraPpk(qrMintOfWallet(w0, mint), id);
       }
       return n + f;
     }, 0);

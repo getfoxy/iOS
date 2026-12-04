@@ -1,7 +1,7 @@
 'use strict';
 /* qr-claim-attacks.js — the red team of qr/phone (b30/REVIEW-qr-phone.md), its attacks ported as checks, and the fixes' own.
  *
- *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|stamp|relayid|crowd|opencost|drops|fee|till|limit|mint|quotes2|tidy|all]
+ *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|stamp|relayid|crowd|opencost|drops|fee|till|limit|mint|keysets|quotes2|tidy|all]
  *
  *   race   H1: a swap whose answer comes after its claim was dropped: no restore while the swap is in flight, the claim not dropped, and
  *               an answer after a drop taken as a signed restore: reopened, and the money on the card, nothing left dropped;
@@ -815,6 +815,85 @@ function swiftRelays(count, o) {
     ok(w3.verified.sat === 80, 'X3  and the next look, the mint back, finds it: 80', JSON.stringify(w3.verified));
   }
 
+  /* ---- keysets (review of b32/ext-qrnotes M1, M2, L2): a keyset the card's mint's wallet here does not list, or lists with no keys, is
+   * asked of the mint once (/v1/keys/{id}) before the note is judged; a keyset the mint will not give is junk after that answer; and the
+   * wallet's load for another mint waits for a card held part way through, never asking the mint while it is held ---- */
+  if (only === 'all' || only === 'keysets') {
+    const mintPhone = async () => {
+      const rel = relays(2);
+      const P = await funded({ phone: qrPhone(undefined, rel), second: true }, 20000);
+      P.mintUrl = MINT;
+      P.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(Math.floor(Date.now() / 1000) - 600, CHEAP), at: Date.now(), height: 800000 }));
+      P.W._cardProofMs = 0; P.W._qrNoGaps = true;
+      const c = await ownedCard(P);
+      await tap(P, c);
+      return { P, c, rel, K: kit(P.window) };
+    };
+    const body = (t) => JSON.parse(String(t).slice(String(t).indexOf('\n') + 1));
+    const path = (m) => { try { return new URL(String(m.url || '')).pathname; } catch (e) { return ''; } };
+    /* (the mint as the wallet first saw it: `hideAll` leaves the sat keyset out of /v1/keysets and /v1/keys, a keyset made after the wallet
+     * loaded; `noKeys` lists it, inactive, with no keys in /v1/keys, a retired keyset; `refuse` answers /v1/keys/{id} unknown) */
+    const shape = (P, o) => {
+      const orig = P.mint.handle.bind(P.mint);
+      let ksId = '';
+      P.mint.handle = (m) => {
+        const pth = path(m);
+        const got = orig(m);
+        if (!/^https:\/\/m\.test/.test(String(m.url || ''))) return got;
+        if (pth === '/v1/keysets' || pth === '/v1/keys') {
+          const j = body(got);
+          const sat = (j.keysets || []).filter((k) => (k.unit || 'sat') === 'sat');
+          if (sat[0]) ksId = sat[0].id;
+          if (o.hideAll) j.keysets = (j.keysets || []).filter((k) => (k.unit || 'sat') !== 'sat');
+          else if (o.noKeys && pth === '/v1/keys') j.keysets = (j.keysets || []).filter((k) => (k.unit || 'sat') !== 'sat');
+          else if (o.noKeys) j.keysets = (j.keysets || []).map((k) => ((k.unit || 'sat') === 'sat' ? Object.assign({}, k, { active: false }) : k));
+          return '200\n' + JSON.stringify(j);
+        }
+        if (/^\/v1\/keys\//.test(pth) && o.refuse) return '400\n' + JSON.stringify({ detail: 'keyset not found', code: 12001 });
+        return got;
+      };
+      return () => ksId;
+    };
+    const run = async (o) => {
+      const { P, c, rel, K } = await mintPhone();
+      const dep = await K.deposit(P, c.qrKeys(), [64, 16]);
+      rel.events.push(...dep.events);
+      await P.W.connect('https://n.test', null, null, { remember: true });
+      shape(P, o);
+      const seen0 = P.W._qr().row(c.key).seen.length;
+      const w1 = await P.W.cardQrLook(c.key, { mint: MINT });
+      const row = P.W._qr().row(c.key);
+      return { w1, seenAdded: row.seen.length - seen0, deposits: Object.keys(row.deposits).length, asked: P.circuits.filter((x) => /^\/v1\/keys\//.test(x.path)).length };
+    };
+    const r1 = await run({ hideAll: true });
+    ok(r1.w1.verified.sat === 80 && r1.deposits === 1 && r1.asked >= 1, 'K1  (M1) a keyset the wallet here does not list: asked of the mint by its id, and the deposit found in the same look: 80', JSON.stringify(r1));
+    const r2 = await run({ noKeys: true });
+    ok(r2.w1.verified.sat === 80 && r2.deposits === 1, 'K2  (M2) a retired keyset (listed, no keys): its keys asked of the mint, and the deposit found: 80', JSON.stringify(r2));
+    const r3 = await run({ noKeys: true, refuse: true });
+    ok(r3.seenAdded >= 1 && r3.w1.may === false && r3.deposits === 0, 'K3  (M2) a keyset the mint will not give: junk after that answer, marked seen, nothing “may be waiting”', JSON.stringify(r3));
+    // L2: the wallet for the card's mint, its load begun as a card is taken (a look started just before a tap): no mint request while held
+    {
+      const { P, c, rel, K } = await mintPhone();
+      const dep = await K.deposit(P, c.qrKeys(), [32]);
+      rel.events.push(...dep.events);
+      await P.W.connect('https://n.test', null, null, { remember: true });
+      P.heldMint.length = 0;
+      const send0 = c.send.bind(c);
+      c.send = (a) => wait(20).then(() => send0(a));
+      c.tap();
+      const look = P.W.cardQrLook(c.key, { mint: MINT });
+      const read = P.W.cardLook(c, {});
+      await read.then(null, () => null);
+      c.send = send0;
+      const w = await look;
+      /* (the read's own ask of its mint's keysets at another mint, /v1/keysets, is the read's and not this check's: the load asks /v1/info
+       * and /v1/keys as well, all at once) */
+      const loadHeld = P.heldMint.filter((x) => x === '/v1/info' || x === '/v1/keys');
+      ok(loadHeld.length === 0 && w.verified.sat === 32, 'K4  (L2) the card’s mint’s wallet, loading as a card is taken: no mint request while it is held, and the look ends: 32',
+        JSON.stringify({ held: P.heldMint, loadHeld, verified: w.verified }));
+    }
+  }
+
   /* ---- quotes2 (outside review of Build 31, H2 and L2): 32 unpaid quotes never hide a paid one; issued or expired quotes let go ---- */
   if (only === 'all' || only === 'quotes2') {
     const rel = relays(2);
@@ -888,14 +967,16 @@ function swiftRelays(count, o) {
     await P.W.cardQrLook(c3.key, { mint: MINT });
     const w3 = await P.W.cardQrLook(c3.key, { mint: MINT });
     ok(!!P.W._qr().row(c3.key).quotes[legit3.quote] && w3.may === true, 'Q3  and a later look keeps the paid one', JSON.stringify({ kept: !!P.W._qr().row(c3.key).quotes[legit3.quote], may: w3.may }));
-    // issued and expired quotes let go, remembered by hash, their notes not filed again (unpaid00 went for the paid one, Q1)
-    said.set('unpaid02', { state: 'ISSUED' }); said.set('unpaid03', { state: 'EXPIRED' });
+    // issued and expired quotes let go, remembered by hash, their notes not filed again (two the row still keeps: which unpaid one went for
+    // the paid one, Q1, depends on the order the notes were seen)
+    const [qIss, qExp] = Object.keys(H.W._qr().row(card.key).quotes).filter((q) => /^unpaid/.test(q) && q !== 'unpaid05').sort();
+    said.set(qIss, { state: 'ISSUED' }); said.set(qExp, { state: 'EXPIRED' });
     await H.W.cardQrLook(card.key, { mint: MINT });
     const row4 = H.W._qr().row(card.key);
     // (the wallet's `qrSeenHash`: the first ten hex of SHA-256 of the id)
     const Q = { seenHash: (id) => crypto.createHash('sha256').update(Buffer.from(String(id), 'utf8')).digest('hex').slice(0, 10) };
-    ok(!row4.quotes.unpaid02 && !row4.quotes.unpaid03 && row4.junk.indexOf(Q.seenHash('unpaid02')) >= 0 && row4.junk.indexOf(Q.seenHash('unpaid03')) >= 0,
-      'Q4  a quote the mint says is ISSUED or EXPIRED is let go, and remembered as its hash', JSON.stringify({ issued: !!row4.quotes.unpaid02, expired: !!row4.quotes.unpaid03 }));
+    ok(!!qIss && !!qExp && !row4.quotes[qIss] && !row4.quotes[qExp] && row4.junk.indexOf(Q.seenHash(qIss)) >= 0 && row4.junk.indexOf(Q.seenHash(qExp)) >= 0,
+      'Q4  a quote the mint says is ISSUED or EXPIRED is let go, and remembered as its hash', JSON.stringify({ qIss, qExp, issued: !!row4.quotes[qIss], expired: !!row4.quotes[qExp] }));
     // L2: a PAID quote whose key is not the card's: junk, and remembered by its hash as every other check compares
     said.set('unpaid05', { state: 'PAID' });
     await H.W.cardQrLook(card.key, { mint: MINT });
