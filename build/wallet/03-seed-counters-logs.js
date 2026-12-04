@@ -3072,7 +3072,7 @@
      * answer may decide. Said as no answer (no status), so the record looks for the payment first: NUT-09, `findLocked` (outside review
      * of Build 31, C1: a locked send lost 512 sats for good, a plain send stranded them, a claim made on the twin ended at 0 of 600). */
     if (rank === 3 && list.some(function (x) { return raceOpenness(x) === 2; })) {
-      var unsure = /** @type {any} */ (new Error('Neither copy of the request was answered with what became of it.'));
+      var unsure = /** @type {any} */ (new Error('The mint did not answer.'));
       unsure.foxyRaceUnsure = true;
       unsure.foxyRaceErrs = list;
       return unsure;
