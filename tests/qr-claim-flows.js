@@ -497,9 +497,11 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     const cardN = claim ? claim.outs.filter((o) => !o.till).length : 0, tillN = claim ? claim.outs.filter((o) => o.till).length : 0;
     const sumOf = (l) => l.reduce((a, o) => a + o.amount, 0);
     const cardSum = claim ? sumOf(claim.outs.filter((o) => !o.till)) : 0, tillSum = claim ? sumOf(claim.outs.filter((o) => o.till)) : 0;
-    const lastCard = s2.map((a) => a.slice(0, 6)).lastIndexOf('b02a00'), firstTill = s2.map((a) => a.slice(0, 6)).indexOf('b02a01');
-    ok(claim && cardN >= 1 && cardN <= 16 && tillN >= 1 && tillN <= 45 && cardOuts === cardN && tillOuts === tillN && 9 * tillSum <= cardSum && lastCard < firstTill,
-      'P6  a mixed claim (D271): the card’s outputs first (' + cardN + ', ' + cardSum + '), then the till’s small change (' + tillN + ', ' + tillSum + ', at most a tenth)',
+    // (review 3 M2: the till's outputs first, so a refusal of its share comes before the card builds any of its own; the card's rows 0 up)
+    const firstCard = s2.map((a) => a.slice(0, 6)).indexOf('b02a00'), lastTill = s2.map((a) => a.slice(0, 6)).lastIndexOf('b02a01');
+    const rowsInOrder = claim ? claim.outs.filter((o) => !o.till).every((o, j) => o.row === j) : false;
+    ok(claim && cardN >= 1 && cardN <= 16 && tillN >= 1 && tillN <= 45 && cardOuts === cardN && tillOuts === tillN && 9 * tillSum <= cardSum && lastTill < firstCard && rowsInOrder,
+      'P6  a mixed claim (D271): the till’s small change first (' + tillN + ', ' + tillSum + ', at most a tenth), then the card’s outputs (' + cardN + ', ' + cardSum + '), its rows 0 up',
       JSON.stringify({ outs: claim && claim.outs.map((o) => (o.till ? 't' : 'c') + o.amount).join(' ') }));
     ok(card.state.qr && card.state.qr.record && card.state.qr.record.n === cardN && card.state.qr.ring.some((e) => e.state === 'owed' && e.n === cardN) && (await info5(card)).owed === cardN,
       'P6b the card owes its own outputs’ rows alone (n = ' + cardN + '), as a claim it built', JSON.stringify(card.state.qr && card.state.qr.ring));

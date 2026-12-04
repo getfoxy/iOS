@@ -48450,7 +48450,9 @@
           var mix = qrMixShape(sum - fee, cap, card, Math.min(QR_OUTPUTS_MOST, nMost), allMost, d.unit);
           if (mix) return { E: d.E, deposit: d, inputs: take, outputs: mix.card, tillOutputs: mix.till, unit: d.unit, keyset: ks.id, fee: fee, cls: qrClassOf(d.L, now), till: mix.till.length > 0 };
         }
-        var outs = o.offline ? qrShapeOuts(sum - fee, cap, nMost, card) : qrSplit(sum - fee, cap);
+        /* (`few`: the card's own outputs after the till's share was refused, as few as the amount needs, not shaped as small change: a
+         * claim of 16 card-built outputs is about 8 s of the card's time, review 3 M2) */
+        var outs = o.offline && !o.few ? qrShapeOuts(sum - fee, cap, nMost, card) : qrSplit(sum - fee, cap);
         if (sum > fee && outs.length <= nMost) return { E: d.E, deposit: d, inputs: take, outputs: outs, tillOutputs: [], unit: d.unit, keyset: ks.id, fee: fee, cls: qrClassOf(d.L, now), till: false };
         take = take.slice(0, take.length - 1);
       }
@@ -48487,7 +48489,8 @@
     if (v <= 0) return null;
     var room = Math.floor(v / 10);
     var day = cardDayOf((card && card.info) || {});
-    var tapMost = Number(card && card.tapLimit) || 0;
+    // (the limit on one payment as the card said it in this tap, `card.info`; unknown on an owned card, whose PIN is not told it: review 3 M2)
+    var tapMost = Number(card && card.info && card.info.tapLimit) || 0;
     var have = [];
     try { have = ((card && (card.slots || card.pieces)) || []).filter(function (x) { return x && Number(x.amount) > 0; }).map(function (x) { return { amount: Number(x.amount) }; }); } catch (e) { have = []; }
     var tiers = [];
@@ -48638,7 +48641,7 @@
        * at most a tenth; the till's share counted against the card's day and its limit on one payment as the card counts it, D272. Where no
        * share fits, the card's outputs alone. The set-up + sign tap, `opts.tillOnly`, signs the same) */
       var plan = qrPlan(card, row, opts.add ? { offline: true, till: qrTillOuts(card, opts) } : undefined);
-      if (plan && plan.till && qrTillOverLimit(card, plan)) plan = qrPlan(card, row, { offline: true });
+      if (plan && plan.till && qrTillOverLimit(card, plan)) plan = qrPlan(card, row, { offline: true, few: true });
       if (!plan || ka < 2) return null;
       ka -= 2;
       var tillPlan = !!plan.till;
@@ -48646,7 +48649,7 @@
         // (refused for the till's share, 6A8F, the claim given up by the card: the card's own outputs in this same tap)
         if (!(tillPlan && e && e.card === 'limit' && ka >= 2)) throw e;
         console.log('[foxy] card: the till\u2019s share is over the card\u2019s limit; claimed with the card\u2019s own outputs instead');
-        var plan2 = qrPlan(card, qrRow(card.key), { offline: true });
+        var plan2 = qrPlan(card, qrRow(card.key), { offline: true, few: true });
         if (!plan2) return null;
         ka -= 2;
         return qrClaimRun(t, card, plan2, opts, out);
@@ -48755,6 +48758,14 @@
   function qrCardOwedOf(c) { return c.outs.filter(function (y) { return !y.till && !y.loaded; }).reduce(function (a, y) { return a + y.amount; }, 0); }
   // whether every output of the card's own is on it (a mixed claim's till outputs are filed as rows, D271)
   function qrCardDone(c) { return c.outs.every(function (z) { return z.till || z.loaded; }); }
+  /* Where the card's row `ri` is among a claim's outputs (and the mint's signatures, in the same order): the card numbers its rows by its
+   * own outputs alone, 0 up (D271), and a mixed claim sends the till's first (review 3 M2). `row` on an output made since; before that the
+   * card's came first (its place, or `i` on one read back from the card), so the place is the row. -1 where none is. */
+  function qrRowNo(o, k) { return o.row !== undefined ? Number(o.row) : o.i !== undefined ? Number(o.i) : k; }
+  function qrOutOfRow(c, ri) {
+    for (var k = 0; k < c.outs.length; k++) { var o = c.outs[k]; if (o && !o.till && qrRowNo(o, k) === ri) return k; }
+    return -1;
+  }
 
   // the keyset in the card's table and taught, with the holder's say for a currency the card has never held (KEEPER-DECISIONS 3)
   function qrTeach(t, card, keysetId, unit, opts) {
@@ -48819,25 +48830,30 @@
         return c.then(function () { return t.want(cardCommand(QR_INS.input, 0, p.nonce + p.C), 'to take a piece'); });
       }, Promise.resolve(null));
     }).then(function () {
-      // (the card's outputs first, its rows 0 up in the claim's order, then the till's, D271: one SIG_ALL over all of them in that order)
-      var cardOuts = plan.outputs.reduce(function (c, a) {
-        return c.then(function () {
-          var K = String(ks.keys[String(a)] || '').toLowerCase();
-          return t.want(cardCommand(QR_INS.output, 0, qrHex(qrU32(a)) + K + ks.short, 0x21), 'to make a piece').then(function (B) {
-            var b = String(B).toLowerCase();
-            if (!qrPoint33(b)) throw cardError('refused', 'That money can’t go on this card. Nothing was put on it.');
-            outs.push({ amount: a, id: ks.id, B_: b, K: K });
-          });
-        });
-      }, Promise.resolve(null));
-      return (plan.tillOutputs || []).reduce(function (c, a) {
+      /* (the till's outputs first, then the card's, D271: in any order under one SIG_ALL, APDU.md CLAIM_OUTPUT. A till's output is about
+       * 2,500 bytecodes and a card's about 85,000, so a refusal of the till's share, 6A8F at the output whose sum passes the card's limit
+       * on one payment or its day, comes before the card has built any of its own: review 3 M2. The card's rows are numbered by its own
+       * outputs alone, 0 up: `row` on each, `qrOutOfRow`.) */
+      var tillOuts = (plan.tillOutputs || []).reduce(function (c, a) {
         return c.then(function () {
           var K = String(ks.keys[String(a)] || '').toLowerCase();
           var o1 = qrTillOutput(card, lock, D, a);
           outs.push({ amount: a, id: ks.id, B_: o1.B_, K: K, secret: o1.secret, r: o1.r, till: true });
           return t.want(cardCommand(QR_INS.output, 1, qrHex(qrU32(a)) + o1.B_, undefined, plan.unit === 'usd' ? 1 : 0), 'to take a piece');
         });
-      }, cardOuts);
+      }, Promise.resolve(null));
+      var row = 0;
+      return plan.outputs.reduce(function (c, a) {
+        return c.then(function () {
+          var K = String(ks.keys[String(a)] || '').toLowerCase();
+          return t.want(cardCommand(QR_INS.output, 0, qrHex(qrU32(a)) + K + ks.short, 0x21), 'to make a piece').then(function (B) {
+            var b = String(B).toLowerCase();
+            if (!qrPoint33(b)) throw cardError('refused', 'That money can’t go on this card. Nothing was put on it.');
+            outs.push({ amount: a, id: ks.id, B_: b, K: K, row: row });
+            row += 1;
+          });
+        });
+      }, tillOuts);
     }).then(function () {
       return t.want(cardCommand(QR_INS.sign, 0, '', 0x40), 'to sign the pickup');
     }).then(function (sig) {
@@ -48850,7 +48866,7 @@
         var h = String(rec || '').toLowerCase();
         var cid = h.length >= 270 ? h.substr(68, 64) : '';
         var claim = { cid: cid, E: d.E, mode: 'P', D: D, unit: plan.unit, inputs: plan.inputs.map(function (p) { return { id: p.id, amount: p.a, secret: p.secret, C: p.C, Y: p.Y }; }),
-                      outs: outs.map(function (x, i) { return x.till ? { i: i, amount: x.amount, id: x.id, B_: x.B_, K: x.K, secret: x.secret, r: x.r, till: true } : { i: i, amount: x.amount, id: x.id, B_: x.B_, K: x.K }; }),
+                      outs: outs.map(function (x, i) { return x.till ? { i: i, amount: x.amount, id: x.id, B_: x.B_, K: x.K, secret: x.secret, r: x.r, till: true } : { i: i, row: x.row, amount: x.amount, id: x.id, B_: x.B_, K: x.K }; }),
                       sig: String(sig).toLowerCase(), signWall: signWall, signMono: signMono, boot: QR_BOOT, sender: true, state: 'signed', till: !!opts.till, warm: !!opts.add, at: signWall };
         if (plan.till) { claim.tillOuts = true; claim.mixed = true; claim.tillCap = cardFillTapCap(card); }
         /* (PICKUP MONEY in one tap, `opts.oneTap`: the pieces filed in loads that fit what is left of this hold after the swap's budget, so
@@ -49382,7 +49398,9 @@
   // a dropped or forgotten claim the mint signed: reopened (CLAIM_BEGIN P1 = 03), its rows not loaded made again, and loaded at once
   function qrReopen(t, card, c, out) {
     return t.want(cardCommand(QR_INS.begin, 3, c.cid), 'to reopen a pickup').then(function () {
-      var left = c.outs.filter(function (x) { return !x.loaded; });
+      // (the card's own outputs alone, in the order of its rows: the till's, in a mixed claim, have no row to make again, D271)
+      var left = c.outs.map(function (x, k) { return { x: x, n: qrRowNo(x, k) }; }).filter(function (y) { return !y.x.till && !y.x.loaded; })
+        .sort(function (a, b) { return a.n - b.n; }).map(function (y) { return y.x; });
       return left.reduce(function (chain, x) {
         return chain.then(function () { return t.want(cardCommand(QR_INS.output, 0, qrHex(qrU32(x.amount)) + x.K + cardShortId(x.id), 0x21), 'to make a piece again'); });
       }, Promise.resolve(null));
@@ -49645,13 +49663,14 @@
       if (h.length >= 270 && h.substr(68, 64) !== c.cid) return [];
       return qrRowPages(t).then(function (all) { return all.filter(function (r) { return r.status === 2; }); });
     }).then(function (rows) {
-      rows = rows.filter(function (r) { var o = c.outs[r.i]; return o && o.B_ === r.B_ && sigs[r.i]; }).sort(function (a, b) { return b.amount - a.amount; }).slice(0, QR_LOADS_TAP);
+      rows = rows.filter(function (r) { var k = qrOutOfRow(c, r.i), o = c.outs[k]; return o && o.B_ === r.B_ && sigs[k]; }).sort(function (a, b) { return b.amount - a.amount; }).slice(0, QR_LOADS_TAP);
       return rows.reduce(function (chain, r) {
         return chain.then(function () {
-          var sig = sigs[r.i];
+          var at = qrOutOfRow(c, r.i);
+          var sig = sigs[at];
           var K = String(r.K).toLowerCase();
           var show = r.shown ? Promise.resolve(true) : (function () {
-            var set = /** @type {any} */ (QR_TESTS && FoxyWallet._qrMintKeys ? qrTestSet(c.outs[r.i].id) : cardKeysetTeach(wallet, r.keyset, c.unit));
+            var set = /** @type {any} */ (QR_TESTS && FoxyWallet._qrMintKeys ? qrTestSet(c.outs[at].id) : cardKeysetTeach(wallet, r.keyset, c.unit));
             var path = set ? cardKeyPath(set, r.amount, K) : '';
             if (!path) return Promise.resolve(false);
             return t.ask(cardCommand(CARD_INS.keysetKeys, 3, cardByte(QR_ROW_AT + r.i) + path)).then(function (x) { return x.sw === '9000'; });
@@ -49662,7 +49681,7 @@
             return t.ask(cardCommand(CARD_INS.loadChange, QR_ROW_AT + r.i, data, 83, CARD_LOAD_KEYED)).then(function (x) {
               if (x.sw === '9000' || x.sw === '6a94' || x.sw === '6a88') {
                 if (x.sw === '9000') out.loaded += 1;
-                qrSetClaim(card.key, c.cid, function (y) { if (y.outs[r.i]) y.outs[r.i].loaded = true; if (qrCardDone(y)) y.state = 'done'; });
+                qrSetClaim(card.key, c.cid, function (y) { var k = qrOutOfRow(y, r.i); if (y.outs[k]) y.outs[k].loaded = true; if (qrCardDone(y)) y.state = 'done'; });
               }
               return null;
             });
@@ -49745,14 +49764,14 @@
       });
     };
     return page(0).then(function () {
-      var mine = rows.filter(function (x) { return c.outs[x.i] && !c.outs[x.i].loaded && sigs[x.i]; });
+      var mine = rows.filter(function (x) { var k = qrOutOfRow(c, x.i); return c.outs[k] && !c.outs[k].loaded && sigs[k]; });
       if (!mine.length) return null;
       var D = Number(c.D) || 0;
       return cardGroupKeys(t, card, D, true).then(function (keys) {
         // (each row's C worked out here, then put on two a command: the fast load of several, `cardFastMany`, candidate 5)
         var ins = [], of = [];
         mine.forEach(function (row) {
-          var o = c.outs[row.i], sg = sigs[row.i];
+          var o = c.outs[qrOutOfRow(c, row.i)], sg = sigs[qrOutOfRow(c, row.i)];
           var K = String(o.K || qrMintKey(o.id, o.amount, c.unit)).toLowerCase();
           var C = '';
           try {
@@ -49776,7 +49795,8 @@
           if (!x.gone) { out.loaded += 1; out.fast += 1; }
           var row = of[j];
           qrSetClaim(card.key, c.cid, function (y) {
-            if (y.outs[row.i]) y.outs[row.i].loaded = true;
+            var k = qrOutOfRow(y, row.i);
+            if (y.outs[k]) y.outs[k].loaded = true;
             if (qrCardDone(y)) y.state = 'done';
           });
         }).then(function () { return null; });

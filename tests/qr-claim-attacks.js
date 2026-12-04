@@ -582,13 +582,13 @@ function swiftRelays(count, o) {
 
   /* ---- limit (the keeper, 2026-12-03): a claim of the till's outputs counts against the card's day and its limit on one payment ---- */
   if (only === 'all' || only === 'till' || only === 'limit') {
-    const pickup = async (setUp) => {
+    const pickup = async (setUp, amounts) => {
       const rel = relays(2);
       const H = await phoneWithCard({ relays: rel });
       const card = await ownedCard(H);
       const T = await phoneWithCard({ relays: rel, words: OTHER_WORDS });
       const K = kit(H.window);
-      const d = await K.deposit(H, card.qrKeys(), [64, 32]);
+      const d = await K.deposit(H, card.qrKeys(), amounts || [64, 32]);
       rel.events.push(...d.events);
       setUp(card);
       const opts = { pin: '1234', only: card.key };
@@ -646,6 +646,26 @@ function swiftRelays(count, o) {
       ok(x.r.claimed && t > 0 && x.added === 96 && x.card.state.spent === t * 1000,
         'L5 within the day at that rate: mixed, the day charged the till\u2019s share at its larger reading (' + t + ' \u00d7 1,000)', JSON.stringify({ t, added: x.added, spent: x.card.state.spent }));
     }
+    /* L6-L8 (review 3 M2, speed): a limit on one payment the till cannot read (an owned card: said to the owner's grant alone). The till's
+     * outputs go first (about 2,500 bytecodes each on the chip, a card's about 85,000), so the card's 6A8F to the till's share comes before
+     * it has built any output of its own; the claim again in the same tap is the card's few large outputs, not 16 shaped ones. */
+    const kinds = (x) => x.sent.map((a) => a.slice(0, 6)).filter((a) => a.slice(0, 4) === 'b028' || a.slice(0, 4) === 'b02a' || a.slice(0, 4) === 'b02b');
+    {
+      const x = await pickup((card) => { card.state.tapLimit = 4; });
+      const k = kinds(x);
+      const firstOwn = k.indexOf('b02a00'), lastTill = k.lastIndexOf('b02a01');
+      const own = k.filter((a) => a === 'b02a00').length;
+      ok(x.r.claimed && x.r.claimed.amount === 96 && x.added === 96 && lastTill >= 0 && firstOwn > lastTill && own <= 2,
+        'L6 a limit on one payment of 4 the till cannot read: refused at the till\u2019s outputs before any of the card\u2019s is built; then 2 or fewer of the card\u2019s own (96)',
+        JSON.stringify({ claimed: x.r.claimed, failed: x.r.failed, own, k: k.join(' ') }));
+    }
+    {
+      const x = await pickup((card) => { card.state.tapLimit = 4; }, [512, 256, 128, 64]);
+      const k = kinds(x);
+      const own = k.filter((a) => a === 'b02a00').length;
+      ok(x.r.claimed && x.r.claimed.amount === 960 && x.added === 960 && own <= 4 && k.indexOf('b02a00') > k.lastIndexOf('b02a01'),
+        'L7 the same with a deposit of 960: the card\u2019s own outputs as few as the amount needs (4 or fewer, not 16)', JSON.stringify({ claimed: x.r.claimed, failed: x.r.failed, own, k: k.join(' ') }));
+    }
   }
 
   /* ---- fee (LOW) ---- */
@@ -658,6 +678,15 @@ function swiftRelays(count, o) {
     const plan = Q.plan({ info: { empty: 120, loadsLeft: 300 }, record: { limit: 0, unit: 'sat' } },
       { deposits: { x: { E: 'x', L: (today() + 15) * DAY, unit: 'sat', pieces: Array.from({ length: 16 }, (_, j) => ({ Y: 'y' + j, a: 2, id: K1, state: 'UNSPENT' })) } }, claims: [] });
     ok(plan && plan.fee === 2 && plan.keyset === K2, 'L1 a claim’s fee is its inputs’ keysets’ (16 × 100 ppk: 2), not the outputs’', JSON.stringify(plan && { fee: plan.fee, ks: plan.keyset.slice(0, 6) }));
+    /* L8 (review 3 M2): the limit on one payment where the card said it in this tap (`card.info.tapLimit`: a card with no owner says it to
+     * the PIN in a held tap, APDU.md READ byte 30): the till's share is planned within it, so the card has no cause to refuse it */
+    const dep8 = { deposits: { x: { E: 'x', L: (today() + 15) * DAY, unit: 'sat', pieces: [64, 32].map((a, j) => ({ Y: 'z' + j, a, id: K2, state: 'UNSPENT' })) } }, claims: [] };
+    const share = (tap) => {
+      const p = Q.plan({ info: { empty: 120, loadsLeft: 300, tapLimit: tap }, record: { limit: 0, unit: 'sat' } }, dep8, { offline: true, till: true });
+      return p ? (p.tillOutputs || []).reduce((n, a) => n + a, 0) : -1;
+    };
+    const s0 = share(0), s4 = share(4);
+    ok(s0 > 4 && s4 > 0 && s4 <= 4, 'L8 the till\u2019s share planned within the limit on one payment the card said (4); with none said, larger', JSON.stringify({ s0, s4 }));
     H.W._qrMintKeys = null;
   }
 
