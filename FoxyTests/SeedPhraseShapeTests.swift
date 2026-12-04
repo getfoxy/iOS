@@ -144,8 +144,38 @@ final class SeedPhraseShapeTests: XCTestCase {
                      "alice@\nstrike.me", "cashuB " + String(repeating: "a", count: 200)] {
             XCTAssertNil(SeedPhraseShape.refusedOutright(text), text.debugDescription)
         }
-        XCTAssertEqual(SeedPhraseShape.nostrKeyIgnored.count, 30)
+        XCTAssertEqual(SeedPhraseShape.nostrKeyIgnored.count, 54)
         XCTAssertTrue(SeedPhraseShape.nostrKeyIgnored.allSatisfy { $0 <= 0xFFFF }, "one UTF-16 unit each, as the page reads them")
+    }
+
+    /// Outside review of Build 31, M8: format characters inside the words (a soft hyphen, direction marks), a label word with a
+    /// number before every word ("No. 1:", "Row 1:"), and a key cut by format characters, all read through; a chat with one
+    /// name on every line, and a soft-hyphenated paragraph, still pass.
+    func testFormatCharactersAndNumberedLabelsDoNotHideAPhrase() throws {
+        let wl = try list()
+        let looks = { (t: String) in SeedPhraseShape.looksLikeOne(t, wordlist: wl) }
+        let mark = { (w: [String], ch: String) in w.map { String($0.prefix(2)) + ch + String($0.dropFirst(2)) }.joined(separator: " ") }
+        for w in [seed, other] {
+            XCTAssertTrue(looks(mark(w, "\u{00AD}")), "a soft hyphen in every word")
+            XCTAssertTrue(looks(mark(w, "\u{200E}")), "a left-to-right mark in every word")
+            XCTAssertTrue(looks(mark(w, "\u{200F}\u{2067}")), "right-to-left marks and isolates")
+            XCTAssertTrue(looks(w.enumerated().map { "No. \($0.offset + 1): \($0.element)" }.joined(separator: "\n")), "No. 1: labels")
+            XCTAssertTrue(looks(w.enumerated().map { "Row \($0.offset + 1): \($0.element)" }.joined(separator: "\n")), "Row 1: labels")
+        }
+        let nsec = "nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5"
+        for gap in ["\u{00AD}", "\u{200E}", "\u{202A}", "\u{2066}"] {
+            var out = "", n = 0
+            for c in nsec { if n > 0 && n % 6 == 0 { out += gap }; out.append(c); n += 1 }
+            XCTAssertEqual(SeedPhraseShape.refusedOutright(out), "a Nostr secret key", out.debugDescription)
+        }
+        let chat = ["hi, are you still coming over tonight?", "yes, around eight I think", "great, should I bring anything?",
+                    "maybe some drinks if you can", "sure, what do you like?", "anything is fine honestly", "ok see you then",
+                    "running a bit late, sorry", "no worries, take your time", "here now", "come on up"].map { "Sam: " + $0 }
+        XCTAssertFalse(looks(chat.joined(separator: "\n")), "a chat with one short name on every line")
+        XCTAssertFalse(looks("Hy\u{00AD}phen\u{00AD}ation in a para\u{00AD}graph is only a hint for the line break, and nothing more than that."),
+                       "a soft-hyphenated paragraph")
+        XCTAssertEqual(SeedPhraseShape.formatIgnored.count, 29)
+        XCTAssertTrue(SeedPhraseShape.formatIgnored.allSatisfy { SeedPhraseShape.nostrKeyIgnored.contains($0) && $0 <= 0xFFFF })
     }
 
     func testItReadsWordsAsTheRestoreScreenDoes() {

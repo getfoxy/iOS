@@ -57,10 +57,29 @@ enum SeedPhraseShape {
     /// U+200B to U+200D, U+2060 and U+FEFF. So an nsec cut up by a space, a line break or a zero-width character is still
     /// seen. All are in the Basic Multilingual Plane, one UTF-16 unit each, and the page guard leaves out the same list
     /// (PagePasteGuard, handed this one).
+    /// The format characters too (`formatIgnored`, outside review of Build 31, M8): a soft hyphen or a direction mark inside
+    /// the key hid it.
     static let nostrKeyIgnored: [UInt32] = [0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680]
         + Array(0x2000...0x200A) + [0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
-        + [0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF]
+        + formatIgnored
     private static let nostrIgnoredSet = Set(nostrKeyIgnored)
+
+    /// Unicode format characters (general category Cf) that show nothing and that text copied from a note or a right-to-left
+    /// app carries inside words: the soft hyphen, the Arabic letter mark, the Mongolian vowel separator, zero-width spaces and
+    /// joiners, left-to-right and right-to-left marks, embeddings, overrides and isolates, the word joiner and invisible
+    /// operators, and the byte order mark. Deleted, not read as a break, before the words are read (`looksLikeOne`): a soft
+    /// hyphen or a mark inside each word hid a whole phrase (outside review of Build 31, M8). All one UTF-16 unit each, and
+    /// the page guard deletes the same list (PagePasteGuard, handed this one).
+    static let formatIgnored: [UInt32] = [0xAD, 0x61C, 0x180E] + Array(0x200B...0x200F) + Array(0x202A...0x202E)
+        + Array(0x2060...0x2064) + Array(0x2066...0x206F) + [0xFEFF]
+    private static let formatSet = Set(formatIgnored)
+
+    /// One label word, written with a number before every word of a phrase ("No. 1:", "Row 1:", "Line 1 -"), is not counted
+    /// as another word (outside review of Build 31, M8): the part of `labelLongest` letters or fewer, not a list word, that a
+    /// number follows (before the next part), seen so most often (of those, the first to reach that count), when it is seen
+    /// so `fewest` times or more. Only those, and only one: prose has many short words, and a chat's "Sam:" on every line
+    /// is followed by no number.
+    static let labelLongest = 5
 
     /// Why the page is never handed `text` whatever its words are, or nil: too long to look at, or a Nostr secret key.
     static func refusedOutright(_ text: String) -> String? {
@@ -125,10 +144,33 @@ enum SeedPhraseShape {
     /// The loose check above.
     static func looksLikeOne(_ text: String, wordlist: [String]) -> Bool {
         guard wordlist.count == 2048 else { return false }
-        let parts = parts(text)
+        // the format characters deleted first (`formatIgnored`): a word with a soft hyphen in it is still the word
+        var kept = String.UnicodeScalarView()
+        kept.append(contentsOf: text.unicodeScalars.lazy.filter { !formatSet.contains($0.value) })
+        let parts = parts(String(kept))
         guard parts.count >= fewest else { return false }
         let l = lookup(wordlist)
-        let kinds = parts.map { kind($0, l) }
+        var kinds = parts.map { kind($0, l) }
+        // which parts a number follows before the next part: the text read as `parts` reads it, a to z the parts, 0 to 9 a number
+        var numbered = [Bool](repeating: false, count: parts.count)
+        var made = 0, inPart = false
+        for ch in String(kept).decomposedStringWithCompatibilityMapping.lowercased() {
+            if ch.isASCII && ch >= "a" && ch <= "z" {
+                if !inPart { made += 1; inPart = true }
+            } else {
+                inPart = false
+                if ch.isASCII && ch >= "0" && ch <= "9" && made > 0 && made <= parts.count { numbered[made - 1] = true }
+            }
+        }
+        // one label word with a number before each word ("No. 1:"), read as a label, not as another word (`labelLongest`)
+        var seen: [String: Int] = [:]
+        var label = "", most = 0
+        for (i, p) in parts.enumerated() where kinds[i] == 2 && numbered[i] && p.count <= labelLongest {
+            let n = (seen[p] ?? 0) + 1
+            seen[p] = n
+            if n > most { most = n; label = p }
+        }
+        if most >= fewest { for i in parts.indices where numbered[i] && parts[i] == label { kinds[i] = 0 } }
         for start in kinds.indices where kinds[start] == 1 || kinds[start] == 3 {
             var exact = 0, listed = 0, other = 0
             for k in kinds[start..<min(kinds.count, start + window)] {

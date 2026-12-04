@@ -31,17 +31,17 @@ enum PagePasteGuard {
           try {
             var LIST = \(json), FEWEST = \(SeedPhraseShape.fewest), EXACT = \(SeedPhraseShape.fewestExact), WINDOW = \(SeedPhraseShape.window), OFF = \(SeedPhraseShape.longestOff),
                 LONGEST = \(SeedPhraseShape.longestText), NOSTR = \(SeedPhraseShape.nostrKeyLetters),
-                SPLIT = \(SeedPhraseShape.nostrKeyIgnored);
+                SPLIT = \(SeedPhraseShape.nostrKeyIgnored), FORMAT = \(SeedPhraseShape.formatIgnored), LABEL = \(SeedPhraseShape.labelLongest);
             // every built-in a paste or execCommand uses, taken now: a script in the page that replaces one later turns nothing
             // off (outside audit B4-H15). No regular expressions and no array methods after this point, for the same reason.
             var uncurry = Function.prototype.bind.bind(Function.prototype.call), apply = Reflect.apply, Str = String, Err = Error,
                 min = Math.min, makeMap = Object.create, reject = Promise.reject.bind(Promise),
                 lower = uncurry(String.prototype.toLowerCase), normalize = uncurry(String.prototype.normalize),
-                slice = uncurry(String.prototype.slice), code = uncurry(String.prototype.charCodeAt),
+                slice = uncurry(String.prototype.slice), code = uncurry(String.prototype.charCodeAt), fromCode = String.fromCharCode,
                 prevent = uncurry(Event.prototype.preventDefault), stopNow = uncurry(Event.prototype.stopImmediatePropagation);
             // a built-in missing now is a throw here, and the catch below stops every paste (fails closed)
             [Reflect.apply, String.prototype.toLowerCase, String.prototype.normalize, String.prototype.slice, String.prototype.charCodeAt,
-             Event.prototype.preventDefault, Event.prototype.stopImmediatePropagation, Math.min, Object.create].forEach(function (f) {
+             Event.prototype.preventDefault, Event.prototype.stopImmediatePropagation, Math.min, Object.create, String.fromCharCode].forEach(function (f) {
               if (typeof f !== 'function') throw new TypeError('a built-in the paste guard needs is missing');
             });
             function getter(type, name) { try { return Object.getOwnPropertyDescriptor(window[type].prototype, name).get || null; } catch (x) { return null; } }
@@ -70,16 +70,32 @@ enum PagePasteGuard {
               if (p.length >= 3 || (p.length === 2 && ORD[p] !== 1)) return 2;
               return 0;
             }
+            // SeedPhraseShape.formatIgnored: format characters, deleted before the words are read
+            var FMT = makeMap(null);
+            for (var fi = 0; fi < FORMAT.length; fi++) FMT[FORMAT[fi]] = 1;
             // SeedPhraseShape.looksLikeOne, the same rule (tests/paste-prompt.js holds the two together): the parts are the runs of a to z
             function looksLikeOne(t) {
               if (LIST.length !== 2048) return true;
-              var x = lower(normalize(Str(t || ''), 'NFKD')), kinds = makeMap(null), n = 0, at = -1;
+              var raw = Str(t || ''), y = '';
+              for (var r = 0; r < raw.length; r++) { if (FMT[code(raw, r)] !== 1) y += slice(raw, r, r + 1); }
+              var x = lower(normalize(y, 'NFKD')), kinds = makeMap(null), parts = makeMap(null), numbered = makeMap(null), n = 0, at = -1;
               for (var i = 0; i <= x.length; i++) {
                 var c = i < x.length ? code(x, i) : 0;
                 if (c >= 97 && c <= 122) { if (at < 0) at = i; continue; }
-                if (at >= 0) { kinds[n] = kind(slice(x, at, i)); n += 1; at = -1; }
+                if (at >= 0) { parts[n] = slice(x, at, i); kinds[n] = kind(parts[n]); n += 1; at = -1; }
+                // a number after a part, before the next: the part is numbered (a label's "1")
+                if (c >= 48 && c <= 57 && n > 0) numbered[n - 1] = 1;
               }
               if (n < FEWEST) return false;
+              // one label word with a number before each word ("No. 1:"), read as a label (SeedPhraseShape.labelLongest)
+              var seen = makeMap(null), label = '', most = 0;
+              for (var q = 0; q < n; q++) {
+                if (kinds[q] !== 2 || numbered[q] !== 1 || parts[q].length > LABEL) continue;
+                var cnt = (seen[parts[q]] || 0) + 1;
+                seen[parts[q]] = cnt;
+                if (cnt > most) { most = cnt; label = parts[q]; }
+              }
+              if (most >= FEWEST) { for (var lq = 0; lq < n; lq++) { if (numbered[lq] === 1 && parts[lq] === label) kinds[lq] = 0; } }
               for (var s = 0; s < n; s++) {
                 if (kinds[s] !== 1 && kinds[s] !== 3) continue;
                 var exact = 0, listed = 0, other = 0;
@@ -116,8 +132,36 @@ enum PagePasteGuard {
               try { return Str((getData ? apply(getData, dt, [type]) : dt.getData(type)) || ''); } catch (x) {}
               try { return Str(dt.getData(type) || ''); } catch (x) { return ''; }
             }
-            // rich text with the tags taken out, as WebKit makes text of it in a field
-            function untag(h) {
+            // an entity at h[i] ('&'): [its text, its length], or null. The named ones rich text uses for plain characters, and
+            // every numeric one (&#NN; &#xHH;) in the Basic Multilingual Plane (outside review of Build 31, M8: letters written
+            // as &#97; hid a phrase)
+            var NAMED = makeMap(null);
+            NAMED.nbsp = ' '; NAMED.amp = '&'; NAMED.lt = '<'; NAMED.gt = '>'; NAMED.quot = '"'; NAMED.apos = "'"; NAMED.shy = fromCode(173);
+            function entity(h, i) {
+              var j = i + 1, num = j < h.length && code(h, j) === 35, hex = false, v = 0, name = '';
+              if (num) { j += 1; if (j < h.length && (code(h, j) === 120 || code(h, j) === 88)) { hex = true; j += 1; } }
+              var from = j;
+              while (j < h.length && j - from < 10) {
+                var c = code(h, j);
+                if (c === 59) break;
+                if (num) {
+                  var d = c >= 48 && c <= 57 ? c - 48 : (hex && c >= 97 && c <= 102 ? c - 87 : (hex && c >= 65 && c <= 70 ? c - 55 : -1));
+                  if (d < 0) return null;
+                  v = v * (hex ? 16 : 10) + d;
+                } else {
+                  if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90))) return null;
+                  name += slice(h, j, j + 1);
+                }
+                j += 1;
+              }
+              if (j >= h.length || code(h, j) !== 59 || j === from) return null;
+              if (num) return v > 0 && v <= 0xFFFF ? [fromCode(v), j + 1 - i] : null;
+              var t = NAMED[name];
+              return typeof t === 'string' ? [t, j + 1 - i] : null;
+            }
+            // rich text with the tags taken out and its entities read, as WebKit makes text of it in a field: each tag as `gap`
+            // (' ', as a block's end, or '', as an inline tag inside a word: both are looked at, M8)
+            function untag(h, gap) {
               var o = '', i = 0, shut = true;
               while (i < h.length) {
                 var c = code(h, i);
@@ -126,9 +170,9 @@ enum PagePasteGuard {
                   while (j < h.length && code(h, j) !== 62) j += 1;
                   // no '>' after it, and none after any later '<': kept as it is, as the old expression left it
                   if (j >= h.length) { shut = false; o += '<'; i += 1; continue; }
-                  o += ' '; i = j + 1; continue;
+                  o += gap; i = j + 1; continue;
                 }
-                if (c === 38 && slice(h, i, i + 6) === '&nbsp;') { o += ' '; i += 6; continue; }
+                if (c === 38) { var en = entity(h, i); if (en) { o += en[0]; i += en[1]; continue; } }
                 o += slice(h, i, i + 1); i += 1;
               }
               return o;
@@ -137,8 +181,9 @@ enum PagePasteGuard {
             function stop(e, dt, data) {
               var hit = LIST.length !== 2048 || (typeof data === 'string' && data !== '' && (outright(data) || looksLikeOne(data)));
               if (!hit && dt) {
-                var plain = read(dt, 'text/plain'), rich = read(dt, 'text/html');
-                hit = outright(plain) || outright(rich) || looksLikeOne(plain) || looksLikeOne(untag(rich));
+                var plain = read(dt, 'text/plain'), rich = read(dt, 'text/html'), spaced = untag(rich, ' '), joined = untag(rich, '');
+                hit = outright(plain) || outright(rich) || outright(spaced) || outright(joined)
+                  || looksLikeOne(plain) || looksLikeOne(spaced) || looksLikeOne(joined);
               }
               if (!hit) return;
               prevent(e);
