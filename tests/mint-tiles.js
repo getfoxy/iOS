@@ -405,8 +405,10 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(r.map((h) => h.name).join() === 'DOLLARS,BITCOIN,BOTH' && r[0].bg.indexOf('#D6EEF4') >= 0 && r[0].sign === '$' && r[0].signOne
        && r[1].bg.indexOf('#EB6A2E') >= 0 && r[1].sign === '\u20bf' && r[2].signTwo && !r[2].signOne && r.every((h) => h.labelPx === '40px' && h.radius === '30px'),
        'the three choices in the currency tiles: blue, orange, split, each sign faint, the word 40px', JSON.stringify(r.map((h) => [h.name, h.sign])));
-    ok(r[1].outline !== 'none' && r[0].outline === 'none' && typeof V().holdDone === 'function', 'the chosen one outlined, DONE kept');
-    ok(/Steady\. For spending\./.test(textOf(w)), 'each with its line', textOf(w).slice(0, 200));
+    ok(r[1].outline !== 'none' && r[0].outline === 'none' && typeof r[1].tap === 'function', 'the chosen one outlined, each tile its own answer');
+    // the keeper, 2026-12-03: the tiles carry their word alone, and no DONE or NEXT under them
+    ok(!/Steady\. For spending\.|For saving\.|Two balances, one wallet\./.test(textOf(w)) && !/\bDONE\b|\bNEXT\b/.test(textOf(w)),
+       'no line on the tiles, and no DONE or NEXT', textOf(w).slice(0, 200));
     // the header as every set-up screen has it: the title beside the back button, the divider, then the mint line as the subtitle
     {
       const root = w.document.querySelector('[data-template="hold"]');
