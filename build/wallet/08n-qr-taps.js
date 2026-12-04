@@ -1627,11 +1627,14 @@
     return o;
   }
   /* The fields of a secret in the exact form a card's locked piece has (P2PK, a nonce, a key, a date with its refund key, SIG_ALL or not, in
-   * the card's own bytes, `cardSecret`), or null for anything else: a plain piece, another form, the same fields written another way. */
+   * the card's own bytes, `cardSecret`), or null for anything else: a plain piece, another form, the same fields written another way. A cash
+   * card's piece (no refund key in its record) has no date and no refund key: date 0 and refund '' (outside review of Build 31, C3: a till's
+   * leftovers for a cash card were junk, and its money lost). A date with no refund key, or a refund key with no date, is neither form. */
   function qrLeftParts(x) {
     var parts = null;
     try { parts = cardSecretParts(String(x)); } catch (e) { parts = null; }
-    if (!parts || !/^[0-9a-f]{64}$/.test(parts.nonce) || !/^0[23][0-9a-f]{64}$/.test(parts.key) || !parts.date || !/^0[23][0-9a-f]{64}$/.test(parts.refundKey)) return null;
+    if (!parts || !/^[0-9a-f]{64}$/.test(parts.nonce) || !/^0[23][0-9a-f]{64}$/.test(parts.key)) return null;
+    if (parts.date ? !/^0[23][0-9a-f]{64}$/.test(String(parts.refundKey || '')) : String(parts.refundKey || '') !== '') return null;
     var again = '';
     try { again = cardSecret(parts.nonce, parts.key, parts.date, parts.refundKey, parts.all ? CARD_FORMAT_ALL : 0); } catch (e2) { again = ''; }
     return again === String(x) ? parts : null;
