@@ -1832,7 +1832,8 @@
     if (!c || !c.proofLater) return Promise.resolve();
     var later = cardLater;
     if (!later || later.key !== c.key) {
-      return Promise.reject(cardError('unproved', 'The card\u2019s key was not proved in this tap.'));
+      // (its key was not proved in this tap; said in words the catalog has)
+      return Promise.reject(cardError('unproved', 'Tap the card again.'));
     }
     // (proved: this card is, whichever copy of the look `c` is)
     return later.prove().then(function () { delete c.proofLater; });

@@ -263,7 +263,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     V().goReceive();
     await settle();
     const xIn = (tpl) => { const t = w.document.querySelector('[data-template="' + tpl + '"]'); return t ? t.querySelectorAll('path[d="M6 6l12 12M18 6L6 18"]').length : -1; };
-    eq([A.state.screen, V().curCloseShown, V().curCloseRoom, xIn('currency')], ['currency', false, true, 0], 'CURRENCY for a receive: no X drawn, its room kept');
+    // (its corner holds the pencil to CURRENCIES, not an empty room: Build 30 ux, the keeper's receive pencil)
+    eq([A.state.screen, V().curCloseShown, V().curCloseRoom, V().curEditShown, xIn('currency')], ['currency', false, false, true, 0], 'CURRENCY for a receive: no X drawn, the pencil in its corner');
     V().curBack();
     await settle();
     eq([A.state.screen, A.state.stack, A.walletNow('receive')], ['home', [], ''], 'its back goes home, nothing chosen');
@@ -344,7 +345,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     await settle();
     ok(A.state.screen === 'amount' && A.walletNow('receive') === unit, 'holding ' + hold + ': a receive opens SET AMOUNT in ' + unit + ', with no CURRENCY',
       JSON.stringify([A.state.screen, A.walletNow('receive')]));
-    eq([V().amtCloseShown, V().hideSkip], [false, true], 'holding ' + hold + ': no X on that SET AMOUNT, its back goes home');
+    // (the pencil to CURRENCIES in the corner: Build 30 ux, the keeper's receive pencil)
+    eq([V().amtCloseShown, V().amtEditShown, V().hideSkip], [false, true, false], 'holding ' + hold + ': no X on that SET AMOUNT, the pencil in its corner, its back goes home');
     V().amtBack(); await settle();
     eq(A.state.screen, 'home', 'holding ' + hold + ': and it does');
     await home();
