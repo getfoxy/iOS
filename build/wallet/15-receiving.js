@@ -1127,8 +1127,9 @@
             return 0;
           }
           delete issuedMisses[quoteId];
-          var signed = [];
-          theirs.forEach(function (r) { signed = signed.concat(r.proofs); });
+          /* One claim's money, once: the newest range that adds up to it, and no other (re-review of caf44f4e: two matching ranges, one of
+           * them another operation's, were both credited). Ranges are kept in the order they were reserved. */
+          var signed = theirs[theirs.length - 1].proofs.slice();
           return liveUnheld(w, signed).then(function (live) {
             /* The pile, then the record. The record went first, so a pile that
              * could not be written lost the claim's only way back (W6); now the

@@ -22,6 +22,7 @@
  *   V  every pair of two copies' failures: the race ends with the most open fate (review of 163873e5)
  *   M  the made copy answered by a proxy's 502 and the other refused as signed, spent or issued, at every raced site, both orders
  *   N  a claim the mint did, ended on a refusal of its own copy: the sweep restores every range it ever reserved before letting go
+ *   O  counters behind the mint and a claim made but answered with its own refusal: the other claim's range never credited, its own once
  *   T  timings: one Bluetooth pay's swap and one Lightning receive's claim, race off and on, a quarter of circuits slow (the
  *      circuit's delay alone: the stand-in's own signing is not network)
  * Each with the books off by 0.
@@ -501,6 +502,44 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
     ok(n === 1 && (await R.W.balanceSats()) === 600, 'N a claim the mint did, answered with its own refusal (its ranges off its record): the sweep restores every range it ever reserved, 600 found, not dropped',
        JSON.stringify({ n, outputs: (rec.outputs || []).length, ever: (rec.outputsEver || []).length, bal: await R.W.balanceSats() }));
     booksGood('N', R, H);
+  }
+
+  /* ---- O: counters behind the mint, and a claim made and answered with its own refusal (re-review of caf44f4e): the range the mint
+   * refused as signed already (another claim's, whose pieces were handed on as a token) is never credited; the claim's own, once -- */
+  {
+    hush();
+    const H = await funded({}, 9000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    const snap = () => new Map([...R.phone.counters].map(([k, v]) => [k, new Map(v)]));
+    const back = (m) => { R.phone.counters.clear(); m.forEach((v, k) => R.phone.counters.set(k, new Map(v))); };
+    // an earlier claim of 600 (range X), its pieces then handed on whole as a token: unspent, and held nowhere here
+    const inv1 = await R.W.invoice(600, '');
+    await H.W.pay(inv1.bolt11).then(null, () => null);
+    const before = snap();
+    await R.W.claim(inv1.hash).then(null, () => null);
+    const token = await R.W.sendToken(600).then((x) => x, (e) => ({ err: e.message }));
+    const away = await R.W.balanceSats();
+    // the phone's counters set back behind the mint: the next claim reserves X again, is refused 10002, and is sent again on Y
+    back(before);
+    const inv2 = await R.W.invoice(600, '');
+    await H.W.pay(inv2.bolt11).then(null, () => null);
+    let n = 0, refusedSigned = false;
+    R.hold = (m, at, reply) => {
+      if (!(String(m.method).toUpperCase() === 'POST' && /\/v1\/mint\/bolt11$/.test(new URL(m.url).pathname))) return false;
+      n += 1;
+      const text = at.handle(m);
+      if (/10002/.test(String(text))) { refusedSigned = true; setTimeout(() => reply(text), 5); return true; }
+      // Y: made, and answered with a refusal of its own (its range taken off the record)
+      setTimeout(() => reply('400\n{"detail":"Token could not be verified","code":10003}'), 5);
+      return true;
+    };
+    await R.W.claim(inv2.hash).then(null, () => null);
+    R.hold = null;
+    await recover(R);
+    loud();
+    ok(!token.err && away === 0 && refusedSigned && n >= 2 && (await R.W.balanceSats()) === 600,
+       'O counters behind the mint: the range refused as signed already (another claim\u2019s pieces, handed on) is never credited; the claim\u2019s own 600, once',
+       JSON.stringify({ token: !token.err, away, refusedSigned, n, bal: await R.W.balanceSats() }));
   }
 
   // T: timings, one Bluetooth pay's swap and one Lightning receive's claim
