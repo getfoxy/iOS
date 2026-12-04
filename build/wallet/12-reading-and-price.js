@@ -417,11 +417,13 @@
     /* `away`: { w } — a wallet for a mint the phone is not connected to
      * (`awayWallet`), so a crossing's claim can be made from wherever the
      * phone is (`finishMove`). */
-    claimQuote: function (quoteId, amount, lock, away) {
+    /* `how`: { now } for a crossing a person waits on (its landing raced on two circuits at the mint it lands at, `twinFor`, Build 31) */
+    claimQuote: function (quoteId, amount, lock, away, how) {
       var w;
       try {
         if (away && away.w) assertRoute();
         w = onCircuit(away && away.w ? away.w : need(), 'quote:' + quoteId);
+        if (how && how.now) w = onLabel(w, w.foxyCircuit, { race: true });
         // room for what the claim writes, asked before it leaves, as every other claim asks (`claim`; STR-M4)
         roomFor('mint');
       } catch (e) { return Promise.reject(e); }

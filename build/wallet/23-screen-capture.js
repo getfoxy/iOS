@@ -166,6 +166,8 @@
       if (trip) cidFrontNow();
       // a real trip opens one whatever the count of unused ones (`warmSpareSoon`'s `trip`), one a trip
       warmSpareSoon(trip);
+      // (Build 31) and the road kept open for a card's tap, where one may come: stopped as Foxy was put away (`keepStop`)
+      keepWake();
       // a late copy's wait still running (nothing stopped it as Foxy left): the time away does not count toward it
       cidCopyLaterStop((Number(away) || 0) * 1000);
       // the Ecash ID's inbox was closed with the rest as Foxy left: the next listen opens it, whatever the catch-up says

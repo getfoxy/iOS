@@ -7133,6 +7133,8 @@
   var spare = /** @type {?{ label: string, mint: string, at: number }} */ (null);
   var sparing = /** @type {?Promise<boolean>} */ (null);
   var SPARE_FOR_MS = 5 * 60 * 1000;
+  // (a suite's shorter life for the circuits kept ready, `_spareForMs`; the phone's is SPARE_FOR_MS)
+  function spareFor() { return Number(FoxyWallet._spareForMs) > 0 ? Number(FoxyWallet._spareForMs) : SPARE_FOR_MS; }
   /* The circuit being opened now, before the mint has answered on it: its
    * label, its mint, and whether a job has already taken it (`takeSpare`).
    * `gen` is `spareGen` when it began: one that began before a `dropSpare`
@@ -7146,7 +7148,7 @@
   var spareTaken = /** @type {Array<{ label: string, ready: boolean, failed?: boolean }>} */ ([]);
 
   function spareReady() {
-    return !!(spare && wallet && spare.mint === mintOf(wallet) && Date.now() - spare.at < SPARE_FOR_MS);
+    return !!(spare && wallet && spare.mint === mintOf(wallet) && Date.now() - spare.at < spareFor());
   }
 
   /* How many circuits kept ready in a row were let go with no job taking them (expired, dropped on a return or a switch),
@@ -7170,6 +7172,10 @@
     spare = null;
     warming = null;
     sparing = null;
+    // (and the twin beside it, Build 31: what lands of one being opened is nobody's, by `spareGen`)
+    if (twin) spareWentUnused();
+    twin = null;
+    twinning = null;
     spareGen += 1;
   }
 
@@ -7279,8 +7285,19 @@
     setTimeout(function () {
       // the last few went unused: the next waits for a screen that will ask the mint something (`warmRoad`)
       if (!trip && spareCapped()) return;
-      warmSpare();
+      /* (Build 31) never opened while a card is held: the one taken by a card's payment is replaced once its card is let go
+       * (`cardWhenFree`), not 1.5 s into a hold for its change, which asked the mint for its keysets with the card in the field */
+      whenNoCard(function () {
+        warmSpare();
+        // (and the twin, where a card's tap may come, a moment apart: `warmTwinApart`)
+        if (raceWanted()) warmTwinApart();
+      });
     }, FoxyWallet._spareAfterMs === undefined ? 1500 : FoxyWallet._spareAfterMs);
+  }
+  // `fn` now, or once no card is held (`cardWhenFree`); never waited on, and nothing if the card is held past its wait
+  function whenNoCard(fn) {
+    if (!cardHolding.length) { fn(); return; }
+    cardWhenFree(function () { fn(); return null; }).then(null, function () {});
   }
   /* Whether the count holds the next one back: not while a till is open (a keeper's or a cashier's), nor while a card's
    * screen or a receive's amount has asked for the road in the last five minutes (`warmRoad`'s `hold`): there the next
@@ -7291,6 +7308,149 @@
     if (Date.now() < spareHoldUntil) return false;
     try { if (tillKeeperNow() || tillCashierNow()) return false; } catch (e) { return false; }
     return true;
+  }
+
+  /* ---- (Build 31) the twin, and the road kept open where a card's tap may come ------------------------------------------------
+   *
+   * A card payment's swap is the mint's round trip the holder waits through, the card held for its change (`cardHoldSwap`): 1.5 to
+   * 3 s over Tor, most of it on a circuit that happens to be slow. It goes on the spare (`takeSpare`), and was sent again on a
+   * circuit built on the spot only after 1.2 s of silence (`cardSwapHedged`), a circuit that then took 3 to 6 s to build. So a
+   * second circuit is kept ready beside the spare at the connected mint, the twin, for one thing only: the same swap sent on it at
+   * the same moment, the first answer taken. Opened where a tap may come (`raceWanted`: a till open, or a card's screen or a
+   * receive's amount in the last five minutes, `warmRoad`'s `hold`), never while a card is held, handed out once, and let go when
+   * the spare would be (`dropSpare`). Its question is the spare's (the mint's keysets, which it tells anybody), and its request is
+   * marked as the twin's (`foxyWarm: 'twin'`): the phone keeps that connection beside the spare's (Route's second warm slot). */
+  var twin = /** @type {?{ label: string, mint: string, at: number }} */ (null);
+  var twinning = /** @type {?Promise<boolean>} */ (null);
+  function twinReady() {
+    return !!(twin && wallet && twin.mint === mintOf(wallet) && Date.now() - twin.at < spareFor());
+  }
+  // where a card's tap may come: a till open (a keeper's or a cashier's), or a card's screen or a receive's amount lately (`spareHoldUntil`)
+  function raceWanted() {
+    if (Date.now() < spareHoldUntil) return true;
+    try { return !!(tillKeeperNow() || tillCashierNow()); } catch (e) { return false; }
+  }
+  function warmTwin() {
+    if (FoxyWallet._spareOff || FoxyWallet._raceOff || !wallet || !routeOpen() || !bridged()) return Promise.resolve(false);
+    // (never while a card is held: the mint is asked nothing then but that payment's own swap, the keeper's rule of 2026-11-21)
+    if (cardHolding.length) return Promise.resolve(false);
+    if (Date.now() < spareHeldUntil) return Promise.resolve(false);
+    if (twinReady()) return Promise.resolve(true);
+    if (twinning) return twinning;
+    if (twin) spareWentUnused();
+    twin = null;
+    var at = mintOf(wallet), gen = spareGen, label = newCircuitLabel(), began = Date.now();
+    var asked = FoxyWallet.nativeRequest({ endpoint: at + '/v1/keysets', method: 'GET', foxyFresh: true, foxyWarm: 'twin', foxyCircuit: label });
+    var clock = new Promise(function (_, no) { setTimeout(function () { no(new Error('no answer')); }, FoxyWallet._spareWaitMs || 8000); });
+    var run = Promise.race([asked, clock]).then(function () {
+      if (!(gen === spareGen && !!wallet && mintOf(wallet) === at && routeOpen())) return false;
+      twin = { label: label, mint: at, at: Date.now() };
+      console.log('[foxy] a second circuit to ' + hostOf(at) + ' is ready for a card payment’s swap, in ' + (Date.now() - began) + ' ms');
+      return true;
+    }, function () { return false; });
+    twinning = run;
+    var free = function () { if (twinning === run) twinning = null; };
+    run.then(free, free);
+    return run;
+  }
+  /* The twin opened a moment after the spare (300 to 1,500 ms; `_twinApartMs` for a suite), never in the same instant, so the mint
+   * cannot pair the two circuits by their keysets questions' timing (review of 29d6c7e8, L1). */
+  function warmTwinApart() {
+    var ms = FoxyWallet._twinApartMs !== undefined ? Number(FoxyWallet._twinApartMs) || 0 : 300 + Math.floor(Math.random() * 1200);
+    setTimeout(function () { whenNoCard(function () { if (raceWanted()) warmTwin(); }); }, ms);
+  }
+  /* (Build 31, second extension) A twin at another mint, opened as a crossing begins there (`quoteRoad`), for the landing's claim raced at
+   * that mint: { label, at } by mint, handed out once, let go after `spareFor()`. Its question is the keysets', as the far road's. */
+  var farTwins = /** @type {Object<string, { label: string, at: number }>} */ (Object.create(null));
+  function warmFarTwin(at) {
+    // (nothing opened ahead for a crossing where its roads are not, `_quoteWarmOff`, as `quoteRoad`)
+    if (FoxyWallet._spareOff || FoxyWallet._raceOff || FoxyWallet._quoteWarmOff || !at || !bridged() || !routeOpen()) return;
+    var ms = FoxyWallet._twinApartMs !== undefined ? Number(FoxyWallet._twinApartMs) || 0 : 300 + Math.floor(Math.random() * 1200);
+    setTimeout(function () {
+      var r = farTwins[at];
+      if (r && Date.now() - r.at < spareFor()) return;
+      var label = newCircuitLabel();
+      openRoad(at, label).then(function (okd) { if (okd) farTwins[at] = { label: label, at: Date.now() }; });
+    }, ms);
+  }
+  // the twin for a request to mint `at`: the connected mint's, or one opened there for a crossing
+  function twinFor(at) {
+    var here = wallet ? mintOf(wallet) : '';
+    var t = at && at === here ? takeTwin() : '';
+    if (t) return t;
+    var r = farTwins[at];
+    delete farTwins[at];
+    return (r && Date.now() - r.at < spareFor()) ? r.label : '';
+  }
+  /* The twin's label for a card payment's swap, or '' where none is ready. Handed out once; another is opened behind it. */
+  function takeTwin() {
+    if (!twinReady()) return '';
+    var label = /** @type {{ label: string }} */ (twin).label;
+    twin = null;
+    spareUnusedRun = 0;
+    keepUsed = true;
+    warmTwinApart();
+    return label;
+  }
+
+  /* The keeper of the road: where a tap may come (`raceWanted`), the spare and the twin are opened again before they grow old
+   * (KEEP_EVERY_MS, inside SPARE_FOR_MS), so the swap after a quiet spell at a till rides two circuits already built, never one
+   * built while the card is held. Its lifetime is written down (timers-that-never-stop):
+   *   - it runs only while a tap may come; it ends at the first tick that finds none, and a till's or a card screen's `warmRoad`,
+   *     or a return, starts it again (`keepWake`);
+   *   - idle, it backs off: every tick with no job having taken either circuit since the one before doubles the wait, up to
+   *     KEEP_MOST_MS (past five minutes the next tap's road is built when it is asked for, as before); a job taking one starts it again
+   *     at KEEP_EVERY_MS; after KEEP_IDLE_TICKS idle ticks in a row it stops until woken;
+   *   - it stops when Foxy is put away (`keepStop`, `_stopAskingAgain`), and a return wakes it (`_resumed`);
+   *   - never while a card is held: the tick waits for the card to be let go (`cardWhenFree`), and is planned again from there;
+   *   - one timer at a time: a wake while one is armed changes nothing. */
+  var KEEP_EVERY_MS = 4 * 60 * 1000, KEEP_MOST_MS = 32 * 60 * 1000, KEEP_IDLE_TICKS = 8;
+  var keepT = /** @type {any} */ (null), keepWait = KEEP_EVERY_MS, keepIdle = 0, keepUsed = false, keepAway = false;
+  function keepEvery() { return Number(FoxyWallet._keepEveryMs) > 0 ? Number(FoxyWallet._keepEveryMs) : KEEP_EVERY_MS; }
+  function keepMost() { return Number(FoxyWallet._keepMostMs) > 0 ? Number(FoxyWallet._keepMostMs) : KEEP_MOST_MS; }
+  function keepOn() { return !keepAway && !FoxyWallet._spareOff && !FoxyWallet._raceOff && !!wallet && routeOpen() && raceWanted(); }
+  function keepArm(ms) {
+    if (keepT) clearTimeout(keepT);
+    keepT = setTimeout(keepTick, ms);
+  }
+  function keepStop() {
+    if (keepT) clearTimeout(keepT);
+    keepT = null;
+  }
+  function keepWake() {
+    keepAway = false;
+    // (one armed already keeps its back-off: only a wake that arms one starts it afresh; review of 29d6c7e8, L5)
+    if (keepT || !keepOn()) return;
+    keepIdle = 0;
+    keepWait = keepEvery();
+    keepArm(keepWait);
+  }
+  function keepTick() {
+    keepT = null;
+    if (!keepOn()) return;
+    // (a card held: nothing is asked of the mint now; the tick waits for it to be let go, then is planned afresh)
+    if (cardHolding.length) {
+      cardWhenFree(function () { return null; }).then(function () { if (!keepT && keepOn()) keepArm(1000); }, function () { if (!keepT && keepOn()) keepArm(keepEvery()); });
+      return;
+    }
+    if (keepUsed) { keepUsed = false; keepIdle = 0; keepWait = keepEvery(); }
+    else { keepIdle += 1; keepWait = Math.min(keepWait * 2, keepMost()); }
+    if (keepIdle >= KEEP_IDLE_TICKS) {
+      console.log('[foxy] the road to the mint was kept open ' + keepIdle + ' times with no payment on it; it is opened again when a till or a card’s screen asks');
+      return;
+    }
+    /* (no till open, and a screen's hold that ends before the next tick: nothing is renewed for it, and the keeper ends; a plain
+     * receive's amount screen is not worth two more circuits at its fourth minute; review of 29d6c7e8, L2) */
+    var tillOpen = false;
+    try { tillOpen = !!(tillKeeperNow() || tillCashierNow()); } catch (eT) { tillOpen = false; }
+    if (!tillOpen && spareHoldUntil < Date.now() + keepWait) return;
+    // (each renewed when it would be gone before the next tick: one kept ready a moment ago is not opened again)
+    var renew = function (kept) { return !kept || Date.now() - kept.at + keepWait >= spareFor(); };
+    if (spareReady() && renew(spare)) { spareWentUnused(); spare = null; }
+    if (twinReady() && renew(twin)) { spareWentUnused(); twin = null; }
+    warmSpare();
+    warmTwinApart();
+    keepArm(keepWait);
   }
 
   /* The road to a mint, opened as a screen that will ask it something opens (`warm`; the screens are in
@@ -7322,11 +7482,18 @@
 
   function warmRoad(url, o) {
     // a card's screen or a receive's amount (`hold`): the cap on spares let go unused is off for five minutes (`spareCapped`)
-    if (o && o.hold && (!url || (wallet && canonicalMint(String(url)) === mintOf(wallet)))) spareHoldUntil = Date.now() + SPARE_FOR_MS;
+    if (o && o.hold && (!url || (wallet && canonicalMint(String(url)) === mintOf(wallet)))) {
+      spareHoldUntil = Date.now() + SPARE_FOR_MS;
+    }
     try {
       if (FoxyWallet._spareOff || !bridged() || !routeOpen() || privacy.tor !== 'up' || privacy.offline) return Promise.resolve(false);
       if (typeof FoxyWallet.connectPending === 'function' && FoxyWallet.connectPending()) return Promise.resolve(false);
     } catch (e) { return Promise.resolve(false); }
+    /* (Build 31) where a tap may come: the twin beside the spare, and the road kept open while it may (`keepWake`). Not paced once a
+     * minute as the spare is (`warmedAt`): one ready is never opened again, and one being opened is waited for (`warmTwin`). */
+    if (o && o.hold && raceWanted() && (!url || (wallet && canonicalMint(String(url)) === mintOf(wallet)))) {
+      try { warmTwinApart(); keepWake(); } catch (eK) { /* the swap goes on the spare alone, as before */ }
+    }
     var here = wallet ? mintOf(wallet) : '';
     var at = url ? canonicalMint(String(url)) : here;
     if (!at) return Promise.resolve(false);
@@ -7416,6 +7583,7 @@
     if (label) {
       spareUnusedRun = 0;
       spareCapSaid = false;
+      keepUsed = true;
       spareTaken.push({ label: label, ready: ready });
       if (spareTaken.length > 8) spareTaken.shift();
     }
@@ -7425,10 +7593,11 @@
   /* The connected wallet for a job somebody is waiting on: on the spare
    * circuit when one is ready or being opened, and on a new one of its own
    * when not. */
+  /* (Build 31: and raced, `race`: its swaps, spent checks and restores sent on the twin as well, where one is ready, `racedAsk`) */
   function viewNow(w) {
     var label = takeSpare();
     warmSpareSoon();
-    return label ? onLabel(w, label) : onCircuit(w);
+    return onLabel(w, label || circuitFor(''), { race: true });
   }
 
   function needNow() {
@@ -7500,7 +7669,104 @@
   /* `w` on the circuit `from` is on: a unit wallet for a receive, say. */
   function sameCircuit(from, w) {
     var label = from && from.foxyCircuit;
-    return label && w ? onLabel(w, label) : w;
+    return label && w ? onLabel(w, label, { race: !!from.foxyRace }) : w;
+  }
+
+  /* ---- (Build 31) one request on two circuits, the first answer taken -------------------------------------------------------
+   *
+   * What may be raced: a request whose second copy can never do anything the first did not, because what it asks for is fixed in its
+   * body. A swap (its outputs are the request's own blinded messages: the mint signs them once, and refuses the copy as spent, pending
+   * or signed already), a spent check (NUT-07) and a restore (NUT-09), which only read. Never a melt (a Lightning payment is never sent
+   * twice), a claim (`/v1/mint`), or a quote.
+   *
+   * When: on a view a person is waiting on (`viewNow`, the `race` mark) or with a card held (`cardHolding`: everything asked of the mint
+   * then is the tap's own work), and only where the twin is ready (`takeTwin`). Never in background work: a settle, a sweep or a
+   * recovery asks on its own circuit, once, as before.
+   *
+   * The race is under the library, at the request: cashu-ts, the swap's record (`swapGuard`) and the ledger of counters see one request
+   * and one answer, whichever circuit it came on. The losing copy's answer goes nowhere, its refusal included, so it can never undo the
+   * winner's landing. Both failed: a failure of the transport is preferred to a refusal the twin may have caused (spent, pending,
+   * signed already), so that the record looks for the swap by its outputs (NUT-09) rather than reading a refusal of its own copy. */
+  /* `w` on its own circuit (a new one where it has none), marked as a person's wait: a card's change asked for at the change tap, a
+   * card's pickup asked for at its tap (08a-flashcard.js) */
+  function raceView(w) {
+    if (!w) return w;
+    return onLabel(w, w.foxyCircuit || circuitFor(''), { race: true });
+  }
+  function raceable(o) {
+    if (String((o && o.method) || '').toUpperCase() !== 'POST') return false;
+    var path = String((o && o.endpoint) || '').split(/[?#]/)[0].replace(/\/+$/, '');
+    /* (and, Build 31's second extension, a claim: NUT-04's mint with a paid quote, `/v1/mint/{method}`, its outputs the seed's and on the
+     * invoice's record before it leaves; a second copy is refused as issued or signed already. Never a quote or its polls) */
+    return /\/v1\/(swap|checkstate|restore)$/.test(path) || /\/v1\/mint\/[a-z0-9_]+$/.test(path);
+  }
+  /* Whether a copy's failure leaves its fate open: nothing heard (a transport's failure, a timeout), or a word that says nothing of the
+   * swap (5xx, 429, 408, 425), or a refusal the other copy may have caused (spent, pending, signed already). Only a refusal of the
+   * request itself (a 4xx that is none of those, a code-less 403 from a firewall included) says this copy was not made. */
+  function fateOpen(e) {
+    if (!e || typeof e !== 'object') return true;
+    if (e.unsent) return false;
+    var st = Number(e.status) || 0;
+    if (!(st > 0)) return true;
+    if (st >= 500 || st === 429 || st === 408 || st === 425) return true;
+    var c = Number(e.code || (e.body && e.body.code)) || 0;
+    // (and a claim's copy: the quote issued already, 20002, or pending, 20005)
+    if (c === 11001 || c === 11002 || c === 10002 || c === 20002 || c === 20005) return true;
+    return /spent|pending|already|issued/i.test(String(e.message || (e.body && e.body.detail) || ''));
+  }
+  /* The one error a race of copies of one request ends with, every copy having failed (`errs`, first copy first): the one whose fate is
+   * the most open, so that the swap's or the claim's record goes looking for the copy the mint may have made (NUT-09), never reading a
+   * refusal that copy caused as its own. From the most open down (`raceOpenness`), the first copy winning a tie:
+   *   5  nothing heard (a transport's failure, a timeout): the mint may have done it, and said nothing (review of 29d6c7e8, H1);
+   *   4  a proxy's 5xx: the mint may have done it behind the proxy (review of 163873e5: a 502 from the copy the mint did, beside the
+   *      other's "signed already", sent a plain send again on new counters and lost 512 sats; a claim ended "issued", 600 lost);
+   *   3  a refusal the other copy may have caused: spent, pending, signed already, issued;
+   *   2  turned away before it was looked at: 429, 408, 425 (review of 45fd4c4f: a claim's own 408 beside the twin's 502 took the claim's
+   *      ranges off its record, and the sweep dropped the quote ISSUED: 600 lost until a seed restore);
+   *   1  a refusal of the request itself (any other 4xx, a code-less 403 from a firewall included): this copy was not made;
+   *   0  never sent (`unsent`: refused at its door). */
+  function raceOpenness(e) {
+    if (!e || typeof e !== 'object') return 5;
+    if (e.unsent) return 0;
+    var st = Number(e.status) || 0;
+    if (!(st > 0)) return 5;
+    if (st >= 500) return 4;
+    if (st === 429 || st === 408 || st === 425) return 2;
+    return fateOpen(e) ? 3 : 1;
+  }
+  function raceVerdict(errs) {
+    var list = (errs || []).filter(function (x) { return x !== null && x !== undefined; });
+    var best = list[0], rank = list.length ? raceOpenness(list[0]) : -1;
+    for (var i = 1; i < list.length; i++) {
+      var r = raceOpenness(list[i]);
+      if (r > rank) { best = list[i]; rank = r; }
+    }
+    return best;
+  }
+  /* One request on two circuits, the first answer taken (the shared race of every raced call). Sent only once it has passed its door
+   * (`roomFor`, as `nativeRequest` asks it), so that neither leaves where the first would be refused there. A copy's late answer goes
+   * nowhere. */
+  function racedAsk(o, label, twinLabel) {
+    var began = Date.now();
+    var money = moneyRequestKind(o);
+    if (money) { try { roomFor(money, true); } catch (eRoom) { return Promise.reject(eRoom); } }
+    return new Promise(function (ok, no) {
+      var settled = false, errs = [null, null], left = 2;
+      [label, twinLabel].forEach(function (via, i) {
+        Promise.resolve().then(function () { return FoxyWallet.nativeRequest(Object.assign({}, o, { foxyCircuit: via })); }).then(function (r) {
+          if (settled) return;
+          settled = true;
+          if (i === 1) console.log('[foxy] a raced request was answered first on the twin, in ' + (Date.now() - began) + ' ms');
+          ok(r);
+        }, function (e) {
+          errs[i] = e;
+          left -= 1;
+          if (settled || left > 0) return;
+          settled = true;
+          no(raceVerdict(errs));
+        });
+      });
+    });
   }
 
   /* A connect's first load of its new wallet (cashu-ts `loadMint`: the mint's
@@ -7580,11 +7846,30 @@
       .then(function (r) { done(); return r; }, function (e) { done(); throw e; });
   }
 
-  function onLabel(w, label) {
+  /** @param {Object=} how  { race }: a person is waiting on this view (`viewNow`): its raceable requests go on the twin too (`racedAsk`) */
+  function onLabel(w, label, how) {
     var base = w.foxyBase || w;
     var mint = base.mint;
     if (!mint || mint._request !== FoxyWallet.nativeRequest || typeof Proxy !== 'function') return base;
+    var race = !!(how && how.race);
+    // the twin this view's job took, once: its other raceable requests go on the same two circuits
+    var twinOf = '';
+    /* A swap is raced only once its record's gate has passed on this view, for this request (`gated`, set as the swap leaves the
+     * wrapper below): its record is on disk, its outputs (the seed's ranges, a card's, or a locked send's blinded messages, secrets and
+     * blinding factors, `watchLockedOutputs`) written before either copy leaves, so a NUT-09 restore always finds a swap made with its
+     * answer lost (review of 29d6c7e8, M1). A swap no record guards is never raced. Spent checks and restores only read. */
+    var gated = false;
     var request = function (o) {
+      var path = String((o && o.endpoint) || '').split(/[?#]/)[0].replace(/\/+$/, '');
+      var moves = isSwapRequest(o && o.method, o && o.endpoint) || /\/v1\/mint\/[a-z0-9_]+$/.test(path);
+      var passed = gated;
+      if (moves) gated = false;
+      /* (the twin of the mint asked: the connected mint's, or one opened at another mint as a crossing began, `twinFor`; a claim races
+       * only on a view its caller marked, a person's wait with its outputs on the record first) */
+      if (!FoxyWallet._raceOff && raceable(o) && (!moves || passed) && (race || cardHolding.length > 0) && !!wallet) {
+        if (!twinOf) twinOf = twinFor(mintOfEndpoint(o.endpoint));
+        if (twinOf && twinOf !== label) return racedAsk(o, label, twinOf);
+      }
       return FoxyWallet.nativeRequest(Object.assign({}, o, { foxyCircuit: label }));
     };
     /* The inputs of the last swap or melt this view sent. A refusal that says
@@ -7627,6 +7912,10 @@
               return Promise.reject(why);
             }
             if (k === 'swap' || k === 'melt') sentInputs = ins;
+            // (the gate passed, for a swap its record guards: it may be raced, `gated`)
+            /* (a claim, `mint`: its ranges are on its invoice's or move note's record before cashu-ts calls this, or `refusal` stopped it
+             * above, `refuseOn`; raced only where the caller marked the view, `claim`'s and `claimQuote`'s `how.now`) */
+            gated = (k === 'swap' && !!onSwap && !!ins) || ((k === 'mint' || k === 'mintBatch') && race);
             return v.apply(this, arguments);
           };
         }
@@ -7638,6 +7927,8 @@
       get: function (t, k) {
         if (k === 'mint') return mintView;
         if (k === 'foxyCircuit') return label;
+        if (k === 'foxyRace') return race;
+        if (k === 'foxyTwin') return twinOf;
         if (k === 'foxySentInputs') return sentInputs;
         if (k === 'foxyOnSwap') return onSwap;
         if (k === 'foxyRefuse') return refusal;
@@ -8351,7 +8642,9 @@
         try { call = Promise.resolve(run()); } catch (e) { done(); return Promise.reject(e); }
         return call.then(function (res) { done(); return res; }, function (e) {
           done();
-          if (alreadySigned(e)) mine.forEach(function (r) { signedN += countOf(r); });
+          /* (and named as signed by another operation, so that no record keeps them among the ranges ever reserved, `rangesEver`;
+           * re-review of caf44f4e: a range refused 10002 restored by a later sweep credited that operation's pieces again) */
+          if (alreadySigned(e)) mine.forEach(function (r) { signedN += countOf(r); signedElsewhereNote(r); });
           /* Not on "already spent" (`spentSaid`): the request may have been delivered twice and done the first time, and its
            * outputs are the only road to that money. They stay on the record for the mint to be asked about them (NUT-09, `lost`),
            * and come off when it has answered. */
@@ -8473,12 +8766,12 @@
       var all = load(key, []);
       var hit = false;
       all.forEach(function (q) {
-        if (q && q.quote === quoteId) { q.outputs = ranges; q.outputsMint = mint; hit = true; }
+        if (q && q.quote === quoteId) { q.outputs = ranges; q.outputsMint = mint; q.outputsEver = rangesEver(q.outputsEver, ranges); hit = true; }
       });
       if (hit) put(key, all);
     });
     var m = moveNote(quoteId);
-    if (m) { m.outputs = ranges; m.outputsMint = mint; try { putMoveNote(m, !after); } catch (e) { if (!refused) refused = e; } }
+    if (m) { m.outputs = ranges; m.outputsMint = mint; m.outputsEver = rangesEver(m.outputsEver, ranges); try { putMoveNote(m, !after); } catch (e) { if (!refused) refused = e; } }
     /* An on-chain address is a quote too, and its claim reserves counters the
      * same way. Its record lives in its own key, so none of the above found it
      * and every range was written nowhere: a claim whose answer was lost left
@@ -8495,6 +8788,28 @@
     });
     if (onIt) put(K.onchain, chain);
     return refused;
+  }
+
+  /* Every range a quote's claim ever reserved, never taken off (`outputs` loses a range the mint refused): what a sweep restores before it
+   * lets an ISSUED quote go with no outputs on record (`recoverIssued`; review of 45fd4c4f, defence in depth). The newest
+   * RANGES_EVER_MOST, each once. */
+  var RANGES_EVER_MOST = 16;
+  /* Ranges the mint refused as signed already (10002): another operation's signatures, never this quote's, by keyset:start:count. In
+   * memory: the write that follows the refusal (`outputsRecorder`'s `put(true)`) takes them out of `outputsEver` on disk. */
+  var signedElsewhere = /** @type {Object<string, boolean>} */ (Object.create(null));
+  function rangeKey(r) { return r.keysetId + ':' + r.start + ':' + r.count; }
+  function signedElsewhereNote(r) { if (r && r.keysetId) signedElsewhere[rangeKey(r)] = true; }
+  function rangesEver(had, ranges) {
+    var all = (Array.isArray(had) ? had : []).concat(ranges || []);
+    var seen = {}, out = [];
+    all.forEach(function (r) {
+      if (!r || !r.keysetId) return;
+      var k = rangeKey(r);
+      if (seen[k] || signedElsewhere[k]) return;
+      seen[k] = true;
+      out.push(copyRange(r));
+    });
+    return out.slice(-RANGES_EVER_MOST);
   }
 
   /* The record a quote's claim wrote, wherever it is: { key, entry }. */
@@ -24765,7 +25080,8 @@
       return Promise.resolve(Object.assign({}, none, { unmade: (waiting && waiting.ask && waiting.ask.length) || 0,
         unmadeAmount: ((waiting && waiting.ask) || []).reduce(function (n, it) { return n + it.op.amount; }, 0) }));
     }
-    return cardFetching(w, waiting.card, waiting.ask).then(function (r) {
+    // (PICKUP MONEY: the holder waits on it, so its restore is raced, `raceView`)
+    return cardFetching(raceView(w), waiting.card, waiting.ask).then(function (r) {
       var got = r.rows.reduce(function (n, row) { return n + cardRowAmt(row); }, 0);
       var count = r.rows.reduce(function (n, row) { return n + row.blind.length; }, 0);
       var later = r.unmade.concat(r.blocked.map(function (x) { return x.item; }));
@@ -25281,7 +25597,7 @@
           ask.forEach(function (it) { it.state = 'offline'; });
         } else {
           // (asked of the mint only once the card is let go, `cardWhenFree`: never while it is held)
-          var asking = cardWhenFree(function () { return cardFetching(w, card, ask); });
+          var asking = cardWhenFree(function () { return cardFetching(raceView(w), card, ask); });
           // what the mint said, on the openings: a row (fetched), nothing (not made yet), or something that cannot be done from here
           var apply = function (r) {
             var rowOf = {}, why = {};
@@ -25406,7 +25722,7 @@
       // an answer kept from an asking after an earlier tap, or before this one (`cardChangeAhead`), is in hand: written now
       var kept = cardGuestKept(card.key, good);
       if (kept) delete cardGuestAnswers[card.key];
-      var asking = kept ? Promise.resolve(kept) : cardWhenFree(function () { return cardAskChange(w, card, good); });
+      var asking = kept ? Promise.resolve(kept) : cardWhenFree(function () { return cardAskChange(raceView(w), card, good); });
       return (kept ? Promise.resolve({ value: kept }) : cardWithin(asking, wait >= 0 ? wait : CARD_FETCH_WAIT)).then(function (res) {
         /* The card is not held for the mint: an answer that comes after the tap is kept in memory, never filed, for the holder's next tap,
          * and the openings stay on the card until then (`cardGuestAnswers`, `cardChangeAhead`). */
@@ -25700,6 +26016,8 @@
   function cardPickupWalletNow(mint) {
     if (cardHolding.length) { cardHeldAsks.push('a card\u2019s mint, for its change'); console.warn('[foxy] card: a card\u2019s mint was asked while a card was held'); }
     var label = 'pickup:' + hexOf(Array.prototype.slice.call(window.crypto.getRandomValues(new Uint8Array(8))));
+    /* (never raced: the pickup queue and a card's delivery run with nobody waiting; PICKUP MONEY and GET CHANGE race at their own call,
+     * `raceView`; re-review of cae6b1f8, N2) */
     if (wallet && canonicalMint(mintOf(wallet)) === canonicalMint(mint)) return Promise.resolve(onLabel(wallet, label));
     var ow = newWallet(mint, {});
     // (its info, keysets and keys asked on this asking's own circuit too: the mint never sees them on another of this phone's)
@@ -27420,6 +27738,8 @@
   var CARD_SWAP_AGAIN_HELD_MS = 1200;
   function cardSwapHedged(w, pre, superseded) {
     var held = cardHolding.length > 0;
+    /* (Build 31: the race itself is under the library, `w` being a view a person waits on, `racedAsk`; the second asking here, on a
+     * circuit built then, still waits as in Build 29, behind the two already out) */
     var wait = Number(FoxyWallet._cardSwapAgainMs) > 0 ? Number(FoxyWallet._cardSwapAgainMs) : (held ? CARD_SWAP_AGAIN_HELD_MS : CARD_SWAP_AGAIN_MS);
     /* the first asking's road: the job's own; or, where the mint has not answered on that yet, the spare kept ready, which the mint has
      * answered on and no other job has had (`takeSpare`: one spare to one job, and another opened behind it). Never a circuit another job
@@ -27430,7 +27750,7 @@
       var road = (mine && !circuitAnswered(mine) && recordIsOpen(w) && spareReady()) ? takeSpare() : '';
       if (road) { try { warmSpareSoon(); } catch (eS0) {} }
       if (road) {
-        first = onLabel(w, road);
+        first = onLabel(w, road, { race: !!(w && w.foxyRace) });
         /* (the job's watch goes with it: its guard is told the swap is out, and times its silence, `swapOut`; and a refusal its record set
          * stands on it, `foxyRefuse`) */
         try { first.foxyOnSwap = w.foxyOnSwap; if (w.foxyRefuse) first.foxyRefuse = w.foxyRefuse; } catch (eW) {}
@@ -27439,7 +27759,7 @@
       }
     } catch (eR) { first = w; }
     return new Promise(function (ok, no) {
-      var settled = false, firstOut = true, firstErr = /** @type {any} */ (null), secondOut = false, began = Date.now();
+      var settled = false, firstOut = true, firstErr = /** @type {any} */ (null), secondOut = false, secondErr = /** @type {any} */ (null), began = Date.now();
       var timer = /** @type {any} */ (null);
       var letGo = function () { clearTimeout(timer); timer = null; };
       askAgainStops.push(letGo);
@@ -27458,10 +27778,11 @@
           ok(r);
         };
       };
+      /* (every asking failed: never one's refusal while another's fate is open, `raceVerdict`; review of 29d6c7e8, H1) */
       var end = function () {
         if (settled || firstOut || secondOut) return;
         stop();
-        no(firstErr);
+        no(secondErr ? raceVerdict([firstErr, secondErr]) : firstErr);
       };
       Promise.resolve().then(function () { return first.completeSwap(pre); }).then(function (r) { shutFirst(); won('first')(r); }, function (e) {
         shutFirst();
@@ -27469,8 +27790,18 @@
         if (!settled && secondOut) console.log('[foxy] card: the first asking of a payment\u2019s swap failed (' + String((e && e.message) || e).slice(0, 80) + '); the second\u2019s word is waited for');
         end();
       });
-      timer = setTimeout(function () {
+      var waitedOn = false;
+      var second = function () {
         timer = null;
+        /* (the first asking raced on two circuits already, `racedAsk`: a third copy on a circuit built now goes only at CARD_SWAP_AGAIN_MS
+         * from the start, never at the held 1.2 s on top of the pair, which sent three identical swaps for half the held payments;
+         * re-review of cae6b1f8, N1) */
+        var raced = !!((first && first.foxyTwin) || (w && w.foxyTwin));
+        if (raced && !waitedOn && !settled) {
+          waitedOn = true;
+          var more = Number(FoxyWallet._cardSwapRacedAgainMs) > 0 ? Number(FoxyWallet._cardSwapRacedAgainMs) : Math.max(0, CARD_SWAP_AGAIN_MS - wait);
+          if (more > 0) { timer = setTimeout(second, more); return; }
+        }
         // (its one timer has fired: nothing of it is left to stop)
         var gone = askAgainStops.indexOf(letGo);
         if (gone >= 0) askAgainStops.splice(gone, 1);
@@ -27489,10 +27820,12 @@
         Promise.resolve().then(function () { return other.completeSwap(pre); }).then(function (r) { shutSecond(); won('second')(r); }, function (e2) {
           shutSecond();
           secondOut = false;
+          secondErr = e2;
           if (!settled) console.log('[foxy] card: the second asking of a payment\u2019s swap was refused (' + String((e2 && e2.message) || e2).slice(0, 80) + ')' + (firstOut ? '; the first\u2019s answer is waited for' : ''));
           end();
         });
-      }, wait);
+      };
+      timer = setTimeout(second, wait);
     });
   }
 
@@ -33006,7 +33339,7 @@
     // the card's mint hears of the payment a moment after this one says paid (`moveRun`): asked again for a few seconds
     var claimPatiently = function (left) {
       return Promise.resolve().then(function () { return unitWalletOn(need(), cu); }).then(function (uw) {
-        return FoxyWallet.claimQuote(quoteId, plan.issue, plan.mintQuote.foxyLock, cu === 'sat' ? undefined : { w: uw });
+        return FoxyWallet.claimQuote(quoteId, plan.issue, plan.mintQuote.foxyLock, cu === 'sat' ? undefined : { w: uw }, { now: true });
       }).catch(function (e) {
         var notYet = quoteNotPaidYet(e);
         if (!notYet || left <= 0) throw e;
@@ -49095,7 +49428,9 @@
        * while it is still being opened (`takeSpare`), rather than asking Tor for a new one a second behind it.
        * A wallet built from storage is left to its connect, which opens one itself. */
       if (!wasUp && privacy.tor === 'up') {
-        if (wallet && !wallet.foxyFromCache) warmSpare(); else warmSpareSoon();
+        if (wallet && !wallet.foxyFromCache) { warmSpare(); if (raceWanted()) warmTwinApart(); } else warmSpareSoon();
+        // (Build 31) and the road kept open for a card's tap, where one may come (`keepWake`): the twin is opened by its first tick or a screen
+        keepWake();
       }
       // and the newest Bitcoin block header is fetched for the cards, if the one kept is old (08b-block-headers.js)
       if (!wasUp && privacy.tor === 'up') headerLater();
@@ -50077,11 +50412,13 @@
     /* `away`: { w } — a wallet for a mint the phone is not connected to
      * (`awayWallet`), so a crossing's claim can be made from wherever the
      * phone is (`finishMove`). */
-    claimQuote: function (quoteId, amount, lock, away) {
+    /* `how`: { now } for a crossing a person waits on (its landing raced on two circuits at the mint it lands at, `twinFor`, Build 31) */
+    claimQuote: function (quoteId, amount, lock, away, how) {
       var w;
       try {
         if (away && away.w) assertRoute();
         w = onCircuit(away && away.w ? away.w : need(), 'quote:' + quoteId);
+        if (how && how.now) w = onLabel(w, w.foxyCircuit, { race: true });
         // room for what the claim writes, asked before it leaves, as every other claim asks (`claim`; STR-M4)
         roomFor('mint');
       } catch (e) { return Promise.reject(e); }
@@ -51187,6 +51524,9 @@
        * while the invoice is made, and that was most of its two seconds. Opened now (`quoteRoad`), beside the two loads,
        * and the quote goes on it the moment the invoice lands. */
       var srcRoad = quoteRoad(from);
+      /* (Build 31) and a twin at the mint it lands at, a moment apart, for the landing's claim raced there (`twinFor`): only where a person
+       * waits on this crossing (`o.land`, `o.now`; a sweep's crossing is nobody's wait) */
+      if (opts.land || opts.now) { try { warmFarTwin(canonicalMint(to)); } catch (eT) {} }
       var have = sumProofs(proofs(from, tu));
       /* Both mints at once. They are different mints on different circuits
        * with nothing to say to each other, and asking them in turn put one
@@ -51498,8 +51838,9 @@
       // what the far mint's quote is for, which is what it mints (`mintAmountOf`): the figure asked, unless its quote said otherwise
       var claimOnce = function () {
         var amt = quoteAmountOf(plan.mintQuote) || plan.moving;
-        if (landUnit === 'sat') return FoxyWallet.claimQuote(quoteId, amt, plan.mintQuote.foxyLock);
-        return unitWalletOn(need(), landUnit).then(function (uw) { return FoxyWallet.claimQuote(quoteId, amt, plan.mintQuote.foxyLock, { w: uw }); });
+        // (a crossing a person waits on: its landing raced, `claimQuote`'s `how`)
+        if (landUnit === 'sat') return FoxyWallet.claimQuote(quoteId, amt, plan.mintQuote.foxyLock, undefined, { now: true });
+        return unitWalletOn(need(), landUnit).then(function (uw) { return FoxyWallet.claimQuote(quoteId, amt, plan.mintQuote.foxyLock, { w: uw }, { now: true }); });
       };
       var claimWhenPaid = function () {
         var began = Date.now();
@@ -52352,7 +52693,8 @@
         // at the mint that made it, by the wallet the poll asked with when the phone is elsewhere
         var away = awayFor() && awayW ? awayW : null;
         // two handlers, not then().catch(): only the mint's failure is the mint's failure
-        FoxyWallet.claim(quoteId, away ? { w: away } : undefined).then(function (got) {
+        // (the screen's watch: a person waits on it, so its claim is raced, `claim`'s `how`)
+        FoxyWallet.claim(quoteId, away ? { w: away } : undefined, { now: true }).then(function (got) {
           tell(onPaid, paidSay(got, awaySay(!!away)));
         }, function (e) {
           if (onWord && quoteNotPaidYet(e)) {
@@ -52544,7 +52886,9 @@
     /* `away`: { w } — a wallet made for the mint that issued it, when the phone is on another (`awayWallet`): an
      * invoice made on a visit and paid once the phone was home was asked about only on that mint, and its sats sat
      * there as a PAID quote until somebody switched there by hand. */
-    claim: function (quoteId, away) {
+    /* `how`: { now } where a person waits on this claim (the receive screen's watch): its NUT-04 mint is raced on the spare and the twin
+     * (Build 31), its outputs on the invoice's record before either copy leaves. A sweep's, a relaunch's, a till's locked one: never. */
+    claim: function (quoteId, away, how) {
       /* One claim per invoice, however many things ask.
        *
        * The screen's watcher and the resume sweep can both see the same
@@ -52557,14 +52901,14 @@
        * same id now shares the first answer. */
       var going = claiming[quoteId];
       if (going) return going;
-      var answer = FoxyWallet._claimOnce(quoteId, away);
+      var answer = FoxyWallet._claimOnce(quoteId, away, how);
       claiming[quoteId] = answer;
       var done = function () { delete claiming[quoteId]; };
       answer.then(done, done);
       return answer;
     },
 
-    _claimOnce: function (quoteId, away) {
+    _claimOnce: function (quoteId, away, how) {
       var w;
       try { w = onCircuit(away && away.w ? away.w : need(), 'quote:' + quoteId); }
       catch (e) {
@@ -52636,6 +52980,8 @@
        * quote claimed by the sat wallet is refused by the mint, and its cents
        * would never be sats anyway. */
       var unit = recordUnit(entry);
+      // (a person waits, and the invoice is not a till's locked one: raced, `claim`'s `how`)
+      if (how && how.now && !entry.lockPub) w = onLabel(w, w.foxyCircuit || circuitFor(''), { race: true });
       return unitWalletOn(w, unit).then(function (w) {
       // a till's invoice: minted locked to the keeper, into the outbox and not the pile (08d-till.js)
       if (entry.lockPub) return tillClaimQuote(w, entry, quoteId, archived, unit);
@@ -53037,6 +53383,13 @@
         // a till's invoice: rebuilt from its locked outputs, for the keeper (08d-till.js)
         if (entry.lockPub) return tillRecoverQuote(w, rec0, quoteId, unit);
         var memo = foundKey === K.move ? 'mint switch' : (entry.memo || '');
+        /* (no outputs on record, but ranges this quote's claims ever reserved, `outputsEver`: those are restored first, never dropped
+         * unasked; a claim that ended on a refusal of its own copy while another copy was made took its ranges off; review of 45fd4c4f) */
+        var ever = Array.isArray(entry.outputsEver) ? entry.outputsEver : [];
+        if ((!Array.isArray(entry.outputs) || !entry.outputs.length) && ever.length) {
+          console.log('[foxy] invoice', short, 'is ISSUED with no claim outputs on record; every range its claims reserved is asked for');
+          entry = Object.assign({}, entry, { outputs: ever });
+        }
         if (!Array.isArray(entry.outputs) || !entry.outputs.length) {
           console.log('[foxy] invoice', short, 'is ISSUED with no claim outputs on record; dropped. ' +
             'If its claim answer was lost, a seed restore finds it.');
@@ -53073,8 +53426,9 @@
             return 0;
           }
           delete issuedMisses[quoteId];
-          var signed = [];
-          theirs.forEach(function (r) { signed = signed.concat(r.proofs); });
+          /* One claim's money, once: the newest range that adds up to it, and no other (re-review of caf44f4e: two matching ranges, one of
+           * them another operation's, were both credited). Ranges are kept in the order they were reserved. */
+          var signed = theirs[theirs.length - 1].proofs.slice();
           return liveUnheld(w, signed).then(function (live) {
             /* The pile, then the record. The record went first, so a pile that
              * could not be written lost the claim's only way back (W6); now the
@@ -69024,6 +69378,9 @@
     _putAway: null,
     /* Foxy has left the screen: no question waiting to be asked again on a fresh circuit is (`askedAgain`, `statesOf`). */
     _stopAskingAgain: function () {
+      // (Build 31) the road kept open for a card's tap stops with Foxy put away; a return starts it again (`_resumed`, `keepWake`)
+      keepAway = true;
+      keepStop();
       torSilentAway();                        // the askings unanswered are counted from the return (`torSilentAsked`)
       var held = askAgainStops.splice(0, askAgainStops.length);
       held.forEach(function (letGo) { try { letGo(); } catch (e) {} });
@@ -69152,6 +69509,17 @@
     },
     /* For the tests: whether a circuit is ready, and its label. */
     _spare: function () { return spareReady() ? /** @type {{ label: string }} */ (spare).label : ''; },
+    /* For the tests (Build 31): the twin kept ready beside the spare, its label or ''; and whether the road's keeper has a tick armed. */
+    _twin: function () { return twinReady() ? /** @type {{ label: string }} */ (twin).label : ''; },
+    _keepArmed: function () { return !!keepT; },
+    // (the suites: which of every copy's failure a race ends with, `raceVerdict`)
+    _raceVerdict: function (errs) { return raceVerdict(errs); },
+    // (the suites: the twin kept at another mint for a crossing's landing, its label or '')
+    _farTwin: function (url) { var r = farTwins[canonicalMint(String(url || ''))]; return r ? r.label : ''; },
+    // (the suites: a card held as a wallet call holds one, until the returned call; and the five minutes a card's screen holds the road for, over)
+    _cardHeldTest: function () { var link = {}; cardHeldOpen(link); return function () { cardHeldClose(link, true); }; },
+    _holdOver: function () { spareHoldUntil = 0; },
+    _holdFor: function (ms) { spareHoldUntil = Date.now() + (Number(ms) || 0); },
     /* For the tests: whether a job's circuit came from the spare, and how it went (`spareRode`). */
     _spareRode: function (label) { return spareRode(label); },
 
@@ -69218,7 +69586,9 @@
         if (mark) msg.requestId = mark;
         /* The spare being opened (`warmSpare`): the phone keeps the connection
          * it makes to the mint for the job that takes this circuit. */
-        if (o.foxyWarm) msg.warm = true;
+        /* (Build 31) the twin beside it (`warmTwin`): kept in the phone's second slot, beside the spare's, never in place of it. A
+         * phone before Build 31 reads only `true`, and asks this one as any question. */
+        if (o.foxyWarm) msg.warm = o.foxyWarm === 'twin' ? 'twin' : true;
         return msg;
       }
       var run = ask(o.foxyCircuit ? String(o.foxyCircuit) : '').then(function answered(text) {
@@ -69794,6 +70164,8 @@
       if (trip) cidFrontNow();
       // a real trip opens one whatever the count of unused ones (`warmSpareSoon`'s `trip`), one a trip
       warmSpareSoon(trip);
+      // (Build 31) and the road kept open for a card's tap, where one may come: stopped as Foxy was put away (`keepStop`)
+      keepWake();
       // a late copy's wait still running (nothing stopped it as Foxy left): the time away does not count toward it
       cidCopyLaterStop((Number(away) || 0) * 1000);
       // the Ecash ID's inbox was closed with the rest as Foxy left: the next listen opens it, whatever the catch-up says
@@ -71028,4 +71400,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b8d5aa3e1529e0797d79d36c5b88138624c2d66164a533a2f259668ecd672125';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b534d80afdc4c1e5d1ff3574074c3e6e2a4a12fdaef8c12f5a7a15da073bce05';

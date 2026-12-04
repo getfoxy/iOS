@@ -88,6 +88,9 @@ function page(o) {
         /* A swap whose request goes silent (`ctx.hang(message)`): { reach, answerAfter | failAfter } says whether the mint gets the
          * request and does what it asks, and then when the bridge hears the real answer, late, or the transport's own failure
          * (it gave up). With neither, never. Falsy: the swap goes as any other. */
+        /* Any request held by the suite itself (`ctx.hold(message, at)`): it answers by `reply` when it likes, or returns false to let the
+         * request go as any other. For a suite that times a mint by circuit (tests/swap-race-calls.js). */
+        if (ctx.hold && ctx.hold(m, at, (text, err) => reply(w, m.id, text, err)) !== false) return null;
         if (ctx.hang && /\/v1\/swap$/.test(new URL(m.url).pathname)) {
           const hang = ctx.hang(m);
           if (hang) {
@@ -239,6 +242,7 @@ function page(o) {
   // every explorer asked at once, as before ONC-M1 (the onions' head start is tested in lowsa-wallet.js)
   if (ctx.W._headerExitAfterMs == null) ctx.W._headerExitAfterMs = 0;
   ctx.hang = null;
+  ctx.hold = null;
   ctx.nfc = null;
   ctx.sheet = [];
   ctx.heldMint = [];

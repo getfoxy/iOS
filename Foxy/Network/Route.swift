@@ -124,7 +124,7 @@ enum Route {
     /// job's connection to this host is kept a few seconds after the answer
     /// for its next request (`jobs`, JobPool), and a kept one is taken.
     @discardableResult
-    static func start(_ request: URLRequest, circuit: String? = nil, warm: Bool = false,
+    static func start(_ request: URLRequest, circuit: String? = nil, warm: Bool = false, warmSlot: String = Route.spareSlot,
                       redirects: Bool = true, pool: Bool = false,
                       _ done: @escaping (Data?, URLResponse?, Error?) -> Void) -> URLSessionDataTask? {
         // Foxy is being put away: nothing new leaves (the door, below)
@@ -134,7 +134,7 @@ enum Route {
         }
 #if canImport(Tor)
         if TorService.isRunning, let circuit {
-            if warm { return startWarm(request, circuit: circuit, counted(done)) }
+            if warm { return startWarm(request, circuit: circuit, slot: warmSlot, counted(done)) }
             if pool { return startPooled(request, circuit: circuit, redirects: redirects, counted(done)) }
             if let kept = takeWarm(circuit: circuit, host: request.url?.host) { return startOnce(kept, request, redirects: redirects, counted(done)) }
         }
@@ -287,6 +287,19 @@ enum Route {
         return remaining > holdReserve
     }
 
+    /// The page's two warm circuits (Build 31): the spare, and the twin kept beside it for a card payment's swap raced on both
+    /// (build/wallet/03-seed-counters-logs.js `warmTwin`). Each slot keeps one connection; a newer one replaces only its own slot's.
+    static let spareSlot = "spare"
+    static let twinSlot = "twin"
+
+    /// The slot a page's request asks its connection kept in (`mintRequest`'s `warm`): `true` is the spare's, as every page
+    /// before Build 31 sends it; "twin" the twin's; anything else is no warm request at all.
+    static func warmSlot(_ raw: Any?) -> String? {
+        if let on = raw as? Bool { return on ? spareSlot : nil }
+        if let name = raw as? String, name == twinSlot { return twinSlot }
+        return nil
+    }
+
     /// How long the spare's kept connection may wait for its job: thirty seconds.
     static let warmFor: TimeInterval = 30
 
@@ -309,7 +322,7 @@ enum Route {
      * on the connection already open to the mint, on the circuit already
      * built: on a return, the fee quote rode a circuit Tor had not begun.
      *
-     * One at a time, for one circuit and one host. It goes to the first
+     * One at a time in each of two slots (Build 31: the spare's, and the twin's beside it, `warmSlot`), for one circuit and one host. It goes to the first
      * request on that circuit to that host, which is then its only user: it is
      * started through `startOnce`, which lets the session go once that task
      * has started, as every session's. A newer spare's replaces it. It is let
@@ -321,35 +334,23 @@ enum Route {
      * it), and when the spare's own request fails. What it carries across is the spare's public question
      * and the job, which already share the circuit: nothing a job did not
      * already share. */
-    private struct Warm {
-        let circuit: String
-        let host: String
-        let port: UInt16
-        let session: URLSession
-        let at: TimeInterval
-    }
-    private static let warm = Locked<Warm?>(nil)
+    /// By slot (`spareSlot`, `twinSlot`): two at most, one each (WarmSlots).
+    private static let warm = WarmSlots<URLSession>()
 
-    /// The spare's request, on a session kept for its circuit's job.
-    private static func startWarm(_ request: URLRequest, circuit: String,
+    /// The spare's request (or the twin's, `slot`), on a session kept for its circuit's job.
+    private static func startWarm(_ request: URLRequest, circuit: String, slot: String,
                                   _ done: @escaping (Data?, URLResponse?, Error?) -> Void) -> URLSessionDataTask {
         let warmSession = TorService.socksSession(circuit: circuit)
-        let kept = Warm(circuit: circuit, host: (request.url?.host ?? "").lowercased(), port: TorService.socksPort,
-                        session: warmSession, at: ProcessInfo.processInfo.systemUptime)
-        // a spare before this one is nobody's now: let go once what it has out is over
-        warm.exchange { _ in kept }?.session.finishTasksAndInvalidate()
+        let slot = slot == twinSlot ? twinSlot : spareSlot
+        // a spare before this one (in its own slot) is nobody's now: let go once what it has out is over
+        warm.put(slot: slot, circuit: circuit, host: request.url?.host ?? "", port: TorService.socksPort,
+                 session: warmSession, at: ProcessInfo.processInfo.systemUptime)?.finishTasksAndInvalidate()
         let task = warmSession.dataTask(with: request)
         redirectGuard.collect(task, limit: largestAnswer) { data, response, error in
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             if error != nil || code != 200 {
                 // a circuit the mint did not answer on: its connection is not kept
-                var mine = false
-                warm.exchange { now in
-                    guard let now, now.session === warmSession else { return now }
-                    mine = true
-                    return nil
-                }
-                if mine {
+                if warm.dropIfSame(slot: slot, session: warmSession) {
                     warmSession.invalidateAndCancel()
                 } else {
                     // the spare was taken by its job already: the job must not reuse the session whose circuit just failed
@@ -366,26 +367,15 @@ enum Route {
     /// and the session let go if it is stale, otherwise.
     private static func takeWarm(circuit: String, host: String?,
                                  now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> URLSession? {
-        var taken: Warm?
-        var stale: Warm?
-        warm.exchange { kept in
-            guard let kept else { return nil }
-            if !warmUsable(age: now - kept.at, sameListener: kept.port == TorService.socksPort) {
-                stale = kept
-                return nil
-            }
-            guard kept.circuit == circuit, kept.host == (host ?? "").lowercased() else { return kept }
-            taken = kept
-            return nil
-        }
-        stale?.session.invalidateAndCancel()
-        return taken?.session
+        let got = warm.take(circuit: circuit, host: host, port: TorService.socksPort, now: now, usable: warmUsable)
+        got.stale.forEach { $0.invalidateAndCancel() }
+        return got.session
     }
 
     /// Let go of the kept session: Foxy is being put away (`shutDoor`), or
     /// Tor's network is going off (TorService.setConf).
     static func dropWarm() {
-        warm.exchange { _ in nil }?.session.invalidateAndCancel()
+        warm.drain().forEach { $0.invalidateAndCancel() }
     }
 
     /// Tor's network is going off (TorService.setConf, DisableNetwork=1):

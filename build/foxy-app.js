@@ -17350,7 +17350,11 @@ class Component extends DCLogic {
       /* A receive's amount screen, and so the till's SET AMOUNT as it opens and as each PAID comes back to it: the road to
        * the mint is opened while the amount is typed, for the invoice after it. A card's screen: for the load or the claim
        * after it (`warmRoad`). */
-      if ((this.state.screen === 'amount' && this.state.flow === 'receive') || this.state.screen === 'flashcard') this.warmRoad({ hold: true });
+      /* (Build 31) And the screens a Lightning payment or receive waits on: an invoice shown and asked about (`confirm`), paying one
+       * (`sendHow`, `sendConfirm`). Warm only there: their melt is never sent twice, and their polls are not raced; the spare and the
+       * twin are kept ready while they are up (`keepWake`), for the pieces a payment's swap makes. */
+      const lnWait = this.state.screen === 'confirm' || this.state.screen === 'sendConfirm' || this.state.screen === 'sendHow';
+      if ((this.state.screen === 'amount' && this.state.flow === 'receive') || this.state.screen === 'flashcard' || lnWait) this.warmRoad({ hold: true });
       // the camera opened for a reason says it only while it is open
       if (prevState.screen === 'sendScan' && this.state.scanWhy) this.setState({ scanWhy: '' });
     }
@@ -25797,6 +25801,9 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const run = {};
     this._tapPaying = run;
+    /* (Build 31) the payer's swap during the tap is a person's wait: the spare and the twin are kept ready while the pay-by-tap screen is
+     * up (`warmRoad`'s hold, `raceWanted`), so that swap goes out raced on both (`viewNow`) */
+    if (this.warmRoad) this.warmRoad({ hold: true });
     // a new listen is not paused: a RESUME card for the one before goes
     if (this._tapPayPaused) { this._tapPayPaused = null; if (this.dismissCard) this.dismissCard('tapPayPaused'); }
     this._tapSearchAt = Date.now();

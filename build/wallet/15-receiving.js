@@ -404,7 +404,8 @@
         // at the mint that made it, by the wallet the poll asked with when the phone is elsewhere
         var away = awayFor() && awayW ? awayW : null;
         // two handlers, not then().catch(): only the mint's failure is the mint's failure
-        FoxyWallet.claim(quoteId, away ? { w: away } : undefined).then(function (got) {
+        // (the screen's watch: a person waits on it, so its claim is raced, `claim`'s `how`)
+        FoxyWallet.claim(quoteId, away ? { w: away } : undefined, { now: true }).then(function (got) {
           tell(onPaid, paidSay(got, awaySay(!!away)));
         }, function (e) {
           if (onWord && quoteNotPaidYet(e)) {
@@ -596,7 +597,9 @@
     /* `away`: { w } — a wallet made for the mint that issued it, when the phone is on another (`awayWallet`): an
      * invoice made on a visit and paid once the phone was home was asked about only on that mint, and its sats sat
      * there as a PAID quote until somebody switched there by hand. */
-    claim: function (quoteId, away) {
+    /* `how`: { now } where a person waits on this claim (the receive screen's watch): its NUT-04 mint is raced on the spare and the twin
+     * (Build 31), its outputs on the invoice's record before either copy leaves. A sweep's, a relaunch's, a till's locked one: never. */
+    claim: function (quoteId, away, how) {
       /* One claim per invoice, however many things ask.
        *
        * The screen's watcher and the resume sweep can both see the same
@@ -609,14 +612,14 @@
        * same id now shares the first answer. */
       var going = claiming[quoteId];
       if (going) return going;
-      var answer = FoxyWallet._claimOnce(quoteId, away);
+      var answer = FoxyWallet._claimOnce(quoteId, away, how);
       claiming[quoteId] = answer;
       var done = function () { delete claiming[quoteId]; };
       answer.then(done, done);
       return answer;
     },
 
-    _claimOnce: function (quoteId, away) {
+    _claimOnce: function (quoteId, away, how) {
       var w;
       try { w = onCircuit(away && away.w ? away.w : need(), 'quote:' + quoteId); }
       catch (e) {
@@ -688,6 +691,8 @@
        * quote claimed by the sat wallet is refused by the mint, and its cents
        * would never be sats anyway. */
       var unit = recordUnit(entry);
+      // (a person waits, and the invoice is not a till's locked one: raced, `claim`'s `how`)
+      if (how && how.now && !entry.lockPub) w = onLabel(w, w.foxyCircuit || circuitFor(''), { race: true });
       return unitWalletOn(w, unit).then(function (w) {
       // a till's invoice: minted locked to the keeper, into the outbox and not the pile (08d-till.js)
       if (entry.lockPub) return tillClaimQuote(w, entry, quoteId, archived, unit);
@@ -1089,6 +1094,13 @@
         // a till's invoice: rebuilt from its locked outputs, for the keeper (08d-till.js)
         if (entry.lockPub) return tillRecoverQuote(w, rec0, quoteId, unit);
         var memo = foundKey === K.move ? 'mint switch' : (entry.memo || '');
+        /* (no outputs on record, but ranges this quote's claims ever reserved, `outputsEver`: those are restored first, never dropped
+         * unasked; a claim that ended on a refusal of its own copy while another copy was made took its ranges off; review of 45fd4c4f) */
+        var ever = Array.isArray(entry.outputsEver) ? entry.outputsEver : [];
+        if ((!Array.isArray(entry.outputs) || !entry.outputs.length) && ever.length) {
+          console.log('[foxy] invoice', short, 'is ISSUED with no claim outputs on record; every range its claims reserved is asked for');
+          entry = Object.assign({}, entry, { outputs: ever });
+        }
         if (!Array.isArray(entry.outputs) || !entry.outputs.length) {
           console.log('[foxy] invoice', short, 'is ISSUED with no claim outputs on record; dropped. ' +
             'If its claim answer was lost, a seed restore finds it.');
@@ -1125,8 +1137,9 @@
             return 0;
           }
           delete issuedMisses[quoteId];
-          var signed = [];
-          theirs.forEach(function (r) { signed = signed.concat(r.proofs); });
+          /* One claim's money, once: the newest range that adds up to it, and no other (re-review of caf44f4e: two matching ranges, one of
+           * them another operation's, were both credited). Ranges are kept in the order they were reserved. */
+          var signed = theirs[theirs.length - 1].proofs.slice();
           return liveUnheld(w, signed).then(function (live) {
             /* The pile, then the record. The record went first, so a pile that
              * could not be written lost the claim's only way back (W6); now the

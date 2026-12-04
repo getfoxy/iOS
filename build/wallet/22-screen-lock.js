@@ -384,6 +384,9 @@
     _putAway: null,
     /* Foxy has left the screen: no question waiting to be asked again on a fresh circuit is (`askedAgain`, `statesOf`). */
     _stopAskingAgain: function () {
+      // (Build 31) the road kept open for a card's tap stops with Foxy put away; a return starts it again (`_resumed`, `keepWake`)
+      keepAway = true;
+      keepStop();
       torSilentAway();                        // the askings unanswered are counted from the return (`torSilentAsked`)
       var held = askAgainStops.splice(0, askAgainStops.length);
       held.forEach(function (letGo) { try { letGo(); } catch (e) {} });
@@ -512,6 +515,17 @@
     },
     /* For the tests: whether a circuit is ready, and its label. */
     _spare: function () { return spareReady() ? /** @type {{ label: string }} */ (spare).label : ''; },
+    /* For the tests (Build 31): the twin kept ready beside the spare, its label or ''; and whether the road's keeper has a tick armed. */
+    _twin: function () { return twinReady() ? /** @type {{ label: string }} */ (twin).label : ''; },
+    _keepArmed: function () { return !!keepT; },
+    // (the suites: which of every copy's failure a race ends with, `raceVerdict`)
+    _raceVerdict: function (errs) { return raceVerdict(errs); },
+    // (the suites: the twin kept at another mint for a crossing's landing, its label or '')
+    _farTwin: function (url) { var r = farTwins[canonicalMint(String(url || ''))]; return r ? r.label : ''; },
+    // (the suites: a card held as a wallet call holds one, until the returned call; and the five minutes a card's screen holds the road for, over)
+    _cardHeldTest: function () { var link = {}; cardHeldOpen(link); return function () { cardHeldClose(link, true); }; },
+    _holdOver: function () { spareHoldUntil = 0; },
+    _holdFor: function (ms) { spareHoldUntil = Date.now() + (Number(ms) || 0); },
     /* For the tests: whether a job's circuit came from the spare, and how it went (`spareRode`). */
     _spareRode: function (label) { return spareRode(label); },
 
@@ -578,7 +592,9 @@
         if (mark) msg.requestId = mark;
         /* The spare being opened (`warmSpare`): the phone keeps the connection
          * it makes to the mint for the job that takes this circuit. */
-        if (o.foxyWarm) msg.warm = true;
+        /* (Build 31) the twin beside it (`warmTwin`): kept in the phone's second slot, beside the spare's, never in place of it. A
+         * phone before Build 31 reads only `true`, and asks this one as any question. */
+        if (o.foxyWarm) msg.warm = o.foxyWarm === 'twin' ? 'twin' : true;
         return msg;
       }
       var run = ask(o.foxyCircuit ? String(o.foxyCircuit) : '').then(function answered(text) {

@@ -300,6 +300,9 @@
        * while the invoice is made, and that was most of its two seconds. Opened now (`quoteRoad`), beside the two loads,
        * and the quote goes on it the moment the invoice lands. */
       var srcRoad = quoteRoad(from);
+      /* (Build 31) and a twin at the mint it lands at, a moment apart, for the landing's claim raced there (`twinFor`): only where a person
+       * waits on this crossing (`o.land`, `o.now`; a sweep's crossing is nobody's wait) */
+      if (opts.land || opts.now) { try { warmFarTwin(canonicalMint(to)); } catch (eT) {} }
       var have = sumProofs(proofs(from, tu));
       /* Both mints at once. They are different mints on different circuits
        * with nothing to say to each other, and asking them in turn put one
@@ -611,8 +614,9 @@
       // what the far mint's quote is for, which is what it mints (`mintAmountOf`): the figure asked, unless its quote said otherwise
       var claimOnce = function () {
         var amt = quoteAmountOf(plan.mintQuote) || plan.moving;
-        if (landUnit === 'sat') return FoxyWallet.claimQuote(quoteId, amt, plan.mintQuote.foxyLock);
-        return unitWalletOn(need(), landUnit).then(function (uw) { return FoxyWallet.claimQuote(quoteId, amt, plan.mintQuote.foxyLock, { w: uw }); });
+        // (a crossing a person waits on: its landing raced, `claimQuote`'s `how`)
+        if (landUnit === 'sat') return FoxyWallet.claimQuote(quoteId, amt, plan.mintQuote.foxyLock, undefined, { now: true });
+        return unitWalletOn(need(), landUnit).then(function (uw) { return FoxyWallet.claimQuote(quoteId, amt, plan.mintQuote.foxyLock, { w: uw }, { now: true }); });
       };
       var claimWhenPaid = function () {
         var began = Date.now();

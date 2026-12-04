@@ -185,7 +185,9 @@
         try { call = Promise.resolve(run()); } catch (e) { done(); return Promise.reject(e); }
         return call.then(function (res) { done(); return res; }, function (e) {
           done();
-          if (alreadySigned(e)) mine.forEach(function (r) { signedN += countOf(r); });
+          /* (and named as signed by another operation, so that no record keeps them among the ranges ever reserved, `rangesEver`;
+           * re-review of caf44f4e: a range refused 10002 restored by a later sweep credited that operation's pieces again) */
+          if (alreadySigned(e)) mine.forEach(function (r) { signedN += countOf(r); signedElsewhereNote(r); });
           /* Not on "already spent" (`spentSaid`): the request may have been delivered twice and done the first time, and its
            * outputs are the only road to that money. They stay on the record for the mint to be asked about them (NUT-09, `lost`),
            * and come off when it has answered. */
@@ -307,12 +309,12 @@
       var all = load(key, []);
       var hit = false;
       all.forEach(function (q) {
-        if (q && q.quote === quoteId) { q.outputs = ranges; q.outputsMint = mint; hit = true; }
+        if (q && q.quote === quoteId) { q.outputs = ranges; q.outputsMint = mint; q.outputsEver = rangesEver(q.outputsEver, ranges); hit = true; }
       });
       if (hit) put(key, all);
     });
     var m = moveNote(quoteId);
-    if (m) { m.outputs = ranges; m.outputsMint = mint; try { putMoveNote(m, !after); } catch (e) { if (!refused) refused = e; } }
+    if (m) { m.outputs = ranges; m.outputsMint = mint; m.outputsEver = rangesEver(m.outputsEver, ranges); try { putMoveNote(m, !after); } catch (e) { if (!refused) refused = e; } }
     /* An on-chain address is a quote too, and its claim reserves counters the
      * same way. Its record lives in its own key, so none of the above found it
      * and every range was written nowhere: a claim whose answer was lost left
@@ -329,6 +331,28 @@
     });
     if (onIt) put(K.onchain, chain);
     return refused;
+  }
+
+  /* Every range a quote's claim ever reserved, never taken off (`outputs` loses a range the mint refused): what a sweep restores before it
+   * lets an ISSUED quote go with no outputs on record (`recoverIssued`; review of 45fd4c4f, defence in depth). The newest
+   * RANGES_EVER_MOST, each once. */
+  var RANGES_EVER_MOST = 16;
+  /* Ranges the mint refused as signed already (10002): another operation's signatures, never this quote's, by keyset:start:count. In
+   * memory: the write that follows the refusal (`outputsRecorder`'s `put(true)`) takes them out of `outputsEver` on disk. */
+  var signedElsewhere = /** @type {Object<string, boolean>} */ (Object.create(null));
+  function rangeKey(r) { return r.keysetId + ':' + r.start + ':' + r.count; }
+  function signedElsewhereNote(r) { if (r && r.keysetId) signedElsewhere[rangeKey(r)] = true; }
+  function rangesEver(had, ranges) {
+    var all = (Array.isArray(had) ? had : []).concat(ranges || []);
+    var seen = {}, out = [];
+    all.forEach(function (r) {
+      if (!r || !r.keysetId) return;
+      var k = rangeKey(r);
+      if (seen[k] || signedElsewhere[k]) return;
+      seen[k] = true;
+      out.push(copyRange(r));
+    });
+    return out.slice(-RANGES_EVER_MOST);
   }
 
   /* The record a quote's claim wrote, wherever it is: { key, entry }. */
