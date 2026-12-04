@@ -1690,6 +1690,13 @@ final class WebRTCBlockTests: XCTestCase {
             out.clonable = (function () { try { document.createElement('div').attachShadow({ mode: 'open', clonable: true }); return 'made'; } catch (e) { return 'refused'; } })();
             out.twoFaced = (function () { var n = 0; var init = { mode: 'open', get clonable() { n++; return n > 1; } };
               try { var h = document.createElement('div'); h.attachShadow(init); return String(h.shadowRoot && h.shadowRoot.clonable); } catch (e) { return 'refused'; } })();
+            // a function as the dictionary (WebIDL reads its fields), open and closed (outside review of Build 31, M7)
+            out.fnClonable = (function () { var f = function () {}; f.mode = 'open'; f.clonable = true;
+              try { var h = document.createElement('div'); var r = h.attachShadow(f); return r && r.clonable ? 'made clonable' : 'made'; } catch (e) { return 'refused'; } })();
+            out.fnClosedClonable = (function () { var f = function () {}; f.mode = 'closed'; f.clonable = true;
+              try { var h = document.createElement('div'); h.attachShadow(f); var k = h.cloneNode(true); try { k.attachShadow({ mode: 'open' }); return 'clone has no root'; } catch (e2) { return 'clone carries a root'; } } catch (e) { return 'refused'; } })();
+            out.fnPlain = (function () { var f = function () {}; f.mode = 'open';
+              try { var h = document.createElement('div'); var r = h.attachShadow(f); return String(r.mode) + ':' + String(r.clonable); } catch (e) { return 'refused: ' + e.message; } })();
             // a Range's copies
             var d = document.createElement('div'); raw.set.call(d, '<b>k</b><iframe></iframe><p><object data="x.html"></object></p>');
             var r = document.createRange(); r.selectNodeContents(d);
@@ -1704,6 +1711,9 @@ final class WebRTCBlockTests: XCTestCase {
         XCTAssertEqual(got["marks"] as? Int, 2, "\(got)")
         XCTAssertEqual(got["clonable"] as? String, "refused", "\(got)")
         XCTAssertNotEqual(got["twoFaced"] as? String, "true", "\(got)")
+        XCTAssertEqual(got["fnClonable"] as? String, "refused", "a function standing in for the dictionary: \(got)")
+        XCTAssertEqual(got["fnClosedClonable"] as? String, "refused", "\(got)")
+        XCTAssertEqual(got["fnPlain"] as? String, "open:false", "a function with no clonable still makes its root, never clonable: \(got)")
         XCTAssertEqual(got["cloned"] as? String, "0:1", "\(got)")
         XCTAssertEqual(got["extracted"] as? String, "0:1", "\(got)")
         XCTAssertEqual(got["framesNow"] as? Int, 0, "\(got)")
