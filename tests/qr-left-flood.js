@@ -5,6 +5,10 @@
  *   notes kept within the card's bound by count and bytes, the rest waiting; the work stamp asked on this phone's path too.
  *   S19-S20 (outside review of Build 32, H5): 40 stranger notes in the card's form and a real 16 read first, after a relaunch, do not push
  *   the real one out: with the card's secrets read at the look's start, and with the keychain refusing (every entry waits for a PIN tap).
+ *   S21 (review of b32/ext2-qrnotes F2): on a till (no card secret), a real 16 behind 40 stranger notes, and 12 more strangers after every
+ *   pickup, six pickups: the oldest entries' dates asked first, more of them once strangers are seen, so the entries waiting stay at most 8
+ *   (with 4 dates a tap they climb by 4 each pickup toward the bound of 32), and the 16 is found. (When it is found depends on its place
+ *   in the till's queue, ranked by a keyed hash: 8 notes are opened a tap, so 41 notes take at most 6.)
  */
 const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS, page } = require('./flashcard-kit');
 const { qrPhone, relays, kit } = require('./qr-kit');
@@ -238,6 +242,55 @@ const owedRows = (P, key) => JSON.parse(P.storage.getItem('foxy.flashcard.owed')
   const e20 = await evict(true);
   ok(e20.most <= 32 && !e20.lost && e20.first.loads >= 1 && e20.first.seen < 41 && e20.rows16 === 1,
     'S20 the keychain refusing, every entry waits: at most 32 kept, the real 16 never let go, the rest read again later; filed after a PIN tap', JSON.stringify(e20));
+  {
+    const rel5 = relays(2);
+    const H5 = await phoneWithCard({ relays: rel5 });
+    const card5 = await setUpCard(H5);
+    const T5 = await phoneWithCard({ relays: rel5, words: OTHER_WORDS, spare: true });
+    const S5 = await phoneWithCard({ relays: rel5, words: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong' });
+    const k5 = card5.qrKeys();
+    S5.W._qr().edit(card5.key, (r) => { r.V = k5.V; r.W = k5.W; r.mint = MINT; });
+    const D5 = Math.floor(Date.now() / 1000) + 40 * 86400;
+    const gk5 = card5.groupKeys(D5);
+    const G5 = require('./qr-kit').G;
+    let seq = 0;
+    const post5 = async (amount, lockFn, n) => {
+      const rs = [];
+      for (let i = 0; i < n; i++) {
+        const m = await S5.W.sendToken(amount, Object.assign({ unit: 'sat', sigAll: true }, lockFn(i)));
+        const tok = typeof m === 'string' ? m : (m.token || m.text || m.encoded);
+        rs.push({ id: 'f' + (seq++), card: card5.key, token: tok, kind: 'load', qr: 'f' + seq, at: 0, unit: 'sat', sats: amount, amount });
+      }
+      S5.storage.setItem('foxy.flashcard.owed', JSON.stringify(rs));
+      await S5.W.cardQrLeftovers(card5.key, [], { now: true });
+    };
+    const opts5 = { pin: '1234', only: card5.key };
+    const pickup5 = async () => {
+      T5.W._qr().edit(card5.key, (r) => { r.lookAt = 0; Object.keys(r.days).forEach((d) => { r.days[d].done = false; r.days[d].cur = []; }); });
+      card5.tap(); await T5.W.cardQrSearch(card5, opts5).catch(() => null);
+      await T5.W.cardQrLook(card5.key, { mint: MINT, kind: 'till' });
+      card5.tap(); await T5.W.cardQrAdd(card5, opts5).catch(() => null);
+      await settle(T5);
+      const L = Object.values(T5.W._qr().row(card5.key).loads || {});
+      const owed16 = owedRows(T5, card5.key).filter((x) => x.fromMailbox && Number(x.amount || x.sats) === 16).length;
+      return { waiting: L.filter((d) => !d.filed && !d.ok).length, owed16 };
+    };
+    await post5(16, () => ({ lockTo: gk5.P, lockUntil: D5, refundTo: gk5.R }), 1);
+    await new Promise((r) => setTimeout(r, 1100));
+    await post5(1, (i) => ({ lockTo: G5, lockUntil: D5 + (i + 1) * 86400, refundTo: gk5.R }), 40);
+    const runs = [];
+    for (let t = 0; t < 6; t++) {
+      const x = await pickup5();
+      runs.push(x);
+      await new Promise((r) => setTimeout(r, 1100));
+      await post5(1, (i) => ({ lockTo: G5, lockUntil: D5 + (1000 + t * 50 + i) * 86400, refundTo: gk5.R }), 12);
+    }
+    const foundAt = runs.findIndex((x) => x.owed16 > 0);
+    const most = Math.max.apply(null, runs.map((x) => x.waiting));
+    console.log('S21 pickups: ' + JSON.stringify(runs));
+    ok(foundAt >= 0 && most <= 8,
+      'S21 a till with a real 16 behind 40 strangers and 12 more after each of six pickups: its waiting entries stay at most 8, and the 16 is found', JSON.stringify({ foundAt, most, runs }));
+  }
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });
