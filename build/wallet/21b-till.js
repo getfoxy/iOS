@@ -63,6 +63,13 @@
      * Resolves 'taken', 'kept' (for when this phone is online at that mint),
      * 'seen' or 'refused'; never rejects. */
     _tillArrived: function (id, body) { return tillArrived(id, body); },
+    /* (tests: pieces put to this phone's pile as any filing puts them, `addProofs`, for a suite to hold the pile's write to its rule that
+     * pieces locked to a sale key this cashier issued never go in, 08d-till.js `tillDivertLocked`; nothing on a page without the hooks) */
+    _tillPileAdd: function (list, mint, unit) {
+      if (!cdTests()) return null;
+      addProofs(list, mint || mintUrl, null, unit || 'sat');
+      return true;
+    },
 
     /* Cashier: work the till by this code (the decoded pass, or its text).
      * Resolves { pass, since } once the keys of every mint the code takes are

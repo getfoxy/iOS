@@ -10997,7 +10997,10 @@ class Component extends DCLogic {
     const key = W.mintUrl + '|' + (Number(sats) || 0) + '|' + (why) + '|$' + Math.round(Number(cents) || 0) + (unit === 'usd' ? '|usd' : '')
       + (this.tillTipKey ? this.tillTipKey() : '');
     this._creqs = this._creqs || {};
+    // (a till's request is its sale's: one kept for another is made again, 26m-till.js `tillReqStale`)
+    if (this.tillReqStale && this.tillReqStale(this._creqs[key])) delete this._creqs[key];
     const have = this._creqs[key];
+    const sale = this.tillReqStamp ? this.tillReqStamp() : '';
     if (have && have.making) return '';
     /* Made once and kept. It used to be remade whenever the open address
      * changed, which fought syncInbox: each made a new address for the other
@@ -11018,7 +11021,7 @@ class Component extends DCLogic {
        * once those writes are on disk: until then the screen keeps its loading code (`qrLoadingSrc`). With no native
        * store (a browser), settled() has nothing to wait for. */
       const shown = () => {
-        this._creqs[key] = { text: text, inbox: ways };
+        this._creqs[key] = Object.assign({ text: text, inbox: ways }, sale ? { sale } : {});
         this.setState({ creqMade: Date.now() });
         return text;
       };
@@ -11136,6 +11139,7 @@ class Component extends DCLogic {
     const key = 'tap|' + W.mintUrl + '|' + n + (purpose ? '|' + purpose + '|' : '') + (inUsd ? '|usd' : '') + tillAt
       + (this.tillTipKey ? this.tillTipKey() : '');
     this._creqs = this._creqs || {};
+    if (this.tillReqStale && this.tillReqStale(this._creqs[key])) delete this._creqs[key];
     const have = this._creqs[key];
     if (have && have.text) return have.text;
     /* The lock pool is filled in the background: a request that goes out
@@ -11151,7 +11155,7 @@ class Component extends DCLogic {
     const text = inUsd ? W.paymentRequest(n, Object.assign({ purpose: purpose || 'receive', unit: 'usd', kept: kept }, till))
       : W.paymentRequest(n, Object.assign({ purpose: purpose || 'receive', kept: kept }, till));
     if (!text) return '';
-    this._creqs[key] = { text: text };
+    this._creqs[key] = Object.assign({ text: text }, this.tillReqStamp && this.tillReqStamp() ? { sale: this.tillReqStamp() } : {});
     return text;
   }
 
@@ -11179,6 +11183,7 @@ class Component extends DCLogic {
     if (!(n > 0) && !(usd > 0)) return '';
     const key = 'twin|' + W.mintUrl + '|' + other + '|' + n + '|$' + usd + '|' + String(first);
     this._creqs = this._creqs || {};
+    if (this.tillReqStale && this.tillReqStale(this._creqs[key])) delete this._creqs[key];
     const have = this._creqs[key];
     if (have && have.text) return have.text;
     const tillLock = this.tillLockFor ? this.tillLockFor() : '';
@@ -11189,7 +11194,7 @@ class Component extends DCLogic {
       tillLock ? { lockPub: tillLock } : {}, tillMints.length ? { mints: tillMints } : {}, this.tillTipOpt ? this.tillTipOpt(n, usd) : {});
     const text = W.paymentRequest(n, opts);
     if (!text) return '';
-    this._creqs[key] = { text: text };
+    this._creqs[key] = Object.assign({ text: text }, this.tillReqStamp && this.tillReqStamp() ? { sale: this.tillReqStamp() } : {});
     console.log('[foxy] till: the offer carries a request in ' + (other === 'usd' ? 'dollars' : 'bitcoin') + ' as well, for the same price');
     return text;
   }
@@ -20231,9 +20236,10 @@ class Component extends DCLogic {
     const usdSats = usdPx > 0 ? Math.round(usdCents / 100 / usdPx * 1e8) : 0;
     // a till that takes both has no WALLET chip: it receives in its main, and a tap is offered either (26m-till.js, `tillMain`)
     const tillBoth = !!(this.tillBoth && this.tillBoth());
-    /* Not at a cashier's till: a card's pieces are swapped into the phone that reads them, and a cashier's phone holds
-     * nothing of the keeper's (26m-till.js). */
-    const cardOk = !(this.tillRole && this.tillRole() === 'cashier') && (!usdIn || (!!s.invoice && !s.invoiceIsAddress) || !this.offlineNow()
+    /* At a cashier's till (the keeper, 2026-12-04), online only: a card's pieces are swapped into ecash locked to the keeper, which
+     * goes to the keeper as the till's other payments do (08d-till.js `tillKeeperFile`), and with no route there is no swap. */
+    const cashierTill = !!(this.tillRole && this.tillRole() === 'cashier');
+    const cardOk = cashierTill ? !this.offlineNow() : (!usdIn || (!!s.invoice && !s.invoiceIsAddress) || !this.offlineNow()
       || !!(window.FoxyWallet && window.FoxyWallet.cardOffline && window.FoxyWallet.cardOffline()));
     /* In the till the screen is for the payer in front of it: no NOTE, COPY, SCAN or CARD under the code, and the big button
      * is PAY WITH FOXY CARD, which does what CARD does, greyed and doing nothing where CARD would not be there. */
@@ -20634,6 +20640,9 @@ class Component extends DCLogic {
       paidCardOn: !!(this.fcTillCardOn && this.fcTillCardOn(s)),
       paidCardBalance: () => this.fcTillBalance(),
       paidCardChange: () => this.fcTillChange(),
+      // (never at a cashier's till: GET CHANGE takes the card's money through this phone's own balance, `fcTillChangeOn`)
+      paidCardChangeOn: !!(this.fcTillChangeOn && this.fcTillChangeOn()),
+      paidCardChangeDisplay: (this.fcTillChangeOn && !this.fcTillChangeOn()) ? 'none' : 'flex',
       paidCardBalanceLabel: 'CHECK BALANCE',
       paidCardChangeLabel: 'GET CHANGE',
       // (lit, in the same pulse as PICKUP MONEY's, where this payment left the card's drawer short, `fcTillChangeGlow`)
@@ -30573,7 +30582,8 @@ class Component extends DCLogic {
     // a card at another mint: its pieces held there pay this phone's own invoice from there (`fcXmMelt`)
     if (opt.xm && opt.xm.bolt11) { this.fcXmMelt(opt.xm); return; }
     // (named for the card payment's entry, `opt.entry`, which a till's tip on this screen goes with: 26p-till-tips.js `tillTipBind`)
-    if (opt.paying && this.state.screen === 'confirm') this.closeReceive(opt.entry ? String(opt.entry) : '');
+    // (not one the keeper has as no sale: the sale's code stays up, `fcPayRun`)
+    if (opt.paying && !opt.notSale && this.state.screen === 'confirm') this.closeReceive(opt.entry ? String(opt.entry) : '');
     if (opt.paying && this.noteReceived) this.noteReceived();
     this.refreshBalance();
     this.loadHistory();
@@ -30633,10 +30643,9 @@ class Component extends DCLogic {
 
   payByCard() {
     const s = this.state;
-    /* Not at a cashier's till, which draws no CARD (24-render-receive-and-send.js, `recvCardShown`): a card's pieces are
-     * swapped into the phone that reads them, and a cashier's phone holds nothing of the keeper's. Said here as well, so no
-     * other way to this button reaches it. */
-    if (this.tillRole && this.tillRole() === 'cashier') { console.log('[foxy] card: a cashier’s till takes no card'); return; }
+    /* At a cashier's till, online only (24-render-receive-and-send.js, `recvCardShown`): the card's pieces are swapped into ecash
+     * locked to the keeper, for the request on screen (`fcTillReq`), and none of it is this phone's (08d-till.js `tillKeeperFile`). */
+    if (this.tillRole && this.tillRole() === 'cashier' && this.offlineNow()) { this.offlineNo('A card payment'); return; }
     // (a card taken at another of the till's mints is that payment's alone: `fcTillAway`)
     this._fcTillAway = null;
     // a till that takes both: the card pays in what it holds, and it stays in that (`payBothByCard`)
@@ -30740,8 +30749,8 @@ class Component extends DCLogic {
   payUsdByCard() {
     const s = this.state;
     const W = window.FoxyWallet;
-    // (nor here, which the code's own wait pressed again: `payByCard`)
-    if (this.tillRole && this.tillRole() === 'cashier') return;
+    // (a cashier's till, online only, as `payByCard`)
+    if (this.tillRole && this.tillRole() === 'cashier' && this.offlineNow()) { this.offlineNo('A card payment'); return; }
     /* A card flow already going (a sheet up, its PIN asked, a card asking to be tapped again): CARD starts no second one. */
     if (this.cardFlowBusy && this.cardFlowBusy()) return;
     // the cents asked, as the receive screen holds them, or as typed while the mint is still making the code
@@ -30882,6 +30891,9 @@ class Component extends DCLogic {
     // (dollars asked only where there are cents to ask: a receive under a cent asks no card for $0.00, which every card refuses, CRD-M6)
     const cents = Math.max(0, Math.round(Number(usd.cents) || 0));
     const asks = cents > 0 ? [{ unit: 'usd', amount: cents }] : [];
+    /* (a cashier's till in dollars alone: a bitcoin card's sats would pay the dollar invoice by a melt of this phone's, and what a card pays
+     * here is the keeper's, locked, which this phone cannot spend: the cents alone are asked, `fcTillReq`) */
+    if (!usd.both && cents > 0 && this.tillRole && this.tillRole() === 'cashier') return asks;
     if (n > 0 || !asks.length) asks.push(Object.assign({ unit: 'sat', amount: n }, terms ? { terms } : {}));
     return asks;
   }
@@ -31264,6 +31276,8 @@ class Component extends DCLogic {
                    /* The payment's entry has a name from here, before the mint is asked: a share of a bill has it noted on its
                     * row, so that the share is ticked whenever the payment lands, however late (`fcShareNote`). */
                    if (share && info && info.hash && (step === 'checking' || step === 'mint')) this.fcShareNote(share, info.hash);
+                   /* (at a till, the card's payment is the sale's own from here: never held as another's, 26m-till.js `tillSaleCard`) */
+                   if (!share && !send && !xm && info && info.hash && (step === 'checking' || step === 'mint') && this.tillSaleCard) this.tillSaleCard(info.hash);
                    /* The card has signed to pay this screen directly (its own pieces, swapped at this phone's mint): the receive's invoice
                     * beside it is not what is being paid, and is asked nothing while the card's swap is with the mint (`watchHold`; the XS
                     * log, 2026-11-29). Its record stays, and a socket's PAID still asks. A payment into the invoice itself (a dollar code
@@ -31278,6 +31292,8 @@ class Component extends DCLogic {
                   * was chosen for alone, and for a few minutes) */
                  // a PIN goes to the card that asked for it (`_fcPinCard`), or the one these terms are for; the wallet refuses a PIN for no card
                  const pinCard = pin ? (this._fcPinCard || (terms && terms.key) || '') : '';
+                 // (never a card crossing from its mint, which pays the till's own invoice, `fcXmMelt`)
+                 const tillReq = (!send && !share && !xm && this.fcTillReq) ? this.fcTillReq() : '';
                  const from = (this._fcFrom && Date.now() - this._fcFrom.at < 180000) ? this._fcFrom : null;
                  /* (this receive's unit, picked by the person for it, 12-receive.js `recvPicked`: what is paid in it stays in it, and a
                   * payment kept offline is not swapped into the unit the phone holds) */
@@ -31301,6 +31317,10 @@ class Component extends DCLogic {
                  return (dropKey ? W.cardDropPay : pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
                                                       holdMs > 0 ? { holdThrough: holdMs } : {},
                                                       pinCard ? { only: pinCard } : {},
+                                                      // (a cashier's till: the request on screen the card pays, its ecash locked to the keeper, `fcTillReq`)
+                                                      /* (and the sale's other requests on screen and its invoice, closed once the card pays it whole: a QR scanned
+                                                       * or a tap begun before the card never pays the sale a second time, review of b32/cashier-card M2) */
+                                                      tillReq ? { tillReq, tillSiblings: this.tillSaleReqIds ? this.tillSaleReqIds() : [], tillQuote: String(this.state.invoiceHash || '') } : {},
                                                       /* (no PIN typed: a card 3.3 whose BEGIN wants it ends the tap with nothing signed, pin-needed, and the PIN
                                                        * is asked with the card let go, `fcPayAsk`: never a PIN pad while the card is held, review 2 M2) */
                                                       picked ? { kept: true } : {},
@@ -31348,7 +31368,15 @@ class Component extends DCLogic {
         /* For every card payment of the code on screen (the design's rule: never the code read as unpaid while the mint works): at the
          * card's own mint PAYMENT RECEIVED follows in the next moment and takes it down; a melt (another mint, a dollar card paying
          * sats, sats paying a dollar code) keeps it up until the mint answers. */
-        if (!share && !owesChange && this.state.screen === 'confirm') {
+        /* A cashier's till whose keeper has the payment as no sale (its request closed or paid while the mint answered, review of
+         * b32/cashier-card M1): no PAYMENT RECEIVED, and the sale still asks its whole price, as for a tap's (12-receive.js
+         * `requestPaidHere`). What is owed to the card goes back on it as ever. */
+        if (r && r.notSale) {
+          opt.notSale = true;
+          this.fcDropConfirm();
+          if (this.state.screen === 'confirm') this.toast('Not paid. The sale still asks its whole price.', true);
+        }
+        if (!share && !owesChange && !(r && r.notSale) && this.state.screen === 'confirm') {
           this.fcCardVerifying('The card paid ' + this.fcPaidWords(this.fcAmt(r), unit) + '. Foxy is confirming the payment with your mint.', 60000,
             this.stageMoney(this.fcAmt(r), unit));
           /* A payment settled within the tap (the card's own mint, sats) reaches PAYMENT RECEIVED in the next moment, which takes this
@@ -31459,7 +31487,14 @@ class Component extends DCLogic {
          * till's other mint, the till in bitcoin, POS-H2. It is refused as at a different mint, and nothing is taken.) */
         const atTillMint = !!(e && e.mint && this.tillRole && this.tillRole() === 'keeper'
           && (this.tillMintsNow ? this.tillMintsNow() : []).some((m) => this.fcMintKey(m) === this.fcMintKey(e.mint)));
-        if (e && e.card === 'other-mint' && !send && !share && !xm && !(cross && atTillMint)) { this.fcXmBegin(e, sats, offline, usd); return; }
+        /* (a cashier's till: never a payment from the card's mint, nor one in its other currency by a melt, whose pieces would be this
+         * phone's to spend; said as the read found it, and nothing is taken) */
+        const cashierHere = !!(this.tillRole && this.tillRole() === 'cashier');
+        /* (a cashier's till, the keeper 2026-12-04: a card from another of the code's mints crosses to pay the till's own invoice, whose
+         * ecash is minted locked to the keeper, its fee shown first, as a keeper's till shows it (`fcXmBegin`); a card from a mint the
+         * code does not list is said as the read found it, and nothing is taken) */
+        const cashierCross = cashierHere && !!(e && e.mint) && (this.tillMintsNow ? this.tillMintsNow() : []).some((m) => this.fcMintKey(m) === this.fcMintKey(e.mint));
+        if (e && e.card === 'other-mint' && !send && !share && !xm && !(cross && atTillMint) && (!cashierHere || cashierCross)) { this.fcXmBegin(e, sats, offline, usd); return; }
         /* Taken at another of the till's mints, and not paid: home, except for a PIN's second tap, which is at the same mint (its
          * pad's back comes home, `fcPayAsk`), or a tap left part way, taken up there (`fcTillAwayHome` waits for it). */
         if (away && !(e && e.card === 'pin-needed' && !pin) && !(e && e.card === 'waiting')) this.fcTillAwayHome();
@@ -31479,7 +31514,7 @@ class Component extends DCLogic {
         /* A dollar card asked for sats alone: nothing was asked of it but its read, and the phone being paid works out the
          * dollars for them, for the holder to agree to by tapping again (`fcOtherUnit`). Not for one that has agreed already
          * (another card was held up for the second tap), nor for a card paying out of this phone. */
-        if (e && e.card === 'other-unit' && !cross && !send) { this._fcFrom = null; this.fcOtherUnit(e, sats, offline, share); return; }
+        if (e && e.card === 'other-unit' && !cross && !send && !cashierHere) { this._fcFrom = null; this.fcOtherUnit(e, sats, offline, share); return; }
         /* A card of software 1.23 that holds dollars and bitcoin, either of which could pay this: its holder is asked which, every time, on
          * the CURRENCY screen, before any PIN; nothing was asked of the card but its read. The payment goes on with the one chosen. */
         if (e && e.card === 'choose-unit') { this.fcPayChoose(e, () => opt.again()); return; }
@@ -32053,6 +32088,13 @@ class Component extends DCLogic {
     const key = this.fcMintKey(e && e.mint);
     if (this.tillRole && this.tillRole() === 'keeper' && key && (this.tillMintsNow ? this.tillMintsNow() : []).some((m) => this.fcMintKey(m) === key)) {
       this.fcTillAway(e, sats, usd);
+      return;
+    }
+    /* A cashier's till: only from a mint its code lists, paying the till's own invoice (its ecash locked to the keeper); any other is
+     * said as at a different mint, and nothing is asked of the card (the keeper, 2026-12-04) */
+    if (this.tillRole && this.tillRole() === 'cashier' && !(key && (this.tillMintsNow ? this.tillMintsNow() : []).some((m) => this.fcMintKey(m) === key))) {
+      this.haptic && this.haptic('error');
+      this.blockedCard('fc-xm-away', { tone: 'warn', title: 'A DIFFERENT MINT', reason: 'This till does not take ecash from that mint.' });
       return;
     }
     /* A till in both: the invoice on screen is in its main, and that is what the card pays from its mint, so a payment from a
@@ -44481,8 +44523,17 @@ class Component extends DCLogic {
       this._tillLater = [];
       setTimeout(() => later.forEach((x) => { try { x.fn(); } catch (e) { console.warn('[foxy] till: kept for after it:', (e && e.message) || e); } }), 0);
     }
-    // the requests of the sale whose code is up, kept until it goes down, a trip to the background included (`tillSaleNote`)
-    if (!s.till || !this.tillQrUp()) this._tillSale = null; else this.tillSaleNote();
+    /* The sale: from its code going up to its end (paid, left, a new amount), a card's crossing confirmation and the price a tap asks
+     * included. At its end its requests are let go, every one (`forgetRequests`), and the next sale's are new: a request of an earlier
+     * sale, the same amount or not, is never this sale's (VERIFY-E H12, B4-H11's stale `_creqs`). */
+    const saleLive = !!s.till && (this.tillQrUp() || ['fcXmConfirm', 'fcOuConfirm', 'priceConfirm'].indexOf(s.screen) >= 0);
+    if (this._tillSaleLive && !saleLive) {
+      this._tillSaleN = (Number(this._tillSaleN) || 0) + 1;
+      if (this.forgetRequests) this.forgetRequests();
+    }
+    this._tillSaleLive = saleLive;
+    // the requests of the sale whose code is up, kept until it ends, a trip to the background included (`tillSaleNote`)
+    if (!saleLive) this._tillSale = null; else if (this.tillQrUp()) this.tillSaleNote();
     if (!s.till) return;
     // the sale's code down: an arrival held while it was up is said (B4-H11)
     if ((this._tillHeldQr || []).length && !this.tillQrUp()) this.tillQrHeldLetGo();
@@ -44508,7 +44559,8 @@ class Component extends DCLogic {
       || (s.screen === 'switchMint' && !!s.tillList) || (s.screen === 'tillTips' && !!this._tillTipsFlow);
     /* And the price a payer's tap asks the till to agree to (26d-tap.js `tapPriceOffered`, PRICE CONFIRM): thrown out, an
      * offline payment in dollars to a till in sats never went (red team 2026-11-22, POS-H12). */
-    if (!kept && !(s.till.role === 'keeper' && s.screen === 'fcXmConfirm') && s.screen !== 'fcOuConfirm' && s.screen !== 'priceConfirm') {
+    // (a cashier's as well, for a card from another of its code's mints, the keeper 2026-12-04)
+    if (!kept && s.screen !== 'fcXmConfirm' && s.screen !== 'fcOuConfirm' && s.screen !== 'priceConfirm') {
       console.log('[foxy] till: ' + s.screen + ' is not a screen the till has; back to its SET AMOUNT');
       this.setState(this.homeState());
       return;
@@ -44552,8 +44604,12 @@ class Component extends DCLogic {
       return !this.tillSaleOwn(ev, hash);
     }
     if (role !== 'cashier') return false;
-    if (ev.till || ev.forKeeper) return false;
-    return !(row && (row.till || row.forKeeper));
+    // the cashier's own money, arriving in the shift: held for its end (POS-C4)
+    if (!(ev.till || ev.forKeeper || (row && (row.till || row.forKeeper)))) return true;
+    /* The till's money, the keeper's: with the sale's code up, only the sale's own is said over it (B4-H11 at a cashier's till,
+     * VERIFY-E H12): a payment to an earlier sale's request raised PAYMENT RECEIVED over this sale's code. Held while it is up. */
+    if (!this.tillQrUp()) return false;
+    return !this.tillSaleOwn(ev, hash);
   }
 
   // a sale's QR on the till's receive screen
@@ -44577,8 +44633,28 @@ class Component extends DCLogic {
     const h = String(hash || '');
     if (ev && ev.force && !ev.again) return true;
     if (h && s.invoiceHash && h === String(s.invoiceHash)) return true;
-    const req = /^req-(.+)$/.exec(h);
+    // a card's payment of this sale, named as the card signed (`tillSaleCard`): of this sale only, never one signed for an earlier one (re-review N3)
+    const sale = this.tillSaleKey();
+    if (h && (this._tillCardPaid || []).some((x) => x && x.hash === h && x.sale === sale)) return true;
+    // (a keeper's rows are `req-<id>`, a cashier's `till-<id>`, 08d-till.js `tillTake`)
+    const req = /^(?:req|till)-(.+)$/.exec(h);
     return !!req && this.tillSaleReqIds().indexOf(req[1]) >= 0;
+  }
+
+  /* A card's payment at this till, named as the card signed for the request on screen (26f-flashcard.js `fcPayRun`): the sale's own, so
+   * its PAYMENT RECEIVED is never held as another's (review of b32/cashier-card); one held already is said now. */
+  tillSaleCard(hash) {
+    const h = String(hash || '');
+    if (!h || !this.state || !this.state.till) return;
+    /* with the sale it was signed for, as each request is (`tillReqStamp`): sale 1's payment found late, while sale 2's code is up, is never
+     * sale 2's own, and its PAYMENT RECEIVED waits (re-review of b32/cashier-card, N3) */
+    this._tillCardPaid = (this._tillCardPaid || []).filter((x) => x && x.hash !== h).concat([{ hash: h, sale: this.tillSaleKey() }]).slice(-8);
+    const held = this._tillHeldQr || [];
+    const mine = held.filter((q) => q && String(q.hash || '') === h);
+    if (!mine.length) return;
+    this._tillHeldQr = held.filter((q) => !(q && String(q.hash || '') === h));
+    this._paidQueue = (this._paidQueue || []).concat(mine);
+    if (this.nextPaidScreen) this.nextPaidScreen();
   }
 
   /* The ids of every Cashu request made for the sale whose code is up: those on the receive screen now (12-receive.js `railRequest`,
@@ -44589,8 +44665,10 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const all = this._creqs || {};
     const ids = [];
+    // (only this sale's, as each was made: `tillReqStamp`)
+    const key = this.tillSaleKey();
     Object.keys(all).forEach((k) => {
-      const text = all[k] && all[k].text;
+      const text = all[k] && all[k].sale === key && all[k].text;
       if (!text || !W || !W.decodeRequest) return;
       let r = null;
       try { r = W.decodeRequest(String(text)); } catch (e) { r = null; }
@@ -44600,16 +44678,25 @@ class Component extends DCLogic {
     return ids.concat(kept.filter((id) => ids.indexOf(id) < 0));
   }
 
-  // which sale the code up is for: its amount and unit as typed (a new amount is a new sale)
+  // which sale the code up is for: its count (a new one at each sale's end, `syncTill`), and its amount and unit as typed (a new amount, or a tip on it, is a new sale)
   tillSaleKey() {
     const s = this.state || {};
-    return String(s.amount || '') + '|' + String(s.unit || '');
+    return String(Number(this._tillSaleN) || 0) + '|' + String(s.amount || '') + '|' + String(s.unit || '');
+  }
+
+  /* The sale a request is made for, kept with it in `_creqs` (12-receive.js `railRequest`, `tapOnlyRequest`, `tillTwinRequest`): '' outside
+   * the till. One kept for another sale is not handed out again (`tillReqStale`), and is never this sale's (`tillSaleReqIds`). */
+  tillReqStamp() {
+    return this.state && this.state.till ? this.tillSaleKey() : '';
+  }
+  tillReqStale(have) {
+    return !!(this.state && this.state.till && have && have.text && have.sale !== this.tillSaleKey());
   }
 
   /* The requests made for the sale whose code is up, noted as they are on screen and as `_creqs` is emptied (12-receive.js `inboxWake`),
    * and forgotten as the code goes down or another sale's comes up (`syncTill`). */
   tillSaleNote() {
-    if (!this.tillQrUp() || this.tillRole() !== 'keeper') return;
+    if (!this.tillQrUp() || !this.tillRole()) return;
     const key = this.tillSaleKey();
     if (!this._tillSale || this._tillSale.key !== key) this._tillSale = { key, ids: [] };
     const t = this._tillSale;
@@ -44619,14 +44706,16 @@ class Component extends DCLogic {
   /* A payment to a request of this keeper's that is not on the sale's screen, with the sale's code up (12-receive.js
    * `requestPaidHere`, B4-H11): it is taken, and the sale's code stays up; its PAYMENT RECEIVED waits (`tillHoldsPaid`). */
   tillForeignRequest(ev) {
-    if (this.tillRole() !== 'keeper' || !this.tillQrUp() || !ev || !ev.id) return false;
+    if (!this.tillRole() || !this.tillQrUp() || !ev || !ev.id) return false;
     return this.tillSaleReqIds().indexOf(String(ev.id)) < 0;
   }
 
   tillHoldPaid(ev) {
     // (not the sale's own, by no way of the phone's own: held only while the sale's code is up, B4-H11)
     const row0 = window.FoxyWallet && window.FoxyWallet.tillRowOf ? window.FoxyWallet.tillRowOf(String(ev.hash || ev.tokenHash || '')) : null;
-    const qrOnly = this.tillRole() === 'keeper' && !(!ev.till && !(row0 && row0.till) && this.tillOwnWay(ev, row0));
+    // (and at a cashier's till the till's own money, not the sale's: B4-H11 there too)
+    const qrOnly = this.tillRole() === 'keeper' ? !(!ev.till && !(row0 && row0.till) && this.tillOwnWay(ev, row0))
+      : !!(ev.till || ev.forKeeper || (row0 && (row0.till || row0.forKeeper)));
     const held = qrOnly ? (this._tillHeldQr = this._tillHeldQr || []) : (this._tillHeldPaid = this._tillHeldPaid || []);
     const hash = String(ev.hash || ev.tokenHash || '');
     if (hash) {
@@ -49998,6 +50087,33 @@ class Component extends DCLogic {
    * off and put them back as up to 45 pieces of small change (the wallet's `cardChangeFill` and `cardChangeLoad`, `fcTillChangeLoad`). Both keep the PIN-before-tap rules: the PIN is bound to the card that paid (`fcFlowStart`,
    * any other card refused `wrong-card`) and let go with the lock. Neither opens a card's screen in the till (it has none): BALANCE says what it
    * read on one of the till's own notices. */
+  /* A cashier's till (the keeper, 2026-12-04): the id of the request on screen, which a card pays here (the wallet's `cardPay`,
+   * `tillReq`). Its ecash is locked to that sale's key and goes to the keeper (08d-till.js `tillKeeperFile`); at a till in both, the
+   * wallet takes the request's other half where the card holds the other currency. The request a tap at this screen pays
+   * (12-receive.js `tapOnlyRequest`: made at once where it is not yet, locked to the keeper as every request of a cashier's is),
+   * so a card and a tap never both pay one sale. '' anywhere else. */
+  fcTillReq() {
+    if (!(this.tillRole && this.tillRole() === 'cashier')) return '';
+    const s = this.state;
+    const W = window.FoxyWallet;
+    if (!W || !W.decodeRequest || !this.tapOnlyRequest || s.screen !== 'confirm') return '';
+    const usdReq = !!(this.twoUnitsOn && this.twoUnitsOn() && this.walletNow('receive') === 'usd');
+    /* The request the tap offer and, on the CASHU rail, the QR are (26d-tap.js `tapOffering`): one request for the sale, paired with its
+     * other half at a till in both (`tillTwinRequest`), so a card, a tap and a scan never pay it as two sales and a card in the other
+     * currency finds its half (review of b32/cashier-card, M1 and M2). */
+    let text = '';
+    try {
+      const off = this.tapOffering ? this.tapOffering() : null;
+      if (off && off.req) text = String(off.req);
+    } catch (e) { text = ''; }
+    if (!text) try {
+      if (usdReq) text = this.tapOnlyRequest(Math.round(Number(s.recvAmount != null ? s.recvAmount : (this.centsTyped ? this.centsTyped() : 0)) || 0), undefined, 'usd');
+      else text = this.tapOnlyRequest(Math.round(Number((!s.invoiceIsAddress && W.amountOf && W.amountOf(s.invoice)) || this.wantedSats()) || 0));
+    } catch (e) { text = ''; }
+    const r = text ? W.decodeRequest(text) : null;
+    return (r && typeof r.id === 'string') ? r.id : '';
+  }
+
   fcTillCardOn(s) {
     const p = this._fcPaidCard;
     return !!(s && s.till && !s.payOut && p && p.key && p.hash && p.hash === String(s.paidHash || ''));
@@ -50032,7 +50148,15 @@ class Component extends DCLogic {
     });
   }
 
+  /* GET CHANGE is the keeper's till's alone (the keeper, 2026-12-04, builder's note): its first tap takes the card's big pieces into this
+   * phone's own balance and its load taps put small change back on from there, and at a cashier's till nothing of a card's is ever the
+   * cashier's to spend, even for the seconds between the taps (08d-till.js). A cashier's till offers CHECK BALANCE and PICKUP MONEY. */
+  fcTillChangeOn() {
+    return !(this.tillRole && this.tillRole() === 'cashier');
+  }
+
   fcTillChange(tapped) {
+    if (!this.fcTillChangeOn()) return;
     const p = this._fcPaidCard;
     const key = tapped || (p && p.key) || '';
     if (!key) return;
@@ -50102,8 +50226,8 @@ class Component extends DCLogic {
     if (!key) return [];
     const pills = [
       { label: 'CHECK BALANCE', tap: () => this.fcTillBalance(key) },
-      { label: 'GET CHANGE', tap: () => this.fcTillChange(key), glow: this.fcTillChangeGlow(key) },
     ];
+    if (this.fcTillChangeOn()) pills.push({ label: 'GET CHANGE', tap: () => this.fcTillChange(key), glow: this.fcTillChangeGlow(key) });
     if (this.fcTillPickupKey && this.fcTillPickupKey(key)) pills.push({ label: 'PICKUP MONEY', tap: () => this.fcTillPickup(key), glow: this.fcTillChangeWaits(last) });
     return pills;
   }

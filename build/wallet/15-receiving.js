@@ -1285,6 +1285,9 @@
        * Amended instead, and the trust copy let go now: the mint has
        * taken it. */
       var swapEntry = function (r, amount, unit) {
+        /* A card's payment at a cashier's till: filed for the keeper already, its till row under this name (08d-till.js
+         * `tillKeeperFile`); never this phone's receive */
+        if (r.forKeeper) return;
         var fee = r.amount ? Math.max(0, satsOf(r.amount) - amount) : 0;
         var into = typeof r.into === 'string' ? r.into : '';
         var name = swapEntryHash(r);
@@ -1533,7 +1536,15 @@
               if (!got.take) return r.kind === 'merge' ? mergeByInputs(uw, r, false).then(function () {}) : undefined;
               /* the input the mint took goes with the record (a `freeInputs` piece is still in the pile), in the write that
                * files the outputs: refused, the inputs are kept out and the record stays (`fileFound`) */
-              fileFound(r, got.take, uw, here);
+              /* (a card's payment at a cashier's till: its outputs are the keeper's, filed for the keeper under the card's row's name
+               * first, 08d-till.js `tillKeeperFile`; refused, nothing is filed and the record waits. The pile's write below takes none of
+               * them, `tillDivertLocked`) */
+              /* (and the till's change for the card in the same swap: owed to the card first, by the record where the card swap's row is
+               * gone, `tillBackSpecOf`; never the keeper's and never the pile's, re-review of b32/cashier-card, N1) */
+              var takeN = got.take;
+              if (r.forKeeper && r.keeperBack) takeN = tillCardBackSplit(takeN, here, unit, tillBackSpecOf(r));
+              if (r.forKeeper) tillKeeperFile(takeN, here, unit, { hash: swapEntryHash(r) });
+              fileFound(r, takeN, uw, here);
               // what the mint made: the whole remembered answer when part of it was filed already
               var amount = sumProofs(got.whole || got.take);
               out.push({ kind: r.kind, unit: unit, amount: amount });

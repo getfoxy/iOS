@@ -1659,7 +1659,8 @@
     // a card at another mint: its pieces held there pay this phone's own invoice from there (`fcXmMelt`)
     if (opt.xm && opt.xm.bolt11) { this.fcXmMelt(opt.xm); return; }
     // (named for the card payment's entry, `opt.entry`, which a till's tip on this screen goes with: 26p-till-tips.js `tillTipBind`)
-    if (opt.paying && this.state.screen === 'confirm') this.closeReceive(opt.entry ? String(opt.entry) : '');
+    // (not one the keeper has as no sale: the sale's code stays up, `fcPayRun`)
+    if (opt.paying && !opt.notSale && this.state.screen === 'confirm') this.closeReceive(opt.entry ? String(opt.entry) : '');
     if (opt.paying && this.noteReceived) this.noteReceived();
     this.refreshBalance();
     this.loadHistory();
@@ -1719,10 +1720,9 @@
 
   payByCard() {
     const s = this.state;
-    /* Not at a cashier's till, which draws no CARD (24-render-receive-and-send.js, `recvCardShown`): a card's pieces are
-     * swapped into the phone that reads them, and a cashier's phone holds nothing of the keeper's. Said here as well, so no
-     * other way to this button reaches it. */
-    if (this.tillRole && this.tillRole() === 'cashier') { console.log('[foxy] card: a cashier’s till takes no card'); return; }
+    /* At a cashier's till, online only (24-render-receive-and-send.js, `recvCardShown`): the card's pieces are swapped into ecash
+     * locked to the keeper, for the request on screen (`fcTillReq`), and none of it is this phone's (08d-till.js `tillKeeperFile`). */
+    if (this.tillRole && this.tillRole() === 'cashier' && this.offlineNow()) { this.offlineNo('A card payment'); return; }
     // (a card taken at another of the till's mints is that payment's alone: `fcTillAway`)
     this._fcTillAway = null;
     // a till that takes both: the card pays in what it holds, and it stays in that (`payBothByCard`)
@@ -1826,8 +1826,8 @@
   payUsdByCard() {
     const s = this.state;
     const W = window.FoxyWallet;
-    // (nor here, which the code's own wait pressed again: `payByCard`)
-    if (this.tillRole && this.tillRole() === 'cashier') return;
+    // (a cashier's till, online only, as `payByCard`)
+    if (this.tillRole && this.tillRole() === 'cashier' && this.offlineNow()) { this.offlineNo('A card payment'); return; }
     /* A card flow already going (a sheet up, its PIN asked, a card asking to be tapped again): CARD starts no second one. */
     if (this.cardFlowBusy && this.cardFlowBusy()) return;
     // the cents asked, as the receive screen holds them, or as typed while the mint is still making the code
@@ -1968,6 +1968,9 @@
     // (dollars asked only where there are cents to ask: a receive under a cent asks no card for $0.00, which every card refuses, CRD-M6)
     const cents = Math.max(0, Math.round(Number(usd.cents) || 0));
     const asks = cents > 0 ? [{ unit: 'usd', amount: cents }] : [];
+    /* (a cashier's till in dollars alone: a bitcoin card's sats would pay the dollar invoice by a melt of this phone's, and what a card pays
+     * here is the keeper's, locked, which this phone cannot spend: the cents alone are asked, `fcTillReq`) */
+    if (!usd.both && cents > 0 && this.tillRole && this.tillRole() === 'cashier') return asks;
     if (n > 0 || !asks.length) asks.push(Object.assign({ unit: 'sat', amount: n }, terms ? { terms } : {}));
     return asks;
   }
@@ -2350,6 +2353,8 @@
                    /* The payment's entry has a name from here, before the mint is asked: a share of a bill has it noted on its
                     * row, so that the share is ticked whenever the payment lands, however late (`fcShareNote`). */
                    if (share && info && info.hash && (step === 'checking' || step === 'mint')) this.fcShareNote(share, info.hash);
+                   /* (at a till, the card's payment is the sale's own from here: never held as another's, 26m-till.js `tillSaleCard`) */
+                   if (!share && !send && !xm && info && info.hash && (step === 'checking' || step === 'mint') && this.tillSaleCard) this.tillSaleCard(info.hash);
                    /* The card has signed to pay this screen directly (its own pieces, swapped at this phone's mint): the receive's invoice
                     * beside it is not what is being paid, and is asked nothing while the card's swap is with the mint (`watchHold`; the XS
                     * log, 2026-11-29). Its record stays, and a socket's PAID still asks. A payment into the invoice itself (a dollar code
@@ -2364,6 +2369,8 @@
                   * was chosen for alone, and for a few minutes) */
                  // a PIN goes to the card that asked for it (`_fcPinCard`), or the one these terms are for; the wallet refuses a PIN for no card
                  const pinCard = pin ? (this._fcPinCard || (terms && terms.key) || '') : '';
+                 // (never a card crossing from its mint, which pays the till's own invoice, `fcXmMelt`)
+                 const tillReq = (!send && !share && !xm && this.fcTillReq) ? this.fcTillReq() : '';
                  const from = (this._fcFrom && Date.now() - this._fcFrom.at < 180000) ? this._fcFrom : null;
                  /* (this receive's unit, picked by the person for it, 12-receive.js `recvPicked`: what is paid in it stays in it, and a
                   * payment kept offline is not swapped into the unit the phone holds) */
@@ -2387,6 +2394,10 @@
                  return (dropKey ? W.cardDropPay : pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
                                                       holdMs > 0 ? { holdThrough: holdMs } : {},
                                                       pinCard ? { only: pinCard } : {},
+                                                      // (a cashier's till: the request on screen the card pays, its ecash locked to the keeper, `fcTillReq`)
+                                                      /* (and the sale's other requests on screen and its invoice, closed once the card pays it whole: a QR scanned
+                                                       * or a tap begun before the card never pays the sale a second time, review of b32/cashier-card M2) */
+                                                      tillReq ? { tillReq, tillSiblings: this.tillSaleReqIds ? this.tillSaleReqIds() : [], tillQuote: String(this.state.invoiceHash || '') } : {},
                                                       /* (no PIN typed: a card 3.3 whose BEGIN wants it ends the tap with nothing signed, pin-needed, and the PIN
                                                        * is asked with the card let go, `fcPayAsk`: never a PIN pad while the card is held, review 2 M2) */
                                                       picked ? { kept: true } : {},
@@ -2434,7 +2445,15 @@
         /* For every card payment of the code on screen (the design's rule: never the code read as unpaid while the mint works): at the
          * card's own mint PAYMENT RECEIVED follows in the next moment and takes it down; a melt (another mint, a dollar card paying
          * sats, sats paying a dollar code) keeps it up until the mint answers. */
-        if (!share && !owesChange && this.state.screen === 'confirm') {
+        /* A cashier's till whose keeper has the payment as no sale (its request closed or paid while the mint answered, review of
+         * b32/cashier-card M1): no PAYMENT RECEIVED, and the sale still asks its whole price, as for a tap's (12-receive.js
+         * `requestPaidHere`). What is owed to the card goes back on it as ever. */
+        if (r && r.notSale) {
+          opt.notSale = true;
+          this.fcDropConfirm();
+          if (this.state.screen === 'confirm') this.toast('Not paid. The sale still asks its whole price.', true);
+        }
+        if (!share && !owesChange && !(r && r.notSale) && this.state.screen === 'confirm') {
           this.fcCardVerifying('The card paid ' + this.fcPaidWords(this.fcAmt(r), unit) + '. Foxy is confirming the payment with your mint.', 60000,
             this.stageMoney(this.fcAmt(r), unit));
           /* A payment settled within the tap (the card's own mint, sats) reaches PAYMENT RECEIVED in the next moment, which takes this
@@ -2545,7 +2564,14 @@
          * till's other mint, the till in bitcoin, POS-H2. It is refused as at a different mint, and nothing is taken.) */
         const atTillMint = !!(e && e.mint && this.tillRole && this.tillRole() === 'keeper'
           && (this.tillMintsNow ? this.tillMintsNow() : []).some((m) => this.fcMintKey(m) === this.fcMintKey(e.mint)));
-        if (e && e.card === 'other-mint' && !send && !share && !xm && !(cross && atTillMint)) { this.fcXmBegin(e, sats, offline, usd); return; }
+        /* (a cashier's till: never a payment from the card's mint, nor one in its other currency by a melt, whose pieces would be this
+         * phone's to spend; said as the read found it, and nothing is taken) */
+        const cashierHere = !!(this.tillRole && this.tillRole() === 'cashier');
+        /* (a cashier's till, the keeper 2026-12-04: a card from another of the code's mints crosses to pay the till's own invoice, whose
+         * ecash is minted locked to the keeper, its fee shown first, as a keeper's till shows it (`fcXmBegin`); a card from a mint the
+         * code does not list is said as the read found it, and nothing is taken) */
+        const cashierCross = cashierHere && !!(e && e.mint) && (this.tillMintsNow ? this.tillMintsNow() : []).some((m) => this.fcMintKey(m) === this.fcMintKey(e.mint));
+        if (e && e.card === 'other-mint' && !send && !share && !xm && !(cross && atTillMint) && (!cashierHere || cashierCross)) { this.fcXmBegin(e, sats, offline, usd); return; }
         /* Taken at another of the till's mints, and not paid: home, except for a PIN's second tap, which is at the same mint (its
          * pad's back comes home, `fcPayAsk`), or a tap left part way, taken up there (`fcTillAwayHome` waits for it). */
         if (away && !(e && e.card === 'pin-needed' && !pin) && !(e && e.card === 'waiting')) this.fcTillAwayHome();
@@ -2565,7 +2591,7 @@
         /* A dollar card asked for sats alone: nothing was asked of it but its read, and the phone being paid works out the
          * dollars for them, for the holder to agree to by tapping again (`fcOtherUnit`). Not for one that has agreed already
          * (another card was held up for the second tap), nor for a card paying out of this phone. */
-        if (e && e.card === 'other-unit' && !cross && !send) { this._fcFrom = null; this.fcOtherUnit(e, sats, offline, share); return; }
+        if (e && e.card === 'other-unit' && !cross && !send && !cashierHere) { this._fcFrom = null; this.fcOtherUnit(e, sats, offline, share); return; }
         /* A card of software 1.23 that holds dollars and bitcoin, either of which could pay this: its holder is asked which, every time, on
          * the CURRENCY screen, before any PIN; nothing was asked of the card but its read. The payment goes on with the one chosen. */
         if (e && e.card === 'choose-unit') { this.fcPayChoose(e, () => opt.again()); return; }
@@ -3139,6 +3165,13 @@
     const key = this.fcMintKey(e && e.mint);
     if (this.tillRole && this.tillRole() === 'keeper' && key && (this.tillMintsNow ? this.tillMintsNow() : []).some((m) => this.fcMintKey(m) === key)) {
       this.fcTillAway(e, sats, usd);
+      return;
+    }
+    /* A cashier's till: only from a mint its code lists, paying the till's own invoice (its ecash locked to the keeper); any other is
+     * said as at a different mint, and nothing is asked of the card (the keeper, 2026-12-04) */
+    if (this.tillRole && this.tillRole() === 'cashier' && !(key && (this.tillMintsNow ? this.tillMintsNow() : []).some((m) => this.fcMintKey(m) === key))) {
+      this.haptic && this.haptic('error');
+      this.blockedCard('fc-xm-away', { tone: 'warn', title: 'A DIFFERENT MINT', reason: 'This till does not take ecash from that mint.' });
       return;
     }
     /* A till in both: the invoice on screen is in its main, and that is what the card pays from its mint, so a payment from a

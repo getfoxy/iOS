@@ -67,6 +67,12 @@ function page(o) {
     spare: !!opts.spare,
     headers: !!opts.headers,
     bridge: (w, m) => {
+      /* `opts.bridge(w, m, answer)`: a suite's own answer to a native action this kit does not know (a till's Nostr keys and relays,
+       * tests/flashcard-cashier.js); anything but undefined is taken as handled. */
+      if (opts.bridge) {
+        const own = opts.bridge(w, m, (text, err) => reply(w, m.id, text, err));
+        if (own !== undefined) return own;
+      }
       if (m.action === 'mintRequest' && Object.values(EXPLORERS).indexOf(new URL(m.url).hostname) >= 0) {
         const at = new URL(m.url);
         ctx.explored.push({ host: at.hostname, path: at.pathname, circuit: m.circuit || '', method: m.method || 'GET', url: m.url });

@@ -8,6 +8,33 @@
    * off and put them back as up to 45 pieces of small change (the wallet's `cardChangeFill` and `cardChangeLoad`, `fcTillChangeLoad`). Both keep the PIN-before-tap rules: the PIN is bound to the card that paid (`fcFlowStart`,
    * any other card refused `wrong-card`) and let go with the lock. Neither opens a card's screen in the till (it has none): BALANCE says what it
    * read on one of the till's own notices. */
+  /* A cashier's till (the keeper, 2026-12-04): the id of the request on screen, which a card pays here (the wallet's `cardPay`,
+   * `tillReq`). Its ecash is locked to that sale's key and goes to the keeper (08d-till.js `tillKeeperFile`); at a till in both, the
+   * wallet takes the request's other half where the card holds the other currency. The request a tap at this screen pays
+   * (12-receive.js `tapOnlyRequest`: made at once where it is not yet, locked to the keeper as every request of a cashier's is),
+   * so a card and a tap never both pay one sale. '' anywhere else. */
+  fcTillReq() {
+    if (!(this.tillRole && this.tillRole() === 'cashier')) return '';
+    const s = this.state;
+    const W = window.FoxyWallet;
+    if (!W || !W.decodeRequest || !this.tapOnlyRequest || s.screen !== 'confirm') return '';
+    const usdReq = !!(this.twoUnitsOn && this.twoUnitsOn() && this.walletNow('receive') === 'usd');
+    /* The request the tap offer and, on the CASHU rail, the QR are (26d-tap.js `tapOffering`): one request for the sale, paired with its
+     * other half at a till in both (`tillTwinRequest`), so a card, a tap and a scan never pay it as two sales and a card in the other
+     * currency finds its half (review of b32/cashier-card, M1 and M2). */
+    let text = '';
+    try {
+      const off = this.tapOffering ? this.tapOffering() : null;
+      if (off && off.req) text = String(off.req);
+    } catch (e) { text = ''; }
+    if (!text) try {
+      if (usdReq) text = this.tapOnlyRequest(Math.round(Number(s.recvAmount != null ? s.recvAmount : (this.centsTyped ? this.centsTyped() : 0)) || 0), undefined, 'usd');
+      else text = this.tapOnlyRequest(Math.round(Number((!s.invoiceIsAddress && W.amountOf && W.amountOf(s.invoice)) || this.wantedSats()) || 0));
+    } catch (e) { text = ''; }
+    const r = text ? W.decodeRequest(text) : null;
+    return (r && typeof r.id === 'string') ? r.id : '';
+  }
+
   fcTillCardOn(s) {
     const p = this._fcPaidCard;
     return !!(s && s.till && !s.payOut && p && p.key && p.hash && p.hash === String(s.paidHash || ''));
@@ -42,7 +69,15 @@
     });
   }
 
+  /* GET CHANGE is the keeper's till's alone (the keeper, 2026-12-04, builder's note): its first tap takes the card's big pieces into this
+   * phone's own balance and its load taps put small change back on from there, and at a cashier's till nothing of a card's is ever the
+   * cashier's to spend, even for the seconds between the taps (08d-till.js). A cashier's till offers CHECK BALANCE and PICKUP MONEY. */
+  fcTillChangeOn() {
+    return !(this.tillRole && this.tillRole() === 'cashier');
+  }
+
   fcTillChange(tapped) {
+    if (!this.fcTillChangeOn()) return;
     const p = this._fcPaidCard;
     const key = tapped || (p && p.key) || '';
     if (!key) return;
@@ -112,8 +147,8 @@
     if (!key) return [];
     const pills = [
       { label: 'CHECK BALANCE', tap: () => this.fcTillBalance(key) },
-      { label: 'GET CHANGE', tap: () => this.fcTillChange(key), glow: this.fcTillChangeGlow(key) },
     ];
+    if (this.fcTillChangeOn()) pills.push({ label: 'GET CHANGE', tap: () => this.fcTillChange(key), glow: this.fcTillChangeGlow(key) });
     if (this.fcTillPickupKey && this.fcTillPickupKey(key)) pills.push({ label: 'PICKUP MONEY', tap: () => this.fcTillPickup(key), glow: this.fcTillChangeWaits(last) });
     return pills;
   }

@@ -810,6 +810,10 @@
    * could not be written leaves that record for the next connect to act on. */
   function setProofs(list, url, w, unit) {
     var key = proofKey(url, unit);
+    /* Never pieces locked to a sale key this phone issued as a cashier (a card's payment at its till): filed for the keeper
+     * instead, whatever road brought them here (08d-till.js `tillDivertLocked`). Throws where that filing fails, before
+     * anything is written. */
+    list = tillDivertLocked(list, url === undefined ? mintUrl : url, unit);
     /* A locked piece arriving in the pile, said once and with who brought it.
      *
      * The pile is plain ecash: everything that arrives locked is swapped first

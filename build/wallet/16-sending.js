@@ -120,6 +120,12 @@
       if (heldId && hold0 && recordUnit(hold0) !== unit) {
         return Promise.reject(unsent('This card\u2019s money is in ' + balanceWord(hold0.unit) + ', so it pays in ' + balanceWord(hold0.unit) + '. Nothing was paid.'));
       }
+      /* A cashier's till: a card's pieces held at another of the code's mints pay the till's own invoice and nothing else (08d-till.js
+       * `tillCrossOk`, `tillInvoiceOurs`): what that mints is locked to the keeper. Refused, they go back to the card (`cardOutBack`). */
+      if (heldId && tillCashierNow() && !tillInvoiceOurs(inv)) {
+        console.warn('[foxy] till: a card\u2019s pieces held at a cashier\u2019s till were asked to pay an invoice that is not the till\u2019s; not paid');
+        return Promise.reject(unsent('The card\u2019s pieces were not kept for this payment.'));
+      }
       /* Or a quote another mint gave for this very invoice before the phone
        * went there, handed in without the wallet that asked it (`kept.mint`,
        * no `kept.w`): PAY FROM's question of each source (`quoteFeeAt`), or a
@@ -200,7 +206,9 @@
         // (with its unit, so a hold made again from these pieces is of their unit: `cardOutReturn`)
         /* (and whether it is this phone's own, held for its own invoice: a hold made again is kept by it too, `cardOutKeep`) */
         var cardHold = hold ? Object.assign({ card: hold.card || '', forHash: hold.forHash || '', token: hold.token || '', unit: recordUnit(hold) },
-                                            hold.tillKeeps ? { tillKeeps: true } : {}) : null;
+                                            hold.tillKeeps ? { tillKeeps: true } : {},
+                                            // (a cashier's: given back to the card only by a swap into its pieces, 08a-flashcard.js `cardOutLockBack`)
+                                            hold.cashier ? { cashier: true } : {}) : null;
         if (heldId) {
           if (!hold || hold.kind !== 'card out' || !(hold.proofs || []).length) throw unsent('The card\u2019s pieces for this payment are not here any more. Nothing was paid.');
           if (canonicalMint(hold.mint) !== canonicalMint(at)) throw unsent('The card\u2019s pieces are at another mint than this payment. Nothing was paid.');

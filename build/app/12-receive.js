@@ -124,7 +124,10 @@
     const key = W.mintUrl + '|' + (Number(sats) || 0) + '|' + (why) + '|$' + Math.round(Number(cents) || 0) + (unit === 'usd' ? '|usd' : '')
       + (this.tillTipKey ? this.tillTipKey() : '');
     this._creqs = this._creqs || {};
+    // (a till's request is its sale's: one kept for another is made again, 26m-till.js `tillReqStale`)
+    if (this.tillReqStale && this.tillReqStale(this._creqs[key])) delete this._creqs[key];
     const have = this._creqs[key];
+    const sale = this.tillReqStamp ? this.tillReqStamp() : '';
     if (have && have.making) return '';
     /* Made once and kept. It used to be remade whenever the open address
      * changed, which fought syncInbox: each made a new address for the other
@@ -145,7 +148,7 @@
        * once those writes are on disk: until then the screen keeps its loading code (`qrLoadingSrc`). With no native
        * store (a browser), settled() has nothing to wait for. */
       const shown = () => {
-        this._creqs[key] = { text: text, inbox: ways };
+        this._creqs[key] = Object.assign({ text: text, inbox: ways }, sale ? { sale } : {});
         this.setState({ creqMade: Date.now() });
         return text;
       };
@@ -263,6 +266,7 @@
     const key = 'tap|' + W.mintUrl + '|' + n + (purpose ? '|' + purpose + '|' : '') + (inUsd ? '|usd' : '') + tillAt
       + (this.tillTipKey ? this.tillTipKey() : '');
     this._creqs = this._creqs || {};
+    if (this.tillReqStale && this.tillReqStale(this._creqs[key])) delete this._creqs[key];
     const have = this._creqs[key];
     if (have && have.text) return have.text;
     /* The lock pool is filled in the background: a request that goes out
@@ -278,7 +282,7 @@
     const text = inUsd ? W.paymentRequest(n, Object.assign({ purpose: purpose || 'receive', unit: 'usd', kept: kept }, till))
       : W.paymentRequest(n, Object.assign({ purpose: purpose || 'receive', kept: kept }, till));
     if (!text) return '';
-    this._creqs[key] = { text: text };
+    this._creqs[key] = Object.assign({ text: text }, this.tillReqStamp && this.tillReqStamp() ? { sale: this.tillReqStamp() } : {});
     return text;
   }
 
@@ -306,6 +310,7 @@
     if (!(n > 0) && !(usd > 0)) return '';
     const key = 'twin|' + W.mintUrl + '|' + other + '|' + n + '|$' + usd + '|' + String(first);
     this._creqs = this._creqs || {};
+    if (this.tillReqStale && this.tillReqStale(this._creqs[key])) delete this._creqs[key];
     const have = this._creqs[key];
     if (have && have.text) return have.text;
     const tillLock = this.tillLockFor ? this.tillLockFor() : '';
@@ -316,7 +321,7 @@
       tillLock ? { lockPub: tillLock } : {}, tillMints.length ? { mints: tillMints } : {}, this.tillTipOpt ? this.tillTipOpt(n, usd) : {});
     const text = W.paymentRequest(n, opts);
     if (!text) return '';
-    this._creqs[key] = { text: text };
+    this._creqs[key] = Object.assign({ text: text }, this.tillReqStamp && this.tillReqStamp() ? { sale: this.tillReqStamp() } : {});
     console.log('[foxy] till: the offer carries a request in ' + (other === 'usd' ? 'dollars' : 'bitcoin') + ' as well, for the same price');
     return text;
   }

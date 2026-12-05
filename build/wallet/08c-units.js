@@ -540,6 +540,8 @@
       payHash: invoicePaymentHash(q.request) || undefined,
     });
     if (extra && typeof extra === 'object') Object.keys(extra).forEach(function (k) { rec[k] = extra[k]; });
+    // (a till's invoice: the invoice itself, which a card's pieces held at another mint may pay and nothing else, 08d-till.js `tillInvoiceOurs`)
+    if (rec.till === true && typeof q.request === 'string') rec.tillBolt11 = q.request;
     pending.unshift(rec);
     /* Past the cap an invoice moves to an archive the sweep still checks,
      * rather than being forgotten: one paid later used to sit at the mint
