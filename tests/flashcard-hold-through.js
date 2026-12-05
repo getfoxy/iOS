@@ -683,12 +683,16 @@ async function done(w, cond, what) {
     mintAfter(w, c, 40);
     pay(w, c, 1);
     await until('16j the pad', () => !!pad(w.till));
+    const at16j = c.sent.length;
     pad(w.till).type('1234');
     await done(w, () => c.balance() === 4095 && begins(w) >= 3);
     const pads = w.till.toasts.filter((x) => /PIN/.test(String(x))).length;
     const changeKs = [...new Set(c.state.slots.filter((x) => x && x.status === 1).map((x) => x.data.slice(0, 16)))];
-    const tables16j = c.sent.filter((a) => /^b01602/.test(a)).length;
-    ok(oldKs !== fresh && c.balance() === 4095 && owedTo(w, c).length === 0 && begins(w) === 3 && !pad(w.till) && pads === 0 && changeKs.join() === fresh && tables16j >= 1,
+    // (the PIN tap's commands up to its BEGIN: the table read there, once, as in 16h; a later tap's own read does not count)
+    const pinTap16j = c.sent.slice(at16j);
+    const begin16j = pinTap16j.findIndex((a) => /^b022/.test(a));
+    const tables16j = begin16j < 0 ? -1 : pinTap16j.slice(0, begin16j).filter((a) => /^b01602/.test(a)).length;
+    ok(oldKs !== fresh && c.balance() === 4095 && owedTo(w, c).length === 0 && begins(w) === 3 && !pad(w.till) && pads === 0 && changeKs.join() === fresh && tables16j === 1,
        '16j the card never taught the new keyset (its table read, the keyset not in it): today\u2019s path, the change owed after the PIN tap, on at the next tap with the PIN still bound, nothing lost',
        JSON.stringify({ card: c.balance(), owed: owedTo(w, c).length, sheets: begins(w), changeKs, tables16j }));
     booksGood('16j a rotated keyset the card does not know', w.R, w.H);
