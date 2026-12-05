@@ -124,6 +124,19 @@
     _cardChangeCut: function (card, sats, most) { return cardChangeCut(wallet, sats, card, [], most); },
     // (a card 3.3's change with the PIN: the most pieces it is shaped to, `cardShapedMost`; tests/card-ext-b32.js)
     _cardShapedMost: function (card, signedN) { return cardShapedMost(card, signedN); },
+    /* (for the suites alone, `window.__foxyTestHooks` set when called: the card read, then its PIN given for each purpose of `purposes` in
+     * turn in that one selection (`cardVerify`); resolves what the tap's talk says after each, [{ shown, paid }]; tests/card-ext-b32.js) */
+    _cardPinPurposes: function (link, pin, purposes) {
+      if (!(typeof window !== 'undefined' && window.__foxyTestHooks === true)) return Promise.reject(new Error('not here'));
+      var t = cardTalk(link), out = [];
+      return cardLook(link, { short: true, anyCard: true }).then(function (card) {
+        var walk = Promise.resolve();
+        (purposes || []).forEach(function (p) {
+          walk = walk.then(function () { return cardVerify(t, card, cardPinHex(pin), p); }).then(function () { out.push({ shown: !!t.pinShown, paid: !!t.pinPaid }); });
+        });
+        return walk.then(function () { return out; });
+      });
+    },
     _cardProvedCount: function () { return cardProvedOrder.length; },
     _cardProvedReset: function () { cardProvedSet = {}; cardProvedOrder = []; },
     // what a piece held as proved is held by (for the suites)

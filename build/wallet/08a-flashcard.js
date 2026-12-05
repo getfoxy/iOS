@@ -15886,6 +15886,9 @@
       } else if (held && rest <= 0) {
         // signed in full before it left after all: nothing more to sign, only the PIN to give again
         picked = [];
+        /* (a card 3.3 paying by its price: the PIN given to ask the claim back was given to pay alone, P2 = 01 (`cardClaimsAsked`), and
+         * nothing after it reads: given so again, not sent a second time as P2 = 00; review of b32/ext2-card, L-1) */
+        if (card.byPrice && cardFast33(card)) card.pinPay = true;
       } else {
         picked = choose(capSets, tapCap);
         /* A set chosen for the change it brings back has the cheapest set with it, for a card that would wait (`cardRefillPick`).

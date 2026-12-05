@@ -136,6 +136,43 @@ function holdKit() {
     ok(big === 'bad-amount' && A.sent.length === 0, 'L7d: 2^32 + 5 asked of a card: refused, nothing sent', big + ' / ' + ins(A).join(' '));
   }
 
+  /* ---- H9: the PIN's purpose said as the card keeps it (review of b32/ext2-card, L-3) ---------------------------------------- */
+  {
+    const H = await funded({}, 3000);
+    const A = newCard(H, undefined, { version: '3.3' });
+    await H.W.cardSetUp(A, { pin: '1234', recoverable: false, anyCard: true });
+    H.window.__foxyTestHooks = true;
+    for (const [order, want] of [[[0, 1], { shown: false, paid: true, card: true }], [[1, 0], { shown: true, paid: false, card: false }]]) {
+      A.tap(); A.sent.length = 0;
+      const said = await H.W._cardPinPurposes(A, '1234', order).then((x) => x, (e) => ({ err: (e && e.card) || String(e) }));
+      const last = Array.isArray(said) ? said[said.length - 1] : said;
+      ok(Array.isArray(said) && last.shown === want.shown && last.paid === want.paid && A.state.payPin === want.card && verifies(A).join(',') === order.map((p) => '0' + p).join(','),
+         'H9: P2 = ' + order.map((p) => '0' + p).join(' then ') + ' in one selection: the talk says ' + (want.paid ? 'pinPaid alone' : 'pinShown alone') + ', as the card keeps it',
+         JSON.stringify(said) + ' / card payPin ' + A.state.payPin + ' / ' + verifies(A).join(','));
+    }
+    H.window.__foxyTestHooks = false;
+  }
+
+  /* ---- L-1: a by-price sale whose SIGN answer was lost, asked again with the PIN: one VERIFY_PIN, P2 = 01, eight commands ----- */
+  {
+    const H = await funded({ feePpk: 0 }, 80000);
+    const R = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    R.W._privacy({ tor: 'up', progress: 100, everUp: true, unprotected: false, transport: 'direct' });
+    for (const amt of [300, 4096]) {
+      const c = newCard(H, undefined, { version: '3.3' });
+      await H.W.cardSetUp(c, { pin: '1234', recoverable: false, anyCard: true });
+      await binaryLoad(H, c, 4096, { pin: '1234', only: c.key });
+      c.tap(); c.sent.length = 0;
+      c.loseAnswerOf('24', 1);
+      await R.W.cardPay(c, { sats: amt, pin: '1234', only: c.key }).then(() => null, () => null);
+      c.tap(); c.sent.length = 0;
+      const r2 = await R.W.cardPay(c, { sats: amt, pin: '1234', only: c.key }).then((x) => x, (e) => ({ refused: (e && e.card) || String(e) }));
+      ok(!r2.refused && r2.amount === amt && verifies(c).join(',') === '01' && c.sent.length === 8,
+         'L-1: ' + amt + ' asked again after a lost SIGN answer: paid, one VERIFY_PIN (P2 = 01), 8 commands',
+         (r2.refused || r2.amount) + ' / ' + verifies(c).join(',') + ' / ' + c.sent.length + ': ' + ins(c).join(' '));
+    }
+  }
+
   /* ---- L6 ------------------------------------------------------------------------------------------------------------------- */
   {
     const H = await funded({}, 3000);
