@@ -1,6 +1,7 @@
 import XCTest
 import Darwin
 import Tor
+@testable import Foxy
 
 /// Build 30, SPD-01b: Tor's control link puts a command's reply observer in place before it writes the command
 /// (Vendor/TorPod/foxy-observer-race.patch). Before, the observer was inserted in dispatch_io_write's done block, so a
@@ -146,6 +147,98 @@ final class TorObserverOrderTests: XCTestCase {
         let end = Date().addingTimeInterval(3)
         while gone != nil && Date() < end { Thread.sleep(forTimeInterval: 0.05) }
         XCTAssertNil(gone, "a controller let go is still alive: its channel's cleanup holds it")
+    }
+
+    /// A control port taking any number of links: "250 OK" to every command, and to QUIT "250 closing connection" and
+    /// its end closed, as Tor does.
+    private final class ClosingControlPort {
+        let port: in_port_t
+        private let listener: Int32
+
+        init() throws {
+            let fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
+            guard fd >= 0 else { throw NSError(domain: "fake", code: 1) }
+            var yes: Int32 = 1
+            setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+            var addr = sockaddr_in()
+            addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            addr.sin_family = sa_family_t(AF_INET)
+            addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+            let bound = withUnsafePointer(to: &addr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+            }
+            guard bound == 0, listen(fd, 64) == 0 else { throw NSError(domain: "fake", code: 2) }
+            var got = sockaddr_in()
+            var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+            _ = withUnsafeMutablePointer(to: &got) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) }
+            }
+            listener = fd
+            port = in_port_t(bigEndian: got.sin_port)
+            Thread.detachNewThread {
+                while true {
+                    let c = accept(fd, nil, nil)
+                    if c < 0 { return }
+                    Thread.detachNewThread { ClosingControlPort.serve(c) }
+                }
+            }
+        }
+
+        private static func serve(_ c: Int32) {
+            var on: Int32 = 1
+            setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+            var pending = Data()
+            var buf = [UInt8](repeating: 0, count: 4096)
+            while true {
+                let n = read(c, &buf, buf.count)
+                if n <= 0 { Darwin.close(c); return }
+                pending.append(contentsOf: buf[0..<n])
+                while let r = pending.range(of: Data("\r\n".utf8)) {
+                    let line = String(decoding: pending[pending.startIndex..<r.lowerBound], as: UTF8.self)
+                    pending.removeSubrange(pending.startIndex..<r.upperBound)
+                    if line.hasPrefix("QUIT") {
+                        _ = "250 closing connection\r\n".withCString { write(c, $0, strlen($0)) }
+                        Darwin.close(c)
+                        return
+                    }
+                    _ = "250 OK\r\n".withCString { write(c, $0, strlen($0)) }
+                }
+            }
+        }
+
+        func close() { Darwin.close(listener) }
+    }
+
+    private final class WeakLink { weak var ctrl: TorController?; init(_ c: TorController) { ctrl = c } }
+
+    /// Outside review of Build 32, H10: the real path. Every link goes through the set-up's `watchCircuits`, whose
+    /// SETEVENTS observer stays on the link for good; networkOff's `then` held the link, so after `closeLink` (QUIT, Tor
+    /// closes its end) each link and its socket lived on: 20 of 20 alive, 20 fds more. Here `then` holds the link as the
+    /// old networkOff did, so this pins the wrapper's side: a link Tor has closed lets go of its observers and its fd.
+    func testAControllerLetGoIsFreedWithItsSocket_afterWatchingCircuits() throws {
+        let server = try ClosingControlPort()
+        defer { server.close() }
+        let spin: (TimeInterval) -> Void = { RunLoop.main.run(until: Date().addingTimeInterval($0)) }
+        spin(0.2)
+        let before = openFds()
+        var links: [WeakLink] = []
+        for _ in 0..<10 {
+            autoreleasepool {
+                let ctrl = TorController(socketHost: "127.0.0.1", port: server.port)
+                XCTAssertTrue(ctrl.isConnected, "the stand-in control port took no connection")
+                var watched = false
+                TorService.watchCircuits(ctrl) { _ = ctrl; watched = true }
+                let end = Date().addingTimeInterval(5)
+                while !watched && Date() < end { spin(0.02) }
+                XCTAssertTrue(watched, "SETEVENTS was not answered")
+                TorService.closeLink(ctrl)
+                links.append(WeakLink(ctrl))
+            }
+            spin(0.1)
+        }
+        spin(6)   // past closeLink's 5 s deadline: every QUIT answered and every end closed
+        XCTAssertEqual(links.filter { $0.ctrl != nil }.count, 0, "links Tor closed are still alive: their observers hold them")
+        XCTAssertLessThanOrEqual(openFds() - before, 0, "links Tor closed left their sockets open")
     }
 
     /// A refused connect left its socket open (and Foxy's `connect()` after a failed init made two).

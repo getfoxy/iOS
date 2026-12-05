@@ -218,8 +218,8 @@ static NSString * const TORControllerEndReplyLineSeparator = @" ";
     __block BOOL dataBlock = NO;
     
     dispatch_io_set_low_water(_channel, 1);
-    dispatch_io_read(_channel, 0, SIZE_MAX, [self.class controlQueue], ^(bool __unused done, dispatch_data_t data, int __unused error) {
-        [buffer appendData:(NSData *)data];
+    dispatch_io_read(_channel, 0, SIZE_MAX, [self.class controlQueue], ^(bool done, dispatch_data_t data, int error) {
+        if (data) [buffer appendData:(NSData *)data];
         
         NSRange separatorRange;
         NSRange remainingRange = NSMakeRange(0, buffer.length);
@@ -322,6 +322,22 @@ static NSString * const TORControllerEndReplyLineSeparator = @" ";
                     {
                         break;
                     }
+                }
+            }
+        }
+
+        // Foxy: the link is over (Tor closed its end, or the read failed). Close the channel, which closes the fd, and
+        // let go of every observer: an observer that never stops (an event watcher) may hold this controller, and
+        // with the channel left open neither it nor its socket was ever freed. (foxy-observer-race.patch)
+        if (done || error)
+        {
+            TORController *strongSelf = weakSelf;
+            if (strongSelf)
+            {
+                [strongSelf->_blocks removeAllObjects];
+                if (strongSelf->_channel)
+                {
+                    dispatch_io_close(strongSelf->_channel, DISPATCH_IO_STOP);
                 }
             }
         }

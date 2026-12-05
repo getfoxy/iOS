@@ -985,9 +985,12 @@ enum TorService {
          * on the link: its answer is a bare OK, like a SETCONF's, and two in
          * flight could each take the other's. */
         guard eventsAsked === ctrl else {
-            watchCircuits(ctrl) {
+            /* weak: the SETEVENTS observer stays on the link for good, and holding the link here made a cycle
+             * (link → its observers → this `then` → link) that kept every replaced link and its socket alive
+             * (outside review of Build 32, H10) */
+            watchCircuits(ctrl) { [weak ctrl] in
                 if let firstAnswer { guard firstAnswer() else { return } }
-                guard gen == setUpGen, controller === ctrl else { return }
+                guard let ctrl, gen == setUpGen, controller === ctrl else { return }
                 networkOff(gen, ctrl)
             }
             return
@@ -1076,7 +1079,7 @@ enum TorService {
     /// asks for STATUS_CLIENT itself as the link's observers are added, and a
     /// SETEVENTS that reached Tor before that one would be replaced by it. This
     /// one names STATUS_CLIENT too, so it takes away nothing the app reads.
-    private static func watchCircuits(_ ctrl: TorController, then: @escaping () -> Void) {
+    static func watchCircuits(_ ctrl: TorController, then: @escaping () -> Void) {
         eventsAsked = ctrl
         control(ctrl, "SETEVENTS", ["STATUS_CLIENT", "CIRC", "ORCONN", "HS_DESC"], timeout: 5, claims: { c, l in
             c.count == 1 && ((c[0] == 250 && l.first == "OK") || c[0] >= 500)
@@ -1665,7 +1668,7 @@ enum TorService {
     /// QUIT either, and is left for Tor to drop; its events are ignored once it
     /// is no longer the controller (`observe`). Smoke check 30d fails the build
     /// if `.disconnect()` comes back.
-    private static func closeLink(_ ctrl: TorController) {
+    static func closeLink(_ ctrl: TorController) {
         // only Tor's own answer to QUIT, "250 closing connection", is claimed
         control(ctrl, "QUIT", [], timeout: 5, claims: { c, l in
             c.count == 1 && c[0] == 250 && (l.first ?? "").lowercased().contains("closing")
