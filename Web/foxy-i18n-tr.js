@@ -2183,6 +2183,7 @@
     "This payment is over what the card can spend in one tap.": "Bu ödeme, kartın tek yaklaştırmada harcayabileceğini aşıyor.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Bu ödeme hâlâ geçiyor. Foxy ecash'i tutuyor ve mint yanıt verince sonuçlandıracak. Bunu tekrar ödemeyin.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Bu ödeme sahibine kilitlenemeyecek kadar küçük. Kaydı bu telefonda saklanır.",
+    "This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.": "Bu ödeme geçmiş olabilir ve Foxy bunu mint ile kontrol ediyor. Tekrar denemeden önce geçmişinize bakın.",
     "This payment needs too many of the card’s pieces. Try a smaller amount.": "Bu ödeme kartın çok fazla parçasını gerektiriyor. Daha küçük bir tutar deneyin.",
     "This payment was requested on another device, so only that one can claim it.": "Bu ödeme başka bir cihazda istendi, bu yüzden yalnızca o alabilir.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "Bu ödemenin takası, kartın imzaladığı şekilde hazırlanamadı, bu yüzden gönderilmedi.",

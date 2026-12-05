@@ -88,18 +88,25 @@
   qrpSend() {
     const W = window.FoxyWallet;
     const s = this.state;
-    if (!W || !W.qrPay || s.qrpBusy) return;
+    /* One send at a time, from this moment (outside review of Build 31, H6b): `qrpBusy` was set only once the mint check had answered
+     * (up to 25 s across mints), so a second tap started a second check and a second crossing's fee sheet. */
+    if (!W || !W.qrPay || s.qrpBusy || this._qrpSending) return;
     const text = String(s.recipient || '');
     const unit = s.qrpUnit === 'usd' ? 'usd' : 'sat';
     const amount = Math.round(Number(s.qrpAmount) || 0);
     const q = this.qrpQuoteNow();
     if (!q) return;
+    this._qrpSending = true;
+    this.setState({ qrpBusy: true });
+    // (the send over, whichever way: the next may start)
+    const release = () => { this._qrpSending = false; if (this.state.qrpBusy) this.setState({ qrpBusy: false }); };
     const key = text + '|' + amount + '|' + unit;
     const pay = () => {
       this.setState({ qrpBusy: true, qrpErr: '' });
       this.showMelt('Sending to the Foxy Card…');
       return Promise.resolve(W.qrPay(text, amount, { unit: unit })).then((r) => {
         this.hideMelt();
+        this._qrpSending = false;
         this.setState({ qrpBusy: false, qrpErr: '' });
         if (this._qrpCrossed && this._qrpCrossed.text === text) this._qrpCrossed = null;
         this._seenTx = this._seenTx || {};
@@ -114,9 +121,11 @@
     };
     const failed = (e) => {
       this.hideMelt();
+      this._qrpSending = false;
       this.setState({ qrpBusy: false, qrpErr: W.reason ? W.reason(e) : String((e && e.message) || e) });
     };
-    const checked = W.qrPayMintCheck ? Promise.resolve().then(() => W.qrPayMintCheck(text, unit)) : Promise.resolve(null);
+    // (with the amount: across mints, the check says what must land there, by that mint's own fee, `need`: H6)
+    const checked = W.qrPayMintCheck ? Promise.resolve().then(() => W.qrPayMintCheck(text, unit, amount)) : Promise.resolve(null);
     if (q.here) { checked.then(() => pay()).catch(failed); return; }
     const mine = String(W.mintUrl || '').replace(/\/+$/, '');
     const theirs = q.mint;
@@ -135,19 +144,21 @@
     }
     // another mint: the sats cross by Lightning first, on the crossing's own confirmation, and the phone comes home after
     if (unit !== 'sat' || !W.transferQuote || !this.crossMove) { failed(new Error('This card’s mint is not yours. Send it sats.')); return; }
-    const need = Math.max(1, Math.round(Number(q.total) || amount));
-    checked.then(() => {
+    checked.then((chk) => {
+      /* What must land at the card's mint: its own fee for each part's reserve and swap (`need`, H6), never less than this phone's
+       * figure. Priced with no fee, a payment of several parts ran short there and its last part was not sent. */
+      const need = Math.max(1, Math.round(Number(q.total) || amount), Math.round(Number(chk && chk.need) || 0));
       const quoting = W.transferQuote(mine, need, { to: theirs, land: true });
       quoting.catch(() => {});
       return this.crossMintCard(quoting, theirs, mine).then((yes) => {
-        if (!yes) return null;
+        if (!yes) { release(); return null; }
         return quoting.then((plan) => this.crossMove(plan, theirs, mine)).then(() => {
           this._qrpCrossed = { key: key, text: text, unit: unit, need: need, mint: theirs, home: mine };
           this.setState({ crossBusy: false, crossQ: null });
           return pay().then(() => { if (this.crossComeHome) this.crossComeHome(); }, (e) => { if (this.crossComeHome) this.crossComeHome(); throw e; });
         });
       }).catch((e) => {
-        if (this.crossFailed && !this._qrpCrossed && String(W.mintUrl || '').replace(/\/+$/, '') !== theirs) { this.crossFailed(e, mine); return; }
+        if (this.crossFailed && !this._qrpCrossed && String(W.mintUrl || '').replace(/\/+$/, '') !== theirs) { release(); this.crossFailed(e, mine); return; }
         failed(e);
       });
     }, failed);

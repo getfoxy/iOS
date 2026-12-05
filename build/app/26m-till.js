@@ -755,7 +755,7 @@
    * not reached its keeper yet (`tillDeliver`). The wallet asks both itself at every connect, and making a code opens its
    * inbox, so the return is the one moment left to this. */
   /* `listenAfter`: milliseconds the till's inbox waits before it listens again (12-receive.js `inboxWake`: the Ecash ID's
-   * goes first where no till's screen is open, DEP-T5); 0 at once. What the till has to send goes at once either way. */
+   * goes first where no till's screen is open, DEP-T5); 0 at once; below 0, the return's armed wait listens (`inboxWakeArm`). What the till has to send goes at once either way. */
   tillWake(listenAfter) {
     const W = window.FoxyWallet;
     if (!W) return;
@@ -766,11 +766,14 @@
       Promise.resolve(this.tillResume()).catch(() => {});
     }
     const listen = () => { try { if (W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {} };
-    clearTimeout(this._tillListenT);
-    this._tillListenT = null;
     const after = Number(listenAfter) || 0;
-    if (after > 0) this._tillListenT = setTimeout(() => { this._tillListenT = null; listen(); }, after);
-    else listen();
+    // (below 0: the return's wait armed already listens when it ends, 12-receive.js `inboxWakeArm`; left as it is)
+    if (after >= 0) {
+      clearTimeout(this._tillListenT);
+      this._tillListenT = null;
+      if (after > 0) this._tillListenT = setTimeout(() => { this._tillListenT = null; listen(); }, after);
+      else listen();
+    }
     try { if (W.tillDeliver) Promise.resolve(W.tillDeliver()).catch(() => {}); } catch (e) {}
   }
 

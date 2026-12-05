@@ -41,6 +41,17 @@ struct SeedEnvironment {
     /// Told each step of a seed change as it is done (SeedActions.step…); FoxyTests take the phone as a killed
     /// process leaves it there (SeedAdoptOrderTests).
     var step: (String) -> Void = { _ in }
+    /// Every card's viewing key (CardViewKeys, `foxy.card.view.v1.*`) let go when the seed is deleted or replaced: the next
+    /// wallet on this phone reads no notes about the old one's cards (outside review of Build 31, H14). A card's secret c
+    /// (CardSecrets) is not touched (the keeper, 2026-11-23). Nothing by default, so a test never reaches the Mac's keychain.
+    var forgetCardViews: () -> Void = {}
+
+    /// `live`'s forgetCardViews: the keychain items under CardViewKeys.prefix, by name alone (no value read, no prompt).
+    static func forgetCardViewsInKeychain() {
+        let gone = SeedStore.deleteAll(prefix: CardViewKeys.prefix)
+        if gone > 0 { print("[foxy] seed: \(gone) card viewing key(s) let go with the seed") }
+    }
+
     /// The tag of the seed on the phone when it is known without reading the seed or asking the person anything
     /// (`StoreSeedTag.current`: this process's own knowledge, or the keychain note the seed's date vouches for), nil
     /// otherwise. The counter actions that read no seed settle the files with it (`settleCounters`); nil, they read
@@ -70,6 +81,7 @@ struct SeedEnvironment {
         closeMigrationWindow: { SeedMigrationWindow.close($0) },
         defaults: .standard,
         passcodeSet: { SeedVault.passcodeSet },
+        forgetCardViews: { SeedEnvironment.forgetCardViewsInKeychain() },
         currentTag: { StoreSeedTag.current() })
 }
 
@@ -952,6 +964,8 @@ enum SeedActions {
         }
         env.step(stepWritten)
         SeedEnvironment.seedChanged?(typed)
+        // another seed's wallet now: the old one's card viewing keys go (H14)
+        env.forgetCardViews()
         env.closeMigrationWindow("typed words were adopted")
         /* The old seed's counters must not count on under the new one. Set aside
          * is how they go; when that fails they are deleted instead, counter
@@ -1058,6 +1072,7 @@ enum SeedActions {
         guard env.delete() else { return .refuse("the seed could not be deleted") }
         env.step(stepDeleted)
         SeedEnvironment.seedChanged?(nil)
+        env.forgetCardViews()
         env.candidates.forgetAll()
         env.resetProtection()
         do {

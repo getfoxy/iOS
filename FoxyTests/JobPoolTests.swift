@@ -156,6 +156,11 @@ final class JobPoolTests: XCTestCase {
         let tor = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Tor/TorService.swift"), encoding: .utf8)
         XCTAssertTrue(tor.contains("if args.contains(\"DisableNetwork=1\") { Route.dropAllForNetworkOff() }"))
         XCTAssertTrue(tor.contains("if c.first == 250 { Route.letJobsGo() }"), "Tor's new circuits empty the pool")
+        // outside review of Build 31, M3: and let the spare go, here and in the page
+        XCTAssertTrue(tor.contains("if c.first == 250 { Route.dropWarm(); newCircuits?() }"), "Tor's new circuits drop the kept spare")
+        let bridge = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge.swift"), encoding: .utf8)
+        XCTAssertTrue(bridge.contains("TorService.newCircuits = { [weak self] in")
+                      && bridge.contains("window.FoxyWallet._newCircuits && window.FoxyWallet._newCircuits()"), "and the page is told")
     }
 
     func testTwoRequestsRacingForOneJobLeaveOneKept() {

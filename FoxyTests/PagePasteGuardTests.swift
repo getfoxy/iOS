@@ -152,6 +152,68 @@ final class PagePasteGuardTests: XCTestCase {
         XCTAssertEqual(r["heard"] as? String, "drop,beforeinput")
     }
 
+    /// Outside review of Build 31, M8: rich text only, written to hide a phrase or a key (words split across tags, letters as
+    /// numeric entities, a soft hyphen entity in every word, a key split by tags), is stopped; ordinary rich text is not.
+    func testRichTextWrittenToHideAPhraseIsStopped() throws {
+        let (view, _) = page(wordlist: try list())
+        let words = "legal winner thank year wave sausage worth useful legal winner thank yellow".split(separator: " ").map(String.init)
+        let spans = words.map { "<span>\($0.prefix(2))</span><span>\($0.dropFirst(2))</span>" }.joined(separator: " ")
+        let ents = words.map { $0.unicodeScalars.map { "&#\($0.value);" }.joined() }.joined(separator: " ")
+        let shy = words.map { "\($0.prefix(3))&shy;\($0.dropFirst(3))" }.joined(separator: " ")
+        let nsec = "nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5"
+        var cutKey = "", n = 0
+        for c in nsec { if n > 0 && n % 5 == 0 { cutKey += "</b><b>" }; cutKey.append(c); n += 1 }
+        let fine = "<p>Thanks for the <b>coffee</b> yesterday &amp; the cake!</p><p>Send the rest to alice@strike.me&nbsp;when you can.</p>"
+        let r = js(view, """
+            var heard = 0;
+            document.addEventListener('paste', function () { heard += 1; });
+            function paste(html) { var d = new DataTransfer(); d.setData('text/html', html);
+              return document.getElementById('f').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }
+            var out = { spans: paste(spans), ents: paste(ents), shy: paste(shy), key: paste('<p><b>' + key + '</b></p>') };
+            out.heardHidden = heard;
+            out.fine = paste(fine);
+            out.heard = heard;
+            return out;
+            """, ["spans": spans, "ents": ents, "shy": shy, "key": cutKey, "fine": fine]) as? [String: Any] ?? [:]
+        for k in ["spans", "ents", "shy", "key"] { XCTAssertEqual(r[k] as? Bool, false, "\(k): \(r)") }
+        XCTAssertEqual(r["heardHidden"] as? Int, 0, "\(r)")
+        XCTAssertEqual(r["fine"] as? Bool, true, "ordinary rich text goes through: \(r)")
+        XCTAssertEqual(r["heard"] as? Int, 1, "\(r)")
+    }
+
+    /// Review of b32/ext-general, LOW-1: in a real WKWebView, the ignorable characters (two UTF-16 units each for the tag
+    /// characters) inside every word, and an nsec in fullwidth or mathematical letters, are stopped; emoji with variation
+    /// selectors, a flag with tag characters and a fullwidth address go through.
+    func testIgnorablesAndLookAlikeLettersAreStoppedInThePage() throws {
+        let (view, _) = page(wordlist: try list())
+        let words = "legal winner thank year wave sausage worth useful legal winner thank yellow".split(separator: " ").map(String.init)
+        let mark = { (ch: String) in words.map { "\($0.prefix(2))\(ch)\($0.dropFirst(2))" }.joined(separator: " ") }
+        let nsec = "nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5"
+        let wide = { (t: String) in String(String.UnicodeScalarView(t.unicodeScalars.map { $0.value >= 0x21 && $0.value <= 0x7E ? Unicode.Scalar($0.value + 0xFEE0)! : $0 })) }
+        let bold = String(String.UnicodeScalarView(nsec.unicodeScalars.map { s -> Unicode.Scalar in
+            if s.value >= 0x61 && s.value <= 0x7A { return Unicode.Scalar(0x1D41A + s.value - 0x61)! }
+            if s.value >= 0x30 && s.value <= 0x39 { return Unicode.Scalar(0x1D7CE + s.value - 0x30)! }
+            return s
+        }))
+        let stopped = [mark("\u{034F}"), mark("\u{FE0F}"), mark("\u{3164}"), mark("\u{E0020}"), mark("\u{E0100}"), mark("\u{FFF9}"),
+                       wide(nsec), bold]
+        let fine = ["see you at 8 \u{2764}\u{FE0F}\nok \u{1F44D} thanks!",
+                    "Lunch with Sam \u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} at noon.", wide("alice@strike.me")]
+        let r = js(view, """
+            var heard = 0;
+            document.addEventListener('paste', function () { heard += 1; });
+            function paste(text) { var d = new DataTransfer(); d.setData('text/plain', text);
+              return document.getElementById('f').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }
+            var went = stopped.map(paste), heardStopped = heard;
+            var fineWent = fine.map(paste);
+            return { went: went, heardStopped: heardStopped, fineWent: fineWent, heard: heard };
+            """, ["stopped": stopped, "fine": fine]) as? [String: Any] ?? [:]
+        XCTAssertEqual(r["went"] as? [Bool], Array(repeating: false, count: stopped.count), "\(r)")
+        XCTAssertEqual(r["heardStopped"] as? Int, 0, "\(r)")
+        XCTAssertEqual(r["fineWent"] as? [Bool], Array(repeating: true, count: fine.count), "\(r)")
+        XCTAssertEqual(r["heard"] as? Int, fine.count, "\(r)")
+    }
+
     func testWithNoListEveryPasteIntoThePageIsStopped() {
         let (view, _) = page(wordlist: nil)
         let r = js(view, pasteAt, ["text": "alice@strike.me"]) as? [String: Any] ?? [:]

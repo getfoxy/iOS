@@ -2183,6 +2183,7 @@
     "This payment is over what the card can spend in one tap.": "यह भुगतान उससे ऊपर है जितना कार्ड एक बार सटाने में खर्च कर सकता है।",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "यह भुगतान अभी हो रहा है। Foxy ecash रोके हुए है और mint के जवाब देने पर इसे सेटल करेगा। इसे दोबारा न चुकाएं।",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "यह भुगतान रखवाले के लिए लॉक करने के लिहाज़ से बहुत छोटा है। इसका रिकॉर्ड इस फ़ोन पर रखा है।",
+    "This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.": "यह भुगतान हो चुका हो सकता है, और Foxy mint से जाँच कर रहा है। फिर कोशिश करने से पहले अपनी हिस्ट्री देखें।",
     "This payment needs too many of the card’s pieces. Try a smaller amount.": "इस भुगतान के लिए कार्ड के बहुत सारे टुकड़े चाहिए। कम राशि आज़माएँ।",
     "This payment was requested on another device, so only that one can claim it.": "यह भुगतान दूसरे डिवाइस पर माँगा गया था, इसलिए सिर्फ़ वही इसे क्लेम कर सकता है।",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "इस भुगतान का स्वैप वैसे तैयार नहीं हो सका जैसा कार्ड ने उसके लिए साइन किया था, इसलिए नहीं भेजा गया।",

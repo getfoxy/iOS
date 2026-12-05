@@ -55,19 +55,54 @@ enum SeedPhraseShape {
     /// What the Nostr-key check leaves out before it looks (review b30/security L3): every Unicode White_Space character
     /// (spaces of every width, tabs, line and paragraph breaks) and the invisible ones that split a word without showing,
     /// U+200B to U+200D, U+2060 and U+FEFF. So an nsec cut up by a space, a line break or a zero-width character is still
-    /// seen. All are in the Basic Multilingual Plane, one UTF-16 unit each, and the page guard leaves out the same list
-    /// (PagePasteGuard, handed this one).
+    /// seen. The page guard leaves out the same list (PagePasteGuard, handed this one).
+    /// The format characters too (`formatIgnored`, outside review of Build 31, M8): a soft hyphen or a direction mark inside
+    /// the key hid it. The key is looked for in the text after NFKC (`cleaned`, LOW-1): a fullwidth or mathematical-letter nsec
+    /// is the nsec.
     static let nostrKeyIgnored: [UInt32] = [0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680]
         + Array(0x2000...0x200A) + [0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
-        + [0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF]
+        + formatIgnored
     private static let nostrIgnoredSet = Set(nostrKeyIgnored)
+
+    /// Unicode format characters (general category Cf) that show nothing and that text copied from a note or a right-to-left
+    /// app carries inside words: the soft hyphen, the Arabic letter mark, the Mongolian vowel separator, zero-width spaces and
+    /// joiners, left-to-right and right-to-left marks, embeddings, overrides and isolates, the word joiner and invisible
+    /// operators, and the byte order mark. Deleted, not read as a break, before the words are read (`looksLikeOne`): a soft
+    /// hyphen or a mark inside each word hid a whole phrase (outside review of Build 31, M8).
+    /// And the other characters that show nothing (Unicode's Default_Ignorable_Code_Point) and hid a phrase or a key the same
+    /// way (review of b32/ext-general, LOW-1): the combining grapheme joiner U+034F, the Hangul fillers U+115F, U+1160,
+    /// U+3164 and U+FFA0, the variation selectors U+FE00 to U+FE0F, the interlinear annotation marks U+FFF9 to U+FFFB, the
+    /// tag characters U+E0000 to U+E007F and the variation selectors supplement U+E0100 to U+E01EF. The last two are outside
+    /// the Basic Multilingual Plane, two UTF-16 units each: the page guard reads them by code point. It deletes the same list
+    /// (PagePasteGuard, handed this one).
+    /// (In three parts, as one expression is more than the compiler will type-check in reasonable time.)
+    static let formatIgnored: [UInt32] = formatCf + ignorableMore + ignorableAstral
+    private static let formatCf: [UInt32] = [0xAD, 0x61C, 0x180E] + Array(0x200B...0x200F) + Array(0x202A...0x202E)
+        + Array(0x2060...0x2064) + Array(0x2066...0x206F) + [0xFEFF]
+    private static let ignorableMore: [UInt32] = [0x34F, 0x115F, 0x1160, 0x3164, 0xFFA0] + Array(0xFE00...0xFE0F) + Array(0xFFF9...0xFFFB)
+    private static let ignorableAstral: [UInt32] = Array(0xE0000...0xE007F) + Array(0xE0100...0xE01EF)
+    private static let formatSet = Set(formatIgnored)
+
+    /// The text as both checks read it (LOW-1): NFKC first, so a fullwidth letter, a mathematical bold one or a ligature is
+    /// the plain letter it stands for (an nsec written so was not seen, while the words check's NFKD already read the words
+    /// through it), then every `ignoring` character deleted. NFKC before the deletion, as it can make one (U+FFA0 is U+3164).
+    static func cleaned(_ text: String, ignoring: Set<UInt32>) -> String {
+        var kept = String.UnicodeScalarView()
+        kept.append(contentsOf: text.precomposedStringWithCompatibilityMapping.unicodeScalars.lazy.filter { !ignoring.contains($0.value) })
+        return String(kept)
+    }
+
+    /// One label word, written with a number before every word of a phrase ("No. 1:", "Row 1:", "Line 1 -"), is not counted
+    /// as another word (outside review of Build 31, M8): the part of `labelLongest` letters or fewer, not a list word, that a
+    /// number follows (before the next part), seen so most often (of those, the first to reach that count), when it is seen
+    /// so `fewest` times or more. Only those, and only one: prose has many short words, and a chat's "Sam:" on every line
+    /// is followed by no number.
+    static let labelLongest = 5
 
     /// Why the page is never handed `text` whatever its words are, or nil: too long to look at, or a Nostr secret key.
     static func refusedOutright(_ text: String) -> String? {
         if text.utf16.count > longestText { return "longer than \(longestText) characters" }
-        var squeezed = String.UnicodeScalarView()
-        squeezed.append(contentsOf: text.unicodeScalars.lazy.filter { !nostrIgnoredSet.contains($0.value) })
-        let b = Array(String(squeezed).lowercased().utf8)
+        let b = Array(cleaned(text, ignoring: nostrIgnoredSet).lowercased().utf8)
         for prefix in nostrKeyPrefixes.map({ Array($0.utf8) }) where b.count >= prefix.count + nostrKeyLetters {
             for at in 0...(b.count - prefix.count) where b[at..<at + prefix.count].elementsEqual(prefix) {
                 var n = 0
@@ -125,10 +160,32 @@ enum SeedPhraseShape {
     /// The loose check above.
     static func looksLikeOne(_ text: String, wordlist: [String]) -> Bool {
         guard wordlist.count == 2048 else { return false }
-        let parts = parts(text)
+        // NFKC, then the format characters deleted (`cleaned`, `formatIgnored`): a word with a soft hyphen in it is still the word
+        let kept = cleaned(text, ignoring: formatSet)
+        let parts = parts(kept)
         guard parts.count >= fewest else { return false }
         let l = lookup(wordlist)
-        let kinds = parts.map { kind($0, l) }
+        var kinds = parts.map { kind($0, l) }
+        // which parts a number follows before the next part: the text read as `parts` reads it, a to z the parts, 0 to 9 a number
+        var numbered = [Bool](repeating: false, count: parts.count)
+        var made = 0, inPart = false
+        for ch in kept.decomposedStringWithCompatibilityMapping.lowercased() {
+            if ch.isASCII && ch >= "a" && ch <= "z" {
+                if !inPart { made += 1; inPart = true }
+            } else {
+                inPart = false
+                if ch.isASCII && ch >= "0" && ch <= "9" && made > 0 && made <= parts.count { numbered[made - 1] = true }
+            }
+        }
+        // one label word with a number before each word ("No. 1:"), read as a label, not as another word (`labelLongest`)
+        var seen: [String: Int] = [:]
+        var label = "", most = 0
+        for (i, p) in parts.enumerated() where kinds[i] == 2 && numbered[i] && p.count <= labelLongest {
+            let n = (seen[p] ?? 0) + 1
+            seen[p] = n
+            if n > most { most = n; label = p }
+        }
+        if most >= fewest { for i in parts.indices where numbered[i] && parts[i] == label { kinds[i] = 0 } }
         for start in kinds.indices where kinds[start] == 1 || kinds[start] == 3 {
             var exact = 0, listed = 0, other = 0
             for k in kinds[start..<min(kinds.count, start + window)] {

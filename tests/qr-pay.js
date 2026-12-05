@@ -293,6 +293,30 @@ const fakeKeys = (c) => {
     ok(r && r.posted === 4 && rows(c)[0].state === 'out' && rows(c)[0].mint === CARDM, 'X4  then paid there, the note posted', JSON.stringify(r));
   }
 
+  /* ---- X5 (outside review of Build 31, H6): a payment of several parts to a card at a mint that charges fees, crossed for what the
+   * app asks: the card's mint check prices it with that mint's own fee (`need`), so every part goes. At 68b3f450 the crossing was
+   * priced with no fee, and the last part ran short there (PARTIAL 294912/300000 at 100 ppk). ---- */
+  {
+    const A = 300000;
+    const c = pg({ words: OTHER_WORDS, feePpk: 100 });
+    await fundAt(c, HOME, A * 2 + 5000);
+    const code = codeOf(CARDM, fakeKeys(c));
+    const q = c.W.qrPayQuote(code, A, 'sat');
+    const chk = await c.W.qrPayMintCheck(code, 'sat', A);
+    // what the app crosses (26z1-qr-pay.js `qrpSend`)
+    const need = Math.max(1, Math.round(Number(q.total) || A), Math.round(Number(chk && chk.need) || 0));
+    const plan = await c.W.transferQuote(HOME, need, { to: CARDM, land: true });
+    await c.W.moveRun(plan, () => {}, { visit: true });
+    const r = await c.W.qrPay(code, A, { unit: 'sat' }).then((x) => x, (e) => ({ err: e.message }));
+    ok(q.parts > 1 && !r.err && !r.partial && r.amount === A, 'X5  several parts across mints at 100 ppk: crossed by the card mint’s fee, every part goes',
+      JSON.stringify({ parts: q.parts, awayTotal: q.total, need: chk && chk.need, amount: r.amount, partial: r.partial, err: r.err, left: await bal(c) }));
+    const app = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26z1-qr-pay.js'), 'utf8');
+    ok(/W\.qrPayMintCheck\(text, unit, amount\)/.test(app) && /Math\.round\(Number\(chk && chk\.need\) \|\| 0\)/.test(app),
+      'X5  and the app crosses that figure');
+    ok(/if \(!W \|\| !W\.qrPay \|\| s\.qrpBusy \|\| this\._qrpSending\) return;/.test(app) && /this\._qrpSending = true;\n\s*this\.setState\(\{ qrpBusy: true \}\);/.test(app),
+      'X6  SEND is one at a time from the tap, before the mint check (H6b)');
+  }
+
   /* ---- K: a kill at each write ---------------------------------------------------------------------------------------------- */
   const payer = async () => { const c = pg({ words: OTHER_WORDS }); await fundAt(c, CARDM, 1000); return c; };
   {
@@ -493,6 +517,45 @@ const fakeKeys = (c) => {
     D.now = real;
     const row = rows(c).find((x) => x.id === r.id) || {};
     ok(!r.err && row.day === today() && row.L === (today() + 15) * DAY, 'D2  paid with the phone’s clock 20 days ahead: dated by the mint’s day, L two weeks from the mint’s now', JSON.stringify({ err: r.err, day: row.day, today: today() }));
+    /* H7 (outside review of Build 31): the note goes to the mint's day's box too, not the phone's: 20 days ahead it sat in a box the card
+     * would not read until that day, past L. And a note not yet taken is posted again by the mint's time, not given up by the phone's. */
+    const pure = c.W._qr();
+    const lastPost = (c.phone.qrPosts || [])[(c.phone.qrPosts || []).length - 1] || {};
+    ok(lastPost.box === pure.boxOf(row.V, today()).box, 'D3  and its note went to the box of the mint’s day, not the phone’s', JSON.stringify({ box: lastPost.box }));
+    const all = rows(c).map((x) => (x.id === r.id ? Object.assign({}, x, { posted: 0 }) : x));
+    c.storage.setItem('foxy.qrpay', JSON.stringify(all));
+    const posts0 = (c.phone.qrPosts || []).length;
+    D.now = () => real.call(D) + 20 * 86400000;
+    // (any answer from the mint brings its time, as the catch-up's own requests do before it posts)
+    await c.W.nativeRequest({ endpoint: CARDM + '/v1/info', method: 'GET', foxyFresh: true }).then(null, () => null);
+    const reposted = await c.W._qrPay().post();
+    D.now = real;
+    const again = (c.phone.qrPosts || []).slice(posts0);
+    ok(reposted === 1 && again.length === 1 && again[0].box === pure.boxOf(row.V, today()).box,
+      'D4  a note not yet taken, the phone’s clock 20 days ahead: posted again by the mint’s time, to the mint’s day', JSON.stringify({ reposted, n: again.length }));
+  }
+
+  /* M11 (outside review of Build 31): the mint's clock is read from good answers only, and one reading far from this phone's is not
+   * believed alone. At 68b3f450 any answer's Date was noted, and one far ahead marked a payer's refund 'late' (the money went to the
+   * card). A deposit dated today: L is fifteen days on, 'late' twenty-nine. */
+  if (want('D')) {
+    const c = pg({ words: OTHER_WORDS });
+    await fundAt(c, CARDM, 1000);
+    const code = codeOf(CARDM, fakeKeys(c));
+    await c.W.qrPay(code, 128, { unit: 'sat' });
+    const ahead = 40 * DAY * 1000;
+    // the next `n` answers of the mint carry a Date forty days ahead; the rest the real time
+    const farFor = (n) => { let left = n; Object.defineProperty(c, 'mintAhead', { configurable: true, get: () => (left-- > 0 ? ahead : 0) }); };
+    const mintNow = () => c.W._qrPay().mintNow(CARDM);
+    await c.W.nativeRequest({ endpoint: CARDM + '/v1/info', method: 'GET', foxyFresh: true }).then(null, () => null);
+    farFor(2);
+    for (let i = 0; i < 2; i++) await c.W.nativeRequest({ endpoint: CARDM + '/v1/none-such', method: 'GET', foxyFresh: true }).then(null, () => null);
+    const t5 = mintNow();
+    ok(t5 !== null && Math.abs(t5 - Date.now()) < DAY * 1000, 'D5  two error answers with a Date forty days ahead: not read as the mint’s clock', String(t5 && Math.round((t5 - Date.now()) / 86400000)));
+    farFor(1);
+    await c.W.qrPayCatchUp();
+    const s6 = rows(c)[0].state;
+    ok(s6 !== 'late', 'D6  one good answer forty days ahead, alone (the one the look reads): not believed, the refund not given up', s6);
   }
 
   /* G: at a mint that charges input fees (finding 8): the deposit is made (exactOut), a claim of all its pieces leaves the amount, and

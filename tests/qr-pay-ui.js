@@ -275,6 +275,37 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       '16 crossed, then the payment failed: TRY AGAIN pays from what crossed, and never crosses a second time', JSON.stringify([err, again.cta, moves, W.calls.crossings.length, payTries, connects, A.state.qrpErr]));
   }
   {
+    // 16b (outside review of Build 31, H6 and H6b): SEND tapped twice while the card's mint is checked asks it once and crosses once,
+    // and the crossing is for what the check says must land there (`need`, by that mint's fee), not this phone's figure
+    const W = stubWallet();
+    let asked = 0, answer = null;
+    W.qrPayMintCheck = (t, u, amount) => { asked += 1; return new Promise((res) => { answer = () => res({ used: true, need: amount + 777 }); }); };
+    W.connect = (to) => { W.mintUrl = String(to).replace(/\/+$/, ''); return Promise.resolve(); };
+    W.qrPay = (t, amount, opts) => { W.calls.pays.push({ t, amount, opts }); return Promise.resolve({ id: 'q1', hash: 'token-q1', amount, unit: opts.unit, posted: 4 }); };
+    W.transferQuote = (from, sats, o) => { W.calls.crossings.push([from, sats, o && o.to]); return Promise.resolve({ net: sats, feeSats: 1 }); };
+    await fresh(W);
+    A.acceptTarget(ELSEWHERE);
+    A.setState({ amount: '500', unit: 'SATS' });
+    await settle();
+    V().next();
+    await settle();
+    const cm = A.crossMintCard, mv = A.crossMove, home = A.crossComeHome;
+    let sheets = 0;
+    A.crossMintCard = () => { sheets += 1; return Promise.resolve(true); };
+    A.crossMove = (plan, theirs, mine) => { W.mintUrl = theirs; A._crossCameFrom = mine; return Promise.resolve(); };
+    A.crossComeHome = () => { W.mintUrl = MINT; A._crossCameFrom = null; };
+    const spec = A.confirmSpec();
+    spec.go(); spec.go(); A.qrpSend();
+    await settle();
+    spec.go();
+    if (answer) answer();
+    await settle();
+    A.crossMintCard = cm; A.crossMove = mv; A.crossComeHome = home;
+    ok(asked === 1 && sheets === 1 && W.calls.crossings.length === 1 && W.calls.pays.length === 1, '16b SEND tapped three times during the mint check: asked once, one fee sheet, one crossing, one payment',
+      JSON.stringify([asked, sheets, W.calls.crossings.length, W.calls.pays.length]));
+    ok(W.calls.crossings.length === 1 && W.calls.crossings[0][1] === 500 + 777, '16b and it crosses what the card’s mint check says must land there', JSON.stringify(W.calls.crossings));
+  }
+  {
     // 17: crossed, the payment failed, CANCEL, and the same code scanned again: paid from what crossed, never crossed a second time
     const W = stubWallet();
     W.qrPayMintCheck = () => Promise.resolve({ used: false });

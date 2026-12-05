@@ -2511,6 +2511,9 @@ class Component extends DCLogic {
         /* Redraw when the route changes, so the home banner is never a moment
          * behind what it is telling the person about their IP address. */
         if (W.onPrivacy) W.onPrivacy(() => {
+          /* first, before the wallet's own route-up listens (11-routing.js `cidOnRoute`, after this watcher): a return's
+           * inbox wait that ran out with no route waits again from the route's return (12-receive.js `inboxWakeRoute`, LOW-5) */
+          if (this.inboxWakeRoute) this.inboxWakeRoute();
           this.setState({ routeAt: Date.now() });
           // the shield on the money card says a turn to IP EXPOSED out loud, once
           this.shieldWatch();
@@ -4021,6 +4024,8 @@ class Component extends DCLogic {
     /* and a card flow's own timers, which hold its PIN, do nothing once they fire (`fcFlowLive`), as at the lock (10-pin.js): with no
      * screen lock they ran after Foxy was put away (outside red team 2) */
     this._fcFlowGen = (this._fcFlowGen || 0) + 1;
+    // and a return's inbox waits: the phone closed both inboxes; the next return decides them again (12-receive.js `inboxWakeStop`, M1)
+    if (this.inboxWakeStop) this.inboxWakeStop();
     this._putAwayAt = Date.now();
     // one pile merge a put-away at most (`mergeAfterTidy`), and a pile big enough for one is put-away work of its own
     this._mergedAway = false;
@@ -9147,6 +9152,9 @@ class Component extends DCLogic {
    * it depends on. */
   pinConfirmWarning(pin, onDone) {
     const W = window.FoxyWallet;
+    // onDone answered once, whichever way the card goes
+    let told = false;
+    const done = (yes) => { if (told) return; told = true; if (onDone) onDone(yes); };
     this.pinDismiss();
     this.blockedCard('pinWarn', {
       tone: 'warn',
@@ -9160,7 +9168,10 @@ class Component extends DCLogic {
        * likeliest reason a PIN "was set" and then never appeared. It says so
        * now, because a lock the user believes is on and is not is worse than
        * no lock at all. */
-      onClose: () => { if (!W.pinIsSet()) this.toast('No PIN was set.', true); },
+      /* And whoever waits on the set-up is told it was given up (outside review of Build 31, L12): the till's SECURE FOXY card,
+       * held back while the PIN was set, never came back. */
+      /* (a tick later: `close()` runs onClose before SET THE PIN's own handler, as 11-cards.js says, so the answer waits for it) */
+      onClose: () => setTimeout(() => { if (!told && !W.pinIsSet()) { this.toast('No PIN was set.', true); done(false); } }, 0),
       go: () => {
         try {
           W.pinSet(pin);
@@ -9170,10 +9181,10 @@ class Component extends DCLogic {
            * the PIN screen never appearing, under a menu that said Face ID
            * was off. MENU > SECURITY > FACE ID LOCK is the one place a face is turned on
            * or off (faceLock, 22-screen-lock.js). */
-          if (onDone) onDone(true);
+          done(true);
         } catch (e) {
           this.toast(W.reason(e), true);
-          if (onDone) onDone(false);
+          done(false);
         }
       },
     });
@@ -9239,6 +9250,8 @@ class Component extends DCLogic {
     /* and the card PINs kept for a screen's TRY AGAIN: asked again once the app is unlocked (26f-flashcard.js `fcPinsForget`, red team CRD-H5);
      * it raises the one PIN number too, so every held PIN the page keeps reads '' from here (`fcPinRead`) */
     if (this.fcPinsForget) this.fcPinsForget();
+    // and a return's inbox waits, which a return decides again after the lock is up (12-receive.js `inboxWakeArm`, M1)
+    if (this.inboxWakeStop) this.inboxWakeStop();
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;
@@ -11252,22 +11265,82 @@ class Component extends DCLogic {
      * together tie the codes to this phone's own Ecash ID at the relays. One of them waits 5 to 60 seconds, at random (red
      * team 2026-11-22, DEP-T5). Which one (Build 30, the keeper): with a till's screen open, the Ecash ID's, as before, for
      * the sale; with none, the till's, so a payment to the Ecash ID that came while Foxy was away lands in seconds. */
+    /* Which one waits, and how long, was decided as Foxy came back (`inboxWakeArm`, in `watchWake`), before the lock came off
+     * and before the route returned; decided here, after the unlock, both had already opened (M1). A wake with no return
+     * before it decides now. */
+    const armed = this._wakeArmed || this.inboxWakeArm();
+    this._wakeArmed = null;
+    const tillWaits = armed.wait > 0 && !armed.tillScreen;
+    const cidWaits = armed.wait > 0 && armed.tillScreen;
+    // (-1: the till's listen is the armed wait's, `_tillListenT`; what the till has to send goes at once)
+    if (this.tillWake) this.tillWake(tillWaits ? -1 : 0);
+    // (the Ecash ID's, when it waits, is the armed wait's own: `_cidWakeT`; one that ran out under the lock listens now)
+    if (this.cidWake && (!cidWaits || (armed.cidFired && !armed.cidDone))) this.cidWake();
+  }
+
+  /* The return's wait for one of its two inboxes (DEP-T5), decided the moment Foxy comes back (`watchWake`), before the lock
+   * comes off and before the route returns (outside review of Build 31, M1). It was decided only in `inboxWake`, after the
+   * unlock: the unlock's own Ecash ID listen (`cashuIdGateOpened`) and the route's till catch-up (`tillCatchUp`) had gone
+   * already, with no wait, and on a keeper's till the two inboxes opened in the same moment. Whichever waits keeps its gate
+   * shut until its wait ends (`_cashuIdGate` for the Ecash ID, `_tillGate` for the till); the other is not held back at all,
+   * so nothing is slower than before. Resolves nothing; returns what it decided. */
+  inboxWakeArm() {
+    this.inboxWakeStop();
     const wait = this.cidWake ? this.cidWakeWait() : 0;
     const tillScreen = !!(this.state && this.state.till);
+    const armed = this._wakeArmed = { wait, tillScreen, cidFired: false, cidDone: false };
+    if (!(wait > 0)) return armed;
+    if (tillScreen) this._cidWakeT = setTimeout(() => this.inboxWakeEnd(armed, 'cid'), wait);
+    else this._tillListenT = setTimeout(() => this.inboxWakeEnd(armed, 'till'), wait);
+    return armed;
+  }
+
+  /* The return's wait for one inbox has run (`inboxWakeArm`): it listens now. Not with the route still down (review of
+   * b32/ext-general, LOW-5): then the other inbox, asked at the return, opens as the route comes back (the phone's socket
+   * goes through Tor as soon as Tor can carry it, and the wallet's `cidOnRoute` listens then), and this one would open in
+   * that same moment too. So it is held (`_inboxRouteWait`, its gate shut) until the route is back, and waits again from
+   * there (`inboxWakeRoute`). A route that is up when the wait runs, as on a normal return, changes nothing. */
+  inboxWakeEnd(armed, which) {
+    const W = window.FoxyWallet;
+    if (which === 'cid') this._cidWakeT = null; else this._tillListenT = null;
+    let route = true;
+    try { route = !(W && typeof W.routeOpen === 'function') || !!W.routeOpen(); } catch (e) { route = true; }
+    if (!route) { this._inboxRouteWait = { armed, which }; return; }
+    if (which === 'cid') {
+      armed.cidFired = true;
+      // (under the lock the wake's own listen waits for `inboxWake`, after the unlock)
+      if (this.cidWake && !this._pinLocked) { armed.cidDone = true; this.cidWake(); }
+      // the wake's wait was the Ecash ID's gate too (`_cashuIdGate`): a listen the route's return held back goes now
+      if (W && W.cashuIdGateOpened) W.cashuIdGateOpened();
+    } else {
+      try { if (W && W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {}
+    }
+  }
+
+  /* The route is back (06-wallet-boot-and-restore.js, the wallet's privacy watcher, which it calls before its own route-up
+   * listens, `cidOnRoute`): a return's wait that ran out while there was none waits again, 5 to 60 seconds from now, so the
+   * two inboxes do not open together at the route's return (LOW-5). Its gate stays shut meanwhile. */
+  inboxWakeRoute() {
+    const held = this._inboxRouteWait;
+    const W = window.FoxyWallet;
+    if (!held) return;
+    try { if (!(W && W.routeOpen && W.routeOpen())) return; } catch (e) { return; }
+    this._inboxRouteWait = null;
+    const again = this.cidWakeWait();
+    // (no cashier codes now: nothing to keep apart)
+    if (!(again > 0)) { this.inboxWakeEnd(held.armed, held.which); return; }
+    const t = setTimeout(() => this.inboxWakeEnd(held.armed, held.which), again);
+    if (held.which === 'cid') this._cidWakeT = t; else this._tillListenT = t;
+  }
+
+  // the return's waits let go (Foxy put away, or the lock going up): what they held is decided afresh at the next return
+  inboxWakeStop() {
     clearTimeout(this._cidWakeT);
     this._cidWakeT = null;
-    if (this.tillWake) this.tillWake(wait > 0 && !tillScreen ? wait : 0);
-    if (this.cidWake) {
-      if (wait > 0 && tillScreen) {
-        this._cidWakeT = setTimeout(() => {
-          this._cidWakeT = null;
-          this.cidWake();
-          // the wake's wait was the Ecash ID's gate too (`_cashuIdGate`): a listen the route's return held back goes now
-          const W = window.FoxyWallet;
-          if (W && W.cashuIdGateOpened) W.cashuIdGateOpened();
-        }, wait);
-      } else this.cidWake();
-    }
+    clearTimeout(this._tillListenT);
+    this._tillListenT = null;
+    this._inboxRouteWait = null;
+    this._wakeArmed = null;
   }
 
   // how long one of the two inboxes waits on a return (`inboxWake`): 0, or 5 to 60 seconds where the till's inbox opens too
@@ -13413,7 +13486,12 @@ class Component extends DCLogic {
     W._onCashuIdUnblinded = (v) => { if (this.cidBareCard) this.cidBareCard(v); };
     /* What holds the Ecash ID's listen back (08e-cashu-id.js `cidListenIfOpen`): the lock up, or the wake's own wait for it
      * running (12-receive.js `inboxWake`). The route's return and the sweeps' catch-up listen at once otherwise. */
-    W._cashuIdGate = () => !this._pinLocked && !this._cidWakeT;
+    // (and while a wait that ran out with no route waits again from the route's return: 12-receive.js `inboxWakeRoute`, LOW-5)
+    W._cashuIdGate = () => !this._pinLocked && !this._cidWakeT && !(this._inboxRouteWait && this._inboxRouteWait.which === 'cid');
+    /* And the till's inbox (08d-till.js `tillCatchUp`): held back only while the return's wait for it runs (12-receive.js
+     * `inboxWakeArm`, M1), so it never opens in the same moment as the Ecash ID's. Not by the lock: a keeper's till takes
+     * its cashiers' sales under the lock as before. */
+    W._tillGate = () => !this._tillListenT && !(this._inboxRouteWait && this._inboxRouteWait.which === 'till');
     // money waiting for a card read here, found in its boxes once it was let go; and a pickup proof heard (26v-card-delivery.js)
     W._onCardWaiting = (v) => { if (this.fcPickupOffer) this.fcPickupOffer(v); };
     // (money sent to a 3.3 card's printed code: 26z-qr-claim.js `fcQrOffer`)
@@ -13636,6 +13714,9 @@ class Component extends DCLogic {
          * said the page had the screen: the splash sat over the PIN pad for
          * the four seconds of the phone's backstop, on every return. */
         if (this._pinLocked && window.FoxyGate && window.FoxyGate.uncover) window.FoxyGate.uncover();
+        /* and the wait of one of the two inboxes decided now, before the unlock and the route's return can open either
+         * (12-receive.js `inboxWakeArm`, M1) */
+        if (this.inboxWakeArm) this.inboxWakeArm();
         /* The one Face ID of this visit: once past the lock, whose Face ID
          * unlock covers it, the seed is read now rather than when a payment
          * first needs it (FoxyWallet.openSeedForVisit). */
@@ -36527,13 +36608,20 @@ class Component extends DCLogic {
   /* The checks a card held up must pass before a PIN typed ahead of the tap is sent to it (the keeper, 2026-12-02, option B), each made
    * in the tap before VERIFY_PIN: it proved itself in this tap (AUTH, `cardLook`), it is set up and has a PIN, and its money is at this
    * phone's mint (the unit is `fcSendGuard`'s, and a card at another mint goes `fcXlAway`'s way with no PIN sent). '' where it passes,
-   * or what it failed. */
-  fcSendPinOk(card) {
+   * or what it failed. And it takes money now: not locked, its PIN not blocked, and a card before 1.23 (no `units`) that this phone
+   * does not hold is sent its record's unit (`unit`, `alt` as `fcSendGuard` has them; outside review of Build 31, M10). */
+  fcSendPinOk(card, unit, alt) {
     const W = this.fcW();
     if (!card || card.proved !== true) return 'auth';
     if (!card.info || !card.info.setUp || !card.info.pinSet) return 'set-up';
+    if (card.info.locked) return 'locked';
+    if (card.info.pin === 'blocked') return 'blocked';
     const at = card.record && card.record.mint;
     if (!W || !at || !W.mintUrl || this.fcMintKey(at) !== this.fcMintKey(W.mintUrl)) return 'mint';
+    if (unit && !card.info.units && !(W.cardHold && W.cardHold(card))) {
+      const own = card.record && card.record.unit === 'usd' ? 'usd' : 'sat';
+      if (own !== (unit === 'usd' ? 'usd' : 'sat') && !(own === 'sat' && alt)) return 'unit';
+    }
     return '';
   }
 
@@ -36679,11 +36767,17 @@ class Component extends DCLogic {
           /* The PIN's checks, made before VERIFY_PIN (the keeper, 2026-12-02, option B; `fcSendPinOk`): proved, set up, with a PIN, at this
            * phone's mint, in the unit sent (`fcSendGuard`, above). A card that fails one is refused, and the PIN is not sent to it. */
           if (pin) {
-            const why = this.fcSendPinOk(card);
+            const why = this.fcSendPinOk(card, unit, alt);
             if (why) {
               pin = '';
-              const ns = /** @type {any} */ (new Error(why === 'auth' ? 'That card could not prove it is the card it says it is.' : 'Set this card up first.'));
-              ns.card = why === 'auth' ? 'not-a-card' : 'no-record';
+              const say = {
+                auth: ['not-a-card', 'That card could not prove it is the card it says it is.'],
+                locked: ['locked', 'This card is locked: nothing more can be written to it.'],
+                blocked: ['blocked', 'This card is blocked: its PIN was typed wrong too many times.'],
+                unit: ['wrong-unit', card.record && card.record.unit === 'usd' ? 'This card holds dollars, so it is loaded from your dollars.' : 'This card holds bitcoin, so it is loaded from your bitcoin.'],
+              }[why] || ['no-record', 'Set this card up first.'];
+              const ns = /** @type {any} */ (new Error(say[1]));
+              ns.card = say[0];
               throw ns;
             }
             // and a PIN typed before the app locked is never sent after it is unlocked: let go, and the tap ends as a cancel
@@ -44063,7 +44157,7 @@ class Component extends DCLogic {
    * not reached its keeper yet (`tillDeliver`). The wallet asks both itself at every connect, and making a code opens its
    * inbox, so the return is the one moment left to this. */
   /* `listenAfter`: milliseconds the till's inbox waits before it listens again (12-receive.js `inboxWake`: the Ecash ID's
-   * goes first where no till's screen is open, DEP-T5); 0 at once. What the till has to send goes at once either way. */
+   * goes first where no till's screen is open, DEP-T5); 0 at once; below 0, the return's armed wait listens (`inboxWakeArm`). What the till has to send goes at once either way. */
   tillWake(listenAfter) {
     const W = window.FoxyWallet;
     if (!W) return;
@@ -44074,11 +44168,14 @@ class Component extends DCLogic {
       Promise.resolve(this.tillResume()).catch(() => {});
     }
     const listen = () => { try { if (W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {} };
-    clearTimeout(this._tillListenT);
-    this._tillListenT = null;
     const after = Number(listenAfter) || 0;
-    if (after > 0) this._tillListenT = setTimeout(() => { this._tillListenT = null; listen(); }, after);
-    else listen();
+    // (below 0: the return's wait armed already listens when it ends, 12-receive.js `inboxWakeArm`; left as it is)
+    if (after >= 0) {
+      clearTimeout(this._tillListenT);
+      this._tillListenT = null;
+      if (after > 0) this._tillListenT = setTimeout(() => { this._tillListenT = null; listen(); }, after);
+      else listen();
+    }
     try { if (W.tillDeliver) Promise.resolve(W.tillDeliver()).catch(() => {}); } catch (e) {}
   }
 
@@ -49682,18 +49779,25 @@ class Component extends DCLogic {
   qrpSend() {
     const W = window.FoxyWallet;
     const s = this.state;
-    if (!W || !W.qrPay || s.qrpBusy) return;
+    /* One send at a time, from this moment (outside review of Build 31, H6b): `qrpBusy` was set only once the mint check had answered
+     * (up to 25 s across mints), so a second tap started a second check and a second crossing's fee sheet. */
+    if (!W || !W.qrPay || s.qrpBusy || this._qrpSending) return;
     const text = String(s.recipient || '');
     const unit = s.qrpUnit === 'usd' ? 'usd' : 'sat';
     const amount = Math.round(Number(s.qrpAmount) || 0);
     const q = this.qrpQuoteNow();
     if (!q) return;
+    this._qrpSending = true;
+    this.setState({ qrpBusy: true });
+    // (the send over, whichever way: the next may start)
+    const release = () => { this._qrpSending = false; if (this.state.qrpBusy) this.setState({ qrpBusy: false }); };
     const key = text + '|' + amount + '|' + unit;
     const pay = () => {
       this.setState({ qrpBusy: true, qrpErr: '' });
       this.showMelt('Sending to the Foxy Card…');
       return Promise.resolve(W.qrPay(text, amount, { unit: unit })).then((r) => {
         this.hideMelt();
+        this._qrpSending = false;
         this.setState({ qrpBusy: false, qrpErr: '' });
         if (this._qrpCrossed && this._qrpCrossed.text === text) this._qrpCrossed = null;
         this._seenTx = this._seenTx || {};
@@ -49708,9 +49812,11 @@ class Component extends DCLogic {
     };
     const failed = (e) => {
       this.hideMelt();
+      this._qrpSending = false;
       this.setState({ qrpBusy: false, qrpErr: W.reason ? W.reason(e) : String((e && e.message) || e) });
     };
-    const checked = W.qrPayMintCheck ? Promise.resolve().then(() => W.qrPayMintCheck(text, unit)) : Promise.resolve(null);
+    // (with the amount: across mints, the check says what must land there, by that mint's own fee, `need`: H6)
+    const checked = W.qrPayMintCheck ? Promise.resolve().then(() => W.qrPayMintCheck(text, unit, amount)) : Promise.resolve(null);
     if (q.here) { checked.then(() => pay()).catch(failed); return; }
     const mine = String(W.mintUrl || '').replace(/\/+$/, '');
     const theirs = q.mint;
@@ -49729,19 +49835,21 @@ class Component extends DCLogic {
     }
     // another mint: the sats cross by Lightning first, on the crossing's own confirmation, and the phone comes home after
     if (unit !== 'sat' || !W.transferQuote || !this.crossMove) { failed(new Error('This card’s mint is not yours. Send it sats.')); return; }
-    const need = Math.max(1, Math.round(Number(q.total) || amount));
-    checked.then(() => {
+    checked.then((chk) => {
+      /* What must land at the card's mint: its own fee for each part's reserve and swap (`need`, H6), never less than this phone's
+       * figure. Priced with no fee, a payment of several parts ran short there and its last part was not sent. */
+      const need = Math.max(1, Math.round(Number(q.total) || amount), Math.round(Number(chk && chk.need) || 0));
       const quoting = W.transferQuote(mine, need, { to: theirs, land: true });
       quoting.catch(() => {});
       return this.crossMintCard(quoting, theirs, mine).then((yes) => {
-        if (!yes) return null;
+        if (!yes) { release(); return null; }
         return quoting.then((plan) => this.crossMove(plan, theirs, mine)).then(() => {
           this._qrpCrossed = { key: key, text: text, unit: unit, need: need, mint: theirs, home: mine };
           this.setState({ crossBusy: false, crossQ: null });
           return pay().then(() => { if (this.crossComeHome) this.crossComeHome(); }, (e) => { if (this.crossComeHome) this.crossComeHome(); throw e; });
         });
       }).catch((e) => {
-        if (this.crossFailed && !this._qrpCrossed && String(W.mintUrl || '').replace(/\/+$/, '') !== theirs) { this.crossFailed(e, mine); return; }
+        if (this.crossFailed && !this._qrpCrossed && String(W.mintUrl || '').replace(/\/+$/, '') !== theirs) { release(); this.crossFailed(e, mine); return; }
         failed(e);
       });
     }, failed);

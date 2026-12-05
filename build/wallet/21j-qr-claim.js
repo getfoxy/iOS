@@ -133,7 +133,8 @@
         .then(function (r) { return qrpWatchAway().then(function () { return r; }, function () { return r; }); });
     },
     // the card's mint asked before any money moves or crosses: { mint, host, used }, or the refusal (`qrpMintCheck`)
-    qrPayMintCheck: function (text, unit) { return qrpMintCheck(text, unit); },
+    // (with `amount`, at another mint: `need`, what must land there, by that mint's fee, H6)
+    qrPayMintCheck: function (text, unit, amount) { return qrpMintCheck(text, unit, amount); },
     // (tests: the payer's arithmetic, `QRP_TESTS` only)
     _qrPay: function () {
       if (!QRP_TESTS) return null;

@@ -9,6 +9,11 @@
 
     /* ---- where traffic goes ------------------------------------------- */
 
+    /* Tor took new circuits (TorService's NEWNYM, after askings on fresh circuits went unanswered): the spare kept ready rides one it
+     * has retired, and is let go, so the next request opens a fresh one rather than waiting out the old (outside review of Build 31,
+     * M3). Only after NEWNYM, when circuits were already failing: no request in a healthy run is touched. */
+    _newCircuits: function () { dropSpare(); return true; },
+
     /* Every change, from the native side; and the answer to the calls below. */
     _privacy: function (p) {
       var next = (p && typeof p === 'object') ? p : {};

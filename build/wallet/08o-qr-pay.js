@@ -97,11 +97,24 @@
   var qrpClocks = /** @type {Object<string, any>} */ (Object.create(null));
   function qrpOrigin(u) { try { return new URL(String(u || '')).origin.toLowerCase(); } catch (e) { return ''; } }
   function qrpMono() { try { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0; } catch (e) { return 0; } }
+  /* A reading is noted only from a good answer (2xx: 22-screen-lock.js), and only where it is within QRP_CLOCK_NEAR_MS of this phone's
+   * clock; one further off is noted once a second good answer from the same mint, a moment later, says the same time (within
+   * QRP_CLOCK_AGREE_MS). One stray Date (an error page's, a front end's) marked a payer's refund 'late' and gave the money to the card
+   * (outside review of Build 31, M11); a phone whose clock is days off still goes by the mint's, from its second answer. */
+  var QRP_CLOCK_NEAR_MS = 2 * 86400000, QRP_CLOCK_AGREE_MS = 120000;
+  var qrpClockFar = /** @type {Object<string, any>} */ (Object.create(null));
   function mintClockNote(endpoint, secs) {
     var s = Number(secs);
     if (!(s > 1.5e9 && s < 1e11)) return;
     var at = qrpOrigin(endpoint);
-    if (at) qrpClocks[at] = { ms: s * 1000, mono: qrpMono(), wall: Date.now() };
+    if (!at) return;
+    var reading = { ms: s * 1000, mono: qrpMono(), wall: Date.now() };
+    if (Math.abs(reading.ms - reading.wall) <= QRP_CLOCK_NEAR_MS) { delete qrpClockFar[at]; qrpClocks[at] = reading; return; }
+    var was = qrpClockFar[at];
+    qrpClockFar[at] = reading;
+    if (!was) return;
+    var gone = reading.mono - was.mono;
+    if (gone >= 0 && gone <= QRP_CLOCK_FRESH_MS && Math.abs((reading.ms - was.ms) - gone) <= QRP_CLOCK_AGREE_MS) qrpClocks[at] = reading;
   }
   // the mint's time now, in ms, from a fresh reading of it, or null
   function qrpMintNowMs(mint) {
@@ -116,8 +129,12 @@
   function qrpClockOf(mint) {
     var had = qrpMintNowMs(mint);
     if (had !== null) return Promise.resolve(had);
-    return FoxyWallet.nativeRequest({ endpoint: String(mint).replace(/\/+$/, '') + '/v1/info', method: 'GET', foxyFresh: true })
-      .then(null, function () { return null; }).then(function () {
+    var ask = function () {
+      return FoxyWallet.nativeRequest({ endpoint: String(mint).replace(/\/+$/, '') + '/v1/info', method: 'GET', foxyFresh: true }).then(null, function () { return null; });
+    };
+    // (a mint's time far from this phone's is taken from a second answer only, `mintClockNote`: asked once more then, and only then)
+    return ask().then(function () { return qrpMintNowMs(mint) === null && qrpClockFar[qrpOrigin(mint)] ? ask() : null; })
+      .then(function () {
         var t = qrpMintNowMs(mint);
         if (t === null) { console.warn('[foxy] card code: ' + hostOf(mint) + ' gave no time; this phone’s clock is used'); return Date.now(); }
         if (Math.abs(t - Date.now()) > 3600000) console.warn('[foxy] card code: this phone’s clock is ' + Math.round((Date.now() - t) / 60000) + ' minutes off the mint’s; the mint’s is used');
@@ -231,9 +248,13 @@
   }
 
   /* The note posted: sealed for today's box (a note posted a later day goes to that day's box, 2.7 item 1), handed to the phone, which
-   * wraps and stamps it and posts it to the four relays over Tor. Resolves how many took it. */
+   * wraps and stamps it and posts it to the four relays over Tor. Resolves how many took it. Today is the mint's (`qrpClockOf`: the
+   * reading the payment itself just took, so nothing more is asked then), never this phone's alone (outside review of Build 31, H7: a
+   * phone days ahead posted to a box the card would not read until that day, past L). */
   function qrpPost(row) {
-    var day = qrpDayOf();
+    return qrpClockOf(row.mint).then(function (nowMs) { return qrpPostOn(row, qrpDayOf(nowMs)); });
+  }
+  function qrpPostOn(row, day) {
     var inner = qrpSeal(row.kEnc, row.E, day, row.plain);
     var box = qrBoxOf(row.V, day).box;
     return nativeJson('qrNotePost', { box: box, inner: inner }, 90000).then(function (j) {
@@ -246,7 +267,9 @@
     });
   }
   // a row whose note at least two relays have not taken yet (4.1)
-  function qrpPostDue(r) { return r.state === 'out' && r.plain && !(Number(r.posted) >= 2) && Number(r.L) > Math.floor(Date.now() / 1000); }
+  // (by the mint's time where a reading of it is fresh, H7)
+  function qrpNowS(mint) { var t = qrpMintNowMs(mint); return Math.floor((t !== null ? t : Date.now()) / 1000); }
+  function qrpPostDue(r) { return r.state === 'out' && r.plain && !(Number(r.posted) >= 2) && Number(r.L) > qrpNowS(r.mint); }
   function qrpPostAll() {
     var rows = qrpRows().filter(qrpPostDue);
     if (!rows.length || !routeOpen()) return Promise.resolve(0);
@@ -313,8 +336,11 @@
 
   /* The card's mint asked before any money moves (spec 3.1 step 2; review finding 9): NUT-07, 09, 11 and 12 said, and an active keyset
    * of `unit`. A hostile code can name any https host as the card's mint, and the crossing would strand the sats there. Resolves
-   * { mint, host, used } (`used`: this phone has used that mint before); refuses as the deposit itself would. */
-  function qrpMintCheck(link, unit) {
+   * { mint, host, used } (`used`: this phone has used that mint before); refuses as the deposit itself would. With `amount` (cents for
+   * dollars), and the card's mint not this phone's: `need`, what must land there for the payment to go, priced with that mint's own fee
+   * (the wallet just loaded for the check: nothing more is asked), each part's reserve and each part's swap (outside review of Build 31,
+   * H6: the crossing was priced with no fee at all, and a payment of several parts ran short at the card's mint), and `parts`. */
+  function qrpMintCheck(link, unit, amount) {
     var read = qrpRead(link);
     if (!read) return Promise.reject(new Error('That is not a Foxy Card’s code.'));
     var u = unitOf(unit) || 'sat';
@@ -338,7 +364,19 @@
       }
       var used = false;
       try { used = !!FoxyWallet.mintUsedBefore(m); } catch (e3) { used = false; }
-      return { mint: m, host: hostOf(m), used: used };
+      var out = /** @type {any} */ ({ mint: m, host: hostOf(m), used: used });
+      var A = Math.round(Number(amount) || 0);
+      if (!here && A > 0) {
+        var feeOf = qrpFeeFn(u, w) || function () { return 0; };
+        var parts = qrpParts(A, qrpCap(u), feeOf);
+        // each part is a swap of its own there, from what landed: the crossing's own landing pad (feeForInputs(dest, 32) + 1,
+        // `transferQuote`'s `land`) covers one; the others are added here
+        var pad = 0;
+        try { pad = feeForInputs(w, 32) + 1; } catch (e4) { pad = 1; }
+        out.need = parts.reduce(function (n, p) { return n + p.total; }, 0) + Math.max(0, parts.length - 1) * pad;
+        out.parts = parts.length;
+      }
+      return out;
     }, function (e) {
       if (e && /can’t hold/.test(String(e.message))) throw e;
       throw new Error('This card can’t hold that.');
@@ -629,15 +667,17 @@
   }
 
   /* Rows at other mints than this phone's that are due a look (review finding 3: the cross-mint flow always takes the phone home, so
-   * its rows were never looked at): from a day before L by this phone's clock to two days after L + 14 days, or a take-back on its
+   * its rows were never looked at): from a day before L by the mint's clock (this phone's where it has no fresh reading) to two days after L + 14 days, or a take-back on its
    * way; not one waiting out a retry. Each such mint is visited (`cardVisit`: never saved as this phone's mint, home after), its rows
    * looked at there, at most once in QRP_AWAY_GAP_MS a mint. Resolves the mints visited. */
   var QRP_AWAY_GAP_MS = 30 * 60000;
   var qrpAwayAsked = /** @type {Object<string, number>} */ (Object.create(null));
   function qrpAwayDue(here) {
-    var now = Date.now() / 1000, at = {};
+    var at = {};
     qrpRows().forEach(function (r) {
       if (!r || !r.token || !r.mint || r.mint === here) return;
+      // (by that mint's time where a reading of it is fresh, H7)
+      var now = qrpNowS(r.mint);
       var due = r.state === 'backing' || ((r.state === 'out' || r.state === 'kept') && now >= Number(r.L) - QRP_DAY
         && now < Number(r.L) + QRP_BACK_FOR + 2 * QRP_DAY && !(Number(r.backNext) > Date.now()));
       if (due) at[r.mint] = true;

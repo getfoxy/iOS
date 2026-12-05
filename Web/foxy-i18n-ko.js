@@ -2183,6 +2183,7 @@
     "This payment is over what the card can spend in one tap.": "이 결제는 카드가 한 번 태그로 쓸 수 있는 금액을 넘습니다.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "이 결제는 아직 진행 중입니다. Foxy가 ecash를 보관하고 있으며 Mint가 응답하면 정산합니다. 다시 결제하지 마세요.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "이 결제는 관리자에게 잠그기에는 너무 작습니다. 기록은 이 휴대폰에 보관됩니다.",
+    "This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.": "이 결제는 이미 처리되었을 수 있으며, Foxy가 Mint에서 확인 중입니다. 다시 시도하기 전에 내역을 확인하세요.",
     "This payment needs too many of the card’s pieces. Try a smaller amount.": "이 결제에는 카드의 조각이 너무 많이 필요합니다. 더 적은 금액으로 해 보세요.",
     "This payment was requested on another device, so only that one can claim it.": "이 결제는 다른 기기에서 요청되어 그 기기에서만 수령할 수 있습니다.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "이 결제의 교환을 카드가 서명한 대로 준비할 수 없어 보내지 않았습니다.",

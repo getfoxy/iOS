@@ -2681,11 +2681,20 @@
   /* After a connect, and on the way back from the background: what the
    * cashier still has to send goes, and the keeper listens and takes what
    * was kept for this mint. Neither waits on the other, nor is waited on. */
+  // the app's gate for the till's inbox (`_tillGate`): open where the app says nothing
+  function tillGateOpen() {
+    var g = FoxyWallet._tillGate;
+    if (typeof g !== 'function') return true;
+    try { return g() !== false; } catch (e) { return true; }
+  }
   function tillCatchUp() {
     try {
       if (tillOutboxRows().some(tillUnsent)) tillDeliverAll().then(null, function () {});
       // and where a Seed Replace wrote payments off: the words they were written under back on this phone bring them home
-      if (tillPassRows().length || tillInboxRows().length || writeOffPending()) {
+      /* Not while the app holds the till's inbox back (`FoxyWallet._tillGate`: a return's 5 to 60 second wait for it, which
+       * listens when it ends, 12-receive.js `inboxWakeArm`): opened now, it opened with the Ecash ID's (outside review of
+       * Build 31, M1). */
+      if ((tillPassRows().length || tillInboxRows().length || writeOffPending()) && tillGateOpen()) {
         Promise.resolve().then(function () { return FoxyWallet.tillListen(); }).then(null, function () {});
       }
     } catch (e) {

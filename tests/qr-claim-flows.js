@@ -937,6 +937,23 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     ok(card.balance() === balG && lg.loaded > 0 && T.W.cardQrOwed(card.key) === 0, 'M14 and "Tap to load" puts it on: the card holds what it held before GET CHANGE, now in small change', JSON.stringify({ bal: card.balance(), balG, lg }));
   }
 
+  /* ---- H14 (outside review of Build 31): a seed wiped or replaced lets every card's v go, the page's copy too ------------- */
+  {
+    const H = await phoneWithCard();
+    const card = await setUpCard(H);
+    const K = kit(H.window);
+    const dep = await K.deposit(H, card.qrKeys(), [256, 32, 8, 4]);
+    H.phone.qrRelays.events.push(...dep.events);
+    const r1 = await tap(H, card);
+    ok(r1.viewer === true && H.phone.viewKeys.has(card.key), 'H14a v read at the owner’s PIN tap');
+    // DELETE ALL DATA's seedWipe: the phone lets the keychain's viewing keys go (SeedStore.deleteAll(prefix: CardViewKeys.prefix))
+    H.phone.viewKeys.clear();
+    const forgot = await H.W.seedForget().then((x) => x, (e) => 'refused: ' + ((e && e.message) || e));
+    const w = await H.W.cardQrLook(card.key, { mint: MINT }).then((x) => x, (e) => ({ threw: (e && e.message) || String(e) }));
+    ok(forgot === 'replaced' && !(w && w.verified && w.verified.sat > 0),
+      'H14b after the seed is wiped, the page holds no copy of v: the next wallet reads no note about the old one’s card', JSON.stringify({ forgot, w }));
+  }
+
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

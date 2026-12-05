@@ -2183,6 +2183,7 @@
     "This payment is over what the card can spend in one tap.": "Le nkokhelo idlula lokho ikhadi elingakusebenzisa ngokuthepha okukodwa.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Le nkokhelo isaqhubeka. I-Foxy ibambe i-ecash futhi izoyiqeda lapho i-mint iphendula. Ungakhokhi lokhu futhi.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Le nkokhelo incane kakhulu ukuba ikhiywe kumgcini. Irekhodi layo ligcinwe kule foni.",
+    "This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.": "Le nkokhelo kungenzeka idlulile, futhi i-Foxy ihlola ne-mint. Hlola umlando wakho ngaphambi kokuzama futhi.",
     "This payment needs too many of the card’s pieces. Try a smaller amount.": "Le nkokhelo idinga izingcezu eziningi kakhulu zekhadi. Zama inani elincane.",
     "This payment was requested on another device, so only that one can claim it.": "Le nkokhelo icelwe kwenye idivayisi, ngakho leyo kuphela engayithatha.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "Ukushintshanisa kwale nkokhelo akukwazanga ukuhlelwa njengoba ikhadi lisayinele, ngakho akuthunyelwanga.",

@@ -357,6 +357,23 @@ async function run() {
     W._spareAfterMs = 1e9;
   }
 
+  /* ---- M3 (outside review of Build 31): Tor's new circuits (NEWNYM) let the spare go, so the next request opens a fresh one ---- */
+  {
+    const p = page();
+    const W = p.W;
+    await fund(p, HOME, 1000);
+    W._spareOff = false;
+    await W.warm();
+    const L = W._spare();
+    const told = W._newCircuits ? W._newCircuits() : false;
+    let n = p.log.length;
+    await W.invoice(100, '');
+    const q = since(p, n).find((r) => is(r, 'POST', HOME, '/v1/mint/quote/bolt11'));
+    ok(!!L && told === true && W._spare() !== L && !!q && q.label !== L, 'after Tor’s new circuits the spare is let go: the next request does not ride a retired circuit',
+       JSON.stringify({ kept: !!L, told, rode: q ? q.label === L : null }));
+    W._spareAfterMs = 1e9;
+  }
+
   console.log(failed ? '\n' + failed + ' circuit-warm check(s) failed' : '\nall circuit-warm checks pass');
   process.exit(failed ? 1 : 0);
 }

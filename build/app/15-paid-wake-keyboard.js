@@ -266,7 +266,12 @@
     W._onCashuIdUnblinded = (v) => { if (this.cidBareCard) this.cidBareCard(v); };
     /* What holds the Ecash ID's listen back (08e-cashu-id.js `cidListenIfOpen`): the lock up, or the wake's own wait for it
      * running (12-receive.js `inboxWake`). The route's return and the sweeps' catch-up listen at once otherwise. */
-    W._cashuIdGate = () => !this._pinLocked && !this._cidWakeT;
+    // (and while a wait that ran out with no route waits again from the route's return: 12-receive.js `inboxWakeRoute`, LOW-5)
+    W._cashuIdGate = () => !this._pinLocked && !this._cidWakeT && !(this._inboxRouteWait && this._inboxRouteWait.which === 'cid');
+    /* And the till's inbox (08d-till.js `tillCatchUp`): held back only while the return's wait for it runs (12-receive.js
+     * `inboxWakeArm`, M1), so it never opens in the same moment as the Ecash ID's. Not by the lock: a keeper's till takes
+     * its cashiers' sales under the lock as before. */
+    W._tillGate = () => !this._tillListenT && !(this._inboxRouteWait && this._inboxRouteWait.which === 'till');
     // money waiting for a card read here, found in its boxes once it was let go; and a pickup proof heard (26v-card-delivery.js)
     W._onCardWaiting = (v) => { if (this.fcPickupOffer) this.fcPickupOffer(v); };
     // (money sent to a 3.3 card's printed code: 26z-qr-claim.js `fcQrOffer`)
@@ -489,6 +494,9 @@
          * said the page had the screen: the splash sat over the PIN pad for
          * the four seconds of the phone's backstop, on every return. */
         if (this._pinLocked && window.FoxyGate && window.FoxyGate.uncover) window.FoxyGate.uncover();
+        /* and the wait of one of the two inboxes decided now, before the unlock and the route's return can open either
+         * (12-receive.js `inboxWakeArm`, M1) */
+        if (this.inboxWakeArm) this.inboxWakeArm();
         /* The one Face ID of this visit: once past the lock, whose Face ID
          * unlock covers it, the seed is read now rather than when a payment
          * first needs it (FoxyWallet.openSeedForVisit). */

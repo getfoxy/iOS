@@ -2183,6 +2183,7 @@
     "This payment is over what the card can spend in one tap.": "Deze betaling is meer dan de kaart per betaling kan uitgeven.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Deze betaling is nog bezig. Foxy houdt de ecash vast en wikkelt hem af zodra de mint antwoordt. Betaal dit niet opnieuw.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Deze betaling is te klein om aan de beheerder te vergrendelen. Het dossier wordt op deze telefoon bewaard.",
+    "This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.": "Deze betaling kan zijn doorgegaan, en Foxy controleert het bij de mint. Controleer je geschiedenis voordat je het opnieuw probeert.",
     "This payment needs too many of the card’s pieces. Try a smaller amount.": "Deze betaling heeft te veel stukjes van de kaart nodig. Probeer een kleiner bedrag.",
     "This payment was requested on another device, so only that one can claim it.": "Deze betaling is op een ander apparaat gevraagd, dus alleen dat kan haar opeisen.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "De omwisseling van deze betaling kon niet worden opgezet zoals de kaart ervoor tekende, dus ze is niet verstuurd.",

@@ -3776,6 +3776,11 @@
     },
 
     reason: function (err) {
+      /* A locked send the mint called spent, which could not be asked whether this send made it (04-lost-answers.js
+       * `lockedUnasked`): it waits with its record, and may have gone. Not "Already claimed": a second try could pay twice. */
+      if (err && err.foxyLockedUnasked) {
+        return 'This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.';
+      }
       var m = (err && (err.message || err.detail)) || 'Something went wrong.';
       if (/failed to fetch|networkerror|load failed/i.test(m)) {
         return 'Could not reach the mint. Check the address and your connection.';

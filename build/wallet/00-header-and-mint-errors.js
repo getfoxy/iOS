@@ -1341,7 +1341,9 @@
             return attempt();
           }, function () { throw e; });
         }
-        var used = alreadySigned(e)
+        /* (Not a send whose pieces the mint has taken, or may have (`foxyMadeHere`, 04-lost-answers.js `signedCheck`): a
+         * second attempt would write new outputs over the ones the mint signed, and pay again.) */
+        var used = (alreadySigned(e) && !(e && e.foxyMadeHere))
           ? Promise.resolve(true)
           : (quotePaid && mintSaysPaidOrPending(e))
             ? Promise.resolve().then(quotePaid).then(function (paid) { return !!paid; }, function () { return false; })
