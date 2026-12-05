@@ -17906,7 +17906,7 @@
     var held = load(K.held, {});
     Object.keys(held).forEach(function (id) {
       var h = held[id];
-      if (!h || h.kind !== 'card out' || cardOutInUse(id)) return;
+      if (!h || h.kind !== 'card out' || cardOutInUse(id) || cardOutResting(h)) return;
       if (melting.some(function (m) { return m && m.cardOut === id; })) return;
       var m = canonicalMint(h.mint || '');
       if (m && m !== here) at[m] = true;
@@ -18099,6 +18099,10 @@
    * after the fee of spending it is retired, said, and nothing more asked of the mint for it: kept, it was a visit to its mint at every
    * connect (`cardAwayMints`). All of this only after a refusal: the normal road asks the mint nothing more. */
   var CARD_OUT_OLD_PLANS = 3;
+  var CARD_OUT_REPLANS = 6;
+  // a hold worth nothing after the mint's fee is rested this long before it is tried again (`cardOutLockMake`, re-review F2)
+  var CARD_OUT_REST_MS = 24 * 60 * 60 * 1000;
+  function cardOutResting(h) { return !!(h && Number(h.retired) > 0 && Date.now() - Number(h.retired) < CARD_OUT_REST_MS); }
   function cardOutLockMake(id, w, lock, u, replanned, pre) {
     var CT = window.CashuTS;
     var h = load(K.held, {})[id];
@@ -18112,11 +18116,20 @@
       try { ks = String((w.getOutputKeyset && w.getOutputKeyset().id) || w.keysetId || ''); } catch (e) { ks = String(w.keysetId || ''); }
       var total = sumProofs(h.proofs) - swapFeeFor(w, h.proofs);
       if (ks && !(total > 0)) {
-        // worth nothing after the fee of spending it: retired, and never asked about again
+        /* worth nothing after the fee the mint says now: its keys read again first (a fee just lowered), then the hold is kept and rested
+         * (`retired`), never deleted: a fee advertised high for a while would otherwise have taken every hold there for good (re-review
+         * of Build 32, F2). A rested hold is not visited for CARD_OUT_REST_MS (`cardOutResting`), and is tried again after. */
+        if (!replanned) {
+          try { forgetMintKeys(String(mint).replace(/\/+$/, '')); } catch (xF0) { /* read again below all the same */ }
+          return Promise.resolve().then(function () { return typeof w.loadMint === 'function' ? w.loadMint(true) : null; })
+            .then(function () { return cardOutLockMake(id, w, lock, u, true, pre); });
+        }
         var all0 = load(K.held, {});
-        if (all0[id]) { delete all0[id]; mustSave(K.held, all0); }
+        if (all0[id]) { all0[id] = Object.assign({}, all0[id], { retired: Date.now() }); mustSave(K.held, all0); }
         cardOutDone(id);
-        console.warn('[foxy] card: ' + cardSaid(sumProofs(h.proofs), u) + ' held to go back to a card are worth nothing after the mint’s fee; let go');
+        // (and the payment's entry says so: what is held for the card, and that the mint's fee is more than it is worth now)
+        try { if (h.forHash) amendTx(h.forHash, { outHeldDust: sumProofs(h.proofs) }); } catch (xD) { /* the hold is the record */ }
+        console.warn('[foxy] card: ' + cardSaid(sumProofs(h.proofs), u) + ' held to go back to a card are worth nothing after the mint’s fee now; kept, and tried again in a day');
         return Promise.reject(Object.assign(new Error('The card’s pieces are worth less than the mint’s fee to give back.'), { retired: true }));
       }
       if (!ks || !(total > 0) || !lock || !/^0[23][0-9a-f]{64}$/.test(lock.key)) return Promise.reject(new Error('The card’s pieces could not be set out to go back to it.'));
@@ -18132,6 +18145,8 @@
       var all = load(K.held, {});
       if (!all[id]) return Promise.reject(new Error('The card’s pieces are not held here any more.'));
       all[id] = Object.assign({}, all[id], { lockBack: plan });
+      // (worth giving back again: no longer rested, `cardOutResting`)
+      delete all[id].retired;
       mustSave(K.held, all, true);
     }
     var sent = /** @type {any} */ (plan);
@@ -18147,18 +18162,23 @@
     // (refused, nothing found: every held piece UNSPENT says the plan itself is what the mint will not make)
     var again = function (e) {
       if (replanned) throw e;
-      /* (only the mint's own refusal: no answer, a "not now" (408, 425, 429), or this phone's library failing to set it out says nothing of
-       * the plan, and it is sent as it stands next time) */
-      var st = Number(e && (e.status || (e.response && e.response.status))) || 0;
-      var refused = !(e && e.noCounters) && st !== 408 && st !== 425 && st !== 429
-        && (mintRefused(e) || !!(e && e.name === 'StaleKeysetError'));
-      if (!refused) return Promise.reject(e);
+      /* (only the mint's own refusal of the plan itself: its outputs' keyset (a stale keyset, 12001, 12002) or its sum against the fee (not
+       * balanced). Any other refusal, no answer, or this phone's library failing to set it out says nothing a new plan would change, and
+       * the plan is sent as it stands next time. And not past CARD_OUT_REPLANS times for one hold: re-review of Build 32, F3) */
+      var why = String((e && (e.message || e.detail)) || e || '');
+      var code = mintCodeOf(e);
+      var kind = code ? mintKind(e) : '';
+      var keysetSaid = !!(e && e.name === 'StaleKeysetError') || code === 12001 || code === 12002 || /^keyset-/.test(kind)
+        || (!code && /stale keyset/i.test(why));
+      var unbalanced = kind === 'unbalanced' || (!code && /do not balance|not balanced|unbalanced/i.test(why));
+      if ((e && e.noCounters) || !(keysetSaid || unbalanced) || (Number(h.replans) || 0) >= CARD_OUT_REPLANS) return Promise.reject(e);
       return statesOf(w, h.proofs).then(function (states) {
         if (!(states && states.length === h.proofs.length && states.every(function (st) { return st === 'UNSPENT'; }))) throw e;
         var all1 = load(K.held, {});
         if (!all1[id]) throw e;
         var h1 = Object.assign({}, all1[id]);
         h1.lockBackOld = olds.concat([sent]).slice(-CARD_OUT_OLD_PLANS);
+        h1.replans = (Number(h1.replans) || 0) + 1;
         delete h1.lockBack;
         all1[id] = h1;
         mustSave(K.held, all1, true);
@@ -18223,7 +18243,7 @@
     var melting = load(K.melting, []) || [];
     var ids = Object.keys(all).filter(function (id) {
       var h = all[id];
-      if (!h || h.kind !== 'card out' || cardOutInUse(id)) return false;
+      if (!h || h.kind !== 'card out' || cardOutInUse(id) || cardOutResting(h)) return false;
       if (Date.now() - (Number(h.at) || 0) < CARD_OUT_STALE_MS) return false;
       return !melting.some(function (m) { return m && m.cardOut === id; });
     });

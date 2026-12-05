@@ -1423,7 +1423,8 @@
     l.forEach(function (x) {
       if (x.keeperBack && x.keeperBack.id === id && !x.keeperBack.backFiled) { x.keeperBack = Object.assign({}, x.keeperBack, { backFiled: true }); hit = true; }
     });
-    if (hit) save(K.swaps, l);
+    // (with the store's reserve: under a full store this flag is what a recovery reads, re-review of Build 32, F1)
+    if (hit) mustSave(K.swaps, l, false, true);
   }
   function swapsSayBackFiled(id) {
     return loadSwaps().some(function (x) { return !!(x.keeperBack && x.keeperBack.id === id && x.keeperBack.backFiled); });
@@ -1668,43 +1669,58 @@
     }));
   }
 
-  /* A card's payment at a cashier's till whose change for the card is filed already (08d-till.js `tillCardBackFile`, the record's
-   * `keeperBack.backFiled`): those outputs are the card's, owed to it on their own row, and may be on the card and spent since. They
-   * are no part of what the keeper's half is matched against: the price alone is. Filed before the keeper's price, and the outbox's
-   * write then refused (a store full), the record kept asking for price and change, and once the card had spent its change it
-   * matched nothing again, and the keeper's price was never filed (review of Build 32, H1). Answers { secrets, amount } to take out,
-   * or null. */
-  function keeperBackFiledCut(rec) {
+  /* A card's payment at a cashier's till that made the card's change in the same swap (08d-till.js `tillCardBackFile`, the record's
+   * `keeperBack`): those outputs are the card's, locked to it, which this phone can never spend. Once they are filed for the card they
+   * may be on the card and spent, and they are no part of what the keeper's half is matched against: the price alone is. Filed before
+   * the keeper's price, and the outbox's write then refused (a store full), the record kept asking for price and change, and once the
+   * card had spent its change it matched nothing again, and the keeper's price was never filed (review of Build 32, H1). Not by the
+   * flags alone, which the same full store may refuse (re-review F1): the change counts as filed where a flag says so, where its owed
+   * row (`tb-`) is there, or where any of its outputs is not among what is unspent and unheld (`live`): spent, which only the card can
+   * have done. Answers { secrets, amount, filed } to take out, or null where the record names no such change. */
+  function keeperBackOf(rec) {
     var kb = rec && rec.forKeeper ? rec.keeperBack : null;
     if (!kb || !kb.id || !(Number(kb.n) > 0)) return null;
     var spec = tillBackSpecOf(rec);
     if (!spec) return null;
-    var filed = !!kb.backFiled || !!(spec.keeper && spec.keeper.backFiled) || swapsSayBackFiled(String(kb.id));
-    if (!filed) return null;
-    var secrets = /** @type {Object<string, boolean>} */ ({});
     var list = tillBackSecrets(spec);
     if (!list.length) return null;
+    var secrets = /** @type {Object<string, boolean>} */ ({});
     list.forEach(function (h) { secrets[h] = true; });
-    return { secrets: secrets, amount: Math.max(0, Math.round(satsOf(kb.amount) || 0)) };
+    var owedIds = ['tb-' + String(kb.id), 'tb-' + String(spec.fp || spec.id || '')];
+    var filed = !!kb.backFiled || !!(spec.keeper && spec.keeper.backFiled) || swapsSayBackFiled(String(kb.id))
+      || cardStore(CARD_OWED).some(function (x) { return !!(x && x.tillBack && owedIds.indexOf(String(x.id)) >= 0); });
+    return { secrets: secrets, n: list.length, amount: Math.max(0, Math.round(satsOf(kb.amount) || 0)), filed: filed };
+  }
+  function keeperBackCutFrom(cut, list) {
+    return (list || []).filter(function (p) { return !(p && typeof p.secret === 'string' && cut.secrets[tillSecretHex(p.secret)]); });
   }
 
   function restoreSwap(w, rec) {
     var unit = rec.unit || 'sat';
     return restoreRanges(w, rec.outputs, 'the swap restore', 1000).then(function (rows) {
-      var cut = keeperBackFiledCut(rec);
-      if (cut) {
-        var gone = cut.secrets;
-        rows = rows.map(function (r) {
-          return Object.assign({}, r, { proofs: (r.proofs || []).filter(function (p) { return !(p && typeof p.secret === 'string' && gone[tillSecretHex(p.secret)]); }) });
-        });
-      }
+      var back = keeperBackOf(rec);
       var found = [];
       rows.forEach(function (r) { found = found.concat(r.proofs); });
       if (!found.length) return { signed: 0, live: [], take: null };
       return liveUnheld(w, found).then(/** @returns {*} */ function (live) {
+        /* (the card's change, filed or spent by the card: out of what is matched, `keeperBackOf`; `signed` still counts it) */
+        var signedN = found.length;
+        var cut = null;
+        if (back) {
+          var liveHex = /** @type {Object<string, boolean>} */ ({}), seen = 0;
+          live.forEach(function (p) { if (p && typeof p.secret === 'string') liveHex[tillSecretHex(p.secret)] = true; });
+          Object.keys(back.secrets).forEach(function (h) { if (liveHex[h]) seen += 1; });
+          if (back.filed || seen < back.n) cut = back;
+        }
+        if (cut) {
+          var c0 = cut;
+          rows = rows.map(function (r) { return Object.assign({}, r, { proofs: keeperBackCutFrom(c0, r.proofs) }); });
+          found = keeperBackCutFrom(c0, found);
+          live = keeperBackCutFrom(c0, live);
+        }
         /* (`found`: what is signed at its counters, for a recovery that asks whether it is already in the pile; and the ranges,
          * `rows`: a receive found filed here already is matched against them, `recoverSwaps`) */
-        if (!live.length) return { signed: found.length, live: live, take: null, found: found, rows: rows };
+        if (!live.length) return { signed: signedN, live: live, take: null, found: found, rows: rows };
         return swapExpectation(w, rec).then(function (want) {
           if (cut && want != null) want = want - cut.amount;
           var take = matchExpected(rows, live, want);
@@ -1718,7 +1734,7 @@
               ' — nothing added, the record kept; a seed restore finds what is this wallet’s. Counters',
               countersSaid(rec.outputs));
           }
-          return { signed: found.length, live: live, take: take, want: want };
+          return { signed: signedN, live: live, take: take, want: want };
         });
       });
     });

@@ -787,7 +787,10 @@ const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch 
    * stays. The card puts its change on and spends it all elsewhere. Once the store has room, the recovery files the keeper's price, matched
    * against the price alone (the change filed already is the card's, `keeperBackFiledCut`). And its log lines name no secret or blinding
    * factor. Fails on 7305217c: the record asked for price and change, matched nothing again, and the price was never filed. ---- */
-  {
+  /* (15b, re-review F1: the same, with the full store refusing the "change filed" flags too, on the record and on the card swap's row; the
+   * owed row goes when the card picks its change up, and nothing but the spent change outputs says it was filed. Fails on 21b15b98.) */
+  const h1Run = async (flagsToo) => {
+    const tag = flagsToo ? 'H1b' : 'H1';
     relay = [];
     const K5 = await funded({ words: KEEPER, bridge: tillBridge }, 0);
     const H5 = await funded({ sharedMint: K5.mint, words: HOLDER, bridge: tillBridge }, 9000);
@@ -810,7 +813,7 @@ const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch 
     const St = C5.window.FoxyStore, set0 = St.setItem;
     let refuse = true;
     St.setItem = function (k) {
-      if (refuse && String(k) === 'foxy.till.outbox') throw new C5.window.DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      if (refuse && (String(k) === 'foxy.till.outbox' || (flagsToo && (String(k) === 'foxy.cashu.swaps' || String(k) === 'foxy.flashcard.swaps') && /"backFiled":true/.test(String(arguments[1]))))) throw new C5.window.DOMException('The quota has been exceeded.', 'QuotaExceededError');
       return set0.apply(this, arguments);
     };
     try {
@@ -818,19 +821,19 @@ const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch 
       await within(C5.W.cardPay(c15, { sats: 1, pin: '1234', tillReq: req.id }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) })), 30000);
       const tb = C5.W.cardOwed().filter((r) => r.card === c15.key && r.tillBack);
       const recs = (store(C5, 'foxy.cashu.swaps', []) || []).filter((r) => r && r.forKeeper);
-      ok(tb.length === 1 && outbox(C5).length === 0 && recs.length === 1, 'H1: the outbox write refused, the till’s change for the card is filed and the keeper’s price is not; the swap’s record stays',
+      ok(tb.length === 1 && outbox(C5).length === 0 && recs.length === 1, tag + ': the outbox write refused, the till’s change for the card is filed and the keeper’s price is not; the swap’s record stays',
         JSON.stringify({ tb: tb.length, out: outbox(C5).length, recs: recs.length }));
       await within(Promise.resolve(C5.W.recoverSwaps()).then(() => null, () => null), 30000);
-      ok(outbox(C5).length === 0, 'H1: a recovery while the store is still full files nothing', String(outbox(C5).length));
+      ok(outbox(C5).length === 0, tag + ': a recovery while the store is still full files nothing', String(outbox(C5).length));
       // the card's change goes on, and the card spends all of it at the keeper's phone
       c15.tap();
       await C5.W.cardWrite(c15, { pin: '1234' }).then(null, () => null);
       if (C5.W.cardOwed().filter((r) => r.card === c15.key).length) { await within(Promise.resolve(C5.W.cardHandOffFresh(c15.key)).then(() => null, () => null), 20000); c15.tap(); await C5.W.cardWrite(c15, { pin: '1234' }).then(null, () => null); }
-      ok(c15.balance() === 1023 && C5.W.cardOwed().filter((r) => r.card === c15.key).length === 0, 'H1: the card’s change is on it', String(c15.balance()));
+      ok(c15.balance() === 1023 && C5.W.cardOwed().filter((r) => r.card === c15.key).length === 0, tag + ': the card’s change is on it', String(c15.balance()));
       c15.tap();
       await within(K5.W.cardPay(c15, { sats: c15.balance(), pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) })), 30000);
       await settle();
-      ok(c15.balance() === 0, 'H1: and spends all of it at another phone', String(c15.balance()));
+      ok(c15.balance() === 0, tag + ': and spends all of it at another phone', String(c15.balance()));
       refuse = false;
       for (let i = 0; i < 2; i++) {
         await within(Promise.resolve(C5.W.recoverSwaps()).then(() => null, () => null), 30000);
@@ -841,12 +844,14 @@ const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch 
     const rows = outbox(C5).filter((r) => (r.proofs || []).some((p) => lockOf(p).toLowerCase() === lock));
     const recs2 = (store(C5, 'foxy.cashu.swaps', []) || []).filter((r) => r && r.forKeeper);
     ok(rows.length === 1 && rows[0].amount === 1 && recs2.length === 0 && (await C5.W.balanceSats()) === 0,
-      'H1: once the store has room, the recovery files the keeper’s price (1 sat) and lets the record go; nothing in the cashier’s pile',
+      tag + ': once the store has room, the recovery files the keeper’s price (1 sat) and lets the record go; nothing in the cashier’s pile',
       JSON.stringify({ rows: rows.map((r) => r.amount), recs: recs2.length }));
     const secretsSaid = said.filter((l) => /"secret"\s*:|"r"\s*:\s*"[0-9a-f]{64}"|"B_"\s*:/.test(l));
-    ok(secretsSaid.length === 0 && said.some((l) => /lost receive swap: .*counters \[\{"keysetId"/i.test(l)), 'H1: the recovery’s log lines name its counters, never an output’s secret or blinding factor',
+    ok(secretsSaid.length === 0 && said.some((l) => /lost receive swap: .*counters \[\{"keysetId"/i.test(l)), tag + ': the recovery’s log lines name its counters, never an output’s secret or blinding factor',
       secretsSaid.map((l) => l.slice(0, 120)).join(' | '));
-  }
+    };
+  await h1Run(false);
+  await h1Run(true);
 
   /* ---- 16: H2. A card crossing to a cashier's till from M: (a) its swap reaches the mint and the answer is lost, Foxy killed, the visit to
    * M settles it; (b) its swap never reaches the mint, and the settle asks again. On both roads what the swap gives is held for the card
@@ -913,6 +918,33 @@ const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch 
       JSON.stringify({ r, most, end: C3x.W.balanceAt(MINT), owed: owedB.map((o) => [o.id, o.sats]), settled }));
   }
 
+  /* ---- 16c: re-review R1. The settle's asking where the swap gives more than the row keeps (its TAKEN row's price lowered to 512 of the
+   * 710, so the cut is 512 and 198 after it): a cashier's hold takes all of it, and none of the 198 lands in the pile at M. Fails with
+   * `cardOutHold`'s "a cashier's holds all" taken out. ---- */
+  {
+    relay = [];
+    const { C3x, pass3, k3 } = await crossSetup();
+    const q = await C3x.W.invoice(700, '', { lockPub: pass3.lock });
+    const x = await C3x.W.cardCrossQuote(MINT, q.bolt11, 'sat');
+    const visit = await C3x.W.cardVisit(MINT);
+    C3x.hang = () => ({ reach: false, failAfter: 5 });
+    k3.tap();
+    await within(C3x.W.cardPay(k3, { sats: x.want || x.total, holdFor: true, only: k3.key, feeMost: x.cardFee || 0 }).then((v) => v, (e) => ({ refused: (e && e.card) || (e && e.message) })), 30000);
+    C3x.hang = null;
+    const tk = takenOf(C3x);
+    C3x.storage.setItem('foxy.flashcard.taken', JSON.stringify(tk.map((t) => Object.assign({}, t, { sats: 512 }))));
+    let most = 0;
+    const S2 = C3x.window.FoxyStore, set2 = S2.setItem;
+    S2.setItem = function () { const r0 = set2.apply(this, arguments); try { most = Math.max(most, C3x.W.balanceAt(MINT)); } catch (e) {} return r0; };
+    const settled = await within(Promise.resolve(C3x.W.cardSettle()).then((o) => o, (e) => ({ threw: e && e.message })), 30000);
+    S2.setItem = set2;
+    try { await visit.end(); } catch (e) {}
+    const owedC = C3x.W.cardOwed().filter((o) => o.card === k3.key);
+    ok(tk.length === 1 && tk[0].cashier === true && most === 0 && C3x.W.balanceAt(MINT) === 0 && owedC.reduce((n, o) => n + o.sats, 0) === 710,
+      'R1: a cashier’s hold on a later asking takes all the swap gives, more than the price as well; the pile at M never holds any',
+      JSON.stringify({ most, end: C3x.W.balanceAt(MINT), owed: owedC.map((o) => [o.id, o.sats]), settled }));
+  }
+
   /* ---- 17: M9. A held give-back whose plan (`lockBack`) was set out and never reached the mint; the mint then rotates its keyset, or its
    * fee changes. The replayed swap is refused, its outputs unsigned and every held piece UNSPENT: the plan is set aside, a new one made on
    * the keysets read again, and the card gets its money. And a hold worth nothing after the fee is retired, with no visit to its mint after.
@@ -943,11 +975,22 @@ const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch 
     // a fee over the pieces' worth: each piece costs more than it holds
     H3.mint.feeIs(1000000);
     const b = await within(Promise.resolve(C3x.W.cardOutBack(a.held)).then((v) => v, (e) => ({ threw: e && e.message })), 30000);
+    const h0 = heldOf(C3x)[a.held] || null;
+    const left0 = await C3x.W.cardOutsLeft().then((l) => l.length, () => -1);
+    ok(pieces > 0 && !!h0 && Number(h0.retired) > 0 && (h0.proofs || []).length === pieces && left0 === 0
+       && C3x.W.cardOwed().filter((o) => o.card === k3.key).length === 0 && C3x.W.balanceAt(MINT) === 0,
+      'M9 (F2): a hold worth nothing after the mint’s fee now is kept and rested, not deleted; the sweep leaves it alone',
+      JSON.stringify({ b, pieces, retired: h0 && h0.retired, left0 }));
+    // the fee comes down, and the rest is over: it goes back to the card
+    H3.mint.feeIs(0);
+    const all = heldOf(C3x);
+    all[a.held].retired = Date.now() - 2 * 24 * 60 * 60 * 1000;
+    C3x.storage.setItem('foxy.cashu.held', JSON.stringify(all));
+    await within(Promise.resolve(C3x.W.cardOutsLeft()).then(() => null, () => null), 30000);
     try { await a.visit.end(); } catch (e) {}
-    ok(pieces > 0 && !heldOf(C3x)[a.held] && C3x.W.cardOwed().filter((o) => o.card === k3.key).length === 0 && C3x.W.balanceAt(MINT) === 0
-       && (await C3x.W.cardOutsLeft().then((l) => l.length, () => -1)) === 0,
-      'M9: a hold worth nothing after the mint’s fee is retired, nothing owed for it and nothing left to visit its mint for',
-      JSON.stringify({ b, pieces, held: Object.keys(heldOf(C3x)) }));
+    const owedD = C3x.W.cardOwed().filter((o) => o.card === k3.key);
+    ok(!heldOf(C3x)[a.held] && owedD.length === 1 && owedD[0].sats === 710 && C3x.W.balanceAt(MINT) === 0,
+      'M9 (F2): once the fee is down and the rest over, the sweep gives it back to the card whole', JSON.stringify({ owed: owedD.map((o) => [o.id, o.sats]) }));
   }
 
   /* ---- 18: M10. Killed after the give-back's row (`ob-<id>`) was written and before the hold went; the card picks its money up first, then

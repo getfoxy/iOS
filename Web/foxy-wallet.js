@@ -9920,7 +9920,8 @@
     l.forEach(function (x) {
       if (x.keeperBack && x.keeperBack.id === id && !x.keeperBack.backFiled) { x.keeperBack = Object.assign({}, x.keeperBack, { backFiled: true }); hit = true; }
     });
-    if (hit) save(K.swaps, l);
+    // (with the store's reserve: under a full store this flag is what a recovery reads, re-review of Build 32, F1)
+    if (hit) mustSave(K.swaps, l, false, true);
   }
   function swapsSayBackFiled(id) {
     return loadSwaps().some(function (x) { return !!(x.keeperBack && x.keeperBack.id === id && x.keeperBack.backFiled); });
@@ -10165,43 +10166,58 @@
     }));
   }
 
-  /* A card's payment at a cashier's till whose change for the card is filed already (08d-till.js `tillCardBackFile`, the record's
-   * `keeperBack.backFiled`): those outputs are the card's, owed to it on their own row, and may be on the card and spent since. They
-   * are no part of what the keeper's half is matched against: the price alone is. Filed before the keeper's price, and the outbox's
-   * write then refused (a store full), the record kept asking for price and change, and once the card had spent its change it
-   * matched nothing again, and the keeper's price was never filed (review of Build 32, H1). Answers { secrets, amount } to take out,
-   * or null. */
-  function keeperBackFiledCut(rec) {
+  /* A card's payment at a cashier's till that made the card's change in the same swap (08d-till.js `tillCardBackFile`, the record's
+   * `keeperBack`): those outputs are the card's, locked to it, which this phone can never spend. Once they are filed for the card they
+   * may be on the card and spent, and they are no part of what the keeper's half is matched against: the price alone is. Filed before
+   * the keeper's price, and the outbox's write then refused (a store full), the record kept asking for price and change, and once the
+   * card had spent its change it matched nothing again, and the keeper's price was never filed (review of Build 32, H1). Not by the
+   * flags alone, which the same full store may refuse (re-review F1): the change counts as filed where a flag says so, where its owed
+   * row (`tb-`) is there, or where any of its outputs is not among what is unspent and unheld (`live`): spent, which only the card can
+   * have done. Answers { secrets, amount, filed } to take out, or null where the record names no such change. */
+  function keeperBackOf(rec) {
     var kb = rec && rec.forKeeper ? rec.keeperBack : null;
     if (!kb || !kb.id || !(Number(kb.n) > 0)) return null;
     var spec = tillBackSpecOf(rec);
     if (!spec) return null;
-    var filed = !!kb.backFiled || !!(spec.keeper && spec.keeper.backFiled) || swapsSayBackFiled(String(kb.id));
-    if (!filed) return null;
-    var secrets = /** @type {Object<string, boolean>} */ ({});
     var list = tillBackSecrets(spec);
     if (!list.length) return null;
+    var secrets = /** @type {Object<string, boolean>} */ ({});
     list.forEach(function (h) { secrets[h] = true; });
-    return { secrets: secrets, amount: Math.max(0, Math.round(satsOf(kb.amount) || 0)) };
+    var owedIds = ['tb-' + String(kb.id), 'tb-' + String(spec.fp || spec.id || '')];
+    var filed = !!kb.backFiled || !!(spec.keeper && spec.keeper.backFiled) || swapsSayBackFiled(String(kb.id))
+      || cardStore(CARD_OWED).some(function (x) { return !!(x && x.tillBack && owedIds.indexOf(String(x.id)) >= 0); });
+    return { secrets: secrets, n: list.length, amount: Math.max(0, Math.round(satsOf(kb.amount) || 0)), filed: filed };
+  }
+  function keeperBackCutFrom(cut, list) {
+    return (list || []).filter(function (p) { return !(p && typeof p.secret === 'string' && cut.secrets[tillSecretHex(p.secret)]); });
   }
 
   function restoreSwap(w, rec) {
     var unit = rec.unit || 'sat';
     return restoreRanges(w, rec.outputs, 'the swap restore', 1000).then(function (rows) {
-      var cut = keeperBackFiledCut(rec);
-      if (cut) {
-        var gone = cut.secrets;
-        rows = rows.map(function (r) {
-          return Object.assign({}, r, { proofs: (r.proofs || []).filter(function (p) { return !(p && typeof p.secret === 'string' && gone[tillSecretHex(p.secret)]); }) });
-        });
-      }
+      var back = keeperBackOf(rec);
       var found = [];
       rows.forEach(function (r) { found = found.concat(r.proofs); });
       if (!found.length) return { signed: 0, live: [], take: null };
       return liveUnheld(w, found).then(/** @returns {*} */ function (live) {
+        /* (the card's change, filed or spent by the card: out of what is matched, `keeperBackOf`; `signed` still counts it) */
+        var signedN = found.length;
+        var cut = null;
+        if (back) {
+          var liveHex = /** @type {Object<string, boolean>} */ ({}), seen = 0;
+          live.forEach(function (p) { if (p && typeof p.secret === 'string') liveHex[tillSecretHex(p.secret)] = true; });
+          Object.keys(back.secrets).forEach(function (h) { if (liveHex[h]) seen += 1; });
+          if (back.filed || seen < back.n) cut = back;
+        }
+        if (cut) {
+          var c0 = cut;
+          rows = rows.map(function (r) { return Object.assign({}, r, { proofs: keeperBackCutFrom(c0, r.proofs) }); });
+          found = keeperBackCutFrom(c0, found);
+          live = keeperBackCutFrom(c0, live);
+        }
         /* (`found`: what is signed at its counters, for a recovery that asks whether it is already in the pile; and the ranges,
          * `rows`: a receive found filed here already is matched against them, `recoverSwaps`) */
-        if (!live.length) return { signed: found.length, live: live, take: null, found: found, rows: rows };
+        if (!live.length) return { signed: signedN, live: live, take: null, found: found, rows: rows };
         return swapExpectation(w, rec).then(function (want) {
           if (cut && want != null) want = want - cut.amount;
           var take = matchExpected(rows, live, want);
@@ -10215,7 +10231,7 @@
               ' — nothing added, the record kept; a seed restore finds what is this wallet’s. Counters',
               countersSaid(rec.outputs));
           }
-          return { signed: found.length, live: live, take: take, want: want };
+          return { signed: signedN, live: live, take: take, want: want };
         });
       });
     });
@@ -34832,7 +34848,7 @@
     var held = load(K.held, {});
     Object.keys(held).forEach(function (id) {
       var h = held[id];
-      if (!h || h.kind !== 'card out' || cardOutInUse(id)) return;
+      if (!h || h.kind !== 'card out' || cardOutInUse(id) || cardOutResting(h)) return;
       if (melting.some(function (m) { return m && m.cardOut === id; })) return;
       var m = canonicalMint(h.mint || '');
       if (m && m !== here) at[m] = true;
@@ -35025,6 +35041,10 @@
    * after the fee of spending it is retired, said, and nothing more asked of the mint for it: kept, it was a visit to its mint at every
    * connect (`cardAwayMints`). All of this only after a refusal: the normal road asks the mint nothing more. */
   var CARD_OUT_OLD_PLANS = 3;
+  var CARD_OUT_REPLANS = 6;
+  // a hold worth nothing after the mint's fee is rested this long before it is tried again (`cardOutLockMake`, re-review F2)
+  var CARD_OUT_REST_MS = 24 * 60 * 60 * 1000;
+  function cardOutResting(h) { return !!(h && Number(h.retired) > 0 && Date.now() - Number(h.retired) < CARD_OUT_REST_MS); }
   function cardOutLockMake(id, w, lock, u, replanned, pre) {
     var CT = window.CashuTS;
     var h = load(K.held, {})[id];
@@ -35038,11 +35058,20 @@
       try { ks = String((w.getOutputKeyset && w.getOutputKeyset().id) || w.keysetId || ''); } catch (e) { ks = String(w.keysetId || ''); }
       var total = sumProofs(h.proofs) - swapFeeFor(w, h.proofs);
       if (ks && !(total > 0)) {
-        // worth nothing after the fee of spending it: retired, and never asked about again
+        /* worth nothing after the fee the mint says now: its keys read again first (a fee just lowered), then the hold is kept and rested
+         * (`retired`), never deleted: a fee advertised high for a while would otherwise have taken every hold there for good (re-review
+         * of Build 32, F2). A rested hold is not visited for CARD_OUT_REST_MS (`cardOutResting`), and is tried again after. */
+        if (!replanned) {
+          try { forgetMintKeys(String(mint).replace(/\/+$/, '')); } catch (xF0) { /* read again below all the same */ }
+          return Promise.resolve().then(function () { return typeof w.loadMint === 'function' ? w.loadMint(true) : null; })
+            .then(function () { return cardOutLockMake(id, w, lock, u, true, pre); });
+        }
         var all0 = load(K.held, {});
-        if (all0[id]) { delete all0[id]; mustSave(K.held, all0); }
+        if (all0[id]) { all0[id] = Object.assign({}, all0[id], { retired: Date.now() }); mustSave(K.held, all0); }
         cardOutDone(id);
-        console.warn('[foxy] card: ' + cardSaid(sumProofs(h.proofs), u) + ' held to go back to a card are worth nothing after the mint’s fee; let go');
+        // (and the payment's entry says so: what is held for the card, and that the mint's fee is more than it is worth now)
+        try { if (h.forHash) amendTx(h.forHash, { outHeldDust: sumProofs(h.proofs) }); } catch (xD) { /* the hold is the record */ }
+        console.warn('[foxy] card: ' + cardSaid(sumProofs(h.proofs), u) + ' held to go back to a card are worth nothing after the mint’s fee now; kept, and tried again in a day');
         return Promise.reject(Object.assign(new Error('The card’s pieces are worth less than the mint’s fee to give back.'), { retired: true }));
       }
       if (!ks || !(total > 0) || !lock || !/^0[23][0-9a-f]{64}$/.test(lock.key)) return Promise.reject(new Error('The card’s pieces could not be set out to go back to it.'));
@@ -35058,6 +35087,8 @@
       var all = load(K.held, {});
       if (!all[id]) return Promise.reject(new Error('The card’s pieces are not held here any more.'));
       all[id] = Object.assign({}, all[id], { lockBack: plan });
+      // (worth giving back again: no longer rested, `cardOutResting`)
+      delete all[id].retired;
       mustSave(K.held, all, true);
     }
     var sent = /** @type {any} */ (plan);
@@ -35073,18 +35104,23 @@
     // (refused, nothing found: every held piece UNSPENT says the plan itself is what the mint will not make)
     var again = function (e) {
       if (replanned) throw e;
-      /* (only the mint's own refusal: no answer, a "not now" (408, 425, 429), or this phone's library failing to set it out says nothing of
-       * the plan, and it is sent as it stands next time) */
-      var st = Number(e && (e.status || (e.response && e.response.status))) || 0;
-      var refused = !(e && e.noCounters) && st !== 408 && st !== 425 && st !== 429
-        && (mintRefused(e) || !!(e && e.name === 'StaleKeysetError'));
-      if (!refused) return Promise.reject(e);
+      /* (only the mint's own refusal of the plan itself: its outputs' keyset (a stale keyset, 12001, 12002) or its sum against the fee (not
+       * balanced). Any other refusal, no answer, or this phone's library failing to set it out says nothing a new plan would change, and
+       * the plan is sent as it stands next time. And not past CARD_OUT_REPLANS times for one hold: re-review of Build 32, F3) */
+      var why = String((e && (e.message || e.detail)) || e || '');
+      var code = mintCodeOf(e);
+      var kind = code ? mintKind(e) : '';
+      var keysetSaid = !!(e && e.name === 'StaleKeysetError') || code === 12001 || code === 12002 || /^keyset-/.test(kind)
+        || (!code && /stale keyset/i.test(why));
+      var unbalanced = kind === 'unbalanced' || (!code && /do not balance|not balanced|unbalanced/i.test(why));
+      if ((e && e.noCounters) || !(keysetSaid || unbalanced) || (Number(h.replans) || 0) >= CARD_OUT_REPLANS) return Promise.reject(e);
       return statesOf(w, h.proofs).then(function (states) {
         if (!(states && states.length === h.proofs.length && states.every(function (st) { return st === 'UNSPENT'; }))) throw e;
         var all1 = load(K.held, {});
         if (!all1[id]) throw e;
         var h1 = Object.assign({}, all1[id]);
         h1.lockBackOld = olds.concat([sent]).slice(-CARD_OUT_OLD_PLANS);
+        h1.replans = (Number(h1.replans) || 0) + 1;
         delete h1.lockBack;
         all1[id] = h1;
         mustSave(K.held, all1, true);
@@ -35149,7 +35185,7 @@
     var melting = load(K.melting, []) || [];
     var ids = Object.keys(all).filter(function (id) {
       var h = all[id];
-      if (!h || h.kind !== 'card out' || cardOutInUse(id)) return false;
+      if (!h || h.kind !== 'card out' || cardOutInUse(id) || cardOutResting(h)) return false;
       if (Date.now() - (Number(h.at) || 0) < CARD_OUT_STALE_MS) return false;
       return !melting.some(function (m) { return m && m.cardOut === id; });
     });
@@ -77692,4 +77728,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '375ff57a33b90ccd42419ff80e2f44b473f61af226eb8dd247b582f54f2a4a9f';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '312e8b248f9a56a7cfdcc341d12015daf6fa375a696a408b83ce770d71e3c3e3';
