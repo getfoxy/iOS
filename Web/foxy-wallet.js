@@ -50559,7 +50559,8 @@
     r.queue = qrQueueCap(r.queue);
     var oldest = qrToday() - QR_FIRST_DAYS - 9;
     Object.keys(r.days).forEach(function (d) { if (Number(d) < oldest) delete r.days[d]; });
-    var settled = r.claims.filter(function (c) { return (c.state === 'done' || c.state === 'forgotten') && !qrClaimHolds(c); });
+    var held = qrHeldKept(r.claims);
+    var settled = r.claims.filter(function (c) { return (c.state === 'done' || c.state === 'forgotten') && held.indexOf(c) < 0; });
     if (settled.length > 32) { var drop = settled.slice(0, settled.length - 32); r.claims = r.claims.filter(function (c) { return drop.indexOf(c) < 0; }); }
     r.converts = r.converts.slice(-32);
     /* (outside review of Build 31, H10: deposits whose every piece the mint says is spent, named by no claim not settled and no convert not
@@ -50631,7 +50632,8 @@
       if (r.V && r.V !== keys.V) {
         r.deposits = {}; r.quotes = {}; r.queue = []; r.seen = []; r.tried = []; r.days = {}; r.firstDone = false; r.viewer = false; qrMemDropAll(cardKey);
         r.loads = {}; r.ly = []; r.mbJunk = [];
-        r.claims = r.claims.filter(function (c) { return (c.state !== 'done' && c.state !== 'forgotten') || qrClaimHolds(c); });
+        var held = qrHeldKept(r.claims);
+        r.claims = r.claims.filter(function (c) { return (c.state !== 'done' && c.state !== 'forgotten') || held.indexOf(c) >= 0; });
       }
       r.W = keys.W; r.V = keys.V;
       if (mint) r.mint = mint;
@@ -51743,7 +51745,7 @@
       if (!qrCardHas(card.info) && !opts.search) throw cardError('qr-none', 'That money can’t go on this card. Nothing was put on it.');
       /* (the till's outputs of an earlier claim whose proofs did not hold: asked of the mint again once this tap has let the card go, however
        * the tap ends, review 3 LOW 2) */
-      if (qrRow(card.key).claims.some(function (x) { return x.tillOuts && !x.filed && Number(x.tillTries) > 0; })) {
+      if (qrRow(card.key).claims.some(function (x) { return x.tillOuts && !x.filed && qrTillAsks(x) > 0; })) {
         var kT = card.key;
         qrWork(cardWhenFree(function () { return qrTillRetry(kT); }).then(null, function () { return 0; }));
       }
@@ -51941,12 +51943,17 @@
    * review of Build 32, M6): it was done with a till output still unproved, and a done claim is pruned (the newest 32 kept) or let go at
    * a give-away, its secret and r with it. One that still holds them is never let go (`qrClaimHolds`). */
   function qrClaimSettle(c) {
-    if (c.state === 'forgotten' || !qrCardDone(c)) return;
-    if (c.tillOuts && qrTillLeft(c).length && !(Number(c.tillTries) >= QR_TILL_TRIES)) return;
+    // (a till claim of an older build, all its outputs the till's and none marked so, is the card's already: review of b32/ext2-qrpay R7)
+    if (c.state === 'forgotten' || !((c.tillOuts && !c.mixed) || qrCardDone(c))) return;
+    if (c.tillOuts && qrTillLeft(c).length && !qrTillSpent(c)) return;
     c.state = 'done';
   }
-  // a claim holding a till output's secret and r not yet filed: kept through every prune and give-away (M6)
-  function qrClaimHolds(c) { return !!(c && c.tillOuts && qrTillLeft(c).length); }
+  // a claim holding a till output's secret and r not yet filed, with value in it (M6)
+  function qrClaimHolds(c) { return !!(c && c.tillOuts && qrTillLeft(c).some(function (x) { return Number(x.amount) > 0; })); }
+  /* The settled claims still holding one, kept through every prune and give-away: the newest QR_HOLD_MOST of them, so a mint that never
+   * proves cannot grow the store without end (review of b32/ext2-qrpay R6). Asked again once a day (`qrTillRetry`). */
+  var QR_HOLD_MOST = 16;
+  function qrHeldKept(claims) { return claims.filter(function (c) { return (c.state === 'done' || c.state === 'forgotten') && qrClaimHolds(c); }).slice(-QR_HOLD_MOST); }
   /* Where the card's row `ri` is among a claim's outputs (and the mint's signatures, in the same order): the card numbers its rows by its
    * own outputs alone, 0 up (D271), and a mixed claim sends the till's first (review 3 M2). `row` on an output made since; before that the
    * card's came first (its place, or `i` on one read back from the card), so the place is the row. -1 where none is. */
@@ -52143,7 +52150,7 @@
       qrClaimSettle(x);
     }, true);
     // (outputs left with no proof that holds: asked again of the mint, once at once, the rest at later taps, `qrTillRetry`)
-    if (unproved && !(Number(c.tillTries) > 0)) qrWork(qrTillRestore(key, cid));
+    if (unproved && !(qrTillAsks(c) > 0)) qrWork(qrTillRestore(key, cid));
     console.log('[foxy] card: a pickup of ' + proofs.length + ' piece(s) made for the card, in ' + rows.length + ' load(s); on at "Tap to load"');
     // (not put on within QR_LEFT_AFTER_MS: to the card's mailbox as they are, the keeper 2026-12-03)
     if (rows.length) qrLeftSoon(key);
@@ -52152,14 +52159,20 @@
   /* (Review 3 LOW 2) The till's outputs of a claim left unfiled with their secret and r: their signatures asked of the mint again by B_
    * (NUT-09 restore, on a new circuit, the card let go), put in the claim's signatures at their places, and filed as the rest were. At most
    * QR_TILL_TRIES askings a claim; past them the secret and r stay on the claim, and nothing is let go. */
-  function qrTillRestore(key, cid) {
+  /* (review of b32/ext2-qrpay R6: a try counts only where the mint answered; an asking the network or Tor lost counts as an asking, at
+   * most QR_TILL_ASKS of them, each at a later tap. Past either, `slow`: once a day, for a claim still holding one.) */
+  var QR_TILL_ASKS = 24, QR_TILL_SLOW_MS = 24 * 3600000;
+  function qrTillAsks(c) { return Math.max(Number(c.tillAsks) || 0, Number(c.tillTries) || 0); }
+  function qrTillSpent(c) { return Number(c.tillTries) >= QR_TILL_TRIES || qrTillAsks(c) >= QR_TILL_ASKS; }
+  function qrTillRestore(key, cid, slow) {
     var c = qrClaimOf(key, cid);
-    if (!c || c.filed || qrSending[cid] || Number(c.tillTries) >= QR_TILL_TRIES) return Promise.resolve(0);
+    if (!c || c.filed || qrSending[cid] || (qrTillSpent(c) && !slow)) return Promise.resolve(0);
     var left = qrTillLeft(c).filter(function (x) { return /^0[23][0-9a-f]{64}$/.test(String(x.B_)); });
     if (!left.length) return Promise.resolve(0);
-    qrSetClaim(key, cid, function (x) { x.tillTries = (Number(x.tillTries) || 0) + 1; }, true);
+    qrSetClaim(key, cid, function (x) { x.tillAsks = qrTillAsks(x) + 1; x.tillAt = Date.now(); }, true);
     var mint = String(qrRow(key).mint || '');
     return qrAsk(mint + '/v1/restore', 'POST', { outputs: left.map(function (x) { return { amount: x.amount, id: x.id, B_: x.B_ }; }) }).then(function (j) {
+      qrSetClaim(key, cid, function (x) { x.tillTries = (Number(x.tillTries) || 0) + 1; }, true);
       var got = (j && j.outputs) || [], sigs = (j && (j.signatures || j.promises)) || [];
       var by = {};
       got.forEach(function (o, i) { if (o && sigs[i] && satsOf(o.amount) > 0 && satsOf(o.amount) === satsOf(sigs[i].amount)) by[String(o.B_).toLowerCase()] = sigs[i]; });
@@ -52177,8 +52190,9 @@
   }
   // every claim of this card's with the till's outputs left unfiled, asked again (after a tap, the card let go)
   function qrTillRetry(key) {
-    var cs = qrRow(key).claims.filter(function (c) { return c.tillOuts && !c.filed && Number(c.tillTries) > 0 && Number(c.tillTries) < QR_TILL_TRIES && qrTillLeft(c).length; });
-    return cs.reduce(function (p, c) { return p.then(function () { return qrTillRestore(key, c.cid); }); }, Promise.resolve(0));
+    var now = Date.now();
+    var cs = qrRow(key).claims.filter(function (c) { return c.tillOuts && !c.filed && qrTillAsks(c) > 0 && qrTillLeft(c).length && (!qrTillSpent(c) || (qrClaimHolds(c) && now - (Number(c.tillAt) || 0) >= QR_TILL_SLOW_MS)); });
+    return cs.reduce(function (p, c) { return p.then(function () { return qrTillRestore(key, c.cid, qrTillSpent(c)); }); }, Promise.resolve(0));
   }
   // the rows of the till's pickups this phone holds for a card, not yet on it, in the order they were made (none on its way to the mailbox)
   function qrTillRows(key) { return cardStore(CARD_OWED).filter(function (r) { return r && r.card === key && r.qr && !r.stuck && !r.mb; }); }
@@ -53156,7 +53170,7 @@
         pieces.push({ j: j, id: cv.outs[j].id, a: cv.outs[j].amount, C: C, Y: Y, secret: secret, nonce: nonce, state: 'UNSPENT' });
       });
       // (nothing signed in hand: the convert stays signed, and is asked again after the card's next read, review M1)
-      if (!pieces.length) { qrEdit(key, function (r) { r.converts.forEach(function (x) { if (x.quote === quote) x.tried = Date.now(); }); }); return 0; }
+      if (!pieces.length) { qrEdit(key, function (r) { r.converts.forEach(function (x) { if (x.quote === quote) { x.tried = Date.now(); x.tries = (Number(x.tries) || 0) + 1; } }); }); return 0; }
       qrEdit(key, function (r) {
         r.deposits[cv.E] = r.deposits[cv.E] || { E: cv.E, s: q.s, Kp: keys.Kp, unit: cv.unit, L: cv.L, R: cv.R, quote: quote, pieces: [], seenAt: Date.now(), converted: true };
         var d = r.deposits[cv.E];
@@ -53164,7 +53178,7 @@
         /* (minted only once every output is held to its proof: one the mint's answer did not prove is asked again by its B_ at the next read,
          * its convert kept signed; the quote is the mint's issued either way, so no second convert is made for it, M6) */
         var whole = cv.outs.every(function (o, j) { var n = qrNonceJ(q.s, j); return d.pieces.some(function (x) { return x.j === j && x.nonce === n; }); });
-        r.converts.forEach(function (x) { if (x.quote === quote) { if (whole) x.state = 'minted'; else x.tried = Date.now(); } });
+        r.converts.forEach(function (x) { if (x.quote === quote) { if (whole) x.state = 'minted'; else { x.tried = Date.now(); x.tries = (Number(x.tries) || 0) + 1; } } });
         if (r.quotes[quote]) { r.quotes[quote].state = 'ISSUED'; r.quotes[quote].covered = true; }
       }, true);
       return pieces.length;
@@ -53252,7 +53266,8 @@
          * too; `converts` kept: one the card signed is a mint request still to be sent, money on its way) */
         r.loads = {}; r.ly = []; r.mbJunk = [];
         qrMemDropAll(key);
-        r.claims = r.claims.filter(function (c) { return (c.state !== 'done' && c.state !== 'forgotten') || qrClaimHolds(c); });
+        var held = qrHeldKept(r.claims);
+        r.claims = r.claims.filter(function (c) { return (c.state !== 'done' && c.state !== 'forgotten') || held.indexOf(c) >= 0; });
       });
       delete qrTold[key]; delete qrEarly[key]; delete qrEarlyDone[key];
       return true;
@@ -53264,6 +53279,13 @@
    * where the last look is an hour old. A till (no v) never looks on its own: only when the holder asks, PICKUP MONEY (the keeper,
    * 2026-12-03), and right after a set-up (decision 7). Never while a card is held. */
   var QR_READ_LOOK_MS = { viewer: 3600000 };
+  /* A convert asked again after a read: the first time at once, then after a minute doubling to a day, so a mint that never proves an
+   * output is not asked at every read (review of b32/ext2-qrpay R6) */
+  function qrConvertDue(cv) {
+    var n = Number(cv.tries) || 0;
+    if (n <= 1 || !cv.tried) return true;
+    return Date.now() - Number(cv.tried) >= Math.min(QR_TILL_SLOW_MS, 60000 * Math.pow(2, Math.min(12, n - 2)));
+  }
   function qrAfterRead(key) {
     var row = qrRow(key);
     if (!row.V || !row.mint) return;
@@ -53271,7 +53293,7 @@
       .reduce(function (chain, c) { return chain.then(function () { return qrRestore(key, c.cid); }); }, Promise.resolve(null));
     // (and a convert whose mint answer was lost and whose restore failed: asked again, review M1)
     var settled = settle.then(function () {
-      return qrRow(key).converts.filter(function (cv) { return cv.state === 'signed'; }).reduce(function (chain, cv) {
+      return qrRow(key).converts.filter(function (cv) { return cv.state === 'signed' && qrConvertDue(cv); }).reduce(function (chain, cv) {
         // (by `cardWhenFree`, as `qrMintSoon`: never while a newer tap holds a card, M6)
         return chain.then(function () { return cardWhenFree(function () { return qrMint(key, cv.quote); }).then(null, function () { return null; }); });
       }, Promise.resolve(null));
@@ -53473,7 +53495,9 @@
   /* Fast where a mint is hostile (outside review of Build 32, M1): a fee of a whole piece or more for one input has no answer and is
    * refused at once; otherwise the count to A + 10^7 counts pieces (whole caps and the rest's set bits, as `qrSplit` cuts) and asks the
    * fee once for each number of pieces, splitting only the answer. It split every T, and a hostile mint's fee held the page about a
-   * minute before the same refusal. The answers are the same. */
+   * minute before the same refusal. The totals are the same wherever one input's fee is under the top piece (a 333,680-case grid, review of
+   * b32/ext2-qrpay R8); at or above it this refuses, where the old count found absurd totals (16,384 paid to deliver 1 at cap 8,192).
+   * `r &= r - 1` is 32-bit: right while the top piece is under 2^31. */
   function qrpTotal(A, cap, feeOf) {
     var fees = [];
     var feeFor = function (n) {
@@ -75149,6 +75173,7 @@
                lOk: qrLOk, aeadOpen: function (k, n, aad, c) { var o = qrAeadOpen(qrBytes(k), qrBytes(n), qrBytes(aad), qrBytes(c)); return o ? qrHex(o) : null; },
                text: function (s) { return qrHex(qrText(s)); }, row: qrRow, edit: qrEdit, days: qrDays, plan: qrPlan, maySend: qrMaySend,
                swap: qrSwap, restore: qrRestore, boot: QR_BOOT, outputCap: qrOutputCap, inputsMost: qrInputsMost,
+               claimSettle: qrClaimSettle, heldKept: qrHeldKept, convertDue: qrConvertDue, tillRetry: qrTillRetry,
                // the bytes of sealed bodies held in memory, as counted, and as held (outside review of Build 31, H10)
                memBytes: function () { return qrOuterBytes; },
                memHeld: function () { var n = 0; Object.keys(qrOuterMem).forEach(function (k) { Object.keys(qrOuterMem[k]).forEach(function (E) { qrOuterMem[k][E].forEach(function (x) { n += String(x.c).length + 200; }); }); }); return n; },

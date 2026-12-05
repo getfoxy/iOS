@@ -157,6 +157,7 @@
                lOk: qrLOk, aeadOpen: function (k, n, aad, c) { var o = qrAeadOpen(qrBytes(k), qrBytes(n), qrBytes(aad), qrBytes(c)); return o ? qrHex(o) : null; },
                text: function (s) { return qrHex(qrText(s)); }, row: qrRow, edit: qrEdit, days: qrDays, plan: qrPlan, maySend: qrMaySend,
                swap: qrSwap, restore: qrRestore, boot: QR_BOOT, outputCap: qrOutputCap, inputsMost: qrInputsMost,
+               claimSettle: qrClaimSettle, heldKept: qrHeldKept, convertDue: qrConvertDue, tillRetry: qrTillRetry,
                // the bytes of sealed bodies held in memory, as counted, and as held (outside review of Build 31, H10)
                memBytes: function () { return qrOuterBytes; },
                memHeld: function () { var n = 0; Object.keys(qrOuterMem).forEach(function (k) { Object.keys(qrOuterMem[k]).forEach(function (E) { qrOuterMem[k][E].forEach(function (x) { n += String(x.c).length + 200; }); }); }); return n; },

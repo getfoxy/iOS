@@ -793,6 +793,54 @@ function swiftRelays(count, o) {
         'P4 the card\u2019s own outputs on, a till output unproved: not done until its last asking of the mint', JSON.stringify(seen));
       ok(x.kept === 1 && x.keptGiven === 1, 'P5 a done claim still holding a till output\u2019s secret and r is never pruned, nor let go at a give-away', JSON.stringify(x));
     }
+    {
+      /* P6 (review of b32/ext2-qrpay R6): restores the network or Tor lost are askings, not tries: the claim is not given up for them, and
+       * a restore the mint answers later files the output */
+      const y = await run(99, async ({ T, card, opts, claimOf }) => {
+        const t0 = Number(claimOf().tillTries) || 0;
+        T.fate = (m) => (new URL(m.url).pathname === '/v1/restore' ? '503\n{"detail":"unreachable"}' : null);
+        for (let k = 0; k < 6; k++) { card.tap(); await T.W.cardQrSearch(card, opts).catch(() => null); await settle(T); card.tap(); await T.W.cardQrLoadFast(card, opts).catch(() => null); await settle(T); }
+        const mid = { tries: Number(claimOf().tillTries) || 0, asks: Number(claimOf().tillAsks) || 0, state: claimOf().state, kept: claimOf().outs.filter((o) => o.till && o.secret && o.r).length };
+        T.fate = null;
+        card.tap(); await T.W.cardQrSearch(card, opts).catch(() => null); await settle(T);
+        return { t0, mid, end: { filed: !!claimOf().filed, kept: claimOf().outs.filter((o) => o.till && o.secret && o.r).length } };
+      });
+      ok(y.mid.tries === y.t0 && y.mid.asks > y.t0 && y.mid.state !== 'done' && y.mid.kept === 1 && y.end.filed && y.end.kept === 0,
+        'P6 restores lost on the way count no try: the claim waits, and a later answered restore files the output', JSON.stringify(y));
+    }
+    {
+      // P10 (R6): a claim given up after its last try is asked again once a day, and filed when the mint answers with a good proof
+      const z = await run(99, async ({ T, card, opts, r, claimOf }) => {
+        for (let k = 0; k < 5; k++) { card.tap(); await T.W.cardQrSearch(card, opts).catch(() => null); await settle(T); card.tap(); await T.W.cardQrLoadFast(card, opts).catch(() => null); await settle(T); }
+        const Q = T.W._qr();
+        const before = { state: claimOf().state, tries: claimOf().tillTries };
+        T.fate = null;
+        await Q.tillRetry(card.key);
+        const soon = !!claimOf().filed;
+        Q.edit(card.key, (row) => { row.claims.forEach((c) => { if (c.cid === r.cid) c.tillAt = Date.now() - 25 * 3600000; }); }, true);
+        await Q.tillRetry(card.key);
+        return { before, soon, filed: !!claimOf().filed, kept: claimOf().outs.filter((o) => o.till && o.secret && o.r).length };
+      });
+      ok(z.before.state === 'done' && z.before.tries >= 4 && !z.soon && z.filed && z.kept === 0, 'P10 a claim past its last try is asked again after a day (not sooner), and filed', JSON.stringify(z));
+    }
+    {
+      // P7 (R6): settled claims holding an unproved till output are kept, but at most the newest 16 of them
+      const H = await phoneWithCard();
+      const card = await holderCard(H);
+      const Q = H.W._qr();
+      Q.edit(card.key, (r) => { for (let i = 0; i < 40; i++) r.claims.push({ cid: 'held' + i, state: 'done', mixed: true, tillOuts: true, tillTries: 4, outs: [{ till: true, amount: 2, secret: 'aa', r: 'bb', B_: '02' + '11'.repeat(32) }] }); for (let i = 0; i < 40; i++) r.claims.push({ cid: 'plain' + i, state: 'done', outs: [], filed: true }); }, true);
+      const held = Q.row(card.key).claims.filter((c) => /^held/.test(c.cid));
+      const settledN = Q.row(card.key).claims.filter((c) => c.state === 'done').length;
+      ok(held.length === 16 && held[15].cid === 'held39' && settledN <= 48, 'P7 a mint that never proves cannot grow the store: the newest 16 holding claims kept beside the newest 32 settled', held.length + ' ' + (held[15] && held[15].cid) + ' ' + settledN);
+      // P8 (R7): a till claim of an older build (tillOuts, not mixed, outputs not marked the till's) is done once its outputs are filed
+      const old = { cid: 'old', state: 'swapped', tillOuts: true, filed: true, outs: [{ amount: 2, filed: true }, { amount: 4, filed: true }] };
+      Q.claimSettle(old);
+      ok(old.state === 'done', 'P8 a till claim of an older build (not mixed) is settled once filed', old.state);
+      // P9 (R6): a convert the mint never proves is asked again at once, then after a minute doubling, at most a day apart
+      const now = Date.now();
+      const due = [{ tries: 0 }, { tries: 1, tried: now }, { tries: 2, tried: now }, { tries: 2, tried: now - 61000 }, { tries: 5, tried: now - 7 * 60000 }, { tries: 5, tried: now - 9 * 60000 }, { tries: 40, tried: now - 23 * 3600000 }, { tries: 40, tried: now - 25 * 3600000 }].map((cv) => Q.convertDue(cv));
+      ok(JSON.stringify(due) === JSON.stringify([true, true, false, true, false, true, false, true]), 'P9 a convert asked again: at once, then a minute doubling, at most a day apart', JSON.stringify(due));
+    }
   }
 
   /* ---- fee (LOW) ---- */

@@ -265,16 +265,26 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
       'N5 one signature of a convert\u2019s mint with no proof that holds: the 32 proved filed, the convert kept signed, its quote no second convert\u2019s',
       JSON.stringify({ converted: r.converted, spoiled, state: cv().state, covered: q0.covered, verified: w1.verified }));
     const before = card.balance();
-    const r2 = await tap(H, card);
+    // (spoiled several times, the convert waits its back-off before it is asked again (review of b32/ext2-qrpay R6): that wait passed)
+    const tries5 = Number(cv().tries) || 0;
+    const r2a = await tap(H, card);
     await settle(H); await settle(H);
-    await load(H, card);
-    const w2 = H.W.cardQrWaiting(card.key);
-    const r3 = await tap(H, card);
-    await settle(H);
-    await load(H, card);
-    const got = ((r2.claimed && r2.claimed.amount) || 0) + ((r3 && r3.claimed && r3.claimed.amount) || 0);
-    ok(!r2.converted && !(r3 && r3.converted) && cv().state === 'minted' && got === 96 && card.balance() - before === 96,
-      'N6 asked again after the next read: the rest found by its B_, the convert minted, no second convert, all 96 claimed', JSON.stringify({ r2: { converted: r2.converted, claimed: r2.claimed }, state: cv().state, verified: w2.verified, r3: r3 && r3.claimed, added: card.balance() - before }));
+    const heldBack = cv().state === 'signed' && (Number(cv().tries) || 0) === tries5;
+    H.W._qr().edit(card.key, (rw) => { rw.converts.forEach((x) => { x.tried = Date.now() - 25 * 3600000; }); });
+    // (then the taps of the same visit, each with its PIN and load, until what is waiting is on the card)
+    let got = (r2a && r2a.claimed && r2a.claimed.amount) || 0, converted = 0;
+    const taps = [];
+    for (let k = 0; k < 4 && card.balance() - before < 96; k++) {
+      const rk = await tap(H, card);
+      await settle(H); await settle(H);
+      await load(H, card);
+      taps.push(rk && rk.claimed);
+      got += (rk && rk.claimed && rk.claimed.amount) || 0;
+      converted += (rk && rk.converted) || 0;
+    }
+    ok(tries5 >= 2 && heldBack && !converted && cv().state === 'minted' && got === 96 && card.balance() - before === 96,
+      'N6 asked again after its back-off (not at the very next read): the rest found by its B_, the convert minted, no second convert, all 96 claimed',
+      JSON.stringify({ tries5, heldBack, taps, converted, state: cv().state, added: card.balance() - before }));
   }
 
   {

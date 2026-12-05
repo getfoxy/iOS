@@ -189,7 +189,9 @@
   /* Fast where a mint is hostile (outside review of Build 32, M1): a fee of a whole piece or more for one input has no answer and is
    * refused at once; otherwise the count to A + 10^7 counts pieces (whole caps and the rest's set bits, as `qrSplit` cuts) and asks the
    * fee once for each number of pieces, splitting only the answer. It split every T, and a hostile mint's fee held the page about a
-   * minute before the same refusal. The answers are the same. */
+   * minute before the same refusal. The totals are the same wherever one input's fee is under the top piece (a 333,680-case grid, review of
+   * b32/ext2-qrpay R8); at or above it this refuses, where the old count found absurd totals (16,384 paid to deliver 1 at cap 8,192).
+   * `r &= r - 1` is 32-bit: right while the top piece is under 2^31. */
   function qrpTotal(A, cap, feeOf) {
     var fees = [];
     var feeFor = function (n) {
