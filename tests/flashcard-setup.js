@@ -72,12 +72,15 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
   /* ---- the software it says it is ---------------------------------------- */
   {
     // the same card, saying another version when it is chosen (the first two bytes of its answer); nothing else is changed
-    const says = (major, minor) => {
+    /* (`info`: GET_INFO says the same software as the choosing, as a real card of that software does; else a 2.3's own. The phone holds
+     * the two to one major and minor, outside review of Build 32, M7) */
+    const says = (major, minor, info) => {
       // (a card of 2.3 underneath, whatever the run's cards are: what is tried is the phone's reading of the choosing)
       const real = newCard(P, undefined, { version: '2.3' });
       const v = ('0' + major.toString(16)).slice(-2) + ('0' + minor.toString(16)).slice(-2);
       const sent = [];
-      return { sent, send: (a) => { sent.push(a); return real.send(a).then((r) => (a.slice(0, 8) === '00a40400' && r.slice(-4) === '9000' ? v + '9000' : r)); } };
+      return { sent, send: (a) => { sent.push(a); return real.send(a).then((r) => (a.slice(0, 8) === '00a40400' && r.slice(-4) === '9000' ? v + '9000'
+        : (info && a.slice(0, 6) === 'b00104' && r.slice(-4) === '9000' ? v + r.slice(4) : r))); } };
     };
     // 02 00 to 02 02: a card that needs an update; another major, or none, is no card; either way nothing more is asked of it
     // (major 03 is software 3.0, read at any minor: the card program's D205)
@@ -95,9 +98,16 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
       ok(!!e && e.card === 'not-a-card' && c.sent.length === 2 && c.sent[1].slice(0, 8) === 'b0010400',
          'a card that says 3.1 when chosen and 2.3 when asked what it is is refused (not-a-card) after GET_INFO', e ? e.card + ' ' + c.sent.length : 'read');
     }
-    // 02 03 and any later minor: read, its limits asked with P1 = 4
+    // a card that says 2.4 when chosen and 2.3 when asked what it is: refused after GET_INFO (a relay can change the one, M7)
+    {
+      const c = says(2, 4);
+      const e = await W.cardLook(c).then(() => null, (x) => x);
+      ok(!!e && e.card === 'not-a-card' && c.sent.length === 2, 'a card that says 2.4 when chosen and 2.3 when asked what it is is refused (not-a-card) after GET_INFO',
+         e ? e.card + ' ' + c.sent.length : 'read');
+    }
+    // 02 03 and any later minor, said the same both times: read, its limits asked with P1 = 4
     for (const [minor, name] of [[0x03, '2.3'], [0x04, '2.4'], [0xe1, '2 with 0xE1'], [0xff, '2 with 0xFF']]) {
-      const c = says(2, minor);
+      const c = says(2, minor, true);
       const got = await W.cardLook(c).then((x) => x, (x) => x);
       ok(!!got && !!got.key && !!got.info && c.sent.some((a) => a.slice(0, 8) === 'b0010400'),
          'a card that says it is software ' + name + ' is read: its limits asked with P1 = 4', got && got.card ? got.card + ' ' + got.message : '');
