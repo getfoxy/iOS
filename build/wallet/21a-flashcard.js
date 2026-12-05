@@ -121,7 +121,9 @@
     // (the most change pieces a payment with no route may leave: eight with no change open, four else, `cardOfflineMost`)
     _cardOfflineMost: function (card) { return cardOfflineMost(card); },
     // (a payment's change made here, cut for `card` as `cardChangeCut` cuts it: tests/flashcard-topup-fill.js holds it to the change tap's pieces)
-    _cardChangeCut: function (card, sats) { return cardChangeCut(wallet, sats, card, []); },
+    _cardChangeCut: function (card, sats, most) { return cardChangeCut(wallet, sats, card, [], most); },
+    // (a card 3.3's change with the PIN: the most pieces it is shaped to, `cardShapedMost`; tests/card-ext-b32.js)
+    _cardShapedMost: function (card, signedN) { return cardShapedMost(card, signedN); },
     _cardProvedCount: function () { return cardProvedOrder.length; },
     _cardProvedReset: function () { cardProvedSet = {}; cardProvedOrder = []; },
     // what a piece held as proved is held by (for the suites)
@@ -653,7 +655,14 @@
         // (`o.only`: as `cardMend`, before any PIN; CRD-C3)
         if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         if (n >= cardChangeCap(card)) throw cardError('refused', 'That is not change owed to the card.');
-        if (card.info.owner) return card.info.locked && pin ? cardVerify(t, card, pin) : null;
+        /* (card 3.3, D263: what change is owed is the holder's to read, so GET_CHANGE answers 6982 to a phone with neither the PIN to
+         * read nor the owner's grant. An owned card's reads are opened by the grant alone (its PIN opens none), so the owner's phone asks
+         * it first, as `cardLook`'s `mine` does; outside review of Build 32, H8. A locked card refuses the grant, and its list stays hidden,
+         * refused below) */
+        if (card.info.owner) {
+          var shownPin = card.info.locked && pin ? cardVerify(t, card, pin) : Promise.resolve();
+          return (!card.info.locked && cardFast33(card)) ? shownPin.then(function () { return cardGrantSaid(t, card.key); }) : shownPin;
+        }
         // a card with no owner: its holder's PIN and the held history
         if (!card.info.pinSet) throw cardRefused('6984');
         if (card.info.pin === 'blocked') throw cardRefused('6983');
@@ -667,6 +676,11 @@
       }).then(function () {
         return cardOpenings(t);
       }).then(function (list) {
+        /* (a list the card would not give, 6982: nothing of what it is owed is known here, so nothing is given up, on the card or in this
+         * phone's books. Never "not listed": change the card keeps and this phone's row of it dropped would leave the card owing it with
+         * nobody looking for it; outside review of Build 32, H8) */
+        if (/** @type {any} */ (list).hidden && card.info.owner && card.info.locked && !pin) throw cardError('locked', 'This card is locked. Its change can be given up only with its PIN.');
+        if (/** @type {any} */ (list).hidden) throw cardError('refused', 'The card did not say what its change is made of.', { sw: '6982' });
         op = list.filter(function (x) { return x.number === n; })[0];
         /* Change this phone owes the card whose opening the card does not list (another phone may have written it, and its holder spent it,
          * or the card's word is a reader's): given up here, by its owner's choice, with the PIN given in this tap (decision 12 = A: only

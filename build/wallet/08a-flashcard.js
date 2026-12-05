@@ -602,6 +602,10 @@
     v.balance = whole.units[u].balance;
     v.viewUnit = u;
     v.whole = whole;
+    /* (the PIN given in this selection, kept by the object (`cardPinGivenHex`): the view is the same card in the same selection, so a PIN
+     * given to the whole is given to it, and not sent again; outside review of Build 32, L7c) */
+    var givenMark = cardPinGivenHex.get(whole);
+    if (givenMark) cardPinGivenHex.set(v, givenMark);
     return v;
   }
 
@@ -2307,11 +2311,15 @@
     if (!pinHex) return Promise.resolve();
     var p2 = (purpose === 1 && cardFast33(card)) ? 1 : 0;
     // (said on the tap's talk once the card takes it: what wants the PIN given in the tap, teaching its keysets, can then be asked)
-    var shown = function (d) { if (p2 === 1) t.pinPaid = true; else t.pinShown = true; if (card) { card.pinGivenAs = '1/' + p2; cardPinGivenHex.set(card, cardPinGivenMark(card, pinHex, p2)); } return d; };
+    /* (as the card keeps it: a VERIFY_PIN taken sets its PIN's purpose to this one's, P2 = 01 to pay alone and 00 to read, whatever it
+     * was before in the selection, so the talk says the one given last and not both; outside review of Build 32, H9: a P2 = 01 after a
+     * P2 = 00 left `pinShown` said while the card was pay-only, and its pay-only LOAD_PROOF answers were read as the full kind) */
+    var said = function () { t.pinPaid = p2 === 1; t.pinShown = p2 !== 1; };
+    var shown = function (d) { said(); if (card) { card.pinGivenAs = '1/' + p2; cardPinGivenHex.set(card, cardPinGivenMark(card, pinHex, p2)); } return d; };
     // (given already in this selection, as the same PIN for the same purpose: not sent again, `cardLook`'s `pinFirst`; each read is a card
     // object of its own, made after its SELECT; a card of 3.3 alone: a card before it is shown its PIN as it was before 3.3, every time
     // a flow gives it, tests/flashcard-counts.js's pinned 2.3 lists)
-    if (card && cardFast33(card) && card.pinGivenAs === '1/' + p2 && cardPinGivenHex.get(card) === cardPinGivenMark(card, pinHex, p2)) { if (p2 === 1) t.pinPaid = true; else t.pinShown = true; return Promise.resolve(); }
+    if (card && cardFast33(card) && card.pinGivenAs === '1/' + p2 && cardPinGivenHex.get(card) === cardPinGivenMark(card, pinHex, p2)) { said(); return Promise.resolve(); }
     var send = function (apdu) {
       if (card && card.info && card.info.owner) return t.want(apdu, 'its PIN');
       /* on a card with no owner 63CX counts the wrong tries in a row, not the tries left: it never blocks, its next try waits longer */
@@ -3637,7 +3645,7 @@
         });
     };
     var one = (link && link.one) || null;
-    var chosenMajor = 0;
+    var chosenMajor = 0, chosenMinor = 0;
     // a new read: any proof put off in an earlier tap is no longer this tap's (`cardLater`)
     if (cardLater && cardLater.link !== link) cardLater = null;
     /* The proof put off (`o.proveLater`, the owner's look: `cardKeysProved`, `cardHoldsFor`), and asked the first time anything but a read
@@ -3669,6 +3677,7 @@
       if (kind === 'old') throw cardError('needs-update', CARD_OLD_WORDS);
       if (kind !== 'known') throw cardError('not-a-card', 'That is not a Foxy card.');
       chosenMajor = parseInt(String(r.data).substr(0, 2), 16);
+      chosenMinor = parseInt(String(r.data).substr(2, 2), 16);
       mark('chosen');
       return 0;
     }).then(function () {
@@ -3678,7 +3687,9 @@
     }).then(function (d) {
       card.info = cardInfoOf(d);
       // (what it said on being chosen and what it says it is are the one software: a card that says two is no card this phone reads)
-      if (cardMajor(card) !== chosenMajor) throw cardError('not-a-card', 'That is not a Foxy card.');
+      /* (major and minor both: a reader between the two that made a 3.3 answer as a 3.2 to the one would have this phone give its PIN to
+       * read where it gives it to pay alone; outside review of Build 32, M7) */
+      if (String(card.info.version) !== chosenMajor + '.' + chosenMinor) throw cardError('not-a-card', 'That is not a Foxy card.');
       /* Format 4, and 5 from a card that holds a keyset of both units, whose secrets are format 4's; any other format is a kind this
        * phone does not know. */
       if (card.info.format !== CARD_FORMAT_ALL && card.info.format !== CARD_FORMAT_UNITS) {
@@ -6148,6 +6159,13 @@
    * online payment's change (a large piece's worth, cut in halves, is at
    * most a dozen pieces) always has somewhere to go. */
   var CARD_CHANGE_ROOM = 12;
+  /* The places a write may fill on a card as read (`info`): its empty and spent ones and `plus` freed by the write; on a card 3.3 read with
+   * no PIN to read (`placesHidden`), its places less the four a write keeps, as `cardRoomFor` (outside review of Build 32, L6) */
+  function cardFreePlaces(info, plus) {
+    var i = info || {};
+    if (i.placesHidden) return Math.max(0, (Number(i.slots) || 128) - 4);
+    return (Number(i.empty) || 0) + (Number(i.spent) || 0) + Math.max(0, Math.round(Number(plus) || 0));
+  }
   function cardRoomFor(card, signed, keep, first) {
     var info = (card && card.info) || {};
     var hold = Math.max(4, Number(keep) || 0);
@@ -6226,7 +6244,7 @@
     /* (`most`: a card 3.3's change with the PIN, shaped to that many pieces at the most in the card's free places, `cardHoldFits`; the
      * change tap's own four seconds do not bound it, the fast PIN load being what puts it on) */
     var info = card.info || {};
-    var room = Number(most) > 0 ? Math.max(1, Math.min(Number(most), (Number(info.empty) || 0) + (Number(info.spent) || 0) + ((except && except.length) || 0)))
+    var room = Number(most) > 0 ? Math.max(1, Math.min(Number(most), cardFreePlaces(info, (except && except.length) || 0)))
                                 : cardRoomFor(card, except);
     return cardChangeFor(sats, room, top, held, cardIsDeep(card), cardDepthFor(card), true,
                          cardFillPlan(w, card, held.reduce(function (a, b) { return a + b; }, 0) + Math.max(0, Math.floor(Number(sats) || 0))));
@@ -13185,7 +13203,12 @@
       return (r.asked.proofs || []).length > 0 && (r.asked.proofs || []).every(function (p) { var parts = cardSecretParts(p.secret); return !!(parts && onCard[parts.nonce]); });
     };
     var conclusive = !!pinHex || !(card.info && card.info.pinSet);
-    var found = [], needPin = false, missed = [], walk = cardVerify(t, card, pinHex);
+    /* (card 3.3 paying by its price: the PIN given here is given to pay alone, VERIFY_PIN P2 = 01, the purpose the payment gives it next
+     * (`cardUnderPin`, `card.pinPay`), which then sends nothing more, the same PIN for the same purpose given once. SPEND_ALL_AGAIN takes
+     * either purpose (the applet's `needsAllowance`), so asking back opens no read: before, P2 = 00 here and P2 = 01 after it in one
+     * selection, one command more and the reads open until the second; outside review of Build 32, H9) */
+    var purpose = (card.byPrice && cardFast33(card)) ? 1 : 0;
+    var found = [], needPin = false, missed = [], walk = cardVerify(t, card, pinHex, purpose);
     var signerOf = function (row) {
       try { var p0parts = cardSecretParts(row.asked.proofs[0].secret); return (p0parts && p0parts.key) || ''; } catch (eS) { return ''; }
     };
@@ -13316,6 +13339,12 @@
       var count = function () { return open.owed + open.due + open.asked + open.held; };
       var openings = info.ownChange ? cardOpenings(t) : Promise.resolve([]);
       return openings.then(function (list) {
+        /* (card 3.3, its list hidden (6982: locked, so no grant) where its public word says change is owed: owed, as a list would say;
+         * outside review of Build 32, M8) */
+        if (/** @type {any} */ (list).hidden && info.changeOwed) {
+          console.log('[foxy] card: not reset: it says it is owed change, and would not say what');
+          throw cardError('change-owed', 'The card is owed change from its last payment. Tap it once more first.', { owes: open, unit: open.unit, amount: open.amount, sats: open.sats });
+        }
         open.openings = list.length;
         // in the card's unit, with `sats` the same only for a bitcoin card
         open.amount += list.reduce(function (n, x) { return n + x.amount; }, 0);
@@ -15299,6 +15328,8 @@
       var u = (a && a.unit === '') ? '' : (unitOf(a && a.unit) || 'sat');
       var n = Math.round(Number(a && a.amount));
       if (!(n > 0) || seen[u]) throw cardError('bad-amount', 'Ask for an amount above zero.');
+      // (no card counts past four bytes: a figure over that would be sent cut to its low four, outside review of Build 32, L7d)
+      if (n > 0xffffffff) throw cardError('bad-amount', 'That is more than the card holds.');
       seen[u] = true;
       return { unit: u, amount: n, terms: (a && a.terms) || null };
     });
@@ -16688,7 +16719,7 @@
    * `cardHoldFits` counts them. */
   function cardShapedMost(card, signedN) {
     var info = (card && card.info) || {};
-    var places = (Number(info.empty) || 0) + (Number(info.spent) || 0) + Math.max(0, Math.round(Number(signedN) || 0));
+    var places = cardFreePlaces(info, signedN);
     var usedN = Number(card && card.openingsN);
     var freeOpen = (card && card.openingsN !== undefined && card.openingsN !== null && isFinite(usedN) && usedN >= 0) ? Math.max(0, cardChangeCap(card) - Math.floor(usedN))
       : (info.changeOwed ? CARD_CHANGE_PIECES_UNREAD : cardChangeCap(card));
@@ -16723,7 +16754,7 @@
     if (shaped) {
       var info = card.info || {}, signedN = 0;
       try { signedN = ((FoxyWallet.tokenInfo(row.token) || {}).proofs || []).length; } catch (eS) { signedN = 0; }
-      var places = (Number(info.empty) || 0) + (Number(info.spent) || 0) + signedN;
+      var places = cardFreePlaces(info, signedN);
       // (the free openings of a card 3.3, of its sixteen, `cardChangeCap`; `cardOpeningsFree` counts a card's eight before 3.3)
       var usedN = Number(card.openingsN);
       var freeOpen = (card.openingsN !== undefined && card.openingsN !== null && isFinite(usedN) && usedN >= 0) ? Math.max(0, cardChangeCap(card) - Math.floor(usedN))
