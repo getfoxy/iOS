@@ -2651,6 +2651,8 @@
   var cidDrainSpoilt = false;
   // the days heard while deliveries may be held here (`cidIdsHeard`): [{ list, day }], marked after a clean drain
   var cidHeardOwed = /** @type {{ list: string[], day: number }[]} */ ([]);
+  // the ANY WALLET requests heard meanwhile (`cidAnyAsked`): [{ ids, day }], held and marked the same way (outside review of b32, L1)
+  var cidAnyOwed = /** @type {{ ids: string[], day: number }[]} */ ([]);
 
   // whether a day heard now must wait: a delivery may be held in memory, or is being taken, or one was let go
   function cidHeardHeld() {
@@ -2699,10 +2701,14 @@
          * every held delivery and let none go; otherwise forgotten, so the next listen asks those days again. Still from
          * storage (no connect yet): kept for the next one. */
         if (!cidEarlyDraining && !(wallet && wallet.foxyFromCache)) {
-          var owed = cidHeardOwed, spoilt = cidDrainSpoilt;
+          var owed = cidHeardOwed, anyOwed = cidAnyOwed, spoilt = cidDrainSpoilt;
           cidHeardOwed = [];
+          cidAnyOwed = [];
           cidDrainSpoilt = false;
-          if (!spoilt && !cidHeardHeld()) owed.forEach(function (x) { cidIdsHeard(x.list, x.day); });
+          if (!spoilt && !cidHeardHeld()) {
+            owed.forEach(function (x) { cidIdsHeard(x.list, x.day); });
+            anyOwed.forEach(function (x) { cidAnyAsked(x.ids, x.day); });
+          }
         }
         // (a listen too full to hold what it read is opened afresh; and only once Foxy is unlocked: `cidListenIfOpen`)
         if (missed) cidOpenedAt = 0;
@@ -2797,8 +2803,12 @@
   // the requests the relays have answered to the end of every REQ (`_cashuIdAnyHeard`, from the bridge), marked asked today
   /* Not one that owes a reading (`owe`, `cidAnyOwe`): a payment to it came that there was no room to keep, so it is left unasked
    * and asked of the relays again at the next listen, whichever of the two came first; that listen's end marks it as any other. */
+  /* While deliveries may be held in memory (`cidHeardHeld`), the requests wait in memory too, and are marked only after a
+   * clean drain, as the IDs' days are (H13): marked now, a payment read and then lost from the hold was not asked for again
+   * until the request was next due, a day or up to a week later (outside review of b32, L1). */
   function cidAnyAsked(ids, today) {
     if (!ids.length) return;
+    if (cidHeardHeld()) { if (cidAnyOwed.length < 64) cidAnyOwed.push({ ids: ids.slice(), day: today }); return; }
     var rows = cidAnyKeys();
     rows.forEach(function (r) {
       if (ids.indexOf(r.id) < 0) return;

@@ -94,7 +94,9 @@ class Component extends DCLogic {
      * `balUsdCents`, never `balUsd`, which is the sats' worth in dollars. */
     wallet: '', walletAuto: false, balUsdCents: null, histUnit: '',
     theme: 'dark',
-    hidden: false, range: '1D', rangeOpen: false, open: { contact: true, account: false, login: false },
+    // HIDE BALANCE, as the person left it (L12): read here, before the first render, so a hidden balance never flashes
+    hidden: (() => { try { return !!(window.FoxyStore && window.FoxyStore.getItem('foxy.balance.hidden') === '1'); } catch (e) { return false; } })(),
+    range: '1D', rangeOpen: false, open: { contact: true, account: false, login: false },
     priceCollapsed: false,
     // the few seconds the money card's shield pulses after the route turns to IP EXPOSED (`shieldWatch`)
     shieldPulse: false,
@@ -14226,8 +14228,11 @@ class Component extends DCLogic {
   /// The same, short, for under the balance on home. '' when nothing is held.
   heldPill() {
     const W = window.FoxyWallet;
+    /* Under HIDE BALANCE the words stay and every figure is dots, as the balance's own are (outside review of Build 32, L11:
+     * home said "$ 9.88 pending with the mint" under a hidden balance). */
+    const fig = (text) => (this.state && this.state.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : text);
     const held = Math.round(Number(W && W.heldSats && W.heldSats()) || 0);
-    if (held > 0) return this.stageMoney(held) + ' pending with the mint';
+    if (held > 0) return fig(this.stageMoney(held)) + ' pending with the mint';
     /* A swap between balances the mint has not finished: what it took, in the
      * balance it came from ("$ 10.00 pending with the mint"), until the wallet
      * finishes it (26i-swap.js). Read first, so a dollar leg is not named twice. */
@@ -14237,17 +14242,17 @@ class Component extends DCLogic {
       const sum = { usd: 0, sat: 0 };
       swaps.forEach(r => { const u = r && r.from && r.from.unit === 'sat' ? 'sat' : 'usd'; sum[u] += Math.max(0, Math.round(Number(r && r.from && r.from.amount) || 0)); });
       const parts = ['usd', 'sat'].filter(u => sum[u] > 0).map(u => this.unitFigure(sum[u], u));
-      if (parts.length) return parts.join(' and ') + ' pending with the mint';
+      if (parts.length) return fig(parts.join(' and ')) + ' pending with the mint';
     }
     /* Dollars held the same way, at a mint with two balances: a swap the mint
      * has not finished, named in dollars. */
     if (this.twoUnitsOn && this.twoUnitsOn() && W && W.heldIn) {
       let cents = 0;
       try { cents = Math.round(Number(W.heldIn('usd')) || 0); } catch (e) { cents = 0; }
-      if (cents > 0) return this.unitFigure(cents, 'usd') + ' pending with the mint';
+      if (cents > 0) return fig(this.unitFigure(cents, 'usd')) + ' pending with the mint';
     }
     const back = this.recoveringSats();
-    if (back > 0) return this.stageMoney(back) + ' being recovered from the mint';
+    if (back > 0) return fig(this.stageMoney(back)) + ' being recovered from the mint';
     /* A payment taken and still being swapped in at the mint: in the balance
      * already, and said here for the seconds until the swap lands
      * (`W.arrivingIn`). Dollars by their own figure, at a mint with two. */
@@ -14255,7 +14260,7 @@ class Component extends DCLogic {
     const coming = [];
     if (arriving.usd > 0) coming.push(this.unitFigure(arriving.usd, 'usd'));
     if (arriving.sat > 0) coming.push(this.stageMoney(arriving.sat));
-    if (coming.length) return coming.join(' and ') + ' arriving from the mint';
+    if (coming.length) return fig(coming.join(' and ')) + ' arriving from the mint';
     /* A payment kept that nothing here has proved to be money (`W.unprovedWaiting`, 20-helpers.js `_requestPaid`): out of the balance,
      * and said with no figure, since its sender chose it (red team of b5/request-burn-29) */
     let unproved = 0;
@@ -19456,7 +19461,12 @@ class Component extends DCLogic {
       // hides and shows again in the same frame.
       toggleHide: (e) => {
         if (e && e.stopPropagation) e.stopPropagation();
-        this.setState(p => ({ hidden: !p.hidden }));
+        const hide = !this.state.hidden;
+        this.setState({ hidden: hide });
+        /* Kept until the person turns it off (the keeper, 2026-12-05, L12): read before home's first render
+         * (01-ui-basics.js, the first state's `hidden`), so a hidden balance never shows for a frame at launch or on a reload.
+         * Only this toggle writes it; DELETE ALL DATA takes it with every other foxy.* key. */
+        try { if (hide) FoxyStore.setItem('foxy.balance.hidden', '1'); else FoxyStore.removeItem('foxy.balance.hidden'); } catch (err) {}
       },
       priceCollapsed: !!s.priceCollapsed, priceExpanded: !s.priceCollapsed,
       ...this.renderHomeTwo(c),
@@ -20035,10 +20045,11 @@ class Component extends DCLogic {
       amtAlt: s.flow === 'cardWd' || s.flow === 'cardLimit' || s.flow === 'cardLimitTx' || s.flow === 'swap' || s.flow === 'tillCap' || s.flow === 'cardSuNoPinTx' || s.flow === 'cardSuNoPin' || s.flow === 'cardSuTap'
         || (this.bankShortHere && this.bankShortHere()),
       // (a card of software 1.23: all of the currency chosen, `fcUnit`)
-      amtAltLabel: s.flow === 'cardWd' ? 'ALL OF IT (' + this.fcPrice(s.fc ? (this.fcHeld ? this.fcHeld(s.fc, this.fcUnit()) : s.fc.balance || 0) : 0, this.fcUnit ? this.fcUnit() : s.fc && s.fc.unit) + ')'
+      // (under HIDE BALANCE the figure is dots, as the balance's own are: outside review of Build 32, L11)
+      amtAltLabel: s.flow === 'cardWd' ? 'ALL OF IT (' + (s.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : this.fcPrice(s.fc ? (this.fcHeld ? this.fcHeld(s.fc, this.fcUnit()) : s.fc.balance || 0) : 0, this.fcUnit ? this.fcUnit() : s.fc && s.fc.unit)) + ')'
         : (s.flow === 'cardLimit' || s.flow === 'cardLimitTx') ? 'NO LIMIT'
         : (s.flow === 'cardSuNoPinTx' || s.flow === 'cardSuNoPin' || s.flow === 'cardSuTap') ? 'SKIP'
-        : s.flow === 'swap' ? 'ALL OF IT (' + this.unitFigure(this.swapHave ? this.swapHave(this.swapUnits().from) : this.unitBalance(this.swapUnits().from), this.swapUnits().from) + ')'
+        : s.flow === 'swap' ? 'ALL OF IT (' + (s.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : this.unitFigure(this.swapHave ? this.swapHave(this.swapUnits().from) : this.unitBalance(this.swapUnits().from), this.swapUnits().from)) + ')'
         : s.flow === 'tillCap' && this.tillCapDefaultLabel ? this.tillCapDefaultLabel()
         : (this.bankShortHere && this.bankShortHere()) ? 'CHANGE EXCHANGE' : '',
       amtAltTap: () => {
@@ -47931,8 +47942,10 @@ class Component extends DCLogic {
       lineBal: !!bal, lineWait: false,
       // money sent for pickup and waiting: the accent line "$20.00 TO PICK UP" with "BY 20 NOV" (26v-card-delivery.js)
       lineFee: !!drop.amount,
-      balSym: !!bal && bal.sym, balMain: bal ? bal.main : '', balAbout: bal ? bal.about : '', balAboutShown: !!(bal && bal.about),
-      wait: '', fee: drop.amount ? drop.amount + (drop.notPicked ? ' NOT PICKED UP' : ' TO PICK UP') : '',
+      // (under HIDE BALANCE, dots for every figure: outside review of Build 32, L11)
+      balSym: !!bal && bal.sym && !this.state.hidden, balMain: bal ? (this.state.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : bal.main) : '',
+      balAbout: bal && !this.state.hidden ? bal.about : '', balAboutShown: !!(bal && bal.about) && !this.state.hidden,
+      wait: '', fee: drop.amount ? (this.state.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : drop.amount) + (drop.notPicked ? ' NOT PICKED UP' : ' TO PICK UP') : '',
       feeNote: drop.by ? (drop.notPicked ? 'BACK AFTER ' : 'BY ') + drop.by.toUpperCase() : '', feeNoteShown: !!drop.by,
       linePad: '12px', nameSize: '32px', hostSize: '16px', pad: '20px 22px', radius: '26px', gap: '14px',
       edge: '1px', dim: (rec && rec.handed) ? '0.4' : '1',
@@ -50565,7 +50578,9 @@ class Component extends DCLogic {
             big: String(m.name || '').toUpperCase(),
             // under the rule: the balance, or a word in grey (CONNECTING…), or a fee (a card's lists, 26n-card-withdraw-to.js), or nothing
             lineBal: !busy, lineWait: busy, lineFee: false,
-            balSym: satSign, balMain: balMain, balAbout: balAbout, balAboutShown: !!balAbout,
+            // (under HIDE BALANCE, dots for every figure: outside review of Build 32, L11)
+            balSym: satSign && !s.hidden, balMain: s.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : balMain, balAbout: s.hidden ? '' : balAbout,
+            balAboutShown: !!balAbout && !s.hidden,
             wait: busy ? 'CONNECTING\u2026' : '', fee: '', feeNote: '', feeNoteShown: false,
             linePad: cardList ? '12px' : '16px',
             nameSize: cardList ? '32px' : '38px', hostSize: cardList ? '16px' : '17px',
