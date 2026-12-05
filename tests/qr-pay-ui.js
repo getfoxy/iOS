@@ -457,8 +457,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     A.confirmSpec().go(); await settle();
     A.setState({ qrpAmount: 900 }); await settle();
     answer({ used: true }); await settle();
-    ok(W.calls.pays.length === 0 && toasts.includes('Nothing was sent to the card.') && !A._qrpSending && !A.state.qrpBusy,
-      'R2b the confirmation changed under the send: nothing paid, "Nothing was sent to the card." said, the next send free', JSON.stringify([W.calls.pays.length, toasts, A._qrpSending, A.state.qrpBusy]));
+    ok(W.calls.pays.length === 0 && toasts.includes('Nothing was sent, and nothing was moved.') && !A._qrpSending && !A.state.qrpBusy,
+      'R2b the confirmation changed under the send: nothing paid, "Nothing was sent, and nothing was moved." said, the next send free', JSON.stringify([W.calls.pays.length, toasts, A._qrpSending, A.state.qrpBusy]));
   }
   {
     // R4: the wallet throws in the same turn: said as a refusal, the flags clear, a later X and a fresh send work

@@ -1482,7 +1482,7 @@
     c.state = 'done';
   }
   // a claim holding a till output's secret and r not yet filed, with value in it (M6)
-  function qrClaimHolds(c) { return !!(c && c.tillOuts && qrTillLeft(c).some(function (x) { return Number(x.amount) > 0; })); }
+  function qrClaimHolds(c) { return !!(c && c.tillOuts && qrTillLeft(c).some(function (x) { return satsOf(x.amount) > 0; })); }
   /* The settled claims still holding one, kept through every prune and give-away: the newest QR_HOLD_MOST of them, so a mint that never
    * proves cannot grow the store without end (review of b32/ext2-qrpay R6). Asked again once a day (`qrTillRetry`). */
   var QR_HOLD_MOST = 16;

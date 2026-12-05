@@ -50080,7 +50080,7 @@ class Component extends DCLogic {
       if (gone()) return true;
       if (!other()) return false;
       release();
-      this.toast('Nothing was sent to the card.', true);
+      this.toast('Nothing was sent, and nothing was moved.', true);
       return true;
     };
     const LET_GO = {};
