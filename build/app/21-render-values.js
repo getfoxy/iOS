@@ -69,7 +69,10 @@
       // home's RECEIVE and SEND arrows, so the rows that set them read as theirs
       receive: 'M12 3.5v11m0 0-4.2-4.2M12 14.5l4.2-4.2M4.5 19.5h15',
       send: 'M12 20.5v-11m0 0-4.2 4.2M12 9.5l4.2 4.2M4.5 4.5h15',
-      // three coins of different sizes: the pieces themselves, not a wallet (BLUETOOTH TAP, and POINT OF SALE's till)
+      // three coins of different sizes: the pieces themselves, not a wallet (BLUETOOTH TAP)
+      /* a till: the receipt stub on top, the register's sloped body, and its cash drawer pulled a little out under it, with
+       * its handle (POINT OF SALE; the keeper, 2026-12-04) */
+      till: 'M9.5 7V3.5h5V7M5.5 7h13l1.5 5H4ZM3 15.5h18v3.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19ZM10.5 18h3',
       change: 'M8.5 7.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM15.5 4.5a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM16.5 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
       // a building with columns under a roof: a mint (the menu's MINTS)
       mint: 'M3.5 9 12 4l8.5 5M5.5 9.5v7.5M9.8 9.5v7.5M14.2 9.5v7.5M18.5 9.5v7.5M3.5 20h17',
@@ -309,7 +312,7 @@
      *   ASK FOXY opens the help chat over home (26x-help-chat.js), so the drawer shuts and there is nothing to come back to.
      *   POINT OF SALE: the till (26m-till.js: this phone as a point of sale, receive and this session's history only, behind
      *     the lock this phone already has, `tillGate`; the cashier code is on the till's own screen, 23-render-home-and-amount.js
-     *     `amtCodeTap`). Its coins are the app's own (`MENU_ICON.change`): the icon set has no till or shop. */
+     *     `amtCodeTap`). Its drawing is the till, a cash register with its drawer open (`MENU_ICON.till`). */
     /* A label wraps to two lines where its language needs more room than one (and the row grows with it); a word of twelve
      * letters or more in it (Zulu's INDAWO YOKUTHENGISA, Xhosa's ABAFOWUNELWA) marks the label `long`, which build/markup.html
      * draws smaller (15px, and 12px under 360 wide, where every label is 14px), so no word is broken in the middle. */
@@ -325,7 +328,7 @@
       tile('R', { label: 'ASK FOXY', path: MENU_ICON.chat, tap: shutOnly(() => this.hcOpen()) }),
       tile('L', { label: 'CONTACTS', path: MENU_ICON.contacts, tap: shut(v.goContacts) }),
       tile('R', { label: 'ECASH ID', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) }),
-      tile('L', { label: 'POINT OF SALE', path: MENU_ICON.change,
+      tile('L', { label: 'POINT OF SALE', path: MENU_ICON.till,
         tap: shut(() => this.tillGate(() => this.tillOpen(), 'To open the till.')) }),
       tile('R', { label: 'SPLIT BILL', path: MENU_ICON.split, tap: shut(v.goSplit) }),
     ];
