@@ -168,6 +168,29 @@ const fakeKeys = (c) => {
       if (refused.length > 5) break;
     }
     ok(refused.length === 0, 'V12 no amount is refused (1 to 20,000 at 0, 100 and 1,000 ppk, caps 1,024 and 4,096), and each claim leaves at least the amount', refused.join(' '));
+    /* V13 (outside review of Build 32, M1): a hostile mint's fee is refused in milliseconds, not after a minute's count to A + 10^7;
+     * and the bounded count finds what the unbounded one finds wherever there is an answer */
+    const NO_CUT = /could not cut that payment/;
+    const hostile = [];
+    for (const [ppk, A] of [[4095999, 1000], [4096000, 1000], [4095000, 1000], [2000000, 98000], [4000000, 5000], [1e9, 1]]) {
+      const t0 = Date.now();
+      let why = '';
+      try { P.parts(A, 4096, feeAt(ppk)); why = 'cut'; } catch (e) { why = String(e && e.message); }
+      const ms = Date.now() - t0;
+      if (!NO_CUT.test(why) || ms > 1000) hostile.push(ppk + ':' + A + ' ' + why + ' ' + ms + ' ms');
+    }
+    ok(hostile.length === 0, 'V13 a mint whose fee eats every piece is refused at once ("could not cut that payment"), under a second each', hostile.join(' | '));
+    const split = (a, cap) => { const out = []; let top = 1; while (top * 2 <= cap) top *= 2; while (a >= top) { out.push(top); a -= top; } for (let b = top / 2; b >= 1; b /= 2) if (a >= b) { out.push(b); a -= b; } return out; };
+    const slow = (A, cap, f) => { for (let T = A; T <= A + 1e7; T++) { const n = split(T, cap).length; if (T - f(n) >= A) return T; } return -1; };
+    const differ = [];
+    for (const ppk of [5000, 50000, 200000, 900000]) for (const cap of [1024, 4096]) for (const A of [1, 7, 999, 2046, 4095, 4097, 20000, 77777]) {
+      if (ppk >= cap * 1000) continue;
+      let got;
+      try { got = P.total(A, cap, feeAt(ppk)).total; } catch (e) { got = -1; }
+      const want = slow(A, cap, feeAt(ppk));
+      if (got !== want) differ.push(ppk + ':' + cap + ':' + A + ' ' + got + ' vs ' + want);
+    }
+    ok(differ.length === 0, 'V13b at fees up to 900 a piece, the bounded count gives the unbounded count’s total every time', differ.join(' '));
   }
 
   /* ---- S: the scanner ------------------------------------------------------------------------------------------------------ */
