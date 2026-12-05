@@ -597,6 +597,10 @@
         /* (Build 31) the twin beside it (`warmTwin`): kept in the phone's second slot, beside the spare's, never in place of it. A
          * phone before Build 31 reads only `true`, and asks this one as any question. */
         if (o.foxyWarm) msg.warm = o.foxyWarm === 'twin' ? 'twin' : true;
+        /* (Build 32) Not a mint's question (`foxyText`: a block explorer, the help chat; `foxyNoPace`: an address's server, a
+         * bank's): the phone leaves it out of the beta reports' mint steps, where it was counted as `mint.other` and its long
+         * waits as a mint's timeouts. The block header has its own step (`clock.header`). */
+        if (o.foxyText || o.foxyNoPace) msg.notMint = true;
         return msg;
       }
       var run = ask(o.foxyCircuit ? String(o.foxyCircuit) : '').then(function answered(text) {

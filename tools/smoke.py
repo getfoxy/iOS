@@ -3466,9 +3466,16 @@ if re.search(r'willResignActiveNotification,\s*object: nil, queue: nil\) \{ _ in
 if not re.search(r'static func write\(_ raw: String\) \{\s*let at = Date\(\)\s*queue\.async \{', fl46):
     bad46.append('FieldLog.write redacts on the caller\'s thread again (the main thread, for most prints)')
 br46 = blank_comments(open(os.path.join('Foxy', 'Debug', 'BetaReportsApp.swift'), encoding='utf8').read())
-beg46 = re.search(r'static func begin\(\) \{(.*?)\n    \}\n', br46, re.S)
-if not beg46 or 'flushQueue.async { shared.flushIfDue() }' not in beg46.group(1) \
-        or re.search(r'\{ _ in\s*shared\.flushIfDue\(\)', beg46.group(1)):
+# (Build 32) the front's try is scheduled by `schedule`; the put-away's rules are BetaPutAway's (BetaReports.swift), which
+# asks and tries only inside its `onQueue` hook, the reports' own queue
+brs46 = blank_comments(open(os.path.join('Foxy', 'Debug', 'BetaReports.swift'), encoding='utf8').read())
+pa46 = re.search(r'func putAway\(\) \{(.*?)\n    \}\n', brs46, re.S)
+pa46 = pa46.group(1) if pa46 else ''
+if 'flushQueue.async { shared.flushIfDue() }' not in br46 or 'flushQueue.async { shared.prepare() }' not in br46 \
+        or re.search(r'\{ _ in\s*shared\.(flushIfDue|prepare|flushInBackground)\(', br46) \
+        or 'onQueue: { flushQueue.async(execute: $0) }' not in br46 \
+        or not re.search(r'hooks\.onQueue \{\s*[^\n]*\n?\s*reports\.newStretch\(\)\s*guard [^\n]*reports\.wantsBackgroundSend\(\)', pa46) \
+        or re.search(r'wantsBackgroundSend|flushInBackground|\.prepare\(', pa46.split('hooks.onQueue', 1)[0]):
     bad46.append('BetaReports makes its batch (and its proof of work) on the main thread when Foxy is put away')
 wv46 = blank_comments(open(os.path.join('Foxy', 'FoxyWebView.swift'), encoding='utf8').read())
 load46 = re.search(r'private func load\(\) \{.*?\n    \}\n', wv46, re.S)

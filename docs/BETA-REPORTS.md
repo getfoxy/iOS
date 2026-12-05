@@ -27,12 +27,51 @@ must accept. The collector is built and running: the app's address for it (`Beta
   token, invoice, card id, name, address or error message can be carried.
 - **Kept small.** In its own file (`Application Support/foxy-beta/`, not backed up), never the wallet's store, at most
   500 steps; the oldest go first.
-- **Sent late, over Tor only.** A step waits a random 1 to 6 hours past the hour it happened in. A batch goes at most
-  once an hour, when Tor is up and Foxy has been in front for twenty seconds (after it comes to the front, or Tor's route
-  opens), never as it is put away, through Tor's own port to an onion address (`OnionPost`), on a circuit of its own.
-  Never the open connection, even when the person chose to continue without Tor. A batch the collector does not take
-  stays for a later try: an hour on where the collector answered no, the next chance where it was never reached (three
-  times in a row at most; then the hour again).
+- **Sent late, over Tor only.** A step waits a random 1 to 6 hours past the hour it happened in. A batch goes through
+  Tor's own port to an onion address (`OnionPost`), on a circuit of its own, never the open connection, even when the
+  person chose to continue without Tor. When it goes is below.
+
+## When a batch goes (Build 32, the keeper's decision of 2026-12-04)
+
+Testers open Foxy for a minute or two, maybe once a week. A batch used to go only twenty seconds into a visit and at most
+once an hour, and a failed try held the next one for an hour, so reports sat on the phones unsent. Now:
+
+- **Soon after opening.** Twenty seconds after Foxy comes to the front or Tor's route opens (`afterWake`), with Foxy
+  still in front. Not while money is out over Tor (a swap, melt, mint or payment delivery: `TorService.moneyOut`) or the
+  card sheet is up: a busy moment moves the try on twenty seconds, six times at most. Launch work is long done by then.
+- **As Foxy is put away.** Only when a batch would go: Foxy asks iOS for background time (a background task). Tor is
+  already kept on the network after every put-away for as long as iOS allows (`Route.holding`, 24 to 26 seconds), and the
+  batch goes inside that: one try, given up after 23 seconds, or what iOS has left less Tor's own six-second reserve,
+  whichever is less (`backgroundGiveUp`). The batch is not counted as a request out, so the put-away drops the seed and
+  shuts the door as it always did. The task ends exactly once on every path: the answer, the give-up clock, and iOS
+  calling time (`BetaPutAway`, each way tested). A batch from the front still out is waited on, not sent twice.
+- **Made ahead.** Twelve seconds before the front's try (`prepareAhead`), on the reports' own queue, the batch is built,
+  padded and given its proof of work (`prepare`), so the put-away's try is only a connection and a post. A step kept later
+  never changes it: every step waits at least to the next hour, so the steps due change only as an hour turns, never as
+  steps are kept. As it goes, the prepared batch is checked (every step it carries still waiting, this week's tag) and
+  made again if not; steps that came due after it was made go in the next batch. With none made (Foxy put away in a
+  visit's first seconds), it is made then, on the reports' queue, off the main thread (tens of milliseconds).
+- **A failure starts no wait.** A try that did not get through only stops more tries in the same stretch (this time in
+  front, or this put-away); the next opening or put-away tries again. A try that ends in a later stretch (a put-away's
+  try answered after Foxy is back) holds nothing. How each end is read:
+  - *Never reached* (no Tor, the onion not found, out of time before it went): counts for nothing; the batch is kept
+    whole and sent as it is next time.
+  - *Went, no answer* (cut, or no whole answer in time): the collector may hold it. It counts for the five minutes and the
+    clock hour, and is sent again **as it is, the same number and body**, kept in its own file (`batch.json`) across a
+    launch; so is a batch that was out when the app was ended, and so on across a week's turn. The collector refuses a
+    number it already holds, so a repeat can never be kept twice. Its answer to that repeat is a bare 400, the same as for
+    every refusal (FoxyBeta `lib/http.js`), so only an exact 400 can mean "already kept" (a 408, 413 or 5xx is the
+    server's own, and never does). The first 400 is not trusted: the batch is kept and sent once more after the next clock
+    hour, when the collector's hourly refusals (a tag's two, busy) have reset; a second 400 is read as "already kept", and
+    its steps go. Steps are lost only where the first never arrived and two refusals of another kind came an hour apart.
+  - *Refused* (any answer but 200 to 204, to a batch the collector cannot hold yet): it was not kept. Nothing is lost: the same batch is tried
+    again once the next clock hour has begun (the collector's caps are by its own clock hour: a tag's two an hour, its
+    busy limits; a phone clock a minute off or a batch started at xx:59 can meet them).
+- **At most one batch in five minutes** (`spacing`), counted from the last one that went, so switching in and out of
+  Foxy does not send again and again; and at most two taken (or perhaps taken: no answer) in one clock hour
+  (`perClockHour`), since the collector keeps at most two a weekly tag in a clock hour (FoxyBeta `TAG_PER_HOUR`).
+- **Nothing new about time.** The batch carries what it did before: each step's hour, nothing finer. A batch sent as Foxy
+  is put away arrives as the person stops using Foxy; the collector keeps only the week it arrived in (below).
 
 ## The request
 
@@ -67,24 +106,26 @@ The body is one JSON object, keys sorted, exactly 4,096 or 16,384 bytes (padded 
 | `events` | 1 to 100 steps, each as below |
 | `pad` | only `0` characters, as many as make the body exactly 4,096 or 16,384 bytes |
 
-Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, `counts`, `mint` and `card`. Nothing else.
+Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, `counts`, `mint`, `card` and `saved`. Nothing else.
 
 | key | value |
 |---|---|
 | `step` | one of the steps below |
-| `ms` | a whole number, 0 to 3,600,000, rounded to two significant figures at and above 100 |
+| `ms` | a whole number, 0 to 3,600,000, rounded to two significant figures at and above 100 (a long step past ten seconds: its band's floor, below) |
 | `outcome` | one of the outcomes below |
 | `hour` | `YYYY-MM-DDTHH:00Z`, the UTC hour it happened in |
 | `net` | one of the networks below |
 | `code` | one of the codes below |
-| `counts` | an object of at most six of the counts below, each a band: `pieces` is `0`, `1-4`, `5-12`, `13-24` or `25+`; the rest are `0`, `1`, `2`, `3`, `4-6` or `7+` |
+| `counts` | an object of the counts below, each a band: `pieces` is `0`, `1-4`, `5-12`, `13-24` or `25+`; `writes` is `0`, `1`, `2`, `3`, `4-6`, `7-9`, `10-14` or `15+`; the rest are `0`, `1`, `2`, `3`, `4-6` or `7+` |
 | `mint` | one of the mints below |
 | `card` | one of the card software values below |
+| `saved` | `mint.race` only: the time racing saved, a band: `0`, `1-499`, `500-1999`, `2000-4999` or `5000+` (ms) |
 
 Steps: `app.launch.home`, `app.page.reload`, `tor.bootstrap`, `tor.return`, `mint.info`, `mint.keys`,
 `mint.keysets`, `mint.swap`, `mint.checkstate`, `mint.restore`, `mint.quote.mint`, `mint.mint`, `mint.quote.melt`,
 `mint.melt`, `mint.other`, `clock.header`, `price.fetch`, `card.setup`, `card.load.write`, `card.pay.sign`,
-`card.read`, `tap.ble.deliver`
+`card.read`, `tap.ble.deliver`, `pay.tap`, `receive.ln`, `card.pay`, `card.pickup`, `deliver.id`, `deliver.qr`,
+`mint.race`, `store.write`
 
 Outcomes: `ok`, `refused`, `failed`, `cut`
 
@@ -94,15 +135,15 @@ Codes: `http.200`, `http.201`, `http.204`, `http.400`, `http.401`, `http.403`, `
 `sw.6A86`, `sw.6A88`, `sw.6D00`, `sw.6E00`, `sw.6F00`, `sw.other`, `timeout`, `cancelled`, `no_stream`,
 `connection_lost`, `offline`, `no_connection`, `no_such_host`, `tls`, `bad_answer`, `too_large`, `no_route`,
 `put_away`, `nfc.session_ended`, `nfc.lost`, `nfc.refused`, `ble.none`, `ble.lost`, `via.direct`, `via.bridge`,
-`via.orbot`, `other`
+`via.orbot`, `race.first`, `race.twin`, `race.second`, `other`
 
 Mints: `forge`, `minibits`, `macadamia`, `other`
 
-Cards: `2.3`, `2.2`, `2.1`, `2.0`, `1.x`, `other`
+Cards: `3.3`, `3.2`, `3.1`, `3.0`, `2.3`, `2.2`, `2.1`, `2.0`, `1.x`, `other`
 
 Networks: `wifi`, `cellular`, `wired`, `other`, `none`, `unknown`
 
-Counts: `pieces`, `outputs`, `inputs`, `retries`, `tries`, `taps`
+Counts: `pieces`, `outputs`, `inputs`, `retries`, `tries`, `taps`, `checks`, `sheets`, `relays`, `writes`, `nudges`
 
 `tests/beta-reports.js` fails when these lists and the app's differ.
 
@@ -121,11 +162,70 @@ Counts: `pieces`, `outputs`, `inputs`, `retries`, `tries`, `taps`
 ## What the app measures now
 
 - `tor.bootstrap` and `tor.return`: from a Tor set-up's start to its first circuit, with `via.direct`, `via.bridge`
-  or `via.orbot`.
+  or `via.orbot`, and `nudges`: how many times Tor's network was switched off and on to get there (0: no nudge needed).
 - `mint.*`: every mint request, by what it asks, with its status or failure as a code and the mint as a shipped name or
-  `other` (the page's spare circuit being opened is not counted).
-- `app.launch.home`: from the page's start to the wallet ready.
+  `other` (the page's spare circuit being opened is not counted, nor, from Build 32, a request through the same road
+  that is no mint's: a block explorer, a Lightning address's or a bank's server, the help chat; those were `mint.other`,
+  their long waits counted as a mint's timeouts. A mint's quote socket for instant pay never went this way.)
+- `app.launch.home`: from the page's start to the wallet ready; `app.page.reload`, for a load after the run's first
+  (the page's process died, the store read again), from the reload asked for to the wallet ready.
+- `clock.header`: from the first block-header source asked to a header in hand, or none. `price.fetch`: the price
+  asked of the phone to its answer.
+- `tap.ble.deliver`: a payment handed to the Bluetooth link to the receiver's word (`timeout` where it said nothing).
+- `pay.tap`: the payer's tap, from the phones linked to PAID, or `cut` where it came to nothing. **It includes the
+  person's own time**: reading the confirmation and pressing PAY.
+- `receive.ln`: a Lightning receive on the receive screen, from its request to the money claimed, with `checks`, the
+  times the mint was asked about the quote, and `retries`, the claims that failed before the one that took it. **It
+  includes the payer's time to pay.** Said once, at the end: `ok` whenever a claim took the money, `failed` only where
+  the watch gave up (bad signatures, or its last try, left to the next sweep).
+- `card.pay`: a card payment from its first tap to done (its change tap included), and `card.pickup`: money waiting for
+  a card, from the tap that read it to the money on the card; each with `sheets` and `taps`. Both include the person's
+  time (the PIN, the second tap). A card paying out of this phone (SEND on the card's screen) ends when the card has
+  paid this phone, before this phone pays the invoice it was for. A flow that ends more than ten minutes after it began
+  (a pickup set aside with ADD LATER and finished later, say) is not said at all, either way.
+- `deliver.id` and `deliver.qr`: a payment to an Ecash ID or a card's printed code, from a relay first taking it to the
+  receiver taking it (`ok`) or it coming back (`cut`), with `relays`, how many took it. Past an hour it is said as the
+  hour. The receiver's own time is in it (when they open Foxy, when the card is tapped). `relays` counts the relays
+  Foxy posts to; where those follow a person's own relay settings, an unusual count could mark that person in a very
+  small beta.
+- `mint.race`: a request raced on two copies: which answered first (`race.first`, `race.twin`, or `race.second`, the card
+  swap's copy sent after a wait), the winner's time, and `saved`: the first copy's answer less the winner's. Where the
+  first copy failed, or had not answered 30 seconds on, there is nothing to set against the winner and no `saved` is
+  sent: a `race.twin` or `race.second` with no `saved` is a request the race rescued.
+- `store.write`: one payment's writes to the native store (a token sent, a Lightning payment, a Lightning receive):
+  `writes`, the batches made durable, and the time each waited for its write, summed. Writes in the background in the
+  same moments count too.
 - `card.setup` (with the mint), and `card.read`, `card.load.write` (with `pieces`) and `card.pay.sign` (with
   `inputs`), each with the card's software family. Cut short and refused set-ups too; the others when they finish.
 
-The other steps are listed so they can be measured later without a change to the collector.
+A step is kept by the phone on the reports' own queue, never on the thread of the step it measured, and the page never
+waits for it. Work done only for a report (the store's timing, a race's 30-second wait for the slower copy) is done only
+while the phone says beta reports are on.
+
+### Times of the long steps (decided by the keeper, 2026-12-04)
+
+Every time is rounded to two figures (`BetaSchema.roundMs`). For the long steps (`pay.tap`, `receive.ln`, `card.pay`,
+`card.pickup`, `deliver.id`, `deliver.qr`) two figures is a narrow window: `receive.ln` 34,000 ms is 33.5 to 34.5 s, and the
+mint sees when that quote was made and when it was minted. Someone holding both the mint's records and the collector's
+could match the one quote, and through the week's tag tie its amount to that phone's other steps that week.
+
+The keeper's decision (2026-12-04, option A): past ten seconds, a long step goes as the floor of a doubling band (10, 20,
+40, 80, 160, 320 and 640 s, then 1,300 and 2,600 s, and the hour): `receive.ln` 34,000 ms goes as 20,000. Under ten seconds
+a long step stays as fine as any step (4,210 ms goes as 4,200), and every other step is rounded as before
+(`longStepsInBands` on, `BetaSchema.msFor` the one place a time is made coarse). Every floor is a two-figure number, so
+the collector takes it unchanged: true doubling would give 1,280 and 2,560 s, three figures the collector refuses (its
+`ms` must equal its own two-figure rounding, FoxyBeta `lib/schema.js`), so those two floors are 1,300 and 2,600 s.
+
+### Known, left as they are
+
+
+- Each step kept rewrites the queue's own small file on the reports' queue; nothing waits on it, but it shares the disk
+  with the wallet's store writes that `store.write` times.
+- A step measured just before DELETE can be kept just after it (switching off is not affected).
+
+### Before a build with new steps goes to testers
+
+The collector refuses a whole batch with any step, code, count, card or field it does not know, and a phone keeps only
+its newest 500 steps while it waits. So the collector that knows them is deployed first: for Build 32, FoxyBeta
+`beta-measure` (c8226a7 or later), before Build 32 is uploaded to TestFlight. This goes in the release steps of every
+build that changes `BetaSchema`.

@@ -124,6 +124,12 @@
       var o = opts || {};
       var started = Date.now();
       var deadline = started + (o.timeoutMs || 900000);
+      /* (Build 32) the beta reports' `receive.ln`, for a watch a person waits on (`early`, the receive screen's): from the
+       * watch's start, as the request goes up, to the money claimed, with how many times the mint was asked about the
+       * quote (`checks`, banded by the phone) and the claims that failed before it (`retries`). Said once, at the end: `ok` when a claim
+       * takes the money, however many tries it took; `failed` only where the watch gives up (bad signatures, or its last try, the
+       * sweep taking over). Review of 2be2bdcc, M1: the first failed claim said `failed` and the retry that took the money said nothing. */
+      var lnBegan = started, lnChecks = 0, lnSaid = !o.early;
       var done = false;
       var timer = null;
       /* The caller let go. Its own flag, because `stop` alone only clears the
@@ -405,7 +411,10 @@
         var away = awayFor() && awayW ? awayW : null;
         // two handlers, not then().catch(): only the mint's failure is the mint's failure
         // (the screen's watch: a person waits on it, so its claim is raced, `claim`'s `how`)
+        // (Build 32) the beta reports' `store.write`: the claim's store writes, for a watch a person waits on
+        var storeMark = lnSaid ? null : betaStoreMark();
         FoxyWallet.claim(quoteId, away ? { w: away } : undefined, { now: true }).then(function (got) {
+          if (!lnSaid) { lnSaid = true; betaStep('receive.ln', lnBegan, 'ok', { counts: { checks: lnChecks, retries: claimFails } }); betaStoreTell(storeMark); }
           tell(onPaid, paidSay(got, awaySay(!!away)));
         }, function (e) {
           if (onWord && quoteNotPaidYet(e)) {
@@ -417,7 +426,11 @@
           }
           noteClaimTrouble(quoteId, e);
           // invalid signatures: not asked again, so no more polling for it
-          if (badSignatures(e)) { tell(o.onError, e); return; }
+          if (badSignatures(e)) {
+            if (!lnSaid) { lnSaid = true; betaStep('receive.ln', lnBegan, 'failed', { counts: { checks: lnChecks, retries: claimFails } }); }
+            tell(o.onError, e);
+            return;
+          }
           /* Paid but unclaimed: the quote stays on file. Tried again after 12
            * and 36 seconds, then left to the stuck-invoice card and the next
            * sweep. This retried every 4 seconds for as long as the screen was
@@ -428,6 +441,7 @@
            * three failed in under a minute of a Tor blip, and the screen stopped trying with the money paid (neon audit
            * REL-CONN-36). The next sweep still takes it if these do not. */
           if (claimFails >= 3 + CLAIM_SLOW_TRIES) {
+            if (!lnSaid) { lnSaid = true; betaStep('receive.ln', lnBegan, 'failed', { counts: { checks: lnChecks, retries: claimFails } }); }
             console.warn('[foxy] claim: ' + claimFails + ' tries failed; leaving it for the next sweep');
             return;
           }
@@ -490,6 +504,7 @@
               : unitWalletOn(view, unitQ).then(function (uw) { return uw.checkMintQuoteBolt11(quoteId); });
           };
           var base = awayFor() ? awayW : wallet;
+          lnChecks += 1;
           asked = hedge(function () { return askOn(w); }, function () {
             var label = newCircuitLabel();
             return Promise.resolve().then(function () { return askOn(onLabel(base, label)); }).then(function (q) {

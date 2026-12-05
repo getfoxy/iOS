@@ -4046,11 +4046,13 @@
    * only says what to send and to whom. One relay taking it is enough — the
    * receiver reads from all of theirs. `ecashId`: a payment to an Ecash ID's day key, which the phone counts as sent only
    * once the relays that ID's inbox reads took it (NostrDelivery `verdict`); every other send goes as before (Build 30). */
-  function deliverOverNostr(target, body, ecashId) {
+  /* (Build 32) `said`, where given, is told how many relays took it (`relays`), for the beta reports' `deliver.id`. */
+  function deliverOverNostr(target, body, ecashId, said) {
     var ask = /** @type {any} */ ({ target: target, body: body });
     if (ecashId === true) ask.ecashId = true;
     return bridgeAsk('nostrSend', ask, 40000).then(function (count) {
       console.log('[foxy] the payment reached', String(count), 'relay(s)');
+      if (said) said.relays = Math.max(0, Math.round(Number(count) || 0));
       return true;
     });
   }

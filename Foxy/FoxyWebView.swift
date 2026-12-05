@@ -618,14 +618,32 @@ final class WebHostController: UIViewController {
     /// The one way the page is loaded (review L2): never before the network block and the page's hash are in place
     /// (load), and never once the block could not be built. `prepare` runs just before the load, when it goes.
     private func loadPage(_ why: String, _ prepare: @escaping () -> Void) {
+        let askedAt = Date()
         let asked = pageGate.ask { [weak self] in
             guard let self else { return }
             prepare()
+            Self.pageLoads += 1
+            Self.notePageLoad(self.webView.configuration.userContentController, n: Self.pageLoads, askedAt: askedAt)
             print("[foxy] loading", WebStore.indexURL.absoluteString, "(\(why))")
             self.webView.load(PageNavigation.request(WebStore.indexURL))
         }
         if asked == .waits { print("[foxy] the page waits for its hash and network block (\(why))") }
         if asked == .refused { print("[foxy] the page is not loaded (\(why)): the network block could not be built") }
+    }
+
+    /* (Build 32) Which load of the page this is in this run, and when it was asked for: a document-start script the page reads for the beta
+     * reports, where a load after the first is `app.page.reload` (from the reload asked to home) rather than `app.launch.home`. Two numbers,
+     * replaced at every load. */
+    private static var pageLoads = 0
+    static let pageLoadPrefix = "window.__foxyPageLoad="
+    static func pageLoadScript(n: Int, askedAt: Date) -> String {
+        pageLoadPrefix + "Object.freeze({n:\(n),at:\(Int64(askedAt.timeIntervalSince1970 * 1000))});"
+    }
+    private static func notePageLoad(_ ucc: WKUserContentController, n: Int, askedAt: Date) {
+        let others = ucc.userScripts.filter { !$0.source.hasPrefix(pageLoadPrefix) }
+        ucc.removeAllUserScripts()
+        others.forEach { ucc.addUserScript($0) }
+        ucc.addUserScript(WKUserScript(source: pageLoadScript(n: n, askedAt: askedAt), injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     /// The name the network block is kept under: the rules' SHA-256, so other rules are never taken for these.

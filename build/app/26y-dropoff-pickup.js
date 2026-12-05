@@ -164,6 +164,8 @@
           else this.toast('That money can’t go on this card. Nothing was put on it.', true);
           return;
         }
+        // (Build 32) the beta reports' `card.pickup`, done
+        this.fcBetaEnd('pickup');
         this.fcDpLand(key, r, went);
         this.fcDpNext();
       }, (e) => { flow.pin = ''; this.fcFailed(e, { again: () => this.fcDpOwnerRun(key) }); this.fcDpNext(); });

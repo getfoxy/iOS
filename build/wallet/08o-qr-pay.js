@@ -261,6 +261,8 @@
       var took = Math.max(0, Math.round(Number(j && j.took) || 0));
       var fields = /** @type {any} */ ({ tries: (Number(row.tries) || 0) + 1, triedAt: Date.now() });
       if (took > 0) { fields.posted = Math.max(Number(row.posted) || 0, took); fields.postedAt = Date.now(); }
+      // (Build 32) when a relay first took it: where the beta reports' `deliver.qr` begins (`qrpBetaDone`)
+      if (took > 0 && !(Number(row.firstPostedAt) > 0)) fields.firstPostedAt = Date.now();
       qrpAmend(row.id, fields);
       console.log('[foxy] card code: the note went to ' + took + ' relay(s)');
       return took;
@@ -559,6 +561,16 @@
    *     reading of the mint's time, a take-back may be tried by the phone's (the mint refuses one too early, and it is tried again), and
    *     nothing is ever marked late.
    * Resolves { picked, back }. */
+  /* (Build 32) The beta reports' `deliver.qr`: from a relay first taking the note (`firstPostedAt`) to the card picking it up ('ok') or
+   * it coming back ('cut'), with how many relays took the note (`posted`). A wait past an hour is said as the hour. */
+  function qrpBetaDone(r, how) {
+    if (!(Number(r.firstPostedAt) > 0)) return;
+    var began = Math.max(Number(r.firstPostedAt), Date.now() - 3600000);
+    var relays = Number(r.posted) || 0;
+    if (how === 'ok') betaStep('deliver.qr', began, 'ok', { counts: { relays: relays } });
+    else betaStep('deliver.qr', began, 'cut', { counts: { relays: relays } });
+  }
+
   function qrpWatchAll() {
     if (qrpWatching) return qrpWatching;
     var out = { picked: 0, back: 0 };
@@ -601,6 +613,7 @@
             }
             if (!live.length) {
               qrpAmend(r.id, { state: 'picked', doneAt: Date.now() });
+              qrpBetaDone(r, 'ok');
               try { amendTx(r.hash, { qrPicked: true }); FoxyWallet.settleTx(r.hash); } catch (x) {}
               out.picked += 1;
               return null;
@@ -642,6 +655,7 @@
               qrpAmend(r.id, { state: 'backing', backId: taken.id });
               return cardSwapTaken(taken).then(function (got) {
                 qrpAmend(r.id, { state: 'back', doneAt: Date.now(), backAmount: (got && got.amount) || 0 });
+                qrpBetaDone(r, 'cut');
                 try { amendTx(r.hash, { qrBack: true }); } catch (x) {}
                 out.back += 1;
                 console.log('[foxy] card code: money the card did not pick up came back');
