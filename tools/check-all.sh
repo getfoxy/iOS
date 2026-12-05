@@ -653,6 +653,8 @@ check "every field above the keyboard" 1 node tests/keyboard-lift.js
 check "amountless"     1 node tests/amountless-invoice.js
 check "render parity"  1 node tests/render-parity.js
 check "render snapshots" 1 node tests/render-snapshots.js
+# every view again under HIDE BALANCE: no balance figure anywhere in what it shows (outside review of Build 32, L11)
+check "HIDE BALANCE: no view shows the balance" 1 node tests/render-snapshots.js --hidden
 # what a render no longer does: codes kept, HISTORY and LOGS made on their own screens, the books walked once (PERF-APP-08)
 check "render speed" 1 node tests/render-speed.js
 check "two balances, screens" 1 node tests/two-balances-screens.js

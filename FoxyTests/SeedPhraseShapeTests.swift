@@ -241,4 +241,35 @@ final class SeedPhraseShapeTests: XCTestCase {
         }
         XCTAssertEqual(Set(SeedPhraseShape.formatIgnored).count, SeedPhraseShape.formatIgnored.count, "no character listed twice")
     }
+
+    /// Review of b32/ext2-native: the lists are kept as ranges (and the page is handed the ranges). They hold exactly the
+    /// code points the lists held when spelled out one by one (as of c0d6901e), and the ranges are sorted and apart.
+    func testTheRangesHoldExactlyTheCodePointsSpelledOutBefore() {
+        let formatCf: [UInt32] = [0xAD, 0x61C, 0x180E] + Array(0x200B...0x200F) + Array(0x202A...0x202E)
+            + Array(0x2060...0x2064) + Array(0x2066...0x206F) + [0xFEFF]
+        let ignorableMore: [UInt32] = [0x34F, 0x115F, 0x1160, 0x3164, 0xFFA0] + Array(0xFE00...0xFE0F) + Array(0xFFF9...0xFFFB)
+        let ignorableAstral: [UInt32] = Array(0xE0000...0xE007F) + Array(0xE0100...0xE01EF)
+        let rest1: [UInt32] = [0x17B4, 0x17B5, 0x180B, 0x180C, 0x180D, 0x180F, 0x2065] + Array(0xFFF0...0xFFF8)
+        let rest2: [UInt32] = Array(0x1BCA0...0x1BCA3) + Array(0x1D173...0x1D17A) + Array(0xE0080...0xE00FF) + Array(0xE01F0...0xE0FFF)
+        let controls: [UInt32] = Array(0x00...0x08) + Array(0x0E...0x1F) + Array(0x7F...0x84) + Array(0x86...0x9F)
+        let format = formatCf + ignorableMore + ignorableAstral + rest1 + rest2 + controls
+        let spaces: [UInt32] = [0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680] + Array(0x2000...0x200A)
+            + [0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
+        let nostr = spaces + format
+        XCTAssertEqual(SeedPhraseShape.formatIgnored, format.sorted())
+        XCTAssertEqual(SeedPhraseShape.nostrKeyIgnored, nostr.sorted())
+        XCTAssertEqual(SeedPhraseShape.formatIgnored.count, format.count)
+        XCTAssertEqual(SeedPhraseShape.nostrKeyIgnored.count, nostr.count)
+        for pairs in [SeedPhraseShape.formatIgnoredPairs, SeedPhraseShape.nostrKeyIgnoredPairs] {
+            for (i, p) in pairs.enumerated() {
+                XCTAssertEqual(p.count, 2)
+                XCTAssertLessThanOrEqual(p[0], p[1])
+                if i > 0 { XCTAssertGreaterThan(p[0], pairs[i - 1][1] + 1, "sorted, and apart") }
+            }
+        }
+        XCTAssertEqual(SeedPhraseShape.formatIgnoredPairs.flatMap { Array($0[0]...$0[1]) }, format.sorted())
+        XCTAssertEqual(SeedPhraseShape.nostrKeyIgnoredPairs.flatMap { Array($0[0]...$0[1]) }, nostr.sorted())
+        XCTAssertLessThan("\(SeedPhraseShape.formatIgnoredPairs)\(SeedPhraseShape.nostrKeyIgnoredPairs)".utf8.count, 2_000,
+                          "the page is handed a few dozen ranges, not thousands of code points")
+    }
 }

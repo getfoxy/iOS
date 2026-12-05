@@ -212,6 +212,8 @@
       return this.quoteFits(u) === false ? 'NOT ENOUGH FOR ' + this.sendAmountText() : '';
     };
     const balanceText = (u) => {
+      // (under HIDE BALANCE, dots: outside review of Build 32, L11)
+      if (s.hidden) return '\u2022\u2022\u2022\u2022\u2022\u2022';
       // (the card's, dollars with their sats under them and bitcoin with its dollars, at the market price)
       if (cc && cc.bal) {
         const m = Math.round(Number(cc.bal[u]) || 0), r = this.satUsd ? this.satUsd() : 0;

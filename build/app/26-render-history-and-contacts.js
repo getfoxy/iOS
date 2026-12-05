@@ -499,7 +499,8 @@
     const held = Math.round(Number(W1 && W1.heldSats && W1.heldSats(atMint)) || 0);
     const whole = !!s.historyComplete && !s.fresh && any;
     const off = A.off;
-    const money = (n) => (tab === 'usd' ? this.unitFigure(Math.abs(n), 'usd') : this.stageMoney(Math.abs(n)));
+    // (under HIDE BALANCE the books' figures are dots, the balance's own among them: outside review of Build 32, L11)
+    const money = (n) => (s.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : tab === 'usd' ? this.unitFigure(Math.abs(n), 'usd') : this.stageMoney(Math.abs(n)));
     let auditTitle = '', auditBody = '';
     if (whole && off !== 0) {
       auditTitle = 'DOES NOT ADD UP';

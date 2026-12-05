@@ -31,7 +31,7 @@ enum PagePasteGuard {
           try {
             var LIST = \(json), FEWEST = \(SeedPhraseShape.fewest), EXACT = \(SeedPhraseShape.fewestExact), WINDOW = \(SeedPhraseShape.window), OFF = \(SeedPhraseShape.longestOff),
                 LONGEST = \(SeedPhraseShape.longestText), NOSTR = \(SeedPhraseShape.nostrKeyLetters),
-                SPLIT = \(SeedPhraseShape.nostrKeyIgnored), FORMAT = \(SeedPhraseShape.formatIgnored), LABEL = \(SeedPhraseShape.labelLongest);
+                SPLIT = \(SeedPhraseShape.nostrKeyIgnoredPairs), FORMAT = \(SeedPhraseShape.formatIgnoredPairs), LABEL = \(SeedPhraseShape.labelLongest);
             // every built-in a paste or execCommand uses, taken now: a script in the page that replaces one later turns nothing
             // off (outside audit B4-H15). No regular expressions and no array methods after this point, for the same reason.
             var uncurry = Function.prototype.bind.bind(Function.prototype.call), apply = Reflect.apply, Str = String, Err = Error,
@@ -70,28 +70,38 @@ enum PagePasteGuard {
               if (p.length >= 3 || (p.length === 2 && ORD[p] !== 1)) return 2;
               return 0;
             }
-            // SeedPhraseShape.formatIgnored: format characters, deleted before the words are read
-            var FMT = makeMap(null);
-            for (var fi = 0; fi < FORMAT.length; fi++) FMT[FORMAT[fi]] = 1;
-            // SeedPhraseShape.cleaned: NFKC, then every character `drop` names deleted, read by code point (the tag characters
-            // and the supplementary variation selectors are two UTF-16 units each; review of b32/ext-general, LOW-1)
+            // SeedPhraseShape.formatIgnored: format characters, deleted before the words are read. Both lists come as ranges,
+            // [[first, last], ...], sorted and apart (SeedPhraseShape.formatIgnoredPairs, nostrKeyIgnoredPairs), looked up by
+            // halving; '!' to '~' is in neither, and is answered at once
+            function within(c, ranges) {
+              if (c >= 0x21 && c <= 0x7E) return false;
+              var lo = 0, hi = ranges.length - 1;
+              while (lo <= hi) {
+                var mid = (lo + hi) >> 1, r = ranges[mid];
+                if (c < r[0]) hi = mid - 1; else if (c > r[1]) lo = mid + 1; else return true;
+              }
+              return false;
+            }
+            // SeedPhraseShape.cleaned: NFKC, then every character in `drop` deleted, read by code point (the tag characters
+            // and the supplementary variation selectors are two UTF-16 units each; review of b32/ext-general, LOW-1). What is
+            // kept is copied a run at a time.
             function cleaned(t, drop) {
-              var raw = normalize(Str(t || ''), 'NFKC'), y = '';
+              var raw = normalize(Str(t || ''), 'NFKC'), y = '', from = 0;
               for (var r = 0; r < raw.length;) {
                 var c = code(raw, r), wide = 1;
                 if (c >= 0xD800 && c <= 0xDBFF && r + 1 < raw.length) {
                   var lo = code(raw, r + 1);
                   if (lo >= 0xDC00 && lo <= 0xDFFF) { c = (c - 0xD800) * 0x400 + (lo - 0xDC00) + 0x10000; wide = 2; }
                 }
-                if (drop[c] !== 1) y += slice(raw, r, r + wide);
+                if (within(c, drop)) { if (r > from) y += slice(raw, from, r); from = r + wide; }
                 r += wide;
               }
-              return y;
+              return from === 0 ? raw : (from < raw.length ? y + slice(raw, from) : y);
             }
             // SeedPhraseShape.looksLikeOne, the same rule (tests/paste-prompt.js holds the two together): the parts are the runs of a to z
             function looksLikeOne(t) {
               if (LIST.length !== 2048) return true;
-              var y = cleaned(t, FMT);
+              var y = cleaned(t, FORMAT);
               var x = lower(normalize(y, 'NFKD')), kinds = makeMap(null), parts = makeMap(null), numbered = makeMap(null), n = 0, at = -1;
               for (var i = 0; i <= x.length; i++) {
                 var c = i < x.length ? code(x, i) : 0;
@@ -125,12 +135,10 @@ enum PagePasteGuard {
             var B32 = makeMap(null), B32S = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
             for (var b = 0; b < B32S.length; b++) B32[slice(B32S, b, b + 1)] = 1;
             // SeedPhraseShape.nostrKeyIgnored: spaces, breaks and zero-width characters, left out before the key is looked for
-            var GAP = makeMap(null);
-            for (var g = 0; g < SPLIT.length; g++) GAP[SPLIT[g]] = 1;
             function outright(t) {
               var x = Str(t || '');
               if (x.length > LONGEST) return true;
-              x = lower(cleaned(x, GAP));
+              x = lower(cleaned(x, SPLIT));
               for (var i = 0; i + 5 <= x.length; i++) {
                 var at = slice(x, i, i + 5) === 'nsec1' ? i + 5 : (slice(x, i, i + 10) === 'ncryptsec1' ? i + 10 : -1);
                 if (at < 0) continue;
@@ -164,6 +172,8 @@ enum PagePasteGuard {
               v -= 0x10000;
               return fromCode(0xD800 + ((v - (v % 0x400)) / 0x400)) + fromCode(0xDC00 + (v % 0x400));
             }
+            // set when a reading met an unknown named entity: only then is the text read again with them deleted
+            var unknownSeen = false;
             function entity(h, i, unknown) {
               var j = i + 1, num = j < h.length && code(h, j) === 35, hex = false, v = 0, name = '', digits = 0;
               if (num) {
@@ -199,6 +209,7 @@ enum PagePasteGuard {
               if (typeof t === 'string') return [t, j + 1 - i];
               var l = letterOf(name);
               if (l !== null) return [l, j + 1 - i];
+              unknownSeen = true;
               return typeof unknown === 'string' ? [unknown, j + 1 - i] : null;
             }
             // rich text with the tags taken out and its entities read, as WebKit makes text of it in a field: each tag as `gap`
@@ -239,10 +250,19 @@ enum PagePasteGuard {
             function stop(e, dt, data) {
               var hit = LIST.length !== 2048 || (typeof data === 'string' && data !== '' && (outright(data) || looksLikeOne(data)));
               if (!hit && dt) {
-                var plain = read(dt, 'text/plain'), rich = read(dt, 'text/html'), spaced = untag(rich, ' ', null), joined = untag(rich, '', null),
-                  spacedGone = untag(rich, ' ', ''), joinedGone = untag(rich, '', '');
-                hit = outright(plain) || outright(rich) || outright(spaced) || outright(joined) || outright(spacedGone) || outright(joinedGone)
-                  || looksLikeOne(plain) || looksLikeOne(spaced) || looksLikeOne(joined) || looksLikeOne(spacedGone) || looksLikeOne(joinedGone);
+                // text too long, or a key, is stopped before any reading of the tags (no reading is longer than the rich text)
+                var plain = read(dt, 'text/plain'), rich = read(dt, 'text/html');
+                hit = outright(plain) || outright(rich);
+                if (!hit) {
+                  unknownSeen = false;
+                  var spaced = untag(rich, ' ', null), joined = untag(rich, '', null), unknownMet = unknownSeen;
+                  hit = outright(spaced) || outright(joined) || looksLikeOne(plain) || looksLikeOne(spaced) || looksLikeOne(joined);
+                  // the readings with unknown named entities deleted (M12), only where there was one
+                  if (!hit && unknownMet) {
+                    var spacedGone = untag(rich, ' ', ''), joinedGone = untag(rich, '', '');
+                    hit = outright(spacedGone) || outright(joinedGone) || looksLikeOne(spacedGone) || looksLikeOne(joinedGone);
+                  }
+                }
               }
               if (!hit) return;
               prevent(e);

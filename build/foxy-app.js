@@ -13080,6 +13080,8 @@ class Component extends DCLogic {
     this._spWatchedAt = 0;
     this.setState({
       walletLive: false, balSats: null, balUsd: null,
+      // (HIDE BALANCE went with every foxy.* key: the new wallet is shown, as at its next launch)
+      hidden: false,
       screen: 'home', stack: [], contacts: [], txs: [],
       spPaid: [], spInvoices: [], spShares: null, spBill: '',
     });
@@ -21764,6 +21766,8 @@ class Component extends DCLogic {
       return this.quoteFits(u) === false ? 'NOT ENOUGH FOR ' + this.sendAmountText() : '';
     };
     const balanceText = (u) => {
+      // (under HIDE BALANCE, dots: outside review of Build 32, L11)
+      if (s.hidden) return '\u2022\u2022\u2022\u2022\u2022\u2022';
       // (the card's, dollars with their sats under them and bitcoin with its dollars, at the market price)
       if (cc && cc.bal) {
         const m = Math.round(Number(cc.bal[u]) || 0), r = this.satUsd ? this.satUsd() : 0;
@@ -22416,7 +22420,8 @@ class Component extends DCLogic {
     const held = Math.round(Number(W1 && W1.heldSats && W1.heldSats(atMint)) || 0);
     const whole = !!s.historyComplete && !s.fresh && any;
     const off = A.off;
-    const money = (n) => (tab === 'usd' ? this.unitFigure(Math.abs(n), 'usd') : this.stageMoney(Math.abs(n)));
+    // (under HIDE BALANCE the books' figures are dots, the balance's own among them: outside review of Build 32, L11)
+    const money = (n) => (s.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : tab === 'usd' ? this.unitFigure(Math.abs(n), 'usd') : this.stageMoney(Math.abs(n)));
     let auditTitle = '', auditBody = '';
     if (whole && off !== 0) {
       auditTitle = 'DOES NOT ADD UP';
@@ -33833,6 +33838,11 @@ class Component extends DCLogic {
   }
 
   /* The sats the balance on the card's screen says now: what it holds, or where its count has got to. */
+  /* A card's pills under HIDE BALANCE: the figure dots and nothing under it (L11). */
+  fcPillsHidden(s, rows) {
+    return s && s.hidden ? rows.map((r) => Object.assign({}, r, { big: '\u2022\u2022\u2022\u2022\u2022\u2022', small: '' })) : rows;
+  }
+
   fcBalanceShown(fc, s) {
     if (!fc) return 0;
     const r = s && s.fcRoll;
@@ -38677,7 +38687,8 @@ class Component extends DCLogic {
       /* A dollar card has home's dollar pill instead: frost and dark ink, its cents big, and their worth in sats under them at the
        * market price where there is one, as home has it (display only: the card holds dollars). */
       // (a card set up for both shows both from the start, each at nothing where it holds none: "$0.00" with "₿ 0" under, and the other way)
-      fcPillRows: two ? [{
+      // (under HIDE BALANCE the card's figures are dots, as home's and MY CARDS' are: outside review of Build 32, L11)
+      fcPillRows: this.fcPillsHidden(s, two ? [{
         ...this.USD_PILL,
         label: 'This card\u2019s history',
         big: this.usd(fc.bal.usd / 100),
@@ -38710,9 +38721,9 @@ class Component extends DCLogic {
         glow: '0 10px 24px rgba(0,0,0,.3)',
         tap: () => this.fcHistory(),
         badge: false,
-      }] : [],
+      }] : []),
       // what the card holds, in words: the pill's figure with its sign
-      fcBalance: !fc ? '' : two ? '$ ' + this.usd(fc.bal.usd / 100) + ' \u00b7 \u20bf ' + this.group(fc.bal.sat)
+      fcBalance: !fc ? '' : s.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : two ? '$ ' + this.usd(fc.bal.usd / 100) + ' \u00b7 \u20bf ' + this.group(fc.bal.sat)
         : usdCard ? '$ ' + this.usd(shown / 100) : '\u20bf ' + this.group(shown),
       /* The card's badge, under the card in the spaced capitals the card's face had it in (build/markup.html, `data-card-lines`):
        * Blocked, Locked. Its limits are a row in its HISTORY (`fcHistNotes`), and in LIMITS in its menu. */
@@ -40255,7 +40266,8 @@ class Component extends DCLogic {
   swapShortLabel() {
     const sh = this.swapShort();
     if (!sh) return '';
-    return sh.fits > 0 ? 'NOT ENOUGH · UP TO ' + this.unitFigure(sh.fits, this.state.unit === 'SATS' ? 'sat' : 'usd') : 'NOT ENOUGH';
+    // (under HIDE BALANCE, what fits would say the balance: NOT ENOUGH alone, outside review of Build 32, L11)
+    return sh.fits > 0 && !this.state.hidden ? 'NOT ENOUGH · UP TO ' + this.unitFigure(sh.fits, this.state.unit === 'SATS' ? 'sat' : 'usd') : 'NOT ENOUGH';
   }
 
   /* The mint said these keys are short (`e.short`): kept for them, so the
@@ -42841,9 +42853,10 @@ class Component extends DCLogic {
       const words = asking || (e.ok === true && e.cost == null && !e.swap) || (e.ok === true && !!e.feeThere);
       return {
         key: e.key, name: this.pfName(e.mint), sym: usd ? '$' : '₿',
-        unitLine: this.unitWord(e.unit) + ' · ' + this.unitFigure(e.have, e.unit),
+        // (under HIDE BALANCE, dots for what each holds: outside review of Build 32, L11)
+        unitLine: this.unitWord(e.unit) + ' · ' + (s.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : this.unitFigure(e.have, e.unit)),
         // the sats' worth in dollars after them, a shade fainter
-        unitAlt: (!usd && rate > 0) ? '(' + this.money(e.have).main + ')' : '',
+        unitAlt: (!usd && rate > 0 && !s.hidden) ? '(' + this.money(e.have).main + ')' : '',
         cost: cost, feeShown: !short && !!cost,
         feeInk: words ? 'rgba(var(--ink-rgb),.43)' : chosen ? 'var(--acc)' : 'var(--acc-lt)',
         feeSize: words ? '16px' : '24px',

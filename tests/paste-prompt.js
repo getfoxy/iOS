@@ -192,23 +192,30 @@ async function run() {
     const m = swift.match(/return """\n([\s\S]*?)\n\s*"""/);
     const shapeSrc = read('Foxy/Keychain/SeedPhraseShape.swift');
     const shape = (k) => /^\d+$/.exec(String((new RegExp('static let ' + k + ' = ([\\d_]+)').exec(shapeSrc) || [])[1]).split('_').join(''))[0];
-    // SeedPhraseShape.nostrKeyIgnored, read from the Swift and worked out as Swift would (arrays joined, ranges spelled out)
-    const codesOf = (name) => {
-      const expr = (new RegExp('static let ' + name + ': \\[UInt32\\] = ([\\s\\S]*?)\\n\\s*(?:private )?static let').exec(shapeSrc) || [])[1] || '[]';
-      // (another list named in it, as nostrKeyIgnored names formatIgnored: spelled out the same way)
-      return [].concat(...expr.replace(/\b(formatIgnored|formatCf|ignorableMore|ignorableAstral|ignorableRest|controls)\b/g, (_, n) => JSON.stringify(codesOf(n))).replace(/Array\((0x[0-9A-Fa-f]+)\.\.\.(0x[0-9A-Fa-f]+)\)/g, (_, a, b) => {
-        const out = []; for (let c = Number(a); c <= Number(b); c += 1) out.push(c); return JSON.stringify(out);
-      }).split(/\s*\+\s*/).map((part) => JSON.parse(part.replace(/0x[0-9A-Fa-f]+/g, (h) => String(Number(h))))));
+    /* SeedPhraseShape's ranges (nostrKeyIgnoredRanges, formatIgnoredRanges), read from the Swift and worked out as Swift does
+     * (`merged`: sorted, and ranges that overlap or touch made one): the pairs the guard is handed, and every code point. */
+    const rangesOf = (name) => {
+      const expr = (new RegExp('static let ' + name + ': \\[ClosedRange<UInt32>\\] = ([\\s\\S]*?)\\n\\s*(?:private )?static ')).exec(shapeSrc)[1];
+      let rs = [];
+      // (another list named in it, as nostrKeyIgnoredRanges names spaceRanges and formatIgnoredRanges)
+      expr.replace(/\b(\w+Ranges)\b/g, (_, n) => { if (n !== name) rs = rs.concat(rangesOf(n)); return ''; });
+      expr.replace(/(0x[0-9A-Fa-f]+)\.\.\.(0x[0-9A-Fa-f]+)/g, (_, x, y) => { rs.push([Number(x), Number(y)]); return ''; });
+      rs.sort((x, y) => x[0] - y[0]);
+      const out = [];
+      for (const r of rs) { const l = out[out.length - 1]; if (l && r[0] <= l[1] + 1) l[1] = Math.max(l[1], r[1]); else out.push(r.slice()); }
+      return out;
     };
-    const SPLIT = codesOf('nostrKeyIgnored');
+    const spelled = (pairs) => { const out = []; pairs.forEach(([x, y]) => { for (let c = x; c <= y; c += 1) out.push(c); }); return out; };
+    const SPLIT_PAIRS = rangesOf('nostrKeyIgnoredRanges'), FORMAT_PAIRS = rangesOf('formatIgnoredRanges');
+    const SPLIT = spelled(SPLIT_PAIRS);
     // SeedPhraseShape.formatIgnored (outside review of Build 31, M8), read the same way
-    const FORMAT = codesOf('formatIgnored');
+    const FORMAT = spelled(FORMAT_PAIRS);
     const guardJs = (wl) => m[1].split('\\(json)').join(JSON.stringify(wl)).split('\\(SeedPhraseShape.fewest)').join(shape('fewest'))
       .split('\\(SeedPhraseShape.fewestExact)').join(shape('fewestExact')).split('\\(SeedPhraseShape.window)').join(shape('window'))
       .split('\\(SeedPhraseShape.longestOff)').join(shape('longestOff'))
       .split('\\(SeedPhraseShape.longestText)').join(shape('longestText')).split('\\(SeedPhraseShape.nostrKeyLetters)').join(shape('nostrKeyLetters'))
-      .split('\\(SeedPhraseShape.nostrKeyIgnored)').join(JSON.stringify(SPLIT))
-      .split('\\(SeedPhraseShape.formatIgnored)').join(JSON.stringify(FORMAT)).split('\\(SeedPhraseShape.labelLongest)').join(shape('labelLongest'))
+      .split('\\(SeedPhraseShape.nostrKeyIgnoredPairs)').join(JSON.stringify(SPLIT_PAIRS))
+      .split('\\(SeedPhraseShape.formatIgnoredPairs)').join(JSON.stringify(FORMAT_PAIRS)).split('\\(SeedPhraseShape.labelLongest)').join(shape('labelLongest'))
       .replace(/\\\\/g, '\\');
     const pageWith = (wl) => {
       const dom = new JSDOM('<body><input id="f"></body>', { runScripts: 'outside-only', url: 'https://foxy.test/' });
@@ -417,6 +424,18 @@ async function run() {
       ok(SPLIT.length === 4261 && [0x20, 0x0a, 0x0d, 0x09, 0xa0, 0x3000, 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff, 0xad, 0x200e, 0x200f].every((c) => SPLIT.indexOf(c) >= 0)
         && FORMAT.length === 4236 && FORMAT.every((c) => SPLIT.indexOf(c) >= 0),
         'the guard leaves out the phone’s own list of spaces, breaks and zero-width characters', JSON.stringify(SPLIT));
+      /* Review of b32/ext2-native: the lists go to the page as ranges, so the script put into every page and frame stays near
+       * its size before L8 (37-40 kB, 93-104 kB with the 4,236 code points spelled out). As Swift prints it: ", " between items. */
+      {
+        const apart = (ps) => ps.every(([x, y], i) => x <= y && (i === 0 || x > ps[i - 1][1] + 1));
+        const injected = guardJs(list).replace(JSON.stringify(list), JSON.stringify(list).split(',').join(', '))
+          .replace(JSON.stringify(SPLIT_PAIRS), JSON.stringify(SPLIT_PAIRS).split(',').join(', '))
+          .replace(JSON.stringify(FORMAT_PAIRS), JSON.stringify(FORMAT_PAIRS).split(',').join(', '));
+        const bytes = Buffer.byteLength(injected, 'utf8');
+        ok(apart(SPLIT_PAIRS) && apart(FORMAT_PAIRS) && FORMAT_PAIRS.length < 40 && SPLIT_PAIRS.length < 45 && bytes < 45000,
+          'the guard is handed the lists as ranges, sorted and apart, and its script stays under 45 kB',
+          JSON.stringify({ format: FORMAT_PAIRS.length, split: SPLIT_PAIRS.length, bytes }));
+      }
       /* M8 (outside review of Build 31): format characters, a repeated label word, and rich text written to hide a phrase or a
        * key (entities for letters, words split across tags). Each reached the page at 68b3f450. */
       {

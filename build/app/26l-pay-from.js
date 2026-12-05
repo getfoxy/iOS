@@ -316,9 +316,10 @@
       const words = asking || (e.ok === true && e.cost == null && !e.swap) || (e.ok === true && !!e.feeThere);
       return {
         key: e.key, name: this.pfName(e.mint), sym: usd ? '$' : '₿',
-        unitLine: this.unitWord(e.unit) + ' · ' + this.unitFigure(e.have, e.unit),
+        // (under HIDE BALANCE, dots for what each holds: outside review of Build 32, L11)
+        unitLine: this.unitWord(e.unit) + ' · ' + (s.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : this.unitFigure(e.have, e.unit)),
         // the sats' worth in dollars after them, a shade fainter
-        unitAlt: (!usd && rate > 0) ? '(' + this.money(e.have).main + ')' : '',
+        unitAlt: (!usd && rate > 0 && !s.hidden) ? '(' + this.money(e.have).main + ')' : '',
         cost: cost, feeShown: !short && !!cost,
         feeInk: words ? 'rgba(var(--ink-rgb),.43)' : chosen ? 'var(--acc)' : 'var(--acc-lt)',
         feeSize: words ? '16px' : '24px',

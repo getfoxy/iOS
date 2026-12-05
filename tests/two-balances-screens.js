@@ -1623,6 +1623,14 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     again.dom.window.close(); third.dom.window.close();
     V().toggleHide({ stopPropagation() {} }); await settle();
     ok(!A.state.hidden && w.FoxyStore.getItem('foxy.balance.hidden') == null, 'L12: the toggle turns it off here too');
+    // DELETE ALL DATA took the key with every foxy.* one: the new wallet is shown at once, not only at the next launch
+    V().toggleHide({ stopPropagation() {} }); await settle();
+    const keepRetry = A.retryConnect;
+    A.retryConnect = () => {};
+    w.FoxyStore.removeItem('foxy.balance.hidden');   // (as wipeDevice leaves the store)
+    A.wipedAndRestarting(null, { removed: 1 }); await settle();
+    A.retryConnect = keepRetry;
+    ok(A.state.hidden === false, 'L12: after DELETE ALL DATA the balance is shown, as the next launch would', String(A.state.hidden));
   }
 
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
