@@ -301,6 +301,9 @@ enum SeedActions {
         case .failed: return .refuse("the seed could not be read")
         case .absent: break
         }
+        /* No seed: no wallet owns a card viewing key left on the phone. A wipe cut off between its delete and its
+         * forgetCardViews left the old wallet's keys for the next one to read (outside review of Build 32, L9; H14). */
+        env.forgetCardViews()
         guard let wordlist = env.wordlist() else { return .refuse("the wordlist could not be checked") }
         // Counters, a lock-key index or a reach with no seed beside them belong
         // to a seed that is gone. The new seed starts from zero, where another
@@ -958,6 +961,9 @@ enum SeedActions {
              * aside or takes them back by the record. */
             if written.hasPrefix(SeedVault.unknownOutcome) {
                 print("[foxy] seed: typed words may have been written; the keychain would not say")
+                // the new seed is likely written: the old one's card viewing keys go as on success (H14; Build 32, L9).
+                // A card's keys are learned again at its next tap.
+                env.forgetCardViews()
                 return .refuse(replacedUnchecked + " (" + written.dropFirst(SeedVault.unknownOutcome.count) + ")")
             }
             return .refuse(written)
