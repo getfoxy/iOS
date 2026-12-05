@@ -1660,9 +1660,44 @@
     }, Promise.resolve(/** @type {any} */ (null)));
   }
 
+  /* A swap record's counters as a log line says them: the keyset, where they start and how many. Never its `free` outputs, whose
+   * secrets and blinding factors are the money itself (review of Build 32, H1). */
+  function countersSaid(outputs) {
+    return JSON.stringify((Array.isArray(outputs) ? outputs : []).map(function (o) {
+      return o ? { keysetId: o.keysetId, start: o.start, count: o.count } : o;
+    }));
+  }
+
+  /* A card's payment at a cashier's till whose change for the card is filed already (08d-till.js `tillCardBackFile`, the record's
+   * `keeperBack.backFiled`): those outputs are the card's, owed to it on their own row, and may be on the card and spent since. They
+   * are no part of what the keeper's half is matched against: the price alone is. Filed before the keeper's price, and the outbox's
+   * write then refused (a store full), the record kept asking for price and change, and once the card had spent its change it
+   * matched nothing again, and the keeper's price was never filed (review of Build 32, H1). Answers { secrets, amount } to take out,
+   * or null. */
+  function keeperBackFiledCut(rec) {
+    var kb = rec && rec.forKeeper ? rec.keeperBack : null;
+    if (!kb || !kb.id || !(Number(kb.n) > 0)) return null;
+    var spec = tillBackSpecOf(rec);
+    if (!spec) return null;
+    var filed = !!kb.backFiled || !!(spec.keeper && spec.keeper.backFiled) || swapsSayBackFiled(String(kb.id));
+    if (!filed) return null;
+    var secrets = /** @type {Object<string, boolean>} */ ({});
+    var list = tillBackSecrets(spec);
+    if (!list.length) return null;
+    list.forEach(function (h) { secrets[h] = true; });
+    return { secrets: secrets, amount: Math.max(0, Math.round(satsOf(kb.amount) || 0)) };
+  }
+
   function restoreSwap(w, rec) {
     var unit = rec.unit || 'sat';
     return restoreRanges(w, rec.outputs, 'the swap restore', 1000).then(function (rows) {
+      var cut = keeperBackFiledCut(rec);
+      if (cut) {
+        var gone = cut.secrets;
+        rows = rows.map(function (r) {
+          return Object.assign({}, r, { proofs: (r.proofs || []).filter(function (p) { return !(p && typeof p.secret === 'string' && gone[tillSecretHex(p.secret)]); }) });
+        });
+      }
       var found = [];
       rows.forEach(function (r) { found = found.concat(r.proofs); });
       if (!found.length) return { signed: 0, live: [], take: null };
@@ -1671,16 +1706,17 @@
          * `rows`: a receive found filed here already is matched against them, `recoverSwaps`) */
         if (!live.length) return { signed: found.length, live: live, take: null, found: found, rows: rows };
         return swapExpectation(w, rec).then(function (want) {
+          if (cut && want != null) want = want - cut.amount;
           var take = matchExpected(rows, live, want);
           if (take) {
             console.log('[foxy] lost ' + rec.kind + ' swap: restored', formatAmount(sumProofs(take), unit),
-              'from counters', JSON.stringify(rec.outputs));
+              'from counters', countersSaid(rec.outputs));
           } else {
             console.warn('[foxy] lost ' + rec.kind + ' swap: its counters hold ' + formatAmount(sumProofs(live), unit) +
               ' unspent, ' + (want == null ? 'and the record has no amount to check it against'
                 : 'not the ' + formatAmount(Math.max(0, want), unit) + ' the swap would have made') +
               ' — nothing added, the record kept; a seed restore finds what is this wallet’s. Counters',
-              JSON.stringify(rec.outputs));
+              countersSaid(rec.outputs));
           }
           return { signed: found.length, live: live, take: take, want: want };
         });
@@ -2521,6 +2557,11 @@
       var kb = meta.keeperBack;
       rec.keeperBack = { id: String(kb.id || ''), key: String(kb.key || ''), card: String(kb.card || ''), n: Math.round(Number(kb.n) || 0),
                          amount: Math.round(satsOf(kb.amount) || 0) };
+    }
+    /* A card crossing at a cashier's till (08a-flashcard.js `row.cashier`): the hold its outputs belong in, the card's and the payment's
+     * names. A recovery puts what it finds there, never into the cashier's own pile (15-receiving.js; review of Build 32, H2). Names only. */
+    if (meta && meta.cardOut && typeof meta.cardOut === 'object' && /^cardout-/.test(String(meta.cardOut.id || ''))) {
+      rec.cardOut = { id: String(meta.cardOut.id), card: String(meta.cardOut.card || ''), forHash: String(meta.cardOut.forHash || ''), cashier: true };
     }
     /* The history entry a send will write when it has its token (`sendToken`):
      * with the token written down under it, a relaunch that finds this record

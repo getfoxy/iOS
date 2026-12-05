@@ -122,7 +122,8 @@
       }
       /* A cashier's till: a card's pieces held at another of the code's mints pay the till's own invoice and nothing else (08d-till.js
        * `tillCrossOk`, `tillInvoiceOurs`): what that mints is locked to the keeper. Refused, they go back to the card (`cardOutBack`). */
-      if (heldId && tillCashierNow() && !tillInvoiceOurs(inv)) {
+      // (a hold made as a cashier stays one after the till is left: review of Build 32, L2)
+      if (heldId && ((hold0 && hold0.cashier) || tillCashierNow()) && !tillInvoiceOurs(inv)) {
         console.warn('[foxy] till: a card\u2019s pieces held at a cashier\u2019s till were asked to pay an invoice that is not the till\u2019s; not paid');
         return Promise.reject(unsent('The card\u2019s pieces were not kept for this payment.'));
       }

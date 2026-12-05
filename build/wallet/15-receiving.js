@@ -1544,7 +1544,10 @@
               var takeN = got.take;
               if (r.forKeeper && r.keeperBack) takeN = tillCardBackSplit(takeN, here, unit, tillBackSpecOf(r));
               if (r.forKeeper) tillKeeperFile(takeN, here, unit, { hash: swapEntryHash(r) });
-              fileFound(r, takeN, uw, here);
+              /* (a card crossing at a cashier's till: its outputs are the card's, held under the payment's hold and given back to it by a swap
+               * into its pieces, `cardOutLockBack`; never the cashier's pile, review of Build 32, H2) */
+              if (r.cardOut && r.cardOut.cashier) cardOutFound(r.cardOut, takeN, here, unit);
+              else fileFound(r, takeN, uw, here);
               // what the mint made: the whole remembered answer when part of it was filed already
               var amount = sumProofs(got.whole || got.take);
               out.push({ kind: r.kind, unit: unit, amount: amount });
