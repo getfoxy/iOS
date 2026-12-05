@@ -196,7 +196,7 @@ async function run() {
     const codesOf = (name) => {
       const expr = (new RegExp('static let ' + name + ': \\[UInt32\\] = ([\\s\\S]*?)\\n\\s*(?:private )?static let').exec(shapeSrc) || [])[1] || '[]';
       // (another list named in it, as nostrKeyIgnored names formatIgnored: spelled out the same way)
-      return [].concat(...expr.replace(/\b(formatIgnored|formatCf|ignorableMore|ignorableAstral)\b/g, (_, n) => JSON.stringify(codesOf(n))).replace(/Array\((0x[0-9A-Fa-f]+)\.\.\.(0x[0-9A-Fa-f]+)\)/g, (_, a, b) => {
+      return [].concat(...expr.replace(/\b(formatIgnored|formatCf|ignorableMore|ignorableAstral|ignorableRest|controls)\b/g, (_, n) => JSON.stringify(codesOf(n))).replace(/Array\((0x[0-9A-Fa-f]+)\.\.\.(0x[0-9A-Fa-f]+)\)/g, (_, a, b) => {
         const out = []; for (let c = Number(a); c <= Number(b); c += 1) out.push(c); return JSON.stringify(out);
       }).split(/\s*\+\s*/).map((part) => JSON.parse(part.replace(/0x[0-9A-Fa-f]+/g, (h) => String(Number(h))))));
     };
@@ -414,8 +414,8 @@ async function run() {
       const ws = pageWith(list);
       const rs = send(ws, ev(ws, 'beforeinput', { inputType: 'insertFromPaste', data: cut(NSEC, '\u200b ', 2) }));
       ok(rs.heard === 0 && !rs.went, 'and so is the input a split nsec makes', JSON.stringify(rs));
-      ok(SPLIT.length === 446 && [0x20, 0x0a, 0x0d, 0x09, 0xa0, 0x3000, 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff, 0xad, 0x200e, 0x200f].every((c) => SPLIT.indexOf(c) >= 0)
-        && FORMAT.length === 421 && FORMAT.every((c) => SPLIT.indexOf(c) >= 0),
+      ok(SPLIT.length === 4261 && [0x20, 0x0a, 0x0d, 0x09, 0xa0, 0x3000, 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff, 0xad, 0x200e, 0x200f].every((c) => SPLIT.indexOf(c) >= 0)
+        && FORMAT.length === 4236 && FORMAT.every((c) => SPLIT.indexOf(c) >= 0),
         'the guard leaves out the phone’s own list of spaces, breaks and zero-width characters', JSON.stringify(SPLIT));
       /* M8 (outside review of Build 31): format characters, a repeated label word, and rich text written to hide a phrase or a
        * key (entities for letters, words split across tags). Each reached the page at 68b3f450. */
@@ -458,6 +458,22 @@ async function run() {
           'an nsec with tag characters': ['text/plain', cut(NSEC, '\u{E0041}', 4)],
           'an nsec with variation selectors and Hangul fillers': ['text/plain', cut(NSEC, '\ufe0e\u3164', 5)],
           'a fullwidth nsec in rich text only': ['text/html', '<p>' + fwide(NSEC) + '</p>'],
+          // M12 (outside review of Build 32): six ways rich text got a phrase past the guard's own reading of it at 7305217c
+          'a phrase in rich text only, each first letter a math bold &#x1D41A;-style entity': ['text/html',
+            seed.map((x) => '&#x' + (0x1D41A + x.charCodeAt(0) - 97).toString(16) + ';' + x.slice(1)).join(' ')],
+          'a phrase in rich text only, each first letter &#NN; padded to 11 digits': ['text/html',
+            seed.map((x) => '&#' + String(x.charCodeAt(0)).padStart(11, '0') + ';' + x.slice(1)).join(' ')],
+          'a phrase in rich text only, each first letter &#x...; padded with zeros': ['text/html',
+            seed.map((x) => '&#x' + x.charCodeAt(0).toString(16).padStart(14, '0') + ';' + x.slice(1)).join(' ')],
+          'a phrase in rich text only, a &ZeroWidthSpace; in every word': ['text/html', seed.map((x) => x.slice(0, 2) + '&ZeroWidthSpace;' + x.slice(2)).join(' ')],
+          'a phrase in rich text only, an unknown named entity in every word': ['text/html', seed.map((x) => x.slice(0, 2) + '&NotAName;' + x.slice(2)).join(' ')],
+          'a phrase in rich text only, each first letter &lscr;-style': ['text/html', seed.map((x) => '&' + x[0] + 'scr;' + x.slice(1)).join(' ')],
+          'a phrase in rich text only, each first letter &lopf;- and &Lfr;-style': ['text/html',
+            seed.map((x, i) => '&' + (i % 2 ? x[0].toUpperCase() + 'fr' : x[0] + 'opf') + ';' + x.slice(1)).join(' ')],
+          'a phrase in rich text only, <span title=">"> in every word': ['text/html', seed.map((x) => x.slice(0, 2) + '<span title=">">' + x.slice(2) + '</span>').join(' ')],
+          "a phrase in rich text only, <span title='>'> in every word": ['text/html', seed.map((x) => x.slice(0, 2) + "<span title='a>b'>" + x.slice(2) + '</span>').join(' ')],
+          'a phrase in rich text only, <!-- a>b --> in every word': ['text/html', seed.map((x) => x.slice(0, 2) + '<!-- a>b -->' + x.slice(2)).join(' ')],
+          'an nsec in rich text only, split by comments with > in them': ['text/html', '<p>' + cut(NSEC, '<!-- > -->', 5) + '</p>'],
         };
         for (const [what, [type, text]] of Object.entries(hidden)) {
           const wh = pageWith(list);
@@ -477,6 +493,10 @@ async function run() {
           'a fullwidth Lightning address': ['text/plain', fwide('alice@strike.me')],
           'a note in Korean with a Hangul filler': ['text/plain', '\uc548\ub155\ud558\uc138\uc694 \u3164 \ub0b4\uc77c \ubd2c\uc694'],
           'a fullwidth amount and memo': ['text/plain', fwide('Pay 2100 sats for coffee')],
+          // M12: what the rich-text reading must still let through
+          'rich text with named and numeric entities, a comment and a quoted >': ['text/html',
+            '<p title="a > b">Caf&eacute; &copy; 2026 &#8212; &frac12; price &#x1F600;</p><!-- note > --><p>See you at 8&nbsp;&amp; bring cake.</p>'],
+          'rich text with an unclosed comment': ['text/html', '<p>Lunch at noon</p><!-- left open'],
         };
         for (const [what, [type, text]] of Object.entries(stillFine)) {
           const wh = pageWith(list);

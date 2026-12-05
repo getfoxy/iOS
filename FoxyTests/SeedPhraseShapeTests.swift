@@ -144,7 +144,7 @@ final class SeedPhraseShapeTests: XCTestCase {
                      "alice@\nstrike.me", "cashuB " + String(repeating: "a", count: 200)] {
             XCTAssertNil(SeedPhraseShape.refusedOutright(text), text.debugDescription)
         }
-        XCTAssertEqual(SeedPhraseShape.nostrKeyIgnored.count, 446)
+        XCTAssertEqual(SeedPhraseShape.nostrKeyIgnored.count, 4261)
         // (the page reads them by code point, so the tag characters' two UTF-16 units are one character there too: LOW-1)
         XCTAssertTrue(SeedPhraseShape.nostrKeyIgnored.allSatisfy { $0 <= 0x10FFFF && !(0xD800...0xDFFF).contains($0) })
     }
@@ -175,7 +175,7 @@ final class SeedPhraseShapeTests: XCTestCase {
         XCTAssertFalse(looks(chat.joined(separator: "\n")), "a chat with one short name on every line")
         XCTAssertFalse(looks("Hy\u{00AD}phen\u{00AD}ation in a para\u{00AD}graph is only a hint for the line break, and nothing more than that."),
                        "a soft-hyphenated paragraph")
-        XCTAssertEqual(SeedPhraseShape.formatIgnored.count, 421)
+        XCTAssertEqual(SeedPhraseShape.formatIgnored.count, 4236)
         XCTAssertTrue(SeedPhraseShape.formatIgnored.allSatisfy { SeedPhraseShape.nostrKeyIgnored.contains($0) })
     }
 
@@ -220,5 +220,25 @@ final class SeedPhraseShapeTests: XCTestCase {
     func testItReadsWordsAsTheRestoreScreenDoes() {
         XCTAssertEqual(SeedPhraseShape.parts("1. Abandon\n2.ABILITY, ﬁx"), ["abandon", "ability", "fix"])
         XCTAssertFalse(SeedPhraseShape.looksLikeOne(other.joined(separator: " "), wordlist: ["abandon"]), "no list, no answer")
+    }
+
+    /// Outside review of Build 32, L8: the rest of Default_Ignorable_Code_Point and the C0 and C1 controls inside every word
+    /// hid a phrase from the phone's own filter (SeedPasteboard.forPage). Each is read through now; a phrase split by a tab,
+    /// a line break or NEL is still read as words, and none of the separators is deleted.
+    func testTheRestOfTheIgnorablesAndTheControlsDoNotHideAPhrase() throws {
+        let wl = try list()
+        let ins = { (ch: String) in self.seed.map { String($0.prefix(2)) + ch + String($0.dropFirst(2)) }.joined(separator: " ") }
+        for ch in ["\u{180B}", "\u{180C}", "\u{180D}", "\u{180F}", "\u{17B4}", "\u{17B5}", "\u{2065}", "\u{01}", "\u{00}", "\u{08}",
+                   "\u{0E}", "\u{1F}", "\u{7F}", "\u{80}", "\u{9F}", "\u{1BCA0}", "\u{1BCA3}", "\u{1D173}", "\u{FFF0}", "\u{FFF8}",
+                   "\u{E0080}", "\u{E0FFF}"] {
+            XCTAssertTrue(SeedPhraseShape.looksLikeOne(ins(ch), wordlist: wl), "U+\(String(ch.unicodeScalars.first!.value, radix: 16, uppercase: true)) in every word")
+        }
+        for sep in ["\t", "\n", "\r", "\u{0B}", "\u{0C}", "\u{85}"] {
+            XCTAssertTrue(SeedPhraseShape.looksLikeOne(seed.joined(separator: sep), wordlist: wl), "words parted by \(sep.debugDescription)")
+        }
+        for keep: UInt32 in [0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x85, 0x20] {
+            XCTAssertFalse(SeedPhraseShape.formatIgnored.contains(keep), "U+\(String(keep, radix: 16)) parts words; it is not deleted")
+        }
+        XCTAssertEqual(Set(SeedPhraseShape.formatIgnored).count, SeedPhraseShape.formatIgnored.count, "no character listed twice")
     }
 }

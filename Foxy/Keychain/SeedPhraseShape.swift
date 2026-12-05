@@ -75,12 +75,20 @@ enum SeedPhraseShape {
     /// tag characters U+E0000 to U+E007F and the variation selectors supplement U+E0100 to U+E01EF. The last two are outside
     /// the Basic Multilingual Plane, two UTF-16 units each: the page guard reads them by code point. It deletes the same list
     /// (PagePasteGuard, handed this one).
-    /// (In three parts, as one expression is more than the compiler will type-check in reasonable time.)
-    static let formatIgnored: [UInt32] = formatCf + ignorableMore + ignorableAstral
+    /// And the rest of Default_Ignorable_Code_Point, and the control characters, which hid a phrase the same way (outside
+    /// review of Build 32, L8): the Khmer inherent vowels U+17B4 and U+17B5, the Mongolian free variation selectors U+180B to
+    /// U+180D and U+180F, U+2065, U+FFF0 to U+FFF8, the shorthand format controls U+1BCA0 to U+1BCA3, the musical symbol
+    /// beams U+1D173 to U+1D17A, and the rest of U+E0000 to U+E0FFF; the C0 and C1 controls (`controls`), but not the tab
+    /// and the line breaks U+000A to U+000D and U+0085, which part words as a space does.
+    /// (In parts, as one expression is more than the compiler will type-check in reasonable time.)
+    static let formatIgnored: [UInt32] = formatCf + ignorableMore + ignorableAstral + ignorableRest + controls
     private static let formatCf: [UInt32] = [0xAD, 0x61C, 0x180E] + Array(0x200B...0x200F) + Array(0x202A...0x202E)
         + Array(0x2060...0x2064) + Array(0x2066...0x206F) + [0xFEFF]
     private static let ignorableMore: [UInt32] = [0x34F, 0x115F, 0x1160, 0x3164, 0xFFA0] + Array(0xFE00...0xFE0F) + Array(0xFFF9...0xFFFB)
     private static let ignorableAstral: [UInt32] = Array(0xE0000...0xE007F) + Array(0xE0100...0xE01EF)
+    private static let ignorableRest: [UInt32] = [0x17B4, 0x17B5, 0x180B, 0x180C, 0x180D, 0x180F, 0x2065] + Array(0xFFF0...0xFFF8)
+        + Array(0x1BCA0...0x1BCA3) + Array(0x1D173...0x1D17A) + Array(0xE0080...0xE00FF) + Array(0xE01F0...0xE0FFF)
+    private static let controls: [UInt32] = Array(0x00...0x08) + Array(0x0E...0x1F) + Array(0x7F...0x84) + Array(0x86...0x9F)
     private static let formatSet = Set(formatIgnored)
 
     /// The text as both checks read it (LOW-1): NFKC first, so a fullwidth letter, a mathematical bold one or a ligature is

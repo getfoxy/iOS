@@ -181,6 +181,38 @@ final class PagePasteGuardTests: XCTestCase {
         XCTAssertEqual(r["heard"] as? Int, 1, "\(r)")
     }
 
+    /// Outside review of Build 32, M12: six rich-text tricks that got a phrase past the guard's own reading at 7305217c (an
+    /// astral numeric entity, a numeric entity padded with zeros, &ZeroWidthSpace;, &lscr;-style letters, a '>' in a quoted
+    /// attribute, a '>' in a comment) are stopped in a real WKWebView; ordinary rich text with the same shapes goes through.
+    func testRichTextTricksOfM12AreStoppedInThePage() throws {
+        let (view, _) = page(wordlist: try list())
+        let words = "legal winner thank year wave sausage worth useful legal winner thank yellow".split(separator: " ").map(String.init)
+        let each = { (f: (String) -> String) in words.map(f).joined(separator: " ") }
+        let first = { (w: String) in w.unicodeScalars.first!.value }
+        let tricks = [
+            each { "&#x\(String(0x1D41A + first($0) - 0x61, radix: 16));\($0.dropFirst())" },
+            each { "&#000000\(first($0));\($0.dropFirst())" },
+            each { "\($0.prefix(2))&ZeroWidthSpace;\($0.dropFirst(2))" },
+            each { "&\($0.prefix(1))scr;\($0.dropFirst())" },
+            each { "\($0.prefix(2))<span title=\">\">\($0.dropFirst(2))</span>" },
+            each { "\($0.prefix(2))<!-- a>b -->\($0.dropFirst(2))" },
+        ]
+        let fine = ["<p title=\"a > b\">Caf&eacute; &copy; 2026 &#8212; &frac12; price &#x1F600;</p><!-- note > --><p>See you at 8&nbsp;&amp; bring cake.</p>"]
+        let r = js(view, """
+            var heard = 0;
+            document.addEventListener('paste', function () { heard += 1; });
+            function paste(html) { var d = new DataTransfer(); d.setData('text/html', html);
+              return document.getElementById('f').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }
+            var went = tricks.map(paste), heardStopped = heard;
+            var fineWent = fine.map(paste);
+            return { went: went, heardStopped: heardStopped, fineWent: fineWent, heard: heard };
+            """, ["tricks": tricks, "fine": fine]) as? [String: Any] ?? [:]
+        XCTAssertEqual(r["went"] as? [Bool], Array(repeating: false, count: tricks.count), "\(r)")
+        XCTAssertEqual(r["heardStopped"] as? Int, 0, "\(r)")
+        XCTAssertEqual(r["fineWent"] as? [Bool], [true], "\(r)")
+        XCTAssertEqual(r["heard"] as? Int, 1, "\(r)")
+    }
+
     /// Review of b32/ext-general, LOW-1: in a real WKWebView, the ignorable characters (two UTF-16 units each for the tag
     /// characters) inside every word, and an nsec in fullwidth or mathematical letters, are stopped; emoji with variation
     /// selectors, a flag with tag characters and a fullwidth address go through.
