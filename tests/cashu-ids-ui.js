@@ -28,7 +28,7 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
-const { loadReal, openMenuSection } = require('./harness');
+const { loadReal } = require('./harness');
 
 let failed = 0;
 let passed = 0;
@@ -250,11 +250,10 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
   {
     const W = several();
     await fresh(W, { open0: true });
-    await openMenuSection(A, 'WALLET');
-    V().menuItems.find((m) => m.label === 'MY ECASH IDS').tap();
+    V().menuTiles.find((m) => m.label === 'ECASH ID').tap();
     await settle();
     const st = stage();
-    ok(W.c.next === 1 && !!st && nameOn(st) === 'Ecash ID 3', '1: the menu\'s MY ECASH IDS is a visit: the wallet\'s ID, its name under the code', pairText(st).slice(0, 120));
+    ok(W.c.next === 1 && !!st && nameOn(st) === 'Ecash ID 3', '1: the menu\'s ECASH ID is a visit: the wallet\'s ID, its name under the code', pairText(st).slice(0, 120));
     ok(/MY ECASH ID/.test(pairText(st)) && /Share this with someone, and they can pay you at any time\./.test(pairText(st)),
       '1: the title and the keeper\'s words', pairText(st).slice(0, 120));
     const head = xBtn(st) && xBtn(st).parentNode;
@@ -346,10 +345,9 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ];
     const W = several({ list: LIST, log: LOG });
     await fresh(W, { open0: true });
-    await openMenuSection(A, 'WALLET');
-    V().menuItems.find((m) => m.label === 'MY ECASH IDS').tap();
+    V().menuTiles.find((m) => m.label === 'ECASH ID').tap();
     await settle();
-    ok(!!stage() && !!A.state.menuReturn, '4: MY ECASH IDS from the menu: the code up, the menu armed to come back');
+    ok(!!stage() && !!A.state.menuReturn, '4: ECASH ID from the menu: the code up, the menu armed to come back');
     tap(histBtn(stage()));
     await settle();
     await new Promise((r) => setTimeout(r, 30));

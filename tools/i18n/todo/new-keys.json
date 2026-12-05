@@ -256,14 +256,6 @@
     ],
     "missing": "all"
    },
-   "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": {
-    "en": "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26m-till.js:576"
-    ],
-    "missing": "all"
-   },
    "A cashier code names it until the code ends.": {
     "en": "A cashier code names it until the code ends.",
     "note": "text on a screen.",

@@ -1,7 +1,7 @@
   /* ---- ASK FOXY: the website's help chat, in the app (PROTOTYPE, branch b31/help-chat-proto) ------------------------
    *
    * The keeper, 2026-11-24: the ? on the money card (where the shield was; the connection is said by the price pill now,
-   * `routePillVals`) and ASK FOXY at the foot of the menu open one sheet over home, the chat as getfoxy.io has it: FOXY's head, the
+   * `routePillVals`) and the menu's ASK FOXY button (one of the six at its top since 2026-12-04) open one sheet over home, the chat as getfoxy.io has it: FOXY's head, the
    * greeting, the five first questions, a box and SEND, the round X at the top left to put it away (the keeper's v2,
    * 2026-11-24). The conversation is kept in memory while the app runs and begins again at the next launch; nothing of
    * it is written to the phone's store.

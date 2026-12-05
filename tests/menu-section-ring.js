@@ -1,16 +1,17 @@
 'use strict';
 require('./page-store');   // the store under every page (tests/page-store.js)
-/* menu-section-ring.js — the ring a row carries is seen while its menu section is shut.
+/* menu-section-ring.js — HISTORY's ring is seen as soon as the menu opens.
  *
  *     node tests/menu-section-ring.js
  *
  * Money that needs attention turns a ring on HISTORY: red for ecash another phone has seen and refused, a payment taken on
  * trust, books that do not add up or change still to be shown; amber for money out there and not finished (21-render-values.js,
  * `histRing`). The MENU button carries the same ring so it is seen from home. Every menu section starts shut (as decided
- * 2026-11-15), and HISTORY is inside WALLET, so a shut WALLET heading carries the ring of its ringing row, red before amber, in the
- * rows' own ring style: MENU, then the heading, then the row. These check that the shut heading rings with the row's colours,
- * that it stops once the section is tapped open and the row rings instead, that no section opens by itself, that the words are
- * the same, and that a menu with nothing to say rings nowhere.
+ * 2026-11-15). HISTORY was a row inside WALLET (gone since 2026-12-04), whose shut heading carried its ring; since 2026-12-04 (the keeper) HISTORY is the
+ * first of the six buttons above the sections (`menuTiles`), always in sight, and carries the ring itself, red before amber, in
+ * the rows' ring style: MENU, then the button. These check that the button rings with history's colours, that no heading takes
+ * the ring (a shut heading still carries the ring of a ringing row inside it, `ringOf`, and no row inside one rings for history
+ * now), that opening WALLET changes nothing, that no section opens by itself, and that a menu with nothing to say rings nowhere.
  *
  * The real page, rendered in jsdom by build/foxy-render.js as tests/render-snapshots.js renders it, against a stand-in wallet. */
 process.env.TZ = 'UTC';
@@ -108,46 +109,41 @@ const ringing = (m) => !!m.ring && m.ring !== 'none';
     await wait(120);
     return A.renderVals();
   };
-  const head = (v, label) => v.menuItems.find((m) => m.section && m.label === label);
+  const tile = (v) => v.menuTiles.find((m) => m.label === 'HISTORY');
 
   // ---- red: ecash another phone has seen and refused ----
   {
     const v = await opened({ atRisk: () => [{ hash: 'r1', sats: 5000, mint: MINT }] });
     const labels = v.menuItems.map((m) => m.label);
     ok(/FF5C5C/i.test(String(v.menuRingInk)) && ringing({ ring: v.menuRing }), 'money at risk: the MENU button rings red', v.menuRingInk);
-    ok(JSON.stringify(labels) === JSON.stringify(['WALLET', 'MINTS', 'TOOLS', 'SECURITY', 'SETTINGS', 'ASK FOXY']),
+    ok(JSON.stringify(labels) === JSON.stringify(['MINTS', 'SECURITY', 'SETTINGS']),
        'every section is still shut when the menu opens: no section opened by itself', labels.join(', '));
-    const wl = head(v, 'WALLET');
-    ok(ringing(wl) && String(wl.ringInk).toUpperCase() === RED && wl.ring === v.histRing && wl.ringInk2 === v.histRingInk2,
-       'the shut WALLET heading carries HISTORY’s red ring, in the same style', JSON.stringify({ ringInk: wl.ringInk, ring: wl.ring }));
-    ok(wl.label === 'WALLET' && wl.chevRot === 'rotate(0deg)', 'the heading keeps its word and its shut chevron');
-    ok(v.menuItems.filter(ringing).map((m) => m.label).join(',') === 'WALLET', 'and no other heading rings',
-       v.menuItems.filter(ringing).map((m) => m.label).join(','));
-    // the ring is drawn on the heading's icon circle in the screen itself
+    const hb = tile(v);
+    ok(ringing(hb) && String(hb.ringInk).toUpperCase() === RED && hb.ring === v.histRing && hb.ringInk2 === v.histRingInk2,
+       'the HISTORY button carries history’s red ring, in the same style', JSON.stringify({ ringInk: hb.ringInk, ring: hb.ring }));
+    ok(!v.menuItems.some(ringing) && v.menuTiles.filter(ringing).map((m) => m.label).join(',') === 'HISTORY',
+       'and nothing else rings: no heading, no other button', v.menuItems.concat(v.menuTiles).filter(ringing).map((m) => m.label).join(','));
+    // the ring is drawn round the HISTORY button's clock in the screen itself
     await wait(60);
-    const html = w.document.body.innerHTML;
-    const at = html.indexOf('>WALLET</span>');
-    const row = at > 0 ? html.slice(html.lastIndexOf('cursor: pointer', at), at) : '';
-    ok(/border-(top-)?color:\s*rgb\(255,\s*92,\s*92\)/.test(row) && /animation:\s*foxyRing/.test(row),
-       'the red ring is drawn on the WALLET heading on screen');
-    // tapped open: the ring moves to HISTORY, and the heading lets go of it
-    const h = await openMenuSection(A, 'WALLET', 120);
+    const btn = [...w.document.querySelectorAll('[data-menu-tile]')].find((d) => d.textContent.trim() === 'HISTORY');
+    const ringEl = btn && btn.querySelector('div[style*="foxyRing"]');
+    ok(!!ringEl && /rgb\(255,\s*92,\s*92\)/.test(ringEl.getAttribute('style')) && !!ringEl.parentElement.querySelector('svg'),
+       'the red ring is drawn round the HISTORY button’s clock on screen', ringEl ? ringEl.getAttribute('style') : 'none');
+    // SECURITY tapped open (HIDE BALANCE is there now, with no ring to take): the button keeps the ring and nothing else has one
+    const h = await openMenuSection(A, 'SECURITY', 120);
     const v2 = A.renderVals();
-    const hist = v2.menuItems.find((m) => m.label === 'HISTORY');
-    ok(!ringing(h) && hist && ringing(hist) && String(hist.ringInk).toUpperCase() === RED,
-       'tapped open: HISTORY rings red and the WALLET heading does not', JSON.stringify({ head: h.ring, hist: hist && hist.ring }));
-    // shut again: back on the heading
+    ok(!ringing(h) && ringing(tile(v2)) && String(tile(v2).ringInk).toUpperCase() === RED && !v2.menuItems.some(ringing)
+       && v2.menuItems.some((m) => m.label === 'HIDE BALANCE') && !v2.menuItems.some((m) => m.label === 'WALLET'),
+       'SECURITY tapped open: HIDE BALANCE is its row, the HISTORY button still rings red, and no row or heading does', JSON.stringify({ head: h.ring }));
     h.tap();
     await wait(120);
-    const v3 = A.renderVals();
-    ok(ringing(head(v3, 'WALLET')) && !v3.menuItems.find((m) => m.label === 'HISTORY'), 'shut again: the heading rings again');
   }
 
   // ---- red: a payment taken on trust while both phones were offline ----
   {
     const v = await opened({ trustedWaiting: () => [{ hash: 't1', sats: 900 }] });
-    const wl = head(v, 'WALLET');
-    ok(ringing(wl) && String(wl.ringInk).toUpperCase() === RED, 'a payment taken on trust: the shut WALLET heading rings red', wl.ringInk);
+    const hb = tile(v);
+    ok(ringing(hb) && String(hb.ringInk).toUpperCase() === RED && !v.menuItems.some(ringing), 'a payment taken on trust: the HISTORY button rings red', hb.ringInk);
   }
 
   // ---- amber: money out there and not finished ----
@@ -158,21 +154,21 @@ const ringing = (m) => !!m.ring && m.ring !== 'none';
     ['a card payment kept offline', { cardKeptWaiting: () => [{ id: 'k1' }] }],
   ]) {
     const v = await opened(o);
-    const wl = head(v, 'WALLET');
-    ok(ringing(wl) && String(wl.ringInk).toUpperCase() === AMBER && /F7931A/i.test(String(v.menuRingInk)),
-       name + ': the shut WALLET heading rings amber, as the MENU button does', JSON.stringify({ head: wl.ringInk, menu: v.menuRingInk }));
+    const hb = tile(v);
+    ok(ringing(hb) && String(hb.ringInk).toUpperCase() === AMBER && /F7931A/i.test(String(v.menuRingInk)) && !v.menuItems.some(ringing),
+       name + ': the HISTORY button rings amber, as the MENU button does', JSON.stringify({ button: hb.ringInk, menu: v.menuRingInk }));
   }
 
   // ---- red and amber at once: red wins on the heading, as on the row ----
   {
     const v = await opened({ atRisk: () => [{ hash: 'r2', sats: 10, mint: MINT }], onchainSending: () => [{ id: 'o2' }] });
-    ok(String(head(v, 'WALLET').ringInk).toUpperCase() === RED, 'red and amber at once: the heading rings red');
+    ok(String(tile(v).ringInk).toUpperCase() === RED, 'red and amber at once: the HISTORY button rings red');
   }
 
   // ---- nothing to say: no ring anywhere ----
   {
     const v = await opened({});
-    ok(!v.menuItems.some(ringing) && !ringing({ ring: v.menuRing }), 'nothing waiting: no heading and no MENU button rings');
+    ok(!v.menuItems.some(ringing) && !v.menuTiles.some(ringing) && !ringing({ ring: v.menuRing }), 'nothing waiting: no heading, no button and no MENU button rings');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

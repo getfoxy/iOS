@@ -275,7 +275,7 @@ code. It asks nothing new of the relays:
 fewer IDs are made, so a listen asks for fewer.
 
 **A visit, and the counter.** A visit is MY ECASH ID opened from home's round
-button or from the menu's MY ECASH IDS. A redraw, a return from SHARE or from the
+button or from the menu's ECASH ID. A redraw, a return from SHARE or from the
 background, an ID shown again from its own HISTORY, and a rename are
 not. When a new ID is due, the phone keeps the next index in `foxy.cid.ids` (`next`), and writes
 `next = k + 1`, with when ID k was made on its row (`c`), before it asks for
@@ -828,7 +828,7 @@ needs `d`. The ID key leaking is the words leaking.
 ## The screens
 
 MY ECASH ID is the round button at the top left of home (the menu button's
-twin, with a head-and-shoulders drawing) and MY ECASH IDS in the menu's WALLET;
+twin, with a head-and-shoulders drawing) and the menu's ECASH ID button;
 both open the same screen, and each opening is a visit (Several IDs, above). The
 screen is the keeper's of 2026-11-27, in the look of RECEIVE INVOICE: an X at the
 top left that closes it, the title MY ECASH ID, a HISTORY button at the top right,
@@ -862,14 +862,15 @@ one is), and SCAN AN ECASH ID under it (the camera, then the same). Neither is
 offered where the wallet cannot read an ID, and SCAN is not where it cannot
 scan.
 
-The menu, in this order, every section open until it is tapped shut:
+The menu, in this order, every section shut until it is tapped open:
 
     BACKUP ACCOUNT    only while the wallet holds a balance and the words are not verified
-    WALLET            MY ECASH IDS · HISTORY · CONTACTS · HIDE BALANCE
+    six buttons       HISTORY | ASK FOXY,  CONTACTS | ECASH ID,  POINT OF SALE | SPLIT BILL  (the keeper, 2026-12-04;
+                      HISTORY carries history's ring)
     MINTS             SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · SWAP and WHAT YOU HOLD
                       (a mint with two balances) · OTHER MINTS (an answer remembered)
-    TOOLS             POINT OF SALE · SPLIT A BILL
-    SECURITY          FACE ID LOCK · SET PIN · BACKUP · RESTORE · RESTORE LOST CARD
+    SECURITY          FACE ID LOCK · SET PIN · HIDE BALANCE · BACKUP · RESTORE · RESTORE LOST CARD
+                      (WALLET went 2026-12-04; HIDE BALANCE was its one row)
     SETTINGS          BLUETOOTH TAP · TEST LOGS · TERMS · PRIVACY POLICY
 
 ## Shops

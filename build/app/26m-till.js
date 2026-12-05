@@ -7,7 +7,7 @@
    * the default of the mints the till takes, `unit` what it takes: 'sat', 'usd' or 'both', and `main` the one its QR invoice is
    * made in and a payment from a mint it does not take lands in), which the app does not save:
    *
-   *   keeper   the phone whose money it is. It opens the till from MENU > TOOLS > POINT OF SALE behind the lock it already has
+   *   keeper   the phone whose money it is. It opens the till from MENU > POINT OF SALE behind the lock it already has
    *            (Face ID or the PIN), and closes it behind the same lock, so a phone handed across a counter cannot be
    *            walked out of the till. It receives into its own wallet as ever. A relaunch ends it: the lock, then home.
    *   cashier  another Foxy, which scanned the keeper's CASHIER CODE. Every payment it takes is locked to the keeper's key
@@ -583,7 +583,7 @@
     if (own) {
       this.blockedCard('tillOwnCode', {
         tone: 'warn', title: 'THIS PHONE’S OWN CODE',
-        reason: 'A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.',
+        reason: 'A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.',
       });
       return false;
     }

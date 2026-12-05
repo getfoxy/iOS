@@ -536,19 +536,17 @@ const STATES = [
     const went = [];
     const realGo = A.goFlashcard;
     A.goFlashcard = function () { went.push([...arguments]); };
-    A.setState({ open0: true }); await settle();
-    await openMenuSection(A, 'WALLET');
-    A.setState({ open0: false }); await settle();
     const v = V();
-    const fcBtn = v.homeButtons.find((b) => b.label === 'CARD'), histRow = v.menuItems.find((m) => m.label === 'HISTORY');
+    // HISTORY is the first of the menu's six buttons (the keeper, 2026-12-04), not a row
+    const fcBtn = v.homeButtons.find((b) => b.label === 'CARD'), histRow = v.menuTiles.find((m) => m.label === 'HISTORY');
     fcBtn.tap();
     A.goFlashcard = realGo;
     ok(v.homeButtons.map((b) => b.label).join() === 'SCAN,PASTE,CARD' && fcBtn.path === CARD_ICON && went.length === 1 && went[0].length === 0
        && !v.menuItems.some((m) => m.label === 'FOXY CARD'),
       'CARD, the third of home’s buttons with the card drawing, opens the card’s screen as a card’s address does (`goFlashcard`, which asks for the tap); no FOXY CARD in the menu', JSON.stringify(went));
-    ok(!!histRow && histRow.path === CLOCK && !v.menuItems.some((m) => m.label === 'FOXY CARD'),
-      'HISTORY, with the clock, and no FOXY CARD row', v.menuItems.map((m) => m.label).join());
-    ok(histRow.ringInk === v.histRingInk && histRow.ring === v.histRing && (v.menuRing === v.histRing || v.menuRing === 'foxyRing 1.15s linear infinite'),
+    ok(!!histRow && histRow.path === CLOCK && !v.menuItems.some((m) => m.label === 'FOXY CARD' || m.label === 'HISTORY'),
+      'HISTORY, a button with the clock, and no FOXY CARD row', v.menuItems.map((m) => m.label).join());
+    ok(histRow.ringInk === v.histRingInk && histRow.ringInk2 === v.histRingInk2 && histRow.ring === v.histRing && (v.menuRing === v.histRing || v.menuRing === 'foxyRing 1.15s linear infinite'),
       'and HISTORY carries the ring the history button had, as does the menu button where the backup’s ring is not on it');
     /* The ring points at history, and history shows one mint's rows: a token waiting to be redeemed at another mint is not
      * in the list it points at, so it does not turn the ring. */
@@ -563,10 +561,10 @@ const STATES = [
     A.setState({ menuTick: Date.now() + 2 }); await settle();
     A.setState({ open0: true });
     await settle();
-    const drawerRows = [...w.document.querySelectorAll('div')].filter((d) => d.style.height === '60px' && d.style.borderRadius === '18px');
-    const firstRow = drawerRows.find((d) => d.textContent.trim() === 'HISTORY');
-    ok(/WALLET/.test((drawerRows[0] || {}).textContent || '') && /MY ECASH ID/.test((drawerRows[1] || {}).textContent || '') && drawerRows.indexOf(firstRow) === 2,
-      'drawn in the drawer under WALLET and MY ECASH ID', firstRow ? firstRow.textContent : 'none');
+    const drawnTiles = [...w.document.querySelectorAll('[data-menu-drawer] [data-menu-tile]')];
+    const firstRow = drawnTiles.find((d) => d.textContent.trim() === 'HISTORY');
+    ok(!!firstRow && drawnTiles.indexOf(firstRow) === 0 && firstRow.getAttribute('data-menu-tile') === 'L',
+      'drawn in the drawer, the first of the six buttons, on the left', firstRow ? firstRow.textContent : 'none');
     click(firstRow);
     await settle();
     ok(A.state.screen === 'history' && !A.state.open0, 'and it opens history, and closes the menu', A.state.screen);

@@ -234,12 +234,12 @@ needed them.
 you added for testing. Debugger detached and Console.app streaming, as in the
 setup above, unless a step says otherwise.
 
-**Menu paths.** The menu has five sections, each shut until tapped open:
-WALLET (MY ECASH IDS, HISTORY, CONTACTS, HIDE BALANCE), MINTS (SWITCH/ADD MINTS, TRANSFER MONEY), TOOLS (POINT OF SALE, SPLIT A
-BILL), SECURITY (FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD) and SETTINGS (BLUETOOTH TAP,
+**Menu paths.** Since 2026-12-04 the menu opens with six buttons at the top (HISTORY, ASK FOXY, CONTACTS, ECASH ID,
+POINT OF SALE, SPLIT BILL), then the sections, each shut until tapped open: MINTS (SWITCH/ADD MINTS,
+TRANSFER MONEY), SECURITY (FACE ID LOCK, SET PIN, HIDE BALANCE, BACKUP, RESTORE, RESTORE LOST CARD) and SETTINGS (BLUETOOTH TAP,
 TEST LOGS, TERMS, PRIVACY POLICY). BACKUP ACCOUNT is at the very top while
-the wallet holds money and the words are not verified; BACKUP is always under
-SECURITY. LOGS is TEST LOGS; SPLIT is SPLIT A BILL; the card is MENU → FOXY CARD
+the wallet holds money and the words are not verified, above the buttons; BACKUP is always under
+SECURITY. LOGS is TEST LOGS; SPLIT A BILL (in older steps) is SPLIT BILL, MY ECASH IDS is ECASH ID; the card is MENU → FOXY CARD
 (home's top-left button is MY ECASH ID, with a head-and-shoulders drawing).
 
 ### A. Tor, the network, and what leaves the phone
@@ -1369,7 +1369,7 @@ The screens are now drawn by one function
 each. Walk through the home screen, RECEIVE (an invoice, and pasting a
 token), SEND MONEY (an invoice, ecash, a lightning address) up to the confirm
 screen, MENU → HISTORY and one transaction's detail, MENU → CONTACTS, MENU →
-SWITCH, MENU → BACKUP (the recovery phrase), MENU → SECURITY → RESTORE, MENU → SPLIT A BILL, the PIN
+SWITCH, MENU → BACKUP (the recovery phrase), MENU → SECURITY → RESTORE, MENU → SPLIT BILL, the PIN
 screen, and a blocked card (receiving a spent token again, 13a, shows one).
 
 **Pass:** nothing is missing, misplaced or blank, and every button still does
@@ -1387,10 +1387,10 @@ what it did.
 
 #### 13r. The reminder after 15 days away
 
-Needs a phone with an Ecash ID in use (MENU → MY ECASH IDS has been opened, or the words were restored) and a Debug build run
+Needs a phone with an Ecash ID in use (MENU → ECASH ID has been opened, or the words were restored) and a Debug build run
 with `-FoxyReminderMinutes 2`.
 
-1. Open MENU → MY ECASH IDS, close it, put Foxy away and bring it back. **Pass:** no card over the code; at the return a card says "Foxy can remind you after 15 days away, so a payment
+1. Open MENU → ECASH ID, close it, put Foxy away and bring it back. **Pass:** no card over the code; at the return a card says "Foxy can remind you after 15 days away, so a payment
    waiting for you is not missed." with TURN ON and NOT NOW. (If notifications were already allowed for payments, no
    card: the switch is simply on.)
 2. TURN ON. **Pass:** iOS asks its own notification question once; MENU → SETTINGS has no reminder row (it opens with BLUETOOTH TAP;
@@ -1407,9 +1407,9 @@ Needs a phone with an Ecash ID contact saved, and a phone that has never opened 
 
 1. On home, look at the top left. **Pass:** a round button the size and look of the menu button at the top right, with a
    head-and-shoulders drawing, and no number on its corner. No chat button anywhere, and no CHAT in the menu.
-2. Tap it. **Pass:** MY ECASH ID, the code with SHARE and DONE, the same screen as MENU → MY ECASH IDS. DONE goes back to
+2. Tap it. **Pass:** MY ECASH ID, the code with SHARE and DONE, the same screen as MENU → ECASH ID. DONE goes back to
    home with the menu shut. On the fresh install the first tap reads the ID from the words first (Face ID if it is on),
-   as the menu row does.
+   as the menu button does.
 3. MENU → CONTACTS, tap the Ecash ID contact. **Pass:** SET AMOUNT, "How much to send to <name>?", with no messages
    screen in between; back returns to CONTACTS. No unread counts and no NEW MESSAGES on CONTACTS.
 4. On a phone that had the earlier build with messages, open Foxy once. **Pass:** nothing of the old conversations
@@ -1919,7 +1919,7 @@ and load it), a phone whose build carries the NFC entitlement
    BACK ON THE CARD, are driven in the simulated runs only.
 5. Three wrong PINs at the till. **Pass:** CARD BLOCKED on the third, and the
    right PIN no longer opens it. On the holder's phone the card reads BLOCKED.
-6. A split bill: MENU, SPLIT A BILL, a few dollars three ways, on to the first payer's
+6. A split bill: MENU, SPLIT BILL, a few dollars three ways, on to the first payer's
    screen. **Pass:** the row under the code is SHARE, COPY, SCAN, TAP and CARD, evenly spaced,
    none touching the next. CARD, a tap, the PIN if the card wants it. **Pass:** the sheet is
    the one of step 1 for the share's amount; when it ends the screen is the next payer's, with
@@ -2845,7 +2845,7 @@ export the log. The storage line is at the foot of the menu, under the page's ha
 
 **Favourite contacts**
 
-10. MENU, WALLET, CONTACTS, with three contacts or more. Tap the star at the left of one row. **Pass:** the star fills
+10. MENU, CONTACTS, with three contacts or more. Tap the star at the left of one row. **Pass:** the star fills
     orange, the payment does not open, and the contact moves under FAVORITES at the top and is not listed again below.
 11. Swipe Foxy away and open CONTACTS again. **Pass:** the star is still there. Tap it again. **Pass:** FAVORITES goes
     when nothing is starred.

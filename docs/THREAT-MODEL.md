@@ -1425,8 +1425,8 @@ Failed attempts on the phone are limited:
 
 That is about the phone in a hand, not about an attacker with the file.
 
-**POS mode**, the old keypad-only screen, has been removed. POINT OF SALE under
-TOOLS is the till (`MONEY.md`), a part of the wallet like any other.
+**POS mode**, the old keypad-only screen, has been removed. POINT OF SALE, a
+button at the top of the menu, is the till (`MONEY.md`), a part of the wallet like any other.
 
 **Adding a mint** asks the same lock where one is set: Face ID where FACE ID
 LOCK is on, else the PIN (`mintGate`). Someone holding the unlocked phone with
