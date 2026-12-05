@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Potongan kartu ada di mint lain, bukan mint pembayaran ini. Tidak ada yang dibayar.",
     "The card’s pieces are not held here any more.": "Potongan kartu sudah tidak ada di sini.",
     "The card’s pieces are not what it said they were.": "Potongan kartu bukan seperti yang dikatakannya.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Potongan kartu bernilai kurang dari biaya mint untuk mengembalikannya.",
     "The card’s pieces could not be set out to go back to it.": "Potongan kartu tidak bisa disusun untuk kembali ke kartu.",
     "The card’s pieces for this payment are not here any more.": "Potongan kartu untuk pembayaran ini sudah tidak ada di sini.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Potongan kartu untuk pembayaran ini sudah tidak ada di sini. Tidak ada yang dibayar.",

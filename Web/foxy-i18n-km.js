@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "ចំណែករបស់កាតនៅ Mint ផ្សេងពីការទូទាត់នេះ។ គ្មានអ្វីត្រូវបានបង់ទេ។",
     "The card’s pieces are not held here any more.": "ចំណែករបស់កាតលែងនៅទីនេះទៀតហើយ។",
     "The card’s pieces are not what it said they were.": "ចំណែករបស់កាតមិនដូចអ្វីដែលវាបាននិយាយទេ។",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "ចំណែករបស់កាតមានតម្លៃតិចជាងអ្វីដែល Mint គិតដើម្បីប្រគល់វាវិញ។",
     "The card’s pieces could not be set out to go back to it.": "មិនអាចរៀបចំចំណែករបស់កាតឱ្យត្រឡប់ទៅកាតវិញបានទេ។",
     "The card’s pieces for this payment are not here any more.": "ចំណែករបស់កាតសម្រាប់ការទូទាត់នេះលែងនៅទីនេះទៀតហើយ។",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "ចំណែករបស់កាតសម្រាប់ការទូទាត់នេះលែងនៅទីនេះទៀតហើយ។ គ្មានអ្វីត្រូវបានបង់ទេ។",

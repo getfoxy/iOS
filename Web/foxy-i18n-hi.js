@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "कार्ड के टुकड़े इस भुगतान से अलग mint पर हैं। कुछ नहीं चुकाया गया।",
     "The card’s pieces are not held here any more.": "कार्ड के टुकड़े अब यहाँ नहीं हैं।",
     "The card’s pieces are not what it said they were.": "कार्ड के टुकड़े वैसे नहीं हैं जैसे उसने कहा था।",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "कार्ड के टुकड़ों की कीमत उससे कम है जितना mint उन्हें वापस देने का चार्ज करता है।",
     "The card’s pieces could not be set out to go back to it.": "कार्ड के टुकड़े उसे वापस भेजने के लिए तैयार नहीं हो सके।",
     "The card’s pieces for this payment are not here any more.": "इस भुगतान के लिए कार्ड के टुकड़े अब यहाँ नहीं हैं।",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "इस भुगतान के लिए कार्ड के टुकड़े अब यहाँ नहीं हैं। कुछ नहीं चुकाया गया।",

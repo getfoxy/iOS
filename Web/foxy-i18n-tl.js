@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Ang mga piraso ng card ay nasa ibang mint kaysa sa bayad na ito. Walang nabayaran.",
     "The card’s pieces are not held here any more.": "Wala na rito ang mga piraso ng card.",
     "The card’s pieces are not what it said they were.": "Ang mga piraso ng card ay hindi ang sinabi nitong mga ito.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Mas mababa ang halaga ng mga piraso ng card kaysa sa singil ng mint para ibalik ang mga ito.",
     "The card’s pieces could not be set out to go back to it.": "Hindi maihanda ang mga piraso ng card para bumalik dito.",
     "The card’s pieces for this payment are not here any more.": "Wala na rito ang mga piraso ng card para sa bayad na ito.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Wala na rito ang mga piraso ng card para sa bayad na ito. Walang nabayaran.",

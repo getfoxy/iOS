@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Các mảnh của thẻ ở Mint khác với thanh toán này. Chưa trả gì.",
     "The card’s pieces are not held here any more.": "Các mảnh của thẻ không còn ở đây.",
     "The card’s pieces are not what it said they were.": "Các mảnh của thẻ không phải như nó đã nói.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Các mảnh của thẻ có giá trị thấp hơn phí Mint tính để trả chúng lại.",
     "The card’s pieces could not be set out to go back to it.": "Không sắp xếp được các mảnh của thẻ để trả về thẻ.",
     "The card’s pieces for this payment are not here any more.": "Các mảnh của thẻ cho thanh toán này không còn ở đây.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Các mảnh của thẻ cho thanh toán này không còn ở đây. Chưa trả gì.",

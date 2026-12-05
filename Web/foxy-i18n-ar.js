@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "قطع البطاقة في مينت غير مينت هذه الدفعة. لم يُدفع شيء.",
     "The card’s pieces are not held here any more.": "قطع البطاقة لم تعد هنا.",
     "The card’s pieces are not what it said they were.": "قطع البطاقة ليست كما قالت.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "قطع البطاقة تساوي أقل مما يأخذه المينت لإرجاعها.",
     "The card’s pieces could not be set out to go back to it.": "تعذّر ترتيب قطع البطاقة لتعود إليها.",
     "The card’s pieces for this payment are not here any more.": "قطع البطاقة لهذه الدفعة لم تعد هنا.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "قطع البطاقة لهذه الدفعة لم تعد هنا. لم يُدفع شيء.",

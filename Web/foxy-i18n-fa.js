@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "قطعه‌های کارت در مینتی غیر از مینت این پرداخت است. چیزی پرداخت نشد.",
     "The card’s pieces are not held here any more.": "قطعه‌های کارت دیگر اینجا نیست.",
     "The card’s pieces are not what it said they were.": "قطعه‌های کارت آن نیست که گفت.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "قطعه‌های کارت کمتر از چیزی ارزش دارند که مینت برای برگرداندنشان می‌گیرد.",
     "The card’s pieces could not be set out to go back to it.": "قطعه‌های کارت برای برگشتن به آن آماده نشد.",
     "The card’s pieces for this payment are not here any more.": "قطعه‌های کارت برای این پرداخت دیگر اینجا نیست.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "قطعه‌های کارت برای این پرداخت دیگر اینجا نیست. چیزی پرداخت نشد.",

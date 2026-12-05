@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Guntayen katin suna a wani mint ba na wannan biya ba. Ba a biya komai ba.",
     "The card’s pieces are not held here any more.": "Guntayen katin ba sa nan kuma.",
     "The card’s pieces are not what it said they were.": "Guntayen katin ba su ne abin da ya ce ba.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Guntayen katin sun ƙasa da abin da mint yake caji don mayar da su.",
     "The card’s pieces could not be set out to go back to it.": "Ba a iya shirya guntayen katin don su koma gare shi ba.",
     "The card’s pieces for this payment are not here any more.": "Guntayen katin na wannan biya ba sa nan kuma.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Guntayen katin na wannan biya ba sa nan kuma. Ba a biya komai ba.",

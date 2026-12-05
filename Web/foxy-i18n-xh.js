@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Iziqwenga zekhadi zikwenye i-mint kunale ntlawulo. Akukho nto ihlawulweyo.",
     "The card’s pieces are not held here any more.": "Iziqwenga zekhadi azisekho apha.",
     "The card’s pieces are not what it said they were.": "Iziqwenga zekhadi azinjengoko zathi zinjalo.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Iziqwenga zekhadi azifaneleki njengoko i-mint ihlawulisa ukuzibuyisa.",
     "The card’s pieces could not be set out to go back to it.": "Iziqwenga zekhadi azikwazanga ukucwangciswa ukuze zibuyele kulo.",
     "The card’s pieces for this payment are not here any more.": "Iziqwenga zekhadi zale ntlawulo azisekho apha.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Iziqwenga zekhadi zale ntlawulo azisekho apha. Akukho nto ihlawulweyo.",

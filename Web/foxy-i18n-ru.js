@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Части карты в другом минте, чем этот платёж. Ничего не оплачено.",
     "The card’s pieces are not held here any more.": "Частей карты здесь больше нет.",
     "The card’s pieces are not what it said they were.": "Части карты не те, что она назвала.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Части карты стоят меньше, чем минт берёт за их возврат.",
     "The card’s pieces could not be set out to go back to it.": "Части карты не удалось подготовить, чтобы вернуть их на неё.",
     "The card’s pieces for this payment are not here any more.": "Частей карты для этого платежа здесь больше нет.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Частей карты для этого платежа здесь больше нет. Ничего не оплачено.",

@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Iberibe kaadị nọ na mint ọzọ karịa ịkwụ ụgwọ a. A kwụghị ihe ọ bụla.",
     "The card’s pieces are not held here any more.": "Iberibe kaadị anọghịzi ebe a.",
     "The card’s pieces are not what it said they were.": "Iberibe kaadị abụghị ihe o kwuru na ha bụ.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Iberibe kaadị dị ntakịrị karịa ihe mint na-akwụ ka e weghachi ha.",
     "The card’s pieces could not be set out to go back to it.": "Enweghị ike ịtọlite iberibe kaadị ka ha laghachikwuru ya.",
     "The card’s pieces for this payment are not here any more.": "Iberibe kaadị maka ịkwụ ụgwọ a anọghịzi ebe a.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Iberibe kaadị maka ịkwụ ụgwọ a anọghịzi ebe a. A kwụghị ihe ọ bụla.",

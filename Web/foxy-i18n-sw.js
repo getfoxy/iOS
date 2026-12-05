@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Vipande vya kadi viko kwenye mint nyingine kuliko malipo haya. Hakuna kilicholipwa.",
     "The card’s pieces are not held here any more.": "Vipande vya kadi havipo tena hapa.",
     "The card’s pieces are not what it said they were.": "Vipande vya kadi si vile ilivyosema.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Vipande vya kadi vina thamani ndogo kuliko mint inavyotoza kuvirudisha.",
     "The card’s pieces could not be set out to go back to it.": "Vipande vya kadi havikuweza kupangwa ili virudi kwake.",
     "The card’s pieces for this payment are not here any more.": "Vipande vya kadi kwa malipo haya havipo tena hapa.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Vipande vya kadi kwa malipo haya havipo tena hapa. Hakuna kilicholipwa.",

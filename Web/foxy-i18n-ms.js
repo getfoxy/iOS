@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Kepingan kad berada di mint lain daripada bayaran ini. Tiada apa-apa dibayar.",
     "The card’s pieces are not held here any more.": "Kepingan kad tiada lagi di sini.",
     "The card’s pieces are not what it said they were.": "Kepingan kad bukan seperti yang dikatakannya.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Kepingan kad bernilai kurang daripada caj mint untuk memulangkannya.",
     "The card’s pieces could not be set out to go back to it.": "Kepingan kad tidak dapat disediakan untuk kembali kepadanya.",
     "The card’s pieces for this payment are not here any more.": "Kepingan kad untuk bayaran ini tiada lagi di sini.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Kepingan kad untuk bayaran ini tiada lagi di sini. Tiada apa-apa dibayar.",

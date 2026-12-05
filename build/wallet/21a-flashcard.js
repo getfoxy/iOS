@@ -127,7 +127,7 @@
     /* (for the suites alone, `window.__foxyTestHooks` set when called: the card read, then its PIN given for each purpose of `purposes` in
      * turn in that one selection (`cardVerify`); resolves what the tap's talk says after each, [{ shown, paid }]; tests/card-ext-b32.js) */
     _cardPinPurposes: function (link, pin, purposes) {
-      if (!(typeof window !== 'undefined' && window.__foxyTestHooks === true)) return Promise.reject(new Error('not here'));
+      if (!(typeof window !== 'undefined' && window.__foxyTestHooks === true)) return Promise.reject(new Error('_cardPinPurposes: no __foxyTestHooks'));
       var t = cardTalk(link), out = [];
       return cardLook(link, { short: true, anyCard: true }).then(function (card) {
         var walk = Promise.resolve();

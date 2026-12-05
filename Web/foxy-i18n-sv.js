@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Kortets delar finns hos en annan mint än den här betalningen. Inget betalades.",
     "The card’s pieces are not held here any more.": "Kortets delar finns inte kvar här.",
     "The card’s pieces are not what it said they were.": "Kortets delar är inte vad det sa att de var.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Kortets delar är värda mindre än minten tar för att lämna tillbaka dem.",
     "The card’s pieces could not be set out to go back to it.": "Kortets delar kunde inte läggas upp för att gå tillbaka till det.",
     "The card’s pieces for this payment are not here any more.": "Kortets delar för den här betalningen finns inte kvar här.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Kortets delar för den här betalningen finns inte kvar här. Inget betalades.",

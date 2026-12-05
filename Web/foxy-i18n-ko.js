@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "카드의 조각이 이 결제와 다른 Mint에 있습니다. 아무것도 결제되지 않았습니다.",
     "The card’s pieces are not held here any more.": "카드의 조각이 더 이상 여기에 없습니다.",
     "The card’s pieces are not what it said they were.": "카드의 조각이 카드가 말한 것과 다릅니다.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "카드의 조각의 가치가 Mint가 돌려주는 데 받는 비용보다 적습니다.",
     "The card’s pieces could not be set out to go back to it.": "카드의 조각을 카드로 돌려보내도록 준비할 수 없었습니다.",
     "The card’s pieces for this payment are not here any more.": "이 결제에 쓸 카드의 조각이 더 이상 여기에 없습니다.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "이 결제에 쓸 카드의 조각이 더 이상 여기에 없습니다. 아무것도 결제되지 않았습니다.",

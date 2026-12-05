@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Kusy karty jsou u jiného mintu než tato platba. Nic nebylo zaplaceno.",
     "The card’s pieces are not held here any more.": "Kusy karty už tu nejsou.",
     "The card’s pieces are not what it said they were.": "Kusy karty nejsou takové, jaké řekla, že jsou.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Kusy karty mají menší hodnotu, než kolik mint účtuje za jejich vrácení.",
     "The card’s pieces could not be set out to go back to it.": "Kusy karty nešlo připravit tak, aby se na ni vrátily.",
     "The card’s pieces for this payment are not here any more.": "Kusy karty pro tuto platbu už tu nejsou.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Kusy karty pro tuto platbu už tu nejsou. Nic nebylo zaplaceno.",

@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Die Stücke der Karte sind bei einem anderen Mint als diese Zahlung. Nichts wurde bezahlt.",
     "The card’s pieces are not held here any more.": "Die Stücke der Karte sind nicht mehr hier.",
     "The card’s pieces are not what it said they were.": "Die Stücke der Karte sind nicht das, was sie gesagt hat.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Die Stücke der Karte sind weniger wert, als der Mint dafür berechnet, sie zurückzugeben.",
     "The card’s pieces could not be set out to go back to it.": "Die Stücke der Karte konnten nicht so aufgesetzt werden, dass sie zu ihr zurückgehen.",
     "The card’s pieces for this payment are not here any more.": "Die Stücke der Karte für diese Zahlung sind nicht mehr hier.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Die Stücke der Karte für diese Zahlung sind nicht mehr hier. Nichts wurde bezahlt.",

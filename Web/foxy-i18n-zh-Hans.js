@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "卡片的各部分在与这笔付款不同的铸币厂。未支付任何款项。",
     "The card’s pieces are not held here any more.": "卡片的各部分已不在这里。",
     "The card’s pieces are not what it said they were.": "卡片的各部分与它所说的不符。",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "卡片各部分的价值低于铸币厂退回它们的费用。",
     "The card’s pieces could not be set out to go back to it.": "无法列出卡片的各部分，让它们回到卡片上。",
     "The card’s pieces for this payment are not here any more.": "这笔付款所用的卡片各部分已不在这里。",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "这笔付款所用的卡片各部分已不在这里。未支付任何款项。",

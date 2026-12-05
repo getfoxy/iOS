@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Àwọn ẹ̀yà káàdì wà ní mint mìíràn yàtọ̀ sí ti ìsanwó yìí. A kò san nǹkan.",
     "The card’s pieces are not held here any more.": "Àwọn ẹ̀yà káàdì kò sí níbí mọ́.",
     "The card’s pieces are not what it said they were.": "Àwọn ẹ̀yà káàdì kì í ṣe ohun tó sọ pé wọ́n jẹ́.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Àwọn ẹ̀yà káàdì níye kéré sí ohun tí mint ń gbà láti dá wọn padà.",
     "The card’s pieces could not be set out to go back to it.": "A kò lè ṣètò àwọn ẹ̀yà káàdì láti padà sí i.",
     "The card’s pieces for this payment are not here any more.": "Àwọn ẹ̀yà káàdì fún ìsanwó yìí kò sí níbí mọ́.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Àwọn ẹ̀yà káàdì fún ìsanwó yìí kò sí níbí mọ́. A kò san nǹkan.",

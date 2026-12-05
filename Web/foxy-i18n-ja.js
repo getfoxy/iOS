@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "カードのecashは、この支払いとは別のMintにあります。何も支払われていません。",
     "The card’s pieces are not held here any more.": "カードのecashは、もうここにありません。",
     "The card’s pieces are not what it said they were.": "カードのecashは、カードが言ったものと違います。",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "カードのecashの価値は、Mintがそれを戻す手数料より少額です。",
     "The card’s pieces could not be set out to go back to it.": "カードのecashを、カードに戻すように準備できませんでした。",
     "The card’s pieces for this payment are not here any more.": "この支払い用のカードのecashは、もうここにありません。",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "この支払い用のカードのecashは、もうここにありません。何も支払われていません。",

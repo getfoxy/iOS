@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Die kaart se stukke is by 'n ander mint as hierdie betaling. Niks is betaal nie.",
     "The card’s pieces are not held here any more.": "Die kaart se stukke is nie meer hier nie.",
     "The card’s pieces are not what it said they were.": "Die kaart se stukke is nie wat dit gesê het hulle is nie.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Die kaart se stukke is minder werd as wat die mint vra om dit terug te gee.",
     "The card’s pieces could not be set out to go back to it.": "Die kaart se stukke kon nie uitgelê word om na dit terug te gaan nie.",
     "The card’s pieces for this payment are not here any more.": "Die kaart se stukke vir hierdie betaling is nie meer hier nie.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Die kaart se stukke vir hierdie betaling is nie meer hier nie. Niks is betaal nie.",

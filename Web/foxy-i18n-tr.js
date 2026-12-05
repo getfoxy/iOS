@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Kartın parçaları bu ödemeden başka bir mint'te. Hiçbir şey ödenmedi.",
     "The card’s pieces are not held here any more.": "Kartın parçaları artık burada değil.",
     "The card’s pieces are not what it said they were.": "Kartın parçaları söylediği gibi değil.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Kartın parçaları, mint'in onları geri vermek için aldığı ücretten az değerde.",
     "The card’s pieces could not be set out to go back to it.": "Kartın parçaları ona geri dönecek şekilde hazırlanamadı.",
     "The card’s pieces for this payment are not here any more.": "Kartın bu ödeme için parçaları artık burada değil.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Kartın bu ödeme için parçaları artık burada değil. Hiçbir şey ödenmedi.",

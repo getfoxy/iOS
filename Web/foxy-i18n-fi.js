@@ -1845,6 +1845,7 @@
     "The card’s pieces are at another mint than this payment. Nothing was paid.": "Kortin palat ovat toisella mintillä kuin tämä maksu. Mitään ei maksettu.",
     "The card’s pieces are not held here any more.": "Kortin paloja ei ole enää täällä.",
     "The card’s pieces are not what it said they were.": "Kortin palat eivät ole sitä, mitä se sanoi niiden olevan.",
+    "The card’s pieces are worth less than the mint’s fee to give back.": "Kortin palat ovat arvoltaan vähemmän kuin mint veloittaa niiden palauttamisesta.",
     "The card’s pieces could not be set out to go back to it.": "Kortin paloja ei voitu laatia palaamaan sille.",
     "The card’s pieces for this payment are not here any more.": "Kortin paloja tähän maksuun ei ole enää täällä.",
     "The card’s pieces for this payment are not here any more. Nothing was paid.": "Kortin paloja tähän maksuun ei ole enää täällä. Mitään ei maksettu.",
