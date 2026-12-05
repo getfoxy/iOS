@@ -119,7 +119,9 @@
             big: String(m.name || '').toUpperCase(),
             // under the rule: the balance, or a word in grey (CONNECTING…), or a fee (a card's lists, 26n-card-withdraw-to.js), or nothing
             lineBal: !busy, lineWait: busy, lineFee: false,
-            balSym: satSign, balMain: balMain, balAbout: balAbout, balAboutShown: !!balAbout,
+            // (under HIDE BALANCE, dots for every figure: outside review of Build 32, L11)
+            balSym: satSign && !s.hidden, balMain: s.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : balMain, balAbout: s.hidden ? '' : balAbout,
+            balAboutShown: !!balAbout && !s.hidden,
             wait: busy ? 'CONNECTING\u2026' : '', fee: '', feeNote: '', feeNoteShown: false,
             linePad: cardList ? '12px' : '16px',
             nameSize: cardList ? '32px' : '38px', hostSize: cardList ? '16px' : '17px',

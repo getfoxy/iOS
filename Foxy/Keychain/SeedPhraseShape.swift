@@ -59,9 +59,10 @@ enum SeedPhraseShape {
     /// The format characters too (`formatIgnored`, outside review of Build 31, M8): a soft hyphen or a direction mark inside
     /// the key hid it. The key is looked for in the text after NFKC (`cleaned`, LOW-1): a fullwidth or mathematical-letter nsec
     /// is the nsec.
-    static let nostrKeyIgnored: [UInt32] = [0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680]
-        + Array(0x2000...0x200A) + [0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
-        + formatIgnored
+    static let nostrKeyIgnoredRanges: [ClosedRange<UInt32>] = merged(spaceRanges + formatIgnoredRanges)
+    private static let spaceRanges: [ClosedRange<UInt32>] = [0x09...0x0D, 0x20...0x20, 0x85...0x85, 0xA0...0xA0, 0x1680...0x1680,
+        0x2000...0x200A, 0x2028...0x2029, 0x202F...0x202F, 0x205F...0x205F, 0x3000...0x3000]
+    static let nostrKeyIgnored: [UInt32] = nostrKeyIgnoredRanges.flatMap { Array($0) }
     private static let nostrIgnoredSet = Set(nostrKeyIgnored)
 
     /// Unicode format characters (general category Cf) that show nothing and that text copied from a note or a right-to-left
@@ -75,12 +76,44 @@ enum SeedPhraseShape {
     /// tag characters U+E0000 to U+E007F and the variation selectors supplement U+E0100 to U+E01EF. The last two are outside
     /// the Basic Multilingual Plane, two UTF-16 units each: the page guard reads them by code point. It deletes the same list
     /// (PagePasteGuard, handed this one).
-    /// (In three parts, as one expression is more than the compiler will type-check in reasonable time.)
-    static let formatIgnored: [UInt32] = formatCf + ignorableMore + ignorableAstral
-    private static let formatCf: [UInt32] = [0xAD, 0x61C, 0x180E] + Array(0x200B...0x200F) + Array(0x202A...0x202E)
-        + Array(0x2060...0x2064) + Array(0x2066...0x206F) + [0xFEFF]
-    private static let ignorableMore: [UInt32] = [0x34F, 0x115F, 0x1160, 0x3164, 0xFFA0] + Array(0xFE00...0xFE0F) + Array(0xFFF9...0xFFFB)
-    private static let ignorableAstral: [UInt32] = Array(0xE0000...0xE007F) + Array(0xE0100...0xE01EF)
+    /// And the rest of Default_Ignorable_Code_Point, and the control characters, which hid a phrase the same way (outside
+    /// review of Build 32, L8): the Khmer inherent vowels U+17B4 and U+17B5, the Mongolian free variation selectors U+180B to
+    /// U+180D and U+180F, U+2065, U+FFF0 to U+FFF8, the shorthand format controls U+1BCA0 to U+1BCA3, the musical symbol
+    /// beams U+1D173 to U+1D17A, and the rest of U+E0000 to U+E0FFF; the C0 and C1 controls (`controls`), but not the tab
+    /// and the line breaks U+000A to U+000D and U+0085, which part words as a space does.
+    /// Kept as ranges (Build 32 review of b32/ext2-native): the page guard is handed the ranges (`formatIgnoredPairs`), not
+    /// 4,236 code points one by one, which more than doubled the script put into every page and frame.
+    static let formatIgnoredRanges: [ClosedRange<UInt32>] = merged([
+        // the format characters (M8)
+        0xAD...0xAD, 0x61C...0x61C, 0x180E...0x180E, 0x200B...0x200F, 0x202A...0x202E, 0x2060...0x2064, 0x2066...0x206F,
+        0xFEFF...0xFEFF,
+        // the other Default_Ignorable_Code_Point (LOW-1)
+        0x34F...0x34F, 0x115F...0x1160, 0x3164...0x3164, 0xFFA0...0xFFA0, 0xFE00...0xFE0F, 0xFFF9...0xFFFB,
+        0xE0000...0xE007F, 0xE0100...0xE01EF,
+        // and the rest of them (L8)
+        0x17B4...0x17B5, 0x180B...0x180D, 0x180F...0x180F, 0x2065...0x2065, 0xFFF0...0xFFF8, 0x1BCA0...0x1BCA3,
+        0x1D173...0x1D17A, 0xE0080...0xE00FF, 0xE01F0...0xE0FFF,
+        // the C0 and C1 controls, but tab, LF, VT, FF, CR and NEL (L8)
+        0x00...0x08, 0x0E...0x1F, 0x7F...0x84, 0x86...0x9F,
+    ])
+    static let formatIgnored: [UInt32] = formatIgnoredRanges.flatMap { Array($0) }
+
+    /// The ranges as the page guard is handed them: [[first, last], ...], sorted, none touching another.
+    static var formatIgnoredPairs: [[UInt32]] { formatIgnoredRanges.map { [$0.lowerBound, $0.upperBound] } }
+    static var nostrKeyIgnoredPairs: [[UInt32]] { nostrKeyIgnoredRanges.map { [$0.lowerBound, $0.upperBound] } }
+
+    /// Sorted, and ranges that overlap or touch made one.
+    static func merged(_ ranges: [ClosedRange<UInt32>]) -> [ClosedRange<UInt32>] {
+        var out: [ClosedRange<UInt32>] = []
+        for r in ranges.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let last = out.last, r.lowerBound <= last.upperBound &+ 1 {
+                out[out.count - 1] = last.lowerBound...max(last.upperBound, r.upperBound)
+            } else {
+                out.append(r)
+            }
+        }
+        return out
+    }
     private static let formatSet = Set(formatIgnored)
 
     /// The text as both checks read it (LOW-1): NFKC first, so a fullwidth letter, a mathematical bold one or a ligature is

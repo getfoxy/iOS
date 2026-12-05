@@ -509,6 +509,8 @@ check "GET CHANGE fills a card 3.3: big pieces off, up to 45 small on by the fas
 # card 3.3's change under the PIN: owed change only with the PIN (PICKUP MONEY), the fast load's tag (D267), BEGIN's 6A92 and 6AA0
 check "card 3.3 change under the PIN: PICKUP MONEY, the fast load's tag, BEGIN's refusals" 1 env FOXY_CARD_VERSION=3.2 node tests/card-change-pin-33.js
 check "card 3.3 paid by its price: the card picks, no balance or piece read, the PIN to pay alone" 1 env FOXY_CARD_VERSION=3.2 node tests/card-pay-price-33.js
+# the outside review of Build 31's PIN findings (C2, M9, M12): a PIN for one card never reaches another, no PIN's hex handed to the page
+check "card 3.3 PIN on the wire: held to its card, never on the page, openings 8 to 15 given up by hand" 1 node tests/card-pin-wire-33.js
 # the printed-QR claim's red team, the till's outputs under the PIN to read (D267), and their limits (the keeper, 2026-12-03)
 check "printed-QR claim attacks: race, hide, store, quotes, cpu, queue, drops, fee, till outputs, limits" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-claim-attacks.js
 check "printed-QR claim: a stranger's L notes never shown, owed or posted again; only the card's own locked pieces count, once" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-left-attacks.js
@@ -651,6 +653,8 @@ check "every field above the keyboard" 1 node tests/keyboard-lift.js
 check "amountless"     1 node tests/amountless-invoice.js
 check "render parity"  1 node tests/render-parity.js
 check "render snapshots" 1 node tests/render-snapshots.js
+# every view again under HIDE BALANCE: no balance figure anywhere in what it shows (outside review of Build 32, L11)
+check "HIDE BALANCE: no view shows the balance" 1 node tests/render-snapshots.js --hidden
 # what a render no longer does: codes kept, HISTORY and LOGS made on their own screens, the books walked once (PERF-APP-08)
 check "render speed" 1 node tests/render-speed.js
 check "two balances, screens" 1 node tests/two-balances-screens.js

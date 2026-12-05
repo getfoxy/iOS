@@ -134,8 +134,10 @@
       lineBal: !!bal, lineWait: false,
       // money sent for pickup and waiting: the accent line "$20.00 TO PICK UP" with "BY 20 NOV" (26v-card-delivery.js)
       lineFee: !!drop.amount,
-      balSym: !!bal && bal.sym, balMain: bal ? bal.main : '', balAbout: bal ? bal.about : '', balAboutShown: !!(bal && bal.about),
-      wait: '', fee: drop.amount ? drop.amount + (drop.notPicked ? ' NOT PICKED UP' : ' TO PICK UP') : '',
+      // (under HIDE BALANCE, dots for every figure: outside review of Build 32, L11)
+      balSym: !!bal && bal.sym && !this.state.hidden, balMain: bal ? (this.state.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : bal.main) : '',
+      balAbout: bal && !this.state.hidden ? bal.about : '', balAboutShown: !!(bal && bal.about) && !this.state.hidden,
+      wait: '', fee: drop.amount ? (this.state.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : drop.amount) + (drop.notPicked ? ' NOT PICKED UP' : ' TO PICK UP') : '',
       feeNote: drop.by ? (drop.notPicked ? 'BACK AFTER ' : 'BY ') + drop.by.toUpperCase() : '', feeNoteShown: !!drop.by,
       linePad: '12px', nameSize: '32px', hostSize: '16px', pad: '20px 22px', radius: '26px', gap: '14px',
       edge: '1px', dim: (rec && rec.handed) ? '0.4' : '1',

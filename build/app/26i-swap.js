@@ -256,7 +256,8 @@
   swapShortLabel() {
     const sh = this.swapShort();
     if (!sh) return '';
-    return sh.fits > 0 ? 'NOT ENOUGH · UP TO ' + this.unitFigure(sh.fits, this.state.unit === 'SATS' ? 'sat' : 'usd') : 'NOT ENOUGH';
+    // (under HIDE BALANCE, what fits would say the balance: NOT ENOUGH alone, outside review of Build 32, L11)
+    return sh.fits > 0 && !this.state.hidden ? 'NOT ENOUGH · UP TO ' + this.unitFigure(sh.fits, this.state.unit === 'SATS' ? 'sat' : 'usd') : 'NOT ENOUGH';
   }
 
   /* The mint said these keys are short (`e.short`): kept for them, so the

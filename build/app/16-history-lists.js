@@ -91,8 +91,11 @@
   /// The same, short, for under the balance on home. '' when nothing is held.
   heldPill() {
     const W = window.FoxyWallet;
+    /* Under HIDE BALANCE the words stay and every figure is dots, as the balance's own are (outside review of Build 32, L11:
+     * home said "$ 9.88 pending with the mint" under a hidden balance). */
+    const fig = (text) => (this.state && this.state.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : text);
     const held = Math.round(Number(W && W.heldSats && W.heldSats()) || 0);
-    if (held > 0) return this.stageMoney(held) + ' pending with the mint';
+    if (held > 0) return fig(this.stageMoney(held)) + ' pending with the mint';
     /* A swap between balances the mint has not finished: what it took, in the
      * balance it came from ("$ 10.00 pending with the mint"), until the wallet
      * finishes it (26i-swap.js). Read first, so a dollar leg is not named twice. */
@@ -102,17 +105,17 @@
       const sum = { usd: 0, sat: 0 };
       swaps.forEach(r => { const u = r && r.from && r.from.unit === 'sat' ? 'sat' : 'usd'; sum[u] += Math.max(0, Math.round(Number(r && r.from && r.from.amount) || 0)); });
       const parts = ['usd', 'sat'].filter(u => sum[u] > 0).map(u => this.unitFigure(sum[u], u));
-      if (parts.length) return parts.join(' and ') + ' pending with the mint';
+      if (parts.length) return fig(parts.join(' and ')) + ' pending with the mint';
     }
     /* Dollars held the same way, at a mint with two balances: a swap the mint
      * has not finished, named in dollars. */
     if (this.twoUnitsOn && this.twoUnitsOn() && W && W.heldIn) {
       let cents = 0;
       try { cents = Math.round(Number(W.heldIn('usd')) || 0); } catch (e) { cents = 0; }
-      if (cents > 0) return this.unitFigure(cents, 'usd') + ' pending with the mint';
+      if (cents > 0) return fig(this.unitFigure(cents, 'usd')) + ' pending with the mint';
     }
     const back = this.recoveringSats();
-    if (back > 0) return this.stageMoney(back) + ' being recovered from the mint';
+    if (back > 0) return fig(this.stageMoney(back)) + ' being recovered from the mint';
     /* A payment taken and still being swapped in at the mint: in the balance
      * already, and said here for the seconds until the swap lands
      * (`W.arrivingIn`). Dollars by their own figure, at a mint with two. */
@@ -120,7 +123,7 @@
     const coming = [];
     if (arriving.usd > 0) coming.push(this.unitFigure(arriving.usd, 'usd'));
     if (arriving.sat > 0) coming.push(this.stageMoney(arriving.sat));
-    if (coming.length) return coming.join(' and ') + ' arriving from the mint';
+    if (coming.length) return fig(coming.join(' and ')) + ' arriving from the mint';
     /* A payment kept that nothing here has proved to be money (`W.unprovedWaiting`, 20-helpers.js `_requestPaid`): out of the balance,
      * and said with no figure, since its sender chose it (red team of b5/request-burn-29) */
     let unproved = 0;

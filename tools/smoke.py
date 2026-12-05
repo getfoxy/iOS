@@ -1654,7 +1654,7 @@ for path30d in swift_files:
 if disconnects30d:
     fail('a control link is closed with disconnect(), which sends Tor SIGNAL SHUTDOWN and stops it for good: '
          + ', '.join(disconnects30d) + ' (use TorService.closeLink)')
-elif 'private static func closeLink(' not in tor30 or '"QUIT"' not in tor30:
+elif 'static func closeLink(' not in tor30 or '"QUIT"' not in tor30:
     fail('TorService.closeLink no longer closes a link with QUIT')
 else:
     ok('no control link is closed with disconnect(), which would shut Tor down; links are closed with QUIT')

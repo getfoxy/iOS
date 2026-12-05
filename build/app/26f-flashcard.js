@@ -4884,6 +4884,11 @@
   }
 
   /* The sats the balance on the card's screen says now: what it holds, or where its count has got to. */
+  /* A card's pills under HIDE BALANCE: the figure dots and nothing under it (L11). */
+  fcPillsHidden(s, rows) {
+    return s && s.hidden ? rows.map((r) => Object.assign({}, r, { big: '\u2022\u2022\u2022\u2022\u2022\u2022', small: '' })) : rows;
+  }
+
   fcBalanceShown(fc, s) {
     if (!fc) return 0;
     const r = s && s.fcRoll;
@@ -9728,7 +9733,8 @@
       /* A dollar card has home's dollar pill instead: frost and dark ink, its cents big, and their worth in sats under them at the
        * market price where there is one, as home has it (display only: the card holds dollars). */
       // (a card set up for both shows both from the start, each at nothing where it holds none: "$0.00" with "₿ 0" under, and the other way)
-      fcPillRows: two ? [{
+      // (under HIDE BALANCE the card's figures are dots, as home's and MY CARDS' are: outside review of Build 32, L11)
+      fcPillRows: this.fcPillsHidden(s, two ? [{
         ...this.USD_PILL,
         label: 'This card\u2019s history',
         big: this.usd(fc.bal.usd / 100),
@@ -9761,9 +9767,9 @@
         glow: '0 10px 24px rgba(0,0,0,.3)',
         tap: () => this.fcHistory(),
         badge: false,
-      }] : [],
+      }] : []),
       // what the card holds, in words: the pill's figure with its sign
-      fcBalance: !fc ? '' : two ? '$ ' + this.usd(fc.bal.usd / 100) + ' \u00b7 \u20bf ' + this.group(fc.bal.sat)
+      fcBalance: !fc ? '' : s.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : two ? '$ ' + this.usd(fc.bal.usd / 100) + ' \u00b7 \u20bf ' + this.group(fc.bal.sat)
         : usdCard ? '$ ' + this.usd(shown / 100) : '\u20bf ' + this.group(shown),
       /* The card's badge, under the card in the spaced capitals the card's face had it in (build/markup.html, `data-card-lines`):
        * Blocked, Locked. Its limits are a row in its HISTORY (`fcHistNotes`), and in LIMITS in its menu. */

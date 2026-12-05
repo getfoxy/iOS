@@ -300,6 +300,11 @@ async function mount() {
   A._swapShortFor = { keypad: A.swapKeypad(), from: 'usd', mint: A.swapMintHere(), fits: 3994 };
   A.setState({ swapTick: Date.now() });
   ok(A.renderVals().sendOverLabel === 'NOT ENOUGH · UP TO $ 39.94', 'and once the mint has said, up to its figure: $ 39.94', A.renderVals().sendOverLabel);
+  /* Outside review of Build 32, L11: what fits would say the balance, so under HIDE BALANCE the line is NOT ENOUGH alone */
+  A.setState({ hidden: true, swapTick: Date.now() });
+  ok(A.renderVals().sendOverLabel === 'NOT ENOUGH', 'HIDE BALANCE on: NOT ENOUGH alone, no figure', A.renderVals().sendOverLabel);
+  A.setState({ hidden: false, swapTick: Date.now() });
+  ok(A.renderVals().sendOverLabel === 'NOT ENOUGH · UP TO $ 39.94', 'HIDE BALANCE off again: up to its figure', A.renderVals().sendOverLabel);
   A._swapShortFor = null;
   ok(A.renderVals().amtAltLabel === 'ALL OF IT ($ 42.05)', 'ALL OF IT is the whole dollar balance, in dollars, typed in sats or not');
   A.renderVals().amtAltTap();

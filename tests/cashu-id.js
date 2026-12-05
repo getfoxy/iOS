@@ -1141,6 +1141,33 @@ async function run() {
       ok(again, 'H13: after the connect the inbox is asked again from the day after the last one marked, not only today',
         JSON.stringify(Q.said.open.slice(o3).map((o) => o.days)));
       await wait(100);
+      /* L1 (outside review of Build 32): an ANY WALLET request whose REQs ended while deliveries are held in memory is marked
+       * asked only after a clean drain, as the IDs' days are (H13). Marked at once, a payment to it read and then lost from
+       * the hold was not asked for again until the request next came due. */
+      {
+        const keepAny = Q.store('foxy.cid.any', []);
+        const anyRow = () => (Q.store('foxy.cid.any', []).find((r) => r.id === 'a1b2c3d4') || {});
+        Q.put('foxy.cid.any', keepAny.concat([{ id: 'a1b2c3d4', at: Date.now() - 3600 * 1000, asked: 0 }]));
+        await Q.W.connect(MINT, null, null, { fromCache: true });
+        await wait(20);
+        Q.W._cashuIdAnyHeard('a1b2c3d4');
+        ok(Q.W.fromCache() && anyRow().asked === 0, 'L1: an ANY WALLET request heard before the real connect is not marked asked',
+          JSON.stringify(anyRow()));
+        await Q.W.connect(MINT, { remember: true });
+        ok(await until(() => anyRow().asked === today, 3000), 'L1: and the real connect, with nothing held, marks it', JSON.stringify(anyRow()));
+        // a hold too full: one delivery let go, so the request is left unasked and read again at the next listen
+        Q.put('foxy.cid.any', keepAny.concat([{ id: 'a1b2c3d4', at: Date.now() - 3600 * 1000, asked: 0 }]));
+        await Q.W.connect(MINT, null, null, { fromCache: true });
+        await wait(20);
+        await Q.W.cashuIdListen();
+        for (let i = 0; i < 21; i++) await Q.W._cashuIdArrived(JSON.stringify({ v: 2, type: 'foxy-cashu-id', junk: 'any' + i }));
+        Q.W._cashuIdAnyHeard('a1b2c3d4');
+        await Q.W.connect(MINT, { remember: true });
+        await wait(300);
+        ok(anyRow().asked === 0, 'L1: a hold that let one go leaves the request unasked after the connect', JSON.stringify(anyRow()));
+        Q.put('foxy.cid.any', keepAny);
+        await wait(100);
+      }
       /* LOW-4 (review of b32/ext-general): a second connect while the first one's drain is still taking a held delivery (a
        * mint switch at launch). Its own drain, empty, ended first and marked the day while the first was still taking money
        * held only in memory: shut then, that money's day was never asked again. Now the day waits for every drain. */

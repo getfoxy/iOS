@@ -701,6 +701,29 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertNotNil(keychain.items[secret], "and keep the card's secret c")
     }
 
+    /// Outside review of Build 32, L9: the two ways the old wallet's card viewing keys outlived it. An adoption the keychain
+    /// would not answer for (SeedVault.unknownOutcome: the new seed is likely written) let none go, and neither did the next
+    /// launch's seedCreate after a wipe cut off between its delete and its forgetCardViews. Each lets them go now; a
+    /// seedCreate refused because a seed is saved does not.
+    func testCardViewsGoOnAnUnknownAdoptionAndAtACreateWithNoSeed() throws {
+        var forgot = 0
+        env.forgetCardViews = { forgot += 1 }
+        let other = try env.candidates.add(typedOther)
+        vault.writeProblem = SeedVault.unknownOutcome + "status -25308"
+        XCTAssertNotNil(run(SeedActions.adopt(other, env: env) { true }).error)
+        XCTAssertEqual(forgot, 1, "an adoption the keychain would not answer for lets the old card viewing keys go")
+        vault.writeProblem = nil
+
+        forgot = 0
+        XCTAssertEqual(run(SeedActions.create(env)).error, "a seed already exists")
+        XCTAssertEqual(forgot, 0, "a seed saved: its card viewing keys stay")
+
+        // a wipe killed after its delete: the next launch finds no seed and makes one
+        vault.words = nil
+        XCTAssertEqual(run(SeedActions.create(env)).text, #"{"created":true}"#)
+        XCTAssertEqual(forgot, 1, "no seed: no wallet owns the card viewing keys left behind")
+    }
+
     // MARK: L5: a wipe that could not delete
 
     func testAWipeThatLeavesTheSeedMovesNothing() throws {

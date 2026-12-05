@@ -131,7 +131,12 @@
       // hides and shows again in the same frame.
       toggleHide: (e) => {
         if (e && e.stopPropagation) e.stopPropagation();
-        this.setState(p => ({ hidden: !p.hidden }));
+        const hide = !this.state.hidden;
+        this.setState({ hidden: hide });
+        /* Kept until the person turns it off (the keeper, 2026-12-05, L12): read before home's first render
+         * (01-ui-basics.js, the first state's `hidden`), so a hidden balance never shows for a frame at launch or on a reload.
+         * Only this toggle writes it; DELETE ALL DATA takes it with every other foxy.* key. */
+        try { if (hide) FoxyStore.setItem('foxy.balance.hidden', '1'); else FoxyStore.removeItem('foxy.balance.hidden'); } catch (err) {}
       },
       priceCollapsed: !!s.priceCollapsed, priceExpanded: !s.priceCollapsed,
       ...this.renderHomeTwo(c),
@@ -710,10 +715,11 @@
       amtAlt: s.flow === 'cardWd' || s.flow === 'cardLimit' || s.flow === 'cardLimitTx' || s.flow === 'swap' || s.flow === 'tillCap' || s.flow === 'cardSuNoPinTx' || s.flow === 'cardSuNoPin' || s.flow === 'cardSuTap'
         || (this.bankShortHere && this.bankShortHere()),
       // (a card of software 1.23: all of the currency chosen, `fcUnit`)
-      amtAltLabel: s.flow === 'cardWd' ? 'ALL OF IT (' + this.fcPrice(s.fc ? (this.fcHeld ? this.fcHeld(s.fc, this.fcUnit()) : s.fc.balance || 0) : 0, this.fcUnit ? this.fcUnit() : s.fc && s.fc.unit) + ')'
+      // (under HIDE BALANCE the figure is dots, as the balance's own are: outside review of Build 32, L11)
+      amtAltLabel: s.flow === 'cardWd' ? 'ALL OF IT (' + (s.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : this.fcPrice(s.fc ? (this.fcHeld ? this.fcHeld(s.fc, this.fcUnit()) : s.fc.balance || 0) : 0, this.fcUnit ? this.fcUnit() : s.fc && s.fc.unit)) + ')'
         : (s.flow === 'cardLimit' || s.flow === 'cardLimitTx') ? 'NO LIMIT'
         : (s.flow === 'cardSuNoPinTx' || s.flow === 'cardSuNoPin' || s.flow === 'cardSuTap') ? 'SKIP'
-        : s.flow === 'swap' ? 'ALL OF IT (' + this.unitFigure(this.swapHave ? this.swapHave(this.swapUnits().from) : this.unitBalance(this.swapUnits().from), this.swapUnits().from) + ')'
+        : s.flow === 'swap' ? 'ALL OF IT (' + (s.hidden ? '\u2022\u2022\u2022\u2022\u2022\u2022' : this.unitFigure(this.swapHave ? this.swapHave(this.swapUnits().from) : this.unitBalance(this.swapUnits().from), this.swapUnits().from)) + ')'
         : s.flow === 'tillCap' && this.tillCapDefaultLabel ? this.tillCapDefaultLabel()
         : (this.bankShortHere && this.bankShortHere()) ? 'CHANGE EXCHANGE' : '',
       amtAltTap: () => {

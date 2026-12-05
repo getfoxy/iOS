@@ -852,9 +852,16 @@ final class BetaReports {
 
     /// One batch's body, exactly `smallBlock` or `largeBlock` bytes, and the
     /// events it carries (fewer than given when they do not all fit).
+    /// In the order of (hour, step, ms), not the order they were kept: within one hour, the order kept told the sequence
+    /// of a person's steps, finer than "each step's hour, nothing finer" (outside review of Build 32, M14 a).
     static func batch(_ events: [BetaEvent], tag: String, batchId: String,
                       build: String, ios: String, phone: String) -> (Data, [BetaEvent]) {
-        var carried = events
+        var carried = events.sorted { a, b in
+            if a.hour != b.hour { return a.hour < b.hour }
+            if a.step != b.step { return a.step < b.step }
+            if a.ms != b.ms { return a.ms < b.ms }
+            return a.outcome < b.outcome
+        }
         let pow = proofOfWork(batchId)
         while true {
             let base: [String: Any] = [

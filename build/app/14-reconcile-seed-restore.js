@@ -279,6 +279,8 @@
     this._spWatchedAt = 0;
     this.setState({
       walletLive: false, balSats: null, balUsd: null,
+      // (HIDE BALANCE went with every foxy.* key: the new wallet is shown, as at its next launch)
+      hidden: false,
       screen: 'home', stack: [], contacts: [], txs: [],
       spPaid: [], spInvoices: [], spShares: null, spBill: '',
     });

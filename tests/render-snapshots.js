@@ -6,6 +6,7 @@ require('./page-store').setMode(0);
  *     node tests/render-snapshots.js              compare with tests/snapshots/render/
  *     node tests/render-snapshots.js --update     write them again
  *     node tests/render-snapshots.js --vals DIR   also write each view's renderVals(), in full, to DIR
+ *     node tests/render-snapshots.js --hidden     every view again under HIDE BALANCE: no balance figure in its text
  *
  * render-parity.js asks whether two renderers draw the same thing. This asks
  * whether the page still draws what it drew when these files were written: the
@@ -40,6 +41,11 @@ const DIR = path.join(__dirname, 'snapshots', 'render');
 const UPDATE = process.argv.includes('--update');
 const VALS_DIR = process.argv.includes('--vals') ? process.argv[process.argv.indexOf('--vals') + 1] : null;
 const VERBOSE = process.argv.includes('--verbose');
+/* --hidden (outside review of Build 32, L11): every view drawn with HIDE BALANCE on, and all the text it shows (the screen and
+ * what it put on document.body) searched for the stand-in's balances: 250,000 sats, their $ 160.00, the dollar balance's
+ * $ 42.05, and a card's 2,048 sats ($ 1.31) and $ 20.00. Not single fields: a figure anywhere is a failure, unless the view
+ * is one where that figure is not a balance (HIDDEN_NOT_BALANCE, each with its reason). Nothing is compared or written. */
+const HIDDEN = process.argv.includes('--hidden');
 
 // the page's pieces, from their committed sources, as render-parity.js builds them
 const shell = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shell', 'page.json'), 'utf8'));
@@ -1743,6 +1749,35 @@ function cards() {
 }
 
 // what a view leaves behind on the instance, cleared before the next
+/* The stand-in's balances, as the page writes them (L11). */
+const BALANCE_FIGURES = ['250,000', '160.00', '42.05', '2,048', '1.31', '20.00'];
+/* Views where one of those figures is an amount the person typed or is paying, not what is held; the reason says which. */
+const NOT_BALANCE = (figures, why) => ({ figures, why });
+const MOVED = NOT_BALANCE(['2,048', '1.31', '20.00'], 'the amount a move or a reset the person started takes off the card, said so they can confirm it');
+const PAYING = NOT_BALANCE(['20.00'], 'the amount of the payment or the limit the person typed, not what is held');
+const HIDDEN_NOT_BALANCE = {
+  'fcMoveConfirm, asking what it costs': MOVED,
+  'fcMoveConfirm, with its cost': MOVED,
+  'fcMoveConfirm, a dollar card to a mint with no dollars: the money becomes bitcoin': MOVED,
+  'fcMoveConfirm, a dollar card to a mint with dollars': MOVED,
+  'card: reset, the warning with money on the card': MOVED,
+  'card: reset, the money came off and the reset did not': MOVED,
+  'overlay: the renewal\u2019s PIN pad, fourteen days': MOVED,
+  'sendConfirm, lightning address, a quoted fee, a note': PAYING,
+  'blocked screen sendFail': PAYING,
+  'blocked screen netLost': PAYING,
+  'blocked screen lnNoRoute': PAYING,
+  'fcLimitConfirm, a dollar card\u2019s limit on one tap': PAYING,
+  'anim: add cash, preparing card': PAYING,
+  'anim: add cash, adding cash': PAYING,
+  'anim: add cash, verifying': PAYING,
+  'anim: a card of its own screen drawn as RETRO before it is read': PAYING,
+};
+function hiddenFigures(label, text) {
+  const allowed = HIDDEN_NOT_BALANCE[label] ? HIDDEN_NOT_BALANCE[label].figures : [];
+  return BALANCE_FIGURES.filter((f) => allowed.indexOf(f) < 0 && new RegExp('(^|[^0-9.,])' + f.replace(/[.,]/g, '\\$&') + '($|[^0-9])').test(text));
+}
+
 const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQueue', '_pinEl', '_priceBar', '_priceOff', '_fcCard',
   // (and whether a card's renewal was offered this session, 26f-flashcard.js `fcRefreshMaybe`)
   '_fcRefreshAsked', '_meltEl', '_fcTapO', '_stuckShown', '_stuckOpen', '_mintDownShown', '_quarantineShown', '_armed', '_armedAt',
@@ -1806,7 +1841,9 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
       // back to a clean slate: what the last view added is cleared, not merged
       const patch = {};
       for (const k of Object.keys(logic.state)) if (!(k in initial)) patch[k] = undefined;
-      try { logic.setState(Object.assign(patch, initial, view.state)); } catch (e) { errors.push(label + ': ' + e); }
+      try { logic.setState(Object.assign(patch, initial, view.state, HIDDEN ? { hidden: true } : {})); } catch (e) { errors.push(label + ': ' + e); }
+    } else if (HIDDEN) {
+      try { logic.setState({ hidden: true }); } catch (e) { errors.push(label + ': ' + e); }
     }
     const errorsBefore = errors.length;
     if (view.call) {
@@ -1821,8 +1858,14 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
     try { vals = serial(logic.renderVals()); } catch (e) { vals = 'renderVals threw: ' + e; }
     if (VERBOSE && errors.length > errorsBefore) console.log('  errors in ' + label + ':\n    ' + errors.slice(errorsBefore).join('\n    '));
     if (view.call && !overlays.length) fail(label + ': the call drew nothing on document.body');
+    const shown = HIDDEN ? ((root ? root.textContent : '') + ' ' + overlays.map((el) => el.textContent).join(' ')).replace(/\s+/g, ' ') : '';
     for (const el of overlays) el.remove();
     if (view.after) view.after(logic, w);
+    if (HIDDEN) {
+      const found = hiddenFigures(label, shown);
+      if (found.length) fail(label + ': HIDE BALANCE is on, and it shows ' + found.join(', ') + ': …' + shown.slice(Math.max(0, shown.indexOf(found[0]) - 80), shown.indexOf(found[0]) + 60) + '…');
+      continue;
+    }
 
     const body = '<!-- ' + label + ' -->\n' + html.replace(/></g, '>\n<') + '\n';
     const entry = { file, markup: sha(html), vals: sha(vals) };
@@ -1847,6 +1890,12 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
     }
   }
 
+  if (HIDDEN) {
+    console.log('');
+    console.log(failed ? failed + ' of ' + views.length + ' views show a balance under HIDE BALANCE'
+      : 'all ' + views.length + ' views show no balance under HIDE BALANCE');
+    process.exit(failed ? 1 : 0);
+  }
   if (UPDATE) {
     for (const f of fs.readdirSync(DIR)) if (f.endsWith('.html') && !Object.values(wrote).some((e) => e.file === f)) fs.unlinkSync(path.join(DIR, f));
     fs.writeFileSync(path.join(DIR, 'index.json'), JSON.stringify(wrote, null, 1) + '\n');

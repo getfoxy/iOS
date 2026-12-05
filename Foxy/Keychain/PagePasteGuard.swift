@@ -31,7 +31,7 @@ enum PagePasteGuard {
           try {
             var LIST = \(json), FEWEST = \(SeedPhraseShape.fewest), EXACT = \(SeedPhraseShape.fewestExact), WINDOW = \(SeedPhraseShape.window), OFF = \(SeedPhraseShape.longestOff),
                 LONGEST = \(SeedPhraseShape.longestText), NOSTR = \(SeedPhraseShape.nostrKeyLetters),
-                SPLIT = \(SeedPhraseShape.nostrKeyIgnored), FORMAT = \(SeedPhraseShape.formatIgnored), LABEL = \(SeedPhraseShape.labelLongest);
+                SPLIT = \(SeedPhraseShape.nostrKeyIgnoredPairs), FORMAT = \(SeedPhraseShape.formatIgnoredPairs), LABEL = \(SeedPhraseShape.labelLongest);
             // every built-in a paste or execCommand uses, taken now: a script in the page that replaces one later turns nothing
             // off (outside audit B4-H15). No regular expressions and no array methods after this point, for the same reason.
             var uncurry = Function.prototype.bind.bind(Function.prototype.call), apply = Reflect.apply, Str = String, Err = Error,
@@ -70,28 +70,38 @@ enum PagePasteGuard {
               if (p.length >= 3 || (p.length === 2 && ORD[p] !== 1)) return 2;
               return 0;
             }
-            // SeedPhraseShape.formatIgnored: format characters, deleted before the words are read
-            var FMT = makeMap(null);
-            for (var fi = 0; fi < FORMAT.length; fi++) FMT[FORMAT[fi]] = 1;
-            // SeedPhraseShape.cleaned: NFKC, then every character `drop` names deleted, read by code point (the tag characters
-            // and the supplementary variation selectors are two UTF-16 units each; review of b32/ext-general, LOW-1)
+            // SeedPhraseShape.formatIgnored: format characters, deleted before the words are read. Both lists come as ranges,
+            // [[first, last], ...], sorted and apart (SeedPhraseShape.formatIgnoredPairs, nostrKeyIgnoredPairs), looked up by
+            // halving; '!' to '~' is in neither, and is answered at once
+            function within(c, ranges) {
+              if (c >= 0x21 && c <= 0x7E) return false;
+              var lo = 0, hi = ranges.length - 1;
+              while (lo <= hi) {
+                var mid = (lo + hi) >> 1, r = ranges[mid];
+                if (c < r[0]) hi = mid - 1; else if (c > r[1]) lo = mid + 1; else return true;
+              }
+              return false;
+            }
+            // SeedPhraseShape.cleaned: NFKC, then every character in `drop` deleted, read by code point (the tag characters
+            // and the supplementary variation selectors are two UTF-16 units each; review of b32/ext-general, LOW-1). What is
+            // kept is copied a run at a time.
             function cleaned(t, drop) {
-              var raw = normalize(Str(t || ''), 'NFKC'), y = '';
+              var raw = normalize(Str(t || ''), 'NFKC'), y = '', from = 0;
               for (var r = 0; r < raw.length;) {
                 var c = code(raw, r), wide = 1;
                 if (c >= 0xD800 && c <= 0xDBFF && r + 1 < raw.length) {
                   var lo = code(raw, r + 1);
                   if (lo >= 0xDC00 && lo <= 0xDFFF) { c = (c - 0xD800) * 0x400 + (lo - 0xDC00) + 0x10000; wide = 2; }
                 }
-                if (drop[c] !== 1) y += slice(raw, r, r + wide);
+                if (within(c, drop)) { if (r > from) y += slice(raw, from, r); from = r + wide; }
                 r += wide;
               }
-              return y;
+              return from === 0 ? raw : (from < raw.length ? y + slice(raw, from) : y);
             }
             // SeedPhraseShape.looksLikeOne, the same rule (tests/paste-prompt.js holds the two together): the parts are the runs of a to z
             function looksLikeOne(t) {
               if (LIST.length !== 2048) return true;
-              var y = cleaned(t, FMT);
+              var y = cleaned(t, FORMAT);
               var x = lower(normalize(y, 'NFKD')), kinds = makeMap(null), parts = makeMap(null), numbered = makeMap(null), n = 0, at = -1;
               for (var i = 0; i <= x.length; i++) {
                 var c = i < x.length ? code(x, i) : 0;
@@ -125,12 +135,10 @@ enum PagePasteGuard {
             var B32 = makeMap(null), B32S = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
             for (var b = 0; b < B32S.length; b++) B32[slice(B32S, b, b + 1)] = 1;
             // SeedPhraseShape.nostrKeyIgnored: spaces, breaks and zero-width characters, left out before the key is looked for
-            var GAP = makeMap(null);
-            for (var g = 0; g < SPLIT.length; g++) GAP[SPLIT[g]] = 1;
             function outright(t) {
               var x = Str(t || '');
               if (x.length > LONGEST) return true;
-              x = lower(cleaned(x, GAP));
+              x = lower(cleaned(x, SPLIT));
               for (var i = 0; i + 5 <= x.length; i++) {
                 var at = slice(x, i, i + 5) === 'nsec1' ? i + 5 : (slice(x, i, i + 10) === 'ncryptsec1' ? i + 10 : -1);
                 if (at < 0) continue;
@@ -144,47 +152,96 @@ enum PagePasteGuard {
               try { return Str((getData ? apply(getData, dt, [type]) : dt.getData(type)) || ''); } catch (x) {}
               try { return Str(dt.getData(type) || ''); } catch (x) { return ''; }
             }
-            // an entity at h[i] ('&'): [its text, its length], or null. The named ones rich text uses for plain characters, and
-            // every numeric one (&#NN; &#xHH;) in the Basic Multilingual Plane (outside review of Build 31, M8: letters written
-            // as &#97; hid a phrase)
+            // an entity at h[i] ('&'): [its text, its length], or null. Every numeric one (&#NN; &#xHH;), up to U+10FFFF and
+            // with any number of leading zeros (outside review of Build 31, M8: letters written as &#97; hid a phrase; of
+            // Build 32, M12: &#x1D41A; and &#0000000108; still did). A named one: those rich text uses for plain characters,
+            // the letter families (&lscr; &lfr; &lopf;, a letter once NFKC has read it), and the invisible ones (deleted); any
+            // other well-formed name is `unknown` (null: kept as it is written; '': deleted; both are looked at, M12)
             var NAMED = makeMap(null);
             NAMED.nbsp = ' '; NAMED.amp = '&'; NAMED.lt = '<'; NAMED.gt = '>'; NAMED.quot = '"'; NAMED.apos = "'"; NAMED.shy = fromCode(173);
-            function entity(h, i) {
-              var j = i + 1, num = j < h.length && code(h, j) === 35, hex = false, v = 0, name = '';
-              if (num) { j += 1; if (j < h.length && (code(h, j) === 120 || code(h, j) === 88)) { hex = true; j += 1; } }
+            var HIDDEN = ['ZeroWidthSpace', 'NegativeVeryThinSpace', 'NegativeThinSpace', 'NegativeMediumSpace', 'NegativeThickSpace',
+              'zwj', 'zwnj', 'lrm', 'rlm', 'NoBreak', 'InvisibleTimes', 'it', 'InvisibleComma', 'ic', 'ApplyFunction', 'af'];
+            for (var hn = 0; hn < HIDDEN.length; hn++) NAMED[HIDDEN[hn]] = '';
+            function letterOf(name) {
+              var c = code(name, 0), tail = slice(name, 1);
+              if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90))) return null;
+              return tail === 'scr' || tail === 'fr' || tail === 'opf' ? slice(name, 0, 1) : null;
+            }
+            function fromPoint(v) {
+              if (v <= 0xFFFF) return fromCode(v);
+              v -= 0x10000;
+              return fromCode(0xD800 + ((v - (v % 0x400)) / 0x400)) + fromCode(0xDC00 + (v % 0x400));
+            }
+            // set when a reading met an unknown named entity: only then is the text read again with them deleted
+            var unknownSeen = false;
+            function entity(h, i, unknown) {
+              var j = i + 1, num = j < h.length && code(h, j) === 35, hex = false, v = 0, name = '', digits = 0;
+              if (num) {
+                j += 1;
+                if (j < h.length && (code(h, j) === 120 || code(h, j) === 88)) { hex = true; j += 1; }
+                if (j < h.length && code(h, j) === 59) return null;
+                while (j < h.length && code(h, j) === 48) j += 1;      // leading zeros, however many
+              }
               var from = j;
-              while (j < h.length && j - from < 10) {
+              while (j < h.length && j - from < 32) {
                 var c = code(h, j);
                 if (c === 59) break;
                 if (num) {
                   var d = c >= 48 && c <= 57 ? c - 48 : (hex && c >= 97 && c <= 102 ? c - 87 : (hex && c >= 65 && c <= 70 ? c - 55 : -1));
                   if (d < 0) return null;
                   v = v * (hex ? 16 : 10) + d;
+                  digits += 1;
+                  if (digits > 8) return null;
                 } else {
-                  if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90))) return null;
+                  var letter = (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
+                  if (!letter && !(c >= 48 && c <= 57 && j > from)) return null;
                   name += slice(h, j, j + 1);
                 }
                 j += 1;
               }
-              if (j >= h.length || code(h, j) !== 59 || j === from) return null;
-              if (num) return v > 0 && v <= 0xFFFF ? [fromCode(v), j + 1 - i] : null;
+              if (j >= h.length || code(h, j) !== 59) return null;
+              if (num) {
+                if (j === from && code(h, j - 1) !== 48) return null;
+                return v > 0 && v <= 0x10FFFF && !(v >= 0xD800 && v <= 0xDFFF) ? [fromPoint(v), j + 1 - i] : null;
+              }
+              if (j === from) return null;
               var t = NAMED[name];
-              return typeof t === 'string' ? [t, j + 1 - i] : null;
+              if (typeof t === 'string') return [t, j + 1 - i];
+              var l = letterOf(name);
+              if (l !== null) return [l, j + 1 - i];
+              unknownSeen = true;
+              return typeof unknown === 'string' ? [unknown, j + 1 - i] : null;
             }
             // rich text with the tags taken out and its entities read, as WebKit makes text of it in a field: each tag as `gap`
-            // (' ', as a block's end, or '', as an inline tag inside a word: both are looked at, M8)
-            function untag(h, gap) {
+            // (' ', as a block's end, or '', as an inline tag inside a word: both are looked at, M8). A comment is skipped
+            // whole, and a quoted attribute value is read past, so a '>' in either does not end the tag (M12). `unknown`:
+            // what an unknown named entity reads as (null: as it is written)
+            function untag(h, gap, unknown) {
               var o = '', i = 0, shut = true;
               while (i < h.length) {
                 var c = code(h, i);
                 if (c === 60 && shut) {
                   var j = i + 1;
-                  while (j < h.length && code(h, j) !== 62) j += 1;
+                  if (slice(h, i, i + 4) === '<!--') {
+                    j = i + 4;
+                    while (j < h.length && slice(h, j, j + 3) !== '-->') j += 1;
+                    // a comment not closed runs to the end, as WebKit reads it
+                    o += gap; i = j + 3; continue;
+                  }
+                  var quote = 0, eq = false;
+                  while (j < h.length) {
+                    var k = code(h, j);
+                    if (quote) { if (k === quote) quote = 0; }
+                    else if (k === 62) break;
+                    else if ((k === 34 || k === 39) && eq) quote = k;
+                    if (!quote && k !== 32 && k !== 9 && k !== 10 && k !== 13 && k !== 12) eq = k === 61;
+                    j += 1;
+                  }
                   // no '>' after it, and none after any later '<': kept as it is, as the old expression left it
                   if (j >= h.length) { shut = false; o += '<'; i += 1; continue; }
                   o += gap; i = j + 1; continue;
                 }
-                if (c === 38) { var en = entity(h, i); if (en) { o += en[0]; i += en[1]; continue; } }
+                if (c === 38) { var en = entity(h, i, unknown); if (en) { o += en[0]; i += en[1]; continue; } }
                 o += slice(h, i, i + 1); i += 1;
               }
               return o;
@@ -193,9 +250,19 @@ enum PagePasteGuard {
             function stop(e, dt, data) {
               var hit = LIST.length !== 2048 || (typeof data === 'string' && data !== '' && (outright(data) || looksLikeOne(data)));
               if (!hit && dt) {
-                var plain = read(dt, 'text/plain'), rich = read(dt, 'text/html'), spaced = untag(rich, ' '), joined = untag(rich, '');
-                hit = outright(plain) || outright(rich) || outright(spaced) || outright(joined)
-                  || looksLikeOne(plain) || looksLikeOne(spaced) || looksLikeOne(joined);
+                // text too long, or a key, is stopped before any reading of the tags (no reading is longer than the rich text)
+                var plain = read(dt, 'text/plain'), rich = read(dt, 'text/html');
+                hit = outright(plain) || outright(rich);
+                if (!hit) {
+                  unknownSeen = false;
+                  var spaced = untag(rich, ' ', null), joined = untag(rich, '', null), unknownMet = unknownSeen;
+                  hit = outright(spaced) || outright(joined) || looksLikeOne(plain) || looksLikeOne(spaced) || looksLikeOne(joined);
+                  // the readings with unknown named entities deleted (M12), only where there was one
+                  if (!hit && unknownMet) {
+                    var spacedGone = untag(rich, ' ', ''), joinedGone = untag(rich, '', '');
+                    hit = outright(spacedGone) || outright(joinedGone) || looksLikeOne(spacedGone) || looksLikeOne(joinedGone);
+                  }
+                }
               }
               if (!hit) return;
               prevent(e);

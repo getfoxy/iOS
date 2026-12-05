@@ -92,7 +92,9 @@ class Component extends DCLogic {
      * `balUsdCents`, never `balUsd`, which is the sats' worth in dollars. */
     wallet: '', walletAuto: false, balUsdCents: null, histUnit: '',
     theme: 'dark',
-    hidden: false, range: '1D', rangeOpen: false, open: { contact: true, account: false, login: false },
+    // HIDE BALANCE, as the person left it (L12): read here, before the first render, so a hidden balance never flashes
+    hidden: (() => { try { return !!(window.FoxyStore && window.FoxyStore.getItem('foxy.balance.hidden') === '1'); } catch (e) { return false; } })(),
+    range: '1D', rangeOpen: false, open: { contact: true, account: false, login: false },
     priceCollapsed: false,
     // the few seconds the money card's shield pulses after the route turns to IP EXPOSED (`shieldWatch`)
     shieldPulse: false,

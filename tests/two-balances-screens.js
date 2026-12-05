@@ -54,7 +54,7 @@ const page = markup
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function mount() {
+function mount(before) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on('error', (...a) => errors.push(a.map(String).join(' ').slice(0, 300)));
@@ -74,7 +74,9 @@ function mount() {
   run('window.__foxyComponentFactory = function (DCLogic, StreamableLogic, React) {\n' + dc.textContent
     + '\n;return (typeof Component!=="undefined"&&Component)||undefined;\n};');
   run('(function(){var f=window.__foxyComponentFactory;window.__foxyComponentFactory=function(a,b,R){'
-    + 'var C=f(a,b,R);return class extends C{constructor(p){super(p);window.__logic=this;}};};})();');
+    + 'var C=f(a,b,R);return class extends C{constructor(p){super(p);window.__logic=this;if(window.__firstHidden===undefined)window.__firstHidden=this.state.hidden;}};};})();');
+  // (what the store holds before Foxy starts: a reload, or a launch after the person left HIDE BALANCE on)
+  if (before) before(w);
   run(RENDERER);
   return { dom, w, errors };
 }
@@ -1563,6 +1565,72 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.back(); await settle();
     ok(V().amtEditShown === false, 'no pencil where there is no receive amount', A.state.screen);
     A.setState({ screen: 'home', stack: [] }); await settle();
+  }
+
+  /* L11 (outside review of Build 32): under HIDE BALANCE no figure shows anywhere a balance is said: the pending line under
+   * the balance, SWAP's ALL OF IT, the mint list's and MY CARDS' tiles. At 7305217c home said "$ 9.88 pending with the mint"
+   * and SWAP "ALL OF IT ($ 42.05)" under a hidden balance. */
+  {
+    const W = twoWallet({ choice: { hold: 'both' } });
+    W.heldSats = () => 12345;
+    await fresh(W);
+    ok(/pending with the mint/.test(V().deltaText) && !/\u2022/.test(V().deltaText), 'shown: the pending line has its figure', V().deltaText);
+    A.setState({ hidden: true });
+    await settle();
+    const v = V();
+    eq(v.homePillRows.map((p) => p.big), ['\u2022\u2022\u2022\u2022\u2022\u2022', '\u2022\u2022\u2022\u2022\u2022\u2022'], 'L11: hidden, both pills are dots');
+    ok(v.deltaText === '\u2022\u2022\u2022\u2022\u2022\u2022 pending with the mint', 'L11: hidden, the pending line keeps its words and loses its figure', JSON.stringify(v.deltaText));
+    ok(!/12,345|123\.45|9\.88/.test(textOf(w)), 'L11: no held figure anywhere on home', textOf(w).slice(0, 200));
+    A.setState({ flow: 'swap', screen: 'amount' }); await settle();
+    eq(V().amtAltLabel, 'ALL OF IT (\u2022\u2022\u2022\u2022\u2022\u2022)', 'L11: hidden, SWAP\u2019s ALL OF IT names no figure');
+    A.setState({ hidden: false }); await settle();
+    ok(/^ALL OF IT \(.*\d.*\)$/.test(V().amtAltLabel), 'shown again, SWAP\u2019s ALL OF IT has its figure', V().amtAltLabel);
+    A.setState({ screen: 'home', flow: '', stack: [] }); await settle();
+    A.mintPile = () => ({ sats: 50000, units: [{ unit: 'sat', amount: 50000 }, { unit: 'usd', amount: 4205 }] });
+    A.setState({ screen: 'switchMint', hidden: true }); await settle();
+    const rows = V().mintRows || [];
+    ok(rows.length > 0 && rows.every((r) => r.balMain === '\u2022\u2022\u2022\u2022\u2022\u2022' && !r.balAbout && !r.balAboutShown && !r.balSym),
+      'L11: hidden, SWITCH MINT\u2019s tiles say no balance', JSON.stringify(rows.map((r) => [r.balMain, r.balAbout, r.balSym])));
+    A.setState({ hidden: false }); await settle();
+    ok((V().mintRows || []).some((r) => /50,000/.test(r.balMain)), 'shown, they do', JSON.stringify((V().mintRows || []).map((r) => r.balMain)));
+    delete A.mintPile;
+    A.setState({ screen: 'home', stack: [], hidden: false }); await settle();
+  }
+
+  /* L12 (the keeper, 2026-12-05): HIDE BALANCE stays as the person left it, across a reload or a launch, and the first render
+   * is already hidden, so the balance never shows for a frame. Only the toggle writes it. */
+  {
+    const W = twoWallet({ choice: { hold: 'both' } });
+    await fresh(W);
+    ok(!A.state.hidden && w.FoxyStore.getItem('foxy.balance.hidden') == null, 'L12: shown by default, nothing kept');
+    V().toggleHide({ stopPropagation() {} }); await settle();
+    ok(A.state.hidden && w.FoxyStore.getItem('foxy.balance.hidden') === '1', 'L12: HIDE BALANCE is kept', String(w.FoxyStore.getItem('foxy.balance.hidden')));
+    const keep = w.FoxyStore.getItem('foxy.balance.hidden');
+    const again = mount((nw) => { nw.FoxyStore.setItem('foxy.balance.hidden', keep); });
+    for (let t = 0; t < 100 && !again.w.__logic; t++) await wait(100);
+    ok(again.w.__firstHidden === true, 'L12: reloaded, the first render is already hidden (no flash)', String(again.w.__firstHidden));
+    again.w.FoxyWallet = twoWallet({ choice: { hold: 'both' } });
+    again.w.__logic.setState({ walletLive: true, balSats: 50000, livePrice: PRICE, satUsd: PRICE / 1e8, screen: 'home', stack: [] });
+    await settle();
+    const rv = again.w.__logic.renderVals();
+    ok(again.w.__logic.state.hidden && rv.homePillRows.every((p) => p.big === '\u2022\u2022\u2022\u2022\u2022\u2022') && !/50,000/.test(textOf(again.w)),
+      'L12: and home shows dots, not the balance', JSON.stringify(rv.homePillRows.map((p) => p.big)));
+    rv.toggleHide({ stopPropagation() {} }); await settle();
+    ok(!again.w.__logic.state.hidden && again.w.FoxyStore.getItem('foxy.balance.hidden') == null, 'L12: turned off, nothing is kept');
+    const third = mount();
+    for (let t = 0; t < 100 && !third.w.__logic; t++) await wait(100);
+    ok(third.w.__firstHidden === false, 'L12: a page with nothing kept starts shown', String(third.w.__firstHidden));
+    again.dom.window.close(); third.dom.window.close();
+    V().toggleHide({ stopPropagation() {} }); await settle();
+    ok(!A.state.hidden && w.FoxyStore.getItem('foxy.balance.hidden') == null, 'L12: the toggle turns it off here too');
+    // DELETE ALL DATA took the key with every foxy.* one: the new wallet is shown at once, not only at the next launch
+    V().toggleHide({ stopPropagation() {} }); await settle();
+    const keepRetry = A.retryConnect;
+    A.retryConnect = () => {};
+    w.FoxyStore.removeItem('foxy.balance.hidden');   // (as wipeDevice leaves the store)
+    A.wipedAndRestarting(null, { removed: 1 }); await settle();
+    A.retryConnect = keepRetry;
+    ok(A.state.hidden === false, 'L12: after DELETE ALL DATA the balance is shown, as the next launch would', String(A.state.hidden));
   }
 
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
