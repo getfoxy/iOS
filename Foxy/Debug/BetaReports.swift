@@ -178,16 +178,18 @@ enum BetaSchema {
         return Int((Double(m) / Double(scale)).rounded()) * scale
     }
 
-    /* (Build 32, review M2: the keeper decides.) The steps that run long: a person's whole payment, a delivery, a pickup. Two figures
-     * of one of these (receive.ln 34,000 ms is 33.5 to 34.5 s) could be matched against a mint's or a relay's own times for the one
-     * quote or note it was. `msFor` is the one place a step's time is made coarse: with `longStepsInBands` on, these go as the floor of
-     * a log band (`logBandMs`: 1, 2, 5, 10, 20, 30 s, 1, 2, 5, 10, 30 min, 1 h), which is itself a two-figure number, so the collector
-     * takes it unchanged. Off (today), every step is rounded by `roundMs` as before. */
+    /* (Build 32, review M2; the keeper's decision of 2026-12-04, board d9, option A.) The steps that can run long: a person's whole
+     * payment, a delivery, a pickup. Two figures of one of these (receive.ln 34,000 ms is 33.5 to 34.5 s) could be matched against a
+     * mint's or a relay's own times for the one quote or note it was. So past ten seconds these go as the floor of a doubling band
+     * (`logBandMs`: 10, 20, 40, 80, 160, 320, 640 s, then 1,300 and 2,600 s, and the hour); under ten seconds, and every other step,
+     * stay as `roundMs` rounds them. 1,280 and 2,560 s would have three figures, which the collector refuses (FoxyBeta
+     * lib/schema.js checks every `ms` is its own two-figure rounding), so those two floors are 1,300 and 2,600 s: every floor is a
+     * two-figure number the collector takes unchanged. `msFor` is the one place a step's time is made coarse. */
     static let longSteps: Set<String> = ["pay.tap", "receive.ln", "card.pay", "card.pickup", "deliver.id", "deliver.qr"]
-    static let longStepsInBands = false
-    static let logBandFloorsMs = [1_000, 2_000, 5_000, 10_000, 20_000, 30_000, 60_000, 120_000, 300_000, 600_000, 1_800_000, 3_600_000]
+    static let longStepsInBands = true
+    static let logBandFloorsMs = [10_000, 20_000, 40_000, 80_000, 160_000, 320_000, 640_000, 1_300_000, 2_600_000, 3_600_000]
 
-    /// The floor of `ms`'s log band (under a second, `roundMs`).
+    /// The floor of `ms`'s band (under ten seconds, `roundMs`: short times stay as fine as any step's).
     static func logBandMs(_ ms: Int) -> Int {
         let m = min(max(ms, 0), longestMs)
         guard m >= logBandFloorsMs[0] else { return roundMs(m) }

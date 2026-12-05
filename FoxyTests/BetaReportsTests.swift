@@ -565,19 +565,46 @@ final class BetaReportsTests: XCTestCase {
         for n in 0...40 { XCTAssertTrue(BetaSchema.bands.contains(BetaSchema.band("writes", n))) }
     }
 
-    /// (review M2) The one switch for long steps: off, every step is rounded as before; on, a long step goes as its log band's floor,
-    /// which is itself a two-figure number (so the collector's check takes it), and a short step is rounded as before.
-    func testLongStepsHaveOneSwitchForLogBands() {
-        XCTAssertFalse(BetaSchema.longStepsInBands, "the keeper has not decided: off")
-        XCTAssertEqual(BetaSchema.msFor(step: "receive.ln", ms: 34_123), 34_000)
-        XCTAssertEqual(BetaSchema.msFor(step: "receive.ln", ms: 34_123, inBands: true), 30_000)
-        XCTAssertEqual(BetaSchema.msFor(step: "deliver.qr", ms: 61_000, inBands: true), 60_000)
-        XCTAssertEqual(BetaSchema.msFor(step: "card.pickup", ms: 999, inBands: true), 1_000)
-        XCTAssertEqual(BetaSchema.msFor(step: "pay.tap", ms: 450, inBands: true), 450)
-        XCTAssertEqual(BetaSchema.msFor(step: "mint.swap", ms: 34_123, inBands: true), 34_000, "a short step is never banded")
-        XCTAssertEqual(BetaSchema.logBandMs(BetaSchema.longestMs), BetaSchema.longestMs)
+    /// (The keeper, 2026-12-04, board d9, option A) Long steps past ten seconds go as the floor of a doubling band; under ten
+    /// seconds, and every other step, as fine as before. Every floor is a two-figure number, so the collector's check takes it.
+    func testLongStepsGoInDoublingBandsPastTenSeconds() throws {
+        XCTAssertTrue(BetaSchema.longStepsInBands, "the keeper decided: on")
+        XCTAssertEqual(BetaSchema.logBandFloorsMs,
+                       [10_000, 20_000, 40_000, 80_000, 160_000, 320_000, 640_000, 1_300_000, 2_600_000, 3_600_000])
+        // a long step past ten seconds: its band's floor
+        XCTAssertEqual(BetaSchema.msFor(step: "receive.ln", ms: 34_123), 20_000)
+        XCTAssertEqual(BetaSchema.msFor(step: "receive.ln", ms: 10_000), 10_000)
+        XCTAssertEqual(BetaSchema.msFor(step: "deliver.qr", ms: 61_000), 40_000)
+        XCTAssertEqual(BetaSchema.msFor(step: "card.pay", ms: 79_999), 40_000)
+        XCTAssertEqual(BetaSchema.msFor(step: "card.pickup", ms: 80_000), 80_000)
+        XCTAssertEqual(BetaSchema.msFor(step: "deliver.id", ms: 1_299_999), 640_000)
+        XCTAssertEqual(BetaSchema.msFor(step: "deliver.id", ms: 2_599_999), 1_300_000)
+        XCTAssertEqual(BetaSchema.msFor(step: "deliver.id", ms: 3_599_999), 2_600_000)
+        XCTAssertEqual(BetaSchema.msFor(step: "deliver.id", ms: BetaSchema.longestMs), BetaSchema.longestMs)
+        // a long step under ten seconds: as fine as any step
+        XCTAssertEqual(BetaSchema.msFor(step: "pay.tap", ms: 4_210), 4_200)
+        XCTAssertEqual(BetaSchema.msFor(step: "pay.tap", ms: 9_949), 9_900)
+        XCTAssertEqual(BetaSchema.msFor(step: "pay.tap", ms: 450), 450)
+        XCTAssertEqual(BetaSchema.msFor(step: "card.pickup", ms: 999), 1_000)
+        // a short step is never banded, however long
+        XCTAssertEqual(BetaSchema.msFor(step: "mint.swap", ms: 34_123), 34_000)
+        XCTAssertEqual(BetaSchema.msFor(step: "tor.bootstrap", ms: 61_234), 61_000)
+        // the switch still says what off would do
+        XCTAssertEqual(BetaSchema.msFor(step: "receive.ln", ms: 34_123, inBands: false), 34_000)
         for f in BetaSchema.logBandFloorsMs { XCTAssertEqual(BetaSchema.roundMs(f), f, "\(f) is a two-figure number") }
+        for f in BetaSchema.logBandFloorsMs.dropLast(2) { XCTAssertEqual(BetaSchema.logBandMs(f), f) }
         for st in BetaSchema.longSteps { XCTAssertTrue(BetaSchema.steps.contains(st)) }
+        // and as kept and sent
+        let r = reports()
+        r.markSeen()
+        r.record(["step": "receive.ln", "ms": 34_123, "outcome": "ok"])
+        r.record(["step": "pay.tap", "ms": 4_210, "outcome": "ok"])
+        r.record(["step": "mint.swap", "ms": 34_123, "outcome": "ok"])
+        XCTAssertEqual(r.waiting.map { $0.ms }, [20_000, 4_200, 34_000])
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.flushIfDue()
+        let top = try XCTUnwrap(JSONSerialization.jsonObject(with: posts[0].1) as? [String: Any])
+        XCTAssertEqual((top["events"] as? [[String: Any]])?.compactMap { $0["ms"] as? Int }, [20_000, 4_200, 34_000])
     }
 
     /// A queue kept by Build 31 (no `saved` anywhere) is read back whole by Build 32.

@@ -111,7 +111,7 @@ Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, 
 | key | value |
 |---|---|
 | `step` | one of the steps below |
-| `ms` | a whole number, 0 to 3,600,000, rounded to two significant figures at and above 100 |
+| `ms` | a whole number, 0 to 3,600,000, rounded to two significant figures at and above 100 (a long step past ten seconds: its band's floor, below) |
 | `outcome` | one of the outcomes below |
 | `hour` | `YYYY-MM-DDTHH:00Z`, the UTC hour it happened in |
 | `net` | one of the networks below |
@@ -202,15 +202,19 @@ A step is kept by the phone on the reports' own queue, never on the thread of th
 waits for it. Work done only for a report (the store's timing, a race's 30-second wait for the slower copy) is done only
 while the phone says beta reports are on.
 
-### Times of the long steps (the keeper decides)
+### Times of the long steps (decided by the keeper, 2026-12-04)
 
 Every time is rounded to two figures (`BetaSchema.roundMs`). For the long steps (`pay.tap`, `receive.ln`, `card.pay`,
 `card.pickup`, `deliver.id`, `deliver.qr`) two figures is a narrow window: `receive.ln` 34,000 ms is 33.5 to 34.5 s, and the
 mint sees when that quote was made and when it was minted. Someone holding both the mint's records and the collector's
-could match the one quote, and through the week's tag tie its amount to that phone's other steps that week. Not done
-today. `BetaSchema.msFor` is the one place a step's time is made coarse: `longStepsInBands` sends these steps as the floor
-of a log band instead (1, 2, 5, 10, 20, 30 s, 1, 2, 5, 10, 30 min, 1 h). Those are two-figure numbers, so the collector
-takes them with no change.
+could match the one quote, and through the week's tag tie its amount to that phone's other steps that week.
+
+The keeper's decision (2026-12-04, option A): past ten seconds, a long step goes as the floor of a doubling band (10, 20,
+40, 80, 160, 320 and 640 s, then 1,300 and 2,600 s, and the hour): `receive.ln` 34,000 ms goes as 20,000. Under ten seconds
+a long step stays as fine as any step (4,210 ms goes as 4,200), and every other step is rounded as before
+(`longStepsInBands` on, `BetaSchema.msFor` the one place a time is made coarse). Every floor is a two-figure number, so
+the collector takes it unchanged: true doubling would give 1,280 and 2,560 s, three figures the collector refuses (its
+`ms` must equal its own two-figure rounding, FoxyBeta `lib/schema.js`), so those two floors are 1,300 and 2,600 s.
 
 ### Known, left as they are
 
