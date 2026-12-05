@@ -514,25 +514,37 @@ async function run() {
     ok(!t.rx.told.length, 'and it is not said again on every later pass', JSON.stringify(t.rx.told.map((x) => x.state)));
   }
 
-  /* every job is in somebody's hands: a pass that looks at none takes the phone nowhere */
+  /* every job is in somebody's hands: a pass that looks at none takes the phone nowhere
+   *
+   * The walk's first question is not on its way: it warms the home mint (`moveRun`'s `warm`) beside the melt, so
+   * holding only that one let the walk go on, and its melt, held by the store until the walk's writes were durable,
+   * went out inside the pass, whose promise waits for the same commit (98z-store-doors.js): "1 question asked of a
+   * mint" on a loaded machine (check-all, Build 31 and 32). Every question is held until the melt is among them and
+   * the store has settled, so nothing of the walk's is left to arrive while the pass runs. */
   {
     const t = await carry();
     const mh = t.rx.window.webkit.messageHandlers.foxy;
     const post = mh.postMessage.bind(mh);
-    let held = null;
-    // the walk's first question to a mint is kept back, so the walk is under way and going nowhere
-    mh.postMessage = (m) => { if (m.action === 'mintRequest' && !held) { held = m; return null; } return post(m); };
+    const held = [];
+    let holding = true;
+    // every question to a mint is kept back, the warm-up of home and the melt alike: the walk is under way and going nowhere
+    mh.postMessage = (m) => { if (holding && m.action === 'mintRequest') { held.push(m); return null; } return post(m); };
     const walking = t.rx.W.carryHome(t.id, t.terms.plan, () => {});
-    for (let i = 0; i < 400 && !held; i++) await new Promise((r) => setTimeout(r, 0));
-    const at = canon(t.rx.W.mintUrl), hits = t.rx.hits.length;
+    const melting = () => held.some((m) => /\/v1\/melt\/bolt11$/.test(m.url));
+    for (let i = 0; i < 400 && !melting(); i++) await new Promise((r) => setTimeout(r, 0));
+    // what the walk wrote is on disk, so nothing of the walk's is still in the store's gate
+    await t.rx.window.FoxyStore.settled();
+    const at = canon(t.rx.W.mintUrl), hits = t.rx.hits.length, asked = held.length;
     const passed = await t.rx.W.carryResume();
-    ok(!!held && at === THEIR && Array.isArray(passed) && !passed.length
-       && canon(t.rx.W.mintUrl) === THEIR && t.rx.hits.length === hits,
+    ok(melting() && at === THEIR && Array.isArray(passed) && !passed.length
+       && canon(t.rx.W.mintUrl) === THEIR && t.rx.hits.length === hits && held.length === asked,
        'a pass that finds its only job already being walked looks at nothing, and does not take the phone home from under the walk',
-       'at ' + at + ' before, ' + canon(t.rx.W.mintUrl) + ' after; ' + (t.rx.hits.length - hits) + ' question(s) asked of a mint');
-    mh.postMessage = post;
-    if (held) post(held);
+       'at ' + at + ' before, ' + canon(t.rx.W.mintUrl) + ' after; ' + (held.length - asked + t.rx.hits.length - hits) + ' question(s) asked of a mint');
+    // let out with the hold still laid on: a bridge put back first sends a held message nowhere (tests/page-store.js)
+    holding = false;
+    for (const m of held.splice(0)) post(m);
     await walking.then(null, () => null);
+    mh.postMessage = post;
     ok(canon(t.rx.W.mintUrl) === HOME && !jobs(t.rx).length && t.rx.W.balanceAt(HOME) >= t.sats,
        'and the walk it left alone brings the payment home', canon(t.rx.W.mintUrl) + ', ' + t.rx.W.balanceAt(HOME) + ' at home');
   }
