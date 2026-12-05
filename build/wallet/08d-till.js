@@ -2802,7 +2802,8 @@
     var passId = (row && row.pass) ? String(row.pass.id) : '';
     if (!passId || !inv) return false;
     return load(K.quotes, []).some(function (e) {
-      return e && e.till === true && e.tillPass === passId && !!e.lockPub && ((!!h && e.payHash === h) || e.tillBolt11 === inv);
+      // (and not a sale already paid and shut, `tillSaleShut`: review of Build 32, L2)
+      return e && e.till === true && !e.tillShut && e.tillPass === passId && !!e.lockPub && ((!!h && e.payHash === h) || e.tillBolt11 === inv);
     });
   }
 

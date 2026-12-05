@@ -1276,7 +1276,10 @@
             forKeeper: forKeeper || undefined,
             /* (and the till's change for the card in it: which of the outputs are the card's, by the swap's row's id and their count, so a
              * recovery with that row gone still files them for the card and never for the keeper or the pile, 15-receiving.js) */
-            keeperBack: (forKeeper && fixed.keeper.back) ? Object.assign({ id: String(fixed.id) }, fixed.keeper.back) : undefined });
+            keeperBack: (forKeeper && fixed.keeper.back) ? Object.assign({ id: String(fixed.id) }, fixed.keeper.back) : undefined,
+            /* (a card crossing at a cashier's till: its outputs are held for the card by a recovery too, never filed in the pile,
+             * 15-receiving.js; review of Build 32, H2) */
+            cardOut: (holdAs && holdAs.cashier) ? { id: holdAs.id, card: holdAs.card, forHash: holdAs.forHash } : undefined });
           /* `superseded`: whether the swap was found at the mint while its request was still out (`swapGuard`). The
            * request may yet return, and what it would do then is not done: the card's own change is had from the mint
            * by the payment's entry, from the swap's row, which is left where it is. */

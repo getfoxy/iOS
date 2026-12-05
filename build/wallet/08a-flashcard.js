@@ -14163,7 +14163,12 @@
     } catch (e) { return ''; }
   }
   function cardSwapTakenOnce(row, again) {
-    var holdAs = (row.send && !again) ? { id: 'cardout-' + row.id, card: row.card, forHash: row.id, token: row.token, tillKeeps: !!row.tillKeeps } : undefined;
+    /* (a card crossing at a cashier's till, `row.cashier`: held on a later asking too, under the same name, for the card alone, and given
+     * back to it by a swap into its pieces (`cardSettle`, `cardOutLockBack`); never into the cashier's own pile, review of Build 32, H2) */
+    var holdAs = (row.send && (!again || row.cashier))
+      ? Object.assign({ id: 'cardout-' + row.id, card: row.card, forHash: row.id, token: row.token, tillKeeps: !!row.tillKeeps },
+                      row.cashier ? { cashier: true } : {}, (again && row.cashier) ? { late: true } : {})
+      : undefined;
     /* What stays, what goes back and what came, under the names of the row's own unit (`receiveToken`): a dollar card's are
      * `keptAmount`, `changeAmount` and `grossAmount`, in cents. */
     var u = cardRowUnit(row);
@@ -16199,6 +16204,9 @@
         if (keeperSale) kept.keeper = true;
         // (held for this phone's own payment of its invoice: kept by it if that payment is not made, `cardOutKeep`)
         if (o.holdFor && o.holdKeep) kept.tillKeeps = true;
+        /* (a card crossing at a cashier's till: what its swap gives is held, by every road, and goes back to the card only by a swap into
+         * its pieces, never through the cashier's pile, `cardOutLockBack`; review of Build 32, H2) */
+        if (o.holdFor && crossAtCashier) kept.cashier = true;
         /* With no route: the outputs as they were signed for and the swap's row, for the kept payment's record (`cardKeepSigned`),
          * which keeps the whole request. Not written with the TAKEN row: the record is made from this in memory. */
         /* (and the card's own change, made with no route: its outputs after this phone's, in the order signed, and what its owed row will
@@ -16257,7 +16265,8 @@
         row = Object.assign({ id: 'card-' + piecesFingerprint(signed), token: token, worth: worth - fee, over: Math.max(0, worth - fee - want - cc0), cardChange: cc0,
                 all: !!o.all, card: card.key, memo: memo, at: Date.now(), limited: !!(card.day && card.day.limited), pg: CARD_PAGE,
                 // paying out of this phone (`o.holdFor`): what the swap gives is held for the payment (`cardSwapTaken`)
-                send: !!o.holdFor }, (o.holdFor && o.holdKeep) ? { tillKeeps: true } : {}, keeperSale ? { keeper: true } : {}, cardFig(cu, want));
+                send: !!o.holdFor }, (o.holdFor && o.holdKeep) ? { tillKeeps: true } : {}, keeperSale ? { keeper: true } : {},
+                (o.holdFor && crossAtCashier) ? { cashier: true } : {}, cardFig(cu, want));
         // written down before the card is let go: from here this row is the only copy of the right to spend the pieces (and the held one is part of it)
         mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && held && x.id === held.id); }).concat([row]));
       }
@@ -17897,7 +17906,7 @@
     var held = load(K.held, {});
     Object.keys(held).forEach(function (id) {
       var h = held[id];
-      if (!h || h.kind !== 'card out' || cardOutInUse(id)) return;
+      if (!h || h.kind !== 'card out' || cardOutInUse(id) || cardOutResting(h)) return;
       if (melting.some(function (m) { return m && m.cardOut === id; })) return;
       var m = canonicalMint(h.mint || '');
       if (m && m !== here) at[m] = true;
@@ -18034,9 +18043,14 @@
       return Promise.resolve(Object.assign(cardGot(hu, 0), { made: true }));
     }
     return Promise.resolve(hu !== 'sat' && recordUnit(w0) !== hu ? cardWalletFor(hu, w0, false) : w0).then(function (w) {
+      return cardOutLockSettled(id, w, h).then(function (pre) {
+      if (pre && pre.settled) {
+        gone();
+        return Object.assign(cardGot(hu, 0), { made: true });
+      }
       console.log('[foxy] card: ' + (h.change ? 'the change of a payment out of this phone; ' : 'a payment out of this phone was not made; ') + cardSaid(sats, hu)
         + ' go back to the card, swapped straight into its pieces (a cashier’s till)');
-      return cardOweBack(row, w, null, null, cardGot(hu, sats), { make: function (lock) { return cardOutLockMake(id, w, lock, hu); } }).then(function (r) {
+      return cardOweBack(row, w, null, null, cardGot(hu, sats), { make: function (lock) { return cardOutLockMake(id, w, lock, hu, false, pre); } }).then(function (r) {
         if (r && r.made) gone();
         else {
           /* not made now: still held, and aged as one left behind, so the next connect's sweep (`cardOutsLeft`, on a visit to its mint,
@@ -18045,19 +18059,79 @@
         }
         return Object.assign(cardGot(hu, (r && r.made) ? r.amount : 0), { made: !!(r && r.made) });
       });
+      });
     });
   }
-  function cardOutLockMake(id, w, lock, u) {
+  /* A hold whose give-back's plan is set out already (`lockBack`: a try before this one, killed or not answered) and found signed by the
+   * mint (NUT-09): its pieces were made for the card. Where they were owed to it (`ob-<id>`) and the card has picked them up since (the
+   * hold left behind by a kill between that row and the hold's going), writing the row again said money was owed to the card that was on
+   * it already, and dropped it off a second time (review of Build 32, M10). So before a row is written for such a plan: pieces this phone
+   * has put on the card already (`cardLoadedNote`), or every one SPENT at the mint (NUT-07), say it is settled, and the hold goes with no
+   * row. Resolves { settled } or the found pieces for `cardOutLockMake` (`pre`), or null where no plan was set out. Asks the mint nothing on
+   * a first give-back: the plan is set out on it then. */
+  /** @returns {Promise<any>} */
+  function cardOutLockSettled(id, w, h) {
+    var plan = h && h.lockBack && Array.isArray(h.lockBack.rows) && h.lockBack.rows.length ? h.lockBack : null;
+    if (!plan) return Promise.resolve(null);
+    return restoreLocked(w, { locked: plan.rows }).then(/** @returns {any} */ function (got) {
+      if (!got || !got.length) return { asked: true };
+      var pre = { pieces: got, plan: plan };
+      var loaded = ((cardLoadedAll()[String(h.card || '')] || {}).pieces) || {};
+      var onCard = got.every(function (pr) { var parts = cardSecretParts(pr.secret); return !!(parts && parts.nonce && loaded[String(parts.nonce).toLowerCase()]); });
+      if (onCard) {
+        console.log('[foxy] card: the pieces given back for a hold are on the card already; the hold goes, and nothing more is owed for it');
+        return { settled: true };
+      }
+      return statesOf(w, got).then(function (states) {
+        if (states && states.length === got.length && states.every(function (st) { return st === 'SPENT'; })) {
+          console.log('[foxy] card: the pieces given back for a hold are spent already; the hold goes, and nothing more is owed for it');
+          return { settled: true };
+        }
+        return pre;
+      }, function () { return pre; });
+    }, function () { return null; });
+  }
+  /* The plan is kept on the hold (`lockBack`) and sent the same way on every try, so a lost answer is found by its outputs. Where the
+   * mint refuses it and has signed none of its outputs, and NUT-07 says every held piece is still UNSPENT, the plan cannot be made as it
+   * stands (a keyset rotated, "stale keyset"; a fee changed, "inputs and outputs do not balance") and nothing else can make it: it is set
+   * aside (`lockBackOld`, still looked for by its outputs on a later failure) and a new one made, once, on the mint's keysets read again.
+   * Before, the same refused plan was sent at every try and the hold was stuck for good (review of Build 32, M9). A hold worth nothing
+   * after the fee of spending it is retired, said, and nothing more asked of the mint for it: kept, it was a visit to its mint at every
+   * connect (`cardAwayMints`). All of this only after a refusal: the normal road asks the mint nothing more. */
+  var CARD_OUT_OLD_PLANS = 3;
+  var CARD_OUT_REPLANS = 6;
+  // a hold worth nothing after the mint's fee is rested this long before it is tried again (`cardOutLockMake`, re-review F2)
+  var CARD_OUT_REST_MS = 24 * 60 * 60 * 1000;
+  function cardOutResting(h) { return !!(h && Number(h.retired) > 0 && Date.now() - Number(h.retired) < CARD_OUT_REST_MS); }
+  function cardOutLockMake(id, w, lock, u, replanned, pre) {
     var CT = window.CashuTS;
     var h = load(K.held, {})[id];
     if (!h || !(h.proofs || []).length) return Promise.reject(new Error('The card’s pieces are not held here any more.'));
     var mint = canonicalMint(h.mint || mintOf(w));
     var plan = h.lockBack && Array.isArray(h.lockBack.rows) && h.lockBack.rows.length ? h.lockBack : null;
     var had = !!plan;
+    var olds = (Array.isArray(h.lockBackOld) ? h.lockBackOld : []).filter(function (p0) { return p0 && Array.isArray(p0.rows) && p0.rows.length; });
     if (!plan) {
       var ks = '';
       try { ks = String((w.getOutputKeyset && w.getOutputKeyset().id) || w.keysetId || ''); } catch (e) { ks = String(w.keysetId || ''); }
       var total = sumProofs(h.proofs) - swapFeeFor(w, h.proofs);
+      if (ks && !(total > 0)) {
+        /* worth nothing after the fee the mint says now: its keys read again first (a fee just lowered), then the hold is kept and rested
+         * (`retired`), never deleted: a fee advertised high for a while would otherwise have taken every hold there for good (re-review
+         * of Build 32, F2). A rested hold is not visited for CARD_OUT_REST_MS (`cardOutResting`), and is tried again after. */
+        if (!replanned) {
+          try { forgetMintKeys(String(mint).replace(/\/+$/, '')); } catch (xF0) { /* read again below all the same */ }
+          return Promise.resolve().then(function () { return typeof w.loadMint === 'function' ? w.loadMint(true) : null; })
+            .then(function () { return cardOutLockMake(id, w, lock, u, true, pre); });
+        }
+        var all0 = load(K.held, {});
+        if (all0[id]) { all0[id] = Object.assign({}, all0[id], { retired: Date.now() }); mustSave(K.held, all0); }
+        cardOutDone(id);
+        // (and the payment's entry says so: what is held for the card, and that the mint's fee is more than it is worth now)
+        try { if (h.forHash) amendTx(h.forHash, { outHeldDust: sumProofs(h.proofs) }); } catch (xD) { /* the hold is the record */ }
+        console.warn('[foxy] card: ' + cardSaid(sumProofs(h.proofs), u) + ' held to go back to a card are worth nothing after the mint’s fee now; kept, and tried again in a day');
+        return Promise.reject(Object.assign(new Error('The card’s pieces are worth less than the mint’s fee to give back.'), { retired: true }));
+      }
       if (!ks || !(total > 0) || !lock || !/^0[23][0-9a-f]{64}$/.test(lock.key)) return Promise.reject(new Error('The card’s pieces could not be set out to go back to it.'));
       var p2pk = /** @type {any} */ (lock.refund && lock.date > 0 ? { pubkey: lock.key, locktime: Math.floor(lock.date), refundKeys: [lock.refund] } : { pubkey: lock.key });
       if (lock.all) p2pk.sigFlag = 'SIG_ALL';
@@ -18071,26 +18145,72 @@
       var all = load(K.held, {});
       if (!all[id]) return Promise.reject(new Error('The card’s pieces are not held here any more.'));
       all[id] = Object.assign({}, all[id], { lockBack: plan });
+      // (worth giving back again: no longer rested, `cardOutResting`)
+      delete all[id].retired;
       mustSave(K.held, all, true);
     }
-    var found = function () { return restoreLocked(w, { locked: plan.rows }); };
-    return (had ? found() : Promise.resolve(null)).then(function (got) {
+    var sent = /** @type {any} */ (plan);
+    // the plan sent now, and any set aside before it: the mint may have made one of those after all
+    var found = function (withOld, notSent) {
+      return (notSent ? [] : [sent]).concat(withOld ? olds : []).reduce(function (chain, p1) {
+        return chain.then(function (hit) {
+          if (hit) return hit;
+          return restoreLocked(w, { locked: p1.rows }).then(function (got) { return got ? { pieces: got, plan: p1 } : null; });
+        });
+      }, Promise.resolve(/** @type {any} */ (null)));
+    };
+    // (refused, nothing found: every held piece UNSPENT says the plan itself is what the mint will not make)
+    var again = function (e) {
+      if (replanned) throw e;
+      /* (only the mint's own refusal of the plan itself: its outputs' keyset (a stale keyset, 12001, 12002) or its sum against the fee (not
+       * balanced). Any other refusal, no answer, or this phone's library failing to set it out says nothing a new plan would change, and
+       * the plan is sent as it stands next time. And not past CARD_OUT_REPLANS times for one hold: re-review of Build 32, F3) */
+      var why = String((e && (e.message || e.detail)) || e || '');
+      var code = mintCodeOf(e);
+      var kind = code ? mintKind(e) : '';
+      var keysetSaid = !!(e && e.name === 'StaleKeysetError') || code === 12001 || code === 12002 || /^keyset-/.test(kind)
+        || (!code && /stale keyset/i.test(why));
+      var unbalanced = kind === 'unbalanced' || (!code && /do not balance|not balanced|unbalanced/i.test(why));
+      if ((e && e.noCounters) || !(keysetSaid || unbalanced) || (Number(h.replans) || 0) >= CARD_OUT_REPLANS) return Promise.reject(e);
+      return statesOf(w, h.proofs).then(function (states) {
+        if (!(states && states.length === h.proofs.length && states.every(function (st) { return st === 'UNSPENT'; }))) throw e;
+        var all1 = load(K.held, {});
+        if (!all1[id]) throw e;
+        var h1 = Object.assign({}, all1[id]);
+        h1.lockBackOld = olds.concat([sent]).slice(-CARD_OUT_OLD_PLANS);
+        h1.replans = (Number(h1.replans) || 0) + 1;
+        delete h1.lockBack;
+        all1[id] = h1;
+        mustSave(K.held, all1, true);
+        console.warn('[foxy] card: the mint would not make the swap that gives a card its pieces back as it was set out (' + ((e && e.message) || e) + '); set out again');
+        try { forgetMintKeys(String(mint).replace(/\/+$/, '')); } catch (xF) { /* read again below all the same */ }
+        return Promise.resolve().then(function () { return typeof w.loadMint === 'function' ? w.loadMint(true) : null; })
+          .then(function () { return cardOutLockMake(id, w, lock, u, true); })
+          .then(function (made) { return { made: made }; });
+      });
+    };
+    // (`pre`: what `cardOutLockSettled` found of this plan already, or that it asked and found nothing, `asked`)
+    var first = (pre && pre.pieces) ? Promise.resolve(pre) : had ? found(true, !!(pre && pre.asked)) : Promise.resolve(null);
+    return first.then(function (got) {
       if (got) { console.log('[foxy] card: the swap that gives a card its pieces back was made already; found by its outputs'); return got; }
-      var outs = plan.rows.map(lockedOutput);
+      var outs = sent.rows.map(lockedOutput);
       var shut = recordOpen(w);
       return Promise.resolve().then(function () {
-        return w.prepareSwapToReceive(encodeToken(mint, h.proofs, u), { keysetId: String(plan.rows[0].id) }, { type: 'custom', data: outs });
+        return w.prepareSwapToReceive(encodeToken(mint, h.proofs, u), { keysetId: String(sent.rows[0].id) }, { type: 'custom', data: outs });
       }).then(function (pre) { return w.completeSwap(pre); }).then(function (done) {
         shut();
-        return (done && done.keep) || [];
+        return { pieces: (done && done.keep) || [], plan: sent };
       }, function (e) {
         shut();
         // (made, its answer lost: the mint has signed these outputs, and says so)
-        return found().then(function (g2) { if (g2) return g2; throw e; });
+        return found(true).then(function (g2) { return g2 || again(e); });
       });
-    }).then(function (pieces) {
+    }).then(function (res) {
+      if (res && res.made) return res.made;
+      var pieces = (res && res.pieces) || [];
+      var p2 = (res && res.plan) || sent;
       var n = sumProofs(pieces);
-      if (!(n > 0) || n !== plan.rows.reduce(function (m, r) { return m + r.amount; }, 0)) throw new Error('The mint did not sign all of the card’s pieces.');
+      if (!(n > 0) || n !== p2.rows.reduce(function (m, r) { return m + r.amount; }, 0)) throw new Error('The mint did not sign all of the card’s pieces.');
       return Object.assign({ hash: 'ob-' + id, token: encodeToken(mint, pieces, u), fee: Math.max(0, sumProofs(h.proofs) - n) }, cardFig(u, n));
     });
   }
@@ -18123,7 +18243,7 @@
     var melting = load(K.melting, []) || [];
     var ids = Object.keys(all).filter(function (id) {
       var h = all[id];
-      if (!h || h.kind !== 'card out' || cardOutInUse(id)) return false;
+      if (!h || h.kind !== 'card out' || cardOutInUse(id) || cardOutResting(h)) return false;
       if (Date.now() - (Number(h.at) || 0) < CARD_OUT_STALE_MS) return false;
       return !melting.some(function (m) { return m && m.cardOut === id; });
     });
@@ -18148,21 +18268,36 @@
       var a = satsOf(p.amount);
       if (left > 0 && a <= left) { pick.push(p); left -= a; } else rest.push(p);
     });
-    if (left !== 0 || !pick.length) { pick = (fresh || []).slice(); rest = []; }
+    // (a cashier's: all of it, nothing for the cashier's own pile, review of Build 32, H2)
+    var cashier = !!holdAs.cashier || !!tillCashierNow();
+    if (left !== 0 || !pick.length || (cashier && rest.length)) { pick = (fresh || []).slice(); rest = []; }
     var all = load(K.held, {});
     var u = unitOf(unit) || 'sat';
+    /* (`holdAs.late`: a later asking, the payment it was for never made: aged as one left behind, so the settling or the next sweep gives
+     * it back to the card at once) */
     all[holdAs.id] = Object.assign({ mint: mint, unit: u, proofs: pick, kind: 'card out', card: holdAs.card || '', forHash: holdAs.forHash || '',
-                       token: holdAs.token || '', at: Date.now() }, holdAs.tillKeeps ? { tillKeeps: true } : {},
+                       token: holdAs.token || '', at: holdAs.late ? 0 : Date.now() }, holdAs.tillKeeps ? { tillKeeps: true } : {},
                        // (made at a cashier's till: given back to the card only by a swap into its pieces, `cardOutLockBack`)
-                       tillCashierNow() ? { cashier: true } : {});
+                       cashier ? { cashier: true } : {});
     mustSave(K.held, all);
-    cardOutBusy[holdAs.id] = Date.now();
+    if (holdAs.late) cardOutDone(holdAs.id); else cardOutBusy[holdAs.id] = Date.now();
     console.log('[foxy] card: ' + cardSaid(sumProofs(pick), u) + ' it paid are held for its payment out of this phone' + (rest.length ? '; ' + cardSaid(sumProofs(rest), u) + ' to this phone\u2019s pile' : ''));
     return rest;
   }
 
   /* Pieces of a payment's melt that did not go, back into the hold they came from rather than the pile (`pay`, `sweepMelts`):
    * the card is owed them, and only `cardOutBack` gives them to it. Each piece once. */
+  /* A card crossing at a cashier's till whose swap's answer was lost, its outputs found by the recovery (15-receiving.js, the swap's record's
+   * `cardOut`): into the payment's hold, as its answer would have put them, and aged as one left behind, so the settling or the sweep gives
+   * them back to the card by a swap into its pieces (`cardOutLockBack`). The payment they were for was never made. Never the cashier's own
+   * pile (review of Build 32, H2). Throws where the hold cannot be written, and the record stays. */
+  function cardOutFound(co, list, mint, unit) {
+    var row = cardStore(CARD_TAKEN).filter(function (x) { return x && x.id === co.forHash; })[0];
+    cardOutReturn(String(co.id), list, mint, { unit: unitOf(unit) || 'sat', card: co.card || (row && row.card) || '', forHash: co.forHash || '',
+                                              token: (row && row.token) || '', cashier: true }, 0);
+    console.log('[foxy] card: ' + cardSaid(sumProofs(list), unitOf(unit) || 'sat') + ' of a card’s payment at a cashier’s till, found after its answer was lost, held to go back to the card');
+  }
+
   /* `when`: the time the hold is to have, and so how soon the sweep takes it (the sweep's own gives 0: it goes back at once). */
   function cardOutReturn(id, list, mint, extra, when) {
     var all = load(K.held, {});

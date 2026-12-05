@@ -3160,7 +3160,12 @@
             /* A card paying out of this phone (`row.send`) whose answer came late: the payment it was for was never made, so
              * none of it is this phone's. All of it goes back to the card, as a refund does. */
             var owing = row.send ? Object.assign({}, row, { refund: true }) : row;
-            var owe = w ? cardOweBack(owing, w, null, null, r) : Promise.resolve({ amount: 0 });
+            /* (a card crossing at a cashier's till: what its swap gave is held, `cardout-<id>`, never in the cashier's pile, and goes back
+             * by a swap into the card's pieces, `cardOutLockBack`; never made from the pile, review of Build 32, H2) */
+            var heldOut = 'cardout-' + row.id;
+            var owe = (row.send && row.cashier)
+              ? (load(K.held, {})[heldOut] ? cardOutBack(heldOut) : Promise.resolve({ amount: 0 }))
+              : w ? cardOweBack(owing, w, null, null, r) : Promise.resolve({ amount: 0 });
             // the change the card made for itself (1.12) is owed to it already, and goes back with any made here
             var itself = function () { return row.all ? 0 : cardBlindOwed(row.id).amount; };
             // in the row's unit: `amount`, and `sats` for a bitcoin card's only
