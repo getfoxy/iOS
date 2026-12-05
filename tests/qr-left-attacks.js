@@ -253,6 +253,67 @@ const owedRows = (P, key) => JSON.parse(P.storage.getItem('foxy.flashcard.owed')
     cash.tap(); const l22 = await T.W.cardQrLoadFast(cash, cashOpts).then((x) => x, (e) => ({ err: (e && e.card) || String(e) }));
     ok(cash.balance() - b22 === 32 && T.W.cardQrOwed(cash.key) === 0, 'S22 the honest copy after it is found and goes on: 32', JSON.stringify({ l22, added: cash.balance() - b22, owed: T.W.cardQrOwed(cash.key) }));
   }
+  /* S23-S24 (outside review of Build 32, L4, the verifier's vc-l4-stale): a till's leftover of 16, locked to the card's own key, sealed 48 hours
+   * ago when its post failed, and posted now. A note is read only in its own day's box and only when stamped within that day: the note is
+   * sealed again for today before it goes, so the owner's routine look finds it, and so does a look after a PIN tap. */
+  {
+    const rel4 = relays(2);
+    const H4 = await phoneWithCard({ relays: rel4 });
+    const card4 = await setUpCard(H4);
+    card4.tap(); await H4.W.cardQrTap(card4, { pin: '1234', only: card4.key });
+    const T4 = await phoneWithCard({ relays: rel4, words: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong' });
+    const k4 = card4.qrKeys();
+    T4.W._qr().edit(card4.key, (r) => { r.V = k4.V; r.W = k4.W; r.mint = MINT; });
+    const D4 = Math.floor(Date.now() / 1000) + 40 * 86400;
+    const gk4 = card4.groupKeys(D4);
+    const m4 = await T4.W.sendToken(16, { unit: 'sat', sigAll: true, lockTo: gk4.P, lockUntil: D4, refundTo: gk4.R });
+    const tok4 = typeof m4 === 'string' ? m4 : (m4.token || m4.text || m4.encoded);
+    T4.storage.setItem('foxy.flashcard.owed', JSON.stringify([{ id: 'left4', card: card4.key, token: tok4, kind: 'load', qr: 'left4', at: 0, unit: 'sat', sats: 16, amount: 16 }]));
+    const realNow = T4.window.Date.now.bind(T4.window.Date);
+    T4.window.Date.now = () => realNow() - 48 * 3600 * 1000;
+    T4.phone.qrPostFails = true;
+    await T4.W.cardQrLeftovers(card4.key, [], { now: true });
+    T4.window.Date.now = realNow;
+    const sealedDay = (JSON.parse(T4.storage.getItem('foxy.flashcard.owed') || '[]')[0] || { mb: [] }).mb.map((n) => n.day);
+    T4.phone.qrPostFails = false;
+    await T4.W.cardQrLeftovers(card4.key, [], { now: true });
+    const tillRows = JSON.parse(T4.storage.getItem('foxy.flashcard.owed') || '[]').length;
+    const look4 = async (kind) => {
+      H4.W._qr().edit(card4.key, (r) => { r.lookAt = 0; Object.keys(r.days).forEach((d) => { r.days[d].done = false; r.days[d].cur = []; }); });
+      await H4.W.cardQrLook(card4.key, Object.assign({ mint: MINT }, kind ? { kind } : {}));
+      await settle(H4);
+    };
+    const owed4 = () => owedRows(H4, card4.key).filter((x) => x.fromMailbox).map((x) => Number(x.sats || x.amount));
+    await look4();
+    const routine = owed4();
+    const today4 = Math.floor(Date.now() / 1000 / 86400);
+    ok(sealedDay[0] === today4 - 2 && tillRows === 0 && JSON.stringify(routine) === '[16]',
+      'S23 a leftover sealed two days ago and posted now is sealed again for today: the owner’s routine look finds its 16', JSON.stringify({ sealedDay, today4, tillRows, routine }));
+    H4.storage.setItem('foxy.flashcard.owed', JSON.stringify(JSON.parse(H4.storage.getItem('foxy.flashcard.owed') || '[]').filter((x) => !(x && x.fromMailbox))));
+    H4.W._qr().edit(card4.key, (r) => { r.seen = []; r.ly = []; r.loads = {}; });
+    card4.tap(); await H4.W.cardQrTap(card4, { pin: '1234', only: card4.key }).catch(() => null);
+    await look4();
+    ok(JSON.stringify(owed4()) === '[16]', 'S24 and a look after a PIN tap finds it too', JSON.stringify(owed4()));
+    /* S25: a note sealed at 23:55 whose post comes back taken only after its day's window: not counted, the row kept, and the next round
+     * seals it again for today; the owner finds the 8 */
+    const m5 = await T4.W.sendToken(8, { unit: 'sat', sigAll: true, lockTo: gk4.P, lockUntil: D4, refundTo: gk4.R });
+    const tok5 = typeof m5 === 'string' ? m5 : (m5.token || m5.text || m5.encoded);
+    T4.storage.setItem('foxy.flashcard.owed', JSON.stringify([{ id: 'left5', card: card4.key, token: tok5, kind: 'load', qr: 'left5', at: 0, unit: 'sat', sats: 8, amount: 8 }]));
+    const lateBy = (Math.floor(Date.now() / 1000) % 86400 + 300) * 1000;
+    T4.window.Date.now = () => realNow() - lateBy;
+    const answer5 = T4.phone.answer;
+    T4.phone.answer = (w, m) => { if (m.action === 'qrNotePost') T4.window.Date.now = realNow; return answer5(w, m); };
+    await T4.W.cardQrLeftovers(card4.key, [], { now: true });
+    T4.phone.answer = answer5;
+    T4.window.Date.now = realNow;
+    const kept5 = JSON.parse(T4.storage.getItem('foxy.flashcard.owed') || '[]').map((x) => ({ id: x.id, took: (x.mb || []).map((n) => n.took) }));
+    await T4.W.cardQrLeftovers(card4.key, [], { now: true });
+    const left5 = JSON.parse(T4.storage.getItem('foxy.flashcard.owed') || '[]').length;
+    await look4();
+    const got5 = owed4();
+    ok(kept5.length === 1 && kept5[0].took.every((t) => t === 0) && left5 === 0 && got5.filter((a) => a === 8).length === 1,
+      'S25 a note taken only after its day is not counted: the row kept, sealed again for today, and the owner finds its 8 once', JSON.stringify({ kept5, left5, got5 }));
+  }
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

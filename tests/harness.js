@@ -474,7 +474,11 @@ function fakeMint(w, opts) {
   // (a mint another program's tests stood up, its keys given in a fixture: tests/engine-share.js)
   const keySeed = o.seed ? w.Uint8Array.from(Buffer.from(String(o.seed), 'hex')) : new w.Uint8Array(64).fill(o.fill || 7);
   // (o.keyBits: how many sizes its sat keyset has, 16 (1 to 32,768) where not given; 17 reaches 65,536, as forge.flashapp.me does)
-  let pair = C.createNewMintKeys(Number(o.keyBits) > 0 ? Number(o.keyBits) : 16, keySeed, { versionByte: o.versionByte || 0 });
+  /* (o.v2FeeInId, with versionByte 1 and o.feePpk: the sat keysets' ids made with their fee, as NUT-02's second kind names a keyset that
+   * charges one, and /v1/keys gives each its input_fee_ppk, unless o.noFeeInKeys) */
+  const satKeysOpts = () => Object.assign({ versionByte: o.versionByte || 0 }, o.v2FeeInId && o.versionByte === 1 && Number(o.feePpk) > 0 ? { input_fee_ppk: Number(o.feePpk) } : {});
+  const feeInKeys = () => (o.v2FeeInId && !o.noFeeInKeys ? { input_fee_ppk: Number(o.feePpk) || 0 } : {});
+  let pair = C.createNewMintKeys(Number(o.keyBits) > 0 ? Number(o.keyBits) : 16, keySeed, satKeysOpts());
   let id = pair.keysetId;
   const hex = (b) => Buffer.from(Array.from(b)).toString('hex');
   let pubs = {};
@@ -783,10 +787,10 @@ function fakeMint(w, opts) {
       if (usdId) list.push({ id: usdId, unit: 'usd', active: true, input_fee_ppk: Number(o.usdFeePpk) || 0 });
       return ok({ keysets: list });
     }
-    if (retiredOf(last) && p === '/v1/keys/' + last) return ok({ keysets: [{ id: last, unit: 'sat', active: false, keys: retiredOf(last).pubs }] });
+    if (retiredOf(last) && p === '/v1/keys/' + last) return ok({ keysets: [Object.assign({ id: last, unit: 'sat', active: false, keys: retiredOf(last).pubs }, feeInKeys())] });
     if (p === '/v1/keys' || p === '/v1/keys/' + id || (usdId && p === '/v1/keys/' + usdId)) {
       const list = [];
-      if (p !== '/v1/keys/' + usdId) list.push({ id, unit: 'sat', active: true, keys: pubs });
+      if (p !== '/v1/keys/' + usdId) list.push(Object.assign({ id, unit: 'sat', active: true, keys: pubs }, feeInKeys()));
       if (usdId && p !== '/v1/keys/' + id) list.push({ id: usdId, unit: 'usd', active: true, keys: usdPubs });
       return ok({ keysets: list });
     }
@@ -1081,7 +1085,7 @@ function fakeMint(w, opts) {
     // the sat keyset retired and a new one made active; answers the new id (`keysetId()` reads the active one)
     rotate: () => {
       retired.push({ id, pair, pubs });
-      pair = C.createNewMintKeys(16, new w.Uint8Array(64).fill(((o.fill || 7) + 50 + retired.length) % 256), { versionByte: o.versionByte || 0 });
+      pair = C.createNewMintKeys(16, new w.Uint8Array(64).fill(((o.fill || 7) + 50 + retired.length) % 256), satKeysOpts());
       id = pair.keysetId;
       pubs = {};
       for (const [a, k] of Object.entries(pair.pubKeys)) pubs[a] = typeof k === 'string' ? k : hex(k);

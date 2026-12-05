@@ -3,8 +3,14 @@
  *   S8 (the reviewer's): the same 12 plain pieces in 40 notes: no owed row, the store unchanged.
  *   S14-S16: the same piece in the card's own locked form in 30 notes: one row; 14 notes of distinct pieces in that form: the rows of
  *   notes kept within the card's bound by count and bytes, the rest waiting; the work stamp asked on this phone's path too.
+ *   S19-S20 (outside review of Build 32, H5): 40 stranger notes in the card's form and a real 16 read first, after a relaunch, do not push
+ *   the real one out: with the card's secrets read at the look's start, and with the keychain refusing (every entry waits for a PIN tap).
+ *   S21 (review of b32/ext2-qrnotes F2): on a till (no card secret), a real 16 behind 40 stranger notes, and 12 more strangers after every
+ *   pickup, six pickups: the oldest entries' dates asked first, more of them once strangers are seen, so the entries waiting stay at most 8
+ *   (with 4 dates a tap they climb by 4 each pickup toward the bound of 32), and the 16 is found. (When it is found depends on its place
+ *   in the till's queue, ranked by a keyed hash: 8 notes are opened a tap, so 41 notes take at most 6.)
  */
-const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS, page } = require('./flashcard-kit');
 const { qrPhone, relays, kit } = require('./qr-kit');
 
 let failed = 0, passed = 0;
@@ -161,9 +167,129 @@ const owedRows = (P, key) => JSON.parse(P.storage.getItem('foxy.flashcard.owed')
     await H2.W.cardQrTap(card2, { pin: '1234', only: card2.key }).catch(() => null);
     held2.cpu = 0; held2.wall = 0;
     await look2();
-    const ly = (H2.W._qr().row(card2.key).ly || []).length;
+    // (since H5 a stranger's entry is dropped as it is opened, and only a filed entry's pieces go to `ly`: none waits after the look)
+    const r2 = H2.W._qr().row(card2.key);
+    const waiting2 = Object.values(r2.loads).filter((d) => !d.filed && (d.pieces || []).length).length;
     console.log('S18 held: ' + JSON.stringify(held2));
-    ok(held2.cpu < 100 && ly >= 20, 'S18 the look after a PIN tap that opened 25 notes lets the page breathe: no turn held 100 ms or more of its own time', JSON.stringify({ held: held2, ly }));
+    ok(held2.cpu < 100 && waiting2 === 0, 'S18 the look after a PIN tap that opened 25 notes lets the page breathe: no turn held 100 ms or more of its own time', JSON.stringify({ held: held2, waiting2, ly: (r2.ly || []).length }));
+  }
+  /* S19-S20 (outside review of Build 32, H5, the verifier's vc-h5-evict): the card's own phone after its first PIN tap; a stranger who holds
+   * the printed code posts 40 L notes, each a 1 sat piece in the card's exact form locked to another key, each of another date; then a till
+   * posts a real 16 locked to the card's own key. The app is launched again (the card's secrets not read yet this session), and looks. */
+  const evict = async (refuse) => {
+    const rel3 = relays(2);
+    const H3 = await phoneWithCard({ relays: rel3 });
+    const card3 = newCard(H3, undefined, { floorBits: CHEAP, version: '3.3' });
+    await H3.W.cardSetUp(card3, { pin: '1234', recoverable: true });
+    card3.tap(); await H3.W.cardLook(card3, { mine: true });
+    card3.tap(); await H3.W.cardQrTap(card3, { pin: '1234', only: card3.key });
+    const S3 = await phoneWithCard({ relays: rel3, words: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong' });
+    const k3 = card3.qrKeys();
+    S3.W._qr().edit(card3.key, (r) => { r.V = k3.V; r.W = k3.W; r.mint = MINT; });
+    const D3 = Math.floor(Date.now() / 1000) + 40 * 86400;
+    const gk3 = card3.groupKeys(D3);
+    const post = async (amount, lockFn, n) => {
+      const rs = [];
+      for (let i = 0; i < n; i++) {
+        const m = await S3.W.sendToken(amount, Object.assign({ unit: 'sat', sigAll: true }, lockFn(i)));
+        const tok = typeof m === 'string' ? m : (m.token || m.text || m.encoded);
+        rs.push({ id: 'e' + Date.now() + '-' + i, card: card3.key, token: tok, kind: 'load', qr: 'e' + Date.now() + i, at: 0, unit: 'sat', sats: amount, amount });
+      }
+      S3.storage.setItem('foxy.flashcard.owed', JSON.stringify(rs));
+      await S3.W.cardQrLeftovers(card3.key, [], { now: true });
+    };
+    await post(1, (i) => ({ lockTo: require('./qr-kit').G, lockUntil: D3 + (i + 1) * 86400, refundTo: gk3.R }), 40);
+    // (posted a second later: newest, so read first, as relays answer newest first)
+    await new Promise((r) => setTimeout(r, 1100));
+    await post(16, () => ({ lockTo: gk3.P, lockUntil: D3, refundTo: gk3.R }), 1);
+    // launched again: the same store, keychain and mint; nothing held in memory
+    const K = page({ storage: H3.storage, phone: H3.phone, sharedMint: H3.mint });
+    if (!K.W.mintUrl) await K.W.connect(MINT, null, null, { remember: true }).then(() => null, () => null);
+    K.W._cardProofMs = 0; K.W._qrNoGaps = true; K.W._onCardQrWaiting = () => {};
+    if (refuse) H3.phone.hooks.refuse = (m) => (m && m.action === 'cardSecretRead' ? 'The keychain did not answer.' : null);
+    let most = 0, lost = false, had = false;
+    const si = K.storage.setItem.bind(K.storage);
+    K.storage.setItem = (k, v) => {
+      const o = si(k, v);
+      try {
+        if (k === 'foxy.card.qr') {
+          const r = JSON.parse(v).cards[card3.key];
+          const L = Object.values((r && r.loads) || {});
+          most = Math.max(most, L.length);
+          const h = L.some((d) => (d.pieces || []).some((p) => p.a === 16)) || L.some((d) => d.filed);
+          if (h) had = true; else if (had) lost = true;
+        }
+      } catch (e) { /* not the store */ }
+      return o;
+    };
+    const look = async () => {
+      K.W._qr().edit(card3.key, (r) => { r.lookAt = 0; Object.keys(r.days).forEach((d) => { r.days[d].done = false; r.days[d].cur = []; }); });
+      await K.W.cardQrLook(card3.key, { mint: MINT });
+      await K.W._qr().settle();
+    };
+    const rows16 = () => JSON.parse(K.storage.getItem('foxy.flashcard.owed') || '[]').filter((x) => x && x.card === card3.key && x.fromMailbox && Number(x.amount || x.sats) === 16).length;
+    await look();
+    const first = { rows16: rows16(), most, lost, had, loads: Object.keys(K.W._qr().row(card3.key).loads).length, seen: K.W._qr().row(card3.key).seen.length };
+    for (let i = 0; i < 2; i++) await look();
+    if (refuse) delete H3.phone.hooks.refuse;
+    // (a PIN tap, the card's keys for the real note's date said by the card where this phone holds none, then looks)
+    card3.tap(); await K.W.cardQrTap(card3, { pin: '1234', only: card3.key }).catch(() => null);
+    for (let i = 0; i < 2; i++) await look();
+    return { first, rows16: rows16(), most, lost, had };
+  };
+  const e19 = await evict(false);
+  ok(e19.first.rows16 === 1 && !e19.lost, 'S19 after a relaunch, 40 stranger notes in the card’s form do not push out a real 16: filed at the first look', JSON.stringify(e19));
+  const e20 = await evict(true);
+  ok(e20.most <= 32 && !e20.lost && e20.first.loads >= 1 && e20.first.seen < 41 && e20.rows16 === 1,
+    'S20 the keychain refusing, every entry waits: at most 32 kept, the real 16 never let go, the rest read again later; filed after a PIN tap', JSON.stringify(e20));
+  {
+    const rel5 = relays(2);
+    const H5 = await phoneWithCard({ relays: rel5 });
+    const card5 = await setUpCard(H5);
+    const T5 = await phoneWithCard({ relays: rel5, words: OTHER_WORDS, spare: true });
+    const S5 = await phoneWithCard({ relays: rel5, words: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong' });
+    const k5 = card5.qrKeys();
+    S5.W._qr().edit(card5.key, (r) => { r.V = k5.V; r.W = k5.W; r.mint = MINT; });
+    const D5 = Math.floor(Date.now() / 1000) + 40 * 86400;
+    const gk5 = card5.groupKeys(D5);
+    const G5 = require('./qr-kit').G;
+    let seq = 0;
+    const post5 = async (amount, lockFn, n) => {
+      const rs = [];
+      for (let i = 0; i < n; i++) {
+        const m = await S5.W.sendToken(amount, Object.assign({ unit: 'sat', sigAll: true }, lockFn(i)));
+        const tok = typeof m === 'string' ? m : (m.token || m.text || m.encoded);
+        rs.push({ id: 'f' + (seq++), card: card5.key, token: tok, kind: 'load', qr: 'f' + seq, at: 0, unit: 'sat', sats: amount, amount });
+      }
+      S5.storage.setItem('foxy.flashcard.owed', JSON.stringify(rs));
+      await S5.W.cardQrLeftovers(card5.key, [], { now: true });
+    };
+    const opts5 = { pin: '1234', only: card5.key };
+    const pickup5 = async () => {
+      T5.W._qr().edit(card5.key, (r) => { r.lookAt = 0; Object.keys(r.days).forEach((d) => { r.days[d].done = false; r.days[d].cur = []; }); });
+      card5.tap(); await T5.W.cardQrSearch(card5, opts5).catch(() => null);
+      await T5.W.cardQrLook(card5.key, { mint: MINT, kind: 'till' });
+      card5.tap(); await T5.W.cardQrAdd(card5, opts5).catch(() => null);
+      await settle(T5);
+      const L = Object.values(T5.W._qr().row(card5.key).loads || {});
+      const owed16 = owedRows(T5, card5.key).filter((x) => x.fromMailbox && Number(x.amount || x.sats) === 16).length;
+      return { waiting: L.filter((d) => !d.filed && !d.ok).length, owed16 };
+    };
+    await post5(16, () => ({ lockTo: gk5.P, lockUntil: D5, refundTo: gk5.R }), 1);
+    await new Promise((r) => setTimeout(r, 1100));
+    await post5(1, (i) => ({ lockTo: G5, lockUntil: D5 + (i + 1) * 86400, refundTo: gk5.R }), 40);
+    const runs = [];
+    for (let t = 0; t < 6; t++) {
+      const x = await pickup5();
+      runs.push(x);
+      await new Promise((r) => setTimeout(r, 1100));
+      await post5(1, (i) => ({ lockTo: G5, lockUntil: D5 + (1000 + t * 50 + i) * 86400, refundTo: gk5.R }), 12);
+    }
+    const foundAt = runs.findIndex((x) => x.owed16 > 0);
+    const most = Math.max.apply(null, runs.map((x) => x.waiting));
+    console.log('S21 pickups: ' + JSON.stringify(runs));
+    ok(foundAt >= 0 && most <= 8,
+      'S21 a till with a real 16 behind 40 strangers and 12 more after each of six pickups: its waiting entries stay at most 8, and the 16 is found', JSON.stringify({ foundAt, most, runs }));
   }
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
