@@ -234,8 +234,16 @@ ok(/var owed = Math\.max\(0, paid - asked - \(Number\(p\.inFee\) \|\| 0\)\);\n  
   ok(/if \(r\.kind === 'send' && r\.locked && r\.locked\.length\) \{\n\s+if \(liveSwap\[r\.id\]\) return null;\n\s+return finishLockedSend\(uw, r\)/.test(recv)
      && /var wrote = writeLockedSend\(uw, r, got\.send, got\.change\);/.test(recv),
      'the sweep asks the mint about a locked send by its written-down outputs and writes the payment it rebuilds');
-  ok(/return restoreLocked\(w, rec\)\.then\(function \(made\) \{\n      if \(!made\) \{/.test(lost)
-     && /if \(!unspent\) \{\n\s+console\.warn\('\[foxy\] a locked payment the mint took the pieces for could not be rebuilt yet; its record is kept'\);/.test(lost)
+  /* (b32/ext-general: the lookup by any attempt's outputs, `restoreLockedAny`; given up when every piece is unspent, or when some are
+   * and the rest are SPENT, with none pending or unknown (a swap is all or nothing: review of 727cd72f, MEDIUM); anything else kept) */
+  const fin = lost.slice(lost.indexOf('function finishLockedSend('), lost.indexOf('return restoreRanges(w, hit.outputs', lost.indexOf('function finishLockedSend(')));
+  const gives = fin.split("return { state: 'never' };").length - 1;
+  ok(/return restoreLockedAny\(w, rec\)\.then\(function \(hit\) \{\n      var made = hit \? hit\.send : null;\n      if \(!made\) \{/.test(fin)
+     && /var unspent = whole && states\.every\(function \(st\) \{ return st === 'UNSPENT'; \}\);/.test(fin)
+     && /if \(unspent\) \{\n\s+\/\/[^\n]*\n\s+releaseHeld\(rec\.id, true\);/.test(fin)
+     && /if \(!pending && !unknown && someUnspent\) \{\n\s+releaseHeld\(rec\.id, true, spent\);/.test(fin)
+     && gives === 2
+     && /\}\n\s+(?:\/\*[\s\S]*?\*\/\n\s+)?console\.warn\('\[foxy\] a locked payment the mint took the pieces for could not be rebuilt yet; its record is kept'\);\n\s+return \{ state: 'kept' \};/.test(fin)
      && /var hash = \(typeof rec\.hash === 'string' && rec\.hash\) \? rec\.hash : 'token-' \+ String\(rec\.id\)\.replace\(\/\^send-\/, ''\);/.test(lost),
      'it is given up only when the mint says its pieces are unspent, and its entry is named from the record so a second pass amends it');
 }
