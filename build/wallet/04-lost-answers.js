@@ -1559,7 +1559,7 @@
    * joined in order, each batch's outputs beside its own signatures. */
   function restoreOutputs(w, outs, label) {
     var step = Math.max(1, Math.min(100, mintArrayCap(w)));
-    var all = { outputs: [], signatures: [] };
+    var all = /** @type {{ outputs: any[], signatures: any[] }} */ ({ outputs: [], signatures: [] });
     var chain = Promise.resolve();
     for (var i = 0; i < outs.length; i += step) {
       (function (part) {

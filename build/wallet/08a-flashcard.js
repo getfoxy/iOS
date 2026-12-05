@@ -12561,7 +12561,8 @@
       var at = mintOf(w), sets = keysetsOf(at, w);
       var u = inUse ? keysetUnit(at, inUse, w, sets) : '';
       if (!u || !sets) return false;
-      return Object.keys(sets).filter(function (id) { return sets[id] && sets[id].unit === u; }).length > 1;
+      var known = sets;
+      return Object.keys(known).filter(function (id) { return known[id] && known[id].unit === u; }).length > 1;
     } catch (e) { return false; }
   }
   var CARD_PRICE_SHORT = 'The payer does not have enough to cover this payment.';
