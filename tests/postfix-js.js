@@ -119,6 +119,9 @@ async function run() {
     const u = { state: { screen: 'confirm', flow: 'receive' }, _creqs: {} };
     u.syncInbox = eval('(' + method(A, 'syncInbox') + ')');
     u.inboxWake = eval('(' + method(A, 'inboxWake') + ')');
+    // (a wake with no return before it arms its inbox wait itself, 12-receive.js `inboxWakeArm`, M1: with no Ecash ID here, none waits)
+    u.inboxWakeArm = eval('(' + method(A, 'inboxWakeArm') + ')');
+    u.inboxWakeStop = eval('(' + method(A, 'inboxWakeStop') + ')');
     // (an open's answer goes through these: 12-receive.js, REL-CONN-36)
     u.inboxOpened = eval('(' + method(A, 'inboxOpened') + ')');
     u.inboxRetryLater = eval('(' + method(A, 'inboxRetryLater') + ')');
