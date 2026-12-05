@@ -1341,9 +1341,9 @@
             return attempt();
           }, function () { throw e; });
         }
-        /* (Not a locked send whose pieces the mint has taken, or may have (`foxyLockedSigned`, 04-lost-answers.js): its
-         * payment's outputs are random, and a second attempt would write new ones over the ones the mint signed.) */
-        var used = (alreadySigned(e) && !(e && e.foxyLockedSigned))
+        /* (Not a send whose pieces the mint has taken, or may have (`foxyMadeHere`, 04-lost-answers.js `signedCheck`): a
+         * second attempt would write new outputs over the ones the mint signed, and pay again.) */
+        var used = (alreadySigned(e) && !(e && e.foxyMadeHere))
           ? Promise.resolve(true)
           : (quotePaid && mintSaysPaidOrPending(e))
             ? Promise.resolve().then(quotePaid).then(function (paid) { return !!paid; }, function () { return false; })

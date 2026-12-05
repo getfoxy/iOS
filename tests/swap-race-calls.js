@@ -614,7 +614,8 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
         ok(r.shown === 'This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.',
            'P the held "spent" locked send is shown as one that may have gone through, being checked with the mint', JSON.stringify(r));
       }
-      ok(held.swaps === 1 && held.failed >= 1 && bal === before - 333 && openSwapsOf(H) === 0 && !books.length,
+      // (two lookups for no answer; one for "spent", whose empty lookup no longer goes on to the change's restore, `heldLocked`)
+      ok(held.swaps === 1 && held.failed === (say === 'spent' ? 1 : 2) && bal === before - 333 && openSwapsOf(H) === 0 && !books.length,
          'P a locked send the mint made, answered ' + (say === 'silent' ? 'nothing' : '"spent"') + ', its lookups 503: not sent again, it waits with its record and is found (one payment of 333)',
          JSON.stringify({ swaps: held.swaps, failed: held.failed, r, before, bal, open: openSwapsOf(H), books: books.join(' | ').slice(0, 100) }));
     }
@@ -712,22 +713,46 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
         signed: '400\n{"detail":"outputs have already been signed before.","code":11003}',
         pending: '400\n{"detail":"outputs are pending.","code":11004}',
       };
+      /* (review of 59bb80b1: G, "outputs already signed" for counters behind at a mint with no NUT-07: its own outputs are the
+       * witness, set out again and made, where 59bb80b1 held 512 for good; H, made, and the one states answer after it says
+       * UNSPENT (a replica behind): set out again, and the first attempt's outputs, kept as their own group, rebuild the payment
+       * (59bb80b1: 8488, the 333 never rebuilt); K, a plain send made and answered "outputs already signed": its outputs
+       * restored from the counters it used and nothing sent, never sent again from other pieces (8155, the books off by 512);
+       * L and B2, a held "pending" or "already signed" send shows FOXY's "may have gone through" line, not the mint's words.) */
+      const MAY = 'This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.';
+      // name, amount, answer, empty lookups, made, checkstate ('' | '503' always | '503-send' while the send runs | 'lie' once), locked, swaps, left, token, shown
       const drops = [
-        ['A "spent", one empty lookup', 333, 'spent', 1, true],
-        ['A2 "spent", two empty lookups', 333, 'spent', 3, true],
-        ['B "outputs already signed"', 333, 'signed', 0, true],
-        ['C "outputs pending"', 333, 'pending', 0, true],
-        ['D exact pieces, no change, "spent", empty lookups', 8192, 'spent', 3, true],
-        ['E "outputs already signed", not made (the change\'s counters behind)', 333, 'signed', 0, false],
+        ['A "spent", one empty lookup', 333, 'spent', 1, true, '', true, 1, 8667, true, ''],
+        ['A2 "spent", two empty lookups', 333, 'spent', 3, true, '', true, 1, 8667, true, ''],
+        ['B "outputs already signed"', 333, 'signed', 0, true, '', true, 1, 8667, true, ''],
+        ['B2 "outputs already signed", one empty lookup', 333, 'signed', 1, true, '', true, 1, 8667, true, MAY],
+        ['C "outputs pending"', 333, 'pending', 0, true, '', true, 1, 8667, true, ''],
+        ['D exact pieces, no change, "spent", empty lookups', 8192, 'spent', 3, true, '', true, 1, 808, true, ''],
+        ['E "outputs already signed", not made (the change\'s counters behind)', 333, 'signed', 0, false, '', true, 2, 8667, true, ''],
+        ['G "outputs already signed", not made, at a mint with no NUT-07', 333, 'signed', 0, false, '503', true, 2, 8667, true, ''],
+        ['H "outputs already signed", made, the states after it say UNSPENT once', 333, 'signed', 0, true, 'lie', true, 2, 8667, true, ''],
+        ['K a plain send made, "outputs already signed"', 333, 'signed', 0, true, '', false, 1, 9000, false, ''],
+        ['L "outputs pending", made, NUT-07 503 while the send runs', 333, 'pending', 0, true, '503-send', true, 1, 8667, true, MAY],
       ];
-      for (const [name, amt, say, empties, makes] of drops) {
+      for (const [name, amt, say, empties, makes, cs, lockIt, swaps, left, wantToken, shown] of drops) {
         hush();
         const H = await funded({}, 9000);
         const ls = H.window.localStorage;
-        const st = { n: 0, swaps: 0, restores: 0 };
+        const st = { n: 0, swaps: 0, restores: 0, checks: 0, lied: 0, phase: 'send' };
         H.hold = (m, at, reply) => {
           if (String(m.method).toUpperCase() !== 'POST') return false;
           const p = new URL(m.url).pathname;
+          if (/\/v1\/checkstate$/.test(p) && st.n >= 1 && cs) {
+            st.checks += 1;
+            if (cs === '503' || (cs === '503-send' && st.phase === 'send')) { setTimeout(() => reply('503\n<html>Service Unavailable</html>'), 10); return true; }
+            if (cs === 'lie' && !st.lied) {
+              st.lied = 1;
+              const ys = (JSON.parse(m.body || '{}').Ys) || [];
+              setTimeout(() => reply('200\n' + JSON.stringify({ states: ys.map((Y) => ({ Y, state: 'UNSPENT', witness: null })) })), 10);
+              return true;
+            }
+            return false;
+          }
           if (/\/v1\/restore$/.test(p) && st.n >= 1) {
             st.restores += 1;
             if (st.restores <= empties) { setTimeout(() => reply('200\n{"outputs":[],"signatures":[],"promises":[]}'), 10); return true; }
@@ -742,7 +767,9 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
           return true;
         };
         const before = await H.W.balanceSats();
-        const r = await H.W.sendToken(amt, { lockTo: G_PUB }).then((x) => ({ token: !!x.token }), (e) => ({ err: String(e.message).slice(0, 50), unasked: !!e.foxyLockedUnasked }));
+        const r = await H.W.sendToken(amt, lockIt ? { lockTo: G_PUB } : {}).then((x) => ({ token: !!x.token }),
+          (e) => ({ err: String(e.message).slice(0, 50), unasked: !!e.foxyLockedUnasked, shown: H.W.reason(e) }));
+        st.phase = 'recover';
         for (let k = 0; k < 3; k++) { await H.W.recoverSwaps().then(null, () => null); await wait(200); await settle(); }
         H.hold = null;
         // (a held record is asked again 3 s after its last try)
@@ -752,10 +779,10 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
         const bal = await H.W.balanceSats();
         const token = !!r.token || !!(ls.getItem('foxy.cashu.outtoken') || '');
         const books = booksWrong(H);
-        // (made: the one swap the mint made, never sent again; E: the refused one and its retry)
-        const swaps = makes ? 1 : 2;
-        ok(st.swaps === swaps && bal === before - amt && token && openSwapsOf(H) === 0 && !books.length,
-           'P ' + name + ': ' + (makes ? 'the made locked send held with its record, never sent again, and found' : 'set out again and made once') + ' (one payment of ' + amt + ', ' + (before - amt) + ' left)',
+        // (made: the one swap the mint made, never sent again; E and G: the refused one and its retry; H: the made one and its retry, refused)
+        ok(st.swaps === swaps && bal === left && token === wantToken && openSwapsOf(H) === 0 && !books.length && (!shown || r.shown === shown),
+           'P ' + name + ': ' + (!lockIt ? 'its outputs restored from its counters, nothing sent, never sent again' : makes ? 'the made locked send never paid twice, and found' : 'set out again and made once')
+             + (shown ? ', shown as one that may have gone through' : '') + ' (' + left + ' left)',
            JSON.stringify({ r, st, before, bal, token, open: openSwapsOf(H), books: books.join(' | ').slice(0, 100) }));
       }
     }
