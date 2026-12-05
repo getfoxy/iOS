@@ -19,6 +19,8 @@ final class BetaReportsTests: XCTestCase {
     private var collectorTakes = true
     /// The post never reaches the collector (Tor gone, the onion not found): `.unreachable`.
     private var unreachable = false
+    /// (Build 32) The time in all each post was given.
+    private var timeouts: [TimeInterval] = []
 
     /// A v3 onion address of the right shape (56 base32 characters).
     private let onion = "http://" + String(repeating: "a", count: 52) + "abcd.onion/r"
@@ -26,6 +28,7 @@ final class BetaReportsTests: XCTestCase {
     override func setUpWithError() throws {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("beta-tests-" + UUID().uuidString)
         posts = []
+        timeouts = []
         collectorTakes = true
         unreachable = false
         tor = true
@@ -47,8 +50,9 @@ final class BetaReportsTests: XCTestCase {
     private func reports(beta: Bool = true, destination: String? = nil, phone: String = "iPhone17,1",
                          build: String = "27", ios: String = "26") -> BetaReports {
         BetaReports(dir: dir, env: env(beta: beta, phone: phone, build: build, ios: ios),
-                    destination: destination ?? onion) { [unowned self] url, body, circuit, done in
+                    destination: destination ?? onion) { [unowned self] url, body, circuit, timeout, done in
             self.posts.append((url, body, circuit))
+            self.timeouts.append(timeout)
             done(self.unreachable ? .unreachable : self.collectorTakes ? .took : .refused)
         }
     }
@@ -327,7 +331,7 @@ final class BetaReportsTests: XCTestCase {
 
     // MARK: Late, spaced, and kept until taken
 
-    func testAnEventWaitsAtLeastAnHourAndBatchesAreAnHourApart() {
+    func testAnEventWaitsAtLeastAnHourAndBatchesAreFiveMinutesApart() {
         let r = reports()
         r.markSeen()
         r.record(good)
@@ -340,8 +344,9 @@ final class BetaReportsTests: XCTestCase {
         clock = clock.addingTimeInterval(7 * 3600)
         r.flushIfDue()
         XCTAssertEqual(posts.count, 1)
+        XCTAssertEqual(timeouts, [BetaReports.frontTimeout])
         XCTAssertEqual(r.state.count, 0, "taken, so gone")
-        // a try the collector refused still counts: the next waits an hour
+        // a try the collector refused counts for the five minutes, and holds the rest of its stretch
         r.record(good)
         clock = clock.addingTimeInterval(7 * 3600)
         collectorTakes = false
@@ -349,11 +354,12 @@ final class BetaReportsTests: XCTestCase {
         XCTAssertEqual(posts.count, 2)
         collectorTakes = true
         clock = clock.addingTimeInterval(60)
+        r.newStretch()
         r.flushIfDue()
-        XCTAssertEqual(posts.count, 2, "at most once an hour")
-        clock = clock.addingTimeInterval(3600)
+        XCTAssertEqual(posts.count, 2, "at most once in five minutes")
+        clock = clock.addingTimeInterval(BetaReports.spacing - 60)
         r.flushIfDue()
-        XCTAssertEqual(posts.count, 3)
+        XCTAssertEqual(posts.count, 3, "five minutes on, not an hour")
         XCTAssertEqual(r.state.count, 0)
     }
 
@@ -372,6 +378,9 @@ final class BetaReportsTests: XCTestCase {
         clock = clock.addingTimeInterval(60)
         var went: Bool?
         r.flushIfDue { went = $0 }
+        XCTAssertEqual(posts.count, 1, "not again in the same stretch")
+        r.newStretch()
+        r.flushIfDue { went = $0 }
         XCTAssertEqual(posts.count, 2, "a minute on, at the next return, it is tried again")
         XCTAssertEqual(went, true)
         XCTAssertEqual(r.state.count, 0, "and taken")
@@ -379,7 +388,7 @@ final class BetaReportsTests: XCTestCase {
         r.record(good)
         clock = clock.addingTimeInterval(60)
         r.flushIfDue()
-        XCTAssertEqual(posts.count, 2, "at most once an hour after one that went")
+        XCTAssertEqual(posts.count, 2, "at most once in five minutes after one that went")
         // and across a launch: what is saved is the hour of the one that went, not of the one that never did
         let later = reports()
         clock = clock.addingTimeInterval(7 * 3600)
@@ -387,34 +396,28 @@ final class BetaReportsTests: XCTestCase {
         XCTAssertEqual(posts.count, 3)
     }
 
-    /// Red team L3: an onion that cannot be reached is tried at the next chances only `unreachedMost` times in a row; the
-    /// next waits the hour, and one that reaches the collector starts the count again.
-    func testUnreachedTriesBackOffAfterThreeInARow() {
+    /// (Build 32, the keeper's 2026-12-04 decision, which replaces red team L3's three-then-the-hour) An onion that cannot be
+    /// reached is tried once a stretch, at every coming to the front and every put-away, and never starts a wait.
+    func testAnUnreachedOnionIsTriedOnceAStretchAndNeverWaitsAnHour() {
         let r = reports()
         r.markSeen()
         r.record(good)
         clock = clock.addingTimeInterval(7 * 3600)
         unreachable = true
-        for n in 1...BetaReports.unreachedMost {
+        for n in 1...6 {
+            r.newStretch()
             r.flushIfDue()
-            XCTAssertEqual(posts.count, n, "try \(n) at the next chance")
-            clock = clock.addingTimeInterval(60)
+            r.flushIfDue()
+            XCTAssertEqual(posts.count, n, "stretch \(n): one try, not two")
+            clock = clock.addingTimeInterval(30)
         }
-        r.flushIfDue()
-        XCTAssertEqual(posts.count, BetaReports.unreachedMost, "after three unreached in a row, the next waits the hour")
-        clock = clock.addingTimeInterval(3600)
+        XCTAssertEqual(r.state.count, 1, "kept whole")
         unreachable = false
+        r.newStretch()
         r.flushIfDue()
-        XCTAssertEqual(posts.count, BetaReports.unreachedMost + 1)
+        XCTAssertEqual(posts.count, 7)
         XCTAssertEqual(r.state.count, 0, "taken")
-        // the count starts again
-        r.record(good)
-        clock = clock.addingTimeInterval(7 * 3600)
-        unreachable = true
-        r.flushIfDue()
-        clock = clock.addingTimeInterval(60)
-        r.flushIfDue()
-        XCTAssertEqual(posts.count, BetaReports.unreachedMost + 3, "after one that went, unreached ones are tried at the next chance again")
+        XCTAssertEqual(Set(posts.map { $0.1 }).count, 1, "the same batch each time: nothing of it ever went")
     }
 
     func testARefusedBatchIsKeptForLater() {
@@ -594,7 +597,7 @@ final class BetaReportsTests: XCTestCase {
                                   random: { n in (0..<n).map { _ in counter &+= 37; return counter } })
         var held: ((BetaReports.Outcome) -> Void)?
         let onion = "http://" + String(repeating: "a", count: 52) + "abcd.onion/r"
-        let r = BetaReports(dir: dir, env: env, destination: onion) { _, _, _, done in held = done }
+        let r = BetaReports(dir: dir, env: env, destination: onion) { _, _, _, _, done in held = done }
         r.markSeen()
         XCTAssertTrue(r.record(["step": "mint.swap", "ms": 5635, "outcome": "ok", "code": "http.200",
                                 "mint": "minibits", "counts": ["pieces": 21, "outputs": 3]]))
@@ -607,4 +610,224 @@ final class BetaReportsTests: XCTestCase {
         held?(.took)
         XCTAssertFalse(FileManager.default.fileExists(atPath: q.path), "and the batch taken after it writes none")
     }
+
+    // MARK: Build 32: sent as Foxy is put away, made ahead, never an hour's wait
+
+    /// The batch is made ahead (`prepare`): the put-away's try sends exactly it, within its give-up, and the steps go.
+    func testThePutAwaySendsTheBatchMadeAhead() throws {
+        let r = reports()
+        r.markSeen()
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        XCTAssertFalse(r.hasPrepared)
+        r.prepare()
+        XCTAssertTrue(r.hasPrepared, "made ahead, proof of work and all")
+        XCTAssertTrue(posts.isEmpty, "making it sends nothing")
+        r.newStretch()
+        XCTAssertTrue(r.wantsBackgroundSend())
+        var outcome: BetaReports.Outcome??
+        r.flushInBackground(timeout: BetaReports.backgroundGiveUp) { outcome = $0 }
+        XCTAssertEqual(outcome, .some(.took))
+        XCTAssertEqual(posts.count, 1)
+        XCTAssertEqual(timeouts, [BetaReports.backgroundGiveUp])
+        XCTAssertEqual(posts[0].1.count, BetaReports.smallBlock)
+        let top = try XCTUnwrap(JSONSerialization.jsonObject(with: posts[0].1) as? [String: Any])
+        let batch = try XCTUnwrap(top["batch"] as? String), pow = try XCTUnwrap(top["pow"] as? String)
+        XCTAssertGreaterThanOrEqual(BetaReports.leadingZeroBits(SHA256.hash(data: Data("foxy-beta-1:\(batch):\(pow)".utf8))),
+                                    BetaReports.powBits)
+        XCTAssertEqual(r.state.count, 0)
+        XCTAssertFalse(r.hasPrepared, "a batch taken is not sent again")
+        // nothing waiting: the put-away asks iOS for nothing
+        clock = clock.addingTimeInterval(BetaReports.spacing)
+        r.newStretch()
+        XCTAssertFalse(r.wantsBackgroundSend())
+        r.flushInBackground { outcome = $0 }
+        XCTAssertEqual(outcome, .some(nil))
+        XCTAssertEqual(posts.count, 1)
+    }
+
+    /// The give-up (or Tor gone) before the batch went: kept whole, the same batch next time, nothing counted as sent, no wait.
+    func testAPutAwayOutOfTimeKeepsTheBatchWhole() {
+        let r = reports()
+        r.markSeen()
+        for _ in 0..<3 { r.record(good) }
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.prepare()
+        unreachable = true
+        r.newStretch()
+        var outcome: BetaReports.Outcome??
+        r.flushInBackground { outcome = $0 }
+        XCTAssertEqual(outcome, .some(.unreachable))
+        XCTAssertEqual(r.state.count, 3, "nothing lost")
+        XCTAssertTrue(r.hasPrepared, "the batch kept whole, ready for the next chance")
+        XCTAssertFalse(r.wantsBackgroundSend(), "not again in this put-away")
+        // Foxy opened ten seconds later: tried at once, the same batch, and taken
+        unreachable = false
+        clock = clock.addingTimeInterval(10)
+        r.newStretch()
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 2)
+        XCTAssertEqual(posts[0].1, posts[1].1, "the same batch, the same number: the collector never saw it")
+        XCTAssertEqual(r.state.count, 0)
+    }
+
+    /// A failure in front holds only that visit; the put-away tries again, and the next opening after a failed put-away too.
+    func testAFailureDoesNotHoldTheNextPutAwayOrOpening() {
+        let r = reports()
+        r.markSeen()
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        unreachable = true
+        r.flushIfDue()                                   // in front: fails
+        r.flushIfDue()                                   // a later route opening in the same visit: held
+        XCTAssertEqual(posts.count, 1)
+        clock = clock.addingTimeInterval(40)
+        r.newStretch()                                   // put away
+        XCTAssertTrue(r.wantsBackgroundSend())
+        r.flushInBackground { _ in }
+        XCTAssertEqual(posts.count, 2, "the put-away tries again")
+        clock = clock.addingTimeInterval(120)
+        r.newStretch()                                   // opened again two minutes later
+        unreachable = false
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 3, "and the next opening too, not an hour on")
+        XCTAssertEqual(r.state.count, 0)
+        // a refused batch (or one that went with no answer) is made again with a new number: the collector may have it
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        collectorTakes = false
+        r.newStretch()
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 4)
+        XCTAssertFalse(r.hasPrepared)
+        collectorTakes = true
+        clock = clock.addingTimeInterval(BetaReports.spacing)
+        r.newStretch()
+        r.flushInBackground { _ in }
+        XCTAssertEqual(posts.count, 5)
+        XCTAssertNotEqual(posts[3].1, posts[4].1, "a new batch number after one the collector may hold")
+    }
+
+    /// At most one batch in five minutes however often Foxy is switched in and out, and two the collector took a clock hour.
+    func testFastSwitchingSendsAtMostOnceInFiveMinutes() {
+        let r = reports()
+        r.markSeen()
+        for i in 0..<250 { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
+        clock = clock.addingTimeInterval(7 * 3600)       // 23:00 UTC
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 1)
+        // switched in and out every fifteen seconds for four and a half minutes
+        for _ in 0..<18 {
+            clock = clock.addingTimeInterval(15)
+            r.newStretch()
+            r.flushInBackground { _ in }
+            r.newStretch()
+            r.flushIfDue()
+        }
+        XCTAssertEqual(posts.count, 1, "none within five minutes")
+        clock = clock.addingTimeInterval(BetaReports.spacing - 18 * 15)
+        r.newStretch()
+        r.flushInBackground { _ in }
+        XCTAssertEqual(posts.count, 2, "five minutes on")
+        // the collector keeps two a tag in a clock hour: the third waits for the next hour
+        clock = clock.addingTimeInterval(BetaReports.spacing)
+        r.newStretch()
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 2, "two taken this clock hour")
+        clock = Date(timeIntervalSince1970: (floor(clock.timeIntervalSince1970 / 3600) + 1) * 3600)
+        r.newStretch()
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 3, "the next clock hour")
+        XCTAssertEqual(r.state.count, 0)
+        XCTAssertEqual(BetaReports.spacing, 300)
+        XCTAssertEqual(BetaReports.perClockHour, 2)
+    }
+
+    /// A batch made ahead stays right as steps are kept: a new step is never due yet, so it is the same batch, and the new step
+    /// waits. A step it carries that is gone (DELETE) makes it wrong, and so does a new week.
+    func testABatchMadeAheadStaysRightAsStepsArrive() throws {
+        let r = reports()
+        r.markSeen()
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.prepare()
+        XCTAssertTrue(r.hasPrepared)
+        for _ in 0..<5 { r.record(["step": "mint.info", "ms": 120, "outcome": "ok"]) }
+        XCTAssertTrue(r.hasPrepared, "steps kept later are not due, so the batch is still right")
+        r.newStretch()
+        r.flushInBackground { _ in }
+        let top = try XCTUnwrap(JSONSerialization.jsonObject(with: posts[0].1) as? [String: Any])
+        XCTAssertEqual((top["events"] as? [[String: Any]])?.count, 1, "the batch made ahead, as it was")
+        XCTAssertEqual(r.state.count, 5, "the later steps wait for their own hour")
+        // DELETE after making it: nothing of it may go
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.prepare()
+        XCTAssertTrue(r.hasPrepared)
+        r.clear()
+        XCTAssertFalse(r.hasPrepared)
+        r.newStretch()
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 1, "nothing waiting, nothing sent")
+        // the week turns: made again with the new week's tag
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.prepare()
+        XCTAssertTrue(r.hasPrepared)
+        clock = clock.addingTimeInterval(7 * 86400)
+        XCTAssertFalse(r.hasPrepared, "last week's tag never goes in a new week")
+        r.newStretch()
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 2)
+    }
+
+    /// The put-away waits on a batch already out from the front, and hears how it ended, rather than sending a second.
+    func testThePutAwayWaitsOnABatchAlreadyOut() {
+        var held: ((BetaReports.Outcome) -> Void)?
+        var sent = 0
+        let r = BetaReports(dir: dir, env: env(), destination: onion) { _, _, _, _, done in sent += 1; held = done }
+        r.markSeen()
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.flushIfDue()
+        XCTAssertEqual(sent, 1)
+        r.newStretch()
+        XCTAssertTrue(r.wantsBackgroundSend())
+        var heard: BetaReports.Outcome??
+        r.flushInBackground { heard = $0 }
+        XCTAssertEqual(sent, 1, "no second post")
+        XCTAssertTrue(heard == nil, "not heard before it ends")
+        held?(.took)
+        XCTAssertEqual(heard, .some(.took))
+        XCTAssertEqual(r.state.count, 0)
+    }
+
+    /// Open-time: a visit twenty seconds in sends what is due even when the last batch went ten minutes ago (it was an hour).
+    func testAnOpeningSendsWithoutAnHoursWait() throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let hourNow = Int(clock.timeIntervalSince1970 / 3600)
+        let step = #"[{"id":"0011223344556677","step":"mint.swap","ms":5600,"outcome":"ok","hour":"2026-11-14T10:00Z","net":"wifi","sendAfter":\#(hourNow)}]"#
+        try Data(step.utf8).write(to: dir.appendingPathComponent("queue.json"))
+        let lastBatch = clock.timeIntervalSince1970 - 600
+        try Data(#"{"off":false,"seen":true,"lastTry":\#(lastBatch)}"#.utf8).write(to: dir.appendingPathComponent("state.json"))
+        let r = reports()
+        XCTAssertEqual(r.waiting.count, 1)
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 1, "ten minutes after the last batch, not an hour")
+        XCTAssertEqual(r.state.count, 0)
+    }
+
+    #if !canImport(FoxyBetaReports)
+    /// The app's clocks: the front's try twenty seconds after Foxy comes to the front or Tor's route opens (not an hour), the
+    /// batch made before it, and the put-away's give-up inside what iOS allows and before Tor leaves the network.
+    func testTheAppsClocks() {
+        XCTAssertEqual(BetaReports.afterWake, 20)
+        XCTAssertGreaterThan(BetaReports.prepareAhead, 0)
+        XCTAssertLessThan(BetaReports.prepareAhead, BetaReports.afterWake, "made before the try")
+        XCTAssertGreaterThanOrEqual(BetaReports.afterWake - BetaReports.prepareAhead, 5, "and not in launch's first seconds")
+        XCTAssertLessThan(BetaReports.afterWake, BetaReports.spacing)
+        XCTAssertTrue((20...25).contains(BetaReports.backgroundGiveUp), "about 25 s")
+        XCTAssertLessThan(BetaReports.backgroundGiveUp + Route.holdReserve, 30, "inside iOS's half minute, with Tor's reserve")
+        XCTAssertLessThan(BetaReports.backgroundGiveUp, Route.holdAtMost, "ends before Tor is taken off the network")
+    }
+    #endif
 }

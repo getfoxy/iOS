@@ -22,9 +22,13 @@ import CryptoKit
  *     app gives, which is Tor's own port and nothing else (OnionPost). There is
  *     no clear-net way out of this file. `destination` is empty until the
  *     collector exists, and with it empty nothing is ever sent.
- *   - Sent late: an event waits a random one to six hours past its hour, and a
- *     batch goes at most once an hour, padded to 4 KB or 16 KB, with a fresh
- *     random batch number and a tag that changes every week.
+ *   - Sent late: an event waits a random one to six hours past its hour. A
+ *     batch is padded to 4 KB or 16 KB, with a fresh random batch number and a
+ *     tag that changes every week, and goes at most once in `spacing` (five
+ *     minutes) and `perClockHour` times a clock hour: twenty seconds after Foxy
+ *     comes to the front, or as Foxy is put away (Build 32, the keeper's
+ *     2026-12-04 decision). The batch is made ahead (`prepare`), so the send
+ *     itself is a connection and a post.
  *
  * Foundation and CryptoKit only, so tools/nativetests can build it as a module
  * of its own (FoxyBetaReports) and hold it to these rules on a Mac. The app's
@@ -397,8 +401,14 @@ final class BetaReports {
     static let largeBlock = 16384
     /// The proof of work's leading zero bits (docs/BETA-REPORTS.md).
     static let powBits = 16
-    /// A batch at most once an hour.
-    static let spacing: TimeInterval = 3600
+    /// (Build 32, the keeper's 2026-12-04 decision) At most one batch in this long, counted from the last one the collector
+    /// answered: Foxy switched in and out quickly does not send again and again. A try that never reached the collector
+    /// does not count (it was an hour, and a failed try held the next one for that hour).
+    static let spacing: TimeInterval = 300
+    /// And at most this many batches the collector took in one clock hour (UTC): the collector keeps at most two a week's
+    /// tag in a clock hour (FoxyBeta `TAG_PER_HOUR`, default 2) and refuses the third, so a phone with a long queue would
+    /// only be refused.
+    static let perClockHour = 2
 
     /// What the app tells this file.
     struct Env {
@@ -414,25 +424,42 @@ final class BetaReports {
         var random: (Int) -> [UInt8]
     }
 
-    /// How one batch's post ended: the collector took it; it answered and did not (a refusal, counted against the hour);
-    /// or it was never reached, nothing of the batch having gone (Tor left the network as Foxy was put away, the onion
-    /// could not be reached), which is tried again at the next chance rather than an hour on.
+    /// How one batch's post ended: the collector took it; it answered and did not, or the batch went and no answer came
+    /// (a refusal: counted against `spacing`, and the batch is made again with a new number, since the collector may have
+    /// this one); or it was never reached, nothing of the batch having gone (no Tor, the onion not found, out of time
+    /// before it went), which counts for nothing: the same batch is kept whole for the next chance.
     enum Outcome: Equatable { case took, refused, unreachable }
-    /// Posts one batch to an onion address over Tor; says how it ended.
-    typealias Transport = (_ url: URL, _ body: Data, _ circuit: String, _ done: @escaping (Outcome) -> Void) -> Void
+    /// Posts one batch to an onion address over Tor within `timeout` seconds in all; says how it ended.
+    typealias Transport = (_ url: URL, _ body: Data, _ circuit: String, _ timeout: TimeInterval,
+                           _ done: @escaping (Outcome) -> Void) -> Void
+
+    /// (Build 32) How long a batch tried while Foxy is in front has, in all.
+    static let frontTimeout: TimeInterval = 90
+    /// (Build 32) How long a batch tried as Foxy is put away has, in all: iOS gives about 30 s, and Tor is taken off the
+    /// network 24 to 26 s after the put-away (Route.holding), so the try ends first. "About 25 s."
+    static let backgroundGiveUp: TimeInterval = 23
 
     struct Saved: Codable, Equatable {
         var off = false
         var seen = false
         var tag: String?
         var week: Int?
+        /// When the last batch the collector answered went (set as a batch goes, put back if it never reached the collector).
         var lastTry: Double?
-        /// Tries in a row that never reached the collector (`Outcome.unreachable`); nil for none.
-        var unreached: Int?
+        /// (Build 32) The clock hour (since 1970) of the batches the collector took, and how many (`perClockHour`).
+        var tookHour: Int?
+        var tookInHour: Int?
     }
-    /// After this many unreached tries in a row, the next waits the hour as any try does (red team of b5/build29-log, L3:
-    /// an onion that cannot be reached is not asked at every return for ever).
-    static let unreachedMost = 3
+
+    /// (Build 32) A batch made ahead (`prepare`): its body, with its proof of work, and what it carries. Kept in memory only.
+    struct Prepared {
+        let body: Data
+        let ids: [String]
+        /// The steps due when it was made (more than it carries where they did not all fit).
+        let from: [String]
+        let week: Int
+        let tag: String
+    }
 
     private let lock = NSLock()
     private let dir: URL
@@ -442,6 +469,13 @@ final class BetaReports {
     private var queue: [BetaEvent] = []
     private var saved = Saved()
     private var sending = false
+    /// (Build 32) The batch made ahead, and a count that any change which could make it wrong moves on.
+    private var prepared: Prepared?
+    private var preparedGeneration = 0
+    /// (Build 32) A try in this stretch (this time in front, or this put-away) did not get through: no more until the next.
+    private var failedThisStretch = false
+    /// (Build 32) Who waits on the batch that is out (`flushInBackground` while a try from the front is still out).
+    private var waiters: [(Outcome?) -> Void] = []
 
     init(dir: URL, env: Env, destination: String = BetaReports.destination, transport: @escaping Transport) {
         self.dir = dir
@@ -512,6 +546,7 @@ final class BetaReports {
             queue = []
             saved.tag = nil
             saved.week = nil
+            dropPrepared()
             try? FileManager.default.removeItem(at: queueURL)
         }
         writeSaved()
@@ -521,6 +556,7 @@ final class BetaReports {
     func clear() {
         lock.lock(); defer { lock.unlock() }
         queue = []
+        dropPrepared()
         try? FileManager.default.removeItem(at: queueURL)
     }
 
@@ -555,58 +591,171 @@ final class BetaReports {
         return url
     }
 
-    /// Send one batch if one is due: a beta build, the switch on, an address, Tor
-    /// up, an hour since the last try, and events past their wait. `done` says
-    /// whether a batch went out and was taken.
-    func flushIfDue(done: ((Bool) -> Void)? = nil) {
+    /* (Build 32, the keeper's 2026-12-04 decision) When a batch goes, and what a failed one costs.
+     *
+     * Testers open Foxy for a minute or two, maybe once a week, and a batch went only twenty seconds into a visit and at
+     * most once an hour, so reports sat unsent; and a try that failed held the next one for the hour. Now:
+     *
+     *   - a batch is tried twenty seconds after Foxy comes to the front or Tor's route opens (`flushIfDue`, from
+     *     BetaReportsApp), and again as Foxy is put away, inside iOS's half minute (`flushInBackground`);
+     *   - at most one batch in `spacing` (five minutes), counted from the last one the collector answered, and
+     *     `perClockHour` taken in a clock hour;
+     *   - a try that did not get through starts no wait: it only stops more tries in the same stretch (this time in front,
+     *     or this put-away; `newStretch`), and the next coming to the front or put-away tries again;
+     *   - a try that never reached the collector keeps its batch whole: nothing is counted as sent, nothing is lost.
+     *
+     * The batch is made ahead (`prepare`), padding and proof of work, so the put-away's try is only a connection and a
+     * post. A step kept later never belongs in it: every step waits at least to the next hour (`sendAfter`), so the steps
+     * due cannot change as steps are kept, only as an hour turns. The prepared batch is checked as it goes (every step it
+     * carries still waiting, the same week's tag) and made again if not; steps that came due after it was made go in the
+     * next batch. */
+
+    /// A new stretch: Foxy came to the front, or was put away. A try that failed in the last one no longer holds this one.
+    func newStretch() {
+        lock.lock(); failedThisStretch = false; lock.unlock()
+    }
+
+    /// The steps that may go now, oldest first, at most `batchMost`.
+    private func dueNow(_ now: Date) -> [BetaEvent] {
+        let hourNow = Int(floor(now.timeIntervalSince1970 / 3600))
+        return Array(queue.lazy.filter { $0.sendAfter <= hourNow }.prefix(Self.batchMost))
+    }
+
+    /// Whether a batch may be tried now (the lock held): a beta build, the notice seen, the switch on, an address, Tor up,
+    /// `spacing` since the last batch the collector answered, fewer than `perClockHour` taken this clock hour, and no
+    /// failed try in this stretch.
+    private func mayTry(_ now: Date) -> URL? {
+        guard env.beta, saved.seen, !saved.off, !sending, !failedThisStretch,
+              let url = Self.destinationURL(destination), env.torUp(),
+              now.timeIntervalSince1970 - (saved.lastTry ?? 0) >= Self.spacing else { return nil }
+        let hourNow = Int(floor(now.timeIntervalSince1970 / 3600))
+        if saved.tookHour == hourNow, (saved.tookInHour ?? 0) >= Self.perClockHour { return nil }
+        return url
+    }
+
+    /// Make the batch ahead: the steps due now, padded, with their proof of work, off the lock. Nothing when one made
+    /// earlier still carries exactly the steps due. Run on the reports' own queue at a quiet moment while Foxy is open.
+    func prepare() {
         lock.lock()
         let now = env.now()
-        guard env.beta, saved.seen, !saved.off, !sending,
-              let url = Self.destinationURL(destination), env.torUp(),
-              now.timeIntervalSince1970 - (saved.lastTry ?? 0) >= Self.spacing else {
-            lock.unlock(); done?(false); return
-        }
-        let hourNow = Int(floor(now.timeIntervalSince1970 / 3600))
-        let due = queue.filter { $0.sendAfter <= hourNow }
-        guard !due.isEmpty else { lock.unlock(); done?(false); return }
+        guard env.beta, saved.seen, !saved.off, Self.destinationURL(destination) != nil else { lock.unlock(); return }
+        let due = dueNow(now)
+        let week = Self.week(of: now)
+        if due.isEmpty { prepared = nil; lock.unlock(); return }
+        if let p = prepared, p.week == week, p.tag == saved.tag, p.from == due.map({ $0.id }) { lock.unlock(); return }
         let tag = weeklyTag(now)
-        let (body, sent) = Self.batch(Array(due.prefix(Self.batchMost)), tag: tag, batchId: Self.hex(env.random(8)),
-                                      build: env.build, ios: env.ios, phone: env.phone)
+        let batchId = Self.hex(env.random(8))
+        preparedGeneration += 1
+        let generation = preparedGeneration
+        lock.unlock()
+        // the proof of work (`powBits`) is the costly part: never under the lock that keeping a step takes
+        let (body, sent) = Self.batch(due, tag: tag, batchId: batchId, build: env.build, ios: env.ios, phone: env.phone)
+        lock.lock(); defer { lock.unlock() }
+        guard generation == preparedGeneration, !sent.isEmpty, saved.tag == tag else { return }
+        let waiting = Set(queue.map { $0.id })
+        guard sent.allSatisfy({ waiting.contains($0.id) }) else { return }
+        prepared = Prepared(body: body, ids: sent.map { $0.id }, from: due.map { $0.id }, week: week, tag: tag)
+    }
+
+    /// The batch made ahead, if it still holds (the lock held): every step in it still waiting, this week's tag.
+    private func preparedStillGood(_ now: Date) -> Prepared? {
+        guard let p = prepared, p.week == Self.week(of: now), p.tag == saved.tag else { return nil }
+        let waiting = Set(queue.map { $0.id })
+        return p.ids.allSatisfy({ waiting.contains($0) }) ? p : nil
+    }
+
+    /// The batch made ahead is wrong from here (DELETE, the switch off, a batch the collector may have): made again next time.
+    private func dropPrepared() {
+        prepared = nil
+        preparedGeneration += 1
+    }
+
+    /// A beta build: fixed for the run, so read with no lock.
+    var isBeta: Bool { env.beta }
+
+    /// (For tests) Whether a batch is made ahead and still holds.
+    var hasPrepared: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return preparedStillGood(env.now()) != nil
+    }
+
+    /// Send one batch if one is due (Foxy in front). `done` says whether a batch went out and was taken.
+    func flushIfDue(done: ((Bool) -> Void)? = nil) {
+        attempt(timeout: Self.frontTimeout) { done?($0 == .took) }
+    }
+
+    /// (Build 32) As Foxy is put away: whether a try would do anything, so the app asks iOS for time and keeps Tor up only
+    /// then. True too while a batch from the front is still out, which the put-away waits for.
+    func wantsBackgroundSend() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let now = env.now()
+        if sending { return env.torUp() }
+        return mayTry(now) != nil && !dueNow(now).isEmpty
+    }
+
+    /// (Build 32) The put-away's one try, within `timeout`: the batch made ahead, or made now if there is none. Where a
+    /// batch from the front is still out, its outcome instead. `done` is called once, with nil where nothing was tried.
+    func flushInBackground(timeout: TimeInterval = BetaReports.backgroundGiveUp, done: @escaping (Outcome?) -> Void) {
+        lock.lock()
+        if sending { waiters.append(done); lock.unlock(); return }
+        lock.unlock()
+        attempt(timeout: timeout, done: done)
+    }
+
+    /// One try: the checks, the batch (made ahead where it still holds), the post, and what its outcome means.
+    private func attempt(timeout: TimeInterval, done: @escaping (Outcome?) -> Void) {
+        lock.lock()
+        let first = env.now()
+        guard mayTry(first) != nil, !dueNow(first).isEmpty else { lock.unlock(); done(nil); return }
+        let ready = preparedStillGood(first) != nil
+        lock.unlock()
+        // none made ahead, or no longer good (a put-away in a visit's first seconds): made now, off the lock
+        if !ready { prepare() }
+        lock.lock()
+        let now = env.now()
+        guard let url = mayTry(now), let p = preparedStillGood(now) else { lock.unlock(); done(nil); return }
+        let body = p.body
+        let ids = Set(p.ids)
         // set as it goes, so a second try cannot start while this one is out, nor after the app is killed mid-post
         let triedBefore = saved.lastTry
         saved.lastTry = now.timeIntervalSince1970
         writeSaved()
         sending = true
         lock.unlock()
-        let ids = Set(sent.map { $0.id })
         // a circuit of its own: Tor keeps each login on circuits of its own (IsolateSOCKSAuth)
         let circuit = "beta-" + Self.hex(env.random(8))
-        transport(url, body, circuit) { [weak self] outcome in
+        transport(url, body, circuit, timeout) { [weak self] outcome in
             guard let self else { return }
             self.lock.lock()
             self.sending = false
-            let took = outcome == .took
-            /* Never reached, nothing of it sent: not a try. The hour it set waits for the next one that reaches the
-             * collector, so the next chance (Foxy back in front, Tor up again) sends it. A phone's batch failed as Tor left
-             * the network at a put-away and waited more than an hour for the next (2026-11-28). */
-            if outcome == .unreachable {
-                let run = (self.saved.unreached ?? 0) + 1
-                self.saved.unreached = run
-                // three in a row: this one counts, and the next waits its hour
-                if run < Self.unreachedMost { self.saved.lastTry = triedBefore }
-            } else {
-                self.saved.unreached = nil
-            }
-            if !self.saved.off { self.writeSaved() }
-            if took {
+            switch outcome {
+            case .took:
                 self.queue.removeAll { ids.contains($0.id) }
+                self.dropPrepared()
+                let hour = Int(floor(now.timeIntervalSince1970 / 3600))
+                self.saved.tookInHour = self.saved.tookHour == hour ? (self.saved.tookInHour ?? 0) + 1 : 1
+                self.saved.tookHour = hour
                 // switched off while the batch was out: the queue's file was deleted then, and is not written again
                 if !self.saved.off { self.writeQueue() }
+            case .refused:
+                // answered no, or it went and no answer came: the collector may hold this batch's number, so it is made again
+                self.dropPrepared()
+                self.failedThisStretch = true
+            case .unreachable:
+                // nothing of it went: not a try. The same batch waits whole for the next stretch, and no wait starts
+                self.saved.lastTry = triedBefore
+                self.failedThisStretch = true
             }
+            if !self.saved.off { self.writeSaved() }
+            let others = self.waiters
+            self.waiters = []
             self.lock.unlock()
-            done?(took)
+            done(outcome)
+            for w in others { w(outcome) }
         }
     }
+
+    static func week(of date: Date) -> Int { Int(floor(date.timeIntervalSince1970 / 604_800)) }
 
     /// One batch's body, exactly `smallBlock` or `largeBlock` bytes, and the
     /// events it carries (fewer than given when they do not all fit).
@@ -658,7 +807,7 @@ final class BetaReports {
     /// The week's random tag: new each week (weeks since 1970, UTC), and never
     /// derived from anything about the phone.
     private func weeklyTag(_ now: Date) -> String {
-        let week = Int(floor(now.timeIntervalSince1970 / 604_800))
+        let week = Self.week(of: now)
         if let tag = saved.tag, saved.week == week { return tag }
         let tag = Self.hex(env.random(8))
         saved.tag = tag

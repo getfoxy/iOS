@@ -202,7 +202,15 @@ const SHIPPED = (() => {
     const onion = read('Foxy/Network/OnionPost.swift');
     ok(!/willResignActiveNotification/.test(app) && /didBecomeActiveNotification, NostrInbox\.routeOpened/.test(app)
        && /static let afterWake: TimeInterval = 20\n/.test(app) && /applicationState == \.active/.test(app),
-       'a batch is tried twenty seconds after Foxy comes to the front or the route opens, with Foxy still in front, and never as it is put away');
+       'a batch is tried twenty seconds after Foxy comes to the front or the route opens, with Foxy still in front');
+    /* Build 32 (the keeper, 2026-12-04): and as Foxy is put away, inside a background task that every way out ends, with Tor
+     * held on the network for it as for a request out; at most once in five minutes, a failure holding only its own stretch */
+    ok(/didEnterBackgroundNotification/.test(app) && /let release = Route\.hold\(\)/.test(app)
+       && /beginBackgroundTask\(withName: "Foxy's beta report"\) \{ end\(\) \}/.test(app)
+       && /asyncAfter\(deadline: \.now\(\) \+ max\(0, budget\) \+ 1, execute: end\)/.test(app)
+       && /static let backgroundGiveUp: TimeInterval = 23\n/.test(SWIFT) && /static let spacing: TimeInterval = 300\n/.test(SWIFT)
+       && !/unreachedMost/.test(SWIFT) && /busy\(\)/.test(app),
+       'and as it is put away, in a background task ended on every path with Tor held for it; five minutes apart; not while busy');
     ok(/what: "batch"/.test(app) && /nothing of the \\\(what\) went/.test(onion) && !/nothing of the payment went/.test(onion),
        'and a batch that failed is said to be a batch in the log, not a payment');
     // the shipped mints: the phone's, the wallet's and the app's list agree
