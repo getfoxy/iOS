@@ -399,6 +399,135 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(sheets === 0 && moves === 0 && W.calls.crossings.length === 0 && W.calls.pays.length === 0 && A.state.screen === 'home',
       '18b X during the check at another mint: no crossing’s sheet over home, nothing crossed or paid', JSON.stringify([sheets, moves, W.calls.crossings.length, W.calls.pays.length, A.state.screen]));
   }
+  /* ---- review of b32/ext2-qrpay (R1-R5): every other way off the confirmation, and the flags ---- */
+  const startSend = async (code, amt) => { A.acceptTarget(code); A.setState({ amount: String(amt), unit: 'SATS' }); await settle(); V().next(); await settle(); };
+  {
+    // R1: left by a deep link, the same code scanned again for 700 and NEXT; the first check answers: nothing paid; SEND pays 700
+    const W = stubWallet();
+    let answer = null, n = 0;
+    W.qrPayMintCheck = () => { n += 1; return n === 1 ? new Promise((res) => { answer = res; }) : Promise.resolve({ used: true }); };
+    await fresh(W);
+    await startSend(CODE, 300);
+    A.confirmSpec().go(); await settle();
+    w.location.hash = '#foxy=home'; A.applyDeepLink(); await settle();
+    const left = A.state.screen;
+    await startSend(CODE, 700);
+    answer({ used: true }); await settle();
+    const paysAfterOld = W.calls.pays.map((p) => p.amount);
+    A.confirmSpec().go(); await settle();
+    ok(left !== 'qrpConfirm' && paysAfterOld.length === 0 && JSON.stringify(W.calls.pays.map((p) => p.amount)) === '[700]',
+      'R1  left by a deep link, a new confirmation for 700: the first check pays nothing, and SEND pays 700', JSON.stringify([left, paysAfterOld, W.calls.pays.map((p) => p.amount)]));
+  }
+  {
+    // R1b: a new code scanned with no exit at all (as after DISMISS on an incoming RECEIVED): the first send let go the same
+    const W = stubWallet();
+    let answer = null, n = 0;
+    W.qrPayMintCheck = () => { n += 1; return n === 1 ? new Promise((res) => { answer = res; }) : Promise.resolve({ used: true }); };
+    await fresh(W);
+    await startSend(CODE, 300);
+    A.confirmSpec().go(); await settle();
+    A.setState({ screen: 'home', stack: [] }); await settle();
+    await startSend(CODE, 700);
+    answer({ used: true }); await settle();
+    A.confirmSpec().go(); await settle();
+    ok(JSON.stringify(W.calls.pays.map((p) => p.amount)) === '[700]', 'R1b a new code scanned while the first check waits: only the new amount is paid', JSON.stringify(W.calls.pays.map((p) => p.amount)));
+  }
+  {
+    // R2: an incoming payment's RECEIVED over the confirmation during the check: the send the person asked for still goes
+    const W = stubWallet();
+    let answer = null;
+    W.qrPayMintCheck = () => new Promise((res) => { answer = res; });
+    await fresh(W);
+    await startSend(CODE, 300);
+    A.confirmSpec().go(); await settle();
+    A.announcePayment({ dir: 'in', sats: 21, amount: 21, unit: 'sat', hash: 'in-r2', force: true });
+    await settle();
+    const over = A.state.screen;
+    answer({ used: true }); await settle();
+    ok(over !== 'qrpConfirm' && W.calls.pays.length === 1 && W.calls.pays[0].amount === 300 && !A._qrpSending,
+      'R2  an incoming payment over the confirmation: the card is still paid', JSON.stringify([over, W.calls.pays.length, A._qrpSending]));
+  }
+  {
+    // R2b: the confirmation changed under the send with no exit (another amount): nothing paid, and said
+    const W = stubWallet();
+    let answer = null;
+    W.qrPayMintCheck = () => new Promise((res) => { answer = res; });
+    await fresh(W);
+    await startSend(CODE, 300);
+    A.confirmSpec().go(); await settle();
+    A.setState({ qrpAmount: 900 }); await settle();
+    answer({ used: true }); await settle();
+    ok(W.calls.pays.length === 0 && toasts.includes('Nothing was sent to the card.') && !A._qrpSending && !A.state.qrpBusy,
+      'R2b the confirmation changed under the send: nothing paid, "Nothing was sent to the card." said, the next send free', JSON.stringify([W.calls.pays.length, toasts, A._qrpSending, A.state.qrpBusy]));
+  }
+  {
+    // R4: the wallet throws in the same turn: said as a refusal, the flags clear, a later X and a fresh send work
+    const W = stubWallet();
+    const pay0 = W.qrPay;
+    let first = true;
+    W.qrPay = function (t, a, o) { if (first) { first = false; throw new Error('boom'); } return pay0.call(W, t, a, o); };
+    W.qrPayMintCheck = () => Promise.resolve({ used: true });
+    await fresh(W);
+    await startSend(CODE, 300);
+    A.confirmSpec().go(); await settle();
+    const err = A.state.qrpErr, stuck = [A._qrpPaying, A._qrpSending];
+    let answer = null;
+    W.qrPayMintCheck = () => new Promise((res) => { answer = res; });
+    A.setState({ qrpErr: '' }); await settle();
+    A.confirmSpec().go(); await settle();
+    A.confirmSpec().close(); await settle();
+    answer({ used: true }); await settle();
+    W.qrPayMintCheck = () => Promise.resolve({ used: true });
+    await startSend(CODE, 400);
+    A.confirmSpec().go(); await settle();
+    ok(err === 'boom' && !stuck[0] && !stuck[1] && JSON.stringify(W.calls.pays.map((p) => p.amount)) === '[400]',
+      'R4  a throw from the wallet: said, the flags clear, and a later send pays', JSON.stringify([err, stuck, W.calls.pays.map((p) => p.amount)]));
+  }
+  {
+    // R5: X after the crossing's yes, a new code's confirmation while it crosses shows SENDING…; once crossed, the first is paid and the new SEND works
+    const W = stubWallet();
+    W.qrPayMintCheck = () => Promise.resolve({ used: true, need: 510 });
+    W.transferQuote = (from, sats) => { W.calls.crossings.push([from, sats]); return Promise.resolve({ net: sats }); };
+    W.connect = () => Promise.resolve(true);
+    await fresh(W);
+    const cm = A.crossMintCard, mv = A.crossMove, home = A.crossComeHome;
+    let moved = null;
+    A.crossMintCard = () => Promise.resolve(true);
+    A.crossMove = () => new Promise((r) => { moved = r; });
+    A.crossComeHome = () => {};
+    await startSend(ELSEWHERE, 500);
+    A.confirmSpec().go(); await settle();
+    A.confirmSpec().close(); await settle();
+    await startSend(CODE, 200);
+    const during = A.confirmSpec().cta;
+    if (moved) moved();
+    await settle(); await settle();
+    const after = A.state.qrpBusy;
+    W.mintUrl = MINT;
+    A.setState({ screen: 'qrpConfirm', recipient: CODE, qrpAmount: 200, qrpUnit: 'sat' }); await settle();
+    A.confirmSpec().go(); await settle();
+    A.crossMintCard = cm; A.crossMove = mv; A.crossComeHome = home;
+    ok(during === 'SENDING…' && !after && JSON.stringify(W.calls.pays.map((p) => p.amount)) === '[500,200]',
+      'R5  a new confirmation while a crossing said yes to goes on shows SENDING…, then pays once it is over', JSON.stringify([during, after, W.calls.pays.map((p) => p.amount)]));
+  }
+  for (const how of ['X', 'back']) {
+    // R3: X or back while the crossing's fee is worked out: no crossing's sheet when the quote lands, and nothing paid
+    const W = stubWallet();
+    W.qrPayMintCheck = () => Promise.resolve({ used: true, need: 510 });
+    let quoted = null;
+    W.transferQuote = (from, sats) => { W.calls.crossings.push([from, sats]); return new Promise((r) => { quoted = r; }); };
+    await fresh(W);
+    await startSend(ELSEWHERE, 500);
+    A.confirmSpec().go(); await settle();
+    if (how === 'X') V().cfClose(); else A.back();
+    await settle();
+    const left = A.state.screen;
+    quoted({ net: 510, feeSats: 3, moving: 510 }); await settle(); await wait(200); await settle();
+    ok(A.state.screen === left && left !== 'crossConfirm' && W.calls.pays.length === 0 && !A._qrpSending,
+      'R3  ' + how + ' while the crossing fee is worked out: no crossing sheet when it lands, nothing paid', JSON.stringify([left, A.state.screen, W.calls.pays.length, A._qrpSending]));
+    if (A.hideStage) A.hideStage('calcFee');
+  }
+
   /* M5 (outside review of Build 32): what is owed to a card in two units is said in each, never added into one figure of sats. Real
    * wallets holding the card's owed rows; the app's FINISH screen (MONEY FOUND) and the load's landing. */
   {

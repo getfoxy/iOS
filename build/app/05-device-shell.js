@@ -188,7 +188,8 @@
     /* A link starts a flow afresh: at a mint with two balances, with no
      * balance picked, not the one a flow left on screen picked. */
     // (and a menu row's way back, `menuReturn`, is not this flow's: a link ends where it goes, 01-ui-basics.js)
-    const go = (patch) => this.setState(Object.assign({ stack: [], wallet: '', walletAuto: false, walletTapped: false, feeQ: null, menuReturn: null }, patch));
+    // (a deep link leaves a card code's confirmation as its X does: its send let go, review of b32/ext2-qrpay R1)
+    const go = (patch) => { if (this.qrpLetGo && this.state.screen === 'qrpConfirm') this.qrpLetGo(); this.setState(Object.assign({ stack: [], wallet: '', walletAuto: false, walletTapped: false, feeQ: null, menuReturn: null }, patch)); };
     const done = () => {
       try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
       return true;
