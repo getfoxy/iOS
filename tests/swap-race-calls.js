@@ -98,7 +98,13 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
  *   M0  the same, the states once all UNSPENT (a replica behind): held, found at the next settle (296, the 8500 paid twice and lost)
  *   M0N "spent" to a locked send never made, the states all UNSPENT both times: held once, given back at the next settle, 9000
  *   LP  a locked send with no answer, its change restore one output short once: the record kept, found whole (L3; 8659, 8 lost)
- *   LU  the lookup's B_ in upper case once; LUL every locked lookup's B_ in upper case: found (L3; LUL held for good, 8488) */
+ *   LU  the lookup's B_ in upper case once; LUL every locked lookup's B_ in upper case: found (L3; LUL held for good, 8488)
+ *   NL  a locked send made and never answered, its first settle's lookup empty and its states all UNSPENT (a replica behind): kept
+ *       with its pieces held, and rebuilt at the next settle (dropped at the first, the 333 gone)
+ *   NN  a locked send never made and never answered, the same two answers at both settles: kept at the first, given back at the
+ *       second, 9000
+ *   MG3, MG4  a pile merge made, answered 11003 / 11004: its outputs restored, the pile what the mint honours (H4); MGN4 not made:
+ *       set out again, merged once */
 async function sectionW(G_PUB) {
   const SAID = {
     signed: '400\n{"detail":"outputs already signed","code":11003}',
@@ -108,10 +114,12 @@ async function sectionW(G_PUB) {
     gone: '503\n<html>Service Unavailable</html>',
   };
   const statesReply = (m, f) => { const ys = (JSON.parse(m.body || '{}').Ys) || []; return '200\n' + JSON.stringify({ states: ys.map((Y, i) => ({ Y, state: f(i), witness: null })) }); };
-  const settleAll = async (c) => {
+  const settleAll = async (c, st) => {
     for (const pause of [0, 3200, 3200]) {
       await wait(pause);
       for (let k = 0; k < 2; k++) { await c.W.recoverSwaps().then(null, () => null); await wait(200); await settle(); }
+      // (what is open after the first settle: a record kept there, not let go on one round of answers)
+      if (st && st.openFirst === undefined) st.openFirst = openSwapsOf(c);
     }
   };
   const lockedBs = (c) => {
@@ -141,13 +149,25 @@ async function sectionW(G_PUB) {
     LP: { who: 'locked', first: 'gone', made: true, rs: 'short-change' },
     LU: { who: 'locked', first: 'gone', made: true, rs: 'upper-once' },
     LUL: { who: 'locked', first: 'gone', made: true, rs: 'upper-locked' },
+    NL: { who: 'locked', first: 'silent', made: true, cs: 'lie-once', rs: 'empty-lag' },
+    NN: { who: 'locked', first: 'silent', made: false },
+    MG3: { who: 'merge', first: 'signed', made: true },
+    MG4: { who: 'merge', first: 'pending', made: true },
+    MGN4: { who: 'merge', first: 'pending', made: false },
   };
   const only = process.env.FOXY_W_CASES ? process.env.FOXY_W_CASES.split(',') : Object.keys(CASES);
   for (const name of only) {
     const C = CASES[name];
     hush();
     const st = { swaps: 0, phase: 'send', checks: 0, restores: 0 };
-    const H = await funded({}, 9000);
+    const H = C.who === 'merge' ? await funded({}, 0) : await funded({}, 9000);
+    // (a merge needs a pile of 300 pieces or more: claims of 65535, each 16 pieces)
+    if (C.who === 'merge') {
+      for (let i = 0; i < 40 && (JSON.parse(H.window.localStorage.getItem('foxy.cashu.proofs.' + MINT) || '[]')).length < 305; i++) {
+        await H.W.claim((await H.W.invoice(65535, '')).hash);
+      }
+      H.W._mergeRest();
+    }
     const mint = H.mint;
     const R = C.who === 'receive' ? await funded({ sharedMint: mint, words: OTHER_WORDS }, 0) : null;
     const page = R || H;
@@ -172,6 +192,12 @@ async function sectionW(G_PUB) {
       if (/\/v1\/restore$/.test(p) && st.swaps >= 1) {
         st.restores += 1;
         if (C.rs === 'empty-send' && st.phase === 'send') { setTimeout(() => reply('200\n{"outputs":[],"signatures":[]}'), 5); return true; }
+        // (a replica behind: every lookup while the send runs, and the first of the settles, empty)
+        if (C.rs === 'empty-lag' && (st.phase === 'send' || !st.lagged)) {
+          if (st.phase !== 'send') st.lagged = 1;
+          setTimeout(() => reply('200\n{"outputs":[],"signatures":[]}'), 5);
+          return true;
+        }
         const upperOnce = C.rs === 'upper-once' && st.phase === 'send' && st.restores === 1;
         const shortOnce = C.rs === 'short-change' && st.phase === 'send' && st.restores >= 2;
         if (upperOnce || shortOnce || C.rs === 'upper-locked') {
@@ -192,7 +218,7 @@ async function sectionW(G_PUB) {
       st.swaps += 1;
       if (st.swaps === 1) {
         if (C.made) at.handle(m);
-        setTimeout(() => reply(SAID[C.first]), 40);
+        setTimeout(() => (C.first === 'silent' ? reply(null, 'mintRequest did not answer.') : reply(SAID[C.first])), 40);
         return true;
       }
       if (st.swaps === 2 && C.second) { setTimeout(() => reply(SAID[C.second]), 20); return true; }
@@ -200,11 +226,12 @@ async function sectionW(G_PUB) {
     };
     let r;
     if (C.who === 'receive') r = await R.W.receiveToken(token, { now: true }).then((x) => ({ ok: true, sats: x.sats }), (e) => ({ err: String(e.message).slice(0, 70), unasked: !!e.foxyLockedUnasked }));
+    else if (C.who === 'merge') r = await H.W.mergePile().then((x) => ({ ok: true, x: JSON.stringify(x).slice(0, 60) }), (e) => ({ err: String(e.message).slice(0, 70) }));
     else if (C.who === 'split') r = await H.W.pay(inv.bolt11).then(() => ({ ok: true }), (e) => ({ err: String(e.message).slice(0, 70) }));
     else r = await H.W.sendToken(C.amt || 333, C.who === 'locked' ? { lockTo: G_PUB } : {}).then((x) => ({ token: !!x.token }), (e) => ({ err: String(e.message).slice(0, 70), unasked: !!e.foxyLockedUnasked }));
     const openAfter = openSwapsOf(page);
     st.phase = 'recover';
-    await settleAll(page);
+    await settleAll(page, st);
     page.hold = null;
     loud();
     const ls = page.window.localStorage;
@@ -226,6 +253,8 @@ async function sectionW(G_PUB) {
       D: hb === 9000 && !!r.unasked && openAfter === 1, D0: hb === 9000,
       M: hb === 500 && outtok && !!r.unasked, M0: hb === 500 && outtok && !!r.unasked, M0N: hb === 9000 && !!r.unasked && openAfter === 1 && !outtok,
       LP: hb === 8667 && outtok, LU: hb === 8667 && outtok, LUL: hb === 8667 && outtok,
+      NL: hb === 8667 && outtok, NN: hb === 9000 && !outtok && st.openFirst === 1,
+      MG3: hb === honours && st.swaps === 1, MG4: hb === honours && st.swaps === 1, MGN4: hb === honours && st.swaps === 2,
     }[name];
     ok(want && openSwapsOf(page) === 0 && spentHere === 0 && !books.length,
        'W ' + name + ': ' + { EW: 'a locked send made, "already signed", the states UNSPENT once, its retry refused 403: found, 8667',
@@ -241,7 +270,11 @@ async function sectionW(G_PUB) {
          M0: 'a locked 8500 made, "spent", lookup empty, states all UNSPENT once: held, found at the next settle, 500',
          M0N: 'a locked send never made, "spent", states all UNSPENT twice: held once, given back at the next settle, 9000',
          LP: 'a locked send, no answer, its change one short once: kept, found whole, 8667',
-         LU: 'the lookup’s B_ in upper case once: found, 8667', LUL: 'every locked lookup’s B_ in upper case: found, 8667' }[name]
+         LU: 'the lookup’s B_ in upper case once: found, 8667', LUL: 'every locked lookup’s B_ in upper case: found, 8667',
+         NL: 'a locked send made, no answer, lookup empty and states all UNSPENT at its first settle: kept, rebuilt at the next, 8667',
+         NN: 'a locked send never made, no answer, the same answers at two settles: kept at the first, given back at the second, 9000',
+         MG3: 'a pile merge made, 11003: restored, the pile what the mint honours', MG4: 'a pile merge made, 11004: restored, the pile what the mint honours',
+         MGN4: 'a pile merge not made, 11004: set out again, merged once' }[name]
          + ', nothing open, no spent piece in the pile, the books off by 0',
        JSON.stringify({ r, openAfter, H: hb, R: rb, honours, outtok, open: openSwapsOf(page), spentHere, st, books: books.slice(0, 160) }));
   }

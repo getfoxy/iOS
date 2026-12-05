@@ -1943,6 +1943,8 @@
    * record was dropped as "never made by the mint" with the only copy of the
    * payment inside it. The live page already knew how (`restoreLocked`, in
    * the guard); this is the same question put after a relaunch. */
+  /* How far apart the two settles that let a locked payment go as never made must be (`unspentAt`): another walk, not the same. */
+  var UNSPENT_APART_MS = 2000;
   /** @returns {Promise<any>} */
   function finishLockedSend(w, rec) {
     var ins = (Array.isArray(rec.inputs) ? rec.inputs : []).filter(function (p) { return p && p.secret; });
@@ -1964,6 +1966,21 @@
           var spent = /** @type {Object<string, boolean>} */ ({});
           var someUnspent = false;
           ins.forEach(function (p, i) { if (states[i] === 'UNSPENT') someUnspent = true; else if (states[i] === 'SPENT') spent[p.secret] = true; });
+          /* All unspent, and the payment not found: the same two answers a mint reading from a replica behind gives for a send it
+           * made (an empty NUT-09, every piece UNSPENT). Once is not the end of it: the record is marked (`unspentAt`) and kept with
+           * its pieces held, and a later settle that hears both again lets it go (the next walk, at least UNSPENT_APART_MS on). An
+           * honest mint answers the same then, and the pieces come back a few seconds later; a replica behind has caught up, and
+           * the payment is found. (Beyond the outside review of Build 32: a locked send with no answer, one empty lookup and one
+           * all-UNSPENT answer at its first settle, was dropped with the payment the mint had made.) */
+          var markedAt = Number(rec.unspentAt) || 0;
+          if (unspent && !(markedAt > 0 && Date.now() - markedAt >= UNSPENT_APART_MS)) {
+            if (!markedAt) {
+              rec.unspentAt = Date.now();
+              try { writeSwap(rec); } catch (xU) { console.warn('[foxy] a locked payment\u2019s mark could not be written (' + ((xU && xU.message) || xU) + ')'); }
+            }
+            console.warn('[foxy] a locked payment that never answered is not found and its pieces are unspent; kept, and asked again at the next settle');
+            return { state: 'kept' };
+          }
           if (unspent) {
             // the pieces back first, then the record: a refused write leaves the record, never pieces held with none (STR-H9)
             releaseHeld(rec.id, true);
@@ -2959,6 +2976,8 @@
           var allUnspent = states.length === ins.length && states.every(function (st) { return st === 'UNSPENT'; });
           if (spentLocked && allUnspent) {
             console.warn('[foxy] ' + label + ': "spent", and every piece of it unspent: one answer is wrong; it waits with its record and the next settle asks again');
+            // (this answer is the first of the two `finishLockedSend` needs to let it go: the next settle's is the second)
+            if (!rec.unspentAt) { rec.unspentAt = Date.now(); try { if (swapKept(rec.id)) writeSwap(rec); } catch (xU) {} }
             return hold();
           }
           if (none && states.some(function (st) { return st === 'UNSPENT'; })) {
