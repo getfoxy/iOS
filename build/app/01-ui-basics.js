@@ -242,6 +242,8 @@ class Component extends DCLogic {
     if (st.screen === 'amount' && st.flow === 'receive' && to === 'currency') {
       this.setState({ amount: '', unit: 'USD', wallet: '', walletAuto: false, walletTapped: false });
     }
+    // back off a card code's confirmation lets its send go, as its X does (26z1-qr-pay.js `qrpLetGo`, outside review of Build 32, M3)
+    if (st.screen === 'qrpConfirm' && this.qrpLetGo) { this.qrpLetGo(); if (st.qrpBusy) this.setState({ qrpBusy: false }); }
     // off one Ecash ID's own HISTORY (26o-cashu-id.js, `cidIdHistory`): the next HISTORY opened is the whole list
     this.setState(p => {
       const next = p.stack.length

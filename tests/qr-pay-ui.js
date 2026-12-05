@@ -338,6 +338,67 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(err && moves === 1 && W.calls.crossings.length === 1 && payTries === 2 && !A.state.qrpErr,
       '17 crossed, failed, CANCEL, the same code scanned again: paid from what crossed, never crossed a second time', JSON.stringify([err, moves, W.calls.crossings.length, payTries, A.state.qrpErr]));
   }
+  /* 18 (outside review of Build 32, M3): the X, the X as drawn, or back pressed while the card's mint is checked lets the send go:
+   * the check answering later pays nothing, opens no crossing's sheet, and the screen the person went to stays. A fresh send after
+   * works. */
+  for (const how of ['X', 'drawn X', 'back']) {
+    const W = stubWallet();
+    let answer = null;
+    W.qrPayMintCheck = () => new Promise((res) => { answer = res; });
+    await fresh(W);
+    A.acceptTarget(CODE);
+    A.setState({ amount: '300', unit: 'SATS' });
+    await settle();
+    V().next();
+    await settle();
+    A.confirmSpec().go();
+    await settle();
+    const busy = A.state.qrpBusy;
+    if (how === 'X') A.confirmSpec().close(); else if (how === 'back') A.back(); else V().cfClose();
+    await settle();
+    const went = A.state.screen;
+    answer({ used: true });
+    await settle();
+    ok(busy && W.calls.pays.length === 0 && A.state.screen === went && went === (how === 'back' ? 'amount' : 'home') && !A._qrpSending && !A.state.qrpErr,
+      '18 ' + how + ' while the card’s mint is checked: no payment when it answers, and ' + went + ' stays',
+      JSON.stringify([busy, W.calls.pays.length, went, A.state.screen, A._qrpSending, A.state.qrpErr]));
+    // and the next send is not held by the one let go
+    W.qrPayMintCheck = () => Promise.resolve({ used: true });
+    A.acceptTarget(CODE);
+    A.setState({ amount: '300', unit: 'SATS' });
+    await settle();
+    V().next();
+    await settle();
+    A.confirmSpec().go();
+    await settle();
+    ok(W.calls.pays.length === 1, '18 ' + how + ': a fresh send after it pays once', JSON.stringify(W.calls.pays.length));
+  }
+  {
+    // 18b: at another mint, X during the check: no crossing's sheet over home, nothing crossed or paid
+    const W = stubWallet();
+    let answer = null;
+    W.qrPayMintCheck = () => new Promise((res) => { answer = res; });
+    W.transferQuote = (from, sats, o) => { W.calls.crossings.push([from, sats, o && o.to]); return Promise.resolve({ net: sats, feeSats: 1 }); };
+    await fresh(W);
+    const cm = A.crossMintCard, mv = A.crossMove;
+    let sheets = 0, moves = 0;
+    A.crossMintCard = () => { sheets += 1; return Promise.resolve(true); };
+    A.crossMove = () => { moves += 1; return Promise.resolve(); };
+    A.acceptTarget(ELSEWHERE);
+    A.setState({ amount: '500', unit: 'SATS' });
+    await settle();
+    V().next();
+    await settle();
+    A.confirmSpec().go();
+    await settle();
+    A.confirmSpec().close();
+    await settle();
+    answer({ used: true, need: 510 });
+    await settle();
+    A.crossMintCard = cm; A.crossMove = mv;
+    ok(sheets === 0 && moves === 0 && W.calls.crossings.length === 0 && W.calls.pays.length === 0 && A.state.screen === 'home',
+      '18b X during the check at another mint: no crossing’s sheet over home, nothing crossed or paid', JSON.stringify([sheets, moves, W.calls.crossings.length, W.calls.pays.length, A.state.screen]));
+  }
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });
