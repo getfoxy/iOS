@@ -604,7 +604,8 @@ final class BetaReportsTests: XCTestCase {
         clock = clock.addingTimeInterval(7 * 3600)
         r.flushIfDue()
         let top = try XCTUnwrap(JSONSerialization.jsonObject(with: posts[0].1) as? [String: Any])
-        XCTAssertEqual((top["events"] as? [[String: Any]])?.compactMap { $0["ms"] as? Int }, [20_000, 4_200, 34_000])
+        // (sent in step order, M14 a: mint.swap, pay.tap, receive.ln)
+        XCTAssertEqual((top["events"] as? [[String: Any]])?.compactMap { $0["ms"] as? Int }, [34_000, 4_200, 20_000])
     }
 
     /// A queue kept by Build 31 (no `saved` anywhere) is read back whole by Build 32.
@@ -1255,4 +1256,28 @@ final class BetaReportsTests: XCTestCase {
         XCTAssertEqual(OnionPost.failure(.timedOut, sent: false, paying: true), .timedOut)
     }
     #endif
+
+    /// Outside review of Build 32, M14 (a): a batch's steps went in the order they were kept, which within one hour told
+    /// the sequence of a person's steps. They go in the order of (hour, step, ms) now, whatever order they were kept in.
+    func testABatchCarriesItsStepsInHourStepAndTimeOrderNotTheOrderKept() throws {
+        let r = reports()
+        r.markSeen()
+        for (st, ms) in [("receive.ln", 900), ("mint.swap", 4000), ("mint.info", 300), ("mint.swap", 1200), ("mint.quote.mint", 700)] {
+            r.record(["step": st, "ms": ms, "outcome": "ok"])
+        }
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 1)
+        let o = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(posts.first).1) as? [String: Any])
+        let events = try XCTUnwrap(o["events"] as? [[String: Any]])
+        let steps = events.map { $0["step"] as? String ?? "" }
+        let hours = events.map { $0["hour"] as? String ?? "" }
+        XCTAssertEqual(steps.count, 5)
+        for (a, b) in zip(events.indices.dropLast(), events.indices.dropFirst()) {
+            XCTAssertTrue(hours[a] < hours[b] || (hours[a] == hours[b] && steps[a] <= steps[b]), "\(hours) \(steps)")
+        }
+        XCTAssertEqual(Set(hours).count == 1 ? steps : steps.sorted(), ["mint.info", "mint.quote.mint", "mint.swap", "mint.swap", "receive.ln"])
+        let swaps = events.filter { $0["step"] as? String == "mint.swap" }.map { ($0["ms"] as? Int) ?? -1 }
+        XCTAssertEqual(swaps, swaps.sorted(), "the same step in one hour goes shortest first")
+    }
 }
