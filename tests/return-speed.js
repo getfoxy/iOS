@@ -460,7 +460,8 @@ const up = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true });
     const all = ['07-request-delivery.js', '08d-till.js', '08e-cashu-id.js', '08j-card-delivery.js', '08k-card-dropoff.js', '20-helpers.js']
       .map((f) => wallet(f)).join('\n');
     const calls = all.match(/deliverOverNostr\([^\n]*/g) || [];
-    const flagged = calls.filter((c) => /,\s*true\)\.then/.test(c));
+    // (the flag is the third argument, `true`; a fourth, the beta report's `said`, may follow it: `deliverOverNostr(t, b, true, said)`)
+    const flagged = calls.filter((c) => /,\s*true(?:,\s*[A-Za-z_$][\w$]*)?\)\.then/.test(c));
     ok(flagged.length === 2 && flagged.every((c) => /cidDropTarget\(/.test(c)), 'flag: only the sends to an Ecash ID’s day keys are flagged', flagged.join(' | '));
   });
 
