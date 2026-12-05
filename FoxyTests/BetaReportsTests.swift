@@ -841,7 +841,8 @@ final class BetaReportsTests: XCTestCase {
     // MARK: Build 32 review: a batch that went with no answer, refusals by the hour, stretches, the put-away's ways out
 
     /// (L3) A batch that went with no answer goes again as it is: the same number and body. The collector refuses a number
-    /// it holds (a bare 400), so a 400 to it means it was kept: its steps go, never counted twice.
+    /// it holds (a bare 400): a first 400 to it is not trusted (it may be an hourly refusal), and it goes once more after the
+    /// next clock hour; a second 400 means it was kept: its steps go, never counted twice.
     func testABatchWithNoAnswerGoesAgainAsItIsAndA400ToItIsTaken() {
         let r = reports()
         r.markSeen()
@@ -860,7 +861,18 @@ final class BetaReportsTests: XCTestCase {
         r.flushInBackground { _ in }
         XCTAssertEqual(posts.count, 2)
         XCTAssertEqual(posts[0].1, posts[1].1, "the same number and body")
-        XCTAssertEqual(r.state.count, 1, "a 400 to a batch the collector may hold is read as seen: its three steps go, the later one waits")
+        XCTAssertEqual(r.state.count, 4, "a first 400 is not trusted: kept")
+        clock = clock.addingTimeInterval(BetaReports.spacing)
+        r.newStretch()
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 2, "not in the same clock hour")
+        clock = Date(timeIntervalSince1970: (floor(clock.timeIntervalSince1970 / 3600) + 1) * 3600)
+        r.newStretch()
+        answers = [.refused]
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 3)
+        XCTAssertEqual(posts[1].1, posts[2].1, "once more, as it is")
+        XCTAssertEqual(r.state.count, 1, "a second 400, an hour on, is read as seen: its three steps go, the later one waits")
         // and a 204 to the repeat: taken too
         r.record(good)
         clock = clock.addingTimeInterval(7 * 3600)
@@ -892,19 +904,100 @@ final class BetaReportsTests: XCTestCase {
         again.flushIfDue()
         XCTAssertEqual(posts.count, 1)
         XCTAssertEqual(posts[0].1, bodies[0], "the same number and body")
-        XCTAssertEqual(again.state.count, 0, "the 400 to a batch that was out is read as seen")
+        XCTAssertEqual(again.state.count, 1, "a first 400: kept, and the doubt kept with it across a launch")
+        let third = reports()
+        clock = Date(timeIntervalSince1970: (floor(clock.timeIntervalSince1970 / 3600) + 1) * 3600)
+        answers = [.refused]
+        third.flushIfDue()
+        XCTAssertEqual(posts.count, 2)
+        XCTAssertEqual(posts[1].1, bodies[0])
+        XCTAssertEqual(third.state.count, 0, "the second 400 to a batch that was out is read as seen")
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("batch.json").path), "its file goes with it")
         // DELETE drops a held batch and its file too
-        again.record(good)
+        third.record(good)
         clock = clock.addingTimeInterval(7 * 3600)
         answers = [.answerLost]
         clock = clock.addingTimeInterval(BetaReports.spacing)
-        again.newStretch()
-        again.flushIfDue()
+        third.newStretch()
+        third.flushIfDue()
         XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("batch.json").path))
-        again.clear()
-        XCTAssertFalse(again.hasPrepared)
+        third.clear()
+        XCTAssertFalse(third.hasPrepared)
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("batch.json").path))
+    }
+
+    /// (Re-review N2) A batch the collector may hold goes as it is whatever has changed since: a week turned, a step in it
+    /// gone from the queue. Remade, it would carry a new number, and its steps could be kept twice.
+    func testABatchThatMayBeHeldGoesAsItIsAcrossAWeekAndATrim() {
+        let r = reports()
+        r.markSeen()
+        for _ in 0..<3 { r.record(good) }
+        clock = clock.addingTimeInterval(7 * 3600)
+        answers = [.answerLost]
+        r.flushIfDue()
+        // a week on, and more steps than the queue holds pushing the batch's own steps out
+        clock = clock.addingTimeInterval(7 * 86400)
+        for i in 0..<BetaReports.capacity { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.prepare()
+        XCTAssertTrue(r.hasPrepared)
+        XCTAssertEqual(r.preparedBody, posts[0].1, "not remade")
+        r.newStretch()
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 2)
+        XCTAssertEqual(posts[0].1, posts[1].1, "the same body a week later")
+    }
+
+    /// (Re-review N2) The same batch with no answer twice is one batch for the clock hour, not two.
+    func testARepeatedNoAnswerCountsOnceForTheHour() {
+        let r = reports()
+        r.markSeen()
+        for i in 0..<150 { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
+        clock = clock.addingTimeInterval(7 * 3600)       // 23:00
+        answers = [.answerLost, .answerLost]
+        r.flushIfDue()
+        clock = clock.addingTimeInterval(BetaReports.spacing)
+        r.newStretch()
+        r.flushIfDue()                                   // the same batch, no answer again: still one this hour
+        XCTAssertEqual(posts.count, 2)
+        clock = clock.addingTimeInterval(BetaReports.spacing)
+        r.newStretch()
+        r.flushIfDue()                                   // the same batch, taken: still one
+        XCTAssertEqual(posts.count, 3)
+        XCTAssertEqual(r.state.count, 50)
+        clock = clock.addingTimeInterval(BetaReports.spacing)
+        r.newStretch()
+        r.flushIfDue()                                   // the second batch of the hour goes
+        XCTAssertEqual(posts.count, 4)
+        XCTAssertEqual(r.state.count, 0)
+    }
+
+    /// (Re-review) Only an exact 400 may be "seen": a 408, 413 or 5xx to a batch the collector may hold never drops it,
+    /// and never counts as its first 400.
+    func testOnlyAnExact400MayMeanSeen() {
+        let r = reports()
+        r.markSeen()
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        answers = [.answerLost]
+        r.flushIfDue()
+        for _ in 0..<3 {
+            clock = Date(timeIntervalSince1970: (floor(clock.timeIntervalSince1970 / 3600) + 1) * 3600)
+            r.newStretch()
+            answers = [.refusedOther]
+            r.flushIfDue()
+            XCTAssertEqual(r.state.count, 1, "the server's own error: kept")
+        }
+        clock = Date(timeIntervalSince1970: (floor(clock.timeIntervalSince1970 / 3600) + 1) * 3600)
+        r.newStretch()
+        answers = [.refused]
+        r.flushIfDue()
+        XCTAssertEqual(r.state.count, 1, "the first 400")
+        clock = Date(timeIntervalSince1970: (floor(clock.timeIntervalSince1970 / 3600) + 1) * 3600)
+        r.newStretch()
+        r.flushIfDue()                                   // taken this time (204)
+        XCTAssertEqual(r.state.count, 0)
+        XCTAssertEqual(Set(posts.map { $0.1 }).count, 1, "one batch, one number, throughout")
     }
 
     /// (L2) A refusal is not a loss: the same batch after the next clock hour. And one that went with no answer counts for
@@ -1121,7 +1214,9 @@ final class BetaReportsTests: XCTestCase {
         XCTAssertEqual(BetaReports.outcomeFor(R.success((204, ""))), .took)
         XCTAssertEqual(BetaReports.outcomeFor(R.success((200, ""))), .took)
         XCTAssertEqual(BetaReports.outcomeFor(R.success((400, ""))), .refused)
-        XCTAssertEqual(BetaReports.outcomeFor(R.success((503, ""))), .refused)
+        for status in [408, 413, 429, 500, 503, 302] {
+            XCTAssertEqual(BetaReports.outcomeFor(R.success((status, ""))), .refusedOther, "\(status) is never the collector's seen")
+        }
         XCTAssertEqual(BetaReports.outcomeFor(R.failure(.answerLost)), .answerLost)
         XCTAssertEqual(BetaReports.outcomeFor(R.failure(.broken)), .answerLost)
         for f: OnionPost.Failure in [.timedOut, .lostBeforeSending, .noTor, .notOnion, .refusedBySocks, .unreachable(0xF0),

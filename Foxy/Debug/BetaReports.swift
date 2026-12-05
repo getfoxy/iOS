@@ -426,15 +426,18 @@ final class BetaReports {
 
     /// How one batch's post ended (`outcomeFor`, BetaReportsApp):
     ///   - `took`: the collector answered 200 to 204. Its steps go.
-    ///   - `refused`: it answered anything else. The collector answers every refusal with a bare 400 (FoxyBeta
+    ///   - `refused`: it answered exactly 400. The collector answers every refusal with a bare 400 (FoxyBeta
     ///     lib/http.js), so why is not known: a full hour for this tag, busy, its disk, or a batch number it already holds.
-    ///     A batch it refused was not kept, so the same batch (same number) is tried again after the next clock hour turns;
-    ///     unless this batch may already be with the collector (an earlier `answerLost`), when the 400 is read as "seen":
-    ///     taken.
+    ///     A batch it refused was not kept, so the same batch (same number) is tried again after the next clock hour turns.
+    ///     Where this batch may already be with the collector (an earlier `answerLost`), a 400 may be "seen"; but the first
+    ///     is not trusted (`refusedOnce`): it goes once more after the next clock hour, when the hourly refusals have
+    ///     reset, and a second 400 is read as "seen": taken.
+    ///   - `refusedOther`: any other answer that is not 200 to 204 (408, 413, 5xx: the server's own timeouts and errors).
+    ///     Never "seen": kept, and tried after the next clock hour, as a refusal.
     ///   - `answerLost`: it went, and no whole answer came: the collector may have it. Sent again as it is, the same number
     ///     and body, so the collector cannot keep its steps twice (it refuses a number it holds).
     ///   - `unreachable`: nothing of it went (no Tor, the onion not found, out of time before it went). Counts for nothing.
-    enum Outcome: Equatable { case took, refused, answerLost, unreachable }
+    enum Outcome: Equatable { case took, refused, refusedOther, answerLost, unreachable }
     /// Posts one batch to an onion address over Tor within `timeout` seconds in all; says how it ended.
     typealias Transport = (_ url: URL, _ body: Data, _ circuit: String, _ timeout: TimeInterval,
                            _ done: @escaping (Outcome) -> Void) -> Void
@@ -474,6 +477,9 @@ final class BetaReports {
         var mayBeKept = false
         /// Out now. Read back at launch as `mayBeKept`: the app was ended while it was out.
         var out = false
+        /// A 400 came to it once while it may have been kept: one more 400 (an hour on) is read as "seen".
+        /// (Optional so that a file written without it is still read.)
+        var refusedOnce: Bool?
         /// It has been sent: it goes again as it is (same number), never remade.
         var sentBefore: Bool { mayBeKept || out }
     }
@@ -787,10 +793,11 @@ final class BetaReports {
             // a failure holds only the stretch it began in: a put-away's try that ends after Foxy is back holds nothing
             let failed = { if self.stretch == myStretch { self.failedThisStretch = true } }
             // the batch, if it is still this one (DELETE or the switch while it was out drop it)
-            func keep(mayBeKept: Bool) {
+            func keep(mayBeKept: Bool, refusedOnce: Bool? = nil) {
                 guard var q = self.prepared, q.body == p.body else { return }
                 q.out = false
                 q.mayBeKept = mayBeKept
+                if let refusedOnce { q.refusedOnce = refusedOnce }
                 self.prepared = q
                 if !self.saved.off { self.writeBatch() }
             }
@@ -799,9 +806,20 @@ final class BetaReports {
                 // counted where it first went with no answer, not twice
                 if !mayBeKeptBefore { countForTheHour() }
                 taken()
-            case .refused where mayBeKeptBefore:
-                // the collector refuses a number it already holds: the earlier try that had no answer was kept
+            case .refused where mayBeKeptBefore && p.refusedOnce == true:
+                // a second 400, an hour after the first: the collector refuses a number it already holds, and the hourly
+                // refusals have reset since, so the earlier try that had no answer was kept
                 taken()
+            case .refused where mayBeKeptBefore:
+                // a first 400 to a batch it may hold: "seen", or an hourly refusal (its tag's two, busy). Once more an hour on
+                self.saved.notBeforeHour = hourNow + 1
+                keep(mayBeKept: true, refusedOnce: true)
+                failed()
+            case .refusedOther:
+                // the server's own timeout or error: never "seen". Kept as it is, an hour on
+                self.saved.notBeforeHour = hourNow + 1
+                keep(mayBeKept: mayBeKeptBefore)
+                failed()
             case .refused:
                 // not kept: the same batch, after the next clock hour turns (a full hour for this tag, a clock off by a
                 // minute, a batch started at xx:59 that landed after the hour; busy). Nothing is lost.

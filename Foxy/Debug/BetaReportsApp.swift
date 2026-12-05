@@ -63,7 +63,9 @@ extension BetaReports {
     /// (Build 32) What one post's end means for the batch (BetaReports.Outcome).
     static func outcomeFor(_ result: Result<(status: Int, body: String), OnionPost.Failure>) -> Outcome {
         switch result {
-        case .success(let answer): return (200...204).contains(answer.status) ? .took : .refused
+        // only an exact 400 may be the collector's "seen" (FoxyBeta lib/http.js); 408, 413 and 5xx are the server's own
+        case .success(let answer):
+            return (200...204).contains(answer.status) ? .took : answer.status == 400 ? .refused : .refusedOther
         // it went, and broke or had no whole answer: the collector may have it, so it goes again as it is
         case .failure(.broken), .failure(.answerLost): return .answerLost
         // nothing of it went (no Tor, the onion not found, out of time before it went): kept whole, no wait

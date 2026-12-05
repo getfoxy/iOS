@@ -58,12 +58,13 @@ once an hour, and a failed try held the next one for an hour, so reports sat on 
     whole and sent as it is next time.
   - *Went, no answer* (cut, or no whole answer in time): the collector may hold it. It counts for the five minutes and the
     clock hour, and is sent again **as it is, the same number and body**, kept in its own file (`batch.json`) across a
-    launch; so is a batch that was out when the app was ended. The collector refuses a number it already holds, so a
-    repeat can never be kept twice. Its answer to that repeat is a bare 400, the same as for every refusal
-    (FoxyBeta `lib/http.js`): so a 400 to a batch that may already be held is read as "already kept", and its steps go.
-    In the rare case the first never arrived and the repeat was refused for another reason (the collector busy or full
-    that hour), those steps are lost: the price of never counting a step twice.
-  - *Refused* (a 400 to a batch the collector cannot hold yet): it was not kept. Nothing is lost: the same batch is tried
+    launch; so is a batch that was out when the app was ended, and so on across a week's turn. The collector refuses a
+    number it already holds, so a repeat can never be kept twice. Its answer to that repeat is a bare 400, the same as for
+    every refusal (FoxyBeta `lib/http.js`), so only an exact 400 can mean "already kept" (a 408, 413 or 5xx is the
+    server's own, and never does). The first 400 is not trusted: the batch is kept and sent once more after the next clock
+    hour, when the collector's hourly refusals (a tag's two, busy) have reset; a second 400 is read as "already kept", and
+    its steps go. Steps are lost only where the first never arrived and two refusals of another kind came an hour apart.
+  - *Refused* (any answer but 200 to 204, to a batch the collector cannot hold yet): it was not kept. Nothing is lost: the same batch is tried
     again once the next clock hour has begun (the collector's caps are by its own clock hour: a tag's two an hour, its
     busy limits; a phone clock a minute off or a batch started at xx:59 can meet them).
 - **At most one batch in five minutes** (`spacing`), counted from the last one that went, so switching in and out of
