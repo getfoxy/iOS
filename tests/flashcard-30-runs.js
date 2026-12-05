@@ -23,7 +23,7 @@ const RUN = [
   'flashcard-long-ids', 'flashcard-switch', 'flashcard-transfer', 'flashcard-claim-money', 'flashcard-cross-mint-pay',
   'flashcard-cross-mint-load', 'flashcard-fewer', 'flashcard-refill', 'flashcard-release', 'flashcard-proofs', 'flashcard-proof-later', 'flashcard-own-loads',
   'flashcard-offline', 'flashcard-offline-tail', 'flashcard-offline-ui', 'flashcard-usd', 'flashcard-usd-ui', 'flashcard-units', 'flashcard-tap-time',
-  'card-end-marks', 'card-loads-spent', 'till-caps', 'till-wallet', 'till-ui', 'till-tips', 'hostile-mint',
+  'card-end-marks', 'card-loads-spent', 'till-caps', 'till-wallet', 'till-ui', 'till-tips', 'flashcard-cashier', 'hostile-mint',
   'flashcard-kill', 'flashcard-giveup-unlisted', 'flashcard-planted-rows', 'flashcard-planted-split', 'flashcard-planted-reset',
   'card-dropoff-ended', 'flashcard-change-c-kept', 'flashcard-takeback-dust', 'flashcard-topup-fill',
 ];
@@ -45,7 +45,7 @@ const BEAT_MS = Math.max(1, Number(process.env.FOXY_RUNS_BEAT_S) || 60) * 1000;
  * The weights only balance the parts: every suite is in exactly one part, which is checked here before anything runs. */
 const SECS = { 'hostile-mint': 811, 'flashcard-sigall': 269, 'flashcard-units': 229, 'flashcard-offline': 198, 'flashcard-screens': 177,
   'card-spent-on-card': 134, 'flashcard-kill': 130, 'till-ui': 112, 'flashcard-claims': 112, 'flashcard-proofs': 102,
-  'flashcard-planted-rows': 170, 'flashcard-planted-split': 300 };
+  'flashcard-planted-rows': 170, 'flashcard-planted-split': 300, 'flashcard-cashier': 138 };
 function parts(n) {
   const load = Array(n).fill(0), out = Array.from({ length: n }, () => []);
   RUN.map((name, i) => ({ name, i, s: SECS[name] || 40 })).sort((x, y) => y.s - x.s || x.i - y.i).forEach((x) => {
