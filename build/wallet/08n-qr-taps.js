@@ -662,9 +662,13 @@
             if (k && k.keys && typeof k.keys === 'object') Object.keys(k.keys).forEach(function (a) { var h = String(k.keys[a]).toLowerCase(); if (/^0[23][0-9a-f]{64}$/.test(h)) keys[a] = h; });
             if (!k || !Object.keys(keys).length) { put(id, 'none'); return; }
             var mt = (meta && meta[id]) || {};
-            var unit = String(k.unit || mt.unit || 'sat').toLowerCase(), ppk = satsOf(mt.input_fee_ppk || 0);
-            // (keys that do not make the id they are given for (NUT-02) are not the keyset's: none of a note's pieces is judged by them)
-            if (!qrKeysetIdOk(id, keys, unit, ppk, k.final_expiry || mt.final_expiry)) { put(id, 'none'); return; }
+            // (the fee as the keys' own answer gives it (NUT-02 puts it there), else as the mint's list does: the list may not have come)
+            var fee = k.input_fee_ppk !== undefined && k.input_fee_ppk !== null ? k.input_fee_ppk : mt.input_fee_ppk;
+            var unit = String(k.unit || mt.unit || 'sat').toLowerCase(), ppk = satsOf(fee || 0);
+            /* (keys that do not make the id they are given for (NUT-02) are not the keyset's: none of a note's pieces is judged by them. Junk
+             * only where the mint's list came, so the fee and expiry the id is made of were known; with no list the id stays wanted, asked
+             * again at a later look, never an honest keyset judged on a fee this phone did not have, review of b32/ext2-qrnotes F1) */
+            if (!qrKeysetIdOk(id, keys, unit, ppk, k.final_expiry || mt.final_expiry)) { if (meta && meta[id]) put(id, 'none'); return; }
             put(id, { unit: unit, keys: keys, ppk: ppk });
           }, function (e) { if (refused(e)) put(id, 'none'); });
         });
@@ -2039,7 +2043,8 @@
           try { mine = cardSecret(parts.nonce, k.key, parts.date, k.refund, fmt); } catch (e) { mine = ''; }
           if (mine && mine === String(p.x)) keep.push(p);
         });
-        if (!keep.length) { delete r.loads[E]; return; }
+        // (an entry none of whose pieces is the card's: a stranger's, noted so a till's next PIN tap asks more dates, F2)
+        if (!keep.length) { delete r.loads[E]; r.leftStrangers = Date.now(); return; }
         d.pieces = keep;
         d.ok = !wait;
       });
@@ -2051,7 +2056,10 @@
     var row = qrRow(card.key);
     if (row.fmt !== (card.info && card.info.format)) qrEdit(card.key, function (r) { r.fmt = card.info && card.info.format; });
     var dates = [];
-    Object.keys(row.loads).forEach(function (E) {
+    /* (the dates of the entries waiting longest asked first, and where a stranger's entries were let go here in the last day, twice as many
+     * a tap: a flood that fills a till's entries after each tap cannot keep a real leftover waiting behind it, review of b32/ext2-qrnotes F2) */
+    var most = Date.now() - Number(row.leftStrangers || 0) < 86400000 ? QR_LEFT_DATES_TAP * 2 : QR_LEFT_DATES_TAP;
+    Object.keys(row.loads).sort(function (a, b) { return Number(row.loads[a].seenAt || 0) - Number(row.loads[b].seenAt || 0); }).forEach(function (E) {
       var d = row.loads[E];
       if (d.filed || d.ok) return;
       (d.pieces || []).forEach(function (p) {
@@ -2059,7 +2067,7 @@
         if (parts && !cardKeysOf(card.key, parts.date, undefined) && dates.indexOf(parts.date) < 0) dates.push(parts.date);
       });
     });
-    return dates.slice(0, QR_LEFT_DATES_TAP).reduce(function (c, D) {
+    return dates.slice(0, most).reduce(function (c, D) {
       return c.then(function () {
         return cardGroupKeys(t, card, D, true).then(null, function (e) { if (e && e.card === 'gone') throw e; return null; });
       });
@@ -2574,11 +2582,22 @@
         return !c2 || c2.outs.some(function (x) { return !x.loaded && !x.filed && !x.id; }) ? null : qrRestore(key, cid);
       });
     }
+    var by = /** @type {Object<string, any>} */ ({});
     return qrAsk(mint + '/v1/restore', 'POST', { outputs: outs.map(function (x) { return { amount: x.amount, id: x.id, B_: x.B_ }; }) }).then(function (j) {
       var got = (j && j.outputs) || [], sigs = (j && (j.signatures || j.promises)) || [];
       // (the answer's outputs name which B_ each signature is for, nothing more: their amount and keyset are the mint's echo of this request)
-      var by = {};
       got.forEach(function (o, i) { if (o && sigs[i]) by[String(o.B_).toLowerCase()] = sigs[i]; });
+      /* (another reader's drop: a signature in a keyset this phone has not the keys of (retired, or new since its wallet loaded) has that
+       * keyset asked of the mint by its id first, then judged, review of b32/ext2-qrnotes F3; nothing asked where every key is here) */
+      if (!c.foreign) return null;
+      var want = false;
+      Object.keys(by).forEach(function (B) {
+        var sg = by[B];
+        if (!sg || !sg.id || !(satsOf(sg.amount) > 0)) return;
+        if (qrKeyOf(c.unit === 'usd' ? 'usd' : 'sat', mint)(String(sg.id).toLowerCase(), satsOf(sg.amount)) === null) want = true;
+      });
+      return want ? qrKeysFetch(mint, {}).then(null, function () { return 0; }) : null;
+    }).then(function () {
       var held = c.outs.map(function (x) { return (!x.loaded && !x.filed && by[x.B_]) ? qrSigFor(x, by[x.B_], c, mint) : null; });
       var bad = c.outs.filter(function (x, k) { return !x.loaded && !x.filed && by[x.B_] && !held[k]; }).length;
       if (bad) console.warn('[foxy] card: ' + bad + ' signature(s) of a pickup’s restore did not hold; not used, asked again later');

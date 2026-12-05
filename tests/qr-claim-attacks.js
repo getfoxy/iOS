@@ -825,9 +825,9 @@ function swiftRelays(count, o) {
    * asked of the mint once (/v1/keys/{id}) before the note is judged; a keyset the mint will not give is junk after that answer; and the
    * wallet's load for another mint waits for a card held part way through, never asking the mint while it is held ---- */
   if (only === 'all' || only === 'keysets') {
-    const mintPhone = async () => {
+    const mintPhone = async (mo) => {
       const rel = relays(2);
-      const P = await funded({ phone: qrPhone(undefined, rel), second: true }, 20000);
+      const P = await funded(Object.assign({ phone: qrPhone(undefined, rel), second: true }, mo || {}), 20000);
       P.mintUrl = MINT;
       P.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(Math.floor(Date.now() / 1000) - 600, CHEAP), at: Date.now(), height: 800000 }));
       P.W._cardProofMs = 0; P.W._qrNoGaps = true;
@@ -844,10 +844,21 @@ function swiftRelays(count, o) {
       const orig = P.mint.handle.bind(P.mint);
       let ksId = '';
       const firsts = {};
+      let lists = 0;
       P.mint.handle = (m) => {
         const pth = path(m);
         const got = orig(m);
         if (!/^https:\/\/m\.test/.test(String(m.url || ''))) return got;
+        // (`noList`: the mint's list answered once, the wallet's load, then 429 for every later one, the look's own ask)
+        if (pth === '/v1/keysets' && o.noList && ++lists > 1) return '429\n' + JSON.stringify({ detail: 'too many requests' });
+        // (`bare`: /v1/keys/{id} answered by something that is not the mint's word, a proxy's 404 page)
+        if (/^\/v1\/keys\//.test(pth) && o.bare) return o.bare + '\n<html>Not Found</html>';
+        // (`wrongKeys`: /v1/keys/{id} with two of its keys swapped: valid points that do not make the id)
+        if (/^\/v1\/keys\//.test(pth) && o.wrongKeys) {
+          const j = body(got);
+          (j.keysets || []).forEach((k) => { if (k.keys && k.keys['1'] && k.keys['2']) { const x = k.keys['1']; k.keys['1'] = k.keys['2']; k.keys['2'] = x; } });
+          return '200\n' + JSON.stringify(j);
+        }
         if (pth === '/v1/keysets' || pth === '/v1/keys') {
           const first = !firsts[pth];
           firsts[pth] = true;
@@ -867,7 +878,7 @@ function swiftRelays(count, o) {
       return () => ksId;
     };
     const run = async (o) => {
-      const { P, c, rel, K } = await mintPhone();
+      const { P, c, rel, K } = await mintPhone(o.mint);
       const nowS = Math.floor(Date.now() / 1000);
       const dep = await K.deposit(P, c.qrKeys(), [64, 16], o.flood ? { at: nowS - 3600 } : undefined);
       rel.events.push(...dep.events);
@@ -939,6 +950,35 @@ function swiftRelays(count, o) {
       rel.events.push(...dep.events);
       const w8 = await P.W.cardQrLook(c.key, { mint: MINT });
       ok(w8.verified.sat === 80 && lists > listed1, 'K8  a kept list that does not name the deposit’s keyset is asked for again before calling it unknown: 80 found', JSON.stringify({ verified: w8.verified, lists, listed1 }));
+    }
+    /* K9-K10 (outside review of Build 32, M4, F5): /v1/keys/{id} answered 404 or 400 with no mint error code (a proxy, a page) is no answer:
+     * the note held back, unseen, never junk; keys that do not make their NUT-02 id are junk where the mint's list came */
+    const r9 = await run({ noKeys: true, bare: '404' }), r9b = await run({ noKeys: true, bare: '400' });
+    ok([r9, r9b].every((r) => r.seenAdded === 0 && r.w1.may === true && r.deposits === 0), 'K9  a bare 404 or 400 for the keyset (no mint error code): not “unknown”, the note held back, unseen', JSON.stringify({ r9, r9b }));
+    const r10 = await run({ noKeys: true, wrongKeys: true });
+    ok(r10.seenAdded >= 1 && r10.deposits === 0 && r10.w1.verified.sat === 0, 'K10 keys that do not make the keyset’s NUT-02 id: not used, the note junk', JSON.stringify(r10));
+    /* K11-K13 (review of b32/ext2-qrnotes F1): a mint of NUT-02's second kind (01 ids) whose retired keyset charges a fee, so its id is made with
+     * its fee: found with the mint's list; found with no list (the fee from /v1/keys/{id}); with neither, held back and found at a later look */
+    const v2 = { versionByte: 1, feePpk: 100, mintOpts: { v2FeeInId: true } };
+    const r11 = await run({ noKeys: true, mint: v2 });
+    ok(r11.w1.verified.sat === 80 && r11.deposits === 1, 'K11 a v2 keyset with a fee, retired, its list there: found, 80', JSON.stringify(r11));
+    const r12 = await run({ noKeys: true, noList: true, mint: v2 });
+    ok(r12.w1.verified.sat === 80 && r12.deposits === 1, 'K12 the same with the mint’s list refused (429): its fee taken from its keys’ answer, found, 80', JSON.stringify(r12));
+    {
+      const { P, c, rel, K } = await mintPhone({ versionByte: 1, feePpk: 100, mintOpts: { v2FeeInId: true, noFeeInKeys: true } });
+      const dep = await K.deposit(P, c.qrKeys(), [64, 16]);
+      rel.events.push(...dep.events);
+      await P.W.connect('https://n.test', null, null, { remember: true });
+      const base = P.mint.handle;
+      shape(P, { noKeys: true, noList: true });
+      const seen0 = P.W._qr().row(c.key).seen.length;
+      const w1 = await P.W.cardQrLook(c.key, { mint: MINT });
+      const held = { seenAdded: P.W._qr().row(c.key).seen.length - seen0, deposits: Object.keys(P.W._qr().row(c.key).deposits).length, may: w1.may };
+      P.mint.handle = base;
+      shape(P, { noKeys: true });
+      const w2 = await P.W.cardQrLook(c.key, { mint: MINT });
+      ok(held.seenAdded === 0 && held.deposits === 0 && held.may === true && w2.verified.sat === 80,
+        'K13 no list and no fee in the keys’ answer: the id not judged on a fee this phone lacks, the note held back; found at the next look, 80', JSON.stringify({ held, verified: w2.verified }));
     }
     const r3 = await run({ noKeys: true, refuse: true });
     ok(r3.seenAdded >= 1 && r3.w1.may === false && r3.deposits === 0, 'K3  (M2) a keyset the mint will not give: junk after that answer, marked seen, nothing “may be waiting”', JSON.stringify(r3));
@@ -1286,6 +1326,76 @@ function swiftRelays(count, o) {
       const kept = B.W._qr().row(card.key).claims.filter((c) => c.foreign);
       ok(ids.length > 0 && ids.every((id) => mintIds.includes(id)) && kept.every((c) => c.unit === 'sat'),
         'H7b a second reader at another mint asks the restore of another’s drop in the card’s mint’s keyset', JSON.stringify({ ids, mintIds, units: kept.map((c) => c.unit) }));
+    }
+    {
+      /* H7c (F5): another reader's claim swapped and not yet on the card, read by reader B at another mint (`qrOwedRec`): B's claim names
+       * the card's unit and the card's mint's keyset, and the money goes on from B */
+      const rel = relays(2);
+      const A = await ph({ relays: rel });
+      const card = newCard(A, undefined, { floorBits: CHEAP, version: '3.3' }); await A.W.cardSetUpFor(card, { pin: '1234' }); card.tap(); await A.W.cardLook(card);
+      await tap(A, card);
+      const d = await kit(A.window).deposit(A, card.qrKeys(), [16]);
+      rel.events.push(...d.events);
+      await A.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+      card.tap(); await A.W.cardQrAdd(card, { pin: '1234', only: card.key }).catch(() => null);
+      await settle(A);
+      const B = await ph({ relays: rel, words: OTHER_WORDS, sharedMint: A.mint, second: true });
+      await B.W.connect('https://n.test', null, null, { remember: true });
+      const bal0 = card.balance();
+      await tap(B, card).catch(() => null); await settle(B);
+      const mintIds = JSON.parse(String(A.mint.handle({ url: MINT + '/v1/keysets', method: 'GET' })).split('\n').slice(1).join('\n')).keysets.map((k) => k.id);
+      const theirs = B.W._qr().row(card.key).claims.filter((c) => !c.foreign && !c.inputs.length);
+      const idOk = (id) => mintIds.some((m) => m === id || m.slice(0, 16) === String(id).slice(0, 16));
+      for (let k = 0; k < 2 && card.balance() === bal0; k++) { await tap(B, card).catch(() => null); await settle(B); }
+      ok(theirs.length === 1 && theirs[0].unit === 'sat' && theirs[0].outs.every((o) => idOk(o.id)),
+        'H7c another reader’s swapped claim read at another mint: the claim in the card’s unit and its mint’s keyset', JSON.stringify({ claims: theirs.map((c) => ({ unit: c.unit, ids: c.outs.map((o) => o.id), state: c.state })), mintIds, added: card.balance() - bal0 }));
+    }
+    {
+      /* H7d (review of b32/ext2-qrnotes F3): another reader's drop the mint did sign, in a keyset retired since, first restored with no DLEQ
+       * (CDK's fallback): held, not forgotten; asked again at the next check, the retired keyset fetched before the signature is judged,
+       * and found signed */
+      const rel = relays(2);
+      const A = await ph({ relays: rel });
+      const card = newCard(A, undefined, { floorBits: CHEAP, version: '3.3' }); await A.W.cardSetUpFor(card, { pin: '1234' }); card.tap(); await A.W.cardLook(card);
+      await tap(A, card);
+      const d = await kit(A.window).deposit(A, card.qrKeys(), [16]);
+      rel.events.push(...d.events);
+      await A.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+      await tap(A, card); await settle(A);
+      // (the mint signs the swap, but A is told it refused it, and A's own restore comes back empty: A drops a claim the mint signed)
+      A.fate = (m) => {
+        const pth = new URL(m.url).pathname;
+        if (pth === '/v1/swap') { A.mint.handle(m); return '400\n{"detail":"Token already spent.","code":11001}'; }
+        if (pth === '/v1/restore') return '200\n' + JSON.stringify({ outputs: [], signatures: [] });
+        return null;
+      };
+      await tap(A, card); await settle(A);
+      await tap(A, card); await settle(A);
+      A.fate = null;
+      A.mint.rotate();
+      const B = await ph({ relays: rel, words: OTHER_WORDS, sharedMint: A.mint, second: true });
+      await B.W.connect('https://n.test', null, null, { remember: true });
+      let strip = true;
+      B.fate = (m) => {
+        if (!strip || new URL(m.url).pathname !== '/v1/restore') return null;
+        const [head, ...rest] = String(B.mint.handle(m)).split('\n');
+        const j = JSON.parse(rest.join('\n'));
+        (j.signatures || j.promises || []).forEach((sg) => { if (sg) delete sg.dleq; });
+        return head + '\n' + JSON.stringify(j);
+      };
+      await tap(B, card).catch(() => null);
+      const real = B.window.Date.now.bind(B.window.Date);
+      B.window.Date.now = () => real() + 11 * 60000;
+      await B.W.cardQrForgetCheck(card.key);
+      const fc = () => B.W._qr().row(card.key).claims.filter((c) => c.foreign);
+      const first = fc().map((c) => ({ state: c.state, checked: c.checked }));
+      strip = false;
+      B.window.Date.now = () => real() + 22 * 60000;
+      await B.W.cardQrForgetCheck(card.key);
+      B.window.Date.now = real;
+      const after = fc().map((c) => ({ state: c.state, checked: c.checked, outs: c.outs.map((o) => [o.amount, o.id]) }));
+      ok(first.length === 1 && first[0].state === 'dropped' && first[0].checked === 'unproved' && after[0].checked === 'signed' && after[0].outs.reduce((n, o) => n + o[0], 0) > 1,
+        'H7d a foreign drop restored with no DLEQ is held, asked again, and found signed in its retired keyset (fetched first)', JSON.stringify({ first, after }));
     }
   }
 
