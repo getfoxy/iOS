@@ -67,6 +67,6 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26x-language.js` | 157 | `langMode`, `langValue`, `langOpen`, `langChoose` |
 | `26y-dropoff-pickup.js` | 316 | `fcDpOffer`, `fcDpWhenFree`, `fcDpStep`, `fcDpStranger`, `fcDpNotice`, `fcDpNext`, `fcDpOwnerRun`, `fcDpLand`, `fcDpTileWarn`, `fcDpTileTap`, `fcDpShort`, `fcDpTake`, `fcDpAfterError`, `fcDpNeed` |
 | `26z-qr-claim.js` | 252 | `fcQrOffer`, `fcQrSums`, `fcQrNewUnit`, `fcQrRun`, `fcQrOwed`, `fcQrOwedSum`, `fcQrOwedOnly`, `fcQrNewUnitAsk`, `fcQrFinishWhenSwapped`, `fcQrTimer`, `fcQrPinLive`, `fcQrFinish`, `fcQrSignTap`, `fcQrAfterSetUpTap`, `fcQrAfterSendLoad`, `fcQrAfterSetUp`, `fcQrResetWarn`, `fcQrGivenAway` |
-| `26z1-qr-pay.js` | 212 | `qrpStart`, `qrpNext`, `qrpQuoteNow`, `qrpSpec`, `qrpLetGo`, `qrpSend` |
+| `26z1-qr-pay.js` | 216 | `qrpStart`, `qrpNext`, `qrpQuoteNow`, `qrpSpec`, `qrpLetGo`, `qrpSend` |
 | `26zz-till-card.js` | 352 | `fcTillReq`, `fcTillCardOn`, `fcTillBalance`, `fcTillBalanceShow`, `fcTillChangeOn`, `fcTillChange`, `fcTillChangeLoad`, `fcTillFailPills`, `fcTillChangeGlow`, `fcTillPickupKey`, `fcTillChangeWaits`, `fcTillPickupOn`, `fcTillPickupFromPaid`, `fcTillSetUp`, `fcTillSetUpPin`, `fcTillSetUpRun`, `fcTillAfterSetUp`, `fcTillReqKeep`, `fcTillReqSeen`, `fcTillReqBack`, `fcTillPickup` |
 | `27-render-mints-restore-backup.js` | 417 | `renderMints`, `renderNewMint`, `renderRestore`, `renderBackup` |

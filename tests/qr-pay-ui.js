@@ -510,6 +510,30 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(during === 'SENDING…' && !after && JSON.stringify(W.calls.pays.map((p) => p.amount)) === '[500,200]',
       'R5  a new confirmation while a crossing said yes to goes on shows SENDING…, then pays once it is over', JSON.stringify([during, after, W.calls.pays.map((p) => p.amount)]));
   }
+  {
+    // N1 (re-review): a crossing said yes to, X, a new code's confirmation; the old send then fails: its reason is said apart, the new
+    // confirmation keeps no error and no TRY AGAIN of the old one's
+    const W = stubWallet();
+    W.qrPayMintCheck = () => Promise.resolve({ used: true, need: 510 });
+    W.transferQuote = (from, sats) => { W.calls.crossings.push([from, sats]); return Promise.resolve({ net: sats }); };
+    W.connect = () => Promise.resolve(true);
+    await fresh(W);
+    const cm = A.crossMintCard, mv = A.crossMove, cf = A.crossFailed;
+    let fail = null;
+    A.crossMintCard = () => Promise.resolve(true);
+    A.crossMove = () => new Promise((r, j) => { fail = j; });
+    A.crossFailed = undefined;
+    await startSend(ELSEWHERE, 500);
+    A.confirmSpec().go(); await settle();
+    V().cfClose(); await settle();
+    await startSend(CODE, 200);
+    toasts = [];
+    fail(new Error('crossing broke')); await settle(); await settle();
+    const cta = A.confirmSpec().cta;
+    A.crossMintCard = cm; A.crossMove = mv; A.crossFailed = cf;
+    ok(A.state.screen === 'qrpConfirm' && A.state.recipient === CODE && !A.state.qrpErr && cta === 'SEND TO THIS FOXY CARD' && toasts.includes('crossing broke') && !A._qrpSending && W.calls.pays.length === 0,
+      'N1  the let-go send fails after a new code’s confirmation is up: said as a toast, the new confirmation clean and ready', JSON.stringify([A.state.screen, A.state.qrpErr, cta, toasts, A._qrpSending]));
+  }
   for (const how of ['X', 'back']) {
     // R3: X or back while the crossing's fee is worked out: no crossing's sheet when the quote lands, and nothing paid
     const W = stubWallet();

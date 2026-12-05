@@ -831,6 +831,12 @@ function swiftRelays(count, o) {
       Q.edit(card.key, (r) => { for (let i = 0; i < 40; i++) r.claims.push({ cid: 'held' + i, state: 'done', mixed: true, tillOuts: true, tillTries: 4, outs: [{ till: true, amount: 2, secret: 'aa', r: 'bb', B_: '02' + '11'.repeat(32) }] }); for (let i = 0; i < 40; i++) r.claims.push({ cid: 'plain' + i, state: 'done', outs: [], filed: true }); }, true);
       const held = Q.row(card.key).claims.filter((c) => /^held/.test(c.cid));
       const settledN = Q.row(card.key).claims.filter((c) => c.state === 'done').length;
+      // N2 (re-review): each holding claim let go past the limit is logged and written into history, once
+      const notes = JSON.parse(H.storage.getItem('foxy.cashu.log') || '[]').filter((e) => e && e.qrHeldDropped);
+      Q.edit(card.key, (r) => { r.claims.push({ cid: 'plain-again', state: 'done', outs: [], filed: true }); }, true);
+      const notes2 = JSON.parse(H.storage.getItem('foxy.cashu.log') || '[]').filter((e) => e && e.qrHeldDropped);
+      ok(notes.length === 24 && notes2.length === 24 && notes.every((e) => e.writtenOff && e.state === 'failed' && e.memo === 'Written off' && Number(e.sats || e.amount) === 2),
+        'P7b each holding claim let go past the limit goes into history as written off (2 each), once', notes.length + ' ' + notes2.length + ' ' + JSON.stringify(notes[0]));
       ok(held.length === 16 && held[15].cid === 'held39' && settledN <= 48, 'P7 a mint that never proves cannot grow the store: the newest 16 holding claims kept beside the newest 32 settled', held.length + ' ' + (held[15] && held[15].cid) + ' ' + settledN);
       // P8 (R7): a till claim of an older build (tillOuts, not mixed, outputs not marked the till's) is done once its outputs are filed
       const old = { cid: 'old', state: 'swapped', tillOuts: true, filed: true, outs: [{ amount: 2, filed: true }, { amount: 4, filed: true }] };

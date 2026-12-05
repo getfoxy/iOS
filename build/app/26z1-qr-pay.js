@@ -161,7 +161,11 @@
       if (paying) this._qrpPaying = false;
       this.hideMelt();
       this._qrpSending = false;
-      this.setState({ qrpBusy: false, qrpErr: W.reason ? W.reason(e) : String((e && e.message) || e) });
+      const why = W.reason ? W.reason(e) : String((e && e.message) || e);
+      /* (a send the person left, or whose confirmation now shows another code: its reason said apart, never on that confirmation with
+       * TRY AGAIN, which would send the new code, re-review of b32/ext2-qrpay N1) */
+      if (gone() || other()) { this.setState({ qrpBusy: false }); this.toast(why, true); return; }
+      this.setState({ qrpBusy: false, qrpErr: why });
     };
     // (with the amount: across mints, the check says what must land there, by that mint's own fee, `need`: H6)
     const checked = W.qrPayMintCheck ? Promise.resolve().then(() => W.qrPayMintCheck(text, unit, amount)) : Promise.resolve(null);
