@@ -511,6 +511,8 @@ check "card 3.3 change under the PIN: PICKUP MONEY, the fast load's tag, BEGIN's
 check "card 3.3 paid by its price: the card picks, no balance or piece read, the PIN to pay alone" 1 env FOXY_CARD_VERSION=3.2 node tests/card-pay-price-33.js
 # the outside review of Build 31's PIN findings (C2, M9, M12): a PIN for one card never reaches another, no PIN's hex handed to the page
 check "card 3.3 PIN on the wire: held to its card, never on the page, openings 8 to 15 given up by hand" 1 node tests/card-pin-wire-33.js
+# the outside review of Build 32 (card 3.3 wire): give-up with the grant, one PIN purpose a payment, SELECT's minor, hidden places
+check "card 3.3 outside review of Build 32: give-up's grant, one PIN purpose, SELECT's minor, hidden places, PIN once" 1 node tests/card-ext-b32.js
 # the printed-QR claim's red team, the till's outputs under the PIN to read (D267), and their limits (the keeper, 2026-12-03)
 check "printed-QR claim attacks: race, hide, store, quotes, cpu, queue, drops, fee, till outputs, limits" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-claim-attacks.js
 check "printed-QR claim: a stranger's L notes never shown, owed or posted again; only the card's own locked pieces count, once" 1 env FOXY_CARD_VERSION=3.2 node tests/qr-left-attacks.js

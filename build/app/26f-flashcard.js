@@ -7917,7 +7917,9 @@
           /* And a set-up cut short (1.22): a card with a PIN and no record yet, which any phone takes up again, or one this phone began
            * for its holder and did not finish (`forHolder`: its record written, the holder's two numbers perhaps not), while it is
            * empty. Its steps come up again; where the card has its record, its PIN is the holder's already and is asked once. */
-          const empty = !(card.info.unspent > 0) && !card.info.changeOwed;
+          /* (a card 3.3 with a record read with no PIN to read says none of its places, `placesHidden`: what it holds is not known, so it
+           * is not taken for empty; outside review of Build 32, L7a. One with no record holds nothing, hidden or not) */
+          const empty = !(card.info.unspent > 0) && !card.info.changeOwed && !(card.info.placesHidden && card.info.hasRecord);
           const cut = !!card.info.guests && !card.info.owner && !card.info.locked && !!card.info.pinSet && empty
             && (!card.info.hasRecord || (!!card.forHolder && card.info.pin !== 'blocked'));
           if ((!card.info.setUp && !card.info.pinSet && !card.info.owner && card.info.guests && !card.info.locked) || cut) {

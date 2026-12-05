@@ -852,7 +852,9 @@
       /* And whoever waits on the set-up is told it was given up (outside review of Build 31, L12): the till's SECURE FOXY card,
        * held back while the PIN was set, never came back. */
       /* (a tick later: `close()` runs onClose before SET THE PIN's own handler, as 11-cards.js says, so the answer waits for it) */
-      onClose: () => setTimeout(() => { if (!told && !W.pinIsSet()) { this.toast('No PIN was set.', true); done(false); } }, 0),
+      /* (and a PIN being changed, closed with the old one kept: told too, with no toast, since a PIN is still set; outside review of
+       * Build 32, L7b) */
+      onClose: () => setTimeout(() => { if (told) return; if (!W.pinIsSet()) this.toast('No PIN was set.', true); done(false); }, 0),
       go: () => {
         try {
           W.pinSet(pin);
