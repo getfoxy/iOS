@@ -374,7 +374,18 @@ const fakeKeys = (c) => {
     for (let i = 0; i < 400 && !c.st.dead; i++) await wait(5);
     const c2 = await reopen(c);
     await c2.W.qrPayCatchUp();
-    ok(rows(c2).length === 0 && (await bal(c2)) === before, 'K4  killed in the swap before the mint saw it: the receipt let go, nothing spent', JSON.stringify(rows(c2).map((x) => x.state)));
+    /* (a locked send with no answer is let go as never made only at a second settle, 04-lost-answers.js `finishLockedSend`: after the
+     * first the receipt may still be making, its 128 held, never spent and never back twice) */
+    const first = rows(c2).map((x) => x.state), bal1 = await bal(c2);
+    ok((first.length === 0 && bal1 === before) || (first.length === 1 && first[0] === 'making' && bal1 === before - 128),
+      'K4a killed in the swap before the mint saw it: after the first settle the receipt is let go or still making, its 128 held', JSON.stringify({ first, bal1: bal1 - before }));
+    await wait(2100);
+    const c3 = await reopen(c2);
+    await c3.W.qrPayCatchUp();
+    const held = c3.store('foxy.cashu.held', {}) || {}, swaps = c3.store('foxy.cashu.swaps', []) || [];
+    const left = Object.keys(held).length + (Array.isArray(swaps) ? swaps.length : Object.keys(swaps).length);
+    ok(rows(c3).length === 0 && (await bal(c3)) === before && left === 0,
+      'K4  and at the next settle the receipt is let go, the balance whole again, nothing left held or recorded', JSON.stringify({ rows: rows(c3).map((x) => x.state), bal: (await bal(c3)) - before, left }));
   }
   {
     const c = await payer();
