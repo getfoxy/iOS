@@ -1292,12 +1292,14 @@ function swiftRelays(count, o) {
     await T.W.connect('https://n.test', null, null, { remember: true }).catch(() => null);
     swaps.length = 0;
     const bal0 = card.balance();
+    // (the PIN typed again on the new page: a PIN held by the page before the relaunch is not this page's, FOXY_HELD_PIN=1)
+    const again = { pin: '1234', only: card.key };
     for (let k = 0; k < 3 && card.balance() === bal0; k++) {
-      card.tap(); await T.W.cardQrSearch(card, opts).catch(() => null);
+      card.tap(); await T.W.cardQrSearch(card, again).catch(() => null);
       await T.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
-      card.tap(); await T.W.cardQrAdd(card, opts).catch(() => null);
+      card.tap(); await T.W.cardQrAdd(card, again).catch(() => null);
       await settle(T);
-      card.tap(); await T.W.cardQrLoadFast(card, opts).catch(() => null);
+      card.tap(); await T.W.cardQrLoadFast(card, again).catch(() => null);
       await settle(T);
     }
     const states = Object.values(T.W._qr().row(card.key).deposits).map((d) => d.pieces.map((x) => x.state));
