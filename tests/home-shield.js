@@ -323,7 +323,22 @@ const STATES = [
 
   // ---- 3. IP EXPOSED: said once per change, and the pulse stops by itself ----------------------------
   {
-    ok(/onPrivacy\(\(\) => \{[\s\S]{0,200}?this\.shieldWatch\(\)/.test(app), 'every push of the route goes past the shield’s watch');
+    /* (the onPrivacy handler's whole body, by its braces, not its first characters: other route-up work may come before the watch.
+     * The watch is a statement of the handler's own, never under a condition, and nothing before it returns) */
+    const privacyBody = (() => {
+      const at = app.indexOf('onPrivacy(() => {');
+      if (at < 0) return '';
+      const open = app.indexOf('{', at);
+      let depth = 0;
+      for (let i = open; i < app.length; i++) {
+        if (app[i] === '{') depth += 1;
+        else if (app[i] === '}' && --depth === 0) return app.slice(open + 1, i);
+      }
+      return '';
+    })();
+    const watchAt = privacyBody.search(/^\s*this\.shieldWatch\(\);\s*$/m);
+    const codeBefore = privacyBody.slice(0, watchAt).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+    ok(watchAt >= 0 && !/\breturn\b/.test(codeBefore), 'every push of the route goes past the shield’s watch', privacyBody);
     ok(/\['_toastT',[^\]]*'_shieldT'[^\]]*\]\.forEach\(k => \{ clearTimeout/.test(app.slice(app.indexOf('componentWillUnmount() {'))), 'and the pulse’s timer is cleared with the app’s others when it goes away');
     A.SHIELD_PULSE_MS = 120;
     route = ROUTE();
