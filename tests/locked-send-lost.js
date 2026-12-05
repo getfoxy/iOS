@@ -402,9 +402,16 @@ async function run() {
     await W.connect(MINT, { remember: true });
     const held = W.heldSats();
     await W.recoverSwaps();
+    /* (one settle's answers, the payment not found and every piece unspent, are what a mint reading from a replica behind gives for
+     * a send it made: the record is kept and its pieces held, and a later settle that hears the same lets it go; beyond the outside
+     * review of Build 32) */
+    ok(W.heldSats() === 128 && swapsOf(t.b).length === 1,
+      'one settle that finds nothing and the pieces unspent keeps the record, its pieces held (' + W.heldSats() + ' held)');
+    await new Promise((r) => setTimeout(r, 3200));
+    await W.recoverSwaps();
     ok(held === 128 && W.heldSats() === 0 && !swapsOf(t.b).length
        && (await W.balanceSats()) === t.before && !rowsOf(t.b).some((e) => e.dir === 'out'),
-      'the mint says the pieces are unspent, so they are back and nothing is written (' + (await W.balanceSats()) + ' of ' + t.before + ')');
+      'the next settle hears the same: the pieces are back and nothing is written (' + (await W.balanceSats()) + ' of ' + t.before + ')');
   }
   {
     /* Opened again with no connection: nothing can be asked, so nothing is

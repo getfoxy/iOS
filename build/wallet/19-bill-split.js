@@ -1268,6 +1268,8 @@
               : (incomingProofs.length ? sumProofs(incomingProofs) - swapFeeFor(w, incomingProofs) : undefined),
             fixed: fixed ? [cardSpecRange(fixed)] : undefined,
             spends: fixed ? incomingProofs.map(function (p) { return String(p.secret); }) : undefined,
+            // the token's pieces, asked about (NUT-07) only after "outputs already signed" or "pending" (`signedCheck`); never written
+            theirs: fixed ? undefined : incomingProofs,
             // a cashier's payment at this phone's till: what the cashier said of its sale (08d-till.js `tillSaleRec`)
             till: (opts && opts.till && opts.tillRec) || undefined,
             // a card's payment at this phone's till as a cashier: its outputs are the keeper's (08d-till.js `tillKeeperFile`)

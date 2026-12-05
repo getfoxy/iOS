@@ -1596,11 +1596,13 @@
          * every lookup below succeeds, and the same proof is built again and
          * again — a 21-sat payment handed over as a 48-sat token holding one
          * 16-sat proof three times. Sets, not lengths. */
+        /* (`B_` compared lower-cased: hex, and a mint that answers it in upper case is answering about the same output; outside
+         * review of Build 32, L3) */
         var seen = {};
-        back.forEach(function (o) { if (o && o.B_) seen[String(o.B_)] = true; });
+        back.forEach(function (o) { if (o && o.B_) seen[String(o.B_).toLowerCase()] = true; });
         if (sigs.length !== rows.length || back.length !== rows.length
             || Object.keys(seen).length !== rows.length
-            || !rows.every(function (r) { return seen[r.B_]; })) {
+            || !rows.every(function (r) { return seen[String(r.B_).toLowerCase()]; })) {
           console.warn('[foxy] lost locked send: the mint signed', sigs.length, 'of', rows.length,
                        'outputs — not a whole payment, so nothing is rebuilt');
           return null;
@@ -1608,10 +1610,10 @@
         /* Paired by blinded message, not by position: the mint answers with
          * the outputs it matched and nothing says the order is ours. */
         var byB = {};
-        rows.forEach(function (r) { byB[r.B_] = r; });
+        rows.forEach(function (r) { byB[String(r.B_).toLowerCase()] = r; });
         var proofs = [];
         for (var i = 0; i < back.length; i++) {
-          var row = byB[String(back[i] && back[i].B_)];
+          var row = byB[String(back[i] && back[i].B_).toLowerCase()];
           if (!row) return null;
           try { proofs.push(lockedOutput(row).toProof(sigs[i], w.keysetForSignature(sigs[i].id))); }
           catch (e) {
@@ -1636,10 +1638,10 @@
       return Promise.reject(new Error('no locked outputs to ask about'));
     }
     var ours = {};
-    mine.forEach(function (r) { ours[String(r.B_)] = true; });
+    mine.forEach(function (r) { ours[String(r.B_).toLowerCase()] = true; });
     var outs = mine.map(function (r) { return { amount: C.Amount.from(r.amount), B_: r.B_, id: r.id }; });
     return restoreOutputs(w, outs, 'the locked lookup').then(function (res) {
-      return ((res && res.outputs) || []).some(function (o) { return o && ours[String(o.B_)]; });
+      return ((res && res.outputs) || []).some(function (o) { return o && o.B_ && ours[String(o.B_).toLowerCase()]; });
     });
   }
 
@@ -1941,6 +1943,19 @@
    * record was dropped as "never made by the mint" with the only copy of the
    * payment inside it. The live page already knew how (`restoreLocked`, in
    * the guard); this is the same question put after a relaunch. */
+  /* How far apart the two settles that let a locked payment go as never made must be (`unspentAt`): another walk, not the same. */
+  var UNSPENT_APART_MS = 2000;
+  /* The same marks, kept in memory as well: a mark the store refuses to write (store full) is lost with the walk's copy of the record,
+   * and two settles never lined up while the store refused, the pieces held all that time (review of b32/ext2-lost, F3). */
+  var unspentMarks = /** @type {Object<string, number>} */ ({});
+  /* A record's mark (`unspentAt`), first written down now: on the record, and here too. */
+  function markUnspent(rec) {
+    var now = Date.now();
+    rec.unspentAt = now;
+    unspentMarks[rec.id] = now;
+    try { if (swapKept(rec.id)) writeSwap(rec); }
+    catch (xU) { console.warn('[foxy] a locked payment\u2019s mark could not be written (' + ((xU && xU.message) || xU) + '); kept in memory'); }
+  }
   /** @returns {Promise<any>} */
   function finishLockedSend(w, rec) {
     var ins = (Array.isArray(rec.inputs) ? rec.inputs : []).filter(function (p) { return p && p.secret; });
@@ -1962,10 +1977,26 @@
           var spent = /** @type {Object<string, boolean>} */ ({});
           var someUnspent = false;
           ins.forEach(function (p, i) { if (states[i] === 'UNSPENT') someUnspent = true; else if (states[i] === 'SPENT') spent[p.secret] = true; });
+          /* All unspent, and the payment not found: the same two answers a mint reading from a replica behind gives for a send it
+           * made (an empty NUT-09, every piece UNSPENT). Once is not the end of it: the record is marked (`unspentAt`) and kept with
+           * its pieces held, and a later settle that hears both again lets it go (the next walk, at least UNSPENT_APART_MS on). An
+           * honest mint answers the same then, and the pieces come back a few seconds later; a replica behind has caught up, and
+           * the payment is found. (Beyond the outside review of Build 32: a locked send with no answer, one empty lookup and one
+           * all-UNSPENT answer at its first settle, was dropped with the payment the mint had made.) */
+          var markedAt = Number(rec.unspentAt) || Number(unspentMarks[rec.id]) || 0;
+          /* A mark in the future (written by a clock that ran fast, put right since) is no mark: taken as this settle's, the first,
+           * or the pieces stayed held until the clock caught up with it, a day for a clock a day fast (review of b32/ext2-lost, F1) */
+          if (unspent && markedAt > Date.now()) markedAt = 0;
+          if (unspent && !(markedAt > 0 && Date.now() - markedAt >= UNSPENT_APART_MS)) {
+            if (!markedAt) markUnspent(rec);
+            console.warn('[foxy] a locked payment that never answered is not found and its pieces are unspent; kept, and asked again at the next settle');
+            return { state: 'kept' };
+          }
           if (unspent) {
             // the pieces back first, then the record: a refused write leaves the record, never pieces held with none (STR-H9)
             releaseHeld(rec.id, true);
             dropSwap(rec.id);
+            delete unspentMarks[rec.id];
             console.log('[foxy] a locked payment that never answered was never made by the mint: its pieces are unspent and back in the balance');
             return { state: 'never' };
           }
@@ -1990,9 +2021,9 @@
         var found = [];
         rows.forEach(function (r) { found = found.concat(r.proofs); });
         var ranges = /** @type {Array<any>} */ (hit.outputs || []);
-        var wanted = ranges.reduce(function (n, r) { return n + (Number(r && r.count) || 0); }, 0);
-        // both halves or neither, as in the guard: the payment without its change is not written
-        if (wanted > 0 && !found.length) {
+        var wanted = ranges.reduce(function (n, r) { return n + Math.min(1000, Number(r && r.count) || 0); }, 0);
+        // both halves or neither, as in the guard: the payment without all of its change is not written (L3, as `findLocked`)
+        if (wanted > 0 && found.length < wanted) {
           console.warn('[foxy] a locked payment is back but its change is not; nothing is written and the record is kept');
           return { state: 'kept' };
         }
@@ -2499,6 +2530,10 @@
       });
     };
     if (meta && Array.isArray(meta.inputs)) rec.inputs = keep(meta.inputs);
+    /* A receive's token (a take-back's, an import's): the pieces it spends, which are not this wallet's (secret, amount and keyset only). Read for their states
+     * (NUT-07) after "outputs already signed" or "pending" (`signedCheck`), and by nothing else: never written on the record, never
+     * held nor let go from the pile (`holdInputs`, `dropInputsOf`), which they are not in (outside review of Build 32, H4). */
+    var theirs = (meta && Array.isArray(meta.theirs)) ? keep(meta.theirs) : [];
     /* A cashier's payment at this phone's till (08d-till.js `tillSaleRec`): what the cashier said of its sale, so that a
      * recovery after a kill marks the row and passes its tip on (`tillSaleFiled`). Numbers and a code's id, nothing spendable. */
     if (meta && meta.till && typeof meta.till === 'object') {
@@ -2620,6 +2655,12 @@
      * (03-seed-counters-logs.js). Synchronously, before the request: that is
      * the whole point of the record. */
     var locked = !!(meta && meta.locked);
+    /* Whose "already signed" and "pending" answers are read before the swap is set out again (`signedCheck`): a locked send's; and
+     * a send's, split's, merge's or receive's whose outputs are seed outputs at counters it chose (not `fixed`), a receive only with
+     * its token's pieces to ask about (`theirs`): with nothing to ask, "pending" would hold one never made for good. A take-back
+     * (`reclaim`) and an import the same as a receive, with their token's pieces (review of b32/ext2-lost, F2: 500 stranded). */
+    var theirsKind = kind === 'receive' || kind === 'reclaim' || kind === 'import';
+    var statesChecked = locked || (!fixed && (kind === 'send' || kind === 'split' || kind === 'merge' || (theirsKind && theirs.length > 0)));
 
     /* ---- a request that has said nothing ----------------------------------------
      *
@@ -2793,9 +2834,11 @@
            * reserved ranges and cannot get them back is left alone for the
            * next connect instead. */
           var ranges = /** @type {Array<any>} */ (hit.outputs || []);
-          var wanted = ranges.reduce(function (n, r) { return n + (Number(r && r.count) || 0); }, 0);
-          if (wanted > 0 && !found.length) {
-            console.warn('[foxy] lost locked send: the payment is back but its change is not;'
+          /* (one change output at each counter reserved: fewer back than that is a short answer, not the whole change; the record
+           * was dropped on it with the rest at its counters, the fee booked wrong; outside review of Build 32, L3) */
+          var wanted = ranges.reduce(function (n, r) { return n + Math.min(1000, Number(r && r.count) || 0); }, 0);
+          if (wanted > 0 && found.length < wanted) {
+            console.warn('[foxy] lost locked send: the payment is back but not all of its change (' + found.length + ' of ' + wanted + ');'
               + ' nothing is written and the record is kept');
             return null;
           }
@@ -2827,9 +2870,15 @@
      * A plain send (`kind` 'send', not locked, not `fixed`): its outputs are seed outputs at counters, which say nothing either
      * way. Marked only when the states answer and show no piece unspent: then its ranges stay on the record, it is not set out
      * again, and `lost` restores them (review of 59bb80b1, K: sent again, refused "spent", the record let go and paid a second
-     * time from other pieces, 8155 for 8667). No states: set out again, as before. */
+     * time from other pieces, 8155 for 8667). No states: set out again, as before.
+     *
+     * And a split, a merge, and a receive with its token's pieces (`theirs`) the same (outside review of Build 32, H4): their outputs
+     * are seed outputs too, and set out again on "already signed" for a swap the mint had made (a request delivered twice), the
+     * first attempt's ranges came off the record, the retry was told "spent" and the record let go, the money stranded at counters
+     * (768 of a Lightning payment's split, a receive's 500). "Pending" (11004) with no states: held as made, as a locked send is:
+     * the mint has the request and is making it; set out again, it was told "spent" and dropped (512 for good). */
     function signedCheck(e, from) {
-      var plain = !locked && !fixed && kind === 'send';
+      var plain = statesChecked && !locked;
       if ((!locked && !plain) || !alreadySigned(e) || neverSent(e)) throw e;
       var mark = function () { try { e.foxyMadeHere = true; } catch (xM) {} throw e; };
       var again = function () {
@@ -2839,10 +2888,10 @@
         }
         throw e;
       };
-      var ins = (Array.isArray(rec.inputs) ? rec.inputs : []).filter(function (p) { return p && p.secret; });
+      var ins = (theirsKind ? theirs : Array.isArray(rec.inputs) ? rec.inputs : []).filter(function (p) { return p && p.secret; });
       var witness = function () {
-        if (plain) throw e;
         if (mintKind(e) === 'outputs-pending') return mark();
+        if (plain) throw e;
         return lockedSeen(w, rec.locked).then(function (seen) { return seen ? mark() : again(); },
                                               function (x) { if (x === e) throw e; return mark(); });
       };
@@ -2891,7 +2940,11 @@
       /* Either: when the lookup does not find the payment, it is held (`lockedUnasked`), never dropped on one empty answer (a
        * replica behind, a proxy's 200), and never settled from its change alone (`swapMade` dropped the record with the payment
        * in it: the probe's A, A2 and D, 8334, 8155 and 808 for 8667 and 808 with a token of 8192). */
-      var heldLocked = spentLocked || signedLocked;
+      /* And a locked send with an earlier attempt set aside (`earlier`, `signedCheck`: "already signed", the states said not made,
+       * and it was set out again), whose retry was refused: that earlier attempt may be the one the mint made (states that were
+       * wrong once), and its outputs are random. Looked for before it is let go (outside review of Build 32, H3: 333 for good).
+       * Only on that path; an honest refusal is let go here once the states say so (`lockedUnasked`). */
+      var heldLocked = spentLocked || signedLocked || (locked && Array.isArray(rec.earlier) && rec.earlier.length > 0 && swapKept(rec.id));
       if (!spentOurs && !heldLocked && !madePlain && !(fixed && alreadySigned(e) && swapKept(rec.id)) && (mintRefused(e) || neverSent(e) || !swapKept(rec.id))) { dropSwap(rec.id); throw e; }
       var notRestored = function () {
         if (fixed) {
@@ -2925,7 +2978,22 @@
         };
         if (!ins.length) return hold();
         return statesOf(w2, ins).then(function (states) {
-          var none = states.length === ins.length && !states.some(function (st) { return st === 'PENDING'; });
+          /* Every state known (UNSPENT or SPENT), not merely none pending: one unknown beside an UNSPENT let a made payment go
+           * (outside review of Build 32, M11: 8500 for good). */
+          var none = states.length === ins.length && states.every(function (st) { return st === 'UNSPENT' || st === 'SPENT'; });
+          /* All of them UNSPENT after "spent": that answer and this one cannot both be true of one mint, and a mint whose reads
+           * come from a replica behind gives both (its lookup came back empty too). One such answer does not end it: the send
+           * waits with its record and its pieces held, and the next settle asks again (`finishLockedSend`, NUT-09 then NUT-07),
+           * and lets it go there when they are still unspent. Only on this path; one piece spent beside the unspent ones (a stale
+           * piece, an honest "spent") is let go at once, as before. (Beyond the outside review of Build 32, the M0 hole: an empty
+           * NUT-09 and one all-UNSPENT NUT-07 dropped a made payment, paid again from other pieces.) */
+          var allUnspent = states.length === ins.length && states.every(function (st) { return st === 'UNSPENT'; });
+          if (spentLocked && allUnspent) {
+            console.warn('[foxy] ' + label + ': "spent", and every piece of it unspent: one answer is wrong; it waits with its record and the next settle asks again');
+            // (this answer is the first of the two `finishLockedSend` needs to let it go: the next settle's is the second)
+            if (!rec.unspentAt) markUnspent(rec);
+            return hold();
+          }
           if (none && states.some(function (st) { return st === 'UNSPENT'; })) {
             dropSwap(rec.id);
             console.warn('[foxy] ' + label + ': "spent", and some of its pieces are unspent: not made; a piece was spent elsewhere');
@@ -3042,7 +3110,7 @@
           var release = function () { if (stop) { stop(); stop = null; } };
           releases.push(release);
           /* (a send's "already signed" read inside the attempt, so the recorder keeps its ranges when it was made, `signedCheck`) */
-          var tried = (!locked && (fixed || kind !== 'send')) ? function () { return fn(superseded); } : function () {
+          var tried = !statesChecked ? function () { return fn(superseded); } : function () {
             var from = recorder.list().length;
             var call;
             try { call = Promise.resolve(fn(superseded)); } catch (x) { call = Promise.reject(x); }

@@ -307,7 +307,9 @@
           // the token less the mint's input fee on it, as cashu-ts asks the mint to sign
           // (a sat token, so its amount is its sats)
           guard = swapGuard(w, 'reclaim', { amount: tok.amount, unit: unit, entry: entryHash,
-            expect: incoming.length ? sumProofs(incoming) - swapFeeFor(w, incoming) : undefined });
+            expect: incoming.length ? sumProofs(incoming) - swapFeeFor(w, incoming) : undefined,
+            // the token's pieces, asked about (NUT-07) only after "outputs already signed" or "pending" (`signedCheck`); never written
+            theirs: incoming });
           return guard.run('receive', function () {
             return w.receive(FoxyWallet.unwrap(text));
           });
