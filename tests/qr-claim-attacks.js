@@ -709,7 +709,7 @@ function swiftRelays(count, o) {
   if (only === 'all' || only === 'proof') {
     /* The swap's answer with the DLEQ of the till's first output spoiled (`bad` answers spoiled, swap or restore): the output keeps its secret
      * and r, the claim is not marked filed, and it is asked of the mint again (NUT-09) at once and at a later tap, then filed. */
-    const run = async (bad) => {
+    const run = async (bad, after) => {
       const rel = relays(2);
       const H = await phoneWithCard({ relays: rel });
       const card = await ownedCard(H);
@@ -749,6 +749,7 @@ function swiftRelays(count, o) {
       const tillSum = claimOf().outs.filter((o) => o.till).reduce((n, o) => n + o.amount, 0);
       const rowsSum = () => JSON.parse(T.storage.getItem('foxy.flashcard.owed') || '[]').filter((x) => x && x.qr === r.cid).reduce((n, x) => n + (x.sats || x.amount || 0), 0);
       const first = { spoiled, filed: !!claimOf().filed, rows: rowsSum(), tillSum, tries: claimOf().tillTries, kept: claimOf().outs.filter((o) => o.till && o.secret && o.r).length };
+      if (after) return after({ T, card, opts, r, claimOf });
       // a later tap at the same till, the card let go after it
       card.tap(); await T.W.cardQrSearch(card, opts).catch(() => null);
       await settle(T);
@@ -768,6 +769,29 @@ function swiftRelays(count, o) {
         'P2 asked again and spoiled again: the output keeps its secret and r, and the claim is not marked filed', JSON.stringify(x.first));
       ok(x.later.filed && x.later.kept === 0 && x.later.rows0 === 0 && x.added === x.r.claimed.amount,
         'P3 and filed at a later tap at the same till, then on the card', JSON.stringify({ later: x.later, added: x.added, tillSum: x.tillSum }));
+    }
+    {
+      /* P4-P5 (outside review of Build 32, M6): every answer spoiled. Once the card's own outputs are on it, the claim is not done while a
+       * till output is unproved and may still be asked of the mint; done after the last asking, its secret and r kept; and never pruned
+       * by 33 later settled claims, nor let go at a give-away. */
+      const seen = [];
+      const x = await run(99, async ({ T, card, opts, r, claimOf }) => {
+        const look = () => { const c = claimOf(); seen.push({ state: c.state, tries: Number(c.tillTries) || 0, kept: c.outs.filter((o) => o.till && o.secret && o.r).length, own: c.outs.every((o) => o.till || o.loaded) }); };
+        look();
+        for (let k = 0; k < 5; k++) {
+          card.tap(); await T.W.cardQrSearch(card, opts).catch(() => null); await settle(T); look();
+          card.tap(); await T.W.cardQrLoadFast(card, opts).catch(() => null); await settle(T); look();
+        }
+        T.W._qr().edit(card.key, (row) => { for (let i = 0; i < 33; i++) row.claims.push({ cid: 'later' + i, state: 'done', outs: [], filed: true }); }, true);
+        const kept = T.W._qr().row(card.key).claims.find((c) => c.cid === r.cid);
+        await T.W.cardQrGivenAway(card.key).catch(() => null);
+        const keptGiven = T.W._qr().row(card.key).claims.find((c) => c.cid === r.cid);
+        return { kept: kept ? kept.outs.filter((o) => o.till && o.secret && o.r).length : -1, keptGiven: keptGiven ? keptGiven.outs.filter((o) => o.till && o.secret && o.r).length : -1 };
+      });
+      const early = seen.filter((v) => v.own && v.kept > 0 && v.tries < 4);
+      ok(early.length > 0 && early.every((v) => v.state !== 'done') && seen.some((v) => v.state === 'done') && seen.filter((v) => v.state === 'done').every((v) => v.tries >= 4),
+        'P4 the card\u2019s own outputs on, a till output unproved: not done until its last asking of the mint', JSON.stringify(seen));
+      ok(x.kept === 1 && x.keptGiven === 1, 'P5 a done claim still holding a till output\u2019s secret and r is never pruned, nor let go at a give-away', JSON.stringify(x));
     }
   }
 

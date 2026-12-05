@@ -230,6 +230,61 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     ok(r2.claimed && r2.claimed.amount === 96 && card.balance() - before === 96, 'N4 and claimed in the same visit: 96 on the card', (card.balance() - before) + '');
   }
 
+  /* ---- N5-N6 (outside review of Build 32, M6): a convert's mint answer with one signature's proof spoiled: what was proved filed, the
+   * convert kept signed (asked again after the next read, by its B_), the quote no second convert's; then all of it found and claimed ---- */
+  {
+    const H = await phoneWithCard();
+    const card = await setUpCard(H);
+    const K = kit(H.window);
+    await tap(H, card);
+    const qd = await K.quoteDeposit(H, card.qrKeys(), 96);
+    H.phone.qrRelays.events.push(...qd.events);
+    await H.W.cardQrLook(card.key, { mint: MINT });
+    // (every answer spoiled, the mint's and each restore's, until the fate is lifted)
+    let spoiled = 0;
+    H.fate = (m) => {
+      if (!/^\/v1\/(mint\/bolt11|restore)$/.test(new URL(m.url).pathname)) return null;
+      const ans = H.mint.handle(m);
+      const [head, ...rest] = String(ans).split('\n');
+      const j = JSON.parse(rest.join('\n'));
+      const sigs = j.signatures || j.promises || [];
+      if (!sigs[0] || !sigs[0].dleq) return null;
+      const e = String(sigs[0].dleq.e);
+      sigs[0].dleq.e = (e[0] === '0' ? '1' : '0') + e.slice(1);
+      spoiled += 1;
+      return head + '\n' + JSON.stringify(j);
+    };
+    const r = await tap(H, card);
+    await settle(H); await settle(H);
+    H.fate = null;
+    const row = () => H.W._qr().row(card.key);
+    const cv = () => row().converts.find((x) => x.E) || {};
+    const q0 = row().quotes[cv().quote] || {};
+    const w1 = H.W.cardQrWaiting(card.key);
+    ok(r.converted === 1 && spoiled >= 1 && cv().state === 'signed' && q0.covered && w1.verified.sat === 32,
+      'N5 one signature of a convert\u2019s mint with no proof that holds: the 32 proved filed, the convert kept signed, its quote no second convert\u2019s',
+      JSON.stringify({ converted: r.converted, spoiled, state: cv().state, covered: q0.covered, verified: w1.verified }));
+    const before = card.balance();
+    const r2 = await tap(H, card);
+    await settle(H); await settle(H);
+    await load(H, card);
+    const w2 = H.W.cardQrWaiting(card.key);
+    const r3 = await tap(H, card);
+    await settle(H);
+    await load(H, card);
+    const got = ((r2.claimed && r2.claimed.amount) || 0) + ((r3 && r3.claimed && r3.claimed.amount) || 0);
+    ok(!r2.converted && !(r3 && r3.converted) && cv().state === 'minted' && got === 96 && card.balance() - before === 96,
+      'N6 asked again after the next read: the rest found by its B_, the convert minted, no second convert, all 96 claimed', JSON.stringify({ r2: { converted: r2.converted, claimed: r2.claimed }, state: cv().state, verified: w2.verified, r3: r3 && r3.claimed, added: card.balance() - before }));
+  }
+
+  {
+    // N7 (M6): the mint asked again after a read waits for the card to be free, as the first asking does (`qrMintSoon`)
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'wallet', '08n-qr-taps.js'), 'utf8');
+    const body = (src.match(/function qrAfterRead\(key\) \{[\s\S]*?\n  \}\n/) || [''])[0];
+    ok(/cardWhenFree\(function \(\) \{ return qrMint\(key, cv\.quote\); \}\)/.test(body) && !/return qrMint\(key, cv\.quote\); \}\);\n/.test(body.replace(/cardWhenFree\(function \(\) \{ return qrMint\(key, cv\.quote\); \}\)/, '')),
+      'N7 a convert asked again after a read goes by cardWhenFree, never while a newer tap holds a card');
+  }
+
   /* ---- C: the caps ---------------------------------------------------------------------------------------------------------- */
   {
     const H = await phoneWithCard();
