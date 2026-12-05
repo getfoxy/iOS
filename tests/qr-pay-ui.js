@@ -445,6 +445,33 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     }
     A.fcW = fcW0; A.fcFamilyScreen = screen0; A.fcDpLand = land0; A.fcTap = tap0;
   }
+  /* L5 (outside review of Build 32): FINISH's wait does not draw MONEY FOUND while the app is locked or another card tap runs; it goes on
+   * polling and draws once they are over. Not held: drawn at the first poll that finds it owed, as before. */
+  {
+    const fcW0 = A.fcW, screen0 = A.fcFamilyScreen, poll0 = A.FC_QR_POLL_MS;
+    let owed = 0;
+    const shots = [];
+    A.fcFamilyScreen = (name, o) => { shots.push({ title: o.title, locked: !!A._pinLocked, taps: A._fcTaps || 0 }); };
+    A.fcW = () => ({ cardQrOwed: () => owed, cardQrLetGo() {}, cardQrLeftovers: () => Promise.resolve(0) });
+    A.FC_QR_POLL_MS = 20;
+    A.fcQrFinishWhenSwapped('02ab', { amount: 500, unit: 'sat' }, { pin: '1234', lock: 0 });
+    A._pinLocked = true; A._fcTaps = 1;
+    await wait(40); owed = 500; await wait(120);
+    const whileHeld = shots.length;
+    A._pinLocked = false;
+    await wait(80);
+    const stillTap = shots.length;
+    A._fcTaps = 0;
+    await wait(80);
+    ok(whileHeld === 0 && stillTap === 0 && shots.length === 1 && !shots[0].locked && shots[0].taps === 0 && shots[0].title === 'MONEY FOUND',
+      'L5  MONEY FOUND waits while the app is locked and while another tap runs, then is drawn once', JSON.stringify([whileHeld, stillTap, shots]));
+    shots.length = 0;
+    owed = 500;
+    A.fcQrFinishWhenSwapped('02ac', { amount: 500, unit: 'sat' }, { pin: '1234', lock: 0 });
+    ok(shots.length === 1, 'L5b nothing held: drawn at once, at the first poll', JSON.stringify(shots));
+    A.fcQrTimer('02ab', null); A.fcQrTimer('02ac', null);
+    A.fcW = fcW0; A.fcFamilyScreen = screen0; A.FC_QR_POLL_MS = poll0;
+  }
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

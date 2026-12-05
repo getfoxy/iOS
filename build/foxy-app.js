@@ -49828,8 +49828,11 @@ class Component extends DCLogic {
     const until = Date.now() + this.FC_QR_SWAP_WAIT_MS;
     const tick = () => {
       const owed = W && W.cardQrOwed ? W.cardQrOwed(key) : 0;
-      if (owed > 0) { this.fcQrFinish(key, claimed, flow); return; }
-      if (Date.now() < until) { this.fcQrTimer(key, setTimeout(tick, this.FC_QR_POLL_MS)); return; }
+      /* (outside review of Build 32, L5: not drawn while the app is locked or another card flow is under way, MONEY FOUND came up over
+       * FOXY IS LOCKED or another tap's sheet; the poll goes on, a little sooner, and draws once they are over, within the wait) */
+      const held = owed > 0 && (this._pinLocked || (this.cardFlowBusy && this.cardFlowBusy()));
+      if (owed > 0 && !held) { this.fcQrFinish(key, claimed, flow); return; }
+      if (Date.now() < until) { this.fcQrTimer(key, setTimeout(tick, held ? Math.min(250, this.FC_QR_POLL_MS) : this.FC_QR_POLL_MS)); return; }
       /* (the wait over with nothing to put on: the PIN let go, the warm road let go, and what this till made for the card posted to its
        * mailbox as when the screen is left, review 2 LOW 1) */
       if (flow) flow.pin = '';
