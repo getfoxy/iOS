@@ -471,6 +471,8 @@ cases.push(async () => {
       'DLEQ_SWEEP_MS', 'DLEQ_SWEEP_STEP', 'dleqSwept']);
     const F = lift(wallet('01-storage-and-piles.js'), ['mustSave', 'saveMoney', 'setProofs'], Object.assign({}, deps, D, {
       unitGuard: () => {}, keptOutAt: () => null, unitOf: (u) => u || 'sat', satsOf: (n) => n,
+      // (08d-till.js: pieces locked to a cashier's sale key are filed for the keeper first; these plain pieces pass through)
+      tillDivertLocked: (list) => list,
     }));
     late.mustSave = F.mustSave;
     return Object.assign({}, D, F);
@@ -747,7 +749,9 @@ cases.push(async () => {
   const failed = method('fcFailed(e, o) {') || '', moved = method('fcMoved(o) {') || '';
   ok(/this\.fcHoldInvoice\(\)/.test(src) && /step === 'checking' \|\| step === 'mint'\) && !send && !share && !opt\.usd && !opt\.btc && !opt\.xm && !offline\) this\.fcHoldInvoice\(\)/.test(src),
     'Q4 held once the card has signed, only for a payment straight to this screen (not into the invoice itself, a send, a share, offline)');
-  ok(/this\.fcLetInvoice\(\)/.test(failed.split('\n').slice(0, 6).join('\n')), 'Q4 a failed card payment lets the invoice be asked again, first thing');
+  // (first thing: before the tap's screen is let go and anything is said; the beta report's two ends may come before it, Build 32)
+  const letAt = failed.indexOf('this.fcLetInvoice()'), hideAt = failed.indexOf("this.hideStage('card')");
+  ok(letAt > 0 && hideAt > letAt && !/this\.(toast|say|show|fcStage|setState)\(/.test(failed.slice(0, letAt)), 'Q4 a failed card payment lets the invoice be asked again, first thing');
   ok(/W\.quoteByCard\(this\._fcHeldWatch\)/.test(moved), 'Q4 a card payment that landed marks the invoice for the once-a-launch sweep (item 3)');
 }
 
