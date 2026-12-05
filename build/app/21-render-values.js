@@ -71,8 +71,6 @@
       send: 'M12 20.5v-11m0 0-4.2 4.2M12 9.5l4.2 4.2M4.5 4.5h15',
       // three coins of different sizes: the pieces themselves, not a wallet (BLUETOOTH TAP, and POINT OF SALE's till)
       change: 'M8.5 7.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM15.5 4.5a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM16.5 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
-      // a wallet: its body, the flap across the top, the clasp (the menu's WALLET)
-      wallet: 'M4.5 6.5h13a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2h9M15.5 12.5h4v3h-4a1.5 1.5 0 0 1 0-3Z',
       // a building with columns under a roof: a mint (the menu's MINTS)
       mint: 'M3.5 9 12 4l8.5 5M5.5 9.5v7.5M9.8 9.5v7.5M14.2 9.5v7.5M18.5 9.5v7.5M3.5 20h17',
       // a speech bubble with a question mark in it: ASK FOXY, the help chat (26x-help-chat.js)
@@ -244,18 +242,20 @@
      *     (`unbacked`), with the backup's red ring
      *   six buttons, two by three (the keeper, 2026-12-04; `menuTiles`, drawn before the first row after BACKUP ACCOUNT,
      *     `tilesBefore`):  HISTORY | ASK FOXY,  CONTACTS | ECASH ID,  POINT OF SALE | SPLIT BILL
-     *   WALLET:   HIDE BALANCE
      *   MINTS:    SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · and, at a mint with two balances, SWAP
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
-     *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · BACKUP · RESTORE · RESTORE LOST CARD (keeper, 2026-11-22)
+     *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · HIDE BALANCE · BACKUP · RESTORE · RESTORE LOST CARD
+     *             (keeper, 2026-11-22; HIDE BALANCE moved here from WALLET 2026-12-04)
      *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only) · TERMS · PRIVACY POLICY · DELETE ALL DATA
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
      *
-     * (TOOLS, which held POINT OF SALE and SPLIT A BILL, and the ASK FOXY row at the foot went when the buttons came.)
+     * (TOOLS, which held POINT OF SALE and SPLIT A BILL, and the ASK FOXY row at the foot went when the buttons came; WALLET,
+     * left with HIDE BALANCE alone, went next, HIDE BALANCE joining SECURITY after the two locks: like them it is about who
+     * sees what on this screen.)
      *
      * Every section is shut until it is tapped open (keeper, 2026-11-15; `menuShut` remembers each one's state while Foxy is open,
      * `false` for one tapped open, and a section it does not name is shut). Each
-     * heading after the first has the gap over it that the eye sees between MENU and WALLET (`headTop`). The card is home's CARD button
+     * heading after the first has the gap over it that the eye sees under MENU (`headTop`). The card is home's CARD button
      * (`homeButtons`), not a row here; SWAP is a row here, not home's. ECASH ID opens what home's round button at the top
      * left (`cidHomeGo`) opens, and CONTACTS is the full list, a contact opening its payment. YOUR CHANGE is not a row any
      * more: the change screen (`goChange`) stays. BLUETOOTH TAP is a switch in SETTINGS (26d-tap.js, `tapAutoArms`).
@@ -284,8 +284,8 @@
      * heading's label and chevron are orange (the toast's amber), so what opens stands out from what acts. */
     const SECTION_INK = '#FFA24D';
     /* The gap over a heading is the gap the eye sees under MENU: the word sits about 8px up in its 44px row, then the
-     * header's 6px and the list's 10px, so about 24px from the word to WALLET, and 14px more than the list's 10px over
-     * every later heading. WALLET has none: the six buttons are above it, BACKUP ACCOUNT or not. */
+     * header's 6px and the list's 10px, so about 24px from the word to the first row, and 14px more than the list's 10px over
+     * every later heading. The first heading (MINTS) has none: the six buttons are above it, BACKUP ACCOUNT or not. */
     /* A shut section's heading carries the ring of a row inside it (any row's that rings: HISTORY's is on its button now), red before amber,
      * so a ringing MENU button leads to the heading and the heading to the row: the section stays shut until it is tapped open,
      * and once open the ring is on the row again and not on the heading. */
@@ -294,7 +294,7 @@
       return ringing.filter(r => String(r.ringInk).toUpperCase() === RISK_RED)[0] || ringing[0] || null;
     };
     const section = (key, label, path, rows) => /** @type {any[]} */ ([Object.assign({ label, path, hasChev: true, section: key,
-      labelInk: SECTION_INK, chevInk: SECTION_INK, headTop: key !== 'wallet' ? '14px' : '0px',
+      labelInk: SECTION_INK, chevInk: SECTION_INK, headTop: '14px',
       chevRot: shutNow[key] ? 'rotate(0deg)' : 'rotate(90deg)',
       tap: () => this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: (p.menuShut || {})[key] === false }) })) },
       (() => { const lit = shutNow[key] ? ringOf(rows) : null; return lit ? { ringInk: lit.ringInk, ringInk2: lit.ringInk2, ring: lit.ring } : {}; })())])
@@ -329,10 +329,9 @@
         tap: shut(() => this.tillGate(() => this.tillOpen(), 'To open the till.')) }),
       tile('R', { label: 'SPLIT BILL', path: MENU_ICON.split, tap: shut(v.goSplit) }),
     ];
-    const walletRows = [
-      /* The label says what the tap will do, so it reads the same whichever way round it is. */
-      { label: this.state.hidden ? 'SHOW BALANCE' : 'HIDE BALANCE', path: MENU_ICON.hide, tap: shutOnly(v.toggleHide) },
-    ];
+    /* HIDE BALANCE, in SECURITY (the keeper, 2026-12-04; it was WALLET's last row). The label says what the tap will do, so it
+     * reads the same whichever way round it is. */
+    const hideRow = { label: this.state.hidden ? 'SHOW BALANCE' : 'HIDE BALANCE', path: MENU_ICON.hide, tap: shutOnly(v.toggleHide) };
     const mintRows = [
       { label: 'SWITCH/ADD MINTS', path: MENU_ICON.switch, tap: shut(() => this.goSwitchMint()) },
     ].concat(mintsWithMoney > 1 ? [
@@ -397,6 +396,7 @@
     const securityRows = /** @type {any[]} */ ([
       faceRow,
       pinRow,
+      hideRow,
       { label: 'BACKUP', path: MENU_ICON.backup, tap: shut(() => this.showSeedOnPhone(false)) },
       /* The phone's own screens, straight over home: no Foxy screen before RESTORE A WALLET or after YOUR SEED PHRASE. */
       { label: 'RESTORE', path: MENU_ICON.restore, tap: shut(() => this.restoreFromMenu()) },
@@ -442,15 +442,16 @@
       ]);
     v.menuItems = /** @type {any[]} */ ([]).concat(
       unbacked ? [backupTop] : [],
-      section('wallet', 'WALLET', MENU_ICON.wallet, walletRows),
       section('mints', 'MINTS', MENU_ICON.mint, mintRows),
       section('security', 'SECURITY', MENU_ICON.lock, securityRows),
       section('settings', 'SETTINGS', MENU_ICON.settings, settingRows),
       capRows.length ? section('limits', 'OFFLINE LIMITS', MENU_ICON.receive, capRows) : [],
-    ).map((m, i) => Object.assign({ tilesBefore: i === (unbacked ? 1 : 0), headTop: '0px', glow: 'none', ringInk: 'transparent',
+    ).map((m, i) => Object.assign({ tilesBefore: false, headTop: '0px', glow: 'none', ringInk: 'transparent',
       ringInk2: 'transparent', ring: 'none', indent: '0px', hasSwitch: false, swBg: 'transparent',
       swX: '0px', value: '', valueSub: '', hasChev: false, chevRot: 'rotate(0deg)', chevInk: 'rgba(var(--ink-rgb),.5)',
-      labelInk: 'var(--ink)', section: '' }, m));
+      labelInk: 'var(--ink)', section: '' }, m,
+      // the first heading, under the six buttons (MINTS, or BACKUP ACCOUNT's row's next): the buttons drawn before it, no gap over it
+      i === (unbacked ? 1 : 0) ? { tilesBefore: true, headTop: '0px' } : {}));
     /* The page's own hash, quiet at the foot of the drawer.
      *
      * The native side hashes the files it staged at launch and sets

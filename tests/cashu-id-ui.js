@@ -25,7 +25,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *  10  no FOXY CARD and no CHAT in the menu; MY ECASH ID with the profile drawing; a screen opened from the menu goes back
  *      to the menu when it is left (MY ECASH ID's X too), a payment that ends on PAID does not, nor one that comes in
  *      over home, nor a swap still going; a row that only says something (SWAP offline) leaves nothing armed
- *  11  the whole menu in the keeper's order (21-render-values.js): WALLET, MINTS, SECURITY, SETTINGS, OFFLINE LIMITS, every
+ *  11  the whole menu in the keeper's order (21-render-values.js): MINTS, SECURITY, SETTINGS, OFFLINE LIMITS, every
  *      section open and each shutting in place, the gap above each heading the gap under MENU; BACKUP ACCOUNT at the very
  *      top only with money and the words not checked; TRANSFER MONEY keeps its rule; no PUSH NOTIFICATIONS and no
  *      PRIVATE LNURL
@@ -648,12 +648,12 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     const items = V().menuItems;
     const tiles = V().menuTiles;
     /* The six buttons at the top (the keeper, 2026-12-04), two by three: HISTORY | ASK FOXY, CONTACTS | ECASH ID,
-     * POINT OF SALE | SPLIT BILL; WALLET keeps HIDE BALANCE. */
+     * POINT OF SALE | SPLIT BILL; no WALLET section (its HIDE BALANCE is SECURITY's). */
     ok(tiles.map((t) => t.label).join() === 'HISTORY,ASK FOXY,CONTACTS,ECASH ID,POINT OF SALE,SPLIT BILL'
        && JSON.stringify(tiles.map((t) => t.side)) === JSON.stringify(['L', 'R', 'L', 'R', 'L', 'R'])
-       && items[0].label === 'WALLET' && items[0].tilesBefore === true && items.filter((m) => m.tilesBefore).length === 1
-       && items[1].label === 'HIDE BALANCE' && !items.concat(tiles).some((m) => m.label === 'FOXY CARD'),
-      'MENU: the six buttons, then WALLET with HIDE BALANCE its first row, and no FOXY CARD (home’s CARD button opens the card)',
+       && items[0].label === 'MINTS' && items[0].tilesBefore === true && items[0].headTop === '0px' && items.filter((m) => m.tilesBefore).length === 1
+       && !items.some((m) => m.label === 'WALLET') && !items.concat(tiles).some((m) => m.label === 'FOXY CARD'),
+      'MENU: the six buttons, then MINTS, no WALLET, and no FOXY CARD (home’s CARD button opens the card)',
       tiles.map((m) => m.label).join() + ' / ' + items.map((m) => m.label).join());
     ok(tiles[3].path === PROFILE, 'ECASH ID has the profile drawing, a head and shoulders', tiles[3].path);
     {
@@ -664,8 +664,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       ok(drawnTiles.length === 6 && drawnTiles.map((d) => d.textContent.trim()).join() === tiles.map((t) => t.label).join()
          && drawnTiles.map((d) => d.getAttribute('data-menu-tile')).join('') === 'LRLRLR' && !!grid && grid.parentElement === drawer
          && !!firstRow && [...drawer.children].indexOf(grid) === [...drawer.children].indexOf(firstRow) - 1
-         && /WALLET/.test(firstRow.textContent),
-        'drawn: the six buttons in the drawer, left and right, just above WALLET', drawnTiles.map((d) => d.textContent.trim()).join());
+         && /MINTS/.test(firstRow.textContent),
+        'drawn: the six buttons in the drawer, left and right, just above MINTS', drawnTiles.map((d) => d.textContent.trim()).join());
     }
     const rows = () => [...w.document.querySelectorAll('div')].filter((d) => d.style.height === '60px' && d.style.borderRadius === '18px');
     const row = (label) => rows().find((d) => d.textContent.trim() === label)
@@ -791,10 +791,11 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
 
   // ---- 11 the whole menu: the keeper's order, every section open, BACKUP ACCOUNT's rule ----
   {
-    // (the six buttons above WALLET are `menuTiles`, not rows: HISTORY, ASK FOXY, CONTACTS, ECASH ID, POINT OF SALE, SPLIT BILL)
-    const ORDER = ['WALLET', 'HIDE BALANCE',
+    // (the six buttons above MINTS are `menuTiles`, not rows: HISTORY, ASK FOXY, CONTACTS, ECASH ID, POINT OF SALE, SPLIT BILL)
+    const ORDER = [
       'MINTS', 'SWITCH/ADD MINTS', 'TRANSFER MONEY',
-      'SECURITY', 'FACE ID LOCK', 'SET PIN', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD',
+      // HIDE BALANCE, after the two locks (the keeper, 2026-12-04: WALLET went, its one row with it)
+      'SECURITY', 'FACE ID LOCK', 'SET PIN', 'HIDE BALANCE', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD',
       'SETTINGS', 'BLUETOOTH TAP', 'LANGUAGE', 'TEST LOGS',
       // the texts the opening screen asks the person to agree to (26v-legal.js)
       'TERMS', 'PRIVACY POLICY',
@@ -815,7 +816,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await openAllMenuSections(A);
     ok(JSON.stringify(labels()) === JSON.stringify(ORDER), 'the keeper’s order, every section open', labels().join(', '));
     const items = V().menuItems;
-    const heads = ['WALLET', 'MINTS', 'SECURITY', 'SETTINGS', 'OFFLINE LIMITS'];
+    const heads = ['MINTS', 'SECURITY', 'SETTINGS', 'OFFLINE LIMITS'];
     ok(items.filter((m) => m.hasChev).map((m) => m.label).join() === heads.join()
        && items.filter((m) => m.hasChev).every((m) => m.chevRot === 'rotate(90deg)'), 'five sections, SECURITY just before SETTINGS, OFFLINE LIMITS its own after SETTINGS, each opening and closing, each open');
     /* SECURITY (the keeper, 2026-11-22): FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD, exactly, in that order, and
@@ -824,8 +825,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       const L = labels();
       const sec = L.slice(L.indexOf('SECURITY') + 1, L.indexOf('SETTINGS'));
       const set = L.slice(L.indexOf('SETTINGS') + 1, L.indexOf('OFFLINE LIMITS'));
-      const moved = ['FACE ID LOCK', 'SET PIN', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD'];
-      ok(JSON.stringify(sec) === JSON.stringify(moved) && moved.every((l) => set.indexOf(l) < 0) && L.filter((l) => moved.indexOf(l) >= 0).length === 5
+      const moved = ['FACE ID LOCK', 'SET PIN', 'HIDE BALANCE', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD'];
+      ok(JSON.stringify(sec) === JSON.stringify(moved) && moved.every((l) => set.indexOf(l) < 0) && L.filter((l) => moved.indexOf(l) >= 0).length === 6
          && items.find((m) => m.label === 'SECURITY').section === 'security',
         'SECURITY holds FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD in that order, and SETTINGS none of them', JSON.stringify([sec, set]));
     }
@@ -835,7 +836,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(['AUTO TAP TO PAY', 'YOUR CHANGE', 'FOXY CARD'].every((l) => labels().indexOf(l) < 0), 'no AUTO TAP TO PAY, no YOUR CHANGE, no FOXY CARD', labels().join(', '));
     /* The gap above a heading is the gap the eye sees under MENU: the word about 8px up in its 44px row, the header's 6px
      * and the list's 10px, so 14px more than the list's 10px over every heading after the first, and nothing over a row. */
-    ok(items.every((m) => m.headTop === (m.hasChev && m.label !== 'WALLET' ? '14px' : '0px')), 'a heading after the first has 14px over it, nothing else does',
+    ok(items.every((m) => m.headTop === (m.hasChev && m.label !== 'MINTS' ? '14px' : '0px')), 'a heading after the first has 14px over it, nothing else does',
       items.map((m) => m.label + ' ' + m.headTop).join(', '));
     {
       const drawer = w.document.querySelector('[data-menu-drawer]');
@@ -849,15 +850,15 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       const wordPx = word ? parseFloat(word.style.fontSize) : NaN;
       // the word's own box at Sora's line height (about 1.26), centred in the row: what is under it, then the 6px and the 10px
       const seen = Math.round((rowH - wordPx * 1.26) / 2) + under + gap;
-      ok(gap === 10 && under === 6 && rowH === 44 && wordPx === 22 && heads.slice(1).every((h) => gap + top(h) === seen) && top('WALLET') === 0 && top('HIDE BALANCE') === 0 && top('PER PERSON') === 0,
-        'drawn: over MINTS, SECURITY, SETTINGS and OFFLINE LIMITS the 24px the eye sees from MENU to WALLET; rows keep the 10px',
+      ok(gap === 10 && under === 6 && rowH === 44 && wordPx === 22 && heads.slice(1).every((h) => gap + top(h) === seen) && top('MINTS') === 0 && top('HIDE BALANCE') === 0 && top('PER PERSON') === 0,
+        'drawn: over SECURITY, SETTINGS and OFFLINE LIMITS the 24px the eye sees under MENU; MINTS, under the buttons, and rows keep the 10px',
         JSON.stringify([gap, under, rowH, wordPx, seen, heads.map(top), top('HIDE BALANCE')]));
     }
     const per = items.find((m) => m.label === 'PER PERSON');
     ok(/50\.00/.test(per.value) && /300\.00/.test(items.find((m) => m.label === 'TOTAL').value), 'PER PERSON and TOTAL with their figures', per.value);
     const drawn = [...w.document.querySelectorAll('div')].filter((d) => d.style.height === '60px' && d.style.borderRadius === '18px')
       .map((d) => d.textContent.trim().replace(/\$.*$|₿.*$/, '').trim());
-    ok(drawn.length === ORDER.length && drawn[0] === 'WALLET' && drawn[drawn.length - 1] === 'TOTAL', 'all drawn in the drawer', drawn.join(', '));
+    ok(drawn.length === ORDER.length && drawn[0] === 'MINTS' && drawn[drawn.length - 1] === 'TOTAL', 'all drawn in the drawer', drawn.join(', '));
     // each section shuts and opens in place; the drawer stays
     for (const h of heads) {
       const n0 = labels().length;
@@ -896,9 +897,9 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await fresh(full({ verified: false }), { open0: true, balSats: 50000 });
     let top = V().menuItems[0];
     ok(top.label === 'BACKUP ACCOUNT' && top.indent === '0px' && top.ring !== 'none' && /alertGlow/.test(top.glow)
-       && V().menuItems[1].label === 'WALLET' && V().menuItems[1].headTop === '0px'
+       && V().menuItems[1].label === 'MINTS' && V().menuItems[1].headTop === '0px'
        && !top.tilesBefore && V().menuItems[1].tilesBefore === true && V().menuItems.filter((m) => m.tilesBefore).length === 1
-       && JSON.stringify(labels().slice(1)) === JSON.stringify(ORDER), 'money, words not checked: BACKUP ACCOUNT at the very top, with the red ring, then the six buttons, then the rest, WALLET with no extra gap over it',
+       && JSON.stringify(labels().slice(1)) === JSON.stringify(ORDER), 'money, words not checked: BACKUP ACCOUNT at the very top, with the red ring, then the six buttons, then the rest, MINTS with no extra gap over it',
       labels().slice(0, 3).join(', '));
     {
       // drawn: BACKUP ACCOUNT, as it was, above the six buttons
@@ -917,9 +918,9 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await fresh(full({ verified: false }), { open0: true, balSats: 0, balUsdCents: 125 });
     ok(V().menuItems[0].label === 'BACKUP ACCOUNT', 'dollars count as money');
     await fresh(full({ verified: false }), { open0: true, balSats: 0, balUsdCents: 0 });
-    ok(V().menuItems[0].label === 'WALLET' && labels().indexOf('BACKUP') > labels().indexOf('SECURITY'), 'no money: no BACKUP ACCOUNT; BACKUP stays in SECURITY', labels().slice(0, 2).join());
+    ok(V().menuItems[0].label === 'MINTS' && labels().indexOf('BACKUP') > labels().indexOf('SECURITY'), 'no money: no BACKUP ACCOUNT; BACKUP stays in SECURITY', labels().slice(0, 2).join());
     await fresh(full({ verified: true }), { open0: true, balSats: 50000 });
-    ok(V().menuItems[0].label === 'WALLET' && labels().indexOf('BACKUP ACCOUNT') < 0, 'words checked: none');
+    ok(V().menuItems[0].label === 'MINTS' && labels().indexOf('BACKUP ACCOUNT') < 0, 'words checked: none');
     // no PUSH NOTIFICATIONS and no PRIVATE LNURL, even from a wallet that still says a wake server is set and the switch is on
     const old = full({ verified: true });
     old.wakeView = () => ({ state: 'on', forget: false, server: true });

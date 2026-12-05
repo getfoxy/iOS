@@ -867,10 +867,10 @@ The menu, in this order, every section shut until it is tapped open:
     BACKUP ACCOUNT    only while the wallet holds a balance and the words are not verified
     six buttons       HISTORY | ASK FOXY,  CONTACTS | ECASH ID,  POINT OF SALE | SPLIT BILL  (the keeper, 2026-12-04;
                       HISTORY carries history's ring)
-    WALLET            HIDE BALANCE
     MINTS             SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · SWAP and WHAT YOU HOLD
                       (a mint with two balances) · OTHER MINTS (an answer remembered)
-    SECURITY          FACE ID LOCK · SET PIN · BACKUP · RESTORE · RESTORE LOST CARD
+    SECURITY          FACE ID LOCK · SET PIN · HIDE BALANCE · BACKUP · RESTORE · RESTORE LOST CARD
+                      (WALLET went 2026-12-04; HIDE BALANCE was its one row)
     SETTINGS          BLUETOOTH TAP · TEST LOGS · TERMS · PRIVACY POLICY
 
 ## Shops

@@ -235,8 +235,8 @@ you added for testing. Debugger detached and Console.app streaming, as in the
 setup above, unless a step says otherwise.
 
 **Menu paths.** Since 2026-12-04 the menu opens with six buttons at the top (HISTORY, ASK FOXY, CONTACTS, ECASH ID,
-POINT OF SALE, SPLIT BILL), then four sections, each shut until tapped open: WALLET (HIDE BALANCE), MINTS (SWITCH/ADD MINTS,
-TRANSFER MONEY), SECURITY (FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD) and SETTINGS (BLUETOOTH TAP,
+POINT OF SALE, SPLIT BILL), then the sections, each shut until tapped open: MINTS (SWITCH/ADD MINTS,
+TRANSFER MONEY), SECURITY (FACE ID LOCK, SET PIN, HIDE BALANCE, BACKUP, RESTORE, RESTORE LOST CARD) and SETTINGS (BLUETOOTH TAP,
 TEST LOGS, TERMS, PRIVACY POLICY). BACKUP ACCOUNT is at the very top while
 the wallet holds money and the words are not verified, above the buttons; BACKUP is always under
 SECURITY. LOGS is TEST LOGS; SPLIT A BILL (in older steps) is SPLIT BILL, MY ECASH IDS is ECASH ID; the card is MENU → FOXY CARD
