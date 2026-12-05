@@ -538,7 +538,15 @@ densityDrives();
     /this\.syncSend\(\);/.test(update) && !/quoteSendFee\(\)/.test(update.replace(/\/\*[\s\S]*?\*\//g, '')),
     'the route coming up is an update (onPrivacy → routeAt), and asks what the screen needs by itself');
   check('and a route change is an update',
-    /W\.onPrivacy\(\(\) => \{\s*this\.setState\(\{ routeAt: Date\.now\(\) \}\);/.test(app),
+    /* (the handler's own lines up to the update, comments taken out: only guarded calls of the app's own, such as 12-receive.js
+     * `inboxWakeRoute`, may come before it, nothing that returns) */
+    (() => {
+      const at = app.indexOf('W.onPrivacy(() => {');
+      const upd = at < 0 ? -1 : app.indexOf('this.setState({ routeAt: Date.now() });', at);
+      if (upd < 0) return false;
+      const before = app.slice(at + 'W.onPrivacy(() => {'.length, upd).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+      return before.split('\n').map((l) => l.trim()).filter(Boolean).every((l) => /^if \(this\.(\w+)\) this\.\1\(\);$/.test(l));
+    })(),
     '06-wallet-boot-and-restore.js');
   const sync = body(app, 'syncSend() {', 'syncSend');
   check('it remembers that the confirmation waited, to tell a connection that does not come',
