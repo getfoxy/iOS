@@ -202,9 +202,9 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     await fresh(W);
     // the menu opens with every section shut (the keeper, 2026-11-15): only headings show; a tap on a heading opens its rows, another shuts them
     {
-      // (ASK FOXY, the last row, is in no section: 26x-help-chat.js)
-      const heads = V().menuItems.filter((m) => m.label !== 'ASK FOXY');
-      ok(heads.length > 0 && V().menuItems[V().menuItems.length - 1].label === 'ASK FOXY' && heads.every((m) => m.section && m.hasChev && m.chevRot === 'rotate(0deg)') && labels().indexOf('SET PIN') < 0,
+      // (ASK FOXY is one of the six buttons above the sections, `menuTiles`, not a row)
+      const heads = V().menuItems;
+      ok(heads.length > 0 && !heads.some((m) => m.label === 'ASK FOXY') && heads.every((m) => m.section && m.hasChev && m.chevRot === 'rotate(0deg)') && labels().indexOf('SET PIN') < 0,
         'the menu opens with every section shut: only the headings show', labels().join(', '));
       row('SECURITY').tap(); await settle();
       ok(labels().indexOf('SET PIN') >= 0 && row('SECURITY').chevRot === 'rotate(90deg)', 'a tap on SECURITY opens its rows (SET PIN is there)', labels().join(', '));

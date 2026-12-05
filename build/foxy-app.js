@@ -18430,7 +18430,7 @@ class Component extends DCLogic {
     this._renderPass = {};
     const v = /** @type {ReturnType<Component["renderValsBase"]> & {
       clearHistory: () => void, clearContacts: () => void, open0: boolean, rot0: string,
-      toggleMenu: () => void, cidHomeGo: () => void, homeButtons: object[], menuItems: object[], menuAlert: string,
+      toggleMenu: () => void, cidHomeGo: () => void, homeButtons: object[], menuItems: object[], menuTiles: object[], menuAlert: string,
       mintHostLabel: string, qrSrc: string, tapDiscW: string, tapDiscBoxW: string, pageHash: string, storeLine: string, homeButtonsTwo: object[],
       menuRingInk: string, menuRingInk2: string, menuRing: string,
       histRingInk: string, histRingInk2: string, histRing: string,
@@ -18480,14 +18480,12 @@ class Component extends DCLogic {
       // home's RECEIVE and SEND arrows, so the rows that set them read as theirs
       receive: 'M12 3.5v11m0 0-4.2-4.2M12 14.5l4.2-4.2M4.5 19.5h15',
       send: 'M12 20.5v-11m0 0-4.2 4.2M12 9.5l4.2 4.2M4.5 4.5h15',
-      // three coins of different sizes: the pieces themselves, not a wallet
+      // three coins of different sizes: the pieces themselves, not a wallet (BLUETOOTH TAP, and POINT OF SALE's till)
       change: 'M8.5 7.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM15.5 4.5a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM16.5 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
       // a wallet: its body, the flap across the top, the clasp (the menu's WALLET)
       wallet: 'M4.5 6.5h13a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2h9M15.5 12.5h4v3h-4a1.5 1.5 0 0 1 0-3Z',
       // a building with columns under a roof: a mint (the menu's MINTS)
       mint: 'M3.5 9 12 4l8.5 5M5.5 9.5v7.5M9.8 9.5v7.5M14.2 9.5v7.5M18.5 9.5v7.5M3.5 20h17',
-      // a wrench (the menu's TOOLS)
-      tools: 'M14.6 3.8a4.6 4.6 0 0 0-4.3 6.2l-6.1 6.1a2 2 0 0 0 2.8 2.8l6.1-6.1a4.6 4.6 0 0 0 6.2-4.3l-2.6 2.6-2.6-.6-.6-2.6Z',
       // a speech bubble with a question mark in it: ASK FOXY, the help chat (26x-help-chat.js)
       chat: 'M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8.5L6 21v-3.5H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM9.8 9.3a2.2 2.2 0 1 1 3 2c-.5.2-.8.6-.8 1.1v.4M12 15.2h.01',
       // a head over a pair of shoulders: a person's own profile (MY ECASH ID, and home's round button at the top left)
@@ -18644,7 +18642,7 @@ class Component extends DCLogic {
     v.histRingInk2 = (atRisk || short || changeTodo) ? 'rgba(255,92,92,.28)'
       : waiting ? 'rgba(247,147,26,.28)' : 'transparent';
     v.histRing = (atRisk || waiting || short || changeTodo) ? 'foxyRing 1.5s linear infinite' : 'none';
-    /* HISTORY, in the menu's WALLET, carries that ring; the menu button carries it too, where the backup's red ring is not
+    /* HISTORY, the first of the six buttons at the top of the menu, carries that ring; the menu button carries it too, where the backup's red ring is not
      * already turning on it, so it is seen from home. */
     if (!unbacked) {
       v.menuRingInk = v.histRingInk;
@@ -18655,18 +18653,21 @@ class Component extends DCLogic {
      *
      *   BACKUP ACCOUNT, at the very top and only while the wallet holds a balance and its words have not been checked
      *     (`unbacked`), with the backup's red ring
-     *   WALLET:   MY ECASH IDS · HISTORY · CONTACTS · HIDE BALANCE
+     *   six buttons, two by three (the keeper, 2026-12-04; `menuTiles`, drawn before the first row after BACKUP ACCOUNT,
+     *     `tilesBefore`):  HISTORY | ASK FOXY,  CONTACTS | ECASH ID,  POINT OF SALE | SPLIT BILL
+     *   WALLET:   HIDE BALANCE
      *   MINTS:    SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · and, at a mint with two balances, SWAP
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
-     *   TOOLS:    POINT OF SALE · SPLIT A BILL   (WITHDRAW TO BANK left the menu 2026-11-05; the send screen's BANK ACCOUNT stays)
      *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · BACKUP · RESTORE · RESTORE LOST CARD (keeper, 2026-11-22)
      *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only) · TERMS · PRIVACY POLICY · DELETE ALL DATA
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
      *
+     * (TOOLS, which held POINT OF SALE and SPLIT A BILL, and the ASK FOXY row at the foot went when the buttons came.)
+     *
      * Every section is shut until it is tapped open (keeper, 2026-11-15; `menuShut` remembers each one's state while Foxy is open,
      * `false` for one tapped open, and a section it does not name is shut). Each
      * heading after the first has the gap over it that the eye sees between MENU and WALLET (`headTop`). The card is home's CARD button
-     * (`homeButtons`), not a row here; SWAP is a row here, not home's. MY ECASH IDS opens what home's round button at the top
+     * (`homeButtons`), not a row here; SWAP is a row here, not home's. ECASH ID opens what home's round button at the top
      * left (`cidHomeGo`) opens, and CONTACTS is the full list, a contact opening its payment. YOUR CHANGE is not a row any
      * more: the change screen (`goChange`) stays. BLUETOOTH TAP is a switch in SETTINGS (26d-tap.js, `tapAutoArms`).
      * A screen opened from a row goes back to the menu when it is left (01-ui-basics.js, `menuReturnArm`).
@@ -18695,8 +18696,8 @@ class Component extends DCLogic {
     const SECTION_INK = '#FFA24D';
     /* The gap over a heading is the gap the eye sees under MENU: the word sits about 8px up in its 44px row, then the
      * header's 6px and the list's 10px, so about 24px from the word to WALLET, and 14px more than the list's 10px over
-     * every later heading. WALLET has it too when BACKUP ACCOUNT is above it. */
-    /* A shut section's heading carries the ring of a row inside it (HISTORY's, or any other row's that rings), red before amber,
+     * every later heading. WALLET has none: the six buttons are above it, BACKUP ACCOUNT or not. */
+    /* A shut section's heading carries the ring of a row inside it (any row's that rings: HISTORY's is on its button now), red before amber,
      * so a ringing MENU button leads to the heading and the heading to the row: the section stays shut until it is tapped open,
      * and once open the ring is on the row again and not on the heading. */
     const ringOf = (rows) => {
@@ -18704,7 +18705,7 @@ class Component extends DCLogic {
       return ringing.filter(r => String(r.ringInk).toUpperCase() === RISK_RED)[0] || ringing[0] || null;
     };
     const section = (key, label, path, rows) => /** @type {any[]} */ ([Object.assign({ label, path, hasChev: true, section: key,
-      labelInk: SECTION_INK, chevInk: SECTION_INK, headTop: (key !== 'wallet' || unbacked) ? '14px' : '0px',
+      labelInk: SECTION_INK, chevInk: SECTION_INK, headTop: key !== 'wallet' ? '14px' : '0px',
       chevRot: shutNow[key] ? 'rotate(0deg)' : 'rotate(90deg)',
       tap: () => this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: (p.menuShut || {})[key] === false }) })) },
       (() => { const lit = shutNow[key] ? ringOf(rows) : null; return lit ? { ringInk: lit.ringInk, ringInk2: lit.ringInk2, ring: lit.ring } : {}; })())])
@@ -18712,12 +18713,34 @@ class Component extends DCLogic {
     const backupTop = { label: 'BACKUP ACCOUNT', path: MENU_ICON.backup, tap: shut(() => this.showSeedOnPhone(false)),
       glow: 'alertGlow 10.4s ease-in-out infinite',
       ringInk: backupRing.ringInk, ringInk2: backupRing.ringInk2, ring: backupRing.ring };
+    /* The six buttons at the top of the drawer (the keeper, 2026-12-04), two by three, in home's RECEIVE and SEND white fur
+     * (build/markup.html `[data-menu-tile]`): the left column with RECEIVE's light spot, the right with SEND's (`side`). Each
+     * does what its row did. HISTORY carries history's ring (above), always in sight now that it is not in a shut section.
+     *   ECASH ID (26o-cashu-id.js): the screen MY ECASH ID, the code another Foxy adds this one by, with SHARE, and HISTORY for MY IDS.
+     *   ASK FOXY opens the help chat over home (26x-help-chat.js), so the drawer shuts and there is nothing to come back to.
+     *   POINT OF SALE: the till (26m-till.js: this phone as a point of sale, receive and this session's history only, behind
+     *     the lock this phone already has, `tillGate`; the cashier code is on the till's own screen, 23-render-home-and-amount.js
+     *     `amtCodeTap`). Its coins are the app's own (`MENU_ICON.change`): the icon set has no till or shop. */
+    /* A label wraps to two lines where its language needs more room than one (and the row grows with it); a word of twelve
+     * letters or more in it (Zulu's INDAWO YOKUTHENGISA, Xhosa's ABAFOWUNELWA) has the label at 15px, so the word stays
+     * whole on its line at 375 wide and is not broken in the middle. */
+    const tileWords = (en) => {
+      const said = (typeof window !== 'undefined' && window.FoxyI18n) ? String(window.FoxyI18n.tx(en) || en) : en;
+      return Math.max(0, ...said.split(/\s+/).map(w => Array.from(w).length));
+    };
+    const tile = (side, m) => Object.assign({ side, ringInk: 'transparent', ringInk2: 'transparent', ring: 'none',
+      labelPx: tileWords(m.label) >= 12 ? '15px' : '17px' }, m);
+    v.menuTiles = [
+      tile('L', { label: 'HISTORY', path: MENU_ICON.history, tap: shut(() => this.go('history')),
+        ringInk: v.histRingInk, ringInk2: v.histRingInk2, ring: v.histRing }),
+      tile('R', { label: 'ASK FOXY', path: MENU_ICON.chat, tap: shutOnly(() => this.hcOpen()) }),
+      tile('L', { label: 'CONTACTS', path: MENU_ICON.contacts, tap: shut(v.goContacts) }),
+      tile('R', { label: 'ECASH ID', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) }),
+      tile('L', { label: 'POINT OF SALE', path: MENU_ICON.change,
+        tap: shut(() => this.tillGate(() => this.tillOpen(), 'To open the till.')) }),
+      tile('R', { label: 'SPLIT BILL', path: MENU_ICON.split, tap: shut(v.goSplit) }),
+    ];
     const walletRows = [
-      /* MY ECASH IDS (26o-cashu-id.js): the screen MY ECASH ID, the code another Foxy adds this one by, with SHARE, and HISTORY for MY IDS. */
-      { label: 'MY ECASH IDS', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) },
-      { label: 'HISTORY', path: MENU_ICON.history, tap: shut(() => this.go('history')),
-        ringInk: v.histRingInk, ringInk2: v.histRingInk2, ring: v.histRing },
-      { label: 'CONTACTS', path: MENU_ICON.contacts, tap: shut(v.goContacts) },
       /* The label says what the tap will do, so it reads the same whichever way round it is. */
       { label: this.state.hidden ? 'SHOW BALANCE' : 'HIDE BALANCE', path: MENU_ICON.hide, tap: shutOnly(v.toggleHide) },
     ];
@@ -18735,14 +18758,6 @@ class Component extends DCLogic {
         tap: shut(() => this.setState(p => ({ screen: 'holdChoice', stack: p.stack.concat([p.screen]),
           holdPick: this.walletChoiceNow().hold, holdReturn: '' }))) },
     ]).concat(this.cidChoiceRows ? this.cidChoiceRows(MENU_ICON.switch, shut) : []);
-    /* The till (26m-till.js: this phone as a point of sale, receive and this session's history only, behind the lock this
-     * phone already has, `tillGate`; the cashier code is on the till's own screen, 23-render-home-and-amount.js `amtCodeTap`). */
-    const toolRows = [
-      { label: 'POINT OF SALE', path: MENU_ICON.receive,
-        tap: shut(() => this.tillGate(() => this.tillOpen(), 'To open the till.')) },
-      { label: 'SPLIT A BILL', path: MENU_ICON.split, tap: shut(v.goSplit) },
-      /* Where bitcoin becomes dollars in a bank account: a list of companies and nothing more. Foxy pays none of them itself. */
-    ];
     /* What stands in front of the wallet (10-pin.js). Pressing it answers `device`, which locks the screen and keeps the seed
      * where it already was; turning it off is never one tap (confirmNoProtection). One row, two things, and that is
      * deliberate: this answer guards the seed AND locks the screen. Nobody having answered reads as off. */
@@ -18840,14 +18855,10 @@ class Component extends DCLogic {
       unbacked ? [backupTop] : [],
       section('wallet', 'WALLET', MENU_ICON.wallet, walletRows),
       section('mints', 'MINTS', MENU_ICON.mint, mintRows),
-      section('tools', 'TOOLS', MENU_ICON.tools, toolRows),
       section('security', 'SECURITY', MENU_ICON.lock, securityRows),
       section('settings', 'SETTINGS', MENU_ICON.settings, settingRows),
       capRows.length ? section('limits', 'OFFLINE LIMITS', MENU_ICON.receive, capRows) : [],
-      /* ASK FOXY (the keeper, 2026-11-24): the last row, on its own, in no section, the gap of a heading over it. It opens
-       * the help chat over home (26x-help-chat.js), so the drawer shuts and there is nothing to come back to. */
-      [{ label: 'ASK FOXY', path: MENU_ICON.chat, headTop: '14px', tap: shutOnly(() => this.hcOpen()) }],
-    ).map(m => Object.assign({ headTop: '0px', glow: 'none', ringInk: 'transparent',
+    ).map((m, i) => Object.assign({ tilesBefore: i === (unbacked ? 1 : 0), headTop: '0px', glow: 'none', ringInk: 'transparent',
       ringInk2: 'transparent', ring: 'none', indent: '0px', hasSwitch: false, swBg: 'transparent',
       swX: '0px', value: '', valueSub: '', hasChev: false, chevRot: 'rotate(0deg)', chevInk: 'rgba(var(--ink-rgb),.5)',
       labelInk: 'var(--ink)', section: '' }, m));
@@ -43315,7 +43326,7 @@ class Component extends DCLogic {
    * the default of the mints the till takes, `unit` what it takes: 'sat', 'usd' or 'both', and `main` the one its QR invoice is
    * made in and a payment from a mint it does not take lands in), which the app does not save:
    *
-   *   keeper   the phone whose money it is. It opens the till from MENU > TOOLS > POINT OF SALE behind the lock it already has
+   *   keeper   the phone whose money it is. It opens the till from MENU > POINT OF SALE behind the lock it already has
    *            (Face ID or the PIN), and closes it behind the same lock, so a phone handed across a counter cannot be
    *            walked out of the till. It receives into its own wallet as ever. A relaunch ends it: the lock, then home.
    *   cashier  another Foxy, which scanned the keeper's CASHIER CODE. Every payment it takes is locked to the keeper's key
@@ -43891,7 +43902,7 @@ class Component extends DCLogic {
     if (own) {
       this.blockedCard('tillOwnCode', {
         tone: 'warn', title: 'THIS PHONE’S OWN CODE',
-        reason: 'A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.',
+        reason: 'A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.',
       });
       return false;
     }

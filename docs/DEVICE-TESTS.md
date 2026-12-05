@@ -234,12 +234,12 @@ needed them.
 you added for testing. Debugger detached and Console.app streaming, as in the
 setup above, unless a step says otherwise.
 
-**Menu paths.** The menu has five sections, each shut until tapped open:
-WALLET (MY ECASH IDS, HISTORY, CONTACTS, HIDE BALANCE), MINTS (SWITCH/ADD MINTS, TRANSFER MONEY), TOOLS (POINT OF SALE, SPLIT A
-BILL), SECURITY (FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD) and SETTINGS (BLUETOOTH TAP,
+**Menu paths.** Since 2026-12-04 the menu opens with six buttons at the top (HISTORY, ASK FOXY, CONTACTS, ECASH ID,
+POINT OF SALE, SPLIT BILL), then four sections, each shut until tapped open: WALLET (HIDE BALANCE), MINTS (SWITCH/ADD MINTS,
+TRANSFER MONEY), SECURITY (FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD) and SETTINGS (BLUETOOTH TAP,
 TEST LOGS, TERMS, PRIVACY POLICY). BACKUP ACCOUNT is at the very top while
-the wallet holds money and the words are not verified; BACKUP is always under
-SECURITY. LOGS is TEST LOGS; SPLIT is SPLIT A BILL; the card is MENU → FOXY CARD
+the wallet holds money and the words are not verified, above the buttons; BACKUP is always under
+SECURITY. LOGS is TEST LOGS; SPLIT A BILL (in older steps) is SPLIT BILL, MY ECASH IDS is ECASH ID; the card is MENU → FOXY CARD
 (home's top-left button is MY ECASH ID, with a head-and-shoulders drawing).
 
 ### A. Tor, the network, and what leaves the phone

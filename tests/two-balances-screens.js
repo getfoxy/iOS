@@ -296,7 +296,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     {
       await openMenuSection(A, 'MINTS');
       const l = V().menuItems.map((m) => m.label);
-      ok(l.indexOf('SWAP') > l.indexOf('MINTS') && l.indexOf('SWAP') < l.indexOf('TOOLS') && l.indexOf('SWAP') === Math.max(l.indexOf('SWITCH/ADD MINTS'), l.indexOf('TRANSFER MONEY')) + 1,
+      ok(l.indexOf('SWAP') > l.indexOf('MINTS') && l.indexOf('SWAP') < l.indexOf('SECURITY') && l.indexOf('SWAP') === Math.max(l.indexOf('SWITCH/ADD MINTS'), l.indexOf('TRANSFER MONEY')) + 1,
         'two pills: SWAP is a row of MINTS, under TRANSFER MONEY (or SWITCH/ADD MINTS where there is none)', l.join(', '));
     }
     const t = textOf(w);

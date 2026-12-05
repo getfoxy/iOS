@@ -14,7 +14,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   1b the lock is the keeper's: no SECURE FOXY over a till, the lock set at the opening answers it, a new PIN asks the one
  *      set, a till that has lost its lock asks the phone's own passcode or face, and a set-up given up after a mismatch
  *      stays given up
- *   2  POINT OF SALE is a row under TOOLS, and only there (CASHIER CODE is the till's own screen's)
+ *   2  POINT OF SALE is one of the menu's six buttons, and only there: no TOOLS, no row (CASHIER CODE is the till's own screen's)
  *   3  the keeper's till: SET AMOUNT in receive, its X and HISTORY, no menu, no scan, no paste, no balance, no home
  *   4  every road home ends at the till's SET AMOUNT: closeReceive, dismissPending, PAID's DISMISS, a card's CLOSE, Back with
  *      nothing behind it, a flow's own `screen: 'home'`, a mint answering again (walletReady)
@@ -478,8 +478,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     // from the menu: POINT OF SALE with no lock, CREATE PIN, and the person lands in POS mode, not the menu
     const W = stubWallet({});
     await fresh(W, { open0: true });
-    await openMenuSection(A, 'TOOLS');
-    V().menuItems.find((m) => m.label === 'POINT OF SALE').tap();
+    V().menuTiles.find((m) => m.label === 'POINT OF SALE').tap();
     await settle();
     ok(/SET A LOCK FIRST/.test(card()), 'MENU > POINT OF SALE with no lock: SET A LOCK FIRST');
     press(A._blockedEl, 'CREATE PIN'); await settle();
@@ -495,8 +494,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
   {
     const W = stubWallet({});
     await fresh(W, { open0: true });
-    await openMenuSection(A, 'TOOLS');
-    V().menuItems.find((m) => m.label === 'POINT OF SALE').tap();
+    V().menuTiles.find((m) => m.label === 'POINT OF SALE').tap();
     await settle();
     press(A._blockedEl, 'USE FACE ID'); await settle();
     ok(tipsAsked() && !A.state.open0, 'USE FACE ID from the menu: on to the till’s opening', JSON.stringify([A.state.screen, A.state.open0]));
@@ -706,17 +704,13 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     await fresh(W, { open0: true });
     const labels = () => V().menuItems.map((m) => m.label);
     await openAllMenuSections(A);
-    let l = labels();
-    ok(l.indexOf('TOOLS') > l.indexOf('MINTS') && l.indexOf('TOOLS') < l.indexOf('SECURITY') && l.indexOf('SECURITY') < l.indexOf('SETTINGS') && l.indexOf('POINT OF SALE') === l.indexOf('TOOLS') + 1
-       && l.indexOf('SPLIT A BILL') === l.indexOf('TOOLS') + 2 && l.indexOf('CASHIER CODE') < 0 && l.indexOf('RESTORE LOST CARD') > l.indexOf('SECURITY') && l.indexOf('RESTORE LOST CARD') < l.indexOf('SETTINGS'),
-      'TOOLS, tapped open, between MINTS and SECURITY: POINT OF SALE, SPLIT A BILL; no CASHIER CODE row (that is the till’s own screen’s); RESTORE LOST CARD is SECURITY’s', l.join(', '));
-    V().menuItems.find((m) => m.label === 'TOOLS').tap(); await settle();
-    l = labels();
-    ok(l.indexOf('POINT OF SALE') < 0 && l.indexOf('SPLIT A BILL') < 0 && A.state.open0 === true, 'TOOLS tapped shut: its rows go, and the drawer stays', l.join(', '));
-    V().menuItems.find((m) => m.label === 'TOOLS').tap(); await settle();
-    l = labels();
-    ok(l.indexOf('POINT OF SALE') === l.indexOf('TOOLS') + 1 && A.state.open0 === true, 'and open again', l.join(', '));
-    ok(V().menuItems.find((m) => m.label === 'POINT OF SALE').indent === '10px', 'indented as every section’s rows are');
+    const l = labels();
+    const tiles = V().menuTiles.map((m) => m.label);
+    ok(tiles.indexOf('POINT OF SALE') === 4 && tiles.indexOf('SPLIT BILL') === 5 && V().menuTiles[4].side === 'L'
+       && ['TOOLS', 'POINT OF SALE', 'SPLIT A BILL', 'CASHIER CODE'].every((x) => l.indexOf(x) < 0) && tiles.indexOf('CASHIER CODE') < 0
+       && l.indexOf('SECURITY') < l.indexOf('SETTINGS') && l.indexOf('RESTORE LOST CARD') > l.indexOf('SECURITY') && l.indexOf('RESTORE LOST CARD') < l.indexOf('SETTINGS'),
+      'POINT OF SALE and SPLIT BILL, the last two of the six buttons; no TOOLS and no row for either; no CASHIER CODE (that is the till’s own screen’s); RESTORE LOST CARD is SECURITY’s',
+      tiles.join(', ') + ' / ' + l.join(', '));
     ok(l.indexOf('RESTORE LOST CARD') === l.indexOf('RESTORE') + 1 && V().menuItems.find((m) => m.label === 'RESTORE LOST CARD').indent === '10px',
       'RESTORE LOST CARD sits under SETTINGS after RESTORE, indented');
     // SETTINGS opened again after it was tapped shut scrolls the drawer to its end, where its rows unfold (19-update-keypad-balance.js `syncMenuScroll`)
@@ -728,13 +722,13 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       ok(scrolled.length === 0, 'tapping SETTINGS shut does not scroll', String(scrolled.length));
       A.setState({ menuShut: { settings: false } }); await settle(); await settle();
       ok(!!drawer && scrolled.length >= 1, 'opening SETTINGS again scrolls the drawer to its end', JSON.stringify([!!drawer, scrolled]));
-      A.setState({ menuShut: { tools: true } }); await settle();
+      A.setState({ menuShut: { mints: true } }); await settle();
       const n = scrolled.length;
-      A.setState({ menuShut: { tools: false } }); await settle();
-      ok(scrolled.length === n, 'opening TOOLS does not', String(scrolled.length - n));
+      A.setState({ menuShut: { mints: false } }); await settle();
+      ok(scrolled.length === n, 'opening MINTS does not', String(scrolled.length - n));
     }
     ok(/POINT OF SALE/.test(textOf(w)) && !/CASHIER CODE/.test(textOf(w)), 'and drawn in the drawer, with no CASHIER CODE row anywhere in it');
-    V().menuItems.find((m) => m.label === 'POINT OF SALE').tap();
+    V().menuTiles.find((m) => m.label === 'POINT OF SALE').tap();
     await settle();
     ok(pinUp() && !A.state.open0, 'POINT OF SALE: the drawer shuts and the lock is asked');
     await typePin('2468');

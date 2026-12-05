@@ -25,7 +25,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *  10  no FOXY CARD and no CHAT in the menu; MY ECASH ID with the profile drawing; a screen opened from the menu goes back
  *      to the menu when it is left (MY ECASH ID's X too), a payment that ends on PAID does not, nor one that comes in
  *      over home, nor a swap still going; a row that only says something (SWAP offline) leaves nothing armed
- *  11  the whole menu in the keeper's order (21-render-values.js): WALLET, MINTS, TOOLS, SETTINGS, OFFLINE LIMITS, every
+ *  11  the whole menu in the keeper's order (21-render-values.js): WALLET, MINTS, SECURITY, SETTINGS, OFFLINE LIMITS, every
  *      section open and each shutting in place, the gap above each heading the gap under MENU; BACKUP ACCOUNT at the very
  *      top only with money and the words not checked; TRANSFER MONEY keeps its rule; no PUSH NOTIFICATIONS and no
  *      PRIVATE LNURL
@@ -215,9 +215,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
   {
     const W = stubWallet();
     await fresh(W, { open0: true });
-    await openMenuSection(A, 'WALLET');
-    const row = V().menuItems.find((m) => m.label === 'MY ECASH IDS');
-    ok(!!row, 'MY ECASH IDS is a row of the menu', V().menuItems.map((m) => m.label).join(', '));
+    const row = V().menuTiles.find((m) => m.label === 'ECASH ID');
+    ok(!!row && !V().menuItems.some((m) => m.label === 'MY ECASH IDS'), 'ECASH ID is one of the menu’s six buttons, and no row', V().menuTiles.map((m) => m.label).join(', '));
     row.tap();
     await settle();
     const st = stage();
@@ -647,15 +646,34 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await openAllMenuSections(A);
     const PROFILE = 'M12 12.2a4.1 4.1 0 1 0 0-8.2 4.1 4.1 0 0 0 0 8.2ZM4.5 20.5c0-3.9 3.4-6.4 7.5-6.4s7.5 2.5 7.5 6.4';
     const items = V().menuItems;
-    ok(items[0].label === 'WALLET' && items[1].label === 'MY ECASH IDS' && !items.some((m) => m.label === 'FOXY CARD'),
-      'MENU: WALLET, MY ECASH IDS its first row, and no FOXY CARD (home’s CARD button opens the card)', items.map((m) => m.label).join());
-    ok(items[1].path === PROFILE, 'MY ECASH ID has the profile drawing, a head and shoulders', items[1].path);
+    const tiles = V().menuTiles;
+    /* The six buttons at the top (the keeper, 2026-12-04), two by three: HISTORY | ASK FOXY, CONTACTS | ECASH ID,
+     * POINT OF SALE | SPLIT BILL; WALLET keeps HIDE BALANCE. */
+    ok(tiles.map((t) => t.label).join() === 'HISTORY,ASK FOXY,CONTACTS,ECASH ID,POINT OF SALE,SPLIT BILL'
+       && JSON.stringify(tiles.map((t) => t.side)) === JSON.stringify(['L', 'R', 'L', 'R', 'L', 'R'])
+       && items[0].label === 'WALLET' && items[0].tilesBefore === true && items.filter((m) => m.tilesBefore).length === 1
+       && items[1].label === 'HIDE BALANCE' && !items.concat(tiles).some((m) => m.label === 'FOXY CARD'),
+      'MENU: the six buttons, then WALLET with HIDE BALANCE its first row, and no FOXY CARD (home’s CARD button opens the card)',
+      tiles.map((m) => m.label).join() + ' / ' + items.map((m) => m.label).join());
+    ok(tiles[3].path === PROFILE, 'ECASH ID has the profile drawing, a head and shoulders', tiles[3].path);
+    {
+      const drawer = w.document.querySelector('[data-menu-drawer]');
+      const drawnTiles = [...drawer.querySelectorAll('[data-menu-tile]')];
+      const grid = drawer.querySelector('[data-menu-tiles]');
+      const firstRow = [...drawer.children].find((d) => d.style.height === '60px');
+      ok(drawnTiles.length === 6 && drawnTiles.map((d) => d.textContent.trim()).join() === tiles.map((t) => t.label).join()
+         && drawnTiles.map((d) => d.getAttribute('data-menu-tile')).join('') === 'LRLRLR' && !!grid && grid.parentElement === drawer
+         && !!firstRow && [...drawer.children].indexOf(grid) === [...drawer.children].indexOf(firstRow) - 1
+         && /WALLET/.test(firstRow.textContent),
+        'drawn: the six buttons in the drawer, left and right, just above WALLET', drawnTiles.map((d) => d.textContent.trim()).join());
+    }
     const rows = () => [...w.document.querySelectorAll('div')].filter((d) => d.style.height === '60px' && d.style.borderRadius === '18px');
-    const row = (label) => rows().find((d) => d.textContent.trim() === label);
+    const row = (label) => rows().find((d) => d.textContent.trim() === label)
+      || [...w.document.querySelectorAll('[data-menu-tile]')].find((d) => d.textContent.trim() === label);
     const click = async (label) => { row(label).dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await settle(); };
     const labels = V().menuItems.map((m) => m.label);
-    ok(labels.indexOf('CHAT') < 0 && labels.indexOf('CONTACTS') === labels.indexOf('HISTORY') + 1 && labels.indexOf('CONTACTS') < labels.indexOf('MINTS'),
-      'no CHAT; CONTACTS after HISTORY, in WALLET', labels.join());
+    ok(labels.indexOf('CHAT') < 0 && ['HISTORY', 'CONTACTS', 'MY ECASH IDS', 'ASK FOXY', 'POINT OF SALE', 'SPLIT A BILL', 'TOOLS'].every((l) => labels.indexOf(l) < 0),
+      'no CHAT; HISTORY, CONTACTS, ECASH ID, ASK FOXY, POINT OF SALE and SPLIT BILL are buttons, not rows, and there is no TOOLS', labels.join());
     await click('CONTACTS');
     ok(A.state.screen === 'contacts' && !A.state.open0, 'and CONTACTS stays the full list', A.state.screen);
     A.back();
@@ -686,7 +704,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
 
     // MY ECASH ID is a stage over home: its X is the way back to the menu
     A.setState({ open0: true }); await settle();
-    await click('MY ECASH IDS'); await settle();
+    await click('ECASH ID'); await settle();
     ok(!!stage() && !A.state.open0 && A.state.screen === 'home', 'MY ECASH ID: its screen over home, the drawer shut');
     pressX(stage()); await settle(); await settle();
     ok(!stage() && A.state.open0 === true && !A.state.menuReturn, 'MY ECASH ID’s X: the menu again', JSON.stringify([!!stage(), A.state.open0, A.state.menuReturn]));
@@ -707,7 +725,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
 
     // a payment that comes in over home while a menu row's stage is up: dismissed, home with the drawer shut
     A.setState({ open0: true, screen: 'home', stack: [] }); await settle();
-    await click('MY ECASH IDS'); await settle();
+    await click('ECASH ID'); await settle();
     A._returnTo = { screen: 'home', stack: [] };
     A.setState({ screen: 'paid', stack: [] }); await settle();
     ok(!A.state.menuReturn, 'PAID raised over home: an end, nothing armed', JSON.stringify(A.state.menuReturn));
@@ -773,18 +791,16 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
 
   // ---- 11 the whole menu: the keeper's order, every section open, BACKUP ACCOUNT's rule ----
   {
-    const ORDER = ['WALLET', 'MY ECASH IDS', 'HISTORY', 'CONTACTS', 'HIDE BALANCE',
+    // (the six buttons above WALLET are `menuTiles`, not rows: HISTORY, ASK FOXY, CONTACTS, ECASH ID, POINT OF SALE, SPLIT BILL)
+    const ORDER = ['WALLET', 'HIDE BALANCE',
       'MINTS', 'SWITCH/ADD MINTS', 'TRANSFER MONEY',
-      'TOOLS', 'POINT OF SALE', 'SPLIT A BILL',
       'SECURITY', 'FACE ID LOCK', 'SET PIN', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD',
       'SETTINGS', 'BLUETOOTH TAP', 'LANGUAGE', 'TEST LOGS',
       // the texts the opening screen asks the person to agree to (26v-legal.js)
       'TERMS', 'PRIVACY POLICY',
       // DELETE ALL DATA, moved here from BACKUP (the keeper, 2026-11-27)
       'DELETE ALL DATA',
-      'OFFLINE LIMITS', 'PER PERSON', 'TOTAL',
-      // ASK FOXY, the last row, in no section (26x-help-chat.js, PROTOTYPE 2026-11-24)
-      'ASK FOXY'];
+      'OFFLINE LIMITS', 'PER PERSON', 'TOTAL'];
     const full = (o) => {
       const W = stubWallet();
       W.mints = () => [MINT, 'https://other.example.com'];
@@ -799,9 +815,9 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await openAllMenuSections(A);
     ok(JSON.stringify(labels()) === JSON.stringify(ORDER), 'the keeper’s order, every section open', labels().join(', '));
     const items = V().menuItems;
-    const heads = ['WALLET', 'MINTS', 'TOOLS', 'SECURITY', 'SETTINGS', 'OFFLINE LIMITS'];
+    const heads = ['WALLET', 'MINTS', 'SECURITY', 'SETTINGS', 'OFFLINE LIMITS'];
     ok(items.filter((m) => m.hasChev).map((m) => m.label).join() === heads.join()
-       && items.filter((m) => m.hasChev).every((m) => m.chevRot === 'rotate(90deg)'), 'six sections, SECURITY just before SETTINGS, OFFLINE LIMITS its own after SETTINGS, each opening and closing, each open');
+       && items.filter((m) => m.hasChev).every((m) => m.chevRot === 'rotate(90deg)'), 'five sections, SECURITY just before SETTINGS, OFFLINE LIMITS its own after SETTINGS, each opening and closing, each open');
     /* SECURITY (the keeper, 2026-11-22): FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD, exactly, in that order, and
      * SETTINGS holds none of them. */
     {
@@ -813,13 +829,13 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
          && items.find((m) => m.label === 'SECURITY').section === 'security',
         'SECURITY holds FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD in that order, and SETTINGS none of them', JSON.stringify([sec, set]));
     }
-    ok(items.filter((m) => !m.hasChev && m.label !== 'ASK FOXY').every((m) => m.indent === '10px')
+    ok(items.filter((m) => !m.hasChev).every((m) => m.indent === '10px')
        && items.filter((m) => heads.indexOf(m.label) >= 0).every((m) => m.indent === '0px'),
       'every row a step in, PER PERSON and TOTAL too', items.map((m) => m.label + ' ' + m.indent).join(', '));
     ok(['AUTO TAP TO PAY', 'YOUR CHANGE', 'FOXY CARD'].every((l) => labels().indexOf(l) < 0), 'no AUTO TAP TO PAY, no YOUR CHANGE, no FOXY CARD', labels().join(', '));
     /* The gap above a heading is the gap the eye sees under MENU: the word about 8px up in its 44px row, the header's 6px
      * and the list's 10px, so 14px more than the list's 10px over every heading after the first, and nothing over a row. */
-    ok(items.every((m) => m.headTop === ((m.hasChev && m.label !== 'WALLET') || m.label === 'ASK FOXY' ? '14px' : '0px')), 'a heading after the first has 14px over it, nothing else does',
+    ok(items.every((m) => m.headTop === (m.hasChev && m.label !== 'WALLET' ? '14px' : '0px')), 'a heading after the first has 14px over it, nothing else does',
       items.map((m) => m.label + ' ' + m.headTop).join(', '));
     {
       const drawer = w.document.querySelector('[data-menu-drawer]');
@@ -833,15 +849,15 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       const wordPx = word ? parseFloat(word.style.fontSize) : NaN;
       // the word's own box at Sora's line height (about 1.26), centred in the row: what is under it, then the 6px and the 10px
       const seen = Math.round((rowH - wordPx * 1.26) / 2) + under + gap;
-      ok(gap === 10 && under === 6 && rowH === 44 && wordPx === 22 && heads.slice(1).every((h) => gap + top(h) === seen) && top('WALLET') === 0 && top('HISTORY') === 0 && top('PER PERSON') === 0,
-        'drawn: over MINTS, TOOLS, SECURITY, SETTINGS and OFFLINE LIMITS the 24px the eye sees from MENU to WALLET; rows keep the 10px',
-        JSON.stringify([gap, under, rowH, wordPx, seen, heads.map(top), top('HISTORY')]));
+      ok(gap === 10 && under === 6 && rowH === 44 && wordPx === 22 && heads.slice(1).every((h) => gap + top(h) === seen) && top('WALLET') === 0 && top('HIDE BALANCE') === 0 && top('PER PERSON') === 0,
+        'drawn: over MINTS, SECURITY, SETTINGS and OFFLINE LIMITS the 24px the eye sees from MENU to WALLET; rows keep the 10px',
+        JSON.stringify([gap, under, rowH, wordPx, seen, heads.map(top), top('HIDE BALANCE')]));
     }
     const per = items.find((m) => m.label === 'PER PERSON');
     ok(/50\.00/.test(per.value) && /300\.00/.test(items.find((m) => m.label === 'TOTAL').value), 'PER PERSON and TOTAL with their figures', per.value);
     const drawn = [...w.document.querySelectorAll('div')].filter((d) => d.style.height === '60px' && d.style.borderRadius === '18px')
       .map((d) => d.textContent.trim().replace(/\$.*$|₿.*$/, '').trim());
-    ok(drawn.length === ORDER.length && drawn[0] === 'WALLET' && drawn[drawn.length - 1] === 'ASK FOXY', 'all drawn in the drawer', drawn.join(', '));
+    ok(drawn.length === ORDER.length && drawn[0] === 'WALLET' && drawn[drawn.length - 1] === 'TOTAL', 'all drawn in the drawer', drawn.join(', '));
     // each section shuts and opens in place; the drawer stays
     for (const h of heads) {
       const n0 = labels().length;
@@ -859,7 +875,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       const noCaps = full({ verified: true });
       noCaps.tillCaps = () => null;
       await fresh(noCaps, { open0: true, balSats: 50000 });
-      ok(labels().indexOf('OFFLINE LIMITS') < 0 && labels()[labels().length - 2] === 'DELETE ALL DATA', 'no caps: no OFFLINE LIMITS section, SETTINGS last', labels().join(', '));
+      ok(labels().indexOf('OFFLINE LIMITS') < 0 && labels()[labels().length - 1] === 'DELETE ALL DATA', 'no caps: no OFFLINE LIMITS section, SETTINGS last', labels().join(', '));
       await fresh(full({ verified: true }), { open0: true, balSats: 50000 });
     }
     // the rows the keeper renamed, doing what they did
@@ -880,9 +896,19 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await fresh(full({ verified: false }), { open0: true, balSats: 50000 });
     let top = V().menuItems[0];
     ok(top.label === 'BACKUP ACCOUNT' && top.indent === '0px' && top.ring !== 'none' && /alertGlow/.test(top.glow)
-       && V().menuItems[1].label === 'WALLET' && V().menuItems[1].headTop === '14px'
-       && JSON.stringify(labels().slice(1)) === JSON.stringify(ORDER), 'money, words not checked: BACKUP ACCOUNT at the very top, with the red ring, then the rest, WALLET with a heading’s gap over it',
+       && V().menuItems[1].label === 'WALLET' && V().menuItems[1].headTop === '0px'
+       && !top.tilesBefore && V().menuItems[1].tilesBefore === true && V().menuItems.filter((m) => m.tilesBefore).length === 1
+       && JSON.stringify(labels().slice(1)) === JSON.stringify(ORDER), 'money, words not checked: BACKUP ACCOUNT at the very top, with the red ring, then the six buttons, then the rest, WALLET with no extra gap over it',
       labels().slice(0, 3).join(', '));
+    {
+      // drawn: BACKUP ACCOUNT, as it was, above the six buttons
+      const drawer = w.document.querySelector('[data-menu-drawer]');
+      const kids = [...drawer.children];
+      const grid = drawer.querySelector('[data-menu-tiles]');
+      const backupRow = kids.find((d) => d.style.height === '60px' && /BACKUP ACCOUNT/.test(d.textContent));
+      ok(!!grid && !!backupRow && kids.indexOf(backupRow) === kids.indexOf(grid) - 1 && kids.indexOf(backupRow) === 1,
+        'drawn: BACKUP ACCOUNT first under MENU, then the six buttons', kids.map((d) => d.textContent.trim().slice(0, 14)).join(' | '));
+    }
     const shown = [];
     A.showSeedOnPhone = (x) => shown.push(x);
     top.tap();
