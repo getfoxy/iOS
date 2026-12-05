@@ -111,7 +111,7 @@ async function aCard(H, version, noPin) {
     await card.send('00a404000bf04341534855434152440100');
     const v = (await card.send('b040000104' + '31323334')).slice(-4);
     const lp = (await card.send('b0300102' + 'b1' + '00'.repeat(177))).slice(-4);
-    ok(v === '9000' && lp === '6982', '3b the stand-in: LOAD_PROOF under the PIN to pay alone, no payment signed in the tap: 6982', JSON.stringify({ v, lp }));
+    ok(v === '9000' && lp === '6a8f', '3b the stand-in: LOAD_PROOF under the PIN to pay alone, no payment signed in the selection: 6A8F before the places (candidate 13, LOW-2a)', JSON.stringify({ v, lp }));
   }
 
   /* 4. flags bit 0 clear, no PIN (review 2 of qr/phone M2: never a PIN pad while the card is held, which the phone's NFC sheet may cover):

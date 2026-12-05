@@ -243,9 +243,13 @@
     // and the tap animation's clock (26h-tap-anim.js): nothing ticks behind another screen
     if (old.getAttribute('data-stage') === 'card' && this.fcAnimHook) this.fcAnimHook('fcAnimPause');
     const was = old.getAttribute('data-stage');
+    // what the screen asked to be done when it is left other than by its buttons (`fcFamilyScreen`'s `spec.left`), once
+    const left = /** @type {any} */ (old)._fcLeft;
+    /** @type {any} */ (old)._fcLeft = null;
     // the fox's video let go of with its screen (26r-fox-wait.js)
     if (this.foxRelease) this.foxRelease(old);
     if (old.parentNode) old.parentNode.removeChild(old);
+    if (typeof left === 'function') { try { left(); } catch (e) { console.warn('[foxy] screen: what its leaving does failed: ' + ((e && e.message) || e)); } }
     if (this.syncPreview) this.syncPreview();
     // a card screen coming down may be the end of a card flow, and what waited for it is raised (26f-flashcard.js)
     if (was === 'card' || was === 'cardReady' || was === 'cardBack' || was === 'cardAgain') this.cardFlowMayHaveEnded();

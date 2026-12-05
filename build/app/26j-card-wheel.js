@@ -93,6 +93,9 @@
     this.fcAskPin({
       title: 'CREATE A PIN',
       subtitle: '4 to 8 digits',
+      /* (a simple card set up for its holder, software 3.3 and on: its PIN can never be replaced, the keeper 2026-12-04 (card 3.3 candidate
+       * 14, D276), so the holder is told to remember it, on CREATE A PIN alone; a card before 3.3 keeps its old rule and is told nothing) */
+      hint: this.fcSuPinHint(su),
       warn: warn || '',
       onBack: () => { this._fcSu = null; this.fcNameAgain(); },
     }, (a) => this.fcAskPin({
@@ -105,6 +108,18 @@
       su.pin = a;
       this.fcSuUnit();
     }));
+  }
+
+  /* The line CREATE A PIN shows under "4 to 8 digits" for a simple card set up for its holder (`other`: SEND > FOXY CARD on a new card, and a
+   * till's new card, `tillSetUp`) whose software is 3.3 or later (`info.version`, as the card was read before the set-up): a card with no
+   * owner whose PIN can never be replaced, forgotten or not (the keeper, 2026-12-04; card 3.3 candidate 14, D276). '' for any other set-up,
+   * this phone's own card (it has an owner), and a card whose software is not known to be 3.3 or later. */
+  fcSuPinHint(su) {
+    if (!su || !su.other || su.keepPin) return '';
+    const v = String((su.info && su.info.version) || '').split('.');
+    const major = Number(v[0]) || 0, minor = Number(v[1]) || 0;
+    if (!(major > 3 || (major === 3 && minor >= 3))) return '';
+    return 'This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.';
   }
 
   /* The card's main currency, asked of nobody (the keeper, 2026-12-03): `fcSuMainUnit`. The owner's own card of software 1.23 and on

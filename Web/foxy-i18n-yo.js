@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "A ti káàdì yìí. A lè fi ṣẹ́ńjì rẹ̀ sílẹ̀ pẹ̀lú PIN rẹ̀ nìkan.",
     "This card is locked: nothing more can be written to it.": "A ti káàdì yìí: a kò lè kọ nǹkan mìíràn sínú rẹ̀ mọ́.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Káàdì yìí jẹ́ tuntun, a kò sì lè ṣètò sọ́fútúwè rẹ̀ lórí fóònù ẹlòmíràn. Ẹni tó ń dì í mú ló kọ́kọ́ ṣètò rẹ̀ lórí Foxy tirẹ̀.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "A kò so káàdì yìí mọ́ fóònù kankan, nítorí náà a kò lè tún PIN rẹ̀ ṣe. Rántí rẹ̀.",
     "This card must be renewed by its owner before it can pay.": "Olóhun káàdì yìí gbọ́dọ̀ tún un ṣe kó tó lè sanwó.",
     "This card still has money on its way. Let that finish first, then reset it.": "Owó ṣì ń bọ̀ lórí káàdì yìí. Jẹ́ kí ìyẹn parí ná, lẹ́yìn náà tún káàdì náà ṣe.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "A ṣètò káàdì yìí gẹ́gẹ́ bí owó ọwọ́, kò sì lè mú ẹ̀yà tí a lè gbà padà.",

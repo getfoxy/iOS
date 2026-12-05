@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Kad ini dikunci. Wang bakinya hanya boleh dilepaskan dengan PIN-nya.",
     "This card is locked: nothing more can be written to it.": "Kad ini dikunci: tiada apa-apa lagi boleh ditulis padanya.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Kad ini baharu, dan perisiannya tidak boleh disediakan pada telefon orang lain. Pemegangnya menyediakannya pada Foxy sendiri dahulu.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Kad ini tidak diikat pada mana-mana telefon, jadi PIN-nya tidak boleh ditetapkan semula. Ingatlah PIN ini.",
     "This card must be renewed by its owner before it can pay.": "Kad ini mesti dibaharui oleh pemiliknya sebelum ia boleh membayar.",
     "This card still has money on its way. Let that finish first, then reset it.": "Kad ini masih ada wang dalam perjalanan. Biarkan ia selesai dahulu, kemudian set semula.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "Kad ini disediakan sebagai tunai dan tidak dapat menyimpan kepingan yang boleh diambil semula.",

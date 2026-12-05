@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "このカードはロックされています。おつりを手放せるのはPINがあるときだけです。",
     "This card is locked: nothing more can be written to it.": "このカードはロックされています。これ以上は書き込めません。",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "このカードは新品で、そのソフトウェアは他人のスマートフォンでは設定できません。持っている人が、先に自分のFoxyで設定します。",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "このカードはどのスマートフォンにも結び付けられていないため、PINをリセットできません。忘れないでください。",
     "This card must be renewed by its owner before it can pay.": "このカードは、支払う前に持ち主が更新する必要があります。",
     "This card still has money on its way. Let that finish first, then reset it.": "このカードには、まだ移動中のお金があります。先にそれを完了してから、リセットしてください。",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "このカードは現金として設定されており、取り戻せるecashは保持できません。",

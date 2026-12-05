@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "یہ کارڈ لاک ہے۔ اس کا بقایا صرف اس کے PIN سے چھوڑا جا سکتا ہے۔",
     "This card is locked: nothing more can be written to it.": "یہ کارڈ لاک ہے: اس میں مزید کچھ نہیں لکھا جا سکتا۔",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "یہ کارڈ نیا ہے، اور اس کا سافٹ ویئر کسی اور کے فون پر سیٹ اپ نہیں ہو سکتا۔ اسے رکھنے والا پہلے اپنے Foxy پر اسے سیٹ اپ کرتا ہے۔",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "یہ کارڈ کسی فون سے بندھا نہیں، اس لیے اس کا PIN ری سیٹ نہیں ہو سکتا۔ اسے یاد رکھیں۔",
     "This card must be renewed by its owner before it can pay.": "ادائیگی سے پہلے اس کارڈ کی تجدید اس کے مالک کو کرنی ہوگی۔",
     "This card still has money on its way. Let that finish first, then reset it.": "اس کارڈ پر ابھی رقم راستے میں ہے۔ پہلے اسے مکمل ہونے دیں، پھر ری سیٹ کریں۔",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "یہ کارڈ نقد کے طور پر سیٹ اپ ہوا تھا اور واپس لیا جا سکنے والا ٹکڑا نہیں رکھ سکتا۔",

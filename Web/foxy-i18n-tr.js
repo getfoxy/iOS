@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Bu kart kilitli. Para üstünden yalnızca PIN'iyle vazgeçilebilir.",
     "This card is locked: nothing more can be written to it.": "Bu kart kilitli: ona başka bir şey yazılamaz.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Bu kart yeni ve yazılımı başkasının telefonunda kurulamaz. Elinde tutan kişi önce kendi Foxy'sinde kurar.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Bu kart hiçbir telefona bağlı değil, bu yüzden PIN'i sıfırlanamaz. Unutmayın.",
     "This card must be renewed by its owner before it can pay.": "Bu kartın ödeyebilmesi için sahibi tarafından yenilenmesi gerekir.",
     "This card still has money on its way. Let that finish first, then reset it.": "Bu kartın hâlâ yolda parası var. Önce bunun bitmesini bekleyin, sonra sıfırlayın.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "Bu kart nakit olarak kuruldu ve geri alınabilen bir parça tutamaz.",

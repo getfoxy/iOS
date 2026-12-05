@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Cette carte est verrouillée. Sa monnaie ne peut être abandonnée qu'avec son PIN.",
     "This card is locked: nothing more can be written to it.": "Cette carte est verrouillée : plus rien ne peut y être écrit.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Cette carte est neuve, et son logiciel ne peut pas être configuré sur le téléphone de quelqu'un d'autre. Son détenteur la configure d'abord sur son propre Foxy.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Cette carte n'est liée à aucun téléphone, son PIN ne peut donc pas être réinitialisé. Retenez-le.",
     "This card must be renewed by its owner before it can pay.": "Cette carte doit être renouvelée par son propriétaire avant de pouvoir payer.",
     "This card still has money on its way. Let that finish first, then reset it.": "Cette carte a encore de l'argent en route. Laissez cela se terminer d'abord, puis réinitialisez-la.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "Cette carte a été configurée comme espèces et ne peut pas contenir une pièce qui peut être reprise.",

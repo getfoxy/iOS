@@ -7,7 +7,7 @@
    *   - nothing verified: "Money may be waiting.", no amount (pending money is never added to a figure);
    *   - money in a currency the card has never held says so on the chip, and ADD NOW is then the holder's yes to it (KEEPER-DECISIONS 3).
    * ADD NOW: the card's PIN and one held tap (`cardQrTap`), which picks the first deposit up; the swap goes by itself after it, and FINISH,
-   * a tap with no PIN (`cardQrLoad`), puts the pieces on. Right after a card's set-up the look is made at once (KEEPER-DECISIONS 7,
+   * a tap with the same PIN (`cardQrLoadFast`: card 3.3 reads its pickup to the PIN alone), puts the pieces on. Right after a card's set-up the look is made at once (KEEPER-DECISIONS 7,
    * `fcQrAfterSetUp`). RESET CARD warns where a deposit may still be on its way (decision 5, `fcQrResetWarn`). */
   FC_QR_SWAP_WAIT_MS = 6 * 60000;
   FC_QR_POLL_MS = 1000;
@@ -51,7 +51,8 @@
     return held.length > 0 && units.some((u) => held.indexOf(u) < 0);
   }
 
-  /* ADD NOW: the PIN, the claim tap, the swap (by itself, within minutes), then FINISH, one tap with no PIN that puts the pieces on. A
+  /* ADD NOW: the PIN, the claim tap, the swap (by itself, within minutes), then FINISH, one tap with the same PIN, bound to this card, that
+   * puts the pieces on (card 3.3 candidate 13 gives a pickup's rows to the PIN alone, so FINISH is "Tap to load", never a tap with no PIN). A
    * refusal or a failure leaves the money waiting. `o.unitOk`: the holder was told it is a currency the card has never held. */
   fcQrRun(key, o) {
     const W = this.fcW ? this.fcW() : null;
@@ -61,13 +62,14 @@
       const flow = this.fcFlowStart(pin, key);
       this.fcTap({ flow: 'load', warm: true }, (link) => W.cardQrTap(link, { pin: flow.pin, only: key, unitOk: !!opts.unitOk, till: !!(this.state && this.state.till) }))
         .then((r) => {
-          flow.pin = '';
           if (!r || !r.claimed) {
+            flow.pin = '';
             // (nothing to pick up in this tap: a till's notes opened, a pickup finished or given up; what is left is offered again by the look)
             if (!(r && (r.opened || r.loaded || r.dropped || r.forgotten || r.reopened))) this.toast('That money can’t go on this card. Nothing was put on it.', true);
             return;
           }
-          this.fcQrFinishWhenSwapped(key, r.claimed);
+          // (the PIN kept for FINISH, bound to this card and let go with the lock, as the till's pickup keeps it)
+          this.fcQrFinishWhenSwapped(key, r.claimed, flow);
         }, (e) => {
           flow.pin = '';
           // (a currency the card has never held: said, and ADD NOW is then the holder's yes to it, review LOW)
@@ -77,14 +79,15 @@
     });
   }
   // MONEY FOUND for money in a currency the card has never held: said on the chip, and ADD NOW is the holder's yes to it
-  fcQrNewUnitAsk(key, add) {
+  // (`later`: what NOT NOW does, the held PIN and the warm road let go where a pickup held them, review M9)
+  fcQrNewUnitAsk(key, add, later) {
     const W = this.fcW ? this.fcW() : null;
     const w = W && W.cardQrWaiting ? W.cardQrWaiting(key) : null;
     const sums = w ? this.fcQrSums(w) : [];
     this.fcDpFound({
       proved: sums.length > 0, amount: sums.length ? this.fcPriceAll(sums[0].amount, sums[0].unit, sums.slice(1)) : '',
       chip: 'In a currency this card has never held.',
-      add: () => (typeof add === 'function' ? add() : this.fcQrRun(key, { unitOk: true })), later: () => {},
+      add: () => (typeof add === 'function' ? add() : this.fcQrRun(key, { unitOk: true })), later: () => { if (typeof later === 'function') later(); },
     });
   }
   // once the claim's swap is answered, FINISH puts its pieces on (one tap, no PIN)
@@ -94,19 +97,29 @@
     const tick = () => {
       const owed = W && W.cardQrOwed ? W.cardQrOwed(key) : 0;
       if (owed > 0) { this.fcQrFinish(key, claimed, flow); return; }
-      if (Date.now() < until) { this._fcQrT = setTimeout(tick, this.FC_QR_POLL_MS); return; }
+      if (Date.now() < until) { this.fcQrTimer(key, setTimeout(tick, this.FC_QR_POLL_MS)); return; }
       /* (the wait over with nothing to put on: the PIN let go, the warm road let go, and what this till made for the card posted to its
        * mailbox as when the screen is left, review 2 LOW 1) */
       if (flow) flow.pin = '';
       if (W && W.cardQrLetGo) W.cardQrLetGo(key);
       if (W && W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null);
     };
-    clearTimeout(this._fcQrT);
+    this.fcQrTimer(key, null);
     tick();
   }
-  // whether a flow's PIN may still be used: its flow the newest, and no lock since it was typed (review 2 LOW 1)
+  /* Each card's wait its own (review M9): a second card's pickup no longer ends the first's poll, which would leave its PIN held and its
+   * leftovers unposted. `t` the new timer, or null to clear the card's. */
+  fcQrTimer(key, t) {
+    if (!this._fcQrTs) this._fcQrTs = {};
+    const k = String(key || '');
+    if (this._fcQrTs[k]) clearTimeout(this._fcQrTs[k]);
+    if (t) this._fcQrTs[k] = t; else delete this._fcQrTs[k];
+  }
+  /* whether a flow's PIN may still be used: its flow the newest, no lock since it was typed (review 2 LOW 1), and the PIN still held by the
+   * page: a put-away with no screen lock (`fcPinsForget`) lets it go too, `fcPinLive`, and so does a lock by the PIN number (review M9) */
   fcQrPinLive(flow) {
-    return !!(flow && flow.pin && this.fcFlowLive && this.fcFlowLive(flow) && !this._pinLocked && (flow.appLock === undefined || flow.appLock === this._lockGen));
+    return !!(flow && flow.pin && this.fcFlowLive && this.fcFlowLive(flow) && !this._pinLocked && (flow.appLock === undefined || flow.appLock === this._lockGen)
+      && (!this.fcPinLive || this.fcPinLive(flow.pin)) && !(this.fcPinStale && flow.lock !== undefined && this.fcPinStale(flow.lock)));
   }
   fcQrFinish(key, claimed, flow) {
     const W = this.fcW ? this.fcW() : null;
@@ -121,23 +134,27 @@
       solid: { label: 'FINISH', go: () => {
         /* (the PIN checked when FINISH is pressed, not when it was drawn: after a lock it is let go and asked again, bound to this card,
          * review 2 LOW 1) */
-        if (flow && flow.pin && !this.fcQrPinLive(flow)) {
-          flow.pin = '';
-          if (W.cardQrLoadFast && this.fcAskPin) {
-            this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcQrFinish(key, claimed, this.fcFlowStart(p2, key)));
-            return;
-          }
+        /* (card 3.3 candidate 13: the pickup's rows are read under the PIN alone, so FINISH is "Tap to load" with the PIN, never a tap with
+         * none, review C4.3; with no PIN held, or one let go by a lock, it is asked for, bound to this card) */
+        if (!this.fcQrPinLive(flow)) {
+          if (flow) flow.pin = '';
+          if (this.fcAskPin) this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcQrFinish(key, claimed, this.fcFlowStart(p2, key)));
+          return;
         }
-        const pin = this.fcQrPinLive(flow) && W.cardQrLoadFast ? flow.pin : '';
-        this.fcTap({ flow: 'load', warm: true }, (link) => (pin ? W.cardQrLoadFast(link, { pin, only: key }) : W.cardQrLoad(link, { only: key }))).then((r) => {
+        const pin = flow.pin;
+        this.fcTap({ flow: 'load', warm: true, pinGen: flow.lock }, (link) => W.cardQrLoadFast(link, { pin, only: key })).then((r) => {
           if (r && r.left > 0) { this.fcQrFinish(key, { amount: r.left, unit: claimed.unit }, flow); return; }
           end();
           // (the amount the card took, verified by its own answer to each piece: what was added, not what was hoped for)
           const added = r && r.added ? (claimed.unit === 'usd' ? r.added.usd : r.added.sat) : 0;
           if (r && r.loaded > 0) { this.fcDpLand(key, r, { amount: added > 0 ? added : claimed.amount, unit: claimed.unit }); if (this.haptic) this.haptic('success'); }
-        }, (e) => this.fcFailed(e, { again: () => this.fcQrFinish(key, claimed, flow) }));
+        }, (e) => this.fcFailed(e, { again: () => this.fcQrFinish(key, claimed, flow),
+          // (a wrong PIN, or one let go: the pad again, bound to this card, never the same PIN sent again, review M9)
+          pinAgain: () => { if (flow) flow.pin = ''; if (this.fcAskPin) this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcQrFinish(key, claimed, this.fcFlowStart(p2, key))); } }));
       } },
       plain: { label: 'ADD LATER', go: () => { end(); if (W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null); } },
+      // (the screen left with neither FINISH nor ADD LATER: the PIN held for FINISH let go at once, not at a lock or a newer flow, b32 review LOW-3)
+      left: () => end(),
     });
   }
 

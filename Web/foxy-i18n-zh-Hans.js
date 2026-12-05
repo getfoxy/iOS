@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "这张卡片已锁定。只有用其 PIN 才能放弃它的找零。",
     "This card is locked: nothing more can be written to it.": "这张卡片已锁定：无法再向它写入任何内容。",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "这张卡片是新的，其软件无法在别人的手机上设置。持有人要先在自己的 Foxy 上设置。",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "这张卡片不绑定任何手机，因此无法重置其 PIN。请记住它。",
     "This card must be renewed by its owner before it can pay.": "这张卡片必须由其持有人续期后才能付款。",
     "This card still has money on its way. Let that finish first, then reset it.": "这张卡片仍有资金在路上。请先让它完成，再重置。",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "这张卡片按现金方式设置，无法存放可收回的部分。",

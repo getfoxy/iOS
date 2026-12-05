@@ -427,6 +427,24 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
        JSON.stringify({ refused: bought.card, owner: !!shelf.state.owner, mint: shelf.state.record.mint }));
     shelf.tap();
     ok(((await W.cardLook(shelf, { mine: true })).info.pin === 'set') && shelf.state.pin === hexOfPin('2580'), 'and its PIN is the buyer’s');
+    /* (the keeper, 2026-12-04, card 3.3 candidate 14) a card of 3.3 with no owner never replaces a forgotten PIN: the buyer's set-up of
+     * a printed card a stranger gave a PIN is refused as a wrong PIN, no SET_PIN is sent, and the stranger's PIN stays */
+    const shelf33 = newCard(P, undefined, { version: '3.3' });
+    await shelf33.send('00a404000bf04341534855434152440100');
+    await shelf33.send(maker('EL1'));
+    shelf33.tap();
+    await shelf33.send('00a404000bf04341534855434152440100');
+    await shelf33.send('b0410000' + '04' + hexOfPin('0000'));
+    shelf33.tap();
+    shelf33.sent.length = 0;
+    const bought33 = await why(W.cardSetUp(shelf33, { pin: '2580', design: '001' }));
+    ok(bought33 !== 'went through' && !shelf33.state.owner && shelf33.state.pin === hexOfPin('0000') && !shelf33.sent.some((a) => a.slice(2, 4) === '41'),
+       'a 3.3 card a stranger gave a PIN is not taken over: no SET_PIN sent, its PIN kept, the set-up refused (' + bought33 + ')', JSON.stringify({ why: bought33, owner: !!shelf33.state.owner }));
+    // and the card itself refuses it: three wrong tries, then SET_PIN with no PIN given is 6982 on 3.3 (the stand-in, candidate 14's rule)
+    shelf33.tap();
+    await shelf33.send('00a404000bf04341534855434152440100');
+    const sp33 = (await shelf33.send('b0410000' + '04' + hexOfPin('2580'))).slice(-4);
+    ok(sp33 === '6982' && shelf33.state.pin === hexOfPin('0000'), 'and a 3.3 card answers 6982 to a new PIN with its PIN not given, after three wrong tries', sp33);
     // and the same for SET UP FOR SOMEONE (a holder with no phone)
     const shelf2 = newCard(P);
     await shelf2.send('00a404000bf04341534855434152440100');

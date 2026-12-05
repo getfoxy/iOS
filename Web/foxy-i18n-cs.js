@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Tato karta je zamčená. Její drobné lze vzdát jen jejím PINem.",
     "This card is locked: nothing more can be written to it.": "Tato karta je zamčená: nelze na ni zapsat nic dalšího.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Tato karta je nová a její software nelze nastavit v cizím telefonu. Ten, kdo ji drží, ji nejdřív nastaví ve své vlastní Foxy.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Tato karta není vázána na žádný telefon, proto její PIN nelze resetovat. Zapamatujte si ho.",
     "This card must be renewed by its owner before it can pay.": "Tuto kartu musí její majitel obnovit, než bude moci platit.",
     "This card still has money on its way. Let that finish first, then reset it.": "Na této kartě jsou stále peníze na cestě. Nechte to nejdřív dokončit a pak ji resetujte.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "Tato karta byla nastavena jako hotovost a nemůže držet kus, který lze vzít zpět.",

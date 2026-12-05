@@ -8826,6 +8826,14 @@ class Component extends DCLogic {
       sub = el('flex:none;align-self:stretch;padding:14px 0 8px;font-size:22px;font-weight:600;letter-spacing:-0.005em;'
         + 'line-height:1.3;color:var(--ink,#F5F1EC);text-align:center;text-wrap:pretty', _tx(o.subtitle || ''));
       root.appendChild(sub);
+      /* (`o.hint`: a line under the subtitle, in the lock's own subtitle style, where a pad has something to say beside it: CREATE A PIN
+       * for a simple card 3.3, whose PIN can never be replaced. None where it is not given.) */
+      if (o.hint) {
+        const hint = el('flex:none;align-self:stretch;margin-top:2px;font-size:17px;font-weight:500;line-height:1.4;'
+          + 'color:rgba(var(--ink-rgb,245,241,236),.6);text-align:center;text-wrap:pretty', _tx(o.hint));
+        hint.setAttribute('data-pin-hint', '1');
+        root.appendChild(hint);
+      }
     } else {
       title = el('font-size:26px;font-weight:800;letter-spacing:-0.02em;'
         + 'color:var(--ink,#F5F1EC);text-align:center', _tx(o.title || ''));
@@ -28679,9 +28687,13 @@ class Component extends DCLogic {
     // and the tap animation's clock (26h-tap-anim.js): nothing ticks behind another screen
     if (old.getAttribute('data-stage') === 'card' && this.fcAnimHook) this.fcAnimHook('fcAnimPause');
     const was = old.getAttribute('data-stage');
+    // what the screen asked to be done when it is left other than by its buttons (`fcFamilyScreen`'s `spec.left`), once
+    const left = /** @type {any} */ (old)._fcLeft;
+    /** @type {any} */ (old)._fcLeft = null;
     // the fox's video let go of with its screen (26r-fox-wait.js)
     if (this.foxRelease) this.foxRelease(old);
     if (old.parentNode) old.parentNode.removeChild(old);
+    if (typeof left === 'function') { try { left(); } catch (e) { console.warn('[foxy] screen: what its leaving does failed: ' + ((e && e.message) || e)); } }
     if (this.syncPreview) this.syncPreview();
     // a card screen coming down may be the end of a card flow, and what waited for it is raised (26f-flashcard.js)
     if (was === 'card' || was === 'cardReady' || was === 'cardBack' || was === 'cardAgain') this.cardFlowMayHaveEnded();
@@ -29830,6 +29842,7 @@ class Component extends DCLogic {
     this._fcPadEl = this.pinOverlay({
       title: opt.title || 'CARD PIN',
       subtitle: opt.subtitle || '',
+      hint: opt.hint || '',
       warn: opt.warn || '',
       cta: opt.cta || 'NEXT',
       gate: true,
@@ -39862,7 +39875,10 @@ class Component extends DCLogic {
    * (`forMs`) takes it down by itself when it outlives what it waited for, as every stage does. */
   fcFamilyScreen(kind, spec, forMs) {
     const root = this.fcFamilyBuild(kind);
-    const wrap = (b) => (b ? { label: b.label, go: () => { this.hideStage(kind); if (typeof b.go === 'function') b.go(); } } : null);
+    /* `spec.left`: what leaving the screen any other way than by its buttons does (another screen over it, the back of the app), called
+     * once by `hideStage`; a button takes it off first, its own `go` being the screen's end (b32 review LOW-3) */
+    if (root && typeof spec.left === 'function') /** @type {any} */ (root)._fcLeft = spec.left;
+    const wrap = (b) => (b ? { label: b.label, go: () => { if (root) /** @type {any} */ (root)._fcLeft = null; this.hideStage(kind); if (typeof b.go === 'function') b.go(); } } : null);
     this.fcFamilyFill(root, Object.assign({}, spec, { solid: wrap(spec.solid), plain: wrap(spec.plain) }));
     if (forMs > 0) this._stageT = setTimeout(() => this.hideStage(kind), forMs);
     if (this.syncPreview) this.syncPreview();
@@ -41090,6 +41106,9 @@ class Component extends DCLogic {
     this.fcAskPin({
       title: 'CREATE A PIN',
       subtitle: '4 to 8 digits',
+      /* (a simple card set up for its holder, software 3.3 and on: its PIN can never be replaced, the keeper 2026-12-04 (card 3.3 candidate
+       * 14, D276), so the holder is told to remember it, on CREATE A PIN alone; a card before 3.3 keeps its old rule and is told nothing) */
+      hint: this.fcSuPinHint(su),
       warn: warn || '',
       onBack: () => { this._fcSu = null; this.fcNameAgain(); },
     }, (a) => this.fcAskPin({
@@ -41102,6 +41121,18 @@ class Component extends DCLogic {
       su.pin = a;
       this.fcSuUnit();
     }));
+  }
+
+  /* The line CREATE A PIN shows under "4 to 8 digits" for a simple card set up for its holder (`other`: SEND > FOXY CARD on a new card, and a
+   * till's new card, `tillSetUp`) whose software is 3.3 or later (`info.version`, as the card was read before the set-up): a card with no
+   * owner whose PIN can never be replaced, forgotten or not (the keeper, 2026-12-04; card 3.3 candidate 14, D276). '' for any other set-up,
+   * this phone's own card (it has an owner), and a card whose software is not known to be 3.3 or later. */
+  fcSuPinHint(su) {
+    if (!su || !su.other || su.keepPin) return '';
+    const v = String((su.info && su.info.version) || '').split('.');
+    const major = Number(v[0]) || 0, minor = Number(v[1]) || 0;
+    if (!(major > 3 || (major === 3 && minor >= 3))) return '';
+    return 'This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.';
   }
 
   /* The card's main currency, asked of nobody (the keeper, 2026-12-03): `fcSuMainUnit`. The owner's own card of software 1.23 and on
@@ -49568,7 +49599,7 @@ class Component extends DCLogic {
    *   - nothing verified: "Money may be waiting.", no amount (pending money is never added to a figure);
    *   - money in a currency the card has never held says so on the chip, and ADD NOW is then the holder's yes to it (KEEPER-DECISIONS 3).
    * ADD NOW: the card's PIN and one held tap (`cardQrTap`), which picks the first deposit up; the swap goes by itself after it, and FINISH,
-   * a tap with no PIN (`cardQrLoad`), puts the pieces on. Right after a card's set-up the look is made at once (KEEPER-DECISIONS 7,
+   * a tap with the same PIN (`cardQrLoadFast`: card 3.3 reads its pickup to the PIN alone), puts the pieces on. Right after a card's set-up the look is made at once (KEEPER-DECISIONS 7,
    * `fcQrAfterSetUp`). RESET CARD warns where a deposit may still be on its way (decision 5, `fcQrResetWarn`). */
   FC_QR_SWAP_WAIT_MS = 6 * 60000;
   FC_QR_POLL_MS = 1000;
@@ -49612,7 +49643,8 @@ class Component extends DCLogic {
     return held.length > 0 && units.some((u) => held.indexOf(u) < 0);
   }
 
-  /* ADD NOW: the PIN, the claim tap, the swap (by itself, within minutes), then FINISH, one tap with no PIN that puts the pieces on. A
+  /* ADD NOW: the PIN, the claim tap, the swap (by itself, within minutes), then FINISH, one tap with the same PIN, bound to this card, that
+   * puts the pieces on (card 3.3 candidate 13 gives a pickup's rows to the PIN alone, so FINISH is "Tap to load", never a tap with no PIN). A
    * refusal or a failure leaves the money waiting. `o.unitOk`: the holder was told it is a currency the card has never held. */
   fcQrRun(key, o) {
     const W = this.fcW ? this.fcW() : null;
@@ -49622,13 +49654,14 @@ class Component extends DCLogic {
       const flow = this.fcFlowStart(pin, key);
       this.fcTap({ flow: 'load', warm: true }, (link) => W.cardQrTap(link, { pin: flow.pin, only: key, unitOk: !!opts.unitOk, till: !!(this.state && this.state.till) }))
         .then((r) => {
-          flow.pin = '';
           if (!r || !r.claimed) {
+            flow.pin = '';
             // (nothing to pick up in this tap: a till's notes opened, a pickup finished or given up; what is left is offered again by the look)
             if (!(r && (r.opened || r.loaded || r.dropped || r.forgotten || r.reopened))) this.toast('That money can’t go on this card. Nothing was put on it.', true);
             return;
           }
-          this.fcQrFinishWhenSwapped(key, r.claimed);
+          // (the PIN kept for FINISH, bound to this card and let go with the lock, as the till's pickup keeps it)
+          this.fcQrFinishWhenSwapped(key, r.claimed, flow);
         }, (e) => {
           flow.pin = '';
           // (a currency the card has never held: said, and ADD NOW is then the holder's yes to it, review LOW)
@@ -49638,14 +49671,15 @@ class Component extends DCLogic {
     });
   }
   // MONEY FOUND for money in a currency the card has never held: said on the chip, and ADD NOW is the holder's yes to it
-  fcQrNewUnitAsk(key, add) {
+  // (`later`: what NOT NOW does, the held PIN and the warm road let go where a pickup held them, review M9)
+  fcQrNewUnitAsk(key, add, later) {
     const W = this.fcW ? this.fcW() : null;
     const w = W && W.cardQrWaiting ? W.cardQrWaiting(key) : null;
     const sums = w ? this.fcQrSums(w) : [];
     this.fcDpFound({
       proved: sums.length > 0, amount: sums.length ? this.fcPriceAll(sums[0].amount, sums[0].unit, sums.slice(1)) : '',
       chip: 'In a currency this card has never held.',
-      add: () => (typeof add === 'function' ? add() : this.fcQrRun(key, { unitOk: true })), later: () => {},
+      add: () => (typeof add === 'function' ? add() : this.fcQrRun(key, { unitOk: true })), later: () => { if (typeof later === 'function') later(); },
     });
   }
   // once the claim's swap is answered, FINISH puts its pieces on (one tap, no PIN)
@@ -49655,19 +49689,29 @@ class Component extends DCLogic {
     const tick = () => {
       const owed = W && W.cardQrOwed ? W.cardQrOwed(key) : 0;
       if (owed > 0) { this.fcQrFinish(key, claimed, flow); return; }
-      if (Date.now() < until) { this._fcQrT = setTimeout(tick, this.FC_QR_POLL_MS); return; }
+      if (Date.now() < until) { this.fcQrTimer(key, setTimeout(tick, this.FC_QR_POLL_MS)); return; }
       /* (the wait over with nothing to put on: the PIN let go, the warm road let go, and what this till made for the card posted to its
        * mailbox as when the screen is left, review 2 LOW 1) */
       if (flow) flow.pin = '';
       if (W && W.cardQrLetGo) W.cardQrLetGo(key);
       if (W && W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null);
     };
-    clearTimeout(this._fcQrT);
+    this.fcQrTimer(key, null);
     tick();
   }
-  // whether a flow's PIN may still be used: its flow the newest, and no lock since it was typed (review 2 LOW 1)
+  /* Each card's wait its own (review M9): a second card's pickup no longer ends the first's poll, which would leave its PIN held and its
+   * leftovers unposted. `t` the new timer, or null to clear the card's. */
+  fcQrTimer(key, t) {
+    if (!this._fcQrTs) this._fcQrTs = {};
+    const k = String(key || '');
+    if (this._fcQrTs[k]) clearTimeout(this._fcQrTs[k]);
+    if (t) this._fcQrTs[k] = t; else delete this._fcQrTs[k];
+  }
+  /* whether a flow's PIN may still be used: its flow the newest, no lock since it was typed (review 2 LOW 1), and the PIN still held by the
+   * page: a put-away with no screen lock (`fcPinsForget`) lets it go too, `fcPinLive`, and so does a lock by the PIN number (review M9) */
   fcQrPinLive(flow) {
-    return !!(flow && flow.pin && this.fcFlowLive && this.fcFlowLive(flow) && !this._pinLocked && (flow.appLock === undefined || flow.appLock === this._lockGen));
+    return !!(flow && flow.pin && this.fcFlowLive && this.fcFlowLive(flow) && !this._pinLocked && (flow.appLock === undefined || flow.appLock === this._lockGen)
+      && (!this.fcPinLive || this.fcPinLive(flow.pin)) && !(this.fcPinStale && flow.lock !== undefined && this.fcPinStale(flow.lock)));
   }
   fcQrFinish(key, claimed, flow) {
     const W = this.fcW ? this.fcW() : null;
@@ -49682,23 +49726,27 @@ class Component extends DCLogic {
       solid: { label: 'FINISH', go: () => {
         /* (the PIN checked when FINISH is pressed, not when it was drawn: after a lock it is let go and asked again, bound to this card,
          * review 2 LOW 1) */
-        if (flow && flow.pin && !this.fcQrPinLive(flow)) {
-          flow.pin = '';
-          if (W.cardQrLoadFast && this.fcAskPin) {
-            this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcQrFinish(key, claimed, this.fcFlowStart(p2, key)));
-            return;
-          }
+        /* (card 3.3 candidate 13: the pickup's rows are read under the PIN alone, so FINISH is "Tap to load" with the PIN, never a tap with
+         * none, review C4.3; with no PIN held, or one let go by a lock, it is asked for, bound to this card) */
+        if (!this.fcQrPinLive(flow)) {
+          if (flow) flow.pin = '';
+          if (this.fcAskPin) this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcQrFinish(key, claimed, this.fcFlowStart(p2, key)));
+          return;
         }
-        const pin = this.fcQrPinLive(flow) && W.cardQrLoadFast ? flow.pin : '';
-        this.fcTap({ flow: 'load', warm: true }, (link) => (pin ? W.cardQrLoadFast(link, { pin, only: key }) : W.cardQrLoad(link, { only: key }))).then((r) => {
+        const pin = flow.pin;
+        this.fcTap({ flow: 'load', warm: true, pinGen: flow.lock }, (link) => W.cardQrLoadFast(link, { pin, only: key })).then((r) => {
           if (r && r.left > 0) { this.fcQrFinish(key, { amount: r.left, unit: claimed.unit }, flow); return; }
           end();
           // (the amount the card took, verified by its own answer to each piece: what was added, not what was hoped for)
           const added = r && r.added ? (claimed.unit === 'usd' ? r.added.usd : r.added.sat) : 0;
           if (r && r.loaded > 0) { this.fcDpLand(key, r, { amount: added > 0 ? added : claimed.amount, unit: claimed.unit }); if (this.haptic) this.haptic('success'); }
-        }, (e) => this.fcFailed(e, { again: () => this.fcQrFinish(key, claimed, flow) }));
+        }, (e) => this.fcFailed(e, { again: () => this.fcQrFinish(key, claimed, flow),
+          // (a wrong PIN, or one let go: the pad again, bound to this card, never the same PIN sent again, review M9)
+          pinAgain: () => { if (flow) flow.pin = ''; if (this.fcAskPin) this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcQrFinish(key, claimed, this.fcFlowStart(p2, key))); } }));
       } },
       plain: { label: 'ADD LATER', go: () => { end(); if (W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null); } },
+      // (the screen left with neither FINISH nor ADD LATER: the PIN held for FINISH let go at once, not at a lock or a newer flow, b32 review LOW-3)
+      left: () => end(),
     });
   }
 
@@ -49992,7 +50040,8 @@ class Component extends DCLogic {
     if (!W || !rows.length) { flow.pin = ''; return; }
     const unit = r.unit === 'usd' ? 'usd' : 'sat';
     const third = !!(r.tap2 && rows !== r.tap2);
-    return this.fcTap({ flow: 'load', amount: this.stageMoney(r.amount, unit), pieces: Number(r.pieces) || 0, sheet: third ? 'Hold for the rest.' : '' },
+    // (`pinGen`: a lock since the PIN was typed and no card is asked, review M9)
+    return this.fcTap({ flow: 'load', amount: this.stageMoney(r.amount, unit), pieces: Number(r.pieces) || 0, sheet: third ? 'Hold for the rest.' : '', pinGen: flow.lock },
       (link, on, progress) => { on('writing'); return W.cardChangeLoad(link, Object.assign({ pin: flow.pin, rows, progress }, this.fcFlowOnly(flow))); })
       .then((w) => {
         if (rest.length) return this.fcTillChangeLoad(flow, key, r, rest, [], tapped);
@@ -50005,7 +50054,9 @@ class Component extends DCLogic {
         // (the keeper, 2026-12-03: pieces the holder leaves here go to the card's mailbox as they are after two minutes, unless loaded first)
         if (left.length && W.cardQrLeftovers) W.cardQrLeftovers(key, left).then(null, () => null);
         if (!left.length || !this.fcFlowLive(flow)) { flow.pin = ''; this.fcFailed(e, {}); return null; }
-        this.fcFailed(e, { again: () => this.fcTillChangeLoad(flow, key, r, left, [], tapped) });
+        this.fcFailed(e, { again: () => this.fcTillChangeLoad(flow, key, r, left, [], tapped),
+          // (a wrong PIN, or one a lock let go: the pad again, bound to this card, and the rows left go on with it, review M9)
+          pinAgain: () => { flow.pin = ''; this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcTillChangeLoad(this.fcFlowStart(p2, key), key, r, left, [], tapped)); } });
         return null;
       });
   }
@@ -50083,15 +50134,16 @@ class Component extends DCLogic {
     if (!W || !W.cardSetUpFor) return false;
     console.log('[foxy] card: a new card at the till; its holder sets it up here');
     this.fcTillReqKeep(String(e.key));
-    this.fcTillSetUpPin(String(e.key));
+    // (with the card's software as the payment's read found it: CREATE A PIN says a card 3.3's PIN can never be replaced, `fcSuPinHint`)
+    this.fcTillSetUpPin(String(e.key), String(e.version || ''));
     return true;
   }
   /* The holder's steps, the phone set-up's own for a card set up for its holder (26j-card-wheel.js `fcSetUpSteps` with `other`, the keeper
    * 2026-12-03): CREATE A PIN, RE-ENTER PIN, then NO PIN MAXIMUM on SET AMOUNT with its own words, default and SKIP (none: every payment
    * asks the PIN). SET AMOUNT gives the request back as it is left (`fcSuLeave`). The mailbox search runs on through all of it. */
-  fcTillSetUpPin(key) {
+  fcTillSetUpPin(key, version) {
     const unit = (this.tillMain && this.tillMain() === 'usd') ? 'usd' : 'sat';
-    this.fcSetUpSteps({ other: true, tillSetUp: true, unit, info: { key }, run: (c) => this.fcTillSetUpRun(key, c) });
+    this.fcSetUpSteps({ other: true, tillSetUp: true, unit, info: { key, version: version || '' }, run: (c) => this.fcTillSetUpRun(key, c) });
   }
   fcTillSetUpRun(key, typed) {
     const W = this.fcW ? this.fcW() : null;
@@ -50170,7 +50222,8 @@ class Component extends DCLogic {
       if (!W) return;
       const flow = this.fcFlowStart(pin, key);
       const lockGen = this._lockGen;
-      const live = () => !this._pinLocked && this._lockGen === lockGen && this.fcFlowLive(flow);
+      // (and the PIN still held by the page: a put-away with no lock lets it go, `fcPinLive`, review M9)
+      const live = () => !this._pinLocked && this._lockGen === lockGen && this.fcFlowLive(flow) && (!this.fcPinLive || !!this.fcPinLive(flow.pin));
       // (the screen left: pieces this till made for the card and did not put on go to its mailbox now, the keeper 2026-12-03)
       const done = () => { flow.pin = ''; if (W.cardQrLetGo) W.cardQrLetGo(key); if (W.cardQrLeftovers) W.cardQrLeftovers(key, [], { now: true }).then(null, () => null); };
       const nothing = () => { done(); this.toast('Nothing is waiting for this card.', true); };
@@ -50190,7 +50243,8 @@ class Component extends DCLogic {
           nothing();
           return null;
         }, (e) => {
-          if (e && e.card === 'qr-unit') { if (this.fcQrNewUnitAsk) this.fcQrNewUnitAsk(key, () => add(true)); return null; }
+          // (NOT NOW lets the held PIN and the warm road go, review M9)
+          if (e && e.card === 'qr-unit') { if (this.fcQrNewUnitAsk) this.fcQrNewUnitAsk(key, () => add(true), () => done()); else done(); return null; }
           failed(e, () => this.fcTillPickup(key));
           return null;
         });
@@ -50207,10 +50261,10 @@ class Component extends DCLogic {
             if (!live()) { done(); return; }
             const got = W.cardPickupWaiting ? W.cardPickupWaiting(key) : null;
             if (got && got.amount > 0) { this.fcQrFinish(key, { amount: got.amount, unit: got.unit || 'sat' }, flow); return; }
-            if (Date.now() < until) { this._fcQrT = setTimeout(tick, this.FC_QR_POLL_MS); return; }
+            if (Date.now() < until) { this.fcQrTimer(key, setTimeout(tick, this.FC_QR_POLL_MS)); return; }
             done();
           };
-          clearTimeout(this._fcQrT);
+          this.fcQrTimer(key, null);
           tick();
         };
         if (r && r.noCode) {

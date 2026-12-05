@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Tämä kortti on lukittu. Sen vaihtorahasta voi luopua vain sen PIN-koodilla.",
     "This card is locked: nothing more can be written to it.": "Tämä kortti on lukittu: siihen ei voi enää kirjoittaa mitään.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Tämä kortti on uusi, eikä sen ohjelmistoa voi ottaa käyttöön jonkun toisen puhelimessa. Sen haltija ottaa sen ensin käyttöön omassa Foxyssaan.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Tätä korttia ei ole sidottu mihinkään puhelimeen, joten sen PIN-koodia ei voi nollata. Muista se.",
     "This card must be renewed by its owner before it can pay.": "Tämän kortin omistajan on uusittava se, ennen kuin se voi maksaa.",
     "This card still has money on its way. Let that finish first, then reset it.": "Tällä kortilla on yhä rahaa matkalla. Anna sen valmistua ensin ja nollaa kortti sitten.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "Tämä kortti otettiin käyttöön käteisenä, eikä se voi pitää palaa, jonka voi ottaa takaisin.",

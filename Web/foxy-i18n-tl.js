@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "Naka-lock ang card na ito. Maisusuko lang ang sukli nito gamit ang PIN nito.",
     "This card is locked: nothing more can be written to it.": "Naka-lock ang card na ito: wala nang maisusulat dito.",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "Bago ang card na ito, at hindi ma-set up ang software nito sa phone ng iba. Ang may hawak nito ang unang magse-set up nito sa sarili nilang Foxy.",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "Hindi nakatali sa anumang phone ang card na ito, kaya hindi mare-reset ang PIN nito. Tandaan ito.",
     "This card must be renewed by its owner before it can pay.": "Kailangang i-renew ng may-ari ang card na ito bago ito makabayad.",
     "This card still has money on its way. Let that finish first, then reset it.": "May perang papunta pa sa card na ito. Hayaang matapos iyon, saka i-reset ito.",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "Na-set up ang card na ito bilang cash at hindi nito mahahawakan ang pirasong mababawi.",

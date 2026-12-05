@@ -30,6 +30,10 @@
  *  15  the swap's first circuit silent with the card held: sent again at 1.2 s on another circuit, the change on in the same sheet
  *  16  a card 3.3 with the PIN: its change all made by the till, shaped up to 15 pieces, on in the PIN tap by LOAD_PROOF with proofs;
  *      with no PIN a card 3.3 makes its own change as before
+ *  16h a card 3.3 with the PIN whose first spent piece is of a keyset the mint has since rotated out (not the till's active one): no
+ *      change is loaded under the PIN to pay (the card would refuse it), the change owed and put on at the next tap with the PIN still
+ *      bound, nothing lost; 16j the same with the new keyset never on the card; 16i a dollar card with the PIN, its pieces of the mint's
+ *      usd keyset, keeps the till-made change in the PIN tap (b32 review MEDIUM-1, the H3 fallback)
  */
 const { funded, newCard, binaryLoad, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
 // (card 3.3 candidate 5: the paying till's change goes on by the fast load of several, two pieces a LOAD_CHANGE)
@@ -56,6 +60,8 @@ async function world(o) {
   const opts = o || {};
   const H = await funded(Object.assign({ feePpk: 0 }, opts.units ? { units: opts.units } : {}), 60000);
   if (opts.units) await H.W.claim((await H.W.invoice(20000, '', { unit: 'usd' })).hash);
+  // (what is done with the holder's phone before the till's wallet is made: a card set up and loaded, then the mint's keys rotated)
+  if (opts.beforeTill) await opts.beforeTill(H);
   const R = await funded(Object.assign({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS }, opts.units ? { units: opts.units } : {}), 0);
   const till = appOn(R, { screen: 'confirm' }, opts.split ? { split: true } : undefined);
   till.satUsd = () => 0;
@@ -524,6 +530,11 @@ async function done(w, cond, what) {
        && !c.state.openings.some((x) => x.state === 'pending') && unproved.length === 0,
        '16 a card 3.3 with the PIN: the till makes all of its change (12 pieces and up to 15, shaped to the drawer), on in the PIN tap by LOAD_PROOF with proofs; no LOAD_CHANGE',
        JSON.stringify({ sheets: begins(w), card: c.balance(), owed: owedTo(w, c).length, proved, amounts, unproved: unproved.length }));
+    console.log('      PIN payment with change (card 3.3): ' + begins(w) + ' sheet(s), ' + tapCmds.length + ' commands in the PIN tap');
+    /* (review H3: under the PIN to pay alone the card takes back the payment's own outputs' count and sum, in the first spent piece's keyset;
+     * this phone never names a keyset, SPEND_ALL_OUTPUTS P1 = 1, so no load is answered as if it went on) */
+    const outs16 = tapCmds.filter((a) => /^b023/.test(a));
+    ok(outs16.length > 0 && outs16.every((a) => a.slice(4, 6) === '00'), '16f SPEND_ALL_OUTPUTS always P1 = 0: no keyset named, the card held to the first spent piece\u2019s', JSON.stringify(outs16.map((a) => a.slice(0, 8))));
     // (the PIN given to pay alone, VERIFY_PIN P2 = 01, its till-made change on under it, and nothing read under it: no balance, piece
     // list, history or change opening)
     const verifies = tapCmds.filter((a) => /^b040/.test(a));
@@ -583,6 +594,107 @@ async function done(w, cond, what) {
     await done(w, () => c.balance() === 7);
     ok(begins(w) === 1 && c.balance() === 7 && !c.sent.some((a) => /^b030/.test(a)) && c.sent.some((a) => /^b027/.test(a)),
        '16b a card 3.3 with no PIN: its own change as before (LOAD_CHANGE, no LOAD_PROOF), one sheet', JSON.stringify({ sheets: begins(w), card: c.balance() }));
+  }
+
+  {
+    /* (review H5) the fast load of the card's own change refused for a moment (a transient answer, 6F00): the opening is never marked stuck
+     * 'signature' for it; it goes on by the slow LOAD_CHANGE in the same tap, and nothing is left owed or stuck */
+    const w = await world();
+    const c = await aCard(w, 4096, undefined, '3.3');
+    mintAfter(w, c, 40);
+    const send0 = c.send.bind(c);
+    let refusedFast = 0;
+    c.send = (a) => (/^b027..../i.test(a) && a.slice(6, 8).toLowerCase() === '12' ? (refusedFast += 1, Promise.resolve('6f00')) : send0(a));
+    pay(w, c, 4096 - 7);
+    await done(w, () => c.balance() === 7);
+    const slow = c.sent.filter((a) => /^b027/.test(a) && a.slice(6, 8) === '02').length;
+    ok(refusedFast >= 1 && c.balance() === 7 && slow >= 1 && owedTo(w, c).filter((r) => r.stuck).length === 0 && owedTo(w, c).length === 0,
+       '16g every fast change load refused 6F00: the slow LOAD_CHANGE puts it on in the same tap, nothing stuck', JSON.stringify({ refusedFast, card: c.balance(), slow, owed: owedTo(w, c).map((r) => r.stuck ? 'stuck' : 'owed') }));
+  }
+
+  {
+    /* 16h (b32 review MEDIUM-1, the H3 fallback): the mint rotates its sat keyset after the card was loaded with 64; the holder then puts
+     * 1 on in the new keyset (the card taught it). A card 3.3 paying 2 with the PIN at a till spends the 64 of the old keyset first, which
+     * is not the till's active keyset. Under the PIN to pay alone the card would take back only pieces of the first spent piece's keyset
+     * (D270), so this phone does not shape the change to load in the PIN tap (no LOAD_PROOF sent there to be refused 6A8F): the card is
+     * asked for its own change instead (`note.own`). A till's payment by its price reads no table of keysets (`cardLook`'s `price`), so
+     * the card's change keyset is not known taught (`cardChangeKeyset`) and the change is made here after the swap, owed to the card and
+     * put on at the next tap with the PIN still bound: nothing lost, no PIN asked again, the change in the mint's active keyset. */
+    let c = null, oldKs = '';
+    const w = await world({ beforeTill: async (H) => {
+      c = await aCard({ H }, 64, 0, '3.3');
+      oldKs = H.mint.keysetId().slice(0, 16);
+      H.mint.rotate();
+      c.tap();
+      await binaryLoad(H, c, 1, { pin: '1234' });
+      c.tap();
+    } });
+    const fresh = w.H.mint.keysetId().slice(0, 16);
+    const held0 = c.state.slots.filter((x) => x && x.status === 1).map((x) => x.data.slice(0, 16) + ':' + parseInt(x.data.substr(16, 8), 16));
+    mintAfter(w, c, 40);
+    pay(w, c, 2);
+    await until('16h the pad', () => !!pad(w.till));
+    const at = c.sent.length;
+    pad(w.till).type('1234');
+    await until('16h the PIN tap', () => c.sent.slice(at).some((a) => /^b024/.test(a)));
+    await done(w, () => c.balance() === 63 && begins(w) >= 3);
+    const pinTap = c.sent.slice(at, at + c.sent.slice(at).findIndex((a, i, l) => i > 0 && /^00a404/.test(a) && l.slice(0, i).some((x) => /^b024/.test(x))));
+    const pads = w.till.toasts.filter((x) => /PIN/.test(String(x))).length;
+    const spent = c.state.slots.filter((x) => x && x.status === 2).map((x) => x.data.slice(0, 16));
+    const changeKs = [...new Set(c.state.slots.filter((x) => x && x.status === 1).map((x) => x.data.slice(0, 16)))].sort();
+    ok(oldKs !== fresh && spent.length === 1 && spent[0] === oldKs && c.balance() === 63 && owedTo(w, c).length === 0 && begins(w) === 3 && !pad(w.till) && pads === 0
+       && !pinTap.some((a) => /^b030/.test(a)) && changeKs.join() === [fresh].join(),
+       '16h a card 3.3 with the PIN, its first piece of a rotated keyset: no change loaded under the PIN to pay (none refused), the change owed and on at the next tap with the PIN still bound, nothing lost',
+       JSON.stringify({ oldKs, fresh, held0, spent, card: c.balance(), owed: owedTo(w, c).length, sheets: begins(w), pinTap: pinTap.map((a) => a.slice(0, 6)), changeKs }));
+    booksGood('16h a rotated keyset', w.R, w.H);
+  }
+  {
+    /* 16j: the same rotation, the card never taught the new keyset: neither the card (no table entry to make its change in) nor this
+     * phone (the card takes back only the old keyset's pieces under the PIN to pay) can put the change on in the PIN tap. Nothing is lost:
+     * the till makes the change after the swap, owed to the card, and it goes on at the next tap with the PIN still bound (no PIN asked
+     * again), in the new keyset. */
+    let c = null, oldKs = '';
+    const w = await world({ beforeTill: async (H) => {
+      c = await aCard({ H }, 4096, 0, '3.3');
+      oldKs = H.mint.keysetId().slice(0, 16);
+      H.mint.rotate();
+    } });
+    const fresh = w.H.mint.keysetId().slice(0, 16);
+    mintAfter(w, c, 40);
+    pay(w, c, 1);
+    await until('16j the pad', () => !!pad(w.till));
+    pad(w.till).type('1234');
+    await done(w, () => c.balance() === 4095 && begins(w) >= 3);
+    const pads = w.till.toasts.filter((x) => /PIN/.test(String(x))).length;
+    const changeKs = [...new Set(c.state.slots.filter((x) => x && x.status === 1).map((x) => x.data.slice(0, 16)))];
+    ok(oldKs !== fresh && c.balance() === 4095 && owedTo(w, c).length === 0 && begins(w) === 3 && !pad(w.till) && pads === 0 && changeKs.join() === fresh,
+       '16j the card never taught the new keyset: the change owed after the PIN tap, on at the next tap with the PIN still bound, nothing lost',
+       JSON.stringify({ card: c.balance(), owed: owedTo(w, c).length, sheets: begins(w), changeKs }));
+    booksGood('16j a rotated keyset the card does not know', w.R, w.H);
+  }
+  {
+    /* 16i (b32 review MEDIUM-1): a dollar card 3.3 with the PIN, its pieces in the mint's usd keyset: the till's wallet for the payment is
+     * the usd one, its keyset the first piece's, so the change is the till's own (LOAD_PROOF with proofs), never the fallback */
+    const w = await world({ units: ['sat', 'usd'] });
+    const c = newCard(w.H, undefined, { format: 4, version: '3.3' });
+    await w.H.W.cardSetUp(c, { pin: '1234', unit: 'usd' });
+    c.tap();
+    await binaryLoad(w.H, c, 2048, { pin: '1234' });
+    c.tap();
+    mintAfter(w, c, 40);
+    pay(w, c, 0, { start: () => w.till.fcPayStart(0, false, null, null, { cents: 1793, bolt11: '', hash: '', sats: 0 }) });
+    await until('16i the pad', () => !!pad(w.till));
+    const at = c.sent.length;
+    pad(w.till).type('1234');
+    await done(w, () => c.balance() === 255);
+    const tapCmds = c.sent.slice(at);
+    const usdKs = String(w.H.mint.usdId || '').slice(0, 16);
+    const spentFirst = c.state.lastList ? c.state.slots[c.state.lastList[0]].data.slice(0, 16) : '';
+    const proved = tapCmds.filter((a) => /^b03001/.test(a)).length;
+    ok(spentFirst === usdKs && c.balance() === 255 && owedTo(w, c).length === 0 && proved >= 1 && !tapCmds.some((a) => /^b026/.test(a)),
+       '16i a dollar card 3.3 with the PIN paying $17.93 of $20.48: the till makes its $2.55 of change in the usd keyset, on by LOAD_PROOF in the PIN tap, no fallback',
+       JSON.stringify({ usdKs, spentFirst, card: c.balance(), owed: owedTo(w, c).length, proved, own: tapCmds.filter((a) => /^b026/.test(a)).length }));
+    booksGood('16i a dollar card with the PIN', w.R, w.H);
   }
 
   console.log(failed || until.failed ? '\n' + (failed + (until.failed || 0)) + ' FAILED' : '\nall passed');

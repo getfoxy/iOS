@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "កាតនេះត្រូវបានចាក់សោ។ ប្រាក់អាប់របស់វាអាចបោះបង់បានតែជាមួយ PIN របស់វាប៉ុណ្ណោះ។",
     "This card is locked: nothing more can be written to it.": "កាតនេះត្រូវបានចាក់សោ៖ មិនអាចសរសេរអ្វីបន្ថែមលើវាទៀតទេ។",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "កាតនេះថ្មី ហើយកម្មវិធីរបស់វាមិនអាចរៀបចំលើទូរស័ព្ទរបស់អ្នកដទៃបានទេ។ អ្នកកាន់វារៀបចំវាលើ Foxy ផ្ទាល់ខ្លួនសិន។",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "កាតនេះមិនត្រូវបានភ្ជាប់ទៅទូរស័ព្ទណាទេ ដូច្នេះ PIN របស់វាមិនអាចកំណត់ឡើងវិញបានទេ។ សូមចងចាំវា។",
     "This card must be renewed by its owner before it can pay.": "កាតនេះត្រូវតែត្រូវបានបន្តសុពលភាពដោយម្ចាស់របស់វា មុនពេលវាអាចបង់បាន។",
     "This card still has money on its way. Let that finish first, then reset it.": "កាតនេះនៅតែមានប្រាក់កំពុងធ្វើដំណើរ។ សូមឱ្យវាចប់សិន រួចកំណត់វាឡើងវិញ។",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "កាតនេះត្រូវបានរៀបចំជាសាច់ប្រាក់ ហើយមិនអាចផ្ទុកចំណែកដែលអាចយកត្រឡប់វិញបានទេ។",

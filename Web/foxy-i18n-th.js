@@ -2125,6 +2125,7 @@
     "This card is locked. Its change can be given up only with its PIN.": "บัตรนี้ถูกล็อก สละเงินทอนได้ด้วย PIN เท่านั้น",
     "This card is locked: nothing more can be written to it.": "บัตรนี้ถูกล็อก เขียนอะไรลงไปอีกไม่ได้",
     "This card is new, and its software cannot be set up on somebody else’s phone. Its holder sets it up on their own Foxy first.": "บัตรนี้ใหม่ และซอฟต์แวร์ของมันตั้งค่าบนโทรศัพท์ของคนอื่นไม่ได้ ผู้ที่ถือตั้งค่าบน Foxy ของตัวเองก่อน",
+    "This card isn’t tied to any phone, so its PIN can’t be reset. Remember it.": "บัตรนี้ไม่ผูกกับโทรศัพท์เครื่องใด จึงรีเซ็ต PIN ไม่ได้ โปรดจำไว้ให้ดี",
     "This card must be renewed by its owner before it can pay.": "บัตรนี้ต้องให้เจ้าของต่ออายุก่อนจึงจะจ่ายได้",
     "This card still has money on its way. Let that finish first, then reset it.": "บัตรนี้ยังมีเงินอยู่ระหว่างทาง ให้เสร็จก่อน แล้วค่อยรีเซ็ต",
     "This card was set up as cash and cannot hold a piece that can be taken back.": "บัตรนี้ตั้งค่าเป็นเงินสด และเก็บชิ้นที่นำกลับได้ไม่ได้",
