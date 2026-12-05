@@ -72,6 +72,43 @@ const ok = (good, name, detail) => { if (good) { passed += 1; console.log('ok   
   ok(noteL && noteL.kind === 'l' && noteL.proofs.length === 2 && noteL.proofs[0].x === JSON.parse(n.L.plaintext).proofs[0].x && noteL.proofs[1].r === '13'.repeat(32), 'an L note read: each piece’s secret, C, proof and r');
   ok(!Q.noteOf({ j: Object.assign(JSON.parse(n.L.plaintext), { proofs: [Object.assign({}, JSON.parse(n.L.plaintext).proofs[0], { r: '' })] }), text: n.L.plaintext }), 'an L note whose piece has no r is junk');
 
+  /* ---- outside review of Build 31, H9: the p tag's value a string, created_at at most 2^32 − 1 ---- */
+  {
+    const box = n.box_day;
+    const withP = (pv) => Object.assign({}, n.Q.event, { tags: [['p', pv], n.Q.event.tags[1]] });
+    const nested = [[box], [[box]], [[[box]]]];
+    ok(nested.every((pv) => Q.workBits(withP(pv)) === 0), 'H9a a p tag whose value is an array that prints as the box counts no work',
+      JSON.stringify(nested.map((pv) => Q.workBits(withP(pv)))));
+    ok(nested.every((pv) => Q.outerOpen(withP(pv), n.box_day, n.b_day) === null), 'H9b and does not open as a note of the box');
+    const { kit } = require('./qr-kit');
+    const K = kit(c.window);
+    const Vx = Q.keysOf(V('qr.json').QR_KEYS_P1_0_answer).V;
+    const day = Math.floor(Date.now() / 86400000);
+    const late = K.wrap(Vx, day, JSON.stringify({ v: 1, E: n.E, n: '00'.repeat(12), c: 'AA' }), { bits: 8, at: 4294967296 + 7 });
+    const fine = K.wrap(Vx, day, JSON.stringify({ v: 1, E: n.E, n: '00'.repeat(12), c: 'AA' }), { bits: 8, at: 4294967295 });
+    ok(Q.workBits(late) === 0 && Q.workBits(fine) >= 8, 'H9c a stamp with created_at past 2^32 − 1 counts no work; at 2^32 − 1 it counts', JSON.stringify([Q.workBits(late), Q.workBits(fine)]));
+  }
+
+  /* ---- outside review of Build 31, M15: the DLEQ's e and s only as canonical scalars ---- */
+  {
+    const CT = c.window.CashuTS;
+    const N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+    const G = CT.pointFromHex('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798');
+    const rnd = () => (BigInt('0x' + crypto.randomBytes(32).toString('hex')) % (N - 1n)) + 1n;
+    const k = rnd(), rho = rnd(), rr = rnd();
+    const Kp = G.multiply(k);
+    const Yp = CT.hashToCurve(new Uint8Array(crypto.randomBytes(32)));
+    const B_ = Yp.add(G.multiply(rho)), C_ = B_.multiply(k), Cp = C_.subtract(Kp.multiply(rho));
+    const R1 = G.multiply(rr), R2 = B_.multiply(rr);
+    const eHex = crypto.createHash('sha256').update([R1, R2, Kp, C_].map((p) => p.toHex(false).toLowerCase()).join(''), 'utf8').digest('hex');
+    const sv = (rr + BigInt('0x' + eHex) * k) % N;
+    const h = (x) => x.toString(16).padStart(64, '0');
+    const args = [Yp.toHex(true), Cp.toHex(true), Kp.toHex(true), rho];
+    ok(Q.dleqOk(...args, eHex, h(sv)), 'M15a a DLEQ made here holds');
+    ok(!Q.dleqOk(...args, eHex, (sv + N).toString(16)), 'M15b the same with s + n does not');
+    ok(!Q.dleqOk(...args, eHex, '0'.repeat(64)), 'M15c nor with s = 0');
+  }
+
   /* ---- the two messages ---- */
   const m = V('messages.json');
   ok(Q.claimMessage(m.claim.inputs, m.claim.outputs) === m.claim.message, 'the claim’s SIG_ALL message, amounts in');

@@ -174,6 +174,85 @@ const owedRows = (P, key) => JSON.parse(P.storage.getItem('foxy.flashcard.owed')
   ok(r16.foundAt === 48 && r16.added0 > 0 && r16.added0 < 48 && r16.owedMid === 48 - r16.added0,
     'S16 the card at its limit or loads for the day (6A8F) after one of two: the other stays owed at this till', JSON.stringify(r16));
   ok(r16.added1 === 48 - r16.added0 && r16.owedEnd === 0, 'S17 and the same till puts it on at a later "Tap to load"', JSON.stringify(r16));
+  /* S18-S21 (outside review of Build 31, C3): a cash card (set up for its holder, no refund key). A till's leftovers for it are locked to
+   * its key with no date and no refund key, as `qrTillOutput` and `cardPrepare` lock them: they are the card's money, found once and put
+   * on. Pieces in the undated form locked to another key, or dated and naming a stranger's refund key (a cash card names none), are not the
+   * card's. */
+  const cash = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' });
+  cash.tap(); await H.W.cardSetUpFor(cash, { pin: '5555', only: cash.key });
+  cash.tap(); const cashLook = await H.W.cardLook(cash, {});
+  const cashKeys = cash.qrKeys();
+  const gk0 = cash.groupKeys(0);
+  const cashOpts = { pin: '5555', only: cash.key };
+  const forgeCash = async (amount, lock) => {
+    const made = await S.W.sendToken(amount, Object.assign({ unit: 'sat', sigAll: true }, lock));
+    const token = typeof made === 'string' ? made : (made.token || made.text || made.encoded);
+    S.W._qr().edit(cash.key, (r) => { r.V = cashKeys.V; r.W = cashKeys.W; r.mint = MINT; });
+    S.storage.setItem('foxy.flashcard.owed', JSON.stringify(JSON.parse(S.storage.getItem('foxy.flashcard.owed') || '[]').concat([
+      { id: 'cash' + Date.now() + '-' + amount, card: cash.key, token, kind: 'load', qr: 'cash' + amount, at: 0, unit: 'sat', sats: amount, amount }])));
+    await S.W.cardQrLeftovers(cash.key, [], { now: true });
+    return token;
+  };
+  const pickupCash = async () => {
+    T.W._qr().edit(cash.key, (r) => { r.lookAt = 0; Object.keys(r.days).forEach((k) => { r.days[k].done = false; r.days[k].cur = []; }); });
+    cash.tap(); await T.W.cardQrSearch(cash, cashOpts);
+    const w = await T.W.cardQrLook(cash.key, { mint: MINT, kind: 'till' });
+    cash.tap(); const r = await T.W.cardQrAdd(cash, Object.assign({ oneTap: true }, cashOpts));
+    await settle(T);
+    return { w, r };
+  };
+  ok(cashLook && cashLook.record && cashLook.record.refundKey === '' && !!cashKeys, 'S18a a cash card: no refund key, a printed code', JSON.stringify(cashLook && cashLook.record && cashLook.record.refundKey));
+  await forgeCash(24, { lockTo: otherKey });
+  const Dc = Math.floor(Date.now() / 1000) + 40 * 86400;
+  await forgeCash(40, { lockTo: cash.groupKeys(Dc).P, lockUntil: Dc, refundTo: otherKey });
+  const p18 = await pickupCash();
+  ok(!(p18.r && p18.r.loadsFound && p18.r.loadsFound.amount > 0) && T.W.cardQrOwed(cash.key) === 0,
+    'S18 undated pieces locked to another key, or dated naming a stranger’s refund key: not found, not owed', JSON.stringify({ found: p18.r && p18.r.loadsFound, owed: T.W.cardQrOwed(cash.key) }));
+  await forgeCash(500, { lockTo: gk0.P });
+  let found19 = 0;
+  for (let k = 0; k < 4 && !found19; k++) { const p = await pickupCash(); found19 += p.r && p.r.loadsFound ? p.r.loadsFound.amount : 0; }
+  ok(found19 === 500, 'S19 the cash card’s own leftovers (no date, no refund key) are found: 500', String(found19));
+  ok(T.W.cardQrOwed(cash.key) === 500, 'S20 owed once on the till: 500', String(T.W.cardQrOwed(cash.key)));
+  const bal21 = cash.balance();
+  cash.tap(); const l21 = await T.W.cardQrLoadFast(cash, cashOpts);
+  ok(cash.balance() - bal21 === 500 && T.W.cardQrOwed(cash.key) === 0, 'S21 and "Tap to load" puts the 500 on the cash card, once', JSON.stringify({ l21, added: cash.balance() - bal21 }));
+  /* S22 (outside review of Build 31, M15): a copy of the card's own piece whose r is written as r + n (a non-canonical scalar) is junk, so
+   * the honest copy that comes after is not skipped as already held, and goes on. (The piece minted here with a small r, so r + n is still
+   * 64 hex: the only way it can be.) */
+  {
+    const CT = S.window.CashuTS;
+    const N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+    const G = CT.pointFromHex('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798');
+    const ask = (path, method, body) => {
+      const t = String(S.mint.handle({ action: 'mintRequest', url: MINT + path, method, body: body ? JSON.stringify(body) : undefined, requestBody: body }));
+      return JSON.parse(t.slice(t.indexOf('\n') + 1));
+    };
+    const ks = ask('/v1/keys', 'GET').keysets.filter((k) => (k.unit || 'sat') === 'sat')[0];
+    const nonce = require('crypto').randomBytes(32).toString('hex');
+    const secret = T.W.cardSecret(nonce, gk0.P, 0, '', cashLook.info.format);
+    const r = 5n;
+    const Y = CT.hashToCurve(new Uint8Array(Buffer.from(secret, 'utf8')));
+    const B = Y.add(G.multiply(r)).toHex(true).toLowerCase();
+    const q = ask('/v1/mint/quote/bolt11', 'POST', { amount: 32, unit: 'sat' });
+    const sig = ask('/v1/mint/bolt11', 'POST', { quote: q.quote, outputs: [{ amount: 32, id: ks.id, B_: B }] }).signatures[0];
+    const C = CT.pointFromHex(sig.C_).subtract(CT.pointFromHex(ks.keys['32']).multiply(r)).toHex(true).toLowerCase();
+    const tokenWith = (rHex) => CT.getEncodedToken({ mint: MINT, unit: 'sat', proofs: [{ id: ks.id, amount: 32, secret, C, dleq: { e: sig.dleq.e, s: sig.dleq.s, r: rHex } }] });
+    const postRow = async (token, tag) => {
+      S.W._qr().edit(cash.key, (x) => { x.V = cashKeys.V; x.W = cashKeys.W; x.mint = MINT; });
+      S.storage.setItem('foxy.flashcard.owed', JSON.stringify(JSON.parse(S.storage.getItem('foxy.flashcard.owed') || '[]').concat([
+        { id: 'r22' + tag, card: cash.key, token, kind: 'load', qr: 'r22' + tag, at: 0, unit: 'sat', sats: 32, amount: 32 }])));
+      await S.W.cardQrLeftovers(cash.key, [], { now: true });
+    };
+    await postRow(tokenWith((r + N).toString(16).padStart(64, '0')), 'bad');
+    for (let k = 0; k < 2; k++) await pickupCash();
+    const owedBad = T.W.cardQrOwed(cash.key);
+    ok(owedBad === 0, 'S22a a copy of the card’s piece with r written as r + n is junk: not found, not owed', String(owedBad));
+    await postRow(tokenWith(r.toString(16).padStart(64, '0')), 'good');
+    for (let k = 0; k < 3 && T.W.cardQrOwed(cash.key) === 0; k++) await pickupCash();
+    const b22 = cash.balance();
+    cash.tap(); const l22 = await T.W.cardQrLoadFast(cash, cashOpts).then((x) => x, (e) => ({ err: (e && e.card) || String(e) }));
+    ok(cash.balance() - b22 === 32 && T.W.cardQrOwed(cash.key) === 0, 'S22 the honest copy after it is found and goes on: 32', JSON.stringify({ l22, added: cash.balance() - b22, owed: T.W.cardQrOwed(cash.key) }));
+  }
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

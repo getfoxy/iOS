@@ -1036,6 +1036,34 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
       + ' finds the claim in record 1, rows 2 on, by B_: all of it on, the other reader’s rows left', JSON.stringify({ added: card.balance() - before, want: r.claimed && r.claimed.amount, left: left.map((x) => [x.rec, x.j]), got }));
   }
 
+  /* ---- O (outside review of Build 31, H11): the card's own phone files a till's leftovers from the mailbox as owed rows; MONEY FOUND says
+   * them (verified, with their amount, `owed`), and "Tap to load" with the PIN puts them on ---- */
+  {
+    const rel = relays(4);
+    const H = await phoneWithCard({ relays: rel });
+    const card = await setUpCard(H);
+    const opts = { pin: '1234', only: card.key };
+    await tap(H, card);
+    const T = await phoneWithCard({ relays: rel, words: OTHER_WORDS, spare: true });
+    const keys = card.qrKeys();
+    const D = Math.floor(Date.now() / 1000) + 40 * 86400;
+    const gk = card.groupKeys(D);
+    const made = await T.W.sendToken(300, { unit: 'sat', sigAll: true, lockTo: gk.P, lockUntil: D, refundTo: gk.R });
+    const token = typeof made === 'string' ? made : (made.token || made.text || made.encoded);
+    T.W._qr().edit(card.key, (r) => { r.V = keys.V; r.W = keys.W; r.mint = MINT; });
+    T.storage.setItem('foxy.flashcard.owed', JSON.stringify([{ id: 'left1', card: card.key, token, kind: 'load', qr: 'cid1', at: 0, unit: 'sat', sats: 300, amount: 300 }]));
+    await T.W.cardQrLeftovers(card.key, [], { now: true });
+    H.told = [];
+    await H.W.cardQrLook(card.key, {});
+    await settle(H);
+    const w = H.W.cardQrWaiting(card.key);
+    ok(w.any && w.verified.sat === 300 && w.owed && w.owed.sat === 300 && w.notes === 1, 'O1  the card’s own phone: a till’s leftovers from the mailbox, filed as owed, are MONEY FOUND: 300', JSON.stringify(w));
+    const bal = card.balance();
+    card.tap(); const l = await H.W.cardQrLoadFast(card, opts);
+    const w2 = H.W.cardQrWaiting(card.key);
+    ok(card.balance() - bal === 300 && !w2.any, 'O2  and "Tap to load" with the PIN puts them on; nothing waits after', JSON.stringify({ added: card.balance() - bal, l: l && l.loaded, any: w2.any }));
+  }
+
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });
