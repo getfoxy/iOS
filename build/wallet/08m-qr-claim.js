@@ -283,7 +283,8 @@
    * stamp made any number of event ids. Counted only on a gift wrap, kind 1059, whose content is well-formed text.) */
   function qrWellFormed(s) {
     if (typeof s !== 'string') return false;
-    if (typeof s.isWellFormed === 'function') return s.isWellFormed();
+    var t = /** @type {any} */ (s);
+    if (typeof t.isWellFormed === 'function') return t.isWellFormed();
     return !/[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/.test(s);
   }
   function qrNoteShape(ev) { return !!ev && ev.kind === 1059 && qrWellFormed(ev.content); }

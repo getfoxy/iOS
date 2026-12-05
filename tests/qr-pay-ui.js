@@ -399,6 +399,52 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(sheets === 0 && moves === 0 && W.calls.crossings.length === 0 && W.calls.pays.length === 0 && A.state.screen === 'home',
       '18b X during the check at another mint: no crossing’s sheet over home, nothing crossed or paid', JSON.stringify([sheets, moves, W.calls.crossings.length, W.calls.pays.length, A.state.screen]));
   }
+  /* M5 (outside review of Build 32): what is owed to a card in two units is said in each, never added into one figure of sats. Real
+   * wallets holding the card's owed rows; the app's FINISH screen (MONEY FOUND) and the load's landing. */
+  {
+    const key = ('02' + X2).toLowerCase();
+    const usdRow = { id: 'r-usd', card: key, qr: 'q-usd', fromMailbox: true, unit: 'usd', amount: 1000, sats: 0 };
+    const satRow = { id: 'r-sat', card: key, qr: 'q-sat', fromMailbox: true, unit: 'sat', sats: 500 };
+    const fcW0 = A.fcW, screen0 = A.fcFamilyScreen, land0 = A.fcDpLand, tap0 = A.fcTap;
+    await fresh(stubWallet());
+    for (const [label, set, want] of [['$10.00 alone', [usdRow], '$10.00'], ['$10.00 and 500 sat', [usdRow, satRow], '$10.00 and '], ['500 sat alone', [satRow], '']]) {
+      const R = loadReal({ storage: { 'foxy.flashcard.owed': JSON.stringify(set) } }).W;
+      const shots = [];
+      A.fcFamilyScreen = (name, o) => { shots.push(o); };
+      A.fcW = () => ({ cardQrOwed: (k) => R.cardQrOwed(k), cardQrOwedBy: (k) => R.cardQrOwedBy(k), cardQrWaiting: (k) => R.cardQrWaiting(k), cardQrLetGo() {} });
+      const by = R.cardQrOwedBy(key);
+      const only = A.fcQrOwedOnly(key);
+      if (only) A.fcQrFinish(key, only, null);
+      const said = shots.length ? String(shots[0].amount) : '';
+      const sats = A.fcPriceAll(500, 'sat', []);
+      const good = set.length === 2 ? said === '$10.00 and ' + A.fcBoth(500, 'sat') : set[0].unit === 'usd' ? said === want : said === sats;
+      ok(good && by.usd === (set.includes(usdRow) ? 1000 : 0) && by.sat === (set.includes(satRow) ? 500 : 0),
+        'M5  ' + label + ' owed: cardQrOwedBy keeps each unit and MONEY FOUND says "' + said + '"', JSON.stringify([by, only, said]));
+    }
+    // the load leaves some owed in both units: FINISH again says each; the landing says what went in each
+    {
+      const shots = [], lands = [];
+      A.fcFamilyScreen = (name, o) => { shots.push(o); };
+      A.fcDpLand = (k, r, went) => { lands.push(went); };
+      let answer = { left: 1500, leftBy: { usd: 1000, sat: 500 }, loaded: 1, added: { usd: 0, sat: 0 } };
+      A.fcTap = (o, fn) => Promise.resolve(answer);
+      A.fcW = () => ({ cardQrLoadFast() {}, cardQrLetGo() {} });
+      const flow = A.fcFlowStart('1234', key);
+      A.fcQrPinLive = () => true;
+      A.fcQrFinish(key, { amount: 200, unit: 'sat' }, flow);
+      shots[0].solid.go();
+      await settle();
+      const again = shots[1] ? String(shots[1].amount) : '';
+      answer = { left: 0, loaded: 2, added: { usd: 1000, sat: 500 } };
+      shots[1].solid.go();
+      await settle();
+      delete A.fcQrPinLive;
+      ok(again === '$10.00 and ' + A.fcBoth(500, 'sat'), 'M5b what a load left owed in two units: FINISH again says "' + again + '"', again);
+      ok(lands.length === 1 && lands[0].unit === 'usd' && lands[0].amount === 1000 && lands[0].also.length === 1 && lands[0].also[0].unit === 'sat' && lands[0].also[0].amount === 500,
+        'M5c and the landing says $10.00 with 500 sat, each in its unit', JSON.stringify(lands));
+    }
+    A.fcW = fcW0; A.fcFamilyScreen = screen0; A.fcDpLand = land0; A.fcTap = tap0;
+  }
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

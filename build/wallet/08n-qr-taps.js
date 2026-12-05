@@ -1415,7 +1415,8 @@
     qrWork(swap);
     var late = false, timer = null;
     var budget = new Promise(function (go) { timer = setTimeout(function () { late = true; go('late'); }, qrOneTapMs()); });
-    var owedNow = function () { var c0 = qrClaimOf(key, cid); return (c0 && c0.state === 'swapped' ? qrCardOwedOf(c0) : 0) + qrTillRows(key).reduce(function (s, r) { return s + cardRowAmt(r); }, 0); };
+    // (what this till still owes, in each unit, `leftBy`; `left` the two added, for whether anything is)
+    var owedNow = function () { var c0 = qrClaimOf(key, cid); out.leftBy = qrOwedBy(key, c0 && c0.state === 'swapped' ? [c0] : []); return out.leftBy.sat + out.leftBy.usd; };
     return Promise.race([swap, budget]).then(function (r) {
       clearTimeout(timer);
       if (late || r !== 'swapped') { out.oneTap = 'late'; out.left = owedNow(); return null; }
@@ -1458,6 +1459,14 @@
   // what of a claim's own (card-built) outputs is on the card
   function qrCardLoaded(c) { return c.outs.filter(function (y) { return !y.till && y.loaded; }).reduce(function (a, y) { return a + y.amount; }, 0); }
   // what a claim still owes the card of its own outputs (the till's are owed as rows, `qrTillRows`)
+  /* What is owed to the card here, in each unit: the swapped claims' own outputs (`only`: the claims counted, all swapped ones where not
+   * given) and the till's rows. Cents and sats were added into one figure and shown as sats (outside review of Build 32, M5). */
+  function qrOwedBy(key, only) {
+    var o = { sat: 0, usd: 0 };
+    (only || qrRow(key).claims.filter(function (c) { return c.state === 'swapped'; })).forEach(function (c) { o[c.unit === 'usd' ? 'usd' : 'sat'] += qrCardOwedOf(c); });
+    qrTillRows(key).forEach(function (r) { o[cardRowUnit(r) === 'usd' ? 'usd' : 'sat'] += cardRowAmt(r); });
+    return o;
+  }
   function qrCardOwedOf(c) { return c.outs.filter(function (y) { return !y.till && !y.loaded; }).reduce(function (a, y) { return a + y.amount; }, 0); }
   // whether every output of the card's own is on it (a mixed claim's till outputs are filed as rows, D271)
   function qrCardDone(c) { return c.outs.every(function (z) { return z.till || z.loaded; }); }
@@ -2565,8 +2574,9 @@
         [{ unit: w.unit, amount: w.amount }].concat(w.also || []).forEach(function (x) { if (x && x.amount > 0) out.added[x.unit === 'usd' ? 'usd' : 'sat'] += x.amount; });
       });
     }).then(function () {
-      out.left = qrRow(card.key).claims.filter(function (x) { return x.state === 'swapped'; }).reduce(function (s, x) { return s + qrCardOwedOf(x); }, 0)
-        + qrTillRows(card.key).reduce(function (s, r) { return s + cardRowAmt(r); }, 0);
+      // (in each unit, `leftBy`, for FINISH's figure; `left` the two added, for whether anything is, M5)
+      out.leftBy = qrOwedBy(card.key);
+      out.left = out.leftBy.sat + out.leftBy.usd;
       return out;
     });
   }

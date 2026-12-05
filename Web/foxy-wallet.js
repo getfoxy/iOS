@@ -50297,7 +50297,8 @@
    * stamp made any number of event ids. Counted only on a gift wrap, kind 1059, whose content is well-formed text.) */
   function qrWellFormed(s) {
     if (typeof s !== 'string') return false;
-    if (typeof s.isWellFormed === 'function') return s.isWellFormed();
+    var t = /** @type {any} */ (s);
+    if (typeof t.isWellFormed === 'function') return t.isWellFormed();
     return !/[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/.test(s);
   }
   function qrNoteShape(ev) { return !!ev && ev.kind === 1059 && qrWellFormed(ev.content); }
@@ -51881,7 +51882,8 @@
     qrWork(swap);
     var late = false, timer = null;
     var budget = new Promise(function (go) { timer = setTimeout(function () { late = true; go('late'); }, qrOneTapMs()); });
-    var owedNow = function () { var c0 = qrClaimOf(key, cid); return (c0 && c0.state === 'swapped' ? qrCardOwedOf(c0) : 0) + qrTillRows(key).reduce(function (s, r) { return s + cardRowAmt(r); }, 0); };
+    // (what this till still owes, in each unit, `leftBy`; `left` the two added, for whether anything is)
+    var owedNow = function () { var c0 = qrClaimOf(key, cid); out.leftBy = qrOwedBy(key, c0 && c0.state === 'swapped' ? [c0] : []); return out.leftBy.sat + out.leftBy.usd; };
     return Promise.race([swap, budget]).then(function (r) {
       clearTimeout(timer);
       if (late || r !== 'swapped') { out.oneTap = 'late'; out.left = owedNow(); return null; }
@@ -51924,6 +51926,14 @@
   // what of a claim's own (card-built) outputs is on the card
   function qrCardLoaded(c) { return c.outs.filter(function (y) { return !y.till && y.loaded; }).reduce(function (a, y) { return a + y.amount; }, 0); }
   // what a claim still owes the card of its own outputs (the till's are owed as rows, `qrTillRows`)
+  /* What is owed to the card here, in each unit: the swapped claims' own outputs (`only`: the claims counted, all swapped ones where not
+   * given) and the till's rows. Cents and sats were added into one figure and shown as sats (outside review of Build 32, M5). */
+  function qrOwedBy(key, only) {
+    var o = { sat: 0, usd: 0 };
+    (only || qrRow(key).claims.filter(function (c) { return c.state === 'swapped'; })).forEach(function (c) { o[c.unit === 'usd' ? 'usd' : 'sat'] += qrCardOwedOf(c); });
+    qrTillRows(key).forEach(function (r) { o[cardRowUnit(r) === 'usd' ? 'usd' : 'sat'] += cardRowAmt(r); });
+    return o;
+  }
   function qrCardOwedOf(c) { return c.outs.filter(function (y) { return !y.till && !y.loaded; }).reduce(function (a, y) { return a + y.amount; }, 0); }
   // whether every output of the card's own is on it (a mixed claim's till outputs are filed as rows, D271)
   function qrCardDone(c) { return c.outs.every(function (z) { return z.till || z.loaded; }); }
@@ -53031,8 +53041,9 @@
         [{ unit: w.unit, amount: w.amount }].concat(w.also || []).forEach(function (x) { if (x && x.amount > 0) out.added[x.unit === 'usd' ? 'usd' : 'sat'] += x.amount; });
       });
     }).then(function () {
-      out.left = qrRow(card.key).claims.filter(function (x) { return x.state === 'swapped'; }).reduce(function (s, x) { return s + qrCardOwedOf(x); }, 0)
-        + qrTillRows(card.key).reduce(function (s, r) { return s + cardRowAmt(r); }, 0);
+      // (in each unit, `leftBy`, for FINISH's figure; `left` the two added, for whether anything is, M5)
+      out.leftBy = qrOwedBy(card.key);
+      out.left = out.leftBy.sat + out.leftBy.usd;
       return out;
     });
   }
@@ -75079,13 +75090,12 @@
     cardQrLeftovers: function (cardKey, ids, o) { return qrLeftSoon(String(cardKey || '').toLowerCase(), Array.isArray(ids) ? ids : [], !!(o && o.now)); },
     // every check, swap, mint and restore a tap of the printed code left to run once the card was let go, settled (PICKUP MONEY waits on it)
     cardQrSettle: function () { var p = qrPendingWork.splice(0); return Promise.all(p.map(function (x) { return Promise.resolve(x).then(null, function () { return null; }); })).then(function () { return p.length; }); },
-    // what a claim of this phone's swapped and not yet on the card owes it (FINISH puts it on), and whether a pickup is not settled yet
-    cardQrOwed: function (cardKey) {
-      var key = String(cardKey || '').toLowerCase();
-      // (and the till's pickups made here for the card, not yet on it: "Tap to load" with the PIN puts them on, `qrTillRows`)
-      return qrRow(key).claims.filter(function (c) { return c.state === 'swapped'; }).reduce(function (s, c) { return s + qrCardOwedOf(c); }, 0)
-        + qrTillRows(key).reduce(function (s, r) { return s + cardRowAmt(r); }, 0);
-    },
+    /* what a claim of this phone's swapped and not yet on the card owes it (FINISH puts it on), and whether a pickup is not settled yet.
+     * (and the till's pickups made here for the card, not yet on it: "Tap to load" with the PIN puts them on, `qrTillRows`.) Cents and
+     * sats added up: whether anything is owed, never a figure to show; `cardQrOwedBy` is that (outside review of Build 32, M5). */
+    cardQrOwed: function (cardKey) { var o = qrOwedBy(String(cardKey || '').toLowerCase()); return o.sat + o.usd; },
+    // the same in each unit: { sat, usd }
+    cardQrOwedBy: function (cardKey) { return qrOwedBy(String(cardKey || '').toLowerCase()); },
     cardQrBusy: function (cardKey) { return qrRow(String(cardKey || '').toLowerCase()).claims.some(function (c) { return c.state !== 'done' && c.state !== 'forgotten'; }); },
     /* ---- paying a card's printed code from this phone (08o-qr-pay.js) ----
      *

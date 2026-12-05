@@ -69,8 +69,8 @@
         .then((r) => {
           if (!r || !r.claimed) {
             // (owed to the card already, or the till's leftovers opened in this tap: FINISH with this PIN, once they are filed, H11)
-            const owed = W.cardQrOwed ? W.cardQrOwed(key) : 0;
-            if (owed > 0) { this.fcQrFinish(key, { amount: owed, unit: (r && r.loadsFound && r.loadsFound.unit) || 'sat' }, flow); return; }
+            const owed = this.fcQrOwedSum(this.fcQrOwed(key));
+            if (owed) { this.fcQrFinish(key, owed, flow); return; }
             if (r && r.loadsFound && r.loadsFound.amount > 0) { this.fcQrFinishWhenSwapped(key, r.loadsFound, flow); return; }
             flow.pin = '';
             // (nothing to pick up in this tap: a till's notes opened, a pickup finished or given up; what is left is offered again by the look)
@@ -87,17 +87,30 @@
         });
     });
   }
+  /* What is owed to the card here, in each unit ({ sat, usd }), and that as FINISH shows it: { amount, unit, also } with dollars first, as
+   * MONEY FOUND says them (`fcQrSums`), or null where nothing is. Cents and sats were added into one figure and shown as sats: $10.00 and
+   * 500 sat read "$1.20" (outside review of Build 32, M5). */
+  fcQrOwed(key) {
+    const W = this.fcW ? this.fcW() : null;
+    if (W && W.cardQrOwedBy) return W.cardQrOwedBy(key) || { sat: 0, usd: 0 };
+    return { sat: (W && W.cardQrOwed ? Number(W.cardQrOwed(key)) : 0) || 0, usd: 0 };
+  }
+  fcQrOwedSum(o) {
+    const usd = Math.max(0, Math.round(Number(o && o.usd) || 0)), sat = Math.max(0, Math.round(Number(o && o.sat) || 0));
+    if (usd > 0) return { amount: usd, unit: 'usd', also: sat > 0 ? [{ amount: sat, unit: 'sat' }] : [] };
+    return sat > 0 ? { amount: sat, unit: 'sat', also: [] } : null;
+  }
   /* What waits for a card when all of it is owed to it already (a till's leftovers from its mailbox, filed here): { amount, unit } for
    * FINISH, else null (a deposit, a quote or a note that may still wait wants the claim tap first). */
   fcQrOwedOnly(key) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !W.cardQrWaiting || !W.cardQrOwed) return null;
     const w = W.cardQrWaiting(key);
-    const owed = W.cardQrOwed(key);
-    if (!w || !w.owed || !(owed > 0) || w.may) return null;
+    const owed = this.fcQrOwedSum(this.fcQrOwed(key));
+    if (!w || !w.owed || !owed || w.may) return null;
     const more = ['usd', 'sat'].some((u) => ((w.verified && w.verified[u]) || 0) + ((w.pending && w.pending[u]) || 0) + ((w.late && w.late[u]) || 0) > ((w.owed && w.owed[u]) || 0));
     if (more) return null;
-    return w.owed.usd > 0 && !w.owed.sat ? { amount: w.owed.usd, unit: 'usd' } : { amount: owed, unit: 'sat' };
+    return owed;
   }
   // MONEY FOUND for money in a currency the card has never held: said on the chip, and ADD NOW is the holder's yes to it
   // (`later`: what NOT NOW does, the held PIN and the warm road let go where a pickup held them, review M9)
@@ -148,7 +161,8 @@
     /* ("Tap to load" at the till, the keeper 2026-12-03: the PIN the holder gave for PICKUP MONEY, still bound to this card, gives the
      * card's nonce and r for each row and the pieces go on by the fast load; with no such PIN, as "Finish adding" always did) */
     const end = () => { if (flow) flow.pin = ''; if (W.cardQrLetGo) W.cardQrLetGo(key); };
-    const amount = this.fcPriceAll(claimed.amount, claimed.unit === 'usd' ? 'usd' : 'sat', []);
+    const unit = claimed.unit === 'usd' ? 'usd' : 'sat';
+    const amount = this.fcPriceAll(claimed.amount, unit, claimed.also || []);
     this.fcFamilyScreen('cardDrop', {
       screen: '1e', title: 'MONEY FOUND', amount, words: 'Tap the card again.',
       chip: { icon: 'lock', text: 'Only this card can take it.' },
@@ -164,11 +178,13 @@
         }
         const pin = flow.pin;
         this.fcTap({ flow: 'load', warm: true, pinGen: flow.lock }, (link) => W.cardQrLoadFast(link, { pin, only: key })).then((r) => {
-          if (r && r.left > 0) { this.fcQrFinish(key, { amount: r.left, unit: claimed.unit }, flow); return; }
+          // (what is still owed, in each unit, M5)
+          if (r && r.left > 0) { this.fcQrFinish(key, this.fcQrOwedSum(r.leftBy) || { amount: r.left, unit }, flow); return; }
           end();
-          // (the amount the card took, verified by its own answer to each piece: what was added, not what was hoped for)
-          const added = r && r.added ? (claimed.unit === 'usd' ? r.added.usd : r.added.sat) : 0;
-          if (r && r.loaded > 0) { this.fcDpLand(key, r, { amount: added > 0 ? added : claimed.amount, unit: claimed.unit }); if (this.haptic) this.haptic('success'); }
+          // (the amount the card took, verified by its own answer to each piece: what was added, not what was hoped for; both units, M5)
+          const took = [unit, unit === 'usd' ? 'sat' : 'usd'].map((u) => ({ amount: r && r.added ? Number(r.added[u]) || 0 : 0, unit: u })).filter((x) => x.amount > 0);
+          const went = took.length ? { amount: took[0].amount, unit: took[0].unit, also: took.slice(1) } : { amount: claimed.amount, unit, also: claimed.also || [] };
+          if (r && r.loaded > 0) { this.fcDpLand(key, r, went); if (this.haptic) this.haptic('success'); }
         }, (e) => this.fcFailed(e, { again: () => this.fcQrFinish(key, claimed, flow),
           // (a wrong PIN, or one let go: the pad again, bound to this card, never the same PIN sent again, review M9 and b32/ext-qrnotes H1)
           pinAgain: () => { if (flow) flow.pin = ''; if (this.fcAskPin) this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcQrFinish(key, claimed, this.fcFlowStart(p2, key))); } }));
@@ -202,9 +218,9 @@
   fcQrAfterSendLoad(key, got, pin) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !key || !got) return;
-    const owed = W.cardQrOwed ? W.cardQrOwed(key) : 0;
-    if (!(owed > 0) && !(W.cardQrBusy && W.cardQrBusy(key))) return;
-    this.fcQrFinishWhenSwapped(key, owed > 0 ? { amount: owed, unit: got.unit } : got, this.fcFlowStart(pin, key));
+    const owed = this.fcQrOwedSum(this.fcQrOwed(key));
+    if (!owed && !(W.cardQrBusy && W.cardQrBusy(key))) return;
+    this.fcQrFinishWhenSwapped(key, owed || got, this.fcFlowStart(pin, key));
   }
 
   // decision 7: right after SET_CARD succeeds, the card's mailbox looked in at once (the look tells the app, `fcQrOffer`)
