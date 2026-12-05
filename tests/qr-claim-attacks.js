@@ -358,6 +358,25 @@ function swiftRelays(count, o) {
     await H.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
     const q = Q.row(card.key).queue, bx = Q.boxOf(V, day), want = Q.outerOpen(control, bx.box, bx.b);
     ok(q.length === 1 && !!want && q[0].E === want.E, 'S1  a till queues only the note with its own 20-bit stamp; a reused or reshaped stamp and NIP-13 work are never queued', q.length + ' ' + (q[0] && want && q[0].E === want.E));
+    /* S1b (outside review of Build 32, M2): the good stamp on other kinds, and on content with a lone surrogate, each re-signed (a new
+     * id each): never counted as work, never opened, never kept among the ids seen */
+    {
+      const reused = [1, 4, 1060, 30000].map((kind) => { const ev = Object.assign({}, control, { kind: kind, tags: control.tags.map((t) => t.slice()) }); K.resign(ev); return ev; });
+      const lone = ['\ud800', '\udfff'].map((x) => { const ev = Object.assign({}, control, { content: control.content + x, tags: control.tags.map((t) => t.slice()) }); K.resign(ev); return ev; });
+      // (the day read again from its start, once as it is and once with them: they add nothing)
+      const again = async () => {
+        const o0 = Number(H.W._qrOpens) || 0, s0 = (Q.row(card.key).seen || []).length;
+        Q.edit(card.key, (r) => { Object.keys(r.days).forEach((k) => { r.days[k].done = false; r.days[k].cur = []; }); });
+        await H.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+        return [(Number(H.W._qrOpens) || 0) - o0, (Q.row(card.key).seen || []).length - s0];
+      };
+      const base = await again();
+      rel.events.push(...reused, ...lone);
+      const withThem = await again();
+      const opens = withThem[0] - base[0], seen = withThem[1] - base[1];
+      ok(reused.concat(lone).every((ev) => Q.workBits(ev) === 0) && opens === 0 && seen === 0 && Q.row(card.key).queue.length === 1,
+        'S1b a 20-bit stamp reused on kinds 1, 4, 1060, 30000 and on content with a lone surrogate: no work, nothing opened or marked seen', JSON.stringify([reused.concat(lone).map((ev) => Q.workBits(ev)), opens, seen, Q.row(card.key).queue.length]));
+    }
     await tap(H, card);
     ok(sent(card, '1f').filter((a) => a.slice(4, 6) === '02').length - before === 1, 'S2  and it spends one key agreement, on that note alone');
   }

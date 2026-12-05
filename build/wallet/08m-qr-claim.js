@@ -279,7 +279,16 @@
     var at = Number(ev.created_at);
     return qrH(qrText('CashuCard/qr-work'), qrBytes(ev.pubkey), qrBytes(boxHex), qrU32(Math.floor(at / 4294967296)), qrU32(at), sha256(qrText(ev.content)));
   }
+  /* (outside review of Build 32, M2: the commit covers neither the kind nor a lone surrogate, which H(content) reads as U+FFFD, so one
+   * stamp made any number of event ids. Counted only on a gift wrap, kind 1059, whose content is well-formed text.) */
+  function qrWellFormed(s) {
+    if (typeof s !== 'string') return false;
+    if (typeof s.isWellFormed === 'function') return s.isWellFormed();
+    return !/[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/.test(s);
+  }
+  function qrNoteShape(ev) { return !!ev && ev.kind === 1059 && qrWellFormed(ev.content); }
   function qrWorkBits(ev) {
+    if (!qrNoteShape(ev)) return 0;
     var t = ev && ev.tags;
     if (!Array.isArray(t) || t.length !== 2) return 0;
     var p = t[0], w = t[1];

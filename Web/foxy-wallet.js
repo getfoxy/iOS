@@ -50293,7 +50293,16 @@
     var at = Number(ev.created_at);
     return qrH(qrText('CashuCard/qr-work'), qrBytes(ev.pubkey), qrBytes(boxHex), qrU32(Math.floor(at / 4294967296)), qrU32(at), sha256(qrText(ev.content)));
   }
+  /* (outside review of Build 32, M2: the commit covers neither the kind nor a lone surrogate, which H(content) reads as U+FFFD, so one
+   * stamp made any number of event ids. Counted only on a gift wrap, kind 1059, whose content is well-formed text.) */
+  function qrWellFormed(s) {
+    if (typeof s !== 'string') return false;
+    if (typeof s.isWellFormed === 'function') return s.isWellFormed();
+    return !/[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/.test(s);
+  }
+  function qrNoteShape(ev) { return !!ev && ev.kind === 1059 && qrWellFormed(ev.content); }
   function qrWorkBits(ev) {
+    if (!qrNoteShape(ev)) return 0;
     var t = ev && ev.tags;
     if (!Array.isArray(t) || t.length !== 2) return 0;
     var p = t[0], w = t[1];
@@ -50781,6 +50790,8 @@
       ((r && r.events) || []).forEach(function (ev) {
         if (!ev || !Number.isInteger(ev.created_at) || ev.created_at > nowS + 900) return;
         if (typeof ev.content === 'string' && ev.content.length > QR_CONTENT_MOST) return;
+        // (no gift wrap of well-formed text is a note: never hashed, M2)
+        if (!qrNoteShape(ev)) return;
         all.push(ev);
       });
     });
@@ -50834,6 +50845,9 @@
             var size = typeof ev.content === 'string' ? ev.content.length : 0;
             // (longer than any note: counted, and never hashed or opened)
             if (size > QR_CONTENT_MOST) { var bk = String(ev.id || '') + ':' + ev.created_at; if (!big[bk]) { big[bk] = 1; bytes += size; } return; }
+            /* (another kind, or content with a lone surrogate: no note, counted as one in the look's bytes, and never hashed, kept or
+             * opened, outside review of Build 32, M2) */
+            if (!qrNoteShape(ev)) { var nk = 'n:' + String(ev.id || '') + ':' + ev.created_at; if (!big[nk]) { big[nk] = 1; bytes += size + 400; } return; }
             /* (keyed by the id worked out here, never the id a relay gave, red team F1: a copy whose own id is not the id it came with is
              * dropped, nothing marked. Under one id every field is fixed but the signature: each relay's first copy of an id is weighed once,
              * and a copy whose signature checks always takes the place of one that does not (F1-bis), so no relay's copies can crowd out

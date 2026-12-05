@@ -89,6 +89,35 @@ const ok = (good, name, detail) => { if (good) { passed += 1; console.log('ok   
     ok(Q.workBits(late) === 0 && Q.workBits(fine) >= 8, 'H9c a stamp with created_at past 2^32 − 1 counts no work; at 2^32 − 1 it counts', JSON.stringify([Q.workBits(late), Q.workBits(fine)]));
   }
 
+  /* ---- outside review of Build 32, M2: the work counts only on a gift wrap (kind 1059) of well-formed text ---- */
+  {
+    const crypto = require('crypto');
+    const box = 'aa'.repeat(32);
+    const base = { pubkey: 'c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5', created_at: 1764900000, kind: 1059, content: 'A\ufffdB', tags: [['p', box], ['work', '']] };
+    const cm = Buffer.from(Q.workCommit(base, box));
+    for (let i = 0; ; i++) {
+      const nb = Buffer.alloc(8); nb.writeBigUInt64BE(BigInt(i));
+      if (Q.zeroBits(crypto.createHash('sha256').update(Buffer.concat([cm, nb])).digest('hex')) >= 10) { base.tags[1][1] = nb.toString('hex'); break; }
+    }
+    const kinds = [1, 4, 1060, 30000, '1059'].map((k) => Object.assign({}, base, { kind: k }));
+    const lone = ['A\ud800B', 'A\udfffB', 'A\ud8ffB', 'A\udc00\ud800B'].map((t) => Object.assign({}, base, { content: t }));
+    const ids = new Set([base].concat(kinds, lone).map((ev) => Q.eventId(ev)));
+    ok(Q.workBits(base) >= 10 && ids.size === 1 + kinds.length + lone.length, 'M2  a stamp of 10 bits counts on its own gift wrap of well-formed text', Q.workBits(base));
+    ok(kinds.every((ev) => Q.workBits(ev) === 0), 'M2a the same stamp on another kind counts no work', JSON.stringify(kinds.map((ev) => Q.workBits(ev))));
+    ok(lone.every((ev) => Q.workBits(ev) === 0), 'M2b the same stamp on content with a lone surrogate (read as U+FFFD) counts no work', JSON.stringify(lone.map((ev) => Q.workBits(ev))));
+    // and where the engine has no isWellFormed, the page's own test says the same
+    const SP = c.window.String.prototype;
+    const had = SP.isWellFormed;
+    let asked = 0;
+    try { SP.isWellFormed = undefined; } catch (e) {}
+    const test0 = c.window.RegExp.prototype.test;
+    c.window.RegExp.prototype.test = function (t) { if (typeof t === 'string' && t.endsWith('B')) asked += 1; return test0.call(this, t); };
+    const noFn = [Q.workBits(base) >= 10, lone.every((ev) => Q.workBits(ev) === 0)];
+    c.window.RegExp.prototype.test = test0;
+    try { SP.isWellFormed = had; } catch (e) {}
+    ok(asked > 0 && noFn[0] && noFn[1], 'M2d without String isWellFormed: well-formed counts, lone surrogates count none', JSON.stringify(noFn));
+  }
+
   /* ---- outside review of Build 31, M15: the DLEQ's e and s only as canonical scalars ---- */
   {
     const CT = c.window.CashuTS;
