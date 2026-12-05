@@ -23,6 +23,8 @@
  *   M  the made copy answered by a proxy's 502 and the other refused as signed, spent or issued, at every raced site, both orders
  *   N  a claim the mint did, ended on a refusal of its own copy: the sweep restores every range it ever reserved before letting go
  *   O  counters behind the mint and a claim made but answered with its own refusal: the other claim's range never credited, its own once
+ *   W  a request delivered twice outside the race (outside review of Build 32): locked, plain and split sends, a token's claim
+ *      (`FOXY_RACE_ONLY=W` runs W alone; `FOXY_W_CASES=EW,M0` some of its cases)
  *   T  timings: one Bluetooth pay's swap and one Lightning receive's claim, race off and on, a quarter of circuits slow (the
  *      circuit's delay alone: the stand-in's own signing is not network)
  * Each with the books off by 0.
@@ -76,7 +78,181 @@ function copies(log, from, path) {
 const openSwapsOf = (c) => JSON.parse(c.window.localStorage.getItem('foxy.cashu.swaps') || '[]').length;
 const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.length === 2 && new Set(g).size === 2) && groups.some((g) => g.indexOf(road.twin) >= 0);
 
+/* ---- W: a request delivered twice, outside the race (outside review of Build 32: H3, H4, M11, L3, and the M0 hole) -------------
+ * One request the mint made and answered with a refusal a second copy of it would get (Nutshell 0.22.1, CDK 0.18.4: "spent" 11001
+ * once the first is finished, "pending" 11004 while it is in flight, "already signed" 11003 in a narrow window): a proxy that sends
+ * a POST again, or a swap no race covers (a split, a merge, a background receive). Each case on one page at the kit's stand-in mint,
+ * its first `/v1/swap` scripted, then three settles (with the 3 s a held record waits between asks). Each with its end balance, no
+ * spent piece left in the pile, no record left open, and the books off by 0.
+ *   EW  a locked send made, "already signed", the states after it say UNSPENT once (a replica behind), its retry refused 403: the
+ *       earlier attempt looked for before it is let go, the payment found (H3; 9000 with a spent 512 in the pile, the 333 gone)
+ *   EN  the same not made (an honest refusal): let go at once, nothing held, nothing shown as "may have gone through"
+ *   E0  the control: made, the retry told "spent": found
+ *   S3, S4  a Lightning payment's split made, answered 11003 / 11004: restored from its counters, nothing paid twice (H4; 7530, 768
+ *       stranded); SN3, SN4 not made: set out again and paid once
+ *   R3, R4  a pasted token's claim made, answered 11003 / 11004: received, the token's own pieces asked (H4; R = 0, "already spent");
+ *       RN3, RN4 not made: set out again and received (RN4 is never held for good)
+ *   D   a plain send made, "pending", NUT-07 down while it runs: held, its outputs restored (H4; "spent", a spent 512 in the pile)
+ *   D0  the control, NUT-07 up
+ *   M   a locked send of 8500 made, "spent", its lookup empty, the states once [UNSPENT, RESERVED]: held, found (M11; 296, 8704 lost)
+ *   M0  the same, the states once all UNSPENT (a replica behind): held, found at the next settle (296, the 8500 paid twice and lost)
+ *   M0N "spent" to a locked send never made, the states all UNSPENT both times: held once, given back at the next settle, 9000
+ *   LP  a locked send with no answer, its change restore one output short once: the record kept, found whole (L3; 8659, 8 lost)
+ *   LU  the lookup's B_ in upper case once; LUL every locked lookup's B_ in upper case: found (L3; LUL held for good, 8488) */
+async function sectionW(G_PUB) {
+  const SAID = {
+    signed: '400\n{"detail":"outputs already signed","code":11003}',
+    pending: '400\n{"detail":"outputs are pending","code":11004}',
+    spent: '400\n{"detail":"Token already spent.","code":11001}',
+    waf: '403\n<html>Forbidden</html>',
+    gone: '503\n<html>Service Unavailable</html>',
+  };
+  const statesReply = (m, f) => { const ys = (JSON.parse(m.body || '{}').Ys) || []; return '200\n' + JSON.stringify({ states: ys.map((Y, i) => ({ Y, state: f(i), witness: null })) }); };
+  const settleAll = async (c) => {
+    for (const pause of [0, 3200, 3200]) {
+      await wait(pause);
+      for (let k = 0; k < 2; k++) { await c.W.recoverSwaps().then(null, () => null); await wait(200); await settle(); }
+    }
+  };
+  const lockedBs = (c) => {
+    const out = new Set();
+    JSON.parse(c.window.localStorage.getItem('foxy.cashu.swaps') || '[]').forEach((r) => {
+      [r.locked || []].concat((r.earlier || []).map((g) => g.locked || [])).forEach((rows) => rows.forEach((x) => x && x.B_ && out.add(String(x.B_).toLowerCase())));
+    });
+    return out;
+  };
+  const CASES = {
+    EW: { who: 'locked', first: 'signed', made: true, cs: 'lie-once', second: 'waf' },
+    EN: { who: 'locked', first: 'signed', made: false, second: 'waf' },
+    E0: { who: 'locked', first: 'signed', made: true, cs: 'lie-once' },
+    S3: { who: 'split', first: 'signed', made: true },
+    S4: { who: 'split', first: 'pending', made: true },
+    SN3: { who: 'split', first: 'signed', made: false },
+    SN4: { who: 'split', first: 'pending', made: false },
+    R3: { who: 'receive', first: 'signed', made: true },
+    R4: { who: 'receive', first: 'pending', made: true },
+    RN3: { who: 'receive', first: 'signed', made: false },
+    RN4: { who: 'receive', first: 'pending', made: false },
+    D: { who: 'plain', first: 'pending', made: true, cs: '503-send' },
+    D0: { who: 'plain', first: 'pending', made: true },
+    M: { who: 'locked', amt: 8500, first: 'spent', made: true, cs: 'mixed-once', rs: 'empty-send' },
+    M0: { who: 'locked', amt: 8500, first: 'spent', made: true, cs: 'lie-once', rs: 'empty-send' },
+    M0N: { who: 'locked', first: 'spent', made: false },
+    LP: { who: 'locked', first: 'gone', made: true, rs: 'short-change' },
+    LU: { who: 'locked', first: 'gone', made: true, rs: 'upper-once' },
+    LUL: { who: 'locked', first: 'gone', made: true, rs: 'upper-locked' },
+  };
+  const only = process.env.FOXY_W_CASES ? process.env.FOXY_W_CASES.split(',') : Object.keys(CASES);
+  for (const name of only) {
+    const C = CASES[name];
+    hush();
+    const st = { swaps: 0, phase: 'send', checks: 0, restores: 0 };
+    const H = await funded({}, 9000);
+    const mint = H.mint;
+    const R = C.who === 'receive' ? await funded({ sharedMint: mint, words: OTHER_WORDS }, 0) : null;
+    const page = R || H;
+    page.W._checkAgainMs = 250;
+    let token = null, inv = null;
+    if (C.who === 'receive') token = (await H.W.sendToken(500)).token;
+    if (C.who === 'split') {
+      const payee = await funded({ sharedMint: mint, words: OTHER_WORDS }, 0);
+      inv = await payee.W.invoice(700, '');
+      H.W._meltExactOff = true;
+    }
+    page.hold = (m, at, reply) => {
+      if (String(m.method).toUpperCase() !== 'POST') return false;
+      const p = new URL(m.url).pathname;
+      if (/\/v1\/checkstate$/.test(p) && st.swaps >= 1) {
+        st.checks += 1;
+        if (C.cs === '503-send' && st.phase === 'send') { setTimeout(() => reply(SAID.gone), 5); return true; }
+        if (C.cs === 'lie-once' && !st.lied) { st.lied = 1; setTimeout(() => reply(statesReply(m, () => 'UNSPENT')), 5); return true; }
+        if (C.cs === 'mixed-once' && !st.lied) { st.lied = 1; setTimeout(() => reply(statesReply(m, (i) => (i === 0 ? 'UNSPENT' : 'RESERVED'))), 5); return true; }
+        return false;
+      }
+      if (/\/v1\/restore$/.test(p) && st.swaps >= 1) {
+        st.restores += 1;
+        if (C.rs === 'empty-send' && st.phase === 'send') { setTimeout(() => reply('200\n{"outputs":[],"signatures":[]}'), 5); return true; }
+        const upperOnce = C.rs === 'upper-once' && st.phase === 'send' && st.restores === 1;
+        const shortOnce = C.rs === 'short-change' && st.phase === 'send' && st.restores >= 2;
+        if (upperOnce || shortOnce || C.rs === 'upper-locked') {
+          const ours = lockedBs(page);
+          Promise.resolve(at.handle(m)).then((txt) => {
+            const nl = txt.indexOf('\n');
+            const body = JSON.parse(txt.slice(nl + 1));
+            if (upperOnce) body.outputs = body.outputs.map((o) => Object.assign({}, o, { B_: String(o.B_).toUpperCase() }));
+            if (C.rs === 'upper-locked') body.outputs = body.outputs.map((o) => (ours.has(String(o.B_).toLowerCase()) ? Object.assign({}, o, { B_: String(o.B_).toUpperCase() }) : o));
+            if (shortOnce && !st.cut && body.outputs.length > 1) { body.outputs = body.outputs.slice(0, -1); body.signatures = body.signatures.slice(0, -1); st.cut = 1; }
+            reply(txt.slice(0, nl) + '\n' + JSON.stringify(body));
+          });
+          return true;
+        }
+        return false;
+      }
+      if (!/\/v1\/swap$/.test(p)) return false;
+      st.swaps += 1;
+      if (st.swaps === 1) {
+        if (C.made) at.handle(m);
+        setTimeout(() => reply(SAID[C.first]), 40);
+        return true;
+      }
+      if (st.swaps === 2 && C.second) { setTimeout(() => reply(SAID[C.second]), 20); return true; }
+      return false;
+    };
+    let r;
+    if (C.who === 'receive') r = await R.W.receiveToken(token, { now: true }).then((x) => ({ ok: true, sats: x.sats }), (e) => ({ err: String(e.message).slice(0, 70), unasked: !!e.foxyLockedUnasked }));
+    else if (C.who === 'split') r = await H.W.pay(inv.bolt11).then(() => ({ ok: true }), (e) => ({ err: String(e.message).slice(0, 70) }));
+    else r = await H.W.sendToken(C.amt || 333, C.who === 'locked' ? { lockTo: G_PUB } : {}).then((x) => ({ token: !!x.token }), (e) => ({ err: String(e.message).slice(0, 70), unasked: !!e.foxyLockedUnasked }));
+    const openAfter = openSwapsOf(page);
+    st.phase = 'recover';
+    await settleAll(page);
+    page.hold = null;
+    loud();
+    const ls = page.window.localStorage;
+    const pile = [];
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i);
+      if (/^foxy\.cashu\.proofs/.test(k)) { try { (JSON.parse(ls.getItem(k)) || []).forEach((q) => pile.push(q)); } catch (x) {} }
+    }
+    const spentHere = pile.filter((q) => q && mint.spentSecrets.indexOf(String(q.secret)) >= 0).length;
+    const outtok = !!r.token || !!(H.window.localStorage.getItem('foxy.cashu.outtoken') || '');
+    const hb = await H.W.balanceSats();
+    const rb = R ? await R.W.balanceSats() : 0;
+    const honours = mint.issuedSats() - mint.takenSats();
+    const books = [].concat(...[H, R].filter(Boolean).map((c) => booksWrong(c))).join(' | ');
+    const want = {
+      EW: hb === 8667 && outtok, EN: hb === 9000 && !!r.err && !r.unasked && openAfter === 0, E0: hb === 8667 && outtok,
+      S3: hb === 9000 && honours === 9000, S4: hb === 9000 && honours === 9000, SN3: !!r.ok && hb === 8298, SN4: !!r.ok && hb === 8298,
+      R3: rb === 500 && hb === 8500, R4: rb === 500 && hb === 8500, RN3: rb === 500 && hb === 8500, RN4: rb === 500 && hb === 8500,
+      D: hb === 9000 && !!r.unasked && openAfter === 1, D0: hb === 9000,
+      M: hb === 500 && outtok && !!r.unasked, M0: hb === 500 && outtok && !!r.unasked, M0N: hb === 9000 && !!r.unasked && openAfter === 1 && !outtok,
+      LP: hb === 8667 && outtok, LU: hb === 8667 && outtok, LUL: hb === 8667 && outtok,
+    }[name];
+    ok(want && openSwapsOf(page) === 0 && spentHere === 0 && !books.length,
+       'W ' + name + ': ' + { EW: 'a locked send made, "already signed", the states UNSPENT once, its retry refused 403: found, 8667',
+         EN: 'the same not made: let go at once, nothing held or shown as may have gone through, 9000',
+         E0: 'made, "already signed", the retry told "spent": found, 8667',
+         S3: 'a Lightning payment’s split made, 11003: restored from its counters, nothing paid twice, 9000',
+         S4: 'a Lightning payment’s split made, 11004: restored from its counters, nothing paid twice, 9000',
+         SN3: 'a split not made, 11003: set out again, paid once, 8298', SN4: 'a split not made, 11004: set out again, paid once, 8298',
+         R3: 'a token’s claim made, 11003: received, 500', R4: 'a token’s claim made, 11004: received, 500',
+         RN3: 'a claim not made, 11003: set out again, received, 500', RN4: 'a claim not made, 11004: set out again, received, 500 (never held for good)',
+         D: 'a plain send made, 11004, NUT-07 down: held, restored, 9000', D0: 'the same with NUT-07 up: restored, 9000',
+         M: 'a locked 8500 made, "spent", lookup empty, states [UNSPENT, RESERVED] once: held, found, 500',
+         M0: 'a locked 8500 made, "spent", lookup empty, states all UNSPENT once: held, found at the next settle, 500',
+         M0N: 'a locked send never made, "spent", states all UNSPENT twice: held once, given back at the next settle, 9000',
+         LP: 'a locked send, no answer, its change one short once: kept, found whole, 8667',
+         LU: 'the lookup’s B_ in upper case once: found, 8667', LUL: 'every locked lookup’s B_ in upper case: found, 8667' }[name]
+         + ', nothing open, no spent piece in the pile, the books off by 0',
+       JSON.stringify({ r, openAfter, H: hb, R: rb, honours, outtok, open: openSwapsOf(page), spentHere, st, books: books.slice(0, 160) }));
+  }
+}
+
 (async () => {
+  if (process.env.FOXY_RACE_ONLY === 'W') {
+    await sectionW('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798');
+    console.log(failed ? failed + ' failed' : 'all pass');
+    process.exit(failed ? 1 : 0);
+  }
   /* ---- A: a pasted token's claim ---------------------------------------------------------------------------------------------- */
   {
     hush();
@@ -865,6 +1041,8 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
        'O counters behind the mint: the range refused as signed already (another claim\u2019s pieces, handed on) is never credited; the claim\u2019s own 600, once',
        JSON.stringify({ token: !token.err, away, refusedSigned, n, bal: await R.W.balanceSats() }));
   }
+
+  await sectionW(G_PUB);
 
   // T: timings, one Bluetooth pay's swap and one Lightning receive's claim
   {
