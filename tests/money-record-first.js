@@ -41,7 +41,13 @@ const WRAPPERS = {
   cardSwapFixed: "08a-flashcard.js: cardSwapFixedOn on the card's keyset, and again on the mint's active one; its caller (19-bill-split.js) runs it in guard.run",
 };
 /* "<file>:<line text>" → why that money call needs no record first (keyed per call site, so a new call is never excused) */
-const EXCEPTIONS = {};
+const EXCEPTIONS = {
+  'build/wallet/08a-flashcard.js:}).then(function (pre) { return w.completeSwap(pre); }).then(function (done) {':
+    "cardOutLockMake (a cashier's give-back of a card's held pieces, locked to it): its outputs are P2PK with random secrets "
+    + "(no counter), written with their secrets and r on the hold (`lockBack`, mustSave) before the request, and a lost answer is "
+    + "found by those outputs (`restoreLocked`); recordOpen(w) opens the run-time record. None of swapGuard, outputsRecorder or the "
+    + "two watches names that record",
+};
 
 const fnLike = (n) => ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n);
 
