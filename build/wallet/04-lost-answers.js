@@ -187,11 +187,14 @@
           done();
           /* (and named as signed by another operation, so that no record keeps them among the ranges ever reserved, `rangesEver`;
            * re-review of caf44f4e: a range refused 10002 restored by a later sweep credited that operation's pieces again) */
-          if (alreadySigned(e)) mine.forEach(function (r) { signedN += countOf(r); signedElsewhereNote(r); });
+          /* (Neither, nor taken off below, for a locked send whose "already signed" was this request made: its change's ranges
+           * are how its change comes back, `lockedSignedCheck` in `swapGuard`.) */
+          var madeHere = !!(e && e.foxyLockedSigned);
+          if (alreadySigned(e) && !madeHere) mine.forEach(function (r) { signedN += countOf(r); signedElsewhereNote(r); });
           /* Not on "already spent" (`spentSaid`): the request may have been delivered twice and done the first time, and its
            * outputs are the only road to that money. They stay on the record for the mint to be asked about them (NUT-09, `lost`),
            * and come off when it has answered. */
-          if (mine.length && mintRefused(e) && !spentSaid(e)) {
+          if (mine.length && mintRefused(e) && !spentSaid(e) && !madeHere) {
             list = list.filter(function (r) { return mine.indexOf(r) < 0; });
             try { put(true); } catch (x) { console.warn('[foxy] a refused request\u2019s counters could not be taken off its record:', x && x.message); }
           }
@@ -2746,6 +2749,25 @@
       });
     }
 
+    /* A locked send answered "outputs already signed" or "outputs pending" (11003, 11004, `alreadySigned`). Its payment's
+     * outputs are random, so the answer is either this very request processed (delivered twice, the first answer lost) or its
+     * change's counters behind. A swap is all or nothing, so the inputs' states tell which (NUT-07, only on this answer, never
+     * on a payment's normal path): some unspent and none pending or unknown, it was not made, and the counters are moved on
+     * and the request set out again as before (`onceMoreIfSigned`); anything else, or no states at all, and it is taken as
+     * made or being made (`foxyLockedSigned`): not set out again, which would write new outputs over the ones the mint signed,
+     * and its record held for the payment (`lost`). (The probe's B and C: 8155 for 8667, the payment made twice.) */
+    function lockedSignedCheck(e) {
+      if (!locked || !alreadySigned(e) || neverSent(e)) throw e;
+      var mark = function () { try { e.foxyLockedSigned = true; } catch (xM) {} throw e; };
+      var ins = (Array.isArray(rec.inputs) ? rec.inputs : []).filter(function (p) { return p && p.secret; });
+      if (!ins.length) return mark();
+      return statesOf(w, ins).then(function (states) {
+        var known = states.length === ins.length && states.every(function (st) { return st === 'UNSPENT' || st === 'SPENT'; });
+        if (known && states.some(function (st) { return st === 'UNSPENT'; })) throw e;
+        return mark();
+      }, function () { return mark(); });
+    }
+
     /* The request failed, or the transport gave up on it: what became of the swap
      * is not known, and the mint is asked for the outputs it reserved, on a circuit
      * made for the asking and not the one that went silent. */
@@ -2773,7 +2795,14 @@
        * words brings them back. Found, it is the payment; not found, it is let go as before (`notRestored`). One NUT-09 more, only when a
        * locked send is refused as spent (outside review of Build 31, C1, the reviewer's change 1). */
       var spentLocked = locked && spentSaid(e) && !neverSent(e) && swapKept(rec.id);
-      if (!spentOurs && !spentLocked && !(fixed && alreadySigned(e) && swapKept(rec.id)) && (mintRefused(e) || neverSent(e) || !swapKept(rec.id))) { dropSwap(rec.id); throw e; }
+      /* A locked send answered "outputs already signed" or "pending" whose inputs are not shown unspent (`lockedSignedCheck`):
+       * made, or being made. Never dropped here as a refusal: the record is the only thing that can rebuild the payment. */
+      var signedLocked = locked && !!(e && e.foxyLockedSigned) && swapKept(rec.id);
+      /* Either: when the lookup does not find the payment, it is held (`lockedUnasked`), never dropped on one empty answer (a
+       * replica behind, a proxy's 200), and never settled from its change alone (`swapMade` dropped the record with the payment
+       * in it: the probe's A, A2 and D, 8334, 8155 and 808 for 8667 and 808 with a token of 8192). */
+      var heldLocked = spentLocked || signedLocked;
+      if (!spentOurs && !heldLocked && !(fixed && alreadySigned(e) && swapKept(rec.id)) && (mintRefused(e) || neverSent(e) || !swapKept(rec.id))) { dropSwap(rec.id); throw e; }
       var notRestored = function () {
         if (fixed) {
           rec.unrestored = rec.unrestored || Math.floor(Date.now() / 1000);
@@ -2796,6 +2825,8 @@
        * the unspent piece was never given back). States that cannot be had either: held, as above. */
       var lockedUnasked = function () {
         var ins = (Array.isArray(rec.inputs) ? rec.inputs : []).filter(function (p) { return p && p.secret; });
+        // (states already read for an "already signed" answer, `lockedSignedCheck`: not asked again)
+        if (signedLocked) ins = [];
         var hold = function () {
           holdInputs(rec);
           try { e.foxyLockedUnasked = true; } catch (xL) {}
@@ -2826,6 +2857,7 @@
           throw lockedMade(both);
         }
         if (phase === 'parked') throw parkedError();
+        if (heldLocked) { letGoNow(); return lockedUnasked(); }
         return restoreSwap(w2, rec).then(function (got) {
           letGoNow();
           if (!got.take) {
@@ -2844,7 +2876,7 @@
           /* "already spent" and the mint not asked for the outputs: a bound swap's record is kept as spent and not restored, and
            * marked as not asked (`foxyNotAsked`): a NUT-09 that could not be reached is no answer, and counts toward nothing */
           if (spentOurs && fixed && swapKept(rec.id)) { try { e.foxyNotAsked = true; } catch (xN) {} return notRestored(); }
-          if (spentLocked && swapKept(rec.id)) return lockedUnasked();
+          if (heldLocked && swapKept(rec.id)) return lockedUnasked();
           // the mint could not be asked (offline): the inputs wait with the record
           if (swapKept(rec.id)) holdInputs(rec, e);
           throw e;
@@ -2852,7 +2884,7 @@
       }, function (x) {
         if (x && (x.recovered || x.parked)) throw x;
         letGoNow();
-        if (spentLocked && swapKept(rec.id)) return lockedUnasked();
+        if (heldLocked && swapKept(rec.id)) return lockedUnasked();
         if (swapKept(rec.id)) holdInputs(rec, e);
         throw e;
       });
@@ -2912,8 +2944,15 @@
           }
           var release = function () { if (stop) { stop(); stop = null; } };
           releases.push(release);
-          return recorder.attempt(function () { return fn(superseded); }).then(function (r) { release(); return r; },
-                                                                              function (e) { release(); throw e; });
+          /* (a locked send's "already signed" read inside the attempt, so the recorder keeps its change's ranges when it was
+           * made, `lockedSignedCheck`) */
+          var tried = !locked ? function () { return fn(superseded); } : function () {
+            var call;
+            try { call = Promise.resolve(fn(superseded)); } catch (x) { call = Promise.reject(x); }
+            return call.then(null, lockedSignedCheck);
+          };
+          return recorder.attempt(tried).then(function (r) { release(); return r; },
+                                              function (e) { release(); throw e; });
         });
         return new Promise(function (ok, no) {
           settle = { ok: ok, no: no };

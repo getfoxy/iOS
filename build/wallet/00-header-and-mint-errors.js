@@ -1341,7 +1341,9 @@
             return attempt();
           }, function () { throw e; });
         }
-        var used = alreadySigned(e)
+        /* (Not a locked send whose pieces the mint has taken, or may have (`foxyLockedSigned`, 04-lost-answers.js): its
+         * payment's outputs are random, and a second attempt would write new ones over the ones the mint signed.) */
+        var used = (alreadySigned(e) && !(e && e.foxyLockedSigned))
           ? Promise.resolve(true)
           : (quotePaid && mintSaysPaidOrPending(e))
             ? Promise.resolve().then(quotePaid).then(function (paid) { return !!paid; }, function () { return false; })

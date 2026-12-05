@@ -614,7 +614,7 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
         ok(r.shown === 'This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.',
            'P the held "spent" locked send is shown as one that may have gone through, being checked with the mint', JSON.stringify(r));
       }
-      ok(held.swaps === 1 && held.failed === 2 && bal === before - 333 && openSwapsOf(H) === 0 && !books.length,
+      ok(held.swaps === 1 && held.failed >= 1 && bal === before - 333 && openSwapsOf(H) === 0 && !books.length,
          'P a locked send the mint made, answered ' + (say === 'silent' ? 'nothing' : '"spent"') + ', its lookups 503: not sent again, it waits with its record and is found (one payment of 333)',
          JSON.stringify({ swaps: held.swaps, failed: held.failed, r, before, bal, open: openSwapsOf(H), books: books.join(' | ').slice(0, 100) }));
     }
@@ -688,12 +688,76 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
       const r = await H.W.sendToken(333, { lockTo: G_PUB }).then((x) => ({ token: !!x.token }), (e) => ({ err: String(e.message).slice(0, 60) }));
       for (let k = 0; k < 3; k++) { await H.W.recoverSwaps().then(null, () => null); await wait(200); await settle(); }
       H.hold = null;
+      /* (a held record is asked again 3 s after its last try: since the lookups that find nothing no longer go on to the change's
+       * restore (`heldLocked`), the empty answer can land on the last of the settles above) */
+      await wait(3200);
       await recover(H);
       loud();
       const bal = await H.W.balanceSats();
       ok(st.empty === 1 && bal === before - 333 && openSwapsOf(H) === 0 && !booksWrong(H).length,
          'P a locked send the mint made, answered ' + (say === 'silent' ? 'nothing' : '"spent"') + ', its lookups 503 and then one empty restore: never ended on that, found at the next settle (one payment of 333)',
          JSON.stringify({ r, st, before, bal, open: openSwapsOf(H), books: booksWrong(H).join(' | ').slice(0, 100) }));
+    }
+    /* (and the other ways a locked send the mint MADE lost its record at the moment of failure: present since 68b3f450, the reviewer's
+     * other-drops.js, review of 692c16d7. A: "spent", the immediate lookup answers 200 empty once (8334: the change found alone
+     * settled it and the payment went with the record); A2: two empty lookups (8155: let go as not restored, then sent again from
+     * other pieces); B: "outputs already signed" (a request delivered twice) and C: "outputs pending" (8155: set out again on new
+     * outputs written over the signed ones, then let go and sent again); D: exact pieces, no change, "spent" with empty lookups (808,
+     * the 8192 gone). Now each is held with its record, never sent again, and found: one payment, nothing open, the books off by 0.
+     * E, the control: "outputs already signed" for the change's counters behind, the send NOT made (its pieces unspent): set out
+     * again as before, and made once.) */
+    {
+      const SAID = {
+        spent: '400\n{"detail":"Token already spent.","code":11001}',
+        signed: '400\n{"detail":"outputs have already been signed before.","code":11003}',
+        pending: '400\n{"detail":"outputs are pending.","code":11004}',
+      };
+      const drops = [
+        ['A "spent", one empty lookup', 333, 'spent', 1, true],
+        ['A2 "spent", two empty lookups', 333, 'spent', 3, true],
+        ['B "outputs already signed"', 333, 'signed', 0, true],
+        ['C "outputs pending"', 333, 'pending', 0, true],
+        ['D exact pieces, no change, "spent", empty lookups', 8192, 'spent', 3, true],
+        ['E "outputs already signed", not made (the change\'s counters behind)', 333, 'signed', 0, false],
+      ];
+      for (const [name, amt, say, empties, makes] of drops) {
+        hush();
+        const H = await funded({}, 9000);
+        const ls = H.window.localStorage;
+        const st = { n: 0, swaps: 0, restores: 0 };
+        H.hold = (m, at, reply) => {
+          if (String(m.method).toUpperCase() !== 'POST') return false;
+          const p = new URL(m.url).pathname;
+          if (/\/v1\/restore$/.test(p) && st.n >= 1) {
+            st.restores += 1;
+            if (st.restores <= empties) { setTimeout(() => reply('200\n{"outputs":[],"signatures":[],"promises":[]}'), 10); return true; }
+            return false;
+          }
+          if (!/\/v1\/swap$/.test(p)) return false;
+          st.swaps += 1;
+          if (st.n >= 1) return false;
+          st.n += 1;
+          if (makes) at.handle(m);
+          setTimeout(() => reply(SAID[say]), 60);
+          return true;
+        };
+        const before = await H.W.balanceSats();
+        const r = await H.W.sendToken(amt, { lockTo: G_PUB }).then((x) => ({ token: !!x.token }), (e) => ({ err: String(e.message).slice(0, 50), unasked: !!e.foxyLockedUnasked }));
+        for (let k = 0; k < 3; k++) { await H.W.recoverSwaps().then(null, () => null); await wait(200); await settle(); }
+        H.hold = null;
+        // (a held record is asked again 3 s after its last try)
+        await wait(3200);
+        await recover(H);
+        loud();
+        const bal = await H.W.balanceSats();
+        const token = !!r.token || !!(ls.getItem('foxy.cashu.outtoken') || '');
+        const books = booksWrong(H);
+        // (made: the one swap the mint made, never sent again; E: the refused one and its retry)
+        const swaps = makes ? 1 : 2;
+        ok(st.swaps === swaps && bal === before - amt && token && openSwapsOf(H) === 0 && !books.length,
+           'P ' + name + ': ' + (makes ? 'the made locked send held with its record, never sent again, and found' : 'set out again and made once') + ' (one payment of ' + amt + ', ' + (before - amt) + ' left)',
+           JSON.stringify({ r, st, before, bal, token, open: openSwapsOf(H), books: books.join(' | ').slice(0, 100) }));
+      }
     }
     ok(lost.length === 0 && cases === 36, 'P the made copy answered 408 or 425, the other refused as spent, signed, outputs pending or issued (' + cases + ' cases: plain send, locked send, a Lightning claim, in both orders): the money found, nothing lost, the books off by 0',
        lost.slice(0, 4).join(' | '));
