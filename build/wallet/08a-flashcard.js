@@ -3596,7 +3596,7 @@
     var said = function (c) {
       /* The card's software, and its design where the read has it, close the line: so a log can say which card was read. */
       // (3.3: the printed code's keys, kept with the card's row for its mailbox, 08n-qr-taps.js)
-      try { if (c && c.qrKeys && c.key) qrKeysNote(c.key, c.qrKeys, (c.record && c.record.mint) || ''); } catch (eQr) {}
+      try { if (c && c.qrKeys && c.key) qrKeysNote(c.key, c.qrKeys, (c.record && c.record.mint) || '', c.info && c.info.format); } catch (eQr) {}
       // (a brand-new card's keys, read with no PIN: its mailbox looked in once it is let go, while its PIN is typed, `qrEarlyLook`)
       try { if (c && c.earlyKeys && c.qrKeys && c.key) qrEarlyLook(c.key, (c.record && c.record.mint) || mintUrl || ''); } catch (eQe) {}
       var kind = (c && c.info && c.info.version ? ', software ' + c.info.version : '') + (c && c.design ? ', design ' + c.design : '');
