@@ -739,7 +739,9 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
         const H = await funded({}, 9000);
         const ls = H.window.localStorage;
         const st = { n: 0, swaps: 0, restores: 0, checks: 0, lied: 0, phase: 'send' };
+        let mintAt = null;
         H.hold = (m, at, reply) => {
+          mintAt = at;
           if (String(m.method).toUpperCase() !== 'POST') return false;
           const p = new URL(m.url).pathname;
           if (/\/v1\/checkstate$/.test(p) && st.n >= 1 && cs) {
@@ -779,11 +781,21 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
         const bal = await H.W.balanceSats();
         const token = !!r.token || !!(ls.getItem('foxy.cashu.outtoken') || '');
         const books = booksWrong(H);
+        /* (and no piece the mint has spent left in the pile: the books count the pile, so a spent input left there with the
+         * restored outputs beside it adds up the same way a payment's would; review of 8b2290e3, T1: K passed with `madePlain`
+         * taken out of the drop condition) */
+        const pile = [];
+        for (let i = 0; i < ls.length; i++) {
+          const k = ls.key(i);
+          if (/^foxy\.cashu\.proofs/.test(k)) { try { (JSON.parse(ls.getItem(k)) || []).forEach((q) => pile.push(q)); } catch (x) {} }
+        }
+        const spentHere = mintAt ? pile.filter((q) => q && mintAt.spentSecrets.indexOf(String(q.secret)) >= 0).length : -1;
         // (made: the one swap the mint made, never sent again; E and G: the refused one and its retry; H: the made one and its retry, refused)
-        ok(st.swaps === swaps && bal === left && token === wantToken && openSwapsOf(H) === 0 && !books.length && (!shown || r.shown === shown),
+        ok(st.swaps === swaps && bal === left && token === wantToken && openSwapsOf(H) === 0 && !books.length && (!shown || r.shown === shown)
+             && spentHere === 0 && pile.length > 0,
            'P ' + name + ': ' + (!lockIt ? 'its outputs restored from its counters, nothing sent, never sent again' : makes ? 'the made locked send never paid twice, and found' : 'set out again and made once')
              + (shown ? ', shown as one that may have gone through' : '') + ' (' + left + ' left)',
-           JSON.stringify({ r, st, before, bal, token, open: openSwapsOf(H), books: books.join(' | ').slice(0, 100) }));
+           JSON.stringify({ r, st, before, bal, token, open: openSwapsOf(H), pile: pile.length, spentHere, books: books.join(' | ').slice(0, 100) }));
       }
     }
     ok(lost.length === 0 && cases === 36, 'P the made copy answered 408 or 425, the other refused as spent, signed, outputs pending or issued (' + cases + ' cases: plain send, locked send, a Lightning claim, in both orders): the money found, nothing lost, the books off by 0',
