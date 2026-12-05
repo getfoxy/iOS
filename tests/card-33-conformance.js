@@ -205,6 +205,18 @@ const tap = async (card, pin) => { card.tap(); await card.send(SELECT); if (pin)
     '39  as if, the keyset named not held (PAY_AS_IF): a load in it answers 01 9000, nothing written, no keyset entered (L2b)', JSON.stringify(p2));
   ok(await loadP(card4, pieceOf(notHeld, 1)) === '6a8f', '40  and the bound holds for it: a second past the one output 6A8F (L2b)');
 
+  /* ---- the keyset table read before a PIN payment's BEGIN (the keeper, 2026-12-04, d7 A; backlog 574): GET_CARD P1 = 2 is said to any
+   * reader (APDU.md at 39c42b1b: "the keyset table (`GET_CARD` P1 = 2)" among what a stranger learns; CashuApplet processGetCard, P1 = 2:
+   * no PIN or grant asked, the state byte with ENTRY_OWN cleared), and it touches neither pinVerifiedFlag nor allState (no payment begun
+   * before it to give up), so the PIN to pay given in the tap still holds for the payment after it. ---- */
+  await tap(card4);
+  ok(await card4.send('b016020000') === '01' + ks + '42' + '9000', '40a GET_CARD P1 = 2 with no PIN: the table, one entry (the keyset, in use, its keys taught)');
+  await tap(card4, PIN_PAY);
+  const tbl = await card4.send('b016020000');
+  const p3 = await payBy(card4, 1, [1]);
+  ok(sw(tbl) === '9000' && p3.begin === '9000' && p3.sign && await loadP(card4, pieceOf(ks, 1)) === '019000' && await loadP(card4, pieceOf(ks, 1)) === '6a8f',
+    '40b under the PIN to pay alone, the table read before BEGIN: the payment by its price signed after it, its load bound as ever (01 9000, then 6A8F)', JSON.stringify({ tbl: sw(tbl), p3 }));
+
   /* ---- SET_PIN on a card 3.3 with a PIN (candidate 14, D276, the keeper 2026-12-04): APDU.md SET_PIN at 39c42b1b ("on a card with a
    * PIN, 6982 with its PIN not given to read in this tap (whatever its wrong tries)"), CashuApplet processSetPin (requirePinSetAndVerified,
    * then requireHeld on a used card: TAP_READ not set 6982), HandOverTest aForgottenPinKeepsTheMoneysRecord, HoldNoLongerThanNeededTest ---- */
