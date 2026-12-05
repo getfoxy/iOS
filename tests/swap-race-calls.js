@@ -104,7 +104,12 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
  *   NN  a locked send never made and never answered, the same two answers at both settles: kept at the first, given back at the
  *       second, 9000
  *   MG3, MG4  a pile merge made, answered 11003 / 11004: its outputs restored, the pile what the mint honours (H4); MGN4 not made:
- *       set out again, merged once */
+ *       set out again, merged once
+ * (review of b32/ext2-lost)
+ *   NNC NN with its mark a day in the future after the first settle (a clock that ran fast, put right): given back, 9000 (F1; held)
+ *   NNF NN with the mark's write refused by the store: the mark kept in memory, given back at the second settle (F3)
+ *   RC3, RC4  a take-back (reclaim) made, answered 11003 / 11004: 9000 back (F2; "spent", 8500, 500 stranded); RCN3 not made
+ *   IM3, IM4  an import made, answered 11003 / 11004: the receiving phone holds 500 (F2); IMN3 not made */
 async function sectionW(G_PUB) {
   const SAID = {
     signed: '400\n{"detail":"outputs already signed","code":11003}',
@@ -119,7 +124,15 @@ async function sectionW(G_PUB) {
       await wait(pause);
       for (let k = 0; k < 2; k++) { await c.W.recoverSwaps().then(null, () => null); await wait(200); await settle(); }
       // (what is open after the first settle: a record kept there, not let go on one round of answers)
-      if (st && st.openFirst === undefined) st.openFirst = openSwapsOf(c);
+      if (st && st.openFirst === undefined) {
+        st.openFirst = openSwapsOf(c);
+        // (NNC: a clock a day fast at the first settle, put right since: the mark is a day in the future)
+        if (st.clock) {
+          const l = JSON.parse(c.window.localStorage.getItem('foxy.cashu.swaps') || '[]');
+          l.forEach((x) => { if (x.unspentAt) { x.unspentAt = Date.now() + 86400000; st.clocked = 1; } });
+          c.window.localStorage.setItem('foxy.cashu.swaps', JSON.stringify(l));
+        }
+      }
     }
   };
   const lockedBs = (c) => {
@@ -154,12 +167,20 @@ async function sectionW(G_PUB) {
     MG3: { who: 'merge', first: 'signed', made: true },
     MG4: { who: 'merge', first: 'pending', made: true },
     MGN4: { who: 'merge', first: 'pending', made: false },
+    NNC: { who: 'locked', first: 'silent', made: false, clock: true },
+    NNF: { who: 'locked', first: 'silent', made: false, refuseMark: true },
+    RC3: { who: 'reclaim', first: 'signed', made: true },
+    RC4: { who: 'reclaim', first: 'pending', made: true },
+    RCN3: { who: 'reclaim', first: 'signed', made: false },
+    IM3: { who: 'import', first: 'signed', made: true },
+    IM4: { who: 'import', first: 'pending', made: true },
+    IMN3: { who: 'import', first: 'signed', made: false },
   };
   const only = process.env.FOXY_W_CASES ? process.env.FOXY_W_CASES.split(',') : Object.keys(CASES);
   for (const name of only) {
     const C = CASES[name];
     hush();
-    const st = { swaps: 0, phase: 'send', checks: 0, restores: 0 };
+    const st = { swaps: 0, phase: 'send', checks: 0, restores: 0, clock: !!C.clock };
     const H = C.who === 'merge' ? await funded({}, 0) : await funded({}, 9000);
     // (a merge needs a pile of 300 pieces or more: claims of 65535, each 16 pieces)
     if (C.who === 'merge') {
@@ -169,11 +190,19 @@ async function sectionW(G_PUB) {
       H.W._mergeRest();
     }
     const mint = H.mint;
-    const R = C.who === 'receive' ? await funded({ sharedMint: mint, words: OTHER_WORDS }, 0) : null;
+    const R = (C.who === 'receive' || C.who === 'import') ? await funded({ sharedMint: mint, words: OTHER_WORDS }, 0) : null;
     const page = R || H;
     page.W._checkAgainMs = 250;
     let token = null, inv = null;
-    if (C.who === 'receive') token = (await H.W.sendToken(500)).token;
+    if (C.who === 'receive' || C.who === 'reclaim' || C.who === 'import') token = (await H.W.sendToken(500)).token;
+    // (NNF: the store refuses every write of the swaps that carries a mark)
+    if (C.refuseMark) {
+      const proto = page.window.Storage.prototype, set = proto.setItem;
+      proto.setItem = function (k, v) {
+        if (String(k) === 'foxy.cashu.swaps' && /unspentAt/.test(String(v))) { st.refused = (st.refused || 0) + 1; throw new page.window.DOMException('The quota has been exceeded.', 'QuotaExceededError'); }
+        return set.call(this, k, v);
+      };
+    }
     if (C.who === 'split') {
       const payee = await funded({ sharedMint: mint, words: OTHER_WORDS }, 0);
       inv = await payee.W.invoice(700, '');
@@ -226,6 +255,8 @@ async function sectionW(G_PUB) {
     };
     let r;
     if (C.who === 'receive') r = await R.W.receiveToken(token, { now: true }).then((x) => ({ ok: true, sats: x.sats }), (e) => ({ err: String(e.message).slice(0, 70), unasked: !!e.foxyLockedUnasked }));
+    else if (C.who === 'reclaim') r = await H.W.reclaimToken(token).then(() => ({ ok: true }), (e) => ({ err: String(e.message).slice(0, 70) }));
+    else if (C.who === 'import') r = await Promise.resolve().then(() => R.W.importProofs(token)).then(() => ({ ok: true }), (e) => ({ err: String(e.message).slice(0, 70) }));
     else if (C.who === 'merge') r = await H.W.mergePile().then((x) => ({ ok: true, x: JSON.stringify(x).slice(0, 60) }), (e) => ({ err: String(e.message).slice(0, 70) }));
     else if (C.who === 'split') r = await H.W.pay(inv.bolt11).then(() => ({ ok: true }), (e) => ({ err: String(e.message).slice(0, 70) }));
     else r = await H.W.sendToken(C.amt || 333, C.who === 'locked' ? { lockTo: G_PUB } : {}).then((x) => ({ token: !!x.token }), (e) => ({ err: String(e.message).slice(0, 70), unasked: !!e.foxyLockedUnasked }));
@@ -245,6 +276,8 @@ async function sectionW(G_PUB) {
     const hb = await H.W.balanceSats();
     const rb = R ? await R.W.balanceSats() : 0;
     const honours = mint.issuedSats() - mint.takenSats();
+    // (an import of a backup writes no history entry, as before this branch: that page is judged by the mint's count instead, below)
+    if (C.who === 'import') noBooks(R, 'an import writes no entry; judged by what the mint honours');
     const books = [].concat(...[H, R].filter(Boolean).map((c) => booksWrong(c))).join(' | ');
     const want = {
       EW: hb === 8667 && outtok, EN: hb === 9000 && !!r.err && !r.unasked && openAfter === 0, E0: hb === 8667 && outtok,
@@ -254,6 +287,9 @@ async function sectionW(G_PUB) {
       M: hb === 500 && outtok && !!r.unasked, M0: hb === 500 && outtok && !!r.unasked, M0N: hb === 9000 && !!r.unasked && openAfter === 1 && !outtok,
       LP: hb === 8667 && outtok, LU: hb === 8667 && outtok, LUL: hb === 8667 && outtok,
       NL: hb === 8667 && outtok, NN: hb === 9000 && !outtok && st.openFirst === 1,
+      NNC: hb === 9000 && !outtok && st.clocked === 1, NNF: hb === 9000 && !outtok && st.openFirst === 1 && st.refused > 0,
+      RC3: hb === 9000, RC4: hb === 9000, RCN3: hb === 9000 && st.swaps === 2,
+      IM3: rb === 500 && hb + rb === honours, IM4: rb === 500 && hb + rb === honours, IMN3: rb === 500 && hb + rb === honours && st.swaps === 2,
       MG3: hb === honours && st.swaps === 1, MG4: hb === honours && st.swaps === 1, MGN4: hb === honours && st.swaps === 2,
     }[name];
     ok(want && openSwapsOf(page) === 0 && spentHere === 0 && !books.length,
@@ -274,7 +310,11 @@ async function sectionW(G_PUB) {
          NL: 'a locked send made, no answer, lookup empty and states all UNSPENT at its first settle: kept, rebuilt at the next, 8667',
          NN: 'a locked send never made, no answer, the same answers at two settles: kept at the first, given back at the second, 9000',
          MG3: 'a pile merge made, 11003: restored, the pile what the mint honours', MG4: 'a pile merge made, 11004: restored, the pile what the mint honours',
-         MGN4: 'a pile merge not made, 11004: set out again, merged once' }[name]
+         MGN4: 'a pile merge not made, 11004: set out again, merged once',
+         NNC: 'NN with its mark a day in the future (a clock put right): given back, 9000',
+         NNF: 'NN with the mark\u2019s write refused: kept in memory, given back at the second settle, 9000',
+         RC3: 'a take-back made, 11003: 9000 back', RC4: 'a take-back made, 11004: 9000 back', RCN3: 'a take-back not made, 11003: set out again, 9000 back',
+         IM3: 'an import made, 11003: 500 imported', IM4: 'an import made, 11004: 500 imported', IMN3: 'an import not made, 11003: set out again, 500 imported' }[name]
          + ', nothing open, no spent piece in the pile, the books off by 0',
        JSON.stringify({ r, openAfter, H: hb, R: rb, honours, outtok, open: openSwapsOf(page), spentHere, st, books: books.slice(0, 160) }));
   }

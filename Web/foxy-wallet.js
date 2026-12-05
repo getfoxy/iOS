@@ -4350,7 +4350,8 @@
         return chain.then(function () {
           var token = encodeToken(at, batch, 'sat');
           // its outputs on disk until the answer is in (swapGuard), and what they add up to
-          var guard = swapGuard(w, 'import', { amount: sumProofs(batch), expect: sumProofs(batch) - swapFeeFor(w, batch) });
+          // (`theirs`: the batch's pieces, asked about only after "outputs already signed" or "pending", `signedCheck`)
+          var guard = swapGuard(w, 'import', { amount: sumProofs(batch), expect: sumProofs(batch) - swapFeeFor(w, batch), theirs: batch });
           return guard.run('import', function () {
             return w.receive(token);
           }).then(function (swapped) {
@@ -10442,6 +10443,17 @@
    * the guard); this is the same question put after a relaunch. */
   /* How far apart the two settles that let a locked payment go as never made must be (`unspentAt`): another walk, not the same. */
   var UNSPENT_APART_MS = 2000;
+  /* The same marks, kept in memory as well: a mark the store refuses to write (store full) is lost with the walk's copy of the record,
+   * and two settles never lined up while the store refused, the pieces held all that time (review of b32/ext2-lost, F3). */
+  var unspentMarks = /** @type {Object<string, number>} */ ({});
+  /* A record's mark (`unspentAt`), first written down now: on the record, and here too. */
+  function markUnspent(rec) {
+    var now = Date.now();
+    rec.unspentAt = now;
+    unspentMarks[rec.id] = now;
+    try { if (swapKept(rec.id)) writeSwap(rec); }
+    catch (xU) { console.warn('[foxy] a locked payment\u2019s mark could not be written (' + ((xU && xU.message) || xU) + '); kept in memory'); }
+  }
   /** @returns {Promise<any>} */
   function finishLockedSend(w, rec) {
     var ins = (Array.isArray(rec.inputs) ? rec.inputs : []).filter(function (p) { return p && p.secret; });
@@ -10469,12 +10481,12 @@
            * honest mint answers the same then, and the pieces come back a few seconds later; a replica behind has caught up, and
            * the payment is found. (Beyond the outside review of Build 32: a locked send with no answer, one empty lookup and one
            * all-UNSPENT answer at its first settle, was dropped with the payment the mint had made.) */
-          var markedAt = Number(rec.unspentAt) || 0;
+          var markedAt = Number(rec.unspentAt) || Number(unspentMarks[rec.id]) || 0;
+          /* A mark in the future (written by a clock that ran fast, put right since) is no mark: taken as this settle's, the first,
+           * or the pieces stayed held until the clock caught up with it, a day for a clock a day fast (review of b32/ext2-lost, F1) */
+          if (unspent && markedAt > Date.now()) markedAt = 0;
           if (unspent && !(markedAt > 0 && Date.now() - markedAt >= UNSPENT_APART_MS)) {
-            if (!markedAt) {
-              rec.unspentAt = Date.now();
-              try { writeSwap(rec); } catch (xU) { console.warn('[foxy] a locked payment\u2019s mark could not be written (' + ((xU && xU.message) || xU) + ')'); }
-            }
+            if (!markedAt) markUnspent(rec);
             console.warn('[foxy] a locked payment that never answered is not found and its pieces are unspent; kept, and asked again at the next settle');
             return { state: 'kept' };
           }
@@ -10482,6 +10494,7 @@
             // the pieces back first, then the record: a refused write leaves the record, never pieces held with none (STR-H9)
             releaseHeld(rec.id, true);
             dropSwap(rec.id);
+            delete unspentMarks[rec.id];
             console.log('[foxy] a locked payment that never answered was never made by the mint: its pieces are unspent and back in the balance');
             return { state: 'never' };
           }
@@ -11015,7 +11028,7 @@
       });
     };
     if (meta && Array.isArray(meta.inputs)) rec.inputs = keep(meta.inputs);
-    /* A receive's token: the pieces it spends, which are not this wallet's (secret, amount and keyset only). Read for their states
+    /* A receive's token (a take-back's, an import's): the pieces it spends, which are not this wallet's (secret, amount and keyset only). Read for their states
      * (NUT-07) after "outputs already signed" or "pending" (`signedCheck`), and by nothing else: never written on the record, never
      * held nor let go from the pile (`holdInputs`, `dropInputsOf`), which they are not in (outside review of Build 32, H4). */
     var theirs = (meta && Array.isArray(meta.theirs)) ? keep(meta.theirs) : [];
@@ -11142,8 +11155,10 @@
     var locked = !!(meta && meta.locked);
     /* Whose "already signed" and "pending" answers are read before the swap is set out again (`signedCheck`): a locked send's; and
      * a send's, split's, merge's or receive's whose outputs are seed outputs at counters it chose (not `fixed`), a receive only with
-     * its token's pieces to ask about (`theirs`): with nothing to ask, "pending" would hold one never made for good. */
-    var statesChecked = locked || (!fixed && (kind === 'send' || kind === 'split' || kind === 'merge' || (kind === 'receive' && theirs.length > 0)));
+     * its token's pieces to ask about (`theirs`): with nothing to ask, "pending" would hold one never made for good. A take-back
+     * (`reclaim`) and an import the same as a receive, with their token's pieces (review of b32/ext2-lost, F2: 500 stranded). */
+    var theirsKind = kind === 'receive' || kind === 'reclaim' || kind === 'import';
+    var statesChecked = locked || (!fixed && (kind === 'send' || kind === 'split' || kind === 'merge' || (theirsKind && theirs.length > 0)));
 
     /* ---- a request that has said nothing ----------------------------------------
      *
@@ -11371,7 +11386,7 @@
         }
         throw e;
       };
-      var ins = (kind === 'receive' ? theirs : Array.isArray(rec.inputs) ? rec.inputs : []).filter(function (p) { return p && p.secret; });
+      var ins = (theirsKind ? theirs : Array.isArray(rec.inputs) ? rec.inputs : []).filter(function (p) { return p && p.secret; });
       var witness = function () {
         if (mintKind(e) === 'outputs-pending') return mark();
         if (plain) throw e;
@@ -11474,7 +11489,7 @@
           if (spentLocked && allUnspent) {
             console.warn('[foxy] ' + label + ': "spent", and every piece of it unspent: one answer is wrong; it waits with its record and the next settle asks again');
             // (this answer is the first of the two `finishLockedSend` needs to let it go: the next settle's is the second)
-            if (!rec.unspentAt) { rec.unspentAt = Date.now(); try { if (swapKept(rec.id)) writeSwap(rec); } catch (xU) {} }
+            if (!rec.unspentAt) markUnspent(rec);
             return hold();
           }
           if (none && states.some(function (st) { return st === 'UNSPENT'; })) {
@@ -63953,7 +63968,9 @@
           // the token less the mint's input fee on it, as cashu-ts asks the mint to sign
           // (a sat token, so its amount is its sats)
           guard = swapGuard(w, 'reclaim', { amount: tok.amount, unit: unit, entry: entryHash,
-            expect: incoming.length ? sumProofs(incoming) - swapFeeFor(w, incoming) : undefined });
+            expect: incoming.length ? sumProofs(incoming) - swapFeeFor(w, incoming) : undefined,
+            // the token's pieces, asked about (NUT-07) only after "outputs already signed" or "pending" (`signedCheck`); never written
+            theirs: incoming });
           return guard.run('receive', function () {
             return w.receive(FoxyWallet.unwrap(text));
           });
@@ -77579,4 +77596,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'f2558f5f5bde3efeddc1d316c8a636819728990a66907b139be06f6997ae2def';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '5c852a8cefe6179fa00ec69f54cad73e441c49bc533e6f78da0ab394221e98d7';

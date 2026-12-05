@@ -1040,7 +1040,8 @@
         return chain.then(function () {
           var token = encodeToken(at, batch, 'sat');
           // its outputs on disk until the answer is in (swapGuard), and what they add up to
-          var guard = swapGuard(w, 'import', { amount: sumProofs(batch), expect: sumProofs(batch) - swapFeeFor(w, batch) });
+          // (`theirs`: the batch's pieces, asked about only after "outputs already signed" or "pending", `signedCheck`)
+          var guard = swapGuard(w, 'import', { amount: sumProofs(batch), expect: sumProofs(batch) - swapFeeFor(w, batch), theirs: batch });
           return guard.run('import', function () {
             return w.receive(token);
           }).then(function (swapped) {
