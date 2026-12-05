@@ -203,14 +203,16 @@ const SHIPPED = (() => {
     ok(!/willResignActiveNotification/.test(app) && /didBecomeActiveNotification, NostrInbox\.routeOpened/.test(app)
        && /static let afterWake: TimeInterval = 20\n/.test(app) && /applicationState == \.active/.test(app),
        'a batch is tried twenty seconds after Foxy comes to the front or the route opens, with Foxy still in front');
-    /* Build 32 (the keeper, 2026-12-04): and as Foxy is put away, inside a background task that every way out ends, with Tor
-     * held on the network for it as for a request out; at most once in five minutes, a failure holding only its own stretch */
-    ok(/didEnterBackgroundNotification/.test(app) && /let release = Route\.hold\(\)/.test(app)
-       && /beginBackgroundTask\(withName: "Foxy's beta report"\) \{ end\(\) \}/.test(app)
-       && /asyncAfter\(deadline: \.now\(\) \+ max\(0, budget\) \+ 1, execute: end\)/.test(app)
+    /* Build 32 (the keeper, 2026-12-04): and as Foxy is put away, inside a background task that every way out ends
+     * (BetaPutAway, its ways out tested in BetaReportsTests), within Tor's own put-away hold, holding neither the seed nor
+     * the door (review M1: no Route.hold); at most once in five minutes; the front's try not while busy */
+    ok(/didEnterBackgroundNotification/.test(app) && !/Route\.hold\(\)/.test(app) && !/Route\.hold\(\)/.test(SWIFT)
+       && /beginBackgroundTask\(withName: "Foxy's beta report"\) \{ expired\(\) \}/.test(app)
+       && /putAway\.putAway\(\)/.test(app) && /BetaPutAway\.frontStep\(active: UIApplication\.shared\.applicationState == \.active, busy: busy\(\)/.test(app)
+       && /hooks\.after\(max\(0, budget\) \+ 1\) \{ end\(\) \}/.test(SWIFT) && /task = hooks\.beginTask \{ end\(\) \}/.test(SWIFT)
        && /static let backgroundGiveUp: TimeInterval = 23\n/.test(SWIFT) && /static let spacing: TimeInterval = 300\n/.test(SWIFT)
-       && !/unreachedMost/.test(SWIFT) && /busy\(\)/.test(app),
-       'and as it is put away, in a background task ended on every path with Tor held for it; five minutes apart; not while busy');
+       && !/unreachedMost/.test(SWIFT),
+       'and as it is put away, in a background task ended on every path, holding neither seed nor door; five minutes apart; not while busy');
     ok(/what: "batch"/.test(app) && /nothing of the \\\(what\) went/.test(onion) && !/nothing of the payment went/.test(onion),
        'and a batch that failed is said to be a batch in the log, not a payment');
     // the shipped mints: the phone's, the wallet's and the app's list agree

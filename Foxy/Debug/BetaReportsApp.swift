@@ -54,17 +54,22 @@ extension BetaReports {
                 let answer = max(4, (timeout / 4).rounded())
                 OnionPost.send(url, body: body, circuit: circuit, timeout: timeout - answer, answerTimeout: answer,
                                what: "batch") { result in
-                    switch result {
-                    case .success(let answer): done((200...204).contains(answer.status) ? .took : .refused)
-                    // it went, and broke or had no answer: the collector may have it, so it counts as a try
-                    case .failure(.broken), .failure(.answerLost): done(.refused)
-                    // nothing of it went (no Tor, the onion not found, out of time before it went): kept whole, no wait
-                    case .failure: done(.unreachable)
-                    }
+                    done(outcomeFor(result))
                 }
             }
         }
     }()
+
+    /// (Build 32) What one post's end means for the batch (BetaReports.Outcome).
+    static func outcomeFor(_ result: Result<(status: Int, body: String), OnionPost.Failure>) -> Outcome {
+        switch result {
+        case .success(let answer): return (200...204).contains(answer.status) ? .took : .refused
+        // it went, and broke or had no whole answer: the collector may have it, so it goes again as it is
+        case .failure(.broken), .failure(.answerLost): return .answerLost
+        // nothing of it went (no Tor, the onion not found, out of time before it went): kept whole, no wait
+        case .failure: return .unreachable
+        }
+    }
 
     /// "iPhone17,1": the model, shared by every phone of it. The simulator says so.
     static func modelIdentifier() -> String {
@@ -86,7 +91,8 @@ extension BetaReports {
     ///
     /// Not in a return's first seconds (Build 29): a batch started on a return that was over a few seconds later failed
     /// with it, the onion's circuits rebuilt eight times in the wake's busiest moment (a phone, 2026-11-28). The put-away's
-    /// try (Build 32) keeps Tor on the network for itself, as a request still out does (Route.hold, appEnteredBackground).
+    /// try (Build 32) fits inside the put-away's own hold of Tor (Route.holding, appEnteredBackground), and holds neither
+    /// the seed nor the door.
     static func begin() {
         _ = shared
         /* Off the main thread (PERF-APP-04, FOXY-MED-66). A batch carries a proof of work (`powBits`, about 65,000
@@ -108,7 +114,7 @@ extension BetaReports {
     }
 
     /// The front's try, `after` seconds on: the batch made ahead first (`prepareAhead` before), then the try. Each checks
-    /// that Foxy is still in front and nothing is busy (`busy`); a busy moment moves both on, `mostPostponed` times at most.
+    /// that Foxy is still in front and nothing is busy (`busy`); a busy moment moves both on (`BetaPutAway.frontStep`).
     private static func schedule(after: TimeInterval, postponed: Int) {
         wakeTry?.cancel()
         prepareTry?.cancel()
@@ -119,12 +125,12 @@ extension BetaReports {
         }
         let work = DispatchWorkItem {
             wakeTry = nil
-            guard UIApplication.shared.applicationState == .active else { return }
-            if busy() {
-                if postponed < mostPostponed { schedule(after: afterBusy, postponed: postponed + 1) }
-                return
+            switch BetaPutAway.frontStep(active: UIApplication.shared.applicationState == .active, busy: busy(),
+                                         postponed: postponed) {
+            case .skip: return
+            case .postpone: schedule(after: afterBusy, postponed: postponed + 1)
+            case .send: flushQueue.async { shared.flushIfDue() }
             }
-            flushQueue.async { shared.flushIfDue() }
         }
         prepareTry = ready
         wakeTry = work
@@ -141,55 +147,31 @@ extension BetaReports {
         return CardReader.sessionOpen
     }
 
-    /// (Build 32) Foxy put away. Only when a batch would go (or one from the front is still out): iOS's background time
-    /// asked for, Tor kept on the network for it as for any request out (`Route.hold`, counted in `Route.out`), and one
-    /// try within `backgroundGiveUp`, or what iOS has left less Tor's own reserve. Every way out ends the task once: the
-    /// try's answer, the give-up clock, and iOS calling time.
+    /// (Build 32) Foxy put away: the put-away's try (BetaPutAway, where its rules are tested), with iOS's hooks.
     private static func backgrounded() {
         wakeTry?.cancel(); wakeTry = nil
         prepareTry?.cancel(); prepareTry = nil
-        // nothing at all off a beta build (fixed for the run, read with no lock)
-        guard shared.isBeta else { return }
-        /* Taken here, on the main queue, ahead of the page's put-away (whose first look at what is out is 0.4 s on), and let
-         * go at once below where nothing goes: whether a batch goes is asked on the reports' own queue, never here, where
-         * a step being kept could hold the queue's lock ahead of the app-switcher cover. */
-        let release = Route.hold()
-        var task = UIBackgroundTaskIdentifier.invalid
-        var ended = false
-        let end = {
-            dispatchPrecondition(condition: .onQueue(.main))
-            guard !ended else { return }
-            ended = true
-            release()
-            if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid }
-        }
-        task = UIApplication.shared.beginBackgroundTask(withName: "Foxy's beta report") { end() }
-        guard task != .invalid else { end(); return }
-        // what iOS has left, less what Tor needs to leave the network before iOS suspends Foxy (Route.holdReserve)
-        let budget = min(backgroundGiveUp, UIApplication.shared.backgroundTimeRemaining - Route.holdReserve)
-        // the give-up: whatever the try does, the task and Tor's hold end here
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, budget) + 1, execute: end)
-        flushQueue.async {
-            // a new stretch: a try that failed while Foxy was in front no longer holds this put-away's
-            shared.newStretch()
-            guard budget >= 8, shared.wantsBackgroundSend() else { DispatchQueue.main.async { end() }; return }
-            print("[foxy] beta: a batch tried as Foxy is put away, \(Int(budget))s at most")
-            shared.flushInBackground(timeout: budget) { outcome in
-                DispatchQueue.main.async {
-                    if let outcome { print("[foxy] beta: the put-away's batch: \(outcome)") }
-                    end()
-                }
-            }
-        }
+        putAway.putAway()
     }
+
+    private static let putAway = BetaPutAway(reports: shared, reserve: Route.holdReserve, hooks: BetaPutAway.Hooks(
+        beginTask: { expired in
+            let id = UIApplication.shared.beginBackgroundTask(withName: "Foxy's beta report") { expired() }
+            return id == .invalid ? nil : id.rawValue
+        },
+        endTask: { UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier(rawValue: $0)) },
+        remaining: { UIApplication.shared.backgroundTimeRemaining },
+        after: { seconds, work in DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work) },
+        onQueue: { flushQueue.async(execute: $0) },
+        onMain: { DispatchQueue.main.async(execute: $0) },
+        log: { print($0) }))
 
     /// How long Foxy must have been in front before a batch is tried.
     static let afterWake: TimeInterval = 20
     /// The batch is made this long before its try (`prepare`): ready if Foxy is put away first.
     static let prepareAhead: TimeInterval = 12
-    /// A try that found Foxy busy waits this long more, at most `mostPostponed` times.
+    /// A try that found Foxy busy waits this long more, at most `BetaPutAway.mostPostponed` times.
     static let afterBusy: TimeInterval = 20
-    static let mostPostponed = 6
     private static var wakeTry: DispatchWorkItem?
     private static var prepareTry: DispatchWorkItem?
 

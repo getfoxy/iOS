@@ -21,6 +21,8 @@ final class BetaReportsTests: XCTestCase {
     private var unreachable = false
     /// (Build 32) The time in all each post was given.
     private var timeouts: [TimeInterval] = []
+    /// (Build 32) Outcomes given before the flags above, first first.
+    private var answers: [BetaReports.Outcome] = []
 
     /// A v3 onion address of the right shape (56 base32 characters).
     private let onion = "http://" + String(repeating: "a", count: 52) + "abcd.onion/r"
@@ -29,6 +31,7 @@ final class BetaReportsTests: XCTestCase {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("beta-tests-" + UUID().uuidString)
         posts = []
         timeouts = []
+        answers = []
         collectorTakes = true
         unreachable = false
         tor = true
@@ -53,6 +56,7 @@ final class BetaReportsTests: XCTestCase {
                     destination: destination ?? onion) { [unowned self] url, body, circuit, timeout, done in
             self.posts.append((url, body, circuit))
             self.timeouts.append(timeout)
+            if !self.answers.isEmpty { done(self.answers.removeFirst()); return }
             done(self.unreachable ? .unreachable : self.collectorTakes ? .took : .refused)
         }
     }
@@ -353,13 +357,15 @@ final class BetaReportsTests: XCTestCase {
         r.flushIfDue()
         XCTAssertEqual(posts.count, 2)
         collectorTakes = true
-        clock = clock.addingTimeInterval(60)
+        clock = clock.addingTimeInterval(BetaReports.spacing)
         r.newStretch()
         r.flushIfDue()
-        XCTAssertEqual(posts.count, 2, "at most once in five minutes")
-        clock = clock.addingTimeInterval(BetaReports.spacing - 60)
+        XCTAssertEqual(posts.count, 2, "a refusal: not before the next clock hour (the collector's caps are by the hour)")
+        clock = Date(timeIntervalSince1970: (floor(clock.timeIntervalSince1970 / 3600) + 1) * 3600)
+        r.newStretch()
         r.flushIfDue()
-        XCTAssertEqual(posts.count, 3, "five minutes on, not an hour")
+        XCTAssertEqual(posts.count, 3, "the next clock hour")
+        XCTAssertEqual(posts[1].1, posts[2].1, "the same batch: a refused one was not kept, nothing is lost")
         XCTAssertEqual(r.state.count, 0)
     }
 
@@ -699,13 +705,14 @@ final class BetaReportsTests: XCTestCase {
         r.newStretch()
         r.flushIfDue()
         XCTAssertEqual(posts.count, 4)
-        XCTAssertFalse(r.hasPrepared)
+        XCTAssertTrue(r.hasPrepared, "refused, kept whole")
         collectorTakes = true
-        clock = clock.addingTimeInterval(BetaReports.spacing)
+        clock = Date(timeIntervalSince1970: (floor(clock.timeIntervalSince1970 / 3600) + 1) * 3600)
         r.newStretch()
         r.flushInBackground { _ in }
         XCTAssertEqual(posts.count, 5)
-        XCTAssertNotEqual(posts[3].1, posts[4].1, "a new batch number after one the collector may hold")
+        XCTAssertEqual(posts[3].1, posts[4].1, "the same batch after the next clock hour")
+        XCTAssertEqual(r.state.count, 0)
     }
 
     /// At most one batch in five minutes however often Foxy is switched in and out, and two the collector took a clock hour.
@@ -828,6 +835,302 @@ final class BetaReportsTests: XCTestCase {
         XCTAssertTrue((20...25).contains(BetaReports.backgroundGiveUp), "about 25 s")
         XCTAssertLessThan(BetaReports.backgroundGiveUp + Route.holdReserve, 30, "inside iOS's half minute, with Tor's reserve")
         XCTAssertLessThan(BetaReports.backgroundGiveUp, Route.holdAtMost, "ends before Tor is taken off the network")
+    }
+    #endif
+
+    // MARK: Build 32 review: a batch that went with no answer, refusals by the hour, stretches, the put-away's ways out
+
+    /// (L3) A batch that went with no answer goes again as it is: the same number and body. The collector refuses a number
+    /// it holds (a bare 400), so a 400 to it means it was kept: its steps go, never counted twice.
+    func testABatchWithNoAnswerGoesAgainAsItIsAndA400ToItIsTaken() {
+        let r = reports()
+        r.markSeen()
+        for _ in 0..<3 { r.record(good) }
+        clock = clock.addingTimeInterval(7 * 3600)
+        answers = [.answerLost]
+        r.flushIfDue()
+        XCTAssertEqual(r.state.count, 3, "kept: not known to be taken")
+        XCTAssertTrue(r.hasPrepared)
+        // a new step comes due meanwhile: the batch that may be held is never remade with it
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.prepare()
+        r.newStretch()
+        answers = [.refused]
+        r.flushInBackground { _ in }
+        XCTAssertEqual(posts.count, 2)
+        XCTAssertEqual(posts[0].1, posts[1].1, "the same number and body")
+        XCTAssertEqual(r.state.count, 1, "a 400 to a batch the collector may hold is read as seen: its three steps go, the later one waits")
+        // and a 204 to the repeat: taken too
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.newStretch()
+        answers = [.answerLost]
+        r.flushIfDue()
+        clock = clock.addingTimeInterval(BetaReports.spacing)
+        r.newStretch()
+        r.flushIfDue()
+        XCTAssertEqual(posts[posts.count - 2].1, posts[posts.count - 1].1)
+        XCTAssertEqual(r.state.count, 0)
+    }
+
+    /// (L3) Across a launch: a batch that had no answer, or was out when the app was ended, goes again as it is.
+    func testABatchThatMayBeHeldGoesAgainAsItIsAfterALaunch() {
+        var held: ((BetaReports.Outcome) -> Void)?
+        var bodies: [Data] = []
+        let first = BetaReports(dir: dir, env: env(), destination: onion) { _, body, _, _, done in bodies.append(body); held = done }
+        first.markSeen()
+        first.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        first.flushIfDue()
+        XCTAssertNotNil(held, "out, and the app is ended here")
+        // the next launch
+        let again = reports()
+        XCTAssertTrue(again.hasPrepared, "read back from its file")
+        clock = clock.addingTimeInterval(BetaReports.spacing)
+        answers = [.refused]
+        again.flushIfDue()
+        XCTAssertEqual(posts.count, 1)
+        XCTAssertEqual(posts[0].1, bodies[0], "the same number and body")
+        XCTAssertEqual(again.state.count, 0, "the 400 to a batch that was out is read as seen")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("batch.json").path), "its file goes with it")
+        // DELETE drops a held batch and its file too
+        again.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        answers = [.answerLost]
+        clock = clock.addingTimeInterval(BetaReports.spacing)
+        again.newStretch()
+        again.flushIfDue()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("batch.json").path))
+        again.clear()
+        XCTAssertFalse(again.hasPrepared)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("batch.json").path))
+    }
+
+    /// (L2) A refusal is not a loss: the same batch after the next clock hour. And one that went with no answer counts for
+    /// the clock hour's two, as the collector would count it if it kept it.
+    func testRefusalsWaitForTheNextClockHourAndNoAnswerCountsForTheHour() {
+        let r = reports()
+        r.markSeen()
+        for i in 0..<250 { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
+        clock = clock.addingTimeInterval(7 * 3600)       // 23:00 UTC
+        r.flushIfDue()                                   // taken: one this hour
+        clock = clock.addingTimeInterval(BetaReports.spacing)
+        r.newStretch()
+        answers = [.answerLost]
+        r.flushIfDue()                                   // no answer: two this hour (perhaps)
+        clock = clock.addingTimeInterval(BetaReports.spacing)
+        r.newStretch()
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 2, "a third would meet the collector's two a tag an hour")
+        // a refusal near the hour's end: the next clock hour, same batch
+        clock = Date(timeIntervalSince1970: (floor(clock.timeIntervalSince1970 / 3600) + 1) * 3600 - 30)  // 23:59:30
+        XCTAssertEqual(r.state.count, 150)
+        clock = clock.addingTimeInterval(30)             // 00:00
+        r.newStretch()
+        r.flushIfDue()                                   // the no-answer batch again, taken
+        XCTAssertEqual(posts.count, 3)
+        XCTAssertEqual(posts[1].1, posts[2].1)
+        XCTAssertEqual(r.state.count, 50)
+        clock = clock.addingTimeInterval(BetaReports.spacing)
+        r.newStretch()
+        collectorTakes = false
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 4)
+        XCTAssertEqual(r.state.count, 50, "refused: nothing lost")
+        collectorTakes = true
+        clock = clock.addingTimeInterval(20 * 60)
+        r.newStretch()
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 4, "not in the hour of the refusal")
+        clock = Date(timeIntervalSince1970: (floor(clock.timeIntervalSince1970 / 3600) + 1) * 3600)
+        r.newStretch()
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 5)
+        XCTAssertEqual(posts[3].1, posts[4].1, "the same batch, the same number")
+        XCTAssertEqual(r.state.count, 0)
+    }
+
+    /// (L4) A put-away's try that fails after Foxy is back in front does not hold that visit's try.
+    func testATryThatEndsInALaterStretchDoesNotHoldIt() {
+        var held: ((BetaReports.Outcome) -> Void)?
+        var sent = 0
+        let r = BetaReports(dir: dir, env: env(), destination: onion) { _, _, _, _, done in sent += 1; held = done }
+        r.markSeen()
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.newStretch()                                   // put away
+        r.flushInBackground { _ in }
+        XCTAssertEqual(sent, 1)
+        r.newStretch()                                   // back in front while it is out
+        held?(.unreachable)                              // and then it fails
+        clock = clock.addingTimeInterval(20)
+        r.flushIfDue()
+        XCTAssertEqual(sent, 2, "the visit's own try goes")
+        held?(.took)
+        XCTAssertEqual(r.state.count, 0)
+    }
+
+    // MARK: The put-away's ways out (BetaPutAway, with iOS's hooks stood in)
+
+    private final class FakeIOS {
+        var begun: [Int] = []
+        var ended: [Int] = []
+        var expire: (() -> Void)?
+        var timers: [(TimeInterval, () -> Void)] = []
+        var remaining: TimeInterval = 29.5
+        var givesTask = true
+        var lines: [String] = []
+        func hooks() -> BetaPutAway.Hooks {
+            BetaPutAway.Hooks(
+                beginTask: { [unowned self] expired in
+                    guard self.givesTask else { return nil }
+                    let id = self.begun.count + 1
+                    self.begun.append(id)
+                    self.expire = expired
+                    return id
+                },
+                endTask: { [unowned self] in self.ended.append($0) },
+                remaining: { [unowned self] in self.remaining },
+                after: { [unowned self] seconds, work in self.timers.append((seconds, work)) },
+                onQueue: { $0() },
+                onMain: { $0() },
+                log: { [unowned self] in self.lines.append($0) })
+        }
+        func fireTimers() { let t = timers; timers = []; for (_, w) in t { w() } }
+    }
+
+    private func dueReports(transport: @escaping BetaReports.Transport) -> BetaReports {
+        let r = BetaReports(dir: dir, env: env(), destination: onion, transport: transport)
+        r.markSeen()
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        return r
+    }
+
+    func testThePutAwayEndsItsTaskOnceAtTheAnswer() {
+        let ios = FakeIOS()
+        let r = dueReports { [unowned self] url, body, circuit, timeout, done in
+            self.posts.append((url, body, circuit)); self.timeouts.append(timeout); done(.took)
+        }
+        BetaPutAway(reports: r, reserve: 6, hooks: ios.hooks()).putAway()
+        XCTAssertEqual(posts.count, 1)
+        XCTAssertEqual(timeouts, [BetaReports.backgroundGiveUp], "23 s: iOS has 29.5 s, less the reserve is more")
+        XCTAssertEqual(ios.ended, [1], "ended at the answer")
+        XCTAssertEqual(ios.timers.map { $0.0 }, [BetaReports.backgroundGiveUp + 1])
+        ios.fireTimers()
+        ios.expire?()
+        XCTAssertEqual(ios.ended, [1], "and never twice")
+        XCTAssertEqual(r.state.count, 0)
+    }
+
+    func testThePutAwayEndsItsTaskAtTheGiveUpAndOnceOnly() {
+        let ios = FakeIOS()
+        ios.remaining = 20                               // iOS has less: 20 - 6 = 14 s
+        var held: ((BetaReports.Outcome) -> Void)?
+        let r = dueReports { [unowned self] _, _, _, timeout, done in self.timeouts.append(timeout); held = done }
+        BetaPutAway(reports: r, reserve: 6, hooks: ios.hooks()).putAway()
+        XCTAssertEqual(timeouts, [14])
+        XCTAssertEqual(ios.timers.map { $0.0 }, [15], "the give-up a second after the try's own")
+        XCTAssertTrue(ios.ended.isEmpty, "out")
+        ios.fireTimers()
+        XCTAssertEqual(ios.ended, [1], "ended by the give-up")
+        // the try's own end then: out of time before it went, which counts for nothing
+        held?(.unreachable)
+        ios.expire?()
+        XCTAssertEqual(ios.ended, [1], "never twice")
+        XCTAssertEqual(r.state.count, 1, "kept whole")
+        XCTAssertTrue(r.hasPrepared, "the same batch for the next chance, not a refused one")
+    }
+
+    func testThePutAwayEndsItsTaskWhenIOSCallsTime() {
+        let ios = FakeIOS()
+        var held: ((BetaReports.Outcome) -> Void)?
+        let r = dueReports { _, _, _, _, done in held = done }
+        BetaPutAway(reports: r, reserve: 6, hooks: ios.hooks()).putAway()
+        ios.expire?()
+        XCTAssertEqual(ios.ended, [1], "ended when iOS calls time")
+        held?(.took)
+        ios.fireTimers()
+        XCTAssertEqual(ios.ended, [1], "never twice")
+        XCTAssertEqual(r.state.count, 0)
+    }
+
+    func testThePutAwayTriesNothingWhenThereIsNothingOrNoTime() {
+        // nothing due: the task ends at once, nothing posted
+        var ios = FakeIOS()
+        let none = BetaReports(dir: dir, env: env(), destination: onion) { [unowned self] url, body, circuit, _, done in
+            self.posts.append((url, body, circuit)); done(.took)
+        }
+        none.markSeen()
+        BetaPutAway(reports: none, reserve: 6, hooks: ios.hooks()).putAway()
+        XCTAssertEqual(ios.ended, [1])
+        XCTAssertTrue(posts.isEmpty)
+        // too little of iOS's time left
+        ios = FakeIOS()
+        ios.remaining = 13                               // 7 s, under 8
+        let r = dueReports { [unowned self] url, body, circuit, _, done in self.posts.append((url, body, circuit)); done(.took) }
+        BetaPutAway(reports: r, reserve: 6, hooks: ios.hooks()).putAway()
+        XCTAssertEqual(ios.ended, [1])
+        XCTAssertTrue(posts.isEmpty)
+        // iOS gave no task: nothing tried
+        ios = FakeIOS()
+        ios.givesTask = false
+        BetaPutAway(reports: r, reserve: 6, hooks: ios.hooks()).putAway()
+        XCTAssertTrue(posts.isEmpty)
+        XCTAssertTrue(ios.timers.isEmpty)
+        // not a beta build: not even a task
+        ios = FakeIOS()
+        let app = BetaReports(dir: dir, env: env(beta: false), destination: onion) { _, _, _, _, done in done(.took) }
+        BetaPutAway(reports: app, reserve: 6, hooks: ios.hooks()).putAway()
+        XCTAssertTrue(ios.begun.isEmpty)
+    }
+
+    /// A second put-away while the first's try is still out: its own task, no second post, both ended once.
+    func testASecondPutAwayWhileTheFirstIsOut() {
+        let ios = FakeIOS()
+        var held: ((BetaReports.Outcome) -> Void)?
+        var sent = 0
+        let r = dueReports { _, _, _, _, done in sent += 1; held = done }
+        let p = BetaPutAway(reports: r, reserve: 6, hooks: ios.hooks())
+        p.putAway()
+        p.putAway()
+        XCTAssertEqual(ios.begun, [1, 2])
+        XCTAssertEqual(sent, 1, "no second post")
+        held?(.took)
+        XCTAssertEqual(ios.ended.sorted(), [1, 2])
+        ios.fireTimers()
+        XCTAssertEqual(ios.ended.count, 2)
+    }
+
+    /// The front's try: skipped once Foxy is not in front, moved on while busy (six times at most), else tried.
+    func testTheFrontsTryHonoursBusy() {
+        XCTAssertEqual(BetaPutAway.frontStep(active: false, busy: false, postponed: 0), .skip)
+        XCTAssertEqual(BetaPutAway.frontStep(active: false, busy: true, postponed: 0), .skip)
+        XCTAssertEqual(BetaPutAway.frontStep(active: true, busy: true, postponed: 0), .postpone)
+        XCTAssertEqual(BetaPutAway.frontStep(active: true, busy: true, postponed: BetaPutAway.mostPostponed - 1), .postpone)
+        XCTAssertEqual(BetaPutAway.frontStep(active: true, busy: true, postponed: BetaPutAway.mostPostponed), .skip)
+        XCTAssertEqual(BetaPutAway.frontStep(active: true, busy: false, postponed: 3), .send)
+    }
+
+    #if !canImport(FoxyBetaReports)
+    /// How OnionPost's ends map: an answer by its status; one that went with no whole answer may be held; anything before
+    /// it went counts for nothing.
+    func testOnionPostEndsMapToOutcomes() {
+        typealias R = Result<(status: Int, body: String), OnionPost.Failure>
+        XCTAssertEqual(BetaReports.outcomeFor(R.success((204, ""))), .took)
+        XCTAssertEqual(BetaReports.outcomeFor(R.success((200, ""))), .took)
+        XCTAssertEqual(BetaReports.outcomeFor(R.success((400, ""))), .refused)
+        XCTAssertEqual(BetaReports.outcomeFor(R.success((503, ""))), .refused)
+        XCTAssertEqual(BetaReports.outcomeFor(R.failure(.answerLost)), .answerLost)
+        XCTAssertEqual(BetaReports.outcomeFor(R.failure(.broken)), .answerLost)
+        for f: OnionPost.Failure in [.timedOut, .lostBeforeSending, .noTor, .notOnion, .refusedBySocks, .unreachable(0xF0),
+                                     .unreachable(0xF6)] {
+            XCTAssertEqual(BetaReports.outcomeFor(R.failure(f)), .unreachable, "\(f): nothing of it went")
+        }
+        // with the answer clock given, a timeout once it went is answerLost, before it went a timeout: never "refused"
+        XCTAssertEqual(OnionPost.failure(.timedOut, sent: true, paying: true), .answerLost)
+        XCTAssertEqual(OnionPost.failure(.timedOut, sent: false, paying: true), .timedOut)
     }
     #endif
 }

@@ -39,11 +39,12 @@ once an hour, and a failed try held the next one for an hour, so reports sat on 
 - **Soon after opening.** Twenty seconds after Foxy comes to the front or Tor's route opens (`afterWake`), with Foxy
   still in front. Not while money is out over Tor (a swap, melt, mint or payment delivery: `TorService.moneyOut`) or the
   card sheet is up: a busy moment moves the try on twenty seconds, six times at most. Launch work is long done by then.
-- **As Foxy is put away.** Only when a batch would go: Foxy asks iOS for background time (a background task), and Tor is
-  kept on the network for the batch as for any request still out (`Route.hold`: the put-away's log says "staying on the
-  network for N request(s) still out"). One try, given up after 23 seconds, or what iOS has left less Tor's own six-second
-  reserve, whichever is less (`backgroundGiveUp`), so it ends before Tor leaves the network. The task ends on every path:
-  the answer, the give-up clock, and iOS calling time. A batch from the front still out is waited on, not sent twice.
+- **As Foxy is put away.** Only when a batch would go: Foxy asks iOS for background time (a background task). Tor is
+  already kept on the network after every put-away for as long as iOS allows (`Route.holding`, 24 to 26 seconds), and the
+  batch goes inside that: one try, given up after 23 seconds, or what iOS has left less Tor's own six-second reserve,
+  whichever is less (`backgroundGiveUp`). The batch is not counted as a request out, so the put-away drops the seed and
+  shuts the door as it always did. The task ends exactly once on every path: the answer, the give-up clock, and iOS
+  calling time (`BetaPutAway`, each way tested). A batch from the front still out is waited on, not sent twice.
 - **Made ahead.** Twelve seconds before the front's try (`prepareAhead`), on the reports' own queue, the batch is built,
   padded and given its proof of work (`prepare`), so the put-away's try is only a connection and a post. A step kept later
   never changes it: every step waits at least to the next hour, so the steps due change only as an hour turns, never as
@@ -51,13 +52,23 @@ once an hour, and a failed try held the next one for an hour, so reports sat on 
   made again if not; steps that came due after it was made go in the next batch. With none made (Foxy put away in a
   visit's first seconds), it is made then, on the reports' queue, off the main thread (tens of milliseconds).
 - **A failure starts no wait.** A try that did not get through only stops more tries in the same stretch (this time in
-  front, or this put-away); the next opening or put-away tries again. One that never reached the collector (no Tor, the
-  onion not found, out of time before it went) counts for nothing, and its batch is kept whole and sent as it is next
-  time: the collector never saw its number. One the collector refused, or that went with no answer, counts for the five
-  minutes below, and is made again with a new batch number, since the collector may hold the first.
-- **At most one batch in five minutes** (`spacing`), counted from the last one the collector answered, so switching in
-  and out of Foxy does not send again and again; and at most two the collector took in one clock hour (`perClockHour`),
-  since the collector keeps at most two a weekly tag in a clock hour (FoxyBeta `TAG_PER_HOUR`) and refuses the third.
+  front, or this put-away); the next opening or put-away tries again. A try that ends in a later stretch (a put-away's
+  try answered after Foxy is back) holds nothing. How each end is read:
+  - *Never reached* (no Tor, the onion not found, out of time before it went): counts for nothing; the batch is kept
+    whole and sent as it is next time.
+  - *Went, no answer* (cut, or no whole answer in time): the collector may hold it. It counts for the five minutes and the
+    clock hour, and is sent again **as it is, the same number and body**, kept in its own file (`batch.json`) across a
+    launch; so is a batch that was out when the app was ended. The collector refuses a number it already holds, so a
+    repeat can never be kept twice. Its answer to that repeat is a bare 400, the same as for every refusal
+    (FoxyBeta `lib/http.js`): so a 400 to a batch that may already be held is read as "already kept", and its steps go.
+    In the rare case the first never arrived and the repeat was refused for another reason (the collector busy or full
+    that hour), those steps are lost: the price of never counting a step twice.
+  - *Refused* (a 400 to a batch the collector cannot hold yet): it was not kept. Nothing is lost: the same batch is tried
+    again once the next clock hour has begun (the collector's caps are by its own clock hour: a tag's two an hour, its
+    busy limits; a phone clock a minute off or a batch started at xx:59 can meet them).
+- **At most one batch in five minutes** (`spacing`), counted from the last one that went, so switching in and out of
+  Foxy does not send again and again; and at most two taken (or perhaps taken: no answer) in one clock hour
+  (`perClockHour`), since the collector keeps at most two a weekly tag in a clock hour (FoxyBeta `TAG_PER_HOUR`).
 - **Nothing new about time.** The batch carries what it did before: each step's hour, nothing finer. A batch sent as Foxy
   is put away arrives as the person stops using Foxy; the collector keeps only the week it arrived in (below).
 
@@ -202,9 +213,6 @@ takes them with no change.
 
 ### Known, left as they are
 
-- A batch tried as Foxy is put away counts as a request out (`Route.hold`), so the put-away waits for it up to its usual
-  three seconds before it shuts the door, and the seed kept for the put-away's work goes up to three seconds later then
-  (still within the put-away's twenty-second limit, `SeedVault.leaving`). Only when a batch is due.
 
 - Each step kept rewrites the queue's own small file on the reports' queue; nothing waits on it, but it shares the disk
   with the wallet's store writes that `store.write` times.
