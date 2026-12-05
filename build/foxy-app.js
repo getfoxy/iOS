@@ -244,6 +244,8 @@ class Component extends DCLogic {
     if (st.screen === 'amount' && st.flow === 'receive' && to === 'currency') {
       this.setState({ amount: '', unit: 'USD', wallet: '', walletAuto: false, walletTapped: false });
     }
+    // back off a card code's confirmation lets its send go, as its X does (26z1-qr-pay.js `qrpLetGo`, outside review of Build 32, M3)
+    if (st.screen === 'qrpConfirm' && this.qrpLetGo) { this.qrpLetGo(); if (st.qrpBusy) this.setState({ qrpBusy: false }); }
     // off one Ecash ID's own HISTORY (26o-cashu-id.js, `cidIdHistory`): the next HISTORY opened is the whole list
     this.setState(p => {
       const next = p.stack.length
@@ -2312,7 +2314,8 @@ class Component extends DCLogic {
     /* A link starts a flow afresh: at a mint with two balances, with no
      * balance picked, not the one a flow left on screen picked. */
     // (and a menu row's way back, `menuReturn`, is not this flow's: a link ends where it goes, 01-ui-basics.js)
-    const go = (patch) => this.setState(Object.assign({ stack: [], wallet: '', walletAuto: false, walletTapped: false, feeQ: null, menuReturn: null }, patch));
+    // (a deep link leaves a card code's confirmation as its X does: its send let go, review of b32/ext2-qrpay R1)
+    const go = (patch) => { if (this.qrpLetGo && this.state.screen === 'qrpConfirm') this.qrpLetGo(); this.setState(Object.assign({ stack: [], wallet: '', walletAuto: false, walletTapped: false, feeQ: null, menuReturn: null }, patch)); };
     const done = () => {
       try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
       return true;
@@ -49765,8 +49768,8 @@ class Component extends DCLogic {
         .then((r) => {
           if (!r || !r.claimed) {
             // (owed to the card already, or the till's leftovers opened in this tap: FINISH with this PIN, once they are filed, H11)
-            const owed = W.cardQrOwed ? W.cardQrOwed(key) : 0;
-            if (owed > 0) { this.fcQrFinish(key, { amount: owed, unit: (r && r.loadsFound && r.loadsFound.unit) || 'sat' }, flow); return; }
+            const owed = this.fcQrOwedSum(this.fcQrOwed(key));
+            if (owed) { this.fcQrFinish(key, owed, flow); return; }
             if (r && r.loadsFound && r.loadsFound.amount > 0) { this.fcQrFinishWhenSwapped(key, r.loadsFound, flow); return; }
             flow.pin = '';
             // (nothing to pick up in this tap: a till's notes opened, a pickup finished or given up; what is left is offered again by the look)
@@ -49783,17 +49786,30 @@ class Component extends DCLogic {
         });
     });
   }
+  /* What is owed to the card here, in each unit ({ sat, usd }), and that as FINISH shows it: { amount, unit, also } with dollars first, as
+   * MONEY FOUND says them (`fcQrSums`), or null where nothing is. Cents and sats were added into one figure and shown as sats: $10.00 and
+   * 500 sat read "$1.20" (outside review of Build 32, M5). */
+  fcQrOwed(key) {
+    const W = this.fcW ? this.fcW() : null;
+    if (W && W.cardQrOwedBy) return W.cardQrOwedBy(key) || { sat: 0, usd: 0 };
+    return { sat: (W && W.cardQrOwed ? Number(W.cardQrOwed(key)) : 0) || 0, usd: 0 };
+  }
+  fcQrOwedSum(o) {
+    const usd = Math.max(0, Math.round(Number(o && o.usd) || 0)), sat = Math.max(0, Math.round(Number(o && o.sat) || 0));
+    if (usd > 0) return { amount: usd, unit: 'usd', also: sat > 0 ? [{ amount: sat, unit: 'sat' }] : [] };
+    return sat > 0 ? { amount: sat, unit: 'sat', also: [] } : null;
+  }
   /* What waits for a card when all of it is owed to it already (a till's leftovers from its mailbox, filed here): { amount, unit } for
    * FINISH, else null (a deposit, a quote or a note that may still wait wants the claim tap first). */
   fcQrOwedOnly(key) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !W.cardQrWaiting || !W.cardQrOwed) return null;
     const w = W.cardQrWaiting(key);
-    const owed = W.cardQrOwed(key);
-    if (!w || !w.owed || !(owed > 0) || w.may) return null;
+    const owed = this.fcQrOwedSum(this.fcQrOwed(key));
+    if (!w || !w.owed || !owed || w.may) return null;
     const more = ['usd', 'sat'].some((u) => ((w.verified && w.verified[u]) || 0) + ((w.pending && w.pending[u]) || 0) + ((w.late && w.late[u]) || 0) > ((w.owed && w.owed[u]) || 0));
     if (more) return null;
-    return w.owed.usd > 0 && !w.owed.sat ? { amount: w.owed.usd, unit: 'usd' } : { amount: owed, unit: 'sat' };
+    return owed;
   }
   // MONEY FOUND for money in a currency the card has never held: said on the chip, and ADD NOW is the holder's yes to it
   // (`later`: what NOT NOW does, the held PIN and the warm road let go where a pickup held them, review M9)
@@ -49813,8 +49829,11 @@ class Component extends DCLogic {
     const until = Date.now() + this.FC_QR_SWAP_WAIT_MS;
     const tick = () => {
       const owed = W && W.cardQrOwed ? W.cardQrOwed(key) : 0;
-      if (owed > 0) { this.fcQrFinish(key, claimed, flow); return; }
-      if (Date.now() < until) { this.fcQrTimer(key, setTimeout(tick, this.FC_QR_POLL_MS)); return; }
+      /* (outside review of Build 32, L5: not drawn while the app is locked or another card flow is under way, MONEY FOUND came up over
+       * FOXY IS LOCKED or another tap's sheet; the poll goes on, a little sooner, and draws once they are over, within the wait) */
+      const held = owed > 0 && (this._pinLocked || (this.cardFlowBusy && this.cardFlowBusy()));
+      if (owed > 0 && !held) { this.fcQrFinish(key, claimed, flow); return; }
+      if (Date.now() < until) { this.fcQrTimer(key, setTimeout(tick, held ? Math.min(250, this.FC_QR_POLL_MS) : this.FC_QR_POLL_MS)); return; }
       /* (the wait over with nothing to put on: the PIN let go, the warm road let go, and what this till made for the card posted to its
        * mailbox as when the screen is left, review 2 LOW 1) */
       if (flow) flow.pin = '';
@@ -49844,7 +49863,8 @@ class Component extends DCLogic {
     /* ("Tap to load" at the till, the keeper 2026-12-03: the PIN the holder gave for PICKUP MONEY, still bound to this card, gives the
      * card's nonce and r for each row and the pieces go on by the fast load; with no such PIN, as "Finish adding" always did) */
     const end = () => { if (flow) flow.pin = ''; if (W.cardQrLetGo) W.cardQrLetGo(key); };
-    const amount = this.fcPriceAll(claimed.amount, claimed.unit === 'usd' ? 'usd' : 'sat', []);
+    const unit = claimed.unit === 'usd' ? 'usd' : 'sat';
+    const amount = this.fcPriceAll(claimed.amount, unit, claimed.also || []);
     this.fcFamilyScreen('cardDrop', {
       screen: '1e', title: 'MONEY FOUND', amount, words: 'Tap the card again.',
       chip: { icon: 'lock', text: 'Only this card can take it.' },
@@ -49860,11 +49880,13 @@ class Component extends DCLogic {
         }
         const pin = flow.pin;
         this.fcTap({ flow: 'load', warm: true, pinGen: flow.lock }, (link) => W.cardQrLoadFast(link, { pin, only: key })).then((r) => {
-          if (r && r.left > 0) { this.fcQrFinish(key, { amount: r.left, unit: claimed.unit }, flow); return; }
+          // (what is still owed, in each unit, M5)
+          if (r && r.left > 0) { this.fcQrFinish(key, this.fcQrOwedSum(r.leftBy) || { amount: r.left, unit }, flow); return; }
           end();
-          // (the amount the card took, verified by its own answer to each piece: what was added, not what was hoped for)
-          const added = r && r.added ? (claimed.unit === 'usd' ? r.added.usd : r.added.sat) : 0;
-          if (r && r.loaded > 0) { this.fcDpLand(key, r, { amount: added > 0 ? added : claimed.amount, unit: claimed.unit }); if (this.haptic) this.haptic('success'); }
+          // (the amount the card took, verified by its own answer to each piece: what was added, not what was hoped for; both units, M5)
+          const took = [unit, unit === 'usd' ? 'sat' : 'usd'].map((u) => ({ amount: r && r.added ? Number(r.added[u]) || 0 : 0, unit: u })).filter((x) => x.amount > 0);
+          const went = took.length ? { amount: took[0].amount, unit: took[0].unit, also: took.slice(1) } : { amount: claimed.amount, unit, also: claimed.also || [] };
+          if (r && r.loaded > 0) { this.fcDpLand(key, r, went); if (this.haptic) this.haptic('success'); }
         }, (e) => this.fcFailed(e, { again: () => this.fcQrFinish(key, claimed, flow),
           // (a wrong PIN, or one let go: the pad again, bound to this card, never the same PIN sent again, review M9 and b32/ext-qrnotes H1)
           pinAgain: () => { if (flow) flow.pin = ''; if (this.fcAskPin) this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (p2) => this.fcQrFinish(key, claimed, this.fcFlowStart(p2, key))); } }));
@@ -49898,9 +49920,9 @@ class Component extends DCLogic {
   fcQrAfterSendLoad(key, got, pin) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !key || !got) return;
-    const owed = W.cardQrOwed ? W.cardQrOwed(key) : 0;
-    if (!(owed > 0) && !(W.cardQrBusy && W.cardQrBusy(key))) return;
-    this.fcQrFinishWhenSwapped(key, owed > 0 ? { amount: owed, unit: got.unit } : got, this.fcFlowStart(pin, key));
+    const owed = this.fcQrOwedSum(this.fcQrOwed(key));
+    if (!owed && !(W.cardQrBusy && W.cardQrBusy(key))) return;
+    this.fcQrFinishWhenSwapped(key, owed || got, this.fcFlowStart(pin, key));
   }
 
   // decision 7: right after SET_CARD succeeds, the card's mailbox looked in at once (the look tells the app, `fcQrOffer`)
@@ -49942,6 +49964,8 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const read = W && W.qrPayRead ? W.qrPayRead(text) : null;
     if (!read) { this.toast('That is not a Foxy Card’s code.', true); return false; }
+    // (a new code scanned ends an earlier send still waiting on its mint check: its answer pays nothing, review of b32/ext2-qrpay R1)
+    this.qrpLetGo();
     if (this.offlineNow && this.offlineNow()) { this.offlineNo('Paying a Foxy Card'); return false; }
     this.setState(p => ({
       screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'send',
@@ -49962,7 +49986,10 @@ class Component extends DCLogic {
     const usd = !!(this.usdKeypad && this.usdKeypad());
     const amount = usd ? this.centsTyped() : this.wantedSats();
     if (!(amount > 0)) { this.toast('Type an amount first.', true); return; }
-    this.setState(p => ({ screen: 'qrpConfirm', stack: p.stack.concat([p.screen]), qrpAmount: amount, qrpUnit: usd ? 'usd' : 'sat', qrpBusy: false, qrpErr: '' }));
+    /* (an earlier payment to a card still going, its money moving on the person's yes: this one shows SENDING… until that one is over,
+     * whose end clears it, never a SEND that does nothing, review of b32/ext2-qrpay R5) */
+    const going = !!(this._qrpSending && this._qrpPaying);
+    this.setState(p => ({ screen: 'qrpConfirm', stack: p.stack.concat([p.screen]), qrpAmount: amount, qrpUnit: usd ? 'usd' : 'sat', qrpBusy: going, qrpErr: '' }));
   }
 
   // what the wallet says paying it takes here, or null where it cannot say
@@ -49987,7 +50014,7 @@ class Component extends DCLogic {
     const known = !read || !W.mintUsedBefore || !!W.mintUsedBefore(read.mint);
     const fee = q && q.here ? Math.max(0, (q.total - amount) + (Number(q.fee) || 0)) : 0;
     const fig = (n) => (unit === 'usd' ? this.unitFigure(n, 'usd') : this.money(n).main);
-    const back = { label: 'CANCEL', go: () => this.setState({ screen: 'home', stack: [], qrpBusy: false, qrpErr: '' }) };
+    const back = { label: 'CANCEL', go: () => { this.qrpLetGo(); this.setState({ screen: 'home', stack: [], qrpBusy: false, qrpErr: '' }); } };
     const rows = [this.cfRow('TO', 'FOXY CARD'), this.cfRow('MINT', String(at).toUpperCase(), { half: true })];
     const look = (sp) => (!this.cfPayLook ? sp : this.cfPayLook(Object.assign(sp, { close: back.go }), {
       gets: figure.main, fee: fig(fee), paying: fig(amount + fee), receiver: 'FOXY CARD',
@@ -50011,6 +50038,14 @@ class Component extends DCLogic {
     });
   }
 
+  /* The X, CANCEL or back off the confirmation while its send waits on the card's mint (outside review of Build 32, M3): that send is
+   * let go. Its mint check, answering later, finds the generation moved on and pays nothing, opens no crossing's sheet. Once the
+   * money is going (`_qrpPaying`) it is not stopped, and the next send still waits for it. */
+  qrpLetGo() {
+    this._qrpGen = (this._qrpGen || 0) + 1;
+    if (!this._qrpPaying) this._qrpSending = false;
+  }
+
   /* SEND TO THIS FOXY CARD: the card's mint asked first (`qrPayMintCheck`: its locks, its keysets, the unit), then made here (and, from
    * another mint, crossed by Lightning first), the note posted over Tor. A crossing is made once for a payment: TRY AGAIN after it goes
    * back to the card's mint and pays from what crossed (`_qrpCrossed`), never crosses again. */
@@ -50027,13 +50062,36 @@ class Component extends DCLogic {
     if (!q) return;
     this._qrpSending = true;
     this.setState({ qrpBusy: true });
-    // (the send over, whichever way: the next may start)
-    const release = () => { this._qrpSending = false; if (this.state.qrpBusy) this.setState({ qrpBusy: false }); };
+    const gen = this._qrpGen = (this._qrpGen || 0) + 1;
+    // (this send let go by the X, CANCEL or back, `qrpLetGo`: whatever answers later is no longer the person's)
+    const gone = () => gen !== this._qrpGen;
+    /* Let go only by a deliberate exit, which moves the generation (`qrpLetGo`: X, CANCEL, back, a deep link, a new code scanned), or
+     * where the confirmation now shows another code, amount or unit (review of b32/ext2-qrpay R1). Never by the screen alone: an incoming
+     * payment's RECEIVED over the confirmation is not the person leaving it, and the send they asked for goes on (R2). */
+    const other = () => String(this.state.recipient || '') !== text || Math.round(Number(this.state.qrpAmount) || 0) !== amount
+      || (this.state.qrpUnit === 'usd' ? 'usd' : 'sat') !== unit;
+    /* (the send over, whichever way: the next may start. A send let go before its money moved was released by `qrpLetGo` and has no
+     * say over a newer one; one let go after keeps the hold to its end.) */
+    let paying = false;
+    const release = () => { if (gone() && !paying) return; this._qrpSending = false; if (this.state.qrpBusy) this.setState({ qrpBusy: false }); };
+    /* (not paid because it was let go: quietly where the person left it; where the confirmation changed under it with no exit, said, so
+     * no one is left thinking the card was paid, R2) */
+    const stale = () => {
+      if (gone()) return true;
+      if (!other()) return false;
+      release();
+      this.toast('Nothing was sent, and nothing was moved.', true);
+      return true;
+    };
+    const LET_GO = {};
     const key = text + '|' + amount + '|' + unit;
     const pay = () => {
+      paying = true;
+      this._qrpPaying = true;
       this.setState({ qrpBusy: true, qrpErr: '' });
       this.showMelt('Sending to the Foxy Card…');
-      return Promise.resolve(W.qrPay(text, amount, { unit: unit })).then((r) => {
+      // (a throw from the wallet in this turn is a refusal too, and never leaves the flags set, R4)
+      return Promise.resolve().then(() => W.qrPay(text, amount, { unit: unit })).finally(() => { this._qrpPaying = false; }).then((r) => {
         this.hideMelt();
         this._qrpSending = false;
         this.setState({ qrpBusy: false, qrpErr: '' });
@@ -50049,13 +50107,20 @@ class Component extends DCLogic {
       });
     };
     const failed = (e) => {
+      // (a send let go before it paid: nothing to say, on a screen the person has left)
+      if (gone() && !paying) return;
+      if (paying) this._qrpPaying = false;
       this.hideMelt();
       this._qrpSending = false;
-      this.setState({ qrpBusy: false, qrpErr: W.reason ? W.reason(e) : String((e && e.message) || e) });
+      const why = W.reason ? W.reason(e) : String((e && e.message) || e);
+      /* (a send the person left, or whose confirmation now shows another code: its reason said apart, never on that confirmation with
+       * TRY AGAIN, which would send the new code, re-review of b32/ext2-qrpay N1) */
+      if (gone() || other()) { this.setState({ qrpBusy: false }); this.toast(why, true); return; }
+      this.setState({ qrpBusy: false, qrpErr: why });
     };
     // (with the amount: across mints, the check says what must land there, by that mint's own fee, `need`: H6)
     const checked = W.qrPayMintCheck ? Promise.resolve().then(() => W.qrPayMintCheck(text, unit, amount)) : Promise.resolve(null);
-    if (q.here) { checked.then(() => pay()).catch(failed); return; }
+    if (q.here) { checked.then(() => (stale() ? release() : pay())).catch(failed); return; }
     const mine = String(W.mintUrl || '').replace(/\/+$/, '');
     const theirs = q.mint;
     /* crossed already for this code (this payment, or the same code scanned again after CANCEL) and enough for this one: back to the
@@ -50068,25 +50133,33 @@ class Component extends DCLogic {
       if (!this._crossCameFrom) this._crossCameFrom = crossed.home;
       let going;
       try { going = W.connect(theirs, null, null, { remember: false }); } catch (e0) { going = Promise.reject(e0); }
-      going.then(() => pay()).then(() => { if (this.crossComeHome) this.crossComeHome(); }, (e) => { if (this.crossComeHome) this.crossComeHome(); failed(e); });
+      going.then(() => (stale() ? release() : pay())).then(() => { if (this.crossComeHome) this.crossComeHome(); }, (e) => { if (this.crossComeHome) this.crossComeHome(); failed(e); });
       return;
     }
     // another mint: the sats cross by Lightning first, on the crossing's own confirmation, and the phone comes home after
     if (unit !== 'sat' || !W.transferQuote || !this.crossMove) { failed(new Error('This card’s mint is not yours. Send it sats.')); return; }
     checked.then((chk) => {
+      // (let go while the card's mint was asked: no crossing's sheet, over home or anywhere)
+      if (stale()) { release(); return null; }
       /* What must land at the card's mint: its own fee for each part's reserve and swap (`need`, H6), never less than this phone's
        * figure. Priced with no fee, a payment of several parts ran short there and its last part was not sent. */
       const need = Math.max(1, Math.round(Number(q.total) || amount), Math.round(Number(chk && chk.need) || 0));
-      const quoting = W.transferQuote(mine, need, { to: theirs, land: true });
+      // (let go while the fee is worked out: no crossing's sheet when it lands, R3)
+      const quoting = Promise.resolve(W.transferQuote(mine, need, { to: theirs, land: true })).then((p) => { if (gone()) throw LET_GO; return p; });
       quoting.catch(() => {});
       return this.crossMintCard(quoting, theirs, mine).then((yes) => {
         if (!yes) { release(); return null; }
+        // (said yes to: the sats are moving, and a later X no longer frees the next send until this one is over)
+        paying = true;
+        this._qrpPaying = true;
         return quoting.then((plan) => this.crossMove(plan, theirs, mine)).then(() => {
           this._qrpCrossed = { key: key, text: text, unit: unit, need: need, mint: theirs, home: mine };
           this.setState({ crossBusy: false, crossQ: null });
           return pay().then(() => { if (this.crossComeHome) this.crossComeHome(); }, (e) => { if (this.crossComeHome) this.crossComeHome(); throw e; });
         });
       }).catch((e) => {
+        this._qrpPaying = false;
+        if (e === LET_GO) { release(); return; }
         if (this.crossFailed && !this._qrpCrossed && String(W.mintUrl || '').replace(/\/+$/, '') !== theirs) { release(); this.crossFailed(e, mine); return; }
         failed(e);
       });

@@ -186,11 +186,26 @@
    * which had no answer for about 5% of amounts at 100 ppk (2,046 bounced between 2,047 and 2,048) and for large ones at 1,000 ppk: those
    * were refused. The card may get a unit or so more than A; the payer pays T and sees it before paying. `feeOf(n)`: the mint's fee for n
    * inputs. */
+  /* Fast where a mint is hostile (outside review of Build 32, M1): a fee of a whole piece or more for one input has no answer and is
+   * refused at once; otherwise the count to A + 10^7 counts pieces (whole caps and the rest's set bits, as `qrSplit` cuts) and asks the
+   * fee once for each number of pieces, splitting only the answer. It split every T, and a hostile mint's fee held the page about a
+   * minute before the same refusal. The totals are the same wherever one input's fee is under the top piece (a 333,680-case grid, review of
+   * b32/ext2-qrpay R8); at or above it this refuses, where the old count found absurd totals (16,384 paid to deliver 1 at cap 8,192).
+   * `r &= r - 1` is 32-bit: right while the top piece is under 2^31. */
   function qrpTotal(A, cap, feeOf) {
+    var fees = [];
+    var feeFor = function (n) {
+      if (fees[n] === undefined) fees[n] = Math.max(0, Math.round(Number(feeOf(n)) || 0));
+      return fees[n];
+    };
+    var top = 1, c = Math.max(1, Math.floor(Number(cap) || 1));
+    while (top * 2 <= c) top *= 2;
+    if (!(feeFor(1) < top)) throw new Error('Foxy could not cut that payment for the card. Nothing was sent.');
     for (var T = A; T <= A + 1e7; T++) {
-      var pieces = qrSplit(T, cap);
-      var fee = Math.max(0, Math.round(Number(feeOf(pieces.length)) || 0));
-      if (T - fee >= A) return { total: T, pieces: pieces, reserve: fee };
+      var r = T % top, n = (T - r) / top;
+      while (r) { r &= r - 1; n++; }
+      var fee = feeFor(n);
+      if (T - fee >= A) return { total: T, pieces: qrSplit(T, cap), reserve: fee };
     }
     throw new Error('Foxy could not cut that payment for the card. Nothing was sent.');
   }

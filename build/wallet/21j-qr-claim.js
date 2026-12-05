@@ -115,13 +115,12 @@
     cardQrLeftovers: function (cardKey, ids, o) { return qrLeftSoon(String(cardKey || '').toLowerCase(), Array.isArray(ids) ? ids : [], !!(o && o.now)); },
     // every check, swap, mint and restore a tap of the printed code left to run once the card was let go, settled (PICKUP MONEY waits on it)
     cardQrSettle: function () { var p = qrPendingWork.splice(0); return Promise.all(p.map(function (x) { return Promise.resolve(x).then(null, function () { return null; }); })).then(function () { return p.length; }); },
-    // what a claim of this phone's swapped and not yet on the card owes it (FINISH puts it on), and whether a pickup is not settled yet
-    cardQrOwed: function (cardKey) {
-      var key = String(cardKey || '').toLowerCase();
-      // (and the till's pickups made here for the card, not yet on it: "Tap to load" with the PIN puts them on, `qrTillRows`)
-      return qrRow(key).claims.filter(function (c) { return c.state === 'swapped'; }).reduce(function (s, c) { return s + qrCardOwedOf(c); }, 0)
-        + qrTillRows(key).reduce(function (s, r) { return s + cardRowAmt(r); }, 0);
-    },
+    /* what a claim of this phone's swapped and not yet on the card owes it (FINISH puts it on), and whether a pickup is not settled yet.
+     * (and the till's pickups made here for the card, not yet on it: "Tap to load" with the PIN puts them on, `qrTillRows`.) Cents and
+     * sats added up: whether anything is owed, never a figure to show; `cardQrOwedBy` is that (outside review of Build 32, M5). */
+    cardQrOwed: function (cardKey) { var o = qrOwedBy(String(cardKey || '').toLowerCase()); return o.sat + o.usd; },
+    // the same in each unit: { sat, usd }
+    cardQrOwedBy: function (cardKey) { return qrOwedBy(String(cardKey || '').toLowerCase()); },
     cardQrBusy: function (cardKey) { return qrRow(String(cardKey || '').toLowerCase()).claims.some(function (c) { return c.state !== 'done' && c.state !== 'forgotten'; }); },
     /* ---- paying a card's printed code from this phone (08o-qr-pay.js) ----
      *
@@ -158,6 +157,7 @@
                lOk: qrLOk, aeadOpen: function (k, n, aad, c) { var o = qrAeadOpen(qrBytes(k), qrBytes(n), qrBytes(aad), qrBytes(c)); return o ? qrHex(o) : null; },
                text: function (s) { return qrHex(qrText(s)); }, row: qrRow, edit: qrEdit, days: qrDays, plan: qrPlan, maySend: qrMaySend,
                swap: qrSwap, restore: qrRestore, boot: QR_BOOT, outputCap: qrOutputCap, inputsMost: qrInputsMost,
+               claimSettle: qrClaimSettle, heldKept: qrHeldKept, convertDue: qrConvertDue, tillRetry: qrTillRetry,
                // the bytes of sealed bodies held in memory, as counted, and as held (outside review of Build 31, H10)
                memBytes: function () { return qrOuterBytes; },
                memHeld: function () { var n = 0; Object.keys(qrOuterMem).forEach(function (k) { Object.keys(qrOuterMem[k]).forEach(function (E) { qrOuterMem[k][E].forEach(function (x) { n += String(x.c).length + 200; }); }); }); return n; },

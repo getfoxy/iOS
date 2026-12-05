@@ -13,6 +13,8 @@
     const W = window.FoxyWallet;
     const read = W && W.qrPayRead ? W.qrPayRead(text) : null;
     if (!read) { this.toast('That is not a Foxy Card’s code.', true); return false; }
+    // (a new code scanned ends an earlier send still waiting on its mint check: its answer pays nothing, review of b32/ext2-qrpay R1)
+    this.qrpLetGo();
     if (this.offlineNow && this.offlineNow()) { this.offlineNo('Paying a Foxy Card'); return false; }
     this.setState(p => ({
       screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'send',
@@ -33,7 +35,10 @@
     const usd = !!(this.usdKeypad && this.usdKeypad());
     const amount = usd ? this.centsTyped() : this.wantedSats();
     if (!(amount > 0)) { this.toast('Type an amount first.', true); return; }
-    this.setState(p => ({ screen: 'qrpConfirm', stack: p.stack.concat([p.screen]), qrpAmount: amount, qrpUnit: usd ? 'usd' : 'sat', qrpBusy: false, qrpErr: '' }));
+    /* (an earlier payment to a card still going, its money moving on the person's yes: this one shows SENDING… until that one is over,
+     * whose end clears it, never a SEND that does nothing, review of b32/ext2-qrpay R5) */
+    const going = !!(this._qrpSending && this._qrpPaying);
+    this.setState(p => ({ screen: 'qrpConfirm', stack: p.stack.concat([p.screen]), qrpAmount: amount, qrpUnit: usd ? 'usd' : 'sat', qrpBusy: going, qrpErr: '' }));
   }
 
   // what the wallet says paying it takes here, or null where it cannot say
@@ -58,7 +63,7 @@
     const known = !read || !W.mintUsedBefore || !!W.mintUsedBefore(read.mint);
     const fee = q && q.here ? Math.max(0, (q.total - amount) + (Number(q.fee) || 0)) : 0;
     const fig = (n) => (unit === 'usd' ? this.unitFigure(n, 'usd') : this.money(n).main);
-    const back = { label: 'CANCEL', go: () => this.setState({ screen: 'home', stack: [], qrpBusy: false, qrpErr: '' }) };
+    const back = { label: 'CANCEL', go: () => { this.qrpLetGo(); this.setState({ screen: 'home', stack: [], qrpBusy: false, qrpErr: '' }); } };
     const rows = [this.cfRow('TO', 'FOXY CARD'), this.cfRow('MINT', String(at).toUpperCase(), { half: true })];
     const look = (sp) => (!this.cfPayLook ? sp : this.cfPayLook(Object.assign(sp, { close: back.go }), {
       gets: figure.main, fee: fig(fee), paying: fig(amount + fee), receiver: 'FOXY CARD',
@@ -82,6 +87,14 @@
     });
   }
 
+  /* The X, CANCEL or back off the confirmation while its send waits on the card's mint (outside review of Build 32, M3): that send is
+   * let go. Its mint check, answering later, finds the generation moved on and pays nothing, opens no crossing's sheet. Once the
+   * money is going (`_qrpPaying`) it is not stopped, and the next send still waits for it. */
+  qrpLetGo() {
+    this._qrpGen = (this._qrpGen || 0) + 1;
+    if (!this._qrpPaying) this._qrpSending = false;
+  }
+
   /* SEND TO THIS FOXY CARD: the card's mint asked first (`qrPayMintCheck`: its locks, its keysets, the unit), then made here (and, from
    * another mint, crossed by Lightning first), the note posted over Tor. A crossing is made once for a payment: TRY AGAIN after it goes
    * back to the card's mint and pays from what crossed (`_qrpCrossed`), never crosses again. */
@@ -98,13 +111,36 @@
     if (!q) return;
     this._qrpSending = true;
     this.setState({ qrpBusy: true });
-    // (the send over, whichever way: the next may start)
-    const release = () => { this._qrpSending = false; if (this.state.qrpBusy) this.setState({ qrpBusy: false }); };
+    const gen = this._qrpGen = (this._qrpGen || 0) + 1;
+    // (this send let go by the X, CANCEL or back, `qrpLetGo`: whatever answers later is no longer the person's)
+    const gone = () => gen !== this._qrpGen;
+    /* Let go only by a deliberate exit, which moves the generation (`qrpLetGo`: X, CANCEL, back, a deep link, a new code scanned), or
+     * where the confirmation now shows another code, amount or unit (review of b32/ext2-qrpay R1). Never by the screen alone: an incoming
+     * payment's RECEIVED over the confirmation is not the person leaving it, and the send they asked for goes on (R2). */
+    const other = () => String(this.state.recipient || '') !== text || Math.round(Number(this.state.qrpAmount) || 0) !== amount
+      || (this.state.qrpUnit === 'usd' ? 'usd' : 'sat') !== unit;
+    /* (the send over, whichever way: the next may start. A send let go before its money moved was released by `qrpLetGo` and has no
+     * say over a newer one; one let go after keeps the hold to its end.) */
+    let paying = false;
+    const release = () => { if (gone() && !paying) return; this._qrpSending = false; if (this.state.qrpBusy) this.setState({ qrpBusy: false }); };
+    /* (not paid because it was let go: quietly where the person left it; where the confirmation changed under it with no exit, said, so
+     * no one is left thinking the card was paid, R2) */
+    const stale = () => {
+      if (gone()) return true;
+      if (!other()) return false;
+      release();
+      this.toast('Nothing was sent, and nothing was moved.', true);
+      return true;
+    };
+    const LET_GO = {};
     const key = text + '|' + amount + '|' + unit;
     const pay = () => {
+      paying = true;
+      this._qrpPaying = true;
       this.setState({ qrpBusy: true, qrpErr: '' });
       this.showMelt('Sending to the Foxy Card…');
-      return Promise.resolve(W.qrPay(text, amount, { unit: unit })).then((r) => {
+      // (a throw from the wallet in this turn is a refusal too, and never leaves the flags set, R4)
+      return Promise.resolve().then(() => W.qrPay(text, amount, { unit: unit })).finally(() => { this._qrpPaying = false; }).then((r) => {
         this.hideMelt();
         this._qrpSending = false;
         this.setState({ qrpBusy: false, qrpErr: '' });
@@ -120,13 +156,20 @@
       });
     };
     const failed = (e) => {
+      // (a send let go before it paid: nothing to say, on a screen the person has left)
+      if (gone() && !paying) return;
+      if (paying) this._qrpPaying = false;
       this.hideMelt();
       this._qrpSending = false;
-      this.setState({ qrpBusy: false, qrpErr: W.reason ? W.reason(e) : String((e && e.message) || e) });
+      const why = W.reason ? W.reason(e) : String((e && e.message) || e);
+      /* (a send the person left, or whose confirmation now shows another code: its reason said apart, never on that confirmation with
+       * TRY AGAIN, which would send the new code, re-review of b32/ext2-qrpay N1) */
+      if (gone() || other()) { this.setState({ qrpBusy: false }); this.toast(why, true); return; }
+      this.setState({ qrpBusy: false, qrpErr: why });
     };
     // (with the amount: across mints, the check says what must land there, by that mint's own fee, `need`: H6)
     const checked = W.qrPayMintCheck ? Promise.resolve().then(() => W.qrPayMintCheck(text, unit, amount)) : Promise.resolve(null);
-    if (q.here) { checked.then(() => pay()).catch(failed); return; }
+    if (q.here) { checked.then(() => (stale() ? release() : pay())).catch(failed); return; }
     const mine = String(W.mintUrl || '').replace(/\/+$/, '');
     const theirs = q.mint;
     /* crossed already for this code (this payment, or the same code scanned again after CANCEL) and enough for this one: back to the
@@ -139,25 +182,33 @@
       if (!this._crossCameFrom) this._crossCameFrom = crossed.home;
       let going;
       try { going = W.connect(theirs, null, null, { remember: false }); } catch (e0) { going = Promise.reject(e0); }
-      going.then(() => pay()).then(() => { if (this.crossComeHome) this.crossComeHome(); }, (e) => { if (this.crossComeHome) this.crossComeHome(); failed(e); });
+      going.then(() => (stale() ? release() : pay())).then(() => { if (this.crossComeHome) this.crossComeHome(); }, (e) => { if (this.crossComeHome) this.crossComeHome(); failed(e); });
       return;
     }
     // another mint: the sats cross by Lightning first, on the crossing's own confirmation, and the phone comes home after
     if (unit !== 'sat' || !W.transferQuote || !this.crossMove) { failed(new Error('This card’s mint is not yours. Send it sats.')); return; }
     checked.then((chk) => {
+      // (let go while the card's mint was asked: no crossing's sheet, over home or anywhere)
+      if (stale()) { release(); return null; }
       /* What must land at the card's mint: its own fee for each part's reserve and swap (`need`, H6), never less than this phone's
        * figure. Priced with no fee, a payment of several parts ran short there and its last part was not sent. */
       const need = Math.max(1, Math.round(Number(q.total) || amount), Math.round(Number(chk && chk.need) || 0));
-      const quoting = W.transferQuote(mine, need, { to: theirs, land: true });
+      // (let go while the fee is worked out: no crossing's sheet when it lands, R3)
+      const quoting = Promise.resolve(W.transferQuote(mine, need, { to: theirs, land: true })).then((p) => { if (gone()) throw LET_GO; return p; });
       quoting.catch(() => {});
       return this.crossMintCard(quoting, theirs, mine).then((yes) => {
         if (!yes) { release(); return null; }
+        // (said yes to: the sats are moving, and a later X no longer frees the next send until this one is over)
+        paying = true;
+        this._qrpPaying = true;
         return quoting.then((plan) => this.crossMove(plan, theirs, mine)).then(() => {
           this._qrpCrossed = { key: key, text: text, unit: unit, need: need, mint: theirs, home: mine };
           this.setState({ crossBusy: false, crossQ: null });
           return pay().then(() => { if (this.crossComeHome) this.crossComeHome(); }, (e) => { if (this.crossComeHome) this.crossComeHome(); throw e; });
         });
       }).catch((e) => {
+        this._qrpPaying = false;
+        if (e === LET_GO) { release(); return; }
         if (this.crossFailed && !this._qrpCrossed && String(W.mintUrl || '').replace(/\/+$/, '') !== theirs) { release(); this.crossFailed(e, mine); return; }
         failed(e);
       });
