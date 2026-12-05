@@ -311,14 +311,14 @@
      *     the lock this phone already has, `tillGate`; the cashier code is on the till's own screen, 23-render-home-and-amount.js
      *     `amtCodeTap`). Its coins are the app's own (`MENU_ICON.change`): the icon set has no till or shop. */
     /* A label wraps to two lines where its language needs more room than one (and the row grows with it); a word of twelve
-     * letters or more in it (Zulu's INDAWO YOKUTHENGISA, Xhosa's ABAFOWUNELWA) has the label at 15px, so the word stays
-     * whole on its line at 375 wide and is not broken in the middle. */
+     * letters or more in it (Zulu's INDAWO YOKUTHENGISA, Xhosa's ABAFOWUNELWA) marks the label `long`, which build/markup.html
+     * draws smaller (15px, and 12px under 360 wide, where every label is 14px), so no word is broken in the middle. */
     const tileWords = (en) => {
       const said = (typeof window !== 'undefined' && window.FoxyI18n) ? String(window.FoxyI18n.tx(en) || en) : en;
       return Math.max(0, ...said.split(/\s+/).map(w => Array.from(w).length));
     };
     const tile = (side, m) => Object.assign({ side, ringInk: 'transparent', ringInk2: 'transparent', ring: 'none',
-      labelPx: tileWords(m.label) >= 12 ? '15px' : '17px' }, m);
+      labelSize: tileWords(m.label) >= 12 ? 'long' : 'normal' }, m);
     v.menuTiles = [
       tile('L', { label: 'HISTORY', path: MENU_ICON.history, tap: shut(() => this.go('history')),
         ringInk: v.histRingInk, ringInk2: v.histRingInk2, ring: v.histRing }),

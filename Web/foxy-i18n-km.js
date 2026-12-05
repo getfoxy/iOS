@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "កាតដែលផ្ទុករូបិយប័ណ្ណមួយ ត្រូវបានរៀបចំជារូបិយប័ណ្ណនោះ។",
     "A card’s dollars move between mints only through this phone.": "ដុល្លាររបស់កាតផ្លាស់ប្ដូររវាង Mint បានតែតាមរយៈទូរស័ព្ទនេះប៉ុណ្ណោះ។",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "កូដអ្នកគិតប្រាក់គឺសម្រាប់ទូរស័ព្ទផ្សេងស្កេន។ ដើម្បីទទួលការទូទាត់លើទូរស័ព្ទនេះ សូមបើក MENU > POINT OF SALE។",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "កូដអ្នកគិតប្រាក់គឺសម្រាប់ទូរស័ព្ទផ្សេងស្កេន។ ដើម្បីទទួលការទូទាត់លើទូរស័ព្ទនេះ សូមបើក MENU > TOOLS > POINT OF SALE។",
     "A cashier code names it until the code ends.": "កូដអ្នកគិតប្រាក់ដាក់ឈ្មោះវា រហូតដល់កូដផុតកំណត់។",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "កូដអ្នកគិតប្រាក់ទទួលការទូទាត់នៅ Mint ដែលទូរស័ព្ទនេះប្រើ និងនៅ Mint ដែល Foxy អាចប្រើបាន។",
     "A cashier code that ended names it for a week after.": "កូដអ្នកគិតប្រាក់ដែលផុតកំណត់ ដាក់ឈ្មោះវាបន្ថែមមួយសប្តាហ៍ទៀត។",

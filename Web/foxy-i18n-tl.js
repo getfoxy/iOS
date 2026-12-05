@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "Ang card na may isang currency ay sa currency na iyon naka-set up.",
     "A card’s dollars move between mints only through this phone.": "Ang dolyar ng card ay lumilipat sa pagitan ng mga mint sa pamamagitan lang ng phone na ito.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "Ang cashier code ay para i-scan ng ibang phone. Para tumanggap ng bayad sa phone na ito, buksan ang MENU > POINT OF SALE.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "Ang cashier code ay para i-scan ng ibang phone. Para tumanggap ng bayad sa phone na ito, buksan ang MENU > TOOLS > POINT OF SALE.",
     "A cashier code names it until the code ends.": "Ang cashier code ang nagpapangalan dito hanggang matapos ang code.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "Ang cashier code ay tumatanggap ng bayad sa mint na ginagamit ng phone na ito, at sa mga mint na magagamit ng Foxy.",
     "A cashier code that ended names it for a week after.": "Ang cashier code na natapos na ang nagpapangalan dito sa loob ng isang linggo pagkatapos.",

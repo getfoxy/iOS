@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "Karta, která drží jednu měnu, se nastavuje v ní.",
     "A card’s dollars move between mints only through this phone.": "Dolary karty se mezi minty přesouvají jen přes tento telefon.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "Kód pokladníka slouží ke skenování jiným telefonem. Chcete-li přijímat platby na tomto, otevřete MENU > POKLADNA.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "Kód pokladníka slouží ke skenování jiným telefonem. Chcete-li přijímat platby na tomto, otevřete MENU > NÁSTROJE > POKLADNA.",
     "A cashier code names it until the code ends.": "Kód pokladníka ji pojmenovává, dokud kód platí.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "Kód pokladníka přijímá platby v mintu, ve kterém je tento telefon, a v mintech, které Foxy umí použít.",
     "A cashier code that ended names it for a week after.": "Kód pokladníka, jehož platnost skončila, ji pojmenovává ještě týden poté.",

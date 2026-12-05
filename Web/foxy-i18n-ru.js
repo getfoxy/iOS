@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "Карта с одной валютой настраивается в ней.",
     "A card’s dollars move between mints only through this phone.": "Доллары карты переходят между минтами только через этот телефон.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "Код кассира нужен для сканирования на другом телефоне. Чтобы принимать платежи на этом, откройте МЕНЮ > КАССА.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "Код кассира нужен для сканирования на другом телефоне. Чтобы принимать платежи на этом, откройте МЕНЮ > ИНСТРУМЕНТЫ > КАССА.",
     "A cashier code names it until the code ends.": "Код кассира называет её, пока код действует.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "Код кассира принимает платежи в минте, на котором находится этот телефон, и в минтах, которые может использовать Foxy.",
     "A cashier code that ended names it for a week after.": "Завершённый код кассира называет её ещё неделю.",

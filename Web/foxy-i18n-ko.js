@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "한 가지 통화만 담는 카드는 그 통화로 설정됩니다.",
     "A card’s dollars move between mints only through this phone.": "카드의 달러는 이 휴대폰을 통해서만 Mint 간에 이동합니다.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "캐셔 코드는 다른 휴대폰이 스캔하는 용도입니다. 이 휴대폰에서 결제를 받으려면 메뉴 > 판매 시점 관리를 여세요.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "캐셔 코드는 다른 휴대폰이 스캔하는 용도입니다. 이 휴대폰에서 결제를 받으려면 메뉴 > 도구 > 판매 시점 관리를 여세요.",
     "A cashier code names it until the code ends.": "캐셔 코드는 코드가 끝날 때까지 그것을 지정합니다.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "캐셔 코드는 이 휴대폰이 연결된 Mint와 Foxy가 쓸 수 있는 Mint에서 결제를 받습니다.",
     "A cashier code that ended names it for a week after.": "끝난 캐셔 코드는 끝난 뒤 일주일 동안 그것을 지정합니다.",

@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "1つの通貨を保持するカードは、その通貨で設定されます。",
     "A card’s dollars move between mints only through this phone.": "カードのドルをMint間で移せるのは、この端末を通した場合のみです。",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "レジコードは、別のスマートフォンにスキャンさせるためのものです。この端末で支払いを受けるには、メニュー > POINT OF SALE を開いてください。",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "レジコードは、別のスマートフォンにスキャンさせるためのものです。この端末で支払いを受けるには、メニュー > ツール > POINT OF SALE を開いてください。",
     "A cashier code names it until the code ends.": "レジコードが終了するまで、その名前で呼ばれます。",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "レジコードでは、この端末が使っているMintと、Foxyが使えるMintで支払いを受けられます。",
     "A cashier code that ended names it for a week after.": "終了したレジコードの名前は、その後1週間残ります。",

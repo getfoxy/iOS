@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "บัตรที่เก็บสกุลเดียวจะตั้งค่าเป็นสกุลนั้น",
     "A card’s dollars move between mints only through this phone.": "ดอลลาร์ในบัตรย้ายระหว่าง Mint ได้ผ่านโทรศัพท์เครื่องนี้เท่านั้น",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "รหัสแคชเชียร์ใช้ให้โทรศัพท์เครื่องอื่นสแกน หากต้องการรับชำระเงินบนเครื่องนี้ ให้เปิด เมนู > จุดขาย",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "รหัสแคชเชียร์ใช้ให้โทรศัพท์เครื่องอื่นสแกน หากต้องการรับชำระเงินบนเครื่องนี้ ให้เปิด เมนู > เครื่องมือ > จุดขาย",
     "A cashier code names it until the code ends.": "รหัสแคชเชียร์ระบุถึงมันจนกว่ารหัสจะสิ้นสุด",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "รหัสแคชเชียร์รับชำระเงินที่ Mint ที่โทรศัพท์เครื่องนี้ใช้อยู่ และที่ Mint ที่ Foxy ใช้ได้",
     "A cashier code that ended names it for a week after.": "รหัสแคชเชียร์ที่สิ้นสุดแล้วยังระบุถึงมันอีกหนึ่งสัปดาห์",

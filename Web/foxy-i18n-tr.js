@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "Tek para birimi tutan kart o para biriminde kurulur.",
     "A card’s dollars move between mints only through this phone.": "Kartın dolarları mint'ler arasında yalnızca bu telefon üzerinden taşınır.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "Kasiyer kodu, başka bir telefonun taranması içindir. Bu telefonda ödeme almak için MENÜ > SATIŞ NOKTASI'nı açın.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "Kasiyer kodu, başka bir telefonun taranması içindir. Bu telefonda ödeme almak için MENÜ > ARAÇLAR > SATIŞ NOKTASI'nı açın.",
     "A cashier code names it until the code ends.": "Kasiyer kodu, süresi bitene kadar onu adlandırır.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "Kasiyer kodu, bu telefonun bağlı olduğu mint'te ve Foxy'nin kullanabildiği mint'lerde ödeme alır.",
     "A cashier code that ended names it for a week after.": "Süresi dolmuş kasiyer kodu onu bir hafta daha adlandırır.",

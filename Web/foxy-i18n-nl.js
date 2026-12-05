@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "Een kaart met één munteenheid wordt in die munteenheid ingesteld.",
     "A card’s dollars move between mints only through this phone.": "De dollars van een kaart gaan alleen via deze telefoon tussen mints.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "Een kassacode is bedoeld om door een andere telefoon te scannen. Om betalingen op deze telefoon aan te nemen, open je MENU > KASSA.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "Een kassacode is bedoeld om door een andere telefoon te scannen. Om betalingen op deze telefoon aan te nemen, open je MENU > TOOLS > KASSA.",
     "A cashier code names it until the code ends.": "Een kassacode noemt hem tot de code afloopt.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "Een kassacode neemt betalingen aan bij de mint waarop deze telefoon staat en bij mints die Foxy kan gebruiken.",
     "A cashier code that ended names it for a week after.": "Een kassacode die is afgelopen noemt hem nog een week daarna.",

@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "Yhtä valuuttaa pitävä kortti otetaan käyttöön siinä valuutassa.",
     "A card’s dollars move between mints only through this phone.": "Kortin dollarit siirtyvät mintien välillä vain tämän puhelimen kautta.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "Kassakoodi on toisen puhelimen skannattavaksi. Ottaaksesi maksuja vastaan tällä puhelimella avaa VALIKKO > KASSA.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "Kassakoodi on toisen puhelimen skannattavaksi. Ottaaksesi maksuja vastaan tällä puhelimella avaa VALIKKO > TYÖKALUT > KASSA.",
     "A cashier code names it until the code ends.": "Kassakoodi nimeää sen, kunnes koodi päättyy.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "Kassakoodi ottaa maksuja vastaan siinä mintissä, jossa tämä puhelin on, ja minteissä, joita Foxy voi käyttää.",
     "A cashier code that ended names it for a week after.": "Päättynyt kassakoodi nimeää sen vielä viikon ajan.",

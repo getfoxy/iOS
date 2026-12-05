@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "只存放一种币种的卡片，以该币种设置。",
     "A card’s dollars move between mints only through this phone.": "卡片中的美元只能通过这部手机在铸币厂之间转移。",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "收银码是给另一部手机扫描的。要在这部手机上收款，请打开 菜单 > 收银台。",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "收银码是给另一部手机扫描的。要在这部手机上收款，请打开 菜单 > 工具 > 收银台。",
     "A cashier code names it until the code ends.": "收银码在失效前一直指向它。",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "收银码可在这部手机所在的铸币厂收款，也可在 Foxy 能使用的铸币厂收款。",
     "A cashier code that ended names it for a week after.": "已失效的收银码在失效后一周内仍指向它。",

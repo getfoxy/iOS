@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "البطاقة التي تحمل عملة واحدة تُجهَّز بها.",
     "A card’s dollars move between mints only through this phone.": "دولارات البطاقة تنتقل بين المينتات عبر هذا الهاتف فقط.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "رمز أمين الصندوق يُمسح من هاتف آخر. لاستلام الدفعات على هذا الهاتف، افتح القائمة > نقطة البيع.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "رمز أمين الصندوق يُمسح من هاتف آخر. لاستلام الدفعات على هذا الهاتف، افتح القائمة > الأدوات > نقطة البيع.",
     "A cashier code names it until the code ends.": "يسمّيه رمز أمين الصندوق حتى ينتهي الرمز.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "يستلم رمز أمين الصندوق الدفعات في المينت الذي يستخدمه هذا الهاتف، وفي المينتات التي يستطيع Foxy استخدامها.",
     "A cashier code that ended names it for a week after.": "يسمّيه رمز أمين الصندوق الذي انتهى لمدة أسبوع بعد ذلك.",

@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "Um cartão que guarda uma moeda é configurado nela.",
     "A card’s dollars move between mints only through this phone.": "Os dólares de um cartão só passam entre mints por este celular.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "Um código de caixa serve para outro celular escanear. Para receber pagamentos neste, abra MENU > PONTO DE VENDA.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "Um código de caixa serve para outro celular escanear. Para receber pagamentos neste, abra MENU > FERRAMENTAS > PONTO DE VENDA.",
     "A cashier code names it until the code ends.": "Um código de caixa o nomeia até o código terminar.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "Um código de caixa recebe pagamentos no mint em que este celular está, e em mints que o Foxy pode usar.",
     "A cashier code that ended names it for a week after.": "Um código de caixa que terminou o nomeia por uma semana depois.",

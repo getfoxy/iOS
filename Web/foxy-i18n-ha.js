@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "Ana kafa kati mai riƙe da kuɗi guda ɗaya a cikinsa.",
     "A card’s dollars move between mints only through this phone.": "Daloli na kati suna tafiya tsakanin mint-mint ta wannan wayar kawai.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "Lambar mai karɓar kuɗi ta wata waya ce za ta skena. Don karɓar biye-biye a wannan, buɗe MENU > POINT OF SALE.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "Lambar mai karɓar kuɗi ta wata waya ce za ta skena. Don karɓar biye-biye a wannan, buɗe MENU > TOOLS > POINT OF SALE.",
     "A cashier code names it until the code ends.": "Lambar mai karɓar kuɗi tana sa masa suna har lambar ta ƙare.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "Lambar mai karɓar kuɗi tana karɓar biye-biye a mint ɗin da wannan wayar take kai, da kuma mint-mint da Foxy zai iya amfani da su.",
     "A cashier code that ended names it for a week after.": "Lambar mai karɓar kuɗi da ta ƙare tana sa masa suna har mako guda bayan haka.",

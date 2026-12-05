@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "کارتی که یک ارز را نگه می‌دارد با همان ارز تنظیم می‌شود.",
     "A card’s dollars move between mints only through this phone.": "دلارهای کارت فقط از طریق این گوشی بین مینت‌ها جابه‌جا می‌شوند.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "کد صندوقدار برای اسکن شدن توسط گوشی دیگر است. برای دریافت پرداخت روی این گوشی، منو > صندوق فروش را باز کنید.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "کد صندوقدار برای اسکن شدن توسط گوشی دیگر است. برای دریافت پرداخت روی این گوشی، منو > ابزارها > صندوق فروش را باز کنید.",
     "A cashier code names it until the code ends.": "کد صندوقدار تا پایان کد آن را مشخص می‌کند.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "کد صندوقدار پرداخت‌ها را در مینتی که این گوشی روی آن است و در مینت‌هایی که Foxy می‌تواند به کار ببرد دریافت می‌کند.",
     "A cashier code that ended names it for a week after.": "کد صندوقداری که تمام شده تا یک هفته بعد آن را مشخص می‌کند.",

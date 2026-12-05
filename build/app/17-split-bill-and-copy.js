@@ -344,7 +344,7 @@
     });
   }
 
-  /* SPLIT A BILL with a bill still being collected: KEEP COLLECTING opens it, START A NEW BILL stops it (as STOP
+  /* SPLIT BILL (the menu's button) with a bill still being collected: KEEP COLLECTING opens it, START A NEW BILL stops it (as STOP
    * COLLECTING does) and starts the new one. */
   spAskOpenBill(open) {
     const owed = (open && open.rows ? open.rows.filter(r => !r.paid).length : 0) || 1;

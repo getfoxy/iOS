@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "Káàdì tó ń mú owó kan ni a ṣètò sínú rẹ̀.",
     "A card’s dollars move between mints only through this phone.": "Dọ́là káàdì ń lọ láàrin àwọn mint nípasẹ̀ fóònù yìí nìkan.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "Kóòdù olùgbàwó wà fún fóònù mìíràn láti ṣàyẹ̀wò. Láti gba ìsanwó lórí èyí, ṣí MENU > POINT OF SALE.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "Kóòdù olùgbàwó wà fún fóònù mìíràn láti ṣàyẹ̀wò. Láti gba ìsanwó lórí èyí, ṣí MENU > TOOLS > POINT OF SALE.",
     "A cashier code names it until the code ends.": "Kóòdù olùgbàwó ni orúkọ rẹ̀ títí kóòdù náà yóò fi parí.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "Kóòdù olùgbàwó ń gba ìsanwó ní mint tí fóònù yìí wà lórí rẹ̀, àti ní àwọn mint tí Foxy lè lò.",
     "A cashier code that ended names it for a week after.": "Kóòdù olùgbàwó tó ti parí ni orúkọ rẹ̀ fún ọ̀sẹ̀ kan lẹ́yìn náà.",

@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "جو کارڈ ایک کرنسی رکھتا ہے وہ اسی میں سیٹ اپ ہوتا ہے۔",
     "A card’s dollars move between mints only through this phone.": "کارڈ کے ڈالر مینٹس کے درمیان صرف اسی فون کے ذریعے منتقل ہوتے ہیں۔",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "کیشیئر کوڈ دوسرے فون کے اسکین کرنے کے لیے ہوتا ہے۔ اس فون پر ادائیگیاں لینے کے لیے MENU > POINT OF SALE کھولیں۔",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "کیشیئر کوڈ دوسرے فون کے اسکین کرنے کے لیے ہوتا ہے۔ اس فون پر ادائیگیاں لینے کے لیے MENU > TOOLS > POINT OF SALE کھولیں۔",
     "A cashier code names it until the code ends.": "کوڈ ختم ہونے تک کیشیئر کوڈ اسے نام دیتا ہے۔",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "کیشیئر کوڈ اس مینٹ پر ادائیگیاں لیتا ہے جس پر یہ فون ہے، اور ان مینٹس پر بھی جنہیں Foxy استعمال کر سکتا ہے۔",
     "A cashier code that ended names it for a week after.": "ختم ہو چکا کیشیئر کوڈ اس کے بعد ایک ہفتے تک اسے نام دیتا ہے۔",

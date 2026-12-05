@@ -702,6 +702,20 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(!A.state.open0 && !A.state.menuReturn && A.state.hidden === true, 'HIDE BALANCE shuts the drawer and leaves nothing to return to', JSON.stringify([A.state.open0, A.state.menuReturn]));
     A.setState({ hidden: false }); await settle();
 
+    // ASK FOXY, a button: the help chat over home, the drawer shut, nothing to come back to (26x-help-chat.js `hcOpen`)
+    A.setState({ open0: true, screen: 'home', stack: [] }); await settle();
+    await click('ASK FOXY');
+    ok(!!(A.state.hc && A.state.hc.open) && !A.state.open0 && !A.state.menuReturn && A.state.screen === 'home',
+      'ASK FOXY opens the help chat over home and shuts the drawer', JSON.stringify([A.state.hc && A.state.hc.open, A.state.open0, A.state.screen]));
+    A.hcClose(); await settle();
+    // SPLIT BILL, a button: the split's amount screen, and back from it the menu again (20-split-values.js `goSplit`)
+    A.setState({ open0: true, screen: 'home', stack: [] }); await settle();
+    await click('SPLIT BILL');
+    ok(A.state.screen === 'spAmount' && !A.state.open0, 'SPLIT BILL opens the split’s amount screen with the drawer shut', A.state.screen);
+    A.back(); await settle(); await settle();
+    ok(A.state.screen === 'home' && A.state.open0 === true, 'back off it: the menu again', JSON.stringify([A.state.screen, A.state.open0]));
+    A.setState({ open0: false }); await settle();
+
     // MY ECASH ID is a stage over home: its X is the way back to the menu
     A.setState({ open0: true }); await settle();
     await click('ECASH ID'); await settle();

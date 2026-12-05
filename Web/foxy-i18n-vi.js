@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "Thẻ chứa một loại tiền được thiết lập bằng loại tiền đó.",
     "A card’s dollars move between mints only through this phone.": "Đô la của thẻ chỉ chuyển giữa các Mint qua điện thoại này.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "Mã thu ngân dành cho điện thoại khác quét. Để nhận thanh toán trên điện thoại này, hãy mở MENU > ĐIỂM BÁN HÀNG.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "Mã thu ngân dành cho điện thoại khác quét. Để nhận thanh toán trên điện thoại này, hãy mở MENU > CÔNG CỤ > ĐIỂM BÁN HÀNG.",
     "A cashier code names it until the code ends.": "Mã thu ngân gọi tên nó cho đến khi mã hết hạn.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "Mã thu ngân nhận thanh toán tại Mint mà điện thoại này đang dùng, và tại các Mint mà Foxy dùng được.",
     "A cashier code that ended names it for a week after.": "Mã thu ngân đã hết hạn vẫn gọi tên nó trong một tuần sau đó.",

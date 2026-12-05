@@ -2,7 +2,7 @@
    *
    * The wallet's half is 08e-cashu-id.js and docs/ECASH-ID.md. Here:
    *
-   *   MY ECASH ID (the menu's MY ECASH IDS, and home's round button at the top left)
+   *   MY ECASH ID (the menu's ECASH ID button, and home's round button at the top left)
    *                                the stage screen that shows a code to be scanned (`stageScreen`), the ID string as the
    *                                code. A visit shows the last ID again until a payment has come to it, then the next
    *                                fresh one from the same words (`cashuIdNext`): X, the title and HISTORY (MY IDS) at the

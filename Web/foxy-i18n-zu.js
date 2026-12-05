@@ -40,7 +40,6 @@
     "A card that holds one currency is set up in it.": "Ikhadi eliphethe imali eyodwa lisethwa kuyo.",
     "A card’s dollars move between mints only through this phone.": "Amadola ekhadi ashintsha ama-mint ngale foni kuphela.",
     "A cashier code is for another phone to scan. To take payments on this one, open MENU > POINT OF SALE.": "Ikhodi yekheshiya ingeyokuthi enye ifoni iyiskene. Ukuze wamukele izinkokhelo kule, vula MENU > POINT OF SALE.",
-    "A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.": "Ikhodi yekheshiya ingeyokuthi enye ifoni iyiskene. Ukuze wamukele izinkokhelo kule, vula MENU > TOOLS > POINT OF SALE.",
     "A cashier code names it until the code ends.": "Ikhodi yekheshiya iyiqamba kuze kuphele ikhodi.",
     "A cashier code takes payments at the mint this phone is on, and at mints Foxy can use.": "Ikhodi yekheshiya yamukela izinkokhelo ku-mint okuyo le foni, nakuma-mint i-Foxy engawasebenzisa.",
     "A cashier code that ended names it for a week after.": "Ikhodi yekheshiya ephelile iyiqamba iviki ngemva kwalokho.",
