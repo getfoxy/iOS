@@ -5455,7 +5455,12 @@ const eq = (got, want, what) =>
         const settled = standing(P), asked = log.seen.length;
         await nap(Math.max(0, swaps[0].at + lateAt + 500 - Date.now()));
         if (standing(P) !== settled) return 'the request ' + late + ' later changed what the page holds: ' + settled + ' then ' + standing(P);
-        if (log.seen.length !== asked) return 'the mint was asked ' + (log.seen.length - asked) + ' more time(s) after the swap was finished';
+        /* A late refusal as "outputs already signed" is read (`signedCheck`, a receive's too since Build 32) by one look at its inputs'
+         * states (NUT-07) before it is dropped: that one read-only question, and no other, may follow it. Everything else is still none. */
+        const more = log.seen.slice(asked);
+        const readOnly = hang.code === 11008 ? more.length <= 1 && more.every(x => x.path === '/v1/checkstate') : more.length === 0;
+        if (!readOnly) return 'the mint was asked ' + more.length + ' more time(s) after the swap was finished: ' + more.map(x => x.path).join();
+        if (standing(P) !== settled) return 'the late refusal\'s look changed what the page holds';
         if (log.seen.slice(mark).filter(x => x.path === '/v1/swap').length !== 1) return 'the swap was sent again';
         return null;
       });
