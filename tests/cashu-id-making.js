@@ -216,8 +216,14 @@ async function run() {
     for (let i = 0; i < 400 && !B.st.dead; i++) await wait(5);
     ok(B.st.dead && !B.st.acted && (outbox(B)[0] || {}).state === 'making', '5 killed in the swap before the mint saw it, the row making');
     const B2 = await reopen(B);
-    ok(outbox(B2).length === 0, '5 opened again, the row of a payment never made is let go', JSON.stringify(outbox(B2).map((x) => x.state)));
-    ok((await balance(B2)) === before, '5 and nothing was spent', (await balance(B2)) + ' of ' + before);
+    /* a send with no answer whose pieces are all unspent is let go only at a SECOND settle, 2 s or more after the first:
+       after the first (the reopen) the pieces stay held and the row is kept, and nothing is lost */
+    ok((await balance(B2)) < before, '5 after the first settle the pieces are still held, not given back yet', (await balance(B2)) + ' of ' + before);
+    await wait(2200);
+    await B2.W.resumeSweeps();
+    await wait(50);
+    ok(outbox(B2).length === 0, '5 after the second settle the row of a payment never made is let go', JSON.stringify(outbox(B2).map((x) => x.state)));
+    ok((await balance(B2)) === before, '5 and nothing was spent, nothing stays held', (await balance(B2)) + ' of ' + before);
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
