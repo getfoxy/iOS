@@ -263,6 +263,13 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     T.W.cardOfflineChange(true);
     online(T);
     await T.W.claimUnclaimed().catch(() => {});
+    /* (coming online starts the swap of the pieces the offline payments landed into this phone's own seed (`_cardReseed`, a timer at
+     * 0 ms), and it reserves counters on the same wallet. A payment set out while it runs sees two reservations, and is refused with
+     * "could not set out the swap", the card not asked, nothing spent (found 2026-12-05: about 2 runs in 7). The payment waits for the
+     * swap to end, as the change is the subject here; the wait is bounded, and the check below says so if it did not end) */
+    for (let i = 0; i < 400 && JSON.parse(T.storage.getItem('foxy.card.free') || '[]').length; i++) await new Promise((r) => setTimeout(r, 50));
+    ok(JSON.parse(T.storage.getItem('foxy.card.free') || '[]').length === 0,
+       'back online, the pieces taken with no route are swapped into this phone\u2019s seed before the next payment is set out', T.storage.getItem('foxy.card.free'));
     // online, the same price is paid with change, and the change is cut and written inside its tap's pieces
     const heldBefore = k.balance();
     const three = await pay(700);
