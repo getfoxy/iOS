@@ -1195,6 +1195,8 @@
   /* One search row's tap: an Ecash ID contact is paid as one (26o-cashu-id.js), a saved handle or the typed stranger
    * handle goes to the amount. */
   ctPayOne(c, typed) {
+    // SEND ALL's destination (26zc-send-all.js)
+    if (this.state.saOn && this.saContact) { this.saContact(c, typed); return; }
     if (c && c.cid) { this.cidPayStart(c); return; }
     const to = c ? c.handle : String(typed || '');
     if (!to) return;

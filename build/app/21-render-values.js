@@ -339,7 +339,10 @@
     const hideRow = { label: this.state.hidden ? 'SHOW BALANCE' : 'HIDE BALANCE', path: MENU_ICON.hide, tap: shutOnly(v.toggleHide) };
     const mintRows = [
       { label: 'SWITCH/ADD MINTS', path: MENU_ICON.switch, tap: shut(() => this.goSwitchMint()) },
-    ].concat(mintsWithMoney > 1 ? [
+    ].concat(this.saOpen && mintsWithMoney > 0 ? [
+      // SEND ALL: every mint and currency ticked, emptied to one place (26zc-send-all.js)
+      { label: 'SEND ALL', path: MENU_ICON.transfer, tap: shut(() => this.saOpen()) },
+    ] : []).concat(mintsWithMoney > 1 ? [
       { label: 'TRANSFER MONEY', path: MENU_ICON.transfer, tap: shut(() => this.goTransfer()) },
     ] : []).concat(twoHere ? [
       /* SWAP, at a mint with two balances, one pill or two: dollars into bitcoin or back (23-render-home-and-amount.js,

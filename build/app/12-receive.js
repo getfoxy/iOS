@@ -1371,6 +1371,8 @@
     /* In the till nothing is paid and nothing is joined: a token is taken, the rest is said no to (26m-till.js, `tillAccept`).
      * Outside it, a cashier code asks whether to work the keeper's till (`tillJoinAsk`). */
     if (this.state.till && this.tillAccept) return this.tillAccept(t, kind);
+    // SEND ALL's destination: everything ticked goes there, never an amount (26zc-send-all.js)
+    if (this.state.saOn && this.saAccept && !(this.fcOutMode && this.fcOutMode())) return this.saAccept(t, kind);
     if (kind === 'till') return this.tillJoinAsk ? this.tillJoinAsk(t) : false;
     // a Drop Off ID another Foxy's card owner shared: saved under a name, then SEND TO (26w-card-dropoff.js)
     if (/^foxydrop1[A-Za-z0-9_-]+$/.test(t) && this.dropIdPasted) return this.dropIdPasted(t);

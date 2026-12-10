@@ -206,6 +206,8 @@
     if (this.syncHome) this.syncHome();
     // and a payment from a card is that only while its flow is on screen (26f-flashcard.js, `syncCardOut`)
     this.syncCardOut();
+    // and SEND ALL's mode only while its screens are (26zc-send-all.js, `syncSendAll`)
+    if (this.syncSendAll) this.syncSendAll();
     // a card's DEPOSIT asked for by invoice: its money come in, or its invoice left (26f-flashcard.js, `syncFcDep`)
     if (this.syncFcDep) this.syncFcDep(prevState);
     this.syncUnit();

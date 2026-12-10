@@ -543,6 +543,9 @@
      * card's WITHDRAW at the top of the rows, and SEND ECASH and FOXY CARD gone (neither is a payment from the card).
      * PASTE, CONTACTS and TYPE read what they read as ever; what they lead to is paid from the card (`fcOutNext`). */
     const cardOut = !!(this.fcOutMode && this.fcOutMode());
+    /* SEND ALL's mode (26zc-send-all.js): the same screen, FOXY CARD hidden (it is not a destination yet), and what each way
+     * leads to is a destination for everything ticked, never an amount. */
+    const sa = !!s.saOn && !cardOut;
     return {
       isSendHow: sc === 'sendHow', isSendType: sc === 'sendType', isSendScan: sc === 'sendScan',
       clWdOn: cardOut,
@@ -581,7 +584,7 @@
       emailAnim: emailOk ? 'shineLoop 3.4s cubic-bezier(.32,0,.28,1) 3s infinite' : 'none',
       emailBg: emailOk ? 'var(--acc)' : 'rgba(var(--ink-rgb),.14)',
       emailInk: emailOk ? CTA_INK(s) : 'rgba(var(--ink-rgb),.4)',
-      emailNext: () => { if (emailOk) this.setState(p => ({ screen: 'amount', stack: p.stack.concat([p.screen]), recipient: (p.emailDraft || '').trim() })); },
+      emailNext: () => { if (emailOk && sa) { this.saAccept(String(s.emailDraft || '').trim()); return; } if (emailOk) this.setState(p => ({ screen: 'amount', stack: p.stack.concat([p.screen]), recipient: (p.emailDraft || '').trim() })); },
       // TYPE, CONTACTS and PASTE are always on this screen. The markup still
       // asks, so the flags stay; what it asked — clHide over the fork's hide-*
       // props, which nothing here sets — is gone (finding 19).
@@ -591,7 +594,7 @@
       clContactsDim: off ? '0.38' : '1',
       /* FOXY CARD, last: money onto a card held to this phone (26f-flashcard.js, `fcSendCard`). The card is written to
        * through the mint, so it is dimmed offline too, and says why when pressed. */
-      clCardOn: !cardOut,
+      clCardOn: !cardOut && !sa,
       clCardDim: off ? '0.38' : '1',
       goSendCard: () => this.fcSendCard(),
       /* BANK ACCOUNT, under it: the balance to an exchange the person uses, for dollars (26q-bank.js). Lightning, so dimmed
@@ -599,13 +602,13 @@
       clBankOn: !cardOut,
       clBankDim: off ? '0.38' : '1',
       goBank: () => this.bankStart(),
-      goMakeEcash: () => this.setState(p => ({
+      goMakeEcash: () => (sa ? this.saHowAsk('token', '') : this.setState(p => ({
         screen: 'amount', stack: p.stack.concat([p.screen]),
         flow: 'send', tokenMode: true, asset: 'BITCOIN',
         // dollars, like receive's pad; the toggle swaps to sats
         amount: '', unit: 'USD', recipient: '', recipientKind: '',
         note: '', noteDraft: '',
-      })),
+      }))),
     };
   }
 
