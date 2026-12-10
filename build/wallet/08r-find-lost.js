@@ -49,7 +49,7 @@
       var ys = [];
       pieces.slice(0, FL_YS_MOST).forEach(function (p) { var y = lookupOf(p); if (y) ys.push(y); });
       var locked = pieces.some(function (p) { return /^\s*\[\s*"(?:P2PK|HTLC)"/.test(String(p.secret || '')); });
-      return { kind: 'token', mint: canonicalMint(String(info.mint || '')), amount: Math.max(0, Math.round(Number(info.amount) || 0)),
+      return { kind: 'token', mint: canonicalMint(String(info.mint || '')), amount: Math.max(0, satsOf(info.amount) || 0),
         unit: unitOf(info.unit) || 'sat', n: pieces.length, ys: ys, locked: locked };
     }
     if (kind === 'invoice' || /^ln(?:bc|tb|bcrt|tbs)[0-9a-z]{20,}$/i.test(plain)) {
@@ -198,7 +198,7 @@
       var proofOk = r.kind === 'hex' && !!x.quote && x.quote.payHash === r.hashed;
       var more = proofOk ? { proof: true } : {};
       if (x.quote) {
-        var qb = Object.assign({ mint: String(x.quote.mint || ''), amount: Math.round(Number(x.quote.amount) || 0),
+        var qb = Object.assign({ mint: String(x.quote.mint || ''), amount: satsOf(x.quote.amount) || 0,
           unit: x.quote.unit === 'usd' ? 'usd' : 'sat' }, more);
         if (x.offline) return flVerdict('offline', Object.assign(qb, { fix: flFix('again') }));
         if (x.quoteSilent) return flVerdict('mint-silent', Object.assign(qb, { fix: flFix('again') }));
@@ -245,7 +245,7 @@
       items.push(flVerdict('open-step', { mint: Object.keys(openMints)[0] || '', count: x.open.length, fix: flFix('recover') }));
     }
     (x.melts || []).forEach(function (m) { items.push(flVerdict('out-pending', { mint: m.mint, amount: m.amount, unit: m.unit, fix: flFix('settle') })); });
-    (x.held || []).forEach(function (h) { if (Number(h.amount) > 0) items.push(flVerdict('held', { mint: h.mint, amount: h.amount, unit: h.unit, fix: flFix('recover') })); });
+    (x.held || []).forEach(function (h) { if ((satsOf(h.amount) || 0) > 0) items.push(flVerdict('held', { mint: h.mint, amount: h.amount, unit: h.unit, fix: flFix('recover') })); });
     (x.unclaimed || []).forEach(function (u) { items.push(flVerdict('ecash-out-waiting', { hash: u.hash, mint: u.mint, amount: u.amount, unit: u.unit, fix: flFix('takeBack', u.hash) })); });
     (x.drops || []).forEach(function (d) {
       if (!d) return;
@@ -273,7 +273,7 @@
   function flBalanceCase(f) {
     var x = f || {};
     var lines = [];
-    var add = function (code, amount) { var n = Math.round(Number(amount) || 0); if (n > 0) lines.push({ code: code, amount: n }); };
+    var add = function (code, figure) { var n = Math.round(Number(figure) || 0); if (n > 0) lines.push({ code: code, amount: n }); };
     var rows = Array.isArray(x.rows) ? x.rows : [];
     var paid = 0, got = 0, fees = 0, moved = 0, spentEls = 0, back = 0;
     rows.forEach(function (r) {
