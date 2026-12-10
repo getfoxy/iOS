@@ -656,6 +656,56 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
       JSON.stringify({ want: want.length, row: row && { hash: row.hash, ys: row.ys } }));
   }
 
+  /* ---- 20. FIND LOST MONEY: a paid invoice's ID pasted, claimed with the words; SEARCH FURTHER past the first walk (leftovers item 1) ---- */
+  {
+    const W6 = 'cat swing flag economy stadium alone churn speed unique patch report train';
+    const p6 = p2pkParent(seedOf(W6), 30);
+    const S = page({ mint: A.mint, words: W6 });
+    await S.W.connect(MINT, null, null, { remember: true });
+    await settle(50);
+    const mk = (i, amt) => {
+      const made = JSON.parse(A.mint.handle({ method: 'POST', url: MINT + '/v1/mint/quote/bolt11',
+        body: JSON.stringify({ amount: amt, unit: 'sat', pubkey: p2pkAt(p6, i).pub }) }).split('\n').slice(1).join('\n'));
+      A.mint.payQuote(made.quote);
+      return made.quote;
+    };
+    // (the walk in spans of 1,000 here, not 50,000: the suite's own time; what SEARCH FURTHER asks for is passed on as it is)
+    const real = S.W.claimQuoteFromWords;
+    const calls = [];
+    S.W.claimQuoteFromWords = (m, id, o) => { calls.push(Object.assign({ m, id }, o)); return real.call(S.W, m, id, Object.assign({ span: 1000 }, o)); };
+    const qFar = mk(2500, 61);
+    S.phone.quotes.set(W6, 5100);
+    ok(S.W.findLostRules.pasteRead(qFar).kind === 'quoteId', 'a pasted invoice ID is read as one', JSON.stringify(S.W.findLostRules.pasteRead(qFar)));
+    const before = S.asked.length;
+    const q1 = await S.W.findLostPaste(qFar);
+    ok(q1.code === 'ln-in-quote-id' && q1.fix && q1.fix.op === 'fromWords' && q1.mint === MINT && S.asked.length === before && !JSON.stringify(q1).includes(qFar),
+      'pasted, FIND LOST MONEY offers to ask the mint the phone is on, and asks nothing until the person says so; the ID is not on the answer',
+      JSON.stringify(q1) + ' asked ' + (S.asked.length - before));
+    const f1 = await S.W.findLostFromWords(qFar, 0);
+    ok(f1.code === 'ln-in-search-further' && f1.fix && f1.fix.op === 'further' && f1.fix.ref === '1' && calls.length === 1 && !calls[0].further,
+      'ASK THE MINT: not among the first keys walked, and more are left: SEARCH FURTHER, with the next span', JSON.stringify(f1));
+    const f2 = await S.W.findLostFromWords(qFar, Number(f1.fix.ref));
+    ok(f2.code === 'ln-in-search-further' && f2.fix.ref === '2' && calls[1].further === 1, 'SEARCH FURTHER walks the next span, and offers the one after', JSON.stringify(f2));
+    const bal0 = await S.W.balanceSats();
+    const f3 = await S.W.findLostFromWords(qFar, Number(f2.fix.ref));
+    ok(f3.code === 'in-done' && f3.amount === 61 && calls[2].further === 2, 'and the one after finds it, and collects it', JSON.stringify(f3));
+    ok(await S.W.balanceSats() === bal0 + 61 && !!rowOf(S, qFar), 'it is in the balance once, with its row in history', String(await S.W.balanceSats()));
+    const f4 = await S.W.findLostFromWords(qFar, 0);
+    ok(f4.code === 'ln-in-given-out', 'asked again: already collected', JSON.stringify(f4));
+    // another seed's invoice, with nothing left to walk: not this Foxy's
+    const other = JSON.parse(A.mint.handle({ method: 'POST', url: MINT + '/v1/mint/quote/bolt11',
+      body: JSON.stringify({ amount: 9, unit: 'sat', pubkey: p2pkAt(p2pkParent(seedOf(PHONE_WORDS), 30), 3).pub }) }).split('\n').slice(1).join('\n'));
+    A.mint.payQuote(other.quote);
+    S.W.claimQuoteFromWords = (m, id, o) => Promise.resolve({ state: 'not-ours', sats: 0 });
+    ok((await S.W.findLostFromWords(other.quote, 5)).code === 'ln-in-not-ours', 'no key left to walk: NOT FROM THIS FOXY, no SEARCH FURTHER');
+    S.W.claimQuoteFromWords = real;
+    const unpaid = JSON.parse(A.mint.handle({ method: 'POST', url: MINT + '/v1/mint/quote/bolt11',
+      body: JSON.stringify({ amount: 9, unit: 'sat', pubkey: p2pkAt(p6, 1).pub }) }).split('\n').slice(1).join('\n'));
+    ok((await S.W.findLostFromWords(unpaid.quote, 0)).code === 'ln-in-unpaid', 'an ID not paid yet: NOT PAID YET');
+    const none = await S.W.findLostFromWords('0123456789abcdef0123456789abcdef', 0);
+    ok(none.code === 'quote-not-here', 'an ID the mint has no invoice for: NOT AT THIS MINT', JSON.stringify(none));
+  }
+
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

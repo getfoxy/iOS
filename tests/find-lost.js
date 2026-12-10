@@ -868,6 +868,30 @@ function patchedPage() {
       'J10 L2 and L5: a capped check says how many of how many; a failed read says so', JSON.stringify(capLines));
     eq(b.flNothingLines({ checks: { failed: true } })[0], 'Not checked: the background checks could not run.', 'J10 L2: checks that could not run are not said as clean');
     eq(b.flAnswerChip({ capped: { asked: 256, of: 300 } }), 'Checked the first 256 pieces of 300. The rest were not asked about.', 'J10 L5: a token checked in part says so');
+
+    /* J11 (leftovers item 1) a paid invoice's ID: ASK THE MINT claims it with the words; not found yet, SEARCH FURTHER walks the
+     * next 50,000, each time the person presses it, with the pasted ID and the span the answer named */
+    const qid = '0000000000000000000000000000002a';
+    const fromWords = [];
+    fw.findLostPaste = () => Promise.resolve({ code: 'ln-in-quote-id', mint: MB, fix: { op: 'fromWords', ref: '' } });
+    fw.findLostFromWords = (t, k) => { fromWords.push([t, k]); return Promise.resolve(k < 2 ? { code: 'ln-in-search-further', mint: MB, fix: { op: 'further', ref: String(k + 1) } }
+      : { code: 'in-done', mint: MB, amount: 61, unit: 'sat' }); };
+    b._fl = { path: 'receive', answers: { how: 'ln' }, began: 1 };
+    b.flPasteGo(qid, 'receive');
+    await tick(); await tick();
+    const qc = fc[fc.length - 1];
+    eq([qc.title, qc.pills.map((p) => p.label), fromWords.length], ['INVOICE ID', ['ASK THE MINT'], 0], 'J11 a pasted invoice ID: the question first, ASK THE MINT, nothing asked yet');
+    qc.pills[0].tap();
+    await tick(); await tick();
+    const sf = fc[fc.length - 1];
+    eq([sf.title, sf.pills.map((p) => p.label), fromWords], ['NOT FOUND YET', ['SEARCH FURTHER'], [[qid, 0]]], 'J11 not among the keys walked: SEARCH FURTHER');
+    sf.pills[0].tap();
+    await tick(); await tick();
+    eq([fc[fc.length - 2].title, fc[fc.length - 1].title, fromWords[1]], ['CHECKING', 'NOT FOUND YET', [qid, 1]], 'J11 SEARCH FURTHER walks the next span');
+    fc[fc.length - 1].pills[0].tap();
+    await tick(); await tick();
+    eq([fc[fc.length - 1].title, fromWords[2]], ['RECEIVED', [qid, 2]], 'J11 and once found it is collected: RECEIVED');
+    eq(b.flSentSide({ code: 'ln-in-quote-id' }).code, 'sent-not-found', 'J11 for one who paid, an ID that names nothing here is NOT SENT FROM HERE');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

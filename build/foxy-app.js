@@ -50972,7 +50972,7 @@ class Component extends DCLogic {
     const c = v && v.code;
     if (c === 'ecash-in-new' || c === 'ecash-in-locked') return Object.assign({}, v, { code: 'ecash-out-mine' });
     if (c === 'ecash-in-gone') return Object.assign({}, v, { code: 'ecash-out-taken', fix: null });
-    if (c === 'ln-in-not-ours' || c === 'ln-in-expired-other' || c === 'chain-not-ours' || c === 'not-found') {
+    if (c === 'ln-in-not-ours' || c === 'ln-in-expired-other' || c === 'chain-not-ours' || c === 'not-found' || c === 'ln-in-quote-id') {
       return { code: 'sent-not-found', report: true };
     }
     return v;
@@ -51015,6 +51015,11 @@ class Component extends DCLogic {
       case 'ln-in-unpaid': return { title: 'NOT PAID YET', says: host + ' says this invoice has not been paid. The money has not left the payer: ask them to check their wallet.' };
       case 'ln-in-expired': return { title: 'NEVER PAID', says: host + ' says this invoice was never paid, and it has expired. Nothing left the payer. Make a new invoice.' };
       case 'ln-in-expired-other': return { title: 'EXPIRED', says: 'This invoice has expired, and this phone did not make it. Nothing was paid to this phone with it.' };
+      // an invoice's ID, claimed with the words (leftovers item 1: the wallet's `findLostFromWords`)
+      case 'ln-in-quote-id': return { title: 'INVOICE ID', says: 'If this is the ID of an invoice made with your words, Foxy can ask ' + host + ' about it and collect what was paid.' };
+      case 'ln-in-given-out': return { title: 'ALREADY COLLECTED', says: host + ' says the money paid to this invoice was already collected, by this phone or another with your words. Look for it in your history.' };
+      case 'ln-in-search-further': return { title: 'NOT FOUND YET', says: 'Foxy has not found this invoice among the keys your words make yet. SEARCH FURTHER looks through the next 50,000.' };
+      case 'quote-not-here': return { title: 'NOT AT THIS MINT', says: host + ' has no invoice with this ID. It may be from another mint.' };
       case 'ln-in-not-ours': return { title: 'NOT FROM THIS FOXY', says: 'This phone did not make this invoice, so money paid to it does not come here. Ask whoever made it.' };
       case 'in-done': return { title: 'RECEIVED', says: when ? 'This payment is in your balance. It arrived ' + when + '.' : 'This payment is in your balance.' };
       case 'out-pending': return { title: 'STILL WITH THE MINT', says: host + ' has not finished this payment. Your money is held for it, not lost. CHECK AGAIN asks the mint now.' };
@@ -51064,7 +51069,8 @@ class Component extends DCLogic {
     if (op === 'takeBack') return 'TAKE IT BACK';
     if (op === 'receive') return 'RECEIVE IT';
     if (op === 'recover') return (v && (v.code === 'open-step' || v.code === 'ln-in-issued')) ? 'ASK THE MINT' : 'CHECK AGAIN';
-    if (op === 'askMint') return 'ASK THE MINT';
+    if (op === 'askMint' || op === 'fromWords') return 'ASK THE MINT';
+    if (op === 'further') return 'SEARCH FURTHER';
     if (op === 'settle') return 'CHECK AGAIN';
     if (op === 'prove') return 'PROVE THIS PAYMENT';
     return 'TRY AGAIN';
@@ -51081,7 +51087,7 @@ class Component extends DCLogic {
     const w = this.flWords(v || {});
     const fix = v && v.fix && v.fix.op ? v.fix : null;
     // (a question before the check, not an answer: the beta report waits for the answer itself)
-    if (!fix || fix.op !== 'askMint') this.flBeta(v);
+    if (!fix || (fix.op !== 'askMint' && fix.op !== 'fromWords')) this.flBeta(v);
     const report = !!(v && v.report);
     const pills = [];
     if (fix) pills.push({ label: this.flFixLabel(fix.op, v), glow: true, tap: () => this.flDo(fix, v, c) });
@@ -51161,6 +51167,20 @@ class Component extends DCLogic {
     if (op === 'receive') { if (c.text) this.takeTokenFromPaste(c.text); return; }
     // a token from a mint this phone does not use: asked about now that the person said so
     if (op === 'askMint') { if (c.text) this.flPasteGo(c.text, c.side, { askNew: true }); return; }
+    /* An invoice's ID: its mint asked, and its key looked for among the keys the words make (`findLostFromWords`); SEARCH
+     * FURTHER the next 50,000, each time the person presses it. The ID is the pasted text, held for this card alone. */
+    if (op === 'fromWords' || op === 'further') {
+      if (!c.text || !W.findLostFromWords) return;
+      const k = op === 'further' ? Math.max(0, Math.floor(Number(fix.ref) || 0)) : 0;
+      this.flStep(op === 'further' ? 'search-further' : 'ask-words');
+      this.flCard({ title: 'CHECKING', reason: k ? 'Looking through the next 50,000 keys…' : 'Asking the mint…', shut: { label: 'CLOSE' } });
+      const next = Object.assign({}, c, { again: () => this.flDo(fix, v, c) });
+      Promise.resolve().then(() => W.findLostFromWords(c.text, k)).then((r) => {
+        if (r && r.code === 'in-done') { this.refreshBalance(); this.loadHistory(); }
+        this.flAnswer(r || { code: 'mint-silent', fix: { op: 'again' } }, next);
+      }, () => this.flAnswer({ code: 'mint-silent', fix: { op: 'again' } }, next));
+      return;
+    }
     if (op === 'takeBack') {
       const tx = c.tx && c.tx.token ? c.tx : this.flTxOf(fix.ref);
       if (tx && tx.token) this.reclaimFromTx(tx.token, tx.hash);

@@ -63,6 +63,9 @@
     var hex = plain.toLowerCase().replace(/:\d{1,6}$/, '');
     if (/^[0-9a-f]{64}$/.test(hex)) return { kind: 'hex', hex: hex, hashed: flSha(hex) };
     if (kind === 'address') return { kind: 'address', address: plain };
+    /* an invoice's ID at its mint (a quote id: letters, digits, - and _), as a receipt, a report or another phone's history
+     * keeps it: asked of a mint only when the person says so (`flFromWords`) */
+    if (/^[A-Za-z0-9_-]{16,128}$/.test(t) && /[0-9]/.test(t)) return { kind: 'quoteId' };
     return { kind: 'unknown' };
   }
 
@@ -256,8 +259,12 @@
       var oldR = flArchivedPick(x.archived);
       if (oldR) return flVerdict('archived', Object.assign(oldR, more));
       if (r.kind === 'invoice') return flVerdict(r.expired ? 'ln-in-expired-other' : 'ln-in-not-ours');
+      // (64 hex digits that name nothing here may be an invoice's ID at its mint, as a quote id often is: asked only if the person says so)
+      if (r.kind === 'hex' && x.home) return flVerdict('ln-in-quote-id', { mint: x.home, fix: flFix('fromWords') });
       return flVerdict('not-found');
     }
+    // an invoice's ID: its key from the words is looked for at the mint this phone is on, once the person says so (`flFromWords`)
+    if (r.kind === 'quoteId') return x.home ? flVerdict('ln-in-quote-id', { mint: x.home, fix: flFix('fromWords') }) : flVerdict('unreadable');
     if (r.kind === 'address') {
       if (hits.length) return flVerdict('row', { hash: hits[0].hash });
       if (!x.onchain) return flVerdict('chain-not-ours');
@@ -583,6 +590,9 @@
     var find = function (s) { try { return (FoxyWallet.findPayment(s) || {}); } catch (e) { return {}; } };
     var old = function (ref) { flJournal.archived(ref).forEach(function (a) { (f.archived = f.archived || []).push(a); }); };
     var asks = [];
+    // the mint an invoice's ID would be asked of: the one this phone is on (a phone restored from its words is on its mint)
+    var home = canonicalMint(String(mintUrl || ''));
+    if ((r.kind === 'quoteId' || r.kind === 'hex') && home && !mintUrlProblem(home)) f.home = home;
     if (r.kind === 'token') {
       var got = find(String(text || '').trim());
       f.hits = got.hits || [];
@@ -620,6 +630,44 @@
       }
     }
     return Promise.all(asks).then(function () { return Object.assign(flPasteCase(r, f), { kind: r.kind }); });
+  }
+
+  /* A paid invoice whose record is gone (a phone restored from its words, its data lost), by the ID the person pasted
+   * (`flPasteRead` 'quoteId', or 64 hex digits that named nothing here): asked of the mint this phone is on, once the person
+   * said so (ASK THE MINT on 'ln-in-quote-id'), and its key looked for among the keys the words make for invoices
+   * (15-receiving.js `claimQuoteFromWords`, 50,000 back and on from the newest known). `further` k: SEARCH FURTHER's k-th
+   * next 50,000, the person's own choice each time; nothing walks on by itself. The ID goes to that mint alone and is not
+   * kept, logged or put in a verdict. A verdict, as `flPasteCase` gives:
+   *   in-done            found and claimed: in the balance, with its row in history (`amount`, `unit`)
+   *   ln-in-unpaid       the mint says it is not paid yet
+   *   ln-in-given-out    the mint says it was paid out already (collected, on this phone or another with these words)
+   *   ln-in-search-further  not among the keys walked, and more are left: SEARCH FURTHER (`fix.ref`, the next k)
+   *   ln-in-not-ours     not made with these words, or no key left to walk
+   *   quote-not-here      the mint does not know that ID
+   *   offline / mint-silent  no route, or no answer: TRY AGAIN */
+  function flFromWords(text, further) {
+    var r = flPasteRead(text);
+    var id = r.kind === 'quoteId' ? String(text).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '').trim()
+      : r.kind === 'hex' ? r.hex : '';
+    var home = canonicalMint(String(mintUrl || ''));
+    var base = { mint: home };
+    if (!id || !home) return Promise.resolve(flVerdict('unreadable'));
+    if (!bridged() || !routeOpen()) return Promise.resolve(flVerdict('offline', Object.assign(base, { fix: flFix('again') })));
+    var k = Math.max(0, Math.floor(Number(further) || 0));
+    return Promise.resolve().then(function () { return FoxyWallet.claimQuoteFromWords(home, id, k ? { further: k } : {}); }).then(function (got) {
+      var st = String((got && got.state) || '');
+      if (st === 'claimed') return flVerdict('in-done', Object.assign(base, { amount: Math.max(0, Math.round(Number(got.sats) || 0)), unit: 'sat', fixed: true }));
+      if (st === 'unpaid') return flVerdict('ln-in-unpaid', base);
+      if (st === 'issued') return flVerdict('ln-in-given-out', base);
+      if (st === 'not-ours' && Number(got.further) > 0) return flVerdict('ln-in-search-further', Object.assign(base, { fix: flFix('further', got.further) }));
+      if (st === 'not-ours') return flVerdict('ln-in-not-ours', base);
+      return flVerdict('mint-silent', Object.assign(base, { fix: flFix('again') }));
+    }, function (e) {
+      var status = Number(e && (e.status || (e.response && e.response.status))) || 0;
+      var said = String((e && e.message) || e || '');
+      if ((status >= 400 && status < 500) || /not found|unknown|no such|does not exist/i.test(said)) return flVerdict('quote-not-here', base);
+      return flVerdict('mint-silent', Object.assign(base, { fix: flFix('again') }));
+    });
   }
 
   /* What this phone holds that is not in the balance and not settled: the background checks FIND LOST MONEY runs the
