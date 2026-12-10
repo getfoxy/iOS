@@ -3411,32 +3411,32 @@
  },
  "send all, the confirmation: an address, bitcoin and dollars": {
   "file": "852-send-all-the-confirmation-an-address-bitcoin-and-dollars.html",
-  "markup": "f63ac467900c924c5bdadefcd6f3f1a6bcfd7e128867ac0a2c7811ba906056d5",
-  "vals": "c45a2b462052e80a34de3ee1cb54b25f7f30d8949192f868a679326f7d02462d"
+  "markup": "1e120f4dd8f0b003c37cf76ae141546ce7468be8b9fa740a022484445c197b46",
+  "vals": "19fe724ac450a28b0da41e945ef642cd1789516b3b05a033d7466207a9139b7d"
  },
  "send all, an invoice larger than everything": {
   "file": "853-send-all-an-invoice-larger-than-everything.html",
-  "markup": "0b29a03e3c9d99115a99d9e2e98c98f8db4ce8df27e548041bb18f75b29b458c",
-  "vals": "8b0de1d925fe6ab8b6d3b9ff1ea63b68bdbf19f6f2a06d1fa364dded8328602c"
+  "markup": "ab614678f88a554757b97ee6e1dbe5e0ddf10aa7401995dfa429ad1b203c5264",
+  "vals": "0bdd5671f78ec208b17e720968059306b239818abed62cea65c14e1101180eaa"
  },
  "send all, on chain to an address paid before": {
   "file": "854-send-all-on-chain-to-an-address-paid-before.html",
-  "markup": "b9df52a38ddf486ab3599675e3ae42f64fdd1c8716feccf3ef2a72a1ebe35243",
-  "vals": "0b75ed02688c04f853b9893fa08142302205edbf292f75c9d61e7f4ee712854c"
+  "markup": "be49d7fe950b1d266059d50b237c602a194cfff525ed400078280bc9d03667d7",
+  "vals": "78a381cf14c5ef16691e36406fb714118e0c6fe58ca2f0b05e1adb897eedfc74"
  },
  "send all, sent, with what stayed": {
   "file": "855-send-all-sent-with-what-stayed.html",
-  "markup": "11247ec8415c62b523715f51face107882730c4c079d3dfa145d65de023eade1",
-  "vals": "1a87b08447e1c9d7a3d22c29c3b1c7b99781caeaf4d133c7c3ecb09817aa48ff"
+  "markup": "08700505e40233fd6b8d4bdcef2e3a9bc000150ec2d424970c6a577dcd7d7070",
+  "vals": "b20e8d125cefd2600eb5424060893aa0d6076ebb21fbb847a0da166a80fe3681"
  },
  "send all, tokens made": {
   "file": "856-send-all-tokens-made.html",
-  "markup": "d74b3ff881c04b230f0c8a524a974ce38852ef9ae2cae07f35be0234453471dc",
-  "vals": "82b791fb4f3c8bb47e0b5e335271d55ab5d68aa6e4940810fbcf64d0a7c875fa"
+  "markup": "d1d95866f50c66dd40bade018a1cc96ef8952492b0df90f0cd78668e6314d07d",
+  "vals": "5c9ae7bcc491a23faee2494c25f7892b61d5a8f386fe3c41ed47c87068380cc4"
  },
  "send all, cut short by a kill": {
   "file": "857-send-all-cut-short-by-a-kill.html",
-  "markup": "5112206bf1b4e5659956d6f7664f1ee48e6091cc6323cb17470325c1e1799c97",
-  "vals": "3ccd63e432ec02c0ee704fa5458c642490c279c2159e9329378b114f337cab15"
+  "markup": "850980fb8cf59e852c971e21fc34000fff055ad1c85f1f40d462fada1154e425",
+  "vals": "a6d88745855d6adb13c134bc6b991774a3e8ae21d3122afb9e00037722246162"
  }
 }

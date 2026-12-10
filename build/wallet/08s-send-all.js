@@ -230,7 +230,7 @@
   function saPlan(dest, picks, opts) {
     var o = opts || {};
     var d = Object.assign({}, dest || {});
-    var ctx = { usdPerBtc: Number(o.usdPerBtc) || 0, limits: null };
+    var ctx = /** @type {any} */ ({ usdPerBtc: Number(o.usdPerBtc) || 0, limits: null });
     var piles = [], left = [];
     var seen = {};
     (picks || []).forEach(function (p) {
@@ -243,8 +243,8 @@
       var locked = saLocked(m, u);
       if (locked > 0) left.push({ m: m, u: u, amt: locked, why: 'locked' });
     });
-    var plan = { v: 1, id: 'sa-' + saNow().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36), dest: d, piles: piles,
-                 legs: [], left: left, at: saNow(), usdPerBtc: ctx.usdPerBtc };
+    var plan = /** @type {any} */ ({ v: 1, id: 'sa-' + saNow().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36), dest: d, piles: piles,
+                 legs: [], left: left, at: saNow(), usdPerBtc: ctx.usdPerBtc });
     if (!piles.length) { plan.refuse = 'nothing'; return Promise.resolve(saSum(plan)); }
     try { assertRoute(); } catch (e) { return Promise.reject(e); }
 
@@ -420,7 +420,7 @@
       target: plan.target || '', legs: [], left: (plan.left || []).filter(function (l) { return l.why === 'locked'; }), tokens: [] });
     var pileOf = function (m, u) { return run.piles.filter(function (p) { return p.m === m && p.u === u; })[0] || null; };
     var allowedAt = function (p) { return Math.max(0, Math.min(saFree(p.m, p.u), p.start - p.out)); };
-    var ctx = { usdPerBtc: plan.usdPerBtc, limits: plan.limits || null };
+    var ctx = /** @type {any} */ ({ usdPerBtc: plan.usdPerBtc, limits: plan.limits || null });
     var quoted = {};
     (plan.legs || []).forEach(function (l) { if (l.op !== 'move' && !l.last) quoted[saKey(l.m, l.u)] = l; else if (l.op === 'move') quoted['mv|' + saKey(l.m, l.u)] = l; });
     try { saSave(run); } catch (e) { return Promise.reject(e); }

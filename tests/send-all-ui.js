@@ -35,7 +35,7 @@ function member(sig) {
 const A = 'https://a.test', B = 'https://b.test';
 const METHODS = ['SA_SCREENS = ', 'SA_WHY = ', 'SA_ST = ', 'saMode() {', 'syncSendAll() {', 'saKey(m, u) {', 'saOpen() {', 'saFig(n, u) {', 'saWhy(w) {',
   'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saBank(ex, addr) {',
-  'saHowAsk(kind, to, name) {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'saSpec() {', 'saGo() {', 'saRun(plan) {', 'saDoneSpec() {'];
+  'saHowAsk(kind, to, name) {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {'];
 
 function make(over) {
   const o = over || {};
@@ -144,16 +144,19 @@ async function run() {
       saPlan: { dest: { kind: 'ln', to: 'bob@pay.test' }, legs: [{ op: 'ln', m: A, u: 'sat', get: 4900, amt: 4950, fee: 50 }, { op: 'ln', m: A, u: 'usd', get: 8000, pay: 820, amt: 840, fee: 20 }],
         left: [{ m: B, u: 'sat', amt: 64, why: 'locked' }], sum: { sat: { out: 4950, fee: 50 }, usd: { out: 840, fee: 20 } }, get: { sat: 12900 } } } });
     const sp = a.saSpec();
-    const row = (l) => (sp.rows.filter((r) => r.label === l)[0] || {}).value;
-    ok(sp.amount === '₿ 12900' && sp.amountLabel === 'THEY GET', 'what they get, large', sp.amount);
+    const row = (l) => (sp.stack.filter((r) => r.label === l)[0] || {}).value;
+    const last = sp.stack[sp.stack.length - 1];
+    ok(last.big && last.value === '₿ 12900' && last.label === 'THEY GET', 'what they get, large, last of the stack', JSON.stringify(last));
     ok(row('TO') === 'bob@pay.test', 'the full destination', row('TO'));
     ok(row('TOTAL') === '₿ 4950 + $ 8.40' && row('NETWORK FEES') === '₿ 50 + $ 0.20', 'what leaves and the fees, each in its unit', row('TOTAL') + ' / ' + row('NETWORK FEES'));
     ok(row('CONVERSION FEE') === '$ 0.20', 'the conversion fee of the dollars: $8.20 for 8,000 sats at $100,000', row('CONVERSION FEE'));
-    ok(sp.rows.some((r) => /Locked/.test(r.value)), 'what stays, with why', '');
+    ok(sp.details.some((r) => /Locked/.test(r.value)) && sp.details.some((r) => /^A · BITCOIN$/.test(r.label)), 'each mint\u2019s part and what stays, with why, under MORE DETAILS', JSON.stringify(sp.details));
+    ok(!!sp.go && !!sp.secondary, 'the main button at the foot, CANCEL beside it (the confirmation shell)', '');
     ok(sp.cta === 'SEND ALL', 'SEND ALL', sp.cta);
     a.state.saPlan = { dest: { kind: 'invoice', to: 'lnbc1big' }, refuse: 'too-big', askMost: 4900, legs: [], left: [], sum: {}, get: {} };
     const big = a.saSpec();
-    ok(big.amountLabel === 'ASK FOR AT MOST' && big.amount === '₿ 4900' && big.cta === 'COPY AMOUNT', 'an invoice too large: the most to ask for', JSON.stringify({ l: big.amountLabel, a: big.amount }));
+    const bl = big.stack[big.stack.length - 1];
+    ok(bl.label === 'ASK FOR AT MOST' && bl.value === '₿ 4900' && big.cta === 'COPY AMOUNT', 'an invoice too large: the most to ask for', JSON.stringify(bl));
     big.go();
     ok(a.calls.copied[0] === '4900', 'copied', JSON.stringify(a.calls.copied));
   }

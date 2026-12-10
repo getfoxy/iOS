@@ -51698,7 +51698,24 @@ class Component extends DCLogic {
     return Math.max(0, n);
   }
 
-  saSpec() {
+  /* The keeper's rule (10 Dec): the main button at the foot of every screen, a small MORE DETAILS above it. Each SEND ALL
+   * screen is drawn in the confirmations' stacked look (`saLook`): the few lines named in `SA_TOP` stacked down the middle,
+   * the big figure last, and every other line (each mint's part, what stayed) under MORE DETAILS. To change what shows at
+   * once, change `SA_TOP`. */
+  SA_TOP = ['TO', 'TOTAL', 'CONVERSION FEE', 'NETWORK FEES', 'FEES', 'LEAST ON CHAIN'];
+
+  saLook(sp) {
+    const rows = sp.rows || [];
+    const top = rows.filter((r) => this.SA_TOP.indexOf(r.label) >= 0);
+    const rest = rows.filter((r) => this.SA_TOP.indexOf(r.label) < 0);
+    const stack = top.map((r) => ({ label: r.label, value: r.value, small: r.label === 'TO' }))
+      .concat([{ label: sp.amountLabel || '', value: sp.amount || '', big: true, sub: sp.amountSub || '', ink: sp.amountInk || '' }]);
+    return Object.assign({}, sp, { stack, details: rest.length ? rest.map((r) => ({ label: r.label, value: r.value, wide: true })) : null });
+  }
+
+  saSpec() { return this.saLook(this.saSpecRaw()); }
+
+  saSpecRaw() {
     const s = this.state;
     const plan = s.saPlan || {};
     const d = plan.dest || {};
@@ -51778,7 +51795,9 @@ class Component extends DCLogic {
 
   SA_ST = { paid: 'SENT', pending: 'WAITING', failed: 'DID NOT GO', unknown: 'NOT KNOWN YET', going: 'SENDING' };
 
-  saDoneSpec() {
+  saDoneSpec() { return this.saLook(this.saDoneSpecRaw()); }
+
+  saDoneSpecRaw() {
     const s = this.state;
     const r = s.saRun || { legs: [], left: [] };
     const running = r.state === 'running';
