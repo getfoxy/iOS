@@ -79,17 +79,17 @@
   function problemForbidden() {
     var out = {};
     var add = function (s) { if (typeof s === 'string' && s.length >= 16) out[s] = true; };
-    var walk = function (v, depth) {
+    var problemWalk = function (v, depth) {
       if (!v || depth > 6) return;
-      if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) walk(v[i], depth + 1); return; }
+      if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) problemWalk(v[i], depth + 1); return; }
       if (typeof v !== 'object') return;
       if (typeof v.secret === 'string') add(v.secret);
       if (typeof v.C === 'string') add(v.C);
-      for (var k in v) if (problemOwn(v, k) && v[k] && typeof v[k] === 'object') walk(v[k], depth + 1);
+      for (var k in v) if (problemOwn(v, k) && v[k] && typeof v[k] === 'object') problemWalk(v[k], depth + 1);
     };
-    try { piles().forEach(function (p) { walk(load(p.key, []), 0); }); } catch (e) {}
+    try { piles().forEach(function (p) { problemWalk(load(p.key, []), 0); }); } catch (e) {}
     [K.melting, K.held, K.quarantine, K.imported, K.unprovedAside, K.atRisk, K.outtok, K.move, K.carry, K.swaps].forEach(function (key) {
-      try { walk(load(key, null), 0); } catch (e) {}
+      try { problemWalk(load(key, null), 0); } catch (e) {}
     });
     [K.quotes, K.quotesOld].forEach(function (key) {
       var list = load(key, []);
@@ -246,15 +246,15 @@
         if (meta && typeof meta.unit === 'string' && /^[a-z]{1,8}$/.test(meta.unit)) out.u = meta.unit;
         var pieces = piecesOfText(tok);
         var sum = 0;
-        var worth = function (pr) {
+        var problemPieceWorth = function (pr) {
           var a = pr && pr.amount;
           return (a && typeof a.toNumber === 'function' ? a.toNumber() : typeof a === 'number' ? a : 0) || 0;
         };
         out.ys = pieces.slice(0, 64).map(function (pr) {
-          sum += worth(pr);
+          sum += problemPieceWorth(pr);
           return String(window.CashuTS.hashToCurve(new TextEncoder().encode(String(pr.secret))).toHex(true)).toLowerCase();
         }).filter(function (y) { return problemHex(y, 66); });
-        pieces.slice(64).forEach(function (pr) { sum += worth(pr); });
+        pieces.slice(64).forEach(function (pr) { sum += problemPieceWorth(pr); });
         out.yn = pieces.length;
         if (sum > 0) out.amt = sum;
       } catch (e) { /* a token we cannot read: its kind alone */ }
@@ -301,13 +301,13 @@
 
   function problemApp(info) {
     var i = info && typeof info === 'object' ? info : {};
-    var digits = function (s, most) { s = String(s == null ? '' : s); return new RegExp('^[0-9]{1,' + most + '}$').test(s) ? s : 'other'; };
+    var problemDigits = function (s, most) { s = String(s == null ? '' : s); return new RegExp('^[0-9]{1,' + most + '}$').test(s) ? s : 'other'; };
     var phone = String(i.phone || '');
     var lang = '';
     try { lang = String((window.FoxyI18n && window.FoxyI18n.lang && window.FoxyI18n.lang()) || 'en'); } catch (e) { lang = 'en'; }
     var stamp = typeof FoxyWallet !== 'undefined' && FoxyWallet && typeof FoxyWallet.buildStamp === 'string' ? FoxyWallet.buildStamp : '';
     return {
-      build: digits(i.build, 6), ios: digits(i.ios, 2),
+      build: problemDigits(i.build, 6), ios: problemDigits(i.ios, 2),
       phone: phone === 'simulator' || /^(iPhone|iPad|iPod)[0-9]{1,2},[0-9]{1,2}$/.test(phone) ? phone : 'other',
       page: /^[0-9a-f]{8}/.test(stamp) ? stamp.slice(0, 8) : 'other',
       lang: /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(lang) ? lang : 'other',
@@ -339,11 +339,11 @@
   function problemPow(code) {
     return new Promise(function (ok) {
       var n = 0;
-      var slice = function () {
+      var problemPowSlice = function () {
         for (var k = 0; k < 3000; k++, n++) if (problemPowHolds(code, n)) { ok(String(n)); return; }
-        setTimeout(slice, 0);
+        setTimeout(problemPowSlice, 0);
       };
-      slice();
+      problemPowSlice();
     });
   }
 
@@ -426,18 +426,18 @@
       // the scrub may have left a field out: put the bundle's own fields back as nothing
       ['payment', 'pasted', 'journal'].forEach(function (k) { if (!problemOwn(b, k)) b[k] = null; });
       if (typeof b.text !== 'string') b.text = '';
-      var size = function () { b.notes = Object.keys(notes).sort(); return new TextEncoder().encode(problemCanon(b)).length; };
+      var problemSizeNow = function () { b.notes = Object.keys(notes).sort(); return new TextEncoder().encode(problemCanon(b)).length; };
       // too large: the journal's entries farthest from the payment (or the oldest) go first
-      if (size() > PROBLEM_MAX_BYTES && b.journal && b.journal.entries.length) {
+      if (problemSizeNow() > PROBLEM_MAX_BYTES && b.journal && b.journal.entries.length) {
         var mid = row && Number(row.at) ? (Number(row.at) > 1e11 ? Number(row.at) : Number(row.at) * 1000) : now;
         var es = b.journal.entries.slice().sort(function (x, y) { return Math.abs((x.t || 0) - mid) - Math.abs((y.t || 0) - mid); });
         notes['journal.cut'] = true;
-        while (es.length && size() > PROBLEM_MAX_BYTES) {
+        while (es.length && problemSizeNow() > PROBLEM_MAX_BYTES) {
           es = es.slice(0, Math.floor(es.length * 0.8));
           b.journal.entries = es.slice().sort(function (x, y) { return (x.i || 0) - (y.i || 0); });
         }
       }
-      size();
+      problemSizeNow();
       var body = problemCanon(b);
       var why = problemCheck(body);
       if (why) throw new Error('This report could not be made (' + why + ').');

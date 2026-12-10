@@ -83,7 +83,7 @@
   }
 
   /* Back: WHAT'S SENT goes back to the words (the report made again at the next SEE WHAT'S SENT, with a new case code);
-   * from the words or the case code, out. `back()` asks this first (01-ui-basics.js). */
+   * from the words or the case code, out (the screen's own back button, `rpBack`). */
   rpBackStep() {
     if (this.state.screen !== 'reportProblem') return false;
     const r = this.rpNow();
@@ -169,7 +169,7 @@
       rpSendCta: r.busy && r.view === 'preview' ? 'SENDING...' : 'SEND',
       rpCode: r.code,
       rpDone: () => this.back(),
-      rpBack: () => this.back(),
+      rpBack: () => { if (!this.rpBackStep()) this.back(); },
       // REPORT A PROBLEM on a payment's detail
       txReportShown: !!(tx && typeof tx.hash === 'string' && tx.hash && window.FoxyWallet && window.FoxyWallet.problemBuild),
       txReport: () => this.rpFromTx(),

@@ -18,6 +18,17 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      refused before anything is made, WHAT'S SENT shows exactly the text SEND sends, the case code after
  *   5  docs/PROBLEM-REPORTS.md lists exactly the page's fields, and the phone's lists agree
  *
+ * What runs here, through the public calls and the screen (so tools/affected-suites.js knows): the wallet's
+ * problemJournalWindow (PROBLEM_JOURNAL_AROUND_MS), problemRow, problemKind, problemJournalEntry (PROBLEM_JOURNAL_SNAP),
+ * problemPasted, problemPath, problemAnswers, problemApp, problemCode (PROBLEM_CODE_CHARS, PROBLEM_CODE_RE), problemPow,
+ * problemPowHolds, problemZeroBits (PROBLEM_POW_BITS), problemCanon, problemCheck (PROBLEM_FROM, PROBLEM_KINDS,
+ * PROBLEM_PASTE_KINDS, PROBLEM_NOTES, PROBLEM_NEVER, PROBLEM_TEXT_MAX, PROBLEM_MAX_BYTES), problemQuoteRef, problemForbidden,
+ * problemDirty, problemScrub, problemWalk, problemPieceWorth, problemDigits, problemPowSlice, problemSizeNow, problemYs, problemHex, problemInt, problemShort, problemOwn, problemInfo, problemLast,
+ * problemCases (PROBLEM_KEY, PROBLEM_KEEP); the screen's openReportProblem, rpNow, rpSet, rpPreview, rpSend, rpBackStep,
+ * rpFromTx, rpCaseList, rpAboutLine, rpNoteText, rpMenuRows, renderReportProblem (isReportProblem, rpView, rpTitle, rpSub,
+ * rpAboutShown, rpAbout, rpDraft, rpBody, rpSize, rpCasesShown, rpCasesHead, rpCodeHead, rpPreviewCta, rpSendCta,
+ * rpGoOpacity, rpBack, rpDone, txReportShown, txReport, txReportCta) and RP_REFUSED.
+ *
  * Run `python3 tools/pack-index.py` first: this reads build/foxy-app.js and Web/foxy-wallet.js. */
 process.env.TZ = 'UTC';
 const { JSDOM, VirtualConsole } = require('jsdom');
@@ -279,7 +290,7 @@ const NEVER = (token) => [
   const shown = w.document.querySelector('[data-rp-body]');
   ok(shown && shown.textContent === BODY, 'WHAT\'S SENT shows the exact text, every character', shown ? shown.textContent : 'nothing drawn');
   ok(V().rpNotes.some((n) => /journal/.test(n.text)), 'and what was left out, in words');
-  A.back();
+  V().rpBack();
   await settle();
   ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'write' && W.sentBodies.length === 0, 'back from WHAT\'S SENT is the words again, nothing sent');
   V().rpPreview();
