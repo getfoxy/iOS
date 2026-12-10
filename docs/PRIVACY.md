@@ -240,10 +240,10 @@ Foxy's own beta reports, described next.
 
 ## Problem reports (REPORT A PROBLEM, from Build 33)
 
-MENU, HELP, REPORT A PROBLEM (and the same button on a payment's detail, and at the
-end of FIND LOST MONEY) sends Island Bitcoin a report, on any build, only when you
-press SEND. Before SEND, WHAT'S SENT shows every character that will go, and SEND
-sends exactly that. It goes over Tor only, to the beta reports' collector (path
+REPORT A PROBLEM (on a payment's detail, and at the end of FIND LOST MONEY)
+sends Island Bitcoin a report, on any build, only when you press SEND. Before
+SEND, SEE WHAT IS SENT shows every character that will go, and SEND sends
+exactly that. It goes over Tor only, to the beta reports' collector (path
 /p), so it carries no IP address.
 
 A report holds: the build number, iOS's major version, the phone's model
@@ -279,8 +279,11 @@ show that two reports came from one phone. If you only open Foxy for a moment,
 a reply takes longer to show. The answer is the same size whether there is one
 or not, and the collector keeps no record of the asking. A reply is plain
 text, kept with the report and gone with it after 90 days; the app shows it on
-the home screen (FOXY REPLIED and the case code) and under REPORT A PROBLEM,
-with a line under it: Foxy never asks for your words, keys or money.
+the home screen (FOXY REPLIED and the case code) and under MENU, HELP, MY
+SUPPORT REPORTS, with a line under it: Foxy never asks for your words, keys or
+money. Each case there also shows what was sent: the words you wrote and the
+payment's date, direction and amount, kept on your phone only, beside its case
+code.
 
 ## Beta builds
 

@@ -10,9 +10,11 @@
    * would let a logging collector tie a phone's cases to each other, to its beta weekly tag and to its opening times.
    * A person whose visits are short (under a minute) gets replies later: only a visit that lasts past the delay asks.
    *
-   * A reply shows on home's banner, FOXY REPLIED and the case code, until it is opened; in REPORT A PROBLEM's list of
-   * cases (NEW REPLY, then REPLIED); and on the case itself (`rpOpenCase`), as plain text, as the team wrote it, with a
-   * fixed line under it that Foxy never asks for words, keys or money (review L2). */
+   * A reply shows on home's banner, FOXY REPLIED and the case code, until it is opened; as a dot on the menu button and
+   * a count on HELP's MY SUPPORT REPORTS row (`rpUnseenCount`), until each is opened; in MY SUPPORT REPORTS' list (SENT,
+   * NEW REPLY, then REPLIED); and on the case itself (`rpOpenCase`): what was sent (its date, the payment, the person's
+   * words), then the reply as plain text, as the team wrote it, with a fixed line under it that Foxy never asks for
+   * words, keys or money (review L2). */
   RP_REPLY_DELAY_MIN_MS = 60000;
   RP_REPLY_DELAY_MAX_MS = 600000;
   RP_REPLY_AGAIN_MS = 30000;
@@ -79,6 +81,7 @@
 
   rpRepliesChanged() {
     this._rpUnseen = null;
+    this._rpUnseenN = undefined;
     this.setState({ rpReplies: (this.state.rpReplies || 0) + 1 });
   }
 
@@ -93,12 +96,33 @@
     return hit;
   }
 
+  /// How many replies wait unopened: the menu button's dot and MY SUPPORT REPORTS' count (read again only when a reply
+  /// arrives or is opened, as `rpUnseen`).
+  rpUnseenCount() {
+    if (this._rpUnseenN !== undefined && this._rpUnseenNAt === this.state.rpReplies) return this._rpUnseenN;
+    const W = window.FoxyWallet;
+    let n = 0;
+    try { n = ((W && W.problemCases && W.problemCases()) || []).filter((c) => c && c.r && c.n).length; } catch (e) { n = 0; }
+    this._rpUnseenN = n;
+    this._rpUnseenNAt = this.state.rpReplies;
+    return n;
+  }
+
+  /// A payment as MY SUPPORT REPORTS shows what was sent: its date, its direction and amount.
+  rpPayLine(p) {
+    if (!p || typeof p !== 'object') return '';
+    const when = Number(p.t) > 0 ? new Date(Number(p.t) * 1000).toISOString().slice(0, 16).replace('T', ' ') : '';
+    const unit = typeof p.u === 'string' && p.u ? p.u : 'sat';
+    const amt = Number(p.amt) >= 0 && p.amt != null ? (p.dir === 'in' ? '+' : p.dir === 'out' ? '−' : '') + Math.round(Number(p.amt)).toLocaleString('en-US') + ' ' + unit : '';
+    return [when, amt].filter(Boolean).join(' · ');
+  }
+
   /* One case: from the list (back returns to it) or from home's banner (back goes home). Opening it marks its reply read. */
   rpOpenCase(code, fromList) {
     const W = window.FoxyWallet;
     const c = ((W && W.problemCases && W.problemCases()) || []).find((x) => x && x.c === code);
     if (!c) return;
-    if (c.r && c.n && W.problemReplySeen) { W.problemReplySeen(code); this._rpUnseen = null; }
+    if (c.r && c.n && W.problemReplySeen) { W.problemReplySeen(code); this._rpUnseen = null; this._rpUnseenN = undefined; }
     const rp = { view: 'case', caseCode: code, caseFromList: !!fromList, busy: false };
     if (fromList && this.state.screen === 'reportProblem') {
       this.setState(p => ({ rp: Object.assign({}, this.rpNow(), p.rp || {}, rp), rpReplies: (p.rpReplies || 0) + 1 }));
@@ -116,10 +140,19 @@
     const W = window.FoxyWallet;
     const cs = on ? (((W && W.problemCases && W.problemCases()) || []).find((x) => x && x.c === r.caseCode) || null) : null;
     const unseen = sc === 'home' ? this.rpUnseen() : null;
+    const pay = cs ? this.rpPayLine(cs.pay) : '';
     return {
       rpCaseShown: on,
       rpCaseCode: cs ? String(cs.c) : '',
       rpCaseDate: cs ? new Date(cs.t * 1000).toISOString().slice(0, 10) : '',
+      // what was sent: the payment and the person's own words, as they went (08q-problem.js `problemSentOf`; not translated)
+      rpSentHead: 'WHAT WAS SENT',
+      rpSentPayShown: !!pay,
+      rpSentPay: pay,
+      rpSentWordsShown: !!(cs && typeof cs.w === 'string' && cs.w),
+      rpSentWords: cs && typeof cs.w === 'string' ? cs.w : '',
+      rpSentNone: 'No note.',
+      rpSentNoneShown: !!cs && !(typeof cs.w === 'string' && cs.w),
       rpReplyShown: !!(cs && cs.r),
       rpReplyHead: 'FOXY REPLIED',
       rpReplyDate: cs && cs.r ? String(cs.rd || '') : '',
@@ -134,5 +167,7 @@
       rpReplyBanner: 'FOXY REPLIED',
       rpReplyBannerCode: unseen ? String(unseen.c) : '',
       rpReplyBannerTap: () => { if (unseen) this.rpOpenCase(String(unseen.c), false); },
+      // the menu button's dot while a reply from Foxy waits unopened
+      menuReplyDot: (sc === 'home' || sc === 'flashcard') && this.rpUnseenCount() > 0,
     };
   }

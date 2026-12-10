@@ -136,6 +136,17 @@
   // what the screen may read of a case: never its secret
   function problemCaseShown(c) {
     var v = { c: c.c, t: c.t };
+    // what was sent (08q-problem.js `problemSentOf`): the person's words and the payment's date, direction and amount
+    if (typeof c.w === 'string' && c.w) v.w = c.w.slice(0, PROBLEM_TEXT_MAX);
+    var p = c.pay;
+    if (p && typeof p === 'object') {
+      var pay = {};
+      if (typeof p.t === 'number' && isFinite(p.t) && p.t > 0) pay.t = Math.floor(p.t);
+      if (p.dir === 'in' || p.dir === 'out') pay.dir = p.dir;
+      if (typeof p.amt === 'number' && isFinite(p.amt) && p.amt >= 0) pay.amt = Math.floor(p.amt);
+      if (typeof p.u === 'string' && /^[a-z]{1,8}$/.test(p.u)) pay.u = p.u;
+      if (Object.keys(pay).length) v.pay = pay;
+    }
     if (typeof c.r === 'string' && c.r) { v.r = c.r; v.rd = typeof c.rd === 'string' ? c.rd : ''; v.n = c.n === true; }
     return v;
   }

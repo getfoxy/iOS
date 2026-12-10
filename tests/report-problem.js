@@ -14,7 +14,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      (`problemCheck`): an extra field, a secret's shape, a text not canonical are refused
  *   3  SEND sends the text built, byte for byte, and only that; the case code is kept with its date on the collector's yes,
  *      and not on a refusal
- *   4  the screen: HELP in MENU, the payment's REPORT A PROBLEM, FIND LOST MONEY's `openReportProblem`, recovery words
+ *   4  the screen: HELP in MENU (MY SUPPORT REPORTS), the payment's REPORT A PROBLEM, FIND LOST MONEY's `openReportProblem`, recovery words
  *      refused before anything is made, WHAT'S SENT shows exactly the text SEND sends, the case code after
  *   5  docs/PROBLEM-REPORTS.md lists exactly the page's fields, and the phone's lists agree
  *
@@ -453,12 +453,17 @@ const NEVER = (token) => [
     screen: 'home', stack: [], open0: true, till: null, history: [] }));
   await settle();
   await openMenuSection(A, 'HELP');
-  const row = V().menuItems.find((m) => m.label === 'REPORT A PROBLEM');
-  ok(!!row, 'MENU has HELP with REPORT A PROBLEM', V().menuItems.map((m) => m.label).join(', '));
-  row.tap();
+  // (the keeper's layout, 2026-12-10) REPORT A PROBLEM is on a payment's detail and FIND LOST MONEY, not in the menu
+  ok(!V().menuItems.some((m) => m.label === 'REPORT A PROBLEM') && V().menuItems.some((m) => m.label === 'MY SUPPORT REPORTS'),
+    'MENU\'s HELP has MY SUPPORT REPORTS, and no REPORT A PROBLEM', V().menuItems.map((m) => m.label).join(', '));
+  A.openReportProblem({ from: 'menu' });
   await settle();
   ok(A.state.screen === 'reportProblem' && V().rpTitle === 'REPORT A PROBLEM' && V().rpWriting, 'it opens REPORT A PROBLEM');
-  ok(V().rpCases.length === 1 && V().rpCases[0].code === 'FX-AB12CD' && V().rpCases[0].date === '2025-12-09', 'with the case codes kept, and their dates', JSON.stringify(V().rpCases));
+  // (the keeper's layout, 2026-12-10) step 1 is the note and NEXT; the reports sent are on MY SUPPORT REPORTS, not here
+  ok(V().rpCases.length === 0 && V().rpPreviewCta === 'NEXT' && !w.document.querySelector('[data-rp-list]'), 'step 1: What happened? and NEXT, no list of reports', JSON.stringify(V().rpCases));
+  const foot = () => w.document.querySelector('[data-rp-foot]');
+  const inFoot = (text) => !!foot() && [...foot().querySelectorAll('[role="button"]')].some((b) => b.textContent.trim() === text);
+  ok(inFoot('NEXT') && foot().parentNode.lastElementChild === foot(), 'NEXT sits at the bottom of the screen, under the scrolling part');
   V().rpType({ target: { value: 'my words are ' + STRANGE_WORDS } });
   await settle();
   V().rpPreview();
@@ -468,19 +473,46 @@ const NEVER = (token) => [
   await settle();
   V().rpPreview();
   await settle();
-  ok(W.built.length === 1 && W.built[0].text === 'the payment never arrived' && W.built[0].from === 'menu', 'SEE WHAT\'S SENT makes the report from the words', JSON.stringify(W.built[0]));
-  ok(V().rpTitle === "WHAT'S SENT" && V().rpPreviewing, 'WHAT\'S SENT is shown');
+  ok(W.built.length === 1 && W.built[0].text === 'the payment never arrived' && W.built[0].from === 'menu', 'NEXT makes the report from the words', JSON.stringify(W.built[0]));
+  ok(V().rpReviewing && !V().rpPreviewing && V().rpTitle === 'REPORT A PROBLEM', 'step 2: one review screen');
+  const noteShown = w.document.querySelector('[data-rp-note]');
+  ok(noteShown && /the payment never arrived/.test(noteShown.textContent) && V().rpNotes.some((n) => /journal/.test(n.text))
+    && !!w.document.querySelector('[data-rp-notes]'), 'the review shows the note and what was left out, all at once', noteShown ? noteShown.textContent : 'none');
+  ok(inFoot('SEND') && inFoot('SEE WHAT IS SENT') && !w.document.querySelector('[data-rp-body]')
+    && foot().querySelector('[data-rp-see-sent]').nextElementSibling.textContent.trim() === 'SEND',
+    'SEND at the bottom, SEE WHAT IS SENT just above it; the full text not yet shown');
+  V().rpSeeSent();
+  await settle();
+  ok(W.built.length === 1 && V().rpTitle === "WHAT'S SENT" && V().rpPreviewing, 'SEE WHAT IS SENT opens WHAT\'S SENT, the same report, not made again');
   const shown = w.document.querySelector('[data-rp-body]');
   ok(shown && shown.textContent === BODY, 'WHAT\'S SENT shows the exact text, every character', shown ? shown.textContent : 'nothing drawn');
   ok(V().rpNotes.some((n) => /journal/.test(n.text)), 'and what was left out, in words');
   V().rpBack();
   await settle();
-  ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'write' && W.sentBodies.length === 0, 'back from WHAT\'S SENT is the words again, nothing sent');
+  ok(A.rpNow().view === 'review' && W.sentBodies.length === 0, 'back from WHAT\'S SENT is the review, nothing sent');
+  V().rpBack();
+  await settle();
+  ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'write' && W.sentBodies.length === 0, 'back from the review is the words again, nothing sent');
+  V().rpType({ target: { value: '' } });
+  await settle();
   V().rpPreview();
+  await settle();
+  ok(V().rpReviewing && W.built[W.built.length - 1].text === '' && V().rpNote === '' && V().rpNoteNoneShown && V().rpNoteNone === 'No note.', 'the note can be skipped: NEXT with no words, the review says No note.');
+  V().rpSeeSent();
   await settle();
   V().rpSend();
   await settle();
   ok(W.sentBodies.length === 1 && W.sentBodies[0] === BODY && W.sentBodies[0] === shown.textContent, 'SEND sends the text WHAT\'S SENT showed, byte for byte');
+  // SEND from the review sends the same text the full view would have shown
+  A.setState({ screen: 'home', stack: [], rp: null });
+  A.openReportProblem({ from: 'menu' });
+  await settle();
+  V().rpPreview();
+  await settle();
+  V().rpSend();
+  await settle();
+  ok(W.sentBodies.length === 2 && W.sentBodies[1] === BODY && V().rpSentShown, 'SEND on the review sends the text made at NEXT, byte for byte');
+  ok(inFoot('DONE'), 'the case code\'s DONE sits at the bottom');
   ok(V().rpSentShown && V().rpCode === 'FX-7K3Q9M' && (w.document.querySelector('[data-rp-code]') || {}).textContent === 'FX-7K3Q9M', 'and the case code is shown');
   // from a payment's detail
   const tx = { hash: 'ln-out-1', dir: 'out', sats: 2100, at: 1765238400, unit: 'sat', settled: true, state: 'success' };
@@ -514,6 +546,8 @@ const NEVER = (token) => [
   await settle();
   V().rpPreview();
   await settle();
+  V().rpSeeSent();
+  await settle();
   const shownDe = w.document.querySelector('[data-rp-body]');
   ok(w.FoxyI18n.lang() === 'de' && shownDe && shownDe.textContent === BODY_DE,
     'in German, WHAT\'S SENT still shows the exact text that is sent', shownDe ? shownDe.textContent : 'nothing drawn');
@@ -524,8 +558,8 @@ const NEVER = (token) => [
   A.setState({ screen: 'home', stack: [], open0: true, rp: null });
   await settle();
   // (Build 33 merge) HELP stays, for FIND LOST MONEY; only the REPORT A PROBLEM row goes
-  ok(!V().menuItems.some((m) => m.label === 'REPORT A PROBLEM') && V().menuItems.some((m) => m.label === 'FIND LOST MONEY'),
-    'a wallet with no reports: no REPORT A PROBLEM row, FIND LOST MONEY still in HELP');
+  ok(!V().menuItems.some((m) => m.label === 'MY SUPPORT REPORTS') && V().menuItems.some((m) => m.label === 'FIND LOST MONEY'),
+    'a wallet with no reports: no MY SUPPORT REPORTS row, FIND LOST MONEY still in HELP');
 
   // ---- 5: the lists, in the doc and on the phone ----
   {
