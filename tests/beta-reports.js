@@ -347,7 +347,9 @@ const SHIPPED = (() => {
           mint = fakeMint(w, { quotesUnpaid: true });
           // the watch's waits (12 s, 36 s, a minute) made short
           const set = w.setTimeout.bind(w);
-          w.setTimeout = (fn, ms, ...a) => set(fn, Math.min(Number(ms) || 0, 30), ...a);
+          /* (the merge) cut to a second at most, not 30 ms: the cut shortens the wallet's own time limits too, and under load a
+           * claim restore given 30 ms for its 30 s ran out, leaving the money to a later sweep the test never runs */
+          w.setTimeout = (fn, ms, ...a) => set(fn, Math.min(Number(ms) || 0, 1000), ...a);
         },
       });
       const W = ctx.window.FoxyWallet;
@@ -420,7 +422,9 @@ const SHIPPED = (() => {
           phone.attach(w);
           mint = fakeMint(w, { quotesUnpaid: true });
           const set = w.setTimeout.bind(w);
-          w.setTimeout = (fn, ms, ...a) => set(fn, Math.min(Number(ms) || 0, 30), ...a);
+          /* (the merge) cut to a second at most, not 30 ms: the cut shortens the wallet's own time limits too, and under load a
+           * claim restore given 30 ms for its 30 s ran out, leaving the money to a later sweep the test never runs */
+          w.setTimeout = (fn, ms, ...a) => set(fn, Math.min(Number(ms) || 0, 1000), ...a);
         },
       });
       const W = ctx.window.FoxyWallet;
@@ -434,7 +438,7 @@ const SHIPPED = (() => {
       // the sweep beside the watch, as a launch or a return to the app runs it, once the lost claim is in
       if (o && o.sweep) { for (let i = 0; i < 500 && claims < 1; i++) await wait(10); await Promise.all([W.sweepQuotes(), W.sweepQuotes()]); }
       for (let i = 0; i < 750 && W.balanceOf('sat') < 100; i++) await wait(20);
-      // then long enough for any second step to show (the claim's retries are cut to 30 ms here)
+      // then long enough for any second step to show (the claim's retries are cut to a second here)
       await wait(1500);
       return { got: W.balanceOf('sat'), paid: paid.length, claims, steps };
     };
