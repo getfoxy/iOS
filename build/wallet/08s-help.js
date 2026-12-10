@@ -441,15 +441,15 @@
     var line = th && th.l.filter(function (l) { return l.w === 'team' && l.q && l.q.id === id; })[0];
     if (!line || !line.q.f || line.q.s === 'sent' || line.q.s === 'declined') return Promise.reject(new Error('That request is not waiting.'));
     var deny = body == null;
-    if (!deny && (!helpAnswers[key] || helpAnswers[key].body !== body)) return Promise.reject(new Error('That is not the answer shown.'));
+    if (!deny && (!helpAnswers[key] || helpAnswers[key].body !== body)) return Promise.reject(new Error('That is not the answer on screen.'));
     var text = deny ? problemCanon({ v: 1, case: code, req: id, ok: false }) : body;
     if (!deny) {
       var why = helpAnswerCheck(text, problemForbidden());
-      if (why) return Promise.reject(new Error('This answer could not be sent safely (' + why + ').'));
+      if (why) return Promise.reject(new Error('This answer could not be sent safely (' + why + '). Nothing was sent.'));
     }
     return bridgeAsk('problemReport', { op: 'answer', key: c.k, case: code, body: text }, 90000).then(function (t) {
       var status = parseInt(String(t), 10);
-      if (!(status >= 200 && status <= 204)) throw new Error('Our server did not take it. Try again later.');
+      if (!(status >= 200 && status <= 204)) throw new Error('It did not go through. Try again later.');
       delete helpAnswers[key];
       helpRequestState(code, id, deny ? 'declined' : 'sent');
       return deny ? 'declined' : 'sent';

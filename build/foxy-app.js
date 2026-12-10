@@ -49745,7 +49745,7 @@ class Component extends DCLogic {
   hxMake() {
     const r = this._hx;
     const W = window.FoxyWallet;
-    if (!r || !W || !W.problemBuild) { this.hxSay('Reports cannot be sent from this build.'); return; }
+    if (!r || !W || !W.problemBuild) { this.hxSay('This build cannot send reports.'); return; }
     const answers = Object.assign({}, r.answers || {}, { about: r.kind });
     const gen = this._rpGen = (this._rpGen || 0) + 1;
     Promise.resolve(W.problemBuild({ basic: true, text: r.text, from: r.from, path: r.path, answers, pasted: r.pasted,
@@ -49754,15 +49754,19 @@ class Component extends DCLogic {
       r.body = b.body;
       r.code = b.code;
       const gone = (b.notes || []).map((n) => this.rpNoteText(n)).filter(Boolean).map((t) => this.hxT(t));
-      this.hxSay((r.historyRowId ? 'This goes to the Foxy team: your words, the payment above, and this phone’s build, model and iOS version.'
-        : r.from === 'findlost' ? 'This goes to the Foxy team: your words, your answers here, and this phone’s build, model and iOS version.'
-          : 'This goes to the Foxy team: your words, what it is about, and this phone’s build, model and iOS version.')
-        + '\n' + this.hxT('Never your recovery words, keys, ecash, balance or contacts.') + (gone.length ? '\n\n' + gone.join('\n') : ''),
-      { chips: this.hxSendChips() });
+      this.hxSay(this.hxT(this.hxWhatGoes(r)) + '\n' + this.hxT('Never sent: your recovery words, keys, ecash, balance or contacts.')
+        + (gone.length ? '\n\n' + gone.join('\n') : ''), { chips: this.hxSendChips() });
     }, (e) => {
       if (gen !== this._rpGen) return;
       this.hxSay((W.reason ? W.reason(e) : String((e && e.message) || e)), { chips: [this.hxChip('TRY AGAIN', () => this.hxMake())] });
     });
+  }
+
+  // what the first report carries, in words
+  hxWhatGoes(r) {
+    if (r && r.historyRowId) return 'This goes to the Foxy team: your words, the payment above, Foxy’s build and this phone’s model and system version.';
+    if (r && r.from === 'findlost') return 'This goes to the Foxy team: your words, your answers here, Foxy’s build and this phone’s model and system version.';
+    return 'This goes to the Foxy team: your words, what it is about, Foxy’s build and this phone’s model and system version.';
   }
 
   hxSendChips() {
@@ -49805,7 +49809,7 @@ class Component extends DCLogic {
     }, (e) => {
       r.sending = false;
       this.hcSet(h => ({ lines: h.lines.filter((l) => l !== wait) }));
-      this.hxSay(this.hxT('Couldn’t send the report.') + ' ' + (W.reason ? W.reason(e) : String((e && e.message) || e)),
+      this.hxSay(this.hxT('The report did not send.') + ' ' + (W.reason ? W.reason(e) : String((e && e.message) || e)),
         { chips: [this.hxChip('TRY AGAIN', () => this.hxSend(), { go: true })] });
     });
   }
@@ -49823,12 +49827,12 @@ class Component extends DCLogic {
   // what a request's fields are, in words
   hxFieldWords(f, q) {
     switch (f) {
-      case 'basics': return 'Foxy’s build, your phone’s model and iOS version';
+      case 'basics': return 'Foxy’s build, your phone’s model and system version';
       case 'screen': return 'Screen size, Display Zoom, text size, language, light or dark';
       case 'screenshot': return 'A screenshot';
       case 'device': return 'Free memory and storage, battery, Low Power Mode, heat';
       case 'startup': return 'How long Foxy took to start, step by step';
-      case 'crash': return 'The iOS crash report for Foxy';
+      case 'crash': return 'The phone’s crash report for Foxy';
       case 'network': return 'Network type, Low Data Mode, Low Power Mode';
       case 'connection': return 'Tor connection times, each mint’s answer times (mint names only), recent failures by code';
       case 'contacts': return 'How many contacts you have (no names or keys)';
@@ -49885,7 +49889,7 @@ class Component extends DCLogic {
     }, (e) => {
       this._hxSending = null;
       this.setState(p => ({ rpReplies: (p.rpReplies || 0) + 1 }));
-      this.toast("Couldn't send it. " + (W.reason ? W.reason(e) : String((e && e.message) || e)), true);
+      this.toast("It did not send. " + (W.reason ? W.reason(e) : String((e && e.message) || e)), true);
     });
   }
 
@@ -49897,7 +49901,7 @@ class Component extends DCLogic {
     if (!q) return none;
     if (q.s === 'refused' || !q.f) {
       return Object.assign(none, { req: true, reqStateShown: true,
-        reqState: this.hxT('This request asked for something Foxy never sends, so nothing was shown or sent.') });
+        reqState: this.hxT('This request asked for something Foxy never sends. Nothing was shown or sent.') });
     }
     const rows = q.f.map((f, i) => ({ key: 'rq' + i, text: this.hxT(this.hxFieldWords(f, q)) })).filter((r) => r.text);
     if (q.s === 'sent' || q.s === 'declined') {
@@ -49957,7 +49961,7 @@ class Component extends DCLogic {
 
   hxBlank(over) {
     return Object.assign({ key: '', at: '', sys: false, sysText: '', fold: false, foldText: '', foldTap: () => {}, foldRot: 'rotate(0deg)',
-      bubble: false, team: false, date: '', safe: '', text: '', style: '', textStyle: '', title: '', hasTitle: false, titleInk: 'var(--ink)',
+      bubble: false, team: false, teamWord: 'FOXY TEAM', reqHead: 'THE TEAM ASKS FOR', reqBodyHead: "WHAT'S SENT", date: '', safe: '', text: '', style: '', textStyle: '', title: '', hasTitle: false, titleInk: 'var(--ink)',
       standIn: false, standInText: '', next: [], chips: [], hasChips: false }, this.hxReqVals(null, null), over);
   }
 

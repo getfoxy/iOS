@@ -1,5 +1,8 @@
 # Problem reports (REPORT A PROBLEM)
 
+(Build 34) Reports are made inside ASK FOXY now, the first one smaller (the words, what it is about, the app line), and the
+team's signed messages, requests and the sealed answers to them are in `docs/HELP-CHAT.md`.
+
 From Build 33 a person can send us a report when something went wrong: REPORT A PROBLEM on a payment's detail, or at the
 end of FIND LOST MONEY. They write a few words if they like and press NEXT; one review screen shows what the report is
 about, their words and what was left out, with SEND at the bottom and SEE WHAT IS SENT above it, which shows every byte

@@ -269,7 +269,7 @@ const tapChip = (c, label) => {
     view(c).hcSend();
     await until(() => chipOf(lastLine(c), 'SEND REPORT'));
     const said = lastLine(c);
-    ok(/your words, what it is about, and this phone’s build, model and iOS version/.test(said.text) && /Never your recovery words/.test(said.text)
+    ok(/your words, what it is about, Foxy’s build and this phone’s model and system version/.test(said.text) && /Never sent: your recovery words/.test(said.text)
       && said.chips.map((x) => x.label).join('|') === 'SEE WHAT IS SENT|SEND REPORT', 'F what goes is said, with SEE WHAT IS SENT and SEND REPORT', said.text);
     tapChip(c, 'SEE WHAT IS SENT');
     const mono = lines(c).filter((l) => l.mono)[0];
@@ -346,7 +346,7 @@ const tapChip = (c, label) => {
     const team = rows.filter((r) => r.team)[0];
     ok(team && team.date === '2026-12-10' && team.safe === 'Foxy never asks for your words, keys or money.' && /connection times/.test(team.text),
       'G the team’s message: its badge, its date and the fixed safety line');
-    ok(team.req && team.reqRows.map((r) => r.text).join('|') === 'Foxy’s build, your phone’s model and iOS version|Network type, Low Data Mode, Low Power Mode|Tor connection times, each mint’s answer times (mint names only), recent failures by code',
+    ok(team.req && team.reqRows.map((r) => r.text).join('|') === 'Foxy’s build, your phone’s model and system version|Network type, Low Data Mode, Low Power Mode|Tor connection times, each mint’s answer times (mint names only), recent failures by code',
       'G its request says what it asks for, in words', JSON.stringify(team.reqRows));
     ok(team.reqNever === 'Never sent: your recovery words, keys, ecash, balance or contacts.', 'G and what is never sent');
     await wait(50);
@@ -371,7 +371,7 @@ const tapChip = (c, label) => {
     ok(msgs.filter((m) => m.op === 'answer').pop().body === JSON.stringify({ case: code, ok: false, req: 'rq02', v: 1 }), 'G DENY sends "declined" alone');
     rows = view(c).hcLines.filter((r) => r.team);
     ok(rows[1].reqState === 'You said no. Nothing was sent.', 'G and says so');
-    ok(rows[2].req && rows[2].reqChips.length === 0 && /never sends/.test(rows[2].reqState) && rows[2].reqRows.length === 0,
+    ok(rows[2].req && rows[2].reqChips.length === 0 && /never sends\. Nothing was shown/.test(rows[2].reqState) && rows[2].reqRows.length === 0,
       'G a request for words shows as refused, with nothing listed and no button');
   }
 

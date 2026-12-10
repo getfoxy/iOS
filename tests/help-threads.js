@@ -253,7 +253,7 @@ const teamMsg = (code, n, over) => Object.assign({ v: 1, case: code, rk: '00', n
     // APPROVE sends that text and nothing else
     let why = '';
     try { await W.helpAnswerSend(code, 'rq20', a.body.replace('USD', 'EUR')); } catch (e) { why = e.message; }
-    ok(/not the answer shown/.test(why), '4 another text is refused');
+    ok(/not the answer on screen/.test(why), '4 another text is refused');
     const st = await W.helpAnswerSend(code, 'rq20', a.body);
     const sent = msgs.filter((m) => m.op === 'answer');
     ok(st === 'sent' && sent.length === 1 && sent[0].body === a.body && sent[0].key === secret && sent[0].case === code,
@@ -279,7 +279,7 @@ const teamMsg = (code, n, over) => Object.assign({ v: 1, case: code, rk: '00', n
     const a = await W.helpAnswerBuild(code, 'rq30', {});
     let why = '';
     try { await W.helpAnswerSend(code, 'rq30', a.body); } catch (e) { why = e.message; }
-    ok(/did not take/.test(why) && thread(store, code).l.filter((l) => l.q)[0].q.s === 'asked', '4 a refused post leaves the request waiting');
+    ok(/did not go through/.test(why) && thread(store, code).l.filter((l) => l.q)[0].q.s === 'asked', '4 a refused post leaves the request waiting');
     ok(Object.keys(JSON.parse(a.body).items).join() === 'basics' && JSON.parse(a.body).items.basics.phone === 'iPhone17,1', '4 "something else" is the basics only');
   }
 
