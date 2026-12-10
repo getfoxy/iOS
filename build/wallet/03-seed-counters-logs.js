@@ -3835,8 +3835,8 @@
    *
    * An invoice's or an on-chain address's NUT-20 key was random, kept in its record and nowhere else: a phone whose data
    * was lost lost every paid invoice not yet claimed, the twelve words included. It is derived from the seed now, on the
-   * phone, at m/129373'/30'/0'/0'/{index} (Foxy/Keychain/P2PK.swift `Use.quote`), the index reserved from the lock keys' one
-   * index file: so a restore from the words gives the key back, once the quote's id is known (the mint's answer about a
+   * phone, at m/129373'/30'/0'/0'/{index} (Foxy/Keychain/P2PK.swift `Use.quote`), the index reserved from its own count in
+   * the lock keys' index file ("quote", apart from the lock keys' "next": CounterStore.swift): so a restore from the words gives the key back, once the quote's id is known (the mint's answer about a
    * quote names its key, and a walk of the path finds which index made it: `quoteKeyFind`).
    *
    * `quoteLock` makes a key in the middle of asking for an invoice and cannot wait for the phone, so a few are derived ahead

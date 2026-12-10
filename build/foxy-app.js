@@ -15555,8 +15555,8 @@ class Component extends DCLogic {
         histOther: otherAt ? { mint: otherAt, history: grouped(otherBuckets) } : null,
         // one Ecash ID's receives, while HISTORY shows them (`cidHistoryVals`)
         histCidRows: cidOn ? grouped(cidBuckets) : null,
-        // five hundred is the most kept; fewer means this is every entry there is
-        historyComplete: all.length < 500,
+        // five hundred payments is the most kept; fewer means this is every one there is (invoice rows do not count, N1)
+        historyComplete: (W.moneyRows ? W.moneyRows(all) : all.length) < 500,
         // (never an invoice's own row that expired: HISTORY keeps it, home's recent list has no room for it; the keeper's
         //  board d22, option B as recommended, Build 33)
         txs: buckets.TODAY.concat(buckets.YESTERDAY).filter(t => t.invoice !== 'expired').slice(0, 3).map(t => ({
