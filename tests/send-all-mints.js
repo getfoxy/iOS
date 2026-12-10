@@ -17,7 +17,10 @@
  *      for a Lightning address (review M2);
  *   7. an invoice: ASK FOR EXACTLY counts every mint ticked, whatever invoice was pasted first (review M3), and the invoice for it
  *      is paid, what stays said as the fee reserve given back (L1); dollars at the gathering's own mint said with the true
- *      reason (L2). */
+ *      reason (L2).
+ *
+ * Sections 5 and 6 run the proof lock's mint check (99-proof-lock-and-export.js `atMintOf`, `notAtMint`) and SEND ALL's hold on
+ * the visit (08s-send-all.js `saHold`). */
 const { page, MINT, MINT2 } = require('./flashcard-kit');
 
 let failed = 0, passed = 0;
