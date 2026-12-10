@@ -27,7 +27,12 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  * problemCases (PROBLEM_KEY, PROBLEM_KEEP); the screen's openReportProblem, rpNow, rpSet, rpPreview, rpSend, rpBackStep,
  * rpFromTx, rpCaseList, rpAboutLine, rpNoteText, rpMenuRows, renderReportProblem (isReportProblem, rpView, rpTitle, rpSub,
  * rpAboutShown, rpAbout, rpDraft, rpBody, rpSize, rpCasesShown, rpCasesHead, rpCodeHead, rpPreviewCta, rpSendCta,
- * rpGoOpacity, rpBack, rpDone, txReportShown, txReport, txReportCta) and rpRefused.
+ * rpGoOpacity, rpBack, rpDone, txReportShown, txReport, txReportCta) and rpRefused (RP_REFUSED before the fix round).
+ * The fix round (review M3, L2, L3): problemPrepare and problemReady; the free-text rules problemWordRun (PROBLEM_WORDS,
+ * problemWordSet, problemWordPre, PROBLEM_WORDS_MOST), problemHexOut (PROBLEM_HEX_OUT), problemOwnHex (problemHexAdd,
+ * problemTxWalk); the page's keys problemPageKeys (PROBLEM_KEY_FIELD, problemKeyWalk); problemClean; and problemCheck's
+ * port of the collector, problemShortOk, problemNum, problemIsObj, problemOnly, problemHexLc, problemRowOk,
+ * problemPastedOk, problemEntryValueOk, problemJournalOk, run over tests/fixtures/problem-vectors.json.
  *
  * Run `python3 tools/pack-index.py` first: this reads build/foxy-app.js and Web/foxy-wallet.js. */
 process.env.TZ = 'UTC';
