@@ -712,6 +712,8 @@ check "lows-a: tap to pay" 1 node tests/lowsa-tap.js
 check "lows-a: the wallet core" 1 node tests/lowsa-wallet.js
 check "a Lightning payment the mint paid whose change could not be restored" 1 node tests/melt-change-held.js
 check "the money journal: written before each step, done after, the archive, did-not-go and spent-elsewhere rows, no secrets" 1 node tests/journal.js
+check "SEND ALL: each leg written going before it leaves, never sent twice after a kill, no more than ticked, splits, dollars, on chain, invoice" 1 node tests/send-all.js
+check "SEND ALL's screens: the pick list, destinations, the confirmation, Face ID first" 1 node tests/send-all-ui.js
 check "onion: the way to a request's onion opened when its pay screen comes up (S4)" 1 node tests/onion-early.js
 check "onion: the way to a request's onion opened the moment PAY is pressed (S1)" 1 node tests/onion-warm.js
 check "paste: what is drawn under NAME CARD's field (B3-H12)" 1 node tests/paste-visibility.js
