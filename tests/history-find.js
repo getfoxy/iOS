@@ -1080,6 +1080,9 @@ async function partB() {
     const TOKEN = 'cashuBo2FteBZodHRwczovL21pbnQubWluaWJpdHMuY2FzaGF1Y3NhdA' + rnd();
     const yOf = (x) => '02' + sha(Buffer.from(x).toString('hex'));
     const rowsHere = [
+      // (an invoice that expired, the newest row of all, first as the wallet lists it: HISTORY keeps it, home's recent list
+      //  does not show it; board d22, B)
+      row('inv-pf-gone', FORGE, 'in', 0, NOW - 50, { invoice: 'expired', asked: 1200, settled: false, state: 'failed' }),
       row('pf-ln-out', FORGE, 'out', 6000, NOW - 100, { bolt11: INV, preimage: PRE, feeSats: 2 }),
       row('pf-ln-in', FORGE, 'in', 2000, NOW - 200, { payHash: PH_IN }),
       row('pf-ec-in', MB, 'in', 512, NOW - 300, { fp: 'zxcvbnmlkjhgfd' }),
@@ -1147,7 +1150,11 @@ async function partB() {
     const oc = json('onchain-pf1');
     ok(!!oc && oc.network === 'chain' && oc.txid === TXID && oc.address === 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', 'on chain: the transaction id and the address', all['onchain-pf1'].text);
     ok(all['pf-old-in'].shown === false && all['pf-old-in'].text === '', 'a payment that kept nothing that proves it: no section');
-    ['pf-ln-failed', 'pf-ec-back', 'reclaim-1700000000', 'pf-ec-refused', 'inv-pf-wait'].forEach((h) => ok(all[h].shown === false && all[h].text === '' && !/SHARE PROOF/.test(all[h].drawn),
+    const recent = (b.A.state.txs || []).map((t) => t.hash);
+    ok(recent.indexOf('inv-pf-gone') < 0 && recent.indexOf('pf-ln-out') >= 0
+      && [].concat(...b.A.histRowsAll().map((g) => g.items)).some((x) => x.hash === 'inv-pf-gone'),
+      'an expired invoice\u2019s row is in HISTORY and not in home\u2019s recent list', JSON.stringify(recent));
+    ['pf-ln-failed', 'pf-ec-back', 'reclaim-1700000000', 'pf-ec-refused', 'inv-pf-wait', 'inv-pf-gone'].forEach((h) => ok(all[h].shown === false && all[h].text === '' && !/SHARE PROOF/.test(all[h].drawn),
       h + ': failed, taken back, the taking back itself, or an invoice not paid yet: no PROOF OF PAYMENT and no SHARE PROOF', all[h].text));
     ok(lo && lo.status === 'paid' && ei && ei.status === 'paid', 'a settled payment’s proof says "status": "paid"', all['pf-ln-out'].text);
     ok(eo && eo.status === 'pending' && all['pf-ec-out'].v.txProofPending === true && /PROOF OF PAYMENT\s*PENDING/.test(all['pf-ec-out'].drawn),

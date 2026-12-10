@@ -153,7 +153,7 @@ refused if a DLEQ it carries fails. A proof with no DLEQ is accepted.
    the quote to `foxy.cashu.quotes`, with its key and index in the same write, stamped
    with the mint that issued it, then the invoice's own row in history (NOT PAID YET,
    nothing counted on it; the claim's row replaces it). A paid quote whose record is
-   lost is claimed with the words and its id (`claimQuoteFromWords`). The list keeps 50; older ones move to
+   lost is claimed with the words and its id (`claimQuoteFromWords`; quote keys have an index of their own, and the walk starts at the index a row or report kept, `qk`, then 50,000 back from the newest index known and 50,000 on). The list keeps 50; older ones move to
    `foxy.cashu.quotes.old` (500), which the sweep still checks.
 2. Show the invoice. Poll the quote (no WebSocket: a socket from the page
    cannot be routed through Tor).

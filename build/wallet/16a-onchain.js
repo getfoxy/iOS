@@ -335,15 +335,14 @@
            * needs the same key, and building its own from the amount just
            * taken matched nothing after a second payment to the same address. */
           var hash = 'onchain-' + quoteId + '-' + seen.issued;
+          // with its pieces' Ys (T7), and the address's own row let go in the same write: this payment has its row (M3)
           logTx({
             dir: 'in', sats: got, feeSats: 0, settled: true, state: 'success',
             hash: hash, to: 'on chain',
             network: 'ON-CHAIN', mint: mintOf(w),
-          });
+            ys: rowYs(fresh),
+          }, undefined, invoiceRowHash(quoteId));
           FoxyWallet.tag(hash, { to: 'on chain' });
-          // the address's own row goes: this payment has its row (08c-units.js `invoiceRowDrop`), with its pieces' Ys (T7)
-          invoiceRowDrop(quoteId);
-          rowYsLater(hash, fresh);
           record.issued = open ? (Number(record.issued) || 0) + got : seen.issued + got;
           saveOnchainIssued(quoteId, record.issued);
           console.log('[foxy] on chain:', got, 'sats claimed');

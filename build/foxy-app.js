@@ -12170,7 +12170,9 @@ class Component extends DCLogic {
     console.log('[foxy] receive: the dollar code ran out; asking for a new one');
     // (a cashier's till: the new code is locked to the keeper's key as the first was, `openUsdReceive`)
     const tillLock = this.tillLockFor ? this.tillLockFor() : '';
-    W.invoice(s.recvAmount, this._recvMemo || '', Object.assign({ unit: 'usd' }, tillLock ? Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(s.recvAmount) : {}) : {})).then(inv => {
+    /* (`replaces`: the code that ran out, whose NOT PAID YET row in history this one's takes the place of: one row for the
+     * screen, not one a minute. Its record and key stay, so a payment to it in the gap still lands. Build 33, review M2) */
+    W.invoice(s.recvAmount, this._recvMemo || '', Object.assign({ unit: 'usd', replaces: s.invoiceHash || '' }, tillLock ? Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(s.recvAmount) : {}) : {})).then(inv => {
       this._requoting = false;
       if (mine !== this._invoiceRun || (this.state.screen !== 'confirm' && this.state.screen !== 'fcXmConfirm') || this.state.recvUnit !== 'usd') return;
       if (W.tag && this._recvMemo) W.tag(inv.hash, { note: this._recvMemo });
@@ -15555,7 +15557,9 @@ class Component extends DCLogic {
         histCidRows: cidOn ? grouped(cidBuckets) : null,
         // five hundred is the most kept; fewer means this is every entry there is
         historyComplete: all.length < 500,
-        txs: buckets.TODAY.concat(buckets.YESTERDAY).slice(0, 3).map(t => ({
+        // (never an invoice's own row that expired: HISTORY keeps it, home's recent list has no room for it; the keeper's
+        //  board d22, option B as recommended, Build 33)
+        txs: buckets.TODAY.concat(buckets.YESTERDAY).filter(t => t.invoice !== 'expired').slice(0, 3).map(t => ({
           // the name its HISTORY card shows (`rowTitle`): the note, else its QUICK CODE, else the name
           name: this.rowTitle(t), dir: t.dir, sats: t.sats, time: t.time, rail: 'LIGHTNING', fee: t.fee || 0,
           // what the detail screen names the network by

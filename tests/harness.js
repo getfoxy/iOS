@@ -2007,6 +2007,9 @@ function nativePhone(opts) {
     reach: new Map(),           // words -> Map(slot -> end): how far typed words were read when adopted (foxy-reach.json)
     locks: new Map(),           // words -> next: each seed's foxy-p2pk.json
     lockServed: 0,              // the end of the furthest p2pkPubkeys range this app session
+    // words -> the quote keys' next (foxy-p2pk.json's "quote", CounterStore.p2pkQuoteReserve, Build 33); absent: the lock keys'
+    quotes: new Map(),
+    quoteServed: 0,             // the same as lockServed, for the quote keys' own walks
     restoreSince: null,         // when typed words were adopted this app session (CounterStore.restoreStarted, B4-H13)
     cardSecrets: new Map(),     // card key -> [{ c, refundKey }], the newest last: the keychain's card secrets (CardSecrets.swift)
     aside: [],
@@ -2107,7 +2110,9 @@ function nativePhone(opts) {
     phone.reach.delete(w);       // CounterStore.dropReach: the reach is the seed's that is going
     phone.counters.delete(w);
     phone.locks.delete(w);
+    phone.quotes.delete(w);
     phone.lockServed = 0;
+    phone.quoteServed = 0;
     phone.restoreSince = null;
   };
 
@@ -2140,6 +2145,7 @@ function nativePhone(opts) {
     phone.candidates.clear();
     phone.served.clear();
     phone.lockServed = 0;
+    phone.quoteServed = 0;
     phone.restoreSince = null;
     phone.page = null;
   };
@@ -2331,6 +2337,17 @@ function nativePhone(opts) {
       const u = useOf(m);
       if (!u) return no(SAYS.bad);
       if (!int(m.count, 0, R.lockBatch)) return no(SAYS.bad);
+      /* A quote key's own index (CounterStore.p2pkQuoteReserve): no pace, no 20,000, up to the last normal child; where none
+       * is written yet, the lock keys' next */
+      if (u.use === 'quote') {
+        const qn = phone.quotes.has(words()) ? phone.quotes.get(words()) : (phone.locks.get(words()) || 0);
+        if (m.count === 0) return ok(Object.assign({ start: qn, next: qn, pubkeys: [] }, u.said));
+        if (!words()) return no(SAYS.noSeed);
+        if (!unlock('p2pkReserve', 'read')) return no(SAYS.unreadable);
+        if (qn + m.count > lockCeiling) return no('past the last quote key');
+        phone.quotes.set(words(), qn + m.count);
+        return ok(Object.assign({ start: qn, next: qn + m.count, pubkeys: lockPubs(words(), qn, m.count, u.use) }, u.said));
+      }
       const next = phone.locks.get(words()) || 0;
       if (m.count === 0) return ok(Object.assign({ start: next, next: next, pubkeys: [] }, u.said));
       if (!words()) return no(SAYS.noSeed);
@@ -2346,11 +2363,18 @@ function nativePhone(opts) {
     p2pkPubkeys(m) {
       const u = useOf(m);
       if (!u) return no(SAYS.bad);
+      // (a quote walk to the last normal child, NativeSeedBridge.p2pkQuotePubkeysCheck; a lock walk to 20,000)
       if (!int(m.start, 0, Number.MAX_SAFE_INTEGER) || !int(m.count, 1, R.lockScan) ||
-          m.start + m.count > R.lockCap) return no(SAYS.bad);
+          m.start + m.count > (u.use === 'quote' ? lockCeiling : R.lockCap)) return no(SAYS.bad);
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('p2pkPubkeys', 'read')) return no(SAYS.unreadable);
       const keys = lockPubs(words(), m.start, m.count, u.use);
+      phone.pubkeysAsked = (phone.pubkeysAsked || 0) + 1;
+      if (u.use === 'quote') {
+        phone.quoteServed = Math.max(phone.quoteServed, m.start + m.count);
+        const qn = phone.quotes.has(words()) ? phone.quotes.get(words()) : (phone.locks.get(words()) || 0);
+        return ok(Object.assign({ start: m.start, next: qn, pubkeys: keys }, u.said));
+      }
       phone.lockServed = Math.max(phone.lockServed, m.start + m.count);
       return ok(Object.assign({ start: m.start, next: phone.locks.get(words()) || 0, pubkeys: keys }, u.said));
     },
@@ -2361,6 +2385,17 @@ function nativePhone(opts) {
       const u = useOf(m);
       if (!u) return no(SAYS.bad);
       if (!int(m.index, 0, lockCeiling - 1)) return no(SAYS.bad);
+      /* A quote key: its own index's window and its own walks' (SeedActions.p2pkKey with use quote); a walk's find moves the
+       * quote index past it, by at most P2PK.quoteConfirmMost (CounterStore.p2pkQuoteConfirm, review L5) */
+      if (u.use === 'quote') {
+        const qn = phone.quotes.has(words()) ? phone.quotes.get(words()) : (phone.locks.get(words()) || 0);
+        if (!(m.index < phone.quoteServed || m.index < qn + R.window)) return no(SAYS.lockWindow);
+        if (!words()) return no(SAYS.noSeed);
+        if (!unlock('p2pkKey', 'read')) return no(SAYS.unreadable);
+        const qp = lockKeyAt(words(), m.index, 'quote');
+        if (m.index >= qn && m.index < phone.quoteServed && (phone.restoring() || m.index + 1 - qn <= 100000)) phone.quotes.set(words(), m.index + 1);
+        return ok(Object.assign({ index: m.index, privkey: qp.priv, pubkey: qp.pub }, u.said));
+      }
       const next = phone.locks.get(words()) || 0;
       if (!(m.index < phone.lockServed || m.index < next + R.window)) return no(SAYS.lockWindow);
       if (!words()) return no(SAYS.noSeed);

@@ -1249,7 +1249,7 @@ async function claimFaults() {
     p.addr('oc-mint-1').issued === 0, JSON.stringify(p.addr('oc-mint-1')));
   /* (Build 33: the address's own row, NOT PAID YET with nothing on it, is there from when it was made; no other) */
   check('no history line is written for ecash that never arrived',
-    p.read(K.log, '[]').every((e) => e.invoice === 'waiting' && e.hash === 'inv-oc-mint-1' && e.sats === 0 && e.settled === false),
+    p.read(K.log, '[]').every((e) => e.invoice === 'waiting' && /^inv-[0-9a-f]{32}$/.test(e.hash) && e.sats === 0 && e.settled === false),
     JSON.stringify(p.read(K.log, '[]')));
   /* The claim WAS listening when the mint reserved the counters, so what
    * follows is about where that reservation was written, not about whether

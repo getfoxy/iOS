@@ -51,7 +51,8 @@
         return makeQuote(via, amount, memo || '', unit, extra);
       }).then(function (made) {
         var q = made.q;
-        if (invoiceRowWanted(made.record)) invoiceRowWrite(made.record);
+        // (`opts.replaces`: the quote of the code this one takes the place of on the same screen; its row goes, M2)
+        if (invoiceRowWanted(made.record)) invoiceRowWrite(made.record, false, opts && typeof opts.replaces === 'string' ? opts.replaces : '');
         var expiry = Number(q.expiry) || 0;
         return {
           bolt11: q.request,
@@ -752,10 +753,10 @@
           // the quote, by name, for asking the mint about it (T7), and the words' index its key came from
           quote: quoteId,
           qk: entry.qk !== undefined ? entry.qk : undefined,
-        })));
-        // the invoice's own row, NOT PAID YET until now, goes: this row is the payment (08c-units.js `invoiceRowDrop`)
-        invoiceRowDrop(quoteId);
-        rowYsLater(quoteId, fresh);
+          // and its pieces' Ys (T7, 08c-units.js `rowYs`)
+          ys: rowYs(fresh),
+        // the invoice's own row, NOT PAID YET until now, goes in the same write: this row is the payment (M3)
+        })), undefined, invoiceRowHash(quoteId));
         // the second leg of a swap between units, landed (`swapRun`)
         if (entry.swap) unitSwapLanded(entry.swap, 'mint');
         return sumProofs(fresh);
@@ -1058,14 +1059,16 @@
      * (a receipt, a report, the history row of a phone that still has one), and its mint:
      *
      *   1. the mint is asked about the quote; its answer names the key it was made with (`pubkey`) and the amount;
-     *   2. the words' quote path is walked from index 0 for that key (`quoteKeyFind`: up to 20,000, every index the
-     *      phone's one index file can hand out, 300 a question);
+     *   2. the words' quote path is walked for that key (`quoteKeyFind`): the index known first (`opts.index`, else the
+     *      `qk` of a history row of this quote), then 50,000 back from the newest quote index this phone knows and 50,000
+     *      on from it, 300 a question; `opts.further` k walks the k-th 50,000 beyond those;
      *   3. found, the record is written as RECEIVE would have written it, and claimed as any invoice is (`claim`), into
      *      the balance and history.
      *
      * `opts.method`: 'bolt11' (the default) or 'onchain' (an address: its record is written, and `onchainClaim` takes
      * what has confirmed). Resolves { state, sats } with state 'claimed', 'unpaid', 'issued' (already given out),
-     * 'not-ours' (made with a key these words do not derive: a random key of an older Foxy, or another wallet's),
+     * 'not-ours' (made with a key these words do not derive: a random key of an older Foxy, or another wallet's; with
+     * `further`, the next `opts.further` to search further with, where quote keys are left to walk),
      * 'no-amount' (a mint that does not say a quote's amount) or the mint's own word. A record still on this phone is
      * claimed as it is. Nothing is spent and nothing is guessed: a key the walk does not find is no claim. */
     claimQuoteFromWords: function (mint, quoteId, opts) {
@@ -1099,8 +1102,19 @@
           if (!onchain && state === 'ISSUED') return { state: 'issued', sats: 0 };
           if (!onchain && state !== 'PAID') return { state: state.toLowerCase() || 'unknown', sats: 0 };
           if (!pub) return { state: 'not-ours', sats: 0 };
-          return quoteKeyFind(pub).then(function (key) {
-            if (!key) return { state: 'not-ours', sats: 0 };
+          // the index known: the caller's, else a history row of this quote's (`qk`, never a key)
+          var hint = Number.isInteger(o.index) ? o.index : (function () {
+            var row = load(K.log, []).filter(function (e) { return e && (e.hash === id || e.hash === invoiceRowHash(id)) && Number.isInteger(e.qk); })[0];
+            return row ? row.qk : undefined;
+          })();
+          // (`opts.span`: a shorter walk than 50,000, for the suites)
+          return quoteKeyFind(pub, { index: hint, further: o.further, span: o.span }).then(function (found) {
+            var key = found.key;
+            if (!key) {
+              var nope = /** @type {any} */ ({ state: 'not-ours', sats: 0 });
+              if (found.more) nope.further = (Math.max(0, Math.floor(Number(o.further) || 0))) + 1;
+              return nope;
+            }
             console.log('[foxy] invoice', String(id).slice(0, 12) + '…', 'is this seed’s: its key is the words’ quote key', key.index);
             if (onchain) {
               var list = load(K.onchain, []);
@@ -1284,11 +1298,10 @@
               hash: quoteId,
               mint: here,
               payHash: entry.payHash || undefined,
-              // (T7) the quote by name, as a claim's row carries it
+              // (T7) the quote by name, as a claim's row carries it, and its pieces' Ys
               quote: quoteId,
-            })));
-            invoiceRowDrop(quoteId);
-            rowYsLater(quoteId, live);
+              ys: rowYs(live),
+            })), undefined, invoiceRowHash(quoteId));
             if (entry.swap) unitSwapLanded(entry.swap, 'mint');
             console.log('[foxy] invoice', short, 'was issued but its answer was lost — restored',
               formatAmount(got, unit), 'from its counters');

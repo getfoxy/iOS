@@ -3577,9 +3577,12 @@
     return n > 0 ? Math.round(n) : 0;
   }
 
-  function logTx(entry, amendInto) {
+  /* `dropHash`: a row this one takes the place of, let go in the same write (an invoice's own NOT PAID YET row, once its
+   * claim writes the payment: 08c-units.js `invoiceRowHash`). One write, not two (review of b33/receive-keys, M3). */
+  function logTx(entry, amendInto, dropHash) {
     if (amendInto && amendTx(amendInto, entry)) return;
     var list = load(K.log, []);
+    if (dropHash) list = list.filter(function (e) { return !(e && e.hash === dropHash); });
     // which mint this happened at, so history can be read one mint at a time.
     // Entries written before this have no mint and are shown everywhere.
     /* The mint the phone is on, unless the entry names one, and an entry for
@@ -3599,8 +3602,23 @@
     if (rateNow()) first.rate = rateNow();
     list.unshift(Object.assign(first, entry));
     // five hundred, so the history screen's audit reaches the start; a new entry is part of a money step (`saveMoney`)
-    saveMoney(K.log, list.slice(0, 500));
+    saveMoney(K.log, logCapped(list));
   }
+
+  /* History held to five hundred rows of money, newest first. An invoice's own row (NOT PAID YET, EXPIRED: 08c-units.js
+   * `invoiceRowOf`) is not one of them and does not count: an open dollar receive screen asks an invoice a minute, and
+   * each of those pushed a real payment out of history (review of b33/receive-keys, M2). Those rows hold to their own
+   * most where they are written (`invoiceRowsHold`). */
+  var LOG_ROWS_MOST = 500;
+  function logCapped(list) {
+    var real = 0;
+    return list.filter(function (e) {
+      if (invoiceOwnRow(e)) return true;
+      real += 1;
+      return real <= LOG_ROWS_MOST;
+    });
+  }
+  function invoiceOwnRow(e) { return !!(e && e.invoice && String(e.hash || '').indexOf('inv-') === 0); }
 
   /* Whether history already holds an entry under this hash.
    *
@@ -3969,31 +3987,73 @@
     });
   }
 
-  /* The index and private key of the quote key `pubkey`, found by walking the quote path from 0 (a restore: nothing on this
-   * phone says which index made it). Resolves { index, privkey, pubkey } or null when the walk reaches its end (P2PK.lastScanned,
-   * 20,000: every index the lock keys' one file can hand out) without it. A phone that does not derive quote keys: null. */
+  /* The index and private key of the quote key `pubkey`, found by walking the quote path (a restore: the record that said
+   * which index made it is gone). Quote keys have an index of their own on the phone, with no end short of 2^31 − 1 (review
+   * of b33/receive-keys, H2), so the walk cannot cover it all; it goes where the key is likely to be:
+   *
+   *   1. the index a caller knows (`opts.index`: a history row's or a report's `qk`, never a private key), and its neighbours;
+   *   2. back from the newest index this phone knows (the quote keys' `next`, which is the lock keys' `next` where no quote
+   *      key was made yet: the first Build 33 candidates' quote keys came from the lock keys' own index, and are below it),
+   *      QUOTE_WALK_SPAN of them;
+   *   3. on from it, as far again (a new phone restored from the words knows a low index, and the old phone's keys are above).
+   *
+   * `opts.further` k (1, 2, …) walks the k-th span beyond those instead: the "search further" of FIND LOST MONEY.
+   * Resolves { key: { index, privkey, pubkey } or null, more: whether a further span is left to walk }. A phone that does not
+   * derive quote keys: { key: null, more: false }. 300 public keys a question, so a span is 334 questions at most. */
   var QUOTE_WALK_STEP = 300;
-  var QUOTE_WALK_END = 20000;
+  var QUOTE_WALK_SPAN = 50000;
+  // the last normal BIP-32 index, P2PK.lastIndex
+  var QUOTE_INDEX_LAST = 0x7FFFFFFF;
   function quoteKeyFind(pubkey, opts) {
+    var o = opts || {};
     var want = String(pubkey || '').toLowerCase();
-    if (!/^0[23][0-9a-f]{64}$/.test(want) || !bridged()) return Promise.resolve(null);
-    var end = Math.min(QUOTE_WALK_END, Math.max(1, Math.round(Number(opts && opts.end) || QUOTE_WALK_END)));
-    var step = function (start) {
-      if (start >= end) return Promise.resolve(null);
-      var count = Math.min(QUOTE_WALK_STEP, end - start);
+    var none = { key: null, more: false };
+    if (!/^0[23][0-9a-f]{64}$/.test(want) || !bridged()) return Promise.resolve(none);
+    var span = Math.max(1, Math.min(QUOTE_WALK_SPAN, Math.round(Number(o.span) || QUOTE_WALK_SPAN)));
+    var band = Math.max(0, Math.floor(Number(o.further) || 0));
+    var notQuote = false;
+    // one range [start, start + count): the key's index in it, or -1
+    var look = function (start, count) {
       return nativeJson('p2pkPubkeys', { start: start, count: count, use: 'quote' }, 60000).then(function (j) {
-        if (!j || j.use !== 'quote') return null;
-        var keys = (j.pubkeys || []).map(function (k) { return String(k).toLowerCase(); });
-        var at = keys.indexOf(want);
-        if (at < 0) return step(start + count);
-        var index = start + at;
-        return nativeJson('p2pkKey', { index: index, use: 'quote' }, 60000).then(function (kj) {
-          if (!kj || kj.use !== 'quote' || String(kj.pubkey || '').toLowerCase() !== want || !/^[0-9a-f]{64}$/i.test(String(kj.privkey || ''))) {
-            return null;
-          }
-          return { index: index, privkey: String(kj.privkey).toLowerCase(), pubkey: want };
-        });
+        if (!j || j.use !== 'quote') { notQuote = true; return -1; }
+        var at = (j.pubkeys || []).map(function (k) { return String(k).toLowerCase(); }).indexOf(want);
+        return at < 0 ? -1 : start + at;
       });
     };
-    return step(0);
+    // [lo, hi) walked downward (`down`) or upward, a question at a time; the index found, or -1
+    var walk = function (lo, hi, down) {
+      var step = function (edge) {
+        if (notQuote || (down ? edge <= lo : edge >= hi)) return Promise.resolve(-1);
+        var count = Math.min(QUOTE_WALK_STEP, down ? edge - lo : hi - edge);
+        var start = down ? edge - count : edge;
+        return look(start, count).then(function (i) { return i >= 0 ? i : step(down ? start : start + count); });
+      };
+      return step(down ? hi : lo);
+    };
+    var keyAt = function (index) {
+      return nativeJson('p2pkKey', { index: index, use: 'quote' }, 60000).then(function (kj) {
+        if (!kj || kj.use !== 'quote' || String(kj.pubkey || '').toLowerCase() !== want || !/^[0-9a-f]{64}$/i.test(String(kj.privkey || ''))) {
+          return none;
+        }
+        return { key: { index: index, privkey: String(kj.privkey).toLowerCase(), pubkey: want }, more: false };
+      });
+    };
+    return nativeJson('p2pkReserve', { count: 0, use: 'quote' }, 60000).then(function (j) {
+      if (!j || j.use !== 'quote') return none;
+      var top = Math.max(0, Math.round(Number(j.next) || 0));
+      var hint = Number(o.index);
+      // the index a caller knows first, with a question's worth around it
+      var first = (band === 0 && Number.isInteger(hint) && hint >= 0 && hint <= QUOTE_INDEX_LAST)
+        ? look(Math.max(0, Math.min(hint - 2, QUOTE_INDEX_LAST - 4)), 5) : Promise.resolve(-1);
+      var downHi = Math.max(0, top - band * span), downLo = Math.max(0, top - (band + 1) * span);
+      var upLo = Math.min(QUOTE_INDEX_LAST + 1, top + band * span), upHi = Math.min(QUOTE_INDEX_LAST + 1, top + (band + 1) * span);
+      return first.then(function (i) {
+        return i >= 0 ? i : walk(downLo, downHi, true);
+      }).then(function (i) {
+        return i >= 0 ? i : walk(upLo, upHi, false);
+      }).then(function (i) {
+        if (i >= 0) return keyAt(i);
+        return { key: null, more: !notQuote && (downLo > 0 || upHi <= QUOTE_INDEX_LAST) };
+      });
+    }, function () { return none; });
   }

@@ -17,13 +17,16 @@
  *   - a record written with no row (killed between the two writes) gets its row at the next sweep;
  *   - an ISSUED invoice whose outputs do not add up is kept, marked, and not dropped (T6).
  *
- * What it runs, by name: quoteLock, takeQuoteKey, primeQuoteKeys, quoteKeyPool, quoteKeyPoolOfThisSeed, dropQuoteKeyPool and
- * clearNativeSecrets (03-seed-counters-logs.js); quoteKeyFind and claimQuoteFromWords; keepQuote, invoiceRowWanted,
- * invoiceRowOf, invoiceRowWrite, invoiceRowSay, invoiceRowDrop, invoiceRowsGonePrune, invoiceRowsOwed, markIssuedUnmatched,
- * rowYsLater, quoteIdShort's form on the row (08c-units.js); invoice, _claimOnce, sweepQuotes, recoverIssued, quoteKeysReady
- * (15-receiving.js); _onchainAddressNew and _onchainClaimWith (16a-onchain.js), and the constants QUOTE_KEY_POOL,
- * QUOTE_KEY_VERSION, QUOTE_KEY_WANT, QUOTE_WALK_END, QUOTE_WALK_STEP, quoteKeyPoolChecked, quoteKeysPriming, quoteKeysStale,
- * quoteKeysUnknown, INVOICE_GONE_KEEP, INVOICE_ROW, ROW_YS_MOST and invoiceRowHash behind them.
+ * What it runs, by name: quoteLock, takeQuoteKey, primeQuoteKeys, fillQuoteKeys, quoteKeyPool, quoteKeyPoolOfThisSeed,
+ * dropQuoteKeyPool and clearNativeSecrets, logTx's dropHash, logCapped and invoiceOwnRow, settlingHolds's claimOut
+ * (03-seed-counters-logs.js); quoteKeyFind and claimQuoteFromWords; keepQuote, invoiceRowWanted, invoiceRowOf,
+ * invoiceRowHash, invoiceRowWrite (and its replaces), invoiceRowsHold, invoiceRowsLetGo, invoiceRowSay,
+ * invoiceRowsGonePrune, invoiceRowsOwed, markIssuedUnmatched, rowYs, quoteIdShort's form on the row (08c-units.js);
+ * invoice, _claimOnce, sweepQuotes, _sweepAway, recoverIssued, quoteKeysReady (15-receiving.js); unitSwapsPending
+ * (16b-two-balances.js); stuckInvoices (22-screen-lock.js); _onchainAddressNew and _onchainClaimWith (16a-onchain.js),
+ * and the constants QUOTE_KEY_POOL, QUOTE_KEY_VERSION, QUOTE_KEY_WANT, QUOTE_WALK_SPAN, QUOTE_WALK_STEP, QUOTE_INDEX_LAST,
+ * quoteKeyPoolChecked, quoteKeysPeeked, quoteKeysPriming, quoteKeysStale, quoteKeysUnknown, INVOICE_GONE_KEEP,
+ * INVOICE_ROWS_KEEP, INVOICE_ROW, LOG_ROWS_MOST and ROW_YS_MOST behind them.
  *
  * Two pages on a mint of cashu-ts's own crypto that wants NUT-20 signatures, and the phone's seed actions as
  * tests/harness.js `nativePhone` answers them. No real mint, no real money.
@@ -74,6 +77,8 @@ function page(o) {
 
 const log = (c) => read(c, 'foxy.cashu.log', []);
 const rowOf = (c, hash) => log(c).filter((e) => e && e.hash === hash)[0] || null;
+// an invoice's own row is under a hash of its quote id, never the id (08c-units.js `invoiceRowHash`, review L4)
+const invRow = (id) => 'inv-' + crypto.createHash('sha256').update('foxy invoice row\n' + id).digest('hex').slice(0, 32);
 const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'foxy.cashu.quotes.old', [])).filter((e) => e && e.quote === id)[0] || null;
 
 (async () => {
@@ -115,16 +120,16 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
   ok(!!rec && Number.isInteger(rec.qk) && rec.qkv === 1 && rec.pubkey === want.pub && rec.privkey === want.priv,
     'the invoice\'s NUT-20 key is the words\' quote key at the index its record names', JSON.stringify(rec && { qk: rec.qk, qkv: rec.qkv, pub: rec.pubkey }));
   ok(A.mint.quotes[inv.hash] && A.mint.quotes[inv.hash].pubkey === want.pub, 'the mint holds the quote locked to that key');
-  const waiting = rowOf(A, 'inv-' + inv.hash);
+  const waiting = rowOf(A, invRow(inv.hash));
   ok(!!waiting && waiting.dir === 'in' && waiting.invoice === 'waiting' && waiting.settled === false && waiting.sats === 0
-    && waiting.asked === 1000 && waiting.quote === inv.hash && waiting.qk === rec.qk,
-    'the invoice has a row at once: waiting, 1,000 asked, 0 on it, unsettled', JSON.stringify(waiting));
+    && waiting.asked === 1000 && waiting.quote === undefined && waiting.qk === rec.qk && !JSON.stringify(waiting).includes(inv.hash),
+    'the invoice has a row at once: waiting, 1,000 asked, 0 on it, unsettled, its quote id nowhere on it (L4)', JSON.stringify(waiting));
   ok(await A.W.balanceSats() === balBefore, 'a waiting row is not in the balance', String(await A.W.balanceSats()));
   await settle(50);
   ok(A.W.quoteKeysReady() === 4, 'the pool is filled again behind the invoice', 'ready: ' + A.W.quoteKeysReady());
   // the sweep sees it unpaid: the row stays waiting
   await A.W.sweepQuotes();
-  ok((rowOf(A, 'inv-' + inv.hash) || {}).invoice === 'waiting', 'unpaid, the row still waits');
+  ok((rowOf(A, invRow(inv.hash)) || {}).invoice === 'waiting', 'unpaid, the row still waits');
 
   /* ---- 3. paid and claimed: the claim's own row takes its place, with the quote and its pieces' Ys (T7) ---- */
   A.mint.payQuote(inv.hash);
@@ -133,7 +138,7 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
   const paidRow = rowOf(A, inv.hash);
   ok(!!paidRow && paidRow.settled === true && paidRow.sats === 1000 && paidRow.quote === inv.hash,
     'claimed: one settled row under the quote id, naming the quote', JSON.stringify(paidRow));
-  ok(!rowOf(A, 'inv-' + inv.hash), 'and the waiting row is gone: one payment, one row');
+  ok(!rowOf(A, invRow(inv.hash)), 'and the waiting row is gone: one payment, one row');
   ok(!!paidRow && Array.isArray(paidRow.ys) && paidRow.ys.length > 0 && paidRow.ys.every((y) => /^0[23][0-9a-f]{64}$/.test(y)),
     'the claimed row carries its pieces\' Ys', JSON.stringify(paidRow && paidRow.ys));
   ok(await A.W.balanceSats() === balBefore + 1000, 'and the 1,000 is in the balance once, by the claim', String(await A.W.balanceSats()));
@@ -209,14 +214,14 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
   /* ---- 7. killed after the record, before the row: the row is written at the next sweep ---- */
   const inv5 = await A.W.invoice(700, 'kill');
   // the row as if it had never been written
-  A.storage.setItem('foxy.cashu.log', JSON.stringify(log(A).filter((e) => e.hash !== 'inv-' + inv5.hash)));
-  ok(!rowOf(A, 'inv-' + inv5.hash) && !!quoteRec(A, inv5.hash), 'the record is on file with no row (a kill between the writes)');
+  A.storage.setItem('foxy.cashu.log', JSON.stringify(log(A).filter((e) => e.hash !== invRow(inv5.hash))));
+  ok(!rowOf(A, invRow(inv5.hash)) && !!quoteRec(A, inv5.hash), 'the record is on file with no row (a kill between the writes)');
   await A.W.sweepQuotes();
-  const owed = rowOf(A, 'inv-' + inv5.hash);
+  const owed = rowOf(A, invRow(inv5.hash));
   ok(!!owed && owed.invoice === 'waiting' && owed.sats === 0 && owed.asked === 700, 'the next sweep writes its row, waiting', JSON.stringify(owed));
-  const n0 = log(A).filter((e) => e.hash === 'inv-' + inv5.hash).length;
+  const n0 = log(A).filter((e) => e.hash === invRow(inv5.hash)).length;
   await A.W.sweepQuotes();
-  ok(n0 === 1 && log(A).filter((e) => e.hash === 'inv-' + inv5.hash).length === 1, 'once, not on every sweep');
+  ok(n0 === 1 && log(A).filter((e) => e.hash === invRow(inv5.hash)).length === 1, 'once, not on every sweep');
 
   /* ---- 8. expired: the row says so, and stays out of the balance ---- */
   {
@@ -228,7 +233,7 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
       const bal6 = await A.W.balanceSats();
       skew = 3 * 3600 * 1000;
       await A.W.sweepQuotes();
-      const gone = rowOf(A, 'inv-' + inv6.hash);
+      const gone = rowOf(A, invRow(inv6.hash));
       ok(!!gone && gone.invoice === 'expired' && gone.settled === false && gone.sats === 0 && gone.state === 'failed',
         'an invoice that expired unpaid: its row says expired', JSON.stringify(gone));
       ok(!quoteRec(A, inv6.hash), 'and its record goes, as before');
@@ -268,7 +273,7 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
       const kept = quoteRec(F, inv7.hash);
       ok(!!kept && !!kept.issuedUnmatched && kept.issuedUnmatched.why === 'outputs do not add up',
         'after three misses the record is kept, marked', JSON.stringify(kept && kept.issuedUnmatched));
-      ok((rowOf(F, 'inv-' + inv7.hash) || {}).invoice === 'unmatched', 'and its row says the mint gave it out and it was not found here');
+      ok((rowOf(F, invRow(inv7.hash)) || {}).invoice === 'unmatched', 'and its row says the mint gave it out and it was not found here');
       const asks = F.asked.length;
       await F.W.sweepQuotes();
       ok(!F.asked.slice(asks).some((m) => String(m.url).indexOf(inv7.hash) >= 0), 'and the sweep asks about it no more');
@@ -336,7 +341,7 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
     const oc = read(J, 'foxy.cashu.onchain', []).filter((r) => r.quote === addr.quote)[0];
     const want = p2pkAt(p2pkParent(seedOf(OC_WORDS), 30), oc && Number.isInteger(oc.qk) ? oc.qk : -1);
     ok(!!oc && oc.privkey === want.priv && oc.qkv === 1, 'an address\'s key is the words\' quote key at its index', JSON.stringify(oc && { qk: oc.qk }));
-    const ocRow = rowOf(J, 'inv-' + addr.quote);
+    const ocRow = rowOf(J, invRow(addr.quote));
     ok(!!ocRow && ocRow.invoice === 'waiting' && ocRow.network === 'ON-CHAIN' && ocRow.sats === 0 && ocRow.settled === false,
       'the address has a row at once, waiting, with nothing on it', JSON.stringify(ocRow));
     J.mint.onchainCredit(addr.quote, 20000);
@@ -345,7 +350,7 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
     const paid = rowOf(J, took && took.hash);
     ok(took && took.sats === 20000 && !!paid && paid.settled === true && Array.isArray(paid.ys) && paid.ys.length > 0,
       'paid and claimed: the payment\'s row, with its pieces\' Ys', JSON.stringify(took));
-    ok(!rowOf(J, 'inv-' + addr.quote), 'and the address\'s waiting row is gone');
+    ok(!rowOf(J, invRow(addr.quote)), 'and the address\'s waiting row is gone');
     // an address another phone of these words made and never claimed from, taken by a new phone with the words alone
     const L_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
     const L = page({ words: L_WORDS, mint: J.mint });
@@ -419,6 +424,154 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
       if (mark) ok(!went, 'the away sweep does not visit a mint for a marked record');
       else ok(went, 'and still visits it for a record that is not marked');
     }
+  }
+
+  /* ---- 15. quote keys have their own index, with no 20,000 and no day's most, and a restore finds them where they are (review H2, L5) ---- */
+  {
+    // (words of their own for each phone that claims: two pages of the same words count from the same counters at one mint)
+    const Q_WORDS = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
+    const parent = p2pkParent(seedOf(Q_WORDS), 30);
+    const P = page({ mint: A.mint, words: Q_WORDS });
+    await P.W.connect(MINT, null, null, { remember: true });
+    await settle(50);
+    // a receive screen open for years: the quote keys' index far past the lock keys' 20,000
+    P.phone.quotes.set(Q_WORDS, 1000000);
+    const lockBefore = P.phone.locks.get(Q_WORDS) || 0;
+    await P.W.primeQuoteKeys();
+    const far = await P.W.invoice(321, '');
+    const farRec = quoteRec(P, far.hash);
+    ok(!!farRec && farRec.qk >= 1000000 && farRec.pubkey === p2pkAt(parent, farRec.qk).pub,
+      'an invoice past a million quote keys still takes a key of the words', JSON.stringify(farRec && { qk: farRec.qk }));
+    await settle(50);
+    ok((P.phone.locks.get(Q_WORDS) || 0) === lockBefore, 'and no quote key took a lock index',
+      lockBefore + ' → ' + P.phone.locks.get(Q_WORDS));
+    A.mint.payQuote(far.hash);
+
+    // a new phone of the same words, its quote index at nought: the index known (a report's, a row's qk) is asked first
+    const N = page({ mint: A.mint, words: Q_WORDS });
+    await N.W.connect(MINT, null, null, { remember: true });
+    await settle(50);
+    // (a restore the person started: typed words adopted on the phone, CounterStore.restoreStarted)
+    N.phone.restoreStarted();
+    const asked0 = N.phone.pubkeysAsked || 0;
+    const byHint = await N.W.claimQuoteFromWords(MINT, far.hash, { index: farRec.qk });
+    ok(byHint && byHint.state === 'claimed' && byHint.sats === 321 && (N.phone.pubkeysAsked || 0) - asked0 <= 2,
+      'given the index it was made at, the words claim it in one or two questions', JSON.stringify(byHint) + ' asked ' + ((N.phone.pubkeysAsked || 0) - asked0));
+    ok(N.phone.quotes.get(Q_WORDS) === farRec.qk + 1, 'and the new phone\'s next quote key is after the one it found (L5)',
+      String(N.phone.quotes.get(Q_WORDS)));
+    const after = await N.W.invoice(11, '');
+    const afterRec = quoteRec(N, after.hash);
+    await settle(50);
+    ok(!!afterRec && (afterRec.qk === undefined || afterRec.qk > farRec.qk), 'its next invoice never reuses that key',
+      JSON.stringify(afterRec && afterRec.qk));
+
+    // outside a restore, a find that far on does not move the index (a page cannot run it out in one call)
+    const W3 = 'ozone drill grab fiber curtain grace pudding thank cruise elder eight picnic';
+    const P3 = page({ mint: A.mint, words: W3 });
+    await P3.W.connect(MINT, null, null, { remember: true });
+    await settle(50);
+    P3.phone.quotes.set(W3, 2000000);
+    await P3.W.primeQuoteKeys();
+    const far2 = await P3.W.invoice(13, '');
+    const far2Rec = quoteRec(P3, far2.hash);
+    A.mint.payQuote(far2.hash);
+    const P2 = page({ mint: A.mint, words: W3 });
+    await P2.W.connect(MINT, null, null, { remember: true });
+    const by2 = await P2.W.claimQuoteFromWords(MINT, far2.hash, { index: far2Rec.qk });
+    ok(by2 && by2.state === 'claimed' && far2Rec.qk >= 2000000 && !(P2.phone.quotes.get(W3) > 0),
+      'outside a restore it is claimed, and the index is not moved that far', JSON.stringify(by2) + ' ' + P2.phone.quotes.get(W3));
+
+    // with no index known: back from the newest this phone knows, then on from it; one span at a time, and further when asked
+    const W4 = 'scheme spot photo card baby mountain device kick cradle pact join borrow';
+    const p4 = p2pkParent(seedOf(W4), 30);
+    const R1 = page({ mint: A.mint, words: W4 });
+    await R1.W.connect(MINT, null, null, { remember: true });
+    const mk = (i, amt) => {
+      const made = JSON.parse(A.mint.handle({ method: 'POST', url: MINT + '/v1/mint/quote/bolt11',
+        body: JSON.stringify({ amount: amt, unit: 'sat', pubkey: p2pkAt(p4, i).pub }) }).split('\n').slice(1).join('\n'));
+      A.mint.payQuote(made.quote);
+      return made.quote;
+    };
+    const qDown = mk(5000, 41);
+    R1.phone.quotes.set(W4, 5100);
+    const down = await R1.W.claimQuoteFromWords(MINT, qDown, { span: 1000 });
+    ok(down && down.state === 'claimed' && down.sats === 41, 'walked back from the newest index known, it finds the key', JSON.stringify(down));
+    const qUp = mk(5700, 43);
+    const up = await R1.W.claimQuoteFromWords(MINT, qUp, { span: 1000 });
+    ok(up && up.state === 'claimed' && up.sats === 43, 'and on from it, for a phone that knows a lower index than its old one used', JSON.stringify(up));
+    const qFar = mk(2500, 47);
+    R1.phone.quotes.set(W4, 5100);
+    const first = await R1.W.claimQuoteFromWords(MINT, qFar, { span: 1000 });
+    ok(first && first.state === 'not-ours' && first.further === 1, 'past one span it says so, and how to search further', JSON.stringify(first));
+    const second = await R1.W.claimQuoteFromWords(MINT, qFar, { span: 1000, further: 1 });
+    ok(second && second.state === 'not-ours' && second.further === 2, 'the next span, if still not there', JSON.stringify(second));
+    const third = await R1.W.claimQuoteFromWords(MINT, qFar, { span: 1000, further: 2 });
+    ok(third && third.state === 'claimed' && third.sats === 47, 'and the one after finds it', JSON.stringify(third));
+
+    // a quote key of the first Build 33 candidates, taken from the lock keys' own index (below their next): still found
+    const O_WORDS = 'hamster diagram private dutch cause delay private meat slide toddler razor book';
+    const oParent = p2pkParent(seedOf(O_WORDS), 30);
+    const made = JSON.parse(A.mint.handle({ method: 'POST', url: MINT + '/v1/mint/quote/bolt11',
+      body: JSON.stringify({ amount: 53, unit: 'sat', pubkey: p2pkAt(oParent, 7).pub }) }).split('\n').slice(1).join('\n'));
+    A.mint.payQuote(made.quote);
+    const O = page({ mint: A.mint, words: O_WORDS });
+    await O.W.connect(MINT, null, null, { remember: true });
+    O.phone.quotes.delete(O_WORDS);
+    O.phone.locks.set(O_WORDS, 9);
+    const old = await O.W.claimQuoteFromWords(MINT, made.quote);
+    ok(old && old.state === 'claimed' && old.sats === 53, 'a quote key made on the lock keys\' index still restores', JSON.stringify(old));
+  }
+
+  /* ---- 16. invoice rows never push payments out of history; one write a claim; Ys at most 16 (review M2, M3) ---- */
+  {
+    const W5 = 'jelly better achieve collect unaware mountain thought cargo oxygen act hood bridge';
+    // (0 sats each: the harness's books add up what the page holds since it was made, and these were before)
+    const realRows = Array.from({ length: 500 }, (_, i) => ({ hash: 'real-' + i, dir: 'in', sats: 0, feeSats: 0, settled: true,
+      state: 'success', at: 1700000000 - i, mint: MINT, memo: '' }));
+    const P5 = page({ mint: A.mint, words: W5, storage: { 'foxy.cashu.log': JSON.stringify(realRows) } });
+    await P5.W.connect(MINT, null, null, { remember: true });
+    await settle(50);
+    const reals = () => log(P5).filter((e) => /^real-/.test(e.hash));
+    const own = () => log(P5).filter((e) => e.invoice && /^inv-/.test(e.hash));
+    const money = () => log(P5).filter((e) => !(e.invoice && /^inv-/.test(e.hash)));
+    // a dollar receive screen asking a new code a minute, each taking the place of the last (12-receive.js `recvRequote`)
+    let prev = '';
+    const screen = [];
+    for (let i = 0; i < 30; i++) { const v = await P5.W.invoice(100, '', { replaces: prev }); prev = v.hash; screen.push(v.hash); }
+    ok(reals().length === 500 && own().length === 1 && own()[0].hash === invRow(prev),
+      'a screen\'s thirty codes leave one NOT PAID YET row, and all 500 payments', reals().length + ' payments, ' + own().length + ' invoice rows');
+    ok(screen.slice(0, -1).every((h) => !!quoteRec(P5, h) && quoteRec(P5, h).inv === 2),
+      'the codes it replaced keep their records and keys, marked as having no row');
+    // a code replaced, then paid in the gap: it still lands, with its own row
+    A.mint.payQuote(screen[28]);
+    await P5.W.sweepQuotes();
+    await settle(50);
+    ok(!!rowOf(P5, screen[28]) && rowOf(P5, screen[28]).settled === true, 'a replaced code paid in the gap still lands, with its row');
+    // fifty invoices from separate screens: no payment pushed out, invoice rows held, none written again by the sweep
+    const before50 = money().map((e) => e.hash).join();
+    for (let i = 0; i < 50; i++) await P5.W.invoice(200 + i, '');
+    const ownNow = own().map((e) => e.hash);
+    ok(money().length === 500 && money().map((e) => e.hash).join() === before50 && ownNow.length === 40,
+      'fifty more invoices push no payment out, and hold to forty rows', money().length + ' payments, ' + ownNow.length + ' invoice rows');
+    await P5.W.sweepQuotes();
+    await P5.W.sweepQuotes();
+    const ownAfter = own().map((e) => e.hash);
+    ok(ownAfter.length === ownNow.length && ownAfter.every((h) => ownNow.indexOf(h) >= 0),
+      'and a row let go never comes back as a fresh NOT PAID YET', ownNow.length + ' → ' + ownAfter.length);
+
+    // M3: a claim writes history once, and its row carries 16 Ys at most
+    const big = await P5.W.invoice(131071, '');
+    A.mint.payQuote(big.hash);
+    let writes = 0;
+    const proto = P5.window.Storage.prototype;
+    const orig = proto.setItem;
+    proto.setItem = function (k, v) { if (k === 'foxy.cashu.log') writes += 1; return orig.call(this, k, v); };
+    let got;
+    try { got = await P5.W.claim(big.hash); await settle(50); } finally { proto.setItem = orig; }
+    const bigRow = rowOf(P5, big.hash);
+    ok(got === 131071 && writes === 1, 'a claim writes history once, not three times', 'writes: ' + writes);
+    ok(!!bigRow && Array.isArray(bigRow.ys) && bigRow.ys.length === 16 && !rowOf(P5, invRow(big.hash)),
+      'its row carries 16 Ys (of 17 pieces), and the waiting row is gone in that same write', JSON.stringify(bigRow && bigRow.ys && bigRow.ys.length));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
