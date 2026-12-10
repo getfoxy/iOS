@@ -1247,8 +1247,10 @@ async function claimFaults() {
     p.pile() === 0, String(p.pile()));
   check('and the record does not say those sats were issued to this wallet',
     p.addr('oc-mint-1').issued === 0, JSON.stringify(p.addr('oc-mint-1')));
+  /* (Build 33: the address's own row, NOT PAID YET with nothing on it, is there from when it was made; no other) */
   check('no history line is written for ecash that never arrived',
-    p.read(K.log, '[]').length === 0, JSON.stringify(p.read(K.log, '[]')));
+    p.read(K.log, '[]').every((e) => e.invoice === 'waiting' && e.hash === 'inv-oc-mint-1' && e.sats === 0 && e.settled === false),
+    JSON.stringify(p.read(K.log, '[]')));
   /* The claim WAS listening when the mint reserved the counters, so what
    * follows is about where that reservation was written, not about whether
    * anybody was watching for it. */
