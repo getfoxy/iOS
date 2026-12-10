@@ -1,0 +1,677 @@
+  /* ---- SEND ALL (Build 34, the keeper's design of 2026-12-09) -----------------------------------------------------------
+   *
+   * Empty the mints and currencies the person ticked, completely, to one place: a Lightning address or LNURL (an exchange's
+   * too, split to its cap per payment), an exact-amount invoice, an Ecash ID, an on-chain address, or ecash tokens. Each
+   * payment out is a "leg": one melt, one Ecash ID payment, one token, one move to another mint, one on-chain payout.
+   *
+   * The rules this part keeps (the reviewer attacks them):
+   *   1. No leg is ever paid twice. Before a leg's money leaves, the run's record (`foxy.sendall`) says the leg is going and
+   *      the journal says so too (`sall`, written at once). A leg found "going" after a kill is never sent again: it is
+   *      marked `unknown` and the run stops there and says so (`saRecover`). Its pieces are already out of the pile (with
+   *      the mint, or held as a melt is), so a later run cannot spend them again; if the payment did not go they come back
+   *      by the ordinary sweeps, and only then can a new run send them.
+   *   2. The total never passes what was ticked. Each pile has a ceiling, the free balance it had when the plan was made
+   *      (`start`); every leg is sized to what is left of that ceiling, measured by the pile itself before and after each
+   *      leg (`out`). Money that arrives during the run is not taken.
+   *   3. Fees shown are the fees charged: each leg's result carries the fee the mint charged, and the run's totals are made
+   *      from them, not from the plan's estimate.
+   *   4. A run that stops part way says what went and what stayed: `left`, by pile, with the reason.
+   *   5. No change is left stranded: a melt's fee change comes back into the pile, and the next round sends it on, until
+   *      what is left is too small to send (said, with why).
+   *
+   * Legs go one after another: every leg is a visit to its mint and the wallet holds one mint at a time, and the proof lock
+   * runs money calls one at a time anyway. Each leg is a normal send (the same calls a SEND makes), so none is slower than
+   * a normal send.
+   *
+   * Every money call is made through `FoxyWallet` (connect, lookupLnurl, quoteFeeAt, pay, cashuIdPay, sendToken,
+   * transferQuote, moveRun, onchainQuote, onchainNeed, onchainPay, lnurlLimits), so a suite can stand in for the mints. */
+
+  var SA_KEY = 'foxy.sendall';
+  var SA_ROUNDS_MOST = 8;           // rounds at one pile beyond the splits an address's cap needs (fee change sent on)
+  var SA_QUOTE_KEEP_MS = 4 * 60000; // a plan's quotes are used as they are for this long ("held a few minutes")
+
+  function saKey(m, u) { return canonicalMint(String(m || '')) + '|' + (unitOf(u) || 'sat'); }
+  function saNow() { return Date.now(); }
+
+  /* What one pile can send: its pieces less any locked to a condition (they cannot be spent as they are). */
+  function saFree(m, u) {
+    var list = proofs(canonicalMint(String(m || '')), unitOf(u) || 'sat') || [];
+    var locked = lockedProofs(list);
+    return Math.max(0, sumProofs(list) - sumProofs(locked));
+  }
+  function saLocked(m, u) {
+    return sumProofs(lockedProofs(proofs(canonicalMint(String(m || '')), unitOf(u) || 'sat') || []));
+  }
+
+  /* Sats per unit at a mint: 1 for sats; for dollars, from the mint's last quoted price, or the one given. */
+  function saPerUnit(m, u, usdPerBtc) {
+    if ((unitOf(u) || 'sat') === 'sat') return 1;
+    var r = FoxyWallet.mintRate ? FoxyWallet.mintRate(m) : null;
+    var px = Number((r && r.usdPerBtc) || usdPerBtc) || 0;
+    return px > 0 ? 1e6 / px : 0;   // sats in one cent
+  }
+
+  /* Every pile on the phone, and the money near it that SEND ALL cannot include, with the reason. */
+  function saSources() {
+    var piles = [], out = [];
+    var seen = {};
+    (FoxyWallet.balances() || []).forEach(function (b) {
+      var m = canonicalMint(b.mint), u = unitOf(b.unit) || 'sat';
+      seen[saKey(m, u)] = true;
+      var free = saFree(m, u), locked = saLocked(m, u);
+      if (free > 0) piles.push({ m: m, u: u, amt: free });
+      if (locked > 0) out.push({ m: m, u: u, amt: locked, why: 'locked' });
+    });
+    (FoxyWallet.mints() || []).forEach(function (raw) {
+      var m = canonicalMint(String(raw || ''));
+      ['sat', 'usd'].forEach(function (u) {
+        var said = function (fn, why) {
+          var n = 0;
+          try { n = Math.round(Number(fn(u, m)) || 0); } catch (e) { n = 0; }
+          if (n > 0) out.push({ m: m, u: u, amt: n, why: why });
+        };
+        if (FoxyWallet.meltingIn) said(FoxyWallet.meltingIn, 'sending');
+        if (FoxyWallet.heldIn) said(FoxyWallet.heldIn, 'held');
+        if (FoxyWallet.keptIn) said(FoxyWallet.keptIn, 'unclaimed');
+        if (FoxyWallet.arrivingIn) said(FoxyWallet.arrivingIn, 'arriving');
+      });
+    });
+    return { piles: piles, out: out };
+  }
+
+  /* ---- the run's record ---- */
+  function saLoad() {
+    var r = load(SA_KEY, null);
+    return (r && r.v === 1 && Array.isArray(r.legs)) ? r : null;
+  }
+  /* Written before a leg's money leaves: a refused write stops the leg (nothing has gone), as a must-write before a request does. */
+  function saSave(run) { mustSave(SA_KEY, saStored(run), true); }
+  function saSaveSoft(run) { save(SA_KEY, saStored(run)); }
+  // the record as kept: no quote objects (big, and a seedless wallet's), no invoice of a claim; the run's own tokens are kept
+  // on their history notes by `sendToken` (the record holds their hashes only)
+  function saStored(run) {
+    var c = Object.assign({}, run);
+    c.legs = (run.legs || []).map(function (l) {
+      var k = Object.assign({}, l);
+      delete k.q; delete k.plan; delete k.oq;
+      return k;
+    });
+    delete c.quotes;
+    return c;
+  }
+  function saJournal(run, leg, st, extra) {
+    try {
+      var f = /** @type {any} */ (Object.assign({ sa: run.id, n: leg.n, op: leg.op, m: leg.m, amt: leg.amt || 0, st: st }, extra || {}));
+      if (leg.u && leg.u !== 'sat') f.u = leg.u;
+      if (leg.qid) f.q = leg.qid;
+      journal('sall', f);
+    } catch (e) {}
+  }
+
+  /* After a kill: a leg the record says was going is never sent again. It is marked `unknown` (what became of it is the
+   * mint's to say: the ordinary sweeps settle it or bring its pieces back) and the run is stopped, said on its record. */
+  function saRecover() {
+    var run = saLoad();
+    if (!run || run.state !== 'running') return run;
+    var any = false;
+    run.legs.forEach(function (l) {
+      if (l.st === 'going') { l.st = 'unknown'; any = true; saJournal(run, l, 'unknown'); }
+    });
+    run.state = 'stopped';
+    run.stopped = any ? 'killed' : 'killed-between';
+    run.ended = saNow();
+    saSaveSoft(run);
+    return run;
+  }
+
+  /* ---- the destination ---- */
+  /* The address's limits, in sats: { min, max } (0 = none said). */
+  function saLnLimits(addr) {
+    var a = String(addr || '').trim().replace(/^lightning:/i, '');
+    var well;
+    var mm = /^([a-z0-9._%+-]+)@([a-z0-9.-]+\.[a-z]{2,})$/i.exec(a);
+    if (mm) well = 'https://' + mm[2] + '/.well-known/lnurlp/' + mm[1];
+    else if (/^lnurl1/i.test(a)) { try { well = FoxyWallet.decodeLnurl(a); } catch (e) { return Promise.reject(e); } }
+    else if (/^https:\/\//i.test(a)) well = a;
+    else return Promise.reject(new Error('That is not a lightning address or LNURL.'));
+    return bankGet(well).then(function (meta) {
+      if (!meta || meta.tag !== 'payRequest' || !meta.callback) throw new Error('That address is not set up to receive payments.');
+      return { min: Number(meta.minSendable) > 0 ? Math.ceil(Number(meta.minSendable) / 1000) : 1,
+               max: Number(meta.maxSendable) > 0 ? Math.floor(Number(meta.maxSendable) / 1000) : 0 };
+    });
+  }
+
+  /* A first guess at what a pile can send by Lightning, in sats: its value less 1% (at least 2 sats) for the route's
+   * reserve and the mint's fee. The quote then says how far off it is, and the guess is cut by that. */
+  function saLnGuess(allowed, spc) {
+    var sats = Math.floor(allowed * spc);
+    return sats - Math.max(2, Math.ceil(sats / 100));
+  }
+
+  /* One Lightning leg from a pile to an address: the largest amount (to the address's cap) whose cost fits in `allowed`
+   * (the pile's unit). Resolves a leg, or { left: why }. */
+  function saLnLeg(dest, m, u, allowed, ctx) {
+    var spc = saPerUnit(m, u, ctx.usdPerBtc);
+    if (!(spc > 0)) return Promise.resolve({ left: 'no-price' });
+    var lim = ctx.limits || { min: 1, max: 0 };
+    var cap = Number(dest.cap) > 0 ? Number(dest.cap) : 0;
+    var most = lim.max > 0 ? (cap > 0 ? Math.min(lim.max, cap) : lim.max) : cap;
+    var A = saLnGuess(allowed, spc);
+    if (most > 0 && A > most) A = most;
+    var pass = 0;
+    var tryOnce = function () {
+      if (!(A >= Math.max(1, lim.min))) return Promise.resolve({ left: A > 0 ? 'below-min' : 'fees' });
+      pass += 1;
+      return FoxyWallet.lookupLnurl(dest.to, A, '').then(function (found) {
+        return FoxyWallet.quoteFeeAt(m, found.pr, u).then(function (q) {
+          if (q.need <= allowed && q.ok !== false) {
+            return { op: 'ln', m: m, u: u, get: A, amt: q.need, fee: q.need - (u === 'sat' ? A : q.amount),
+                     pay: q.amount, pr: found.pr, q: q, found: found, at: saNow() };
+          }
+          if (pass >= 5) return { left: 'fees' };
+          var short = Math.max(1, q.need - allowed);
+          A -= Math.ceil(short * spc) + 1;
+          return tryOnce();
+        });
+      });
+    };
+    return tryOnce();
+  }
+
+  /* An Ecash ID or a token from a pile: the largest amount the pile makes, at the connected mint (a visit there first). The
+   * fee is the mint's fee for the pieces; at a mint that charges none the pile ends at exactly zero. */
+  function saEcashAmount(u, allowed, locked) {
+    var A = allowed;
+    for (var i = 0; i < 6 && A > 0; i++) {
+      var s = FoxyWallet.sendShortfall(A, { unit: u, locked: !!locked });
+      if (!s) return 0;
+      if (!s.short && s.need <= allowed) return A;
+      A -= Math.max(1, s.need - allowed);
+    }
+    return 0;
+  }
+
+  /* The largest move from a pile to mint `to`, as a plan of `transferQuote`. Resolves the plan or { left: why }. */
+  function saMoveLeg(m, u, to, allowed, ctx) {
+    var spc = saPerUnit(m, u, ctx.usdPerBtc);
+    if (!(spc > 0)) return Promise.resolve({ left: 'no-price' });
+    var A = saLnGuess(allowed, spc);
+    var pass = 0;
+    var ask = function () {
+      if (!(A > 0)) return Promise.resolve({ left: 'fees' });
+      pass += 1;
+      return FoxyWallet.transferQuote(m, A, Object.assign({ to: to }, u !== 'sat' ? { unit: u } : {})).then(function (plan) {
+        var gross = Number(plan.gross) || 0;
+        if (gross > allowed) {
+          if (pass >= 5) return { left: 'fees' };
+          A -= Math.ceil((gross - allowed) * spc) + 1;
+          return ask();
+        }
+        return { op: 'move', m: m, u: u, to: to, get: Number(plan.net) || A, amt: gross, fee: Math.max(0, gross - (u === 'sat' ? (Number(plan.net) || A) : (Number(plan.amountUnit) || 0))),
+                 plan: plan, at: saNow() };
+      }, function (e) {
+        if (pass >= 5) throw e;
+        var fits = Number(e && e.foxyFits) || 0;
+        if (u === 'sat' && fits > 0 && fits < A) { A = fits; return ask(); }
+        var need = Number(e && e.foxyNeed) || 0, have = Number(e && e.foxyHave) || 0;
+        if (need > 0 && need > have) { A -= Math.ceil((need - Math.min(have, allowed)) * spc) + 1; return ask(); }
+        throw e;
+      });
+    };
+    return ask();
+  }
+
+  /* ---- the plan ---- */
+  /* dest: { kind: 'ln', to, cap?, ex? } | { kind: 'invoice', to } | { kind: 'cid', to, gather? } | { kind: 'token', gather? }
+   *       | { kind: 'onchain', to }
+   * picks: [{ m, u }] the piles ticked. Resolves the plan the confirmation shows: { id, dest, piles: [{ m, u, start }], legs
+   * (the first round: what is quoted now), target (a gathering's mint), left: [{ m, u, amt, why }], sum: { <unit>: { out, fee } },
+   * get: { <unit>: n } (what arrives), refuse (a reason nothing can go), at }. */
+  function saPlan(dest, picks, opts) {
+    var o = opts || {};
+    var d = Object.assign({}, dest || {});
+    var ctx = { usdPerBtc: Number(o.usdPerBtc) || 0, limits: null };
+    var piles = [], left = [];
+    var seen = {};
+    (picks || []).forEach(function (p) {
+      var m = canonicalMint(String(p.m || p.mint || '')), u = unitOf(p.u || p.unit) || 'sat';
+      var k = saKey(m, u);
+      if (!m || seen[k]) return;
+      seen[k] = true;
+      var start = saFree(m, u);
+      if (start > 0) piles.push({ m: m, u: u, start: start });
+      var locked = saLocked(m, u);
+      if (locked > 0) left.push({ m: m, u: u, amt: locked, why: 'locked' });
+    });
+    var plan = { v: 1, id: 'sa-' + saNow().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36), dest: d, piles: piles,
+                 legs: [], left: left, at: saNow(), usdPerBtc: ctx.usdPerBtc };
+    if (!piles.length) { plan.refuse = 'nothing'; return Promise.resolve(saSum(plan)); }
+    try { assertRoute(); } catch (e) { return Promise.reject(e); }
+
+    var each = function (fn) {
+      var i = 0;
+      var next = function () {
+        if (i >= piles.length) return Promise.resolve();
+        var p = piles[i++];
+        return Promise.resolve(fn(p)).then(next);
+      };
+      return next();
+    };
+    var leftOf = function (p, why, amt) { left.push({ m: p.m, u: p.u, amt: amt === undefined ? p.start : amt, why: why }); };
+
+    if (d.kind === 'ln') {
+      return FoxyWallet.lnurlLimits(d.to).then(function (lim) {
+        ctx.limits = lim;
+        plan.limits = lim;
+        return each(function (p) {
+          return saLnLeg(d, p.m, p.u, p.start, ctx).then(function (leg) {
+            if (leg.left) leftOf(p, leg.left); else plan.legs.push(leg);
+          }, function (e) { leftOf(p, 'mint', p.start); p.err = reasonOf(e); });
+        });
+      }).then(function () { return saSum(plan); });
+    }
+    if (d.kind === 'cid' && !d.gather) {
+      piles.forEach(function (p) {
+        if (!tillMintLocks(p.m)) { leftOf(p, 'no-locks'); return; }
+        var free = piecesFreeAtSafe(p.m, p.u);
+        plan.legs.push({ op: 'cid', m: p.m, u: p.u, get: p.start, amt: p.start, fee: 0, est: !free, at: saNow() });
+      });
+      plan.left = left;
+      return Promise.resolve(saSum(plan));
+    }
+    if (d.kind === 'token' && !d.gather) {
+      piles.forEach(function (p) {
+        var free = piecesFreeAtSafe(p.m, p.u);
+        plan.legs.push({ op: 'token', m: p.m, u: p.u, get: p.start, amt: p.start, fee: 0, est: !free, at: saNow() });
+      });
+      return Promise.resolve(saSum(plan));
+    }
+    // a gathering: everything moves to one mint (in sats), then one payment from there
+    var target = saTarget(d, piles, o);
+    if (!target) { plan.refuse = d.kind === 'onchain' ? 'no-onchain-mint' : 'no-target'; return Promise.resolve(saSum(plan)); }
+    plan.target = target;
+    var landing = 0;
+    return each(function (p) {
+      if (p.m === target && p.u === 'sat') { landing += p.start; return null; }
+      return saMoveLeg(p.m, p.u, target, p.start, ctx).then(function (leg) {
+        if (leg.left) leftOf(p, leg.left); else { plan.legs.push(leg); landing += leg.get; }
+      }, function (e) { leftOf(p, 'mint'); p.err = reasonOf(e); });
+    }).then(function () {
+      plan.landing = landing;
+      var fin = { op: d.kind === 'onchain' ? 'onchain' : d.kind === 'invoice' ? 'invoice' : d.kind, m: target, u: 'sat', get: landing,
+                  amt: landing, fee: 0, est: true, last: true };
+      if (d.kind === 'invoice') {
+        var asked = Number(FoxyWallet.amountOf(d.to)) || 0;
+        fin.get = asked;
+        plan.asked = asked;
+        // what this gathering can pay at most, less a route reserve guess: the figure the person may ask for
+        plan.askMost = Math.max(0, saLnGuess(landing, 1));
+        if (!(asked > 0)) plan.refuse = 'no-amount';
+        else if (asked > plan.askMost) plan.refuse = 'too-big';
+      }
+      if (d.kind === 'onchain') {
+        var lim = null;
+        try { lim = FoxyWallet._onchainLimitsAt ? FoxyWallet._onchainLimitsAt(target) : null; } catch (e) { lim = null; }
+        return Promise.resolve(lim).then(function (l) {
+          var send = l && l.send ? l.send : null;
+          plan.onchainMin = send && Number(send.min) > 0 ? Number(send.min) : 0;
+          if (plan.onchainMin && landing < plan.onchainMin) plan.refuse = 'below-onchain-min';
+          plan.paidBefore = saPaidBefore(d.to);
+          plan.legs.push(fin);
+          return saSum(plan);
+        });
+      }
+      plan.legs.push(fin);
+      return saSum(plan);
+    });
+  }
+
+  function piecesFreeAtSafe(m, u) { try { return !!FoxyWallet.piecesFreeAt(m, u); } catch (e) { return false; } }
+  function reasonOf(e) { try { return String(FoxyWallet.reason(e) || ''); } catch (x) { return String((e && e.message) || e || ''); } }
+
+  /* Where a gathering lands: for on chain, the on-chain mint holding the most sats among those ticked; otherwise the mint
+   * holding the most sats (so the least has to move). `opts.target` names one. */
+  function saTarget(d, piles, o) {
+    if (o && o.target) return canonicalMint(String(o.target));
+    var cands = piles.filter(function (p) { return p.u === 'sat'; });
+    if (d.kind === 'onchain') {
+      cands = cands.filter(function (p) {
+        try { var l = FoxyWallet._onchainLimitsAt ? FoxyWallet._onchainLimitsAt(p.m) : null; return !!(l && !l.then && l.send); } catch (e) { return false; }
+      });
+      if (!cands.length && o && o.onchainMints) cands = o.onchainMints.map(function (m) { return { m: canonicalMint(m), start: 0 }; });
+    }
+    if (!cands.length) {
+      if (d.kind === 'onchain') return '';
+      cands = piles.filter(function (p) { return p.u === 'sat'; });
+      if (!cands.length) cands = piles.slice();
+    }
+    cands.sort(function (a, b) { return (b.start || 0) - (a.start || 0); });
+    return cands.length ? cands[0].m : '';
+  }
+
+  /* Whether this phone has paid this on-chain address before (its history notes, by the address). */
+  function saPaidBefore(addr) {
+    var a = String(addr || '').trim().replace(/^bitcoin:/i, '').split('?')[0].toLowerCase();
+    if (!a) return false;
+    var notes = load('foxy.txmeta', {}) || {};
+    var hit = false;
+    Object.keys(notes).forEach(function (h) {
+      var n = notes[h] || {};
+      if (String(n.to || '').trim().replace(/^bitcoin:/i, '').split('?')[0].toLowerCase() === a) hit = true;
+    });
+    var out = load(K.onchainOut, null);
+    (Array.isArray(out) ? out : out ? Object.keys(out).map(function (k) { return out[k]; }) : []).forEach(function (r) {
+      if (r && String(r.address || r.to || '').toLowerCase() === a) hit = true;
+    });
+    return hit;
+  }
+
+  /* The plan's sums, by unit: what leaves the piles (`out`), the fees in that (`fee`), and what arrives (`get`, sats for a
+   * Lightning or on-chain payment, the unit for ecash). */
+  function saSum(plan) {
+    var sum = {}, get = {};
+    plan.legs.forEach(function (l) {
+      if (l.op === 'move') return;   // a gathering's moves are counted by its last leg
+      var s = sum[l.u] = sum[l.u] || { out: 0, fee: 0 };
+      s.out += l.amt; s.fee += l.fee;
+    });
+    plan.legs.forEach(function (l) {
+      if (l.op !== 'move') return;
+      var s = sum[l.u] = sum[l.u] || { out: 0, fee: 0 };
+      s.out += l.amt; s.fee += l.fee;
+      // the sats it lands are counted again in the last leg's `amt`: out of the sat sum
+      if (sum.sat) sum.sat.out = Math.max(0, sum.sat.out - l.get);
+    });
+    plan.legs.forEach(function (l) {
+      if (l.op === 'move') return;
+      var gu = (l.op === 'cid' || l.op === 'token') ? l.u : 'sat';
+      get[gu] = (get[gu] || 0) + (l.get || 0);
+    });
+    plan.sum = sum;
+    plan.get = get;
+    return plan;
+  }
+
+  /* ---- the run ---- */
+  var saRunning = /** @type {any} */ (null);
+
+  function saVisit(m) {
+    if (canonicalMint(String(mintUrl || '')) === canonicalMint(m)) return Promise.resolve();
+    return FoxyWallet.connect(m, null, null, { remember: false, sessionInfo: true });
+  }
+
+  /* Runs a plan to the end. onStage(what, detail) for the screen: 'leg' { n, of, leg }, 'done' { run }. Resolves the run as
+   * kept: { id, state ('done'|'stopped'), legs: [{ n, op, m, u, amt, get, fee, st ('paid'|'failed'|'pending'|'unknown'),
+   * err }], left, sent: { <unit>: n }, fees: { <unit>: n }, got: { <unit>: n }, tokens: [hash] }. */
+  function saRun(plan, onStage) {
+    if (saRunning) return Promise.reject(new Error('SEND ALL is already running.'));
+    var stage = typeof onStage === 'function' ? onStage : function () {};
+    var prior = saLoad();
+    if (prior && prior.state === 'running') saRecover();
+    if (!plan || plan.refuse || !Array.isArray(plan.legs)) return Promise.reject(new Error('There is nothing to send.'));
+    var d = plan.dest;
+    var run = /** @type {any} */ ({ v: 1, id: plan.id, dest: { kind: d.kind, to: d.kind === 'token' ? '' : String(d.to || ''), ex: d.ex || '', gather: !!d.gather },
+      state: 'running', began: saNow(), piles: plan.piles.map(function (p) { return { m: p.m, u: p.u, start: p.start, out: 0 }; }),
+      target: plan.target || '', legs: [], left: (plan.left || []).filter(function (l) { return l.why === 'locked'; }), tokens: [] });
+    var pileOf = function (m, u) { return run.piles.filter(function (p) { return p.m === m && p.u === u; })[0] || null; };
+    var allowedAt = function (p) { return Math.max(0, Math.min(saFree(p.m, p.u), p.start - p.out)); };
+    var ctx = { usdPerBtc: plan.usdPerBtc, limits: plan.limits || null };
+    var quoted = {};
+    (plan.legs || []).forEach(function (l) { if (l.op !== 'move' && !l.last) quoted[saKey(l.m, l.u)] = l; else if (l.op === 'move') quoted['mv|' + saKey(l.m, l.u)] = l; });
+    try { saSave(run); } catch (e) { return Promise.reject(e); }
+    journal('sall', { sa: run.id, n: 0, op: 'begin', st: 'begin', dk: d.kind, np: run.piles.length });
+    saRunning = run;
+
+    /* One leg: written going, then sent, then written with how it ended. */
+    var legGo = function (leg, send) {
+      var p = pileOf(leg.m, leg.u);
+      leg.n = run.legs.length + 1;
+      leg.st = 'going';
+      leg.t = saNow();
+      var stored = { n: leg.n, op: leg.op, m: leg.m, u: leg.u, amt: leg.amt, get: leg.get, fee: leg.fee, st: 'going', t: leg.t };
+      if (leg.to) stored.to = leg.to;
+      if (leg.q && leg.q.quote && leg.q.quote.quote && leg.q.quote.quote.quote) stored.qid = leg.q.quote.quote.quote;
+      run.legs.push(stored);
+      try { saSave(run); } catch (e) { run.legs.pop(); throw e; }
+      saJournal(run, stored, 'go');
+      stage('leg', { n: stored.n, leg: stored });
+      var before = p ? saFree(p.m, p.u) : 0;
+      var settle = function (st, r, err) {
+        var after = p ? saFree(p.m, p.u) : 0;
+        /* What the leg cost the pile: measured, unless money arrived meanwhile and hid part of it; then what the mint said it
+         * took, or (said nothing, or still with the mint) the most the leg could take. Counted against the pile's ceiling. */
+        var took = Math.max(0, before - after);
+        var said = saCostSaid(leg, r);
+        if (st === 'pending' || st === 'failed' && !(err && err.unsent)) said = Math.max(said, leg.amt || 0);
+        if (st === 'paid' && !(said > 0)) said = leg.amt || 0;
+        if (said > took) took = said;
+        if (st === 'failed' && err && err.unsent) took = Math.max(0, before - after);
+        if (p) p.out += took;
+        stored.st = st;
+        stored.took = took;
+        if (r) {
+          if (r.hash) stored.h = r.hash;
+          if (leg.op === 'move' && r.sats !== undefined) stored.get = Math.round(Number(r.sats) || 0);
+          if (leg.op === 'token' && r.hash) run.tokens.push(r.hash);
+          if (leg.op === 'cid' && r.sent !== undefined) stored.get = Math.round(Number(r.sent) || 0);
+          if (leg.op === 'token') stored.get = Math.round(Number(leg.u === 'sat' ? r.sats : (r.amount !== undefined ? r.amount : leg.get)) || 0);
+          /* The fee charged: what left the pile (measured, change already back) less what it bought, in the pile's unit. A
+           * Lightning payment in dollars bought the invoice's amount in cents; anything else what arrived. On chain, the
+           * change of a payout comes back when it confirms, and its history row then says the fee as charged. */
+          var bought = (leg.u !== 'sat' && (leg.op === 'ln' || leg.op === 'invoice' || leg.op === 'move'))
+            ? Math.round(Number(r.amount !== undefined && leg.op !== 'move' ? r.amount : (leg.pay || leg.amt - leg.fee)) || 0)
+            : stored.get;
+          if (st === 'paid') stored.fee = Math.max(0, took - bought);
+        }
+        if (err) { stored.err = reasonOf(err).slice(0, 200); if (err.unsent) stored.unsent = true; }
+        saSaveSoft(run);
+        saJournal(run, stored, st, { fee: stored.fee || 0, took: took });
+        return stored;
+      };
+      return saVisit(leg.m).then(send).then(function (r) {
+        return settle(r && r.pending ? 'pending' : 'paid', r, null);
+      }, function (e) {
+        /* Nothing left the phone, or the mint said no for good: the leg failed and its pieces are back. Anything else may
+         * still be paid by the mint: pending, never sent again, and that pile stops here (the others go on). */
+        var st = (e && (e.unsent || e.definite) && !e.pending && !e.movePaid) ? 'failed' : 'pending';
+        if (!run.firstErr) run.firstErr = reasonOf(e);
+        return settle(st, null, e);
+      });
+    };
+
+    // what stays at a pile, said once (its latest reason); locked pieces are said apart, from the plan
+    var leftAdd = function (m, u, why) {
+      var p = pileOf(m, u);
+      var amt = p ? allowedAt(p) : 0;
+      run.left = run.left.filter(function (l) { return l.why === 'locked' || l.m !== m || l.u !== u; });
+      if (amt > 0) run.left.push({ m: m, u: u, amt: amt, why: why });
+    };
+
+    /* Lightning to an address: each pile, round after round, until what is left cannot be sent. */
+    var lnPile = function (p) {
+      var rounds = 0;
+      var lim = ctx.limits || { max: 0 };
+      var most = SA_ROUNDS_MOST + (lim.max > 0 ? Math.ceil(p.start * saPerUnit(p.m, p.u, ctx.usdPerBtc) / lim.max) : 0);
+      var round = function () {
+        var allowed = allowedAt(p);
+        if (!(allowed > 0)) return Promise.resolve();
+        if (rounds >= most) { leftAdd(p.m, p.u, 'fees'); return Promise.resolve(); }
+        rounds += 1;
+        var kept = quoted[saKey(p.m, p.u)];
+        delete quoted[saKey(p.m, p.u)];
+        var fresh = kept && saNow() - kept.at < SA_QUOTE_KEEP_MS && kept.amt <= allowed ? Promise.resolve(kept) : saLnLeg(d, p.m, p.u, allowed, ctx);
+        return fresh.then(function (leg) {
+          if (leg.left) { leftAdd(p.m, p.u, leg.left); return null; }
+          return legGo(leg, function () {
+            return FoxyWallet.pay(leg.pr, function () {}, { quote: leg.q.quote, unit: leg.u, payee: String(d.to || '').toLowerCase(), confirmed: true });
+          }).then(function (s) { if (s.st === 'paid') return round(); leftAdd(p.m, p.u, s.st === 'failed' ? 'mint' : 'waiting'); return null; });
+        }, function (e) {
+          leftAdd(p.m, p.u, 'mint');
+          if (!run.firstErr) run.firstErr = reasonOf(e);
+          return null;
+        });
+      };
+      return round();
+    };
+
+    /* An Ecash ID or a token: one leg a pile, at its mint. */
+    var ecashPile = function (p, op, to) {
+      var allowed = allowedAt(p);
+      if (!(allowed > 0)) return Promise.resolve();
+      if (op === 'cid' && !tillMintLocks(p.m)) { leftAdd(p.m, p.u, 'no-locks'); return Promise.resolve(); }
+      return saVisit(p.m).then(function () {
+        var A = saEcashAmount(p.u, allowedAt(p), op === 'cid');
+        if (!(A > 0)) { leftAdd(p.m, p.u, 'fees'); return null; }
+        var leg = { op: op, m: p.m, u: p.u, amt: A, get: A, fee: 0, to: op === 'cid' ? to : '' };
+        return legGo(leg, function () {
+          return op === 'cid' ? FoxyWallet.cashuIdPay(to, A, { unit: p.u })
+            : FoxyWallet.sendToken(A, p.u === 'sat' ? undefined : { unit: p.u });
+        }).then(function (s) {
+          if (s.st !== 'paid') { leftAdd(p.m, p.u, s.st === 'failed' ? 'mint' : 'waiting'); return null; }
+          // what the pieces' fee left behind, if anything: said
+          var rest = allowedAt(p);
+          if (rest > 0) leftAdd(p.m, p.u, 'fees');
+          return null;
+        });
+      }, function (e) { leftAdd(p.m, p.u, 'mint'); if (!run.firstErr) run.firstErr = reasonOf(e); return null; });
+    };
+
+    /* A move to the gathering's mint. */
+    var movePile = function (p) {
+      var to = run.target;
+      var allowed = allowedAt(p);
+      if (!(allowed > 0)) return Promise.resolve();
+      var kept = quoted['mv|' + saKey(p.m, p.u)];
+      var fresh = kept && saNow() - kept.at < 50000 && kept.amt <= allowed ? Promise.resolve(kept) : saMoveLeg(p.m, p.u, to, allowed, ctx);
+      return fresh.then(function (leg) {
+        if (leg.left) { leftAdd(p.m, p.u, leg.left); return null; }
+        leg.to = to;
+        return legGo(leg, function () { return FoxyWallet.moveRun(leg.plan, function () {}, {}); }).then(function (s) {
+          if (s.st !== 'paid') leftAdd(p.m, p.u, s.st === 'failed' ? 'mint' : 'waiting');
+          else {
+            var tp = pileOf(to, 'sat');
+            if (!tp) { tp = { m: to, u: 'sat', start: 0, out: 0 }; run.piles.push(tp); }
+            tp.start += s.get || 0;   // what landed may go on, and nothing more
+            var rest = allowedAt(p);
+            if (rest > 0) leftAdd(p.m, p.u, 'fees');
+          }
+          return null;
+        });
+      }, function (e) { leftAdd(p.m, p.u, 'mint'); if (!run.firstErr) run.firstErr = reasonOf(e); return null; });
+    };
+
+    /* The last leg of a gathering, from the mint it gathered at. */
+    var finalLeg = function () {
+      var tp = pileOf(run.target, 'sat');
+      if (!tp || !(allowedAt(tp) > 0)) return Promise.resolve();
+      var allowed = allowedAt(tp);
+      if (d.kind === 'cid' || d.kind === 'token') return ecashPile(tp, d.kind, d.to);
+      if (d.kind === 'invoice') {
+        return FoxyWallet.quoteFeeAt(tp.m, d.to, 'sat').then(function (q) {
+          if (!(q.need <= allowed)) { leftAdd(tp.m, 'sat', 'too-big'); return null; }
+          var asked = Number(FoxyWallet.amountOf(d.to)) || q.amount;
+          var leg = { op: 'invoice', m: tp.m, u: 'sat', amt: q.need, get: asked, fee: q.need - asked, q: q };
+          return legGo(leg, function () { return FoxyWallet.pay(d.to, function () {}, { quote: q.quote, unit: 'sat', confirmed: true }); })
+            .then(function (s) { leftAdd(tp.m, 'sat', s.st === 'failed' ? 'mint' : s.st === 'pending' ? 'waiting' : 'invoice-smaller'); return null; });
+        });
+      }
+      if (d.kind === 'onchain') {
+        return saVisit(tp.m).then(function () {
+          var A = allowed - Math.max(2, Math.ceil(allowed / 100));
+          var pass = 0;
+          var ask = function () {
+            if (plan.onchainMin && A < plan.onchainMin) { leftAdd(tp.m, 'sat', 'below-onchain-min'); return null; }
+            if (!(A > 0)) { leftAdd(tp.m, 'sat', 'fees'); return null; }
+            pass += 1;
+            return FoxyWallet.onchainQuote(d.to, A).then(function (oq) {
+              // the cheapest fee the mint offers: one transaction, no hurry asked for
+              var opt = (oq.options || []).slice().sort(function (a, b) { return a.fee - b.fee; })[0];
+              var need = FoxyWallet.onchainNeed(A, opt.fee) || { need: A + opt.fee, ok: true };
+              var cost = Number(need.need) || (A + opt.fee);
+              if (cost > allowed || need.ok === false) {
+                if (pass >= 5) { leftAdd(tp.m, 'sat', 'fees'); return null; }
+                A -= Math.max(1, cost - allowed);
+                return ask();
+              }
+              var leg = { op: 'onchain', m: tp.m, u: 'sat', amt: cost, get: A, fee: cost - A, oq: oq };
+              return legGo(leg, function () { return FoxyWallet.onchainPay(oq, opt.index, function () {}, {}); }).then(function (s) {
+                if (s.st !== 'paid' && s.st !== 'pending') leftAdd(tp.m, 'sat', 'mint');
+                else if (allowedAt(tp) > 0) leftAdd(tp.m, 'sat', 'fees');
+                return null;
+              });
+            });
+          };
+          return ask();
+        });
+      }
+      return Promise.resolve();
+    };
+
+    var seq = function (list, fn) {
+      var i = 0;
+      var next = function () {
+        if (i >= list.length) return Promise.resolve();
+        var x = list[i++];
+        return Promise.resolve(fn(x)).then(next);
+      };
+      return next();
+    };
+
+    var piles = run.piles.slice();
+    var body;
+    if (d.kind === 'ln') body = seq(piles, lnPile);
+    else if ((d.kind === 'cid' || d.kind === 'token') && !d.gather) body = seq(piles, function (p) { return ecashPile(p, d.kind, d.to); });
+    else body = seq(piles.filter(function (p) { return !(p.m === run.target && p.u === 'sat'); }), movePile).then(finalLeg);
+
+    var end = function (stopped) {
+      run.state = stopped ? 'stopped' : 'done';
+      if (stopped) run.stopped = stopped;
+      run.ended = saNow();
+      saTotals(run);
+      saSaveSoft(run);
+      journal('sall', { sa: run.id, n: run.legs.length, op: 'end', st: run.state });
+      saRunning = null;
+      stage('done', { run: run });
+      return run;
+    };
+    return body.then(function () { return end(''); }, function (e) {
+      if (!run.firstErr) run.firstErr = reasonOf(e);
+      // stopped by something no leg caught (a record that could not be written before a leg): what stays is said as it stands
+      run.piles.forEach(function (p) {
+        var have = allowedAt(p);
+        var named = run.left.some(function (l) { return l.m === p.m && l.u === p.u; });
+        if (have > 0 && !named) run.left.push({ m: p.m, u: p.u, amt: have, why: 'stopped' });
+      });
+      return end('error');
+    });
+  }
+
+  /* What a leg's answer says it took from the pile, in the pile's unit (0: it does not say). */
+  function saCostSaid(leg, r) {
+    if (!r) return 0;
+    var n = function (v) { return Math.max(0, Math.round(Number(v) || 0)); };
+    if (leg.op === 'ln' || leg.op === 'invoice') {
+      if (r.amount === undefined) return 0;
+      return n(r.amount) + n(leg.u === 'sat' ? (r.feeSats !== undefined ? r.feeSats : r.fee) : r.fee);
+    }
+    if (leg.op === 'onchain') return r.sats !== undefined ? n(r.sats) + n(r.feeSats) : 0;
+    if (leg.op === 'move') return leg.u === 'sat' && r.sats !== undefined ? n(r.sats) + n(r.feeSats) : 0;
+    if (leg.op === 'token') return n(leg.u === 'sat' ? r.sats : r.amount) + n(r.fee);
+    if (leg.op === 'cid') return r.sent !== undefined ? n(r.sent) : 0;
+    return 0;
+  }
+
+  /* Totals made from the legs as they ended: what went (by the unit it left in), the fees charged, what arrived. */
+  function saTotals(run) {
+    var sent = {}, fees = {}, got = {};
+    (run.legs || []).forEach(function (l) {
+      if (l.st !== 'paid' && l.st !== 'pending') return;
+      if (l.op === 'move') { fees[l.u] = (fees[l.u] || 0) + (l.fee || 0); return; }
+      sent[l.u] = (sent[l.u] || 0) + (l.took || l.amt || 0);
+      fees[l.u] = (fees[l.u] || 0) + (l.fee || 0);
+      var gu = (l.op === 'cid' || l.op === 'token') ? l.u : 'sat';
+      got[gu] = (got[gu] || 0) + (l.get || 0);
+    });
+    run.sent = sent; run.fees = fees; run.got = got;
+    return run;
+  }
