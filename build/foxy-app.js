@@ -20898,6 +20898,9 @@ class Component extends DCLogic {
     return {
       isSendHow: sc === 'sendHow', isSendType: sc === 'sendType', isSendScan: sc === 'sendScan',
       clWdOn: cardOut,
+      // (SEND ALL's own title and line: where everything ticked goes)
+      sendHowTitle: sa ? 'SEND ALL TO' : 'SEND MONEY',
+      sendHowLine: sa ? 'Scan or pick where everything ticked goes.' : 'Scan a QR or select another way.',
       clEcashOn: !cardOut,
       goWithdraw: () => this.fcOutWithdraw(),
       pickType: () => {
@@ -51779,7 +51782,7 @@ class Component extends DCLogic {
     const s = this.state;
     const r = s.saRun || { legs: [], left: [] };
     const running = r.state === 'running';
-    const rows = (r.legs || []).map((l) => this.cfRow(this.mintNameOf(l.m).toUpperCase() + ' · ' + (this.SA_ST[l.st] || ''),
+    const rows = (r.legs || []).map((l) => this.cfRow(this.mintNameOf(l.m).toUpperCase() + ' · ' + (l.op === 'token' && l.st === 'paid' ? 'MADE' : (this.SA_ST[l.st] || '')),
       l.op === 'move' ? 'TO ' + this.mintNameOf(l.to || r.target).toUpperCase() : this.saFig(l.get || l.amt, (l.op === 'cid' || l.op === 'token') ? l.u : 'sat'),
       { ink: l.st === 'paid' ? 'var(--ink)' : '#F7931A', wide: true }));
     (r.left || []).forEach((l) => rows.push(this.cfRow('STAYED · ' + this.mintNameOf(l.m).toUpperCase(), this.saFig(l.amt, l.u) + ' · ' + this.saWhy(l.why), { ink: '#F7931A', wide: true })));
@@ -51797,11 +51800,12 @@ class Component extends DCLogic {
     };
     if (running) return { title: 'SEND ALL', amountLabel: 'SENDING', amount: fig, rows, cta: 'SENDING…', ctaBusy: true, go: () => {} };
     if (toks) {
-      return { title: 'SEND ALL', amountLabel: 'TOKENS MADE', amount: fig, rows, warn,
+      return { title: 'SEND ALL', amountLabel: 'TOKENS MADE', amount: fig, amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn,
         subtitle: 'Each token is money until someone claims it. Until then it is in your history, with TAKE BACK.',
         cta: 'SHOW TOKEN 1 OF ' + toks, go: () => this.saShowToken(0), secondary: { label: 'DONE', go: () => this.saSavedAsk(close) } };
     }
-    return { title: 'SEND ALL', amountLabel: r.state === 'done' ? 'SENT' : 'SENT SO FAR', amount: fig, rows, warn, cta: 'OK', go: close };
+    return { title: 'SEND ALL', amountLabel: r.state === 'done' ? 'SENT' : 'SENT SO FAR', amount: fig,
+      amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn, cta: 'OK', go: close };
   }
 
   // a token of the run, on the token screen (back comes here)

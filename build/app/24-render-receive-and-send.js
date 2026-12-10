@@ -549,6 +549,9 @@
     return {
       isSendHow: sc === 'sendHow', isSendType: sc === 'sendType', isSendScan: sc === 'sendScan',
       clWdOn: cardOut,
+      // (SEND ALL's own title and line: where everything ticked goes)
+      sendHowTitle: sa ? 'SEND ALL TO' : 'SEND MONEY',
+      sendHowLine: sa ? 'Scan or pick where everything ticked goes.' : 'Scan a QR or select another way.',
       clEcashOn: !cardOut,
       goWithdraw: () => this.fcOutWithdraw(),
       pickType: () => {
