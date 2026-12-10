@@ -93,7 +93,7 @@ Status:
 | 17 | WebSockets | No | Foxy polls instead (`watch` in `15-receiving.js`): every 2 s for the first 2 min, every 10 s up to 15 min, then every 30 s. | `run.js` |
 | 18 | Payment requests | Partial | `decodeRequest` (`18-seed-phrase.js`) through cashu-ts, then `openRequest` (`build/app/07-history-tokens-mints.js`). See below. | `nut-vectors.js` NUT-18 vectors; `tests/fuzz-parsers.js` |
 | 19 | Cached responses | No | Foxy records outputs before the request and recovers from counters instead; see below. Measured: CDK 0.17.5 advertises it (`ttl` 60 s, over `/v1/swap`, `/v1/mint/bolt11`, `/v1/melt/bolt11` and the bolt12, onchain and paypal pairs); Nutshell 0.20.3 and 0.18.2 do not | — |
-| 20 | Signature on mint quote | Yes | `quoteLock` (`00-header-and-mint-errors.js`): a fresh random key per quote, stored with the quote, used only when the mint advertises NUT-20. Measured over Tor at the Minibits mint: it refuses cashu-ts's amended signature with 20008 and takes the legacy message, so every claim there is two requests over Tor — cashu-ts's own fallback, with the same blinded outputs both times, so nothing is issued twice | `nut-vectors.js` NUT-20 signing; `run.js` NUT-20 tests; live `flows.js` step 1 |
+| 20 | Signature on mint quote | Yes | `quoteLock` (`00-header-and-mint-errors.js`): a fresh key per quote, stored with the quote, used only when the mint advertises NUT-20. Since Build 33 derived from the seed on the phone, one index each, at `m/129373'/30'/0'/0'/{index}` (Foxy's own path; `P2PK.Use.quote`), so the words claim a paid quote by its id (`claimQuoteFromWords`); random where none is ready. Measured over Tor at the Minibits mint: it refuses cashu-ts's amended signature with 20008 and takes the legacy message, so every claim there is two requests over Tor — cashu-ts's own fallback, with the same blinded outputs both times, so nothing is issued twice | `nut-vectors.js` NUT-20 signing; `run.js` NUT-20 tests; live `flows.js` step 1 |
 | 21 | Clear authentication | No | a mint that requires it cannot be used | — |
 | 22 | Blind authentication | No | `auth` keysets are skipped by restore (`13-restore.js`) | — |
 | 23 | BOLT11 | Yes | the only payment method used | live `flows.js` |
@@ -114,9 +114,9 @@ Status:
   only a BIP-21 hint on the QR, what is watched is the *quote* rather than a
   payment. Foxy asks about every address it made for as long as the address
   is on file: as often as before in its first week, about daily up to a month,
-  about weekly after that, a few addresses per pass. The NUT-20 key is a random
-  one, as cashu-ts 4.13.1 makes it, kept in the address's record, and a record
-  that holds a key is never dropped.
+  about weekly after that, a few addresses per pass. The NUT-20 key is derived
+  from the seed (Build 33, as an invoice's), or random where none was ready, kept
+  in the address's record, and a record that holds a key is never dropped.
 - **Under the mint's floor the money is gone**, not refused: the spec says a
   payment below `min_amount` does not count towards the quote and cannot be
   recovered. Foxy will not offer the network for an amount below it, and the

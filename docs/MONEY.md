@@ -147,10 +147,13 @@ refused if a DLEQ it carries fails. A proof with no DLEQ is accepted.
 
 1. Ask the mint for a mint quote — the mint's record of "this invoice, once
    paid, may be turned into this much ecash". When the mint offers NUT-20 the
-   quote is signed: Foxy makes a fresh random key for it, and the mint will
-   release the ecash only to a request signed with that key. **Write** the quote
-   to `foxy.cashu.quotes`, with its key in the same write, stamped with the mint
-   that issued it. The list keeps 50; older ones move to
+   quote is signed: Foxy takes a fresh key for it, derived from the seed at
+   `m/129373'/30'/0'/0'/{index}` (Build 33; random where none was made ahead), and
+   the mint will release the ecash only to a request signed with that key. **Write**
+   the quote to `foxy.cashu.quotes`, with its key and index in the same write, stamped
+   with the mint that issued it, then the invoice's own row in history (NOT PAID YET,
+   nothing counted on it; the claim's row replaces it). A paid quote whose record is
+   lost is claimed with the words and its id (`claimQuoteFromWords`). The list keeps 50; older ones move to
    `foxy.cashu.quotes.old` (500), which the sweep still checks.
 2. Show the invoice. Poll the quote (no WebSocket: a socket from the page
    cannot be routed through Tor).
