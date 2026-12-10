@@ -358,14 +358,20 @@ const SHIPPED = (() => {
       W.watch(inv.hash, (x) => paid.push(x), { early: true });
       await wait(100);
       mint.payQuote(inv.hash);
-      for (let i = 0; i < 200 && !paid.length; i++) await wait(25);
-      await wait(200);
+      // (the merge) until the condition, with a cap, not a fixed time: paid within 15 s; then, with reports on, receive.ln
+      // within 5 s and 200 ms more for any second one; with reports off, the whole 5 s, and still nothing may be sent
+      for (let i = 0; i < 750 && !paid.length; i++) await wait(20);
+      if (on) { for (let i = 0; i < 250 && !steps.some((x) => x.step === 'receive.ln'); i++) await wait(20); await wait(200); }
+      else await wait(5000);
       return { paid: paid.length, posts, steps };
     };
     const r = await run(true);
     const ln = r.steps.filter((x) => x.step === 'receive.ln');
     ok(r.paid === 1 && r.posts >= 5, 'a receive whose first claims failed is paid by a retry', JSON.stringify({ paid: r.paid, posts: r.posts }));
-    ok(ln.length === 1 && ln[0].outcome === 'ok' && ln[0].counts && ln[0].counts.retries === 4 && ln[0].counts.checks >= 1,
+    /* (the merge) Under load the claim that took the money can have its answer lost too (the wallet gave up waiting on it), and
+     * the money comes back from its counters: then the step says recovered, and that claim counts among the failed ones. */
+    ok(ln.length === 1 && ln[0].outcome === 'ok' && ln[0].counts && ln[0].counts.checks >= 1
+      && ((!ln[0].code && ln[0].counts.retries === 4) || (ln[0].code === 'recovered' && ln[0].counts.retries >= 4)),
       'receive.ln is said once, ok, with the claims that failed first (review M1)', JSON.stringify(ln));
     const off = await run(false);
     ok(off.paid === 1 && off.steps.length === 0, 'with reports off nothing is sent, store.write and receive.ln included (review L1)',
