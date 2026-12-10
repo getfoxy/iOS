@@ -2077,6 +2077,11 @@ for need32 in ('static let purpose: UInt32 = 129373', 'static let account: UInt3
                'try NUT13.child(parent, level | 0x8000_0000, ctx)'):
     if need32 not in p2pk32:
         problems32.append('P2PK.swift no longer walks m/129373\'/10\'/0\'/0\': ' + need32)
+# a mint quote's NUT-20 key (Build 33): its own account, 30' (20' is the Ecash ID's), walked by the same loop, and
+# its answers say "quote" so a page never files an older phone's lock key as one
+for need32 in ('static let quoteAccount: UInt32 = 30', 'let account = use.account', 'case "quote": return .ok(.quote)'):
+    if need32 not in p2pk32 and need32 not in read32('Foxy', 'Bridge', 'NativeSeedBridge.swift'):
+        problems32.append('the quote keys\' path or its word changed: ' + need32)
 derive32 = p2pk32.split('static func derive(', 1)[-1].split('\n    }\n', 1)[0]
 if 'try NUT13.child(parent, UInt32(index), ctx, publicKey: point)' not in derive32:
     problems32.append('the lock key\'s last level is not a normal BIP-32 child, which no other wallet would match')

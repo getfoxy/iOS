@@ -3902,7 +3902,7 @@
           return quoteKeyPool().length;
         }
         if (!Number.isInteger(start) || start < 0 || !Array.isArray(pubs) || pubs.length !== want) {
-          throw new Error('the phone’s quote keys were not for what was asked');
+          throw new Error('primeQuoteKeys: the reservation was not for what was asked');
         }
         // each private half, one at a time, held to the public key the reservation answered
         var got = [];
@@ -3914,7 +3914,7 @@
               var s = String((kj && kj.privkey) || '').toLowerCase();
               if (!kj || kj.use !== 'quote' || kj.index !== start + k || p !== String(pub).toLowerCase()
                   || !/^[0-9a-f]{64}$/.test(s)) {
-                throw new Error('the phone’s quote key ' + (start + k) + ' was not the one it reserved');
+                throw new Error('primeQuoteKeys: p2pkKey ' + (start + k) + ' was not the one reserved');
               }
               got.push({ i: start + k, v: QUOTE_KEY_VERSION, pub: p, priv: s });
             });

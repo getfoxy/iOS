@@ -1069,7 +1069,8 @@
     claimQuoteFromWords: function (mint, quoteId, opts) {
       var o = opts || {};
       var id = String(quoteId || '').trim();
-      if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return Promise.reject(new Error('That is not an invoice’s quote id.'));
+      // (the words of the paste box's own refusal, which every language has)
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return Promise.reject(new Error('That is not an invoice, an address or a token.'));
       var onchain = o.method === 'onchain';
       var at = canonicalMint(String(mint || mintUrl || ''));
       var bad = mintUrlProblem(at);
@@ -1081,7 +1082,8 @@
         return (home ? FoxyWallet.claim(id) : awayWallet(at).then(function (ow) { return FoxyWallet.claim(id, { w: ow }); }))
           .then(function (sats) { return { state: 'claimed', sats: sats }; });
       }
-      if (onchain && !home) return Promise.reject(new Error('Switch to ' + hostOf(at) + ' to take what was paid to that address.'));
+      // an address is claimed from its own mint (`onchainClaim`), in its own words
+      if (onchain && !home) return Promise.reject(new Error('That address belongs to ' + hostOf(at) + '.'));
       var base;
       try { base = home ? Promise.resolve(need()) : awayWallet(at); } catch (eW) { return Promise.reject(eW); }
       return base.then(function (w0) {
