@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy、最初のデザイン",
     "Foxy’s build, your phone’s model and system version": "Foxyのビルド、お使いのiPhoneのモデルとシステムのバージョン",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Foxyのお金の記録はこのバージョンから始まったので、それ以前のステップは含まれていません。",
-    "Free memory and storage, battery, Low Power Mode, heat": "空きメモリと空き容量、バッテリー、低電力モード、発熱",
+    "Free memory, battery, Low Power Mode, heat": "空きメモリ、バッテリー、低電力モード、発熱",
     "From": "送信元",
     "From a card": "カードから",
     "From card": "カードから",

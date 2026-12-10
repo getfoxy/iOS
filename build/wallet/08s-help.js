@@ -317,8 +317,9 @@
         helpPick(c, ['lang', 'dark'])));
     }
     if (name === 'device') {
-      return Promise.resolve(helpPick({ memMB: helpRound(f.memMB, 50), diskGB: helpRound(f.diskGB, 1), battery: helpRound(f.battery, 10),
-        lowPower: f.lowPower, heat: f.heat }, ['memMB', 'diskGB', 'battery', 'lowPower', 'heat']));
+      // (no free storage: disk space is a required-reason API whose reasons do not cover sending it; HELP-CHAT.md)
+      return Promise.resolve(helpPick({ memMB: helpRound(f.memMB, 50), battery: helpRound(f.battery, 10),
+        lowPower: f.lowPower, heat: f.heat }, ['memMB', 'battery', 'lowPower', 'heat']));
     }
     if (name === 'startup') return Promise.resolve({ steps: helpBetaEvents(f, function (e) { return /^app\./.test(e.step); }) });
     if (name === 'network') return Promise.resolve(helpPick(f, ['net', 'gen', 'lowData', 'lowPower']));

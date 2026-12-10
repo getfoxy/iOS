@@ -87,7 +87,7 @@ phone's history. Any other field, kind or item, or too many items (more than 8),
 | kind | fields |
 |---|---|
 | `screen` | basics, screen (size in points, scale, Display Zoom, text size, language, light or dark), screenshot |
-| `frozen` | basics, device (free memory and storage rounded, battery to 10%, Low Power Mode, heat), startup (the beta steps `app.*` with times), crash |
+| `frozen` | basics, device (free memory rounded, battery to 10%, Low Power Mode, heat; not free storage: disk space is one of Apple's required-reason APIs and none of its reasons covers sending it), startup (the beta steps `app.*` with times), crash |
 | `slow` | basics, network (kind, cellular generation, Low Data Mode, Low Power Mode), connection (beta steps `tor.*` and `mint.*` with times, mint names only, and every failed step by code) |
 | `contacts` | basics, contacts (how many; no names, keys or Ecash IDs) |
 | `money` | basics, journal (the window asked, or the last day; the help-safe entries, no balance) |

@@ -16,7 +16,7 @@ import os
 extension FoxyBridge {
 
     /// (Build 34) What `facts` answers: the screen (size in points, scale, Display Zoom, text size), the device (free memory and
-    /// storage, battery, Low Power Mode, heat), the network's kind and generation, Low Data Mode, and the beta steps still held.
+    /// battery, Low Power Mode, heat), the network's kind and generation, Low Data Mode, and the beta steps still held.
     static func helpFacts() -> String {
         let screen = UIScreen.main
         let size = screen.bounds.size
@@ -35,10 +35,8 @@ extension FoxyBridge {
         ]
         if Route.network == "cellular" { facts["gen"] = BetaReports.generation() }
         facts["memMB"] = Int(os_proc_available_memory() / 1_048_576)
-        if let v = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
-           let free = v.volumeAvailableCapacityForImportantUsage {
-            facts["diskGB"] = Int(free / 1_000_000_000)
-        }
+        // (free storage is not read: Apple lists disk space among the required-reason APIs, and none of its reasons covers
+        // sending it to the team; tools/smoke.py holds the privacy manifest to that)
         UIDevice.current.isBatteryMonitoringEnabled = true
         let level = UIDevice.current.batteryLevel
         if level >= 0 { facts["battery"] = Int((level * 100).rounded()) }

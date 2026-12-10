@@ -620,7 +620,7 @@
     "Foxy, first design": "I-Foxy, uyilo lokuqala",
     "Foxy’s build, your phone’s model and system version": "Uguqulelo lwe-Foxy, imodeli yefowuni yakho noguqulelo lwenkqubo",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Ijenali yemali kaFoxy yaqala ngolu hlobo, ngoko amanyathelo angaphambili awekho kuyo.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Imemori nendawo yokugcina eseleyo, ibhetri, Low Power Mode, ubushushu",
+    "Free memory, battery, Low Power Mode, heat": "Imemori eseleyo, ibhetri, Low Power Mode, ubushushu",
     "From": "Ukusuka",
     "From a card": "Ukusuka ekhadini",
     "From card": "Ukusuka ekhadini",

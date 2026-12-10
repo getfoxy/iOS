@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, thiết kế đầu tiên",
     "Foxy’s build, your phone’s model and system version": "Bản dựng của Foxy, kiểu điện thoại và phiên bản hệ thống của bạn",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Nhật ký tiền của Foxy bắt đầu từ phiên bản này, nên các bước trước đó không có trong đó.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Bộ nhớ và dung lượng trống, pin, Chế độ nguồn điện thấp, độ nóng",
+    "Free memory, battery, Low Power Mode, heat": "Bộ nhớ trống, pin, Chế độ nguồn điện thấp, độ nóng",
     "From": "Từ",
     "From a card": "Từ một thẻ",
     "From card": "Từ thẻ",

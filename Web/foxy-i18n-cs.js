@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, první návrh",
     "Foxy’s build, your phone’s model and system version": "Verze Foxy, model tvého telefonu a verze systému",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Peněžní deník Foxy začal touto verzí, takže dřívější kroky v něm nejsou.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Volná paměť a úložiště, baterie, Úsporný režim, teplo",
+    "Free memory, battery, Low Power Mode, heat": "Volná paměť, baterie, Úsporný režim, teplo",
     "From": "Od",
     "From a card": "Z karty",
     "From card": "Z karty",

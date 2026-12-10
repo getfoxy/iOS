@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy ការរចនាដំបូង",
     "Foxy’s build, your phone’s model and system version": "កំណែ Foxy ម៉ូដែលទូរសព្ទ និងកំណែប្រព័ន្ធរបស់អ្នក",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "កំណត់ហេតុប្រាក់របស់ Foxy ចាប់ផ្ដើមពីកំណែនេះ ដូច្នេះជំហានមុនៗមិនមាននៅក្នុងនោះទេ។",
-    "Free memory and storage, battery, Low Power Mode, heat": "អង្គចងចាំ និងទំហំផ្ទុកទំនេរ ថ្ម របៀបថាមពលទាប កម្តៅ",
+    "Free memory, battery, Low Power Mode, heat": "អង្គចងចាំទំនេរ ថ្ម របៀបថាមពលទាប កម្តៅ",
     "From": "ពី",
     "From a card": "ពីកាត",
     "From card": "ពីកាត",

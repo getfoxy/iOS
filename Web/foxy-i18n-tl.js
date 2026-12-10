@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, unang disenyo",
     "Foxy’s build, your phone’s model and system version": "Bersyon ng Foxy, modelo ng telepono mo at bersyon ng system",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Nagsimula ang money journal ng Foxy sa bersyong ito, kaya wala roon ang mga naunang hakbang.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Libreng memorya at storage, baterya, Low Power Mode, init",
+    "Free memory, battery, Low Power Mode, heat": "Libreng memorya, baterya, Low Power Mode, init",
     "From": "Mula sa",
     "From a card": "Mula sa card",
     "From card": "Mula sa card",

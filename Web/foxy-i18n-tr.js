@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, ilk tasarım",
     "Foxy’s build, your phone’s model and system version": "Foxy sürümü, telefonunuzun modeli ve sistem sürümü",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Foxy'nin para günlüğü bu sürümle başladı, bu yüzden önceki adımlar içinde yok.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Boş bellek ve depolama, pil, Düşük Güç Modu, ısınma",
+    "Free memory, battery, Low Power Mode, heat": "Boş bellek, pil, Düşük Güç Modu, ısınma",
     "From": "Gönderen",
     "From a card": "Bir karttan",
     "From card": "Karttan",

@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, primo design",
     "Foxy’s build, your phone’s model and system version": "La versione di Foxy, il modello del tuo telefono e la versione del sistema",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Il giornale del denaro di Foxy è iniziato con questa versione, quindi i passaggi precedenti non ci sono.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Memoria e spazio liberi, batteria, Modalità Risparmio Energia, calore",
+    "Free memory, battery, Low Power Mode, heat": "Memoria libera, batteria, Modalità Risparmio Energia, calore",
     "From": "Da",
     "From a card": "Da una carta",
     "From card": "Dalla carta",

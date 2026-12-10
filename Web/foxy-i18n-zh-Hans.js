@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy，第一版设计",
     "Foxy’s build, your phone’s model and system version": "Foxy 的版本、你手机的型号和系统版本",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Foxy 的资金日志从这个版本才开始，所以更早的步骤不在其中。",
-    "Free memory and storage, battery, Low Power Mode, heat": "可用内存和存储空间、电量、低电量模式、发热情况",
+    "Free memory, battery, Low Power Mode, heat": "可用内存、电量、低电量模式、发热情况",
     "From": "来自",
     "From a card": "来自卡片",
     "From card": "来自卡片",

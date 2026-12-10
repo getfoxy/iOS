@@ -359,6 +359,9 @@ check "legal texts"    1 node tests/legal-texts.js
 check "beta reports"   1 node tests/beta-reports.js
 check "report a problem" 1 node tests/report-problem.js
 check "report a problem: replies" 1 node tests/report-replies.js
+check "help threads: team messages, requests, answers" 1 node tests/help-threads.js
+check "help inside ASK FOXY" 1 node tests/help-flows.js
+check "help team vectors" 1 node tests/fixtures/make-help-team-vectors.js --check
 check "return speed: the Ecash ID on a return" 1 node tests/return-speed.js
 check "two doors"      1 node tests/two-doors.js
 check "scan twice"     1 node tests/scan-twice.js

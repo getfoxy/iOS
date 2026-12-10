@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, eerste ontwerp",
     "Foxy’s build, your phone’s model and system version": "Foxy se weergawe, jou foon se model en stelselweergawe",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Foxy se geldjoernaal het met hierdie weergawe begin, so vroeër stappe is nie daarin nie.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Vrye geheue en berging, battery, Laekragmodus, hitte",
+    "Free memory, battery, Low Power Mode, heat": "Vrye geheue, battery, Laekragmodus, hitte",
     "From": "Van",
     "From a card": "Vanaf 'n kaart",
     "From card": "Vanaf kaart",

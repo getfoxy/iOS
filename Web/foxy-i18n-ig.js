@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, atụmatụ mbụ",
     "Foxy’s build, your phone’s model and system version": "Ụdị Foxy, ụdị ekwentị gị na ụdị sistemụ",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Akwụkwọ ego Foxy malitere na ụdị a, ya mere usoro gara aga anọghị na ya.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Ebe nchekwa na ncheta fọdụrụ, batrị, Low Power Mode, ọkụ",
+    "Free memory, battery, Low Power Mode, heat": "Ncheta fọdụrụ, batrị, Low Power Mode, ọkụ",
     "From": "Site na",
     "From a card": "Site na kaadị",
     "From card": "Site na kaadị",

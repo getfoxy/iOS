@@ -49830,7 +49830,7 @@ class Component extends DCLogic {
       case 'basics': return 'Foxy’s build, your phone’s model and system version';
       case 'screen': return 'Screen size, Display Zoom, text size, language, light or dark';
       case 'screenshot': return 'A screenshot';
-      case 'device': return 'Free memory and storage, battery, Low Power Mode, heat';
+      case 'device': return 'Free memory, battery, Low Power Mode, heat';
       case 'startup': return 'How long Foxy took to start, step by step';
       case 'crash': return 'The phone’s crash report for Foxy';
       case 'network': return 'Network type, Low Data Mode, Low Power Mode';

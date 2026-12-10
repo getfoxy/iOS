@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, перший дизайн",
     "Foxy’s build, your phone’s model and system version": "Версія Foxy, модель вашого телефона та версія системи",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Грошовий журнал Foxy почався з цієї версії, тож раніших кроків у ньому немає.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Вільна пам’ять і місце, батарея, Режим енергозбереження, нагрів",
+    "Free memory, battery, Low Power Mode, heat": "Вільна пам’ять, батарея, Режим енергозбереження, нагрів",
     "From": "Від",
     "From a card": "З картки",
     "From card": "З картки",

@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy، طرح اول",
     "Foxy’s build, your phone’s model and system version": "نسخه‌ی Foxy، مدل گوشی و نسخه‌ی سیستم شما",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "دفتر پول Foxy با این نسخه شروع شد، پس مرحله‌های قبل‌تر در آن نیست.",
-    "Free memory and storage, battery, Low Power Mode, heat": "حافظه و فضای خالی، باتری، حالت کم‌مصرف، گرما",
+    "Free memory, battery, Low Power Mode, heat": "حافظه خالی، باتری، حالت کم‌مصرف، گرما",
     "From": "از",
     "From a card": "از یک کارت",
     "From card": "از کارت",

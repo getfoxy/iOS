@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, ƙira ta farko",
     "Foxy’s build, your phone’s model and system version": "Nau'in Foxy, samfurin wayarka da nau'in tsarin",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Littafin kuɗi na Foxy ya fara da wannan sigar, don haka matakan baya ba sa ciki.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Sauran ƙwaƙwalwa da ajiya, baturi, Low Power Mode, zafi",
+    "Free memory, battery, Low Power Mode, heat": "Sauran ƙwaƙwalwa, baturi, Low Power Mode, zafi",
     "From": "Daga",
     "From a card": "Daga kati",
     "From card": "Daga kati",

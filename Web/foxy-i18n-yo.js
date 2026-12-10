@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, àwòrán àkọ́kọ́",
     "Foxy’s build, your phone’s model and system version": "Ẹ̀yà Foxy, irú fóònù rẹ àti ẹ̀yà ẹ̀rọ",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Ìwé àkọsílẹ̀ owó Foxy bẹ̀rẹ̀ pẹ̀lú ẹ̀yà yìí, nítorí náà àwọn ìgbésẹ̀ àtẹ̀yìnwá kò sí nínú rẹ̀.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Ìrántí àti ibi ìpamọ́ tó kù, bátìrì, Low Power Mode, ooru",
+    "Free memory, battery, Low Power Mode, heat": "Ìrántí tó kù, bátìrì, Low Power Mode, ooru",
     "From": "Láti",
     "From a card": "Láti orí káàdì",
     "From card": "Láti káàdì",

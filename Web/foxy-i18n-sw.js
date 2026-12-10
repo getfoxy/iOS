@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, muundo wa kwanza",
     "Foxy’s build, your phone’s model and system version": "Toleo la Foxy, modeli ya simu yako na toleo la mfumo",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Jarida la pesa la Foxy lilianza na toleo hili, kwa hivyo hatua za awali hazimo.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Kumbukumbu na hifadhi iliyo huru, betri, Low Power Mode, joto",
+    "Free memory, battery, Low Power Mode, heat": "Kumbukumbu iliyo huru, betri, Low Power Mode, joto",
     "From": "Kutoka",
     "From a card": "Kutoka kwenye kadi",
     "From card": "Kutoka kadi",

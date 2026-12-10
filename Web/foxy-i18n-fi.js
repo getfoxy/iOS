@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, ensimmäinen malli",
     "Foxy’s build, your phone’s model and system version": "Foxyn versio, puhelimesi malli ja järjestelmäversio",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Foxyn rahapäiväkirja alkoi tästä versiosta, joten aiemmat vaiheet eivät ole siinä.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Vapaa muisti ja tallennustila, akku, virransäästötila, lämpö",
+    "Free memory, battery, Low Power Mode, heat": "Vapaa muisti, akku, virransäästötila, lämpö",
     "From": "Lähteestä",
     "From a card": "Kortilta",
     "From card": "Kortilta",

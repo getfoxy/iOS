@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, reka bentuk pertama",
     "Foxy’s build, your phone’s model and system version": "Versi Foxy, model telefon anda dan versi sistem",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Jurnal wang Foxy bermula dengan versi ini, jadi langkah sebelumnya tiada di dalamnya.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Memori dan storan kosong, bateri, Mod Kuasa Rendah, haba",
+    "Free memory, battery, Low Power Mode, heat": "Memori kosong, bateri, Mod Kuasa Rendah, haba",
     "From": "Daripada",
     "From a card": "Daripada kad",
     "From card": "Daripada kad",

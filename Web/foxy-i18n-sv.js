@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy, första designen",
     "Foxy’s build, your phone’s model and system version": "Foxys version, din telefons modell och systemversion",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Foxys pengajournal började med den här versionen, så tidigare steg finns inte i den.",
-    "Free memory and storage, battery, Low Power Mode, heat": "Ledigt minne och lagringsutrymme, batteri, Lågenergiläge, värme",
+    "Free memory, battery, Low Power Mode, heat": "Ledigt minne, batteri, Lågenergiläge, värme",
     "From": "Från",
     "From a card": "Från ett kort",
     "From card": "Från kort",

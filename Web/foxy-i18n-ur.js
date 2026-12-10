@@ -620,7 +620,7 @@
     "Foxy, first design": "Foxy، پہلا ڈیزائن",
     "Foxy’s build, your phone’s model and system version": "Foxy کا بلڈ، آپ کے فون کا ماڈل اور سسٹم ورژن",
     "Foxy’s money journal began with this version, so earlier steps are not in it.": "Foxy کی رقم کی جرنل اسی ورژن سے شروع ہوئی، اس لیے اس سے پہلے کے مراحل اس میں نہیں ہیں۔",
-    "Free memory and storage, battery, Low Power Mode, heat": "خالی میموری اور اسٹوریج، بیٹری، لو پاور موڈ، گرمی",
+    "Free memory, battery, Low Power Mode, heat": "خالی میموری، بیٹری، لو پاور موڈ، گرمی",
     "From": "از",
     "From a card": "کارڈ سے",
     "From card": "کارڈ سے",
