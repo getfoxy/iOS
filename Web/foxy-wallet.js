@@ -56070,19 +56070,26 @@
     /* History rows as the journal wrote them, one per row (`h`, or `qh` for a row that came in), from its `tx` entries:
      * a row is written once and again at each change (`amendTx`, `amend: true`), so each is counted once, with its newest
      * state, at the time it was first written (`t`); a row first written before `from` (only its changes are here) is
-     * left out, as its money moved before then. `fee`s are kept one per row the same way. Entries as `read` takes them. */
+     * left out, as its money moved before then. `fee`s are kept one per row the same way (`fee`, the newest), and in the order
+     * they were written (`fees`: [{ t, amt, amend }]). Entries as `read` takes them. */
     rows: function (o) {
       var list = flJournal.read(Object.assign({}, o || {}, { kinds: ['tx', 'fee'] }));
       var by = {};
       var order = [];
       var fees = {};
+      var feeLog = {};
       list.forEach(function (e) {
         if (!e) return;
         var key = e.h ? 'h:' + e.h : e.qh ? 'q:' + e.qh : '';
         if (!key) return;
         // a row's fee is written again whenever it is set or changes (an on-chain send's fee known at settle, a top-up fee
         // charged to it later): the newest entry is the row's fee, never their sum (the journal is read in write order)
-        if (e.k === 'fee') { fees[key] = e; return; }
+        if (e.k === 'fee') {
+          // (and each in turn, with when it was written: the worst case counts a fee in the gap it was charged in)
+          (feeLog[key] = feeLog[key] || []).push({ t: Number(e.t) || 0, amt: Math.round(Number(e.amt) || 0), amend: !!e.amend });
+          fees[key] = e;
+          return;
+        }
         if (!by[key]) {
           if (e.amend) { by[key] = { skip: true }; return; }
           by[key] = { t: e.t, e: e };
@@ -56091,7 +56098,7 @@
       });
       return order.map(function (key) {
         var r = by[key];
-        return Object.assign({}, r.e, { t: r.t, newest: r.e.t, fee: fees[key] ? Number(fees[key].amt) || 0 : 0 });
+        return Object.assign({}, r.e, { t: r.t, newest: r.e.t, fee: fees[key] ? Number(fees[key].amt) || 0 : 0, fees: feeLog[key] || [] });
       });
     },
   };
@@ -57818,6 +57825,26 @@
       failed: failed, didNotGo: failed && e.dir !== 'in', spentElsewhere: !!e.spent || /^spent-/.test(String(e.h || '')), pending: e.set === false };
   }
 
+  /* What a row's fee took from the balance between two snapshots (`lo` < t <= `hi`), from the journal's `fee` entries in the
+   * order they were written (08q-find-lost-journal.js `rows`, `fees`): each entry is the row's whole fee as it then was, so
+   * what it charged is its rise over the one before, counted when it was written, as the balance path takes the newest. A
+   * payment's fee at its first write left with it; a receive's came off what arrived, never out of the balance, so only its
+   * later changes count (a top-up fee charged to it). A row read with no fee list (an older reader's shape): its fee, in the
+   * gap it was first written in, for a payment. */
+  function flFeeWithin(e, r, lo, hi) {
+    var list = Array.isArray(e.fees) ? e.fees : null;
+    if (!list) return (r.dir !== 'in' && e.t > lo && e.t <= hi) ? r.fee : 0;
+    var before = 0, got = 0;
+    list.forEach(function (f, i) {
+      var amt = Math.round(Number(f.amt) || 0);
+      // (a receive's first fee, written with the row, is the mint's on what came in: where it stands, not a charge)
+      var charged = (r.dir === 'in' && i === 0 && !f.amend) ? 0 : amt - before;
+      if (f.t > lo && f.t <= hi) got += charged;
+      before = amt;
+    });
+    return got;
+  }
+
   /* The worst case's facts (`flSentCase`): the scan, plus the journal's drops, "did not go" rows and the largest fall in a
    * balance between two snapshots of one mint and unit that no record between them explains. Each history row is counted
    * once, in the gap it was first written in, with its newest state (a row is written again at each change). */
@@ -57850,10 +57877,12 @@
          * a fall while a slow step was out is still going, said by STILL GOING or INTERRUPTED, never as unexplained. */
         var outs = 0, fees = 0, dropped = 0, spentRows = 0, inFlight = 0, unweighed = false;
         rowsOf(sn.m, u).forEach(function (e) {
-          if (!within(e.t)) return;
           var r = flRowLeft(e);
-          if (r.dir === 'in' || r.failed) return;
-          outs += r.amt; fees += r.fee;
+          if (r.failed) return;
+          // a row's fee in the gap it was charged in (`flFeeWithin`): a top-up fee charged to an earlier row, in or out, later
+          fees += flFeeWithin(e, r, lo, hi);
+          if (!within(e.t) || r.dir === 'in') return;
+          outs += r.amt;
           if (r.spentElsewhere) spentRows += r.amt;
         });
         var steps = flJournal.read({ from: lo, to: hi, mint: sn.m, unit: u, kinds: ['drop', 'step'] });
@@ -82011,4 +82040,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '03426e5819ba26d76fb8645a9c345a26052a722c158a3f099bffba8e0eba2228';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd978b56a168083eb687ce8a7da6a8183a9c63ac8229687c029a182aa0bfb642d';

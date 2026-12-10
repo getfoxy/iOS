@@ -443,6 +443,28 @@ function patchedPage() {
       b3 = W3.findLostBalance({ mint: MB, unit: 'sat', from: T3 - 1 });
       eq([b3.code, b3.unexplained, (b3.lines.find((l) => l.code === 'bal-fees') || {}).amount], ['explained', 0, 414],
         'N-M2 a top-up fee charged to the row later: the newest fee, never the fees added up');
+      /* (leftovers item 4) and the worst case counts that late fee in the gap it was charged in, by its own `fee` entry, as the
+       * balance path does: the 2 sats are no "balance fell" (REPORT-find-lost-fix round 2, "You should know") */
+      const fellLate = W3.findLostSent({ items: [], journal: true, since: T3 }).items.filter((v) => v.code === 'balance-fell');
+      eq(fellLate.map((v) => v.amount), [], 'leftovers 4: a top-up fee charged to an earlier payment later: no 2-sat fall "not explained"');
+      // the same for a top-up fee charged to an earlier receive (`chargeTopUpFee` takes the newest row in or out)
+      await tick();
+      H3.logTx({ dir: 'in', sats: 1000, feeSats: 0, hash: 'rc1', mint: MB, settled: true, state: 'success' });
+      await tick();
+      W3._journal('snap', { m: MB, bal: { sat: 30000 - 5000 - 414 + 1000 }, why: 'after' });
+      await tick();
+      H3.amendTx('rc1', { sats: 997, feeSats: 3, topUpFee: 3 });
+      await tick();
+      W3._journal('snap', { m: MB, bal: { sat: 30000 - 5000 - 414 + 997 }, why: 'after' });
+      const fellIn = W3.findLostSent({ items: [], journal: true, since: T3 }).items.filter((v) => v.code === 'balance-fell');
+      eq(fellIn.map((v) => v.amount), [], 'leftovers 4: a top-up fee charged to an earlier receive later: no 3-sat fall "not explained"');
+      // and a real fall beside a late fee is still said, less the fee
+      await tick();
+      H3.amendTx('rc1', { sats: 995, feeSats: 5, topUpFee: 5 });
+      await tick();
+      W3._journal('snap', { m: MB, bal: { sat: 30000 - 5000 - 414 + 997 - 2 - 700 }, why: 'after' });
+      const fellReal = W3.findLostSent({ items: [], journal: true, since: T3 }).items.filter((v) => v.code === 'balance-fell');
+      eq(fellReal.map((v) => v.amount), [700], 'leftovers 4: a 700-sat fall beside a 2-sat late fee: the 700 is still said');
       P3.window.close();
     }
 

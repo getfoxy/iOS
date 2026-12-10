@@ -723,6 +723,26 @@
       failed: failed, didNotGo: failed && e.dir !== 'in', spentElsewhere: !!e.spent || /^spent-/.test(String(e.h || '')), pending: e.set === false };
   }
 
+  /* What a row's fee took from the balance between two snapshots (`lo` < t <= `hi`), from the journal's `fee` entries in the
+   * order they were written (08q-find-lost-journal.js `rows`, `fees`): each entry is the row's whole fee as it then was, so
+   * what it charged is its rise over the one before, counted when it was written, as the balance path takes the newest. A
+   * payment's fee at its first write left with it; a receive's came off what arrived, never out of the balance, so only its
+   * later changes count (a top-up fee charged to it). A row read with no fee list (an older reader's shape): its fee, in the
+   * gap it was first written in, for a payment. */
+  function flFeeWithin(e, r, lo, hi) {
+    var list = Array.isArray(e.fees) ? e.fees : null;
+    if (!list) return (r.dir !== 'in' && e.t > lo && e.t <= hi) ? r.fee : 0;
+    var before = 0, got = 0;
+    list.forEach(function (f, i) {
+      var amt = Math.round(Number(f.amt) || 0);
+      // (a receive's first fee, written with the row, is the mint's on what came in: where it stands, not a charge)
+      var charged = (r.dir === 'in' && i === 0 && !f.amend) ? 0 : amt - before;
+      if (f.t > lo && f.t <= hi) got += charged;
+      before = amt;
+    });
+    return got;
+  }
+
   /* The worst case's facts (`flSentCase`): the scan, plus the journal's drops, "did not go" rows and the largest fall in a
    * balance between two snapshots of one mint and unit that no record between them explains. Each history row is counted
    * once, in the gap it was first written in, with its newest state (a row is written again at each change). */
@@ -755,10 +775,12 @@
          * a fall while a slow step was out is still going, said by STILL GOING or INTERRUPTED, never as unexplained. */
         var outs = 0, fees = 0, dropped = 0, spentRows = 0, inFlight = 0, unweighed = false;
         rowsOf(sn.m, u).forEach(function (e) {
-          if (!within(e.t)) return;
           var r = flRowLeft(e);
-          if (r.dir === 'in' || r.failed) return;
-          outs += r.amt; fees += r.fee;
+          if (r.failed) return;
+          // a row's fee in the gap it was charged in (`flFeeWithin`): a top-up fee charged to an earlier row, in or out, later
+          fees += flFeeWithin(e, r, lo, hi);
+          if (!within(e.t) || r.dir === 'in') return;
+          outs += r.amt;
           if (r.spentElsewhere) spentRows += r.amt;
         });
         var steps = flJournal.read({ from: lo, to: hi, mint: sn.m, unit: u, kinds: ['drop', 'step'] });
