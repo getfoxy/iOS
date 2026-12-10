@@ -330,14 +330,14 @@
   FoxyWallet._cardOpeningsFree = function (card) { return cardOpeningsFree(card); };
   // (for the suites: the journal's launch again, as a new page would make it, and its in-memory view dropped, 08p-journal.js)
   FoxyWallet._journalRelaunch = function () { jFlush(); jHead = null; aHead = null; jLaunched = false; journalLaunch(); };
-  // (for the suites: one entry written as the wallet writes it, and the cap on chunks, `jChunksMost`)
+  // (for the suites: one entry written as the wallet writes it, and the cap in characters, `jBytesMost`)
   FoxyWallet._journal = function (kind, fields) { var id = journal(kind, fields); jFlush(); return id; };
   // (for the suites: what waits written now, `jFlush`)
   FoxyWallet._journalFlush = function () { jFlush(); };
   // (for the suites: a history row written and changed as the wallet writes them, `logTx`, `amendTx`)
   FoxyWallet._logTxTest = function (row) { return logTx(row); };
   FoxyWallet._amendTxTest = function (hash, fields) { return amendTx(hash, fields); };
-  FoxyWallet._journalChunksMost = function () { return jChunksMost(); };
+  FoxyWallet._journalBytesMost = function () { return jBytesMost(); };
   // (for the suites: a relay delivery through the phone, to time it, `journalRelay`)
   FoxyWallet._journalRelayTest = function () { return bridgeAsk('nostrSend', { target: {}, body: '' }, 2000); };
   window.FoxyWallet = FoxyWallet;
