@@ -23,7 +23,9 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  * flRowCheck flPasteCheck flScan flSentCheck flBalanceCheck flProveCheck flSha flFix flAllSpent flNoneSpent, and in the app flAnswer
  * flWords flFixLabel flBeta flBetaPath flBetaAnswer flSentSide flPastedSafe flReport flEnd flPasteGo flFromRow flRowByHash flDo flSent
  * flNothing flBalance flBalanceSay flBalanceLine flProve flProveSay flProveWords flProofWithCheck flPickFromHistory flChecking
- * flCloseCard flTxOf flScanStart flFound flRescan flAskPaste flAskWords flChecksLine flQ1 openReportProblem. */
+ * flCloseCard flTxOf flScanStart flFound flRescan flAskPaste flAskWords flChecksLine flQ1 openReportProblem, and since the review
+ * flStepsFor flMintKnown flArchivedPick flHeldAt flRowLeft flStepOp FL_SCAN_INVOICES, the door's forRef running killed since
+ * archived rows, and the app's flStep flAnswerChip flCappedInvoices flNothingLines. */
 process.env.TZ = 'UTC';
 const crypto = require('crypto');
 const { loadReal, noBooks } = require('./harness');
