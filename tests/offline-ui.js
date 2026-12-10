@@ -269,9 +269,10 @@ check('and it turns at all',
 check('the row says AT RISK rather than Pending',
   /t\.failed \? 'Failed' : t\.atRisk \? 'AT RISK/.test(app));
 check('in the colour of something wrong, not of something slow',
-  /metaColor: \(t\.failed \|\| t\.atRisk \|\| (A\.)?flagged\.has\(t\)\) \? 'var\(--bad\)'/.test(app));
+  // (an invoice's own row that expired is grey first, Build 33: no failure, and never at risk)
+  /metaColor: (t\.invoice === 'expired' \? '[^']*' : )?\(t\.failed \|\| t\.atRisk \|\| (A\.)?flagged\.has\(t\)\) \? 'var\(--bad\)'/.test(app));
 check('and the tile matches it',
-  /tileBg: \(t\.failed \|\| t\.atRisk \|\| (A\.)?flagged\.has\(t\)\) \? 'var\(--bad\)'/.test(app));
+  /tileBg: (t\.invoice === 'expired' \? '[^']*' : )?\(t\.failed \|\| t\.atRisk \|\| (A\.)?flagged\.has\(t\)\) \? 'var\(--bad\)'/.test(app));
 check('a row is at risk only while it is still waiting',
   /atRisk: !!t\.trusted && !t\.settled && t\.state !== 'failed'/.test(app),
   'the claim settles the same entry, and settled money is ordinary money');
@@ -281,7 +282,7 @@ check('a row is at risk only while it is still waiting',
 // (and a cashier's payment written off at a Seed Replace says WRITTEN OFF, not FAILED: 98a-replace-write-off.js; it is never
 //  at risk, being failed, so AT RISK still comes first)
 check('the detail screen says AT RISK where it would say PENDING',
-  /txStatus: tx\.tillKept \? 'NOT PAID' : tx\.highRisk \? 'HIGH RISK' : tx\.atRisk \? 'AT RISK' : tx\.writtenOff \? 'WRITTEN OFF' : tx\.failed \? 'FAILED' : tx\.cardWaits \? 'SETTLES ONLINE' : tx\.pending \? 'PENDING' : 'COMPLETE'/.test(app));
+  /txStatus: tx\.tillKept \? 'NOT PAID' : tx\.highRisk \? 'HIGH RISK' : tx\.atRisk \? 'AT RISK' : tx\.writtenOff \? 'WRITTEN OFF' : (tx\.invoice === 'expired' \? 'EXPIRED' : tx\.invoice === 'waiting' \? 'NOT PAID YET' : )?tx\.failed \? 'FAILED' : tx\.cardWaits \? 'SETTLES ONLINE' : tx\.pending \? 'PENDING' : 'COMPLETE'/.test(app));
 check('and explains what that means, in the person\u2019s words',
   /txAtRiskLine[\s\S]{0,240}?spend their copy and take it back/.test(app));
 check('and the markup really draws that explanation',

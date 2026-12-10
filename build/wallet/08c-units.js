@@ -683,11 +683,11 @@
    * more (15-receiving.js). A write refused leaves it as it was, to be asked again: never dropped. */
   function markIssuedUnmatched(found, quoteId, why, held) {
     var mark = { at: Date.now(), why: String(why || ''), held: Array.isArray(held) ? held.slice(0, 16) : [] };
+    /* A crossing's note (a TRANSFER between this phone's own mints) is let go as before: kept, it would read as a transfer
+     * still under way for good. Its money was this phone's own, and the row of its first leg says where it went. */
+    if (found.key === K.move) { dropQuoteRecord(found); return; }
     try {
-      if (found.key === K.move) {
-        var note = moveNote(quoteId);
-        if (note) { note.issuedUnmatched = mark; putMoveNote(note); }
-      } else {
+      {
         [K.quotes, K.quotesOld].forEach(function (key) {
           var list = load(key, []);
           var hit = false;

@@ -1077,7 +1077,7 @@
       if (bad) return Promise.reject(new Error(bad));
       try { assertRoute(); } catch (e) { return Promise.reject(e); }
       var home = at === canonicalMint(String(mintUrl || ''));
-      var away = home ? undefined : null;
+      var away = /** @type {any} */ (undefined);
       if (!onchain && quoteRecord(id)) {
         return (home ? FoxyWallet.claim(id) : awayWallet(at).then(function (ow) { return FoxyWallet.claim(id, { w: ow }); }))
           .then(function (sats) { return { state: 'claimed', sats: sats }; });

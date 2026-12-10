@@ -117,6 +117,7 @@
       var lock = quoteLock(w);
       if (!lock) return Promise.reject(new Error('This mint wants a signed quote Foxy cannot make.'));
       var privkey = lock.privkey;               // kept here: the claim signs with it later
+      var keyIndex = lock.qk, keyVersion = lock.qkv;   // and the words' index it came from, where it did
       return withTimeout(w.createMintQuoteOnchain(lock.pubkey), 30000, 'the mint’s address')
         .then(function (q) {
         var at = mintOf(w);
@@ -132,8 +133,8 @@
           answer: q,
           privkey: privkey,
           // the words' index its key came from, where it did (03-seed-counters-logs.js `takeQuoteKey`)
-          qk: lock.qk !== undefined ? lock.qk : undefined,
-          qkv: lock.qk !== undefined ? lock.qkv : undefined,
+          qk: keyIndex !== undefined ? keyIndex : undefined,
+          qkv: keyIndex !== undefined ? keyVersion : undefined,
           issued: 0,
         });
         /* Nothing is dropped: an address can be paid at any time, and its key is in its row and nowhere else. A row past
@@ -144,7 +145,7 @@
         var now = Date.now();
         mustSave(K.onchain, pending.map(function (r) { return onchainSlim(r, now); }));
         // its row in history from now, NOT PAID YET, until the first payment to it has a row of its own (08c-units.js)
-        invoiceRowWrite({ quote: q.quote, mint: at, qk: lock.qk, qkv: lock.qkv }, true);
+        invoiceRowWrite({ quote: q.quote, mint: at, qk: keyIndex, qkv: keyVersion }, true);
         console.log('[foxy] on chain: an address from', hostOf(at));
         return { quote: q.quote, address: address, mint: at };
       });
