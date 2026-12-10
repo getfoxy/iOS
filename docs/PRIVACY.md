@@ -259,36 +259,51 @@ What a beta build sends.
 - With each batch: Foxy's build number, iOS's major version, the phone's model
   (such as iPhone17,1), a random number for the batch, and a random tag that is
   new every week. The tag is not made from anything on the phone.
+- From build 33, also: which screens you used, by the app's own name for each
+  screen (never what it showed), how long each was open and whether you went
+  back from it; how long a payment taken with no connection took to clear; how
+  long a restore took and whether every mint answered; how a FIND LOST MONEY
+  case ended and whether a REPORT A PROBLEM went; how many wrong PINs came
+  before the app opened or locked (the count, never a digit). With each step:
+  the phone's heat (as iOS reports it), on cellular the network generation
+  (2G to 5G, never the carrier), whether low data mode is on, and the seconds
+  since you opened Foxy, which put a visit's steps in order.
+- Only if you type one in SETTINGS: a tester code or a pairing code the Foxy
+  team gave you. With a tester code, each step also carries the exact minute.
+  Turning the code off, or beta reports off, forgets it.
 
 Every field and value is on a fixed list or is a rounded number. A step with
-anything else is dropped. There is no free text: no amount, mint address, key,
-token, invoice, card number, name, address or error message.
+anything else is dropped. There is no free text: no amount, balance, mint
+address, key, token, invoice, card number, contact, name, address, words or
+error message.
 
 How it travels. Each step waits a random 1 to 6 hours after the hour it
-happened in. A batch goes at most once an hour, through Foxy's own Tor only, on
+happened in. A batch goes at most once in five minutes and twice in a clock
+hour, through Foxy's own Tor only, on
 a circuit of its own, to an onion address Island Bitcoin runs. It never goes
 over an open connection, even after CONTINUE UNPROTECTED. The request carries
 no cookies, no user agent and nothing that names the phone, and its body is
-padded to one of two fixed sizes. An onion service sees no IP address.
+padded to one of three fixed sizes. An onion service sees no IP address.
 
 Your choice. On a beta build, the screen the first launch opens on says that
-Foxy sends a little data about what worked and what didn't, and that it never
-includes your money, your keys or who you paid. Nothing is kept or sent before
+this test version sends how long things take, what failed and which screens
+you used, never your amounts, balance, addresses, contacts or words, over Tor
+with nothing that identifies you, and how to turn it off. Nothing is kept or sent before
 you have tapped PROCEED on that screen. A beta build that was set up before this
 screen said so shows it once more. An App Store build's screen says nothing
 about reports, because it sends none. MENU, SETTINGS,
 SHARE BETA REPORTS turns them on and off, from the first launch on. Off deletes everything waiting, and the
 week's tag, at once. BETA REPORTS shows what is waiting, word for word, with
 DELETE. Waiting reports sit in their own file on the iPhone, excluded from
-backups, at most 500 steps, oldest deleted first.
+backups, at most 2,000 steps, oldest deleted first.
 
 What Island Bitcoin keeps. The collector is run by Island Bitcoin LLC.
 
 - It keeps no IP address (it has none), no request header and no arrival time
   finer than the week.
 - For the first 90 days it keeps each batch's random number, its weekly tag,
-  the build, iOS's major version and the phone's family only ("iPhone", not the
-  model), and each step as sent except that its hour is cut to the day.
+  the build, iOS's major version and the phone's model (such as iPhone17,1),
+  and each step as sent except that its hour is cut to the day.
 - The weekly tag shows which reports in one week came from the same phone.
   Nothing the collector keeps links one week's tag to the next. In a very small
   beta, the build, the iOS version and the days of use could still hint that

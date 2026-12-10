@@ -912,6 +912,8 @@
     }));
 
     this._rsScanning = true;
+    // (Build 33) the beta reports' `restore.scan`, from here to the last mint's answer (`betaRestoreSaid`)
+    const scanBegan = Date.now();
     W.scanSeed(words, urls, row => {
       // The seed may already have been adopted while this was still running —
       // a mint that answers now still belongs to it, so it is written here
@@ -939,12 +941,29 @@
         return { rsRows: rows };
       });
     }).then(() => {
-      this.setState({ rsBusy: false });
+      this.setState({ rsBusy: false }, () => this.betaRestoreSaid(scanBegan, true));
       this.seedScanEnded();
     }).catch(e => {
-      this.setState({ rsBusy: false, rsErr: W.reason(e) });
+      this.setState({ rsBusy: false, rsErr: W.reason(e) }, () => this.betaRestoreSaid(scanBegan, false));
       this.seedScanEnded();
     });
+  }
+
+  /* (Build 33) The beta reports' `restore.scan`: how long a restore's look for money took, and whether every mint asked answered whole
+   * (`restore.all`), some did (`restore.part`: a mint, or one of its keysets, did not answer), or none did (`restore.none`). Never how much
+   * was found, nor which mints. `ok` when the look ended, `failed` when it stopped on an error. */
+  betaRestoreSaid(scanBegan, ended) {
+    const W = window.FoxyWallet;
+    if (!W || !W.betaStep) return;
+    try {
+      const rows = this.state.rsRows || [];
+      const whole = rows.filter(r => r && r.state === 'done' && !r.partial).length;
+      const all = rows.length > 0 && whole === rows.length;
+      if (!ended) W.betaStep('restore.scan', scanBegan, 'failed', { code: all ? 'restore.all' : whole ? 'restore.part' : 'restore.none' });
+      else if (all) W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.all' });
+      else if (whole) W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.part' });
+      else W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.none' });
+    } catch (e) { /* a report is never worth an error */ }
   }
 
   /* A candidate left to forget while its scan was running goes now, unless

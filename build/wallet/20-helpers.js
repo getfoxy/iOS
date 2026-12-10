@@ -1773,6 +1773,13 @@
                 convertDueIds.push(id);
               }
               console.log('[foxy] a payment for a request was claimed late: ' + said(got));
+              /* (Build 33) A payment taken with no route, cleared: the beta reports' `pay.offline`, its wait from taken to cleared (past an
+               * hour, the hour and the whole days, `betaLong`), and whether it was locked to this phone or taken on trust. No amount. */
+              if (one.offlineAt > 0) {
+                var offBegan = Number(one.offlineAt);
+                if (one.trusted) betaLong('pay.offline', offBegan, 'ok', { code: 'offline.trusted' });
+                else betaLong('pay.offline', offBegan, 'ok', { code: 'offline.locked' });
+              }
               /* Every one of them is said, so the screen can add them up:
                * what was waiting is now this phone's and nobody else's. */
               // (a card's payment kept with no route: its record and entry say settled first, 08a-flashcard.js)
@@ -1826,6 +1833,12 @@
               catch (eMine) { mineBefore = null; }
               if (gone && one.trusted && mineBefore) {
                 console.log('[foxy] a payment taken on trust was already swapped in by this phone; nothing was taken back');
+              }
+              // (Build 33) an offline payment that will never clear: spent by someone else first (`pay.offline`, failed)
+              if (gone && !mineBefore && one.offlineAt > 0) {
+                var lostBegan = Number(one.offlineAt);
+                if (one.trusted) betaLong('pay.offline', lostBegan, 'failed', { code: 'offline.trusted' });
+                else betaLong('pay.offline', lostBegan, 'failed', { code: 'offline.locked' });
               }
               if (gone && one.trusted && !mineBefore) {
                 console.warn('[foxy] a payment taken on trust while offline was spent by the payer: ' + said(amountOfRecord(one)));
@@ -2322,7 +2335,8 @@
            * none), so the till caps can count it until it settles (`payerHeld`). */
           /* And at another mint, `away`: its claim is made there by a wallet made for it, the phone not moving. */
           // (and while the mint switched to has not answered, so the payer is counted as it is offline: review p4)
-          var keepExtra = /** @type {any} */ ((routeOpen() && !mintPendingNow()) ? null : { payer: p.from || '' });
+          // (Build 33) and when, for the beta reports' `pay.offline`: from taken here to cleared at the mint (`claimUnclaimed`)
+          var keepExtra = /** @type {any} */ ((routeOpen() && !mintPendingNow()) ? null : { payer: p.from || '', offlineAt: Date.now() });
           if (away) keepExtra = Object.assign(keepExtra || {}, { away: true });
           /* Two marks, for a payment not taken on trust (red team of b5/request-burn-29, MEDIUM, and its recheck):
            *   - `unproved`: no mint's signature proved here, however it is locked. Nothing says it is money until the mint signs its

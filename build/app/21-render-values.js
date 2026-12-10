@@ -249,7 +249,7 @@
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · HIDE BALANCE · BACKUP · RESTORE · RESTORE LOST CARD
      *             (keeper, 2026-11-22; HIDE BALANCE moved here from WALLET 2026-12-04)
-     *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only) · TERMS · PRIVACY POLICY · DELETE ALL DATA
+     *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only; with reports on, TESTER CODE and PAIR CODE too) · TERMS · PRIVACY POLICY · DELETE ALL DATA
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
      *
      * (TOOLS, which held POINT OF SALE and SPLIT A BILL, and the ASK FOXY row at the foot went when the buttons came; WALLET,
@@ -435,6 +435,12 @@
         tap: () => this.betaToggle() }, sw(this.betaSharing()))] : [],
       (this._beta && this._beta.beta && this.betaSharing())
         ? [{ label: 'BETA REPORTS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : [],
+      /* (Build 33) A tester's session code and a two-phone test's pairing code, while beta reports are on: each a switch, on while a
+       * code is set; on asks for the code on the PIN pad, off forgets it (26v-beta.js `betaCodeToggle`). */
+      (this._beta && this._beta.beta && this.betaSharing()) ? [
+        Object.assign({ label: 'TESTER CODE', path: MENU_ICON.logs, tap: () => this.betaCodeToggle('tester') }, sw(!!this.betaCode('tester'))),
+        Object.assign({ label: 'PAIR CODE', path: MENU_ICON.logs, tap: () => this.betaCodeToggle('pair') }, sw(!!this.betaCode('pair'))),
+      ] : [],
       /* The texts the opening screen asks the person to agree to, kept in the app (26v-legal.js, Web/foxy-legal.js). */
       [
         { label: 'TERMS', path: MENU_ICON.logs, tap: shut(() => this.legalShow('terms')) },

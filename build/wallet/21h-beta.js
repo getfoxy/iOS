@@ -4,7 +4,12 @@
      * when every field is on its lists; `betaReports(op)` reads or sets the switch ('state', 'seen', 'on', 'off',
      * 'clear'); `betaMintName(url)` is a shipped mint's name or "other". */
     betaStep: function (step, began, outcome, more) { betaStep(step, began, outcome, more); },
-    betaReports: function (op) { return betaReports(op); },
+    betaReports: function (op, code) { return betaReports(op, code); },
     betaMintName: function (url) { return betaMintName(url); },
     // (Build 32) how a card's flow ended, from its error (`betaCardOutcome`): for the app's `card.pay` and `card.pickup`
     betaCardOutcome: function (e) { return betaCardOutcome(e); },
+    // (Build 33) FIND LOST MONEY's outcome and REPORT A PROBLEM's (b33/find-lost and b33/report call these), a screen's name for the
+    // beta reports, and a step that may run for days (an offline payment)
+    betaFindLost: function (path, answer, began) { betaFindLost(path, answer, began); },
+    betaReportProblem: function (outcome, began, code) { betaReportProblem(outcome, began, code); },
+    betaScreenName: function (name) { return betaScreenName(name); },

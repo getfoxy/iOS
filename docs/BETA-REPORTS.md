@@ -11,7 +11,8 @@ must accept. The collector is built and running: the app's address for it (`Beta
   (`receipt`) keeps nothing, deletes anything an earlier beta kept, sends nothing and shows no switch. The receipt's
   name is the only gate: the code also checks a `FOXY_APP_STORE` compilation condition, but no build sets it.
 - **Told first.** On a beta build, the screen the first launch opens on (`showWarning`, `Web/foxy-tor-gate.js`) says
-  that Foxy sends a little data about what worked and what didn't, and never your money, your keys or who you paid.
+  what is sent (Build 33, the keeper's words of 2026-12-09: how long things take, what failed and which screens were used; never
+  amounts, balance, addresses, contacts or words; over Tor, with nothing that identifies the person; how to turn it off).
   Its PROCEED tells the phone the notice was seen (`betaReports` `seen`, `BetaReports.markSeen`); before that nothing
   is kept and nothing is sent. The phone tells the page at load whether this is a beta build and whether the notice was
   seen (`window.__foxyLaunch`), so an App Store build's screen says nothing about reports and sends no `seen`, and a
@@ -25,8 +26,10 @@ must accept. The collector is built and running: the app's address for it (`Beta
 - **A fixed list.** Every field and every value is on the lists below or is a number the app rounds or bands. One
   field or value off the lists drops the whole step. There is no free text anywhere: no amount, mint address, key,
   token, invoice, card id, name, address or error message can be carried.
-- **Kept small.** In its own file (`Application Support/foxy-beta/`, not backed up), never the wallet's store, at most
-  500 steps; the oldest go first.
+- **Kept small.** In its own file (`Application Support/foxy-beta/queue.jsonl`, not backed up), never the wallet's store,
+  at most 2,000 steps (Build 33; it was 500); past that the oldest go, down to 1,900 at once. Each step is one line added to
+  the file, so a burst of steps costs a line each (about 0.1 ms on a Mac), never the whole queue written again; a line cut
+  short by a kill is let go when the file is read. An earlier build's `queue.json` is read once and kept as lines.
 - **Sent late, over Tor only.** A step waits a random 1 to 6 hours past the hour it happened in. A batch goes through
   Tor's own port to an onion address (`OnionPost`), on a circuit of its own, never the open connection, even when the
   person chose to continue without Tor. When it goes is below.
@@ -79,7 +82,7 @@ once an hour, and a failed try held the next one for an hour, so reports sat on 
 POST /r HTTP/1.1
 Host: <56 characters>.onion
 Content-Type: application/json
-Content-Length: 4096 | 16384
+Content-Length: 4096 | 16384 | 65536
 Connection: close
 
 <body>
@@ -88,7 +91,8 @@ Connection: close
 No other headers: no cookies, no user agent, nothing that names the phone. The address is `http://<v3 onion>/r` on
 port 80 and nothing else (`BetaReports.destinationURL`).
 
-The body is one JSON object, keys sorted, exactly 4,096 or 16,384 bytes (padded with `pad`):
+The body is one JSON object, keys sorted, exactly 4,096, 16,384 or (Build 33) 65,536 bytes, the smallest it fits in (padded
+with `pad`):
 
 ```json
 {"batch":"9f2c4e1a7b3d5f60","build":"27","events":[{"code":"http.200","counts":{"pieces":"13-24"},"hour":"2026-11-14T16:00Z","mint":"minibits","ms":5600,"net":"wifi","outcome":"ok","step":"mint.swap"}],"ios":"26","pad":"000…","phone":"iPhone17,1","pow":"40211","tag":"0b7e5d2c9a314f86","v":1}
@@ -103,10 +107,11 @@ The body is one JSON object, keys sorted, exactly 4,096 or 16,384 bytes (padded 
 | `ios` | iOS's major version, 1 or 2 digits, or `other` |
 | `phone` | the model identifier, `^(iPhone|iPad|iPod)[0-9]{1,2},[0-9]{1,2}$`, or `simulator`, or `other` |
 | `pow` | a decimal number: SHA-256 of `foxy-beta-1:<batch>:<pow>` (UTF-8) starts with 16 zero bits |
-| `events` | 1 to 100 steps, each as below |
-| `pad` | only `0` characters, as many as make the body exactly 4,096 or 16,384 bytes |
+| `events` | 1 to 400 steps (Build 33; 100 before), each as below |
+| `pad` | only `0` characters, as many as make the body exactly 4,096, 16,384 or 65,536 bytes |
 
-Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, `counts`, `mint`, `card` and `saved`. Nothing else.
+Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, `counts`, `mint`, `card` and `saved`, and
+(Build 33) `screen`, `path`, `answer`, `heat`, `gen`, `low`, `since`, `tester`, `pair` and `minute`. Nothing else.
 
 | key | value |
 |---|---|
@@ -116,16 +121,25 @@ Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, 
 | `hour` | `YYYY-MM-DDTHH:00Z`, the UTC hour it happened in |
 | `net` | one of the networks below |
 | `code` | one of the codes below |
-| `counts` | an object of the counts below, each a band: `pieces` is `0`, `1-4`, `5-12`, `13-24` or `25+`; `writes` is `0`, `1`, `2`, `3`, `4-6`, `7-9`, `10-14` or `15+`; the rest are `0`, `1`, `2`, `3`, `4-6` or `7+` |
+| `counts` | an object of the counts below, each a band: `pieces` is `0`, `1-4`, `5-12`, `13-24` or `25+`; `writes` is `0`, `1`, `2`, `3`, `4-6`, `7-9`, `10-14` or `15+`; the rest (`days` among them) are `0`, `1`, `2`, `3`, `4-6` or `7+` |
 | `mint` | one of the mints below |
 | `card` | one of the card software values below |
 | `saved` | `mint.race` only: the time racing saved, a band: `0`, `1-499`, `500-1999`, `2000-4999` or `5000+` (ms) |
+| `screen` | (Build 33) `screen.view` only: one of the screens below |
+| `path`, `answer` | (Build 33) `help.find` only: one of the paths and one of the answers below |
+| `heat` | (Build 33) the phone's heat (iOS's thermal state) as the step was kept: one of the heats below |
+| `gen` | (Build 33) on `cellular` only: the best generation of the phone's lines, one of the generations below; never the carrier |
+| `low` | (Build 33) `on` where low data mode is on; absent otherwise |
+| `since` | (Build 33) whole seconds from the session's start (the launch, or Foxy coming back to the front) to the step being kept, 0 to 86,400 |
+| `tester` | (Build 33) the tester's session code, 4 to 8 digits, only where the tester typed one in SETTINGS |
+| `pair` | (Build 33) a pairing code, 4 to 8 digits, only where the tester typed one (the same on two phones for a test between them) |
+| `minute` | (Build 33) `YYYY-MM-DDTHH:MMZ`, the UTC minute, only with `tester` |
 
 Steps: `app.launch.home`, `app.page.reload`, `tor.bootstrap`, `tor.return`, `mint.info`, `mint.keys`,
 `mint.keysets`, `mint.swap`, `mint.checkstate`, `mint.restore`, `mint.quote.mint`, `mint.mint`, `mint.quote.melt`,
 `mint.melt`, `mint.other`, `clock.header`, `price.fetch`, `card.setup`, `card.load.write`, `card.pay.sign`,
 `card.read`, `tap.ble.deliver`, `pay.tap`, `receive.ln`, `card.pay`, `card.pickup`, `deliver.id`, `deliver.qr`,
-`mint.race`, `store.write`
+`mint.race`, `store.write`, `screen.view`, `pay.offline`, `restore.scan`, `help.find`, `help.report`, `pin.wrong`
 
 Outcomes: `ok`, `refused`, `failed`, `cut`
 
@@ -135,7 +149,8 @@ Codes: `http.200`, `http.201`, `http.204`, `http.400`, `http.401`, `http.403`, `
 `sw.6A86`, `sw.6A88`, `sw.6D00`, `sw.6E00`, `sw.6F00`, `sw.other`, `timeout`, `cancelled`, `no_stream`,
 `connection_lost`, `offline`, `no_connection`, `no_such_host`, `tls`, `bad_answer`, `too_large`, `no_route`,
 `put_away`, `nfc.session_ended`, `nfc.lost`, `nfc.refused`, `ble.none`, `ble.lost`, `via.direct`, `via.bridge`,
-`via.orbot`, `race.first`, `race.twin`, `race.second`, `other`
+`via.orbot`, `race.first`, `race.twin`, `race.second`, `nav.back`, `nav.on`, `offline.locked`, `offline.trusted`,
+`restore.all`, `restore.part`, `restore.none`, `other`
 
 Mints: `forge`, `minibits`, `macadamia`, `other`
 
@@ -143,7 +158,25 @@ Cards: `3.3`, `3.2`, `3.1`, `3.0`, `2.3`, `2.2`, `2.1`, `2.0`, `1.x`, `other`
 
 Networks: `wifi`, `cellular`, `wired`, `other`, `none`, `unknown`
 
-Counts: `pieces`, `outputs`, `inputs`, `retries`, `tries`, `taps`, `checks`, `sheets`, `relays`, `writes`, `nudges`
+Counts: `pieces`, `outputs`, `inputs`, `retries`, `tries`, `taps`, `checks`, `sheets`, `relays`, `writes`, `nudges`,
+`days`
+
+Screens: `home`, `amount`, `currency`, `confirm`, `paid`, `history`, `txDetail`, `contacts`, `change`, `walletPick`, `payFrom`,
+`sendHow`, `sendType`, `sendScan`, `sendConfirm`, `sendDone`, `sendFail`, `feeTooLow`, `tokenOut`, `reqOffer`, `depConfirm`,
+`trConfirm`, `ocConfirm`, `priceConfirm`, `crossConfirm`, `cidConfirm`, `qrpConfirm`, `swap`, `swapConfirm`, `swapDone`,
+`switchMint`, `newMint`, `holdChoice`, `importSeed`, `rsConfirm`, `fieldLog`, `bankAsk`, `bkStart`, `spAmount`, `spWays`,
+`spShares`, `spPayer`, `spAssign`, `spWaiting`, `spAllPaid`, `tillTips`, `flashcard`, `fcWelcome`, `fcName`, `fcLimits`,
+`fcLimitConfirm`, `fcMoveConfirm`, `fcOuConfirm`, `fcXlConfirm`, `fcXmConfirm`, `fcRestore`, `fcSpeed`, `1a`, `1b`, `1d`, `1e`,
+`1f`, `findLost`, `proofPay`, `reportProblem`, `other`
+
+Paths: `history`, `sent.ln`, `sent.ecash`, `sent.onchain`, `sent.unknown`, `receive.ln`, `receive.ecash`, `receive.onchain`,
+`receive.unknown`, `low`
+
+Answers: `settled`, `fixed`, `fixable`, `waiting`, `spent_elsewhere`, `explained`, `report`, `left`
+
+Heat: `nominal`, `fair`, `serious`, `critical`
+
+Generations: `2g`, `3g`, `4g`, `5g`, `unknown`
 
 `tests/beta-reports.js` fails when these lists and the app's differ.
 
@@ -202,6 +235,32 @@ A step is kept by the phone on the reports' own queue, never on the thread of th
 waits for it. Work done only for a report (the store's timing, a race's 30-second wait for the slower copy) is done only
 while the phone says beta reports are on.
 
+### Build 33: field testers (the keeper, 2026-12-09)
+
+Every TestFlight user is a field tester; an App Store build still keeps and sends nothing. Added:
+
+- `screen.view`: a screen left, by its name only (the app's own name for it, from the fixed list; any other is `other`), the time it
+  was up, and `nav.back` where it was left by turning back (the screen under it on the stack came back) or `nav.on` otherwise. Never
+  anything the screen showed. Said as each screen is left (build/app/19-update-keypad-balance.js `betaScreenLeft`).
+- `pay.offline`: a payment this phone took with no route (or with its mint not answering), from taken to cleared at the mint (`ok`), or
+  found spent by someone else first (`failed`); `offline.locked` (locked to this phone) or `offline.trusted` (taken on trust). Past an
+  hour it goes as the hour, with `days`, the whole days it waited. A long step (its time in bands past ten seconds).
+- `restore.scan`: a restore's look for money with the words, from its start to the last mint's answer: `restore.all` (every mint asked
+  answered whole), `restore.part` (a mint, or one of its keysets, did not), `restore.none`. Never how much came back, nor which mints.
+- `help.find`: FIND LOST MONEY's outcome per case, `path` and `answer` from their lists (`FoxyWallet.betaFindLost(path, answer,
+  began)`, called by those screens), `cut` where the person left before an answer. A long step.
+- `help.report`: REPORT A PROBLEM sent (`ok`), not sent (`failed`, with a code where one is known), or given up (`cut`)
+  (`FoxyWallet.betaReportProblem(outcome, began, code)`). Nothing of the report.
+- `pin.wrong`: wrong app PINs in a row, as `tries`, said once the run ends: `ok` when the PIN then opened Foxy, `refused` when the wait
+  for too many began. A right PIN first time says nothing. Never a digit.
+- On every step, from the phone: `heat`, `gen` (cellular only), `low`, and `since`, the seconds since the session began. With `since`
+  and the hour, the steps of one session can be put in order: finer than before, as the keeper asked.
+- TESTER CODE and PAIR CODE, in SETTINGS while beta reports are on: a code of 4 to 8 digits the tester types on the PIN pad, given them by
+  the team. With TESTER CODE each step carries it and its exact `minute`; PAIR CODE is typed on two phones for a test between them. Off
+  forgets the code; switching beta reports off forgets both.
+- No amount band, while the beta is small (the keeper's decision).
+- Many steps at once: kept a line each, 2,000 at most, and sent up to 400 a batch in a block of up to 64 KB, two batches a clock hour.
+
 ### Times of the long steps (decided by the keeper, 2026-12-04)
 
 Every time is rounded to two figures (`BetaSchema.roundMs`). For the long steps (`pay.tap`, `receive.ln`, `card.pay`,
@@ -227,5 +286,5 @@ the collector takes it unchanged: true doubling would give 1,280 and 2,560 s, th
 
 The collector refuses a whole batch with any step, code, count, card or field it does not know, and a phone keeps only
 its newest 500 steps while it waits. So the collector that knows them is deployed first: for Build 32, FoxyBeta
-`beta-measure` (c8226a7 or later), before Build 32 is uploaded to TestFlight. This goes in the release steps of every
-build that changes `BetaSchema`.
+`beta-measure` (c8226a7 or later), before Build 32 is uploaded to TestFlight; for Build 33, FoxyBeta `b33-beta`, which also
+takes every Build 32 batch. This goes in the release steps of every build that changes `BetaSchema`.

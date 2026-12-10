@@ -21,10 +21,10 @@
     this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
   }
 
-  betaSet(op, said) {
+  betaSet(op, said, code) {
     const W = window.FoxyWallet;
     if (!W || !W.betaReports) return Promise.resolve(null);
-    return Promise.resolve(W.betaReports(op)).then((v) => {
+    return Promise.resolve(code === undefined ? W.betaReports(op) : W.betaReports(op, code)).then((v) => {
       this.betaKeep(v);
       if (said) this.toast(said);
       if (this.state.screen === 'fieldLog' && this.state.flView === 'beta') this.betaShow(v);
@@ -43,6 +43,37 @@
     const on = this.betaSharing();
     if (on) this.betaSet('off', 'Beta reports are off. Everything waiting was deleted.');
     else this.betaSet('on', 'Beta reports are on.');
+  }
+
+  /* (Build 33) TESTER CODE and PAIR CODE, in SETTINGS while beta reports are on. A tester the Foxy team works with types a short code
+   * the team gave them (4 to 8 digits, on the PIN pad): every step kept from then on carries it and the exact minute, so the team can
+   * find that tester's steps. PAIR CODE is the same code typed on two phones for a test between them. Off forgets the code. Nothing is
+   * made up by the app: with no code typed, the reports are as before. */
+  betaCode(which) {
+    return String((this._beta && this._beta[which]) || '');
+  }
+
+  betaCodeToggle(which) {
+    const W = window.FoxyWallet;
+    if (!W || !W.betaReports) return;
+    const tester = which === 'tester';
+    if (this.betaCode(which)) {
+      this.betaSet(which, tester ? 'Tester code removed.' : 'Pair code removed.', '');
+      return;
+    }
+    this.pinOverlay({
+      title: tester ? 'TESTER CODE' : 'PAIR CODE',
+      subtitle: tester ? 'Only if the Foxy team gave you one. Your beta reports then carry the exact minute.'
+        : 'Type the same code on both phones for a test with two phones.',
+      cta: 'SAVE',
+      onCancel: () => {},
+      onSubmit: (code, warn) => {
+        this.betaSet(which, tester ? 'Tester code saved.' : 'Pair code saved.', String(code)).then((v) => {
+          if (v && String(v[which] || '') === String(code)) this.pinDismiss();
+          else warn('4 to 8 digits');
+        }, () => warn('4 to 8 digits'));
+      },
+    });
   }
 
   // BETA REPORTS, in SETTINGS: the LOGS screen, on what is waiting

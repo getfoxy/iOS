@@ -47,7 +47,8 @@ const LEGAL = fs.readFileSync(path.join(ROOT, 'Web', 'foxy-legal.js'), 'utf8');
 const WORDS = {
   title: 'Foxy is in beta.',
   young: 'Foxy is young beta software, so expect rough edges. Only keep small amounts in it.',
-  reports: "While we're in beta, Foxy sends us a little data about what worked and what didn't, so we can fix problems quickly. It never includes your money, your keys or who you paid.",
+  // (Build 33) the keeper's new notice, word for word (2026-12-09)
+  reports: "You're testing Foxy. To help us fix problems, this test version sends us how long things take, what failed, and which screens you used. Never your amounts, balance, addresses, contacts or words. It goes over Tor, with nothing that identifies you. Turn it off anytime: Menu \u2192 Settings \u2192 Share beta reports.",
   agree: 'By continuing, you agree to our Terms and Privacy Policy.',
 };
 
