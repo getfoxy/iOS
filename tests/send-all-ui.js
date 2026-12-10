@@ -277,6 +277,10 @@ async function run() {
     ok(/mode === 'sendall'\) return this\.saListVals/.test(at('tillListVals(row0) {')), 'tillListVals hands the pick list to saListVals', '');
     ok(/tillPastLabel: \(L && L\.pastLabel\) \|\| 'PAST'/.test(at('renderMints(c) {')), 'the list\u2019s second heading is its own (tillPastLabel: NOT INCLUDED)', '');
     ok(/label: 'SEND ALL'/.test(src), 'the menu row is in', '');
+    ok(/this\.state\.saOn && this\.saTokDone/.test(at('renderTokenBase(c) {')), 'the token screen\u2019s X (tokenOutDone, in renderTokenBase) is NEXT TOKEN or DONE in SEND ALL', '');
+    ok(/cfFromLabel: \(from && from\.label\) \|\| 'PAYING FROM'/.test(at('renderConfirmShell(c) {')), 'the pill\u2019s line is the spec\u2019s own (cfFromLabel: THE AMOUNT)', '');
+    const v = make({ state: { saOn: true, saTokIx: 0, saTaken: [true], saRun: { tokens: ['a'] } } }).renderSendAll({ s: { saOn: true, saTokIx: 0, saTaken: [true], saRun: { tokens: ['a'] } }, sc: 'tokenOut' });
+    ok(v.saTokInk === '#000' && v.saTokTakeDim === '0.45', 'the foot\u2019s button ink (saTokInk) and a token taken back dimmed (saTokTakeDim)', JSON.stringify(v));
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
