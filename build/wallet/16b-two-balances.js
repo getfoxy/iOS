@@ -1129,7 +1129,10 @@
       var live = all.filter(function (r) {
         if (swapsGone[r.id]) return true;
         if (r.meltQuote && held[r.meltQuote]) return true;
-        return r.meltLeg === 'paid' && !!(r.mintQuote && quoteRecord(r.mintQuote));
+        /* (its invoice's record kept and marked ISSUED-unmatched (`markIssuedUnmatched`, T6) is nothing pending: the mint
+         * gave it out and nothing more comes, so the swap goes, as it did when the record was dropped. Build 33, M1.) */
+        var leg = r.meltLeg === 'paid' && r.mintQuote ? quoteRecord(r.mintQuote) : null;
+        return !!leg && !leg.entry.issuedUnmatched;
       });
       all.forEach(function (r) { if (live.indexOf(r) < 0) dropUnitSwap(r.id); });
       return live.map(function (r) {

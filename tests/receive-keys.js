@@ -340,6 +340,67 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
     ok(await M.W.balanceSats() === 15000, 'in the new phone\'s balance', String(await M.W.balanceSats()));
   }
 
+  /* ---- 14. a record kept and marked ISSUED-unmatched (T6) is in flight no longer (review H1, M1) ---- */
+  {
+    const OTHER_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    const marked = (extra) => Object.assign({ quote: 'qX', amount: 8, mint: MINT, inv: 1,
+      outputs: [{ keysetId: '00aa', start: 900, count: 2 }], outputsMint: MINT,
+      issuedUnmatched: { at: Date.now(), why: 'outputs do not add up', held: [0] } }, extra || {});
+    // H1: Replace Seed is never held by one (the reviewer's t6-replace.js probe); a record still in flight holds it, as before
+    for (const mark of [true, false]) {
+      const P = page({ mint: A.mint });
+      await P.W.connect(MINT, null, null, { remember: true });
+      const f = await P.W.invoice(64, '');
+      P.mint.payQuote(f.hash);
+      await P.W.claim(f.hash);
+      const rec = marked();
+      if (!mark) delete rec.issuedUnmatched;
+      P.storage.setItem('foxy.cashu.quotes', JSON.stringify(read(P, 'foxy.cashu.quotes', []).concat([rec])));
+      P.phone.hooks.enter = () => OTHER_WORDS;
+      const cand = await P.W.enterSeedNative();
+      const rows = await P.W.scanSeed({ candidate: cand }, [MINT]);
+      let err = null;
+      try { await P.W.adoptScan(rows, { candidate: cand, overwrite: true }); } catch (e) { err = e; }
+      if (mark) ok(!err, 'a marked ISSUED record does not hold Replace Seed', err && err.message);
+      else ok(!!err && /settl/i.test(err.message), 'a record whose claim is still in flight holds it, as before', err ? err.message : 'adopted');
+    }
+    // M1: a swap leg marked is not "pending with the mint" (the reviewer's t6-swap.js probe), one not marked still is
+    for (const mark of [true, false]) {
+      const rec = marked({ quote: 'qS', unit: 'usd', swap: 's1' });
+      if (!mark) delete rec.issuedUnmatched;
+      const S = page({ mint: A.mint, storage: {
+        'foxy.cashu.quotes': JSON.stringify([rec]),
+        'foxy.cashu.unitswap': JSON.stringify([{ id: 's1', at: Date.now(), mint: MINT, from: 'sat', to: 'usd', total: 10, get: 8,
+          mintQuote: 'qS', meltQuote: 'm1', state: 'paying', meltLeg: 'paid' }]),
+      } });
+      const pend = S.W.unitSwapsPending().map((x) => x.id);
+      if (mark) ok(pend.length === 0, 'a swap whose invoice is marked ISSUED-unmatched is not pending with the mint', JSON.stringify(pend));
+      else ok(pend.join() === 's1', 'one whose invoice is not marked still is', JSON.stringify(pend));
+    }
+    // M1: no paid-not-collected entry with a TRY AGAIN that can do nothing
+    {
+      const S = page({ mint: A.mint, storage: { 'foxy.cashu.quotes': JSON.stringify([
+        marked({ quote: 'qU', unclaimed: { at: Date.now(), reason: 'Load failed' } }),
+        { quote: 'qV', amount: 8, mint: MINT, unclaimed: { at: Date.now(), reason: 'Load failed' } }]) } });
+      const stuck = S.W.stuckInvoices().map((x) => x.quote);
+      ok(stuck.join() === 'qV', 'a marked record is not listed as paid and not collected; an unmarked one is', JSON.stringify(stuck));
+    }
+    // M1: the away sweep does not visit a mint for a marked record alone
+    for (const mark of [true, false]) {
+      const AWAY = 'https://away.test';
+      const rec = marked({ quote: 'qW', mint: AWAY, outputsMint: AWAY });
+      if (!mark) delete rec.issuedUnmatched;
+      const S = page({ mint: A.mint, storage: { 'foxy.cashu.quotes': JSON.stringify([rec]) } });
+      await S.W.connect(MINT, null, null, { remember: true });
+      await settle(100);
+      // (every request since the page began: connect's own sweeps walk the away mints too)
+      await S.W._sweepAway();
+      const went = S.asked.some((m) => String(m.url || '').indexOf(AWAY) === 0);
+      if (mark) ok(!went, 'the away sweep does not visit a mint for a marked record');
+      else ok(went, 'and still visits it for a record that is not marked');
+    }
+  }
+
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

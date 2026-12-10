@@ -1287,7 +1287,9 @@
       }));
     /* An invoice whose claim answer was lost: its record keeps the outputs the claim asked the mint to sign, and only this
      * seed's counters find what the mint signed (`recoverIssued`), in the invoice lists or a crossing's note alike (SPL-M4). */
-    var claimOut = function (r) { return !!r && Array.isArray(r.outputs) && r.outputs.length > 0; };
+    /* (Not one ISSUED whose outputs did not add up, kept and marked for the person (`markIssuedUnmatched`, T6): nothing more
+     * is asked of it or found by these counters, so it is in flight no longer, and it held Replace for good. Build 33, H1.) */
+    var claimOut = function (r) { return !!r && !r.issuedUnmatched && Array.isArray(r.outputs) && r.outputs.length > 0; };
     var claims = [load(K.quotes, []), load(K.quotesOld, [])].some(function (l) { return Array.isArray(l) && l.some(claimOut); })
       || moveNotes().some(claimOut);
     /* Ecash a cashier sent, or an Ecash ID delivery, read and kept for later: locked to keys this seed derives, and taken

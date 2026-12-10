@@ -841,6 +841,8 @@
       var away = {};
       load(K.quotes, []).concat(load(K.quotesOld, [])).forEach(function (e) {
         if (!e || !e.mint || (e.unclaimed && (e.unclaimed.gaveUp || e.unclaimed.badSignatures || e.unclaimed.refused >= 3))) return;
+        // nor one kept and marked ISSUED-unmatched (T6): the sweep asks nothing of it, so its mint is not visited for it (M1)
+        if (e.issuedUnmatched) return;
         var at = String(e.mint).replace(/\/+$/, '');
         if (canonicalMint(at) === canonicalMint(here)) return;
         if ((awayDown[canonicalMint(at)] || 0) > Date.now()) return;
