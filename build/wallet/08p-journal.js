@@ -34,7 +34,8 @@
   var jFaults = 0;                               // journal writes refused since the last that landed
   var jFaultKeys = /** @type {Object<string, number>} */ ({});
   var jLastWall = 0, jLastMono = 0;
-  var jMeasure = { writes: 0, ms: 0, most: 0 };  // what writing costs, for the speed report (`journalStats`)
+  // what writing costs, and what the whole entry before a money step costs (its Ys and balances too), for `journalStats`
+  var jMeasure = { writes: 0, ms: 0, most: 0, steps: 0, stepMs: 0, stepMost: 0 };
 
   function jMono() {
     try { if (typeof performance !== 'undefined' && performance.now) return performance.now(); } catch (e) {}
@@ -254,6 +255,7 @@
       var money = moneyRequestKind(o);
       var at = Date.now();
       if (money) {
+        var stepBegan = jMono();
         var op = /\/v1\/swap$/.test(path) ? 'swap' : /\/v1\/melt\//.test(path) ? 'melt' : 'mint';
         var ins = body && Array.isArray(body.inputs) ? body.inputs : [];
         var outs = body && Array.isArray(body.outputs) ? body.outputs : [];
@@ -278,6 +280,9 @@
         f.bal = jBalancesAt(m);
         if (rateNow()) f.rate = rateNow();
         var id = journal('step', f);
+        var took = jMono() - stepBegan;
+        jMeasure.steps += 1; jMeasure.stepMs += took;
+        if (took > jMeasure.stepMost) jMeasure.stepMost = took;
         return { kind: 'step', id: id, at: at, m: m, op: op, path: path };
       }
       var qm = J_QUOTE_PATH.exec(path);
@@ -672,7 +677,8 @@
     }
     return { bytes: bytes, entries: entries, chunks: chunks, first: h.first, last: h.n, seq: h.seq, faults: jFaults,
              open: Object.keys(h.open).length, writes: jMeasure.writes, msAll: Math.round(jMeasure.ms * 100) / 100,
-             msMost: Math.round(jMeasure.most * 100) / 100 };
+             msMost: Math.round(jMeasure.most * 100) / 100, steps: jMeasure.steps,
+             stepMsAll: Math.round(jMeasure.stepMs * 100) / 100, stepMsMost: Math.round(jMeasure.stepMost * 100) / 100 };
   }
   function archiveRead(opts) {
     var o = opts || {};

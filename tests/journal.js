@@ -6,7 +6,19 @@
  * The keeper's rule (2026-12-07): never answer a money question with "we don't know what happened". Each money step is
  * written before it leaves and marked done after (build/wallet/08p-journal.js); a kill between the two leaves an open step
  * that the next launch reports; CLEAR HISTORY keeps the archive; the cap never drops an open step; and no secret is ever
- * written into the journal or the archive: the words, a piece's secret or signature, a token, an unclaimed quote's id. */
+ * written into the journal or the archive: the words, a piece's secret or signature, a token, an unclaimed quote's id.
+ *
+ * What it runs, by name: the door (`journalBefore`, `journalAfter`, `jTakeRanges` with `jNoteRange` from `nativeReserve`,
+ * `jPathClass`, `jDetail`, `jScrub`, `jHash16`, `jHex`, `quoteRef`, `jNum`, `jGroups`, `jQuoteSeen`, `jInfoSeen`,
+ * `J_QUOTE_PATH`, `J_YS_MOST`, `J_BO_MOST`), the writer (`journal`, `jLoadHead`, `jWrite`, `jRotate`, `jChunksMost`,
+ * `jBuild`, `jMono`, `jMeasure`, `jFaults`, `jFaultKeys`, `jLastWall`, `jLastMono`, `jHead`, `jCur`, `jCurChars`,
+ * `J_HEAD`, `J_CHUNK`, `J_CHUNK_CHARS`), balances (`jBalancesAt`, `jBalancesAll`, `jSnapAfter`, `jAfterDue`), the launch
+ * (`journalLaunch`, `jLaunched`), history rows (`journalTx`, `J_INTERNAL_MEMO`, `noteDidNotGo`, `DNG_WHY`,
+ * `noteSpentElsewhere`, `jSpentN`, `journalDrop`, `dropSpentInputs`), the archive (`archiveAdd`, `archiveRow`, `archiveAll`,
+ * `aLoadHead`, `aHead`, `aCur`, `aCurChars`, `aChunksMost`, `auditYs`, `archiveHelp`, `A_HEAD`, `A_CHUNK`, `A_CHUNK_CHARS`,
+ * `A_HELP_FIELDS`), the reads (`journalAll`, `jMatch`, `journalSnapshots`, `journalHelp`, `jHelpEntry`, `J_HELP_FIELDS`,
+ * `journalBooks`), the trim (`journalTrim`, through `trimStore`), and every bridge message through `bridgeAskNow`; a relay's
+ * delivery (`journalRelay`) at the end. */
 const { funded, page, settle, MINT, PHONE_WORDS } = require('./flashcard-kit');
 
 let failed = 0;
@@ -87,7 +99,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   check('and done', all.some((e) => e.k === 'done' && swapStep && e.of === swapStep.i && e.ok));
 
   /* ---- 2: speed: the write before a step ---- */
+  // a send of many pieces: a swap whose step has many Ys to work out
+  for (let i = 0; i < 40; i++) await W.sendToken(1 + (i % 3));
+  await settle();
   const st = W.journalStats();
+  console.log('      speed: ' + st.steps + ' money steps, the entry before each ' + (st.stepMsAll / Math.max(1, st.steps)).toFixed(2) + ' ms on average, '
+    + st.stepMsMost + ' ms at most; ' + st.writes + ' journal writes, ' + (st.msAll / Math.max(1, st.writes)).toFixed(2) + ' ms each');
+  check('the entry before a money step costs little (' + st.stepMsMost + ' ms at most)', st.steps > 0 && st.stepMsMost < 100, JSON.stringify(st));
   check('journal writes are counted and timed (' + st.writes + ' writes, ' + (st.msAll / Math.max(1, st.writes)).toFixed(2) + ' ms each, longest ' + st.msMost + ' ms)',
     st.writes > 0 && st.msMost < 250, JSON.stringify(st));
 
@@ -140,10 +158,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   /* ---- 5: CLEAR HISTORY keeps the archive ---- */
   const rowsBefore = JSON.parse(A.storage.getItem('foxy.cashu.log')).length;
   check('history has rows to clear', rowsBefore > 3, String(rowsBefore));
+  const hashesBefore = JSON.parse(A.storage.getItem('foxy.cashu.log')).map((r) => r.hash);
   W.clearHistory({});
   await settle();
   const arch = W.archiveRead();
-  check('the rows CLEAR HISTORY took are in the archive', arch.length >= rowsBefore - 2 && arch.every((r) => r.why === 'clear'), arch.length + ' of ' + rowsBefore);
+  const left = JSON.parse(A.storage.getItem('foxy.cashu.log')).map((r) => r.hash);
+  const taken = hashesBefore.filter((h) => left.indexOf(h) < 0);
+  check('every row CLEAR HISTORY took (' + taken.length + ' of ' + rowsBefore + '; sent tokens nobody claimed stay) is in the archive',
+    taken.length > 3 && taken.every((h) => W.archiveFind(h).length === 1) && arch.every((r) => r.why === 'clear'), arch.length + ' archived, ' + taken.length + ' taken');
   check('the payment can still be found by its quote', W.archiveFind(meltStep.q).length === 1, JSON.stringify(W.archiveFind(meltStep.q)));
   const archMelt = W.archiveFind(meltStep.q)[0];
   check('with its Ys from the audit trail', !!archMelt && archMelt.yn > 0 && archMelt.ys.length > 0, JSON.stringify(archMelt));
@@ -212,6 +234,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       + secrets.length + ' secrets and ' + quotes.length + ' quote ids looked for)', !hasWords && !tokens && !leaked.length && !quoteLeak.length,
       JSON.stringify({ hasWords, tokens, leaked: leaked.slice(0, 2), quoteLeak: quoteLeak.slice(0, 2) }));
   }
+  // the snapshots, the books' line, the trim under pressure
+  const snaps = W.journalSnapshots({ mint: MINT });
+  check('journalSnapshots gives balances before steps, after them, and at launch (page B)', ['before', 'after'].every((w) => snaps.some((x) => x.why === w))
+    && B.W.journalSnapshots({ mint: MINT }).some((x) => x.why === 'launch'),
+    JSON.stringify(snaps.slice(0, 4)));
+  check('the books check’s result is written', W.journalBooks({ mint: MINT, unit: 'sat', bal: 100, off: 3, whole: true })
+    && W.journalRead({ kinds: ['books'] }).some((e) => e.off === 3 && e.m === MINT));
+  check('an archive row for a help request keeps only what may go', Object.keys(W.archiveHelp(Object.assign({ pi: 'x', r: 1 }, W.archiveRead()[0]))).every((k) => k !== 'pi' && k !== 'r'));
+  // a relay's delivery, timed (the phone's `nostrSend`, answered by the kit's bridge or refused: either way a line)
+  try { await W._journalRelayTest(); } catch (e) { /* refused is a line too */ }
+  check('a relay delivery’s time and outcome are written', W.journalRead({ kinds: ['net'] }).some((e) => e.p === 'nostrSend'));
   const help = W.journalHelp({ ref: meltStep.q, around: 5000 });
   check('a help bundle carries no balance and no rate', help.entries.length > 0 && help.entries.every((e) => e.bal === undefined && e.rate === undefined),
     JSON.stringify(help.entries.filter((e) => e.bal !== undefined).slice(0, 1)));
