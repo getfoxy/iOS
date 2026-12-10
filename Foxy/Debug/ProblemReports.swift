@@ -1,0 +1,178 @@
+import Foundation
+import CryptoKit
+
+/* REPORT A PROBLEM (Build 33, docs/PROBLEM-REPORTS.md): the phone's own check of a report the page built and the person
+ * saw on WHAT'S SENT, before it goes to the beta collector's onion (path /p, beside beta reports' /r).
+ *
+ * The page makes the report from allowlists (build/wallet/08q-problem.js) and sends the exact text it showed. This file
+ * holds it again, so a page that went wrong cannot send more: one JSON object, at most `largest` bytes, only the listed
+ * fields at the top, version 1, a case code of its one shape with a proof of work that holds over it, and none of the
+ * shapes of a token, a key, an invoice or a request anywhere in it (`never`). The collector holds every field again
+ * (FoxyBeta server/lib/problem.js).
+ *
+ * Sent only when the person presses SEND, on a TestFlight or Xcode build, and on an App Store build while
+ * `allowOnAppStore` is true (it is now: it is their choice),
+ * only to an onion address and only through Tor (OnionPost). The address is the beta collector's own
+ * (`BetaReports.destination`), with its path made /p. Foundation and CryptoKit only, so tools/nativetests builds it in the
+ * FoxyBetaReports module.
+ *
+ * Replies: the report carries `rk`, the hash of a secret the page made and keeps with the case code. The page asks for a
+ * reply with that secret (op `reply`): it goes only to the same onion, path /q, alone in a body of fixed size
+ * (`replyLookup`), on a circuit of its own, and is never logged. */
+enum ProblemReports {
+    /// The largest report, in bytes (the collector refuses more).
+    static let largest = 65_536
+    /// The proof of work's leading zero bits over "foxy-problem-1:<case>:<pow>" (the page's `PROBLEM_POW_BITS`).
+    static let powBits = 20
+    /// Whether an App Store install may send a report when the person presses SEND (the keeper's decision is pending,
+    /// board d20). true: TestFlight, Xcode and App Store builds alike. false: beta builds only (BetaGate's receipt rule).
+    /// The one line to change; FoxyBridge+Problem.swift asks `maySend` before anything goes.
+    static let allowOnAppStore = true
+
+    /// Whether this build may send a report: a beta build always, an App Store build only while `allowOnAppStore`.
+    static func maySend(isBeta: Bool, allowOnAppStore: Bool = ProblemReports.allowOnAppStore) -> Bool {
+        isBeta || allowOnAppStore
+    }
+    /// The only fields a report has, at its top.
+    static let topFields: Set<String> = ["answers", "app", "case", "from", "journal", "notes", "pasted", "path", "payment",
+                                         "pow", "rk", "text", "v"]
+    /// Where it may come from.
+    static let froms: Set<String> = ["menu", "payment", "findlost"]
+    /// What never leaves, anywhere in a report: a token, a payment request, a Nostr secret, an extended private key, an
+    /// invoice, an LNURL, an offer (the page's `PROBLEM_NEVER`).
+    static let never: [String] = [
+        "cashu[AB][A-Za-z0-9_\\-+/=]{20,}", "(?i)creq[AB][A-Za-z0-9_\\-+/=]{20,}", "(?i)nsec1[02-9ac-hj-np-z]{20,}",
+        "(?i)ncryptsec1[02-9ac-hj-np-z]{20,}", "(?i)[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}", "(?i)ln(bc|tb|bcrt)[0-9a-z]{30,}",
+        "(?i)lnurl1[02-9ac-hj-np-z]{20,}", "(?i)lno1[02-9ac-hj-np-z]{20,}",
+    ]
+
+    /// The collector's address for reports: the beta collector's onion, path /p. Nil where it has none.
+    static func destinationURL(_ beta: String = BetaReports.destination) -> URL? {
+        guard let url = BetaReports.destinationURL(beta), let host = url.host else { return nil }
+        return URL(string: "http://\(host.lowercased())/p")
+    }
+
+    /// Nil where the report may go; else why not, in a word.
+    static func check(_ body: Data) -> String? {
+        guard !body.isEmpty else { return "empty" }
+        guard body.count <= largest else { return "too large" }
+        guard let text = String(data: body, encoding: .utf8) else { return "not text" }
+        guard let any = try? JSONSerialization.jsonObject(with: body), let o = any as? [String: Any] else { return "not an object" }
+        if let extra = o.keys.first(where: { !topFields.contains($0) }) { return "field \(extra)" }
+        guard (o["v"] as? NSNumber)?.intValue == 1 else { return "version" }
+        guard let code = o["case"] as? String, isCaseCode(code) else { return "case" }
+        guard let pow = o["pow"] as? String, powHolds(code: code, pow: pow) else { return "pow" }
+        guard let from = o["from"] as? String, froms.contains(from) else { return "from" }
+        guard let words = o["text"] as? String, words.count <= 600 else { return "text" }
+        guard let rk = o["rk"] as? String, isKey(rk) else { return "rk" }
+        for pattern in never where text.range(of: pattern, options: .regularExpression) != nil { return "secret" }
+        return nil
+    }
+
+    // MARK: replies (the page's 08r-problem-reply.js)
+
+    /// The answer to a reply's lookup is always exactly this many bytes (the collector's `ANSWER_BYTES`), a reply or none.
+    static let replyAnswerBytes = 4096
+
+    /// The collector's address for replies: the same onion, path /q. Nil where it has none.
+    static func replyURL(_ beta: String = BetaReports.destination) -> URL? {
+        guard let url = destinationURL(beta), let host = url.host else { return nil }
+        return URL(string: "http://\(host)/q")
+    }
+
+    /// A report's reply secret, or the hash of one: 64 lowercase hex.
+    static func isKey(_ s: String) -> Bool {
+        s.utf8.count == 64 && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    /// The proof of work on a reply's lookup (review M2): SHA-256 of "foxy-q-1:<secret>:<hour>:<w>" starts with this many
+    /// zero bits (the collector's `LOOKUP_POW_BITS`), so a flood of lookups costs its sender about 260,000 hashes each.
+    /// `hour` is the Unix hour (the collector takes the hour before and after too); `w` is 16 hex.
+    static let lookupPowBits = 18
+
+    /// The Unix hour a lookup's work is made over.
+    static func lookupHour(_ now: Date = Date()) -> Int { Int((now.timeIntervalSince1970 / 3600).rounded(.down)) }
+
+    /// The work for one lookup: the first `w` (16 hex, counted up from 0) whose hash holds. One buffer, rewritten in place.
+    static func lookupWork(key: String, hour: Int, bits: Int = lookupPowBits) -> String {
+        var buf = Array("foxy-q-1:\(key):\(hour):".utf8)
+        let at = buf.count
+        buf.append(contentsOf: [UInt8](repeating: 48, count: 16))
+        let digits = Array("0123456789abcdef".utf8)
+        var n: UInt64 = 0
+        while true {
+            var v = n
+            for i in stride(from: 15, through: 0, by: -1) { buf[at + i] = digits[Int(v & 15)]; v >>= 4 }
+            if BetaReports.leadingZeroBits(SHA256.hash(data: buf)) >= bits { return String(decoding: buf[at...], as: UTF8.self) }
+            n &+= 1
+        }
+    }
+
+    static func lookupWorkHolds(key: String, hour: Int, work: String, bits: Int = lookupPowBits) -> Bool {
+        guard work.utf8.count == 16, work.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return false }
+        return BetaReports.leadingZeroBits(SHA256.hash(data: Data("foxy-q-1:\(key):\(hour):\(work)".utf8))) >= bits
+    }
+
+    /// The lookup's body, the secret and its work and nothing else: {"k":"<64 hex>","w":"<16 hex>"} (95 bytes). Nil for
+    /// anything not a secret's shape, and on a build that may not send a report (review L3: lookups follow `maySend`).
+    static func replyLookup(_ key: String, hour: Int = lookupHour(), isBeta: Bool,
+                            allowOnAppStore: Bool = ProblemReports.allowOnAppStore) -> Data? {
+        guard maySend(isBeta: isBeta, allowOnAppStore: allowOnAppStore), isKey(key) else { return nil }
+        return Data("{\"k\":\"\(key)\",\"w\":\"\(lookupWork(key: key, hour: hour))\"}".utf8)
+    }
+
+    /// The bridge's answer when a lookup would come within `OnionSpacing.gap` of a beta batch (the page's
+    /// PROBLEM_REPLY_SPACING): asked again later, and the hour not used.
+    static let replyNotNow = "Not now: asked again later."
+
+    /// The collector's answer, as the page reads it, where it is one: 200 and exactly `replyAnswerBytes`.
+    static func replyAnswer(status: Int, body: String) -> String? {
+        status == 200 && body.utf8.count == replyAnswerBytes ? body : nil
+    }
+
+    /// "FX-" and six of Crockford's base32 (no I, L, O or U).
+    static func isCaseCode(_ s: String) -> Bool {
+        s.range(of: "^FX-[0-9A-HJKMNP-TV-Z]{6}$", options: .regularExpression) != nil
+    }
+
+    static func powHolds(code: String, pow: String) -> Bool {
+        guard (1...10).contains(pow.count), pow.allSatisfy({ $0.isASCII && $0.isNumber }) else { return false }
+        return BetaReports.leadingZeroBits(SHA256.hash(data: Data("foxy-problem-1:\(code):\(pow)".utf8))) >= powBits
+    }
+}
+
+/* Review M1: a reply's lookup and a beta batch never reach the onion within `gap` of each other, either side, so a
+ * collector that logs arrival times cannot pair a case with the beta weekly tag. The bridge claims a lookup
+ * (`replyClaim`: refused while a batch went, or is planned, within the gap); a batch asks `betaWait` before its try (a
+ * front try waits it out, a put-away try is left for the next time) and says when it goes (`betaTried`) and when the next
+ * is planned (`betaPlanned`). In memory only. */
+final class OnionSpacing {
+    static let shared = OnionSpacing()
+    static let gap: TimeInterval = 120
+
+    private let lock = NSLock()
+    private var betaAt: Date?
+    private var betaNext: Date?
+    private var replyAt: Date?
+
+    func betaPlanned(_ at: Date?) { lock.lock(); betaNext = at; lock.unlock() }
+
+    func betaTried(_ at: Date = Date()) { lock.lock(); betaAt = at; betaNext = nil; lock.unlock() }
+
+    /// Seconds a beta batch must still wait for the last lookup to be `gap` behind it; 0 when it may go.
+    func betaWait(_ now: Date = Date()) -> TimeInterval {
+        lock.lock(); defer { lock.unlock() }
+        guard let r = replyAt else { return 0 }
+        let since = now.timeIntervalSince(r)
+        return since >= 0 && since < Self.gap ? Self.gap - since : 0
+    }
+
+    /// True, and the lookup noted, when no batch went within `gap` before now and none is planned within `gap` after.
+    func replyClaim(_ now: Date = Date()) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if let b = betaAt, abs(now.timeIntervalSince(b)) < Self.gap { return false }
+        if let n = betaNext, n.timeIntervalSince(now) > -Self.gap, n.timeIntervalSince(now) < Self.gap { return false }
+        replyAt = now
+        return true
+    }
+}

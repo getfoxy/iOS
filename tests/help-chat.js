@@ -16,7 +16,8 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   7  the wallet: `foxyKeepCircuit` never asks a 429 again; without it, once more on a new circuit
  *   8  round 2: a 429 then the chat closed, or WORK OFFLINE chosen, sends no second post; the chat's own one retry stays on
  *      its circuit; a stopped question's time-out says nothing about the next; a phrase split 6 + 6 over two questions,
- *      or broken by one word, is refused; ordinary questions, one after another, are not
+ *      or broken by one word, is refused (`hcRefuseWithEarlier`, `hcWordsHeld`, the wallet's `wordsHeld`); the reviewer's
+ *      R1 attacks are refused; ordinary questions, one after another, are not
  *   9  `lang` and `pick`: a first question pressed sends the app's language and "en:" with its English text, though shown
  *      translated; a suggestion with the server's key sends "k:" and that key; one with no key, typed words, and a
  *      response whose `nextKeys` is missing, of the wrong length, not strings or too long send no `pick`; nothing else
@@ -38,7 +39,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 60000).unref();
 
 const real = loadReal();
-global.window = { crypto: globalThis.crypto };
+// the wallet's one recovery-words detector (08q-problem-words.js `wordsHeld`), which the chat asks (`hcWordsHeld`)
+const wordsHeld = (t) => real.W.wordsHeld(t);
+global.window = { crypto: globalThis.crypto, FoxyWallet: { wordsHeld } };
 const src = ['26x-help-chat.js', '26f-flashcard.js', '10-pin.js'].map((f) => fs.readFileSync(path.join(ROOT, 'build', 'app', f), 'utf8'));
 const C = new Function('return class C {' + src[0] + '}')();
 
@@ -55,8 +58,16 @@ const lines = (c) => c.hcNow().lines;
   // ---- 1 ----
   const c1 = chat();
   const txt = fs.readFileSync(path.join(ROOT, 'Foxy', 'Keychain', 'bip39-english.txt'), 'utf8').split(/\s+/).filter(Boolean);
-  ok(c1.HC_WORDS.split(' ').join() === txt.join() && txt.length === 2048, '1 the chat\u2019s list is the phone\u2019s 2,048 recovery words');
+  // review R1: the chat holds no list of its own; it asks the wallet's one detector, whose list is the phone's 2,048 words
+  // (tests/report-problem.js checks the list); with no detector, nothing is sent
+  ok(!/HC_WORDS|hcWordRun/.test(src[0]) && /W\.wordsHeld\(/.test(src[0]) && txt.length === 2048, '1 the chat asks the wallet\u2019s one recovery-words detector, and holds no list of its own');
   ok(!/FoxyBip39/.test(src[0]), '1 and the chat reads no FoxyBip39 (the page has none)');
+  {
+    const keep = window.FoxyWallet;
+    window.FoxyWallet = {};
+    ok(chat().hcRefuse('How do I back up my wallet?') === true, '1 a page with no detector holds every question back');
+    window.FoxyWallet = keep;
+  }
   const words = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
   const yes = {
     'twelve words': 'is this right: ' + words,
@@ -100,6 +111,7 @@ const lines = (c) => c.hcNow().lines;
   let puzzleHold = null;
   const routeState = { open: true, unprotected: false };
   const stubWallet = (over) => Object.assign({
+    wordsHeld,
     routeOpen: () => routeState.open,
     privacy: () => ({ tor: 'up', unprotected: routeState.unprotected }),
     nativeRequest: (o) => {
@@ -269,7 +281,26 @@ const lines = (c) => c.hcNow().lines;
     await wait(20);
     ok(posts.length === before && /hidden/.test(lines(e)[lines(e).length - 2].text), '8 a phrase split 6 + 6 over two questions: the second is refused', JSON.stringify(lines(e).slice(-2)));
     ok(c1.hcRefuse(ws.slice(0, 6).join(' ') + ' and ' + ws.slice(6).join(' ')) === true, '8 a phrase broken by one word is refused');
-    ok(c1.hcRefuse(ws.slice(0, 6).join(' ') + ' and so ' + ws.slice(6).join(' ')) === false, '8 but two words break it, as the server reads it');
+    // review R1: two words no longer break it (the server's own rule still needs twelve in a row; the page is stricter)
+    ok(c1.hcRefuse(ws.slice(0, 6).join(' ') + ' and so ' + ws.slice(6).join(' ')) === true, '8 and two words do not break it either');
+    // the reviewer's attacks (Local/reports/build33/REVIEW-report-fix.md R1), each refused by the chat too
+    const S = ws, FW = (x) => [...x].map((c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join('');
+    const NUMS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+    const attacks = {
+      'eleven of twelve': S.slice(0, 11).join(' '),
+      'groups joined by "and" and "plus"': S.slice(0, 4).join(' ') + ' and ' + S.slice(4, 8).join(' ') + ' plus ' + S.slice(8).join(' '),
+      'a grid, "Row 1:"': [0, 4, 8].map((k, i) => 'Row ' + (i + 1) + ': ' + S.slice(k, k + 4).join(' ')).join(' '),
+      'numbers spelt out': S.map((x, i) => NUMS[i] + ' ' + x).join(' '),
+      'run together': S.join(''),
+      'CamelCase': S.map((x) => x[0].toUpperCase() + x.slice(1)).join(''),
+      'full-width letters': S.map(FW).join(' '),
+      'a soft hyphen inside each word': S.map((x) => x.slice(0, 2) + '\u00ad' + x.slice(2)).join(' '),
+      'a zero-width space inside each word': S.map((x) => x[0] + '\u200b' + x.slice(1)).join(' '),
+      'accents': S.map((x) => x.replace(/e/g, '\u00e9')).join(' '),
+      'Cyrillic letters that look Latin': S.map((x) => x.replace(/a/g, '\u0430').replace(/e/g, '\u0435').replace(/o/g, '\u043e')).join(' '),
+      'a WIF private key': '5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ',
+    };
+    for (const [k, t] of Object.entries(attacks)) ok(c1.hcRefuse(t) === true, '8 refused (R1): ' + k);
     const f = chat();
     const ordinary = ['How do I back up my wallet?', 'What happens if I lose my phone?', 'Can I pay a shop with a card?',
       'Why is Tor on and what do I lose if I turn it off?', 'How much should I keep in Foxy?', 'Is there a fee to send money to a friend?',

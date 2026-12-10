@@ -4040,6 +4040,8 @@ class Component extends DCLogic {
     try { const Wa = window.FoxyWallet; if (Wa && Wa._stopAskingAgain) Wa._stopAskingAgain(); } catch (e) {}
     // the help chat's question under way stops, its puzzle and its post with it (26x-help-chat.js `hcStop`)
     if (this.hcStop) this.hcStop();
+    // and a problem report's reply is not asked for from the background (26x-report-replies.js `rpReplyStop`)
+    if (this.rpReplyStop) this.rpReplyStop();
     // a card set-up's entries kept for a TRY AGAIN, its PIN among them, are not kept in the background (26j-card-wheel.js `fcSuForget`)
     if (this.fcSuForget) this.fcSuForget();
     /* nor the card PINs kept for a screen's next step (26f-flashcard.js `fcPinsForget`): with no screen lock nothing else lets them go; and
@@ -13842,6 +13844,8 @@ class Component extends DCLogic {
   wakeWork() {
     // the reminder after fifteen days away, asked once when the Ecash ID is in use (26o-remind.js)
     if (this.remindMaybeAsk) this.remindMaybeAsk();
+    // a reply to a problem report, asked for in the background once nothing moves money (26x-report-replies.js)
+    if (this.rpReplyKick) this.rpReplyKick(true);
     // a token still waiting to be redeemed is asked about again, after a wait
     this.claimWatchResume();
     /* A bill still being collected: its watchers were suspended with the
@@ -16342,6 +16346,8 @@ class Component extends DCLogic {
      * the first (home first), and waited for the unlock even when it did not. */
     // static frames (flow diagrams) skip the live feed, candle fetch and every loop
     if (!this.props.startStatic) { this.openFeed(); this.showKeptLine(); this.loadSeries(this.state.range); }
+    // a reply to a problem report, asked for in the background once home is up and no money moves (26x-report-replies.js)
+    if (!this.props.startStatic && this.rpReplyKick) this.rpReplyKick(true);
     this.applyShell();
     this._onResize = () => this.applyShell();
     window.addEventListener('resize', this._onResize);
@@ -16359,6 +16365,8 @@ class Component extends DCLogic {
     // every timer this component can start, or an orphan keeps running after unmount
     ['_cardBalT','_otpTick','_eta','_balT','_bkT','_headerWarmT'].forEach(k => { clearInterval(this[k]); this[k] = null; });
     ['_toastT','_nfcT','_scanT','_sendA','_sendB','_retryT','_moreT','_spResumeT','_queueT','_claimT','_shieldT','_tapGotT','_cardTapT'].forEach(k => { clearTimeout(this[k]); this[k] = null; });
+    // and the wait before asking for a problem report's reply (26x-report-replies.js)
+    clearTimeout(this._rpReplyT); this._rpReplyT = null;
     Object.keys(this).filter(k => k.indexOf('_afT_') === 0).forEach(k => { (this[k] || []).forEach(clearTimeout); this[k] = null; });
     (this._fullT || []).forEach(clearTimeout); this._fullT = null;
     this.closeFeed();
@@ -18857,6 +18865,7 @@ class Component extends DCLogic {
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · HIDE BALANCE · BACKUP · RESTORE · RESTORE LOST CARD
      *             (keeper, 2026-11-22; HIDE BALANCE moved here from WALLET 2026-12-04)
+     *   HELP:     FIND LOST MONEY (26zb-find-lost.js) · REPORT A PROBLEM (Build 33, 26x-report-problem.js, where a report can be built)
      *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only; with reports on, TESTER CODE and PAIR CODE too, each
      *             with its code and when it is forgotten) · TERMS · PRIVACY POLICY · DELETE ALL DATA
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
@@ -19066,10 +19075,11 @@ class Component extends DCLogic {
       section('mints', 'MINTS', MENU_ICON.mint, mintRows),
       section('security', 'SECURITY', MENU_ICON.lock, securityRows),
       /* HELP, after SECURITY (the help design of 2026-12-07): FIND LOST MONEY (26zb-find-lost.js), fixed rules on this phone
-       * and the payment's own mint. Cards are not in it until Build 34. */
+       * and the payment's own mint, cards not in it until Build 34; and REPORT A PROBLEM (26x-report-problem.js), where the
+       * page can build a report. One section, both rows. */
       section('help', 'HELP', MENU_ICON.support, [
         { label: 'FIND LOST MONEY', path: MENU_ICON.restore, tap: shut(() => this.flOpen()) },
-      ]),
+      ].concat(this.rpMenuRows ? this.rpMenuRows(MENU_ICON.chat, shut) : [])),
       section('settings', 'SETTINGS', MENU_ICON.settings, settingRows),
       capRows.length ? section('limits', 'OFFLINE LIMITS', MENU_ICON.receive, capRows) : [],
     ).map((m, i) => Object.assign({ tilesBefore: false, headTop: '0px', glow: 'none', ringInk: 'transparent',
@@ -19191,6 +19201,8 @@ class Component extends DCLogic {
       ...this.renderBackup(c),
       ...this.splitVals(c.s, c.sc),
       ...this.renderFieldLog(c),
+      ...this.renderReportProblem(c),
+      ...this.renderReportReplies(c),
     };
   }
 
@@ -49128,50 +49140,27 @@ class Component extends DCLogic {
   }
 
   /* What must never leave in a question, caught here before anything is drawn or sent: the chat server's own patterns
-   * (FoxyChat src/secrets.js: a Cashu token, a Nostr secret, an extended private key, twelve or more recovery words in a
-   * row, a word known by its first four letters as wallets and plates keep them), and the money a question here might
-   * hold: an invoice, a payment request, an LNURL, an encrypted Nostr key. Not a 64-character hex string (a payment hash,
-   * a transaction id) and not a BOLT12 offer (lno1), which are public. */
+   * (FoxyChat src/secrets.js: a Cashu token, a Nostr secret, an extended private key, recovery words), a WIF private key,
+   * and the money a question here might hold: an invoice, a payment request, an LNURL, an encrypted Nostr key. Not a
+   * 64-character hex string (a payment hash, a transaction id) and not a BOLT12 offer (lno1), which are public. Recovery
+   * words by the wallet's one detector (`hcWordsHeld`), the same the report's bundle is held to. */
   hcRefuse(text) {
     const t = String(text || '');
     if (/\bcashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /\b(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9_\-+/=]{20,}/.test(t)
       || /\bnsec1[02-9ac-hj-np-z]{20,}/i.test(t) || /\bncryptsec1[02-9ac-hj-np-z]{20,}/i.test(t)
       || /\b[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i.test(t)
+      || /(^|[^1-9A-HJ-NP-Za-km-z])(?:5[HJK][1-9A-HJ-NP-Za-km-z]{49}|[KLc][1-9A-HJ-NP-Za-km-z]{51}|9[1-9A-HJ-NP-Za-km-z]{50})(?![1-9A-HJ-NP-Za-km-z])/.test(t)
       || /\bln(bc|tb|bcrt)[0-9a-z]{30,}/i.test(t) || /\blnurl1[02-9ac-hj-np-z]{20,}/i.test(t)) return true;
-    return this.hcWordRun(t) >= 12;
+    return this.hcWordsHeld(t);
   }
 
-  /* The English recovery list, the 2,048 words of Foxy/Keychain/bip39-english.txt (tests/help-chat.js holds the two the
-   * same). The page has no word list module of its own (the words are made and checked on the phone, 06-wallet-boot-and-restore.js), and
-   * a list of words is no part of any wallet: it is here only so a question holding a phrase is never sent. */
-  HC_WORDS = 'abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual adapt add addict address adjust admit adult advance advice aerobic affair afford afraid again age agent agree ahead aim air airport aisle alarm album alcohol alert alien all alley allow almost alone alpha already also alter always amateur amazing among amount amused analyst anchor ancient anger angle angry animal ankle announce annual another answer antenna antique anxiety any apart apology appear apple approve april arch arctic area arena argue arm armed armor army around arrange arrest arrive arrow art artefact artist artwork ask aspect assault asset assist assume asthma athlete atom attack attend attitude attract auction audit august aunt author auto autumn average avocado avoid awake aware away awesome awful awkward axis baby bachelor bacon badge bag balance balcony ball bamboo banana banner bar barely bargain barrel base basic basket battle beach bean beauty because become beef before begin behave behind believe below belt bench benefit best betray better between beyond bicycle bid bike bind biology bird birth bitter black blade blame blanket blast bleak bless blind blood blossom blouse blue blur blush board boat body boil bomb bone bonus book boost border boring borrow boss bottom bounce box boy bracket brain brand brass brave bread breeze brick bridge brief bright bring brisk broccoli broken bronze broom brother brown brush bubble buddy budget buffalo build bulb bulk bullet bundle bunker burden burger burst bus business busy butter buyer buzz cabbage cabin cable cactus cage cake call calm camera camp can canal cancel candy cannon canoe canvas canyon capable capital captain car carbon card cargo carpet carry cart case cash casino castle casual cat catalog catch category cattle caught cause caution cave ceiling celery cement census century cereal certain chair chalk champion change chaos chapter charge chase chat cheap check cheese chef cherry chest chicken chief child chimney choice choose chronic chuckle chunk churn cigar cinnamon circle citizen city civil claim clap clarify claw clay clean clerk clever click client cliff climb clinic clip clock clog close cloth cloud clown club clump cluster clutch coach coast coconut code coffee coil coin collect color column combine come comfort comic common company concert conduct confirm congress connect consider control convince cook cool copper copy coral core corn correct cost cotton couch country couple course cousin cover coyote crack cradle craft cram crane crash crater crawl crazy cream credit creek crew cricket crime crisp critic crop cross crouch crowd crucial cruel cruise crumble crunch crush cry crystal cube culture cup cupboard curious current curtain curve cushion custom cute cycle dad damage damp dance danger daring dash daughter dawn day deal debate debris decade december decide decline decorate decrease deer defense define defy degree delay deliver demand demise denial dentist deny depart depend deposit depth deputy derive describe desert design desk despair destroy detail detect develop device devote diagram dial diamond diary dice diesel diet differ digital dignity dilemma dinner dinosaur direct dirt disagree discover disease dish dismiss disorder display distance divert divide divorce dizzy doctor document dog doll dolphin domain donate donkey donor door dose double dove draft dragon drama drastic draw dream dress drift drill drink drip drive drop drum dry duck dumb dune during dust dutch duty dwarf dynamic eager eagle early earn earth easily east easy echo ecology economy edge edit educate effort egg eight either elbow elder electric elegant element elephant elevator elite else embark embody embrace emerge emotion employ empower empty enable enact end endless endorse enemy energy enforce engage engine enhance enjoy enlist enough enrich enroll ensure enter entire entry envelope episode equal equip era erase erode erosion error erupt escape essay essence estate eternal ethics evidence evil evoke evolve exact example excess exchange excite exclude excuse execute exercise exhaust exhibit exile exist exit exotic expand expect expire explain expose express extend extra eye eyebrow fabric face faculty fade faint faith fall false fame family famous fan fancy fantasy farm fashion fat fatal father fatigue fault favorite feature february federal fee feed feel female fence festival fetch fever few fiber fiction field figure file film filter final find fine finger finish fire firm first fiscal fish fit fitness fix flag flame flash flat flavor flee flight flip float flock floor flower fluid flush fly foam focus fog foil fold follow food foot force forest forget fork fortune forum forward fossil foster found fox fragile frame frequent fresh friend fringe frog front frost frown frozen fruit fuel fun funny furnace fury future gadget gain galaxy gallery game gap garage garbage garden garlic garment gas gasp gate gather gauge gaze general genius genre gentle genuine gesture ghost giant gift giggle ginger giraffe girl give glad glance glare glass glide glimpse globe gloom glory glove glow glue goat goddess gold good goose gorilla gospel gossip govern gown grab grace grain grant grape grass gravity great green grid grief grit grocery group grow grunt guard guess guide guilt guitar gun gym habit hair half hammer hamster hand happy harbor hard harsh harvest hat have hawk hazard head health heart heavy hedgehog height hello helmet help hen hero hidden high hill hint hip hire history hobby hockey hold hole holiday hollow home honey hood hope horn horror horse hospital host hotel hour hover hub huge human humble humor hundred hungry hunt hurdle hurry hurt husband hybrid ice icon idea identify idle ignore ill illegal illness image imitate immense immune impact impose improve impulse inch include income increase index indicate indoor industry infant inflict inform inhale inherit initial inject injury inmate inner innocent input inquiry insane insect inside inspire install intact interest into invest invite involve iron island isolate issue item ivory jacket jaguar jar jazz jealous jeans jelly jewel job join joke journey joy judge juice jump jungle junior junk just kangaroo keen keep ketchup key kick kid kidney kind kingdom kiss kit kitchen kite kitten kiwi knee knife knock know lab label labor ladder lady lake lamp language laptop large later latin laugh laundry lava law lawn lawsuit layer lazy leader leaf learn leave lecture left leg legal legend leisure lemon lend length lens leopard lesson letter level liar liberty library license life lift light like limb limit link lion liquid list little live lizard load loan lobster local lock logic lonely long loop lottery loud lounge love loyal lucky luggage lumber lunar lunch luxury lyrics machine mad magic magnet maid mail main major make mammal man manage mandate mango mansion manual maple marble march margin marine market marriage mask mass master match material math matrix matter maximum maze meadow mean measure meat mechanic medal media melody melt member memory mention menu mercy merge merit merry mesh message metal method middle midnight milk million mimic mind minimum minor minute miracle mirror misery miss mistake mix mixed mixture mobile model modify mom moment monitor monkey monster month moon moral more morning mosquito mother motion motor mountain mouse move movie much muffin mule multiply muscle museum mushroom music must mutual myself mystery myth naive name napkin narrow nasty nation nature near neck need negative neglect neither nephew nerve nest net network neutral never news next nice night noble noise nominee noodle normal north nose notable note nothing notice novel now nuclear number nurse nut oak obey object oblige obscure observe obtain obvious occur ocean october odor off offer office often oil okay old olive olympic omit once one onion online only open opera opinion oppose option orange orbit orchard order ordinary organ orient original orphan ostrich other outdoor outer output outside oval oven over own owner oxygen oyster ozone pact paddle page pair palace palm panda panel panic panther paper parade parent park parrot party pass patch path patient patrol pattern pause pave payment peace peanut pear peasant pelican pen penalty pencil people pepper perfect permit person pet phone photo phrase physical piano picnic picture piece pig pigeon pill pilot pink pioneer pipe pistol pitch pizza place planet plastic plate play please pledge pluck plug plunge poem poet point polar pole police pond pony pool popular portion position possible post potato pottery poverty powder power practice praise predict prefer prepare present pretty prevent price pride primary print priority prison private prize problem process produce profit program project promote proof property prosper protect proud provide public pudding pull pulp pulse pumpkin punch pupil puppy purchase purity purpose purse push put puzzle pyramid quality quantum quarter question quick quit quiz quote rabbit raccoon race rack radar radio rail rain raise rally ramp ranch random range rapid rare rate rather raven raw razor ready real reason rebel rebuild recall receive recipe record recycle reduce reflect reform refuse region regret regular reject relax release relief rely remain remember remind remove render renew rent reopen repair repeat replace report require rescue resemble resist resource response result retire retreat return reunion reveal review reward rhythm rib ribbon rice rich ride ridge rifle right rigid ring riot ripple risk ritual rival river road roast robot robust rocket romance roof rookie room rose rotate rough round route royal rubber rude rug rule run runway rural sad saddle sadness safe sail salad salmon salon salt salute same sample sand satisfy satoshi sauce sausage save say scale scan scare scatter scene scheme school science scissors scorpion scout scrap screen script scrub sea search season seat second secret section security seed seek segment select sell seminar senior sense sentence series service session settle setup seven shadow shaft shallow share shed shell sheriff shield shift shine ship shiver shock shoe shoot shop short shoulder shove shrimp shrug shuffle shy sibling sick side siege sight sign silent silk silly silver similar simple since sing siren sister situate six size skate sketch ski skill skin skirt skull slab slam sleep slender slice slide slight slim slogan slot slow slush small smart smile smoke smooth snack snake snap sniff snow soap soccer social sock soda soft solar soldier solid solution solve someone song soon sorry sort soul sound soup source south space spare spatial spawn speak special speed spell spend sphere spice spider spike spin spirit split spoil sponsor spoon sport spot spray spread spring spy square squeeze squirrel stable stadium staff stage stairs stamp stand start state stay steak steel stem step stereo stick still sting stock stomach stone stool story stove strategy street strike strong struggle student stuff stumble style subject submit subway success such sudden suffer sugar suggest suit summer sun sunny sunset super supply supreme sure surface surge surprise surround survey suspect sustain swallow swamp swap swarm swear sweet swift swim swing switch sword symbol symptom syrup system table tackle tag tail talent talk tank tape target task taste tattoo taxi teach team tell ten tenant tennis tent term test text thank that theme then theory there they thing this thought three thrive throw thumb thunder ticket tide tiger tilt timber time tiny tip tired tissue title toast tobacco today toddler toe together toilet token tomato tomorrow tone tongue tonight tool tooth top topic topple torch tornado tortoise toss total tourist toward tower town toy track trade traffic tragic train transfer trap trash travel tray treat tree trend trial tribe trick trigger trim trip trophy trouble truck true truly trumpet trust truth try tube tuition tumble tuna tunnel turkey turn turtle twelve twenty twice twin twist two type typical ugly umbrella unable unaware uncle uncover under undo unfair unfold unhappy uniform unique unit universe unknown unlock until unusual unveil update upgrade uphold upon upper upset urban urge usage use used useful useless usual utility vacant vacuum vague valid valley valve van vanish vapor various vast vault vehicle velvet vendor venture venue verb verify version very vessel veteran viable vibrant vicious victory video view village vintage violin virtual virus visa visit visual vital vivid vocal voice void volcano volume vote voyage wage wagon wait walk wall walnut want warfare warm warrior wash wasp waste water wave way wealth weapon wear weasel weather web wedding weekend weird welcome west wet whale what wheat wheel when where whip whisper wide width wife wild will win window wine wing wink winner winter wire wisdom wise wish witness wolf woman wonder wood wool word work world worry worth wrap wreck wrestle wrist write wrong yard year yellow you young youth zebra zero zone zoo';
-
-  /* The longest run of recovery-list words, as the chat server counts it (FoxyChat src/secrets.js `longestWordRun`: a word
-   * known by its first four letters counts). And a phrase broken by one word not on the list ("six words and six words"):
-   * there, only words spelt exactly as the list has them count, so an ordinary sentence the four-letter rule reads as
-   * list words ("store recovery words, paper, steel, password manager…") is not taken for one. */
-  hcWordRun(text) {
-    if (!this._hcWords) {
-      const list = this.HC_WORDS.split(' ');
-      this._hcWords = new Set(list);
-      this._hcPre = new Set(list.map(w => w.slice(0, 4)));
-    }
-    const words = String(text).toLowerCase().split(/[^a-z]+/).filter(Boolean);
-    const loose = words.map(w => this._hcWords.has(w) || (w.length >= 4 && w.length <= 9 && this._hcPre.has(w.slice(0, 4))));
-    const exact = words.map(w => this._hcWords.has(w));
-    let best = 0, run = 0;
-    loose.forEach(m => { run = m ? run + 1 : 0; if (run > best) best = run; });
-    for (let i = 0; i < exact.length; i++) {
-      if (!exact[i]) continue;
-      let n = 0, gap = false;
-      for (let k = i; k < exact.length; k++) {
-        if (exact[k]) { n += 1; continue; }
-        if (gap) break;
-        gap = true;
-      }
-      if (n > best) best = n;
-    }
-    return best;
+  /* Recovery words in a text, by the wallet's one detector (08q-problem-words.js `wordsHeld`: NFKC, invisible characters
+   * out, words run together read apart, fillers skipped, 10 different list words in any 16). The page has no list of its
+   * own here. A page with no detector sends nothing: every question is held back. */
+  hcWordsHeld(text) {
+    const W = typeof window !== 'undefined' ? window.FoxyWallet : null;
+    if (!W || typeof W.wordsHeld !== 'function') return true;
+    try { return W.wordsHeld(String(text || '')) === true; } catch (e) { return true; }
   }
 
   /* A phrase split over questions: the last question read with the ones before it in this run of the app (kept in
@@ -49179,7 +49168,7 @@ class Component extends DCLogic {
   hcRefuseWithEarlier(text) {
     if (this.hcRefuse(text)) return true;
     const earlier = (this.hcNow().sent || []).slice(-3);
-    return earlier.length > 0 && this.hcWordRun(earlier.concat([text]).join(' ')) >= 12;
+    return earlier.length > 0 && this.hcWordsHeld(earlier.concat([text]).join(' '));
   }
 
   HC_REFUSED = "That looks like recovery words, a key or money. I didn't show it or send it anywhere. Never share your words, "
@@ -49648,6 +49637,342 @@ class Component extends DCLogic {
     if (typeof window !== 'undefined' && window.FoxyI18n) window.FoxyI18n.setMode(next);
     if (this.loadHistory) { try { this.loadHistory(); } catch (e) {} }
     this.setState({ langTick: (this.state.langTick || 0) + 1, menuTick: (this.state.menuTick || 0) + 1 });
+  }
+  /* ---- REPORT A PROBLEM (Build 33; 08q-problem.js, docs/PROBLEM-REPORTS.md) ------------------------------------------
+   *
+   * Three views on one screen (`reportProblem`):
+   *   write    a few words (optional), what the report is about (a payment, or FIND LOST MONEY's answers), SEE WHAT'S
+   *            SENT, and the case codes of reports already sent, with their dates
+   *   preview  WHAT'S SENT: the exact text that will go, every byte of it (`FoxyWallet.problemBuild`), what was left out
+   *            and why, and SEND. Nothing leaves before SEND, and SEND sends that same text (`problemSend` refuses any
+   *            other)
+   *   sent     the case code, kept on this phone with its date
+   *   case     one case: its code and date, and the team's reply once there is one (26x-report-replies.js)
+   *
+   * Opened from MENU's HELP section, from a payment's detail (REPORT A PROBLEM), and from FIND LOST MONEY through
+   * `openReportProblem({ path, answers, pasted, historyRowId })`, the one call that screen makes. The person's words are
+   * held to the help chat's own rule first (`hcRefuse`: recovery words, a token, a key or an invoice is never shown or
+   * sent). Replies: 26x-report-replies.js. */
+  // the refusal, as a return value so tools/i18n/extract.js finds it and every language has it (review L1)
+  rpRefused() {
+    return "That looks like recovery words, a key or money. It was not added. Never share your words, keys or tokens with anyone, us included.";
+  }
+
+  rpNow() {
+    return Object.assign({ view: 'write', draft: '', from: 'menu', path: [], answers: {}, pasted: null, historyRowId: '',
+      body: '', code: '', bytes: 0, notes: [], busy: false }, this.state.rp || {});
+  }
+
+  rpSet(patch) {
+    this.setState(p => ({ rp: Object.assign({}, this.rpNow(), p.rp || {}, patch) }));
+  }
+
+  /* The one call FIND LOST MONEY makes: the report prefilled with its path, the person's answers, what was pasted (sent
+   * as references only, 08q-problem.js `problemPasted`) and the payment it was about. */
+  openReportProblem(o) {
+    const g = o && typeof o === 'object' ? o : {};
+    const rowId = typeof g.historyRowId === 'string' ? g.historyRowId : '';
+    const from = g.from === 'payment' || g.from === 'menu' ? g.from : (Array.isArray(g.path) || g.answers || g.pasted) ? 'findlost' : rowId ? 'payment' : 'menu';
+    this._rpGen = (this._rpGen || 0) + 1;
+    // the case code's proof of work starts now, while the person writes (08q-problem.js `problemPrepare`)
+    try { if (window.FoxyWallet && window.FoxyWallet.problemPrepare) window.FoxyWallet.problemPrepare(); } catch (e) { /* made at SEE WHAT'S SENT */ }
+    this.setState(p => ({
+      screen: 'reportProblem', stack: p.stack.concat([p.screen]),
+      rp: { view: 'write', draft: '', from, path: Array.isArray(g.path) ? g.path.slice() : [],
+        answers: g.answers && typeof g.answers === 'object' ? Object.assign({}, g.answers) : {},
+        pasted: g.pasted == null ? null : g.pasted, historyRowId: rowId, body: '', code: '', bytes: 0, notes: [], busy: false },
+    }));
+  }
+
+  // from a payment's detail
+  rpFromTx() {
+    const t = this.state.tx;
+    this.openReportProblem({ from: 'payment', historyRowId: t && typeof t.hash === 'string' ? t.hash : '' });
+  }
+
+  /* SEE WHAT'S SENT: the bundle made once, from its allowlists, and shown as it is. */
+  rpPreview() {
+    const r = this.rpNow();
+    if (r.busy) return;
+    const W = window.FoxyWallet;
+    if (!W || !W.problemBuild) { this.toast('That is not in this build.', true); return; }
+    if (this.hcRefuse && this.hcRefuse(r.draft)) { this.toast(this.rpRefused(), true); return; }
+    const gen = this._rpGen = (this._rpGen || 0) + 1;
+    this.rpSet({ busy: true });
+    Promise.resolve(W.problemBuild({ text: r.draft, from: r.from, path: r.path, answers: r.answers, pasted: r.pasted,
+      historyRowId: r.historyRowId })).then((b) => {
+      if (gen !== this._rpGen || this.state.screen !== 'reportProblem') return;
+      this.rpSet({ view: 'preview', body: b.body, code: b.code, bytes: b.bytes, notes: b.notes || [], busy: false });
+    }, (e) => {
+      if (gen !== this._rpGen) return;
+      this.rpSet({ busy: false });
+      this.toast((W.reason ? W.reason(e) : String((e && e.message) || e)), true);
+    });
+  }
+
+  /* SEND: the text shown, and nothing else. */
+  rpSend() {
+    const r = this.rpNow();
+    if (r.busy || r.view !== 'preview' || !r.body) return;
+    const W = window.FoxyWallet;
+    const gen = this._rpGen = (this._rpGen || 0) + 1;
+    this.rpSet({ busy: true });
+    Promise.resolve(W.problemSend(r.body)).then((got) => {
+      if (gen !== this._rpGen) return;
+      this.rpSet({ view: 'sent', code: (got && got.code) || r.code, body: '', busy: false });
+    }, (e) => {
+      if (gen !== this._rpGen) return;
+      this.rpSet({ busy: false });
+      this.toast("Couldn't send the report. " + (W.reason ? W.reason(e) : String((e && e.message) || e)), true);
+    });
+  }
+
+  /* Back: WHAT'S SENT goes back to the words (the report made again at the next SEE WHAT'S SENT, with a new case code);
+   * from the words or the case code, out (the screen's own back button, `rpBack`). */
+  rpBackStep() {
+    if (this.state.screen !== 'reportProblem') return false;
+    const r = this.rpNow();
+    if (r.view === 'preview') {
+      this._rpGen = (this._rpGen || 0) + 1;
+      try { if (window.FoxyWallet && window.FoxyWallet.problemPrepare) window.FoxyWallet.problemPrepare(); } catch (e) { /* made again later */ }
+      this.rpSet({ view: 'write', body: '', busy: false });
+      return true;
+    }
+    // a case opened from the list goes back to the list; one opened from home's banner, out
+    if (r.view === 'case' && r.caseFromList) {
+      this.rpSet({ view: 'write', caseCode: '', caseFromList: false });
+      return true;
+    }
+    this._rpGen = (this._rpGen || 0) + 1;
+    return false;
+  }
+
+  rpCaseList() {
+    const W = window.FoxyWallet;
+    const list = (W && W.problemCases) ? (W.problemCases() || []) : [];
+    // each opens its case, and says when the team replied (26x-report-replies.js)
+    return list.slice().reverse().map((c, i) => ({ key: 'rp' + i, code: String(c.c), date: new Date(c.t * 1000).toISOString().slice(0, 10),
+      mark: c.r ? (c.n ? 'NEW REPLY' : 'REPLIED') : '', open: () => this.rpOpenCase(String(c.c), true) }));
+  }
+
+  // what the report is about, in one line: a payment's date, direction and amount, or FIND LOST MONEY
+  rpAboutLine(r) {
+    if (r.historyRowId) {
+      const rows = this.state.history || [];
+      const t = (this.state.tx && this.state.tx.hash === r.historyRowId) ? this.state.tx
+        : rows.find(x => x && x.hash === r.historyRowId);
+      if (!t) return r.historyRowId ? 'A payment from your history.' : '';
+      const at = Number(t.at) > 1e11 ? Number(t.at) : Number(t.at) * 1000;
+      const when = at ? new Date(at).toISOString().slice(0, 16).replace('T', ' ') : '';
+      const unit = typeof t.unit === 'string' && t.unit ? t.unit : 'sat';
+      const amt = Math.abs(Math.round(Number(unit === 'sat' ? t.sats : (t.amount != null ? t.amount : t.sats)) || 0));
+      return [when, (t.dir === 'in' ? '+' : '−') + amt.toLocaleString('en-US') + ' ' + unit].filter(Boolean).join(' · ');
+    }
+    if (r.from === 'findlost') return 'Your answers from FIND LOST MONEY are added.';
+    return '';
+  }
+
+  rpNoteText(n) {
+    switch (n) {
+      case 'journal.none': return 'Your money journal is not in this build, so it is not added.';
+      case 'journal.cut': return 'Your money journal was too long: the entries nearest the payment are added.';
+      case 'payment.none': return 'That payment is no longer in your history, so it is not added.';
+      case 'text.cut': return 'Your words were cut to 600 letters.';
+      case 'removed': return 'Something that looked like a key, a token or a quote was left out.';
+      case 'pasted.hex': return 'What you pasted is not one of your payments, so it is not sent. It could be a key.';
+      default: return '';
+    }
+  }
+
+  /** @param {RenderContext} c */
+  renderReportProblem(c) {
+    const { sc } = c;
+    const on = sc === 'reportProblem';
+    const r = this.rpNow();
+    const about = on && r.view === 'write' ? this.rpAboutLine(r) : '';
+    const cases = on && r.view === 'write' ? this.rpCaseList() : [];
+    const tx = sc === 'txDetail' ? this.state.tx : null;
+    return {
+      isReportProblem: on,
+      rpView: r.view,
+      rpTitle: r.view === 'preview' ? "WHAT'S SENT" : r.view === 'sent' ? 'REPORT SENT' : r.view === 'case' ? 'YOUR REPORT' : 'REPORT A PROBLEM',
+      rpSub: r.view === 'preview'
+        ? 'This is every word that will be sent, over Tor. Never your recovery words, keys, ecash, balance or contacts.'
+        : r.view === 'sent' || r.view === 'case' ? 'Keep this code. It is how we find your report.'
+        : 'Tell us what went wrong. A few words are enough. You see everything before it is sent.',
+      rpWriting: on && r.view === 'write',
+      rpPreviewing: on && r.view === 'preview',
+      rpSentShown: on && r.view === 'sent',
+      rpAboutShown: !!about,
+      rpAboutTitle: r.from === 'findlost' && !r.historyRowId ? 'FIND LOST MONEY' : 'PAYMENT',
+      rpAbout: about,
+      rpDraft: r.draft,
+      rpAsk: 'What happened?',
+      rpCasesHead: 'YOUR REPORTS',
+      rpCodeHead: 'YOUR CASE CODE',
+      rpType: (e) => this.rpSet({ draft: String((e && e.target && e.target.value) || '').slice(0, 600) }),
+      rpPreview: () => this.rpPreview(),
+      rpPreviewCta: r.busy && r.view === 'write' ? 'MAKING IT...' : "SEE WHAT'S SENT",
+      rpGoOpacity: r.busy ? '0.6' : '1',
+      rpCasesShown: cases.length > 0,
+      rpCases: cases,
+      rpNotes: on && r.view === 'preview' ? (r.notes || []).map((n, i) => ({ key: 'rn' + i, text: this.rpNoteText(n) })).filter(x => x.text) : [],
+      rpBody: on && r.view === 'preview' ? r.body : '',
+      rpSize: on && r.view === 'preview' ? (Math.max(1, Math.round(r.bytes / 1024)) + ' KB') : '',
+      rpSend: () => this.rpSend(),
+      rpSendCta: r.busy && r.view === 'preview' ? 'SENDING...' : 'SEND',
+      rpCode: r.code,
+      rpDone: () => this.back(),
+      rpBack: () => { if (!this.rpBackStep()) this.back(); },
+      // REPORT A PROBLEM on a payment's detail
+      txReportShown: !!(tx && typeof tx.hash === 'string' && tx.hash && window.FoxyWallet && window.FoxyWallet.problemBuild),
+      txReport: () => this.rpFromTx(),
+      txReportCta: 'REPORT A PROBLEM',
+    };
+  }
+
+  // MENU's HELP section's REPORT A PROBLEM row, under FIND LOST MONEY (21-render-values.js)
+  rpMenuRows(icon, shut) {
+    if (!(window.FoxyWallet && window.FoxyWallet.problemBuild)) return [];
+    return [{ label: 'REPORT A PROBLEM', path: icon, tap: shut(() => this.openReportProblem({ from: 'menu' })) }];
+  }
+  /* ---- REPORT A PROBLEM: replies (Build 33; 08r-problem-reply.js, docs/PROBLEM-REPORTS.md "Replies") -----------------
+   *
+   * The team can answer a report. The phone asks for the answer by itself (`rpReplyKick`), once per opening (a launch
+   * or a return): a random 1 to 10 minutes after Foxy comes to the front (RP_REPLY_DELAY_MIN_MS to RP_REPLY_DELAY_MAX_MS),
+   * never on the launch's path, and only while Foxy stays in front (`rpReplyStop` as it is put away). Then once home is
+   * up, the lock is off, Tor is up and no money moves (`rpReplyQuiet`); a phone not ready then asks again later in the
+   * same visit, RP_REPLY_TRIES times at most. The wallet asks about one case, picked at random, at most once an hour.
+   * A beta batch within two minutes, either side, makes the phone say not now (`spacing`): asked again RP_REPLY_SPACED_MS
+   * on. Review M1: lookups that came at a fixed time after each opening, all cases together and beside the beta batch,
+   * would let a logging collector tie a phone's cases to each other, to its beta weekly tag and to its opening times.
+   * A person whose visits are short (under a minute) gets replies later: only a visit that lasts past the delay asks.
+   *
+   * A reply shows on home's banner, FOXY REPLIED and the case code, until it is opened; in REPORT A PROBLEM's list of
+   * cases (NEW REPLY, then REPLIED); and on the case itself (`rpOpenCase`), as plain text, as the team wrote it, with a
+   * fixed line under it that Foxy never asks for words, keys or money (review L2). */
+  RP_REPLY_DELAY_MIN_MS = 60000;
+  RP_REPLY_DELAY_MAX_MS = 600000;
+  RP_REPLY_AGAIN_MS = 30000;
+  RP_REPLY_SPACED_MS = 150000;
+  RP_REPLY_TRIES = 20;
+
+  // nothing moves money, and no tap or card is under way
+  rpReplyQuiet() {
+    const W = window.FoxyWallet;
+    return !((this.moneyBusy && this.moneyBusy()) || this._tapTalking || this.state.tapArmed || (W && W.cardSheetUp && W.cardSheetUp()));
+  }
+
+  // home is up (past the lock and the launch screen), Foxy in front, Tor is up, and nothing moves money
+  rpReplyReady() {
+    const W = window.FoxyWallet;
+    const G = window.FoxyGate;
+    const p = W && W.privacy ? W.privacy() : null;
+    return !!this.state.walletLive && !this._pinLocked && !this._putAway && !(G && G.visible && G.visible())
+      && !!p && p.tor === 'up' && p.network !== 'none' && !p.offline && this.rpReplyQuiet();
+  }
+
+  // the wait before this opening's lookup: uniform between the two, from the phone's random source
+  rpReplyDelay() {
+    const b = new Uint8Array(4);
+    window.crypto.getRandomValues(b);
+    const u = ((b[0] * 256 + b[1]) * 256 + b[2]) * 256 + b[3];
+    return this.RP_REPLY_DELAY_MIN_MS + Math.floor(u / 4294967296 * (this.RP_REPLY_DELAY_MAX_MS - this.RP_REPLY_DELAY_MIN_MS + 1));
+  }
+
+  /* `first` (a launch or a return): a new opening, its one lookup after `rpReplyDelay`. Otherwise this opening's lookup
+   * now, or later if the phone is not ready. One timer at a time; none with no case kept; one lookup asked per opening. */
+  rpReplyKick(first, tries) {
+    clearTimeout(this._rpReplyT);
+    this._rpReplyT = null;
+    const W = window.FoxyWallet;
+    if (!W || !W.problemReplyCheck || !W.problemCases) return;
+    if (first) { this._rpReplyOpen = (this._rpReplyOpen || 0) + 1; this._rpReplyAsked = false; }
+    const open = this._rpReplyOpen;
+    if (this._rpReplyAsked) return;
+    const n = tries || 0;
+    const rpReplyLater = (ms) => {
+      if (n < this.RP_REPLY_TRIES) this._rpReplyT = setTimeout(() => { if (open === this._rpReplyOpen) this.rpReplyKick(false, n + 1); }, ms);
+    };
+    if (first) { this._rpReplyT = setTimeout(() => { if (open === this._rpReplyOpen) this.rpReplyKick(false, 0); }, this.rpReplyDelay()); return; }
+    if (!(W.problemCases() || []).length) return;
+    if (!this.rpReplyReady()) { rpReplyLater(this.RP_REPLY_AGAIN_MS); return; }
+    this._rpReplyAsked = true;
+    Promise.resolve(W.problemReplyCheck({ busy: () => !this.rpReplyQuiet() })).then((r) => {
+      if (r && r.found) this.rpRepliesChanged();
+      if (open !== this._rpReplyOpen || !r) return;
+      if (r.skipped === 'busy' || r.skipped === 'spacing') {
+        this._rpReplyAsked = false;
+        rpReplyLater(r.skipped === 'busy' ? this.RP_REPLY_AGAIN_MS : this.RP_REPLY_SPACED_MS);
+      }
+    }, () => {});
+  }
+
+  // Foxy put away: this opening's lookup is not asked (a return starts a new one)
+  rpReplyStop() {
+    clearTimeout(this._rpReplyT);
+    this._rpReplyT = null;
+    this._rpReplyOpen = (this._rpReplyOpen || 0) + 1;
+  }
+
+  rpRepliesChanged() {
+    this._rpUnseen = null;
+    this.setState({ rpReplies: (this.state.rpReplies || 0) + 1 });
+  }
+
+  // the newest case with a reply not yet opened, or null (read again only when a reply arrives or is opened)
+  rpUnseen() {
+    if (this._rpUnseen !== undefined && this._rpUnseen !== null && this._rpUnseenAt === this.state.rpReplies) return this._rpUnseen || null;
+    const W = window.FoxyWallet;
+    const list = (W && W.problemCases) ? (W.problemCases() || []) : [];
+    const hit = list.slice().reverse().find((c) => c && c.r && c.n) || null;
+    this._rpUnseen = hit || false;
+    this._rpUnseenAt = this.state.rpReplies;
+    return hit;
+  }
+
+  /* One case: from the list (back returns to it) or from home's banner (back goes home). Opening it marks its reply read. */
+  rpOpenCase(code, fromList) {
+    const W = window.FoxyWallet;
+    const c = ((W && W.problemCases && W.problemCases()) || []).find((x) => x && x.c === code);
+    if (!c) return;
+    if (c.r && c.n && W.problemReplySeen) { W.problemReplySeen(code); this._rpUnseen = null; }
+    const rp = { view: 'case', caseCode: code, caseFromList: !!fromList, busy: false };
+    if (fromList && this.state.screen === 'reportProblem') {
+      this.setState(p => ({ rp: Object.assign({}, this.rpNow(), p.rp || {}, rp), rpReplies: (p.rpReplies || 0) + 1 }));
+      return;
+    }
+    this._rpGen = (this._rpGen || 0) + 1;
+    this.setState(p => ({ screen: 'reportProblem', stack: p.stack.concat([p.screen]), rp, rpReplies: (p.rpReplies || 0) + 1 }));
+  }
+
+  /** @param {RenderContext} c */
+  renderReportReplies(c) {
+    const { sc } = c;
+    const r = this.rpNow();
+    const on = sc === 'reportProblem' && r.view === 'case';
+    const W = window.FoxyWallet;
+    const cs = on ? (((W && W.problemCases && W.problemCases()) || []).find((x) => x && x.c === r.caseCode) || null) : null;
+    const unseen = sc === 'home' ? this.rpUnseen() : null;
+    return {
+      rpCaseShown: on,
+      rpCaseCode: cs ? String(cs.c) : '',
+      rpCaseDate: cs ? new Date(cs.t * 1000).toISOString().slice(0, 10) : '',
+      rpReplyShown: !!(cs && cs.r),
+      rpReplyHead: 'FOXY REPLIED',
+      rpReplyDate: cs && cs.r ? String(cs.rd || '') : '',
+      // as the team wrote it: drawn as text, never as markup, and not run through the translator (foxy-render.js RAW_BINDINGS)
+      rpReplyText: cs && cs.r ? String(cs.r) : '',
+      rpNoReplyShown: !!(cs && !cs.r),
+      // under every reply, whatever it says (review L2): the team never asks for these
+      rpReplySafe: 'Foxy never asks for your words, keys or money.',
+      rpNoReply: 'No reply yet. Foxy looks for one when you open the app.',
+      // home's banner
+      rpReplyBannerShown: !!unseen,
+      rpReplyBanner: 'FOXY REPLIED',
+      rpReplyBannerCode: unseen ? String(unseen.c) : '',
+      rpReplyBannerTap: () => { if (unseen) this.rpOpenCase(String(unseen.c), false); },
+    };
   }
 
   /* ---- money waiting for a card: the keeper's pickup rules (2026-11-27) -------------------------------------------------------
@@ -51066,24 +51391,11 @@ class Component extends DCLogic {
     return out;
   }
 
-  /* REPORT A PROBLEM is built on b33/report, which exports this name with this signature
-   * (`openReportProblem({ from, path: [step], answers, pasted, historyRowId })`). Until that branch is in, this stub says it
-   * is coming. (At the merge, delete this one: b33/report's own replaces it.) */
-  openReportProblem(o) {
-    void o;
-    this.blockedCard('findLostReport', {
-      tone: 'ask', title: 'REPORT A PROBLEM',
-      reason: 'Coming soon: sending a report from the app comes in the next update.',
-      shut: { label: 'CLOSE' },
-    });
-  }
-
   /* The beta report of each case (b33/beta's `betaFindLost(path, answer, began)`, from its fixed lists): how the person came
    * and how it ended, once a case, and FIXED once a button fixed it. Nothing of the money, the mint or what was pasted. */
   flBeta(v) {
     const W = window.FoxyWallet;
     const fl = this._fl;
-    // TODO(b33/beta): `betaFindLost` arrives with b33/beta; until it is merged this sends nothing
     if (!fl || !W || typeof W.betaFindLost !== 'function') return;
     const path = this.flBetaPath(fl);
     const answer = this.flBetaAnswer(v);

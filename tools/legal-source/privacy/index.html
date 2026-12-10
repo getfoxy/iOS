@@ -28,16 +28,15 @@
 <nav><a class="logo" href="/">FOXY</a></nav>
 <main>
 <h1>Privacy</h1>
-<p>Last updated: November 24, 2026</p>
+<p>Last updated: December 10, 2026</p>
 
 <p>The Foxy app has no account and never asks who you are. This page says what Foxy ("we") collects through the app, this website and its shop, and what we don't.</p>
 
 <h2>What stays on your device</h2>
-<p>These never reach us:</p>
+<p>These never reach us. Your payment history reaches us only inside a report you choose to send:</p>
 <ul>
 <li>your recovery words and keys;</li>
 <li>your ecash and your balance;</li>
-<li>your payment history;</li>
 <li>your contacts and Ecash IDs;</li>
 <li>your card PINs.</li>
 </ul>
@@ -51,8 +50,20 @@
 <p>We collect a little to make Foxy better:</p>
 <ul>
 <li>Questions asked in the chat, on this site or in the app's ASK FOXY, with sensitive details stripped out. We keep them for 30 days, with no IP address and nothing that says who asked.</li>
-<li>From beta builds of the app: how long the app's steps take and whether they worked, such as Tor reliability and payment speed. Each report carries the Foxy build, iOS version, phone model, network type, timings, how each step ended, and a random tag that changes every week. These are sent over Tor, and never include amounts, addresses, keys or names.</li>
+<li>From beta builds of the app (TestFlight only): how long steps take and whether they worked, such as Tor reliability and payment speed. Reports also say which screens you open (from a fixed list) and how long you stay on each. They say whether a payment taken offline cleared later, and how a wallet restore or FIND LOST MONEY ended. They count wrong PIN tries in a row, never the digits. They note the phone's heat, the network generation on cellular (2G to 5G, never the carrier), whether low data mode is on, and the seconds since the app opened. Each report also carries the Foxy build, iOS version, phone model, network type, and a random tag that changes every week. Reports go over Tor and never include amounts, addresses, keys, recovery words or names. Times are kept only to the hour. If you type a TESTER CODE or PAIR CODE from the Foxy team in SETTINGS, a tester code also adds the exact minute to each step. A TESTER CODE or PAIR CODE is a short code of letters and numbers: a T or a P, then four characters and a check character, like T7K3QR. It is never a PIN or digits only. You can make a PAIR CODE on one phone with MAKE A CODE and type it on the other. The phone forgets a code 7 days after you save it, and turning reports off forgets both codes at once. When the beta notice changes, the app shows you the new notice again, and it keeps and sends nothing new until you tap PROCEED. Turn reports off with <b>SHARE BETA REPORTS</b> in the menu.</li>
 </ul>
+
+<h2>When you report a problem</h2>
+<p>A report leaves your phone only when you press SEND, and you read every word first on the screen WHAT'S SENT. It goes over Tor to our server, which keeps it 90 days. You get a case code, like FX-7K3Q9M. Quote it when you write to us, because that's how we find your report. A report holds:</p>
+<ul>
+<li>the app's language (for example "en") and the build of the app's web page (a short stamp, for example "bb803277");</li>
+<li>the Foxy build, iOS version and phone model;</li>
+<li>the payment it is about (amount, fee, mint and time) and that payment's proof references: the payment hash, the quote and the pieces' public references;</li>
+<li>the app's money journal around it, about 30 minutes of the app's own steps, which can include other payments' amounts and references;</li>
+<li>the steps you took through FIND LOST MONEY before you reported (fixed step names, for example "q1.no" or "q2.receive"; empty when the report comes from the menu or a payment);</li>
+<li>the few words you write, and your FIND LOST MONEY answers if the report came from there.</li>
+</ul>
+<p>Foxy checks every word and answer you type and leaves out anything that looks like recovery words or a key. The check can miss, so WHAT'S SENT shows you exactly what goes before you send it. A report is not built to hold your recovery words, keys, ecash, balance or contacts.</p>
 
 <h2>ASK FOXY in the app</h2>
 <p>When you use ASK FOXY in the app, only your question is sent to getfoxy.io, with the app's language and, if you tapped a listed question, which one, over Tor (or over the open connection if you chose CONTINUE UNPROTECTED). No balances, contacts, IDs or wallet data go with it. The app keeps the conversation only until it closes.</p>
@@ -76,7 +87,7 @@
 <p>We never sell your information.</p>
 
 <h2>Your rights</h2>
-<p>Write to <a href="mailto:hello@getfoxy.io">hello@getfoxy.io</a> to see what we hold about your order, or to have it deleted. We can't find chat questions or beta reports that came from you, because nothing in them says who sent them.</p>
+<p>Write to <a href="mailto:hello@getfoxy.io">hello@getfoxy.io</a> to see what we hold about your order, or to have it deleted. For a problem report, quote its case code and we can show it to you or delete it. We can't find chat questions or beta reports that came from you, because nothing in them says who sent them.</p>
 
 <h2>Security</h2>
 <p>We protect what we hold, but nothing kept on a computer or sent over the internet is perfectly safe. That's why we collect so little.</p>

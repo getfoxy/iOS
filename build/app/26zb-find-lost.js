@@ -631,24 +631,11 @@
     return out;
   }
 
-  /* REPORT A PROBLEM is built on b33/report, which exports this name with this signature
-   * (`openReportProblem({ from, path: [step], answers, pasted, historyRowId })`). Until that branch is in, this stub says it
-   * is coming. (At the merge, delete this one: b33/report's own replaces it.) */
-  openReportProblem(o) {
-    void o;
-    this.blockedCard('findLostReport', {
-      tone: 'ask', title: 'REPORT A PROBLEM',
-      reason: 'Coming soon: sending a report from the app comes in the next update.',
-      shut: { label: 'CLOSE' },
-    });
-  }
-
   /* The beta report of each case (b33/beta's `betaFindLost(path, answer, began)`, from its fixed lists): how the person came
    * and how it ended, once a case, and FIXED once a button fixed it. Nothing of the money, the mint or what was pasted. */
   flBeta(v) {
     const W = window.FoxyWallet;
     const fl = this._fl;
-    // TODO(b33/beta): `betaFindLost` arrives with b33/beta; until it is merged this sends nothing
     if (!fl || !W || typeof W.betaFindLost !== 'function') return;
     const path = this.flBetaPath(fl);
     const answer = this.flBetaAnswer(v);

@@ -44,6 +44,8 @@ const CARDMAIL = read('Foxy/Bridge/FoxyBridge+CardMail.swift');
 const MINTPUSH = read('Foxy/Bridge/FoxyBridge+MintPush.swift');
 // a Cashu Card 3.3's printed code: its mailbox, the notes posted to it, and its viewing keys (FoxyBridge+QrBox.swift)
 const QRBOX = read('Foxy/Bridge/FoxyBridge+QrBox.swift');
+// REPORT A PROBLEM: the phone's line for a report, and the report over Tor (FoxyBridge+Problem.swift, Build 33)
+const PROBLEM = read('Foxy/Bridge/FoxyBridge+Problem.swift');
 const DOC = read('docs/THREAT-MODEL.md');
 
 /* The tokens the table may use, and the Swift each one means. A token with no
@@ -145,7 +147,7 @@ for (const m of BRIDGE.matchAll(/"([A-Za-z][A-Za-z0-9]*)": FoxyBridge\.([A-Za-z]
 
 /* A Swift function body, by brace matching from its declaration. */
 function body(name) {
-  for (const source of [BRIDGE, SEED, DELIVERY, TAP, CARD, TILL, CASHUID, STORE, CARDMAIL, MINTPUSH, QRBOX]) {
+  for (const source of [BRIDGE, SEED, DELIVERY, TAP, CARD, TILL, CASHUID, STORE, CARDMAIL, MINTPUSH, QRBOX, PROBLEM]) {
     const at = source.search(new RegExp('\\n {4}(?:private )?(?:static )?func ' + name + '\\('));
     if (at < 0) continue;
     let depth = 0;

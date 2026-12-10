@@ -12,8 +12,8 @@ through. Foxy works without an account. The app contains no advertising or
 crash-reporting code, and no analytics apart from the beta reports below.
 
 An App Store install of Foxy sends Island Bitcoin nothing unless you ask
-Foxy's help chat a question (ASK FOXY, below): Island Bitcoin runs no server the
-app needs to make a payment. A beta build (a TestFlight or Xcode install) can
+Foxy's help chat a question (ASK FOXY, below) or send a problem report (REPORT A
+PROBLEM, below; the app then asks whether we replied to it): Island Bitcoin runs no server the app needs to make a payment. A beta build (a TestFlight or Xcode install) can
 send Island Bitcoin beta reports: how long the app's own steps take and whether
 they worked, in words and rounded numbers from a fixed list, over Tor only, with
 no amounts, addresses, keys or names. You can see them and turn them off. See
@@ -237,6 +237,50 @@ share crash reports and usage statistics with Island Bitcoin, and feedback
 you send through TestFlight reaches Island Bitcoin with the details you
 include. Apple's privacy policy applies to that. A TestFlight build also has
 Foxy's own beta reports, described next.
+
+## Problem reports (REPORT A PROBLEM, from Build 33)
+
+MENU, HELP, REPORT A PROBLEM (and the same button on a payment's detail, and at the
+end of FIND LOST MONEY) sends Island Bitcoin a report, on any build, only when you
+press SEND. Before SEND, WHAT'S SENT shows every character that will go, and SEND
+sends exactly that. It goes over Tor only, to the beta reports' collector (path
+/p), so it carries no IP address.
+
+A report holds: the build number, iOS's major version, the phone's model
+identifier, the app's language; the few words you wrote; if it is about a
+payment, that payment's direction, amount, fee, mint, state and times, and its
+public references (the pieces' Y values, keysets, payment hash, quote id once
+settled); if it came from FIND LOST MONEY, the steps and answers you chose and
+references to what you pasted (never the token or invoice itself); and the
+app's money journal around that time, held to a fixed list of fields. It is not
+built to hold your recovery words, any key, ecash that can be spent, a token, an
+invoice, a quote id not yet claimed, your balance, contacts, or notes you wrote
+on a payment. Sixty-four hex characters you typed or pasted that are not one of
+this phone's own transactions or payment hashes are taken out (they could be a
+private key), even broken into groups or over lines; and text that looks like
+recovery words is left out (ten list words in any sixteen, spaced, numbered or
+run together). The check can miss; WHAT'S SENT shows every word before SEND.
+The exact lists are in docs/PROBLEM-REPORTS.md.
+
+The collector keeps each report with its case code (the FX- code the app shows
+you after sending) and the day it arrived, for at most 90 days, and Island
+Bitcoin reads them on a private page.
+
+Island Bitcoin can reply to a report. Each report has a secret of its own,
+made on your phone when the report is made and kept there beside its case code
+(never in a backup, never shown, never in a report); the report carries only a
+hash of it, so nothing in it names your phone. After you sent a report, Foxy
+asks the same collector over Tor, with one report's secret, whether there is a
+reply: once per opening, a random 1 to 10 minutes after you open it and only
+if it is still open then, at most once an hour, only while no payment is
+running, never within two minutes of a beta report, and for at most 90 days.
+It asks about one report at a time, picked at random, so the asking does not
+show that two reports came from one phone. If you only open Foxy for a moment,
+a reply takes longer to show. The answer is the same size whether there is one
+or not, and the collector keeps no record of the asking. A reply is plain
+text, kept with the report and gone with it after 90 days; the app shows it on
+the home screen (FOXY REPLIED and the case code) and under REPORT A PROBLEM,
+with a line under it: Foxy never asks for your words, keys or money.
 
 ## Beta builds
 

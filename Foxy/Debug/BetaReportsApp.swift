@@ -189,15 +189,21 @@ extension BetaReports {
         }
         let work = DispatchWorkItem {
             wakeTry = nil
+            // a reply's lookup went within two minutes: this try waits until it is two minutes behind (OnionSpacing, M1)
+            let apart = OnionSpacing.shared.betaWait()
+            if apart > 0 { schedule(after: apart, postponed: postponed); return }
             switch BetaPutAway.frontStep(active: UIApplication.shared.applicationState == .active, busy: busy(),
                                          postponed: postponed) {
             case .skip: return
             case .postpone: schedule(after: afterBusy, postponed: postponed + 1)
-            case .send: flushQueue.async { shared.flushIfDue() }
+            case .send:
+                OnionSpacing.shared.betaTried()
+                flushQueue.async { shared.flushIfDue() }
             }
         }
         prepareTry = ready
         wakeTry = work
+        OnionSpacing.shared.betaPlanned(Date().addingTimeInterval(after))
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, after - prepareAhead), execute: ready)
         DispatchQueue.main.asyncAfter(deadline: .now() + after, execute: work)
     }
@@ -215,6 +221,10 @@ extension BetaReports {
     private static func backgrounded() {
         wakeTry?.cancel(); wakeTry = nil
         prepareTry?.cancel(); prepareTry = nil
+        OnionSpacing.shared.betaPlanned(nil)
+        // a reply's lookup went within two minutes: no put-away try this time; the batch waits for the next (M1)
+        if OnionSpacing.shared.betaWait() > 0 { return }
+        OnionSpacing.shared.betaTried()
         putAway.putAway()
     }
 

@@ -249,6 +249,7 @@
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · HIDE BALANCE · BACKUP · RESTORE · RESTORE LOST CARD
      *             (keeper, 2026-11-22; HIDE BALANCE moved here from WALLET 2026-12-04)
+     *   HELP:     FIND LOST MONEY (26zb-find-lost.js) · REPORT A PROBLEM (Build 33, 26x-report-problem.js, where a report can be built)
      *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only; with reports on, TESTER CODE and PAIR CODE too, each
      *             with its code and when it is forgotten) · TERMS · PRIVACY POLICY · DELETE ALL DATA
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
@@ -458,10 +459,11 @@
       section('mints', 'MINTS', MENU_ICON.mint, mintRows),
       section('security', 'SECURITY', MENU_ICON.lock, securityRows),
       /* HELP, after SECURITY (the help design of 2026-12-07): FIND LOST MONEY (26zb-find-lost.js), fixed rules on this phone
-       * and the payment's own mint. Cards are not in it until Build 34. */
+       * and the payment's own mint, cards not in it until Build 34; and REPORT A PROBLEM (26x-report-problem.js), where the
+       * page can build a report. One section, both rows. */
       section('help', 'HELP', MENU_ICON.support, [
         { label: 'FIND LOST MONEY', path: MENU_ICON.restore, tap: shut(() => this.flOpen()) },
-      ]),
+      ].concat(this.rpMenuRows ? this.rpMenuRows(MENU_ICON.chat, shut) : [])),
       section('settings', 'SETTINGS', MENU_ICON.settings, settingRows),
       capRows.length ? section('limits', 'OFFLINE LIMITS', MENU_ICON.receive, capRows) : [],
     ).map((m, i) => Object.assign({ tilesBefore: false, headTop: '0px', glow: 'none', ringInk: 'transparent',
@@ -583,6 +585,8 @@
       ...this.renderBackup(c),
       ...this.splitVals(c.s, c.sc),
       ...this.renderFieldLog(c),
+      ...this.renderReportProblem(c),
+      ...this.renderReportReplies(c),
     };
   }
 

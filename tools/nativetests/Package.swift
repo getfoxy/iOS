@@ -50,6 +50,8 @@
 // Foxy/Debug/BetaReports.swift, the beta reports' fixed lists, queue and sending rules, is a
 // module too, FoxyBetaReports: it needs Foundation and CryptoKit only. BetaReportsTests imports
 // it as FoxyBetaReports here and as Foxy in the app.
+// Foxy/Debug/ProblemReports.swift, REPORT A PROBLEM's phone check (Build 33), is in the same module, beside the beta
+// reports whose collector address it shares. ProblemReportsTests imports it as FoxyBetaReports here and as Foxy in the app.
 //
 // Foxy/Bridge/DeliveryRules.swift, what the three payment deliveries let the page send (a website asked about first, an onion
 // payment held to a payment's shape, a Nostr send to its size), is a module too, FoxyDeliveryRules: it needs Foundation only.
@@ -224,6 +226,7 @@ let package = Package(
                 "StoreSeedWireTests.swift",
                 "TextExportTests.swift",
                 "BetaReportsTests.swift",
+                "ProblemReportsTests.swift",
                 "RetiredKeysTests.swift",
                 "CardSecretsTests.swift",
                 "SeedStoreDeleteAllTests.swift",

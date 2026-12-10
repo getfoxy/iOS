@@ -1768,7 +1768,6 @@ function cards() {
     lines: [{ code: 'bal-paid', amount: 5000 }, { code: 'bal-fees', amount: 12 }, { code: 'bal-held', amount: 988 }] }, MINT, 'sat'); });
   add('card: FIND LOST MONEY, the balance not explained: report', (a) => { FL(a); a.flBalanceSay({ code: 'unexplained', report: true, start: { t: Date.now() - 86400000, n: 30000 }, now: 20000,
     lines: [{ code: 'bal-paid', amount: 5000 }, { code: 'bal-unexplained', amount: 5000 }] }, MINT, 'sat'); });
-  add('card: FIND LOST MONEY, REPORT A PROBLEM before b33/report', (a) => a.openReportProblem({}));
   add('card: PROVE THIS PAYMENT, all pieces spent', (a) => a.flProveSay(Object.assign({}, TX_OUT, { net: 'cashu', pending: false, fp: 'abcdefghij0123', mint: MINT, atMs: 1767225600000 }),
     { at: 1767225600000, kind: 'pieces', states: { n: 3, spent: 3, unspent: 0, pending: 0 } }), { wallet: { auditTrail: () => [{ ys: ['02' + 'ab'.repeat(32)] }],
       findLostRules: { shareProof: (b, c) => Object.assign({}, b, { checked: c }) } } });

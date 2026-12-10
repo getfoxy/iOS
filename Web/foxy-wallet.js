@@ -56095,6 +56095,1004 @@
       });
     },
   };
+  /* ---- REPORT A PROBLEM's one door to the money journal (Build 33; the journal is b33/journal, JOURNAL-API.md) ----------
+   *
+   * The only place 08q-problem.js reads the journal. It asks the journal's own help call (`journalHelp`, which already
+   * keeps only the fields safe for a help request) for the entries around one payment, or for the last half hour, and
+   * gives back `{ v, from, to, b, entries }`. Where the journal is not in this build (or answers nothing), null: the report
+   * goes without it and says so. Every entry is held to the help list again in 08q-problem.js (`problemJournalEntry`), so
+   * a field the journal let through by mistake still never leaves. */
+  var PROBLEM_JOURNAL_AROUND_MS = 30 * 60 * 1000;
+
+  // `ref`: a history row's hash (the journal matches a melt quote and a claim's quote by its hash, `qh`, itself)
+  function problemJournalWindow(ref, now) {
+    var W = typeof FoxyWallet !== 'undefined' ? FoxyWallet : null;
+    if (!W || typeof W.journalHelp !== 'function') return Promise.resolve(null);
+    var at = Number(now) || Date.now();
+    var opts = ref ? { ref: String(ref), around: PROBLEM_JOURNAL_AROUND_MS }
+      : { from: at - PROBLEM_JOURNAL_AROUND_MS, to: at };
+    var got;
+    try { got = W.journalHelp(opts); } catch (e) { return Promise.resolve(null); }
+    return Promise.resolve(got).then(function (j) {
+      if (!j || typeof j !== 'object' || !Array.isArray(j.entries)) return null;
+      return { v: 1, from: Number(j.from) || 0, to: Number(j.to) || 0, b: String(j.b || ''), entries: j.entries };
+    }, function () { return null; });
+  }
+  /* ---- Recovery words are never sent (Build 33; `wordsHeld` below) -----------------------------------------------------
+   *
+   * The English recovery list, the 2,048 words of Foxy/Keychain/bip39-english.txt (tests/report-problem.js holds the two
+   * the same). The page makes and checks no words (that is the phone's): this list is here only so a report or a help
+   * chat question holding a phrase is never sent, whichever screen made it. Split into its set the first time it is
+   * needed. */
+  var PROBLEM_WORDS = 'abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve '
+    + 'acid acoustic acquire across act action actor actress actual adapt add addict address adjust admit adult '
+    + 'advance advice aerobic affair afford afraid again age agent agree ahead aim air airport aisle alarm album '
+    + 'alcohol alert alien all alley allow almost alone alpha already also alter always amateur amazing among amount '
+    + 'amused analyst anchor ancient anger angle angry animal ankle announce annual another answer antenna antique '
+    + 'anxiety any apart apology appear apple approve april arch arctic area arena argue arm armed armor army around '
+    + 'arrange arrest arrive arrow art artefact artist artwork ask aspect assault asset assist assume asthma athlete '
+    + 'atom attack attend attitude attract auction audit august aunt author auto autumn average avocado avoid awake '
+    + 'aware away awesome awful awkward axis baby bachelor bacon badge bag balance balcony ball bamboo banana banner '
+    + 'bar barely bargain barrel base basic basket battle beach bean beauty because become beef before begin behave '
+    + 'behind believe below belt bench benefit best betray better between beyond bicycle bid bike bind biology bird '
+    + 'birth bitter black blade blame blanket blast bleak bless blind blood blossom blouse blue blur blush board boat '
+    + 'body boil bomb bone bonus book boost border boring borrow boss bottom bounce box boy bracket brain brand brass '
+    + 'brave bread breeze brick bridge brief bright bring brisk broccoli broken bronze broom brother brown brush '
+    + 'bubble buddy budget buffalo build bulb bulk bullet bundle bunker burden burger burst bus business busy butter '
+    + 'buyer buzz cabbage cabin cable cactus cage cake call calm camera camp can canal cancel candy cannon canoe '
+    + 'canvas canyon capable capital captain car carbon card cargo carpet carry cart case cash casino castle casual '
+    + 'cat catalog catch category cattle caught cause caution cave ceiling celery cement census century cereal '
+    + 'certain chair chalk champion change chaos chapter charge chase chat cheap check cheese chef cherry chest '
+    + 'chicken chief child chimney choice choose chronic chuckle chunk churn cigar cinnamon circle citizen city civil '
+    + 'claim clap clarify claw clay clean clerk clever click client cliff climb clinic clip clock clog close cloth '
+    + 'cloud clown club clump cluster clutch coach coast coconut code coffee coil coin collect color column combine '
+    + 'come comfort comic common company concert conduct confirm congress connect consider control convince cook cool '
+    + 'copper copy coral core corn correct cost cotton couch country couple course cousin cover coyote crack cradle '
+    + 'craft cram crane crash crater crawl crazy cream credit creek crew cricket crime crisp critic crop cross crouch '
+    + 'crowd crucial cruel cruise crumble crunch crush cry crystal cube culture cup cupboard curious current curtain '
+    + 'curve cushion custom cute cycle dad damage damp dance danger daring dash daughter dawn day deal debate debris '
+    + 'decade december decide decline decorate decrease deer defense define defy degree delay deliver demand demise '
+    + 'denial dentist deny depart depend deposit depth deputy derive describe desert design desk despair destroy '
+    + 'detail detect develop device devote diagram dial diamond diary dice diesel diet differ digital dignity dilemma '
+    + 'dinner dinosaur direct dirt disagree discover disease dish dismiss disorder display distance divert divide '
+    + 'divorce dizzy doctor document dog doll dolphin domain donate donkey donor door dose double dove draft dragon '
+    + 'drama drastic draw dream dress drift drill drink drip drive drop drum dry duck dumb dune during dust dutch '
+    + 'duty dwarf dynamic eager eagle early earn earth easily east easy echo ecology economy edge edit educate effort '
+    + 'egg eight either elbow elder electric elegant element elephant elevator elite else embark embody embrace '
+    + 'emerge emotion employ empower empty enable enact end endless endorse enemy energy enforce engage engine '
+    + 'enhance enjoy enlist enough enrich enroll ensure enter entire entry envelope episode equal equip era erase '
+    + 'erode erosion error erupt escape essay essence estate eternal ethics evidence evil evoke evolve exact example '
+    + 'excess exchange excite exclude excuse execute exercise exhaust exhibit exile exist exit exotic expand expect '
+    + 'expire explain expose express extend extra eye eyebrow fabric face faculty fade faint faith fall false fame '
+    + 'family famous fan fancy fantasy farm fashion fat fatal father fatigue fault favorite feature february federal '
+    + 'fee feed feel female fence festival fetch fever few fiber fiction field figure file film filter final find '
+    + 'fine finger finish fire firm first fiscal fish fit fitness fix flag flame flash flat flavor flee flight flip '
+    + 'float flock floor flower fluid flush fly foam focus fog foil fold follow food foot force forest forget fork '
+    + 'fortune forum forward fossil foster found fox fragile frame frequent fresh friend fringe frog front frost '
+    + 'frown frozen fruit fuel fun funny furnace fury future gadget gain galaxy gallery game gap garage garbage '
+    + 'garden garlic garment gas gasp gate gather gauge gaze general genius genre gentle genuine gesture ghost giant '
+    + 'gift giggle ginger giraffe girl give glad glance glare glass glide glimpse globe gloom glory glove glow glue '
+    + 'goat goddess gold good goose gorilla gospel gossip govern gown grab grace grain grant grape grass gravity '
+    + 'great green grid grief grit grocery group grow grunt guard guess guide guilt guitar gun gym habit hair half '
+    + 'hammer hamster hand happy harbor hard harsh harvest hat have hawk hazard head health heart heavy hedgehog '
+    + 'height hello helmet help hen hero hidden high hill hint hip hire history hobby hockey hold hole holiday hollow '
+    + 'home honey hood hope horn horror horse hospital host hotel hour hover hub huge human humble humor hundred '
+    + 'hungry hunt hurdle hurry hurt husband hybrid ice icon idea identify idle ignore ill illegal illness image '
+    + 'imitate immense immune impact impose improve impulse inch include income increase index indicate indoor '
+    + 'industry infant inflict inform inhale inherit initial inject injury inmate inner innocent input inquiry insane '
+    + 'insect inside inspire install intact interest into invest invite involve iron island isolate issue item ivory '
+    + 'jacket jaguar jar jazz jealous jeans jelly jewel job join joke journey joy judge juice jump jungle junior junk '
+    + 'just kangaroo keen keep ketchup key kick kid kidney kind kingdom kiss kit kitchen kite kitten kiwi knee knife '
+    + 'knock know lab label labor ladder lady lake lamp language laptop large later latin laugh laundry lava law lawn '
+    + 'lawsuit layer lazy leader leaf learn leave lecture left leg legal legend leisure lemon lend length lens '
+    + 'leopard lesson letter level liar liberty library license life lift light like limb limit link lion liquid list '
+    + 'little live lizard load loan lobster local lock logic lonely long loop lottery loud lounge love loyal lucky '
+    + 'luggage lumber lunar lunch luxury lyrics machine mad magic magnet maid mail main major make mammal man manage '
+    + 'mandate mango mansion manual maple marble march margin marine market marriage mask mass master match material '
+    + 'math matrix matter maximum maze meadow mean measure meat mechanic medal media melody melt member memory '
+    + 'mention menu mercy merge merit merry mesh message metal method middle midnight milk million mimic mind minimum '
+    + 'minor minute miracle mirror misery miss mistake mix mixed mixture mobile model modify mom moment monitor '
+    + 'monkey monster month moon moral more morning mosquito mother motion motor mountain mouse move movie much '
+    + 'muffin mule multiply muscle museum mushroom music must mutual myself mystery myth naive name napkin narrow '
+    + 'nasty nation nature near neck need negative neglect neither nephew nerve nest net network neutral never news '
+    + 'next nice night noble noise nominee noodle normal north nose notable note nothing notice novel now nuclear '
+    + 'number nurse nut oak obey object oblige obscure observe obtain obvious occur ocean october odor off offer '
+    + 'office often oil okay old olive olympic omit once one onion online only open opera opinion oppose option '
+    + 'orange orbit orchard order ordinary organ orient original orphan ostrich other outdoor outer output outside '
+    + 'oval oven over own owner oxygen oyster ozone pact paddle page pair palace palm panda panel panic panther paper '
+    + 'parade parent park parrot party pass patch path patient patrol pattern pause pave payment peace peanut pear '
+    + 'peasant pelican pen penalty pencil people pepper perfect permit person pet phone photo phrase physical piano '
+    + 'picnic picture piece pig pigeon pill pilot pink pioneer pipe pistol pitch pizza place planet plastic plate '
+    + 'play please pledge pluck plug plunge poem poet point polar pole police pond pony pool popular portion position '
+    + 'possible post potato pottery poverty powder power practice praise predict prefer prepare present pretty '
+    + 'prevent price pride primary print priority prison private prize problem process produce profit program project '
+    + 'promote proof property prosper protect proud provide public pudding pull pulp pulse pumpkin punch pupil puppy '
+    + 'purchase purity purpose purse push put puzzle pyramid quality quantum quarter question quick quit quiz quote '
+    + 'rabbit raccoon race rack radar radio rail rain raise rally ramp ranch random range rapid rare rate rather '
+    + 'raven raw razor ready real reason rebel rebuild recall receive recipe record recycle reduce reflect reform '
+    + 'refuse region regret regular reject relax release relief rely remain remember remind remove render renew rent '
+    + 'reopen repair repeat replace report require rescue resemble resist resource response result retire retreat '
+    + 'return reunion reveal review reward rhythm rib ribbon rice rich ride ridge rifle right rigid ring riot ripple '
+    + 'risk ritual rival river road roast robot robust rocket romance roof rookie room rose rotate rough round route '
+    + 'royal rubber rude rug rule run runway rural sad saddle sadness safe sail salad salmon salon salt salute same '
+    + 'sample sand satisfy satoshi sauce sausage save say scale scan scare scatter scene scheme school science '
+    + 'scissors scorpion scout scrap screen script scrub sea search season seat second secret section security seed '
+    + 'seek segment select sell seminar senior sense sentence series service session settle setup seven shadow shaft '
+    + 'shallow share shed shell sheriff shield shift shine ship shiver shock shoe shoot shop short shoulder shove '
+    + 'shrimp shrug shuffle shy sibling sick side siege sight sign silent silk silly silver similar simple since sing '
+    + 'siren sister situate six size skate sketch ski skill skin skirt skull slab slam sleep slender slice slide '
+    + 'slight slim slogan slot slow slush small smart smile smoke smooth snack snake snap sniff snow soap soccer '
+    + 'social sock soda soft solar soldier solid solution solve someone song soon sorry sort soul sound soup source '
+    + 'south space spare spatial spawn speak special speed spell spend sphere spice spider spike spin spirit split '
+    + 'spoil sponsor spoon sport spot spray spread spring spy square squeeze squirrel stable stadium staff stage '
+    + 'stairs stamp stand start state stay steak steel stem step stereo stick still sting stock stomach stone stool '
+    + 'story stove strategy street strike strong struggle student stuff stumble style subject submit subway success '
+    + 'such sudden suffer sugar suggest suit summer sun sunny sunset super supply supreme sure surface surge surprise '
+    + 'surround survey suspect sustain swallow swamp swap swarm swear sweet swift swim swing switch sword symbol '
+    + 'symptom syrup system table tackle tag tail talent talk tank tape target task taste tattoo taxi teach team tell '
+    + 'ten tenant tennis tent term test text thank that theme then theory there they thing this thought three thrive '
+    + 'throw thumb thunder ticket tide tiger tilt timber time tiny tip tired tissue title toast tobacco today toddler '
+    + 'toe together toilet token tomato tomorrow tone tongue tonight tool tooth top topic topple torch tornado '
+    + 'tortoise toss total tourist toward tower town toy track trade traffic tragic train transfer trap trash travel '
+    + 'tray treat tree trend trial tribe trick trigger trim trip trophy trouble truck true truly trumpet trust truth '
+    + 'try tube tuition tumble tuna tunnel turkey turn turtle twelve twenty twice twin twist two type typical ugly '
+    + 'umbrella unable unaware uncle uncover under undo unfair unfold unhappy uniform unique unit universe unknown '
+    + 'unlock until unusual unveil update upgrade uphold upon upper upset urban urge usage use used useful useless '
+    + 'usual utility vacant vacuum vague valid valley valve van vanish vapor various vast vault vehicle velvet vendor '
+    + 'venture venue verb verify version very vessel veteran viable vibrant vicious victory video view village '
+    + 'vintage violin virtual virus visa visit visual vital vivid vocal voice void volcano volume vote voyage wage '
+    + 'wagon wait walk wall walnut want warfare warm warrior wash wasp waste water wave way wealth weapon wear weasel '
+    + 'weather web wedding weekend weird welcome west wet whale what wheat wheel when where whip whisper wide width '
+    + 'wife wild will win window wine wing wink winner winter wire wisdom wise wish witness wolf woman wonder wood '
+    + 'wool word work world worry worth wrap wreck wrestle wrist write wrong yard year yellow you young youth zebra '
+    + 'zero zone zoo';
+
+  /* ---- Recovery words in a text: the one detector (review R1) --------------------------------------------------------
+   *
+   * Used by every check that keeps words from leaving: the report's bundle (08q-problem.js `problemBuild`, on the
+   * person's words, each answer, and all of them joined), the report screen's and the help chat's refusals
+   * (26x-help-chat.js `hcRefuse`, through FoxyWallet.wordsHeld). True when the text holds recovery words:
+   *
+   *   1  the text made plain: NFKC (full-width letters become plain ones), invisible and format characters taken out (zero
+   *      width spaces and joiners, the soft hyphen, direction marks), accents taken off, Greek and Cyrillic letters that
+   *      look Latin read as Latin, words in CamelCase split, all in lower case;
+   *   2  split on anything that is not a letter; a run of letters that is list words run together ("legalwinnerthank") is
+   *      read as those words when three or more cover it exactly (the fewest that do);
+   *   3  fillers dropped, so they never break a phrase apart: the number words to twenty-four, ordinals, "row", "line",
+   *      "word", "and", "plus", "then", "next" and the like;
+   *   4  refused when any 16 words in a row hold 10 different list words, or 12 list words counting repeats (a phrase
+   *      with a word twice), or any 13 in a row hold 11 (eleven words of a phrase with a word twice). The nine list words most common in ordinary Foxy questions ("card", "phone", "payment",
+   *      "that", "what", "you", "only", "this", "can") are not counted: with them, about one ordinary paragraph in fifty
+   *      was taken for words; without them, fewer than one in two hundred, and no question the help chat knows;
+   *   5  and the chat server's own rule (FoxyChat src/secrets.js `longestWordRun`): twelve in a row, where a word counts
+   *      by its first four letters, as metal plates keep them.
+   * Eleven of twelve words are caught (a twelfth is found by trying the 2,048). */
+  var WORDS_WINDOW = 16;
+  var WORDS_DISTINCT = 10;
+  var WORDS_TOTAL = 12;
+  var WORDS_NEAR = 11;
+  var WORDS_NEAR_IN = 13;
+  var WORDS_RUN = 12;
+  var WORDS_FILLERS = ('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen '
+    + 'seventeen eighteen nineteen twenty first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth '
+    + 'st nd rd th row rows column col line no nr num number word words and plus then next').split(' ');
+  var WORDS_COMMON = 'card phone payment that what you only this can'.split(' ');
+  var WORDS_INVISIBLE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]/g;
+  var WORDS_LOOKALIKE = { '\u0430': 'a', '\u0432': 'b', '\u0435': 'e', '\u043A': 'k', '\u043C': 'm', '\u043D': 'h',
+    '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0442': 't', '\u0443': 'y', '\u0445': 'x', '\u0456': 'i',
+    '\u0458': 'j', '\u0455': 's', '\u0501': 'd', '\u04CF': 'l', '\u0261': 'g', '\u03B1': 'a', '\u03B2': 'b',
+    '\u03B5': 'e', '\u03B9': 'i', '\u03BA': 'k', '\u03BD': 'v', '\u03BF': 'o', '\u03C1': 'p', '\u03C4': 't',
+    '\u03C5': 'u', '\u03C7': 'x' };
+  var wordsSet = null;
+  var wordsPre = null;
+  var wordsFill = null;
+  var wordsCommon = null;
+  function wordsReady() {
+    if (wordsSet) return;
+    wordsSet = {}; wordsPre = {}; wordsFill = {}; wordsCommon = {};
+    PROBLEM_WORDS.split(' ').forEach(function (w) { wordsSet[w] = true; wordsPre[w.slice(0, 4)] = true; });
+    WORDS_FILLERS.forEach(function (w) { wordsFill[w] = true; });
+    WORDS_COMMON.forEach(function (w) { wordsCommon[w] = true; });
+  }
+  function wordsPlain(text) {
+    var t = String(text == null ? '' : text);
+    try { t = t.normalize('NFKC'); } catch (e) { /* an engine with no normalize: as it is */ }
+    t = t.replace(WORDS_INVISIBLE, '');
+    try { t = t.normalize('NFD').replace(/[\u0300-\u036F]/g, ''); } catch (e) { /* as it is */ }
+    return t.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+      .replace(/[\u0261\u0370-\u03FF\u0400-\u052F]/g, function (c) { return WORDS_LOOKALIKE[c] || c; });
+  }
+  // a run of letters that is list words run together: the fewest list words that cover it exactly, three or more; or null
+  function wordsApart(w) {
+    var n = w.length;
+    if (n < 9 || n > 400) return null;
+    var best = [0], from = [-1];
+    for (var j = 1; j <= n; j++) { best.push(Infinity); from.push(-1); }
+    for (var i = 0; i < n; i++) {
+      if (best[i] === Infinity) continue;
+      for (var l = 3; l <= 8 && i + l <= n; l++) {
+        if (wordsSet[w.slice(i, i + l)] === true && best[i] + 1 < best[i + l]) { best[i + l] = best[i] + 1; from[i + l] = i; }
+      }
+    }
+    if (best[n] === Infinity || best[n] < 3) return null;
+    var out = [];
+    for (var k = n; k > 0; k = from[k]) out.unshift(w.slice(from[k], k));
+    return out;
+  }
+  function wordsHeld(text) {
+    wordsReady();
+    var plain = wordsPlain(text);
+    var raw = plain.split(/[^a-z]+/).filter(Boolean);
+    // 5: the chat server's rule, on the words as written
+    var run = 0;
+    for (var r = 0; r < raw.length; r++) {
+      var w = raw[r];
+      run = (wordsSet[w] === true || (w.length >= 4 && w.length <= 9 && wordsPre[w.slice(0, 4)] === true)) ? run + 1 : 0;
+      if (run >= WORDS_RUN) return true;
+    }
+    // 2, 3: words run together read apart, fillers dropped
+    var t = [];
+    raw.forEach(function (x) {
+      var parts = wordsSet[x] === true ? [x] : (wordsApart(x) || [x]);
+      parts.forEach(function (p) { if (wordsFill[p] !== true) t.push(p); });
+    });
+    // 4: any 16 in a row
+    var listed = t.map(function (x) { return wordsSet[x] === true && wordsCommon[x] !== true; });
+    for (var i = 0; i < t.length; i++) {
+      if (!listed[i]) continue;
+      var seen = {}, d = 0, all = 0, near = 0;
+      for (var k = i; k < t.length && k < i + WORDS_WINDOW; k++) {
+        if (!listed[k]) continue;
+        all += 1;
+        if (k < i + WORDS_NEAR_IN) near += 1;
+        if (seen[t[k]] !== true) { seen[t[k]] = true; d += 1; }
+      }
+      if (d >= WORDS_DISTINCT || all >= WORDS_TOTAL || near >= WORDS_NEAR) return true;
+    }
+    return false;
+  }
+  /* ---- REPORT A PROBLEM: the details bundle (Build 33; docs/PROBLEM-REPORTS.md) ---------------------------------------
+   *
+   * What a person sends us when something went wrong, only when they press SEND, and only what WHAT'S SENT showed them,
+   * byte for byte: the page builds the bundle once (`problemBuild`), shows that exact text, and `problemSend` sends that
+   * same text and nothing else (the phone's ProblemReports.swift checks it again and posts it over Tor to the beta
+   * collector's onion, path /p).
+   *
+   * Every field is made here from an allowlist, never copied whole from a record: the app (build, iOS major, phone model,
+   * the page's stamp, the language); where it came from (MENU, a payment, FIND LOST MONEY with its path and answers); the
+   * person's few words; one payment's row, held to the fields below, with its proof references (the pieces' Ys, its
+   * keysets, its payment hash, its quote id only once settled, else the quote's hash `qh`); what the person pasted, as
+   * references only (a token's Ys, mint, unit and amount; an invoice's payment hash and amount; a transaction id); and
+   * the money journal's help-safe window around it (08q-problem-journal.js, held to JOURNAL-API.md's help list again).
+   *
+   * Never: the words, any key, a piece's secret or signature, a token, an invoice, an unclaimed quote id, the balance,
+   * contacts, notes the person typed on a payment. Held five ways: only listed fields are made (`problemRow`,
+   * `problemJournalEntry`, `problemPasted`); every free text (the person's words, FIND LOST MONEY's answers) is held to
+   * the recovery-words check (08q-problem-words.js `wordsHeld`, the help chat's own, run here so no screen can skip it),
+   * any 64 hex characters in it that are not a transaction id or payment hash of this phone's own history are taken out
+   * (`problemHexOut`: they could be a private key), and a key broken up across groups, lines or answers drops every free
+   * text (`problemKeyHidden`); every string is scanned for the shapes of tokens, keys, invoices and
+   * requests (`PROBLEM_NEVER`); and every string is checked against this phone's own secrets: its pieces' secrets and
+   * signatures, its unclaimed quote ids, and every private key the page holds (old lock keys, NUT-20 quote keys, on-chain
+   * claim keys, a till's keys: `problemForbidden`), and dropped where one is found. The keys the phone keeps in its
+   * Keychain (the seed's lock keys, the Ecash ID's and Nostr keys) never reach the page, so they cannot be in a report;
+   * the hex rule above is their guard if a person pastes one. `problemCheck` is the collector's own check (FoxyBeta
+   * server/lib/problem.js `checkProblem`, the same reasons, held to the same test vectors), run on the exact text before
+   * it is shown and again before it is sent; `problemClean` first makes every string pass it (no U+FFFD, no control
+   * characters), so nothing the collector would refuse is ever shown.
+   *
+   * Each report gets a case code made here (FX- and six letters and digits), shown after sending and kept with its date
+   * (`foxy.problems`, at most 50), so the person can quote it. A proof of work of 20 bits is made over the case code, in
+   * slices, so a flood costs something (about a second on a Mac, a few on an older phone). It starts when the screen
+   * opens (`problemPrepare`), so it is mostly done by the time the person has written their words.
+   *
+   * Replies (08r-problem-reply.js): each report gets a secret of its own (32 random bytes), kept beside its case code and
+   * never sent in it; the report carries only the secret's hash `rk`, which the collector keeps with it. */
+  var PROBLEM_MAX_BYTES = 65536;
+  var PROBLEM_TEXT_MAX = 600;
+  var PROBLEM_KEY = 'foxy.problems';
+  // a case kept before its send (review L1) and never taken is dropped after this long
+  var PROBLEM_PENDING_S = 86400;
+  var PROBLEM_KEEP = 50;
+  var PROBLEM_POW_BITS = 20;
+  var PROBLEM_CODE_CHARS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  var PROBLEM_CODE_RE = /^FX-[0-9A-HJKMNP-TV-Z]{6}$/;
+  var PROBLEM_FROM = { menu: 1, payment: 1, findlost: 1 };
+  var PROBLEM_TOP = ['answers', 'app', 'case', 'from', 'journal', 'notes', 'pasted', 'path', 'payment', 'pow', 'rk', 'text', 'v'];
+  var PROBLEM_APP = ['build', 'ios', 'lang', 'page', 'phone'];
+  var PROBLEM_ROW = ['amt', 'dir', 'fail', 'fee', 'fp', 'h', 'k', 'ks', 'm', 'ph', 'pre', 'q', 'qh', 'set', 'st', 't', 'u',
+    'why', 'yn', 'ys'];
+  var PROBLEM_PASTED = ['amt', 'kind', 'm', 'ph', 'txid', 'u', 'yn', 'ys'];
+  // JOURNAL-API.md, "Safe for a help request": the only fields a journal entry may carry here
+  var PROBLEM_JOURNAL_FIELDS = ('i t k b op m u ys yn ks no rng bo q qh amt g try of ok st code det ms tries sigs state pre '
+    + 'why open gap age n spent pending ver p err h dir set int fee what key jump off whole').split(' ');
+  // fixed words for what the bundle had to leave out, so WHAT'S SENT can say so
+  var PROBLEM_NOTES = { 'journal.none': 1, 'journal.cut': 1, 'payment.none': 1, 'text.cut': 1, 'removed': 1, 'pasted.hex': 1 };
+  var PROBLEM_KINDS = { ln: 1, ecash: 1, onchain: 1, swap: 1, dng: 1, spent: 1, '': 1 };
+  // `hex`: 64 hex characters pasted that are no transaction of this phone's own: their kind alone, never the characters
+  var PROBLEM_PASTE_KINDS = { token: 1, invoice: 1, txid: 1, hex: 1, other: 1 };
+  // what stands in a free text for 64 hex characters that are not sent (`problemHexOut`)
+  var PROBLEM_HEX_OUT = '(64 hex characters, not sent)';
+  // the shapes that never leave, anywhere in a bundle (the help chat's own list, 26x-help-chat.js `hcRefuse`)
+  var PROBLEM_NEVER = [
+    /cashu[AB][A-Za-z0-9_\-+/=]{20,}/, /creq[AB][A-Za-z0-9_\-+/=]{20,}/i, /nsec1[02-9ac-hj-np-z]{20,}/i,
+    /ncryptsec1[02-9ac-hj-np-z]{20,}/i, /[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i, /ln(bc|tb|bcrt)[0-9a-z]{30,}/i,
+    /lnurl1[02-9ac-hj-np-z]{20,}/i, /lno1[02-9ac-hj-np-z]{20,}/i,
+  ];
+  var problemLast = null;
+  // the case code and its proof of work, started when the screen opens (`problemPrepare`), used by the next build
+  var problemReady = null;
+
+  function problemOwn(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  // a word on a fixed list: a string first, so a list holding the word is not taken for it (the collector's Set.has; review L-a)
+  function problemListed(o, k) { return typeof k === 'string' && problemOwn(o, k); }
+  function problemInt(n) { var v = Math.round(Number(n)); return isFinite(v) ? v : null; }
+  function problemHex(s, n) { return typeof s === 'string' && new RegExp('^[0-9a-f]{' + n + '}$').test(s.toLowerCase()); }
+  function problemShort(s, most) {
+    return typeof s === 'string' && s.length > 0 && s.length <= most && !/[\u0000-\u001f]/.test(s) ? s : null;
+  }
+
+  // keys sorted at every level, no spaces: the one text both sides make of a bundle
+  function problemCanon(v) {
+    if (Array.isArray(v)) return '[' + v.map(problemCanon).join(',') + ']';
+    if (v && typeof v === 'object') {
+      return '{' + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ':' + problemCanon(v[k]); }).join(',') + '}';
+    }
+    return JSON.stringify(v === undefined ? null : v);
+  }
+
+  // the claim quote's reference, as the journal writes it (JOURNAL-API.md `qh`): never the quote id itself
+  function problemQuoteRef(id) {
+    var W = typeof FoxyWallet !== 'undefined' ? FoxyWallet : null;
+    if (W && typeof W.quoteRef === 'function') { try { var r = W.quoteRef(id); if (problemHex(r, 16)) return r; } catch (e) {} }
+    return hexOf(sha256(Array.prototype.slice.call(new TextEncoder().encode('foxy-quote:' + String(id))))).slice(0, 16);
+  }
+
+  /* This phone's own secrets, for the last check: every piece's secret and signature in every pile and every list that
+   * holds pieces, and every quote id not yet claimed. A string of the bundle holding one is dropped. */
+  function problemForbidden() {
+    var out = {};
+    var add = function (s) { if (typeof s === 'string' && s.length >= 16) out[s] = true; };
+    var problemWalk = function (v, depth) {
+      if (!v || depth > 6) return;
+      if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) problemWalk(v[i], depth + 1); return; }
+      if (typeof v !== 'object') return;
+      if (typeof v.secret === 'string') add(v.secret);
+      if (typeof v.C === 'string') add(v.C);
+      for (var k in v) if (problemOwn(v, k) && v[k] && typeof v[k] === 'object') problemWalk(v[k], depth + 1);
+    };
+    try { piles().forEach(function (p) { problemWalk(load(p.key, []), 0); }); } catch (e) {}
+    [K.melting, K.held, K.quarantine, K.imported, K.unprovedAside, K.atRisk, K.outtok, K.move, K.carry, K.swaps].forEach(function (key) {
+      try { problemWalk(load(key, null), 0); } catch (e) {}
+    });
+    [K.quotes, K.quotesOld].forEach(function (key) {
+      var list = load(key, []);
+      (Array.isArray(list) ? list : []).forEach(function (q) {
+        if (typeof q === 'string') add(q);
+        else if (q && typeof q === 'object') { add(q.quote); add(q.id); add(q.request); }
+      });
+    });
+    // every report's reply secret (08r-problem-reply.js): never in a report, its own or another's
+    problemCases().forEach(function (c) { add(c.k); });
+    if (problemLast) add(problemLast.k);
+    // a receive written before it was claimed is filed under its quote id
+    (load(K.log, []) || []).forEach(function (r) {
+      if (r && r.dir === 'in' && r.settled !== true && typeof r.hash === 'string') add(r.hash);
+      if (r && r.dir === 'in' && typeof r.quote === 'string' && r.settled !== true) add(r.quote);
+    });
+    problemPageKeys().forEach(add);
+    return out;
+  }
+
+  /* Every private key the page holds, in any record: a field named as one (`privkey`, `priv`, `sk`, `seckey`,
+   * `secretKey`, `nsec`, or `key`) whose value is 64 hex characters (or an nsec). Old lock keys (`foxy.req.lockkeys`
+   * rows' `key`), NUT-20 quote keys, on-chain claim keys, a till's keys. Only records whose text names such a field are
+   * read. The seed's own keys, the Ecash ID's and Nostr's stay in the phone's Keychain and are never here. */
+  var PROBLEM_KEY_FIELD = /"(privkey|priv|sk|seckey|secretKey|nsec|key)"\s*:\s*"/;
+  function problemPageKeys() {
+    var out = [];
+    var problemKeyWalk = function (v, depth) {
+      if (!v || depth > 8 || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) problemKeyWalk(v[i], depth + 1); return; }
+      for (var k in v) {
+        if (!problemOwn(v, k)) continue;
+        var x = v[k];
+        if (typeof x === 'string' && /^(privkey|priv|sk|seckey|secretKey|nsec|key)$/.test(k)
+          && (/^[0-9a-fA-F]{64}$/.test(x) || /^nsec1/.test(x))) { out.push(x); out.push(x.toLowerCase()); }
+        else if (x && typeof x === 'object') problemKeyWalk(x, depth + 1);
+      }
+    };
+    try {
+      for (var i = 0; i < FoxyStore.length; i++) {
+        var name = FoxyStore.key(i);
+        var text = name ? FoxyStore.getItem(name) : null;
+        if (typeof text !== 'string' || !PROBLEM_KEY_FIELD.test(text)) continue;
+        try { problemKeyWalk(JSON.parse(text), 0); } catch (e) { /* not a record */ }
+      }
+    } catch (e) { /* a store that cannot be listed: the hex rule still holds */ }
+    return out;
+  }
+
+
+  /* The transaction ids and payment hashes of this phone's own history, lower case: the only 64 hex characters a report
+   * may carry from what a person typed or pasted. Read from the history, its notes, and the on-chain records. */
+  function problemOwnHex() {
+    var out = {};
+    var problemHexAdd = function (v) {
+      var h = typeof v === 'string' ? v.trim().toLowerCase().replace(/:\d+$/, '') : '';
+      if (/^[0-9a-f]{64}$/.test(h)) out[h] = true;
+    };
+    var problemTxWalk = function (v, depth) {
+      if (!v || depth > 6 || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) problemTxWalk(v[i], depth + 1); return; }
+      for (var k in v) {
+        if (!problemOwn(v, k)) continue;
+        if (k === 'txid' || k === 'outpoint') problemHexAdd(v[k]);
+        else if (v[k] && typeof v[k] === 'object') problemTxWalk(v[k], depth + 1);
+      }
+    };
+    var rows = load(K.log, []);
+    (Array.isArray(rows) ? rows : []).forEach(function (r) {
+      if (!r || typeof r !== 'object') return;
+      problemHexAdd(r.payHash);
+      if (typeof r.bolt11 === 'string') { try { problemHexAdd(invoicePaymentHash(r.bolt11)); } catch (e) {} }
+      problemTxWalk(r, 0);
+    });
+    [load('foxy.txmeta', {}), load(K.onchain, null), load(K.onchainOut, null)].forEach(function (v) { problemTxWalk(v, 0); });
+    return out;
+  }
+
+  /* A key broken up (review R2): after the plain rule above, the free texts joined in order and made plain (NFKC, so
+   * full-width digits are digits; invisible characters, spaces, line breaks, ":", "-" and "_" taken out) are searched
+   * again. 'hex': 64 hex characters (or 0x and 64) that are not this phone's own transaction or payment hash, across
+   * groups, lines, fields or answers; 'key': a Nostr secret, an extended private key or a WIF private key. '' when none. */
+  var PROBLEM_KEY_SHAPES = [/nsec1[02-9ac-hj-np-z]{20,}/i, /ncryptsec1[02-9ac-hj-np-z]{20,}/i, /[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i];
+  var PROBLEM_WIF = /(^|[^1-9A-HJ-NP-Za-km-z])(?:5[HJK][1-9A-HJ-NP-Za-km-z]{49}|[KLc][1-9A-HJ-NP-Za-km-z]{51}|9[1-9A-HJ-NP-Za-km-z]{50})(?![1-9A-HJ-NP-Za-km-z])/;
+  function problemKeyHidden(texts, own) {
+    var plain = texts.map(function (x) {
+      var t = String(x == null ? '' : x);
+      try { t = t.normalize('NFKC'); } catch (e) { /* as it is */ }
+      return t.replace(WORDS_INVISIBLE, '');
+    });
+    if (plain.some(function (t) { return PROBLEM_WIF.test(t); })) return 'key';
+    var flat = plain.join('').replace(/[\s:\-_]+/g, '');
+    if (PROBLEM_KEY_SHAPES.some(function (r) { return r.test(flat); })) return 'key';
+    flat = flat.toLowerCase();
+    Object.keys(own).forEach(function (h) { flat = flat.split(h).join('|'); });
+    return /[0-9a-f]{64}/.test(flat) ? 'hex' : '';
+  }
+
+  // a free text with every run of 64 hex characters that is not this phone's own taken out (`PROBLEM_HEX_OUT`)
+  function problemHexOut(s, own, said) {
+    return String(s).replace(/[0-9a-fA-F]{64,}/g, function (h) {
+      if (h.length === 64 && own[h.toLowerCase()]) return h.toLowerCase();
+      said.removed = true;
+      return PROBLEM_HEX_OUT;
+    });
+  }
+
+  /* Every string of the bundle made to pass the collector's own rules: U+FFFD (a character that could not be read) and
+   * every control character become a space, but in the person's words, where a line break and a tab stay. */
+  function problemClean(v, keepLines) {
+    if (typeof v === 'string') {
+      return v.replace(/\uFFFD/g, ' ').replace(keepLines ? /[\u0000-\u0008\u000b-\u001f\u007f]/g : /[\u0000-\u001f\u007f]/g, ' ');
+    }
+    if (Array.isArray(v)) return v.map(function (x) { return problemClean(x, false); });
+    if (v && typeof v === 'object') {
+      var o = {};
+      Object.keys(v).forEach(function (k) { o[k] = problemClean(v[k], false); });
+      return o;
+    }
+    return v;
+  }
+
+  function problemDirty(s, forbidden) {
+    if (typeof s !== 'string') return false;
+    for (var i = 0; i < PROBLEM_NEVER.length; i++) if (PROBLEM_NEVER[i].test(s)) return true;
+    if (forbidden) for (var f in forbidden) if (s.indexOf(f) >= 0) return true;
+    return false;
+  }
+
+  // every string in `v`, at any depth, that is dirty is taken out (a field dropped, an array's item dropped); `said` told
+  function problemScrub(v, forbidden, said) {
+    if (typeof v === 'string') return problemDirty(v, forbidden) ? (said.removed = true, undefined) : v;
+    if (Array.isArray(v)) {
+      var a = [];
+      v.forEach(function (x) { var y = problemScrub(x, forbidden, said); if (y !== undefined) a.push(y); });
+      return a;
+    }
+    if (v && typeof v === 'object') {
+      var o = {};
+      Object.keys(v).forEach(function (k) {
+        if (problemDirty(k, forbidden)) { said.removed = true; return; }
+        var y = problemScrub(v[k], forbidden, said);
+        if (y !== undefined) o[k] = y;
+      });
+      return o;
+    }
+    return v;
+  }
+
+  function problemYs(list) {
+    var ys = (Array.isArray(list) ? list : []).filter(function (y) { return problemHex(y, 66); })
+      .map(function (y) { return y.toLowerCase(); });
+    return ys.slice(0, 64);
+  }
+
+  // what kind of payment a history row is, in one fixed word
+  function problemKind(r) {
+    if (r.didNotGo === true) return 'dng';
+    if (r.spentElsewhere === true) return 'spent';
+    if (r.network === 'ON-CHAIN' || r.to === 'on chain') return 'onchain';
+    if (problemHex(r.payHash, 64) || typeof r.bolt11 === 'string' || typeof r.preimage === 'string') return 'ln';
+    if (typeof r.fp === 'string' && r.fp) return 'ecash';
+    if (r.swapped === true || r.memo === 'swap') return 'swap';
+    return '';
+  }
+
+  /* One history row, held to PROBLEM_ROW. The row's hash only where it cannot be an unclaimed quote id (a receive not
+   * yet settled is filed under its quote id): else its reference `qh`. A quote id only once settled. */
+  function problemRow(r) {
+    if (!r || typeof r !== 'object') return null;
+    var o = {};
+    var t = problemInt(r.at);
+    if (t !== null && t > 0) o.t = t > 1e11 ? Math.floor(t / 1000) : t;
+    if (r.dir === 'in' || r.dir === 'out') o.dir = r.dir;
+    var unit = typeof r.unit === 'string' && /^[a-z]{1,8}$/.test(r.unit) ? r.unit : 'sat';
+    o.u = unit;
+    var amt = problemInt(unit === 'sat' && r.sats != null ? r.sats : r.amount != null ? r.amount : r.sats);
+    if (amt !== null) o.amt = Math.abs(amt);
+    var fee = problemInt(unit === 'sat' ? r.feeSats : r.feeAmount != null ? r.feeAmount : r.feeSats);
+    if (fee !== null && fee > 0) o.fee = fee;
+    var m = problemShort(typeof r.mint === 'string' ? r.mint.replace(/\/+$/, '') : null, 200);
+    if (m && /^https?:\/\/[^\s]+$/.test(m)) o.m = m;
+    var st = problemShort(r.state, 24);
+    if (st && /^[a-z_-]+$/i.test(st)) o.st = st.toLowerCase();
+    o.set = r.settled === true;
+    if (r.failed === true) o.fail = true;
+    o.k = problemKind(r);
+    var settledOk = r.settled === true && r.failed !== true;
+    /* (Build 33 merge) An invoice's own row (NOT PAID YET, EXPIRED: b33/receive-keys, review L4) carries only its payment
+     * hash: never its `inv-` hash nor a quote, not even as a reference, whatever the row holds. */
+    var invRow = !!r.invoice;
+    var hash = !invRow && typeof r.hash === 'string' ? r.hash : '';
+    if (hash && hash.length <= 120) {
+      // a receive is filed in the journal by its reference (`qh`) either way; its hash itself only once claimed
+      if (r.dir === 'in') o.qh = problemQuoteRef(hash);
+      if (r.dir !== 'in' || settledOk) o.h = hash;
+    }
+    // a melt's quote id is no bearer (JOURNAL-API.md): kept as it is; a claim's only once claimed
+    var q = !invRow && typeof r.quote === 'string' ? r.quote : '';
+    if (q && q.length <= 120) {
+      if (r.dir === 'out' || settledOk) o.q = q;
+      else o.qh = problemQuoteRef(q);
+    }
+    var ph = typeof r.payHash === 'string' ? r.payHash.toLowerCase() : '';
+    if (!problemHex(ph, 64) && typeof r.bolt11 === 'string') ph = invoicePaymentHash(r.bolt11);
+    if (problemHex(ph, 64)) o.ph = ph;
+    if (o.k === 'ln') o.pre = typeof r.preimage === 'string' && problemHex(r.preimage, 64);
+    if (typeof r.fp === 'string' && /^[0-9a-z]{14}$/.test(r.fp)) o.fp = r.fp;
+    var ys = problemYs(r.ys);
+    if (ys.length) { o.ys = ys; o.yn = Array.isArray(r.ys) ? r.ys.length : ys.length; }
+    var ks = (Array.isArray(r.keysets) ? r.keysets : typeof r.keyset === 'string' ? [r.keyset] : [])
+      .filter(function (k) { return typeof k === 'string' && /^[0-9a-f]{16}$|^[0-9a-f]{66}$/.test(k); }).slice(0, 8);
+    if (ks.length) o.ks = ks;
+    var why = typeof r.whyCode === 'string' ? r.whyCode : '';
+    if (/^[a-z_-]{1,24}$/.test(why)) o.why = why;
+    return o;
+  }
+
+  // one journal entry, held to JOURNAL-API.md's help list; anything shaped otherwise is left out
+  var PROBLEM_JOURNAL_SNAP = { i: 1, t: 1, k: 1, b: 1, m: 1, u: 1, why: 1, off: 1, whole: 1 };
+  function problemJournalEntry(e) {
+    if (!e || typeof e !== 'object') return null;
+    var o = {};
+    // a snapshot and the books check keep no balance: only whether the books add up (JOURNAL-API.md)
+    var snap = e.k === 'snap' || e.k === 'books';
+    PROBLEM_JOURNAL_FIELDS.forEach(function (k) {
+      if (snap && !PROBLEM_JOURNAL_SNAP[k]) return;
+      if (!problemOwn(e, k)) return;
+      var v = e[k];
+      if (typeof v === 'number') { if (isFinite(v)) o[k] = v; return; }
+      if (typeof v === 'boolean') { o[k] = v; return; }
+      if (typeof v === 'string') { if (v.length <= 200) o[k] = v; return; }
+      if (Array.isArray(v)) {
+        var a = v.slice(0, 256).filter(function (x) {
+          if (typeof x === 'number') return isFinite(x);
+          if (typeof x === 'string') return x.length <= 80;
+          // a counter range { k, s, n }
+          return !!x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).every(function (kk) {
+            return (kk === 'k' || kk === 's' || kk === 'n') && (typeof x[kk] === 'number' || (typeof x[kk] === 'string' && x[kk].length <= 80));
+          });
+        });
+        o[k] = a;
+      }
+    });
+    return typeof o.i === 'number' || typeof o.k === 'string' ? o : null;
+  }
+
+  /* What the person pasted in FIND LOST MONEY, as references only: a token's Ys (never its secrets), mint, unit and
+   * amount; an invoice's payment hash and amount (never the invoice); a transaction id. Anything else: its kind alone. */
+  function problemPasted(p, own) {
+    if (p == null || p === '') return null;
+    own = own || {};
+    var text = typeof p === 'string' ? p : (p && typeof p.text === 'string') ? p.text : '';
+    var given = p && typeof p === 'object' ? p : {};
+    var t = String(text || '').trim();
+    var out = { kind: 'other' };
+    var tok = '';
+    try { tok = t ? FoxyWallet.unwrap(t) : ''; } catch (e) { tok = ''; }
+    if (/^cashu[AB]/.test(tok)) {
+      out.kind = 'token';
+      try {
+        var meta = window.CashuTS.getTokenMetadata(tok);
+        var m = meta && typeof meta.mint === 'string' ? meta.mint.replace(/\/+$/, '') : '';
+        if (/^https?:\/\/[^\s]{1,190}$/.test(m)) out.m = m;
+        if (meta && typeof meta.unit === 'string' && /^[a-z]{1,8}$/.test(meta.unit)) out.u = meta.unit;
+        var pieces = piecesOfText(tok);
+        var sum = 0;
+        var problemPieceWorth = function (pr) {
+          var a = pr && pr.amount;
+          return (a && typeof a.toNumber === 'function' ? a.toNumber() : typeof a === 'number' ? a : 0) || 0;
+        };
+        out.ys = pieces.slice(0, 64).map(function (pr) {
+          sum += problemPieceWorth(pr);
+          return String(window.CashuTS.hashToCurve(new TextEncoder().encode(String(pr.secret))).toHex(true)).toLowerCase();
+        }).filter(function (y) { return problemHex(y, 66); });
+        pieces.slice(64).forEach(function (pr) { sum += problemPieceWorth(pr); });
+        out.yn = pieces.length;
+        if (sum > 0) out.amt = sum;
+      } catch (e) { /* a token we cannot read: its kind alone */ }
+      return out;
+    }
+    var inv = t.toLowerCase().replace(/^lightning:/, '');
+    if (/^ln(bc|tb|bcrt)[0-9a-z]+$/.test(inv)) {
+      out.kind = 'invoice';
+      var ph = invoicePaymentHash(inv);
+      if (problemHex(ph, 64)) out.ph = ph;
+      try {
+        var a = problemInt(FoxyWallet.amountOf(inv));
+        if (a !== null && a > 0) out.amt = a;
+      } catch (e) {}
+      return out;
+    }
+    // 64 hex characters: a transaction id of this phone's own history goes as itself; anything else could be a private
+    // key, so only its kind goes ('hex', and WHAT'S SENT says it was not sent)
+    var bare = t.toLowerCase().replace(/:\d+$/, '');
+    if (problemHex(bare, 64)) {
+      if (own[bare]) { out.kind = 'txid'; out.txid = bare; } else out.kind = 'hex';
+      return out;
+    }
+    // a caller that already read it (FIND LOST MONEY): only the reference fields, each held to its shape
+    if (PROBLEM_PASTE_KINDS[given.kind]) out.kind = given.kind;
+    if (problemHex(given.ph, 64)) out.ph = given.ph.toLowerCase();
+    var gt = typeof given.txid === 'string' ? given.txid.toLowerCase().replace(/:\d+$/, '') : '';
+    var gh = typeof given.hex === 'string' ? given.hex.toLowerCase().replace(/:\d+$/, '') : '';
+    if (problemHex(gt, 64) || problemHex(gh, 64)) {
+      var hx = problemHex(gt, 64) ? gt : gh;
+      if (own[hx]) { out.kind = 'txid'; out.txid = hx; } else { out.kind = 'hex'; delete out.ph; }
+    } else if (out.kind === 'txid') out.kind = 'other';
+    var gy = problemYs(given.ys);
+    if (gy.length) { out.ys = gy; out.yn = gy.length; }
+    return out;
+  }
+
+  // FIND LOST MONEY's path: fixed step names only
+  function problemPath(path) {
+    return (Array.isArray(path) ? path : []).filter(function (s) {
+      return typeof s === 'string' && /^[a-z0-9][a-z0-9_.:-]{0,59}$/.test(s);
+    }).slice(0, 12);
+  }
+  function problemAnswers(answers) {
+    var out = {};
+    if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return out;
+    Object.keys(answers).filter(function (k) { return /^[a-z0-9_.-]{1,40}$/.test(k); }).slice(0, 12).forEach(function (k) {
+      var v = answers[k];
+      if (typeof v === 'boolean') out[k] = v;
+      else if (typeof v === 'number' && isFinite(v)) out[k] = v;
+      else if (typeof v === 'string' && v.length <= 120 && !/[\u0000-\u001f]/.test(v)) out[k] = v;
+    });
+    return out;
+  }
+
+  function problemApp(info) {
+    var i = info && typeof info === 'object' ? info : {};
+    var problemDigits = function (s, most) { s = String(s == null ? '' : s); return new RegExp('^[0-9]{1,' + most + '}$').test(s) ? s : 'other'; };
+    var phone = String(i.phone || '');
+    var lang = '';
+    try { lang = String((window.FoxyI18n && window.FoxyI18n.lang && window.FoxyI18n.lang()) || 'en'); } catch (e) { lang = 'en'; }
+    var stamp = typeof FoxyWallet !== 'undefined' && FoxyWallet && typeof FoxyWallet.buildStamp === 'string' ? FoxyWallet.buildStamp : '';
+    return {
+      build: problemDigits(i.build, 6), ios: problemDigits(i.ios, 2),
+      phone: phone === 'simulator' || /^(iPhone|iPad|iPod)[0-9]{1,2},[0-9]{1,2}$/.test(phone) ? phone : 'other',
+      page: /^[0-9a-f]{8}/.test(stamp) ? stamp.slice(0, 8) : 'other',
+      lang: /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(lang) ? lang : 'other',
+    };
+  }
+
+  function problemCode() {
+    var b = new Uint8Array(6);
+    window.crypto.getRandomValues(b);
+    return 'FX-' + Array.prototype.map.call(b, function (x) { return PROBLEM_CODE_CHARS.charAt(x % 32); }).join('');
+  }
+
+  function problemZeroBits(bytes) {
+    var bits = 0;
+    for (var i = 0; i < bytes.length; i++) {
+      if (bytes[i] === 0) { bits += 8; continue; }
+      var x = bytes[i];
+      while (!(x & 0x80)) { bits += 1; x <<= 1; }
+      break;
+    }
+    return bits;
+  }
+  function problemPowHolds(code, pow) {
+    if (!/^[0-9]{1,10}$/.test(String(pow))) return false;
+    var h = sha256(Array.prototype.slice.call(new TextEncoder().encode('foxy-problem-1:' + code + ':' + pow)));
+    return problemZeroBits(h) >= PROBLEM_POW_BITS;
+  }
+  /* The case code and its proof of work, started ahead: REPORT A PROBLEM calls this as it opens, so the work (about a
+   * million hashes) runs while the person writes. The next `problemBuild` takes it; a report that has been sent, or
+   * tried, never reuses its code. */
+  function problemPrepare() {
+    if (!problemReady) {
+      var code = problemCode();
+      problemReady = { code: code, pow: problemPow(code) };
+    }
+    return problemReady;
+  }
+
+  // the proof of work, in slices of a few thousand tries, so the screen keeps moving
+  function problemPow(code) {
+    return new Promise(function (ok) {
+      var n = 0;
+      var problemPowSlice = function () {
+        for (var k = 0; k < 3000; k++, n++) if (problemPowHolds(code, n)) { ok(String(n)); return; }
+        setTimeout(problemPowSlice, 0);
+      };
+      problemPowSlice();
+    });
+  }
+
+  /* The exact text's own check: the collector's `checkProblem` (FoxyBeta server/lib/problem.js), rule for rule and in its
+   * order, with its reasons ('size', 'bytes', 'json', 'keys', 'value', 'secret', 'pow'); '' where it holds. Both sides run
+   * the same test vectors (tests/fixtures/problem-vectors.json, the collector's test/fixtures/problem-vectors.json). */
+  function problemShortOk(s, most) { return typeof s === 'string' && s.length <= most && !/[\u0000-\u001f]/.test(s); }
+  function problemNum(n) { return typeof n === 'number' && isFinite(n); }
+  function problemIsObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+  function problemOnly(o, list) { return problemIsObj(o) && Object.keys(o).every(function (k) { return list.indexOf(k) >= 0; }); }
+  function problemHexLc(s, n) { return typeof s === 'string' && new RegExp('^[0-9a-f]{' + n + '}$').test(s); }
+  function problemRowOk(r) {
+    if (!problemOnly(r, PROBLEM_ROW)) return false;
+    if (problemOwn(r, 'k') && !problemListed(PROBLEM_KINDS, r.k)) return false;
+    return Object.keys(r).every(function (k) {
+      var v = r[k];
+      if (['amt', 'fee', 't', 'yn'].indexOf(k) >= 0) return problemNum(v);
+      if (['set', 'fail', 'pre'].indexOf(k) >= 0) return typeof v === 'boolean';
+      if (['dir', 'u', 'st', 'why', 'k', 'fp', 'qh'].indexOf(k) >= 0) return problemShortOk(v, 24);
+      if (['h', 'q', 'm'].indexOf(k) >= 0) return problemShortOk(v, 200);
+      if (k === 'ph') return problemHexLc(v, 64);
+      if (k === 'ys') return Array.isArray(v) && v.length <= 64 && v.every(function (y) { return problemHexLc(y, 66); });
+      if (k === 'ks') return Array.isArray(v) && v.length <= 8 && v.every(function (y) { return problemShortOk(y, 66); });
+      return true;
+    });
+  }
+  function problemPastedOk(p) {
+    if (!problemOnly(p, PROBLEM_PASTED) || !problemListed(PROBLEM_PASTE_KINDS, p.kind)) return false;
+    if (problemOwn(p, 'ph') && !problemHexLc(p.ph, 64)) return false;
+    if (problemOwn(p, 'txid') && !problemHexLc(p.txid, 64)) return false;
+    if (problemOwn(p, 'ys') && !(Array.isArray(p.ys) && p.ys.length <= 64 && p.ys.every(function (y) { return problemHexLc(y, 66); }))) return false;
+    if ((problemOwn(p, 'amt') && !problemNum(p.amt)) || (problemOwn(p, 'yn') && !problemNum(p.yn))) return false;
+    if ((problemOwn(p, 'm') && !problemShortOk(p.m, 200)) || (problemOwn(p, 'u') && !problemShortOk(p.u, 8))) return false;
+    return true;
+  }
+  function problemEntryValueOk(v) {
+    if (problemNum(v) || typeof v === 'boolean') return true;
+    if (typeof v === 'string') return v.length <= 200;
+    if (Array.isArray(v)) {
+      return v.length <= 256 && v.every(function (x) {
+        return problemNum(x) || (typeof x === 'string' && x.length <= 80) || (problemIsObj(x) && Object.keys(x).every(function (k) {
+          return ['k', 's', 'n'].indexOf(k) >= 0 && (problemNum(x[k]) || problemShortOk(x[k], 80));
+        }));
+      });
+    }
+    return false;
+  }
+  function problemJournalOk(j) {
+    if (!problemOnly(j, ['b', 'entries', 'from', 'to', 'v']) || j.v !== 1 || !Array.isArray(j.entries)) return false;
+    if (!problemNum(j.from) || !problemNum(j.to) || !problemShortOk(j.b, 16)) return false;
+    return j.entries.every(function (e) {
+      return problemOnly(e, PROBLEM_JOURNAL_FIELDS) && Object.keys(e).every(function (k) { return problemEntryValueOk(e[k]); });
+    });
+  }
+  function problemCheck(body) {
+    if (typeof body !== 'string') return 'size';
+    var bytes = new TextEncoder().encode(body);
+    if (bytes.length < 2 || bytes.length > PROBLEM_MAX_BYTES) return 'size';
+    // a lone surrogate is no UTF-8 (the collector reads it back as U+FFFD); and U+FFFD itself is refused
+    if (/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/.test(body) || body.indexOf('�') >= 0) return 'bytes';
+    var o;
+    try { o = JSON.parse(body); } catch (e) { return 'json'; }
+    if (!problemIsObj(o) || problemCanon(o) !== body) return 'json';
+    if (!problemOnly(o, PROBLEM_TOP) || PROBLEM_TOP.some(function (k) { return !problemOwn(o, k); })) return 'keys';
+    if (o.v !== 1 || !PROBLEM_CODE_RE.test(o.case) || !problemListed(PROBLEM_FROM, o.from) || typeof o.text !== 'string'
+      || !problemShortOk(o.text.replace(/[\n\t]/g, ' '), PROBLEM_TEXT_MAX)) return 'value';
+    if (!problemHexLc(o.rk, 64)) return 'value';
+    if (!problemOnly(o.app, PROBLEM_APP) || !Object.keys(o.app).every(function (k) {
+      return typeof o.app[k] === 'string' && /^[A-Za-z0-9,.-]{1,24}$/.test(o.app[k]);
+    })) return 'value';
+    if (!Array.isArray(o.path) || o.path.length > 12 || !o.path.every(function (s) {
+      return typeof s === 'string' && /^[a-z0-9][a-z0-9_.:-]{0,59}$/.test(s);
+    })) return 'value';
+    if (!problemIsObj(o.answers) || Object.keys(o.answers).length > 12 || !Object.keys(o.answers).every(function (k) {
+      var v = o.answers[k];
+      return /^[a-z0-9_.-]{1,40}$/.test(k) && (typeof v === 'boolean' || problemNum(v) || problemShortOk(v, 120));
+    })) return 'value';
+    if (!Array.isArray(o.notes) || !o.notes.every(function (n) { return problemListed(PROBLEM_NOTES, n); })) return 'value';
+    if (o.payment !== null && !problemRowOk(o.payment)) return 'value';
+    if (o.pasted !== null && !problemPastedOk(o.pasted)) return 'value';
+    if (o.journal !== null && !problemJournalOk(o.journal)) return 'value';
+    if (PROBLEM_NEVER.some(function (r) { return r.test(body); })) return 'secret';
+    if (!problemPowHolds(o.case, o.pow)) return 'pow';
+    return '';
+  }
+
+  /* The bundle, built once and shown as it is. `opts`: { text, from, path, answers, pasted, historyRowId }; `info`: the
+   * phone's { build, ios, phone } (`problemReport` 'info'). Resolves { body, code, notes } and remembers the body, the
+   * only text `problemSend` will send. */
+  function problemBuild(opts, info) {
+    var o = opts && typeof opts === 'object' ? opts : {};
+    var now = Date.now();
+    var notes = {};
+    var rowId = typeof o.historyRowId === 'string' && o.historyRowId ? o.historyRowId : '';
+    var row = null;
+    if (rowId) {
+      var list = load(K.log, []);
+      for (var i = 0; i < (Array.isArray(list) ? list.length : 0); i++) if (list[i] && list[i].hash === rowId) { row = list[i]; break; }
+      if (!row) notes['payment.none'] = true;
+    }
+    var from = problemListed(PROBLEM_FROM, o.from) ? o.from : rowId ? 'payment' : 'menu';
+    var text = String(o.text == null ? '' : o.text).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim();
+    if (text.length > PROBLEM_TEXT_MAX) { text = text.slice(0, PROBLEM_TEXT_MAX); notes['text.cut'] = true; }
+    var ready = problemPrepare();
+    problemReady = null;
+    var code = ready.code;
+    // the reply's secret, kept on SEND; the report carries only its hash
+    var reply = problemReplySecret();
+    var payment = row ? problemRow(row) : null;
+    // the journal around the payment (its hash, and the payment's own quote where the hash is not one), or the last half hour
+    return Promise.all([problemJournalWindow(row ? row.hash : '', now), ready.pow]).then(function (got) {
+      var win = got[0];
+      var journal = null;
+      if (win) {
+        journal = { v: 1, from: win.from, to: win.to, b: /^[0-9a-f]{1,16}$/.test(win.b) ? win.b : '',
+          entries: win.entries.map(problemJournalEntry).filter(Boolean) };
+      } else notes['journal.none'] = true;
+      var forbidden = problemForbidden();
+      forbidden[reply.k] = true;
+      var said = {};
+      var own = problemOwnHex();
+      /* The free texts, whatever screen made them: recovery words (08q-problem-words.js `wordsHeld`, alone or across
+       * the person's words and the answers together) are never sent; 64 hex characters that are not this phone's own
+       * transaction or payment hash are taken out; and a key broken up across groups, lines or answers
+       * (`problemKeyHidden`) means none of the free texts is sent, and WHAT'S SENT says it could be a key. */
+      var answers = problemAnswers(o.answers);
+      var strings = function () { return Object.keys(answers).filter(function (k) { return typeof answers[k] === 'string'; }); };
+      var dropTexts = function () { text = ''; strings().forEach(function (k) { delete answers[k]; }); };
+      strings().forEach(function (k) {
+        if (wordsHeld(answers[k])) { delete answers[k]; said.removed = true; return; }
+        answers[k] = problemHexOut(answers[k], own, said);
+      });
+      if (wordsHeld(text)) { text = ''; said.removed = true; }
+      if (wordsHeld([text].concat(strings().map(function (k) { return answers[k]; })).join(' '))) { dropTexts(); said.removed = true; }
+      text = problemHexOut(text, own, said);
+      var hidden = problemKeyHidden([text].concat(strings().map(function (k) { return answers[k]; })), own);
+      if (hidden === 'hex') { dropTexts(); notes['pasted.hex'] = true; } else if (hidden === 'key') { dropTexts(); said.removed = true; }
+      if (text.length > PROBLEM_TEXT_MAX) { text = text.slice(0, PROBLEM_TEXT_MAX); notes['text.cut'] = true; }
+      var pasted = problemPasted(o.pasted, own);
+      if (pasted && pasted.kind === 'hex') notes['pasted.hex'] = true;
+      var b = {
+        v: 1, case: code, pow: got[1], rk: reply.rk, app: problemApp(info), from: from, text: text,
+        path: problemPath(o.path), answers: answers, pasted: pasted,
+        payment: payment, journal: journal, notes: /** @type {string[]} */ ([]),
+      };
+      b = problemScrub(b, forbidden, said);
+      // every string made to pass the collector's own rules (U+FFFD and control characters out), the words with their lines
+      var keepText = b.text;
+      b = problemClean(b, false);
+      if (typeof keepText === 'string') b.text = problemClean(keepText, true);
+      if (said.removed) notes.removed = true;
+      // the scrub may have left a field out: put the bundle's own fields back as nothing
+      ['payment', 'pasted', 'journal'].forEach(function (k) { if (!problemOwn(b, k)) b[k] = null; });
+      if (typeof b.text !== 'string') b.text = '';
+      var problemSizeNow = function () { b.notes = Object.keys(notes).sort(); return new TextEncoder().encode(problemCanon(b)).length; };
+      // too large: the journal's entries farthest from the payment (or the oldest) go first
+      if (problemSizeNow() > PROBLEM_MAX_BYTES && b.journal && b.journal.entries.length) {
+        var mid = row && Number(row.at) ? (Number(row.at) > 1e11 ? Number(row.at) : Number(row.at) * 1000) : now;
+        var es = b.journal.entries.slice().sort(function (x, y) { return Math.abs((x.t || 0) - mid) - Math.abs((y.t || 0) - mid); });
+        notes['journal.cut'] = true;
+        while (es.length && problemSizeNow() > PROBLEM_MAX_BYTES) {
+          es = es.slice(0, Math.floor(es.length * 0.8));
+          b.journal.entries = es.slice().sort(function (x, y) { return (x.i || 0) - (y.i || 0); });
+        }
+      }
+      problemSizeNow();
+      var body = problemCanon(b);
+      var why = problemCheck(body);
+      if (why) throw new Error('This report could not be made (' + why + ').');
+      problemLast = { body: body, code: code, k: reply.k };
+      return { body: body, code: code, notes: b.notes.slice(), bytes: new TextEncoder().encode(body).length };
+    });
+  }
+
+  function problemCases() {
+    var l = load(PROBLEM_KEY, []);
+    return (Array.isArray(l) ? l : []).filter(function (c) {
+      return c && PROBLEM_CODE_RE.test(c.c) && typeof c.t === 'number';
+    }).slice(-PROBLEM_KEEP);
+  }
+
+  /* Sends the text WHAT'S SENT showed, and only that: a text this page did not just build is refused. The phone checks
+   * it again and posts it over Tor (FoxyBridge+Problem.swift).
+   *
+   * The case is kept before it goes, as pending (`p`), with its reply secret (review L1): a report the collector took
+   * while the phone lost the answer (the app killed, the wait ended) keeps its secret, so its reply can still be read.
+   * On the collector's yes the case code is shown with its date (`p` gone); on a clear no it is dropped; with no answer
+   * it stays pending, out of the list, and a pending case is dropped a day on (`problemPendingTidy`). Sent again (the
+   * same text), the same case and secret are kept. */
+  function problemSend(body) {
+    if (!problemLast || body !== problemLast.body) return Promise.reject(new Error('That is not the report shown. Open WHAT\'S SENT again.'));
+    var why = problemCheck(body);
+    if (why) return Promise.reject(new Error('This report could not be sent (' + why + ').'));
+    var code = problemLast.code;
+    var secret = problemLast.k;
+    var pending = problemPendingTidy().filter(function (c) { return c.c !== code; });
+    pending.push({ c: code, t: Math.floor(Date.now() / 1000), k: secret, p: 1 });
+    save(PROBLEM_KEY, pending.slice(-PROBLEM_KEEP));
+    // (Build 33) the beta report of the send (08j-beta.js `betaReportProblem`): how it ended, from SEND, and the collector's
+    // status where it said no; nothing of the report
+    var began = Date.now();
+    return bridgeAsk('problemReport', { op: 'send', body: body }, 90000).then(function (t) {
+      var status = parseInt(String(t), 10);
+      if (!(status >= 200 && status <= 204)) {
+        problemBeta('failed', began, PROBLEM_BETA_HTTP.indexOf(status) >= 0 ? 'http.' + status : 'http.other');
+        // the collector said no: nothing of it was kept there, so nothing is kept here
+        save(PROBLEM_KEY, problemCases().filter(function (c) { return !(c.c === code && c.p); }));
+        throw new Error('Our server did not take the report. Try again later.');
+      }
+      var l = problemCases().filter(function (c) { return c.c !== code; });
+      l.push({ c: code, t: Math.floor(Date.now() / 1000), k: secret });
+      save(PROBLEM_KEY, l.slice(-PROBLEM_KEEP));
+      problemLast = null;
+      problemBeta('ok', began);
+      return { code: code };
+    }, function (e) {
+      problemBeta('failed', began, /timed out|timeout/i.test(String((e && e.message) || e)) ? 'timeout' : '');
+      throw e;
+    });
+  }
+  // the collector's answers BetaSchema.codes names (any other is http.other)
+  var PROBLEM_BETA_HTTP = [400, 401, 403, 404, 408, 409, 413, 422, 429, 500, 502, 503, 504];
+  function problemBeta(outcome, began, code) {
+    try { betaReportProblem(outcome, began, code); } catch (e) { /* a beta report never stops REPORT A PROBLEM */ }
+  }
+
+  // the cases kept, less any pending one a day old (its send never had a yes): written back only when one went
+  function problemPendingTidy() {
+    var nowS = Math.floor(Date.now() / 1000);
+    var all = problemCases();
+    var l = all.filter(function (c) { return !c.p || (nowS - c.t >= 0 && nowS - c.t < PROBLEM_PENDING_S); });
+    if (l.length !== all.length) save(PROBLEM_KEY, l);
+    return l;
+  }
+
+  // the phone's build, iOS major and model; with no phone, nothing (a browser, a test)
+  function problemInfo() {
+    if (!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy)) return Promise.resolve({});
+    return bridgeAsk('problemReport', { op: 'info' }, 10000).then(function (t) {
+      try { var v = JSON.parse(t); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; }
+    }, function () { return {}; });
+  }
   /* ---- FIND LOST MONEY and PROVE THIS PAYMENT: the rules (build/app/26zb-find-lost.js draws them) ------------------
    *
    * Fixed rules, no AI: each answer is worked out from this phone's own records (history, the quote and melt records, the
@@ -56972,6 +57970,147 @@
         function () { return { at: at, kind: 'invoice', silent: true }; });
     }
     return Promise.resolve({ at: at, kind: 'none' });
+  }
+  /* ---- REPORT A PROBLEM: replies (Build 33; docs/PROBLEM-REPORTS.md, "Replies") -------------------------------------
+   *
+   * Each report gets a secret of its own when it is made (`problemReplySecret`: 32 random bytes), kept beside its case
+   * code in `foxy.problems` (the native store, never in a backup) once the collector took the report, and never logged.
+   * The report carries only the secret's hash (`rk`, `problemReplyId`), so nothing in it ties it to this phone or to its
+   * beta reports.
+   *
+   * `problemReplyCheck` asks the collector, over Tor and on a circuit of its own, whether the team replied to ONE case,
+   * picked at random among those due (review M1: cases asked together, again and again, would tell the collector they
+   * are one phone's): the phone posts the secret alone, with a small proof of work, to the collector's /q
+   * (FoxyBridge+Problem.swift, op `reply`) and gets the reply or "none", the same 4,096 bytes either way. The secret goes
+   * nowhere else. At most once an hour, only for a case under 30 days old or still with no reply (90 days at most: the
+   * collector keeps a report no longer), and never while money moves: the screen asks it once per opening, minutes after
+   * Foxy comes to the front, only while home is up and no payment runs (26x-report-replies.js `rpReplyKick`), and `busy`
+   * is asked again just before. The phone refuses a lookup within two minutes of a beta batch, either side
+   * (ProblemReports.swift `OnionSpacing`): then the hour is not used, and the screen asks again later in the same visit.
+   * A reply is kept with its case as plain text (`problemReplyPlain`), marked new until the person opens it. */
+  var PROBLEM_REPLY_ASKED = 'foxy.problems.asked';
+  var PROBLEM_REPLY_EVERY_S = 3600;
+  var PROBLEM_REPLY_FRESH_S = 30 * 86400;
+  var PROBLEM_REPLY_KEPT_S = 90 * 86400;
+  var PROBLEM_REPLY_MAX = 1000;
+  // the phone's answer when a beta batch went, or goes, within two minutes (FoxyBridge+Problem.swift): ask later
+  var PROBLEM_REPLY_SPACING = 'Not now: asked again later.';
+  var problemReplyRunning = null;
+
+  function problemReplyId(k) {
+    return hexOf(sha256(Array.prototype.slice.call(new TextEncoder().encode('foxy-reply-1:' + k))));
+  }
+
+  function problemReplySecret() {
+    var b = new Uint8Array(32);
+    window.crypto.getRandomValues(b);
+    var k = hexOf(Array.prototype.slice.call(b));
+    return { k: k, rk: problemReplyId(k) };
+  }
+
+  // is this case asked about now: a secret of its shape, kept no longer than the collector keeps it, and still waiting
+  // for a reply or under 30 days old
+  function problemReplyDue(c, nowS) {
+    if (!c || !problemHex(c.k, 64)) return false;
+    var age = nowS - Number(c.t);
+    if (!(age >= 0) || age >= PROBLEM_REPLY_KEPT_S) return false;
+    return !c.r || age < PROBLEM_REPLY_FRESH_S;
+  }
+
+  /* The team's words as the phone keeps and shows them, by the collector's own rule (FoxyBeta server/lib/reply.js
+   * `replyPlain`, both held to tests/fixtures/reply-plain-vectors.json): line breaks as \n (a line or paragraph separator
+   * too), no control character, no direction mark, override or isolate, no invisible character but the joiners an emoji
+   * or a script needs (U+200C, U+200D), at most one empty line in a row, trimmed. */
+  var PROBLEM_REPLY_STRIP = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u061c\u17b4\u17b5\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff9-\ufffb]/g;
+  function problemReplyPlain(text) {
+    return String(text).replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(PROBLEM_REPLY_STRIP, '').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  // at most `most` characters as a person counts them (an emoji, a flag or an accented letter is one): never split
+  function problemReplyCut(t, most) {
+    var parts = [];
+    if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+      var it = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(t);
+      for (var g of it) { if (parts.length >= most) return parts.join('').trim(); parts.push(g.segment); }
+      return t;
+    }
+    var cps = Array.from(t);
+    return cps.length > most ? cps.slice(0, most).join('').trim() : t;
+  }
+
+  /* The collector's answer: { r, d } (the reply as plain text and its day), or null when it is not one. An empty `r`
+   * is "no reply". The text is kept by `problemReplyPlain`, to PROBLEM_REPLY_MAX characters. */
+  function problemReplyRead(text) {
+    var o;
+    try { o = JSON.parse(String(text)); } catch (e) { return null; }
+    if (!o || typeof o !== 'object' || Array.isArray(o) || typeof o.r !== 'string' || typeof o.d !== 'string') return null;
+    var r = problemReplyCut(problemReplyPlain(o.r), PROBLEM_REPLY_MAX);
+    return { r: r, d: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(o.d) ? o.d : '' };
+  }
+
+  // one case's record changed, read again from the store first so nothing written meanwhile is lost
+  function problemCaseUpdate(code, patch) {
+    var l = problemCases();
+    var hit = false;
+    l.forEach(function (c) {
+      if (c.c !== code) return;
+      for (var k in patch) { if (patch[k] === null) delete c[k]; else c[k] = patch[k]; }
+      hit = true;
+    });
+    if (hit) save(PROBLEM_KEY, l);
+    return hit;
+  }
+
+  // a whole number below n, from the phone's random source
+  function problemReplyPick(n) {
+    var b = new Uint8Array(4);
+    window.crypto.getRandomValues(b);
+    return Math.floor((((b[0] * 256 + b[1]) * 256 + b[2]) * 256 + b[3]) / 4294967296 * n);
+  }
+
+  /* Ask about one case due, picked at random. `opts.busy()`: true while money moves (asked before the round and again
+   * just before the lookup). Resolves { asked, found, skipped }: `skipped` 'hour' within the hour of the last check,
+   * 'none' with no case due, 'busy' when money moves, 'spacing' when the phone said not now (a beta batch near: the hour
+   * is not used), 'failed' when the phone could not ask. A pending case (sent, no yes heard: 08q-problem.js
+   * `problemSend`) is asked too; a reply to it shows the collector took it, and it is kept as sent. */
+  function problemReplyCheck(opts) {
+    if (problemReplyRunning) return problemReplyRunning;
+    var o = opts && typeof opts === 'object' ? opts : {};
+    var busy = typeof o.busy === 'function' ? o.busy : function () { return false; };
+    var nowS = Math.floor(Date.now() / 1000);
+    var last = Number(load(PROBLEM_REPLY_ASKED, 0)) || 0;
+    if (last > 0 && nowS - last < PROBLEM_REPLY_EVERY_S && last <= nowS) return Promise.resolve({ asked: 0, found: 0, skipped: 'hour' });
+    var due = problemPendingTidy().filter(function (c) { return problemReplyDue(c, nowS); });
+    if (!due.length) return Promise.resolve({ asked: 0, found: 0, skipped: 'none' });
+    if (busy()) return Promise.resolve({ asked: 0, found: 0, skipped: 'busy' });
+    var c = due[problemReplyPick(due.length)];
+    save(PROBLEM_REPLY_ASKED, nowS);
+    var out = { asked: 1, found: 0, skipped: '' };
+    problemReplyRunning = bridgeAsk('problemReport', { op: 'reply', key: c.k }, 90000).then(function (t) {
+      var got = problemReplyRead(t);
+      if (got && got.r && got.r !== c.r) {
+        var patch = { r: got.r, rd: got.d, n: true };
+        if (c.p) patch.p = null;
+        problemCaseUpdate(c.c, patch);
+        out.found = 1;
+      }
+      return out;
+    }, function (e) {
+      if (e && String(e.message || e) === PROBLEM_REPLY_SPACING) {
+        save(PROBLEM_REPLY_ASKED, last);
+        return { asked: 0, found: 0, skipped: 'spacing' };
+      }
+      out.skipped = 'failed';
+      return out;
+    }).then(function (r) { problemReplyRunning = null; return r; }, function () { problemReplyRunning = null; return out; });
+    return problemReplyRunning;
+  }
+
+  // what the screen may read of a case: never its secret
+  function problemCaseShown(c) {
+    var v = { c: c.c, t: c.t };
+    if (typeof c.r === 'string' && c.r) { v.r = c.r; v.rd = typeof c.rd === 'string' ? c.rd : ''; v.n = c.n === true; }
+    return v;
   }
   /* ---- money another version of Foxy left in the old store, brought in ----------------------------------
    *
@@ -78391,6 +79530,34 @@
       balanceCase: function (f) { return flBalanceCase(f); }, proofPublic: function (p) { return flProofPublic(p); },
       shareProof: function (b, c) { return flShareProof(b, c); } },
     findLostJournal: flJournal,
+
+    /* ---- REPORT A PROBLEM (08q-problem.js, docs/PROBLEM-REPORTS.md) ----
+     *
+     * `problemBuild(opts)` makes the details bundle once, from its allowlists, and resolves { body, code, notes, bytes }:
+     * `body` is the exact text WHAT'S SENT shows and the only text `problemSend(body)` will send (the case code is kept
+     * with its date once the collector took it). `problemCases()` lists the codes kept; `problemCheck(body)` is the
+     * collector's own check of a text ('' where it holds). */
+    problemBuild: function (opts) {
+      return problemInfo().then(function (info) { return problemBuild(opts, info); });
+    },
+    problemSend: function (body) { return problemSend(body); },
+    // the case code and its proof of work, started as REPORT A PROBLEM opens (nothing is read or sent)
+    problemPrepare: function () { problemPrepare(); },
+    // each with its reply once there is one (08r-problem-reply.js), never its secret; a case still pending (sent, no yes
+    // heard) is not shown
+    problemCases: function () { return problemCases().filter(function (c) { return !c.p; }).map(problemCaseShown); },
+    problemCheck: function (body) { return problemCheck(body); },
+    // whether a text holds recovery words (08q-problem-words.js): the report screen's and the help chat's one rule
+    wordsHeld: function (text) { return wordsHeld(text); },
+
+    /* ---- REPORT A PROBLEM: replies (08r-problem-reply.js) ----
+     *
+     * `problemReplyCheck({ busy })` asks the collector over Tor whether the team replied to a case (at most once an hour,
+     * never while `busy()` is true) and resolves { asked, found, skipped }; `problemReplySeen(code)` marks a reply read. */
+    problemReplyCheck: function (opts) { return problemReplyCheck(opts); },
+    problemReplySeen: function (code) { return problemCaseUpdate(String(code), { n: false }); },
+    // the team's words as the phone keeps them (the collector's own rule, tests/fixtures/reply-plain-vectors.json)
+    problemReplyPlain: function (text) { return problemReplyPlain(text); },
     /* ---- the screen lock ---------------------------------------------
      *
      * A PIN in front of the app. The PIN itself is never stored: what is kept
@@ -80836,4 +82003,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'e3eed8083244c2a1a24e79936a2acd48304151a371358b0e1405e52724db403c';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '19a683ec9e6a1e427ef9432692763982531d051bfd992b89fa10543304c180cd';
