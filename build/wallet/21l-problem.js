@@ -13,3 +13,5 @@
     problemPrepare: function () { problemPrepare(); },
     problemCases: function () { return problemCases(); },
     problemCheck: function (body) { return problemCheck(body); },
+    // whether a text holds recovery words (08q-problem-words.js): the report screen's and the help chat's one rule
+    wordsHeld: function (text) { return wordsHeld(text); },

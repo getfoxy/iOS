@@ -28,8 +28,10 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  * rpFromTx, rpCaseList, rpAboutLine, rpNoteText, rpMenuRows, renderReportProblem (isReportProblem, rpView, rpTitle, rpSub,
  * rpAboutShown, rpAbout, rpDraft, rpBody, rpSize, rpCasesShown, rpCasesHead, rpCodeHead, rpPreviewCta, rpSendCta,
  * rpGoOpacity, rpBack, rpDone, txReportShown, txReport, txReportCta) and rpRefused (RP_REFUSED before the fix round).
- * The fix round (review M3, L2, L3): problemPrepare and problemReady; the free-text rules problemWordRun (PROBLEM_WORDS,
- * problemWordSet, problemWordPre, PROBLEM_WORDS_MOST), problemHexOut (PROBLEM_HEX_OUT), problemOwnHex (problemHexAdd,
+ * The fix round (review M3, L2, L3): problemPrepare and problemReady; the free-text rules, the one recovery-words
+ * detector wordsHeld (PROBLEM_WORDS, wordsReady, wordsPlain, wordsApart, WORDS_WINDOW, WORDS_DISTINCT, WORDS_TOTAL,
+ * WORDS_NEAR, WORDS_FILLERS, WORDS_COMMON, WORDS_INVISIBLE, WORDS_LOOKALIKE; review R1), the broken-up key search
+ * problemKeyHidden (PROBLEM_KEY_SHAPES, PROBLEM_WIF; review R2), problemListed (review L-a), problemHexOut (PROBLEM_HEX_OUT), problemOwnHex (problemHexAdd,
  * problemTxWalk); the page's keys problemPageKeys (PROBLEM_KEY_FIELD, problemKeyWalk); problemClean; and problemCheck's
  * port of the collector, problemShortOk, problemNum, problemIsObj, problemOnly, problemHexLc, problemRowOk,
  * problemPastedOk, problemEntryValueOk, problemJournalOk, run over tests/fixtures/problem-vectors.json.
@@ -48,7 +50,7 @@ const ok = (good, name, detail) => {
   console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
   if (good) passed += 1; else failed += 1;
 };
-setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 240000).unref();
+setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 600000).unref();
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const read = (p) => { try { return fs.readFileSync(path.join(ROOT, p), 'utf8'); } catch (e) { return ''; } };
 
@@ -214,6 +216,92 @@ const NEVER = (token) => [
     const hx = JSON.parse((await W.problemBuild({ text: 'key ' + LOCK_KEY + ' tx ' + OWN_TXID + ' hash ' + INVOICE_HASH, from: 'findlost', answers: { k: 'x' + LOCK_KEY.toUpperCase() } })).body);
     ok(hx.text.indexOf(LOCK_KEY) < 0 && hx.text.indexOf('(64 hex characters, not sent)') >= 0 && hx.text.indexOf(OWN_TXID) >= 0 && hx.text.indexOf(INVOICE_HASH) >= 0
       && JSON.stringify(hx.answers).toLowerCase().indexOf(LOCK_KEY) < 0, 'a key typed in the words or an answer is taken out; the phone\'s own transaction and payment hash stay', JSON.stringify([hx.text, hx.answers]));
+    // R1 (review 2026-12-10): one detector (08q-problem-words.js `wordsHeld`) on the words, each answer and all of them
+    // joined; the reviewer's attacks (scratchpad rv-attack.js), each one now kept out of the bundle
+    {
+      const S = 'legal winner thank year wave sausage worth useful legal winner thank yellow'.split(' ');
+      const FW = (x) => [...x].map((c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join('');
+      const NUMS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+      const R1 = {
+        'eleven of twelve (a word twice)': { text: S.slice(0, 11).join(' ') },
+        'eleven of twelve different words': { text: STRANGE_WORDS.split(' ').slice(0, 11).join(' ') },
+        'groups joined by "and" and "plus"': { text: S.slice(0, 4).join(' ') + ' and ' + S.slice(4, 8).join(' ') + ' plus ' + S.slice(8).join(' ') },
+        'a grid, "Row 1:"': { text: [0, 4, 8].map((k, i) => 'Row ' + (i + 1) + ': ' + S.slice(k, k + 4).join(' ')).join('\n') },
+        'numbers spelt out': { text: S.map((x, i) => NUMS[i] + ' ' + x).join(' ') },
+        'numbered "1)"': { text: S.map((x, i) => (i + 1) + ') ' + x).join(' ') },
+        'commas, no spaces': { text: S.join(',') },
+        'run together': { text: 'my words ' + S.join('') },
+        'CamelCase': { text: S.map((x) => x[0].toUpperCase() + x.slice(1)).join('') },
+        'a zero-width space between': { text: S.join('​') },
+        'a zero-width space inside each word': { text: S.map((x) => x[0] + '​' + x.slice(1)).join(' ') },
+        'a soft hyphen inside each word': { text: S.map((x) => x.slice(0, 2) + '­' + x.slice(2)).join(' ') },
+        'no-break spaces': { text: S.join(' ') },
+        'full-width letters': { text: S.map(FW).join(' ') },
+        'Cyrillic letters that look Latin': { text: S.map((x) => x.replace(/a/g, 'а').replace(/e/g, 'е').replace(/o/g, 'о')).join(' ') },
+        'accents': { text: S.map((x) => x.replace(/e/g, 'é')).join(' ') },
+        'split between the words and an answer': { text: S.slice(0, 6).join(' '), answers: { how: S.slice(6).join(' ') } },
+        'split over three answers': { from: 'findlost', answers: { a1: S.slice(0, 4).join(' '), a2: S.slice(4, 8).join(' '), a3: S.slice(8).join(' ') } },
+        'split over answers with other words at the joins': { text: 'hello', from: 'findlost', answers: { a: S.slice(0, 6).join(' ') + ' xq', b: 'zz ' + S.slice(6).join(' ') } },
+      };
+      // each the bundle's own detector refuses (fast); the ones that need the bundle's joining are built whole
+      for (const [k, o] of Object.entries(R1)) {
+        if (!o.answers && k !== 'eleven of twelve (a word twice)') { ok(W.wordsHeld(o.text) === true, 'R1: recovery words never sent: ' + k); continue; }
+        const b = JSON.parse((await W.problemBuild(o)).body);
+        const free = (b.text + ' ' + Object.values(b.answers).join(' ')).toLowerCase();
+        const left = S.concat(STRANGE_WORDS.split(' ')).filter((x) => free.indexOf(x) >= 0);
+        ok(left.length <= 1 && b.notes.indexOf('removed') >= 0, 'R1: recovery words never sent: ' + k, JSON.stringify([b.text, b.answers]));
+      }
+      // ordinary words are kept, and the chat's questions and the repo's own docs are not taken for words
+      const kept = JSON.parse((await W.problemBuild({ text: 'I sent 2,000 sats to a friend and the payment never arrived. It said PAID, then my balance went down twice. What happened?', from: 'findlost', answers: { what: 'the money left my phone but never came back' } })).body);
+      ok(kept.text === 'I sent 2,000 sats to a friend and the payment never arrived. It said PAID, then my balance went down twice. What happened?'
+        && kept.answers.what === 'the money left my phone but never came back', 'R1: an ordinary report is sent whole', JSON.stringify([kept.text, kept.answers]));
+      const CQ = JSON.parse(read('tests/fixtures/chat-questions.json')).questions;
+      const cqHeld = CQ.filter((q) => W.wordsHeld(q));
+      ok(CQ.length > 500 && cqHeld.length === 0, 'R1: none of the help chat\'s ' + CQ.length + ' questions is taken for recovery words', cqHeld.join(' | '));
+      const sentences = [];
+      for (const f of fs.readdirSync(path.join(ROOT, 'docs')).filter((x) => x.endsWith('.md'))) {
+        for (const para of read('docs/' + f).split(/\n\s*\n/)) {
+          for (const t of para.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/)) if (t.length >= 20 && t.length <= 600 && /[a-z]{3}/.test(t)) sentences.push(t);
+        }
+      }
+      const sHeld = sentences.filter((t) => W.wordsHeld(t));
+      ok(sentences.length > 2000 && sHeld.length / sentences.length < 0.003, 'R1: fewer than 3 in 1,000 sentences of the docs are taken for words: ' + sHeld.length + ' of ' + sentences.length, sHeld.slice(0, 3).join(' | '));
+    }
+    // R2 (review 2026-12-10): a key broken up is found again over the free texts joined and made plain; none of them goes,
+    // and WHAT'S SENT says it could be a key. The phone's own transaction id, broken up the same way, is kept.
+    {
+      const FW = (x) => [...x].map((c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join('');
+      const R2 = {
+        'in groups of eight': { text: 'my key ' + LOCK_KEY.match(/.{8}/g).join(' ') },
+        'over two lines': { text: 'my key ' + LOCK_KEY.slice(0, 32) + '\n' + LOCK_KEY.slice(32) },
+        'with colons': { text: LOCK_KEY.match(/.{2}/g).join(':') },
+        'with dashes and underscores': { text: LOCK_KEY.slice(0, 20) + '-' + LOCK_KEY.slice(20, 40) + '_' + LOCK_KEY.slice(40) },
+        'a zero-width space inside': { text: LOCK_KEY.slice(0, 30) + '​' + LOCK_KEY.slice(30) },
+        'full-width digits': { text: FW(LOCK_KEY) },
+        '0x and groups': { text: '0x ' + LOCK_KEY.match(/.{16}/g).join(' ') },
+        'split over two answers': { from: 'findlost', answers: { a: LOCK_KEY.slice(0, 32), b: LOCK_KEY.slice(32) } },
+        'split between the words and an answer': { text: LOCK_KEY.slice(0, 40), answers: { a: LOCK_KEY.slice(40) } },
+      };
+      for (const [k, o] of Object.entries(R2)) {
+        const built = await W.problemBuild(o);
+        const b = JSON.parse(built.body);
+        const flat = built.body.toLowerCase().replace(/[^0-9a-f]/g, '');
+        ok(flat.indexOf(LOCK_KEY.slice(8, 56)) < 0 && b.text === '' && Object.keys(b.answers).length === 0 && b.notes.indexOf('pasted.hex') >= 0,
+          'R2: a key broken up is not sent, and WHAT\'S SENT says it could be a key: ' + k, JSON.stringify([b.text, b.answers, b.notes]));
+      }
+      const shapes = {
+        'a Nostr secret in groups': 'nsec1' + 'qy2s'.repeat(15).match(/.{6}/g).join(' '),
+        'a WIF private key': 'is this mine 5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ ?',
+        'a compressed WIF private key': 'KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn',
+        'an extended private key over two lines': 'xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2\nnRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi',
+      };
+      for (const [k, t] of Object.entries(shapes)) {
+        const b = JSON.parse((await W.problemBuild({ text: t })).body);
+        ok(b.text === '' && b.notes.indexOf('removed') >= 0, 'R2: not sent: ' + k, JSON.stringify([b.text, b.notes]));
+      }
+      const own = JSON.parse((await W.problemBuild({ text: 'my transaction ' + OWN_TXID.match(/.{16}/g).join(' ') + ' is stuck' })).body);
+      ok(/is stuck/.test(own.text) && own.notes.indexOf('pasted.hex') < 0, 'R2: this phone\'s own transaction id, in groups, is kept', JSON.stringify(own.text));
+    }
     // L3: problemForbidden holds the private keys the page keeps (an old lock key row, a NUT-20 quote key)
     ctx.storage.setItem('foxy.req.lockkeys', JSON.stringify({ 'req-1': { key: LOCK_KEY, at: 1 } }));
     ctx.storage.setItem('foxy.cashu.quotes', JSON.stringify([{ quote: UNCLAIMED_Q, amount: 2100, request: INVOICE, privkey: QUOTE_KEY, pubkey: '02' + 'ab'.repeat(32) }]));
@@ -435,7 +523,9 @@ const NEVER = (token) => [
     const legal = read('Web/foxy-legal.js');
     const priv = legal.slice(legal.indexOf('privacy: {'));
     ok(/"When you report a problem"/.test(priv) && /only when you press SEND/.test(priv) && /90 days/.test(priv) && /case code/.test(priv)
-      && /never holds your recovery words, keys, ecash, balance or contacts/.test(priv), 'the in-app privacy text has "When you report a problem"');
+      && /not built to hold your recovery words, keys, ecash, balance or contacts/.test(priv) && /The check can miss/.test(priv), 'the in-app privacy text has "When you report a problem"');
+    // L-d (review 2026-12-10): it lists every field a report carries: the app's language, the page's build, the path
+    ok(/the app's language/.test(priv) && /build of the app's web page/.test(priv) && /steps you took through FIND LOST MONEY/.test(priv), 'and it names the app\'s language, the page build and the path a report carries');
     ok(!/"your payment history;"/.test(priv) && /reaches us only inside a report you choose to send/.test(priv), 'and payment history is no longer said never to reach us');
     ok(/problem report, quote its case code/.test(priv), 'and a report can be found by its case code');
     // and the beta part says what Build 33's beta reports carry (b33/beta), the tester code's exact minute among them
@@ -488,9 +578,13 @@ function mount(page) {
 }
 
 // ---- a stand-in wallet with what the home screen and the menu read (as tests/remind.js) -------------------------------
+// the real wallet's recovery-words detector, for the stand-in (the report screen asks it before anything is made)
+let realWordsHeld = null;
 function stubWallet() {
   const MINT = 'https://forge.example.com';
+  if (!realWordsHeld) { const RW = loadReal().W; realWordsHeld = (t) => RW.wordsHeld(t); }
   const W = {
+    wordsHeld: (t) => realWordsHeld(t),
     connected: true, mintUrl: MINT,
     mintHost() { return String(W.mintUrl).replace(/^https?:\/\//, ''); },
     mints: () => [MINT],

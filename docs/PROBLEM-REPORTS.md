@@ -21,9 +21,15 @@ collector must accept. The page's side is `build/wallet/08q-problem.js` (its one
   (`removed`). It is also checked against every private key the page holds (old lock keys, NUT-20 quote keys, on-chain
   claim keys, a till's keys); the seed's keys, the Ecash ID's and Nostr's never reach the page.
 - **Free text is held inside `problemBuild`**, whatever screen called it: the person's words and every FIND LOST MONEY
-  answer lose twelve or more recovery words in a row (the help chat's own count, also across the words and the answers
-  together), and any 64 hex characters that are not a transaction id or payment hash of this phone's own history become
-  `(64 hex characters, not sent)`: they could be a private key. A pasted 64 hex goes as a `txid` only when it is one of
+  answer are left out when they hold recovery words (`wordsHeld` in `08q-problem-words.js`, the one detector the help
+  chat uses too: NFKC, invisible characters taken out, words run together or in CamelCase read apart, number words and
+  "row", "and", "plus" skipped; ten different list words in any sixteen, twelve counting repeats, or eleven in any
+  thirteen; also across the words and the answers together), and any 64 hex characters that are not a transaction id or
+  payment hash of this phone's own history become `(64 hex characters, not sent)`: they could be a private key. The
+  free texts joined and made plain (NFKC; spaces, line breaks, invisible characters, `:`, `-` and `_` out) are searched
+  again (`problemKeyHidden`): 64 hex characters broken up that are not this phone's own, or a Nostr secret, extended
+  private key or WIF key, and none of the free texts is sent (`pasted.hex` for the hex, `removed` for the others). The
+  detector can miss a phrase written in an unusual way; WHAT'S SENT shows every word before SEND. A pasted 64 hex goes as a `txid` only when it is one of
   this phone's own transactions; otherwise as kind `hex` alone, and the report says so (`pasted.hex`). (An on-chain
   lookup is not made: it would send the characters, perhaps a key, to an explorer.)
 - **Nothing the collector refuses is shown.** Every string has U+FFFD and control characters made spaces (the words keep

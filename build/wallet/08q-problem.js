@@ -15,9 +15,10 @@
    * Never: the words, any key, a piece's secret or signature, a token, an invoice, an unclaimed quote id, the balance,
    * contacts, notes the person typed on a payment. Held five ways: only listed fields are made (`problemRow`,
    * `problemJournalEntry`, `problemPasted`); every free text (the person's words, FIND LOST MONEY's answers) is held to
-   * the recovery-words check (`problemWordRun`, the help chat's own rule, run here so no screen can skip it) and any 64
-   * hex characters in it that are not a transaction id or payment hash of this phone's own history are taken out
-   * (`problemHexOut`: they could be a private key); every string is scanned for the shapes of tokens, keys, invoices and
+   * the recovery-words check (08q-problem-words.js `wordsHeld`, the help chat's own, run here so no screen can skip it),
+   * any 64 hex characters in it that are not a transaction id or payment hash of this phone's own history are taken out
+   * (`problemHexOut`: they could be a private key), and a key broken up across groups, lines or answers drops every free
+   * text (`problemKeyHidden`); every string is scanned for the shapes of tokens, keys, invoices and
    * requests (`PROBLEM_NEVER`); and every string is checked against this phone's own secrets: its pieces' secrets and
    * signatures, its unclaimed quote ids, and every private key the page holds (old lock keys, NUT-20 quote keys, on-chain
    * claim keys, a till's keys: `problemForbidden`), and dropped where one is found. The keys the phone keeps in its
@@ -151,35 +152,6 @@
     return out;
   }
 
-  /* The longest run of recovery-list words in a text, as the help chat counts it (26x-help-chat.js `hcWordRun`, the chat
-   * server's `longestWordRun`): a word known by its first four letters counts; and a phrase broken by one word off the
-   * list, where only words spelt exactly as the list has them count. Twelve or more: recovery words. */
-  var problemWordSet = null;
-  var problemWordPre = null;
-  function problemWordRun(text) {
-    if (!problemWordSet) {
-      var list = PROBLEM_WORDS.split(' ');
-      problemWordSet = {}; problemWordPre = {};
-      list.forEach(function (w) { problemWordSet[w] = true; problemWordPre[w.slice(0, 4)] = true; });
-    }
-    var words = String(text == null ? '' : text).toLowerCase().split(/[^a-z]+/).filter(Boolean);
-    var exact = words.map(function (w) { return problemWordSet[w] === true; });
-    var loose = words.map(function (w, i) { return exact[i] || (w.length >= 4 && w.length <= 9 && problemWordPre[w.slice(0, 4)] === true); });
-    var best = 0, run = 0;
-    loose.forEach(function (m) { run = m ? run + 1 : 0; if (run > best) best = run; });
-    for (var i = 0; i < exact.length; i++) {
-      if (!exact[i]) continue;
-      var n = 0, gap = false;
-      for (var k = i; k < exact.length; k++) {
-        if (exact[k]) { n += 1; continue; }
-        if (gap) break;
-        gap = true;
-      }
-      if (n > best) best = n;
-    }
-    return best;
-  }
-  var PROBLEM_WORDS_MOST = 11;
 
   /* The transaction ids and payment hashes of this phone's own history, lower case: the only 64 hex characters a report
    * may carry from what a person typed or pasted. Read from the history, its notes, and the on-chain records. */
@@ -207,6 +179,26 @@
     });
     [load('foxy.txmeta', {}), load(K.onchain, null), load(K.onchainOut, null)].forEach(function (v) { problemTxWalk(v, 0); });
     return out;
+  }
+
+  /* A key broken up (review R2): after the plain rule above, the free texts joined in order and made plain (NFKC, so
+   * full-width digits are digits; invisible characters, spaces, line breaks, ":", "-" and "_" taken out) are searched
+   * again. 'hex': 64 hex characters (or 0x and 64) that are not this phone's own transaction or payment hash, across
+   * groups, lines, fields or answers; 'key': a Nostr secret, an extended private key or a WIF private key. '' when none. */
+  var PROBLEM_KEY_SHAPES = [/nsec1[02-9ac-hj-np-z]{20,}/i, /ncryptsec1[02-9ac-hj-np-z]{20,}/i, /[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i];
+  var PROBLEM_WIF = /(^|[^1-9A-HJ-NP-Za-km-z])(?:5[HJK][1-9A-HJ-NP-Za-km-z]{49}|[KLc][1-9A-HJ-NP-Za-km-z]{51}|9[1-9A-HJ-NP-Za-km-z]{50})(?![1-9A-HJ-NP-Za-km-z])/;
+  function problemKeyHidden(texts, own) {
+    var plain = texts.map(function (x) {
+      var t = String(x == null ? '' : x);
+      try { t = t.normalize('NFKC'); } catch (e) { /* as it is */ }
+      return t.replace(WORDS_INVISIBLE, '');
+    });
+    if (plain.some(function (t) { return PROBLEM_WIF.test(t); })) return 'key';
+    var flat = plain.join('').replace(/[\s:\-_]+/g, '');
+    if (PROBLEM_KEY_SHAPES.some(function (r) { return r.test(flat); })) return 'key';
+    flat = flat.toLowerCase();
+    Object.keys(own).forEach(function (h) { flat = flat.split(h).join('|'); });
+    return /[0-9a-f]{64}/.test(flat) ? 'hex' : '';
   }
 
   // a free text with every run of 64 hex characters that is not this phone's own taken out (`PROBLEM_HEX_OUT`)
@@ -612,23 +604,22 @@
       var forbidden = problemForbidden();
       var said = {};
       var own = problemOwnHex();
-      /* The free texts, whatever screen made them: recovery words (twelve or more of the list in a row, alone or across
-       * the person's words and the answers together) are never sent, and 64 hex characters that are not this phone's own
-       * transaction or payment hash are taken out. */
+      /* The free texts, whatever screen made them: recovery words (08q-problem-words.js `wordsHeld`, alone or across
+       * the person's words and the answers together) are never sent; 64 hex characters that are not this phone's own
+       * transaction or payment hash are taken out; and a key broken up across groups, lines or answers
+       * (`problemKeyHidden`) means none of the free texts is sent, and WHAT'S SENT says it could be a key. */
       var answers = problemAnswers(o.answers);
-      Object.keys(answers).forEach(function (k) {
-        if (typeof answers[k] !== 'string') return;
-        if (problemWordRun(answers[k]) > PROBLEM_WORDS_MOST) { delete answers[k]; said.removed = true; return; }
+      var strings = function () { return Object.keys(answers).filter(function (k) { return typeof answers[k] === 'string'; }); };
+      var dropTexts = function () { text = ''; strings().forEach(function (k) { delete answers[k]; }); };
+      strings().forEach(function (k) {
+        if (wordsHeld(answers[k])) { delete answers[k]; said.removed = true; return; }
         answers[k] = problemHexOut(answers[k], own, said);
       });
-      if (problemWordRun(text) > PROBLEM_WORDS_MOST) { text = ''; said.removed = true; }
-      var together = [text].concat(Object.keys(answers).map(function (k) { return typeof answers[k] === 'string' ? answers[k] : ''; })).join(' ');
-      if (problemWordRun(together) > PROBLEM_WORDS_MOST) {
-        text = '';
-        Object.keys(answers).forEach(function (k) { if (typeof answers[k] === 'string') delete answers[k]; });
-        said.removed = true;
-      }
+      if (wordsHeld(text)) { text = ''; said.removed = true; }
+      if (wordsHeld([text].concat(strings().map(function (k) { return answers[k]; })).join(' '))) { dropTexts(); said.removed = true; }
       text = problemHexOut(text, own, said);
+      var hidden = problemKeyHidden([text].concat(strings().map(function (k) { return answers[k]; })), own);
+      if (hidden === 'hex') { dropTexts(); notes['pasted.hex'] = true; } else if (hidden === 'key') { dropTexts(); said.removed = true; }
       if (text.length > PROBLEM_TEXT_MAX) { text = text.slice(0, PROBLEM_TEXT_MAX); notes['text.cut'] = true; }
       var pasted = problemPasted(o.pasted, own);
       if (pasted && pasted.kind === 'hex') notes['pasted.hex'] = true;

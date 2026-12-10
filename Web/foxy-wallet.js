@@ -54637,12 +54637,12 @@
       return { v: 1, from: Number(j.from) || 0, to: Number(j.to) || 0, b: String(j.b || ''), entries: j.entries };
     }, function () { return null; });
   }
-  /* ---- REPORT A PROBLEM: recovery words are never sent (Build 33; 08q-problem.js `problemWordRun`) ---------------------
+  /* ---- Recovery words are never sent (Build 33; `wordsHeld` below) -----------------------------------------------------
    *
    * The English recovery list, the 2,048 words of Foxy/Keychain/bip39-english.txt (tests/report-problem.js holds the two
-   * the same, as tests/help-chat.js does for the help chat's own copy, 26x-help-chat.js HC_WORDS). The page makes and
-   * checks no words (that is the phone's): this list is here only so a report holding a phrase is never sent, whichever
-   * screen built it. Split into its set the first time a report is made. */
+   * the same). The page makes and checks no words (that is the phone's): this list is here only so a report or a help
+   * chat question holding a phrase is never sent, whichever screen made it. Split into its set the first time it is
+   * needed. */
   var PROBLEM_WORDS = 'abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve '
     + 'acid acoustic acquire across act action actor actress actual adapt add addict address adjust admit adult '
     + 'advance advice aerobic affair afford afraid again age agent agree ahead aim air airport aisle alarm album '
@@ -54765,6 +54765,111 @@
     + 'wife wild will win window wine wing wink winner winter wire wisdom wise wish witness wolf woman wonder wood '
     + 'wool word work world worry worth wrap wreck wrestle wrist write wrong yard year yellow you young youth zebra '
     + 'zero zone zoo';
+
+  /* ---- Recovery words in a text: the one detector (review R1) --------------------------------------------------------
+   *
+   * Used by every check that keeps words from leaving: the report's bundle (08q-problem.js `problemBuild`, on the
+   * person's words, each answer, and all of them joined), the report screen's and the help chat's refusals
+   * (26x-help-chat.js `hcRefuse`, through FoxyWallet.wordsHeld). True when the text holds recovery words:
+   *
+   *   1  the text made plain: NFKC (full-width letters become plain ones), invisible and format characters taken out (zero
+   *      width spaces and joiners, the soft hyphen, direction marks), accents taken off, Greek and Cyrillic letters that
+   *      look Latin read as Latin, words in CamelCase split, all in lower case;
+   *   2  split on anything that is not a letter; a run of letters that is list words run together ("legalwinnerthank") is
+   *      read as those words when three or more cover it exactly (the fewest that do);
+   *   3  fillers dropped, so they never break a phrase apart: the number words to twenty-four, ordinals, "row", "line",
+   *      "word", "and", "plus", "then", "next" and the like;
+   *   4  refused when any 16 words in a row hold 10 different list words, or 12 list words counting repeats (a phrase
+   *      with a word twice), or any 13 in a row hold 11 (eleven words of a phrase with a word twice). The nine list words most common in ordinary Foxy questions ("card", "phone", "payment",
+   *      "that", "what", "you", "only", "this", "can") are not counted: with them, about one ordinary paragraph in fifty
+   *      was taken for words; without them, fewer than one in two hundred, and no question the help chat knows;
+   *   5  and the chat server's own rule (FoxyChat src/secrets.js `longestWordRun`): twelve in a row, where a word counts
+   *      by its first four letters, as metal plates keep them.
+   * Eleven of twelve words are caught (a twelfth is found by trying the 2,048). */
+  var WORDS_WINDOW = 16;
+  var WORDS_DISTINCT = 10;
+  var WORDS_TOTAL = 12;
+  var WORDS_NEAR = 11;
+  var WORDS_NEAR_IN = 13;
+  var WORDS_RUN = 12;
+  var WORDS_FILLERS = ('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen '
+    + 'seventeen eighteen nineteen twenty first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth '
+    + 'st nd rd th row rows column col line no nr num number word words and plus then next').split(' ');
+  var WORDS_COMMON = 'card phone payment that what you only this can'.split(' ');
+  var WORDS_INVISIBLE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]/g;
+  var WORDS_LOOKALIKE = { '\u0430': 'a', '\u0432': 'b', '\u0435': 'e', '\u043A': 'k', '\u043C': 'm', '\u043D': 'h',
+    '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0442': 't', '\u0443': 'y', '\u0445': 'x', '\u0456': 'i',
+    '\u0458': 'j', '\u0455': 's', '\u0501': 'd', '\u04CF': 'l', '\u0261': 'g', '\u03B1': 'a', '\u03B2': 'b',
+    '\u03B5': 'e', '\u03B9': 'i', '\u03BA': 'k', '\u03BD': 'v', '\u03BF': 'o', '\u03C1': 'p', '\u03C4': 't',
+    '\u03C5': 'u', '\u03C7': 'x' };
+  var wordsSet = null;
+  var wordsPre = null;
+  var wordsFill = null;
+  var wordsCommon = null;
+  function wordsReady() {
+    if (wordsSet) return;
+    wordsSet = {}; wordsPre = {}; wordsFill = {}; wordsCommon = {};
+    PROBLEM_WORDS.split(' ').forEach(function (w) { wordsSet[w] = true; wordsPre[w.slice(0, 4)] = true; });
+    WORDS_FILLERS.forEach(function (w) { wordsFill[w] = true; });
+    WORDS_COMMON.forEach(function (w) { wordsCommon[w] = true; });
+  }
+  function wordsPlain(text) {
+    var t = String(text == null ? '' : text);
+    try { t = t.normalize('NFKC'); } catch (e) { /* an engine with no normalize: as it is */ }
+    t = t.replace(WORDS_INVISIBLE, '');
+    try { t = t.normalize('NFD').replace(/[\u0300-\u036F]/g, ''); } catch (e) { /* as it is */ }
+    return t.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+      .replace(/[\u0261\u0370-\u03FF\u0400-\u052F]/g, function (c) { return WORDS_LOOKALIKE[c] || c; });
+  }
+  // a run of letters that is list words run together: the fewest list words that cover it exactly, three or more; or null
+  function wordsApart(w) {
+    var n = w.length;
+    if (n < 9 || n > 400) return null;
+    var best = [0], from = [-1];
+    for (var j = 1; j <= n; j++) { best.push(Infinity); from.push(-1); }
+    for (var i = 0; i < n; i++) {
+      if (best[i] === Infinity) continue;
+      for (var l = 3; l <= 8 && i + l <= n; l++) {
+        if (wordsSet[w.slice(i, i + l)] === true && best[i] + 1 < best[i + l]) { best[i + l] = best[i] + 1; from[i + l] = i; }
+      }
+    }
+    if (best[n] === Infinity || best[n] < 3) return null;
+    var out = [];
+    for (var k = n; k > 0; k = from[k]) out.unshift(w.slice(from[k], k));
+    return out;
+  }
+  function wordsHeld(text) {
+    wordsReady();
+    var plain = wordsPlain(text);
+    var raw = plain.split(/[^a-z]+/).filter(Boolean);
+    // 5: the chat server's rule, on the words as written
+    var run = 0;
+    for (var r = 0; r < raw.length; r++) {
+      var w = raw[r];
+      run = (wordsSet[w] === true || (w.length >= 4 && w.length <= 9 && wordsPre[w.slice(0, 4)] === true)) ? run + 1 : 0;
+      if (run >= WORDS_RUN) return true;
+    }
+    // 2, 3: words run together read apart, fillers dropped
+    var t = [];
+    raw.forEach(function (x) {
+      var parts = wordsSet[x] === true ? [x] : (wordsApart(x) || [x]);
+      parts.forEach(function (p) { if (wordsFill[p] !== true) t.push(p); });
+    });
+    // 4: any 16 in a row
+    var listed = t.map(function (x) { return wordsSet[x] === true && wordsCommon[x] !== true; });
+    for (var i = 0; i < t.length; i++) {
+      if (!listed[i]) continue;
+      var seen = {}, d = 0, all = 0, near = 0;
+      for (var k = i; k < t.length && k < i + WORDS_WINDOW; k++) {
+        if (!listed[k]) continue;
+        all += 1;
+        if (k < i + WORDS_NEAR_IN) near += 1;
+        if (seen[t[k]] !== true) { seen[t[k]] = true; d += 1; }
+      }
+      if (d >= WORDS_DISTINCT || all >= WORDS_TOTAL || near >= WORDS_NEAR) return true;
+    }
+    return false;
+  }
   /* ---- REPORT A PROBLEM: the details bundle (Build 33; docs/PROBLEM-REPORTS.md) ---------------------------------------
    *
    * What a person sends us when something went wrong, only when they press SEND, and only what WHAT'S SENT showed them,
@@ -54782,9 +54887,10 @@
    * Never: the words, any key, a piece's secret or signature, a token, an invoice, an unclaimed quote id, the balance,
    * contacts, notes the person typed on a payment. Held five ways: only listed fields are made (`problemRow`,
    * `problemJournalEntry`, `problemPasted`); every free text (the person's words, FIND LOST MONEY's answers) is held to
-   * the recovery-words check (`problemWordRun`, the help chat's own rule, run here so no screen can skip it) and any 64
-   * hex characters in it that are not a transaction id or payment hash of this phone's own history are taken out
-   * (`problemHexOut`: they could be a private key); every string is scanned for the shapes of tokens, keys, invoices and
+   * the recovery-words check (08q-problem-words.js `wordsHeld`, the help chat's own, run here so no screen can skip it),
+   * any 64 hex characters in it that are not a transaction id or payment hash of this phone's own history are taken out
+   * (`problemHexOut`: they could be a private key), and a key broken up across groups, lines or answers drops every free
+   * text (`problemKeyHidden`); every string is scanned for the shapes of tokens, keys, invoices and
    * requests (`PROBLEM_NEVER`); and every string is checked against this phone's own secrets: its pieces' secrets and
    * signatures, its unclaimed quote ids, and every private key the page holds (old lock keys, NUT-20 quote keys, on-chain
    * claim keys, a till's keys: `problemForbidden`), and dropped where one is found. The keys the phone keeps in its
@@ -54918,35 +55024,6 @@
     return out;
   }
 
-  /* The longest run of recovery-list words in a text, as the help chat counts it (26x-help-chat.js `hcWordRun`, the chat
-   * server's `longestWordRun`): a word known by its first four letters counts; and a phrase broken by one word off the
-   * list, where only words spelt exactly as the list has them count. Twelve or more: recovery words. */
-  var problemWordSet = null;
-  var problemWordPre = null;
-  function problemWordRun(text) {
-    if (!problemWordSet) {
-      var list = PROBLEM_WORDS.split(' ');
-      problemWordSet = {}; problemWordPre = {};
-      list.forEach(function (w) { problemWordSet[w] = true; problemWordPre[w.slice(0, 4)] = true; });
-    }
-    var words = String(text == null ? '' : text).toLowerCase().split(/[^a-z]+/).filter(Boolean);
-    var exact = words.map(function (w) { return problemWordSet[w] === true; });
-    var loose = words.map(function (w, i) { return exact[i] || (w.length >= 4 && w.length <= 9 && problemWordPre[w.slice(0, 4)] === true); });
-    var best = 0, run = 0;
-    loose.forEach(function (m) { run = m ? run + 1 : 0; if (run > best) best = run; });
-    for (var i = 0; i < exact.length; i++) {
-      if (!exact[i]) continue;
-      var n = 0, gap = false;
-      for (var k = i; k < exact.length; k++) {
-        if (exact[k]) { n += 1; continue; }
-        if (gap) break;
-        gap = true;
-      }
-      if (n > best) best = n;
-    }
-    return best;
-  }
-  var PROBLEM_WORDS_MOST = 11;
 
   /* The transaction ids and payment hashes of this phone's own history, lower case: the only 64 hex characters a report
    * may carry from what a person typed or pasted. Read from the history, its notes, and the on-chain records. */
@@ -54974,6 +55051,26 @@
     });
     [load('foxy.txmeta', {}), load(K.onchain, null), load(K.onchainOut, null)].forEach(function (v) { problemTxWalk(v, 0); });
     return out;
+  }
+
+  /* A key broken up (review R2): after the plain rule above, the free texts joined in order and made plain (NFKC, so
+   * full-width digits are digits; invisible characters, spaces, line breaks, ":", "-" and "_" taken out) are searched
+   * again. 'hex': 64 hex characters (or 0x and 64) that are not this phone's own transaction or payment hash, across
+   * groups, lines, fields or answers; 'key': a Nostr secret, an extended private key or a WIF private key. '' when none. */
+  var PROBLEM_KEY_SHAPES = [/nsec1[02-9ac-hj-np-z]{20,}/i, /ncryptsec1[02-9ac-hj-np-z]{20,}/i, /[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i];
+  var PROBLEM_WIF = /(^|[^1-9A-HJ-NP-Za-km-z])(?:5[HJK][1-9A-HJ-NP-Za-km-z]{49}|[KLc][1-9A-HJ-NP-Za-km-z]{51}|9[1-9A-HJ-NP-Za-km-z]{50})(?![1-9A-HJ-NP-Za-km-z])/;
+  function problemKeyHidden(texts, own) {
+    var plain = texts.map(function (x) {
+      var t = String(x == null ? '' : x);
+      try { t = t.normalize('NFKC'); } catch (e) { /* as it is */ }
+      return t.replace(WORDS_INVISIBLE, '');
+    });
+    if (plain.some(function (t) { return PROBLEM_WIF.test(t); })) return 'key';
+    var flat = plain.join('').replace(/[\s:\-_]+/g, '');
+    if (PROBLEM_KEY_SHAPES.some(function (r) { return r.test(flat); })) return 'key';
+    flat = flat.toLowerCase();
+    Object.keys(own).forEach(function (h) { flat = flat.split(h).join('|'); });
+    return /[0-9a-f]{64}/.test(flat) ? 'hex' : '';
   }
 
   // a free text with every run of 64 hex characters that is not this phone's own taken out (`PROBLEM_HEX_OUT`)
@@ -55379,23 +55476,22 @@
       var forbidden = problemForbidden();
       var said = {};
       var own = problemOwnHex();
-      /* The free texts, whatever screen made them: recovery words (twelve or more of the list in a row, alone or across
-       * the person's words and the answers together) are never sent, and 64 hex characters that are not this phone's own
-       * transaction or payment hash are taken out. */
+      /* The free texts, whatever screen made them: recovery words (08q-problem-words.js `wordsHeld`, alone or across
+       * the person's words and the answers together) are never sent; 64 hex characters that are not this phone's own
+       * transaction or payment hash are taken out; and a key broken up across groups, lines or answers
+       * (`problemKeyHidden`) means none of the free texts is sent, and WHAT'S SENT says it could be a key. */
       var answers = problemAnswers(o.answers);
-      Object.keys(answers).forEach(function (k) {
-        if (typeof answers[k] !== 'string') return;
-        if (problemWordRun(answers[k]) > PROBLEM_WORDS_MOST) { delete answers[k]; said.removed = true; return; }
+      var strings = function () { return Object.keys(answers).filter(function (k) { return typeof answers[k] === 'string'; }); };
+      var dropTexts = function () { text = ''; strings().forEach(function (k) { delete answers[k]; }); };
+      strings().forEach(function (k) {
+        if (wordsHeld(answers[k])) { delete answers[k]; said.removed = true; return; }
         answers[k] = problemHexOut(answers[k], own, said);
       });
-      if (problemWordRun(text) > PROBLEM_WORDS_MOST) { text = ''; said.removed = true; }
-      var together = [text].concat(Object.keys(answers).map(function (k) { return typeof answers[k] === 'string' ? answers[k] : ''; })).join(' ');
-      if (problemWordRun(together) > PROBLEM_WORDS_MOST) {
-        text = '';
-        Object.keys(answers).forEach(function (k) { if (typeof answers[k] === 'string') delete answers[k]; });
-        said.removed = true;
-      }
+      if (wordsHeld(text)) { text = ''; said.removed = true; }
+      if (wordsHeld([text].concat(strings().map(function (k) { return answers[k]; })).join(' '))) { dropTexts(); said.removed = true; }
       text = problemHexOut(text, own, said);
+      var hidden = problemKeyHidden([text].concat(strings().map(function (k) { return answers[k]; })), own);
+      if (hidden === 'hex') { dropTexts(); notes['pasted.hex'] = true; } else if (hidden === 'key') { dropTexts(); said.removed = true; }
       if (text.length > PROBLEM_TEXT_MAX) { text = text.slice(0, PROBLEM_TEXT_MAX); notes['text.cut'] = true; }
       var pasted = problemPasted(o.pasted, own);
       if (pasted && pasted.kind === 'hex') notes['pasted.hex'] = true;
@@ -76654,6 +76750,8 @@
     problemPrepare: function () { problemPrepare(); },
     problemCases: function () { return problemCases(); },
     problemCheck: function (body) { return problemCheck(body); },
+    // whether a text holds recovery words (08q-problem-words.js): the report screen's and the help chat's one rule
+    wordsHeld: function (text) { return wordsHeld(text); },
     /* ---- the screen lock ---------------------------------------------
      *
      * A PIN in front of the app. The PIN itself is never stored: what is kept
@@ -79076,4 +79174,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd9eaf7f5d618b796db73e559dd1b18d70aca836be24e2673e8dfb2de3cefe771';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '33f83a2cf13799b21229b448e21be6dec44a35e4f055c0ae10c07dc7be4318a7';

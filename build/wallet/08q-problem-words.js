@@ -1,9 +1,9 @@
-  /* ---- REPORT A PROBLEM: recovery words are never sent (Build 33; 08q-problem.js `problemWordRun`) ---------------------
+  /* ---- Recovery words are never sent (Build 33; `wordsHeld` below) -----------------------------------------------------
    *
    * The English recovery list, the 2,048 words of Foxy/Keychain/bip39-english.txt (tests/report-problem.js holds the two
-   * the same, as tests/help-chat.js does for the help chat's own copy, 26x-help-chat.js HC_WORDS). The page makes and
-   * checks no words (that is the phone's): this list is here only so a report holding a phrase is never sent, whichever
-   * screen built it. Split into its set the first time a report is made. */
+   * the same). The page makes and checks no words (that is the phone's): this list is here only so a report or a help
+   * chat question holding a phrase is never sent, whichever screen made it. Split into its set the first time it is
+   * needed. */
   var PROBLEM_WORDS = 'abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve '
     + 'acid acoustic acquire across act action actor actress actual adapt add addict address adjust admit adult '
     + 'advance advice aerobic affair afford afraid again age agent agree ahead aim air airport aisle alarm album '
@@ -126,3 +126,108 @@
     + 'wife wild will win window wine wing wink winner winter wire wisdom wise wish witness wolf woman wonder wood '
     + 'wool word work world worry worth wrap wreck wrestle wrist write wrong yard year yellow you young youth zebra '
     + 'zero zone zoo';
+
+  /* ---- Recovery words in a text: the one detector (review R1) --------------------------------------------------------
+   *
+   * Used by every check that keeps words from leaving: the report's bundle (08q-problem.js `problemBuild`, on the
+   * person's words, each answer, and all of them joined), the report screen's and the help chat's refusals
+   * (26x-help-chat.js `hcRefuse`, through FoxyWallet.wordsHeld). True when the text holds recovery words:
+   *
+   *   1  the text made plain: NFKC (full-width letters become plain ones), invisible and format characters taken out (zero
+   *      width spaces and joiners, the soft hyphen, direction marks), accents taken off, Greek and Cyrillic letters that
+   *      look Latin read as Latin, words in CamelCase split, all in lower case;
+   *   2  split on anything that is not a letter; a run of letters that is list words run together ("legalwinnerthank") is
+   *      read as those words when three or more cover it exactly (the fewest that do);
+   *   3  fillers dropped, so they never break a phrase apart: the number words to twenty-four, ordinals, "row", "line",
+   *      "word", "and", "plus", "then", "next" and the like;
+   *   4  refused when any 16 words in a row hold 10 different list words, or 12 list words counting repeats (a phrase
+   *      with a word twice), or any 13 in a row hold 11 (eleven words of a phrase with a word twice). The nine list words most common in ordinary Foxy questions ("card", "phone", "payment",
+   *      "that", "what", "you", "only", "this", "can") are not counted: with them, about one ordinary paragraph in fifty
+   *      was taken for words; without them, fewer than one in two hundred, and no question the help chat knows;
+   *   5  and the chat server's own rule (FoxyChat src/secrets.js `longestWordRun`): twelve in a row, where a word counts
+   *      by its first four letters, as metal plates keep them.
+   * Eleven of twelve words are caught (a twelfth is found by trying the 2,048). */
+  var WORDS_WINDOW = 16;
+  var WORDS_DISTINCT = 10;
+  var WORDS_TOTAL = 12;
+  var WORDS_NEAR = 11;
+  var WORDS_NEAR_IN = 13;
+  var WORDS_RUN = 12;
+  var WORDS_FILLERS = ('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen '
+    + 'seventeen eighteen nineteen twenty first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth '
+    + 'st nd rd th row rows column col line no nr num number word words and plus then next').split(' ');
+  var WORDS_COMMON = 'card phone payment that what you only this can'.split(' ');
+  var WORDS_INVISIBLE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]/g;
+  var WORDS_LOOKALIKE = { '\u0430': 'a', '\u0432': 'b', '\u0435': 'e', '\u043A': 'k', '\u043C': 'm', '\u043D': 'h',
+    '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0442': 't', '\u0443': 'y', '\u0445': 'x', '\u0456': 'i',
+    '\u0458': 'j', '\u0455': 's', '\u0501': 'd', '\u04CF': 'l', '\u0261': 'g', '\u03B1': 'a', '\u03B2': 'b',
+    '\u03B5': 'e', '\u03B9': 'i', '\u03BA': 'k', '\u03BD': 'v', '\u03BF': 'o', '\u03C1': 'p', '\u03C4': 't',
+    '\u03C5': 'u', '\u03C7': 'x' };
+  var wordsSet = null;
+  var wordsPre = null;
+  var wordsFill = null;
+  var wordsCommon = null;
+  function wordsReady() {
+    if (wordsSet) return;
+    wordsSet = {}; wordsPre = {}; wordsFill = {}; wordsCommon = {};
+    PROBLEM_WORDS.split(' ').forEach(function (w) { wordsSet[w] = true; wordsPre[w.slice(0, 4)] = true; });
+    WORDS_FILLERS.forEach(function (w) { wordsFill[w] = true; });
+    WORDS_COMMON.forEach(function (w) { wordsCommon[w] = true; });
+  }
+  function wordsPlain(text) {
+    var t = String(text == null ? '' : text);
+    try { t = t.normalize('NFKC'); } catch (e) { /* an engine with no normalize: as it is */ }
+    t = t.replace(WORDS_INVISIBLE, '');
+    try { t = t.normalize('NFD').replace(/[\u0300-\u036F]/g, ''); } catch (e) { /* as it is */ }
+    return t.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+      .replace(/[\u0261\u0370-\u03FF\u0400-\u052F]/g, function (c) { return WORDS_LOOKALIKE[c] || c; });
+  }
+  // a run of letters that is list words run together: the fewest list words that cover it exactly, three or more; or null
+  function wordsApart(w) {
+    var n = w.length;
+    if (n < 9 || n > 400) return null;
+    var best = [0], from = [-1];
+    for (var j = 1; j <= n; j++) { best.push(Infinity); from.push(-1); }
+    for (var i = 0; i < n; i++) {
+      if (best[i] === Infinity) continue;
+      for (var l = 3; l <= 8 && i + l <= n; l++) {
+        if (wordsSet[w.slice(i, i + l)] === true && best[i] + 1 < best[i + l]) { best[i + l] = best[i] + 1; from[i + l] = i; }
+      }
+    }
+    if (best[n] === Infinity || best[n] < 3) return null;
+    var out = [];
+    for (var k = n; k > 0; k = from[k]) out.unshift(w.slice(from[k], k));
+    return out;
+  }
+  function wordsHeld(text) {
+    wordsReady();
+    var plain = wordsPlain(text);
+    var raw = plain.split(/[^a-z]+/).filter(Boolean);
+    // 5: the chat server's rule, on the words as written
+    var run = 0;
+    for (var r = 0; r < raw.length; r++) {
+      var w = raw[r];
+      run = (wordsSet[w] === true || (w.length >= 4 && w.length <= 9 && wordsPre[w.slice(0, 4)] === true)) ? run + 1 : 0;
+      if (run >= WORDS_RUN) return true;
+    }
+    // 2, 3: words run together read apart, fillers dropped
+    var t = [];
+    raw.forEach(function (x) {
+      var parts = wordsSet[x] === true ? [x] : (wordsApart(x) || [x]);
+      parts.forEach(function (p) { if (wordsFill[p] !== true) t.push(p); });
+    });
+    // 4: any 16 in a row
+    var listed = t.map(function (x) { return wordsSet[x] === true && wordsCommon[x] !== true; });
+    for (var i = 0; i < t.length; i++) {
+      if (!listed[i]) continue;
+      var seen = {}, d = 0, all = 0, near = 0;
+      for (var k = i; k < t.length && k < i + WORDS_WINDOW; k++) {
+        if (!listed[k]) continue;
+        all += 1;
+        if (k < i + WORDS_NEAR_IN) near += 1;
+        if (seen[t[k]] !== true) { seen[t[k]] = true; d += 1; }
+      }
+      if (d >= WORDS_DISTINCT || all >= WORDS_TOTAL || near >= WORDS_NEAR) return true;
+    }
+    return false;
+  }
