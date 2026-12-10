@@ -339,10 +339,7 @@
     const hideRow = { label: this.state.hidden ? 'SHOW BALANCE' : 'HIDE BALANCE', path: MENU_ICON.hide, tap: shutOnly(v.toggleHide) };
     const mintRows = [
       { label: 'SWITCH/ADD MINTS', path: MENU_ICON.switch, tap: shut(() => this.goSwitchMint()) },
-    ].concat(this.saOpen && mintsWithMoney > 0 ? [
-      // SEND ALL: every mint and currency ticked, emptied to one place (26zc-send-all.js)
-      { label: 'SEND ALL', path: MENU_ICON.transfer, tap: shut(() => this.saOpen()) },
-    ] : []).concat(mintsWithMoney > 1 ? [
+    ].concat(mintsWithMoney > 1 ? [
       { label: 'TRANSFER MONEY', path: MENU_ICON.transfer, tap: shut(() => this.goTransfer()) },
     ] : []).concat(twoHere ? [
       /* SWAP, at a mint with two balances, one pill or two: dollars into bitcoin or back (23-render-home-and-amount.js,
@@ -353,7 +350,11 @@
       { label: 'CURRENCIES', path: MENU_ICON.dollars,
         tap: shut(() => this.setState(p => ({ screen: 'holdChoice', stack: p.stack.concat([p.screen]),
           holdPick: this.walletChoiceNow().hold, holdReturn: '' }))) },
-    ]).concat(this.cidChoiceRows ? this.cidChoiceRows(MENU_ICON.switch, shut) : []);
+    ]).concat(this.saOpen && mintsWithMoney > 0 ? [
+      // SEND ALL: every mint and currency ticked, emptied to one place (26zc-send-all.js); after SWAP and CURRENCIES, which stay
+      // under TRANSFER MONEY
+      { label: 'SEND ALL', path: MENU_ICON.transfer, tap: shut(() => this.saOpen()) },
+    ] : []).concat(this.cidChoiceRows ? this.cidChoiceRows(MENU_ICON.switch, shut) : []);
     /* What stands in front of the wallet (10-pin.js). Pressing it answers `device`, which locks the screen and keeps the seed
      * where it already was; turning it off is never one tap (confirmNoProtection). One row, two things, and that is
      * deliberate: this answer guards the seed AND locks the screen. Nobody having answered reads as off. */

@@ -807,8 +807,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
   {
     // (the six buttons above MINTS are `menuTiles`, not rows: HISTORY, ASK FOXY, CONTACTS, ECASH ID, POINT OF SALE, SPLIT BILL)
     const ORDER = [
-      // SEND ALL, under SWITCH/ADD MINTS (Build 34, the keeper's design of 2026-12-09)
-      'MINTS', 'SWITCH/ADD MINTS', 'SEND ALL', 'TRANSFER MONEY',
+      // SEND ALL, last of MINTS (Build 34, the keeper's design of 2026-12-09)
+      'MINTS', 'SWITCH/ADD MINTS', 'TRANSFER MONEY', 'SEND ALL',
       // HIDE BALANCE, after the two locks (the keeper, 2026-12-04: WALLET went, its one row with it)
       'SECURITY', 'FACE ID LOCK', 'SET PIN', 'HIDE BALANCE', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD',
       // HELP, after SECURITY (Build 33, the help design of 2026-12-07): FIND LOST MONEY

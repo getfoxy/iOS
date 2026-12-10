@@ -1139,7 +1139,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     static let biometricReasons = ["Unlock Foxy", "Leave POS mode",
                                    "To open the till", "To close the till", "To show the cashier codes",
                                    "To work a till at a new mint", "To add a mint", "To add this mint", "To use this mint",
-                                   "To keep it at a new mint", "To set a PIN", "To change your PIN", "To see your Ecash IDs"]
+                                   "To keep it at a new mint", "To set a PIN", "To change your PIN", "To see your Ecash IDs",
+                                   // (Build 34) SEND ALL, before it sends
+                                   "Send everything"]
 
     static func biometricReason(_ asked: Any?) -> String {
         let text = asked as? String ?? ""
