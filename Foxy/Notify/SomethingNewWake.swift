@@ -139,10 +139,17 @@ extension SomethingNew {
     /// if it was parked as Foxy was put away. Answers on the main queue.
     static func bringUpTor(within: TimeInterval, _ done: @escaping (Bool) -> Void) {
         #if canImport(Tor)
-        if !TorService.isRunning {
-            if TorService.isParked { TorService.resumed(away: 3600, leftKnown: true) } else { TorService.start() }
-        }
         let until = Date().addingTimeInterval(max(0, within))
+        if TorService.isParked {
+            TorService.resumed(away: 3600, leftKnown: true)
+        } else if !TorService.isRunning {
+            /* A Foxy iOS started for the push: its page, if iOS connects one, starts Tor itself once Orbot has answered
+             * (FoxyBridge, OrbotLink.start), and a second start beside it made a second control link that never
+             * authenticated (seen on the simulator: 15 s with no Tor). So Tor is started here only where no page comes. */
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                if !TorService.isRunning, !TorService.isParked, WebHostController.current == nil { TorService.start() }
+            }
+        }
         func look() {
             if TorService.isRunning { done(true); return }
             if Date() >= until || TorService.state == "stopped" { done(false); return }
