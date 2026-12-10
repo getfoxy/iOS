@@ -154,6 +154,9 @@ extension BetaReports {
     static func begin() {
         newSession()
         _ = shared
+        /* (Build 33, review L1) The queue's file read on the reports' own queue, not here: a full queue (2,000 steps) took 14 to 18 ms
+         * on a Mac, and this is didFinishLaunching, before the first frame. Making `shared` reads only the small state file. */
+        flushQueue.async { shared.warm() }
         /* Off the main thread (PERF-APP-04, FOXY-MED-66). A batch carries a proof of work (`powBits`, about 65,000
          * hashes) made under the queue's lock, and these observers are added before the page's: on the main thread it
          * ran ahead of the app-switcher cover, while iOS took the switcher's picture. */
@@ -255,6 +258,7 @@ extension BetaReports {
         let s = state
         let out: [String: Any] = [
             "beta": s.beta, "on": s.on, "seen": s.seen, "count": s.count, "tester": s.tester, "pair": s.pair,
+            "testerDays": s.testerDays, "pairDays": s.pairDays,
             "addressed": !s.destination.isEmpty,
             "envelope": envelopeText,
             "waiting": waiting.map { ["hour": $0.hour, "text": $0.wireText] },
