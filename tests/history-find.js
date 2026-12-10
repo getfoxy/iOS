@@ -1092,6 +1092,11 @@ async function partB() {
       row('pf-ec-back', MB, 'out', 250, NOW - 900, { memo: 'ecash', fp: 'qazwsxedcrfvtg' }),
       row('reclaim-1700000000', MB, 'in', 250, NOW - 950, { memo: 'reclaimed', fp: 'qazwsxedcrfvtg' }),
       row('pf-ec-refused', MB, 'out', 260, NOW - 990, { memo: 'ecash', fp: 'plmoknijbuhvyg', takenBack: true }),
+      /* (Build 33) a payment the mint refused or gave back (`noteDidNotGo`) and pieces somebody else spent (`noteSpentElsewhere`):
+       * neither is a payment this phone made, so neither has a proof (`txProof`), and each says what it is */
+      row('dng-pfq1', FORGE, 'out', 310, NOW - 995, { bolt11: invoiceWith(sha(rnd())), state: 'failed', failed: true, settled: false, didNotGo: true,
+        quote: 'pfq1', why: 'The mint refused the payment. Your money stayed in Foxy.', whyCode: 'refused' }),
+      row('spent-1700000001-1', MB, 'out', 128, NOW - 998, { spentElsewhere: true, ys: [yOf(SECRET + 's')] }),
     ];
     const metaHere = {
       'pf-ec-out': { to: 'ecash', fp: 'mnbvcxzasdfghj', token: TOKEN },
@@ -1147,6 +1152,15 @@ async function partB() {
     ok(all['pf-old-in'].shown === false && all['pf-old-in'].text === '', 'a payment that kept nothing that proves it: no section');
     ['pf-ln-failed', 'pf-ec-back', 'reclaim-1700000000', 'pf-ec-refused'].forEach((h) => ok(all[h].shown === false && all[h].text === '' && !/SHARE PROOF/.test(all[h].drawn),
       h + ': failed, taken back, or the taking back itself: no PROOF OF PAYMENT and no SHARE PROOF', all[h].text));
+    ok(all['dng-pfq1'].shown === false && /DID NOT GO/.test(all['dng-pfq1'].drawn) && !/SHARE PROOF/.test(all['dng-pfq1'].drawn),
+       'a payment that did not go: DID NOT GO on its detail, and no proof', all['dng-pfq1'].drawn.slice(0, 300));
+    ok(all['spent-1700000001-1'].shown === false && /SPENT ELSEWHERE/.test(all['spent-1700000001-1'].drawn) && !/SHARE PROOF/.test(all['spent-1700000001-1'].drawn),
+       'pieces spent elsewhere: SPENT ELSEWHERE on its detail, and no proof (txProof)', all['spent-1700000001-1'].drawn.slice(0, 300));
+    {
+      const items = [].concat(...b.A.histRowsAll().map((g) => g.items));
+      const d = items.find((x) => x.hash === 'dng-pfq1'), sp = items.find((x) => x.hash === 'spent-1700000001-1');
+      ok(!!d && d.didNotGo && d.failed && !!sp && sp.spentElsewhere && !sp.failed, 'the list’s rows carry what they are (didNotGo, spentElsewhere)');
+    }
     ok(lo && lo.status === 'paid' && ei && ei.status === 'paid', 'a settled payment’s proof says "status": "paid"', all['pf-ln-out'].text);
     ok(eo && eo.status === 'pending' && all['pf-ec-out'].v.txProofPending === true && /PROOF OF PAYMENT\s*PENDING/.test(all['pf-ec-out'].drawn),
        'a pending one says "status": "pending", and PENDING beside the heading', all['pf-ec-out'].text);

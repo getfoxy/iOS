@@ -1,0 +1,273 @@
+'use strict';
+/* journal.js — the money journal, its receipts, the archive, and the "did not go" and "spent elsewhere" rows (Build 33).
+ *
+ *     node tests/journal.js
+ *
+ * The keeper's rule (2026-12-07): never answer a money question with "we don't know what happened". Each money step is
+ * written before it leaves and marked done after (build/wallet/08p-journal.js); a kill between the two leaves an open step
+ * that the next launch reports; CLEAR HISTORY keeps the archive; the cap never drops an open step; and no secret is ever
+ * written into the journal or the archive: the words, a piece's secret or signature, a token, an unclaimed quote's id.
+ *
+ * What it runs, by name: the door (`journalBefore`, `journalAfter`, `jTakeRanges` and `jRanges` with `jNoteRange` from `nativeReserve`,
+ * `jPathClass`, `jDetail`, `jScrub`, `jHash16`, `jHex`, `quoteRef`, `jNum`, `jGroups`, `jQuoteSeen`, `jInfoSeen`,
+ * `J_QUOTE_PATH`, `J_YS_MOST`, `J_BO_MOST`), the writer (`journal`, `jLoadHead`, `jWrite`, `jRotate`, `jChunksMost`,
+ * `jBuild`, `jMono`, `jMeasure`, `jFaults`, `jFaultKeys`, `jLastWall`, `jLastMono`, `jHead`, `jCur`, `jCurChars`,
+ * `J_HEAD`, `J_CHUNK`, `J_CHUNK_CHARS`), balances (`jBalancesAt`, `jBalancesAll`, `jSnapAfter`, `jAfterDue`), the launch
+ * (`journalLaunch`, `jLaunched`), history rows (`journalTx`, `J_INTERNAL_MEMO`, `noteDidNotGo` from 16-sending.js `pay` and 15-receiving.js's sweep, `DNG_WHY`,
+ * `noteSpentElsewhere`, `jSpentN`, `journalDrop`, `dropSpentInputs`), the archive (`archiveAdd`, `archiveRow`, `archiveAll`,
+ * `aLoadHead`, `aHead`, `aCur`, `aCurChars`, `aChunksMost`, `auditYs`, `archiveHelp`, `A_HEAD`, `A_CHUNK`, `A_CHUNK_CHARS`,
+ * `A_HELP_FIELDS`), the reads (`journalAll`, `jMatch`, `journalSnapshots`, `journalHelp`, `jHelpEntry`, `J_HELP_FIELDS`,
+ * `journalBooks`), the trim (`journalTrim`, through `trimStore`), and every bridge message through `bridgeAskNow`; a relay's
+ * delivery (`journalRelay`) at the end. */
+const { funded, page, settle, MINT, PHONE_WORDS } = require('./flashcard-kit');
+const { noBooks } = require('./harness');
+
+let failed = 0;
+const check = (name, ok, detail) => {
+  if (!ok) failed++;
+  console.log((ok ? 'ok    ' : 'FAIL  ') + name + (ok || !detail ? '' : '\n      ' + String(detail).slice(0, 600)));
+};
+const snapshot = (c) => {
+  const out = {};
+  for (let i = 0; i < c.storage.length; i++) { const k = c.storage.key(i); out[k] = c.storage.getItem(k); }
+  return out;
+};
+const journalText = (c) => {
+  let t = '';
+  for (let i = 0; i < c.storage.length; i++) {
+    const k = c.storage.key(i);
+    if (k === 'foxy.journal' || k.indexOf('foxy.journal.') === 0 || k === 'foxy.archive' || k.indexOf('foxy.archive.') === 0) t += c.storage.getItem(k) + '\n';
+  }
+  return t;
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  /* ---- 1: a claim, a payment and a send, each written before and marked done after ---- */
+  const A = await funded({}, 20000);
+  const W = A.W;
+  const quoteIds = [];
+  const origFate = (m) => {
+    try {
+      if (m.url && /\/v1\/mint\/quote\/bolt11$/.test(new URL(m.url).pathname)) return null;
+    } catch (e) {}
+    return null;
+  };
+  A.fate = origFate;
+  // every claim quote the mint made, on every page, to look for in the journal (section 9)
+  for (const c of [A]) quoteIds.push(...JSON.parse(c.storage.getItem('foxy.cashu.log')).filter((r) => r.dir === 'in').map((r) => r.hash));
+  await settle();
+  let all = W.journalRead();
+  check('the launch is in the journal', all.some((e) => e.k === 'launch'), JSON.stringify(all.slice(0, 3)));
+  const claimStep = all.filter((e) => e.k === 'step' && e.op === 'mint')[0];
+  check('the claim was written as a step, with its quote hashed (qh), never its id', !!claimStep && /^[0-9a-f]{16}$/.test(claimStep.qh || '') && claimStep.q === undefined,
+    JSON.stringify(claimStep));
+  check('its outputs are named by counter range', !!claimStep && Array.isArray(claimStep.rng) && claimStep.rng.length > 0 && claimStep.rng[0].n === claimStep.no,
+    JSON.stringify(claimStep && claimStep.rng));
+  const claimDone = all.filter((e) => e.k === 'done' && claimStep && e.of === claimStep.i)[0];
+  check('and marked done after, with the mint’s answer', !!claimDone && claimDone.ok === true && claimDone.st === 200 && claimDone.sigs > 0, JSON.stringify(claimDone));
+  check('the step came before its done', !!claimDone && claimDone.i > claimStep.i);
+  check('the quote was journalled as made, by its hash', all.some((e) => e.k === 'quote' && e.op === 'mintq' && e.qh === claimStep.qh && e.made));
+  check('nothing is open once every step is answered', W.journalOpen().length === 0, JSON.stringify(W.journalOpen()));
+
+  // a Lightning payment
+  const inv = await W.invoice(1000);
+  quoteIds.push(inv.hash);
+  await W.pay(inv.bolt11 || inv.request || inv.invoice);
+  await settle();
+  all = W.journalRead();
+  const meltStep = all.filter((e) => e.k === 'step' && e.op === 'melt').pop();
+  check('a melt is a step with its quote and the Ys of what it spent', !!meltStep && typeof meltStep.q === 'string' && meltStep.ys.length > 0 && meltStep.ys.length === meltStep.yn
+    && meltStep.ys.every((y) => /^0[23][0-9a-f]{64}$/.test(y)), JSON.stringify(meltStep));
+  check('with the balance at the mint before it', !!meltStep && meltStep.bal && meltStep.bal.sat > 0, JSON.stringify(meltStep && meltStep.bal));
+  const meltDone = all.filter((e) => e.k === 'done' && meltStep && e.of === meltStep.i)[0];
+  check('and its done says PAID', !!meltDone && meltDone.ok && meltDone.state === 'PAID', JSON.stringify(meltDone));
+  const meltRow = JSON.parse(A.storage.getItem('foxy.cashu.log')).filter((r) => r.hash === meltStep.q)[0];
+  check('its history row is in the journal, and its fee as a line of its own', all.some((e) => e.k === 'tx' && e.h === meltStep.q && e.dir === 'out')
+    && (!(meltRow && meltRow.feeSats > 0) || all.some((e) => e.k === 'fee' && e.h === meltStep.q && e.amt === meltRow.feeSats)), JSON.stringify(meltRow));
+  const forPay = W.journalFor(meltStep.q);
+  check('journalFor a payment gives its quote, step, done and row', ['quote', 'step', 'done', 'tx'].every((k) => forPay.some((e) => e.k === k)), forPay.map((e) => e.k).join(','));
+  await wait(1700);
+  all = W.journalRead();
+  check('a balance snapshot is written after the step settles', all.some((e) => e.k === 'snap' && e.why === 'after' && e.m === MINT && e.bal && e.bal.sat > 0));
+
+  // a send (a swap)
+  const made = await W.sendToken(500);
+  await settle();
+  all = W.journalRead();
+  const swapStep = all.filter((e) => e.k === 'step' && e.op === 'swap').pop();
+  check('a swap is a step with its inputs’ Ys and its retry group', !!swapStep && swapStep.ys.length > 0 && typeof swapStep.g === 'string' && swapStep['try'] === 1, JSON.stringify(swapStep));
+  check('and done', all.some((e) => e.k === 'done' && swapStep && e.of === swapStep.i && e.ok));
+
+  /* ---- 2: speed: the write before a step ---- */
+  // a send of many pieces: a swap whose step has many Ys to work out
+  for (let i = 0; i < 40; i++) await W.sendToken(1 + (i % 3));
+  await settle();
+  const st = W.journalStats();
+  console.log('      speed: ' + st.steps + ' money steps, the entry before each ' + (st.stepMsAll / Math.max(1, st.steps)).toFixed(2) + ' ms on average, '
+    + st.stepMsMost + ' ms at most; ' + st.writes + ' journal writes, ' + (st.msAll / Math.max(1, st.writes)).toFixed(2) + ' ms each');
+  check('the entry before a money step costs little (' + st.stepMsMost + ' ms at most)', st.steps > 0 && st.stepMsMost < 100, JSON.stringify(st));
+  check('journal writes are counted and timed (' + st.writes + ' writes, ' + (st.msAll / Math.max(1, st.writes)).toFixed(2) + ' ms each, longest ' + st.msMost + ' ms)',
+    st.writes > 0 && st.msMost < 250, JSON.stringify(st));
+
+  /* ---- 3: a kill between the write and the answer leaves an open step the next launch reports ---- */
+  let atKill = null;
+  A.fate = (m) => {
+    if (m.url && /\/v1\/melt\/bolt11$/.test(new URL(m.url).pathname) && !atKill) { atKill = snapshot(A); }
+    return null;
+  };
+  const inv2 = await W.invoice(700);
+  quoteIds.push(inv2.hash);
+  await W.pay(inv2.bolt11 || inv2.request || inv2.invoice);
+  A.fate = null;
+  await settle();
+  check('the store was copied as the melt reached the mint', !!atKill);
+  // (the head names the chunk being written, which carries the open steps, `o`)
+  const killedHead = JSON.parse(atKill['foxy.journal'] || '{"n":0}');
+  const killedJournal = JSON.parse(atKill['foxy.journal.' + killedHead.n] || '{}');
+  check('at that moment the melt’s step is on disk and open', Object.keys(killedJournal.o || {}).length === 1
+    && (killedJournal.e || []).some((e) => e.k === 'step' && e.op === 'melt' && killedJournal.o[e.i] !== undefined), JSON.stringify(killedJournal.o));
+  // (launched with no connect: this copy of the wallet asks the mint nothing, so the two copies never both settle the payment)
+  const B = page({ storage: atKill, phone: A.phone, sharedMint: A.mint });
+  await settle();
+  const bAll = B.W.journalRead();
+  const killed = bAll.filter((e) => e.k === 'killed');
+  const launchB = bAll.filter((e) => e.k === 'launch').pop();
+  check('the next launch reports it: a launch naming it open, and a killed line for it', killed.length === 1 && killed[0].op === 'melt' && launchB && launchB.open.length === 1
+    && launchB.open[0] === killed[0].of, JSON.stringify({ killed, launchB }));
+  check('it is reported once: the next launch says nothing more of it', (() => { B.W._journalRelaunch(); return B.W.journalRead({ kinds: ['killed'] }).length === 1; })());
+  check('the launch takes a balance snapshot of each mint', bAll.some((e) => e.k === 'snap' && e.why === 'launch' && e.m === MINT && e.bal.sat > 0));
+
+  /* ---- 4: a refused payment gets a "did not go" row; its money stays ---- */
+  const beforeRefuse = await W.balanceSats();
+  A.fate = (m) => {
+    if (m.url && /\/v1\/melt\/bolt11$/.test(new URL(m.url).pathname)) return '400\n' + JSON.stringify({ code: 20003, detail: 'Lightning payment failed: no route' });
+    return null;
+  };
+  const inv3 = await W.invoice(300);
+  let refused = null;
+  try { await W.pay(inv3.bolt11 || inv3.request || inv3.invoice); } catch (e) { refused = e; }
+  A.fate = null;
+  await settle();
+  const log = JSON.parse(A.storage.getItem('foxy.cashu.log'));
+  const dng = log.filter((r) => r.didNotGo)[0];
+  check('the payment was refused', !!refused, refused && refused.message);
+  check('a "did not go" row: failed, its quote, its pieces’ Ys and the reason', !!dng && dng.state === 'failed' && dng.failed && dng.quote && dng.ys.length > 0 && /refused/.test(dng.why)
+    && dng.sats === 300, JSON.stringify(dng));
+  check('the money stayed', await W.balanceSats() === beforeRefuse, (await W.balanceSats()) + ' vs ' + beforeRefuse);
+  const refusedStep = W.journalRead({ kinds: ['done'] }).filter((e) => e.code === 20003)[0];
+  check('the mint’s raw answer is on the step’s done: status, code and detail', !!refusedStep && refusedStep.st === 400 && /no route/.test(refusedStep.det), JSON.stringify(refusedStep));
+  check('and the journal has its dng line', W.journalRead({ kinds: ['dng'] }).length === 1);
+
+  /* ---- 5: CLEAR HISTORY keeps the archive ---- */
+  const rowsBefore = JSON.parse(A.storage.getItem('foxy.cashu.log')).length;
+  check('history has rows to clear', rowsBefore > 3, String(rowsBefore));
+  const hashesBefore = JSON.parse(A.storage.getItem('foxy.cashu.log')).map((r) => r.hash);
+  W.clearHistory({});
+  await settle();
+  const arch = W.archiveRead();
+  const left = JSON.parse(A.storage.getItem('foxy.cashu.log')).map((r) => r.hash);
+  const taken = hashesBefore.filter((h) => left.indexOf(h) < 0);
+  check('every row CLEAR HISTORY took (' + taken.length + ' of ' + rowsBefore + '; sent tokens nobody claimed stay) is in the archive',
+    taken.length > 3 && taken.every((h) => W.archiveFind(h).length === 1) && arch.every((r) => r.why === 'clear'), arch.length + ' archived, ' + taken.length + ' taken');
+  check('the payment can still be found by its quote', W.archiveFind(meltStep.q).length === 1, JSON.stringify(W.archiveFind(meltStep.q)));
+  const archMelt = W.archiveFind(meltStep.q)[0];
+  check('with its Ys from the audit trail', !!archMelt && archMelt.yn > 0 && archMelt.ys.length > 0, JSON.stringify(archMelt));
+  check('the journal is kept too', W.journalRead({ kinds: ['step'] }).length >= 3);
+  W.clearHistory({});
+  check('a second CLEAR HISTORY does not empty the archive', W.archiveRead().length >= arch.length);
+
+  /* ---- 6: the history cap sends its oldest rows to the archive ---- */
+  const fill = [];
+  for (let i = 0; i < 500; i++) fill.push({ at: 1700000000 + i, mint: MINT, dir: 'in', sats: 1, feeSats: 0, settled: false, state: 'failed', failed: true, hash: 'filler-' + i });
+  const C = page({ storage: Object.assign(snapshot(A), { 'foxy.cashu.log': JSON.stringify(fill) }), phone: A.phone, sharedMint: A.mint });
+  await C.W.connect(MINT, null, null, { remember: true });
+  const inv4 = await C.W.invoice(200);
+  await C.W.claim(inv4.hash);
+  await settle();
+  check('a row pushed past the 500-row cap is in the archive', C.W.archiveFind('filler-499').length === 1 && C.W.archiveFind('filler-499')[0].why === 'cap',
+    JSON.stringify(C.W.archiveRead({ limit: 3 })));
+
+  /* ---- 7: the cap never drops an open step ---- */
+  const D = page({});
+  const openId = D.W._journal('step', { op: 'swap', m: MINT, ys: [], yn: 0, ks: [], no: 0 });
+  const big = 'x'.repeat(900);
+  for (let i = 0; i < 2000; i++) D.W._journal('net', { m: MINT, p: '/v1/keys', err: big });
+  const stD = D.W.journalStats();
+  check('the journal stays within its cap (' + stD.chunks + ' chunks of at most ' + D.W._journalChunksMost() + ')', stD.chunks <= D.W._journalChunksMost() + 1, JSON.stringify(stD));
+  check('and the open step is still there', D.W.journalOpen().some((e) => e.i === openId), JSON.stringify(D.W.journalOpen()));
+  D.W._journalRelaunch();
+  check('so the next launch still reports it', D.W.journalRead({ kinds: ['killed'] }).some((e) => e.of === openId));
+
+  /* ---- 8: spent elsewhere gets a history row ---- */
+  const E = await funded({}, 20000);
+  const copy = snapshot(E);
+  const F = page({ storage: copy, phone: E.phone, sharedMint: E.mint });
+  await F.W.connect(MINT, null, null, { remember: true });
+  await F.W.sendToken(15000);
+  await settle();
+  const invE = await E.W.invoice(15000);
+  try { await E.W.pay(invE.bolt11 || invE.request || invE.invoice); } catch (e) { /* not enough left once the spent pieces are out */ }
+  await settle();
+  const eLog = JSON.parse(E.storage.getItem('foxy.cashu.log'));
+  const spentRow = eLog.filter((r) => r.spentElsewhere)[0];
+  check('pieces the mint says were spent elsewhere get a history row', !!spentRow && spentRow.dir === 'out' && spentRow.sats > 0 && spentRow.settled && spentRow.ys.length > 0,
+    JSON.stringify(eLog.slice(0, 3)));
+  check('and a drop line in the journal with the reason', E.W.journalRead({ kinds: ['drop'] }).some((e) => e.why === 'spent elsewhere' && e.amt === (spentRow && spentRow.sats)));
+
+  /* ---- 8b: a fee set later (an on-chain send's chain fee, a top-up fee charged to the row before it) gets its own line ---- */
+  {
+    const G = page({});
+    noBooks(G, 'rows written straight, with no money behind them: only the journal is judged here');
+    G.W._logTxTest({ dir: 'out', sats: 5000, feeSats: 3, settled: false, state: 'pending', hash: 'onchain-fee-1', mint: MINT, network: 'ON-CHAIN' });
+    G.W._amendTxTest('onchain-fee-1', { settled: true, state: 'success', feeSats: 12 });
+    G.W._amendTxTest('onchain-fee-1', { feeSats: 14, topUpFee: 2 });
+    G.W._amendTxTest('onchain-fee-1', { memo: 'no fee change' });
+    const fees = G.W.journalRead({ kinds: ['fee'] }).filter((e) => e.h === 'onchain-fee-1');
+    check('a fee set or changed later is written each time, the row’s whole fee, marked amend; the newest is the row’s fee now',
+      fees.length === 3 && fees[0].amt === 3 && !fees[0].amend && fees[1].amt === 12 && fees[1].amend && fees[2].amt === 14 && fees[2].amend,
+      JSON.stringify(fees));
+  }
+
+  /* ---- 9: no secret in the journal or the archive ---- */
+  for (const c of [A, B, C, E, F]) {
+    const text = journalText(c);
+    const words = PHONE_WORDS.split(' ');
+    const hasWords = text.indexOf(PHONE_WORDS) >= 0 || text.indexOf(words.slice(0, 4).join(' ')) >= 0;
+    const tokens = /cashu[AB][A-Za-z0-9_-]{10,}/.test(text);
+    const secrets = [];
+    for (let i = 0; i < c.storage.length; i++) {
+      const k = c.storage.key(i);
+      if (k.indexOf('foxy.journal') === 0 || k.indexOf('foxy.archive') === 0) continue;
+      const v = c.storage.getItem(k) || '';
+      for (const m of v.matchAll(/"secret":"([^"]{16,})"/g)) secrets.push(m[1]);
+      for (const m of v.matchAll(/"C":"([0-9a-f]{66})"/g)) secrets.push(m[1]);
+    }
+    const leaked = secrets.filter((s) => text.indexOf(s) >= 0);
+    // (A's claim quotes, for A and the pages copied from it: E's mint is another, whose ids repeat A's)
+    const quotes = ([A, B, C].indexOf(c) >= 0 ? quoteIds : []).concat(Object.values(JSON.parse(c.storage.getItem('foxy.cashu.quotes') || '[]')).map((q) => q && q.quote).filter(Boolean))
+      .concat(JSON.parse(c.storage.getItem('foxy.cashu.log') || '[]').filter((r) => r.dir === 'in' && !/^filler-/.test(r.hash)).map((r) => r.hash));
+    const quoteLeak = quotes.filter((q) => q && text.indexOf(q) >= 0);
+    check('page ' + 'ABCEF'[[A, B, C, E, F].indexOf(c)] + ': no words, token, piece secret, signature or claim quote id in the journal or archive ('
+      + secrets.length + ' secrets and ' + quotes.length + ' quote ids looked for)', !hasWords && !tokens && !leaked.length && !quoteLeak.length,
+      JSON.stringify({ hasWords, tokens, leaked: leaked.slice(0, 2), quoteLeak: quoteLeak.slice(0, 2) }));
+  }
+  // the snapshots, the books' line, the trim under pressure
+  const snaps = W.journalSnapshots({ mint: MINT });
+  check('journalSnapshots gives balances before steps, after them, and at launch (page B)', ['before', 'after'].every((w) => snaps.some((x) => x.why === w))
+    && B.W.journalSnapshots({ mint: MINT }).some((x) => x.why === 'launch'),
+    JSON.stringify(snaps.slice(0, 4)));
+  check('the books check’s result is written', W.journalBooks({ mint: MINT, unit: 'sat', bal: 100, off: 3, whole: true })
+    && W.journalRead({ kinds: ['books'] }).some((e) => e.off === 3 && e.m === MINT));
+  check('an archive row for a help request keeps only what may go', Object.keys(W.archiveHelp(Object.assign({ pi: 'x', r: 1 }, W.archiveRead()[0]))).every((k) => k !== 'pi' && k !== 'r'));
+  // a relay's delivery, timed (the phone's `nostrSend`, answered by the kit's bridge or refused: either way a line)
+  try { await W._journalRelayTest(); } catch (e) { /* refused is a line too */ }
+  check('a relay delivery’s time and outcome are written', W.journalRead({ kinds: ['net'] }).some((e) => e.p === 'nostrSend'));
+  const help = W.journalHelp({ ref: meltStep.q, around: 5000 });
+  check('a help bundle carries no balance and no rate', help.entries.length > 0 && help.entries.every((e) => e.bal === undefined && e.rate === undefined),
+    JSON.stringify(help.entries.filter((e) => e.bal !== undefined).slice(0, 1)));
+  void made;
+
+  console.log(failed ? failed + ' failed' : 'all passed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

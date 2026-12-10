@@ -2687,6 +2687,8 @@
       return;
     }
     console.error('[foxy] storage refused a write to ' + key + ' (' + storeBytes() + ' bytes in use), and trimming did not make room');
+    // (Build 33) said in the journal, where it can be written (08p-journal.js)
+    journal('fault', { what: 'store-refused', key: String(key).replace(/^(foxy\.cashu\.proofs)\..*$/, '$1.*').slice(0, 60), unsent: !!unsent });
     var e = /** @type {any} */ (new Error(unsent ? storeFullUnsent()
       : 'Foxy could not save ecash: this phone’s storage refused the write (it is full). '
         + 'Nothing is lost; it is on record and comes back when Foxy reopens with room. ' + storeFullWay() + ' Then reopen Foxy.'));
@@ -3038,6 +3040,8 @@
     var before = storeBytes();
     // short of room: first what only spares a check, the lists of pieces already checked (`dleqListsDrop`)
     if (tight) { try { dleqListsDrop(); } catch (e) {} }
+    // (Build 33) and the journal's oldest chunks that hold no open step (08p-journal.js `journalTrim`)
+    if (tight) { try { journalTrim(); } catch (e) {} }
     var plan = trimPlan(tight);
     try { if (plan.meta && JSON.stringify(plan.meta).length < plan.metaRaw.length) save('foxy.txmeta', plan.meta); }
     catch (e) { console.warn('[foxy] storage: the notes could not be trimmed:', e && e.message); }
@@ -5636,6 +5640,8 @@
         var got = readSecrets(j, id, at ? start : null, count, '');
         if (epoch !== secretEpoch) throw new Error('the seed changed while its secrets were on their way');
         keepSecrets(got.list, '', id, got.start, count);
+        // (Build 33) for the journal's step: which counters these outputs are (`jTakeRanges`)
+        jNoteRange(keysetId, got.start, count);
         return { start: got.start, count: count };
       }, function (e) {
         if (at && String(e && e.message) === 'range already issued') throw alreadyIssued(keysetId, start, null);
@@ -6110,6 +6116,16 @@
   function bridgeAsk(action, extra, ms) {
     var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
     if (!mh) return Promise.reject(new Error('This needs the app.'));
+    // (Build 33) a delivery to relays or another Foxy: its time, in the journal (`journalRelay`)
+    if (/^(nostr|onion)/.test(String(action))) {
+      var relayBegan = Date.now();
+      var asked = bridgeAskNow(mh, action, extra, ms);
+      asked.then(function () { journalRelay(action, relayBegan, true); }, function (e) { journalRelay(action, relayBegan, false, e); });
+      return asked;
+    }
+    return bridgeAskNow(mh, action, extra, ms);
+  }
+  function bridgeAskNow(mh, action, extra, ms) {
     return new Promise(function (ok, no) {
       var id = 'b' + Date.now() + Math.random().toString(36).slice(2, 7);
       var settled = false;
@@ -8282,8 +8298,13 @@
                   mint: String(mintUrl || '').replace(/\/+$/, '') };
     if (rateNow()) first.rate = rateNow();
     list.unshift(Object.assign(first, entry));
+    /* (Build 33) The rows past the cap go to the archive first (08p-journal.js `archiveAdd`), with the Ys the audit trail
+     * holds for them: a busy phone's older payments stay findable. */
+    if (list.length > 500) archiveAdd(list.slice(500), 'cap', auditYs());
     // five hundred, so the history screen's audit reaches the start; a new entry is part of a money step (`saveMoney`)
     saveMoney(K.log, list.slice(0, 500));
+    // and the journal's line for it, and its fee as a line of its own
+    journalTx(list[0], false);
   }
 
   /* Whether history already holds an entry under this hash.
@@ -8417,12 +8438,16 @@
        * payer's pieces, and is never written over: a payment taken offline, part handed on and the rest claimed later, is
        * finished with the pieces that were left, and its code changed under it (review p7). */
       var hadFp = typeof e.fp === 'string' && e.fp ? e.fp : '';
+      // (Build 33) the fee before, so a fee set or changed here gets the journal's line (`journalTx`)
+      var feeWas = (unitOf(e.unit) || 'sat') === 'sat' ? e.feeSats : e.feeAmount;
       Object.assign(e, fields);
       if (hadFp) e.fp = hadFp;
       // and a payment set aside (`unclaimedAside`, `unclaimedNotVerified`) that settles is set aside no longer (backlog 494 d)
       if (settling && e.setAside && !(fields && fields.setAside)) delete e.setAside;
       if ((settling || !(Number(e.rate) > 0)) && rateNow()) e.rate = rateNow();
       found = true;
+      // (Build 33) the journal's line for the change
+      journalTx(e, true, feeWas);
     });
     if (found) save(K.log, list);
     return found;
@@ -10967,10 +10992,11 @@
       ask.forEach(function (p, k) { if (states[k] === 'SPENT') dead[p.secret] = true; });
       var imported = importedSet();
       var pile = proofs(at, unit);
-      var gone = 0, setAside = [];
+      var gone = 0, setAside = [], goneList = [];
       var keep = pile.filter(function (p) {
         if (!p || !dead[p.secret]) return true;
         gone += satsOf(p.amount);
+        goneList.push(p);
         if (!seedDerived(p, imported)) setAside.push(p);
         return false;
       });
@@ -10989,6 +11015,8 @@
         mustSave(K.quarantine, pen);
       }
       setProofs(keep, at, w, unit);
+      // (Build 33) a row for it, and the journal's line: the balance never drops with no record (08p-journal.js)
+      noteSpentElsewhere(at, unit, goneList);
       console.warn('[foxy] a payment found', formatAmount(gone, unit), 'of this wallet\u2019s ecash already spent at', hostOf(at),
         '\u2014 removed' + (setAside.length ? ', ' + setAside.length + ' proof(s) set aside' : ''));
       if (typeof FoxyWallet._onSpentElsewhere === 'function') {
@@ -54614,6 +54642,782 @@
       console.warn('[foxy] card code: catching up failed:', (e && e.message) || e);
     }
   }
+  /* ---- the money journal (Build 33) -------------------------------------------------------------------------------------
+   *
+   * The keeper's rule (2026-12-07): never answer a money question with "we don't know what happened". The history says what
+   * a payment was; the log in memory (FieldLog) dies with the app. This is the saved record of each money step on the way:
+   * written BEFORE a swap, a melt or a claim leaves (at the one door every request to a mint goes by, `nativeRequest`), in
+   * the same batch the request waits on, so it is on disk before the mint can act; marked done when the mint answers. A
+   * kill between the two leaves the step open, and the next launch says so (`killed`). Beside the steps: the mint's raw
+   * answer (status, code, detail), the input Ys, the outputs' keysets and counter ranges (or their blinded messages), each
+   * retry numbered in its group, the balance at that mint before and after, every history row and each fee as its own line,
+   * pieces dropped and why, quotes made and their states, the mint's version, failed writes, clock jumps, the books check.
+   *
+   * Never in it: the words, a key, a piece's secret or signature, a token, an unclaimed quote's id (`qh`, a hash, instead),
+   * a receive invoice, a person's notes or contacts. It never leaves the phone; a help request the person sends takes a
+   * window of it through `journalHelp`, which also drops the balances (JOURNAL-API.md in the Build 33 reports).
+   *
+   * Kept in chunks of the store (`foxy.journal.<n>`, about 4 KB each) under a head (`foxy.journal`), to a cap, oldest
+   * chunk first, an open step carried forward rather than dropped. Written with `save`, never the reserve: a journal write
+   * refused never stops a payment, and is counted and said at the next one that lands. docs/STORAGE.md. */
+  var J_HEAD = 'foxy.journal';
+  var J_CHUNK = 'foxy.journal.';
+  var A_HEAD = 'foxy.archive';
+  var A_CHUNK = 'foxy.archive.';
+  /* 4 KB a chunk: each entry rewrites the chunk it joins, and that whole value is what the step's batch carries to the phone, so
+   * the smaller the chunk the less each money step writes (16 KB chunks ran the store-kill suite, which keeps every batch, out of
+   * memory). */
+  var J_CHUNK_CHARS = 4 * 1024;
+  var A_CHUNK_CHARS = 64 * 1024;
+  /* The most chunks kept: 2 MB of journal and 4 MB of archive in a store whose cap is 16 MB or more (the native store's 32 MB),
+   * 256 KB each in a small one (a browser, a test page at WebKit's 4.5 MB). */
+  function jChunksMost() { return storeCap() >= 16 * 1024 * 1024 ? 512 : 64; }
+  function aChunksMost() { return storeCap() >= 16 * 1024 * 1024 ? 64 : 4; }
+  var J_YS_MOST = 128, J_BO_MOST = 64;
+
+  var jHead = /** @type {any} */ (null);
+  var jCur = /** @type {any} */ (null);         // the chunk being written, as an array
+  var jCurChars = 0;
+  var jFaults = 0;                               // journal writes refused since the last that landed
+  var jFaultKeys = /** @type {Object<string, number>} */ ({});
+  var jLastWall = 0, jLastMono = 0;
+  // what writing costs, and what the whole entry before a money step costs (its Ys and balances too), for `journalStats`
+  var jMeasure = { writes: 0, ms: 0, most: 0, steps: 0, stepMs: 0, stepMost: 0 };
+
+  function jMono() {
+    try { if (typeof performance !== 'undefined' && performance.now) return performance.now(); } catch (e) {}
+    return Date.now();
+  }
+  function jBuild() {
+    var s = String((FoxyWallet && FoxyWallet.buildStamp) || '');
+    return s ? s.slice(0, 8) : '';
+  }
+  function jHex(bytes) { return bytes.map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+  function jHash16(text) {
+    var s = String(text || '');
+    var bytes = [];
+    try { bytes = Array.prototype.slice.call(new TextEncoder().encode(s)); }
+    catch (e) { for (var i = 0; i < s.length; i++) bytes.push(s.charCodeAt(i) & 255); }
+    return jHex(sha256(bytes)).slice(0, 16);
+  }
+  /* A claim's quote id is a bearer key until the quote is issued: the journal keeps this instead, and a lookup hashes the
+   * id it is given the same way. */
+  function quoteRef(id) { return id ? jHash16('foxy-quote:' + String(id)) : ''; }
+
+  /* On disk: the head (`foxy.journal`) is only `{v, n, first}`, written when a chunk is begun or let go; the chunk being written
+   * carries the rest, `{o: the open steps, s: the last id, l: the last time, e: the entries}`, so each write is one key (two keys a
+   * write made the card kill suite's rounds, one per write, 40% more). A chunk let go is read for its `e` alone. */
+  function jEntriesOf(c) { return Array.isArray(c) ? c : (c && Array.isArray(c.e) ? c.e : []); }
+  function jLoadHead() {
+    if (jHead) return jHead;
+    var hd = load(J_HEAD, null);
+    var h = /** @type {any} */ ({ v: 1, n: 0, first: 0, seq: 0, open: {}, last: 0 });
+    if (hd && typeof hd === 'object' && hd.v === 1) { h.n = Number(hd.n) || 0; h.first = Number(hd.first) || 0; }
+    jHead = h;
+    var c = load(J_CHUNK + h.n, null);
+    jCur = jEntriesOf(c).slice();
+    if (c && typeof c === 'object' && !Array.isArray(c)) {
+      if (c.o && typeof c.o === 'object') h.open = c.o;
+      h.seq = Number(c.s) || 0;
+      h.last = Number(c.l) || 0;
+    }
+    if (!h.seq && jCur.length) h.seq = Number(jCur[jCur.length - 1].i) || 0;
+    try { jCurChars = JSON.stringify(jCur).length; } catch (e) { jCurChars = 0; }
+    return jHead;
+  }
+  function jSaveCur(h) { return jWrite(J_CHUNK + h.n, { o: h.open, s: h.seq, l: h.last, e: jCur }); }
+  function jSaveHead(h) { return jWrite(J_HEAD, { v: 1, n: h.n, first: h.first }); }
+  function jWrite(key, value) {
+    if (save(key, value)) return true;
+    jFaults += 1;
+    jFaultKeys[key.indexOf(J_CHUNK) === 0 ? J_CHUNK + '*' : key] = (jFaultKeys[key] || 0) + 1;
+    return false;
+  }
+
+  /* Past the cap: the oldest chunk goes, its open steps first copied into the newest (`carried`), so an open entry is never
+   * dropped. */
+  function jRotate(h) {
+    var most = jChunksMost();
+    while (h.n - h.first + 1 > most) {
+      jEntriesOf(load(J_CHUNK + h.first, null)).forEach(function (e) {
+        if (e && e.k === 'step' && h.open[e.i] !== undefined) {
+          var c = Object.assign({}, e, { carried: true });
+          jCur.push(c);
+          try { jCurChars += JSON.stringify(c).length + 1; } catch (x0) {}
+          h.open[e.i] = h.n;
+        }
+      });
+      try { FoxyStore.removeItem(J_CHUNK + h.first); } catch (x) {}
+      h.first += 1;
+    }
+  }
+
+  /* Written at once, in the batch of the moment: a step (before it leaves: the one write that must be on disk before the
+   * mint can act). Every other kind (a step's done, quotes, checks, timings, snapshots, the launch) waits in
+   * memory and rides with the next of those, or goes on its own within 2 s (`jFlushSoon`): written apart, each was a batch of
+   * its own, an fsync on the phone, and the store-kill suite's batches doubled. A kill can lose what waits, so a step answered
+   * just before a kill may read as open at the next launch, said as killed: never the other way round. */
+  var J_NOW = { step: 1 };
+  var J_WAIT_MS = 2000;
+  var jPend = /** @type {Array<any>} */ ([]);
+  var jPendT = /** @type {any} */ (null);
+  function jPlace(h, e) {
+    var text = JSON.stringify(e);
+    if (jCur.length && jCurChars + text.length + 1 > J_CHUNK_CHARS) {
+      // the chunk ends whole (what this write placed in it so far too), and the head names the next
+      jSaveCur(h);
+      h.n += 1;
+      jCur = [];
+      jCurChars = 2;
+      jRotate(h);
+      jSaveHead(h);
+    }
+    jCur.push(e);
+    jCurChars += text.length + 1;
+    if (e.k === 'step') h.open[e.i] = h.n;
+  }
+  function jFlush() {
+    if (jPendT) { clearTimeout(jPendT); jPendT = null; }
+    if (!jPend.length || storageNewer) return;
+    try {
+      var h = jLoadHead();
+      var all = jPend;
+      jPend = [];
+      all.forEach(function (e) { jPlace(h, e); });
+      jSaveCur(h);
+    } catch (x) { jFaults += 1; }
+  }
+  function jFlushSoon() {
+    if (jPendT) return;
+    jPendT = setTimeout(function () { jPendT = null; jFlush(); }, J_WAIT_MS);
+  }
+
+  /* One entry. Answers its id (0 where nothing could be written). Never throws. */
+  function journal(kind, fields) {
+    if (storageNewer) return 0;
+    var began = jMono();
+    try {
+      var h = jLoadHead();
+      var now = Date.now(), mono = jMono();
+      /* The phone's clock moved apart from the time that passed (set by hand, a network time fix, a dead battery's reset):
+       * said once, so the times either side of it are read for what they are. */
+      if (kind !== 'clock' && jLastWall > 0) {
+        var jump = (now - jLastWall) - (mono - jLastMono);
+        if (Math.abs(jump) > 120000) { jLastWall = now; jLastMono = mono; journal('clock', { jump: Math.round(jump), from: Math.round(now - jump), to: now }); }
+      }
+      jLastWall = now; jLastMono = mono;
+      /* Writes refused since the last that landed: said before this one. */
+      if (jFaults > 0 && kind !== 'fault') {
+        var n = jFaults, keys = Object.keys(jFaultKeys);
+        jFaults = 0; jFaultKeys = {};
+        journal('fault', { what: 'journal-write-refused', n: n, key: keys.slice(0, 4).join(',') });
+      }
+      h.seq = (Number(h.seq) || 0) + 1;
+      var e = /** @type {any} */ (Object.assign({ i: h.seq, t: now, k: kind }, fields || {}));
+      var b = jBuild();
+      if (b) e.b = b;
+      h.last = now;
+      // (in memory at once, so the reads and the next launch's view agree with what waits)
+      if (kind === 'done' && e.of !== undefined) delete h.open[e.of];
+      if (!J_NOW[kind]) {
+        jPend.push(e);
+        jFlushSoon();
+        return e.i;
+      }
+      // what waits goes first, in order, in this same write
+      var waiting = jPend;
+      jPend = [];
+      if (jPendT) { clearTimeout(jPendT); jPendT = null; }
+      waiting.forEach(function (x) { jPlace(h, x); });
+      jPlace(h, e);
+      jSaveCur(h);
+      return e.i;
+    } catch (x) {
+      jFaults += 1;
+      return 0;
+    } finally {
+      var ms = jMono() - began;
+      jMeasure.writes += 1; jMeasure.ms += ms;
+      if (ms > jMeasure.most) jMeasure.most = ms;
+    }
+  }
+
+  /* Every entry kept, oldest first. */
+  function journalAll() {
+    var h = jLoadHead();
+    var out = [];
+    for (var n = h.first; n <= h.n; n++) {
+      var c = n === h.n ? jCur : jEntriesOf(load(J_CHUNK + n, null));
+      for (var i = 0; i < c.length; i++) if (c[i] && typeof c[i] === 'object') out.push(c[i]);
+    }
+    // and what waits to be written (`jPend`)
+    return out.concat(jPend);
+  }
+
+  /* ---- balances: what a pile holds, per mint and unit ---- */
+  function jBalancesAt(mint) {
+    var out = /** @type {Object<string, number>} */ ({});
+    var at = canonicalMint(String(mint || ''));
+    try {
+      piles().forEach(function (p) {
+        if (at && canonicalMint(p.mint) !== at) return;
+        var n = sumProofs(pileAt(p.key));
+        out[p.unit] = (out[p.unit] || 0) + Math.round(Number(n) || 0);
+      });
+    } catch (e) {}
+    return out;
+  }
+  function jBalancesAll() {
+    var out = /** @type {Object<string, Object<string, number>>} */ ({});
+    try {
+      piles().forEach(function (p) {
+        var m = canonicalMint(p.mint);
+        var n = Math.round(Number(sumProofs(pileAt(p.key))) || 0);
+        if (!out[m]) out[m] = {};
+        out[m][p.unit] = (out[m][p.unit] || 0) + n;
+      });
+    } catch (e) {}
+    return out;
+  }
+
+  /* The "after" snapshot: once a mint's steps have been quiet for a moment, so the pile it shows is the one the step's
+   * caller wrote (cashu-ts answers first; the pile is written after). */
+  var jAfterDue = /** @type {Object<string, any>} */ ({});
+  function jSnapAfter(mint) {
+    var m = canonicalMint(String(mint || ''));
+    if (!m) return;
+    if (jAfterDue[m]) clearTimeout(jAfterDue[m]);
+    jAfterDue[m] = setTimeout(function () {
+      delete jAfterDue[m];
+      var f = /** @type {any} */ ({ m: m, bal: jBalancesAt(m), why: 'after' });
+      if (rateNow()) f.rate = rateNow();
+      journal('snap', f);
+    }, 1500);
+  }
+
+  /* ---- counter ranges, as the phone reserves them (`nativeReserve`) ---- */
+  var jRanges = /** @type {Array<{k: string, s: number, n: number, at: number}>} */ ([]);
+  function jNoteRange(keysetId, start, count) {
+    if (!(Number(count) > 0)) return;
+    jRanges.push({ k: String(keysetId), s: Number(start) || 0, n: Number(count), at: Date.now() });
+    if (jRanges.length > 64) jRanges = jRanges.slice(-64);
+  }
+  /* The ranges reserved in the last minute for the outputs' keysets, taken (each is a request's once). */
+  function jTakeRanges(ks) {
+    var now = Date.now(), out = [], keep = [];
+    jRanges.forEach(function (r) {
+      if (ks.indexOf(r.k) >= 0 && now - r.at < 60000) out.push({ k: r.k, s: r.s, n: r.n });
+      else if (now - r.at < 60000) keep.push(r);
+    });
+    jRanges = keep;
+    return out;
+  }
+
+  /* ---- the door: a request to a mint, journalled ---- */
+  var J_QUOTE_PATH = /\/v1\/(mint|melt)\/quote\/([a-z0-9_]+)(?:\/([^/?#]+))?$/;
+  var jQuoteSeen = /** @type {Object<string, string>} */ ({});
+  var jInfoSeen = /** @type {Object<string, boolean>} */ ({});
+  var jGroups = /** @type {Object<string, number>} */ ({});
+
+  function jNum(v) {
+    try {
+      if (v && typeof v === 'object' && typeof v.toNumber === 'function') return v.toNumber();
+    } catch (e) {}
+    var n = Number(v);
+    return isFinite(n) ? n : 0;
+  }
+  function jPathClass(path) {
+    if (path === 'not-mint') return path;
+    var p = String(path || '').replace(/^https?:\/\/[^/]+/, '').split(/[?#]/)[0];
+    var i = p.indexOf('/v1/');
+    p = i >= 0 ? p.slice(i) : p;
+    return p.replace(/\/v1\/(mint|melt)\/quote\/([a-z0-9_]+)\/[^/]+$/, '/v1/$1/quote/$2/:q').slice(0, 60);
+  }
+  function jDetail(e, parsed) {
+    var d = (parsed && (typeof parsed.detail === 'string' ? parsed.detail : typeof parsed.error === 'string' ? parsed.error : ''))
+      || (e && e.body && typeof e.body.detail === 'string' ? e.body.detail : '') || (e && e.message) || '';
+    return jScrub(String(d)).slice(0, 160);
+  }
+  /* Anything that looks like a token or a long secret, out of free text (a mint's detail can repeat what it was sent). */
+  function jScrub(s) {
+    return String(s || '').replace(/cashu[AB][A-Za-z0-9_\-+/=]{8,}/g, '[token]').replace(/\b[0-9a-f]{64,}\b/gi, '[hex]');
+  }
+
+  /* Before a request leaves: a money step's entry (written now, so it is in the batch the request waits on), or for anything
+   * else what to say once it is answered. Never throws. */
+  function journalBefore(o) {
+    try {
+      var url = String((o && o.endpoint) || '');
+      var path = url.split(/[?#]/)[0].replace(/\/+$/, '');
+      // not a mint (a block explorer, a Lightning address's server, the help chat): no host and no path, which can name a person
+      if (o && (o.foxyText || o.foxyNoPace)) return { kind: 'other', at: Date.now(), path: 'not-mint', m: '' };
+      var m = mintOfEndpoint(url);
+      var method = String((o && o.method) || 'GET').toUpperCase();
+      var body = (o && o.requestBody) || null;
+      var money = moneyRequestKind(o);
+      var at = Date.now();
+      if (money) {
+        var stepBegan = jMono();
+        var op = /\/v1\/swap$/.test(path) ? 'swap' : /\/v1\/melt\//.test(path) ? 'melt' : 'mint';
+        var ins = body && Array.isArray(body.inputs) ? body.inputs : [];
+        var outs = body && Array.isArray(body.outputs) ? body.outputs : [];
+        var ys = ins.slice(0, J_YS_MOST).map(lookupOf).filter(Boolean);
+        var ks = [];
+        outs.forEach(function (x) { var id = x && x.id ? String(x.id) : ''; if (id && ks.indexOf(id) < 0) ks.push(id); });
+        var f = /** @type {any} */ ({ op: op, m: m, ys: ys, yn: ins.length, ks: ks, no: outs.length });
+        var rng = jTakeRanges(ks);
+        if (rng.length) f.rng = rng;
+        else if (outs.length) f.bo = outs.slice(0, J_BO_MOST).map(function (x) { return String((x && x.B_) || ''); });
+        var qid = body && typeof body.quote === 'string' ? body.quote : '';
+        var qids = body && Array.isArray(body.quotes) ? body.quotes : [];
+        if (op === 'melt' && qid) f.q = qid;
+        if (op === 'mint') {
+          if (qid) f.qh = quoteRef(qid);
+          else if (qids.length) f.qh = qids.map(function (q) { return quoteRef(q); }).join(',');
+        }
+        var firstOut = outs.length ? String((outs[0] && outs[0].B_) || '') : '';
+        f.g = jHash16(op + '|' + (qid || qids.join(',')) + '|' + firstOut + '|' + ys.slice(0, 4).join(','));
+        jGroups[f.g] = (jGroups[f.g] || 0) + 1;
+        f['try'] = jGroups[f.g];
+        f.bal = jBalancesAt(m);
+        if (rateNow()) f.rate = rateNow();
+        var id = journal('step', f);
+        var took = jMono() - stepBegan;
+        jMeasure.steps += 1; jMeasure.stepMs += took;
+        if (took > jMeasure.stepMost) jMeasure.stepMost = took;
+        return { kind: 'step', id: id, at: at, m: m, op: op, path: path };
+      }
+      var qm = J_QUOTE_PATH.exec(path);
+      if (qm) {
+        var mintSide = qm[1] === 'mint';
+        var qidIn = qm[3] ? decodeURIComponent(qm[3]) : '';
+        return { kind: 'quote', at: at, m: m, op: mintSide ? 'mintq' : 'meltq', qid: qidIn, made: method === 'POST' && !qidIn,
+                 path: path, unit: body && body.unit ? String(body.unit) : '' };
+      }
+      if (/\/v1\/checkstate$/.test(path)) return { kind: 'check', at: at, m: m, n: body && Array.isArray(body.Ys) ? body.Ys.length : 0, path: path };
+      if (/\/v1\/restore$/.test(path)) return { kind: 'restore', at: at, m: m, n: body && Array.isArray(body.outputs) ? body.outputs.length : 0, path: path };
+      if (/\/v1\/info$/.test(path)) return { kind: 'info', at: at, m: m, path: path };
+      return { kind: 'other', at: at, m: m, path: path };
+    } catch (e) { return null; }
+  }
+
+  /* Once a request is answered (`parsed`) or failed (`err`). `tries`: how many times the door asked it again itself. */
+  function journalAfter(j, parsed, err, tries) {
+    if (!j) return;
+    try {
+      var ms = Date.now() - j.at;
+      var st = err ? (Number(err.status) || 0) : 200;
+      if (j.kind === 'step') {
+        var f = /** @type {any} */ ({ of: j.id, ok: !err, st: st, ms: ms });
+        if (tries) f.tries = tries;
+        if (err) {
+          var code = Number(err.code || (err.body && err.body.code)) || 0;
+          if (code) f.code = code;
+          f.det = jDetail(err, err.body);
+          if (err.unsent) f.unsent = true;
+        } else if (parsed && typeof parsed === 'object') {
+          var sigs = Array.isArray(parsed.signatures) ? parsed.signatures.length : Array.isArray(parsed.change) ? parsed.change.length : 0;
+          if (sigs) f.sigs = sigs;
+          if (typeof parsed.state === 'string') f.state = parsed.state;
+          if (j.op === 'melt') f.pre = !!(parsed.payment_preimage || parsed.preimage);
+        }
+        journal('done', f);
+        jSnapAfter(j.m);
+        return;
+      }
+      if (j.kind === 'quote') {
+        var p = parsed && typeof parsed === 'object' ? parsed : null;
+        var qid = (p && typeof p.quote === 'string' && p.quote) || j.qid || '';
+        var state = p && typeof p.state === 'string' ? p.state : (p && p.paid === true ? 'PAID' : '');
+        var ref = j.op === 'mintq' ? quoteRef(qid) : qid;
+        var seenKey = j.op + '|' + ref;
+        if (!err && !j.made && jQuoteSeen[seenKey] === state) return;
+        if (!err) jQuoteSeen[seenKey] = state;
+        var q = /** @type {any} */ ({ op: j.op, m: j.m, st: st, ms: ms });
+        if (j.op === 'mintq') q.qh = ref; else if (ref) q.q = ref;
+        if (state) q.state = state;
+        if (j.made) q.made = true;
+        if (p && p.amount !== undefined) q.amt = jNum(p.amount);
+        var u = (p && typeof p.unit === 'string' && p.unit) || j.unit;
+        if (u && u !== 'sat') q.u = u;
+        if (err) { q.det = jDetail(err, err.body); var c = Number(err.code || (err.body && err.body.code)) || 0; if (c) q.code = c; }
+        journal('quote', q);
+        return;
+      }
+      if (j.kind === 'check') {
+        if (err) { journal('check', { m: j.m, n: j.n, st: st, ms: ms, det: jDetail(err, err.body) }); return; }
+        var states = parsed && Array.isArray(parsed.states) ? parsed.states : [];
+        var spent = 0, pending = 0;
+        states.forEach(function (s) { var v = String((s && s.state) || '').toUpperCase(); if (v === 'SPENT') spent++; else if (v === 'PENDING') pending++; });
+        journal('check', { m: j.m, n: j.n, spent: spent, pending: pending, st: st, ms: ms });
+        return;
+      }
+      if (j.kind === 'restore') {
+        var found = parsed && Array.isArray(parsed.signatures) ? parsed.signatures.length : 0;
+        journal('restore', err ? { m: j.m, n: j.n, st: st, ms: ms, det: jDetail(err, err.body) } : { m: j.m, n: j.n, sigs: found, st: st, ms: ms });
+        return;
+      }
+      if (j.kind === 'info' && !err && parsed && typeof parsed === 'object' && !jInfoSeen[j.m]) {
+        jInfoSeen[j.m] = true;
+        journal('info', { m: j.m, ver: String(parsed.version || '').slice(0, 40) });
+        return;
+      }
+      // the connection: a request with no answer, or a slow one (never a money step's: its `done` says it)
+      if ((err && !(st > 0)) || ms > 10000) {
+        var n = /** @type {any} */ ({ m: j.m, p: jPathClass(j.path), st: st, ms: ms });
+        if (err) n.err = jScrub(String((err && err.message) || err)).slice(0, 80);
+        journal('net', n);
+      }
+    } catch (x) {}
+  }
+
+  /* A relay or onion delivery through the phone (`bridgeAsk`): how long it took and whether it went. */
+  function journalRelay(action, began, ok, err) {
+    try {
+      var f = /** @type {any} */ ({ p: String(action), ms: Date.now() - began, ok: !!ok });
+      if (err) f.err = jScrub(String((err && err.message) || err)).slice(0, 80);
+      journal('net', f);
+    } catch (x) {}
+  }
+
+  /* ---- history rows, fees, pieces dropped ---- */
+  var J_INTERNAL_MEMO = /^(swap|opening|change|moved|transfer)$/;
+  /* `settling`: the row changed (`amendTx`); `feeBefore`, its fee before the change. A fee set or changed later (an on-chain send's
+   * chain fee, a top-up's fee charged to the row before it) gets a `fee` line of its own then, the row's whole fee as it now is,
+   * marked `amend`: a reader takes the newest `fee` line of each row. */
+  function journalTx(row, settling, feeBefore) {
+    try {
+      if (!row || typeof row !== 'object') return;
+      var u = unitOf(row.unit) || 'sat';
+      var amt = Math.round(jNum(u === 'sat' ? row.sats : row.amount));
+      var fee = Math.round(jNum(u === 'sat' ? row.feeSats : row.feeAmount));
+      var f = /** @type {any} */ ({ dir: row.dir || '', amt: amt, m: canonicalMint(String(row.mint || '')) });
+      /* A receive's row is named by its quote's id, a bearer key until the quote is issued: hashed (`qh`) for every row that
+       * came in, whatever its kind, and `journalFor` hashes what it is asked the same way. */
+      if (row.dir === 'in') f.qh = quoteRef(String(row.hash || '')); else f.h = String(row.hash || '').slice(0, 80);
+      if (u !== 'sat') f.u = u;
+      if (row.state) f.st = String(row.state);
+      if (row.settled !== undefined) f.set = !!row.settled;
+      if (row.leg || row.swap || row.changeRow || row.cidHome || J_INTERNAL_MEMO.test(String(row.memo || ''))) f.int = true;
+      if (row.didNotGo) f.dng = true;
+      if (row.spentElsewhere) f.spent = true;
+      if (settling) f.amend = true;
+      journal('tx', f);
+      var feeLine = function () {
+        var x = /** @type {any} */ (f.h ? { h: f.h } : { qh: f.qh });
+        x.amt = fee; x.m = f.m;
+        if (u !== 'sat') x.u = u;
+        if (settling) x.amend = true;
+        journal('fee', x);
+      };
+      if (!settling && fee > 0) feeLine();
+      else if (settling && fee !== Math.round(jNum(feeBefore))) feeLine();
+    } catch (x) {}
+  }
+
+  function journalDrop(mint, unit, list, why) {
+    try {
+      var u = unitOf(unit) || 'sat';
+      var l = Array.isArray(list) ? list : [];
+      var f = /** @type {any} */ ({ m: canonicalMint(String(mint || '')), amt: Math.round(jNum(sumProofs(l))), n: l.length,
+        ys: l.slice(0, J_YS_MOST).map(lookupOf).filter(Boolean), why: String(why || '') });
+      if (u !== 'sat') f.u = u;
+      journal('drop', f);
+    } catch (x) {}
+  }
+
+  /* Pieces of this wallet the mint says somebody else spent: a history row for them, so the balance's drop is on a row the
+   * person can open and the books add up (the keeper's rule: every balance change gets a record), and the journal's `drop`. */
+  var jSpentN = 0;
+  function noteSpentElsewhere(mint, unit, list) {
+    var l = Array.isArray(list) ? list : [];
+    var amt = Math.round(jNum(sumProofs(l)));
+    if (!(amt > 0)) return;
+    journalDrop(mint, unit, l, 'spent elsewhere');
+    var u = unitOf(unit) || 'sat';
+    jSpentN += 1;
+    try {
+      logTx(unitRow(u, { dir: 'out', sats: amt, feeSats: 0, settled: true, state: 'success', spentElsewhere: true,
+        hash: 'spent-' + Date.now() + '-' + jSpentN, mint: canonicalMint(String(mint || '')),
+        ys: l.slice(0, 64).map(lookupOf).filter(Boolean) }));
+    } catch (e) { console.warn('[foxy] the row for ecash spent elsewhere could not be written:', e && e.message); }
+  }
+
+  /* A Lightning payment that did not go: the mint refused it after it left, or gave it back later (UNPAID, FAILED, or
+   * PENDING with every input unspent). Its pieces are back in the balance; this row says it happened. Never in the books
+   * (`state: 'failed'`). Phone payments only: a card's, a unit swap's and a transfer leg's have rows of their own. */
+  var DNG_WHY = {
+    refused: 'The mint refused the payment. Your money stayed in Foxy.',
+    returned: 'The payment did not go through, and the mint gave the money back.',
+    failed: 'The Lightning payment failed, and the mint gave the money back.',
+  };
+  function noteDidNotGo(o) {
+    try {
+      var quote = String((o && o.quote) || '');
+      if (!quote) return;
+      var hash = 'dng-' + quote;
+      if (txSeen(hash)) return;
+      var u = unitOf(o.unit) || 'sat';
+      var code = DNG_WHY[o.why] ? o.why : 'refused';
+      var pieces = Array.isArray(o.proofs) ? o.proofs : [];
+      var ys = pieces.slice(0, 64).map(lookupOf).filter(Boolean);
+      var amt = Math.round(jNum(o.amount));
+      logTx(unitRow(u, { dir: 'out', sats: amt, feeSats: 0, settled: false, state: 'failed', failed: true, didNotGo: true,
+        hash: hash, quote: quote, ys: ys, why: DNG_WHY[code], whyCode: code, mint: canonicalMint(String(o.mint || '')),
+        bolt11: o.bolt11 || undefined, det: o.det ? jScrub(String(o.det)).slice(0, 160) : undefined }));
+      var f = /** @type {any} */ ({ h: hash, q: quote, m: canonicalMint(String(o.mint || '')), amt: amt, ys: ys, why: code });
+      if (u !== 'sat') f.u = u;
+      journal('dng', f);
+    } catch (e) { console.warn('[foxy] the "did not go" row could not be written:', e && e.message); }
+  }
+
+  /* ---- the archive: history past its cap, and what CLEAR HISTORY takes, kept ---- */
+  var aHead = /** @type {any} */ (null);
+  var aCur = /** @type {any} */ (null);
+  var aCurChars = 0;
+  function aLoadHead() {
+    if (aHead) return aHead;
+    var h = load(A_HEAD, null);
+    if (!h || typeof h !== 'object' || h.v !== 1) h = { v: 1, n: 0, first: 0, count: 0 };
+    aHead = h;
+    var c = load(A_CHUNK + h.n, []);
+    aCur = Array.isArray(c) ? c : [];
+    try { aCurChars = JSON.stringify(aCur).length; } catch (e) { aCurChars = 0; }
+    return aHead;
+  }
+  function archiveRow(e, why, ysOf) {
+    var u = unitOf(e.unit) || 'sat';
+    var r = /** @type {any} */ ({ t: Number(e.at) || 0, dir: e.dir || '',
+      a: Math.round(jNum(u === 'sat' ? e.sats : e.amount)), m: canonicalMint(String(e.mint || '')), why: why });
+    // (a row that came in is named by its quote's id: hashed, as the journal's `tx` is)
+    if (e.dir === 'in') r.qh = quoteRef(String(e.hash || '')); else r.h = String(e.hash || '').slice(0, 80);
+    var fee = Math.round(jNum(u === 'sat' ? e.feeSats : e.feeAmount));
+    if (fee > 0) r.f = fee;
+    if (u !== 'sat') r.u = u;
+    r.s = (e.state === 'failed' || e.failed) ? 'fail' : (e.settled === false || e.state === 'pending') ? 'pend' : 'ok';
+    r.k = e.didNotGo ? 'dng' : e.spentElsewhere ? 'spent' : (e.bolt11 || e.payHash || e.preimage) ? 'ln'
+      : (e.network === 'ON-CHAIN' || /^onchain-/.test(String(e.hash || ''))) ? 'onchain' : e.swap ? 'swap' : e.memo === 'opening' ? 'open' : 'ecash';
+    if (e.payHash) r.ph = String(e.payHash).slice(0, 64);
+    if (e.preimage) r.pi = String(e.preimage).slice(0, 64);
+    if (e.quote) r.q = String(e.quote).slice(0, 80);
+    if (typeof e.fp === 'string' && e.fp) r.fp = e.fp.slice(0, 32);
+    var ys = Array.isArray(e.ys) && e.ys.length ? e.ys : (ysOf && ysOf[e.hash]) || [];
+    if (ys.length) { r.ys = ys.slice(0, 4); r.yn = ys.length; }
+    if (Number(e.rate) > 0) r.r = Math.round(Number(e.rate));
+    return r;
+  }
+  /* Rows into the archive, append only. `ysOf`: hash -> Ys, from the audit trail, for rows that carry none of their own. */
+  function archiveAdd(rows, why, ysOf) {
+    if (storageNewer || !Array.isArray(rows) || !rows.length) return 0;
+    try {
+      var h = aLoadHead();
+      var n = 0;
+      rows.forEach(function (e) {
+        if (!e || typeof e !== 'object' || !e.hash) return;
+        var r = archiveRow(e, why, ysOf);
+        var text = JSON.stringify(r);
+        if (aCur.length && aCurChars + text.length + 1 > A_CHUNK_CHARS) {
+          save(A_CHUNK + h.n, aCur);
+          h.n += 1; aCur = []; aCurChars = 2;
+          while (h.n - h.first + 1 > aChunksMost()) {
+            try { FoxyStore.removeItem(A_CHUNK + h.first); } catch (x) {}
+            h.first += 1;
+          }
+        }
+        aCur.push(r); aCurChars += text.length + 1; n += 1;
+      });
+      if (!n) return 0;
+      h.count = (Number(h.count) || 0) + n;
+      if (!save(A_CHUNK + h.n, aCur) || !save(A_HEAD, h)) { jFaults += 1; jFaultKeys[A_CHUNK + '*'] = (jFaultKeys[A_CHUNK + '*'] || 0) + 1; }
+      return n;
+    } catch (e) { return 0; }
+  }
+  /* The Ys the audit trail holds for each payment, by hash: what CLEAR HISTORY and the cap would lose. */
+  function auditYs() {
+    var out = /** @type {Object<string, Array<string>>} */ ({});
+    try {
+      (load(K.audit, []) || []).forEach(function (a) {
+        if (a && a.hash && Array.isArray(a.ys) && a.ys.length && !out[a.hash]) out[a.hash] = a.ys;
+      });
+    } catch (e) {}
+    return out;
+  }
+  function archiveAll() {
+    var h = aLoadHead();
+    var out = [];
+    for (var n = h.first; n <= h.n; n++) {
+      var c = n === h.n ? aCur : load(A_CHUNK + n, []);
+      if (Array.isArray(c)) c.forEach(function (r) { if (r && typeof r === 'object') out.push(r); });
+    }
+    return out;
+  }
+
+  /* Under storage pressure (`trimStore(tight)`): the oldest journal chunks that hold no open step, down to a quarter of
+   * the cap. Never the archive. Answers whether anything went. */
+  function journalTrim() {
+    try {
+      var h = jLoadHead();
+      var keep = Math.max(2, Math.floor(jChunksMost() / 4));
+      var gone = false;
+      var openIn = {};
+      Object.keys(h.open).forEach(function (id) { openIn[h.open[id]] = true; });
+      while (h.n - h.first + 1 > keep && !openIn[h.first]) {
+        try { FoxyStore.removeItem(J_CHUNK + h.first); } catch (x) {}
+        h.first += 1;
+        gone = true;
+      }
+      if (gone) jSaveHead(h);
+      return gone;
+    } catch (e) { return false; }
+  }
+
+  /* ---- launch ---- */
+  var jLaunched = false;
+  function journalLaunch() {
+    if (jLaunched || storageNewer) return;
+    jLaunched = true;
+    try {
+      var h = jLoadHead();
+      var now = Date.now();
+      var open = Object.keys(h.open).map(Number).filter(function (x) { return x > 0; });
+      var steps = {};
+      if (open.length) journalAll().forEach(function (e) { if (e && e.k === 'step' && h.open[e.i] !== undefined) steps[e.i] = e; });
+      var f = /** @type {any} */ ({ gap: h.last ? now - Number(h.last) : 0, open: open });
+      if (rateNow()) f.rate = rateNow();
+      jLastWall = now; jLastMono = jMono();
+      journal('launch', f);
+      // the clock behind the last entry: it went back while the app was closed
+      if (h.last && now < Number(h.last) - 120000) journal('clock', { jump: now - Number(h.last), from: Number(h.last), to: now });
+      open.forEach(function (id) {
+        var s = steps[id] || {};
+        journal('killed', { of: id, op: s.op || '', m: s.m || '', age: s.t ? now - Number(s.t) : 0 });
+        // reported once: the next launch does not say it again
+        delete h.open[id];
+      });
+      if (open.length) {
+        // (the head goes with the killed lines, when they are written: `jFlush`)
+        console.warn('[foxy] journal: ' + open.length + ' money step(s) were under way when Foxy last stopped');
+      }
+      var all = jBalancesAll();
+      Object.keys(all).forEach(function (m) {
+        var s = /** @type {any} */ ({ m: m, bal: all[m], why: 'launch' });
+        if (rateNow()) s.rate = rateNow();
+        journal('snap', s);
+      });
+    } catch (e) {}
+  }
+
+  /* ---- reading ---- */
+  function jMatch(e, o) {
+    if (!e) return false;
+    if (o.from && e.t < o.from) return false;
+    if (o.to && e.t > o.to) return false;
+    if (o.mint && e.m && canonicalMint(String(o.mint)) !== e.m) return false;
+    if (o.mint && !e.m && e.k !== 'launch' && e.k !== 'clock' && e.k !== 'fault' && e.k !== 'killed') return false;
+    if (o.unit && (e.u || 'sat') !== o.unit && e.k !== 'snap' && e.k !== 'step') return false;
+    if (Array.isArray(o.kinds) && o.kinds.length && o.kinds.indexOf(e.k) < 0) return false;
+    return true;
+  }
+  function journalRead(opts) {
+    var o = opts || {};
+    var out = journalAll().filter(function (e) { return jMatch(e, o); });
+    var lim = Number(o.limit) > 0 ? Math.floor(Number(o.limit)) : 0;
+    return lim ? out.slice(-lim) : out;
+  }
+  function journalFor(ref, opts) {
+    var r = String(ref || '');
+    if (!r) return [];
+    var qh = quoteRef(r);
+    var around = Math.max(0, Number(opts && opts.around) || 0);
+    var all = journalAll();
+    var hits = all.filter(function (e) {
+      return e && (e.h === r || e.q === r || e.qh === qh || (typeof e.qh === 'string' && e.qh.split(',').indexOf(qh) >= 0)
+        || e.h === 'dng-' + r);
+    });
+    // and the done of each step found, and each step of each done
+    var ids = {};
+    hits.forEach(function (e) { if (e.k === 'step') ids[e.i] = true; });
+    all.forEach(function (e) { if (e && e.k === 'done' && ids[e.of]) hits.push(e); });
+    if (around && hits.length) {
+      var lo = Infinity, hi = -Infinity;
+      hits.forEach(function (e) { lo = Math.min(lo, e.t); hi = Math.max(hi, e.t); });
+      all.forEach(function (e) { if (e && e.t >= lo - around && e.t <= hi + around && hits.indexOf(e) < 0) hits.push(e); });
+    }
+    return hits.sort(function (a, b) { return a.i - b.i; });
+  }
+  function journalSnapshots(opts) {
+    var o = opts || {};
+    var out = [];
+    journalAll().forEach(function (e) {
+      if (!e || !e.bal || typeof e.bal !== 'object') return;
+      if (o.from && e.t < o.from) return;
+      if (o.to && e.t > o.to) return;
+      if (o.mint && canonicalMint(String(o.mint)) !== e.m) return;
+      Object.keys(e.bal).forEach(function (u) {
+        if (o.unit && o.unit !== u) return;
+        out.push({ t: e.t, m: e.m, u: u, n: Number(e.bal[u]) || 0, why: e.k === 'step' ? 'before' : (e.why || e.k) });
+      });
+    });
+    return out;
+  }
+  function journalOpen() {
+    var h = jLoadHead();
+    return journalAll().filter(function (e) { return e && e.k === 'step' && h.open[e.i] !== undefined; });
+  }
+  /* The fields a help request may carry (JOURNAL-API.md, "Safe for a help request"): no balance, no rate. */
+  var J_HELP_FIELDS = ('i t k b op m u ys yn ks no rng bo q qh amt g try of ok st code det ms tries sigs state pre why open gap age '
+    + 'n spent pending ver p err h dir set int fee what key jump off whole made amend dng unsent carried').split(' ');
+  function jHelpEntry(e) {
+    var out = /** @type {any} */ ({});
+    J_HELP_FIELDS.forEach(function (f) { if (e[f] !== undefined) out[f] = e[f]; });
+    return out;
+  }
+  function journalHelp(opts) {
+    var o = opts || {};
+    var list = o.ref ? journalFor(o.ref, { around: o.around }) : journalRead({ from: o.from, to: o.to, mint: o.mint });
+    var entries = list.map(jHelpEntry);
+    return { v: 1, b: jBuild(), from: entries.length ? entries[0].t : 0, to: entries.length ? entries[entries.length - 1].t : 0, entries: entries };
+  }
+  function journalStats() {
+    var h = jLoadHead();
+    var bytes = 0, entries = 0, chunks = 0;
+    for (var n = h.first; n <= h.n; n++) {
+      var raw = null;
+      try { raw = n === h.n ? JSON.stringify(jCur) : FoxyStore.getItem(J_CHUNK + n); } catch (e) { raw = null; }
+      if (!raw) continue;
+      chunks += 1; bytes += raw.length;
+      try { entries += jEntriesOf(JSON.parse(raw)).length; } catch (e) {}
+    }
+    return { bytes: bytes, entries: entries, chunks: chunks, first: h.first, last: h.n, seq: h.seq, faults: jFaults,
+             open: Object.keys(h.open).length, waiting: jPend.length, writes: jMeasure.writes, msAll: Math.round(jMeasure.ms * 100) / 100,
+             msMost: Math.round(jMeasure.most * 100) / 100, steps: jMeasure.steps,
+             stepMsAll: Math.round(jMeasure.stepMs * 100) / 100, stepMsMost: Math.round(jMeasure.stepMost * 100) / 100 };
+  }
+  function archiveRead(opts) {
+    var o = opts || {};
+    var out = archiveAll().filter(function (r) {
+      if (o.from && r.t * 1000 < o.from) return false;
+      if (o.to && r.t * 1000 > o.to) return false;
+      if (o.mint && canonicalMint(String(o.mint)) !== r.m) return false;
+      if (o.unit && (r.u || 'sat') !== o.unit) return false;
+      return true;
+    });
+    var lim = Number(o.limit) > 0 ? Math.floor(Number(o.limit)) : 0;
+    return lim ? out.slice(-lim) : out;
+  }
+  function archiveFind(ref) {
+    var r = String(ref || '');
+    if (!r) return [];
+    var qh = quoteRef(r);
+    return archiveAll().filter(function (x) { return x.h === r || x.qh === qh || x.qh === r || x.fp === r || x.ph === r || x.q === r; });
+  }
+  var A_HELP_FIELDS = 't h qh dir a u f m s k ph q fp ys yn why'.split(' ');
+  function archiveHelp(row) {
+    var out = /** @type {any} */ ({});
+    if (!row || typeof row !== 'object') return out;
+    A_HELP_FIELDS.forEach(function (f) { if (row[f] !== undefined) out[f] = row[f]; });
+    return out;
+  }
   /* ---- money another version of Foxy left in the old store, brought in ----------------------------------
    *
    * The file is the wallet. Where a phone's native side finds money an older version of Foxy left in the web view's own
@@ -60606,6 +61410,11 @@
                 else if (meltGone(entry.quote)) { chargeUnsentFee(here, entry.splitFee); if (state === 'FAILED') dropMoveNoteFor(entry.bolt11); }
                 if (entry.swap) unitSwapLanded(entry.swap, 'melt', 'back');
                 settled.push({ quote: entry.quote, paid: false, unit: unit });
+                // (Build 33) a row that says so: the payment was shown going, and its money came back (`noteDidNotGo`)
+                if (!entry.cardOut && !entry.swap && entry.leg !== true) {
+                  noteDidNotGo({ quote: entry.quote, unit: unit, amount: satsOf(entry.amount) || 0, proofs: entry.proofs || [], mint: here,
+                                 bolt11: entry.bolt11 || '', why: state === 'FAILED' ? 'failed' : 'returned' });
+                }
                 console.log('[foxy] held melt', entry.quote,
                   'did not go \u2014 returned', formatAmount(sumProofs(entry.proofs || []), unit));
               };
@@ -60636,6 +61445,10 @@
                 else if (meltGone(entry.quote)) chargeUnsentFee(here, entry.splitFee);
                 if (entry.swap) unitSwapLanded(entry.swap, 'melt', 'back');
                 settled.push({ quote: entry.quote, paid: false, unit: unit });
+                if (!entry.cardOut && !entry.swap && entry.leg !== true) {
+                  noteDidNotGo({ quote: entry.quote, unit: unit, amount: satsOf(entry.amount) || 0, proofs: entry.proofs, mint: here,
+                                 bolt11: entry.bolt11 || '', why: 'returned' });
+                }
                 console.log('[foxy] held melt', entry.quote, 'left PENDING by the mint but never spent \u2014 returned',
                   formatAmount(sumProofs(entry.proofs), unit));
               });
@@ -61296,6 +62109,15 @@
               if (gone && !swapId) x.foxyAgain = true;
               throw x;
             }, function () { throw x; });
+          }).catch(function (x) {
+            /* (Build 33) It did not go, after it left: a "did not go" row, so the person sees it was tried and their money
+             * stayed (08p-journal.js `noteDidNotGo`). Not where it is made again at once (`foxyAgain`), never sent (`unsent`),
+             * or a card's, a swap's or a transfer leg's payment, which have rows of their own. */
+            if (x && x.definite && !x.foxyAgain && !x.unsent && !heldId && !swapId && !payLeg(opts)) {
+              noteDidNotGo({ quote: quote.quote, unit: unit, amount: satsOf(quote.amount), proofs: split.send || [], mint: at,
+                             bolt11: inv, why: 'refused', det: refusedWith ? (refusedWith.message || '') : (x.message || '') });
+            }
+            throw x;
           });
         });
       }));
@@ -64105,12 +64927,13 @@
           quarantineEntries().forEach(function (q) { known[q.proof.secret] = true; });
           var penned = 0, writes = [];
           others.forEach(function (o) {
-            var keepU = [], spentU = 0, setAside = [];
+            var keepU = [], spentU = 0, setAside = [], spentL = [];
             o.list.forEach(function (p, k) {
               var s = allStates[/** @type {number} */ (o.from) + k];
               var st = s && (s.state || s.State);
               if (st === 'SPENT') {
                 spentU += satsOf(p.amount);
+                spentL.push(p);
                 if (!seedDerived(p, imp)) setAside.push(p);
                 return;
               }
@@ -64123,7 +64946,7 @@
               penned++;
             });
             if (spentU > 0) {
-              writes.push({ unit: o.unit, list: keepU });
+              writes.push({ unit: o.unit, list: keepU, spent: spentL });
               console.warn('[foxy] reconcile:', formatAmount(spentU, o.unit), 'in', unitName(o.unit),
                 'ecash at', hostOf(at), 'is spent' + (setAside.length ? ', ' + setAside.length + ' proof(s) set aside' : ''));
             }
@@ -64135,7 +64958,7 @@
            * failure ignored, an imported proof could leave its pile with
            * nowhere to be put back from (audit W6). */
           if (penned) mustSave(K.quarantine, pen);
-          writes.forEach(function (x) { setProofs(x.list, at, w, x.unit); });
+          writes.forEach(function (x) { setProofs(x.list, at, w, x.unit); noteSpentElsewhere(at, x.unit, x.spent); });
         }
         return reconcileSats(states).then(function (r) {
           if (units) /** @type {any} */ (r).units = units;
@@ -64156,7 +64979,7 @@
          * hostile or impersonated mint can give freely.
          *
          * So the recoverable ones are dropped and the rest are set aside. */
-        var keep = [], spent = 0, quarantined = [];
+        var keep = [], spent = 0, quarantined = [], spentList = [];
         var imported = importedSet();
         for (var i = 0; i < have.length; i++) {
           var st = states[i] && (states[i].state || states[i].State);
@@ -64164,6 +64987,7 @@
           // straight to a number concatenates their digits instead of summing.
           if (st === 'SPENT') {
             spent += satsOf(have[i].amount);
+            spentList.push(have[i]);
             if (!seedDerived(have[i], imported)) quarantined.push(have[i]);
             continue;
           }
@@ -64180,7 +65004,8 @@
             'proof(s) worth', sumProofs(quarantined),
             'sats \u2014 the mint calls them spent and the seed cannot re-derive them');
         }
-        if (spent > 0) setProofs(keep, at, w);
+        // (Build 33) and a row for what went, with the journal's line (08p-journal.js `noteSpentElsewhere`)
+        if (spent > 0) { setProofs(keep, at, w); noteSpentElsewhere(at, 'sat', spentList); }
         var after = sumProofs(keep);
         return { before: before, after: after, removed: have.length - keep.length, spent: spent };
       });
@@ -64335,6 +65160,8 @@
           if (k === SEED_MOVED_KEY) continue;
           if (k === 'foxy.flashcard.signedsince') continue;   // a date stamped at a build's first launch (card receipts), even a fresh one: not wallet data
           if (k === RESERVE_KEY || k.indexOf(HOLD_PREFIX) === 0) continue;   // the store's reserve, written at every launch: room, not wallet data
+          // (Build 33) the money journal's launch line, written at every launch, a fresh one too (08p-journal.js): a record, not wallet data
+          if (k === J_HEAD || k.indexOf(J_CHUNK) === 0) continue;
           var v = FoxyStore.getItem(k);
           if (v && v !== '[]' && v !== '{}' && v !== 'null' && v !== '""' && v !== '0') {
             return false;                        // something is here: not a reinstall
@@ -67750,6 +68577,14 @@
 
     clearHistory: function (opts) {
       var after = FoxyWallet._historyAfterClear();
+      /* (Build 33) What goes from the list goes into the archive first, with the Ys the audit trail holds for it, and the
+       * archive is never cleared (08p-journal.js `archiveAdd`): help and FIND LOST MONEY can still find a cleared payment. */
+      try {
+        var stays = {};
+        (after.log || []).forEach(function (e) { if (e && e.hash) stays[e.hash] = true; });
+        archiveAdd((load(K.log, []) || []).filter(function (e) { return e && e.hash && !stays[e.hash]; }), 'clear', auditYs());
+        journal('clear', { n: (load(K.log, []) || []).length });
+      } catch (eA) {}
       // false where a write was refused: the history is then not cleared, whatever was said before (BKP-L2)
       var wrote = save(K.log, after.log) !== false;
       // the audit trail is the same record in more detail; it goes too
@@ -75788,6 +76623,28 @@
                // every swap, mint and restore this page started after a tap, settled
                settle: function () { var p = qrPendingWork.splice(0); return Promise.all(p).then(function () { return p.length; }); } };
     },
+    /* ---- the money journal and the archive (08p-journal.js; JOURNAL-API.md in the Build 33 reports) ----
+     *
+     * Reads only, for FIND LOST MONEY and REPORT A PROBLEM, and the books check's result written by the app. `journalHelp` is
+     * the one way out of the phone: what a help request may carry, never a balance, a key, a piece or an unclaimed quote. */
+    journalRead: function (opts) { return journalRead(opts); },
+    journalFor: function (ref, opts) { return journalFor(ref, opts); },
+    journalSnapshots: function (opts) { return journalSnapshots(opts); },
+    journalOpen: function () { return journalOpen(); },
+    journalHelp: function (opts) { return journalHelp(opts); },
+    journalStats: function () { return journalStats(); },
+    quoteRef: function (id) { return quoteRef(id); },
+    /* The books check (16-history-lists.js `histAudit`): written when its result changes, and once at launch. */
+    journalBooks: function (r) {
+      var o = r || {};
+      var f = /** @type {any} */ ({ m: canonicalMint(String(o.mint || mintUrl || '')), off: Math.round(Number(o.off) || 0), whole: !!o.whole,
+        bal: Math.round(Number(o.bal) || 0) });
+      if (o.unit && o.unit !== 'sat') f.u = String(o.unit);
+      return journal('books', f) > 0;
+    },
+    archiveRead: function (opts) { return archiveRead(opts); },
+    archiveFind: function (ref) { return archiveFind(ref); },
+    archiveHelp: function (row) { return archiveHelp(row); },
     /* ---- the screen lock ---------------------------------------------
      *
      * A PIN in front of the app. The PIN itself is never stored: what is kept
@@ -76393,6 +77250,9 @@
         if (o.foxyText || o.foxyNoPace) msg.notMint = true;
         return msg;
       }
+      /* (Build 33) The money journal: a swap, melt or claim is written down here, before it leaves, in the batch the
+       * request waits on; its answer marks it done (08p-journal.js). Nothing here changes the request or its answer. */
+      var jr = journalBefore(o);
       var run = ask(o.foxyCircuit ? String(o.foxyCircuit) : '').then(function answered(text) {
         torCarried();
         var s = String(text || '');
@@ -76521,6 +77381,10 @@
         if (!o.foxyText) noteMintAnswer(o.endpoint, classifyAnswer(0, e));
         throw e;
       });
+      if (jr) {
+        run.then(function (v) { journalAfter(jr, v, null, lockTries + (busyOnce ? 1 : 0)); },
+                 function (e) { journalAfter(jr, null, e, lockTries + (busyOnce ? 1 : 0)); });
+      }
       if (keyUrl) noteKeyRequest(keyUrl, run);
       return run;
     },
@@ -78205,9 +79069,24 @@
   FoxyWallet._cardFastMany = function (t, entries, each) { return cardFastMany(t, entries, each); };
   // (the openings a card has free for a payment's change, `cardOpeningsFree`: eight before 3.3, sixteen on it; for the price suite)
   FoxyWallet._cardOpeningsFree = function (card) { return cardOpeningsFree(card); };
+  // (for the suites: the journal's launch again, as a new page would make it, and its in-memory view dropped, 08p-journal.js)
+  FoxyWallet._journalRelaunch = function () { jFlush(); jHead = null; aHead = null; jLaunched = false; journalLaunch(); };
+  // (for the suites: one entry written as the wallet writes it, and the cap on chunks, `jChunksMost`)
+  FoxyWallet._journal = function (kind, fields) { var id = journal(kind, fields); jFlush(); return id; };
+  // (for the suites: what waits written now, `jFlush`)
+  FoxyWallet._journalFlush = function () { jFlush(); };
+  // (for the suites: a history row written and changed as the wallet writes them, `logTx`, `amendTx`)
+  FoxyWallet._logTxTest = function (row) { return logTx(row); };
+  FoxyWallet._amendTxTest = function (hash, fields) { return amendTx(hash, fields); };
+  FoxyWallet._journalChunksMost = function () { return jChunksMost(); };
+  // (for the suites: a relay delivery through the phone, to time it, `journalRelay`)
+  FoxyWallet._journalRelayTest = function () { return bridgeAsk('nostrSend', { target: {}, body: '' }, 2000); };
   window.FoxyWallet = FoxyWallet;
+  /* (Build 33) The journal's launch: steps left open by the last run, the balances, the clock (08p-journal.js). A tick after the
+   * page's script, so the build stamp (zz-build-stamp.js) is on each entry, and never while a newer Foxy's store is here. */
+  setTimeout(function () { try { journalLaunch(); } catch (e) {} }, 0);
 })();
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'be2bd8deabbc8dbb677073734613cb4e908b00432c92ba3fbc074e149a34c9b0';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '09559394bfed134cb148b919652f222fc84b02da835ab3b94adae39535dc8fe1';

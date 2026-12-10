@@ -54,12 +54,13 @@
           quarantineEntries().forEach(function (q) { known[q.proof.secret] = true; });
           var penned = 0, writes = [];
           others.forEach(function (o) {
-            var keepU = [], spentU = 0, setAside = [];
+            var keepU = [], spentU = 0, setAside = [], spentL = [];
             o.list.forEach(function (p, k) {
               var s = allStates[/** @type {number} */ (o.from) + k];
               var st = s && (s.state || s.State);
               if (st === 'SPENT') {
                 spentU += satsOf(p.amount);
+                spentL.push(p);
                 if (!seedDerived(p, imp)) setAside.push(p);
                 return;
               }
@@ -72,7 +73,7 @@
               penned++;
             });
             if (spentU > 0) {
-              writes.push({ unit: o.unit, list: keepU });
+              writes.push({ unit: o.unit, list: keepU, spent: spentL });
               console.warn('[foxy] reconcile:', formatAmount(spentU, o.unit), 'in', unitName(o.unit),
                 'ecash at', hostOf(at), 'is spent' + (setAside.length ? ', ' + setAside.length + ' proof(s) set aside' : ''));
             }
@@ -84,7 +85,7 @@
            * failure ignored, an imported proof could leave its pile with
            * nowhere to be put back from (audit W6). */
           if (penned) mustSave(K.quarantine, pen);
-          writes.forEach(function (x) { setProofs(x.list, at, w, x.unit); });
+          writes.forEach(function (x) { setProofs(x.list, at, w, x.unit); noteSpentElsewhere(at, x.unit, x.spent); });
         }
         return reconcileSats(states).then(function (r) {
           if (units) /** @type {any} */ (r).units = units;
@@ -105,7 +106,7 @@
          * hostile or impersonated mint can give freely.
          *
          * So the recoverable ones are dropped and the rest are set aside. */
-        var keep = [], spent = 0, quarantined = [];
+        var keep = [], spent = 0, quarantined = [], spentList = [];
         var imported = importedSet();
         for (var i = 0; i < have.length; i++) {
           var st = states[i] && (states[i].state || states[i].State);
@@ -113,6 +114,7 @@
           // straight to a number concatenates their digits instead of summing.
           if (st === 'SPENT') {
             spent += satsOf(have[i].amount);
+            spentList.push(have[i]);
             if (!seedDerived(have[i], imported)) quarantined.push(have[i]);
             continue;
           }
@@ -129,7 +131,8 @@
             'proof(s) worth', sumProofs(quarantined),
             'sats \u2014 the mint calls them spent and the seed cannot re-derive them');
         }
-        if (spent > 0) setProofs(keep, at, w);
+        // (Build 33) and a row for what went, with the journal's line (08p-journal.js `noteSpentElsewhere`)
+        if (spent > 0) { setProofs(keep, at, w); noteSpentElsewhere(at, 'sat', spentList); }
         var after = sumProofs(keep);
         return { before: before, after: after, removed: have.length - keep.length, spent: spent };
       });

@@ -677,6 +677,11 @@
     const sig = [balNow, off, dueChange, toShowCount, seen.in, seen.out, seen.skipped, arriving.amount, melting, aside].join('|');
     // (another mint's books, shown on HISTORY, are not the wallet's: the log follows the connected mint's)
     if (whole && !src && sig !== this._auditSig) {
+      // (Build 33) the books check's result in the money journal, when it changes (08p-journal.js)
+      if (this._auditOff !== off) {
+        this._auditOff = off;
+        try { if (W0 && W0.journalBooks) W0.journalBooks({ mint: s.balAt || (W0 && W0.mintUrl) || '', unit: 'sat', bal: balNow, off, whole }); } catch (eJ) {}
+      }
       this._auditSig = sig;
       console.log('[foxy] audit: balance ' + balNow + ', off by ' + off + '; ' + seen.in + ' in for ' + seen.inSats
         + ', ' + seen.out + ' out for ' + seen.outSats + ', ' + seen.skipped + ' not counted (' + seen.skippedSats
@@ -766,6 +771,10 @@
     const off = whole ? Math.round(run) - Math.max(0, arriving.amount - arrivingSeen) + held + back + melting - aside : 0;
     const sig = [balNow, off, arriving.amount, melting, aside].join('|');
     if (whole && !src && sig !== this._auditSigUsd) {
+      if (this._auditOffUsd !== off) {
+        this._auditOffUsd = off;
+        try { if (W0 && W0.journalBooks) W0.journalBooks({ mint: s.balAt || (W0 && W0.mintUrl) || '', unit: 'usd', bal: balNow, off, whole }); } catch (eJ) {}
+      }
       this._auditSigUsd = sig;
       console.log('[foxy] audit (dollars): balance ' + balNow + ' cents, off by ' + off + '; arriving ' + arriving.amount + ' cents'
         + '; with the mint in a melt ' + melting + ' cents');
@@ -1115,6 +1124,10 @@
           /* Taken back by this phone: ecash a receiver refused (the wallet's `takenBack`), or a token taken back from its
            * detail (`reclaimFromTx`). Its money never went: the detail has no PROOF OF PAYMENT (`txProof`). */
           takenBack: !!(t.takenBack || meta.takenBack),
+          /* (Build 33) A Lightning payment the mint refused or gave back: its money stayed (the wallet's `noteDidNotGo`); and
+           * pieces of this wallet the mint says somebody else spent (`noteSpentElsewhere`). */
+          didNotGo: !!t.didNotGo,
+          spentElsewhere: !!t.spentElsewhere,
           /* Paid to a till that took it for its keeper as no sale, and said so (the wallet's `afterRefusal`, `tillKept`):
            * gone to the keeper, theirs to give back, and not a payment that went through (review 2, round 2, M-a). */
           tillKept: !!t.tillKept,

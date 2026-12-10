@@ -305,6 +305,8 @@
       return;
     }
     console.error('[foxy] storage refused a write to ' + key + ' (' + storeBytes() + ' bytes in use), and trimming did not make room');
+    // (Build 33) said in the journal, where it can be written (08p-journal.js)
+    journal('fault', { what: 'store-refused', key: String(key).replace(/^(foxy\.cashu\.proofs)\..*$/, '$1.*').slice(0, 60), unsent: !!unsent });
     var e = /** @type {any} */ (new Error(unsent ? storeFullUnsent()
       : 'Foxy could not save ecash: this phone’s storage refused the write (it is full). '
         + 'Nothing is lost; it is on record and comes back when Foxy reopens with room. ' + storeFullWay() + ' Then reopen Foxy.'));
@@ -656,6 +658,8 @@
     var before = storeBytes();
     // short of room: first what only spares a check, the lists of pieces already checked (`dleqListsDrop`)
     if (tight) { try { dleqListsDrop(); } catch (e) {} }
+    // (Build 33) and the journal's oldest chunks that hold no open step (08p-journal.js `journalTrim`)
+    if (tight) { try { journalTrim(); } catch (e) {} }
     var plan = trimPlan(tight);
     try { if (plan.meta && JSON.stringify(plan.meta).length < plan.metaRaw.length) save('foxy.txmeta', plan.meta); }
     catch (e) { console.warn('[foxy] storage: the notes could not be trimmed:', e && e.message); }
