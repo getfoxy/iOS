@@ -447,6 +447,11 @@
       unbacked ? [backupTop] : [],
       section('mints', 'MINTS', MENU_ICON.mint, mintRows),
       section('security', 'SECURITY', MENU_ICON.lock, securityRows),
+      /* HELP, after SECURITY (the help design of 2026-12-07): FIND LOST MONEY (26zb-find-lost.js), fixed rules on this phone
+       * and the payment's own mint. Cards are not in it until Build 34. */
+      section('help', 'HELP', MENU_ICON.support, [
+        { label: 'FIND LOST MONEY', path: MENU_ICON.restore, tap: shut(() => this.flOpen()) },
+      ]),
       section('settings', 'SETTINGS', MENU_ICON.settings, settingRows),
       capRows.length ? section('limits', 'OFFLINE LIMITS', MENU_ICON.receive, capRows) : [],
     ).map((m, i) => Object.assign({ tilesBefore: false, headTop: '0px', glow: 'none', ringInk: 'transparent',

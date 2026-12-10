@@ -134,7 +134,8 @@
       field.value = String(spec.field.value || '');
       field.placeholder = _tx(String(spec.field.placeholder || ''));
       field.maxLength = Number(spec.field.max) > 0 ? Number(spec.field.max) : 40;
-      field.autocapitalize = 'words';
+      // (`plain`: a code to paste, an invoice or ecash, never written in capitals: FIND LOST MONEY's paste, 26zb-find-lost.js)
+      field.autocapitalize = spec.field.plain ? 'none' : 'words';
       field.setAttribute('autocorrect', 'off');
       field.spellcheck = false;
       field.style.cssText = 'align-self:stretch;margin-top:18px;height:56px;border-radius:18px;background:#0B0B0C;'
