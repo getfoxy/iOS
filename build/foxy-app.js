@@ -51763,8 +51763,8 @@ class Component extends DCLogic {
     // home again after the visits, whichever way it ends (07-history-tokens-mints.js `crossComeHome`)
     const home = String((W.homeMint && W.homeMint()) || W.mintUrl || '').replace(/\/+$/, '');
     if (home && !this._crossCameFrom) this._crossCameFrom = home;
-    const stage = (what) => { if (what === 'leg') this.setState({ saRun: W.sendAllState() }); };
-    Promise.resolve(W.sendAllRun(plan, stage)).then((run) => {
+    const saStage = (what) => { if (what === 'leg') this.setState({ saRun: W.sendAllState() }); };
+    Promise.resolve(W.sendAllRun(plan, saStage)).then((run) => {
       this.setState({ saBusy: false, saRun: run });
     }, (e) => {
       this.setState({ saBusy: false, saRun: W.sendAllState() });
@@ -51793,7 +51793,7 @@ class Component extends DCLogic {
     const unknown = (r.legs || []).some((l) => l.st === 'unknown');
     const warn = unknown ? 'Foxy was closed while a payment was going. It is not sent again: your history says how it ended.'
       : r.state === 'stopped' ? 'SEND ALL stopped before the end. What stayed is listed.' : '';
-    const close = () => {
+    const saClose = () => {
       const W = window.FoxyWallet;
       if (W && W.sendAllForget) W.sendAllForget();
       this.setState({ screen: 'home', stack: [], saOn: false, saRun: null, saPlan: null });
@@ -51802,10 +51802,10 @@ class Component extends DCLogic {
     if (toks) {
       return { title: 'SEND ALL', amountLabel: 'TOKENS MADE', amount: fig, amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn,
         subtitle: 'Each token is money until someone claims it. Until then it is in your history, with TAKE IT BACK.',
-        cta: 'SHOW TOKEN 1 OF ' + toks, go: () => this.saShowToken(0), secondary: { label: 'DONE', go: () => this.saSavedAsk(close) } };
+        cta: 'SHOW TOKEN 1 OF ' + toks, go: () => this.saShowToken(0), secondary: { label: 'DONE', go: () => this.saSavedAsk(saClose) } };
     }
     return { title: 'SEND ALL', amountLabel: r.state === 'done' ? 'SENT' : 'SENT SO FAR', amount: fig,
-      amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn, cta: 'OK', go: close };
+      amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn, cta: 'OK', go: saClose };
   }
 
   // a token of the run, on the token screen (back comes here)

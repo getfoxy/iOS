@@ -21,7 +21,7 @@
  *  11. a finished run's record let go (`sendAllForget`), never a running one; an on-chain address paid before (`sendAllPaidBefore`).
  *
  * The parts of 08s-send-all.js it runs, through those doors: saSources, saFree, saLocked, saPerUnit, saPlan, saLnLimits (stood in
- * as `lnurlLimits`), saLnGuess, saLnLeg and its tryOnce, saEcashAmount, saMoveLeg, saTarget, saPaidBefore, saSum, saRun, saVisit,
+ * as `lnurlLimits`), saLnGuess, saLnLeg and its tryOnce, saEcashAmount, saMoveLeg, saTarget, saPaidBefore, saSum, saRun and its saEach, saSeq, saRound, saAsk, saSettle, saSaid, saKept, saFresh, saStage and saNextOne, saVisit,
  * saSave, saSaveSoft, saStored, saLoad, saJournal, saRecover, saCostSaid, saTotals, saRunning, piecesFreeAtSafe, reasonOf, saNow,
  * and its constants SA_KEY, SA_QUOTE_KEEP_MS, SA_ROUNDS_MOST; and the journal's J_NOW, which writes a `sall` at once. */
 const { load, proof } = require('./harness');
