@@ -1972,6 +1972,11 @@
                 else if (meltGone(entry.quote)) { chargeUnsentFee(here, entry.splitFee); if (state === 'FAILED') dropMoveNoteFor(entry.bolt11); }
                 if (entry.swap) unitSwapLanded(entry.swap, 'melt', 'back');
                 settled.push({ quote: entry.quote, paid: false, unit: unit });
+                // (Build 33) a row that says so: the payment was shown going, and its money came back (`noteDidNotGo`)
+                if (!entry.cardOut && !entry.swap && entry.leg !== true) {
+                  noteDidNotGo({ quote: entry.quote, unit: unit, amount: satsOf(entry.amount) || 0, proofs: entry.proofs || [], mint: here,
+                                 bolt11: entry.bolt11 || '', why: state === 'FAILED' ? 'failed' : 'returned' });
+                }
                 console.log('[foxy] held melt', entry.quote,
                   'did not go \u2014 returned', formatAmount(sumProofs(entry.proofs || []), unit));
               };
@@ -2002,6 +2007,10 @@
                 else if (meltGone(entry.quote)) chargeUnsentFee(here, entry.splitFee);
                 if (entry.swap) unitSwapLanded(entry.swap, 'melt', 'back');
                 settled.push({ quote: entry.quote, paid: false, unit: unit });
+                if (!entry.cardOut && !entry.swap && entry.leg !== true) {
+                  noteDidNotGo({ quote: entry.quote, unit: unit, amount: satsOf(entry.amount) || 0, proofs: entry.proofs, mint: here,
+                                 bolt11: entry.bolt11 || '', why: 'returned' });
+                }
                 console.log('[foxy] held melt', entry.quote, 'left PENDING by the mint but never spent \u2014 returned',
                   formatAmount(sumProofs(entry.proofs), unit));
               });

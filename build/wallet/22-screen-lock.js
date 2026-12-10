@@ -603,6 +603,9 @@
         if (o.foxyText || o.foxyNoPace) msg.notMint = true;
         return msg;
       }
+      /* (Build 33) The money journal: a swap, melt or claim is written down here, before it leaves, in the batch the
+       * request waits on; its answer marks it done (08p-journal.js). Nothing here changes the request or its answer. */
+      var jr = journalBefore(o);
       var run = ask(o.foxyCircuit ? String(o.foxyCircuit) : '').then(function answered(text) {
         torCarried();
         var s = String(text || '');
@@ -731,6 +734,10 @@
         if (!o.foxyText) noteMintAnswer(o.endpoint, classifyAnswer(0, e));
         throw e;
       });
+      if (jr) {
+        run.then(function (v) { journalAfter(jr, v, null, lockTries + (busyOnce ? 1 : 0)); },
+                 function (e) { journalAfter(jr, null, e, lockTries + (busyOnce ? 1 : 0)); });
+      }
       if (keyUrl) noteKeyRequest(keyUrl, run);
       return run;
     },

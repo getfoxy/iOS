@@ -95,6 +95,8 @@
           if (k === SEED_MOVED_KEY) continue;
           if (k === 'foxy.flashcard.signedsince') continue;   // a date stamped at a build's first launch (card receipts), even a fresh one: not wallet data
           if (k === RESERVE_KEY || k.indexOf(HOLD_PREFIX) === 0) continue;   // the store's reserve, written at every launch: room, not wallet data
+          // (Build 33) the money journal's launch line, written at every launch, a fresh one too (08p-journal.js): a record, not wallet data
+          if (k === J_HEAD || k.indexOf(J_CHUNK) === 0) continue;
           var v = FoxyStore.getItem(k);
           if (v && v !== '[]' && v !== '{}' && v !== 'null' && v !== '""' && v !== '0') {
             return false;                        // something is here: not a reinstall

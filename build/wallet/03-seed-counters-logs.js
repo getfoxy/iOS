@@ -948,6 +948,8 @@
         var got = readSecrets(j, id, at ? start : null, count, '');
         if (epoch !== secretEpoch) throw new Error('the seed changed while its secrets were on their way');
         keepSecrets(got.list, '', id, got.start, count);
+        // (Build 33) for the journal's step: which counters these outputs are (`jTakeRanges`)
+        jNoteRange(keysetId, got.start, count);
         return { start: got.start, count: count };
       }, function (e) {
         if (at && String(e && e.message) === 'range already issued') throw alreadyIssued(keysetId, start, null);
@@ -1422,6 +1424,16 @@
   function bridgeAsk(action, extra, ms) {
     var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
     if (!mh) return Promise.reject(new Error('This needs the app.'));
+    // (Build 33) a delivery to relays or another Foxy: its time, in the journal (`journalRelay`)
+    if (/^(nostr|onion)/.test(String(action))) {
+      var relayBegan = Date.now();
+      var asked = bridgeAskNow(mh, action, extra, ms);
+      asked.then(function () { journalRelay(action, relayBegan, true); }, function (e) { journalRelay(action, relayBegan, false, e); });
+      return asked;
+    }
+    return bridgeAskNow(mh, action, extra, ms);
+  }
+  function bridgeAskNow(mh, action, extra, ms) {
     return new Promise(function (ok, no) {
       var id = 'b' + Date.now() + Math.random().toString(36).slice(2, 7);
       var settled = false;
@@ -3594,8 +3606,13 @@
                   mint: String(mintUrl || '').replace(/\/+$/, '') };
     if (rateNow()) first.rate = rateNow();
     list.unshift(Object.assign(first, entry));
+    /* (Build 33) The rows past the cap go to the archive first (08p-journal.js `archiveAdd`), with the Ys the audit trail
+     * holds for them: a busy phone's older payments stay findable. */
+    if (list.length > 500) archiveAdd(list.slice(500), 'cap', auditYs());
     // five hundred, so the history screen's audit reaches the start; a new entry is part of a money step (`saveMoney`)
     saveMoney(K.log, list.slice(0, 500));
+    // and the journal's line for it, and its fee as a line of its own
+    journalTx(list[0], false);
   }
 
   /* Whether history already holds an entry under this hash.
@@ -3735,6 +3752,8 @@
       if (settling && e.setAside && !(fields && fields.setAside)) delete e.setAside;
       if ((settling || !(Number(e.rate) > 0)) && rateNow()) e.rate = rateNow();
       found = true;
+      // (Build 33) the journal's line for the change
+      journalTx(e, true);
     });
     if (found) save(K.log, list);
     return found;

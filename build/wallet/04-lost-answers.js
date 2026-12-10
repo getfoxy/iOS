@@ -2469,10 +2469,11 @@
       ask.forEach(function (p, k) { if (states[k] === 'SPENT') dead[p.secret] = true; });
       var imported = importedSet();
       var pile = proofs(at, unit);
-      var gone = 0, setAside = [];
+      var gone = 0, setAside = [], goneList = [];
       var keep = pile.filter(function (p) {
         if (!p || !dead[p.secret]) return true;
         gone += satsOf(p.amount);
+        goneList.push(p);
         if (!seedDerived(p, imported)) setAside.push(p);
         return false;
       });
@@ -2491,6 +2492,8 @@
         mustSave(K.quarantine, pen);
       }
       setProofs(keep, at, w, unit);
+      // (Build 33) a row for it, and the journal's line: the balance never drops with no record (08p-journal.js)
+      noteSpentElsewhere(at, unit, goneList);
       console.warn('[foxy] a payment found', formatAmount(gone, unit), 'of this wallet\u2019s ecash already spent at', hostOf(at),
         '\u2014 removed' + (setAside.length ? ', ' + setAside.length + ' proof(s) set aside' : ''));
       if (typeof FoxyWallet._onSpentElsewhere === 'function') {

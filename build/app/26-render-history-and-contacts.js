@@ -279,6 +279,9 @@
           : t.highRisk ? 'HIGH RISK \u00b7 refused, not returned'
           // a cashier's payment at a mint that had not answered Foxy for two weeks, written off at a Seed Replace (98a-replace-write-off.js)
           : t.writtenOff ? 'Written off \u00b7 mint didn\u2019t answer'
+          // (Build 33) a payment the mint refused or gave back, and pieces somebody else spent (16-history-lists.js)
+          : t.didNotGo ? 'Did not go \u00b7 your money stayed'
+          : t.spentElsewhere ? 'Spent elsewhere \u00b7 the mint says so'
           : t.failed ? 'Failed' : t.atRisk ? 'AT RISK \u00b7 not settled'
           // paid by a card while this phone was offline: received, and settled with the mint the next time it is online
           : t.cardWaits ? 'Paid by card \u00b7 settles online'
@@ -784,7 +787,8 @@
        * then says what that means. "Pending" on its own is what a broadcast
        * says, and a broadcast cannot be taken away from anybody. */
       // FAILED before PENDING: a refused payment taken back is not settled, and is not waiting either
-      txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.writtenOff ? 'WRITTEN OFF' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
+      txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.writtenOff ? 'WRITTEN OFF'
+        : tx.didNotGo ? 'DID NOT GO' : tx.spentElsewhere ? 'SPENT ELSEWHERE' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
       txStatusInk: (tx.atRisk || tx.highRisk) ? 'var(--bad)' : 'var(--ink)',
       /* An over-payment and its change, which are one transaction.
        *
@@ -990,7 +994,8 @@
     if (!tx || tx.cardReceipt) return null;
     /* Never for a payment that did not happen (the review of 2026-11-27): a failed one, one taken back by this phone, or the
      * taking back itself (`reclaimed`), whose pieces read as spent at the mint and could be shown as a payment made. */
-    if (tx.failed || tx.takenBack || tx.memo === 'reclaimed' || /^reclaim-/.test(String(tx.hash || ''))) return null;
+    // (and pieces somebody else spent, Build 33: nothing this phone paid)
+    if (tx.failed || tx.takenBack || tx.spentElsewhere || tx.memo === 'reclaimed' || /^reclaim-/.test(String(tx.hash || ''))) return null;
     const hex = (v) => (typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v.trim()) ? v.trim().toLowerCase() : '');
     const net = this.histNetOf ? this.histNetOf(tx) : (tx.net || 'ln');
     const W = window.FoxyWallet;

@@ -69,10 +69,12 @@ const sum = (l) => (l || []).reduce((n, p) => n + Number(p.amount), 0);
 const secrets = (l) => (l || []).map((p) => p.secret);
 /* Every key and value, by key: the order a store lists its keys in is not part of what it holds (the store's reserve,
  * which the page keeps and the file never does since PERF-APP-03, is made again at launch after the rows it was read with). */
+/* Every key of the wallet, but the money journal's (Build 33, build/wallet/08p-journal.js): the journal records each question
+ * asked of the mint, answered or not, by design, and says nothing of the wallet's money. */
 function every(ctx) {
   const o = {};
   const keys = [];
-  for (let i = 0; i < ctx.storage.length; i++) keys.push(ctx.storage.key(i));
+  for (let i = 0; i < ctx.storage.length; i++) { const k = ctx.storage.key(i); if (k !== 'foxy.journal' && k.indexOf('foxy.journal.') !== 0) keys.push(k); }
   for (const k of keys.sort()) o[k] = ctx.storage.getItem(k);
   return o;
 }
