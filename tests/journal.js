@@ -318,14 +318,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const ins = [], outs = [];
     for (let i = 0; i < 64; i++) ins.push({ id: '009a1f293253e41e', amount: 1, secret: crypto.randomBytes(32).toString('hex'), C: '02' + crypto.randomBytes(32).toString('hex') });
     for (let i = 0; i < 64; i++) outs.push({ id: '009a1f293253e41e', amount: 1, B_: '02' + crypto.randomBytes(32).toString('hex') });
+    // (at the moment the page posts the request, `FoxyStore.post`: the native store's stand-in may hold it a few turns more, until its batch is durable)
     const atPost = [];
-    S.hold = (m) => {
-      if (/\/v1\/swap$/.test(new URL(m.url).pathname)) {
+    const sStore = S.window.FoxyStore;
+    const sPost = sStore.post;
+    sStore.post = function (m) {
+      if (m && m.action === 'mintRequest' && /\/v1\/swap$/.test(new URL(m.url).pathname)) {
         const head = JSON.parse(S.storage.getItem('foxy.journal') || '{"n":0}');
         const cur = JSON.parse(S.storage.getItem('foxy.journal.' + head.n) || '{}');
         atPost.push({ hashed, step: (cur.e || []).filter((e) => e.k === 'step').pop() });
       }
-      return false;
+      return sPost.apply(this, arguments);
     };
     S.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n' + JSON.stringify({ code: 11000, detail: 'not these' }) : null);
     const body = { inputs: ins, outputs: outs };
@@ -334,7 +337,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     for (const p of two) { try { await p; } catch (e) { /* refused */ } }
     await settle();
     S.W._journalFlush();
-    S.hold = null; S.fate = null;
+    sStore.post = sPost; S.fate = null;
     check('no Y is worked out before a money request leaves, and its step is on disk without them (both raced copies)',
       atPost.length === 2 && atPost.every((x) => x.hashed === 0 && x.step && x.step.yn === 64 && x.step.ys === undefined), JSON.stringify(atPost.map((x) => ({ hashed: x.hashed, yn: x.step && x.step.yn, ys: x.step && x.step.ys && x.step.ys.length }))));
     const ysLines = S.W.journalRead({ kinds: ['ys'] });
