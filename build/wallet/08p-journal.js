@@ -60,17 +60,29 @@
    * id it is given the same way. */
   function quoteRef(id) { return id ? jHash16('foxy-quote:' + String(id)) : ''; }
 
+  /* On disk: the head (`foxy.journal`) is only `{v, n, first}`, written when a chunk is begun or let go; the chunk being written
+   * carries the rest, `{o: the open steps, s: the last id, l: the last time, e: the entries}`, so each write is one key (two keys a
+   * write made the card kill suite's rounds, one per write, 40% more). A chunk let go is read for its `e` alone. */
+  function jEntriesOf(c) { return Array.isArray(c) ? c : (c && Array.isArray(c.e) ? c.e : []); }
   function jLoadHead() {
     if (jHead) return jHead;
-    var h = load(J_HEAD, null);
-    if (!h || typeof h !== 'object' || h.v !== 1) h = { v: 1, n: 0, first: 0, seq: 0, open: {}, last: 0 };
-    if (!h.open || typeof h.open !== 'object') h.open = {};
+    var hd = load(J_HEAD, null);
+    var h = /** @type {any} */ ({ v: 1, n: 0, first: 0, seq: 0, open: {}, last: 0 });
+    if (hd && typeof hd === 'object' && hd.v === 1) { h.n = Number(hd.n) || 0; h.first = Number(hd.first) || 0; }
     jHead = h;
-    var c = load(J_CHUNK + h.n, []);
-    jCur = Array.isArray(c) ? c : [];
+    var c = load(J_CHUNK + h.n, null);
+    jCur = jEntriesOf(c).slice();
+    if (c && typeof c === 'object' && !Array.isArray(c)) {
+      if (c.o && typeof c.o === 'object') h.open = c.o;
+      h.seq = Number(c.s) || 0;
+      h.last = Number(c.l) || 0;
+    }
+    if (!h.seq && jCur.length) h.seq = Number(jCur[jCur.length - 1].i) || 0;
     try { jCurChars = JSON.stringify(jCur).length; } catch (e) { jCurChars = 0; }
     return jHead;
   }
+  function jSaveCur(h) { return jWrite(J_CHUNK + h.n, { o: h.open, s: h.seq, l: h.last, e: jCur }); }
+  function jSaveHead(h) { return jWrite(J_HEAD, { v: 1, n: h.n, first: h.first }); }
   function jWrite(key, value) {
     if (save(key, value)) return true;
     jFaults += 1;
@@ -83,8 +95,7 @@
   function jRotate(h) {
     var most = jChunksMost();
     while (h.n - h.first + 1 > most) {
-      var old = load(J_CHUNK + h.first, []);
-      (Array.isArray(old) ? old : []).forEach(function (e) {
+      jEntriesOf(load(J_CHUNK + h.first, null)).forEach(function (e) {
         if (e && e.k === 'step' && h.open[e.i] !== undefined) {
           var c = Object.assign({}, e, { carried: true });
           jCur.push(c);
@@ -97,23 +108,25 @@
     }
   }
 
-  /* Kinds written at once, in the batch of the moment: a step (before it leaves: the one write that must be on disk before the
-   * mint can act), and what is written beside money already (a history row and its fee, pieces dropped, a "did not go", a
-   * cleared history, a refused write). Every other kind (a step's done, quotes, checks, timings, snapshots, the launch) waits in
+  /* Written at once, in the batch of the moment: a step (before it leaves: the one write that must be on disk before the
+   * mint can act). Every other kind (a step's done, quotes, checks, timings, snapshots, the launch) waits in
    * memory and rides with the next of those, or goes on its own within 2 s (`jFlushSoon`): written apart, each was a batch of
    * its own, an fsync on the phone, and the store-kill suite's batches doubled. A kill can lose what waits, so a step answered
    * just before a kill may read as open at the next launch, said as killed: never the other way round. */
-  var J_NOW = { step: 1, tx: 1, fee: 1, drop: 1, dng: 1, clear: 1, fault: 1 };
+  var J_NOW = { step: 1 };
   var J_WAIT_MS = 2000;
   var jPend = /** @type {Array<any>} */ ([]);
   var jPendT = /** @type {any} */ (null);
   function jPlace(h, e) {
     var text = JSON.stringify(e);
     if (jCur.length && jCurChars + text.length + 1 > J_CHUNK_CHARS) {
+      // the chunk ends whole (what this write placed in it so far too), and the head names the next
+      jSaveCur(h);
       h.n += 1;
       jCur = [];
       jCurChars = 2;
       jRotate(h);
+      jSaveHead(h);
     }
     jCur.push(e);
     jCurChars += text.length + 1;
@@ -127,8 +140,7 @@
       var all = jPend;
       jPend = [];
       all.forEach(function (e) { jPlace(h, e); });
-      jWrite(J_CHUNK + h.n, jCur);
-      jWrite(J_HEAD, h);
+      jSaveCur(h);
     } catch (x) { jFaults += 1; }
   }
   function jFlushSoon() {
@@ -174,8 +186,7 @@
       if (jPendT) { clearTimeout(jPendT); jPendT = null; }
       waiting.forEach(function (x) { jPlace(h, x); });
       jPlace(h, e);
-      jWrite(J_CHUNK + h.n, jCur);
-      jWrite(J_HEAD, h);
+      jSaveCur(h);
       return e.i;
     } catch (x) {
       jFaults += 1;
@@ -192,8 +203,8 @@
     var h = jLoadHead();
     var out = [];
     for (var n = h.first; n <= h.n; n++) {
-      var c = n === h.n ? jCur : load(J_CHUNK + n, []);
-      if (Array.isArray(c)) for (var i = 0; i < c.length; i++) if (c[i] && typeof c[i] === 'object') out.push(c[i]);
+      var c = n === h.n ? jCur : jEntriesOf(load(J_CHUNK + n, null));
+      for (var i = 0; i < c.length; i++) if (c[i] && typeof c[i] === 'object') out.push(c[i]);
     }
     // and what waits to be written (`jPend`)
     return out.concat(jPend);
@@ -600,7 +611,7 @@
         h.first += 1;
         gone = true;
       }
-      if (gone) save(J_HEAD, h);
+      if (gone) jSaveHead(h);
       return gone;
     } catch (e) { return false; }
   }
@@ -720,7 +731,7 @@
       try { raw = n === h.n ? JSON.stringify(jCur) : FoxyStore.getItem(J_CHUNK + n); } catch (e) { raw = null; }
       if (!raw) continue;
       chunks += 1; bytes += raw.length;
-      try { entries += JSON.parse(raw).length; } catch (e) {}
+      try { entries += jEntriesOf(JSON.parse(raw)).length; } catch (e) {}
     }
     return { bytes: bytes, entries: entries, chunks: chunks, first: h.first, last: h.n, seq: h.seq, faults: jFaults,
              open: Object.keys(h.open).length, waiting: jPend.length, writes: jMeasure.writes, msAll: Math.round(jMeasure.ms * 100) / 100,

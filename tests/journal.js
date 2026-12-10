@@ -121,8 +121,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   A.fate = null;
   await settle();
   check('the store was copied as the melt reached the mint', !!atKill);
-  const killedJournal = JSON.parse(atKill['foxy.journal'] || '{}');
-  check('at that moment the melt’s step is on disk and open', Object.keys(killedJournal.open || {}).length === 1, JSON.stringify(killedJournal.open));
+  // (the head names the chunk being written, which carries the open steps, `o`)
+  const killedHead = JSON.parse(atKill['foxy.journal'] || '{"n":0}');
+  const killedJournal = JSON.parse(atKill['foxy.journal.' + killedHead.n] || '{}');
+  check('at that moment the melt’s step is on disk and open', Object.keys(killedJournal.o || {}).length === 1
+    && (killedJournal.e || []).some((e) => e.k === 'step' && e.op === 'melt' && killedJournal.o[e.i] !== undefined), JSON.stringify(killedJournal.o));
   // (launched with no connect: this copy of the wallet asks the mint nothing, so the two copies never both settle the payment)
   const B = page({ storage: atKill, phone: A.phone, sharedMint: A.mint });
   await settle();
