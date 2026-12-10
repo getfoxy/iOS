@@ -28,6 +28,9 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  * rpFromTx, rpCaseList, rpAboutLine, rpNoteText, rpMenuRows, renderReportProblem (isReportProblem, rpView, rpTitle, rpSub,
  * rpAboutShown, rpAbout, rpDraft, rpBody, rpSize, rpCasesShown, rpCasesHead, rpCodeHead, rpPreviewCta, rpSendCta,
  * rpGoOpacity, rpBack, rpDone, txReportShown, txReport, txReportCta) and rpRefused (RP_REFUSED before the fix round).
+ * The keeper's layout (2026-12-10): step 1 and NEXT, the review (rpReviewing, rpNoteHead, rpNoteShown, rpNoteNoneShown,
+ * rpNotesShown, rpSeeSent, rpSeeSentCta), SEND from the review, and the main buttons at the bottom (data-rp-foot); MY SUPPORT
+ * REPORTS (rpOpenList, rpListShown, rpCasesNone, rpCasesEmpty) runs in tests/report-replies.js.
  * The fix round (review M3, L2, L3): problemPrepare and problemReady; the free-text rules, the one recovery-words
  * detector wordsHeld (PROBLEM_WORDS, wordsReady, wordsPlain, wordsApart, WORDS_WINDOW, WORDS_DISTINCT, WORDS_TOTAL,
  * WORDS_NEAR, WORDS_NEAR_IN, WORDS_RUN, WORDS_FILLERS, WORDS_COMMON, WORDS_INVISIBLE, WORDS_LOOKALIKE, wordsSet, wordsPre,

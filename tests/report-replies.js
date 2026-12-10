@@ -31,6 +31,10 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  * rpReplyShown, rpReplyHead, rpReplyDate, rpReplyText, rpReplySafe, rpNoReplyShown, rpNoReply, rpReplyBannerShown, rpReplyBanner,
  * rpReplyBannerCode, rpReplyBannerTap; RP_REPLY_DELAY_MIN_MS, RP_REPLY_DELAY_MAX_MS, RP_REPLY_AGAIN_MS, RP_REPLY_SPACED_MS,
  * RP_REPLY_TRIES), rpCaseList, rpBackStep and putAway.
+ * The keeper's layout (2026-12-10): MY SUPPORT REPORTS in HELP (rpMenuRows, rpOpenList, rpListShown, rpCasesNone, rpCasesEmpty),
+ * each case's status (SENT, NEW REPLY, REPLIED), the count on its row and on HELP's heading when shut (rpUnseenCount), the menu
+ * button's dot (menuReplyDot), and a case's WHAT WAS SENT (rpPayLine, rpSentPayShown, rpSentWords, rpSentWordsShown, rpSentNone,
+ * rpSentNoneShown) from what the wallet kept at SEND (problemSentOf, problemCaseShown).
  *
  * Run `python3 tools/pack-index.py` first: this reads build/foxy-app.js and Web/foxy-wallet.js. */
 process.env.TZ = 'UTC';
