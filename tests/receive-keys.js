@@ -705,6 +705,45 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
     ok((await S.W.findLostFromWords(unpaid.quote, 0)).code === 'ln-in-unpaid', 'an ID not paid yet: NOT PAID YET');
     const none = await S.W.findLostFromWords('0123456789abcdef0123456789abcdef', 0);
     ok(none.code === 'quote-not-here', 'an ID the mint has no invoice for: NOT AT THIS MINT', JSON.stringify(none));
+
+    /* (leftovers fix M1) a claim that fails after the mint said PAID and the key was found: the record is written, so it is said
+     * as paid and not collected, never NOT AT THIS MINT; asked again, it is collected */
+    const realClaim = S.W.claim;
+    const qNear = mk(5105, 33);
+    S.W.claimQuoteFromWords = (m, id, o) => real.call(S.W, m, id, Object.assign({ span: 1000 }, o));
+    S.W.claim = () => Promise.reject(Object.assign(new Error('unknown keyset'), { status: 400 }));
+    const m1 = await S.W.findLostFromWords(qNear, 0);
+    ok(m1.code === 'ln-in-paid' && m1.fix && m1.fix.op === 'collect' && m1.amount === 33 && !!quoteRec(S, qNear),
+      'M1: a claim refused after the key was found and its record written is PAID, NOT COLLECTED (COLLECT IT), never NOT AT THIS MINT', JSON.stringify(m1));
+    S.W.claim = realClaim;
+    const bal1 = await S.W.balanceSats();
+    const m1b = await S.W.findLostFromWords(qNear, 0);
+    ok(m1b.code === 'in-done' && await S.W.balanceSats() === bal1 + 33, 'M1: asked again, the record here is collected, once', JSON.stringify(m1b));
+    // a record still on this phone of an invoice not paid yet: its state asked first, and nothing claimed
+    const inv9 = await S.W.invoice(9, '');
+    const claimed = [];
+    S.W.claim = (id) => { claimed.push(id); return Promise.reject(Object.assign(new Error('quote not paid'), { status: 400 })); };
+    const m1c = await S.W.findLostFromWords(inv9.hash, 0);
+    ok(m1c.code === 'ln-in-unpaid' && claimed.length === 0, 'M1: a record here not paid yet is NOT PAID YET, asked before any claim', JSON.stringify(m1c) + ' claims ' + claimed.length);
+    S.W.claim = realClaim;
+    S.W.claimQuoteFromWords = real;
+
+    /* (leftovers fix L1) INVOICE ID only for text nothing else names, never a key: a secret key or another kind's code is never
+     * offered to be sent to the mint */
+    const R6 = S.W.findLostRules;
+    const notIds = ['nsec1' + 'q'.repeat(40) + '7xkq', 'npub1' + 'q'.repeat(40) + '7xkq', 'xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi',
+      'tprv8ZgxMBicQKsPd9TeAdPADNnSyH9SSUUbTVeFszDE23Ki6TBB5nCefAdHkK8Fm3qMQR6sHwA56zqRmKmxnHk37JkiFzvncDqoKmPWubu7hDF',
+      'lnurl1dp68gurn8ghj7um9wfmxjcm99e3k7mf0v9cxj0m385ekvcenxc6r2c35xvukxefcv5mkvv34x5ekzd3ev56nyd3hxqurzepexejxxepnxscrvwfnv9nxzcn9xq6xyefhvgcxxcmyxymnserxfq5fns',
+      'lno1' + 'q'.repeat(40) + '7xk'];
+    ok(notIds.every((t) => R6.pasteRead(t).kind !== 'quoteId'), 'L1: a Nostr key, an extended private key, an LNURL or an offer is never read as an invoice ID',
+      JSON.stringify(notIds.map((t) => R6.pasteRead(t).kind)));
+    const hexKey = 'a'.repeat(63) + '1';
+    ok(R6.pasteRead(hexKey).kind === 'hex' && (await S.W.findLostPaste(hexKey)).code === 'not-found' && (await S.W.findLostFromWords(hexKey, 0)).code === 'not-found',
+      'L1: 64 hex digits (a hash, a preimage or a private key) at a mint whose quote ids are not hex are not offered, nor sent, as an invoice ID',
+      JSON.stringify(await S.W.findLostPaste(hexKey)));
+    const ids = ['0123456789abcdef0123456789abcdef', 'Yk3_xD9-fQ2mBn7wLp4sRt8v', '7e1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'];
+    ok(ids.every((t) => R6.pasteRead(t).kind === 'quoteId'), 'L1: a mint\'s quote ids, hex, base64url or a UUID, are still read as one',
+      JSON.stringify(ids.map((t) => R6.pasteRead(t).kind)));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');

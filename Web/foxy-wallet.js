@@ -57125,6 +57125,17 @@
    * id, all 64 hex digits), 'proof' (a PROOF OF PAYMENT another Foxy shared: { proof } with its public parts only),
    * 'address' ({ address }), 'unknown'. Hostile text is only ever matched against fixed shapes: nothing is run, nothing
    * longer than FL_TEXT_MOST is read, and no field of the answer holds the text itself or anything that can spend. */
+  /* (leftovers fix L1) Text that is never an invoice's ID, by its prefix, so never sent to a mint as one: a Nostr key or
+   * note (nsec is a secret key), an extended key (xprv/tprv… are secret), an LNURL, a Lightning offer, invoice or address
+   * code, a cashu token or request, a fedimint code, an Ecash ID. */
+  var FL_NOT_QUOTE_ID = /^(?:(?:nsec|npub|nprofile|nevent|naddr|nrelay|note|ncryptsec|lnurl|lno|lni|fed|ecashid|foxyid)1|[xtyzuv](?:prv|pub)|ln(?:bc|tb|bcrt)|cashu[AB]|creq[AB])/i;
+
+  /* 64 hex digits are a quote id only at a mint whose quote ids this phone has seen in that shape (a payment hash, a preimage
+   * or a hex private key otherwise: never sent to a mint as an ID). */
+  function flHexQuoteShape(home) {
+    return flQuoteRecords().some(function (q) { return canonicalMint(String(q.mint || '')) === home && /^[0-9a-f]{64}$/.test(String(q.quote || '')); });
+  }
+
   function flPasteRead(text) {
     var raw = String(text == null ? '' : text);
     if (raw.length > FL_TEXT_MOST) return { kind: 'toolong' };
@@ -57167,7 +57178,7 @@
     if (kind === 'address') return { kind: 'address', address: plain };
     /* an invoice's ID at its mint (a quote id: letters, digits, - and _), as a receipt, a report or another phone's history
      * keeps it: asked of a mint only when the person says so (`flFromWords`) */
-    if (/^[A-Za-z0-9_-]{16,128}$/.test(t) && /[0-9]/.test(t)) return { kind: 'quoteId' };
+    if (!kind && /^[A-Za-z0-9_-]{16,128}$/.test(t) && /[0-9]/.test(t) && !FL_NOT_QUOTE_ID.test(t)) return { kind: 'quoteId' };
     return { kind: 'unknown' };
   }
 
@@ -57694,7 +57705,7 @@
     var asks = [];
     // the mint an invoice's ID would be asked of: the one this phone is on (a phone restored from its words is on its mint)
     var home = canonicalMint(String(mintUrl || ''));
-    if ((r.kind === 'quoteId' || r.kind === 'hex') && home && !mintUrlProblem(home)) f.home = home;
+    if ((r.kind === 'quoteId' || (r.kind === 'hex' && flHexQuoteShape(home))) && home && !mintUrlProblem(home)) f.home = home;
     if (r.kind === 'token') {
       var got = find(String(text || '').trim());
       f.hits = got.hits || [];
@@ -57755,8 +57766,18 @@
     var base = { mint: home };
     if (!id || !home) return Promise.resolve(flVerdict('unreadable'));
     if (!bridged() || !routeOpen()) return Promise.resolve(flVerdict('offline', Object.assign(base, { fix: flFix('again') })));
+    if (r.kind === 'hex' && !flHexQuoteShape(home)) return Promise.resolve(flVerdict('not-found'));
     var k = Math.max(0, Math.floor(Number(further) || 0));
-    return Promise.resolve().then(function () { return FoxyWallet.claimQuoteFromWords(home, id, k ? { further: k } : {}); }).then(function (got) {
+    /* (leftovers fix M1) A record of this invoice already on this phone: its state asked first, and only a paid one claimed;
+     * after a claim that failed, a record now here (the key found and written, the mint having said PAID) is said by its
+     * state, never as NOT AT THIS MINT, which is only for an ID the mint does not know with nothing of it here. */
+    var claimIt = function () {
+      return Promise.resolve().then(function () { return FoxyWallet.claimQuoteFromWords(home, id, k ? { further: k } : {}); });
+    };
+    var first = flQuoteById(id) ? flFromWordsLocal(id, base).then(function (v) { return v.code === 'ln-in-paid' ? claimIt() : { verdict: v }; })
+      : claimIt();
+    return first.then(function (got) {
+      if (got && got.verdict) return got.verdict;
       var st = String((got && got.state) || '');
       if (st === 'claimed') return flVerdict('in-done', Object.assign(base, { amount: Math.max(0, Math.round(Number(got.sats) || 0)), unit: 'sat', fixed: true }));
       if (st === 'unpaid') return flVerdict('ln-in-unpaid', base);
@@ -57765,11 +57786,33 @@
       if (st === 'not-ours') return flVerdict('ln-in-not-ours', base);
       return flVerdict('mint-silent', Object.assign(base, { fix: flFix('again') }));
     }, function (e) {
+      if (flQuoteById(id)) return flFromWordsLocal(id, base);
       var status = Number(e && (e.status || (e.response && e.response.status))) || 0;
       var said = String((e && e.message) || e || '');
       if ((status >= 400 && status < 500) || /not found|unknown|no such|does not exist/i.test(said)) return flVerdict('quote-not-here', base);
       return flVerdict('mint-silent', Object.assign(base, { fix: flFix('again') }));
     });
+  }
+
+  /* An invoice's record on this phone (M1), said by the state its mint gives now, as a pasted invoice of this phone's is:
+   * PAID, NOT COLLECTED (COLLECT IT); PAID, BEING COLLECTED (ASK THE MINT); in history already; not paid yet; or the mint
+   * silent (TRY AGAIN). */
+  function flFromWordsLocal(id, base) {
+    var q = flQuoteById(id);
+    var qb = Object.assign({}, base, { mint: String((q && q.mint) || base.mint || ''), amount: satsOf(q && q.amount) || 0,
+      unit: q && q.unit === 'usd' ? 'usd' : 'sat' });
+    if (q && q.issuedUnmatched) return Promise.resolve(flVerdict('ln-in-unmatched', Object.assign(qb, { report: true })));
+    if (!bridged() || !routeOpen()) return Promise.resolve(flVerdict('offline', Object.assign(qb, { fix: flFix('again') })));
+    return flMintQuoteState(qb.mint || base.mint, id).then(function (st) {
+      if (st === 'PAID') return flVerdict('ln-in-paid', Object.assign(qb, { fix: flFix('collect', id) }));
+      if (st === 'ISSUED') {
+        var hits = [];
+        try { hits = (FoxyWallet.findPayment(id) || {}).hits || []; } catch (e) { hits = []; }
+        return hits.length ? flVerdict('row', { hash: hits[0].hash }) : flVerdict('ln-in-issued', Object.assign(qb, { fix: flFix('recover') }));
+      }
+      var gone = Number(q && q.expiry) > 0 && Number(q.expiry) * 1000 < Date.now();
+      return flVerdict(gone ? 'ln-in-expired' : 'ln-in-unpaid', qb);
+    }, function () { return flVerdict('mint-silent', Object.assign(qb, { fix: flFix('again') })); });
   }
 
   /* What this phone holds that is not in the balance and not settled: the background checks FIND LOST MONEY runs the
@@ -82090,4 +82133,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '4f807e703479f092236671fef27c13c60361731582a10afbf807231128433866';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b631b5c74b2856c68ae1de21349527281cc9fa9370d39c8d1fd0e1d7e36a8ea6';

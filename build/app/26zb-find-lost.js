@@ -677,6 +677,8 @@
   flBetaAnswer(v) {
     const c = String((v && v.code) || '');
     if (c === 'fixed' || c === 'left' || c === 'explained') return c;
+    // (an answer that fixed it, as a claim made with the words: said as fixed, even after an earlier SEARCH FURTHER said fixable)
+    if (v && v.fixed) return 'fixed';
     if (v && v.report) return 'report';
     if (c === 'spent-elsewhere') return 'spent_elsewhere';
     const op = v && v.fix && v.fix.op;
