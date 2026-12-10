@@ -387,6 +387,8 @@ function wallet(w, opts) {
     rate: () => Promise.resolve(PRICE),
     agreedRate: () => Promise.resolve(PRICE),
     transactions: () => Promise.resolve(txs.slice()),
+    // the wallet's own rule (12-reading-and-price.js `moneyRows`): an invoice's own row is not a payment
+    moneyRows: (l) => l.filter((e) => !(e.invoice && /^inv-/.test(String(e.hash || '')))).length,
     book: () => [],
     remember() {},
     listen: () => () => {},
@@ -1072,6 +1074,7 @@ async function partB() {
        'one balance: its pill opens HISTORY with no filter', JSON.stringify([one.A.state.screen, one.V().histFilterCount, one.A.state.histFilter]));
   }
 
+  // (26-render-history-and-contacts.js `txProof`, run through each row's detail)
   console.log('\nB11. PROOF OF PAYMENT on every payment’s detail, and nothing in it that spends (the keeper, 2026-11-27)');
   {
     const PRE = rnd(), PH = sha(PRE), PH_IN = rnd(), TXID = rnd();
@@ -1080,6 +1083,9 @@ async function partB() {
     const TOKEN = 'cashuBo2FteBZodHRwczovL21pbnQubWluaWJpdHMuY2FzaGF1Y3NhdA' + rnd();
     const yOf = (x) => '02' + sha(Buffer.from(x).toString('hex'));
     const rowsHere = [
+      // (an invoice that expired, the newest row of all, first as the wallet lists it: HISTORY keeps it, home's recent list
+      //  does not show it; board d22, B)
+      row('inv-pf-gone', FORGE, 'in', 0, NOW - 50, { invoice: 'expired', asked: 1200, settled: false, state: 'failed' }),
       row('pf-ln-out', FORGE, 'out', 6000, NOW - 100, { bolt11: INV, preimage: PRE, feeSats: 2 }),
       row('pf-ln-in', FORGE, 'in', 2000, NOW - 200, { payHash: PH_IN }),
       row('pf-ec-in', MB, 'in', 512, NOW - 300, { fp: 'zxcvbnmlkjhgfd' }),
@@ -1097,6 +1103,8 @@ async function partB() {
       row('dng-pfq1', FORGE, 'out', 310, NOW - 995, { bolt11: invoiceWith(sha(rnd())), state: 'failed', failed: true, settled: false, didNotGo: true,
         quote: 'pfq1', why: 'The mint refused the payment. Your money stayed in Foxy.', whyCode: 'refused' }),
       row('spent-1700000001-1', MB, 'out', 128, NOW - 998, { spentElsewhere: true, ys: [yOf(SECRET + 's')] }),
+      // (an invoice's own row, NOT PAID YET: money never received is no payment to prove; review of b33/receive-keys, L3)
+      row('inv-pf-wait', FORGE, 'in', 0, NOW - 995, { payHash: rnd(), invoice: 'waiting', asked: 3000, settled: false, state: 'pending', quote: 'pfwait' }),
     ];
     const metaHere = {
       'pf-ec-out': { to: 'ecash', fp: 'mnbvcxzasdfghj', token: TOKEN },
@@ -1150,8 +1158,12 @@ async function partB() {
     const oc = json('onchain-pf1');
     ok(!!oc && oc.network === 'chain' && oc.txid === TXID && oc.address === 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', 'on chain: the transaction id and the address', all['onchain-pf1'].text);
     ok(all['pf-old-in'].shown === false && all['pf-old-in'].text === '', 'a payment that kept nothing that proves it: no section');
-    ['pf-ln-failed', 'pf-ec-back', 'reclaim-1700000000', 'pf-ec-refused'].forEach((h) => ok(all[h].shown === false && all[h].text === '' && !/SHARE PROOF/.test(all[h].drawn),
-      h + ': failed, taken back, or the taking back itself: no PROOF OF PAYMENT and no SHARE PROOF', all[h].text));
+    const recent = (b.A.state.txs || []).map((t) => t.hash);
+    ok(recent.indexOf('inv-pf-gone') < 0 && recent.indexOf('pf-ln-out') >= 0
+      && [].concat(...b.A.histRowsAll().map((g) => g.items)).some((x) => x.hash === 'inv-pf-gone'),
+      'an expired invoice\u2019s row is in HISTORY and not in home\u2019s recent list', JSON.stringify(recent));
+    ['pf-ln-failed', 'pf-ec-back', 'reclaim-1700000000', 'pf-ec-refused', 'inv-pf-wait', 'inv-pf-gone'].forEach((h) => ok(all[h].shown === false && all[h].text === '' && !/SHARE PROOF/.test(all[h].drawn),
+      h + ': failed, taken back, the taking back itself, or an invoice not paid yet: no PROOF OF PAYMENT and no SHARE PROOF', all[h].text));
     ok(all['dng-pfq1'].shown === false && /DID NOT GO/.test(all['dng-pfq1'].drawn) && !/SHARE PROOF/.test(all['dng-pfq1'].drawn),
        'a payment that did not go: DID NOT GO on its detail, and no proof', all['dng-pfq1'].drawn.slice(0, 300));
     ok(all['spent-1700000001-1'].shown === false && /SPENT ELSEWHERE/.test(all['spent-1700000001-1'].drawn) && !/SHARE PROOF/.test(all['spent-1700000001-1'].drawn),
@@ -1330,10 +1342,24 @@ async function partC() {
   PERF.forEach((l) => console.log('      ' + l));
 }
 
+/* Build 33 (review of b33/receive-keys round 2, N1): 499 payments and 40 invoice rows are every payment there is, so the
+ * books read complete; 500 payments are not. */
+async function partD() {
+  console.log('\nD1. the books read complete with 499 payments beside 40 invoice rows');
+  const invs = Array.from({ length: 40 }, (_, i) => row('inv-' + String(i).padStart(32, '0'), FORGE, 'in', 0, NOW - i, { invoice: 'waiting', settled: false, state: 'pending' }));
+  for (const n of [499, 500]) {
+    const pays = Array.from({ length: n }, (_, i) => row('p-' + i, FORGE, 'in', 1, NOW - 100 - i));
+    const { w, A } = await boot({ txs: invs.concat(pays) });
+    ok(A.state.historyComplete === (n < 500), n + ' payments and 40 invoice rows: complete is ' + (n < 500), String(A.state.historyComplete));
+    w.close();
+  }
+}
+
 (async () => {
   await partA();
   await partB();
   await partC();
+  await partD();
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + (e && e.stack || e)); process.exit(1); });

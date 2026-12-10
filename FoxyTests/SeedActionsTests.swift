@@ -796,6 +796,55 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertEqual(pubkeys(first)[3], NUT13.hex(alone.publicKey))
     }
 
+    /// A mint quote's NUT-20 key (Build 33) comes from the same index file as a lock key and from its own path: a
+    /// reservation for a quote moves the one index, so no index is a lock and a quote both; its answer says "quote";
+    /// and its private half, asked for by index, is the one the words derive at m/129373'/30'/0'/0'/{index}.
+    func testAQuoteKeyIsReservedFromItsOwnIndexOnItsOwnPath() throws {
+        let locks = run(SeedActions.p2pkReserve(count: 2, env: env))
+        XCTAssertEqual(parsed(locks)["start"] as? Int, 0)
+        XCTAssertNil(parsed(locks)["use"], "a lock key's answer is as it was")
+        // a peek says the quote keys' next, and says it is theirs
+        let peek = parsed(run(SeedActions.p2pkReserve(count: 0, env: env, use: .quote)))
+        XCTAssertEqual(peek["next"] as? Int, 2, "none written yet: the lock keys' next stands for it")
+        XCTAssertEqual(peek["use"] as? String, "quote")
+        let quote = run(SeedActions.p2pkReserve(count: 1, env: env, use: .quote))
+        XCTAssertEqual(parsed(quote)["start"] as? Int, 2)
+        XCTAssertEqual(parsed(quote)["use"] as? String, "quote")
+        XCTAssertEqual(try env.counters.p2pkNext(), 2, "the lock keys' index did not move (review H2)")
+        XCTAssertEqual(try env.counters.p2pkQuoteNext(), 3)
+        let words = try NUT13.seed(mnemonic: saved)
+        XCTAssertEqual(pubkeys(quote).first, NUT13.hex(try P2PK.key(seed: words, index: 2, use: .quote).publicKey))
+        XCTAssertNotEqual(pubkeys(quote).first, NUT13.hex(try P2PK.key(seed: words, index: 2).publicKey))
+
+        let key = parsed(run(SeedActions.p2pkKey(index: 2, env: env, use: .quote)))
+        XCTAssertEqual(key["use"] as? String, "quote")
+        XCTAssertEqual(key["pubkey"] as? String, pubkeys(quote).first)
+        XCTAssertEqual(key["privkey"] as? String, NUT13.hex(try P2PK.key(seed: words, index: 2, use: .quote).privateKey))
+
+        // a restore's walk of the quote path moves nothing and says which path it walked
+        let walk = run(SeedActions.p2pkPubkeys(.init(start: 0, count: 3), env: env, use: .quote))
+        XCTAssertEqual(parsed(walk)["use"] as? String, "quote")
+        XCTAssertEqual(parsed(walk)["next"] as? Int, 3, "the quote keys' next")
+        XCTAssertEqual(pubkeys(walk)[2], pubkeys(quote).first)
+        XCTAssertEqual(try env.counters.p2pkNext(), 2)
+        XCTAssertEqual(env.counters.highestP2PKServed(), 0, "a quote walk opens no lock key")
+    }
+
+    /// A quote walk goes past the lock keys' 20,000, and its find is answered and moves the quote index past it (L5); the
+    /// lock keys' window is not widened by it.
+    func testAQuoteWalkPastTheLockKeysEndFindsAndConfirms() throws {
+        XCTAssertFalse(P2PK.scanFits(start: 60_000, count: 3), "a lock walk stops at 20,000")
+        XCTAssertTrue(P2PK.quoteScanFits(start: 60_000, count: 3))
+        XCTAssertFalse(P2PK.quoteScanFits(start: P2PK.lastIndex, count: 2))
+        let walk = run(SeedActions.p2pkPubkeys(.init(start: 60_000, count: 3), env: env, use: .quote))
+        let words = try NUT13.seed(mnemonic: saved)
+        XCTAssertEqual(pubkeys(walk)[1], NUT13.hex(try P2PK.key(seed: words, index: 60_001, use: .quote).publicKey))
+        XCTAssertNotNil(run(SeedActions.p2pkKey(index: 60_001, env: env, use: .quote)).text)
+        XCTAssertEqual(try env.counters.p2pkQuoteNext(), 60_002, "a restored phone's next invoice never reuses a key it found")
+        XCTAssertEqual(SeedActions.p2pkKey(index: 60_001, env: env).error, "outside the lock-key window")
+        XCTAssertEqual(try env.counters.p2pkNext(), 0)
+    }
+
     /// No seed, no index: a reservation that cannot derive must not spend one.
     func testAReservationWithNoSeedMovesNothing() {
         vault.words = nil

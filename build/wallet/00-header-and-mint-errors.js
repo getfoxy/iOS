@@ -2071,8 +2071,11 @@
    * the mint also wants a signature over the outputs, and only this device
    * holds the key.
    *
-   * A fresh random key for every quote, as Nutshell and cashu.me do: nothing
-   * links one invoice to another, and no new derivation from the seed. The key
+   * A fresh key for every quote, as Nutshell and cashu.me do: nothing links one
+   * invoice to another. Since Build 33 it is derived from the seed, one index
+   * each, at a path of its own (03-seed-counters-logs.js `takeQuoteKey`), so the
+   * twelve words give a paid quote's key back once its id is known; with none
+   * made ahead it is random, as it always was. The key
    * is stored with the quote, in the same write, before the invoice is shown —
    * a quote whose key was lost is money the mint will not release. (Losing both
    * together loses nothing a signed quote adds: the quote id is gone too.)
@@ -2182,6 +2185,10 @@
       if (!w || typeof w.createLockedMintQuote !== 'function') return null;
       if (!CT || !CT.createRandomSecretKey || !CT.getPubKeyFromPrivKey) return null;
       if (!w.getMintInfo().isSupported(20).supported) return null;
+      // from the words where one was made ahead (`qk` its index, `qkv` the derivation), and the pool refilled behind it
+      var derived = takeQuoteKey();
+      if (quoteKeyPool().length < QUOTE_KEY_WANT) setTimeout(function () { primeQuoteKeys(); }, 0);
+      if (derived) return derived;
       var sk = CT.createRandomSecretKey();
       return { privkey: hexOf(sk), pubkey: hexOf(CT.getPubKeyFromPrivKey(sk)) };
     } catch (e) {
@@ -2222,6 +2229,9 @@
       if (lock && made.key && made.key !== lock) {
         lock.privkey = made.key.privkey;
         lock.pubkey = made.key.pubkey;
+        // and where it came from: an index of the words, or nothing (random)
+        if (made.key.qk !== undefined) { lock.qk = made.key.qk; lock.qkv = made.key.qkv; }
+        else { delete lock.qk; delete lock.qkv; }
       }
       return made.q;
     }).then(function (q) {

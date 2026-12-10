@@ -1290,7 +1290,9 @@
     console.log('[foxy] receive: the dollar code ran out; asking for a new one');
     // (a cashier's till: the new code is locked to the keeper's key as the first was, `openUsdReceive`)
     const tillLock = this.tillLockFor ? this.tillLockFor() : '';
-    W.invoice(s.recvAmount, this._recvMemo || '', Object.assign({ unit: 'usd' }, tillLock ? Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(s.recvAmount) : {}) : {})).then(inv => {
+    /* (`replaces`: the code that ran out, whose NOT PAID YET row in history this one's takes the place of: one row for the
+     * screen, not one a minute. Its record and key stay, so a payment to it in the gap still lands. Build 33, review M2) */
+    W.invoice(s.recvAmount, this._recvMemo || '', Object.assign({ unit: 'usd', replaces: s.invoiceHash || '' }, tillLock ? Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(s.recvAmount) : {}) : {})).then(inv => {
       this._requoting = false;
       if (mine !== this._invoiceRun || (this.state.screen !== 'confirm' && this.state.screen !== 'fcXmConfirm') || this.state.recvUnit !== 'usd') return;
       if (W.tag && this._recvMemo) W.tag(inv.hash, { note: this._recvMemo });

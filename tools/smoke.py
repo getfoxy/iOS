@@ -2033,7 +2033,8 @@ if not generate32 or 'SecRandomCopyBytes(kSecRandomDefault' not in generate32.gr
     problems32.append('a new seed is no longer 128 bits from SecRandomCopyBytes')
 # the counter file, and the lock-key index beside it: both through one writer
 save32 = re.search(r'private func save\(_ c: \[String: UInt64\]\) throws \{(.*?)\n    \}\n', counters32, re.S)
-savedP32 = re.search(r'private func saveP2PK\(_ next: UInt64\) throws \{(.*?)\n    \}\n', counters32, re.S)
+# (the lock keys' and the quote keys' indices are written by one function, Build 33: `saveP2PK` and `saveP2PKQuote` go through it)
+savedP32 = re.search(r'private func saveP2PKFile\(next: UInt64, quote: UInt64\?\) throws \{(.*?)\n    \}\n', counters32, re.S)
 atomic32 = re.search(r'private func write\(_ object: \[String: Any\], to url: URL, beforeRename: \(\(String\) throws -> Void\)\? = nil\) throws \{(.*?)\n    \}\n', counters32, re.S)
 flush32 = re.search(r'static func flush\(_ url: URL\) throws \{(.*?)\n    \}\n', counters32, re.S)
 saved32 = save32.group(1) if save32 else ''
@@ -2050,7 +2051,9 @@ if '.completeFileProtectionUntilFirstUserAuthentication' not in written32 or 'is
 # and neither changes in memory before its file has
 if not (0 <= saved32.find('try write(') < saved32.find('counters = c')):
     problems32.append('the counters change in memory before the file has')
-if not (0 <= savedp32.find('try write(') < savedp32.find('p2pkStored = next')):
+if not (0 <= savedp32.find('try write(') < savedp32.find('p2pkStored = next') < savedp32.find('p2pkQuoteStored = quote')) \
+        or not re.search(r'private func saveP2PK\(_ next: UInt64\) throws \{\s*try saveP2PKFile\(next: next, quote: p2pkQuoteStored\)\s*\}', counters32) \
+        or not re.search(r'private func saveP2PKQuote\(_ quote: UInt64\) throws \{\s*try saveP2PKFile\(next: try loadP2PK\(\), quote: quote\)\s*\}', counters32):
     problems32.append('the lock-key index changes in memory before its file has')
 if 'static let fileName = "foxy-counters.json"' not in counters32 or '"foxy-counters.replaced.\\(stamp).\\(tag).json"' not in counters32:
     problems32.append('the counter file or its moved-aside name changed')
@@ -2077,6 +2080,11 @@ for need32 in ('static let purpose: UInt32 = 129373', 'static let account: UInt3
                'try NUT13.child(parent, level | 0x8000_0000, ctx)'):
     if need32 not in p2pk32:
         problems32.append('P2PK.swift no longer walks m/129373\'/10\'/0\'/0\': ' + need32)
+# a mint quote's NUT-20 key (Build 33): its own account, 30' (20' is the Ecash ID's), walked by the same loop, and
+# its answers say "quote" so a page never files an older phone's lock key as one
+for need32 in ('static let quoteAccount: UInt32 = 30', 'let account = use.account', 'case "quote": return .ok(.quote)'):
+    if need32 not in p2pk32 and need32 not in read32('Foxy', 'Bridge', 'NativeSeedBridge.swift'):
+        problems32.append('the quote keys\' path or its word changed: ' + need32)
 derive32 = p2pk32.split('static func derive(', 1)[-1].split('\n    }\n', 1)[0]
 if 'try NUT13.child(parent, UInt32(index), ctx, publicKey: point)' not in derive32:
     problems32.append('the lock key\'s last level is not a normal BIP-32 child, which no other wallet would match')

@@ -1510,6 +1510,9 @@
      * scan beats a lock they never see. */
     primeLocks: function () {
       var filling = primeLockPool();
+      /* and the NUT-20 quote keys an invoice takes (03-seed-counters-logs.js `primeQuoteKeys`), after the lock keys, so the code
+       * on screen never waits for them */
+      filling.then(function () { primeQuoteKeys(); }, function () { primeQuoteKeys(); });
       return new Promise(function (ok) {
         var done = false;
         var timer = setTimeout(function () {

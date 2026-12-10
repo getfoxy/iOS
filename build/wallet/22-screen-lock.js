@@ -422,7 +422,8 @@
      * their amount is (cents for dollars). */
     stuckInvoices: function () {
       return load(K.quotes, []).concat(load(K.quotesOld, [])).filter(function (q) {
-        return q && q.unclaimed;
+        // (not one kept and marked ISSUED-unmatched, T6: TRY AGAIN could do nothing for it. Build 33, M1)
+        return q && q.unclaimed && !q.issuedUnmatched;
       }).map(function (q) {
         /* A record written before `unsent` was: its reason says whether the
          * mint was asked, in the words a refusal that never left uses. */

@@ -97,8 +97,17 @@
         .map(function (a) { return { amount: a, count: count[a] || 0, want: pieceTarget(a) }; });
     },
 
+    /* The newest entries. At 500 or more, the whole list: the disk already holds it to 500 payments and at most 40 invoice
+     * rows (`logCapped`, `invoiceRowsHold`), and a cut at 500 would drop the oldest payments behind the invoice rows on the
+     * HISTORY screen and in its audit (review of b33/receive-keys, N1). */
     transactions: function (limit) {
-      return Promise.resolve(load(K.log, []).slice(0, limit || 20));
+      var list = load(K.log, []);
+      return Promise.resolve((limit || 0) >= LOG_ROWS_MOST ? list : list.slice(0, limit || 20));
+    },
+    // how many of these entries are payments (an invoice's own NOT PAID YET or EXPIRED row is not): fewer than 500 means
+    // this is every payment there is (`historyComplete`, `logCapped`)
+    moneyRows: function (list) {
+      return (Array.isArray(list) ? list : []).filter(function (e) { return !invoiceOwnRow(e); }).length;
     },
     // how many times the entries were written in this page: a list read at one figure is the whole of it only while it stands (`logWrites`)
     historyStamp: function () { return logWrites; },

@@ -396,6 +396,90 @@ final class CounterStoreTests: XCTestCase {
         XCTAssertEqual(try store().p2pkNext(), 0, "a fresh store finds no index either")
     }
 
+    // MARK: The quote keys' index (Build 33, review of b33/receive-keys H2)
+
+    /// A quote key takes an index of its own count, never the lock keys': an invoice a minute for years leaves the lock
+    /// keys' 20,000 and their 2,000 a day where they were.
+    func testQuoteKeysHaveTheirOwnIndexAndLeaveTheLockKeysBudgetAlone() throws {
+        let s = store()
+        XCTAssertEqual(try s.p2pkReserve(count: 2), 0)
+        // none written yet: the lock keys' next stands for it (the first candidates' quote keys came from there)
+        XCTAssertEqual(try s.p2pkQuoteReserve(count: 0), 2)
+        XCTAssertEqual(try s.p2pkQuoteReserve(count: 1), 2)
+        XCTAssertEqual(try s.p2pkNext(), 2, "the lock keys' index did not move")
+        XCTAssertEqual(try s.p2pkQuoteNext(), 3)
+        XCTAssertEqual(try s.p2pkReserve(count: 1), 2, "and a lock key still takes the lock keys' next")
+        // 64,000 quote keys: past the lock keys' 20,000 and far past a day's 2,000, with no pace
+        for _ in 0..<1_000 { _ = try s.p2pkQuoteReserve(count: 64) }
+        XCTAssertEqual(try s.p2pkQuoteNext(), 3 + 64_000)
+        XCTAssertEqual(try s.p2pkNext(), 3, "the lock keys' index untouched")
+        // the day's lock keys untouched: the burst is all there (256, three taken)
+        for _ in 0..<3 { _ = try s.p2pkReserve(count: 64) }
+        XCTAssertEqual(try s.p2pkNext(), 3 + 192)
+        // on disk beside next, and an older build reads next alone as it always did
+        let data = try Data(contentsOf: folder.appendingPathComponent("foxy-p2pk.json"))
+        XCTAssertEqual(CounterStore.parseP2PK(data), 3 + 192)
+        XCTAssertEqual(CounterStore.parseP2PKQuote(data), 3 + 64_000)
+        let fresh = store()
+        XCTAssertEqual(try fresh.p2pkQuoteNext(), 3 + 64_000, "a fresh store reads it back")
+        // a lock key written after keeps the quote keys' count
+        _ = try fresh.p2pkReserve(count: 1)
+        XCTAssertEqual(try store().p2pkQuoteNext(), 3 + 64_000)
+    }
+
+    /// The last normal child: refused (the page then makes a random key), never past it, never a lock key.
+    func testTheQuoteIndexStopsAtTheLastNormalChild() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"next": 7, "quote": 2147483646}"#.utf8).write(to: folder.appendingPathComponent("foxy-p2pk.json"))
+        let s = store()
+        XCTAssertThrowsError(try s.p2pkQuoteReserve(count: 3)) { XCTAssertEqual($0 as? CounterStore.Failure, .pastQuoteKeys) }
+        XCTAssertEqual(try s.p2pkQuoteReserve(count: 2), 0x7FFF_FFFE, "the last two normal children")
+        XCTAssertThrowsError(try s.p2pkQuoteReserve(count: 1)) { XCTAssertEqual($0 as? CounterStore.Failure, .pastQuoteKeys) }
+        XCTAssertEqual(try s.p2pkNext(), 7, "the lock keys untouched")
+        XCTAssertEqual(CounterStore.Failure.pastQuoteKeys.message, "past the last quote key")
+        // a quote this build cannot read is none: the lock keys' next stands for it, and the lock keys still answer
+        for bad in [#"{"next": 9, "quote": -1}"#, #"{"next": 9, "quote": "4"}"#, #"{"next": 9, "quote": true}"#] {
+            try Data(bad.utf8).write(to: folder.appendingPathComponent("foxy-p2pk.json"))
+            XCTAssertEqual(try store().p2pkQuoteNext(), 9, bad)
+            XCTAssertEqual(try store().p2pkNext(), 9, bad)
+        }
+    }
+
+    /// A key a walk found moves the quote index past it (L5), only inside what a walk served, by at most quoteConfirmMost.
+    func testAQuoteKeyAWalkFoundMovesTheQuoteIndexPastIt() throws {
+        let s = store()
+        XCTAssertFalse(try s.p2pkQuoteConfirm(10), "nothing walked")
+        XCTAssertEqual(try s.p2pkQuoteNext(), 0)
+        s.noteQuoteServed(end: 60_300)
+        XCTAssertTrue(try s.p2pkQuoteConfirm(60_000))
+        XCTAssertEqual(try s.p2pkQuoteNext(), 60_001)
+        XCTAssertEqual(try s.p2pkNext(), 0, "the lock keys untouched")
+        XCTAssertEqual(s.highestP2PKServed(), 0, "a quote walk opens no lock key")
+        XCTAssertTrue(try s.p2pkQuoteConfirm(5), "below next: already past it")
+        XCTAssertEqual(try s.p2pkQuoteNext(), 60_001, "never lowered")
+        s.noteQuoteServed(end: 400_000)
+        XCTAssertFalse(try s.p2pkQuoteConfirm(60_001 + P2PK.quoteConfirmMost), "farther than a confirm may move it")
+        XCTAssertEqual(try s.p2pkQuoteNext(), 60_001)
+        // during a restore the person started: however far (the old phone's keys may be far on)
+        s.restoreStarted()
+        XCTAssertTrue(try s.p2pkQuoteConfirm(60_001 + P2PK.quoteConfirmMost))
+        XCTAssertEqual(try s.p2pkQuoteNext(), 60_002 + P2PK.quoteConfirmMost)
+    }
+
+    /// The quote index belongs to the seed, as the lock index does: set aside with it, and the new seed starts at zero.
+    func testTheQuoteIndexGoesAsideWithTheLockIndex() throws {
+        let s = store(now: Date(timeIntervalSince1970: 1_800_000_700))
+        _ = try s.p2pkReserve(count: 4)
+        _ = try s.p2pkQuoteReserve(count: 9)
+        s.noteQuoteServed(end: 500)
+        _ = try s.moveAside()
+        let aside = folder.appendingPathComponent("foxy-p2pk.replaced.1800000700.unknown.json")
+        XCTAssertEqual(CounterStore.parseP2PKQuote(try Data(contentsOf: aside)), 13, "kept with the lock index, under one stamp")
+        XCTAssertEqual(try s.p2pkQuoteNext(), 0)
+        XCTAssertEqual(s.highestQuoteServed(), 0)
+        XCTAssertEqual(try store().p2pkQuoteNext(), 0)
+    }
+
     func testAnIndexAloneIsStillMovedAside() throws {
         let s = store(now: Date(timeIntervalSince1970: 1_800_000_600))
         _ = try s.p2pkReserve(count: 2)

@@ -539,6 +539,29 @@ async function main() {
     ok(JSON.stringify(read(c, LEFT, {})).indexOf('sw2') >= 0, 'build 3 carry: and the old copy of a row the file has is kept aside, not lost', JSON.stringify(read(c, LEFT, {})).slice(0, 200));
   }
 
+  /* Build 33 (review of b33/receive-keys round 2, N1): history brought in is held as every write of it is, 500 payments
+   * and the invoice rows apart: 499 of the old store's payments and 40 invoice rows of the file's all stay. */
+  {
+    store.setMode(3);
+    const pay = (i) => ({ hash: 'old-pay-' + i, dir: 'in', sats: 0, feeSats: 0, settled: true, state: 'success', at: 1600000000 - i, mint: MINT, memo: '' });
+    const invRowOf = (i) => ({ hash: 'inv-' + String(i).padStart(32, '0'), invoice: 'waiting', dir: 'in', sats: 0, feeSats: 0,
+      settled: false, state: 'pending', at: 1800000000 - i, mint: MINT, memo: '' });
+    const items = [['foxy.cashu.log', JSON.stringify(Array.from({ length: 499 }, (_, i) => pay(i)))]];
+    const file = Object.assign({}, w.file, {
+      'foxy.cashu.log': JSON.stringify(Array.from({ length: 40 }, (_, i) => invRowOf(i))),
+      [BRING]: JSON.stringify({ rounds: [{ fp: 'ef'.repeat(16), at: 1700000600, items }] }),
+    });
+    const c = page({ storage: file, mint: w.mint, phone: w.phone });
+    await c.W.connect(MINT, { remember: true });
+    const r = await c.W.bringIn();
+    await settle(50);
+    const log = read(c, 'foxy.cashu.log', []);
+    const pays = log.filter((e) => /^old-pay-/.test(e.hash)).length;
+    const invs = log.filter((e) => e.invoice && /^inv-/.test(e.hash)).length;
+    ok(r && r.done === true && pays === 499 && invs === 40, 'history brought in: 499 payments and 40 invoice rows all kept',
+      pays + ' payments, ' + invs + ' invoice rows, ' + JSON.stringify(r));
+  }
+
   // STR-H12 / POS-H13: a shop's and a till's rows join sensibly: a sale key the file has keeps the file's row, the older
   // kept aside; one it lacks joins; a tip job joins by id; a carried share the file lacks joins; a shop run joins by shop
   {

@@ -470,6 +470,31 @@ final class SeedAdoptOrderTests: XCTestCase {
         }
     }
 
+    /// The quote keys' index (`"quote"` in foxy-p2pk.json, Build 33) goes aside and comes back with the lock keys': a seed that
+    /// comes back never hands out its own quote keys a second time.
+    func testASeedThatComesBackTakesBackItsOwnQuoteIndex() throws {
+        try oldSeedInUse()
+        let p = process()
+        XCTAssertEqual(quoteStart(p), 10, "none made yet: from the lock keys' next")
+        for _ in 0..<29 { _ = quoteStart(p) }
+        XCTAssertEqual(try p.counters.p2pkNext(), 10, "the lock keys' index untouched")
+        let b = try p.candidates.add(typedOther)
+        XCTAssertNil(SeedActions.restoreSecrets(.init(range: range(a, 0, 1_000), candidate: b), env: p.env).error)
+        XCTAssertEqual(SeedActions.adopt(b, counters: [a: 900], reach: [a: 950], env: p.env) { true }.text, #"{"adopted":true}"#)
+        XCTAssertEqual(quoteStart(p), 0, "B takes none of A's quote index")
+        let q = process()
+        let back = try q.candidates.add(saved)
+        XCTAssertNil(SeedActions.restoreSecrets(.init(range: range(a, 0, 1_000), candidate: back), env: q.env).error)
+        XCTAssertEqual(SeedActions.adopt(back, counters: [a: 300], env: q.env) { true }.text, #"{"adopted":true}"#)
+        let r = process()
+        XCTAssertEqual(quoteStart(r), 40, "A's own quote index back, not B's and not the lock keys'")
+        XCTAssertEqual(lockStart(r), 10, "and its lock index as before")
+    }
+
+    private func quoteStart(_ p: Process, file: StaticString = #filePath, line: UInt = #line) -> UInt64? {
+        start(SeedActions.p2pkReserve(count: 1, env: p.env, use: .quote), "quote key", file: file, line: line)
+    }
+
     /// Set aside as `unknown` (no record vouched for them), files are never brought back to any seed.
     func testFilesSetAsideAsUnknownAreNeverBroughtBack() throws {
         try oldSeedInUse()

@@ -117,6 +117,7 @@
       var lock = quoteLock(w);
       if (!lock) return Promise.reject(new Error('This mint wants a signed quote Foxy cannot make.'));
       var privkey = lock.privkey;               // kept here: the claim signs with it later
+      var keyIndex = lock.qk, keyVersion = lock.qkv;   // and the words' index it came from, where it did
       return withTimeout(w.createMintQuoteOnchain(lock.pubkey), 30000, 'the mint’s address')
         .then(function (q) {
         var at = mintOf(w);
@@ -131,6 +132,9 @@
           // the whole answer: cashu-ts signs the NUT-20 message from it when claiming
           answer: q,
           privkey: privkey,
+          // the words' index its key came from, where it did (03-seed-counters-logs.js `takeQuoteKey`)
+          qk: keyIndex !== undefined ? keyIndex : undefined,
+          qkv: keyIndex !== undefined ? keyVersion : undefined,
           issued: 0,
         });
         /* Nothing is dropped: an address can be paid at any time, and its key is in its row and nowhere else. A row past
@@ -140,6 +144,8 @@
          * claimed). It throws, and the screen says the store is full. */
         var now = Date.now();
         mustSave(K.onchain, pending.map(function (r) { return onchainSlim(r, now); }));
+        // its row in history from now, NOT PAID YET, until the first payment to it has a row of its own (08c-units.js)
+        invoiceRowWrite({ quote: q.quote, mint: at, qk: keyIndex, qkv: keyVersion }, true);
         console.log('[foxy] on chain: an address from', hostOf(at));
         return { quote: q.quote, address: address, mint: at };
       });
@@ -329,11 +335,13 @@
            * needs the same key, and building its own from the amount just
            * taken matched nothing after a second payment to the same address. */
           var hash = 'onchain-' + quoteId + '-' + seen.issued;
+          // with its pieces' Ys (T7), and the address's own row let go in the same write: this payment has its row (M3)
           logTx({
             dir: 'in', sats: got, feeSats: 0, settled: true, state: 'success',
             hash: hash, to: 'on chain',
             network: 'ON-CHAIN', mint: mintOf(w),
-          });
+            ys: rowYs(fresh),
+          }, undefined, invoiceRowHash(quoteId));
           FoxyWallet.tag(hash, { to: 'on chain' });
           record.issued = open ? (Number(record.issued) || 0) + got : seen.issued + got;
           saveOnchainIssued(quoteId, record.issued);

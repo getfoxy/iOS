@@ -31,6 +31,8 @@
     /* keys made ahead for requests, from this seed: an older store's were another seed's, and a request made from one could
      * never be paid to this wallet (the pool's first entry alone is checked, once a launch; neon HIGH-05). Made again here. */
     'foxy.req.lockpool': 1,
+    // and the NUT-20 quote keys made ahead, for the same reason (03-seed-counters-logs.js `primeQuoteKeys`)
+    'foxy.quote.keypool': 1,
   };
   var BRING_EMPTY = { '': 1, '[]': 1, '{}': 1, 'null': 1, '""': 1, '0': 1 };
   var BRING_MEMO = 'Brought in from another version of Foxy';
@@ -404,7 +406,8 @@
         var x = Number(a.e && a.e.at) || 0, y = Number(b.e && b.e.at) || 0;
         return x !== y ? y - x : a.k - b.k;
       });
-      cur[K.log] = sorted.map(function (o) { return o.e; }).slice(0, 500);
+      // held the way every write of history is: 500 payments, and invoice rows apart from them (`logCapped`, N1)
+      cur[K.log] = logCapped(sorted.map(function (o) { return o.e; }));
     }
 
     // the record goes first (room for what follows), and the done mark and what was kept aside last
