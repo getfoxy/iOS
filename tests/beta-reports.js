@@ -628,6 +628,13 @@ const SHIPPED = (() => {
     const field = w.document.querySelector('input[data-beta-code="1"]');
     ok(!!field && field.getAttribute('type') === 'text' && field.getAttribute('autocapitalize') === 'characters'
       && !/numeric|decimal|tel/.test(field.getAttribute('inputmode') || ''), 'a text field for letters, not a number pad');
+    ok(A.state.bcWhich === 'tester' && V().bcActSh === 'none' && V().bcAnim === 'none', 'SAVE grey until something is typed');
+    V().onBcType({ target: { value: 'x' } });
+    ok(V().bcDraft === 'X' && V().bcActSh !== 'none' && V().bcAnim !== 'none', 'and lit once it is');
+    ok(A.betaCodeClean(' p4m9\u2013xc ') === 'P4M9XC' && A.betaCodeClean('T'.repeat(40)).length === 12 && A.betaCodeClean(null) === '',
+      'betaCodeClean: capitals, no spaces or dashes, never longer than a code could be');
+    ok(A.renderBetaCode({ s: A.state, sc: 'home' }).isBetaCode === false && A.renderBetaCode({ s: A.state, sc: 'betaCode' }).bcTitle === 'TESTER CODE',
+      'renderBetaCode only on its screen');
     // a PIN typed by habit: the phone refuses it, nothing is kept, and the screen says so
     A.betaCodeType({ target: { value: '1234' } });
     V().bcGo();
@@ -660,6 +667,12 @@ const SHIPPED = (() => {
     ok(A.state.screen !== 'betaCode', 'DONE leaves');
     await openMenuSection(A, 'SETTINGS');
     ok(prow().value === 'PHJKLH' && prow().valueSub === 'forgotten within a day' && prow().swX === '18px', 'its row', prow().valueSub);
+    ok(A.betaCodeLeft('tester') === '' && A.betaCodeLeft('pair') === 'forgotten within a day', 'betaCodeLeft: nothing with no code');
+    // back off the screen with nothing saved (betaCodeLeave): the screen under it, nothing sent
+    const before = ops.length;
+    A.betaCodeOpen('tester');
+    A.betaCodeLeave();
+    ok(A.state.screen !== 'betaCode' && ops.length === before && A.state.bcDraft === '', 'left with nothing saved: nothing sent');
     // the other phone types it
     held.pair = '';
     A._beta = Object.assign({}, A._beta, { pair: '' });
