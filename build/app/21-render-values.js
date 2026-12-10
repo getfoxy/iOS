@@ -249,7 +249,8 @@
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · HIDE BALANCE · BACKUP · RESTORE · RESTORE LOST CARD
      *             (keeper, 2026-11-22; HIDE BALANCE moved here from WALLET 2026-12-04)
-     *   HELP:     FIND LOST MONEY (26zb-find-lost.js) · REPORT A PROBLEM (Build 33, 26x-report-problem.js, where a report can be built)
+     *   HELP:     FIND LOST MONEY (26zb-find-lost.js) · MY SUPPORT REPORTS (Build 33, 26x-report-problem.js, where a report can
+     *             be built), with the count of Foxy's replies not yet opened
      *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only; with reports on, TESTER CODE and PAIR CODE too, each
      *             with its code and when it is forgotten) · TERMS · PRIVACY POLICY · DELETE ALL DATA
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
@@ -302,7 +303,9 @@
       labelInk: SECTION_INK, chevInk: SECTION_INK, headTop: '14px',
       chevRot: shutNow[key] ? 'rotate(0deg)' : 'rotate(90deg)',
       tap: () => this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: (p.menuShut || {})[key] === false }) })) },
-      (() => { const lit = shutNow[key] ? ringOf(rows) : null; return lit ? { ringInk: lit.ringInk, ringInk2: lit.ringInk2, ring: lit.ring } : {}; })())])
+      (() => { const lit = shutNow[key] ? ringOf(rows) : null; return lit ? { ringInk: lit.ringInk, ringInk2: lit.ringInk2, ring: lit.ring } : {}; })(),
+      // and a row's count (MY SUPPORT REPORTS' replies waiting), so the menu button's dot leads to the heading and on to the row
+      (() => { const n = shutNow[key] ? rows.reduce((t, r) => t + (Number(r && r.badge) || 0), 0) : 0; return n > 0 ? { badge: String(n) } : {}; })())])
       .concat(shutNow[key] ? [] : rows.map(inSection));
     const backupTop = { label: 'BACKUP ACCOUNT', path: MENU_ICON.backup, tap: shut(() => this.showSeedOnPhone(false)),
       glow: 'alertGlow 10.4s ease-in-out infinite',
@@ -472,7 +475,7 @@
       capRows.length ? section('limits', 'OFFLINE LIMITS', MENU_ICON.receive, capRows) : [],
     ).map((m, i) => Object.assign({ tilesBefore: false, headTop: '0px', glow: 'none', ringInk: 'transparent',
       ringInk2: 'transparent', ring: 'none', indent: '0px', hasSwitch: false, swBg: 'transparent',
-      swX: '0px', value: '', valueSub: '', hasChev: false, chevRot: 'rotate(0deg)', chevInk: 'rgba(var(--ink-rgb),.5)',
+      swX: '0px', value: '', valueSub: '', badge: '', hasChev: false, chevRot: 'rotate(0deg)', chevInk: 'rgba(var(--ink-rgb),.5)',
       labelInk: 'var(--ink)', section: '' }, m,
       // the first heading, under the six buttons (MINTS, or BACKUP ACCOUNT's row's next): the buttons drawn before it, no gap over it
       i === (unbacked ? 1 : 0) ? { tilesBefore: true, headTop: '0px' } : {}));

@@ -214,6 +214,43 @@ const SERIES = { '1D': { pts: [[0, 60], [50, 40], [100, 20]], d: 'M0 60L50 40L10
 // a representative state of a screen, against the stand-in wallet
 const at = (screen, state, extra) => Object.assign({ wallet: true, state: Object.assign({ screen, stack: [] }, LIVE, state || {}) }, extra || {});
 
+/* REPORT A PROBLEM and MY SUPPORT REPORTS (26x-report-problem.js, 26x-report-replies.js; the keeper's layout, 2026-12-10): step 1
+ * with NEXT at the bottom, the review with SEE WHAT IS SENT over SEND, WHAT'S SENT, the case code, MY SUPPORT REPORTS with each
+ * status and empty, one case with what was sent and Foxy's reply, and the reply waiting on the menu button and HELP's row. */
+function reportViews() {
+  const v = [];
+  const add = (label, view) => v.push([label, view]);
+  const BODY = '{"app":{"build":"33"},"case":"FX-7K3Q9M","from":"payment","text":"the shop says it never came","v":1}';
+  const CASES = [
+    { c: 'FX-9W3HQ1', t: 1764374400, r: 'We found the bug: the history showed the fee twice.', rd: '2025-11-30', n: false, w: 'fee looks doubled' },
+    { c: 'FX-2B7M4D', t: 1765152000, r: 'Thanks for the report. Your payment finished the next morning. Nothing is lost.', rd: '2025-12-09', n: true,
+      w: 'the shop says it never came', pay: { t: 1765150000, dir: 'out', amt: 21000, u: 'sat' } },
+    { c: 'FX-7K3Q9M', t: 1765324800 },
+  ];
+  const RPW = { problemBuild: () => Promise.resolve({ body: BODY, code: 'FX-7K3Q9M', notes: [], bytes: BODY.length }), problemCases: () => CASES.map((c) => Object.assign({}, c)),
+    problemPrepare() {}, problemReplySeen: () => true };
+  const RP = (o) => Object.assign({ view: 'write', draft: '', from: 'payment', path: [], answers: {}, pasted: null, historyRowId: 'hash-out-ln', body: '', code: '',
+    bytes: 0, notes: [], busy: false }, o);
+  const ROWS = [{ label: 'TODAY', items: [Object.assign({}, TX_OUT, { hash: 'hash-out-ln', at: 1765150000, unit: 'sat' })] }];
+  const TX = ROWS[0].items[0];
+  add('reportProblem, step 1: what happened, NEXT at the bottom', at('reportProblem', { stack: ['home', 'txDetail'], history: ROWS, tx: TX, rp: RP({ draft: 'the shop says it never came' }) }, { wallet: RPW }));
+  add('reportProblem, step 2: the review, SEE WHAT IS SENT over SEND', at('reportProblem', { stack: ['home', 'txDetail'], history: ROWS, tx: TX,
+    rp: RP({ view: 'review', draft: 'the shop says it never came', body: BODY, code: 'FX-7K3Q9M', bytes: BODY.length, notes: ['journal.cut', 'removed'] }) }, { wallet: RPW }));
+  add('reportProblem, step 2 with no note', at('reportProblem', { stack: ['home'], rp: RP({ view: 'review', from: 'findlost', historyRowId: '', body: BODY, code: 'FX-7K3Q9M', bytes: BODY.length }) }, { wallet: RPW }));
+  add('reportProblem, WHAT\u2019S SENT', at('reportProblem', { stack: ['home'], rp: RP({ view: 'preview', body: BODY, code: 'FX-7K3Q9M', bytes: BODY.length, notes: ['journal.cut'] }) }, { wallet: RPW }));
+  add('reportProblem, the case code', at('reportProblem', { stack: ['home'], rp: RP({ view: 'sent', code: 'FX-7K3Q9M' }) }, { wallet: RPW }));
+  add('MY SUPPORT REPORTS, sent, new reply, replied', at('reportProblem', { stack: ['home'], rp: RP({ view: 'list', from: 'menu', historyRowId: '' }) }, { wallet: RPW }));
+  add('MY SUPPORT REPORTS, none yet', at('reportProblem', { stack: ['home'], rp: RP({ view: 'list', from: 'menu', historyRowId: '' }) }, { wallet: Object.assign({}, RPW, { problemCases: () => [] }) }));
+  add('MY SUPPORT REPORTS, a case: what was sent, then the reply', at('reportProblem', { stack: ['home'], rp: RP({ view: 'case', caseCode: 'FX-2B7M4D', caseFromList: true }) }, { wallet: RPW }));
+  add('MY SUPPORT REPORTS, a case with no reply yet', at('reportProblem', { stack: ['home'], rp: RP({ view: 'case', caseCode: 'FX-7K3Q9M', caseFromList: true }) }, { wallet: RPW }));
+  add('home, a reply waiting: the banner and the menu button\u2019s dot', at('home', {}, { wallet: RPW }));
+  add('home, the menu with HELP open and a reply waiting', at('home', { open0: true, menuShut: { help: false } }, { wallet: RPW }));
+  add('home, the menu with HELP shut and a reply waiting', at('home', { open0: true }, { wallet: RPW }));
+  // ASK FOXY's first questions, with the keeper's red chip last (26x-help-chat.js, 2026-12-10)
+  add('ASK FOXY, the first questions and the red Money missing chip', at('home', { hc: { open: true, lines: [] } }));
+  return v;
+}
+
 /* Contacts that are Ecash IDs, and the empty CONTACTS, last so that the views before keep their numbers. */
 function cashuIdViews() {
   const v = [];
@@ -1858,7 +1895,9 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
   // which balance paid, and the quotes of both, at a mint with two (03-send.js)
   '_lastPay', '_paying', '_feeQuotes',
   // the card tap animation a view began (26h-tap-anim.js)
-  '_fcAnim'];
+  '_fcAnim',
+  // the replies from Foxy waiting, as read for the last view (26x-report-replies.js)
+  '_rpUnseen', '_rpUnseenAt', '_rpUnseenN', '_rpUnseenNAt'];
 
 (async () => {
   const { w, errors } = mount();
@@ -1878,7 +1917,7 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
   const views = [['home (first render)', {}]]
     .concat(screens.map((s) => ['screen ' + s, { state: { screen: s, stack: [] } }]))
     .concat(popups.map((p) => ['popup ' + p, { state: { screen: 'home', stack: [], [p]: true } }]))
-    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews(), cardRcptViews(), pinBeforeChangeViews(), holdThroughViews(), sendAllViews());
+    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews(), cardRcptViews(), pinBeforeChangeViews(), holdThroughViews(), reportViews(), sendAllViews());
 
   const recorded = fs.existsSync(path.join(DIR, 'index.json'))
     ? JSON.parse(fs.readFileSync(path.join(DIR, 'index.json'), 'utf8')) : {};

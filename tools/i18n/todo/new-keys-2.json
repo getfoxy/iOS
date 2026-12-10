@@ -1,7 +1,7 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 7,
+  "web.exact": 80,
   "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
@@ -11,11 +11,133 @@
  },
  "web": {
   "exact": {
+   "A payment is still with the mint.": {
+    "en": "A payment is still with the mint.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:65"
+    ],
+    "missing": "all"
+   },
+   "A token is money. One lost before it is claimed can only come back with TAKE IT BACK, from your history.": {
+    "en": "A token is money. One lost before it is claimed can only come back with TAKE IT BACK, from your history.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:477"
+    ],
+    "missing": "all"
+   },
+   "ASK FOR AT MOST": {
+    "en": "ASK FOR AT MOST",
+    "note": "a button or a label. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:317"
+    ],
+    "missing": "all"
+   },
    "ASK FOR EXACTLY": {
     "en": "ASK FOR EXACTLY",
     "note": "text on a screen. ALL CAPS: a title or button.",
     "from": [
-     "build/app/26zc-send-all.js:195"
+     "build/app/26zc-send-all.js:194"
+    ],
+    "missing": "all"
+   },
+   "Arrived, not claimed yet.": {
+    "en": "Arrived, not claimed yet.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:62"
+    ],
+    "missing": "all"
+   },
+   "Ask for this amount or less. A smaller invoice is paid, and the rest stays.": {
+    "en": "Ask for this amount or less. A smaller invoice is paid, and the rest stays.",
+    "note": "a title.",
+    "from": [
+     "build/app/26zc-send-all.js:318"
+    ],
+    "missing": "all"
+   },
+   "CONVERSION FEE": {
+    "en": "CONVERSION FEE",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:330"
+    ],
+    "missing": "all"
+   },
+   "COPY AMOUNT": {
+    "en": "COPY AMOUNT",
+    "note": "a button or a label. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:198",
+     "build/app/26zc-send-all.js:319"
+    ],
+    "missing": "all"
+   },
+   "Checking every mint": {
+    "en": "Checking every mint",
+    "note": "a title.",
+    "from": [
+     "build/app/26zc-send-all.js:242"
+    ],
+    "missing": "all"
+   },
+   "Checking every mint…": {
+    "en": "Checking every mint…",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:242"
+    ],
+    "missing": "all"
+   },
+   "Copied": {
+    "en": "Copied",
+    "note": "a short message at the bottom of the screen (toast).",
+    "from": [
+     "build/app/26zc-send-all.js:198",
+     "build/app/26zc-send-all.js:319"
+    ],
+    "missing": "all"
+   },
+   "DID YOU SAVE EVERY TOKEN?": {
+    "en": "DID YOU SAVE EVERY TOKEN?",
+    "note": "a title. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:476"
+    ],
+    "missing": "all"
+   },
+   "EACH AS IT IS": {
+    "en": "EACH AS IT IS",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:231"
+    ],
+    "missing": "all"
+   },
+   "Each balance as it is: one payment for each mint and currency, no fees, every balance to zero. Or gather everything at one mint first: one payment, with the fees of moving.": {
+    "en": "Each balance as it is: one payment for each mint and currency, no fees, every balance to zero. Or gather everything at one mint first: one payment, with the fees of moving.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:230"
+    ],
+    "missing": "all"
+   },
+   "Each balance as it is: one token for each mint and currency, no fees. Or gather everything at one mint first: one token, with the fees of moving. To lock it to someone, pick CONTACTS instead.": {
+    "en": "Each balance as it is: one token for each mint and currency, no fees. Or gather everything at one mint first: one token, with the fees of moving. To lock it to someone, pick CONTACTS instead.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:229"
+    ],
+    "missing": "all"
+   },
+   "Each token is money until someone claims it. Until then it is in your history, with TAKE IT BACK.": {
+    "en": "Each token is money until someone claims it. Until then it is in your history, with TAKE IT BACK.",
+    "note": "a title.",
+    "from": [
+     "build/app/26zc-send-all.js:405"
     ],
     "missing": "all"
    },
@@ -23,7 +145,55 @@
     "en": "Everything is gathered at one mint first, then paid from there.",
     "note": "a title.",
     "from": [
-     "build/app/26zc-send-all.js:198"
+     "build/app/26zc-send-all.js:197"
+    ],
+    "missing": "all"
+   },
+   "FEES": {
+    "en": "FEES",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:394"
+    ],
+    "missing": "all"
+   },
+   "Fees are known as each payment goes. Every one is in your history.": {
+    "en": "Fees are known as each payment goes. Every one is in your history.",
+    "note": "a title.",
+    "from": [
+     "build/app/26zc-send-all.js:343"
+    ],
+    "missing": "all"
+   },
+   "Foxy was closed while a payment was going. It is not sent again: your history says how it ended.": {
+    "en": "Foxy was closed while a payment was going. It is not sent again: your history says how it ended.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:399"
+    ],
+    "missing": "all"
+   },
+   "GATHER AT WHICH MINT?": {
+    "en": "GATHER AT WHICH MINT?",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:149"
+    ],
+    "missing": "all"
+   },
+   "GATHER FIRST": {
+    "en": "GATHER FIRST",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:232"
+    ],
+    "missing": "all"
+   },
+   "GATHER THEM AT ONE MINT": {
+    "en": "GATHER THEM AT ONE MINT",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:142"
     ],
     "missing": "all"
    },
@@ -31,7 +201,79 @@
     "en": "GATHERING FEE",
     "note": "text on a screen. ALL CAPS: a title or button.",
     "from": [
-     "build/app/26zc-send-all.js:194"
+     "build/app/26zc-send-all.js:193"
+    ],
+    "missing": "all"
+   },
+   "HOW SHOULD IT GO?": {
+    "en": "HOW SHOULD IT GO?",
+    "note": "a title. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:227"
+    ],
+    "missing": "all"
+   },
+   "Held until the mint answers.": {
+    "en": "Held until the mint answers.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:61"
+    ],
+    "missing": "all"
+   },
+   "KEEP THEM AT EACH MINT": {
+    "en": "KEEP THEM AT EACH MINT",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:141"
+    ],
+    "missing": "all"
+   },
+   "LEAST ON CHAIN": {
+    "en": "LEAST ON CHAIN",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:321"
+    ],
+    "missing": "all"
+   },
+   "Less than that address takes.": {
+    "en": "Less than that address takes.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:63"
+    ],
+    "missing": "all"
+   },
+   "Less than the mint sends on chain.": {
+    "en": "Less than the mint sends on chain.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:65"
+    ],
+    "missing": "all"
+   },
+   "Locked: it cannot be spent as it is.": {
+    "en": "Locked: it cannot be spent as it is.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:61"
+    ],
+    "missing": "all"
+   },
+   "MADE": {
+    "en": "MADE",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:390"
+    ],
+    "missing": "all"
+   },
+   "MAKE ECASH": {
+    "en": "MAKE ECASH",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:140"
     ],
     "missing": "all"
    },
@@ -39,7 +281,95 @@
     "en": "Make an invoice for exactly this amount, then paste or scan it.",
     "note": "a title.",
     "from": [
-     "build/app/26zc-send-all.js:198"
+     "build/app/26zc-send-all.js:197"
+    ],
+    "missing": "all"
+   },
+   "Moved to one mint first, with the fees of moving.": {
+    "en": "Moved to one mint first, with the fees of moving.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:142"
+    ],
+    "missing": "all"
+   },
+   "NETWORK FEES": {
+    "en": "NETWORK FEES",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:331"
+    ],
+    "missing": "all"
+   },
+   "NEXT TOKEN": {
+    "en": "NEXT TOKEN",
+    "note": "a button or a label. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:464"
+    ],
+    "missing": "all"
+   },
+   "NOT INCLUDED": {
+    "en": "NOT INCLUDED",
+    "note": "a button or a label. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:92"
+    ],
+    "missing": "all"
+   },
+   "No dollar price from this mint yet.": {
+    "en": "No dollar price from this mint yet.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:64"
+    ],
+    "missing": "all"
+   },
+   "None of these mints sends on chain.": {
+    "en": "None of these mints sends on chain.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:310"
+    ],
+    "missing": "all"
+   },
+   "Not enough for that invoice.": {
+    "en": "Not enough for that invoice.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:64"
+    ],
+    "missing": "all"
+   },
+   "Not sent.": {
+    "en": "Not sent.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:67"
+    ],
+    "missing": "all"
+   },
+   "Nothing ticked holds money.": {
+    "en": "Nothing ticked holds money.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:310"
+    ],
+    "missing": "all"
+   },
+   "On its way out already.": {
+    "en": "On its way out already.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:61"
+    ],
+    "missing": "all"
+   },
+   "One for each mint and currency. No fees.": {
+    "en": "One for each mint and currency. No fees.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:141"
     ],
     "missing": "all"
    },
@@ -47,7 +377,105 @@
     "en": "PASTE AN INVOICE",
     "note": "a title. ALL CAPS: a title or button.",
     "from": [
-     "build/app/26zc-send-all.js:197"
+     "build/app/26zc-send-all.js:196"
+    ],
+    "missing": "all"
+   },
+   "SEND ALL": {
+    "en": "SEND ALL",
+    "note": "a title. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/21-render-values.js:359",
+     "build/app/26zc-send-all.js:90"
+    ],
+    "missing": "all"
+   },
+   "SEND ALL TO": {
+    "en": "SEND ALL TO",
+    "note": "a title. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:553"
+    ],
+    "missing": "all"
+   },
+   "SEND ALL is already running.": {
+    "en": "SEND ALL is already running.",
+    "note": "an error message shown on the screen.",
+    "from": [
+     "build/wallet/08s-send-all.js:417"
+    ],
+    "missing": "all"
+   },
+   "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": {
+    "en": "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.",
+    "note": "a short message at the bottom of the screen (toast).",
+    "from": [
+     "build/app/26zc-send-all.js:179"
+    ],
+    "missing": "all"
+   },
+   "SEND ALL stopped before the end. What stayed is listed.": {
+    "en": "SEND ALL stopped before the end. What stayed is listed.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:400"
+    ],
+    "missing": "all"
+   },
+   "SEND ALL stopped.": {
+    "en": "SEND ALL stopped.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:65"
+    ],
+    "missing": "all"
+   },
+   "SENT SO FAR": {
+    "en": "SENT SO FAR",
+    "note": "a button or a label. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:408"
+    ],
+    "missing": "all"
+   },
+   "Scan or pick where everything ticked goes.": {
+    "en": "Scan or pick where everything ticked goes.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:554"
+    ],
+    "missing": "all"
+   },
+   "Send everything": {
+    "en": "Send everything",
+    "note": "an iOS system screen (alert, card-tap sheet, Face ID, scanner, reminder).",
+    "from": [
+     "build/app/26zc-send-all.js:355"
+    ],
+    "missing": "all"
+   },
+   "Sending everything": {
+    "en": "Sending everything",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:51",
+     "build/app/26zc-send-all.js:240"
+    ],
+    "missing": "all"
+   },
+   "Still arriving.": {
+    "en": "Still arriving.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:62"
+    ],
+    "missing": "all"
+   },
+   "TAKEN BACK": {
+    "en": "TAKEN BACK",
+    "note": "a button or a label. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:468"
     ],
     "missing": "all"
    },
@@ -55,7 +483,31 @@
     "en": "THE AMOUNT",
     "note": "text on a screen. ALL CAPS: a title or button.",
     "from": [
-     "build/app/26zc-send-all.js:199"
+     "build/app/26zc-send-all.js:198"
+    ],
+    "missing": "all"
+   },
+   "THEY GET": {
+    "en": "THEY GET",
+    "note": "a button or a label. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:342"
+    ],
+    "missing": "all"
+   },
+   "TOKENS MADE": {
+    "en": "TOKENS MADE",
+    "note": "a button or a label. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:404"
+    ],
+    "missing": "all"
+   },
+   "Taken back": {
+    "en": "Taken back",
+    "note": "a short message at the bottom of the screen (toast).",
+    "from": [
+     "build/app/26zc-send-all.js:450"
     ],
     "missing": "all"
    },
@@ -63,7 +515,145 @@
     "en": "That invoice is for less than all of it.",
     "note": "text on a screen.",
     "from": [
-     "build/app/26zc-send-all.js:193"
+     "build/app/26zc-send-all.js:192"
+    ],
+    "missing": "all"
+   },
+   "That invoice is for more than all of it.": {
+    "en": "That invoice is for more than all of it.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:191",
+     "build/app/26zc-send-all.js:311"
+    ],
+    "missing": "all"
+   },
+   "That invoice names no amount.": {
+    "en": "That invoice names no amount.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:191",
+     "build/app/26zc-send-all.js:311"
+    ],
+    "missing": "all"
+   },
+   "That token is in your history.": {
+    "en": "That token is in your history.",
+    "note": "a short message at the bottom of the screen (toast).",
+    "from": [
+     "build/app/26zc-send-all.js:419"
+    ],
+    "missing": "all"
+   },
+   "The invoice was for less.": {
+    "en": "The invoice was for less.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:64"
+    ],
+    "missing": "all"
+   },
+   "The mint did not answer or said no.": {
+    "en": "The mint did not answer or said no.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:62"
+    ],
+    "missing": "all"
+   },
+   "There is no mint to gather at.": {
+    "en": "There is no mint to gather at.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:310"
+    ],
+    "missing": "all"
+   },
+   "There is no money to send.": {
+    "en": "There is no money to send.",
+    "note": "a short message at the bottom of the screen (toast).",
+    "from": [
+     "build/app/26zc-send-all.js:53"
+    ],
+    "missing": "all"
+   },
+   "There is nothing to send.": {
+    "en": "There is nothing to send.",
+    "note": "an error message shown on the screen.",
+    "from": [
+     "build/wallet/08s-send-all.js:421"
+    ],
+    "missing": "all"
+   },
+   "This address was paid before. A new address keeps your payments apart.": {
+    "en": "This address was paid before. A new address keeps your payments apart.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:340"
+    ],
+    "missing": "all"
+   },
+   "This mint cannot lock to an Ecash ID.": {
+    "en": "This mint cannot lock to an Ecash ID.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:63"
+    ],
+    "missing": "all"
+   },
+   "Tick at least one.": {
+    "en": "Tick at least one.",
+    "note": "a short message at the bottom of the screen (toast).",
+    "from": [
+     "build/app/26zc-send-all.js:111"
+    ],
+    "missing": "all"
+   },
+   "Tick what to empty. Everything ticked goes, down to zero.": {
+    "en": "Tick what to empty. Everything ticked goes, down to zero.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:91"
+    ],
+    "missing": "all"
+   },
+   "Too little to send on chain.": {
+    "en": "Too little to send on chain.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:312"
+    ],
+    "missing": "all"
+   },
+   "Too small to send after fees.": {
+    "en": "Too small to send after fees.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:63"
+    ],
+    "missing": "all"
+   },
+   "WAITING": {
+    "en": "WAITING",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:382"
+    ],
+    "missing": "all"
+   },
+   "Working out the fee…": {
+    "en": "Working out the fee…",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:142"
+    ],
+    "missing": "all"
+   },
+   "YES, SAVED": {
+    "en": "YES, SAVED",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:478"
     ],
     "missing": "all"
    }

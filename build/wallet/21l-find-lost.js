@@ -7,6 +7,8 @@
     findLostScan: function () { return flScan(); },
     findLostRow: function (tx) { return flRowCheck(tx); },
     findLostPaste: function (text, opts) { return flPasteCheck(text, opts); },
+    // a paid invoice's ID claimed with the words (`flFromWords`), and SEARCH FURTHER's next span (`further`)
+    findLostFromWords: function (text, further) { return flFromWords(text, further); },
     findLostSent: function (scan) { return flSentCheck(scan); },
     findLostBalance: function (o) { return flBalanceCheck(o); },
     proveCheck: function (tx) { return flProveCheck(tx); },

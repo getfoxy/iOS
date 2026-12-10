@@ -18875,7 +18875,8 @@ class Component extends DCLogic {
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · HIDE BALANCE · BACKUP · RESTORE · RESTORE LOST CARD
      *             (keeper, 2026-11-22; HIDE BALANCE moved here from WALLET 2026-12-04)
-     *   HELP:     FIND LOST MONEY (26zb-find-lost.js) · REPORT A PROBLEM (Build 33, 26x-report-problem.js, where a report can be built)
+     *   HELP:     FIND LOST MONEY (26zb-find-lost.js) · MY SUPPORT REPORTS (Build 33, 26x-report-problem.js, where a report can
+     *             be built), with the count of Foxy's replies not yet opened
      *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only; with reports on, TESTER CODE and PAIR CODE too, each
      *             with its code and when it is forgotten) · TERMS · PRIVACY POLICY · DELETE ALL DATA
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
@@ -18928,7 +18929,9 @@ class Component extends DCLogic {
       labelInk: SECTION_INK, chevInk: SECTION_INK, headTop: '14px',
       chevRot: shutNow[key] ? 'rotate(0deg)' : 'rotate(90deg)',
       tap: () => this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: (p.menuShut || {})[key] === false }) })) },
-      (() => { const lit = shutNow[key] ? ringOf(rows) : null; return lit ? { ringInk: lit.ringInk, ringInk2: lit.ringInk2, ring: lit.ring } : {}; })())])
+      (() => { const lit = shutNow[key] ? ringOf(rows) : null; return lit ? { ringInk: lit.ringInk, ringInk2: lit.ringInk2, ring: lit.ring } : {}; })(),
+      // and a row's count (MY SUPPORT REPORTS' replies waiting), so the menu button's dot leads to the heading and on to the row
+      (() => { const n = shutNow[key] ? rows.reduce((t, r) => t + (Number(r && r.badge) || 0), 0) : 0; return n > 0 ? { badge: String(n) } : {}; })())])
       .concat(shutNow[key] ? [] : rows.map(inSection));
     const backupTop = { label: 'BACKUP ACCOUNT', path: MENU_ICON.backup, tap: shut(() => this.showSeedOnPhone(false)),
       glow: 'alertGlow 10.4s ease-in-out infinite',
@@ -19098,7 +19101,7 @@ class Component extends DCLogic {
       capRows.length ? section('limits', 'OFFLINE LIMITS', MENU_ICON.receive, capRows) : [],
     ).map((m, i) => Object.assign({ tilesBefore: false, headTop: '0px', glow: 'none', ringInk: 'transparent',
       ringInk2: 'transparent', ring: 'none', indent: '0px', hasSwitch: false, swBg: 'transparent',
-      swX: '0px', value: '', valueSub: '', hasChev: false, chevRot: 'rotate(0deg)', chevInk: 'rgba(var(--ink-rgb),.5)',
+      swX: '0px', value: '', valueSub: '', badge: '', hasChev: false, chevRot: 'rotate(0deg)', chevInk: 'rgba(var(--ink-rgb),.5)',
       labelInk: 'var(--ink)', section: '' }, m,
       // the first heading, under the six buttons (MINTS, or BACKUP ACCOUNT's row's next): the buttons drawn before it, no gap over it
       i === (unbacked ? 1 : 0) ? { tilesBefore: true, headTop: '0px' } : {}));
@@ -49286,6 +49289,13 @@ class Component extends DCLogic {
     });
   }
 
+  /* The red chip's tap: the chat put away as its X puts it away (any question under way stopped), then FIND LOST MONEY,
+   * as the menu's HELP row opens it. Nothing leaves the phone for it. */
+  hcLostMoney() {
+    this.hcClose();
+    if (typeof this.flOpen === 'function') this.flOpen();
+  }
+
   // a suggestion's key, as the server gave it: opaque, never read, never shown; a plain string, 1 to 200 characters
   hcKeyOk(k) { return typeof k === 'string' && k.length > 0 && k.length <= 200; }
 
@@ -49429,6 +49439,12 @@ class Component extends DCLogic {
       hcClose: () => this.hcClose(),
       hcGreeting: hc.lines.length === 0,
       hcStarters: hc.lines.length === 0 ? this.HC_STARTERS.map(q => ({ q, tap: () => this.hcAsk(q, 'starter') })) : [],
+      /* The keeper, 2026-12-10: under the first questions, always last, one red-outlined chip, "Money missing? Tap here."
+       * It asks nothing: no question is sent, none is counted, no model is called. It puts the chat away and opens FIND
+       * LOST MONEY (26zb-find-lost.js `flOpen`), the one screen it can open: no link, no amount, no payment. */
+      hcLostShown: hc.lines.length === 0,
+      hcLostText: _tx('Money missing? Tap here.'),
+      hcLostTap: () => this.hcLostMoney(),
       hcLines: hc.lines.map((l, i) => ({
         text: l.text,
         style: l.who === 'you' ? bubbleYou : bubbleFoxy,
@@ -49671,16 +49687,19 @@ class Component extends DCLogic {
   }
   /* ---- REPORT A PROBLEM (Build 33; 08q-problem.js, docs/PROBLEM-REPORTS.md) ------------------------------------------
    *
-   * Three views on one screen (`reportProblem`):
-   *   write    a few words (optional), what the report is about (a payment, or FIND LOST MONEY's answers), SEE WHAT'S
-   *            SENT, and the case codes of reports already sent, with their dates
-   *   preview  WHAT'S SENT: the exact text that will go, every byte of it (`FoxyWallet.problemBuild`), what was left out
-   *            and why, and SEND. Nothing leaves before SEND, and SEND sends that same text (`problemSend` refuses any
-   *            other)
+   * Views on one screen (`reportProblem`), each with its main button at the bottom (the keeper's layout, 2026-12-10):
+   *   write    step 1: "What happened?", a few words that can be skipped, and NEXT
+   *   review   step 2: everything at once, what the report is about (a payment, or FIND LOST MONEY's answers), the note
+   *            and what was left out and why; SEND, with SEE WHAT IS SENT above it. The report is made at NEXT
+   *            (`FoxyWallet.problemBuild`), so what this says was left out is what was left out of that text
+   *   preview  WHAT'S SENT: the exact text that will go, every byte of it, and SEND. Nothing leaves before SEND, and SEND
+   *            sends that same text (`problemSend` refuses any other), from here or from the review
    *   sent     the case code, kept on this phone with its date
+   *   list     MY SUPPORT REPORTS, HELP's own row: the case codes of reports already sent, with their dates and SENT,
+   *            NEW REPLY or REPLIED
    *   case     one case: its code and date, and the team's reply once there is one (26x-report-replies.js)
    *
-   * Opened from MENU's HELP section, from a payment's detail (REPORT A PROBLEM), and from FIND LOST MONEY through
+   * Opened from a payment's detail (REPORT A PROBLEM) and from FIND LOST MONEY through
    * `openReportProblem({ path, answers, pasted, historyRowId })`, the one call that screen makes. The person's words are
    * held to the help chat's own rule first (`hcRefuse`: recovery words, a token, a key or an invoice is never shown or
    * sent). Replies: 26x-report-replies.js. */
@@ -49706,7 +49725,7 @@ class Component extends DCLogic {
     const from = g.from === 'payment' || g.from === 'menu' ? g.from : (Array.isArray(g.path) || g.answers || g.pasted) ? 'findlost' : rowId ? 'payment' : 'menu';
     this._rpGen = (this._rpGen || 0) + 1;
     // the case code's proof of work starts now, while the person writes (08q-problem.js `problemPrepare`)
-    try { if (window.FoxyWallet && window.FoxyWallet.problemPrepare) window.FoxyWallet.problemPrepare(); } catch (e) { /* made at SEE WHAT'S SENT */ }
+    try { if (window.FoxyWallet && window.FoxyWallet.problemPrepare) window.FoxyWallet.problemPrepare(); } catch (e) { /* made at NEXT */ }
     this.setState(p => ({
       screen: 'reportProblem', stack: p.stack.concat([p.screen]),
       rp: { view: 'write', draft: '', from, path: Array.isArray(g.path) ? g.path.slice() : [],
@@ -49721,7 +49740,7 @@ class Component extends DCLogic {
     this.openReportProblem({ from: 'payment', historyRowId: t && typeof t.hash === 'string' ? t.hash : '' });
   }
 
-  /* SEE WHAT'S SENT: the bundle made once, from its allowlists, and shown as it is. */
+  /* NEXT: the bundle made once, from its allowlists, and the review of it (SEE WHAT IS SENT shows it as it is). */
   rpPreview() {
     const r = this.rpNow();
     if (r.busy) return;
@@ -49733,7 +49752,7 @@ class Component extends DCLogic {
     Promise.resolve(W.problemBuild({ text: r.draft, from: r.from, path: r.path, answers: r.answers, pasted: r.pasted,
       historyRowId: r.historyRowId })).then((b) => {
       if (gen !== this._rpGen || this.state.screen !== 'reportProblem') return;
-      this.rpSet({ view: 'preview', body: b.body, code: b.code, bytes: b.bytes, notes: b.notes || [], busy: false });
+      this.rpSet({ view: 'review', body: b.body, code: b.code, bytes: b.bytes, notes: b.notes || [], busy: false });
     }, (e) => {
       if (gen !== this._rpGen) return;
       this.rpSet({ busy: false });
@@ -49741,10 +49760,24 @@ class Component extends DCLogic {
     });
   }
 
-  /* SEND: the text shown, and nothing else. */
+  /// SEE WHAT IS SENT: the text made at NEXT, as it is; not made again.
+  rpSeeSent() {
+    const r = this.rpNow();
+    if (r.busy || r.view !== 'review' || !r.body) return;
+    this.rpSet({ view: 'preview' });
+  }
+
+  /// MY SUPPORT REPORTS, from MENU's HELP section: the reports sent from this phone.
+  rpOpenList() {
+    this._rpGen = (this._rpGen || 0) + 1;
+    this.setState(p => ({ screen: 'reportProblem', stack: p.stack.concat([p.screen]),
+      rp: { view: 'list', draft: '', from: 'menu', path: [], answers: {}, pasted: null, historyRowId: '', body: '', code: '', bytes: 0, notes: [], busy: false } }));
+  }
+
+  /* SEND: the text made at NEXT, and nothing else, from the review or from WHAT'S SENT. */
   rpSend() {
     const r = this.rpNow();
-    if (r.busy || r.view !== 'preview' || !r.body) return;
+    if (r.busy || (r.view !== 'preview' && r.view !== 'review') || !r.body) return;
     const W = window.FoxyWallet;
     const gen = this._rpGen = (this._rpGen || 0) + 1;
     this.rpSet({ busy: true });
@@ -49758,20 +49791,24 @@ class Component extends DCLogic {
     });
   }
 
-  /* Back: WHAT'S SENT goes back to the words (the report made again at the next SEE WHAT'S SENT, with a new case code);
-   * from the words or the case code, out (the screen's own back button, `rpBack`). */
+  /* Back: WHAT'S SENT goes back to the review; the review to the words (the report made again at the next NEXT, with a
+   * new case code); from the words, the case code or MY SUPPORT REPORTS, out (the screen's own back button, `rpBack`). */
   rpBackStep() {
     if (this.state.screen !== 'reportProblem') return false;
     const r = this.rpNow();
     if (r.view === 'preview') {
+      this.rpSet({ view: 'review' });
+      return true;
+    }
+    if (r.view === 'review') {
       this._rpGen = (this._rpGen || 0) + 1;
       try { if (window.FoxyWallet && window.FoxyWallet.problemPrepare) window.FoxyWallet.problemPrepare(); } catch (e) { /* made again later */ }
       this.rpSet({ view: 'write', body: '', busy: false });
       return true;
     }
-    // a case opened from the list goes back to the list; one opened from home's banner, out
+    // a case opened from MY SUPPORT REPORTS goes back to it; one opened from home's banner, out
     if (r.view === 'case' && r.caseFromList) {
-      this.rpSet({ view: 'write', caseCode: '', caseFromList: false });
+      this.rpSet({ view: 'list', caseCode: '', caseFromList: false });
       return true;
     }
     this._rpGen = (this._rpGen || 0) + 1;
@@ -49783,7 +49820,7 @@ class Component extends DCLogic {
     const list = (W && W.problemCases) ? (W.problemCases() || []) : [];
     // each opens its case, and says when the team replied (26x-report-replies.js)
     return list.slice().reverse().map((c, i) => ({ key: 'rp' + i, code: String(c.c), date: new Date(c.t * 1000).toISOString().slice(0, 10),
-      mark: c.r ? (c.n ? 'NEW REPLY' : 'REPLIED') : '', open: () => this.rpOpenCase(String(c.c), true) }));
+      mark: c.r ? (c.n ? 'NEW REPLY' : 'REPLIED') : 'SENT', ink: c.r && c.n ? 'var(--acc)' : 'rgba(var(--ink-rgb),.55)', open: () => this.rpOpenCase(String(c.c), true) }));
   }
 
   // what the report is about, in one line: a payment's date, direction and amount, or FIND LOST MONEY
@@ -49797,10 +49834,24 @@ class Component extends DCLogic {
       const when = at ? new Date(at).toISOString().slice(0, 16).replace('T', ' ') : '';
       const unit = typeof t.unit === 'string' && t.unit ? t.unit : 'sat';
       const amt = Math.abs(Math.round(Number(unit === 'sat' ? t.sats : (t.amount != null ? t.amount : t.sats)) || 0));
-      return [when, (t.dir === 'in' ? '+' : '−') + amt.toLocaleString('en-US') + ' ' + unit].filter(Boolean).join(' · ');
+      return [when, this.rpMoney(amt, unit, t.dir === 'in' ? 'in' : 'out')].filter(Boolean).join(' · ');
     }
     if (r.from === 'findlost') return 'Your answers from FIND LOST MONEY are added.';
     return '';
+  }
+
+  /* An amount as the app says amounts elsewhere (`cidMoney`: "2,100 sats", "1 sat", "$0.04", in the person's language
+   * where the words are translated; review of b33/ux1, L3), signed by its direction. A dollar amount is in cents. */
+  rpMoney(amt, unit, dir) {
+    const sign = dir === 'in' ? '+' : dir === 'out' ? '−' : '';
+    return sign + this.cidMoney(Math.round(Number(amt) || 0), unit === 'usd' ? 'usd' : 'sat');
+  }
+
+  // the person's words as the report carries them (its `text`), or '' (none, or a body that does not read)
+  rpSentText(body) {
+    let b = null;
+    try { b = typeof body === 'string' && body ? JSON.parse(body) : null; } catch (e) { b = null; }
+    return b && typeof b.text === 'string' ? b.text : '';
   }
 
   rpNoteText(n) {
@@ -49820,38 +49871,65 @@ class Component extends DCLogic {
     const { sc } = c;
     const on = sc === 'reportProblem';
     const r = this.rpNow();
-    const about = on && r.view === 'write' ? this.rpAboutLine(r) : '';
-    const cases = on && r.view === 'write' ? this.rpCaseList() : [];
+    // (worked out on the words too, where it is not drawn: what the report is about is known from the start)
+    const about = on && (r.view === 'review' || r.view === 'write') ? this.rpAboutLine(r) : '';
+    const cases = on && r.view === 'list' ? this.rpCaseList() : [];
+    /* (review of b33/ux1, M1) The note shown on the review is the one in the report that goes (`problemBuild` can take out
+     * what looks like a key, a quote or a 64-hex string, or the whole text), never the draft as typed; where the text sent
+     * is not the draft and no line says so already, the "left out" line is added. */
+    const built = on && (r.view === 'preview' || r.view === 'review');
+    const sentNote = built ? this.rpSentText(r.body) : '';
+    const noteCodes = (r.notes || []).slice();
+    const flat = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+    if (built && flat(r.draft) && flat(sentNote).indexOf(flat(r.draft)) < 0 && noteCodes.indexOf('removed') < 0 && noteCodes.indexOf('text.cut') < 0) {
+      noteCodes.push('removed');
+    }
+    const notes = built ? noteCodes.map((n, i) => ({ key: 'rn' + i, text: this.rpNoteText(n) })).filter(x => x.text) : [];
     const tx = sc === 'txDetail' ? this.state.tx : null;
     return {
       isReportProblem: on,
       rpView: r.view,
-      rpTitle: r.view === 'preview' ? "WHAT'S SENT" : r.view === 'sent' ? 'REPORT SENT' : r.view === 'case' ? 'YOUR REPORT' : 'REPORT A PROBLEM',
+      rpTitle: r.view === 'preview' ? "WHAT'S SENT" : r.view === 'sent' ? 'REPORT SENT' : r.view === 'case' ? 'YOUR REPORT'
+        : r.view === 'list' ? 'MY SUPPORT REPORTS' : 'REPORT A PROBLEM',
       rpSub: r.view === 'preview'
         ? 'This is every word that will be sent, over Tor. Never your recovery words, keys, ecash, balance or contacts.'
+        : r.view === 'review' ? 'Check it, then send. Never your recovery words, keys, ecash, balance or contacts.'
         : r.view === 'sent' || r.view === 'case' ? 'Keep this code. It is how we find your report.'
+        : r.view === 'list' ? 'The reports you sent from this phone, and any reply.'
         : 'Tell us what went wrong. A few words are enough. You see everything before it is sent.',
       rpWriting: on && r.view === 'write',
+      rpReviewing: on && r.view === 'review',
       rpPreviewing: on && r.view === 'preview',
       rpSentShown: on && r.view === 'sent',
-      rpAboutShown: !!about,
+      rpListShown: on && r.view === 'list',
+      rpAboutShown: !!about && r.view === 'review',
       rpAboutTitle: r.from === 'findlost' && !r.historyRowId ? 'FIND LOST MONEY' : 'PAYMENT',
       rpAbout: about,
       rpDraft: r.draft,
       rpAsk: 'What happened?',
-      rpCasesHead: 'YOUR REPORTS',
+      rpNoteHead: 'YOUR NOTE',
+      rpNoteShown: !!sentNote,
+      rpNoteNoneShown: !sentNote,
+      rpNote: sentNote,
+      rpNoteNone: 'No note.',
       rpCodeHead: 'YOUR CASE CODE',
       rpType: (e) => this.rpSet({ draft: String((e && e.target && e.target.value) || '').slice(0, 600) }),
+      // NEXT: step 1's button; the report is made here (`rpPreview`)
       rpPreview: () => this.rpPreview(),
-      rpPreviewCta: r.busy && r.view === 'write' ? 'MAKING IT...' : "SEE WHAT'S SENT",
+      rpPreviewCta: r.busy && r.view === 'write' ? 'MAKING IT...' : 'NEXT',
+      rpSeeSent: () => this.rpSeeSent(),
+      rpSeeSentCta: 'SEE WHAT IS SENT',
       rpGoOpacity: r.busy ? '0.6' : '1',
       rpCasesShown: cases.length > 0,
+      rpCasesNone: on && r.view === 'list' && cases.length === 0,
+      rpCasesEmpty: 'No reports yet.',
       rpCases: cases,
-      rpNotes: on && r.view === 'preview' ? (r.notes || []).map((n, i) => ({ key: 'rn' + i, text: this.rpNoteText(n) })).filter(x => x.text) : [],
+      rpNotesShown: notes.length > 0,
+      rpNotes: notes,
       rpBody: on && r.view === 'preview' ? r.body : '',
       rpSize: on && r.view === 'preview' ? (Math.max(1, Math.round(r.bytes / 1024)) + ' KB') : '',
       rpSend: () => this.rpSend(),
-      rpSendCta: r.busy && r.view === 'preview' ? 'SENDING...' : 'SEND',
+      rpSendCta: r.busy && (r.view === 'preview' || r.view === 'review') ? 'SENDING...' : 'SEND',
       rpCode: r.code,
       rpDone: () => this.back(),
       rpBack: () => { if (!this.rpBackStep()) this.back(); },
@@ -49862,10 +49940,14 @@ class Component extends DCLogic {
     };
   }
 
-  // MENU's HELP section's REPORT A PROBLEM row, under FIND LOST MONEY (21-render-values.js)
+  /* MENU's HELP section's MY SUPPORT REPORTS row, under FIND LOST MONEY (21-render-values.js), with the count of replies
+   * from Foxy not yet opened (`rpUnseenCount`, 26x-report-replies.js). REPORT A PROBLEM itself is not in the menu (the
+   * keeper's layout, 2026-12-10): it is on a payment's detail and at the end of FIND LOST MONEY's paths. */
   rpMenuRows(icon, shut) {
-    if (!(window.FoxyWallet && window.FoxyWallet.problemBuild)) return [];
-    return [{ label: 'REPORT A PROBLEM', path: icon, tap: shut(() => this.openReportProblem({ from: 'menu' })) }];
+    const W = window.FoxyWallet;
+    if (!(W && W.problemBuild)) return [];
+    const n = this.rpUnseenCount ? this.rpUnseenCount() : 0;
+    return [{ label: 'MY SUPPORT REPORTS', path: icon, badge: n > 0 ? String(n) : '', tap: shut(() => this.rpOpenList()) }];
   }
   /* ---- REPORT A PROBLEM: replies (Build 33; 08r-problem-reply.js, docs/PROBLEM-REPORTS.md "Replies") -----------------
    *
@@ -49879,9 +49961,11 @@ class Component extends DCLogic {
    * would let a logging collector tie a phone's cases to each other, to its beta weekly tag and to its opening times.
    * A person whose visits are short (under a minute) gets replies later: only a visit that lasts past the delay asks.
    *
-   * A reply shows on home's banner, FOXY REPLIED and the case code, until it is opened; in REPORT A PROBLEM's list of
-   * cases (NEW REPLY, then REPLIED); and on the case itself (`rpOpenCase`), as plain text, as the team wrote it, with a
-   * fixed line under it that Foxy never asks for words, keys or money (review L2). */
+   * A reply shows on home's banner, FOXY REPLIED and the case code, until it is opened; as a dot on the menu button and
+   * a count on HELP's MY SUPPORT REPORTS row (`rpUnseenCount`), until each is opened; in MY SUPPORT REPORTS' list (SENT,
+   * NEW REPLY, then REPLIED); and on the case itself (`rpOpenCase`): what was sent (its date, the payment, the person's
+   * words), then the reply as plain text, as the team wrote it, with a fixed line under it that Foxy never asks for
+   * words, keys or money (review L2). */
   RP_REPLY_DELAY_MIN_MS = 60000;
   RP_REPLY_DELAY_MAX_MS = 600000;
   RP_REPLY_AGAIN_MS = 30000;
@@ -49948,6 +50032,7 @@ class Component extends DCLogic {
 
   rpRepliesChanged() {
     this._rpUnseen = null;
+    this._rpUnseenN = undefined;
     this.setState({ rpReplies: (this.state.rpReplies || 0) + 1 });
   }
 
@@ -49962,12 +50047,34 @@ class Component extends DCLogic {
     return hit;
   }
 
+  /// How many replies wait unopened: the menu button's dot and MY SUPPORT REPORTS' count (read again only when a reply
+  /// arrives or is opened, as `rpUnseen`).
+  rpUnseenCount() {
+    if (this._rpUnseenN !== undefined && this._rpUnseenNAt === this.state.rpReplies) return this._rpUnseenN;
+    const W = window.FoxyWallet;
+    let n = 0;
+    try { n = ((W && W.problemCases && W.problemCases()) || []).filter((c) => c && c.r && c.n).length; } catch (e) { n = 0; }
+    this._rpUnseenN = n;
+    this._rpUnseenNAt = this.state.rpReplies;
+    return n;
+  }
+
+  /// A payment as MY SUPPORT REPORTS shows what was sent: its date, its direction and amount.
+  rpPayLine(p) {
+    if (!p || typeof p !== 'object') return '';
+    const when = Number(p.t) > 0 ? new Date(Number(p.t) * 1000).toISOString().slice(0, 16).replace('T', ' ') : '';
+    const unit = typeof p.u === 'string' && p.u ? p.u : 'sat';
+    // as the app says amounts elsewhere (26x-report-problem.js `rpMoney`; review of b33/ux1, L3)
+    const amt = Number(p.amt) >= 0 && p.amt != null ? this.rpMoney(p.amt, unit, p.dir) : '';
+    return [when, amt].filter(Boolean).join(' · ');
+  }
+
   /* One case: from the list (back returns to it) or from home's banner (back goes home). Opening it marks its reply read. */
   rpOpenCase(code, fromList) {
     const W = window.FoxyWallet;
     const c = ((W && W.problemCases && W.problemCases()) || []).find((x) => x && x.c === code);
     if (!c) return;
-    if (c.r && c.n && W.problemReplySeen) { W.problemReplySeen(code); this._rpUnseen = null; }
+    if (c.r && c.n && W.problemReplySeen) { W.problemReplySeen(code); this._rpUnseen = null; this._rpUnseenN = undefined; }
     const rp = { view: 'case', caseCode: code, caseFromList: !!fromList, busy: false };
     if (fromList && this.state.screen === 'reportProblem') {
       this.setState(p => ({ rp: Object.assign({}, this.rpNow(), p.rp || {}, rp), rpReplies: (p.rpReplies || 0) + 1 }));
@@ -49985,10 +50092,19 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const cs = on ? (((W && W.problemCases && W.problemCases()) || []).find((x) => x && x.c === r.caseCode) || null) : null;
     const unseen = sc === 'home' ? this.rpUnseen() : null;
+    const pay = cs ? this.rpPayLine(cs.pay) : '';
     return {
       rpCaseShown: on,
       rpCaseCode: cs ? String(cs.c) : '',
       rpCaseDate: cs ? new Date(cs.t * 1000).toISOString().slice(0, 10) : '',
+      // what was sent: the payment and the person's own words, as they went (08q-problem.js `problemSentOf`; not translated)
+      rpSentHead: 'WHAT WAS SENT',
+      rpSentPayShown: !!pay,
+      rpSentPay: pay,
+      rpSentWordsShown: !!(cs && typeof cs.w === 'string' && cs.w),
+      rpSentWords: cs && typeof cs.w === 'string' ? cs.w : '',
+      rpSentNone: 'No note.',
+      rpSentNoneShown: !!cs && !(typeof cs.w === 'string' && cs.w),
       rpReplyShown: !!(cs && cs.r),
       rpReplyHead: 'FOXY REPLIED',
       rpReplyDate: cs && cs.r ? String(cs.rd || '') : '',
@@ -49997,12 +50113,15 @@ class Component extends DCLogic {
       rpNoReplyShown: !!(cs && !cs.r),
       // under every reply, whatever it says (review L2): the team never asks for these
       rpReplySafe: 'Foxy never asks for your words, keys or money.',
-      rpNoReply: 'No reply yet. Foxy looks for one when you open the app.',
+      // (the truth: looked for only while Foxy stays open, 1 to 10 minutes after it comes to the front: `rpReplyKick`)
+      rpNoReply: 'No reply yet. Foxy looks while the app is open, a few minutes after you open it.',
       // home's banner
       rpReplyBannerShown: !!unseen,
       rpReplyBanner: 'FOXY REPLIED',
       rpReplyBannerCode: unseen ? String(unseen.c) : '',
       rpReplyBannerTap: () => { if (unseen) this.rpOpenCase(String(unseen.c), false); },
+      // the menu button's dot while a reply from Foxy waits unopened
+      menuReplyDot: (sc === 'home' || sc === 'flashcard') && this.rpUnseenCount() > 0,
     };
   }
 
@@ -50878,10 +50997,10 @@ class Component extends DCLogic {
       pillsFirst: true,
       pills: [].concat(
         found ? [{ label: 'SEE WHAT WAS FOUND', glow: true, tap: () => this.flFound() }] : [],
+        // (the keeper's layout, 2026-12-10: YES or NO only; MY BALANCE SEEMS TOO LOW is on NO's question)
         [
           { label: 'YES', tap: () => { this.flStep('history'); this.flPickFromHistory(); } },
           { label: 'NO', tap: () => { fl.answers.history = 'no'; this.flStep('not-history'); this.flQ2(); } },
-          { label: 'MY BALANCE SEEMS TOO LOW', tap: () => { fl.answers.history = 'balance'; this.flStep('balance'); this.flBalance(); } },
         ]),
       shut: { label: 'CLOSE', tap: () => this.flEnd('closed') },
     });
@@ -50908,6 +51027,7 @@ class Component extends DCLogic {
       pills: [
         { label: 'I SENT MONEY', tap: () => this.flQ3('sent') },
         { label: 'I WAS TO RECEIVE MONEY', tap: () => this.flQ3('receive') },
+        { label: 'MY BALANCE SEEMS TOO LOW', tap: () => { if (fl) fl.answers.history = 'balance'; this.flStep('balance'); this.flBalance(); } },
       ],
       shut: { label: 'CLOSE', tap: () => this.flEnd('closed') },
     });
@@ -51002,7 +51122,7 @@ class Component extends DCLogic {
     const c = v && v.code;
     if (c === 'ecash-in-new' || c === 'ecash-in-locked') return Object.assign({}, v, { code: 'ecash-out-mine' });
     if (c === 'ecash-in-gone') return Object.assign({}, v, { code: 'ecash-out-taken', fix: null });
-    if (c === 'ln-in-not-ours' || c === 'ln-in-expired-other' || c === 'chain-not-ours' || c === 'not-found') {
+    if (c === 'ln-in-not-ours' || c === 'ln-in-expired-other' || c === 'chain-not-ours' || c === 'not-found' || c === 'ln-in-quote-id') {
       return { code: 'sent-not-found', report: true };
     }
     return v;
@@ -51045,6 +51165,11 @@ class Component extends DCLogic {
       case 'ln-in-unpaid': return { title: 'NOT PAID YET', says: host + ' says this invoice has not been paid. The money has not left the payer: ask them to check their wallet.' };
       case 'ln-in-expired': return { title: 'NEVER PAID', says: host + ' says this invoice was never paid, and it has expired. Nothing left the payer. Make a new invoice.' };
       case 'ln-in-expired-other': return { title: 'EXPIRED', says: 'This invoice has expired, and this phone did not make it. Nothing was paid to this phone with it.' };
+      // an invoice's ID, claimed with the words (leftovers item 1: the wallet's `findLostFromWords`)
+      case 'ln-in-quote-id': return { title: 'INVOICE ID', says: 'If this is the ID of an invoice made with your words, Foxy can ask ' + host + ' about it and collect what was paid.' };
+      case 'ln-in-given-out': return { title: 'ALREADY COLLECTED', says: host + ' says the money paid to this invoice was already collected, by this phone or another with your words. Look for it in your history.' };
+      case 'ln-in-search-further': return { title: 'NOT FOUND YET', says: 'Foxy has not found this invoice among the keys your words make yet. SEARCH FURTHER looks through the next 50,000.' };
+      case 'quote-not-here': return { title: 'NOT AT THIS MINT', says: host + ' has no invoice with this ID. It may be from another mint.' };
       case 'ln-in-not-ours': return { title: 'NOT FROM THIS FOXY', says: 'This phone did not make this invoice, so money paid to it does not come here. Ask whoever made it.' };
       case 'in-done': return { title: 'RECEIVED', says: when ? 'This payment is in your balance. It arrived ' + when + '.' : 'This payment is in your balance.' };
       case 'out-pending': return { title: 'STILL WITH THE MINT', says: host + ' has not finished this payment. Your money is held for it, not lost. CHECK AGAIN asks the mint now.' };
@@ -51094,7 +51219,8 @@ class Component extends DCLogic {
     if (op === 'takeBack') return 'TAKE IT BACK';
     if (op === 'receive') return 'RECEIVE IT';
     if (op === 'recover') return (v && (v.code === 'open-step' || v.code === 'ln-in-issued')) ? 'ASK THE MINT' : 'CHECK AGAIN';
-    if (op === 'askMint') return 'ASK THE MINT';
+    if (op === 'askMint' || op === 'fromWords') return 'ASK THE MINT';
+    if (op === 'further') return 'SEARCH FURTHER';
     if (op === 'settle') return 'CHECK AGAIN';
     if (op === 'prove') return 'PROVE THIS PAYMENT';
     return 'TRY AGAIN';
@@ -51111,7 +51237,7 @@ class Component extends DCLogic {
     const w = this.flWords(v || {});
     const fix = v && v.fix && v.fix.op ? v.fix : null;
     // (a question before the check, not an answer: the beta report waits for the answer itself)
-    if (!fix || fix.op !== 'askMint') this.flBeta(v);
+    if (!fix || (fix.op !== 'askMint' && fix.op !== 'fromWords')) this.flBeta(v);
     const report = !!(v && v.report);
     const pills = [];
     if (fix) pills.push({ label: this.flFixLabel(fix.op, v), glow: true, tap: () => this.flDo(fix, v, c) });
@@ -51191,6 +51317,20 @@ class Component extends DCLogic {
     if (op === 'receive') { if (c.text) this.takeTokenFromPaste(c.text); return; }
     // a token from a mint this phone does not use: asked about now that the person said so
     if (op === 'askMint') { if (c.text) this.flPasteGo(c.text, c.side, { askNew: true }); return; }
+    /* An invoice's ID: its mint asked, and its key looked for among the keys the words make (`findLostFromWords`); SEARCH
+     * FURTHER the next 50,000, each time the person presses it. The ID is the pasted text, held for this card alone. */
+    if (op === 'fromWords' || op === 'further') {
+      if (!c.text || !W.findLostFromWords) return;
+      const k = op === 'further' ? Math.max(0, Math.floor(Number(fix.ref) || 0)) : 0;
+      this.flStep(op === 'further' ? 'search-further' : 'ask-words');
+      this.flCard({ title: 'CHECKING', reason: k ? 'Looking through the next 50,000 keys…' : 'Asking the mint…', shut: { label: 'CLOSE' } });
+      const next = Object.assign({}, c, { again: () => this.flDo(fix, v, c) });
+      Promise.resolve().then(() => W.findLostFromWords(c.text, k)).then((r) => {
+        if (r && r.code === 'in-done') { this.refreshBalance(); this.loadHistory(); }
+        this.flAnswer(r || { code: 'mint-silent', fix: { op: 'again' } }, next);
+      }, () => this.flAnswer({ code: 'mint-silent', fix: { op: 'again' } }, next));
+      return;
+    }
     if (op === 'takeBack') {
       const tx = c.tx && c.tx.token ? c.tx : this.flTxOf(fix.ref);
       if (tx && tx.token) this.reclaimFromTx(tx.token, tx.hash);
@@ -51297,7 +51437,7 @@ class Component extends DCLogic {
   }
 
   /* MY BALANCE SEEMS TOO LOW: the balance now against the journal's from a day before, each change named (`findLostBalance`),
-   * and the history's own books (`histAudit`). With two balances here, which one is asked first. "Now" is the wallet's own
+   * and the history's own books (`histAudit`). Asked from NO's question, beside sent and supposed to receive. With two balances here, which one is asked first. "Now" is the wallet's own
    * sum of the piles at the mint, as the journal's snapshots are, not the figure on the screen. */
   flBalance(unit) {
     const W = window.FoxyWallet;
@@ -51448,6 +51588,8 @@ class Component extends DCLogic {
   flBetaAnswer(v) {
     const c = String((v && v.code) || '');
     if (c === 'fixed' || c === 'left' || c === 'explained') return c;
+    // (an answer that fixed it, as a claim made with the words: said as fixed, even after an earlier SEARCH FURTHER said fixable)
+    if (v && v.fixed) return 'fixed';
     if (v && v.report) return 'report';
     if (c === 'spent-elsewhere') return 'spent_elsewhere';
     const op = v && v.fix && v.fix.op;

@@ -120,19 +120,26 @@
     /* History rows as the journal wrote them, one per row (`h`, or `qh` for a row that came in), from its `tx` entries:
      * a row is written once and again at each change (`amendTx`, `amend: true`), so each is counted once, with its newest
      * state, at the time it was first written (`t`); a row first written before `from` (only its changes are here) is
-     * left out, as its money moved before then. `fee`s are kept one per row the same way. Entries as `read` takes them. */
+     * left out, as its money moved before then. `fee`s are kept one per row the same way (`fee`, the newest), and in the order
+     * they were written (`fees`: [{ t, amt, amend }]). Entries as `read` takes them. */
     rows: function (o) {
       var list = flJournal.read(Object.assign({}, o || {}, { kinds: ['tx', 'fee'] }));
       var by = {};
       var order = [];
       var fees = {};
+      var feeLog = {};
       list.forEach(function (e) {
         if (!e) return;
         var key = e.h ? 'h:' + e.h : e.qh ? 'q:' + e.qh : '';
         if (!key) return;
         // a row's fee is written again whenever it is set or changes (an on-chain send's fee known at settle, a top-up fee
         // charged to it later): the newest entry is the row's fee, never their sum (the journal is read in write order)
-        if (e.k === 'fee') { fees[key] = e; return; }
+        if (e.k === 'fee') {
+          // (and each in turn, with when it was written: the worst case counts a fee in the gap it was charged in)
+          (feeLog[key] = feeLog[key] || []).push({ t: Number(e.t) || 0, amt: Math.round(Number(e.amt) || 0), amend: !!e.amend });
+          fees[key] = e;
+          return;
+        }
         if (!by[key]) {
           if (e.amend) { by[key] = { skip: true }; return; }
           by[key] = { t: e.t, e: e };
@@ -141,7 +148,7 @@
       });
       return order.map(function (key) {
         var r = by[key];
-        return Object.assign({}, r.e, { t: r.t, newest: r.e.t, fee: fees[key] ? Number(fees[key].amt) || 0 : 0 });
+        return Object.assign({}, r.e, { t: r.t, newest: r.e.t, fee: fees[key] ? Number(fees[key].amt) || 0 : 0, fees: feeLog[key] || [] });
       });
     },
   };

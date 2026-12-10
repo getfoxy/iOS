@@ -443,6 +443,28 @@ function patchedPage() {
       b3 = W3.findLostBalance({ mint: MB, unit: 'sat', from: T3 - 1 });
       eq([b3.code, b3.unexplained, (b3.lines.find((l) => l.code === 'bal-fees') || {}).amount], ['explained', 0, 414],
         'N-M2 a top-up fee charged to the row later: the newest fee, never the fees added up');
+      /* (leftovers item 4: flSentCheck's `flFeeWithin`) and the worst case counts that late fee in the gap it was charged in, by its own `fee` entry, as the
+       * balance path does: the 2 sats are no "balance fell" (REPORT-find-lost-fix round 2, "You should know") */
+      const fellLate = W3.findLostSent({ items: [], journal: true, since: T3 }).items.filter((v) => v.code === 'balance-fell');
+      eq(fellLate.map((v) => v.amount), [], 'leftovers 4: a top-up fee charged to an earlier payment later: no 2-sat fall "not explained"');
+      // the same for a top-up fee charged to an earlier receive (`chargeTopUpFee` takes the newest row in or out)
+      await tick();
+      H3.logTx({ dir: 'in', sats: 1000, feeSats: 0, hash: 'rc1', mint: MB, settled: true, state: 'success' });
+      await tick();
+      W3._journal('snap', { m: MB, bal: { sat: 30000 - 5000 - 414 + 1000 }, why: 'after' });
+      await tick();
+      H3.amendTx('rc1', { sats: 997, feeSats: 3, topUpFee: 3 });
+      await tick();
+      W3._journal('snap', { m: MB, bal: { sat: 30000 - 5000 - 414 + 997 }, why: 'after' });
+      const fellIn = W3.findLostSent({ items: [], journal: true, since: T3 }).items.filter((v) => v.code === 'balance-fell');
+      eq(fellIn.map((v) => v.amount), [], 'leftovers 4: a top-up fee charged to an earlier receive later: no 3-sat fall "not explained"');
+      // and a real fall beside a late fee is still said, less the fee
+      await tick();
+      H3.amendTx('rc1', { sats: 995, feeSats: 5, topUpFee: 5 });
+      await tick();
+      W3._journal('snap', { m: MB, bal: { sat: 30000 - 5000 - 414 + 997 - 2 - 700 }, why: 'after' });
+      const fellReal = W3.findLostSent({ items: [], journal: true, since: T3 }).items.filter((v) => v.code === 'balance-fell');
+      eq(fellReal.map((v) => v.amount), [700], 'leftovers 4: a 700-sat fall beside a 2-sat late fee: the 700 is still said');
       P3.window.close();
     }
 
@@ -693,6 +715,12 @@ function patchedPage() {
     a.flAnswer({ code: 'out-back' }, {});
     eq(said.length, 4, 'J4 with no beta event in this build, nothing is sent and nothing breaks');
     win.FoxyWallet.betaFindLost = (p, x, b) => said.push([p, x, b]);
+    // (leftovers fix L2) SEARCH FURTHER is said as fixable; the claim with the words that then finds it, as fixed
+    a._fl = { path: 'receive', answers: { how: 'ln' }, began: 5 };
+    a.flAnswer({ code: 'ln-in-search-further', mint: MB, fix: { op: 'further', ref: '1' } }, {});
+    a.flAnswer({ code: 'in-done', mint: MB, amount: 61, unit: 'sat', fixed: true }, {});
+    eq(said.slice(4), [['receive.ln', 'fixable', 5], ['receive.ln', 'fixed', 5]], 'J4b L2: a claim with the words that succeeds is said as fixed, after SEARCH FURTHER\u2019s fixable');
+    cards.length = 0;
     eq(['ecash-in-new', 'ecash-in-gone', 'ecash-in-ours', 'ecash-out-back', 'ecash-out-taken', 'archived', 'ln-in-not-ours', 'chain-not-ours', 'not-found', 'ln-in-paid']
       .map((code) => a.flSentSide({ code }).code), ['ecash-out-mine', 'ecash-out-taken', 'ecash-in-ours', 'ecash-out-back', 'ecash-out-taken', 'archived', 'sent-not-found', 'sent-not-found', 'sent-not-found', 'ln-in-paid'],
       'J5 M4: for the one who paid, the same answers in their own words; ecash this phone received stays ALREADY YOURS (never ALREADY BACK)');
@@ -757,7 +785,7 @@ function patchedPage() {
     const FLOW = ['flPasteGo(text, side, opts) {', 'flNothingLines(r) {', 'flChecking() {', 'flFromRow(tx, extra) {', 'flRowByHash(hash, extra) {', 'flSent(how) {',
       'flNothing(r, how) {', 'flFound() {', 'flRescan() {', 'flScanStart() {', 'flDo(fix, v, ctx) {', 'flCloseCard() {', 'flTxOf(hash) {',
       'flBalance(unit) {', 'flBalanceSay(r, mint, u) {', 'flBalanceLine(l, u) {', 'flProve(tx) {', 'flProveSay(tx, r) {', 'flProveWords(tx, r) {',
-      'flProofWithCheck(tx, r) {', 'flPickFromHistory() {', 'flAskPaste(how, side) {', 'flAskWords(how, side) {', 'flChecksLine() {', 'flQ1() {'];
+      'flProofWithCheck(tx, r) {', 'flPickFromHistory() {', 'flAskPaste(how, side) {', 'flAskWords(how, side) {', 'flChecksLine() {', 'flQ1() {', 'flQ2() {', 'flQ3(dir) {'];
     const calls = [];
     const fw = {
       findLostRules: W.findLostRules,
@@ -824,6 +852,26 @@ function patchedPage() {
     b.flPickFromHistory();
     eq([b.state.screen, b.state.histSearch], ['history', true], 'J8 YES opens HISTORY\u2019s search');
 
+    /* J11 the keeper's layout (2026-12-10): the first question is YES (HISTORY, to pick the payment) or NO; MY BALANCE
+     * SEEMS TOO LOW is a third choice on NO's question, beside sent and supposed to receive */
+    b._fl = { path: 'menu', answers: {}, scan: { items: [{ code: 'held', amount: 1, mint: MB, fix: { op: 'settle' } }] }, began: 1, trail: ['menu'] };
+    b.state.screen = 'home';
+    b.flQ1();
+    const q1 = fc[fc.length - 1];
+    eq(q1.pills.map((p) => p.label), ['SEE WHAT WAS FOUND', 'YES', 'NO'], 'J11 the first question: YES or NO, and what the checks found; no balance choice');
+    ok(/Found 1 to look at/.test(q1.chip), 'J11 the background checks\u2019 line stays', q1.chip);
+    q1.pills[1].tap();
+    eq([b.state.screen, b.state.histSearch, b._fl.trail.slice(-1)[0]], ['history', true, 'history'], 'J11 YES opens HISTORY to pick the payment');
+    b.state.screen = 'home';
+    b._fl = { path: 'menu', answers: {}, scan: { items: [] }, began: 1, trail: ['menu'] };
+    b.flQ1();
+    fc[fc.length - 1].pills.find((p) => p.label === 'NO').tap();
+    const q2 = fc[fc.length - 1];
+    eq(q2.pills.map((p) => p.label), ['I SENT MONEY', 'I WAS TO RECEIVE MONEY', 'MY BALANCE SEEMS TOO LOW'], 'J11 NO\u2019s question: sent, to receive, or the balance seems too low');
+    q2.pills[2].tap();
+    eq([fc[fc.length - 1].title, b._fl.path, b._fl.answers.history, b.flBetaPath(b._fl)], ['WHERE YOUR BALANCE WENT', 'balance', 'balance', 'low'],
+      'J11 MY BALANCE SEEMS TOO LOW on NO\u2019s question runs the balance check, reported as before');
+
     // M5: ASK THE MINT on a token from a mint this phone does not use checks it again, now with the person's say
     const asks = [];
     fw.findLostPaste = (t, o) => { asks.push(o || null); return Promise.resolve(o && o.askNew ? { code: 'ecash-in-new', amount: 5, mint: 'https://other.example.com', fix: { op: 'receive' } }
@@ -846,6 +894,30 @@ function patchedPage() {
       'J10 L2 and L5: a capped check says how many of how many; a failed read says so', JSON.stringify(capLines));
     eq(b.flNothingLines({ checks: { failed: true } })[0], 'Not checked: the background checks could not run.', 'J10 L2: checks that could not run are not said as clean');
     eq(b.flAnswerChip({ capped: { asked: 256, of: 300 } }), 'Checked the first 256 pieces of 300. The rest were not asked about.', 'J10 L5: a token checked in part says so');
+
+    /* J11 (leftovers item 1; the wallet's side, `flFromWords`, runs in tests/receive-keys.js 20) a paid invoice's ID: ASK THE MINT claims it with the words; not found yet, SEARCH FURTHER walks the
+     * next 50,000, each time the person presses it, with the pasted ID and the span the answer named */
+    const qid = '0000000000000000000000000000002a';
+    const fromWords = [];
+    fw.findLostPaste = () => Promise.resolve({ code: 'ln-in-quote-id', mint: MB, fix: { op: 'fromWords', ref: '' } });
+    fw.findLostFromWords = (t, k) => { fromWords.push([t, k]); return Promise.resolve(k < 2 ? { code: 'ln-in-search-further', mint: MB, fix: { op: 'further', ref: String(k + 1) } }
+      : { code: 'in-done', mint: MB, amount: 61, unit: 'sat' }); };
+    b._fl = { path: 'receive', answers: { how: 'ln' }, began: 1 };
+    b.flPasteGo(qid, 'receive');
+    await tick(); await tick();
+    const qc = fc[fc.length - 1];
+    eq([qc.title, qc.pills.map((p) => p.label), fromWords.length], ['INVOICE ID', ['ASK THE MINT'], 0], 'J11 a pasted invoice ID: the question first, ASK THE MINT, nothing asked yet');
+    qc.pills[0].tap();
+    await tick(); await tick();
+    const sf = fc[fc.length - 1];
+    eq([sf.title, sf.pills.map((p) => p.label), fromWords], ['NOT FOUND YET', ['SEARCH FURTHER'], [[qid, 0]]], 'J11 not among the keys walked: SEARCH FURTHER');
+    sf.pills[0].tap();
+    await tick(); await tick();
+    eq([fc[fc.length - 2].title, fc[fc.length - 1].title, fromWords[1]], ['CHECKING', 'NOT FOUND YET', [qid, 1]], 'J11 SEARCH FURTHER walks the next span');
+    fc[fc.length - 1].pills[0].tap();
+    await tick(); await tick();
+    eq([fc[fc.length - 1].title, fromWords[2]], ['RECEIVED', [qid, 2]], 'J11 and once found it is collected: RECEIVED');
+    eq(b.flSentSide({ code: 'ln-in-quote-id' }).code, 'sent-not-found', 'J11 for one who paid, an ID that names nothing here is NOT SENT FROM HERE');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

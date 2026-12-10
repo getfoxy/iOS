@@ -687,14 +687,26 @@
    * On the collector's yes the case code is shown with its date (`p` gone); on a clear no it is dropped; with no answer
    * it stays pending, out of the list, and a pending case is dropped a day on (`problemPendingTidy`). Sent again (the
    * same text), the same case and secret are kept. */
+  // (review of b33/ux1, L3) the send that is out: a second SEND of the same report while it is out is that same send,
+  // never a second post
+  var problemSending = null;
   function problemSend(body) {
+    if (problemSending && problemSending.body === body) return problemSending.p;
+    var p = problemSendOnce(body);
+    var mine = problemSending = { body: body, p: p };
+    var done = function () { if (problemSending === mine) problemSending = null; };
+    p.then(done, done);
+    return p;
+  }
+  function problemSendOnce(body) {
     if (!problemLast || body !== problemLast.body) return Promise.reject(new Error('That is not the report shown. Open WHAT\'S SENT again.'));
     var why = problemCheck(body);
     if (why) return Promise.reject(new Error('This report could not be sent (' + why + ').'));
     var code = problemLast.code;
     var secret = problemLast.k;
     var pending = problemPendingTidy().filter(function (c) { return c.c !== code; });
-    pending.push({ c: code, t: Math.floor(Date.now() / 1000), k: secret, p: 1 });
+    var sent = problemSentOf(body);
+    pending.push(Object.assign({ c: code, t: Math.floor(Date.now() / 1000), k: secret, p: 1 }, sent));
     save(PROBLEM_KEY, pending.slice(-PROBLEM_KEEP));
     // (Build 33) the beta report of the send (08j-beta.js `betaReportProblem`): how it ended, from SEND, and the collector's
     // status where it said no; nothing of the report
@@ -708,7 +720,7 @@
         throw new Error('Our server did not take the report. Try again later.');
       }
       var l = problemCases().filter(function (c) { return c.c !== code; });
-      l.push({ c: code, t: Math.floor(Date.now() / 1000), k: secret });
+      l.push(Object.assign({ c: code, t: Math.floor(Date.now() / 1000), k: secret }, sent));
       save(PROBLEM_KEY, l.slice(-PROBLEM_KEEP));
       problemLast = null;
       problemBeta('ok', began);
@@ -718,6 +730,27 @@
       throw e;
     });
   }
+  /* What MY SUPPORT REPORTS shows of a case it sent (the keeper's layout, 2026-12-10): the person's own words as they
+   * went (`w`, already through the report's own cleaning) and the payment's date, direction and amount (`pay`), read
+   * back from the text that was sent and nothing else. Kept on this phone only, beside the case code. */
+  function problemSentOf(body) {
+    var b = null;
+    try { b = JSON.parse(body); } catch (e) { b = null; }
+    var out = {};
+    if (!b || typeof b !== 'object') return out;
+    if (typeof b.text === 'string' && b.text) out.w = b.text.slice(0, PROBLEM_TEXT_MAX);
+    var r = b.payment;
+    if (r && typeof r === 'object') {
+      var pay = {};
+      if (problemNum(r.t)) pay.t = r.t;
+      if (r.dir === 'in' || r.dir === 'out') pay.dir = r.dir;
+      if (problemNum(r.amt)) pay.amt = r.amt;
+      if (typeof r.u === 'string' && /^[a-z]{1,8}$/.test(r.u)) pay.u = r.u;
+      if (Object.keys(pay).length) out.pay = pay;
+    }
+    return out;
+  }
+
   // the collector's answers BetaSchema.codes names (any other is http.other)
   var PROBLEM_BETA_HTTP = [400, 401, 403, 404, 408, 409, 413, 422, 429, 500, 502, 503, 504];
   function problemBeta(outcome, began, code) {

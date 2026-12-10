@@ -48,6 +48,8 @@
     'rpBody', 'rpCode',
     // a reply to a problem report, shown as the team wrote it (26x-report-replies.js), and the case codes beside it
     'rpReplyText', 'rpCaseCode', 'rpReplyBannerCode',
+    // the person's own words, as they were written and sent (REPORT A PROBLEM's review, MY SUPPORT REPORTS' case)
+    'rpNote', 'rpSentWords',
   ]);
   const RAW_LOOP_BINDINGS = new Set([
     'contactFavs:c.name', 'contactFavs:c.handle', 'contactFavs:c.ini', 'contactFavs:c.initial',
