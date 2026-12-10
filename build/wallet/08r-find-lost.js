@@ -498,9 +498,9 @@
   /* This payment's journal steps that Foxy was stopped in the middle of (`killed`, with no recovery after) and those under
    * way right now (`running`): { killed, running }. */
   function flStepsFor(hash) {
-    var out = { killed: [], running: [] };
+    var out = /** @type {{ killed: Array<any>, running: Array<any> }} */ ({ killed: [], running: [] });
     if (!hash) return out;
-    var mine = {};
+    var mine = /** @type {Object<string, any>} */ ({});
     flJournal.forRef(hash, 0).forEach(function (e) { if (e && e.k === 'step') mine[e.i] = e; });
     if (!Object.keys(mine).length) return out;
     flJournal.killed(0).forEach(function (k) { if (mine[k.of]) out.killed.push(Object.assign({}, k, { step: mine[k.of] })); });
