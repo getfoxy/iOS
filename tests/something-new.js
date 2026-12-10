@@ -14,6 +14,10 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   3  SETTINGS: SOMETHING NEW with its line under it, off by default; on refused by iOS says how to allow it; off turns off
  *   4  the first home screen: the ask once, never over a card, the menu, the lock or a till, and never twice
  *
+ * What runs, through the calls above: the wallet's newLoad and newSave (every switch), newOutstanding (with _newOutstanding, its
+ * suite door), newLook and newInRows (every run), NEW_KEY, NEW_STEP_MS, NEW_ASK_MS and NEW_ASKS_PER_MINT; the page's newRow,
+ * newToggle and newPaint (the SETTINGS row and its taps).
+ *
  * The real wallet over a stand-in phone, and the real page over a stand-in wallet (as tests/remind.js). Run
  * `python3 tools/pack-index.py` first: this reads build/foxy-app.js. */
 process.env.TZ = 'UTC';
