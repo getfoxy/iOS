@@ -26,7 +26,8 @@
  * (16b-two-balances.js); stuckInvoices (22-screen-lock.js); _onchainAddressNew and _onchainClaimWith (16a-onchain.js),
  * and the constants QUOTE_KEY_POOL, QUOTE_KEY_VERSION, QUOTE_KEY_WANT, QUOTE_WALK_SPAN, QUOTE_WALK_STEP, QUOTE_INDEX_LAST,
  * quoteKeyPoolChecked, quoteKeysPeeked, quoteKeysPriming, quoteKeysStale, quoteKeysUnknown, INVOICE_GONE_KEEP,
- * INVOICE_ROWS_KEEP, INVOICE_ROW, LOG_ROWS_MOST and ROW_YS_MOST behind them.
+ * INVOICE_ROWS_KEEP, INVOICE_ROW, LOG_ROWS_MOST, ROW_YS_MOST and ECASH_ROW_YS_MOST behind them; and FIND LOST MONEY's flFromWords,
+ * flFromWordsLocal, flHexQuoteShape and FL_NOT_QUOTE_ID (08r-find-lost.js, the leftovers fix round).
  *
  * Two pages on a mint of cashu-ts's own crypto that wants NUT-20 signatures, and the phone's seed actions as
  * tests/harness.js `nativePhone` answers them. No real mint, no real money.
