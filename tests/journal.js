@@ -20,6 +20,7 @@
  * `journalBooks`), the trim (`journalTrim`, through `trimStore`), and every bridge message through `bridgeAskNow`; a relay's
  * delivery (`journalRelay`) at the end. */
 const { funded, page, settle, MINT, PHONE_WORDS } = require('./flashcard-kit');
+const { noBooks } = require('./harness');
 
 let failed = 0;
 const check = (name, ok, detail) => {
@@ -213,6 +214,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   check('pieces the mint says were spent elsewhere get a history row', !!spentRow && spentRow.dir === 'out' && spentRow.sats > 0 && spentRow.settled && spentRow.ys.length > 0,
     JSON.stringify(eLog.slice(0, 3)));
   check('and a drop line in the journal with the reason', E.W.journalRead({ kinds: ['drop'] }).some((e) => e.why === 'spent elsewhere' && e.amt === (spentRow && spentRow.sats)));
+
+  /* ---- 8b: a fee set later (an on-chain send's chain fee, a top-up fee charged to the row before it) gets its own line ---- */
+  {
+    const G = page({});
+    noBooks(G, 'rows written straight, with no money behind them: only the journal is judged here');
+    G.W._logTxTest({ dir: 'out', sats: 5000, feeSats: 3, settled: false, state: 'pending', hash: 'onchain-fee-1', mint: MINT, network: 'ON-CHAIN' });
+    G.W._amendTxTest('onchain-fee-1', { settled: true, state: 'success', feeSats: 12 });
+    G.W._amendTxTest('onchain-fee-1', { feeSats: 14, topUpFee: 2 });
+    G.W._amendTxTest('onchain-fee-1', { memo: 'no fee change' });
+    const fees = G.W.journalRead({ kinds: ['fee'] }).filter((e) => e.h === 'onchain-fee-1');
+    check('a fee set or changed later is written each time, the row’s whole fee, marked amend; the newest is the row’s fee now',
+      fees.length === 3 && fees[0].amt === 3 && !fees[0].amend && fees[1].amt === 12 && fees[1].amend && fees[2].amt === 14 && fees[2].amend,
+      JSON.stringify(fees));
+  }
 
   /* ---- 9: no secret in the journal or the archive ---- */
   for (const c of [A, B, C, E, F]) {

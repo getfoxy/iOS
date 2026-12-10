@@ -438,7 +438,10 @@
 
   /* ---- history rows, fees, pieces dropped ---- */
   var J_INTERNAL_MEMO = /^(swap|opening|change|moved|transfer)$/;
-  function journalTx(row, settling) {
+  /* `settling`: the row changed (`amendTx`); `feeBefore`, its fee before the change. A fee set or changed later (an on-chain send's
+   * chain fee, a top-up's fee charged to the row before it) gets a `fee` line of its own then, the row's whole fee as it now is,
+   * marked `amend`: a reader takes the newest `fee` line of each row. */
+  function journalTx(row, settling, feeBefore) {
     try {
       if (!row || typeof row !== 'object') return;
       var u = unitOf(row.unit) || 'sat';
@@ -456,7 +459,15 @@
       if (row.spentElsewhere) f.spent = true;
       if (settling) f.amend = true;
       journal('tx', f);
-      if (fee > 0 && !settling) journal('fee', f.h ? { h: f.h, amt: fee, u: u !== 'sat' ? u : undefined, m: f.m } : { qh: f.qh, amt: fee, u: u !== 'sat' ? u : undefined, m: f.m });
+      var feeLine = function () {
+        var x = /** @type {any} */ (f.h ? { h: f.h } : { qh: f.qh });
+        x.amt = fee; x.m = f.m;
+        if (u !== 'sat') x.u = u;
+        if (settling) x.amend = true;
+        journal('fee', x);
+      };
+      if (!settling && fee > 0) feeLine();
+      else if (settling && fee !== Math.round(jNum(feeBefore))) feeLine();
     } catch (x) {}
   }
 

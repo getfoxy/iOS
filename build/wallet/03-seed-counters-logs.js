@@ -3746,6 +3746,8 @@
        * payer's pieces, and is never written over: a payment taken offline, part handed on and the rest claimed later, is
        * finished with the pieces that were left, and its code changed under it (review p7). */
       var hadFp = typeof e.fp === 'string' && e.fp ? e.fp : '';
+      // (Build 33) the fee before, so a fee set or changed here gets the journal's line (`journalTx`)
+      var feeWas = (unitOf(e.unit) || 'sat') === 'sat' ? e.feeSats : e.feeAmount;
       Object.assign(e, fields);
       if (hadFp) e.fp = hadFp;
       // and a payment set aside (`unclaimedAside`, `unclaimedNotVerified`) that settles is set aside no longer (backlog 494 d)
@@ -3753,7 +3755,7 @@
       if ((settling || !(Number(e.rate) > 0)) && rateNow()) e.rate = rateNow();
       found = true;
       // (Build 33) the journal's line for the change
-      journalTx(e, true);
+      journalTx(e, true, feeWas);
     });
     if (found) save(K.log, list);
     return found;
