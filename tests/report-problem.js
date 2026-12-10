@@ -318,6 +318,24 @@ const NEVER = (token) => [
   await settle();
   ok(W.built.length === 1 && JSON.stringify(W.built[0].path) === '["q1.no","q2.receive"]' && W.built[0].pasted === 'cashuBxyz' && W.built[0].answers.how === 'ecash',
     'with its path, answers and what was pasted', JSON.stringify(W.built[0]));
+  // in another language too: the text is the report itself, never translated on its way to the screen (a sentence in it
+  // that the language pack knows stays as it will be sent)
+  w.eval(read('Web/foxy-i18n.js'));
+  w.eval(read('Web/foxy-i18n-de.js'));
+  w.FoxyI18n.setMode('de');
+  const BODY_DE = '{"answers":{},"app":{"build":"33"},"case":"FX-7K3Q9N","text":"It broke. What happened? Our server did not take the report. Try again later.","v":1}';
+  const buildEn = W.problemBuild;
+  W.problemBuild = () => Promise.resolve({ body: BODY_DE, code: 'FX-7K3Q9N', notes: [], bytes: BODY_DE.length });
+  A.setState({ screen: 'home', stack: [], rp: null });
+  A.openReportProblem({ from: 'menu' });
+  await settle();
+  V().rpPreview();
+  await settle();
+  const shownDe = w.document.querySelector('[data-rp-body]');
+  ok(w.FoxyI18n.lang() === 'de' && shownDe && shownDe.textContent === BODY_DE,
+    'in German, WHAT\'S SENT still shows the exact text that is sent', shownDe ? shownDe.textContent : 'nothing drawn');
+  w.FoxyI18n.setMode('en');
+  W.problemBuild = buildEn;
   // no problem calls in the wallet: no row, no button
   delete W.problemBuild;
   A.setState({ screen: 'home', stack: [], open0: true, rp: null });

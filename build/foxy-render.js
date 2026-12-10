@@ -44,6 +44,8 @@
     'spAssignedName', 'spAssignedHandle', 'spAssignedIni', 'spEditName',
     'ctStrangerHandle', 'ctStrangerInitial',
     'sentTo', 'sentFrom', 'paidAddedTo', 'pageHash', 'storeLine',
+    // REPORT A PROBLEM: WHAT'S SENT shows the report's exact text, and the case codes as they are (26x-report-problem.js)
+    'rpBody', 'rpCode',
   ]);
   const RAW_LOOP_BINDINGS = new Set([
     'contactFavs:c.name', 'contactFavs:c.handle', 'contactFavs:c.ini', 'contactFavs:c.initial',
@@ -54,6 +56,7 @@
     'hcLines:l.text',
     'cfRows:r.value', 'cfStack:x.value', 'cfDetails:d.value',
     'flRows:r.text', 'flRows:r.time',
+    'rpCases:r.code',
     'fcChangeRows:r.name',
     'paidBulkRows:r.who', 'paidBulkRows:r.mint',
     'histFMints:c.label', 'histFMints:c.aria',
