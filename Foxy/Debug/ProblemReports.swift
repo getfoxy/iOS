@@ -94,8 +94,8 @@ enum ProblemReports {
     static func lookupHour(_ now: Date = Date()) -> Int { Int((now.timeIntervalSince1970 / 3600).rounded(.down)) }
 
     /// The work for one lookup: the first `w` (16 hex, counted up from 0) whose hash holds. One buffer, rewritten in place.
-    static func lookupWork(key: String, hour: Int, bits: Int = lookupPowBits) -> String {
-        var buf = Array("foxy-q-1:\(key):\(hour):".utf8)
+    static func lookupWork(key: String, hour: Int, bits: Int = lookupPowBits, label: String = "foxy-q-1") -> String {
+        var buf = Array("\(label):\(key):\(hour):".utf8)
         let at = buf.count
         buf.append(contentsOf: [UInt8](repeating: 48, count: 16))
         let digits = Array("0123456789abcdef".utf8)
@@ -108,9 +108,9 @@ enum ProblemReports {
         }
     }
 
-    static func lookupWorkHolds(key: String, hour: Int, work: String, bits: Int = lookupPowBits) -> Bool {
+    static func lookupWorkHolds(key: String, hour: Int, work: String, bits: Int = lookupPowBits, label: String = "foxy-q-1") -> Bool {
         guard work.utf8.count == 16, work.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return false }
-        return BetaReports.leadingZeroBits(SHA256.hash(data: Data("foxy-q-1:\(key):\(hour):\(work)".utf8))) >= bits
+        return BetaReports.leadingZeroBits(SHA256.hash(data: Data("\(label):\(key):\(hour):\(work)".utf8))) >= bits
     }
 
     /// The lookup's body, the secret and its work and nothing else: {"k":"<64 hex>","w":"<16 hex>"} (95 bytes). Nil for
@@ -125,9 +125,15 @@ enum ProblemReports {
     /// PROBLEM_REPLY_SPACING): asked again later, and the hour not used.
     static let replyNotNow = "Not now: asked again later."
 
-    /// The collector's answer, as the page reads it, where it is one: 200 and exactly `replyAnswerBytes`.
+    /// (Build 34) A collector that carries the team's signed messages answers every lookup with exactly this many bytes
+    /// (docs/HELP-CHAT.md); one that does not yet, with `replyAnswerBytes`. Either is taken, nothing else.
+    static let replyAnswerBytesSigned = 8192
+
+    /// The collector's answer, as the page reads it, where it is one: 200 and exactly `replyAnswerBytes` (or, from Build 34,
+    /// `replyAnswerBytesSigned`).
     static func replyAnswer(status: Int, body: String) -> String? {
-        status == 200 && body.utf8.count == replyAnswerBytes ? body : nil
+        let n = body.utf8.count
+        return status == 200 && (n == replyAnswerBytes || n == replyAnswerBytesSigned) ? body : nil
     }
 
     /// "FX-" and six of Crockford's base32 (no I, L, O or U).

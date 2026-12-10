@@ -157,8 +157,10 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     const all = JSON.stringify(msgs);
     const lookups = msgs.filter((m) => m.action === 'problemReport' && m.op === 'reply');
     // beside the store's own envelope (foxy-store.js `post`: w, wg, dl, numbers only)
-    ok(lookups.length >= 2 && lookups.every((m) => Object.keys(m).filter((x) => !['w', 'wg', 'dl'].includes(x) || typeof m[x] !== 'number').sort().join() === 'action,id,key,op'),
-      'a lookup holds its case\'s secret and nothing else', JSON.stringify(lookups.map((m) => Object.keys(m))));
+    // (Build 34) and its case code, for the phone to hold a signed message of the team's to that case (never sent: HelpTeam.swift)
+    ok(lookups.length >= 2 && lookups.every((m) => Object.keys(m).filter((x) => !['w', 'wg', 'dl'].includes(x) || typeof m[x] !== 'number').sort().join() === 'action,case,id,key,op'
+      && /^FX-[0-9A-HJKMNP-TV-Z]{6}$/.test(m.case)),
+      'a lookup holds its case\'s secret and code, and nothing else', JSON.stringify(lookups.map((m) => Object.keys(m))));
     const where = (k) => msgs.filter((m) => JSON.stringify(m).indexOf(k) >= 0);
     ok(where(k1).length >= 1 && where(k1).every((m) => m.op === 'reply' && m.key === k1), 'the first secret went to its own lookup only', all.length);
     ok(where(k2).length >= 1 && where(k2).every((m) => m.op === 'reply' && m.key === k2), 'the second too');

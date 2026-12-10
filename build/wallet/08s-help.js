@@ -1,0 +1,459 @@
+  /* ---- ASK FOXY's help threads, the team's signed messages and their requests (Build 34; docs/HELP-CHAT.md) ----------
+   *
+   * Help happens inside ASK FOXY from Build 34 (Local/designs/chat-help-2026-12-10/PLAN.md). What the chat keeps of it, on
+   * this phone only:
+   *
+   *   threads   one per report sent (`foxy.help`, the native store: never in a backup, never sent to the chat server or
+   *             the AI): its case code, what it is about (one of HELP_KINDS), open or closed, and its lines (what the
+   *             person wrote, Foxy's fixed answers, the team's messages and what the person did with a request). At most
+   *             HELP_THREADS_MAX threads of HELP_LINES_MAX lines, each line at most HELP_LINE_MAX characters; a thread is
+   *             dropped a year after it was closed, or a year after its last line if it never was (HELP_KEEP_S), and past
+   *             the cap the oldest closed thread goes first. DELETE ALL DATA takes it all.
+   *
+   *   team      a message from the Foxy team, read from a reply's lookup (08r-problem-reply.js). The phone checks its
+   *             signature against the team keys pinned in the app (Foxy/Debug/HelpTeam.swift) and hands the page the
+   *             message only when it holds; the page takes it only for its own case, only when its number is higher
+   *             than the last one taken (`helpTeamTake`), so an old message sent again changes nothing. A signed
+   *             message may close the case and may carry one REQUEST. A plain reply (Build 33's, not signed) is shown
+   *             as the team's words and nothing more: it can neither close a case nor ask for anything.
+   *
+   *   request   what the team asks this phone for: a preset by the kind of problem (HELP_PRESETS) and/or single items
+   *             from one fixed list (HELP_SINGLE). A request naming anything else is refused whole and shown as refused.
+   *             The answer is built only from the builders below (`helpAnswerBuild`), held to the report's own guards
+   *             (`problemScrub` against this phone's secrets and the shapes of tokens, keys and invoices) and then to
+   *             `helpAnswerCheck`, which refuses to send at all if a word, key, token, balance or contact's name is in it.
+   *             The person sees that exact text, and APPROVE sends that text and nothing else (`helpAnswerSend`): the
+   *             phone seals it to the team's pinned inbox keys before it leaves. DENY sends only "declined".
+   *
+   * Never in any answer, whatever a request says: the recovery words, any key, spendable ecash, the balance, contacts'
+   * names or keys, Ecash IDs, addresses, message text. */
+  var HELP_KEY = 'foxy.help';
+  var HELP_THREADS_MAX = 50;
+  var HELP_LINES_MAX = 60;
+  var HELP_LINE_MAX = 1000;
+  var HELP_KEEP_S = 365 * 86400;
+  var HELP_KINDS = { screen: 1, frozen: 1, slow: 1, contacts: 1, money: 1, other: 1 };
+  var HELP_WHO = { you: 1, foxy: 1, team: 1, pay: 1, sys: 1 };
+  // the fields of one preset, by the kind of problem (PLAN.md's table); `basics` is in every answer
+  var HELP_PRESETS = {
+    screen: ['basics', 'screen', 'screenshot'],
+    frozen: ['basics', 'device', 'startup', 'crash'],
+    slow: ['basics', 'network', 'connection'],
+    contacts: ['basics', 'contacts'],
+    money: ['basics', 'journal'],
+    other: ['basics'],
+  };
+  // what the team may ask for one at a time
+  var HELP_SINGLE = { journal: 1, payment: 1, beta: 1, connection: 1, settings: 1 };
+  // every field a builder below can make; nothing else is ever asked for or sent
+  var HELP_FIELDS = { basics: 1, screen: 1, screenshot: 1, device: 1, startup: 1, crash: 1, network: 1, connection: 1,
+    contacts: 1, journal: 1, payment: 1, beta: 1, settings: 1 };
+  // fields this build cannot make yet: listed as "not in this build" in the answer, never guessed
+  var HELP_NOT_YET = { screenshot: 1, crash: 1 };
+  var HELP_WINDOW_MAX_S = 7 * 86400;
+  var HELP_ANSWER_MAX = 65536;
+  // the keys an answer may never hold, at any depth (a builder that went wrong is refused, not trusted)
+  var HELP_NEVER_KEYS = /^(words?|mnemonic|seed|phrase|secrets?|priv|privkey|private|keys|nsec|xprv|proofs?|tokens?|ecash|balance|bal|rate|contacts?|names?|npub|pubkey|address(es)?|messages?|memo|notes?|invoice|bolt11|preimage)$/i;
+  var helpAnswers = {};
+
+  function helpNowS() { return Math.floor(Date.now() / 1000); }
+
+  function helpText(s, most) {
+    var t = problemClean(String(s == null ? '' : s), true);
+    return problemReplyCut(problemReplyPlain(t), most || HELP_LINE_MAX);
+  }
+
+  // one stored line, held to its fields; anything else in it is dropped
+  function helpLine(l) {
+    if (!l || typeof l !== 'object' || !problemListed(HELP_WHO, l.w)) return null;
+    var o = { t: Number.isSafeInteger(l.t) && l.t > 0 ? l.t : helpNowS(), w: l.w, x: helpText(l.x) };
+    if (typeof l.h === 'string' && l.h) o.h = helpText(l.h, 60);
+    if (l.wr === true) o.wr = true;
+    if (l.w === 'team') {
+      if (l.u === true) o.u = true;
+      if (typeof l.d === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(l.d)) o.d = l.d;
+      o.sg = l.sg === true;
+      if (Number.isSafeInteger(l.n) && l.n > 0) o.n = l.n;
+      var q = helpRequestKept(l.q);
+      if (q) o.q = q;
+    }
+    return o;
+  }
+
+  // a request as a thread keeps it (`helpRequestRead`'s `rq` and its state), held to its fields again; or null
+  function helpRequestKept(q) {
+    if (!q || typeof q !== 'object' || Array.isArray(q)) return null;
+    if (q.s === 'refused') return { s: 'refused' };
+    if (typeof q.id !== 'string' || !/^[a-z0-9]{4,16}$/.test(q.id) || !Array.isArray(q.f) || !q.f.length || q.f.length > 16
+      || !q.f.every(function (f) { return problemListed(HELP_FIELDS, f); })) return null;
+    var o = { id: q.id, f: q.f.slice(), s: problemListed({ asked: 1, sent: 1, declined: 1 }, q.s) ? q.s : 'asked' };
+    if (problemListed(HELP_PRESETS, q.kind)) o.kind = q.kind;
+    if (Number.isSafeInteger(q.from) && Number.isSafeInteger(q.to)) { o.from = q.from; o.to = q.to; }
+    if (typeof q.pay === 'string' && /^[0-9A-Za-z_:.-]{8,120}$/.test(q.pay)) o.pay = q.pay;
+    return o;
+  }
+
+  function helpThreadOk(th) {
+    return !!th && PROBLEM_CODE_RE.test(th.c) && Number.isSafeInteger(th.t) && Array.isArray(th.l);
+  }
+
+  function helpThreadClean(th) {
+    var o = { c: th.c, t: th.t, k: problemListed(HELP_KINDS, th.k) ? th.k : 'other', st: th.st === 'closed' ? 'closed' : 'open',
+      l: th.l.map(helpLine).filter(Boolean).slice(-HELP_LINES_MAX) };
+    if (Number.isSafeInteger(th.cd) && th.cd > 0) o.cd = th.cd;
+    if (Number.isSafeInteger(th.n) && th.n > 0) o.n = th.n;
+    o.a = o.l.length ? o.l[o.l.length - 1].t : th.t;
+    return o;
+  }
+
+  function helpRead() {
+    var v = load(HELP_KEY, null);
+    var list = v && typeof v === 'object' && Array.isArray(v.th) ? v.th : [];
+    return list.filter(helpThreadOk).map(helpThreadClean);
+  }
+
+  /* Kept by the retention rules: gone a year after closing (or after its last line, never closed); past the cap, the oldest
+   * closed first, then the oldest. */
+  function helpTidy(list, nowS) {
+    var now = nowS || helpNowS();
+    var kept = list.filter(function (th) {
+      var since = th.st === 'closed' && th.cd ? th.cd : th.a;
+      return !(now - since >= HELP_KEEP_S);
+    });
+    while (kept.length > HELP_THREADS_MAX) {
+      var closed = kept.filter(function (th) { return th.st === 'closed'; });
+      var pool = closed.length ? closed : kept;
+      var oldest = pool.reduce(function (a, b) { return (b.a < a.a ? b : a); });
+      kept = kept.filter(function (th) { return th !== oldest; });
+    }
+    return kept;
+  }
+
+  function helpWrite(list) {
+    return save(HELP_KEY, { v: 1, th: helpTidy(list.map(helpThreadClean)) });
+  }
+
+  function helpThreads() {
+    var list = helpRead();
+    var kept = helpTidy(list);
+    if (kept.length !== list.length) helpWrite(kept);
+    return kept;
+  }
+
+  // one thread changed, read again from the store first so nothing written meanwhile is lost
+  function helpThreadChange(code, change) {
+    var list = helpRead();
+    var th = list.filter(function (x) { return x.c === code; })[0];
+    if (!th) return null;
+    change(th);
+    helpWrite(list);
+    return helpRead().filter(function (x) { return x.c === code; })[0] || null;
+  }
+
+  /* A report just sent: its thread, with the lines that led to it (the find-lost answers, the person's words, the send). */
+  function helpThreadOpen(code, kind, lines) {
+    if (!PROBLEM_CODE_RE.test(String(code))) return null;
+    var list = helpRead().filter(function (x) { return x.c !== code; });
+    list.push({ c: code, t: helpNowS(), k: problemListed(HELP_KINDS, kind) ? kind : 'other', st: 'open',
+      l: (Array.isArray(lines) ? lines : []).map(helpLine).filter(Boolean) });
+    helpWrite(list);
+    return helpRead().filter(function (x) { return x.c === code; })[0] || null;
+  }
+
+  function helpClosed(code) {
+    return helpRead().some(function (th) { return th.c === code && th.st === 'closed'; });
+  }
+
+  function helpThreadAdd(code, line) {
+    var l = helpLine(line);
+    if (!l) return null;
+    return helpThreadChange(code, function (th) { th.l.push(l); });
+  }
+
+  // the team's lines not yet seen, newest last: [{ c, i }]
+  function helpUnseen() {
+    var out = [];
+    helpThreads().forEach(function (th) { th.l.forEach(function (l, i) { if (l.w === 'team' && l.u) out.push({ c: th.c, i: i, t: l.t }); }); });
+    return out.sort(function (a, b) { return a.t - b.t; });
+  }
+
+  function helpSeen(code) {
+    var list = helpRead();
+    var hit = false;
+    list.forEach(function (th) {
+      if (code && th.c !== code) return;
+      th.l.forEach(function (l) { if (l.u) { delete l.u; hit = true; } });
+    });
+    if (hit) helpWrite(list);
+    // Build 33's mark on the case itself (MY SUPPORT REPORTS' NEW REPLY), kept in step
+    problemCases().forEach(function (c) { if (c.n && (!code || c.c === code)) problemCaseUpdate(c.c, { n: false }); });
+    return hit;
+  }
+
+  /* ---- requests ---- */
+
+  /* A request as the team wrote it, held to the fixed lists: { rq } or { why } (refused whole). `kind` picks a preset,
+   * `items` adds single items; a time window for the journal (`from`, `to`, seconds, at most 7 days, within the last 90);
+   * `pay` names one payment of this phone's history by its hash. */
+  function helpRequestRead(q) {
+    if (!q || typeof q !== 'object' || Array.isArray(q)) return { why: 'shape' };
+    var allowed = { id: 1, kind: 1, items: 1, from: 1, to: 1, pay: 1, s: 1 };
+    for (var k in q) if (problemOwn(q, k) && !allowed[k]) return { why: 'field' };
+    if (typeof q.id !== 'string' || !/^[a-z0-9]{4,16}$/.test(q.id)) return { why: 'id' };
+    var fields = ['basics'];
+    if (q.kind != null) {
+      if (!problemListed(HELP_PRESETS, q.kind)) return { why: 'kind' };
+      HELP_PRESETS[q.kind].forEach(function (f) { if (fields.indexOf(f) < 0) fields.push(f); });
+    }
+    if (q.items != null) {
+      if (!Array.isArray(q.items) || q.items.length > 8) return { why: 'items' };
+      for (var i = 0; i < q.items.length; i++) {
+        var it = q.items[i];
+        if (!problemListed(HELP_SINGLE, it) && !(problemListed(HELP_FIELDS, it))) return { why: 'item' };
+        if (fields.indexOf(it) < 0) fields.push(it);
+      }
+    }
+    if (q.kind == null && q.items == null) return { why: 'empty' };
+    var rq = { id: q.id, f: fields };
+    if (q.kind != null) rq.kind = q.kind;
+    var now = helpNowS();
+    if (q.from != null || q.to != null) {
+      var from = Number(q.from), to = Number(q.to);
+      if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || to < from || to - from > HELP_WINDOW_MAX_S
+        || now - from > 90 * 86400 || to > now + 86400) return { why: 'window' };
+      rq.from = from; rq.to = to;
+    }
+    if (q.pay != null) {
+      if (typeof q.pay !== 'string' || !/^[0-9A-Za-z_:.-]{8,120}$/.test(q.pay)) return { why: 'pay' };
+      rq.pay = q.pay;
+      if (fields.indexOf('payment') < 0) fields.push('payment');
+    }
+    return { rq: rq };
+  }
+
+  /* A team message the phone verified (HelpTeam.swift `readAnswer`), for the case it was asked about: taken once, by its
+   * number. Resolves the line added, or null (not taken: another case, an old number, a shape off the list). */
+  function helpTeamTake(code, msg) {
+    var m = msg && typeof msg === 'object' ? msg : null;
+    if (!m || m.v !== 1 || m.case !== code || !Number.isSafeInteger(m.n) || m.n < 1 || typeof m.text !== 'string') return null;
+    var list = helpRead();
+    var th = list.filter(function (x) { return x.c === code; })[0];
+    if (!th) {
+      th = { c: code, t: helpNowS(), k: 'other', st: 'open', l: [] };
+      list.push(th);
+    }
+    if (Number(th.n || 0) >= m.n) return null;
+    th.n = m.n;
+    var line = { t: helpNowS(), w: 'team', x: helpText(m.text), sg: true, u: true, n: m.n,
+      d: typeof m.d === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(m.d) ? m.d : '' };
+    if (m.q != null) {
+      var got = helpRequestRead(m.q);
+      line.q = got.rq ? Object.assign(got.rq, { s: 'asked' }) : { s: 'refused' };
+    }
+    if (!line.x && !line.q) return null;
+    th.l.push(line);
+    if (m.st === 'closed') { th.st = 'closed'; th.cd = helpNowS(); } else if (m.st === 'open') { th.st = 'open'; delete th.cd; }
+    helpWrite(list);
+    return line;
+  }
+
+  /* Build 33's plain reply (not signed): its words in the thread, once each, and nothing else. */
+  function helpPlainReply(code, text, day) {
+    var x = helpText(text);
+    if (!x) return null;
+    var list = helpRead();
+    var th = list.filter(function (t) { return t.c === code; })[0];
+    if (!th) { th = { c: code, t: helpNowS(), k: 'other', st: 'open', l: [] }; list.push(th); }
+    var last = th.l.filter(function (l) { return l.w === 'team' && !l.sg; }).pop();
+    if (last && last.x === x) return null;
+    var line = { t: helpNowS(), w: 'team', x: x, sg: false, u: true, d: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(day)) ? day : '' };
+    th.l.push(line);
+    helpWrite(list);
+    return line;
+  }
+
+  /* ---- the answer to a request ---- */
+
+  function helpRound(n, step) { var v = Number(n); return isFinite(v) && v >= 0 ? Math.round(v / step) * step : null; }
+
+  // the phone's own facts (FoxyBridge+Problem.swift op `facts`), each on its list; with no phone, none
+  function helpFacts() {
+    if (!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy)) return Promise.resolve({});
+    return bridgeAsk('problemReport', { op: 'facts' }, 10000).then(function (t) {
+      try { var v = JSON.parse(t); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; }
+    }, function () { return {}; });
+  }
+
+  // beta events the phone still holds (fixed codes only, as beta reports send them), by step
+  function helpBetaEvents(f, test) {
+    var list = Array.isArray(f.beta) ? f.beta : [];
+    return list.filter(function (e) { return e && typeof e.step === 'string' && test(e); }).slice(-60).map(function (e) {
+      var o = { step: e.step };
+      ['ms'].forEach(function (k) { if (Number.isSafeInteger(e[k]) && e[k] >= 0) o[k] = e[k]; });
+      ['outcome', 'code', 'mint', 'net', 'hour'].forEach(function (k) {
+        if (typeof e[k] === 'string' && /^[a-z0-9._:T-]{1,24}$/i.test(e[k])) o[k] = e[k];
+      });
+      return o;
+    });
+  }
+
+  function helpPick(o, keys) {
+    var out = {};
+    keys.forEach(function (k) {
+      var v = o[k];
+      if (typeof v === 'boolean' || (typeof v === 'number' && isFinite(v))) out[k] = v;
+      else if (typeof v === 'string' && /^[A-Za-z0-9 ,.×x:_-]{1,32}$/.test(v)) out[k] = v;
+    });
+    return out;
+  }
+
+  /* Each field, from its own source only. `f` is the phone's facts; `ctx` what the screen knows (its language, light or dark,
+   * the settings it shows). */
+  function helpField(name, rq, f, ctx, own) {
+    var c = ctx || {};
+    if (name === 'basics') return Promise.resolve(helpPick(problemApp(f), ['build', 'ios', 'phone', 'lang']));
+    if (name === 'screen') {
+      return Promise.resolve(Object.assign(helpPick(f, ['screenW', 'screenH', 'scale', 'zoomed', 'textSize']),
+        helpPick(c, ['lang', 'dark'])));
+    }
+    if (name === 'device') {
+      return Promise.resolve(helpPick({ memMB: helpRound(f.memMB, 50), diskGB: helpRound(f.diskGB, 1), battery: helpRound(f.battery, 10),
+        lowPower: f.lowPower, heat: f.heat }, ['memMB', 'diskGB', 'battery', 'lowPower', 'heat']));
+    }
+    if (name === 'startup') return Promise.resolve({ steps: helpBetaEvents(f, function (e) { return /^app\./.test(e.step); }) });
+    if (name === 'network') return Promise.resolve(helpPick(f, ['net', 'gen', 'lowData', 'lowPower']));
+    if (name === 'connection') {
+      return Promise.resolve({
+        tor: helpBetaEvents(f, function (e) { return /^tor\./.test(e.step); }),
+        mints: helpBetaEvents(f, function (e) { return /^mint\./.test(e.step); }),
+        failed: helpBetaEvents(f, function (e) { return e.outcome && e.outcome !== 'ok'; }),
+      });
+    }
+    if (name === 'beta') return Promise.resolve({ events: helpBetaEvents(f, function () { return true; }) });
+    if (name === 'contacts') {
+      var n = 0;
+      try { var book = load('foxy.contacts', []); n = Array.isArray(book) ? book.length : 0; } catch (e) { n = 0; }
+      return Promise.resolve({ count: n });
+    }
+    if (name === 'settings') {
+      return Promise.resolve(helpPick(c.settings && typeof c.settings === 'object' ? c.settings : {},
+        ['lang', 'currency', 'dark', 'hidden', 'workOffline', 'twoUnits', 'bridge', 'beta']));
+    }
+    if (name === 'journal') {
+      var nowMs = Date.now();
+      var from = rq.from ? rq.from * 1000 : nowMs - 86400000;
+      var to = rq.to ? rq.to * 1000 : nowMs;
+      var W = typeof FoxyWallet !== 'undefined' ? FoxyWallet : null;
+      if (!W || typeof W.journalHelp !== 'function') return Promise.resolve(null);
+      return Promise.resolve().then(function () { return W.journalHelp({ from: from, to: to }); }).then(function (j) {
+        if (!j || !Array.isArray(j.entries)) return null;
+        return { from: Math.floor(from / 1000), to: Math.floor(to / 1000), entries: j.entries.map(problemJournalEntry).filter(Boolean) };
+      }, function () { return null; });
+    }
+    if (name === 'payment') {
+      var rows = load(K.log, []);
+      var row = null;
+      (Array.isArray(rows) ? rows : []).forEach(function (r) { if (r && rq.pay && r.hash === rq.pay) row = r; });
+      if (!row) return Promise.resolve(null);
+      return problemJournalWindow(row.hash, Date.now()).then(function (win) {
+        return { row: problemRow(row), journal: win ? win.entries.map(problemJournalEntry).filter(Boolean) : [] };
+      });
+    }
+    return Promise.resolve(null);
+  }
+
+  // the never-list, held over the whole answer: a key on it at any depth, a token's or a key's shape, this phone's secrets,
+  // recovery words. '' when it holds; else why not
+  function helpAnswerCheck(body, forbidden) {
+    if (typeof body !== 'string' || !body) return 'empty';
+    if (new TextEncoder().encode(body).length > HELP_ANSWER_MAX) return 'size';
+    var o;
+    try { o = JSON.parse(body); } catch (e) { return 'json'; }
+    var bad = '';
+    var walk = function (v, depth, under) {
+      if (bad || depth > 8) return;
+      if (typeof v === 'string') {
+        if (problemDirty(v, forbidden)) bad = 'secret';
+        // a phrase in one string (no builder makes free text: a string of five words or more is looked at)
+        else if (v.trim().split(/\s+/).length >= 5 && wordsHeld(v)) bad = 'words';
+        return;
+      }
+      if (Array.isArray(v)) {
+        var strs = v.filter(function (x) { return typeof x === 'string'; });
+        if (strs.length >= 10 && wordsHeld(strs.join(' '))) { bad = 'words'; return; }
+        v.forEach(function (x) { walk(x, depth + 1, ''); });
+        return;
+      }
+      if (v && typeof v === 'object') {
+        Object.keys(v).forEach(function (k) {
+          // (a field's own name under `items`, such as `contacts`, is the field, made by its builder)
+          if (HELP_NEVER_KEYS.test(k) && !(under === 'items' && problemListed(HELP_FIELDS, k))) bad = bad || 'field ' + k;
+          walk(v[k], depth + 1, depth === 0 ? k : '');
+        });
+      }
+    };
+    walk(o, 0, '');
+    return bad;
+  }
+
+  /* The answer to one request of one case: { body, fields, none, bytes }. `body` is the exact text APPROVE sends; built once
+   * per request (a second call gives the same text) until it is sent or the request is declined. */
+  function helpAnswerBuild(code, id, ctx) {
+    var key = code + ':' + id;
+    if (helpAnswers[key]) return Promise.resolve(helpAnswers[key]);
+    var th = helpRead().filter(function (x) { return x.c === code; })[0];
+    var line = th && th.l.filter(function (l) { return l.w === 'team' && l.q && l.q.id === id; })[0];
+    if (!line || !line.q.f) return Promise.reject(new Error('That request is not on this phone.'));
+    var rq = line.q;
+    return helpFacts().then(function (f) {
+      var fields = rq.f.slice();
+      var none = fields.filter(function (n) { return HELP_NOT_YET[n]; });
+      var makes = fields.filter(function (n) { return !HELP_NOT_YET[n]; });
+      return Promise.all(makes.map(function (n) { return helpField(n, rq, f, ctx); })).then(function (vals) {
+        var items = {};
+        makes.forEach(function (n, i) { if (vals[i] == null) none.push(n); else items[n] = vals[i]; });
+        var said = {};
+        var forbidden = problemForbidden();
+        var b = problemClean(problemScrub({ v: 1, case: code, req: id, ok: true, items: items, none: none.sort() }, forbidden, said), false);
+        var body = problemCanon(b);
+        var why = helpAnswerCheck(body, forbidden);
+        if (why) throw new Error('This answer could not be made safely (' + why + '). Nothing was sent.');
+        var out = { body: body, fields: Object.keys(items).sort(), none: none.sort(), bytes: new TextEncoder().encode(body).length };
+        helpAnswers[key] = out;
+        return out;
+      });
+    });
+  }
+
+  function helpRequestState(code, id, s) {
+    return helpThreadChange(code, function (th) {
+      th.l.forEach(function (l) { if (l.w === 'team' && l.q && l.q.id === id) l.q.s = s; });
+    });
+  }
+
+  /* APPROVE (`body`, the exact text shown) or DENY (`body` null): sealed by the phone to the team's inbox keys and posted
+   * with the case's secret (FoxyBridge+Problem.swift op `answer`). Resolves the request's new state. */
+  function helpAnswerSend(code, id, body) {
+    var key = code + ':' + id;
+    var c = problemCases().filter(function (x) { return x.c === code && !x.p; })[0];
+    if (!c || !problemHex(c.k, 64)) return Promise.reject(new Error('This case is not on this phone.'));
+    var th = helpRead().filter(function (x) { return x.c === code; })[0];
+    var line = th && th.l.filter(function (l) { return l.w === 'team' && l.q && l.q.id === id; })[0];
+    if (!line || !line.q.f || line.q.s === 'sent' || line.q.s === 'declined') return Promise.reject(new Error('That request is not waiting.'));
+    var deny = body == null;
+    if (!deny && (!helpAnswers[key] || helpAnswers[key].body !== body)) return Promise.reject(new Error('That is not the answer shown.'));
+    var text = deny ? problemCanon({ v: 1, case: code, req: id, ok: false }) : body;
+    if (!deny) {
+      var why = helpAnswerCheck(text, problemForbidden());
+      if (why) return Promise.reject(new Error('This answer could not be sent safely (' + why + ').'));
+    }
+    return bridgeAsk('problemReport', { op: 'answer', key: c.k, case: code, body: text }, 90000).then(function (t) {
+      var status = parseInt(String(t), 10);
+      if (!(status >= 200 && status <= 204)) throw new Error('Our server did not take it. Try again later.');
+      delete helpAnswers[key];
+      helpRequestState(code, id, deny ? 'declined' : 'sent');
+      return deny ? 'declined' : 'sent';
+    });
+  }
+
+  function helpClear() { helpAnswers = {}; save(HELP_KEY, { v: 1, th: [] }); }

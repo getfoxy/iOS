@@ -608,13 +608,17 @@
     var reply = problemReplySecret();
     var payment = row ? problemRow(row) : null;
     // the journal around the payment (its hash, and the payment's own quote where the hash is not one), or the last half hour
-    return Promise.all([problemJournalWindow(row ? row.hash : '', now), ready.pow]).then(function (got) {
+    /* (Build 34) `basic`: ASK FOXY's first report, more private than Build 33's: the person's words, what it is about and
+     * the app line (build, iOS, model), with a payment's row only where it was made from that payment. No money journal:
+     * the team asks for it later, and the person sees it and says yes or no (08s-help.js). */
+    var basic = o.basic === true;
+    return Promise.all([basic ? null : problemJournalWindow(row ? row.hash : '', now), ready.pow]).then(function (got) {
       var win = got[0];
       var journal = null;
       if (win) {
         journal = { v: 1, from: win.from, to: win.to, b: /^[0-9a-f]{1,16}$/.test(win.b) ? win.b : '',
           entries: /** @type {any[]} */ (win.entries.map(problemJournalEntry).filter(Boolean)) };
-      } else notes['journal.none'] = true;
+      } else if (!basic) notes['journal.none'] = true;
       var forbidden = problemForbidden();
       forbidden[reply.k] = true;
       var said = {};
