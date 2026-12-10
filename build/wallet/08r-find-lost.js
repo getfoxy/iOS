@@ -26,8 +26,8 @@
   function flPasteRead(text) {
     var raw = String(text == null ? '' : text);
     if (raw.length > FL_TEXT_MOST) return { kind: 'toolong' };
-    // control characters, zero-width marks and spaces a share sheet adds, gone; nothing else is changed
-    var t = raw.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028\u2029\u2060\ufeff]/g, '').trim();
+    // control characters, zero-width and direction marks, and spaces a share sheet adds, gone; nothing else is changed
+    var t = raw.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '').trim();
     if (!t) return { kind: 'empty' };
     if (/^\{[\s\S]*\}$/.test(t)) {
       var pr = null;
@@ -324,6 +324,40 @@
     return { code: unexplained < 0 ? 'unexplained' : 'explained', lines: lines, start: start, now: now, unexplained: unexplained, report: unexplained < 0 };
   }
 
+  /* PROVE THIS PAYMENT's share: the payment's PROOF OF PAYMENT (`txProof`, 26-render-history-and-contacts.js) and what its
+   * mint said just now (`checked`), passed through a list of what may be shared, each value checked for its shape. Anything
+   * else is left out, whatever the record held: never a token, a piece's secret or signature, a key, or a quote id. */
+  function flShareProof(base, checked) {
+    var b = base && typeof base === 'object' ? base : {};
+    var out = {};
+    var hex64 = function (v) { return typeof v === 'string' && /^[0-9a-f]{64}$/.test(v); };
+    if (typeof b.mint === 'string' && /^https?:\/\/[^\s"<>]{3,200}$/.test(b.mint)) out.mint = b.mint;
+    if (b.network === 'ln' || b.network === 'cashu' || b.network === 'chain') out.network = b.network;
+    if (b.dir === 'in' || b.dir === 'out') out.dir = b.dir;
+    if (Number.isSafeInteger(b.amount) && b.amount >= 0) out.amount = b.amount;
+    if (b.unit === 'sat' || b.unit === 'usd') out.unit = b.unit;
+    if (typeof b.at === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(b.at)) out.at = b.at;
+    if (b.status === 'paid' || b.status === 'pending') out.status = b.status;
+    if (typeof b.invoice === 'string' && /^ln[a-z0-9]{20,4000}$/i.test(b.invoice)) out.invoice = b.invoice;
+    if (hex64(b.paymentHash)) out.paymentHash = b.paymentHash;
+    if (hex64(b.preimage) && b.dir === 'out') out.preimage = b.preimage;
+    if (hex64(b.txid)) out.txid = b.txid;
+    if (typeof b.address === 'string' && /^(bc1|tb1|bcrt1|[123mn])[a-zA-Z0-9]{20,90}$/.test(b.address)) out.address = b.address;
+    if (typeof b.fingerprint === 'string' && /^[0-9a-z]{14}$/.test(b.fingerprint)) out.fingerprint = b.fingerprint;
+    var ys = (Array.isArray(b.ys) ? b.ys : []).filter(function (y) { return typeof y === 'string' && /^0[23][0-9a-f]{64}$/.test(y); });
+    if (ys.length) out.ys = ys.slice(0, FL_YS_MOST);
+    var c = checked && typeof checked === 'object' ? checked : null;
+    if (c) {
+      var ck = {};
+      if (typeof c.at === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(c.at)) ck.at = c.at;
+      ['pieces', 'spent', 'unspent', 'pending'].forEach(function (k) { if (Number.isSafeInteger(c[k]) && c[k] >= 0) ck[k] = c[k]; });
+      if (c.invoice === 'paid' || c.invoice === 'not paid') ck.invoice = c.invoice;
+      if (c.mint === 'not reached' || c.mint === 'no answer' || c.mint === 'not asked') ck.mint = c.mint;
+      out.checked = ck;
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
   /* ---------- asking a payment's own mint ---------- */
 
   function flAsk(mint, path, method, body, key) {
@@ -586,14 +620,21 @@
       var k = sn.m + '|' + (sn.u || 'sat');
       if (last[k] && Number(last[k].n) > Number(sn.n)) {
         var by = Number(last[k].n) - Number(sn.n);
-        // explained when a row or a drop between the two names it
-        var rows = flJournal.read({ from: last[k].t, to: sn.t, mint: sn.m, kinds: ['tx', 'fee', 'drop', 'step'] });
-        var named = 0;
+        /* explained when a row, a fee, a drop or a step still in flight between the two names it: a payment out by its row
+         * and its fee; pieces spent elsewhere by their drop, less any "spent elsewhere" row already counted (both are
+         * written for one event); a step with no answer yet by its amount, as no row has been written for it */
+        var rows = flJournal.read({ from: last[k].t, to: sn.t, mint: sn.m, kinds: ['tx', 'fee', 'drop', 'step', 'done'] });
+        var outs = 0, fees = 0, dropped = 0, spentRows = 0, inFlight = 0;
+        var answered = {};
+        rows.forEach(function (e) { if (e && e.k === 'done') answered[e.of] = true; });
         rows.forEach(function (e) {
-          if (e.k === 'tx' && e.dir !== 'in') named += Number(e.amt) || 0;
-          else if (e.k === 'fee' || e.k === 'drop') named += Number(e.amt) || 0;
-          else if (e.k === 'step') named += Number(e.amt) || 0;
+          if (!e) return;
+          if (e.k === 'tx' && e.dir !== 'in') { outs += Number(e.amt) || 0; if (/^spent-/.test(String(e.h || ''))) spentRows += Number(e.amt) || 0; }
+          else if (e.k === 'fee') fees += Number(e.amt) || 0;
+          else if (e.k === 'drop') dropped += Number(e.amt) || 0;
+          else if (e.k === 'step' && !answered[e.i]) inFlight += Number(e.amt) || 0;
         });
+        var named = outs + fees + Math.max(0, dropped - spentRows) + inFlight;
         var left = by - named;
         if (left > 0 && (!fall || left > fall.by)) fall = { t: sn.t, m: sn.m, u: sn.u || 'sat', by: left };
       }

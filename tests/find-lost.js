@@ -1,0 +1,373 @@
+'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
+/* find-lost.js: FIND LOST MONEY and PROVE THIS PAYMENT (build/wallet/08r-find-lost.js, build/app/26zb-find-lost.js).
+ *
+ *     node tests/find-lost.js
+ *
+ * Fixed rules on fixed records, as Build 33's brief asks (Local/reports/build33/BRIEF-findlost.md):
+ *   A  what a pasted text is: ecash, an invoice, 64 hex digits, a shared proof, an address, and hostile text of every kind
+ *   B  a history row's rule, each answer and its button, on fixed facts
+ *   C  a pasted text's rule, for the one who was to receive, each answer
+ *   D  money sent and not in history (the worst case): every place it can be, and nothing, said exactly
+ *   E  "my balance seems too low": each cause named, spent elsewhere counted once, a fall no record explains is a report
+ *   F  the journal's door (08q-find-lost-journal.js): no journal is said as such; fixtures in JOURNAL-API.md's shapes feed
+ *      the worst case and the balance path end to end
+ *   G  what leaves the phone: each question goes to the payment's own mint and no other; a pasted text is never sent
+ *   H  PROVE THIS PAYMENT shares public values only: nothing that can spend, whatever the record held */
+process.env.TZ = 'UTC';
+const crypto = require('crypto');
+const { loadReal } = require('./harness');
+
+let failed = 0;
+let passed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (good) passed += 1; else failed += 1;
+};
+const eq = (got, want, name) => ok(JSON.stringify(got) === JSON.stringify(want), name, 'got ' + JSON.stringify(got) + ', wanted ' + JSON.stringify(want));
+setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 120000).unref();
+
+const rnd = () => crypto.randomBytes(32).toString('hex');
+const sha = (hex) => crypto.createHash('sha256').update(Buffer.from(hex, 'hex')).digest('hex');
+const MB = 'https://mint.minibits.cash/Bitcoin';
+const FORGE = 'https://forge.flashapp.me';
+
+/* A BOLT11 invoice carrying `hash` as its payment hash, its checksum right (as tests/history-find.js makes them). */
+const BECH = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+function polymod(values) {
+  const G = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  let chk = 1;
+  for (const v of values) {
+    const b = chk >> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ v;
+    for (let i = 0; i < 5; i++) if ((b >> i) & 1) chk ^= G[i];
+  }
+  return chk;
+}
+function invoiceWith(hash, hrp) {
+  const h = hrp || 'lnbc10u';
+  const words = [];
+  for (let i = 0; i < 7; i++) words.push((i * 5 + 3) % 32);
+  words.push(1, 1, 20);
+  let acc = 0, bits = 0;
+  for (const byte of Buffer.from(hash, 'hex')) {
+    acc = (acc << 8) | byte; bits += 8;
+    while (bits >= 5) { bits -= 5; words.push((acc >> bits) & 31); }
+  }
+  if (bits > 0) words.push((acc << (5 - bits)) & 31);
+  for (let i = 0; i < 104; i++) words.push((i * 7) % 32);
+  const exp = [...h].map((c) => c.charCodeAt(0) >> 5).concat([0], [...h].map((c) => c.charCodeAt(0) & 31));
+  const mod = polymod(exp.concat(words, [0, 0, 0, 0, 0, 0])) ^ 1;
+  const chk = [];
+  for (let i = 0; i < 6; i++) chk.push((mod >> (5 * (5 - i))) & 31);
+  return h + '1' + words.concat(chk).map((x) => BECH[x]).join('');
+}
+
+function tokenOf(w, mint, amounts, secrets) {
+  const proofs = amounts.map((a, i) => ({ id: '00ad268c4d1f5826', amount: a, secret: secrets ? secrets[i] : rnd(),
+    C: '02' + crypto.randomBytes(32).toString('hex') }));
+  return { text: w.CashuTS.getEncodedToken({ mint, proofs, unit: 'sat' }), proofs };
+}
+// a piece's Y as the mint knows it (NUT-00), from the wallet's own cashu-ts
+const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode(secret)).toHex(true));
+
+(async () => {
+  const ctx = loadReal();
+  const { W, window: w } = ctx;
+  const R = W.findLostRules;
+
+  /* ---------------- A: reading a pasted text ---------------- */
+  {
+    const tk = tokenOf(w, MB, [8, 2]);
+    const r = R.pasteRead(tk.text);
+    eq([r.kind, r.mint, r.amount, r.n, r.locked], ['token', MB, 10, 2, false], 'A1 a token is read: its mint, amount and pieces');
+    eq(r.ys, tk.proofs.map((p) => yOf(w, p.secret)), 'A1 its pieces are named by their public values (Y), never their secrets');
+    ok(!JSON.stringify(r).includes(tk.proofs[0].secret) && !JSON.stringify(r).includes(tk.proofs[0].C) && !JSON.stringify(r).includes(tk.text),
+      'A1 the reading holds no secret, no signature and not the token itself');
+    const locked = tokenOf(w, MB, [4], ['["P2PK",{"nonce":"' + rnd() + '","data":"02' + rnd() + '"}]']);
+    eq(R.pasteRead(locked.text).locked, true, 'A2 ecash locked to a key is said to be locked');
+    eq(R.pasteRead('  cashu:' + tk.text + '\n').kind, 'token', 'A3 a cashu: prefix and spaces around it are taken off');
+    const ph = rnd();
+    const inv = invoiceWith(ph);
+    eq([R.pasteRead(inv).kind, R.pasteRead(inv).payHash], ['invoice', ph], 'A4 an invoice is read by its payment hash');
+    eq(R.pasteRead('lightning:' + inv.toUpperCase()).payHash, ph, 'A4 in capitals and with lightning: in front, the same');
+    const pre = rnd();
+    eq(R.pasteRead(pre), { kind: 'hex', hex: pre, hashed: sha(pre) }, 'A5 64 hex digits: a payment hash, a preimage (hashed too) or a transaction id');
+    eq(R.pasteRead(pre.toUpperCase() + ':1').hex, pre, 'A5 a transaction id with its output number');
+    const proof = R.pasteRead(JSON.stringify({ mint: MB, preimage: pre, paymentHash: ph, token: tk.text, secret: tk.proofs[0].secret,
+      C: tk.proofs[0].C, ys: ['02' + 'ab'.repeat(32), 'not a y'], quote: 'q-secret', __proto__: { evil: 1 } }));
+    eq(proof.kind, 'proof', 'A6 a shared PROOF OF PAYMENT is read as one');
+    eq(Object.keys(proof.proof).sort(), ['mint', 'paymentHash', 'preimage', 'ys'], 'A6 only its public parts are kept: no token, secret, signature or quote');
+    eq(R.pasteRead('bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq').kind, 'address', 'A7 a Bitcoin address');
+    eq(R.pasteRead('bitcoin:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq?amount=0.1').address, 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq', 'A7 from a bitcoin: link, the address alone');
+    // hostile text
+    eq(R.pasteRead('x'.repeat(20001)).kind, 'toolong', 'A8 a text past 20,000 characters is not read at all');
+    eq(R.pasteRead(null).kind, 'empty', 'A8 nothing');
+    eq(R.pasteRead('   ​\u0000\n').kind, 'empty', 'A8 only spaces, zero-width marks and control characters');
+    eq(R.pasteRead('<script>alert(1)</script>').kind, 'unknown', 'A8 markup is nothing it knows');
+    eq(R.pasteRead('{"__proto__":{"polluted":true},"constructor":{"prototype":{"x":1}}}').kind, 'unknown', 'A8 a JSON object with nothing of a proof');
+    ok(({}).polluted === undefined && ({}).x === undefined, 'A8 and nothing was added to every object');
+    eq(R.pasteRead('{"preimage":' + '['.repeat(5000) + ']'.repeat(5000) + '}').kind, 'unknown', 'A8 deeply nested JSON');
+    eq(R.pasteRead('cashuB' + 'A'.repeat(300)).kind, 'unknown', 'A8 something shaped like ecash that does not decode');
+    eq(R.pasteRead('lnbc1' + 'q'.repeat(60)).kind, 'unknown', 'A8 something shaped like an invoice with no payment hash');
+    eq(R.pasteRead('g'.repeat(64)).kind, 'unknown', 'A8 64 characters that are not hex');
+    eq(R.pasteRead(pre + '‮').kind, 'hex', 'A8 a right-to-left mark is not part of what is read');
+    eq(R.pasteRead(12345).kind, 'unknown', 'A8 a number');
+  }
+
+  /* ---------------- B: a history row's rule ---------------- */
+  {
+    const row = (o) => Object.assign({ hash: 'h1', mint: MB, dir: 'in', sats: 25000, net: 'ln' }, o);
+    const code = (tx, f) => { const v = R.rowCase(tx, f || {}); return [v.code, v.fix ? v.fix.op : null, !!v.report]; };
+    eq(code(row({ pending: true }), { open: [{ k: 'step', i: 4 }] }), ['open-step', 'recover', false], 'B1 a step left open when Foxy closed: ASK THE MINT');
+    eq(code(row({ dir: 'out', spentElsewhere: true })), ['spent-elsewhere', null, false], 'B2 spent elsewhere');
+    eq(code(row({ dir: 'out', didNotGo: true, failed: true })), ['out-back', null, false], 'B3 did not go: the money stayed');
+    eq(code(row({ pending: true }), { stuck: { quote: 'q1' } }), ['ln-in-paid', 'collect', false], 'B4 paid, not collected: COLLECT IT');
+    eq(R.rowCase(row({ pending: true }), { stuck: { quote: 'q1' } }).fix.ref, 'q1', 'B4 its button collects that invoice');
+    eq(code(row({ pending: true }), { quote: { quote: 'q1' }, quoteState: 'PAID' }), ['ln-in-paid', 'collect', false], 'B5 the mint says PAID: COLLECT IT');
+    eq(code(row({ pending: true }), { quote: { quote: 'q1' }, quoteState: 'ISSUED' }), ['ln-in-paid', 'collect', false], 'B5 ISSUED and still pending here: the answer was lost, COLLECT IT');
+    eq(code(row({ pending: true }), { quote: { quote: 'q1', expiry: 2e9 }, quoteState: 'UNPAID' }), ['ln-in-unpaid', null, false], 'B6 not paid yet');
+    eq(code(row({ pending: true }), { quote: { quote: 'q1', expiry: 1000 }, quoteState: 'UNPAID' }), ['ln-in-expired', null, false], 'B6 never paid, expired');
+    eq(code(row({ pending: true }), { quote: { quote: 'q1' }, quoteSilent: true }), ['mint-silent', 'again', false], 'B7 the mint did not answer: TRY AGAIN');
+    eq(code(row({ pending: true }), { offline: true }), ['offline', 'again', false], 'B7 no connection: said so');
+    eq(code(row({})), ['in-done', null, false], 'B8 a settled receive: in the balance');
+    eq(code(row({ pending: true }), {}), ['no-record', null, true], 'B9 pending with no record left to ask about: a report, not "we don’t know"');
+    eq(code(row({ dir: 'out', pending: true }), { melt: { quote: 'm1' }, meltState: 'PENDING' }), ['out-pending', 'settle', false], 'B10 a payment still with the mint');
+    eq(code(row({ dir: 'out', pending: true }), { melt: { quote: 'm1' }, meltState: 'PAID' }), ['out-paid', 'settle', false], 'B10 paid, to be settled here');
+    eq(code(row({ dir: 'out', pending: true }), { melt: { quote: 'm1' }, meltState: 'UNPAID' }), ['out-back', 'settle', false], 'B10 the mint gave up: it comes back');
+    eq(code(row({ dir: 'out', pending: true }), { ys: { n: 2, spent: 0, unspent: 2, pending: 0 } }), ['held', 'recover', false], 'B11 pending, its pieces unspent: held, CHECK AGAIN');
+    eq(code(row({ dir: 'out', pending: true }), { ys: { n: 2, spent: 2, unspent: 0, pending: 0 } }), ['out-paid', null, false], 'B11 pending, its pieces spent: paid');
+    eq(code(row({ dir: 'out', preimage: rnd() })), ['out-paid', 'prove', false], 'B12 a settled payment: PROVE THIS PAYMENT');
+    const ec = (o) => row(Object.assign({ net: 'cashu', dir: 'out' }, o));
+    eq(code(ec({ token: 'cashuBxx' }), { token: 'waiting' }), ['ecash-out-waiting', 'takeBack', false], 'B13 ecash not picked up: TAKE IT BACK');
+    eq(code(ec({ token: 'cashuBxx' }), { token: 'taken' }), ['ecash-out-taken', 'prove', false], 'B13 picked up');
+    eq(code(ec({ token: 'cashuBxx' }), { tokenSilent: true }), ['mint-silent', 'again', false], 'B13 the mint not answering');
+    eq(code(ec({}), { ys: { n: 3, spent: 3, unspent: 0, pending: 0 } }), ['ecash-out-taken', 'prove', false], 'B14 its pieces spent: picked up');
+    eq(code(ec({}), { ys: { n: 3, spent: 1, unspent: 2, pending: 0 } }), ['no-record', null, true], 'B14 its pieces unspent with no token left here: a report');
+    eq(code(row({ net: 'cashu', atRisk: true })), ['held', 'recover', false], 'B15 ecash taken offline, not swapped yet: CHECK AGAIN');
+    const ch = (o) => row(Object.assign({ hash: 'onchain-q9', net: 'chain' }, o));
+    eq(code(ch({ pending: true }), { onchain: { quote: 'q9', paid: 5000, issued: 0 } }), ['chain-in-claim', 'collectChain', false], 'B16 confirmed, not collected');
+    eq(code(ch({ pending: true }), { onchain: { quote: 'q9', paid: 0, issued: 0 } }), ['chain-in-wait', 'again', false], 'B16 waiting for confirmations');
+    eq(code(ch({})), ['in-done', null, false], 'B16 a deposit in the balance');
+  }
+
+  /* ---------------- C: a pasted text, for the one who was to receive ---------------- */
+  {
+    const tk = { kind: 'token', mint: MB, amount: 2100, unit: 'sat', n: 2, ys: [], locked: false };
+    const code = (p, f) => { const v = R.pasteCase(p, f || {}); return [v.code, v.fix ? v.fix.op : null]; };
+    eq(code(tk, { states: { n: 2, spent: 0, unspent: 2, pending: 0 } }), ['ecash-in-new', 'receive'], 'C1 nobody took it: RECEIVE IT');
+    eq(code(Object.assign({}, tk, { locked: true }), { states: { n: 2, spent: 0, unspent: 2, pending: 0 } }), ['ecash-in-locked', 'receive'], 'C1 locked: RECEIVE IT if the key is ours');
+    eq(code(tk, { states: { n: 2, spent: 2, unspent: 0, pending: 0 }, hits: [{ hash: 'r1' }] }), ['ecash-in-ours', null], 'C2 this phone took it');
+    eq(code(tk, { states: { n: 2, spent: 2, unspent: 0, pending: 0 }, taken: { at: 1 } }), ['ecash-in-ours', null], 'C2 taken before rows kept a fingerprint');
+    eq(code(tk, { states: { n: 2, spent: 2, unspent: 0, pending: 0 } }), ['ecash-in-gone', null], 'C3 spent, not by this phone');
+    eq(code(tk, { states: { n: 2, spent: 1, unspent: 0, pending: 1 } }), ['ecash-in-pending', 'again'], 'C4 being spent right now');
+    eq(code(tk, { statesSilent: true }), ['mint-silent', 'again'], 'C5 its mint not answering');
+    eq(code(tk, { offline: true }), ['offline', 'again'], 'C5 no connection');
+    const inv = { kind: 'invoice', payHash: 'ab'.repeat(32), expired: false };
+    const q = { quote: 'q1', mint: MB, amount: 25000, payHash: 'ab'.repeat(32), expiry: 2e9 };
+    eq(code(inv, { quote: q, quoteState: 'PAID' }), ['ln-in-paid', 'collect'], 'C6 our invoice, paid: COLLECT IT');
+    eq(code(inv, { quote: q, quoteState: 'ISSUED' }), ['ln-in-paid', 'collect'], 'C6 issued with no row here: COLLECT IT brings it back');
+    eq(code(inv, { quote: q, quoteState: 'UNPAID' }), ['ln-in-unpaid', null], 'C7 our invoice, not paid');
+    eq(code(Object.assign({}, inv, { expired: true }), { quote: q, quoteState: 'UNPAID' }), ['ln-in-expired', null], 'C7 not paid and expired');
+    eq(code(inv, { hits: [{ hash: 'r1', dir: 'in' }] }), ['row', null], 'C8 a payment in history: its own row is checked');
+    eq(code(inv, {}), ['ln-in-not-ours', null], 'C9 not made by this phone');
+    const hx = { kind: 'hex', hex: 'cd'.repeat(32), hashed: 'ab'.repeat(32) };
+    const v = R.pasteCase(hx, { quote: q, quoteState: 'PAID' });
+    eq([v.code, v.proof], ['ln-in-paid', true], 'C10 a preimage that hashes to our invoice: the receipt checks out, and the money is collected');
+    eq(code(hx, {}), ['not-found', null], 'C11 64 hex digits nothing here matches');
+    eq(code({ kind: 'address', address: 'bc1x' }, {}), ['chain-not-ours', null], 'C12 not one of this phone’s addresses');
+    eq(code({ kind: 'address', address: 'bc1x' }, { onchain: { quote: 'q9', mint: MB, paid: 0, issued: 0 }, onchainState: { paid: 9000, issued: 0 } }), ['chain-in-claim', 'collectChain'], 'C12 ours, confirmed: COLLECT IT');
+    eq(code({ kind: 'address', address: 'bc1x' }, { onchain: { quote: 'q9', mint: MB }, onchainState: { paid: 0, issued: 0 } }), ['chain-in-wait', 'again'], 'C12 ours, not confirmed yet');
+    eq(code({ kind: 'unknown' }), ['unreadable', null], 'C13 nothing it knows');
+    eq(code({ kind: 'toolong' }), ['unreadable', null], 'C13 too long');
+  }
+
+  /* ---------------- D: the worst case ---------------- */
+  {
+    const none = R.sentCase({ journal: true, since: 1000 });
+    eq([none.code, none.items.length, none.report, none.since], ['nothing', 0, true, 1000], 'D1 nothing anywhere: said with the span checked, and REPORT A PROBLEM');
+    const all = R.sentCase({
+      open: [{ k: 'step', i: 1, m: MB }],
+      melts: [{ mint: MB, amount: 500, unit: 'sat' }],
+      held: [{ mint: MB, amount: 64, unit: 'sat' }, { mint: MB, amount: 0 }],
+      unclaimed: [{ hash: 't1', mint: MB, amount: 21, unit: 'sat' }],
+      drops: [{ t: 5, m: MB, u: 'sat', amt: 8, why: 'spent elsewhere' }, { t: 6, m: MB, u: 'sat', amt: 4, why: 'set aside' }],
+      dng: [{ t: 7, h: 'dng-x', m: MB, u: 'sat', amt: 300 }],
+      fall: { t: 9, m: MB, u: 'sat', by: 1234 },
+      journal: true, since: 1,
+    });
+    eq(all.items.map((v) => v.code), ['open-step', 'out-pending', 'held', 'ecash-out-waiting', 'spent-elsewhere', 'set-aside', 'out-back', 'balance-fell'],
+      'D2 every place money can be is named, held pieces of nothing left out');
+    eq(all.items.map((v) => v.fix ? v.fix.op : null), ['recover', 'settle', 'recover', 'takeBack', null, null, null, null], 'D2 each with the button that fixes it');
+    eq([all.items[7].amount, all.items[7].report], [1234, true], 'D3 a fall in a balance no record explains: a report, with how much and when');
+  }
+
+  /* ---------------- E: "my balance seems too low" ---------------- */
+  {
+    const r = R.balanceCase({ start: { t: 1, n: 30000, rate: 100000 }, now: 23000, unit: 'sat', rateNow: 90000, held: 500,
+      rows: [{ dir: 'out', amt: 5000, fee: 12 }, { dir: 'out', amt: 1000, int: true }, { dir: 'in', amt: 200 },
+        { dir: 'out', amt: 300, didNotGo: true, failed: true }, { dir: 'out', amt: 8, spentElsewhere: true }, { dir: 'in', amt: 999, pending: true }],
+      drops: [{ amt: 8, why: 'spent elsewhere' }, { amt: 4, why: 'set aside' }] });
+    const by = {};
+    r.lines.forEach((l) => { if (l.code !== 'bal-unexplained') by[l.code] = l.amount; });
+    eq(by, { 'bal-paid': 5000, 'bal-fees': 12, 'bal-moved': 1000, 'bal-spent-elsewhere': 8, 'bal-set-aside': 4, 'bal-held': 500, 'bal-received': 200,
+      'bal-did-not-go': 300, 'bal-price': 230 }, 'E1 each change named: paid, fees, moved, spent elsewhere (once, though it is a row and a drop), set aside, held, received, did not go, price (the same sats worth $2.30 less)');
+    // 30000 + 200 - 5000 - 12 - 1000 - 8 - 4 - 500 = 23676; now 23000: 676 no record explains
+    eq([r.code, r.unexplained, r.report], ['unexplained', -676, true], 'E2 what no record explains is worked out to the sat');
+    ok(r.lines.some((l) => l.code === 'bal-unexplained' && l.amount === 676), 'E2 named as such, and a report');
+    const fine = R.balanceCase({ start: { t: 1, n: 10000 }, now: 4988, rows: [{ dir: 'out', amt: 5000, fee: 12 }] });
+    eq([fine.code, fine.report, fine.unexplained], ['explained', false, 0], 'E3 every sat explained: no report');
+    const nostart = R.balanceCase({ start: null, now: 100, rows: [], held: 50 });
+    eq([nostart.code, nostart.report, nostart.lines.map((l) => l.code)], ['no-start', false, ['bal-held']], 'E4 no snapshot to start from: said, with what is known now');
+    const silent = R.balanceCase({ start: { t: 1, n: 100 }, now: 100, silent: true });
+    ok(silent.lines.some((l) => l.code === 'bal-mint-silent'), 'E5 a mint not answering is named');
+    const usd = R.balanceCase({ start: { t: 1, n: 1000, rate: 1 }, now: 900, rateNow: 2, unit: 'usd', rows: [{ dir: 'out', amt: 100 }] });
+    ok(!usd.lines.some((l) => l.code === 'bal-price') && usd.code === 'explained', 'E6 a dollar balance has no price move');
+  }
+
+  /* ---------------- F: the journal's door ---------------- */
+  {
+    const J = W.findLostJournal;
+    eq([J.available(), J.read({}).length, J.open().length, J.snapshots({}).length, J.stats()], [false, 0, 0, 0, null], 'F1 no journal: said as none (available false), read as empty');
+    const nojournal = W.findLostBalance({ mint: MB, unit: 'sat', now: 100 });
+    eq([nojournal.code, nojournal.journal], ['no-start', false], 'F1 the balance path says the journal could not be used');
+    // fixtures in JOURNAL-API.md's shapes
+    const T0 = Date.now() - 3600000;
+    const entries = [
+      { i: 1, t: T0, k: 'launch', b: 'abcd1234', open: [], gap: 0 },
+      { i: 2, t: T0 + 1, k: 'snap', b: 'abcd1234', m: MB, bal: { sat: 30000 }, why: 'launch' },
+      { i: 3, t: T0 + 10, k: 'step', b: 'abcd1234', op: 'melt', m: MB, ys: ['02' + 'aa'.repeat(32)], yn: 1, q: 'mq1', amt: 5000, bal: { sat: 30000 } },
+      { i: 4, t: T0 + 20, k: 'done', b: 'abcd1234', of: 3, ok: true, st: 200, ms: 900, state: 'PAID', pre: true },
+      { i: 5, t: T0 + 21, k: 'tx', b: 'abcd1234', h: 'mq1', dir: 'out', amt: 5000, m: MB, st: 'success', set: true },
+      { i: 6, t: T0 + 22, k: 'fee', b: 'abcd1234', h: 'mq1', amt: 12, m: MB },
+      { i: 7, t: T0 + 30, k: 'drop', b: 'abcd1234', m: MB, u: 'sat', amt: 64, n: 1, ys: [], why: 'spent elsewhere' },
+      { i: 8, t: T0 + 31, k: 'tx', b: 'abcd1234', h: 'spent-1-1', dir: 'out', amt: 64, m: MB, st: 'success', set: true },
+      { i: 9, t: T0 + 40, k: 'step', b: 'abcd1234', op: 'swap', m: MB, ys: [], yn: 2, ks: ['00ad'], no: 2 },
+    ];
+    const snaps = [{ t: T0 + 1, m: MB, u: 'sat', n: 30000, why: 'launch' }, { t: T0 + 50, m: MB, u: 'sat', n: 23000, why: 'after' }];
+    const inRange = (e, o) => (!o.from || e.t >= o.from) && (!o.to || e.t <= o.to) && (!o.mint || !e.m || e.m === o.mint) && (!o.kinds || o.kinds.includes(e.k));
+    W.journalRead = (o) => entries.filter((e) => inRange(e, o || {}));
+    W.journalSnapshots = (o) => snaps.filter((s) => (!o.from || s.t >= o.from) && (!o.mint || s.m === o.mint));
+    W.journalOpen = () => [entries[8]];
+    W.journalFor = (ref) => entries.filter((e) => e.h === ref || e.q === ref || (e.k === 'done' && e.of === 3));
+    W.journalStats = () => ({ bytes: 4000, entries: entries.length, chunks: 1, first: T0, last: T0 + 40, faults: 0, open: 1 });
+    eq([J.available(), J.open().length, J.stats().first], [true, 1, T0], 'F2 with the journal, the door reads it');
+    const bal = W.findLostBalance({ mint: MB, unit: 'sat', now: 23000, from: T0 - 1 });
+    const by = {};
+    bal.lines.forEach((l) => { by[l.code] = l.amount; });
+    // 30000 - 5000 - 12 - 64 = 24924; 23000 now: 1924 no record explains
+    eq([bal.code, by['bal-paid'], by['bal-fees'], by['bal-spent-elsewhere'], by['bal-unexplained']], ['unexplained', 5000, 12, 64, 1924],
+      'F3 the balance path from the journal: the payment, its fee, spent elsewhere counted once, and the rest named as unexplained');
+    W.journalRead = () => { throw new Error('a chunk would not parse'); };
+    eq(J.read({}), [], 'F4 a journal whose read throws is read as empty, not as a crash');
+    W.journalRead = (o) => entries.filter((e) => inRange(e, o || {}));
+    const sent = W.findLostSent({ items: [{ code: 'open-step' }], journal: true, since: T0 });
+    eq(sent.items.map((v) => v.code), ['open-step', 'spent-elsewhere', 'balance-fell'], 'F5 the worst case from the journal: the open step, the drop, and the fall nothing explains');
+    eq(sent.items[2].amount, 30000 - 23000 - 5000 - 12 - 64, 'F5 the fall nothing explains, to the sat');
+    for (const k of ['journalRead', 'journalSnapshots', 'journalOpen', 'journalFor', 'journalStats']) delete W[k];
+  }
+
+  /* ---------------- G: what leaves the phone ---------------- */
+  {
+    w.webkit = { messageHandlers: { foxy: { postMessage() {} } } };
+    W._privacy({ tor: 'up', progress: 100, everUp: true });
+    const asked = [];
+    let answer = () => ({});
+    W.nativeRequest = (o) => { asked.push(o); return Promise.resolve(answer(o)); };
+    const tk = tokenOf(w, MB, [8, 4]);
+    answer = (o) => ({ states: (o.requestBody.Ys || []).map((Y) => ({ Y, state: 'UNSPENT' })) });
+    const v = await W.findLostPaste(tk.text);
+    eq([v.code, v.fix && v.fix.op], ['ecash-in-new', 'receive'], 'G1 a pasted token nobody took: RECEIVE IT');
+    ok(asked.length === 1 && asked[0].endpoint === MB + '/v1/checkstate', 'G1 one question, to the token’s own mint', JSON.stringify(asked.map((a) => a.endpoint)));
+    const sent = JSON.stringify(asked);
+    ok(!sent.includes(tk.text) && !tk.proofs.some((p) => sent.includes(p.secret) || sent.includes(p.C)), 'G1 the token, its secrets and signatures were not sent');
+    asked.length = 0;
+    answer = (o) => ({ states: (o.requestBody.Ys || []).slice(1).map((Y) => ({ Y, state: 'SPENT' })) });
+    eq((await W.findLostPaste(tk.text)).code, 'mint-silent', 'G2 a mint that answers for some pieces only is not read as an answer');
+    // an invoice of this phone's own, at another mint than the phone is on: asked of that mint only
+    const ph = rnd();
+    w.localStorage.setItem('foxy.cashu.quotes', JSON.stringify([{ quote: 'quote-secret-1', amount: 2100, mint: FORGE, payHash: ph, at: Date.now(), expiry: Math.floor(Date.now() / 1000) + 3600 }]));
+    asked.length = 0;
+    answer = () => ({ state: 'PAID' });
+    const pv = await W.findLostPaste(invoiceWith(ph));
+    eq([pv.code, pv.fix && pv.fix.op, pv.fix && pv.fix.ref], ['ln-in-paid', 'collect', 'quote-secret-1'], 'G3 our invoice, paid: COLLECT IT');
+    ok(asked.length === 1 && asked[0].endpoint === FORGE + '/v1/mint/quote/bolt11/quote-secret-1', 'G3 its quote id went to its own mint and no other',
+      JSON.stringify(asked.map((a) => a.endpoint)));
+    // a row with nothing to ask: no request at all
+    asked.length = 0;
+    const done = await W.findLostRow({ hash: 'settled-1', mint: MB, dir: 'in', sats: 5, net: 'ln' });
+    eq([done.code, asked.length], ['in-done', 0], 'G4 a settled receive asks no mint');
+    // a pasted text is never logged
+    const logs = [];
+    const was = w.console.log;
+    w.console.log = (...a) => { logs.push(a.join(' ')); };
+    w.console.warn = (...a) => { logs.push(a.join(' ')); };
+    await W.findLostPaste(tk.text);
+    await W.findLostPaste(invoiceWith(ph));
+    w.console.log = was;
+    ok(!logs.some((l) => l.includes(tk.text.slice(0, 40)) || l.includes(ph)), 'G5 nothing pasted is written to the log');
+    // no route: nothing asked, said as no connection
+    W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'none' });
+    asked.length = 0;
+    eq([(await W.findLostPaste(tk.text)).code, asked.length], ['offline', 0], 'G6 with no route: nothing is asked, and it says no connection');
+    W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
+    // the background checks ask about each open invoice of this phone at its own mint
+    asked.length = 0;
+    answer = (o) => (/mint\/quote/.test(o.endpoint) ? { state: 'PAID' } : {});
+    W.tokensNotClaimed = () => Promise.resolve([]);
+    const scan = await W.findLostScan();
+    eq(scan.items.map((x) => [x.code, x.fix && x.fix.ref]), [['ln-in-paid', 'quote-secret-1']], 'G7 the background checks find an invoice paid and not collected');
+    ok(asked.every((a) => a.endpoint.indexOf(FORGE + '/') === 0), 'G7 and asked only its own mint', JSON.stringify(asked.map((a) => a.endpoint)));
+  }
+
+  /* ---------------- H: PROVE THIS PAYMENT shares public values only ---------------- */
+  {
+    const tk = tokenOf(w, MB, [8]);
+    const y = yOf(w, tk.proofs[0].secret);
+    const pre = rnd();
+    const hostile = { mint: MB, network: 'cashu', dir: 'out', amount: 8, unit: 'sat', at: '2026-12-01T10:00:00.000Z', status: 'paid',
+      fingerprint: 'abcdefghij0123', ys: [y, tk.proofs[0].secret, 'Y' + y], token: tk.text, secret: tk.proofs[0].secret, C: tk.proofs[0].C,
+      hash: 'quote-unclaimed', quote: 'quote-unclaimed', privkey: rnd(), preimage: pre, paymentHash: sha(pre), words: 'abandon abandon' };
+    const shared = R.shareProof(hostile, { at: '2026-12-09T10:00:00.000Z', pieces: 1, spent: 1, unspent: 0, pending: 0, secret: 'x', token: tk.text });
+    const text = JSON.stringify(shared);
+    ok(!text.includes(tk.text) && !text.includes(tk.proofs[0].secret) && !text.includes(tk.proofs[0].C) && !text.includes('quote-unclaimed')
+      && !text.includes(hostile.privkey) && !text.includes('abandon'), 'H1 no token, secret, signature, quote id, key or word, whatever the record held');
+    eq(Object.keys(shared).sort(), ['amount', 'at', 'checked', 'dir', 'fingerprint', 'mint', 'network', 'paymentHash', 'preimage', 'status', 'unit', 'ys'], 'H1 only the listed public fields');
+    eq(shared.ys, [y], 'H1 only real Ys among the pieces’ values');
+    eq(shared.checked, { at: '2026-12-09T10:00:00.000Z', pieces: 1, spent: 1, unspent: 0, pending: 0 }, 'H2 the mint’s answer, counts only');
+    const inRow = R.shareProof({ dir: 'in', preimage: pre, mint: MB }, null);
+    ok(!('preimage' in inRow), 'H3 a receive never shares a preimage');
+    eq(R.shareProof({ token: tk.text }, null), null, 'H4 a record with nothing public shares nothing');
+    // the check itself: the pieces of a sent payment asked of its own mint
+    const asked = [];
+    W.nativeRequest = (o) => { asked.push(o); return Promise.resolve({ states: o.requestBody.Ys.map((Y) => ({ Y, state: 'SPENT' })) }); };
+    W.auditTrail = () => [{ ys: [y] }];
+    const r = await W.proveCheck({ hash: 'p1', mint: MB, dir: 'out', net: 'cashu' });
+    eq([r.kind, r.states], ['pieces', { n: 1, spent: 1, unspent: 0, pending: 0 }], 'H5 PROVE asks the mint about the pieces again now');
+    ok(asked.length === 1 && asked[0].endpoint === MB + '/v1/checkstate' && JSON.stringify(asked[0].requestBody) === JSON.stringify({ Ys: [y] }), 'H5 by their Ys, at their own mint');
+  }
+
+
+  /* ---------------- I: every answer has its words ---------------- */
+  {
+    const fs = require('fs');
+    const path = require('path');
+    const rules = fs.readFileSync(path.join(__dirname, '..', 'build', 'wallet', '08r-find-lost.js'), 'utf8');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26zb-find-lost.js'), 'utf8');
+    const codes = new Set([...rules.matchAll(/flVerdict\('([a-z-]+)'/g)].map((m) => m[1]).concat([...rules.matchAll(/\bv\('([a-z-]+)'/g)].map((m) => m[1])));
+    for (const m of app.matchAll(/code: '([a-z-]+)'/g)) codes.add(m[1]);
+    ['row', 'found', 'nothing', 'balance', 'no-start'].forEach((c) => codes.delete(c));
+    const worded = new Set([...app.matchAll(/case '([a-z-]+)': return \{ title:/g)].map((m) => m[1]));
+    const missing = [...codes].filter((c) => !worded.has(c) && c !== 'done');
+    eq(missing, [], 'I1 every code the rules give has its own words (' + codes.size + ' codes)');
+    const lineCodes = new Set([...rules.matchAll(/'(bal-[a-z-]+)'/g)].map((m) => m[1]));
+    const lineWorded = new Set([...app.matchAll(/case '(bal-[a-z-]+)': return '/g)].map((m) => m[1]));
+    eq([...lineCodes].filter((c) => !lineWorded.has(c)), [], 'I2 every balance line has its words');
+    const words = [...app.matchAll(/'([^'\n]{12,})'/g)].map((m) => m[1]);
+    ok(!words.some((t) => /we don.t know|do not know|don.t know what|unknown/i.test(t) && !/I DON.T KNOW/.test(t)),
+      'I3 no answer says "we don\u2019t know" (only the question\u2019s own I DON\u2019T KNOW choice)');
+  }
+
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

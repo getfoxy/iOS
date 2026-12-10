@@ -12,5 +12,6 @@
     proveCheck: function (tx) { return flProveCheck(tx); },
     findLostRules: { pasteRead: function (t) { return flPasteRead(t); }, rowCase: function (t, f) { return flRowCase(t, f); },
       pasteCase: function (p, f) { return flPasteCase(p, f); }, sentCase: function (f) { return flSentCase(f); },
-      balanceCase: function (f) { return flBalanceCase(f); }, proofPublic: function (p) { return flProofPublic(p); } },
+      balanceCase: function (f) { return flBalanceCase(f); }, proofPublic: function (p) { return flProofPublic(p); },
+      shareProof: function (b, c) { return flShareProof(b, c); } },
     findLostJournal: flJournal,

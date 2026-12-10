@@ -50792,7 +50792,9 @@ class Component extends DCLogic {
     if (r && r.states) Object.assign(checked, { pieces: r.states.n, spent: r.states.spent, unspent: r.states.unspent, pending: r.states.pending });
     else if (r && r.quoteState) checked.invoice = r.quoteState === 'ISSUED' || r.quoteState === 'PAID' ? 'paid' : 'not paid';
     else checked.mint = r && r.offline ? 'not reached' : r && r.silent ? 'no answer' : 'not asked';
-    return Object.assign({}, base, { checked });
+    // through the wallet's list of what may be shared, and nothing else (08r-find-lost.js `flShareProof`)
+    const W = window.FoxyWallet;
+    return W && W.findLostRules && W.findLostRules.shareProof ? W.findLostRules.shareProof(base, checked) : null;
   }
 
   flProveWords(tx, r) {
