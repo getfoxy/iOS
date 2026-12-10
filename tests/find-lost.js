@@ -584,7 +584,8 @@ function patchedPage() {
       'J5 M4: for the one who paid, the same answers in their own words; ecash this phone received stays ALREADY YOURS (never ALREADY BACK)');
     const tk = tokenOf(w, MB, [16]);
     const safe = a.flPastedSafe(tk.text);
-    ok(safe.kind === 'token' && !JSON.stringify(safe).includes(tk.text) && !JSON.stringify(safe).includes(tk.proofs[0].secret), 'J6 a report carries a pasted token’s public parts only');
+    ok(safe.kind === 'token' && !JSON.stringify(safe).includes(tk.text) && !JSON.stringify(safe).includes(tk.proofs[0].secret)
+      && JSON.stringify(Object.keys(safe)) === '["kind","ys"]' && safe.ys[0] === yOf(w, tk.proofs[0].secret), 'J6 a report carries a pasted token’s kind and pieces\u2019 public values only');
     a._fl = { path: 'receive', answers: { how: 'ecash', dir: 'receive' }, began: 1, pasted: tk.text, row: '' };
     a.flReport({ code: 'ecash-in-gone' }, { text: tk.text });
     const rp = reports.pop();
@@ -596,6 +597,22 @@ function patchedPage() {
     ok(Array.isArray(rp2.path) && rp2.path.join('>') === 'menu>not-history>receive>ecash>pasted' && rp2.path.every((x) => /^[a-z0-9][a-z0-9_.:-]{0,59}$/.test(x)),
       'J7 the steps taken, each a fixed step name b33/report keeps', JSON.stringify(rp2.path));
     ok(!JSON.stringify(rp).includes(tk.text), 'J7 and never the pasted ecash itself');
+    // the report's guards read only free text: what FIND LOST MONEY builds itself never carries what was pasted
+    const hex64 = rnd();
+    const seed = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
+    const invPh = rnd();
+    for (const [what, text] of [['64 hex digits', hex64], ['recovery words', seed], ['an invoice', invoiceWith(invPh)], ['ecash', tk.text],
+      ['a shared proof', JSON.stringify({ preimage: hex64, paymentHash: sha(hex64), mint: MB })], ['an address', 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq']]) {
+      a._fl = { path: 'sent', answers: { how: 'any', dir: 'sent' }, began: 1, pasted: text, trail: ['menu', 'not-history', 'sent', 'any', 'pasted', 'sent-not-found'] };
+      a.flReport({ code: 'sent-not-found', report: true }, { text, side: 'sent' });
+      const got = reports.pop();
+      const fields = JSON.stringify({ path: got.path, answers: got.answers, pasted: got.pasted, historyRowId: got.historyRowId });
+      ok(!fields.includes(hex64) && !fields.includes('abandon') && !fields.includes('bc1qar0') && !fields.includes(tk.text.slice(6, 40))
+        && Object.keys(got.answers).every((k) => /^[a-z]+$/.test(k)) && got.path.every((x) => /^[a-z0-9][a-z0-9_.:-]{0,59}$/.test(x)),
+      'J7 ' + what + ' pasted: nothing of it in the path, the answers, their keys or the pasted reference', fields);
+      if (what === 'an invoice') eq(got.pasted, { kind: 'invoice', ph: invPh }, 'J7 an invoice gives only the payment hash decoded from it');
+      if (what === 'recovery words') eq(got.pasted, { kind: 'other' }, 'J7 recovery words give no more than "other"');
+    }
     a.flReport({ code: 'out-paid', hash: 'h-9' }, { tx: { hash: 'h-9' } });
     eq(reports.pop().historyRowId, 'h-9', 'J7 a payment’s report names its row');
 

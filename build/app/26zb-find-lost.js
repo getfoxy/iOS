@@ -581,20 +581,24 @@
     });
   }
 
-  /* What a report may carry of a pasted text: its kind and public parts (the mint, an amount, a payment hash, the pieces'
-   * public values), never the text itself, which can be spendable ecash. */
+  /* What a report may carry of a pasted text: its kind, and only what Foxy worked out from it itself, never a piece of the
+   * text. REPORT A PROBLEM's guards read only the person's own words (b33/report `problemPasted` takes `kind`, `ph`,
+   * `txid`, `ys` from a caller as given), so nothing pasted is copied into a field here: an invoice gives the payment hash
+   * decoded from a real invoice (`ph`), ecash the public values of its pieces worked out from it (`ys`, hashed to the
+   * curve here). 64 hex digits, an address, a shared proof or anything else give their kind alone: 64 hex digits may be a
+   * preimage, and text that is none of these may be recovery words. */
   flPastedSafe(text) {
     const W = window.FoxyWallet;
     if (!text || !W || !W.findLostRules) return null;
     let p = null;
     try { p = W.findLostRules.pasteRead(text); } catch (e) { p = null; }
     if (!p) return null;
-    const out = { kind: p.kind };
-    if (p.kind === 'token') Object.assign(out, { mint: p.mint, amount: p.amount, unit: p.unit, ys: (p.ys || []).slice(0, 8), locked: !!p.locked });
-    else if (p.kind === 'invoice') Object.assign(out, { payHash: p.payHash, expired: !!p.expired });
-    else if (p.kind === 'hex') Object.assign(out, { hex: p.hex });
-    else if (p.kind === 'address') Object.assign(out, { address: p.address });
-    else if (p.kind === 'proof') Object.assign(out, { proof: p.proof });
+    const kind = ['token', 'invoice', 'hex', 'proof', 'address'].indexOf(p.kind) >= 0 ? p.kind : 'other';
+    const out = { kind };
+    if (kind === 'token') {
+      const ys = (p.ys || []).filter((y) => typeof y === 'string' && /^0[23][0-9a-f]{64}$/.test(y)).slice(0, 8);
+      if (ys.length) out.ys = ys;
+    } else if (kind === 'invoice' && typeof p.payHash === 'string' && /^[0-9a-f]{64}$/.test(p.payHash)) out.ph = p.payHash;
     return out;
   }
 
