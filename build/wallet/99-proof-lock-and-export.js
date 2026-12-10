@@ -328,5 +328,13 @@
   FoxyWallet._cardFastMany = function (t, entries, each) { return cardFastMany(t, entries, each); };
   // (the openings a card has free for a payment's change, `cardOpeningsFree`: eight before 3.3, sixteen on it; for the price suite)
   FoxyWallet._cardOpeningsFree = function (card) { return cardOpeningsFree(card); };
+  // (for the suites: the journal's launch again, as a new page would make it, and its in-memory view dropped, 08p-journal.js)
+  FoxyWallet._journalRelaunch = function () { jHead = null; aHead = null; jLaunched = false; journalLaunch(); };
+  // (for the suites: one entry written as the wallet writes it, and the cap on chunks, `jChunksMost`)
+  FoxyWallet._journal = function (kind, fields) { return journal(kind, fields); };
+  FoxyWallet._journalChunksMost = function () { return jChunksMost(); };
   window.FoxyWallet = FoxyWallet;
+  /* (Build 33) The journal's launch: steps left open by the last run, the balances, the clock (08p-journal.js). A tick after the
+   * page's script, so the build stamp (zz-build-stamp.js) is on each entry, and never while a newer Foxy's store is here. */
+  setTimeout(function () { try { journalLaunch(); } catch (e) {} }, 0);
 })();

@@ -532,6 +532,14 @@
 
     clearHistory: function (opts) {
       var after = FoxyWallet._historyAfterClear();
+      /* (Build 33) What goes from the list goes into the archive first, with the Ys the audit trail holds for it, and the
+       * archive is never cleared (08p-journal.js `archiveAdd`): help and FIND LOST MONEY can still find a cleared payment. */
+      try {
+        var stays = {};
+        (after.log || []).forEach(function (e) { if (e && e.hash) stays[e.hash] = true; });
+        archiveAdd((load(K.log, []) || []).filter(function (e) { return e && e.hash && !stays[e.hash]; }), 'clear', auditYs());
+        journal('clear', { n: (load(K.log, []) || []).length });
+      } catch (eA) {}
       // false where a write was refused: the history is then not cleared, whatever was said before (BKP-L2)
       var wrote = save(K.log, after.log) !== false;
       // the audit trail is the same record in more detail; it goes too

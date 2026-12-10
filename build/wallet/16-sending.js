@@ -641,6 +641,15 @@
               if (gone && !swapId) x.foxyAgain = true;
               throw x;
             }, function () { throw x; });
+          }).catch(function (x) {
+            /* (Build 33) It did not go, after it left: a "did not go" row, so the person sees it was tried and their money
+             * stayed (08p-journal.js `noteDidNotGo`). Not where it is made again at once (`foxyAgain`), never sent (`unsent`),
+             * or a card's, a swap's or a transfer leg's payment, which have rows of their own. */
+            if (x && x.definite && !x.foxyAgain && !x.unsent && !heldId && !swapId && !payLeg(opts)) {
+              noteDidNotGo({ quote: quote.quote, unit: unit, amount: satsOf(quote.amount), proofs: split.send || [], mint: at,
+                             bolt11: inv, why: 'refused', det: refusedWith ? (refusedWith.message || '') : (x.message || '') });
+            }
+            throw x;
           });
         });
       }));
