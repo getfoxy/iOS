@@ -45,35 +45,114 @@
     else this.betaSet('on', 'Beta reports are on.');
   }
 
-  /* (Build 33) TESTER CODE and PAIR CODE, in SETTINGS while beta reports are on. A tester the Foxy team works with types a short code
-   * the team gave them (4 to 8 digits, on the PIN pad): every step kept from then on carries it and the exact minute, so the team can
-   * find that tester's steps. PAIR CODE is the same code typed on two phones for a test between them. Off forgets the code. Nothing is
-   * made up by the app: with no code typed, the reports are as before. */
+  /* (Build 33) TESTER CODE and PAIR CODE, in SETTINGS while beta reports are on. A tester the Foxy team works with types the code
+   * the team gave them: every step kept from then on carries it and the exact minute, so the team can find that tester's steps.
+   * PAIR CODE puts two phones' steps side by side for a test between them: one phone makes it (MAKE A CODE), the other types it.
+   * (Review M2) A code can never be a PIN: a letter (T or P), four characters and a check character, typed in a text field on a
+   * screen of its own ('betaCode', the look of BANK ACCOUNT's username screen), never on the PIN pad, and never compared with the
+   * PIN; the phone takes only a code of its kind (BetaReports.swift `setCode`), so a PIN typed there by habit is refused and never
+   * kept. (Review L2) The phone forgets each code a week after it was saved, and the row says when. With no code, the reports
+   * are as before. */
   betaCode(which) {
     return String((this._beta && this._beta[which]) || '');
   }
 
+  // the row's switch: on opens the code's screen, off forgets the code at once
   betaCodeToggle(which) {
     const W = window.FoxyWallet;
     if (!W || !W.betaReports) return;
-    const tester = which === 'tester';
     if (this.betaCode(which)) {
-      this.betaSet(which, tester ? 'Tester code removed.' : 'Pair code removed.', '');
+      this.betaSet(which, which === 'tester' ? 'Tester code removed.' : 'Pair code removed.', '');
       return;
     }
-    this.pinOverlay({
-      title: tester ? 'TESTER CODE' : 'PAIR CODE',
-      subtitle: tester ? 'Only if the Foxy team gave you one. Your beta reports then carry the exact minute.'
-        : 'Type the same code on both phones for a test with two phones.',
-      cta: 'SAVE',
-      onCancel: () => {},
-      onSubmit: (code, warn) => {
-        this.betaSet(which, tester ? 'Tester code saved.' : 'Pair code saved.', String(code)).then((v) => {
-          if (v && String(v[which] || '') === String(code)) this.pinDismiss();
-          else warn('4 to 8 digits');
-        }, () => warn('4 to 8 digits'));
-      },
-    });
+    this.betaCodeOpen(which);
+  }
+
+  betaCodeOpen(which) {
+    this.setState(p => ({ screen: 'betaCode', stack: p.screen === 'betaCode' ? p.stack : p.stack.concat([p.screen]),
+                          bcWhich: which === 'pair' ? 'pair' : 'tester', bcDraft: '', bcSay: '', bcMade: '' }));
+  }
+
+  // as typed, in capitals, with the spaces and dashes a code is read out with taken out; never longer than a code could be
+  betaCodeClean(v) {
+    return String(v == null ? '' : v).toUpperCase().replace(/[\s\-\u2010-\u2015]/g, '').slice(0, 12);
+  }
+
+  betaCodeType(e) {
+    this.setState({ bcDraft: this.betaCodeClean(e && e.target ? e.target.value : ''), bcSay: '' });
+  }
+
+  // off the code's screen, to the one under it
+  betaCodeLeave() {
+    this.setState(p => ({ screen: p.stack.length ? p.stack[p.stack.length - 1] : 'home', stack: p.stack.slice(0, -1),
+                          bcDraft: '', bcSay: '', bcMade: '' }));
+  }
+
+  // SAVE: the phone keeps it only if it is a code of its kind; anything else is said, and nothing is kept
+  betaCodeSave() {
+    const s = this.state;
+    if (s.screen !== 'betaCode') return;
+    if (s.bcMade) { this.betaCodeLeave(); return; }
+    const which = s.bcWhich === 'pair' ? 'pair' : 'tester';
+    const code = this.betaCodeClean(s.bcDraft);
+    if (!code) { this.setState({ bcSay: 'Type the code first.' }); return; }
+    const bad = () => { if (this.state.screen === 'betaCode') this.setState({ bcSay: 'That is not a code. Check it and type it again.' }); };
+    this.betaSet(which, null, code).then((v) => {
+      if (!v || String(v[which] || '') !== code) { bad(); return; }
+      this.toast(which === 'tester' ? 'Tester code saved.' : 'Pair code saved.');
+      if (this.state.screen === 'betaCode') this.betaCodeLeave();
+    }, bad);
+  }
+
+  // MAKE A CODE, on PAIR CODE's screen: this phone makes it, keeps it, and shows it for the other phone to type
+  betaPairMake() {
+    if (this.state.screen !== 'betaCode' || this.state.bcWhich !== 'pair') return;
+    this.betaSet('pairMake', null).then((v) => {
+      const made = String((v && v.pair) || '');
+      if (made && this.state.screen === 'betaCode') this.setState({ bcMade: made, bcSay: '', bcDraft: '' });
+    }, () => {});
+  }
+
+  // the row's line under its code: when the phone forgets it
+  betaCodeLeft(which) {
+    const d = Number(this._beta && this._beta[which + 'Days']) || 0;
+    if (!this.betaCode(which) || d <= 0) return '';
+    return d <= 1 ? 'forgotten within a day' : `forgotten in ${d} days`;
+  }
+
+  /** @param {RenderContext} c */
+  renderBetaCode(c) {
+    const { s, sc } = c;
+    const on = sc === 'betaCode';
+    const pair = on && s.bcWhich === 'pair';
+    const made = on ? String(s.bcMade || '') : '';
+    const typed = on && !!this.betaCodeClean(s.bcDraft);
+    const lit = !!made || typed;
+    const keep = Number(this._beta && this._beta.keepDays) || 7;
+    return {
+      isBetaCode: on,
+      bcTitle: pair ? 'PAIR CODE' : 'TESTER CODE',
+      bcQuestion: made ? 'Type this code on the other phone.'
+        : pair ? 'Make a code on one phone, then type it on the other.'
+        : 'Only if the Foxy team gave you one. Your beta reports then carry the exact minute.',
+      bcTyping: on && !made,
+      bcMadeShown: !!made,
+      bcMade: made,
+      bcDraft: on ? String(s.bcDraft || '') : '',
+      onBcType: (e) => this.betaCodeType(e),
+      bcSay: on ? String(s.bcSay || '') : '',
+      bcNote: on ? `Foxy forgets it ${keep} days after it is saved.` : '',
+      bcCta: made ? 'DONE' : 'SAVE',
+      bcGo: () => this.betaCodeSave(),
+      bcMakeShown: pair && !made,
+      bcMake: () => this.betaPairMake(),
+      // SAVE, as BANK ACCOUNT's: the accent once something is typed, grey until then
+      bcActSh: lit ? 'inset 0 2px 0 rgba(255,255,255,.4),inset 0 -2px 0 rgba(0,0,0,.16),0 5px 12px rgba(var(--acc-rgb),.3)' : 'none',
+      bcSh: lit ? 'inset 0 2px 0 rgba(255,255,255,.4),inset 0 -4px 0 rgba(0,0,0,.16),0 12px 24px rgba(var(--acc-rgb),.34)' : 'none',
+      bcAnim: lit ? 'shineLoop 3.4s cubic-bezier(.32,0,.28,1) 3s infinite' : 'none',
+      bcBg: lit ? 'var(--acc)' : 'rgba(var(--ink-rgb),.14)',
+      bcInk: lit ? CTA_INK(s) : 'rgba(var(--ink-rgb),.4)',
+    };
   }
 
   // BETA REPORTS, in SETTINGS: the LOGS screen, on what is waiting

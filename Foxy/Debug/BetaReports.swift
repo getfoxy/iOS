@@ -140,6 +140,8 @@ enum BetaSchema {
         "flashcard", "fcWelcome", "fcName", "fcLimits", "fcLimitConfirm", "fcMoveConfirm", "fcOuConfirm", "fcXlConfirm",
         "fcXmConfirm", "fcRestore", "fcSpeed", "1a", "1b", "1d", "1e", "1f",
         "findLost", "proofPay", "reportProblem",
+        // (Build 33, review M2) TESTER CODE's and PAIR CODE's own screen
+        "betaCode",
         "other",
     ]
     /// (Build 33) FIND LOST MONEY's path: a payment in the history; sent, or supposed to be received, by Lightning, ecash, on chain or

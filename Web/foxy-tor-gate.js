@@ -1907,10 +1907,16 @@
    *
    * It comes back once on a beta build whose notice was never seen, though the
    * opening screen was passed on an earlier build (whose words said nothing of
-   * reports): `foxy.beta.told` is written beside `foxy.warned` when it is. */
+   * reports): `foxy.beta.told` is written beside `foxy.warned` when it is.
+   *
+   * (Build 33, review M3) And once more on a beta build whose phone holds an OLDER notice as seen: Build 33's words say more is
+   * sent (screens used, how long things take), and the phone keeps and sends nothing until they are seen (BetaReports.swift
+   * `noticeVersion`, which says `betaSeen` false until then). `foxy.beta.told` now holds which notice was told
+   * (`BETA_NOTICE_TOLD`): an older build's (a time) is not this one. */
   var warning = null;
   var WARNED = 'foxy.warned';
   var BETA_TOLD = 'foxy.beta.told';
+  var BETA_NOTICE_TOLD = 'notice-33';
   function launchFacts() {
     var L = window.__foxyLaunch;
     return (L && typeof L === 'object') ? L : {};
@@ -1921,7 +1927,7 @@
     try {
       if (!FoxyStore.getItem(WARNED)) return true;
       var L = launchFacts();
-      return L.beta === true && L.betaSeen === false && !FoxyStore.getItem(BETA_TOLD);
+      return L.beta === true && L.betaSeen === false && FoxyStore.getItem(BETA_TOLD) !== BETA_NOTICE_TOLD;
     } catch (e) { return false; }
   }
   /* PROCEED on a beta build: the phone is told the notice was seen, which is
@@ -1936,7 +1942,7 @@
   function betaConfirmed(answer) {
     try {
       Promise.resolve(answer).then(function (v) {
-        if (v && v.seen === true) { try { FoxyStore.setItem(BETA_TOLD, String(Date.now())); } catch (x) {} }
+        if (v && v.seen === true) { try { FoxyStore.setItem(BETA_TOLD, BETA_NOTICE_TOLD); } catch (x) {} }
       }).catch(function () {});
     } catch (x) {}
   }

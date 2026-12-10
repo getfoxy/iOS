@@ -842,6 +842,31 @@ img[data-logo-lt]{display:none !important;}
 </div>
 </sc-if>
 
+<!-- TESTER CODE / PAIR CODE: BANK ACCOUNT's look, a text field for a beta tester's code, never the PIN pad (26v-beta.js, `renderBetaCode`) -->
+<sc-if value="{{ isBetaCode }}">
+<div data-template="list" style="height:100%;display:flex;flex-direction:column;background:var(--bg);font-family:SatSymbol,Figtree,system-ui,sans-serif;position:relative;animation:foxyPushIn .26s cubic-bezier(.2,.9,.25,1)">
+<div style="background:var(--bg);padding:56px 22px 0;box-sizing:border-box;flex:none;display:flex;flex-direction:column"><div style="display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px"><div sc-camel-on-click="{{ back }}" style="flex:none;width:52px;height:52px;border-radius:50%;background:linear-gradient(180deg,var(--lift),var(--sink)),var(--chip);border-top:1px solid var(--lift-edge);display:flex;align-items:center;justify-content:center;cursor:pointer;box-sizing:border-box;box-shadow:inset 0 2px 0 var(--lift-edge),inset 0 -3px 0 var(--sink-edge),0 8px 16px rgba(0,0,0,.34)" style-active="opacity:0.5"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12H5m0 0 6-6m-6 6 6 6"></path></svg></div><div style="flex:1;min-width:0;font-size:22px;font-weight:800;letter-spacing:-0.022em;color:var(--ink);text-align:center;line-height:1.25;text-wrap:balance">{{ bcTitle }}</div><div style="flex:none;width:52px"></div></div></div>
+<div style="flex:none;height:1px;background:rgba(var(--ink-rgb),.1);margin:16px 24px 0"></div>
+<div style="flex:none;padding:14px 24px 8px;font-size:22px;font-weight:600;letter-spacing:-0.005em;color:var(--ink);text-align:center;text-wrap:pretty">{{ bcQuestion }}</div>
+<div style="flex:1;min-height:0;display:flex;flex-direction:column;padding:0 30px">
+
+<sc-if value="{{ bcTyping }}">
+<div style="min-height:66px;border-radius:20px;border:1.5px solid rgba(var(--acc-rgb),.7);background:var(--surface);display:flex;align-items:center;gap:11px;padding:0 18px;box-sizing:border-box"><sc-if value="{{ showKb }}"><div style="flex:none;width:2px;height:22px;border-radius:1px;background:var(--acc);margin-right:1px;animation:caretBlink 1.06s step-end infinite"></div></sc-if><input type="text" data-beta-code="1" aria-label="{{ bcTitle }}" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="12" value="{{ bcDraft }}" sc-camel-on-change="{{ onBcType }}" sc-camel-auto-focus="{{ wantFocus }}" sc-camel-enter-key-hint="done" style="flex:1;min-width:0;width:100%;border:none;outline:none;background:transparent;font-family:SatSymbol,Sora,sans-serif;font-size:24px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:var(--ink);caret-color:var(--acc)"></div>
+</sc-if>
+<sc-if value="{{ bcMadeShown }}"><div data-beta-made="1" style="flex:none;padding:18px 0 6px;font-family:SatSymbol,Sora,sans-serif;font-size:44px;font-weight:800;letter-spacing:0.16em;color:var(--ink);text-align:center;user-select:text;-webkit-user-select:text">{{ bcMade }}</div></sc-if>
+<div data-beta-say="1" style="flex:none;min-height:26px;padding-top:12px;font-size:18px;font-weight:700;line-height:1.35;color:#FF5C5C;text-align:center;text-wrap:pretty">{{ bcSay }}</div>
+<div style="flex:none;padding-top:6px;font-size:16px;font-weight:500;line-height:1.35;color:rgba(var(--ink-rgb),.55);text-align:center;text-wrap:pretty">{{ bcNote }}</div>
+
+<div style="flex:1;min-height:0"></div>
+<div style="flex:none;margin-top:auto;padding:10px 0 16px;display:flex;flex-direction:column;gap:12px">
+<div sc-camel-on-click="{{ bcGo }}" role="button" style="height:60px;border-radius:30px;background:{{ bcBg }};background-image:linear-gradient(100deg,rgba(255,255,255,0) 34%,rgba(255,255,255,.5) 50%,rgba(255,255,255,0) 66%);background-repeat:no-repeat;background-size:200% 100%;background-position:-130% 0;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;letter-spacing:0.02em;color:{{ bcInk }};cursor:pointer;box-shadow:{{ bcSh }};opacity:1;transition:opacity .22s ease;animation:{{ bcAnim }}" style-active="transform:translateY(2px);box-shadow:{{ bcActSh }}">{{ bcCta }}</div>
+<sc-if value="{{ bcMakeShown }}"><div sc-camel-on-click="{{ bcMake }}" role="button" style="height:56px;border-radius:28px;background:var(--surface);border:1.5px solid rgba(var(--ink-rgb),.18);box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-family:SatSymbol,Sora,sans-serif;font-size:18px;font-weight:800;letter-spacing:0.03em;color:var(--ink);cursor:pointer" style-active="opacity:0.6">MAKE A CODE</div></sc-if>
+</div>
+</div>
+
+</div>
+</sc-if>
+
 <!-- NAME CARD: SEND > TYPE's screen, for a card's name on this phone (26j-card-wheel.js, `renderCardName`) -->
 <sc-if value="{{ isFcName }}">
 <div data-template="list" style="height:100%;display:flex;flex-direction:column;background:var(--bg);font-family:SatSymbol,Figtree,system-ui,sans-serif;position:relative;animation:foxyPushIn .26s cubic-bezier(.2,.9,.25,1)">

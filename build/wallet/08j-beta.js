@@ -26,7 +26,7 @@
     'spAmount', 'spWays', 'spShares', 'spPayer', 'spAssign', 'spWaiting', 'spAllPaid', 'tillTips',
     'flashcard', 'fcWelcome', 'fcName', 'fcLimits', 'fcLimitConfirm', 'fcMoveConfirm', 'fcOuConfirm', 'fcXlConfirm',
     'fcXmConfirm', 'fcRestore', 'fcSpeed', '1a', '1b', '1d', '1e', '1f',
-    'findLost', 'proofPay', 'reportProblem', 'other'];
+    'findLost', 'proofPay', 'reportProblem', 'betaCode', 'other'];
   function betaScreenName(name) {
     var n = String(name == null ? '' : name);
     return BETA_SCREENS.indexOf(n) >= 0 ? n : 'other';
@@ -177,13 +177,14 @@
   }
 
   /* The switch, the notice and the BETA REPORTS screen: 'state', 'seen', 'on', 'off' or 'clear', and (Build 33) 'tester' or 'pair'
-   * with a code. Resolves { beta, on, seen, count, addressed, envelope, waiting: [{ hour, text }], tester, pair }; with no phone, a
-   * build that is not a beta. */
+   * with a code, or 'pairMake' (the phone makes a pairing code). Resolves { beta, on, seen, count, addressed, envelope, waiting:
+   * [{ hour, text }], tester, pair, testerDays, pairDays, keepDays }; with no phone, a build that is not a beta. */
   function betaReports(op, code) {
-    var none = { beta: false, on: false, seen: false, count: 0, addressed: false, envelope: '', waiting: [], tester: '', pair: '' };
+    var none = { beta: false, on: false, seen: false, count: 0, addressed: false, envelope: '', waiting: [], tester: '', pair: '',
+      testerDays: 0, pairDays: 0, keepDays: 0 };
     if (!betaNative()) return Promise.resolve(none);
     var ask = { op: String(op || 'state') };
-    // (Build 33) a tester's or pairing code, for 'tester' and 'pair' (the phone keeps only 4 to 8 digits; '' forgets it)
+    // (Build 33) a tester's or pairing code, for 'tester' and 'pair' (the phone keeps only a code of its kind, never a PIN; '' forgets it)
     if ((ask.op === 'tester' || ask.op === 'pair') && code !== undefined) ask.code = String(code);
     return bridgeAsk('betaReports', ask, 10000).then(function (t) {
       var v;
@@ -193,6 +194,7 @@
         beta: v.beta === true, on: v.on === true, seen: v.seen === true, count: Number(v.count) || 0,
         addressed: v.addressed === true, envelope: String(v.envelope || ''),
         tester: typeof v.tester === 'string' ? v.tester : '', pair: typeof v.pair === 'string' ? v.pair : '',
+        testerDays: Number(v.testerDays) || 0, pairDays: Number(v.pairDays) || 0, keepDays: Number(v.keepDays) || 0,
         waiting: Array.isArray(v.waiting) ? v.waiting.map(function (w) {
           return { hour: String((w && w.hour) || ''), text: String((w && w.text) || '') };
         }) : [],

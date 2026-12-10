@@ -258,7 +258,7 @@ extension BetaReports {
         let s = state
         let out: [String: Any] = [
             "beta": s.beta, "on": s.on, "seen": s.seen, "count": s.count, "tester": s.tester, "pair": s.pair,
-            "testerDays": s.testerDays, "pairDays": s.pairDays,
+            "testerDays": s.testerDays, "pairDays": s.pairDays, "keepDays": BetaSchema.codeKeepDays,
             "addressed": !s.destination.isEmpty,
             "envelope": envelopeText,
             "waiting": waiting.map { ["hour": $0.hour, "text": $0.wireText] },
