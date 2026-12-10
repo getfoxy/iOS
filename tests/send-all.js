@@ -245,7 +245,7 @@ async function run() {
   console.log('\n8. on chain: gathered at one mint, then one payment');
   {
     const P = page({ [A + ' sat']: 40000, [B + ' sat']: 30000, [B + ' usd']: 1000 }, { storage: { 'foxy.txmeta': JSON.stringify({ old: { to: 'bc1qpaidbefore' } }) } });
-    P.W._onchainLimitsAt = (m) => (m === A ? { send: { min: 25000, max: 0 } } : null);
+    P.W._onchainLimitsAt = (m) => Promise.resolve(m === A ? { send: { min: 25000, max: 0 } } : null);
     P.W.transferQuote = (from, sats, o) => {
       const u = (o && o.unit) || 'sat';
       const amountUnit = u === 'usd' ? Math.ceil(sats / 10) : sats;
@@ -298,6 +298,22 @@ async function run() {
     const r = await P.W.sendAllRun(plan);
     ok(P.calls.pay.length === 1 && P.calls.pay[0].sats === 3000, 'paid once, the invoice’s amount', JSON.stringify(P.calls.pay));
     ok(r.left.length === 1 && r.left[0].why === 'invoice-smaller' && r.left[0].amt === P.pileOf(A, 'sat'), 'what stays is said: the invoice was smaller', JSON.stringify(r.left));
+  }
+  {
+    console.log('   an invoice one mint can pay alone: nothing moves');
+    const P = page({ [A + ' sat']: 5000, [B + ' sat']: 2000 });
+    P.W.transferQuote = () => { throw new Error('nothing should move'); };
+    const plan = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake3000x3' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+    ok(!plan.refuse && plan.noMoves && plan.legs.length === 1, 'one leg, from A, no move', JSON.stringify(plan.legs.map((l) => l.op)));
+    const r = await P.W.sendAllRun(plan);
+    ok(P.calls.pay.length === 1 && P.pileOf(B, 'sat') === 2000 && r.left.some((l) => l.m === B && l.why === 'invoice-smaller'), 'paid from A; B stays, said', JSON.stringify(r.left));
+    const Q = page({ [A + ' sat']: 2500, [B + ' sat']: 2000 });
+    Q.W.transferQuote = (from, sats, o) => Promise.resolve({ from, to: o.to, gross: sats + 10, net: sats });
+    Q.W.moveRun = (plan) => { Q.setPile(plan.from, 'sat', Q.pileOf(plan.from, 'sat') - plan.gross); Q.setPile(plan.to, 'sat', Q.pileOf(plan.to, 'sat') + plan.net); return Promise.resolve({ sats: plan.net, mint: plan.to }); };
+    const plan2 = await Q.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake4000x4' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+    ok(!plan2.refuse && !plan2.noMoves && plan2.legs[0].op === 'move', 'one too small: B moves to A first', JSON.stringify({ r: plan2.refuse, legs: plan2.legs.map((l) => l.op) }));
+    const r2 = await Q.W.sendAllRun(plan2);
+    ok(Q.calls.pay.length === 1 && Q.calls.pay[0].sats === 4000 && r2.state === 'done', 'then the invoice, once', JSON.stringify(Q.calls.pay));
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

@@ -286,13 +286,29 @@
       });
       return Promise.resolve(saSum(plan));
     }
-    // a gathering: everything moves to one mint (in sats), then one payment from there
-    var target = saTarget(d, piles, o);
-    if (!target) { plan.refuse = d.kind === 'onchain' ? 'no-onchain-mint' : 'no-target'; return Promise.resolve(saSum(plan)); }
-    plan.target = target;
-    var landing = 0;
-    return each(function (p) {
+    // a gathering: everything moves to one mint (in sats), then one payment from there. On chain, only a mint that says it sends
+    // on chain (its /v1/info, asked of each ticked mint) can be where it gathers.
+    var sends = {};
+    var asked = d.kind !== 'onchain' ? Promise.resolve() : Promise.all(piles.filter(function (p) { return p.u === 'sat'; }).map(function (p) {
+      return Promise.resolve(FoxyWallet._onchainLimitsAt(p.m)).then(function (l) { if (l && l.send) sends[p.m] = l.send; }, function () {});
+    }));
+    var landing = 0, target = '';
+    return asked.then(function () {
+      target = saTarget(d, piles, o, sends);
+      if (!target) { plan.refuse = d.kind === 'onchain' ? 'no-onchain-mint' : 'no-target'; return null; }
+      plan.target = target;
+      return gather();
+    }).then(function () { return saSum(plan); });
+    /* An invoice the gathering's own mint can pay alone: nothing moves (a move costs fees, and the rest stays anyway). */
+    function payAlone() {
+      if (d.kind !== 'invoice') return false;
+      var asked = Number(FoxyWallet.amountOf(d.to)) || 0;
+      var tp = piles.filter(function (p) { return p.m === target && p.u === 'sat'; })[0];
+      return asked > 0 && !!tp && saLnGuess(tp.start, 1) >= asked;
+    }
+    function gather() { if (payAlone()) plan.noMoves = true; return each(function (p) {
       if (p.m === target && p.u === 'sat') { landing += p.start; return null; }
+      if (plan.noMoves) { leftOf(p, 'invoice-smaller'); return null; }
       return saMoveLeg(p.m, p.u, target, p.start, ctx).then(function (leg) {
         if (leg.left) leftOf(p, leg.left); else { plan.legs.push(leg); landing += leg.get; }
       }, function (e) { leftOf(p, 'mint'); p.err = reasonOf(e); });
@@ -310,20 +326,14 @@
         else if (asked > plan.askMost) plan.refuse = 'too-big';
       }
       if (d.kind === 'onchain') {
-        var lim = null;
-        try { lim = FoxyWallet._onchainLimitsAt ? FoxyWallet._onchainLimitsAt(target) : null; } catch (e) { lim = null; }
-        return Promise.resolve(lim).then(function (l) {
-          var send = l && l.send ? l.send : null;
-          plan.onchainMin = send && Number(send.min) > 0 ? Number(send.min) : 0;
-          if (plan.onchainMin && landing < plan.onchainMin) plan.refuse = 'below-onchain-min';
-          plan.paidBefore = saPaidBefore(d.to);
-          plan.legs.push(fin);
-          return saSum(plan);
-        });
+        var send = sends[target] || null;
+        plan.onchainMin = send && Number(send.min) > 0 ? Number(send.min) : 0;
+        if (plan.onchainMin && landing < plan.onchainMin) plan.refuse = 'below-onchain-min';
+        plan.paidBefore = saPaidBefore(d.to);
       }
       plan.legs.push(fin);
-      return saSum(plan);
-    });
+      return null;
+    }); }
   }
 
   function piecesFreeAtSafe(m, u) { try { return !!FoxyWallet.piecesFreeAt(m, u); } catch (e) { return false; } }
@@ -331,15 +341,10 @@
 
   /* Where a gathering lands: for on chain, the on-chain mint holding the most sats among those ticked; otherwise the mint
    * holding the most sats (so the least has to move). `opts.target` names one. */
-  function saTarget(d, piles, o) {
+  function saTarget(d, piles, o, sends) {
     if (o && o.target) return canonicalMint(String(o.target));
     var cands = piles.filter(function (p) { return p.u === 'sat'; });
-    if (d.kind === 'onchain') {
-      cands = cands.filter(function (p) {
-        try { var l = FoxyWallet._onchainLimitsAt ? FoxyWallet._onchainLimitsAt(p.m) : null; return !!(l && !l.then && l.send); } catch (e) { return false; }
-      });
-      if (!cands.length && o && o.onchainMints) cands = o.onchainMints.map(function (m) { return { m: canonicalMint(m), start: 0 }; });
-    }
+    if (d.kind === 'onchain') cands = cands.filter(function (p) { return !!(sends && sends[p.m]); });
     if (!cands.length) {
       if (d.kind === 'onchain') return '';
       cands = piles.filter(function (p) { return p.u === 'sat'; });
@@ -627,7 +632,10 @@
     var body;
     if (d.kind === 'ln') body = seq(piles, lnPile);
     else if ((d.kind === 'cid' || d.kind === 'token') && !d.gather) body = seq(piles, function (p) { return ecashPile(p, d.kind, d.to); });
-    else body = seq(piles.filter(function (p) { return !(p.m === run.target && p.u === 'sat'); }), function (p) { return movePile(p, 1); }).then(finalLeg);
+    else body = seq(piles.filter(function (p) { return !(p.m === run.target && p.u === 'sat'); }), function (p) {
+      if (plan.noMoves) { leftAdd(p.m, p.u, 'invoice-smaller'); return null; }   // an invoice one mint pays alone: the rest stays
+      return movePile(p, 1);
+    }).then(finalLeg);
 
     var end = function (stopped) {
       run.state = stopped ? 'stopped' : 'done';
