@@ -684,7 +684,10 @@
     // from a card: its held pieces, by name, and the card (an entry that says it was paid from the card)
     const fromCard = card ? { held: card.held, card: card.card } : {};
     // at a mint with two balances: the balance that pays; from a dollar card, its dollars (a bitcoin card's pays in sats, as ever)
-    const inUnit = (two || away) ? { unit: unit } : (card && card.unit === 'usd') ? { unit: 'usd' } : {};
+    /* From another mint (PAY FROM): paid there or not at all (`atMint`). The wallet checks it as the money leaves, so a late
+     * claim's walk that brought the phone home meanwhile makes the payment refuse, nothing sent, rather than pay from home
+     * (review of SEND ALL, M2). */
+    const inUnit = away ? { unit: unit, atMint: away.mint } : two ? { unit: unit } : (card && card.unit === 'usd') ? { unit: 'usd' } : {};
     const invQuote = card ? kept
       : away ? away.shown(to)
       : two ? unitQuote(to)

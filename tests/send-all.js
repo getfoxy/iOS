@@ -18,11 +18,15 @@
  *   8. on chain: gathered at one mint, then one payment; refused under the mint's minimum; the address paid before said;
  *   9. an invoice: larger than all of it refused; smaller paid, with what stays said;
  *  10. the journal: a `sall` entry going, written before the leg's money left, and one with how it ended;
- *  11. a finished run's record let go (`sendAllForget`), never a running one; an on-chain address paid before (`sendAllPaidBefore`).
+ *  11. a finished run's record let go (`sendAllForget`), never a running one; an on-chain address paid before (`sendAllPaidBefore`),
+ *      read from the full address as `onchainPay` writes its note (review M4);
+ *  12. the review's lows: an exact invoice's leftover said as the fee reserve (L1), dollars at the gathering mint (L2), a mint's
+ *      piece fee shown for "each as it is" (L4), on chain with no fee offered stops before any move, and an address with an
+ *      amount refused (L5).
  *
  * The parts of 08s-send-all.js it runs, through those doors: saSources, saFree, saLocked, saPerUnit, saPlan and its saGather, saLnLimits (stood in
  * as `lnurlLimits`), saLnGuess, saLnLeg and its tryOnce, saEcashAmount, saMoveLeg, saTarget, saPaidBefore, saSum, saRun and its saEach, saSeq, saRound, saAsk, saSettle, saSaid, saKept, saFresh, saStage and saNextOne, saVisit,
- * saSave, saSaveSoft, saStored, saLoad, saJournal, saRecover, saCostSaid, saTotals, saRunning, piecesFreeAtSafe, reasonOf, saNow,
+ * saSave, saSaveSoft, saStored, saLoad, saJournal, saRecover, saCostSaid, saTotals, saRunning, saPiecesFee, saAddrOf, reasonOf, saNow,
  * and its constants SA_KEY, SA_QUOTE_KEEP_MS, SA_ROUNDS_MOST; and the journal's J_NOW, which writes a `sall` at once. */
 const { load, proof } = require('./harness');
 
@@ -250,7 +254,7 @@ async function run() {
   // ---- 8. on chain -------------------------------------------------------------------------------------------------------
   console.log('\n8. on chain: gathered at one mint, then one payment');
   {
-    const P = page({ [A + ' sat']: 40000, [B + ' sat']: 30000, [B + ' usd']: 1000 }, { storage: { 'foxy.txmeta': JSON.stringify({ old: { to: 'bc1qpaidbefore' } }) } });
+    const P = page({ [A + ' sat']: 40000, [B + ' sat']: 30000, [B + ' usd']: 1000 }, { storage: { 'foxy.txmeta': JSON.stringify({ old: { to: 'bc1qpaidbe…before', address: 'bc1qpaidbeforebefore' } }) } });
     P.W._onchainLimitsAt = (m) => Promise.resolve(m === A ? { send: { min: 25000, max: 0 } } : null);
     P.W.transferQuote = (from, sats, o) => {
       const u = (o && o.unit) || 'sat';
@@ -276,7 +280,7 @@ async function run() {
       return Promise.resolve({ sats: q.sats, feeSats: fee, state: 'PENDING' });
     };
     const picks = [{ m: A, u: 'sat' }, { m: B, u: 'sat' }, { m: B, u: 'usd' }];
-    const plan = await P.W.sendAllPlan({ kind: 'onchain', to: 'bc1qpaidbefore' }, picks);
+    const plan = await P.W.sendAllPlan({ kind: 'onchain', to: 'bc1qpaidbeforebefore' }, picks);
     ok(plan.target === A && !plan.refuse, 'gathered at the mint that pays on chain', JSON.stringify({ t: plan.target, r: plan.refuse }));
     ok(plan.paidBefore === true, 'the address paid before is said', String(plan.paidBefore));
     ok(plan.legs.filter((l) => l.op === 'move').length === 2 && plan.legs[plan.legs.length - 1].op === 'onchain', 'two moves, then the payment', JSON.stringify(plan.legs.map((l) => l.op)));
@@ -310,9 +314,12 @@ async function run() {
   {
     console.log('   an invoice one mint can pay alone: nothing moves');
     const P = page({ [A + ' sat']: 5000, [B + ' sat']: 2000 });
-    P.W.transferQuote = () => { throw new Error('nothing should move'); };
+    // (a move is quoted, for the figure to ask for, and never run)
+    P.W.transferQuote = (from, sats, o) => Promise.resolve({ from, to: o.to, gross: sats + 10, net: sats });
+    P.W.moveRun = () => { throw new Error('nothing should move'); };
     const plan = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake3000x3' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
     ok(!plan.refuse && plan.noMoves && plan.legs.length === 1, 'one leg, from A, no move', JSON.stringify(plan.legs.map((l) => l.op)));
+    ok(plan.askMost > 5000, 'the figure to ask for still counts B (review M3)', String(plan.askMost));
     const r = await P.W.sendAllRun(plan);
     ok(P.calls.pay.length === 1 && P.pileOf(B, 'sat') === 2000 && r.left.some((l) => l.m === B && l.why === 'invoice-smaller'), 'paid from A; B stays, said', JSON.stringify(r.left));
     const Q = page({ [A + ' sat']: 2500, [B + ' sat']: 2000 });
@@ -327,7 +334,10 @@ async function run() {
   // ---- 11. the record let go; an address paid before ------------------------------------------------------------------
   console.log('\n11. a finished run let go; an address paid before');
   {
-    const P = page({ [A + ' sat']: 1000 }, { storage: { 'foxy.txmeta': JSON.stringify({ h1: { to: 'bitcoin:BC1QOLD?amount=1' } }) } });
+    const full = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+    const P = page({ [A + ' sat']: 1000 }, { storage: { 'foxy.txmeta': JSON.stringify({ h1: { to: 'bitcoin:BC1QOLD?amount=1' },
+      // a payout as `onchainPay` tags it, confirmed (no longer in the payouts going): `to` short, the whole one in `address`
+      h2: { to: full.slice(0, 10) + '\u2026' + full.slice(-6), address: full } }) } });
     const plan = await P.W.sendAllPlan({ kind: 'ln', to: 'bob@pay.test' }, [{ m: A, u: 'sat' }]);
     await P.W.sendAllRun(plan);
     ok(P.W.sendAllState().state === 'done', 'the run is kept as done', '');
@@ -336,6 +346,74 @@ async function run() {
     P.W.sendAllState();   // (read: a running record with nothing running here is a kill's, and is stopped)
     ok(P.W.sendAllState().state === 'stopped', 'a run cut short is marked stopped when read', '');
     ok(P.W.sendAllPaidBefore('bc1qold') === true && P.W.sendAllPaidBefore('bc1qnew') === false, 'an address paid before is known, however it was written', '');
+    ok(P.W.sendAllPaidBefore(full) === true && P.W.sendAllPaidBefore('bitcoin:' + full.toUpperCase()) === true, 'a confirmed payout, by its full address (review M4)', '');
+    P.R.storage.setItem('foxy.cashu.onchain.out', JSON.stringify([{ quote: 'q', address: 'bc1qgoingnow', state: 'SENDING' }]));
+    ok(P.W.sendAllPaidBefore('bc1qgoingnow') === true, 'and one still going', '');
+  }
+
+  // ---- 12. the review's lows --------------------------------------------------------------------------------------------
+  console.log('\n12. an exact invoice, dollars at the gathering mint, piece fees, on chain with no fee');
+  const mover = (P) => {
+    P.W.transferQuote = (from, sats, o) => {
+      const u = (o && o.unit) || 'sat';
+      if (from === o.to) return Promise.reject(new Error('That is the mint it is already at.'));
+      const amountUnit = u === 'usd' ? Math.ceil(sats / 10) : sats;
+      return Promise.resolve({ from, to: o.to, gross: amountUnit + Math.max(2, Math.ceil(amountUnit / 100)), net: sats, amountUnit, unit: u === 'sat' ? undefined : u });
+    };
+    P.W.moveRun = (plan) => {
+      const u = plan.unit || 'sat';
+      P.calls.move.push({ from: plan.from, u, net: plan.net });
+      P.setPile(plan.from, u, P.pileOf(plan.from, u) - plan.gross + 1);
+      P.setPile(plan.to, 'sat', P.pileOf(plan.to, 'sat') + plan.net);
+      // the melt as `moveRun` says it: what left the pile (the quote's gross less 1 of change), as the invoice and its fee
+      return Promise.resolve({ sats: plan.net, mint: plan.to, melt: { amount: plan.amountUnit || plan.net, fee: plan.gross - 1 - (plan.amountUnit || plan.net) } });
+    };
+  };
+  {
+    const P = page({ [A + ' sat']: 5000, [A + ' usd']: 400, [B + ' sat']: 3000 });
+    mover(P);
+    const picks = [{ m: A, u: 'sat' }, { m: A, u: 'usd' }, { m: B, u: 'sat' }];
+    const first = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake10x9' }, picks, { usdPerBtc: USD });
+    ok(first.left.some((l) => l.m === A && l.u === 'usd' && l.why === 'usd-here'), 'dollars at the gathering mint: said with the true reason (L2)', JSON.stringify(first.left));
+    const plan = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake' + first.askMost + 'x10' }, picks, { usdPerBtc: USD });
+    ok(!plan.refuse && plan.asked === first.askMost, 'the invoice for exactly N fits', JSON.stringify({ r: plan.refuse, a: plan.asked, n: plan.askMost }));
+    const r = await P.W.sendAllRun(plan);
+    ok(r.legs.some((l) => l.op === 'invoice' && l.st === 'paid'), 'paid', JSON.stringify(r.legs.map((l) => [l.op, l.st])));
+    const atA = r.left.filter((l) => l.m === A && l.u === 'sat')[0];
+    ok(!!atA && atA.why === 'reserve', 'what stays at A is the fee reserve, not "the invoice was for less" (L1)', JSON.stringify(r.left));
+    ok(r.left.some((l) => l.m === A && l.u === 'usd' && l.why === 'usd-here') && P.pileOf(A, 'usd') === 400, 'and the dollars stay, said (L2)', JSON.stringify(r.left));
+  }
+  {
+    const mintCache = {};
+    mintCache[A] = { info: { nuts: { 11: { supported: true } } }, keys: { keysets: [{ id: '00', unit: 'sat', input_fee_ppk: 1000 }] } };
+    mintCache[B] = { info: { nuts: { 11: { supported: true } } }, keys: { keysets: [{ id: '01', unit: 'sat', input_fee_ppk: 0 }] } };
+    const P = page({ [A + ' sat']: 1000, [B + ' sat']: 500 }, { storage: { 'foxy.cashu.mint.cache': JSON.stringify(mintCache) } });
+    const plan = await P.W.sendAllPlan({ kind: 'token', gather: false }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+    const la = plan.legs.filter((l) => l.m === A)[0], lb = plan.legs.filter((l) => l.m === B)[0];
+    ok(la.fee === 1 && la.get === 999 && !la.est && lb.fee === 0 && !lb.est, 'MAKE ECASH each as it is: the fee of a mint that charges one is shown, none where none (L4)', JSON.stringify(plan.legs.map((l) => [l.m, l.fee, l.get, l.est])));
+    const k = P.W.sendAllKeepFee([{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+    ok(k.known && k.sat === 1, 'and the choice screen is told it (`sendAllKeepFee`)', JSON.stringify(k));
+    const k2 = P.W.sendAllKeepFee([{ m: B, u: 'sat' }]);
+    ok(k2.known && k2.sat === 0, 'a mint that charges none: none', JSON.stringify(k2));
+    const k3 = P.W.sendAllKeepFee([{ m: C, u: 'sat' }]);
+    ok(!k3.known, 'a mint with nothing on file: not known', JSON.stringify(k3));
+  }
+  {
+    const P = page({ [A + ' sat']: 40000, [B + ' sat']: 30000 });
+    mover(P);
+    P.W._onchainLimitsAt = (m) => Promise.resolve(m === A ? { send: { min: 1000, max: 0 } } : null);
+    P.W.onchainQuote = (addr, sats) => { P.calls.chain.push(['quote', sats]); return Promise.resolve({ id: 'oq', address: addr, sats, options: [] }); };
+    P.W.onchainPay = () => { P.calls.chain.push(['pay']); return Promise.reject(new Error('should not pay')); };
+    const plan = await P.W.sendAllPlan({ kind: 'onchain', to: 'bc1qnofee' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+    ok(!plan.refuse && plan.legs.some((l) => l.op === 'move'), 'on chain: planned with a move', JSON.stringify(plan.legs.map((l) => l.op)));
+    const r = await P.W.sendAllRun(plan);
+    ok(P.calls.move.length === 0 && P.pileOf(B, 'sat') === 30000, 'a mint that offers no fee: stopped before any move (L5)', JSON.stringify(P.calls.move));
+    ok(!P.calls.chain.some((c) => c[0] === 'pay') && r.state === 'done', 'nothing paid, and the run did not crash', r.state + ' ' + JSON.stringify(P.calls.chain));
+    ok(r.left.length === 2 && r.left.every((l) => l.why === 'onchain-no'), 'every balance said, with why', JSON.stringify(r.left));
+    const Q = page({ [A + ' sat']: 40000 });
+    Q.W._onchainLimitsAt = P.W._onchainLimitsAt;
+    const bip = await Q.W.sendAllPlan({ kind: 'onchain', to: 'bitcoin:bc1qwithamount?amount=0.001' }, [{ m: A, u: 'sat' }]);
+    ok(bip.refuse === 'onchain-amount', 'an address that asks for a set amount is refused, said (L5)', bip.refuse);
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

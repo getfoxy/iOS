@@ -18,5 +18,17 @@
       return true;
     },
     sendAllPaidBefore: function (addr) { return saPaidBefore(addr); },
+    /* What MAKE ECASH or an Ecash ID "each as it is" costs in the mints' fees for spending the ticked piles' pieces, from
+     * their keysets on file: { sat, usd, known } (known false where a mint's fee is not on file). No request. */
+    sendAllKeepFee: function (picks) {
+      var out = { sat: 0, usd: 0, known: true };
+      (picks || []).forEach(function (p) {
+        var u = unitOf(p.u || p.unit) || 'sat';
+        var f = saPiecesFee(p.m || p.mint, u);
+        if (!f.known) out.known = false;
+        out[u === 'usd' ? 'usd' : 'sat'] += f.fee || 0;
+      });
+      return out;
+    },
     // what a Lightning address or LNURL takes in one payment, in sats: { min, max } (0: none said)
     lnurlLimits: function (addr) { return saLnLimits(addr); },

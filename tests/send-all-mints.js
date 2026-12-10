@@ -8,7 +8,16 @@
  *      row; the run's fees are those the rows say; the journal has each leg going and paid, and the phone is home after;
  *   2. MAKE ECASH, each balance as it is: one token for each pile, each kept on its note (TAKE IT BACK), the piles at the mint's
  *      fee or zero;
- *   3. MAKE ECASH gathered first: the second mint's sats moved to the first, then one token. */
+ *   3. MAKE ECASH gathered first: the second mint's sats moved to the first, then one token;
+ *   4. money arriving at a balance during its move (review M1): the move is counted by its own melt, so no more than was
+ *      ticked leaves that balance, and the run's record says what left;
+ *   5. the visit held for the whole run, and a leg refused, nothing sent, when the phone is on another mint as its money
+ *      would leave (review M2): an unticked balance is never what pays;
+ *   6. PAY FROM's payment from another mint (build/app/03-send.js `atMint`): refused at home, nothing sent, for an invoice and
+ *      for a Lightning address (review M2);
+ *   7. an invoice: ASK FOR EXACTLY counts every mint ticked, whatever invoice was pasted first (review M3), and the invoice for it
+ *      is paid, what stays said as the fee reserve given back (L1); dollars at the gathering's own mint said with the true
+ *      reason (L2). */
 const { page, MINT, MINT2 } = require('./flashcard-kit');
 
 let failed = 0, passed = 0;
@@ -79,6 +88,7 @@ async function run() {
     ok(r.state === 'done' && r.tokens.length === 3, 'three tokens', r.state + ' ' + r.tokens.length + ' ' + (r.firstErr || ''));
     ok(pile(R, MINT) === 0 && pile(R, MINT, 'usd') === 0 && pile(R, MINT2) === 0, 'every pile at zero (these mints charge no fee)', [pile(R, MINT), pile(R, MINT, 'usd'), pile(R, MINT2)].join(' / '));
     ok(r.tokens.every((h) => /^cashu[AB]/.test(String(W.tagsFor(h).token || ''))), 'each token kept on its history note, for TAKE IT BACK', '');
+    ok(r.tokens.every((h) => W.tagsFor(h).sendAll === r.id), 'and marked as SEND ALL’s, for the warning before DELETE ALL DATA', '');
     const back = await W.takeBackToken(W.tagsFor(r.tokens[0]).token);
     ok(back && back.sats > 0, 'and one taken back', JSON.stringify(back));
   }
@@ -95,6 +105,97 @@ async function run() {
     ok(pile(R, MINT2) < 30 && (pile(R, MINT2) === 0 || (leftB && leftB.amt === pile(R, MINT2) && leftB.why === 'fees')),
        'B moved down to what a move cannot carry, and that is said', pile(R, MINT2) + ' ' + JSON.stringify(r.left));
     ok(pile(R, MINT, 'usd') === 2000, 'the dollars, not ticked, are untouched', String(pile(R, MINT, 'usd')));
+  }
+
+  console.log('\n4. money arriving at a balance during its move (review M1)');
+  {
+    const { R, W } = await setUp();
+    // 1,000 sats arrive at B while B's first move is under way: an invoice of B's, made before the run, paid and claimed
+    // right after the move's melt (the phone is still at B then)
+    await W.connect(MINT2, null, null, { remember: true });
+    const later = await W.invoice(1000, '');
+    await W.connect(MINT, null, null, { remember: true });
+    const inner = W.pay;
+    let once = false;
+    W.pay = function () {
+      return inner.apply(this, arguments).then(async (r) => {
+        if (!once && String(W.mintUrl).replace(/\/+$/, '') === MINT2) { once = true; await W.claim(later.hash); }
+        return r;
+      });
+    };
+    const plan = await W.sendAllPlan({ kind: 'token', gather: true }, [{ m: MINT, u: 'sat' }, { m: MINT2, u: 'sat' }]);
+    const r = await W.sendAllRun(plan);
+    W.pay = inner;
+    ok(once, 'the 1,000 sats arrived at B during its move', '');
+    const lost = 3000 + 1000 - pile(R, MINT2);
+    ok(lost <= 3000, 'no more than the 3,000 ticked left B', 'B lost ' + lost);
+    const moves = r.legs.filter((l) => l.op === 'move' && l.m === MINT2);
+    const took = moves.reduce((n, l) => n + (l.took || 0), 0);
+    ok(took === lost, 'what the record says each move took is what left B', took + ' / ' + lost);
+    ok(moves.every((l) => l.took >= l.get), 'each move is counted at least at what it landed', JSON.stringify(moves.map((l) => [l.took, l.get])));
+  }
+
+  console.log('\n5. the visit held for the whole run; a leg refused when the phone is on another mint (review M2)');
+  {
+    const { R, W } = await setUp();
+    let heldDuring = false;
+    const plan = await W.sendAllPlan({ kind: 'token', gather: false }, [{ m: MINT2, u: 'sat' }]);
+    const r0 = await W.sendAllRun(plan, (what) => { if (what === 'leg' && W.awayClaiming()) heldDuring = true; });
+    ok(heldDuring && !W.awayClaiming(), 'what a person starts waits while SEND ALL runs, and not after it', heldDuring + ' / ' + W.awayClaiming());
+    ok(r0.state === 'done' && pile(R, MINT2) === 0, 'and the run itself is not held up by its own hold', r0.state + ' ' + (r0.firstErr || ''));
+  }
+  {
+    const { R, W } = await setUp();
+    // only B is ticked; as the token is made the phone is back on A (a walk that came home, anything that moved it)
+    const inner = W.sendToken;
+    W.sendToken = function () {
+      const args = arguments, self = this;
+      return W.connect(MINT, null, null, { remember: false }).then(() => inner.apply(self, args));
+    };
+    const plan = await W.sendAllPlan({ kind: 'token', gather: false }, [{ m: MINT2, u: 'sat' }]);
+    const r = await W.sendAllRun(plan);
+    W.sendToken = inner;
+    ok(pile(R, MINT) === 5000 && pile(R, MINT, 'usd') === 2000, 'A, not ticked, is untouched', pile(R, MINT) + ' / ' + pile(R, MINT, 'usd'));
+    ok(pile(R, MINT2) === 3000, 'B is whole: nothing was sent', String(pile(R, MINT2)));
+    const leg = r.legs[0] || {};
+    ok(r.legs.length === 1 && leg.st === 'failed' && leg.unsent && leg.elsewhere, 'the leg is said not sent', JSON.stringify(r.legs));
+    ok(r.left.some((l) => l.m === MINT2 && l.why === 'elsewhere' && l.amt === 3000), 'and B is listed as staying, with why', JSON.stringify(r.left));
+    ok(!r.tokens.length, 'no token was made', String(r.tokens.length));
+  }
+
+  console.log('\n6. PAY FROM from another mint, the phone back home as it pays (review M2)');
+  {
+    const { R, W } = await setUp();
+    await W.connect(MINT, null, null, { remember: true });
+    const before = [pile(R, MINT), pile(R, MINT2)].join(' / ');
+    let e1 = null;
+    try { await W.pay(invoiceOf(500), () => {}, { atMint: MINT2, confirmed: true }); } catch (e) { e1 = e; }
+    ok(!!e1 && e1.unsent && e1.elsewhere, 'an invoice to be paid from B, the phone on A: refused, nothing sent', e1 ? e1.message : 'it was paid');
+    let e2 = null;
+    try { await W.payLnurl('bob@pay.test', 500, '', () => {}, { atMint: MINT2 }); } catch (e) { e2 = e; }
+    ok(!!e2 && e2.unsent && e2.elsewhere, 'a Lightning address the same', e2 ? e2.message : 'it was paid');
+    ok([pile(R, MINT), pile(R, MINT2)].join(' / ') === before, 'neither balance moved', before + ' → ' + [pile(R, MINT), pile(R, MINT2)].join(' / '));
+    await W.connect(MINT2, null, null, { remember: false });
+    const paid = await W.pay(invoiceOf(500), () => {}, { atMint: MINT2 });
+    ok(!!paid && paid.amount === 500 && pile(R, MINT2) < 3000 && pile(R, MINT) === 5000, 'on B, it is paid from B', JSON.stringify(paid));
+  }
+
+  console.log('\n7. an invoice: ASK FOR EXACTLY counts every mint (review M3); what stays after it (L1, L2)');
+  {
+    const { R, W } = await setUp();
+    const picks = [{ m: MINT, u: 'sat' }, { m: MINT, u: 'usd' }, { m: MINT2, u: 'sat' }];
+    const small = await W.sendAllPlan({ kind: 'invoice', to: invoiceOf(10) }, picks, { usdPerBtc: 76900 });
+    ok(small.askMost > 5000, 'a 10-sat invoice pasted first: the figure to ask for still counts B', String(small.askMost));
+    ok(small.left.some((l) => l.m === MINT && l.u === 'usd' && l.why === 'usd-here'), 'the dollars at the gathering’s own mint: said with the true reason', JSON.stringify(small.left));
+    const exact = await W.sendAllPlan({ kind: 'invoice', to: invoiceOf(small.askMost) }, picks, { usdPerBtc: 76900 });
+    ok(!exact.refuse && exact.asked === small.askMost && exact.legs.some((l) => l.op === 'move' && l.m === MINT2), 'the invoice for it: B moves first', JSON.stringify({ r: exact.refuse, a: exact.asked, legs: exact.legs.map((l) => l.op) }));
+    const r = await W.sendAllRun(exact);
+    const inv = r.legs.filter((l) => l.op === 'invoice')[0] || {};
+    ok(inv.st === 'paid' && inv.get === small.askMost, 'and the invoice is paid', JSON.stringify(r.legs.map((l) => [l.op, l.st, l.get])));
+    const atA = r.left.filter((l) => l.m === MINT && l.u === 'sat')[0];
+    ok(!atA || atA.why === 'reserve', 'what stays at A is said as the fee reserve given back, not "the invoice was for less"', JSON.stringify(r.left));
+    ok(!r.left.some((l) => l.why === 'invoice-smaller'), 'nothing is said as left by a smaller invoice', JSON.stringify(r.left));
+    ok(pile(R, MINT2) < 30, 'B emptied', String(pile(R, MINT2)));
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

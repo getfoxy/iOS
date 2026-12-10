@@ -63,6 +63,10 @@
     fees: 'Too small to send after fees.', 'below-min': 'Less than that address takes.', 'no-locks': 'This mint cannot lock to an Ecash ID.',
     'no-price': 'No dollar price from this mint yet.', 'too-big': 'Not enough for that invoice.', 'invoice-smaller': 'The invoice was for less.',
     'below-onchain-min': 'Less than the mint sends on chain.', waiting: 'A payment is still with the mint.', stopped: 'SEND ALL stopped.',
+    elsewhere: 'Foxy had moved to another mint. Nothing was sent from it.',
+    reserve: 'The mint’s fee reserve, given back after the payment.',
+    'usd-here': 'Dollars at the mint it gathers at. Swap them to bitcoin first.',
+    'onchain-no': 'The mint would not quote this on-chain payment.',
   };
   saWhy(w) { return this.SA_WHY[w] || 'Not sent.'; }
 
@@ -137,8 +141,12 @@
     const fee = (f) => (f && (f.sat > 0 || f.usd > 0) ? this.saFigs(f) : '');
     if (s.saStep === 'ecash') {
       const f = fee(s.saGatherFee);
+      // "No fees" only where every mint ticked says it charges none (review L4); otherwise its fee, or that there may be one
+      const k = this.saKeepFee();
+      const keep = k.free ? 'One for each mint and currency. No fees.'
+        : k.fee ? 'One for each mint and currency. Fee about ' + k.fee + '.' : 'One for each mint and currency, less any fee its mint charges.';
       return L('MAKE ECASH', '', [
-        row('KEEP THEM AT EACH MINT', 'One for each mint and currency. No fees.', () => this.saDest({ kind: 'token', gather: false })),
+        row('KEEP THEM AT EACH MINT', keep, () => this.saDest({ kind: 'token', gather: false })),
         row('GATHER THEM AT ONE MINT', f ? 'Moved to one mint first. Fee about ' + f + '.' : s.saGatherFee === null ? 'Working out the fee…' : 'Moved to one mint first, with the fees of moving.',
           () => this.saStepTo('gatherAt', { saGather: true })),
       ]);
@@ -219,15 +227,27 @@
   // BANK ACCOUNT's address (Strike): split to the exchange's cap, which its address says
   saBank(ex, addr) { this.setState({ bank: { ex, to: String(addr) } }); this.saDest({ kind: 'ln', to: String(addr), ex }); }
 
-  /* An Ecash ID or MAKE ECASH: each balance as it is (no fees, every balance to zero), or gathered at one mint first (one payment,
-   * the moves' fees). */
+  /* The mints' fees for "each as it is", from their keysets on file (`sendAllKeepFee`): { free, fee } — free only where every
+   * mint ticked says it charges nothing; `fee` the figure where it is known and above zero. */
+  saKeepFee() {
+    const W = window.FoxyWallet;
+    const k = W && W.sendAllKeepFee ? W.sendAllKeepFee(this.saPicks()) : { sat: 0, usd: 0, known: false };
+    const any = k.sat > 0 || k.usd > 0;
+    return { free: !!k.known && !any, fee: any ? this.saFigs(k) : '' };
+  }
+
+  /* An Ecash ID or MAKE ECASH: each balance as it is (no fees where the mints charge none, every balance to zero), or gathered at
+   * one mint first (one payment, the moves' fees). */
   saHowAsk(kind, to, name) {
     const ecash = kind === 'token';
+    const free = this.saKeepFee().free;
     this.blockedCard('saHow', {
       tone: 'ask', title: 'HOW SHOULD IT GO?',
       reason: ecash
-        ? 'Each balance as it is: one token for each mint and currency, no fees. Or gather everything at one mint first: one token, with the fees of moving. To lock it to someone, pick CONTACTS instead.'
-        : 'Each balance as it is: one payment for each mint and currency, no fees, every balance to zero. Or gather everything at one mint first: one payment, with the fees of moving.',
+        ? (free ? 'Each balance as it is: one token for each mint and currency, no fees. Or gather everything at one mint first: one token, with the fees of moving. To lock it to someone, pick CONTACTS instead.'
+          : 'Each balance as it is: one token for each mint and currency, less any fee its mint charges. Or gather everything at one mint first: one token, with the fees of moving. To lock it to someone, pick CONTACTS instead.')
+        : (free ? 'Each balance as it is: one payment for each mint and currency, no fees, every balance to zero. Or gather everything at one mint first: one payment, with the fees of moving.'
+          : 'Each balance as it is: one payment for each mint and currency, less any fee its mint charges. Or gather everything at one mint first: one payment, with the fees of moving.'),
       retry: 'EACH AS IT IS', go: () => this.saDest({ kind, to: to || '', name: name || '', gather: false }),
       shut: { label: 'GATHER FIRST', pill: true, tap: () => this.saDest({ kind, to: to || '', name: name || '', gather: true }) },
     });
@@ -243,10 +263,13 @@
     const opts = Object.assign({ usdPerBtc: this.px ? (this.px() || 0) : 0 }, dest.gather && this.state.saGatherAt ? { target: this.state.saGatherAt } : {});
     Promise.resolve(W.sendAllPlan(dest, this.saPicks(), opts)).then((plan) => {
       this.hideMelt();
-      // an invoice for anything but exactly what everything makes: PASTE AN INVOICE FOR EXACTLY (`saExactSpec`)
+      /* An invoice for anything but exactly what everything makes: PASTE AN INVOICE FOR EXACTLY (`saExactSpec`). One made for
+       * the figure that screen showed (`saAsk`) goes on while it still fits, though the mints' quotes moved a sat since. */
+      const shown = Number(this.state.saAsk) || 0;
+      const fits = !!plan && !plan.refuse && (Number(plan.asked) === Number(plan.askMost) || (shown > 0 && Number(plan.asked) === shown));
       const exact = dest.kind === 'invoice' && plan && plan.askMost > 0
-        && (plan.refuse === 'no-amount' || plan.refuse === 'too-big' || (!plan.refuse && Number(plan.asked) !== Number(plan.askMost)));
-      this.setState(p => ({ saBusy: false, saPlan: plan, screen: exact ? 'saExact' : 'saConfirm',
+        && (plan.refuse === 'no-amount' || plan.refuse === 'too-big' || !fits);
+      this.setState(p => ({ saBusy: false, saPlan: plan, screen: exact ? 'saExact' : 'saConfirm', saAsk: exact ? plan.askMost : p.saAsk,
         stack: p.screen === 'saExact' ? p.stack : p.stack.concat([p.screen]) }));
     }, (e) => {
       this.hideMelt();
@@ -310,12 +333,14 @@
       nothing: 'Nothing ticked holds money.', 'no-onchain-mint': 'None of these mints sends on chain.', 'no-target': 'There is no mint to gather at.',
       'no-amount': 'That invoice names no amount.', 'too-big': 'That invoice is for more than all of it.',
       'below-onchain-min': 'Too little to send on chain.',
+      'onchain-amount': 'That address asks for a set amount. SEND ALL sends everything.',
     }[plan.refuse];
     if (refuse) {
       // an invoice too large, or with no amount: the most to ask for, copyable
       if (plan.askMost > 0) {
-        return { title: 'SEND ALL', amountLabel: 'ASK FOR AT MOST', amount: this.saFig(plan.askMost, 'sat'), amountInk: '#F7931A', rows: rows.concat(leftRows),
-          warn: refuse, subtitle: 'Ask for this amount or less. A smaller invoice is paid, and the rest stays.',
+        // (an invoice not for exactly this goes to PASTE AN INVOICE, never paid: the words say only that, review L3)
+        return { title: 'SEND ALL', amountLabel: 'ASK FOR EXACTLY', amount: this.saFig(plan.askMost, 'sat'), amountInk: '#F7931A', rows: rows.concat(leftRows),
+          warn: refuse, subtitle: 'Make an invoice for exactly this amount, then paste or scan it.',
           cta: 'COPY AMOUNT', ctaTone: 'warn', go: () => { this.copyText(String(plan.askMost)); this.toast('Copied'); }, secondary: back };
       }
       if (plan.refuse === 'below-onchain-min') rows.push(this.cfRow('LEAST ON CHAIN', this.saFig(plan.onchainMin, 'sat')));

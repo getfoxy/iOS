@@ -874,7 +874,9 @@
          * that costs in cents. From a card's held pieces, in sats. */
         return FoxyWallet.pay(found.pr, onStage, { payee: a, quote: opts && opts.quote, unit: opts && opts.unit,
                                                     held: (opts && opts.held) || undefined, card: (opts && opts.card) || undefined,
-                                                    confirmed: (opts && opts.confirmed === true) || undefined });
+                                                    confirmed: (opts && opts.confirmed === true) || undefined,
+                                                    // paid from that mint or not at all (PAY FROM's visit, `atMint`)
+                                                    atMint: (opts && typeof opts.atMint === 'string' && opts.atMint) || undefined });
       });
     },
 

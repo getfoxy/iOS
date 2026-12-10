@@ -570,6 +570,7 @@
         var elsewhere = /** @type {any} */ (new Error('The wallet is on ' + hostOf(mintUrl || '') + ', not on '
           + hostOf(plan.from) + ', the mint this move pays from. Nothing was sent. Try again.'));
         elsewhere.unsent = true;
+        elsewhere.elsewhere = true;
         return Promise.reject(elsewhere);
       }
 
@@ -689,6 +690,10 @@
       var meltMs = 0;
       var payHow = /** @type {any} */ (keptQuote ? { quote: keptQuote, what: 'transfer' } : { what: 'transfer' });
       if (planUnit !== 'sat') payHow = Object.assign({}, payHow || {}, { unit: planUnit });
+      /* SEND ALL's move (`opts.atMint`, `opts.sendAll`): melted at the mint the plan leaves or not at all, checked as the money
+       * leaves, and not held up by SEND ALL's own visit (99-proof-lock-and-export.js). */
+      if (opts && typeof opts.atMint === 'string' && opts.atMint) payHow = Object.assign({}, payHow, { atMint: opts.atMint, sendAll: opts.sendAll || undefined });
+      var melt = /** @type {any} */ (null);
       var moved = FoxyWallet.pay(plan.mintQuote.request, stage, payHow).then(null, function (e) {
         /* It did not go. If nothing is being held for it, nothing is on its
          * way, and the note would be a note of nothing: left behind, every
@@ -712,6 +717,8 @@
         }
         meltDone = true;
         meltMs = Date.now() - payBegan;
+        // what the melt itself took from the source pile, in its unit: the invoice and the fee, its change already back
+        melt = { amount: Number(paid && paid.amount) || 0, fee: Number(paid && paid.fee) || 0, unit: planUnit };
         var reused = !!(keptQuote && paid && paid.hash === plan.meltQuote.quote);
         stage('switching');
         // Change from the unspent fee reserve stays under the old mint's key,
@@ -740,7 +747,7 @@
             return {
               // (cents, where the far mint issued dollars: `unit`)
               sats: sats, feeSats: plan.feeSats, mint: plan.to, unit: landUnit,
-              name: w && w.name, leftBehind: left, from: plan.from,
+              name: w && w.name, leftBehind: left, from: plan.from, melt: melt,
             };
           });
         }).catch(function (e) {
@@ -748,7 +755,7 @@
            * nobody downstream tells a person that nothing was sent. The note
            * is still on file and `finishMove` claims it from wherever the
            * phone is. */
-          try { if (!e.pending) { e.movePaid = true; e.moveTo = plan.to; e.moveSats = plan.moving; e.moveQuote = quoteId; } } catch (x) {}
+          try { if (!e.pending) { e.movePaid = true; e.moveTo = plan.to; e.moveSats = plan.moving; e.moveQuote = quoteId; e.moveMelt = melt; } } catch (x) {}
           throw e;
         });
       });

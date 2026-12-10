@@ -11,7 +11,10 @@
  *   4. the confirmation: what they get, the full destination, the fees; an invoice too large says the most to ask for, with COPY;
  *   5. SEND ALL asks Face ID first, and a no sends nothing;
  *   6. the mode ends when its screens are left;
- *   7. the doors into it (acceptTarget, ctPayOne, bankAmount, the SEND screen) are where they should be. */
+ *   7. the doors into it (acceptTarget, ctPayOne, bankAmount, the SEND screen) are where they should be;
+ *   8. the review's fixes on screen: "no fees" only where every mint charges none (L4); an invoice made for the figure shown
+ *      goes on though the quotes moved a sat (M3); the too-large screen's words match the flow (L3); the new reasons said
+ *      (M2, L1, L2, L5); DELETE ALL DATA warns while a SEND ALL token may be unclaimed (L6). */
 const fs = require('fs');
 const path = require('path');
 
@@ -35,7 +38,7 @@ function member(sig) {
 const A = 'https://a.test', B = 'https://b.test';
 const METHODS = ['SA_SCREENS = ', 'SA_WHY = ', 'SA_ST = ', 'saMode() {', 'syncSendAll() {', 'saKey(m, u) {', 'saOpen() {', 'saFig(n, u) {', 'saWhy(w) {',
   'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saStepTo(step, extra) {', 'saBack() {', 'saStepVals() {', 'saMoveFees(plan) {', 'saEcashOpen() {', 'saExactSpec() {', 'saClose() {', 'saTokDone() {', 'saTokTake() {', 'renderSendAll(c) {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saBank(ex, addr) {',
-  'saHowAsk(kind, to, name) {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {'];
+  'saKeepFee() {', 'saHowAsk(kind, to, name) {', 'sendAllTokensWords() {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {'];
 
 function make(over) {
   const o = over || {};
@@ -197,7 +200,8 @@ async function run() {
     a.state.saPlan = { dest: { kind: 'invoice', to: 'lnbc1big' }, refuse: 'too-big', askMost: 4900, legs: [], left: [], sum: {}, get: {} };
     const big = a.saSpec();
     const bl = big.stack[big.stack.length - 1];
-    ok(bl.label === 'ASK FOR AT MOST' && bl.value === '₿ 4900' && big.cta === 'COPY AMOUNT', 'an invoice too large: the most to ask for', JSON.stringify(bl));
+    ok(bl.label === 'ASK FOR EXACTLY' && bl.value === '₿ 4900' && big.cta === 'COPY AMOUNT', 'an invoice too large: the figure to ask for', JSON.stringify(bl));
+    ok(!/smaller invoice is paid/i.test(big.subtitle) && /exactly this amount/.test(big.subtitle), 'and its words say what the flow does: an invoice for exactly this (review L3)', big.subtitle);
     big.go();
     ok(a.calls.copied[0] === '4900', 'copied', JSON.stringify(a.calls.copied));
   }
@@ -281,6 +285,55 @@ async function run() {
     ok(/cfFromLabel: \(from && from\.label\) \|\| 'PAYING FROM'/.test(at('renderConfirmShell(c) {')), 'the pill\u2019s line is the spec\u2019s own (cfFromLabel: THE AMOUNT)', '');
     const v = make({ state: { saOn: true, saTokIx: 0, saTaken: [true], saRun: { tokens: ['a'] } } }).renderSendAll({ s: { saOn: true, saTokIx: 0, saTaken: [true], saRun: { tokens: ['a'] } }, sc: 'tokenOut' });
     ok(v.saTokInk === '#000' && v.saTokTakeDim === '0.45', 'the foot\u2019s button ink (saTokInk) and a token taken back dimmed (saTokTakeDim)', JSON.stringify(v));
+  }
+
+  console.log('\n8. the review’s fixes on screen');
+  {
+    const fees = { [A]: { sat: 3, usd: 0, known: true }, [B]: { sat: 0, usd: 0, known: true } };
+    const keepFee = (picks) => picks.reduce((o, p) => {
+      const f = fees[p.m] || { sat: 0, usd: 0, known: false };
+      return { sat: o.sat + f.sat, usd: o.usd + f.usd, known: o.known && f.known };
+    }, { sat: 0, usd: 0, known: true });
+    const at = (ticks) => {
+      const a = make({ wallet: { sendAllKeepFee: keepFee }, state: { saOn: true, saTick: ticks, screen: 'sendHow', stack: ['home', 'switchMint'] } });
+      a.saEcashOpen();
+      return a;
+    };
+    const free = at([B + '|sat']).saListVals().rows[0].host;
+    ok(/No fees/.test(free), 'every mint ticked charges nothing: "No fees"', free);
+    const paid = at([A + '|sat', B + '|sat']).saListVals().rows[0].host;
+    ok(!/No fees/.test(paid) && /Fee about ₿ 3/.test(paid), 'a mint that charges for its pieces: its fee, never "No fees" (review L4)', paid);
+    const unk = at(['https://c.test|sat']).saListVals().rows[0].host;
+    ok(!/No fees/.test(unk) && /less any fee/.test(unk), 'a mint whose fee is not on file: no promise', unk);
+    const h1 = at([A + '|sat']); h1.saHowAsk('cid', 'ecashid1x');
+    const h2 = at([B + '|sat']); h2.saHowAsk('cid', 'ecashid1x');
+    ok(!/no fees/.test(h1.calls.cards[0].spec.reason) && /no fees/.test(h2.calls.cards[0].spec.reason), 'EACH AS IT IS says "no fees" only where none is charged', h1.calls.cards[0].spec.reason);
+    const t1 = at([A + '|sat']); t1.saHowAsk('token', '');
+    ok(!/no fees/.test(t1.calls.cards[0].spec.reason), 'and MAKE ECASH’s the same', t1.calls.cards[0].spec.reason);
+
+    // an invoice made for the figure PASTE AN INVOICE showed goes on, though the gathering's quotes moved a sat since (M3)
+    let n = 0;
+    const plans = [{ dest: { kind: 'invoice', to: 'lnbc1a' }, refuse: undefined, asked: 10, askMost: 7890, legs: [], left: [], sum: {}, get: {} },
+      { dest: { kind: 'invoice', to: 'lnbc1b' }, asked: 7890, askMost: 7891, legs: [], left: [], sum: {}, get: {} }];
+    const e = make({ wallet: { sendAllPlan: () => Promise.resolve(plans[n++]) }, state: { saOn: true, saTick: [A + '|sat', B + '|sat'], screen: 'sendHow', stack: ['home'] } });
+    e.saAccept('lnbc1a', 'invoice'); await tick();
+    ok(e.state.screen === 'saExact' && e.state.saAsk === 7890, 'a small invoice: PASTE AN INVOICE, ASK FOR EXACTLY ₿ 7890', e.state.screen + ' ' + e.state.saAsk);
+    e.saAccept('lnbc1b', 'invoice'); await tick();
+    ok(e.state.screen === 'saConfirm', 'the invoice for ₿ 7890 goes on to the confirmation, the new figure a sat more', e.state.screen);
+
+    const why = make();
+    ok(['elsewhere', 'reserve', 'usd-here', 'onchain-no'].every((w) => why.saWhy(w) !== 'Not sent.'), 'each new reason has its words', '');
+    ok(!/invoice was for less/.test(why.saWhy('reserve')), 'the fee reserve is never said as "the invoice was for less" (L1)', why.saWhy('reserve'));
+    why.state.saPlan = { dest: { kind: 'onchain', to: 'bitcoin:bc1q?amount=1' }, refuse: 'onchain-amount', legs: [], left: [], sum: {}, get: {} };
+    ok(/set amount/.test(why.saSpec().warn || ''), 'an on-chain address with an amount is refused, said (L5)', why.saSpec().warn);
+
+    // DELETE ALL DATA's first prompt, while a token SEND ALL made may be unclaimed (L6)
+    const tags = { h1: { token: 'cashuBx', sendAll: 'sa-1' }, h2: { token: 'cashuBy' } };
+    const d1 = make({ wallet: { _sentTokens: () => [{ hash: 'h1', token: 'cashuBx' }, { hash: 'h2', token: 'cashuBy' }], tagsFor: (h) => tags[h] || {} } });
+    ok(/SEND ALL/.test(d1.sendAllTokensWords()), 'a SEND ALL token on this phone: said on DELETE ALL DATA', d1.sendAllTokensWords());
+    const d2 = make({ wallet: { _sentTokens: () => [{ hash: 'h2', token: 'cashuBy' }], tagsFor: (h) => tags[h] || {} } });
+    ok(d2.sendAllTokensWords() === '', 'none: nothing added', d2.sendAllTokensWords());
+    ok(/\+ this\.sendAllTokensWords\(\)/.test(member('askDeleteAll(overlay) {')), 'the first prompt says it', '');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
