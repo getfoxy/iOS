@@ -269,13 +269,18 @@ Bitcoin reads them on a private page.
 Island Bitcoin can reply to a report. Each report has a secret of its own,
 made on your phone when the report is made and kept there beside its case code
 (never in a backup, never shown, never in a report); the report carries only a
-hash of it, so nothing ties the report to your phone. After you sent a report,
-when you open Foxy (at most once an hour, only while no payment is running, and
-for at most 90 days), the app asks the same collector over Tor, with that
-secret, whether there is a reply. The answer is the same size whether there is
-one or not, and the collector keeps no record of the asking. A reply is plain
+hash of it, so nothing in it names your phone. After you sent a report, Foxy
+asks the same collector over Tor, with one report's secret, whether there is a
+reply: once per opening, a random 1 to 10 minutes after you open it and only
+if it is still open then, at most once an hour, only while no payment is
+running, never within two minutes of a beta report, and for at most 90 days.
+It asks about one report at a time, picked at random, so the asking does not
+show that two reports came from one phone. If you only open Foxy for a moment,
+a reply takes longer to show. The answer is the same size whether there is one
+or not, and the collector keeps no record of the asking. A reply is plain
 text, kept with the report and gone with it after 90 days; the app shows it on
-the home screen (FOXY REPLIED and the case code) and under REPORT A PROBLEM.
+the home screen (FOXY REPLIED and the case code) and under REPORT A PROBLEM,
+with a line under it: Foxy never asks for your words, keys or money.
 
 ## Beta builds
 

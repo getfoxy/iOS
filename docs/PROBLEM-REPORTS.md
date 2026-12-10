@@ -123,23 +123,39 @@ Journal fields: `i t k b op m u ys yn ks no rng bo q qh amt g try of ok st code 
 
 ## Replies
 
-The team can answer a report, and the phone shows the answer. Nothing about it ties a report to the phone.
+The team can answer a report, and the phone shows the answer. Nothing in a report or a lookup names the phone; how the
+lookups are timed keeps a collector that logs arrival times from tying a phone's cases together or to its beta reports
+(below).
 
 - **A secret per report.** When the page makes a report it makes a secret of its own, 32 random bytes
-  (`problemReplySecret`, build/wallet/08r-problem-reply.js). The report carries only its hash, `rk`. Once the collector
-  took the report the secret is kept beside the case code in `foxy.problems` (the native store, which is never in a
-  backup) and never logged, never shown, never in a report: every report's check of this phone's own secrets
+  (`problemReplySecret`, build/wallet/08r-problem-reply.js). The report carries only its hash, `rk`. On SEND the case
+  is kept, pending (`p`), with its secret, before the report goes (so a report the collector took
+  while the phone lost the answer can still be answered); on the collector's yes the case code is shown with its date,
+  on a clear no it is dropped, and a case still pending a day on is dropped. The secret is kept beside the case code in
+  `foxy.problems` (the native store, which is never in a backup) and never logged, never shown, never in a report: every report's check of this phone's own secrets
   (`problemForbidden`) includes it. A new report has a new secret; nothing ties it to the beta reports' weekly tag.
 - **The team's reply.** On the collector's page, one reply per report, plain text, 1,000 characters at most, kept in the
   report's own row: it goes with the report after 90 days. A new reply takes the old one's place.
-- **The phone asks.** At launch and at each return, once the home screen is up, the lock is off, Tor is up and no
-  money moves, and at most once an hour (`foxy.problems.asked`), for each case under 30 days old or still with no reply
-  (90 days at most). One case at a time, each on a circuit of its own; a payment started meanwhile stops it before the
-  next case. Never on the launch's path: the first ask waits 15 seconds after the app opens or comes back.
+- **The phone asks.** Once per opening (a launch or a return), a random 1 to 10 minutes after Foxy comes to the front,
+  and only if it is still in front then (put away first, that opening asks nothing); then once the home screen is up,
+  the lock is off, Tor is up and no money moves; at most once an hour (`foxy.problems.asked`). It asks about ONE case,
+  picked at random among those under 30 days old or still with no reply (90 days at most), on a circuit of its own.
+  The phone never sends a lookup within two minutes of a beta batch, either side (ProblemReports.swift `OnionSpacing`):
+  a lookup that would is answered "not now" by the phone, the hour is not used, and the page asks again 150 seconds on
+  in the same visit; a beta batch due within two minutes of a lookup waits (in front) or waits for the next put-away.
+  Why (review M1): lookups at a fixed time after every opening, all of a phone's cases together and beside its beta
+  batch, would let a collector that logs arrival times tie the cases to each other, to the beta weekly tag and to the
+  person's opening times. The cost: a person whose visits are short gets replies later. With visits of 3 minutes a
+  lookup goes on about 1 visit in 4 (the wait is uniform over 1 to 10 minutes); with visits under a minute, never, until
+  a longer one.
 - **What it shows.** FOXY REPLIED and the case code on the home screen until the person opens it; NEW REPLY, then
   REPLIED, in REPORT A PROBLEM's list of cases; and on the case, the team's words as plain text (never markup, never
-  run), with the case code and the reply's day. The words around it are in every language; the reply is shown as it
-  was written (English for now).
+  run), with the case code and the reply's day, and under every reply a fixed line in the person's language: "Foxy
+  never asks for your words, keys or money." The words around it are in every language; the reply is shown as it was
+  written (English for now), cleaned by the collector's own rule (`problemReplyPlain`, FoxyBeta `replyPlain`, both held to
+  tests/fixtures/reply-plain-vectors.json: no control character, no direction mark, override or isolate, no invisible
+  character but the joiners an emoji or a script needs) and cut at 1,000 characters as a person counts them, never
+  inside an emoji.
 
 The lookup:
 
@@ -147,14 +163,22 @@ The lookup:
 POST /q HTTP/1.1
 Host: <56 characters>.onion
 Content-Type: application/json
-Content-Length: 72
+Content-Length: 95
 Connection: close
 
-{"k":"<the case's secret, 64 lowercase hex>"}
+{"k":"<the case's secret, 64 lowercase hex>","w":"<16 lowercase hex>"}
 ```
 
+`w` is a proof of work (review M2): SHA-256 of `foxy-q-1:<secret>:<hour>:<w>` starts with 18 zero bits, `hour` the Unix
+hour (seconds over 3,600, rounded down); the collector takes this hour's, the one before's and the one after's. The phone
+makes it natively, off the main thread, from a random start: about 260,000 hashes, 0.14 s on average on a Mac (an older
+iPhone a few times that). Only a build that may send a report asks (`ProblemReports.maySend`: on an App Store build while
+`allowOnAppStore`).
+
 The collector answers `200` with exactly 4,096 bytes of canonical JSON, `{"d":"<the reply's day>","p":"<spaces>","r":"<the
-reply>"}`, or with `d` and `r` empty when there is no reply: for a report with no reply yet, a secret no report has, and a
-lookup past its limits alike (LOOKUPS_PER_MINUTE, LOOKUPS_PER_HOUR). A body of another shape is answered `400`. The
-collector hashes the secret, finds `rk`, and keeps, logs and counts nothing of the lookup. The phone takes only a `200`
-of exactly 4,096 bytes.
+reply>"}`, or with `d` and `r` empty when there is no reply: for a report with no reply yet, a secret no report has, work
+that does not hold, work seen before, and a lookup past its limits alike (LOOKUPS_PER_MINUTE 3,000, LOOKUPS_PER_HOUR
+60,000, counted only once the work holds and is new). A body of another shape is answered `400`. The collector checks the
+work, hashes the secret, finds `rk`, and logs and keeps nothing of the lookup on disk; it holds the work seen for three
+hours in memory, as a keyed hash under a key made at its start, and its hourly counts line has only how many lookups were
+over the limits, without work or seen before. The phone takes only a `200` of exactly 4,096 bytes.
