@@ -143,6 +143,17 @@ extension FoxyBridge {
         return .ok(P2PKRange(start: start, count: count))
     }
 
+    /// p2pkPubkeys {start, count, use: "quote"}: count 1 to 300, every index a normal BIP-32 child. No 20,000: the quote
+    /// keys' index has none (CounterStore.p2pkQuoteReserve), and the page walks back from the newest it knows.
+    static func p2pkQuotePubkeysCheck(_ body: [String: Any]) -> NativeCheck<P2PKRange> {
+        guard let start = counterValue(body["start"]),
+              let count = exactInteger(body["count"]), (1...P2PK.mostScanned).contains(count),
+              P2PK.quoteScanFits(start: start, count: count) else {
+            return .refuse("bad request")
+        }
+        return .ok(P2PKRange(start: start, count: count))
+    }
+
     /// The optional `use` of a p2pk action: absent or "lock" for a lock key (NUT-13's path), "quote" for a mint quote's
     /// NUT-20 key (P2PK.Use). Anything else is refused, never read as a lock.
     static func p2pkUseCheck(_ body: [String: Any]) -> NativeCheck<P2PK.Use> {
@@ -487,7 +498,7 @@ extension FoxyBridge {
     /// The scan a restore uses to find which index a token in hand is locked to.
     func handleP2PKPubkeys(id: String, body: [String: Any]) {
         guard case .ok(let use) = Self.p2pkUseCheck(body) else { resolve(id: id, text: nil, error: "bad request"); return }
-        switch Self.p2pkPubkeysCheck(body) {
+        switch use == .quote ? Self.p2pkQuotePubkeysCheck(body) : Self.p2pkPubkeysCheck(body) {
         case .refuse(let why): resolve(id: id, text: nil, error: why)
         case .ok(let range): onSeedQueue(id: id) { SeedActions.p2pkPubkeys(range, env: $0, use: use) }
         }

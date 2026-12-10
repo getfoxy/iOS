@@ -533,18 +533,19 @@ enum SeedActions {
     /// Only the public halves come back. The private half of one index is
     /// p2pkKey's answer, asked for when there is ecash to open, so a page that
     /// primes a pool of locks is not also holding the keys that open them.
-    /// `use`: a lock key's path or a quote key's (P2PK.Use), from the one index file; the answer says which.
+    /// `use`: a lock key's path or a quote key's (P2PK.Use), each from its own index (CounterStore.p2pkQuoteReserve: the
+    /// quote keys' has no pace and no 20,000); the answer says which.
     static func p2pkReserve(count: Int, env: SeedEnvironment, use: P2PK.Use = .lock) -> SeedReply {
         do {
             guard count > 0 else {
                 // a peek, settled as counterReserve's is
                 try settleCounters(env)
-                let next = try env.counters.p2pkReserve(count: 0)
+                let next = use == .quote ? try env.counters.p2pkQuoteReserve(count: 0) : try env.counters.p2pkReserve(count: 0)
                 return .answer(P2PK.pubkeysReply(start: next, next: next, pubkeys: [], use: use))
             }
             // the seed before the index: without one, no index is used up
             let seed = try seedForCounters(env)
-            let start = try env.counters.p2pkReserve(count: count)
+            let start = use == .quote ? try env.counters.p2pkQuoteReserve(count: count) : try env.counters.p2pkReserve(count: count)
             let keys = try P2PK.publicKeys(seed: seed, start: start, count: count, use: use)
             return .answer(P2PK.pubkeysReply(start: start, next: start + UInt64(count), pubkeys: keys, use: use))
         } catch {
@@ -572,8 +573,13 @@ enum SeedActions {
              * read must not stop a walk that reads neither (STR-L1). A seed change resets what was served either way. */
             let seed = try seedForWalk(env)
             let keys = try P2PK.publicKeys(seed: seed, start: range.start, count: range.count, use: use)
-            let next = (try? env.counters.p2pkNext()) ?? 0
-            env.counters.noteP2PKServed(end: range.start + UInt64(range.count))
+            // (each use's own index and its own served end: a quote walk opens no lock key)
+            let next = (try? (use == .quote ? env.counters.p2pkQuoteNext() : env.counters.p2pkNext())) ?? 0
+            if use == .quote {
+                env.counters.noteQuoteServed(end: range.start + UInt64(range.count))
+            } else {
+                env.counters.noteP2PKServed(end: range.start + UInt64(range.count))
+            }
             return .answer(P2PK.pubkeysReply(start: range.start, next: next, pubkeys: keys, use: use))
         } catch {
             return .refuse(problem(error))
@@ -603,17 +609,19 @@ enum SeedActions {
              *
              * `index` past the last normal child is refused either way:
              * `keyAllowed` says no, and `P2PK.derive` would throw `.badIndex`. */
+            // (a quote key's window is its own index's and its own walks', Build 33)
+            let served = { use == .quote ? env.counters.highestQuoteServed() : env.counters.highestP2PKServed() }
             func inside() throws -> Bool {
-                let served = env.counters.highestP2PKServed()
-                if P2PK.keyAllowed(index: index, next: 0, served: served) { return true }
-                return P2PK.keyAllowed(index: index, next: try env.counters.p2pkNext(), served: served)
+                if P2PK.keyAllowed(index: index, next: 0, served: served()) { return true }
+                let next = use == .quote ? try env.counters.p2pkQuoteNext() : try env.counters.p2pkNext()
+                return P2PK.keyAllowed(index: index, next: next, served: served())
             }
             guard try inside() else { throw Refusal(message: "outside the lock-key window") }
             /* Inside what a scan walked this session: the saved seed is enough, and a counter or index file that
              * cannot be read (or made the seed's) does not stop it (STR-L1). The walk was this seed's: a seed change
              * clears what was served. Otherwise the files are made the seed's first, as every use of them is. */
             let seed: NUT13.Seed
-            if index < env.counters.highestP2PKServed() {
+            if index < served() {
                 seed = try seedForWalk(env)
             } else {
                 seed = try seedForCounters(env)
@@ -624,7 +632,11 @@ enum SeedActions {
             defer { pair.wipe() }
             /* A key asked for at an index a scan found is one this seed used: the index file moved past it, so the key
              * is still answered after a relaunch and no new request reuses it (STR-H5). Not written is not refused. */
-            _ = try? env.counters.p2pkConfirm(index)
+            if use == .quote {
+                _ = try? env.counters.p2pkQuoteConfirm(index)
+            } else {
+                _ = try? env.counters.p2pkConfirm(index)
+            }
             return .answer(P2PK.keyReply(pair, use: use))
         } catch {
             return .refuse(problem(error))

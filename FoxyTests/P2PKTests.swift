@@ -140,6 +140,24 @@ final class P2PKTests: XCTestCase {
 
     /// The quote path is fixed and its own: the same words give the same quote keys on every phone, and no quote key is
     /// a lock key of any index the walk reaches (account 30', not 10', and not the Ecash ID's 20').
+    /// What a restore's walk costs (review of b33/receive-keys, H2): the public halves of 1,000 quote keys, as p2pkPubkeys
+    /// derives them, 300 a question. Printed for the report; a debug build on a Mac is far below the bound.
+    func testAThousandQuoteKeysAreDerivedInAMomentForTheWalk() throws {
+        let s = try seed(saved)
+        let start = Date()
+        var at: UInt64 = 1_000_000
+        var made = 0
+        while made < 1_000 {
+            let n = min(P2PK.mostScanned, 1_000 - made)
+            made += try P2PK.publicKeys(seed: s, start: at, count: n, use: .quote).count
+            at += UInt64(n)
+        }
+        let seconds = Date().timeIntervalSince(start)
+        print("[quote walk] 1,000 quote keys in \(Int(seconds * 1000)) ms")
+        XCTAssertEqual(made, 1_000)
+        XCTAssertLessThan(seconds, 10)
+    }
+
     func testAQuoteKeyIsDerivedOnItsOwnPath() throws {
         XCTAssertEqual(P2PK.quoteAccount, 30)
         XCTAssertEqual(P2PK.Use.quote.account, 30)

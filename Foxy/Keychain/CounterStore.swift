@@ -41,6 +41,13 @@ import CryptoKit
 /// — whole, flushed, renamed — and moved aside with the counters when the seed
 /// changes.
 ///
+/// Beside `next` it keeps `"quote"` (Build 33): the next index a mint quote's NUT-20 key is derived from (P2PK.Use.quote,
+/// its own path), counted apart from the lock keys, with no daily pace and room to 2^31 − 1, so an invoice a minute for
+/// years never touches the lock keys' 20,000 or their 2,000 a day. Absent, it is the lock keys' `next` (the quote keys of
+/// the first Build 33 candidates came from the lock keys' own index, and none of them is below that). An older Foxy reads
+/// `next` alone and ignores it (`parseP2PK`); one that writes the file back drops it, and quote keys then start again at
+/// the lock keys' `next`: at worst a quote key used twice, two invoices the mint can link, never money.
+///
 /// It is a file of its own and not an entry in `foxy-counters.json`, and that is
 /// deliberate. `parse` refuses the whole counter file when any key is not a
 /// keyset id, because dropping an entry it did not understand would take that
@@ -81,6 +88,8 @@ final class CounterStore {
         case pastLockKeys
         /// More lock keys asked for than the pace gives (`P2PK.pace`): a burst of 256, one every 10 s, 2,000 a launch.
         case tooManyLockKeys
+        /// A quote-key reservation past the last normal BIP-32 index: the page makes a random key instead (P2PK.Use.quote).
+        case pastQuoteKeys
 
         var message: String {
             switch self {
@@ -93,6 +102,7 @@ final class CounterStore {
             case .alreadyImported: return "counters were already imported"
             case .pastLockKeys: return "past the lock keys a restore walks"
             case .tooManyLockKeys: return "too many lock keys asked for; try again later"
+            case .pastQuoteKeys: return "past the last quote key"
             }
         }
     }
@@ -140,10 +150,15 @@ final class CounterStore {
     private var served: [String: UInt64] = [:]
     /// `foxy-p2pk.json` as last read or written; nil until the first request reads it.
     private var p2pkStored: UInt64?
+    /// Its `"quote"` as last read or written (nil: not in the file, so the lock keys' `next`). Read with `p2pkStored`,
+    /// and cleared wherever that is.
+    private var p2pkQuoteStored: UInt64?
     /// The end of the furthest range p2pkPubkeys served this process. Memory only,
     /// like `served`, and for the same reason: it widens what may be asked for
     /// only while the app that did the asking is still running.
     private var p2pkServedEnd: UInt64 = 0
+    /// The same for the quote keys' walks (`p2pkPubkeys` with use quote): their own, so a quote walk opens no lock key.
+    private var p2pkQuoteServedEnd: UInt64 = 0
     /// When a restore the person started on the phone's own screen was adopted (`restoreStarted`): for `restoreLasts`
     /// after it, p2pkConfirm may move `next` as far as a walk found (STR-H5). Memory only, and cleared with what was
     /// served: a seed change ends it.
@@ -524,6 +539,7 @@ final class CounterStore {
         if let was = settledTag, was != tag {
             served.removeAll()
             p2pkServedEnd = 0
+            p2pkQuoteServedEnd = 0
             restoreSince = nil
         }
         settledTag = tag
@@ -672,6 +688,8 @@ final class CounterStore {
         guard Self.isTag(tag) else { return }
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
         var index: UInt64?
+        // the quote keys' index set aside with it (its `"quote"`, else its `next`, which stood for it)
+        var quoteIndex: UInt64?
         var aside: [[String: UInt64]] = []
         for name in names {
             let url = directory.appendingPathComponent(name)
@@ -685,6 +703,9 @@ final class CounterStore {
                     continue
                 }
                 index = max(index ?? 0, n)
+                if let q = Self.parseP2PKQuote(data) ?? Optional(n), q <= P2PK.largestNext - Self.bringBackMargin {
+                    quoteIndex = max(quoteIndex ?? 0, q)
+                }
             } else if Self.isSetAside(name, prefix: "foxy-counters.replaced.", tag: tag) {
                 guard let data = try? Data(contentsOf: url), let c = Self.parse(data) else {
                     print("[foxy] counters: \(name) could not be read; not brought back")
@@ -698,6 +719,11 @@ final class CounterStore {
                 if index > here {
                     try saveP2PK(index)
                     print("[foxy] lock keys: this seed was here before; its index brought back to \(index)")
+                }
+                // and the quote keys': a seed that comes back never hands out its quote keys a second time either
+                if let quoteIndex, quoteIndex > (p2pkQuoteStored ?? (p2pkStored ?? 0)) {
+                    try saveP2PKQuote(quoteIndex)
+                    print("[foxy] quote keys: this seed was here before; their index brought back to \(quoteIndex)")
                 }
             } else {
                 print("[foxy] lock keys: the index here cannot be read; the one set aside was not brought back")
@@ -1064,6 +1090,64 @@ final class CounterStore {
         }
     }
 
+    // MARK: The quote keys' index (P2PK.Use.quote, Build 33)
+
+    /// Lock held. The next index a mint quote's NUT-20 key is derived from: the file's `"quote"`, else the lock keys' `next`.
+    private func loadQuoteNext() throws -> UInt64 {
+        let next = try loadP2PK()
+        return p2pkQuoteStored ?? next
+    }
+
+    /// The next quote-key index.
+    func p2pkQuoteNext() throws -> UInt64 {
+        try locked { try loadQuoteNext() }
+    }
+
+    /// Reserves quote-key indices `next ..< next + count` and returns the start, written before it is returned, as a lock
+    /// key's is. Its own count (`"quote"`), never the lock keys': no pace, no daily most and no 20,000 (review of
+    /// b33/receive-keys, H2: a dollar receive screen asks an invoice a minute, and spent the lock keys' lifetime in six weeks).
+    /// The page walks back for a quote's key from the newest index it knows, so how far this goes costs a restore nothing.
+    /// Past the last normal BIP-32 index (2^31 − 1) it refuses (`pastQuoteKeys`), and the page makes a random key: never no
+    /// invoice. A count of 0 only reads `next`.
+    func p2pkQuoteReserve(count: Int) throws -> UInt64 {
+        try locked {
+            let start = try loadQuoteNext()
+            guard count > 0 else { return start }
+            guard count <= P2PK.mostReserved else { throw Failure.outOfRange }
+            guard P2PK.indicesFit(start: start, count: count) else { throw Failure.pastQuoteKeys }
+            try saveP2PKQuote(start + UInt64(count))
+            return start
+        }
+    }
+
+    /// p2pkPubkeys with use quote handed out `..< end`.
+    func noteQuoteServed(end: UInt64) {
+        locked { p2pkQuoteServedEnd = max(p2pkQuoteServedEnd, end) }
+    }
+
+    /// The end of the furthest quote-key range p2pkPubkeys served this process.
+    func highestQuoteServed() -> UInt64 {
+        locked { p2pkQuoteServedEnd }
+    }
+
+    /// A quote key a walk found, asked for (p2pkKey, use quote): the quote keys' `next` moved past it, so a restored phone's
+    /// next invoice never takes a key its old phone already used (review of b33/receive-keys, L5). Only inside what a walk
+    /// served this session, and by at most `P2PK.quoteConfirmMost` outside a restore the person started (`restoreStarted`),
+    /// as a lock key's confirm is held: a page cannot run the quote index out in one call (and run out, invoices take random
+    /// keys; no money is in it). During one, however far: the old phone's keys may be a million on. Never lowered; true when
+    /// `next` is now past `index`.
+    @discardableResult
+    func p2pkQuoteConfirm(_ index: UInt64) throws -> Bool {
+        try locked {
+            guard index < p2pkQuoteServedEnd, index < P2PK.lastIndex else { return false }
+            let next = try loadQuoteNext()
+            guard index >= next else { return true }
+            guard restoringLocked() || index + 1 - next <= P2PK.quoteConfirmMost else { return false }
+            try saveP2PKQuote(index + 1)
+            return true
+        }
+    }
+
     // MARK: Set aside
 
     /// The seed changed: the files go aside, kept for manual recovery and read
@@ -1092,6 +1176,7 @@ final class CounterStore {
          * restores' served ends with it, so counterAdvance cannot reach what
          * another seed's scan (a candidate's words) was served (P2-H13). */
         p2pkServedEnd = 0
+        p2pkQuoteServedEnd = 0
         restoreSince = nil
         served.removeAll()
         settledTag = nil
@@ -1107,7 +1192,7 @@ final class CounterStore {
         guard hasCounters || hasIndex else {
             if only == nil {
                 counters = [:]
-                p2pkStored = 0
+                p2pkStored = 0; p2pkQuoteStored = nil
             }
             return nil
         }
@@ -1136,7 +1221,7 @@ final class CounterStore {
             let target = Self.replacedP2PKURL(directory, stamp, tags.index)
             do {
                 try moveFile(p2pkURL, target)
-                p2pkStored = 0
+                p2pkStored = 0; p2pkQuoteStored = nil
                 print("[foxy] lock keys: the index set aside as \(target.lastPathComponent)")
             } catch {
                 /* An index that will not move (review 2026-11-20 round 2, L1). Left to count on under the new seed,
@@ -1156,15 +1241,15 @@ final class CounterStore {
                         try write(["next": NSNumber(value: 0)], to: p2pkURL)
                     } catch {
                         print("[foxy] lock keys: the index file could be neither deleted nor reset (\(error))")
-                        p2pkStored = nil
+                        p2pkStored = nil; p2pkQuoteStored = nil
                         throw Failure.unwritable
                     }
                 }
-                p2pkStored = 0
+                p2pkStored = 0; p2pkQuoteStored = nil
             }
             step(Self.stepIndexMoved)
         } else if only == nil {
-            p2pkStored = 0
+            p2pkStored = 0; p2pkQuoteStored = nil
         }
         return moved
     }
@@ -1173,8 +1258,11 @@ final class CounterStore {
     /// that cannot be read, `.unwritable` for a copy that cannot be written.
     private func copyIndexLocked(to target: URL) throws {
         let value = try loadP2PK()
+        var object: [String: Any] = ["next": NSNumber(value: value)]
+        // and the quote keys' index with it, so the seed that comes back takes that back too (`bringBackLocked`)
+        if let quote = p2pkQuoteStored { object["quote"] = NSNumber(value: quote) }
         do {
-            try write(["next": NSNumber(value: value)], to: target)
+            try write(object, to: target)
         } catch {
             print("[foxy] lock keys: the index could not be copied aside (\(error))")
             throw Failure.unwritable
@@ -1202,7 +1290,7 @@ final class CounterStore {
             }
             let gone = only.allSatisfy { !fm.fileExists(atPath: directory.appendingPathComponent($0).path) }
             if only.contains(Self.fileName) { counters = nil }
-            if only.contains(Self.p2pkFileName) { p2pkStored = nil }
+            if only.contains(Self.p2pkFileName) { p2pkStored = nil; p2pkQuoteStored = nil }
             return gone
         }
         for url in [fileURL, p2pkURL] where fm.fileExists(atPath: url.path) {
@@ -1213,11 +1301,12 @@ final class CounterStore {
             }
         }
         p2pkServedEnd = 0
+        p2pkQuoteServedEnd = 0
         served.removeAll()
         let reachGone = dropReach(parkedOf: tag)
         let gone = !fm.fileExists(atPath: fileURL.path) && !fm.fileExists(atPath: p2pkURL.path)
         counters = gone ? [:] : nil
-        p2pkStored = gone ? 0 : nil
+        p2pkStored = gone ? 0 : nil; p2pkQuoteStored = nil
         return gone && reachGone
     }
 
@@ -1306,7 +1395,7 @@ final class CounterStore {
     private func loadP2PK() throws -> UInt64 {
         if let p2pkStored { return p2pkStored }
         guard FileManager.default.fileExists(atPath: p2pkURL.path) else {
-            p2pkStored = 0
+            p2pkStored = 0; p2pkQuoteStored = nil
             return 0
         }
         guard let data = try? Data(contentsOf: p2pkURL), let parsed = Self.parseP2PK(data) else {
@@ -1314,19 +1403,44 @@ final class CounterStore {
             throw Failure.unreadable
         }
         p2pkStored = parsed
+        p2pkQuoteStored = Self.parseP2PKQuote(data)
         return parsed
     }
 
-    /// Lock held.
+    /// Lock held. The lock keys' `next`, written with the quote keys' as it stands.
     private func saveP2PK(_ next: UInt64) throws {
+        try saveP2PKFile(next: next, quote: p2pkQuoteStored)
+    }
+
+    /// Lock held. The quote keys' `next`, written with the lock keys' as it stands.
+    private func saveP2PKQuote(_ quote: UInt64) throws {
+        try saveP2PKFile(next: try loadP2PK(), quote: quote)
+    }
+
+    /// Lock held. `{"next": n}`, and `"quote"` where there is one.
+    private func saveP2PKFile(next: UInt64, quote: UInt64?) throws {
+        var object: [String: Any] = ["next": NSNumber(value: next)]
+        if let quote { object["quote"] = NSNumber(value: quote) }
         do {
-            try write(["next": NSNumber(value: next)], to: p2pkURL,
+            try write(object, to: p2pkURL,
                       beforeRename: { try self.precedeRecordLocked(Self.p2pkFileName, $0) })
         } catch {
             print("[foxy] lock keys: the index was not saved (\(error)); no lock key is handed out")
             throw Failure.unwritable
         }
         p2pkStored = next
+        p2pkQuoteStored = quote
+    }
+
+    /// The file's `"quote"` (the quote keys' `next`), or nil when it has none, or one that is not a whole number an index
+    /// could be: then the lock keys' `next` stands for it, which is never below a quote key the first Build 33 candidates made.
+    static func parseP2PKQuote(_ data: Data) -> UInt64? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let number = object["quote"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        let double = number.doubleValue
+        guard double.isFinite, double >= 0, double.rounded(.towardZero) == double,
+              double <= Double(P2PK.largestNext) else { return nil }
+        return UInt64(double)
     }
 
     /// `{"next": n}`, or nil when `next` is missing or is not a whole number an

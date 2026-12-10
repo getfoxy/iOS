@@ -64,14 +64,14 @@ enum P2PK {
     static let account: UInt32 = 10
 
     /// What an index's key is for. A lock key (NUT-13's path, above) or the key a mint quote is signed with (NUT-20,
-    /// Build 33): the same index file and the same window, and a path of its own, `m/129373'/30'/0'/0'/{index}`.
+    /// Build 33): an index of its own (`"quote"` in the lock keys' file, CounterStore.p2pkQuoteReserve), and a path of its own, `m/129373'/30'/0'/0'/{index}`.
     ///
     /// An invoice's NUT-20 key was random, kept only in the page's record of the quote: a phone whose data was lost lost
     /// every paid invoice not yet claimed, the words included. Derived here, the words give it back, once the quote's
     /// id is known (the mint's answer about a quote names its key, and a walk of this path finds the index). Account 30'
     /// is Foxy's own (no NUT names a path for quote keys; 20' is the Ecash ID's), and the `0'` below it is the derivation's version, 1: a
-    /// later one takes `1'`, so a key of either can be told apart. An index is used for a lock or for a quote, never
-    /// both: each is reserved from the one index file, so the two paths share nothing a mint or a payer could join.
+    /// later one takes `1'`, so a key of either can be told apart. The two paths share nothing a mint or a payer could join,
+    /// whatever index each is at.
     enum Use: Equatable {
         case lock
         case quote
@@ -84,6 +84,16 @@ enum P2PK {
 
     /// The account of a NUT-20 quote key's path (`Use.quote`).
     static let quoteAccount: UInt32 = 30
+
+    /// The furthest a quote key found by a walk moves the quote keys' index on (CounterStore.p2pkQuoteConfirm): twice the
+    /// page's default walk of 50,000, so a restore's find is always reached and no single call runs the index out.
+    static let quoteConfirmMost: UInt64 = 100_000
+
+    /// Whether a quote-key walk may reach these indices: every one a normal BIP-32 child. Quote keys have no 20,000: the
+    /// page walks from the newest index it knows (`scanFits` is the lock keys').
+    static func quoteScanFits(start: UInt64, count: Int) -> Bool {
+        indicesFit(start: start, count: count)
+    }
 
     /// The largest `{index}`. A normal BIP-32 child index stops one below the
     /// hardened half; 2^31 would be `0'`, a different key entirely.

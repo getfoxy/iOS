@@ -298,7 +298,9 @@ or the seed.
   its parent's chain code together give the parent, and the parent gives every
   index there will ever be. The index lives in its own file,
   `foxy-p2pk.json`, and goes aside with the counters when the seed changes
-  (`STORAGE.md`).
+  (`STORAGE.md`). A mint quote's NUT-20 key (Build 33, `P2PK.Use.quote`, account
+  30') has its own index in the same file (`"quote"`), with no pace and no
+  20,000; its walks and its window are its own, so a quote walk opens no lock key.
 
   The window on `p2pkKey` is 1,000 past the last index reserved, or inside a range
   this app session's walk served — `RestoreWindow.beyond`'s own 1,000, so the two

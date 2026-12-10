@@ -179,4 +179,14 @@ final class CounterRangeCheckTests: XCTestCase {
         }
     }
 
+    /// A quote walk (use "quote") reaches past the lock keys' 20,000, to the last normal child and not past it: the quote keys'
+    /// index has no 20,000 (review of b33/receive-keys, H2), and a lock walk keeps its own.
+    func testAQuoteWalkReachesPastTheLockKeysEnd() {
+        XCTAssertEqual(FoxyBridge.p2pkQuotePubkeysCheck(["start": 1_000_000, "count": 300]), .ok(.init(start: 1_000_000, count: 300)))
+        XCTAssertEqual(FoxyBridge.p2pkQuotePubkeysCheck(["start": 2_147_483_647, "count": 1]), .ok(.init(start: 2_147_483_647, count: 1)))
+        XCTAssertEqual(FoxyBridge.p2pkQuotePubkeysCheck(["start": 2_147_483_647, "count": 2]), .refuse("bad request"))
+        XCTAssertEqual(FoxyBridge.p2pkQuotePubkeysCheck(["start": 0, "count": 301]), .refuse("bad request"))
+        XCTAssertEqual(FoxyBridge.p2pkPubkeysCheck(["start": 1_000_000, "count": 300]), .refuse("bad request"))
+    }
+
 }
