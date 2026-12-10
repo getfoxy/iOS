@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Peníze odtamtud, které byly odloženy, lze stále vrátit.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Peníze čekají na přidání na tuto kartu. Přidejte je a pak kartu přesuňte.",
     "Money may be waiting.": "Mohou čekat peníze.",
+    "Money missing? Tap here.": "Chybějí vám peníze? Klepněte sem.",
     "Money waiting for your card. Tap it to add.": "Na vaši kartu čekají peníze. Klepnutím je přidáte.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Peníze, které přijmete, jsou zamčeny ke správci a odeslány jemu. Tento telefon je nikdy nedrží.",
     "More details": "Více podrobností",

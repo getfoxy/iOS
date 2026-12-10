@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "그곳에서 따로 둔 돈은 아직 되돌릴 수 있습니다.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "이 카드에 넣을 돈이 대기 중입니다. 먼저 넣은 뒤 카드를 옮기세요.",
     "Money may be waiting.": "대기 중인 금액이 있을 수 있습니다.",
+    "Money missing? Tap here.": "돈이 사라졌나요? 여기를 누르세요.",
     "Money waiting for your card. Tap it to add.": "카드를 기다리는 돈이 있습니다. 탭하여 추가하세요.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "받은 돈은 관리자에게 잠겨 전송됩니다. 이 휴대폰은 그 돈을 보유하지 않습니다.",
     "More details": "상세 보기",

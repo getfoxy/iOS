@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "そこから確保されたお金は、まだ戻せます。",
     "Money is waiting to go onto this card. Put it on, then move the card.": "お金がこのカードに入るのを待っています。入れてから、カードを移動してください。",
     "Money may be waiting.": "未受取の資金がある可能性があります。",
+    "Money missing? Tap here.": "お金が見当たりませんか？ここをタップ。",
     "Money waiting for your card. Tap it to add.": "カードを待っているお金があります。タップして追加。",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "受け取ったお金は保管者にロックされて送られます。この端末は保持しません。",
     "More details": "詳細を見る",

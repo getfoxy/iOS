@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Ego sitere ebe ahụ e kwụsịrị nwere ike ịtinyeghachi.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Ego na-eche ịga na kaadị a. Tinye ya, wee kwaga kaadị ahụ.",
     "Money may be waiting.": "Ego nwere ike ịna-eche.",
+    "Money missing? Tap here.": "Ego na-efu? Pịa ebe a.",
     "Money waiting for your card. Tap it to add.": "Ego na-eche kaadị gị. Pịa ya ka itinye ya.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Ego ị na-anata na-ekpuchi n'ihe onye na-edebe ya ma zigaa ya. Ekwentị a anaghị ejide ya.",
     "More details": "Nkọwa ọzọ",

@@ -22,6 +22,10 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      translated; a suggestion with the server's key sends "k:" and that key; one with no key, typed words, and a
  *      response whose `nextKeys` is missing, of the wrong length, not strings or too long send no `pick`; nothing else
  *      is added to the request
+ *  10 the red chip (keeper 2026-12-10): "Money missing? Tap here." is drawn last, after the five first questions, outlined in
+ *      the app's red (`--bad`, which passes 3:1 against the chat's background in both themes) and otherwise as they are;
+ *      gone once a question is asked; its tap puts the chat away and opens FIND LOST MONEY, and sends nothing, solves
+ *      no puzzle and asks no model; a question under way is stopped by it; its words are in all 34 language packs
  *
  * The chat's own functions on a stand-in component; the real wallet (tests/harness.js `loadReal`) for 7. */
 process.env.TZ = 'UTC';
@@ -373,6 +377,81 @@ const lines = (c) => c.hcNow().lines;
     await wait(20);
     ok(sent9[sent9.length - 1].lang === 'zh-Hans', '9 "zh-Hans" is sent as the engine names it', JSON.stringify(sent9[sent9.length - 1]));
     window.FoxyI18n = undefined;
+  }
+
+  // ---- 10 ----
+  {
+    const markup = fs.readFileSync(path.join(ROOT, 'build', 'markup.html'), 'utf8');
+    const iStart = markup.indexOf('list="{{ hcStarters }}"');
+    const iLost = markup.indexOf('{{ hcLostTap }}');
+    const iLines = markup.indexOf('list="{{ hcLines }}"');
+    ok(iStart > 0 && iLost > iStart && iLines > iLost, '10 the chip is drawn after the five first questions and before the conversation');
+    const chipTag = (markup.slice(markup.lastIndexOf('<div', iLost), markup.indexOf('>', iLost) + 1));
+    const starterTag = (markup.slice(markup.lastIndexOf('<div', markup.indexOf('{{ s.tap }}')), markup.indexOf('>', markup.indexOf('{{ s.tap }}')) + 1));
+    const styleOf = (t) => (/ style="([^"]*)"/.exec(t) || [])[1] || '';
+    const chipStyle = styleOf(chipTag);
+    ok(/border:1\.5px solid var\(--bad\)/.test(chipStyle), '10 its outline is the app’s red, var(--bad)', chipStyle);
+    // the same chip otherwise: shape, size, font, text colour
+    ok(styleOf(starterTag).replace(/border:[^;]*;/, '') === chipStyle.replace(/border:[^;]*;/, ''), '10 and otherwise the first questions’ own style, text colour included',
+      styleOf(starterTag) + ' vs ' + chipStyle);
+    // contrast: the app's red against the chat's backgrounds (WCAG 2 relative luminance; a control's outline needs 3:1)
+    const lum = (hex) => {
+      const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+      return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const dark = /\[data-foxy-theme\]\{[^}]*--bad:(#[0-9A-Fa-f]{6})[^}]*--bg:|\[data-foxy-theme\]\{[^}]*--bad:(#[0-9A-Fa-f]{6})/.exec(markup);
+    const darkBad = dark && (dark[1] || dark[2]);
+    const lightBad = (/\[data-foxy-theme="light"\]\{[^}]*--bad:(#[0-9A-Fa-f]{6})/.exec(markup) || [])[1];
+    ok(darkBad && ratio(darkBad, '#000000') >= 4.5 && ratio(darkBad, '#161616') >= 3, '10 the dark theme’s red passes contrast on black and on the sheet', darkBad + ' ' + (darkBad && ratio(darkBad, '#000000').toFixed(2)));
+    ok(lightBad && ratio(lightBad, '#FFFFFF') >= 4.5, '10 the light theme’s red passes contrast on white', lightBad + ' ' + (lightBad && ratio(lightBad, '#FFFFFF').toFixed(2)));
+
+    // its words, through the app's own translator
+    window.FoxyI18n = { lang: () => 'es', tx: (t) => (t === 'Money missing? Tap here.' ? '¿Te falta dinero? Toca aquí.' : t) };
+    const sentL = [];
+    window.FoxyWallet = { wordsHeld, routeOpen: () => true, privacy: () => ({ tor: 'up' }),
+      nativeRequest: (r) => { sentL.push(r); return new Promise(() => {}); } };
+    const l = chat();
+    let opened = 0;
+    l.flOpen = () => { opened += 1; };
+    let v = l.helpChatVals({});
+    ok(v.hcLostShown === true && v.hcLostText === '¿Te falta dinero? Toca aquí.' && v.hcStarters.length === 5,
+      '10 shown with the five first questions, in the app’s language', JSON.stringify([v.hcLostShown, v.hcLostText]));
+    v.hcLostTap();
+    ok(opened === 1 && l.hcNow().open === false, '10 its tap puts the chat away and opens FIND LOST MONEY');
+    ok(sentL.length === 0 && l.hcNow().lines.length === 0 && l.hcNow().freeLeft === -1 && !l.hcNow().busy,
+      '10 and sends nothing: no question, no puzzle, no free question used', JSON.stringify(sentL));
+    // a question under way when it is tapped: stopped, as the X stops it
+    const m = chat();
+    m.flOpen = () => {};
+    m.hcAsk('Who is Foxy for?', 'starter');
+    await wait(10);
+    ok(m.hcNow().busy === true, '10 (a question is under way)');
+    const genBefore = m._hcGen;
+    m.helpChatVals({}).hcLostTap();
+    ok(m._hcGen > genBefore && m.hcNow().busy === false && m.hcNow().open === false, '10 a question under way is stopped by it');
+    // gone once the conversation has begun, as the first questions go
+    const n = chat();
+    n.hcSet({ lines: [{ who: 'you', text: 'Hi?' }] });
+    ok(n.helpChatVals({}).hcLostShown === false, '10 gone once a question is asked, as the first questions go');
+    // the tap opens one screen only, by name: no link, no hash, no amount
+    const tapSrc = /hcLostMoney\(\) \{([\s\S]*?)\n  \}/.exec(src[0]);
+    ok(tapSrc && !/location|hash|href|amount|setState|nativeRequest/.test(tapSrc[1]) && /this\.flOpen\(\)/.test(tapSrc[1]),
+      '10 it opens FIND LOST MONEY by name and nothing else', tapSrc && tapSrc[1]);
+    window.FoxyI18n = undefined;
+    window.FoxyWallet = { wordsHeld };
+
+    // every pack has the words
+    const vm = require('vm');
+    const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'i18n', 'catalog.json'), 'utf8'));
+    const codes = cat.languages.map((x) => x.code).filter((c) => c !== 'en');
+    const lacking = codes.filter((code) => {
+      let got = null;
+      vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'Web', 'foxy-i18n-' + code + '.js'), 'utf8'), { window: { FoxyI18n: { register(c, p) { got = p; } } } });
+      const t = got && got.exact && got.exact['Money missing? Tap here.'];
+      return !t || t === 'Money missing? Tap here.';
+    });
+    ok(codes.length === 34 && lacking.length === 0, '10 the words are in all 34 language packs', lacking.join(','));
   }
 
   console.log(failed ? failed + ' FAILED' : 'all passed');

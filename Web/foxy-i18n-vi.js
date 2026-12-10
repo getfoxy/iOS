@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Tiền từ đó đã giữ riêng vẫn có thể trả lại.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Có tiền đang chờ nạp vào thẻ này. Hãy nạp, rồi chuyển thẻ.",
     "Money may be waiting.": "Có thể có tiền đang chờ.",
+    "Money missing? Tap here.": "Bị mất tiền? Chạm vào đây.",
     "Money waiting for your card. Tap it to add.": "Có tiền đang chờ thẻ của bạn. Chạm để thêm.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Tiền bạn nhận được khóa vào chủ quầy và gửi cho họ. Điện thoại này không bao giờ giữ nó.",
     "More details": "Xem chi tiết",

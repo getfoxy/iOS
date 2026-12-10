@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "那里预留的资金仍可放回。",
     "Money is waiting to go onto this card. Put it on, then move the card.": "有资金正等待放入这张卡片。请放入，再迁移卡片。",
     "Money may be waiting.": "可能有待领资金。",
+    "Money missing? Tap here.": "钱不见了？点这里。",
     "Money waiting for your card. Tap it to add.": "有钱在等待你的卡。点按以添加。",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "你收到的资金会锁定给保管人并发送给他们。这部手机从不持有。",
     "More details": "更多详情",

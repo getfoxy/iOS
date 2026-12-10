@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "เงินจากที่นั่นที่กันไว้ยังใส่กลับได้",
     "Money is waiting to go onto this card. Put it on, then move the card.": "มีเงินรอเข้าบัตรนี้ ใส่เงิน แล้วค่อยย้ายบัตร",
     "Money may be waiting.": "อาจมีเงินรอรับอยู่",
+    "Money missing? Tap here.": "เงินหายไปหรือ? แตะที่นี่",
     "Money waiting for your card. Tap it to add.": "มีเงินรอบัตรของคุณอยู่ แตะเพื่อเพิ่ม",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "เงินที่คุณรับจะล็อกกับเจ้าของและส่งให้เขา โทรศัพท์เครื่องนี้ไม่เคยถือเงินนั้น",
     "More details": "ดูรายละเอียด",

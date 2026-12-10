@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "پولی از آنجا که کنار گذاشته شد هنوز می‌تواند برگردانده شود.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "پولی منتظر رفتن روی این کارت است. آن را بگذارید، سپس کارت را جابه‌جا کنید.",
     "Money may be waiting.": "ممکن است پولی در انتظار باشد.",
+    "Money missing? Tap here.": "پولی گم شده؟ اینجا بزنید.",
     "Money waiting for your card. Tap it to add.": "پولی منتظر کارت شماست. برای افزودن ضربه بزنید.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "پولی که دریافت می‌کنید به نگهدارنده قفل می‌شود و به او فرستاده می‌شود. این گوشی هرگز آن را نگه نمی‌دارد.",
     "More details": "جزئیات بیشتر",

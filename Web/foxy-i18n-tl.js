@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Ang perang inilaan mula roon ay maibabalik pa.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "May perang naghihintay na mailagay sa card na ito. Ilagay ito, saka ilipat ang card.",
     "Money may be waiting.": "Maaaring may naghihintay na pera.",
+    "Money missing? Tap here.": "May nawawalang pera? I-tap dito.",
     "Money waiting for your card. Tap it to add.": "May perang naghihintay sa card mo. I-tap para idagdag.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Ang perang tatanggapin mo ay naka-lock sa may-ari at ipinapadala sa kanila. Hindi ito hinahawakan ng phone na ito.",
     "More details": "Karagdagang detalye",

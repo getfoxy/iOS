@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Pesa kutoka huko zilizowekwa kando bado zinaweza kurudishwa.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Pesa zinasubiri kuwekwa kwenye kadi hii. Ziweke, kisha uhamishe kadi.",
     "Money may be waiting.": "Pesa huenda zinasubiri.",
+    "Money missing? Tap here.": "Pesa imepotea? Gusa hapa.",
     "Money waiting for your card. Tap it to add.": "Pesa zinasubiri kadi yako. Gusa ili kuziongeza.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Pesa unazopokea hufungwa kwa mtunzaji na kutumwa kwake. Simu hii haizishikilii kamwe.",
     "More details": "Maelezo zaidi",

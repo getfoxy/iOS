@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Imali esuka lapho ebekwe eceleni isengabuyiselwa.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Imali ilindele ukufakwa kuleli khadi. Yifake, bese ukhuthaza ikhadi.",
     "Money may be waiting.": "Imali ingase ibe ilindile.",
+    "Money missing? Tap here.": "Imali ilahlekile? Thepha lapha.",
     "Money waiting for your card. Tap it to add.": "Imali ilinde ikhadi lakho. Thepha ukuze uyengeze.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Imali oyithathayo ikhiywe kumgcini futhi ithunyelwa kuye. Le foni ayiyiphethi.",
     "More details": "Imininingwane eminingi",

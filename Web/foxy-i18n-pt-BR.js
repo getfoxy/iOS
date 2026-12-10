@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "O dinheiro de lá que foi reservado ainda pode ser devolvido.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Há dinheiro esperando para entrar neste cartão. Coloque-o e depois mova o cartão.",
     "Money may be waiting.": "Pode haver dinheiro esperando.",
+    "Money missing? Tap here.": "Está faltando dinheiro? Toque aqui.",
     "Money waiting for your card. Tap it to add.": "Há dinheiro esperando seu cartão. Toque para adicionar.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "O dinheiro que você recebe é bloqueado para o responsável e enviado a ele. Este celular nunca o guarda.",
     "More details": "Mais detalhes",
