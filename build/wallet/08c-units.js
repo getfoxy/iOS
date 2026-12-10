@@ -577,6 +577,7 @@
    * settled: no balance, books, fee or reader of amounts finds money on it (16-history-lists.js shows `asked`). A record
    * written and its row not (a kill between the two writes) is given its row at the next sweep (`invoiceRowsOwed`). */
   var INVOICE_ROW = 'inv-';
+  var INVOICE_ROW_LABEL = ['foxy', 'invoice', 'row\n'].join(' ');
   /* Expired invoices' rows kept in history, newest first, and waiting and expired together: older ones go. These rows do
    * not count toward the 500 rows of money history keeps (03-seed-counters-logs.js `logCapped`), so however many invoices
    * a receive screen asks (a dollar invoice at Forge lives sixty seconds) no real payment is pushed out by them; and a
@@ -587,7 +588,8 @@
   /* Under a hash of its quote id, not the id (review of b33/receive-keys, L4): at a mint without NUT-20 the id of a paid quote
    * not yet claimed is the money itself, and a row is what a report or a share would carry. The record keeps the id. */
   function invoiceRowHash(quoteId) {
-    var text = 'foxy invoice row\n' + String(quoteId || '');
+    // (the hash's own label, never shown: kept apart from the words a person reads)
+    var text = INVOICE_ROW_LABEL + String(quoteId || '');
     return INVOICE_ROW + hexOf(sha256(Array.prototype.slice.call(new TextEncoder().encode(text)))).slice(0, 32);
   }
 

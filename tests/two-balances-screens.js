@@ -671,7 +671,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     // runs out: a new code, the old watch let go
     await wait(1400); await wait(1100); await settle();
     eq(W.rec.invoices.length, 2, 'the code ran out unpaid: a new one is asked for');
-    eq([W.rec.invoices[1].amount, W.rec.invoices[1].opts], [500, { unit: 'usd' }], 'for the same 500 cents, in dollars');
+    // (and naming the code it takes the place of, whose NOT PAID YET row goes: Build 33, review of b33/receive-keys M2)
+    eq([W.rec.invoices[1].amount, W.rec.invoices[1].opts], [500, { unit: 'usd', replaces: W.rec.invoices[0].inv.hash }], 'for the same 500 cents, in dollars, in place of the first code');
     ok(W.rec.watches[0].stopped && !W.rec.watches[1].stopped, 'the old code’s watch is let go, the new one watched');
     eq(A.state.invoice, W.rec.invoices[1].inv.bolt11, 'the new code is on screen');
     // paid: ADDED TO DOLLARS, and nothing remembered
