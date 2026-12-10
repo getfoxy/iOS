@@ -2569,6 +2569,8 @@
             mint: p.mint,
             // the fingerprint of the pieces paid, which the payer's entry keeps too: its QUICK CODE (09a-payment-words.js)
             fp: piecesFingerprint(p.proofs),
+            // and their Ys (T7, 08c-units.js `rowYs`), worked out once the payer has had its answer: the money is in
+            ys: rowYs(p.proofs),
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
           claim().then(null, function (e) {

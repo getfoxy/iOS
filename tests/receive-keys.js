@@ -641,6 +641,21 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
       (oldestId ? unmarkedGone(s2, oldestId.quote) : 'no record') + ' of ' + s2.length + ' points');
   }
 
+  /* ---- 19. an ecash receive's row carries its pieces' Ys too, as Lightning's and on-chain's do (T7, leftovers item 2) ---- */
+  {
+    const sent = await A.W.sendToken(255, { unit: 'sat' });
+    const F = page({ mint: A.mint, words: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about' });
+    await F.W.connect(MINT, null, null, { remember: true });
+    await settle(50);
+    const want = F.W.findLostRules.pasteRead(sent.token).ys;
+    const got = await F.W.receiveToken(sent.token);
+    const row = rowOf(F, got && got.hash);
+    ok(want.length === 8 && !!row && row.dir === 'in' && Array.isArray(row.ys) && row.ys.length === want.length
+      && row.ys.every((y, i) => y === want[i]),
+      'an ecash receive\'s row names the pieces taken by their Ys (at most 16), the ones the sender\'s token has',
+      JSON.stringify({ want: want.length, row: row && { hash: row.hash, ys: row.ys } }));
+  }
+
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
