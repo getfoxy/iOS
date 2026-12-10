@@ -780,7 +780,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     }
 
     /// The BETA REPORTS switch, the notice, DELETE, and what is waiting, word for
-    /// word. `op` is one of five words; anything else only reads.
+    /// word. `op` is one of seven words; anything else only reads.
     private func handleBetaReports(id: String, body: [String: Any]) {
         let beta = BetaReports.shared
         switch body["op"] as? String {
@@ -788,6 +788,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         case "on": beta.setOn(true)
         case "off": beta.setOn(false)
         case "clear": beta.clear()
+        // (Build 33) the tester's session code and the pairing code: 4 to 8 digits, or "" to remove it (BetaReports.setCode)
+        case "tester": beta.setCode("tester", body["code"] as? String ?? "")
+        case "pair": beta.setCode("pair", body["code"] as? String ?? "")
         default: break
         }
         resolve(id: id, text: beta.pageState(), error: nil)

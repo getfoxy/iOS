@@ -757,6 +757,11 @@ enum Route {
     /// Whether iOS calls the path expensive or constrained, and the diary's
     /// last line about it (NetDiary.networkLine). Behind networkLock.
     private static var pathCosts: (expensive: Bool, constrained: Bool) = (false, false)
+    /// (Build 33) Low data mode on the network in use (the path is constrained): for the beta reports' `low`, and nothing else.
+    static var lowData: Bool {
+        networkLock.lock(); defer { networkLock.unlock() }
+        return pathCosts.constrained
+    }
     private static var networkSaid = ""
 
     /// The kind of network this phone is on: wifi, cellular, wired, other, none,

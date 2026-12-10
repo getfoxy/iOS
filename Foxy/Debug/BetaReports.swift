@@ -73,6 +73,10 @@ enum BetaSchema {
         "mint.race",
         // (Build 32) one payment's writes to the native store: how many (`writes`) and their time in all
         "store.write",
+        // (Build 33, field testers) time on a screen and how it was left (`screen`, `nav.back`/`nav.on`); a payment taken with no route,
+        // from taken to cleared (`offline.*`, `days`); a restore's look for money, and whether all of it answered (`restore.*`); FIND LOST
+        // MONEY's outcome (`path`, `answer`); REPORT A PROBLEM sent or not; wrong PINs before the lock opened or shut (`tries`)
+        "screen.view", "pay.offline", "restore.scan", "help.find", "help.report", "pin.wrong",
     ]
 
     /// ok, refused (the other side said no), failed (no answer, or a broken
@@ -92,6 +96,9 @@ enum BetaSchema {
         "via.direct", "via.bridge", "via.orbot",
         // (Build 32) which copy of a raced request won: the first, the twin beside it, or the second sent after a wait
         "race.first", "race.twin", "race.second",
+        // (Build 33) a screen left by turning back, or by going on; an offline payment locked to this phone or taken on trust; a
+        // restore whose every mint answered, some, or none
+        "nav.back", "nav.on", "offline.locked", "offline.trusted", "restore.all", "restore.part", "restore.none",
         "other",
     ]
 
@@ -113,10 +120,50 @@ enum BetaSchema {
     /// Counts, each kept only as a band (`band`).
     static let countNames: Set<String> = ["pieces", "outputs", "inputs", "retries", "tries", "taps",
                                           // (Build 32)
-                                          "checks", "sheets", "relays", "writes", "nudges"]
+                                          "checks", "sheets", "relays", "writes", "nudges",
+                                          // (Build 33) whole days an offline payment waited, past its hour
+                                          "days"]
 
     /// The fields an event may be given. Nothing else.
-    static let eventFields: Set<String> = ["step", "ms", "outcome", "code", "counts", "mint", "card", "saved"]
+    static let eventFields: Set<String> = ["step", "ms", "outcome", "code", "counts", "mint", "card", "saved",
+                                           // (Build 33) a screen's name; FIND LOST MONEY's path and answer
+                                           "screen", "path", "answer"]
+
+    /* (Build 33) The screens, by the app's own names for them (the page's `screen`), and nothing a screen shows. Any other name is
+     * "other" (08j-beta.js `betaScreenName`): a new screen is never sent as its name until it is on this list. */
+    static let screens: Set<String> = [
+        "home", "amount", "currency", "confirm", "paid", "history", "txDetail", "contacts", "change", "walletPick", "payFrom",
+        "sendHow", "sendType", "sendScan", "sendConfirm", "sendDone", "sendFail", "feeTooLow", "tokenOut", "reqOffer",
+        "depConfirm", "trConfirm", "ocConfirm", "priceConfirm", "crossConfirm", "cidConfirm", "qrpConfirm", "swap", "swapConfirm",
+        "swapDone", "switchMint", "newMint", "holdChoice", "importSeed", "rsConfirm", "fieldLog", "bankAsk", "bkStart",
+        "spAmount", "spWays", "spShares", "spPayer", "spAssign", "spWaiting", "spAllPaid", "tillTips",
+        "flashcard", "fcWelcome", "fcName", "fcLimits", "fcLimitConfirm", "fcMoveConfirm", "fcOuConfirm", "fcXlConfirm",
+        "fcXmConfirm", "fcRestore", "fcSpeed", "1a", "1b", "1d", "1e", "1f",
+        "findLost", "proofPay", "reportProblem",
+        "other",
+    ]
+    /// (Build 33) FIND LOST MONEY's path: a payment in the history; sent, or supposed to be received, by Lightning, ecash, on chain or
+    /// not known; or the balance seeming too low.
+    static let findPaths: Set<String> = ["history", "sent.ln", "sent.ecash", "sent.onchain", "sent.unknown",
+                                         "receive.ln", "receive.ecash", "receive.onchain", "receive.unknown", "low"]
+    /// (Build 33) And how it ended: nothing missing; fixed by its button; a button offered and not pressed; still on its way; spent
+    /// somewhere else; the change explained; a report started; left before an answer.
+    static let findAnswers: Set<String> = ["settled", "fixed", "fixable", "waiting", "spent_elsewhere", "explained", "report", "left"]
+    /// (Build 33) The phone's heat (ProcessInfo.thermalState), the cellular generation, and low data mode.
+    static let heats: Set<String> = ["nominal", "fair", "serious", "critical"]
+    static let gens: Set<String> = ["2g", "3g", "4g", "5g", "unknown"]
+    /// (Build 33) Seconds since the session began are kept up to a day.
+    static let longestSince = 86_400
+    /// (Build 33) A tester's session code and a pairing code: 4 to 8 digits, typed by the tester in SETTINGS on the PIN pad. Never made
+    /// by the app, never derived from the phone.
+    static func codeOk(_ s: String) -> Bool {
+        (4...8).contains(s.count) && s.allSatisfy({ $0.isASCII && $0.isNumber })
+    }
+    /// (Build 33) The minute an event happened in, UTC, "2026-11-14T16:07Z": only with a tester code.
+    static func minuteText(_ date: Date) -> String {
+        let m = Int(floor(date.timeIntervalSince1970 / 60))
+        return String(hourText(m / 60).dropLast(3)) + String(format: "%02dZ", m % 60)
+    }
 
     /// The bridge's own fields on a page's message, which are not the event's.
     static let carrierFields: Set<String> = ["action", "id", "w", "wg", "dl"]
@@ -185,7 +232,9 @@ enum BetaSchema {
      * stay as `roundMs` rounds them. 1,280 and 2,560 s would have three figures, which the collector refuses (FoxyBeta
      * lib/schema.js checks every `ms` is its own two-figure rounding), so those two floors are 1,300 and 2,600 s: every floor is a
      * two-figure number the collector takes unchanged. `msFor` is the one place a step's time is made coarse. */
-    static let longSteps: Set<String> = ["pay.tap", "receive.ln", "card.pay", "card.pickup", "deliver.id", "deliver.qr"]
+    static let longSteps: Set<String> = ["pay.tap", "receive.ln", "card.pay", "card.pickup", "deliver.id", "deliver.qr",
+                                         // (Build 33) an offline payment's wait to clear, and FIND LOST MONEY (the person's own time)
+                                         "pay.offline", "help.find"]
     static let longStepsInBands = true
     static let logBandFloorsMs = [10_000, 20_000, 40_000, 80_000, 160_000, 320_000, 640_000, 1_300_000, 2_600_000, 3_600_000]
 
@@ -288,6 +337,19 @@ enum BetaSchema {
     }
 }
 
+/// (Build 33) What the phone adds to a step as it keeps it, none of it the page's to give: the phone's heat, the cellular generation
+/// (on cellular only), low data mode, the seconds since this session began, and the tester's codes where the tester typed them
+/// (with them, the exact minute).
+struct BetaContext: Equatable {
+    var heat: String?
+    var gen: String?
+    var lowData = false
+    var since: Int?
+    var tester: String?
+    var pair: String?
+    static let none = BetaContext()
+}
+
 /// One step, as it is kept on the phone. `id` and `sendAfter` never leave it.
 struct BetaEvent: Codable, Equatable {
     let id: String
@@ -300,6 +362,19 @@ struct BetaEvent: Codable, Equatable {
     let card: String?
     /// (Build 32) A race's saved time, as a band (`savedBand`).
     var saved: String? = nil
+    /// (Build 33) Given by the page: a screen's name, FIND LOST MONEY's path and answer (each on its list).
+    var screen: String? = nil
+    var path: String? = nil
+    var answer: String? = nil
+    /// (Build 33) Added by the phone (`BetaContext`): heat, cellular generation, low data ("on" or nothing), seconds since the session
+    /// began, and with a tester's code that code, the pairing code if any, and the minute.
+    var heat: String? = nil
+    var gen: String? = nil
+    var low: String? = nil
+    var since: Int? = nil
+    var tester: String? = nil
+    var pair: String? = nil
+    var minute: String? = nil
     let hour: String
     let net: String
     /// The hour (since 1970) from which it may be sent.
@@ -307,7 +382,8 @@ struct BetaEvent: Codable, Equatable {
 
     /// An event from what it was given, or nil: one field not on the list, or one
     /// value not on its list, and the whole event is dropped.
-    static func make(_ given: [String: Any], net: String, now: Date, delayHours: Int, id: String) -> BetaEvent? {
+    static func make(_ given: [String: Any], net: String, now: Date, delayHours: Int, id: String,
+                     context: BetaContext = .none) -> BetaEvent? {
         var fields = given
         for k in BetaSchema.carrierFields { fields.removeValue(forKey: k) }
         guard Set(fields.keys).isSubset(of: BetaSchema.eventFields) else { return nil }
@@ -345,11 +421,34 @@ struct BetaEvent: Codable, Equatable {
             counts = banded.isEmpty ? nil : banded
         }
         guard BetaSchema.nets.contains(net) else { return nil }
+        // (Build 33) each from its own list, or the whole step goes
+        func listed(_ key: String, _ list: Set<String>) -> (ok: Bool, value: String?) {
+            guard let raw = fields[key] else { return (true, nil) }
+            guard let v = raw as? String, list.contains(v) else { return (false, nil) }
+            return (true, v)
+        }
+        let screen = listed("screen", BetaSchema.screens), path = listed("path", BetaSchema.findPaths),
+            answer = listed("answer", BetaSchema.findAnswers)
+        guard screen.ok, path.ok, answer.ok else { return nil }
         let hourNow = Int(floor(now.timeIntervalSince1970 / 3600))
         let delay = min(max(delayHours, 1), 6)
-        return BetaEvent(id: id, step: step, ms: BetaSchema.msFor(step: step, ms: ms), outcome: outcome, code: code,
-                         counts: counts, mint: mint, card: card, saved: saved, hour: BetaSchema.hourText(hourNow), net: net,
-                         sendAfter: hourNow + delay)
+        var e = BetaEvent(id: id, step: step, ms: BetaSchema.msFor(step: step, ms: ms), outcome: outcome, code: code,
+                          counts: counts, mint: mint, card: card, saved: saved, hour: BetaSchema.hourText(hourNow), net: net,
+                          sendAfter: hourNow + delay)
+        e.screen = screen.value
+        e.path = path.value
+        e.answer = answer.value
+        // the phone's own: anything off its list is left out, never sent as it is
+        if let h = context.heat, BetaSchema.heats.contains(h) { e.heat = h }
+        if net == "cellular", let g = context.gen { e.gen = BetaSchema.gens.contains(g) ? g : "unknown" }
+        if context.lowData { e.low = "on" }
+        if let s = context.since { e.since = min(max(s, 0), BetaSchema.longestSince) }
+        if let t = context.tester, BetaSchema.codeOk(t) {
+            e.tester = t
+            e.minute = BetaSchema.minuteText(now)
+        }
+        if let p = context.pair, BetaSchema.codeOk(p) { e.pair = p }
+        return e
     }
 
     /// A whole number, from JSON or Swift, never a yes/no and never a fraction's
@@ -374,6 +473,16 @@ struct BetaEvent: Codable, Equatable {
         if let mint { o["mint"] = mint }
         if let card { o["card"] = card }
         if let saved { o["saved"] = saved }
+        if let screen { o["screen"] = screen }
+        if let path { o["path"] = path }
+        if let answer { o["answer"] = answer }
+        if let heat { o["heat"] = heat }
+        if let gen { o["gen"] = gen }
+        if let low { o["low"] = low }
+        if let since { o["since"] = since }
+        if let tester { o["tester"] = tester }
+        if let pair { o["pair"] = pair }
+        if let minute { o["minute"] = minute }
         return o
     }
 
@@ -394,13 +503,18 @@ final class BetaReports {
     /// for the BETA REPORTS screen.
     static let destination = "http://x27dyh5ij5keg2vyp4nom7e3k4rxn62ne7tscxvw2qbsb7rikxbcjiid.onion/r"
 
-    /// At most this many events kept; the oldest go first.
-    static let capacity = 500
-    /// At most this many in one batch; the rest wait for the next.
-    static let batchMost = 100
-    /// A batch is exactly one of these sizes, in bytes.
+    /// At most this many events kept; the oldest go first. (Build 33: 2,000, was 500: a field tester's busy hour keeps every step.)
+    static let capacity = 2000
+    /// (Build 33) Past `capacity`, the oldest are let go down to `capacity - trimSlack` at once, so a full queue is rewritten once in
+    /// `trimSlack` steps, not at every step.
+    static let trimSlack = 100
+    /// At most this many in one batch; the rest wait for the next. (Build 33: 400, was 100, in a block of up to 64 KB.)
+    static let batchMost = 400
+    /// A batch is exactly one of these sizes, in bytes: the smallest it fits in.
     static let smallBlock = 4096
     static let largeBlock = 16384
+    /// (Build 33) For a long queue: two batches a clock hour of 100 steps each was 200 an hour, fewer than a busy tester makes.
+    static let hugeBlock = 65536
     /// The proof of work's leading zero bits (docs/BETA-REPORTS.md).
     static let powBits = 16
     /// (Build 32, the keeper's 2026-12-04 decision) At most one batch in this long, counted from the last one the collector
@@ -424,6 +538,12 @@ final class BetaReports {
         var now: () -> Date
         /// Cryptographically random bytes.
         var random: (Int) -> [UInt8]
+        /// (Build 33) The phone's heat, the cellular generation, low data mode, and when this session began (the launch, or Foxy's
+        /// coming back to the front): read as each step is kept (`BetaContext`). None of it where not given.
+        var heat: () -> String? = { nil }
+        var gen: () -> String? = { nil }
+        var lowData: () -> Bool = { false }
+        var sessionBegan: () -> Date? = { nil }
     }
 
     /// How one batch's post ended (`outcomeFor`, BetaReportsApp):
@@ -463,6 +583,9 @@ final class BetaReports {
         var tookInHour: Int?
         /// (Build 32) After a refusal, no try before this clock hour (since 1970): the collector's caps are by the hour.
         var notBeforeHour: Int?
+        /// (Build 33) The tester's session code and the pairing code, typed in SETTINGS (`BetaSchema.codeOk`); nil for none.
+        var tester: String?
+        var pair: String?
     }
 
     /// (Build 32) A batch made ahead (`prepare`): its body, with its proof of work, and what it carries. Kept in memory
@@ -518,7 +641,10 @@ final class BetaReports {
         load()
     }
 
+    /// (Build 32 and before) the queue as one JSON list, read once and replaced by `linesURL`.
     private var queueURL: URL { dir.appendingPathComponent("queue.json") }
+    /// (Build 33) the queue, one step a line, oldest first.
+    private var linesURL: URL { dir.appendingPathComponent("queue.jsonl") }
     private var savedURL: URL { dir.appendingPathComponent("state.json") }
     private var batchURL: URL { dir.appendingPathComponent("batch.json") }
 
@@ -531,12 +657,27 @@ final class BetaReports {
         let count: Int
         /// Where batches go: empty until the collector exists.
         let destination: String
+        /// (Build 33) The tester's codes, as typed (empty for none).
+        var tester = ""
+        var pair = ""
     }
 
     var state: State {
         lock.lock(); defer { lock.unlock() }
         return State(beta: env.beta, on: env.beta && !saved.off, seen: saved.seen,
-                     count: env.beta ? queue.count : 0, destination: env.beta ? destination : "")
+                     count: env.beta ? queue.count : 0, destination: env.beta ? destination : "",
+                     tester: env.beta ? (saved.tester ?? "") : "", pair: env.beta ? (saved.pair ?? "") : "")
+    }
+
+    /// (Build 33) The tester's session code (`which` "tester") or the pairing code ("pair"): a code of 4 to 8 digits, or "" to remove
+    /// it. False (nothing changed) for anything else, or off a beta build. Steps kept from now on carry it; steps already kept do not.
+    @discardableResult
+    func setCode(_ which: String, _ code: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard env.beta, which == "tester" || which == "pair", code.isEmpty || BetaSchema.codeOk(code) else { return false }
+        if which == "tester" { saved.tester = code.isEmpty ? nil : code } else { saved.pair = code.isEmpty ? nil : code }
+        writeSaved()
+        return true
     }
 
     /// What is waiting, word for word as it would go: each event's text, oldest first.
@@ -575,8 +716,11 @@ final class BetaReports {
             queue = []
             saved.tag = nil
             saved.week = nil
+            // (Build 33) and the tester's codes: off is off
+            saved.tester = nil
+            saved.pair = nil
             dropPrepared()
-            try? FileManager.default.removeItem(at: queueURL)
+            removeQueueFiles()
         }
         writeSaved()
     }
@@ -586,7 +730,7 @@ final class BetaReports {
         lock.lock(); defer { lock.unlock() }
         queue = []
         dropPrepared()
-        try? FileManager.default.removeItem(at: queueURL)
+        removeQueueFiles()
     }
 
     // MARK: Keeping
@@ -597,11 +741,22 @@ final class BetaReports {
         lock.lock(); defer { lock.unlock() }
         guard env.beta, saved.seen, !saved.off else { return false }
         let delay = 1 + Int(env.random(1).first ?? 0) % 6
-        guard let event = BetaEvent.make(given, net: env.network(), now: env.now(), delayHours: delay,
-                                         id: Self.hex(env.random(8))) else { return false }
+        let now = env.now()
+        let context = BetaContext(heat: env.heat(), gen: env.gen(), lowData: env.lowData(),
+                                  since: env.sessionBegan().map { Int(floor(now.timeIntervalSince($0))) },
+                                  tester: saved.tester, pair: saved.pair)
+        guard let event = BetaEvent.make(given, net: env.network(), now: now, delayHours: delay,
+                                         id: Self.hex(env.random(8)), context: context) else { return false }
         queue.append(event)
-        if queue.count > Self.capacity { queue.removeFirst(queue.count - Self.capacity) }
-        writeQueue()
+        /* (Build 33) A step is one line added to the queue's file, not the whole queue written again: a burst of steps (a busy hour, a
+         * walk of claims) costs a line each. Past `capacity` the oldest go, down to `trimSlack` below it, and the file is written whole
+         * once. */
+        if queue.count > Self.capacity {
+            queue.removeFirst(queue.count - (Self.capacity - Self.trimSlack))
+            writeQueue()
+        } else {
+            appendQueue(event)
+        }
         return true
     }
 
@@ -871,7 +1026,7 @@ final class BetaReports {
                 "events": carried.map { $0.wire }, "pad": "",
             ]
             let bare = (try? JSONSerialization.data(withJSONObject: base, options: [.sortedKeys])) ?? Data()
-            let size = bare.count <= smallBlock ? smallBlock : largeBlock
+            let size = bare.count <= smallBlock ? smallBlock : bare.count <= largeBlock ? largeBlock : hugeBlock
             if bare.count <= size {
                 var padded = base
                 padded["pad"] = String(repeating: "0", count: size - bare.count)
@@ -922,8 +1077,17 @@ final class BetaReports {
 
     private func load() {
         if let d = try? Data(contentsOf: savedURL), let s = try? JSONDecoder().decode(Saved.self, from: d) { saved = s }
-        if !saved.off, let d = try? Data(contentsOf: queueURL), let q = try? JSONDecoder().decode([BetaEvent].self, from: d) {
-            queue = Array(q.suffix(Self.capacity))
+        if !saved.off {
+            if let d = try? Data(contentsOf: linesURL) {
+                // a line cut short by a kill mid-write is the last, and is let go; every whole line is a step
+                let dec = JSONDecoder()
+                queue = d.split(separator: UInt8(ascii: "\n")).compactMap { try? dec.decode(BetaEvent.self, from: Data($0)) }
+                if queue.count > Self.capacity { queue = Array(queue.suffix(Self.capacity)) }
+            } else if let d = try? Data(contentsOf: queueURL), let q = try? JSONDecoder().decode([BetaEvent].self, from: d) {
+                // an earlier build's queue: read whole, and kept from now on as lines
+                queue = Array(q.suffix(Self.capacity))
+                writeQueue()
+            }
         }
         // a batch already sent once: one out when the app was ended may be with the collector
         if !saved.off, let d = try? Data(contentsOf: batchURL), var p = try? JSONDecoder().decode(Prepared.self, from: d) {
@@ -940,10 +1104,38 @@ final class BetaReports {
         try? u.setResourceValues(values)
     }
 
+    /// The whole queue, one step a line (and an earlier build's file gone).
     private func writeQueue() {
         ensureDir()
-        guard let d = try? JSONEncoder().encode(queue) else { return }
-        try? d.write(to: queueURL, options: Self.writeOptions)
+        let enc = JSONEncoder()
+        var d = Data()
+        for e in queue { if let line = try? enc.encode(e) { d.append(line); d.append(UInt8(ascii: "\n")) } }
+        try? d.write(to: linesURL, options: Self.writeOptions)
+        try? FileManager.default.removeItem(at: queueURL)
+    }
+
+    /// (Build 33) One step added at the end of the queue's file. With no file yet (or one that cannot be opened), the whole queue.
+    private func appendQueue(_ e: BetaEvent) {
+        guard let line = try? JSONEncoder().encode(e) else { return }
+        guard FileManager.default.fileExists(atPath: linesURL.path), let h = try? FileHandle(forUpdating: linesURL) else {
+            writeQueue(); return
+        }
+        defer { try? h.close() }
+        do {
+            let end = try h.seekToEnd()
+            // a line cut short by a kill is ended first, so this one stays whole
+            if end > 0 {
+                try h.seek(toOffset: end - 1)
+                if try h.read(upToCount: 1) != Data([UInt8(ascii: "\n")]) { try h.write(contentsOf: Data([UInt8(ascii: "\n")])) }
+                _ = try h.seekToEnd()
+            }
+            try h.write(contentsOf: line + Data([UInt8(ascii: "\n")]))
+        } catch { writeQueue() }
+    }
+
+    private func removeQueueFiles() {
+        try? FileManager.default.removeItem(at: queueURL)
+        try? FileManager.default.removeItem(at: linesURL)
     }
 
     private func writeBatch() {
