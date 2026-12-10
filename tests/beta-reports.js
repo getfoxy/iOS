@@ -146,7 +146,7 @@ const SHIPPED = (() => {
         if (m.action !== 'betaStep' && m.action !== 'betaReports') return;
         sent2.push(JSON.parse(JSON.stringify(m)));
         setTimeout(() => w2.FoxyWallet._scanResult(m.id, m.action === 'betaStep' ? 'queued'
-          : JSON.stringify({ beta: true, on: true, seen: true, count: 0, waiting: [], tester: '4821', pair: '' }), null), 0);
+          : JSON.stringify({ beta: true, on: true, seen: true, count: 0, waiting: [], tester: 'T7K3QR', pair: '' }), null), 0);
       },
     });
     const W2 = c2.W;
@@ -179,9 +179,11 @@ const SHIPPED = (() => {
       JSON.stringify(sent2));
     // the tester's code goes to the phone only with 'tester' or 'pair', and the answer carries both codes
     sent2.length = 0;
-    const v2 = await W2.betaReports('tester', '4821');
+    const v2 = await W2.betaReports('tester', 'T7K3QR');
     await W2.betaReports('state', '9999');
-    ok(sent2[0].op === 'tester' && sent2[0].code === '4821' && !('code' in sent2[1]) && v2.tester === '4821' && v2.pair === '',
+    await W2.betaReports('pairMake');
+    ok(sent2[0].op === 'tester' && sent2[0].code === 'T7K3QR' && !('code' in sent2[1]) && sent2[2].op === 'pairMake' && !('code' in sent2[2])
+      && v2.tester === 'T7K3QR' && v2.pair === '',
       'a code goes only with tester or pair', JSON.stringify(sent2));
   }
 
@@ -592,38 +594,89 @@ const SHIPPED = (() => {
     ok(pins.length === 1 && pins[0].outcome === 'refused' && pins[0].more.counts.tries === 5,
       'too many: said once as the wait begins, not again while it runs or when it opens', JSON.stringify(pins));
 
-    // TESTER CODE and PAIR CODE (betaCode, betaCodeToggle, betaSet): only with reports on; the code on the PIN pad, off forgets it
+    /* TESTER CODE and PAIR CODE (betaCode, betaCodeToggle, betaCodeSave, betaPairMake): only with reports on. (Review M2) On opens a
+     * screen of its own with a text field, never the PIN pad; what the phone refuses (a PIN typed by habit) is said and not kept;
+     * PAIR CODE's MAKE A CODE has the phone make it and shows it. (Review L2) The row shows the code and when it is forgotten. */
     const W3 = stub({ tester: '', pair: '' });
     const ops = [];
+    const TESTER_OK = /^T[2-9A-HJ-NP-Z]{5}$/, PAIR_OK = /^P[2-9A-HJ-NP-Z]{5}$/;
+    let held = { tester: '', pair: '' };
     W3.betaReports = (op, code) => {
-      ops.push([op, code]);
-      const v = { beta: true, on: true, seen: true, count: 0, addressed: true, envelope: '', waiting: [], tester: '', pair: '' };
-      if (op === 'tester') v.tester = /^[0-9]{4,8}$/.test(code || '') ? code : '';
-      W3._v = v;
+      ops.push(code === undefined ? [op] : [op, code]);
+      if (op === 'tester') held.tester = code === '' ? '' : (code === 'T7K3QR' ? code : held.tester);
+      if (op === 'pair') held.pair = code === '' ? '' : (code === 'P4M9XC' ? code : held.pair);
+      if (op === 'pairMake') held.pair = 'PHJKLH';
+      const v = { beta: true, on: true, seen: true, count: 0, addressed: true, envelope: '', waiting: [], tester: held.tester, pair: held.pair,
+        testerDays: held.tester ? 7 : 0, pairDays: held.pair ? 1 : 0, keepDays: 7 };
       return Promise.resolve(v);
     };
     await fresh(W3, { open0: true });
     A._beta = { beta: true, on: true, seen: true, tester: '', pair: '' };
     await openMenuSection(A, 'SETTINGS');
     const trow = () => V().menuItems.find((x) => x.label === 'TESTER CODE');
+    const prow = () => V().menuItems.find((x) => x.label === 'PAIR CODE');
     ok(!!trow() && trow().hasSwitch && trow().swX === '0px' && labels().indexOf('PAIR CODE') > labels().indexOf('TESTER CODE'),
       'TESTER CODE and PAIR CODE in SETTINGS, off', labels().join(', '));
-    let submit = null;
+    let padAsked = 0;
     const pad = A.pinOverlay.bind(A);
-    A.pinOverlay = (o) => { submit = o; return null; };
+    A.pinOverlay = () => { padAsked++; return null; };
     trow().tap();
-    ok(submit && submit.title === 'TESTER CODE' && /Foxy team/.test(submit.subtitle), 'on asks for the code on the PIN pad', submit && submit.title);
-    submit.onSubmit('4821', () => {});
     await settle();
-    ok(JSON.stringify(ops[ops.length - 1]) === '["tester","4821"]' && toasts.indexOf('Tester code saved.') >= 0 && trow().swX === '18px',
-      'and keeps it: the switch is on', JSON.stringify(ops) + toasts.join('|'));
+    ok(A.state.screen === 'betaCode' && V().isBetaCode && V().bcTitle === 'TESTER CODE' && /Foxy team/.test(V().bcQuestion) && padAsked === 0,
+      'on opens the code\'s own screen, never the PIN pad', A.state.screen + ' ' + padAsked);
+    ok(V().bcTyping && !V().bcMakeShown && V().bcNote === 'Foxy forgets it 7 days after it is saved.' && V().bcCta === 'SAVE', 'a field, SAVE, and when it is forgotten');
+    const field = w.document.querySelector('input[data-beta-code="1"]');
+    ok(!!field && field.getAttribute('type') === 'text' && field.getAttribute('autocapitalize') === 'characters'
+      && !/numeric|decimal|tel/.test(field.getAttribute('inputmode') || ''), 'a text field for letters, not a number pad');
+    // a PIN typed by habit: the phone refuses it, nothing is kept, and the screen says so
+    A.betaCodeType({ target: { value: '1234' } });
+    V().bcGo();
+    await settle();
+    ok(JSON.stringify(ops[ops.length - 1]) === '["tester","1234"]' && A.state.screen === 'betaCode' && /not a code/.test(V().bcSay)
+      && held.tester === '' && toasts.indexOf('Tester code saved.') < 0, 'a PIN is refused and not kept', JSON.stringify(ops) + V().bcSay);
+    // the team's code, typed in small letters with a space: sent in capitals, kept, and the screen goes
+    A.betaCodeType({ target: { value: 't7k3 qr' } });
+    ok(V().bcDraft === 'T7K3QR' && V().bcSay === '', 'typed: in capitals, spaces out, the warning gone');
+    V().bcGo();
+    await settle();
+    ok(JSON.stringify(ops[ops.length - 1]) === '["tester","T7K3QR"]' && toasts.indexOf('Tester code saved.') >= 0 && A.state.screen !== 'betaCode',
+      'the code is kept and the screen goes', JSON.stringify(ops) + ' ' + A.state.screen);
+    await openMenuSection(A, 'SETTINGS');
+    ok(trow().swX === '18px' && trow().value === 'T7K3QR' && trow().valueSub === 'forgotten in 7 days', 'the row: on, its code, when it is forgotten',
+      JSON.stringify([trow().value, trow().valueSub]));
     trow().tap();
     await settle();
     ok(JSON.stringify(ops[ops.length - 1]) === '["tester",""]' && toasts.indexOf('Tester code removed.') >= 0, 'off forgets it');
+    // PAIR CODE: MAKE A CODE on one phone, shown for the other to type
+    prow().tap();
+    await settle();
+    ok(A.state.screen === 'betaCode' && V().bcTitle === 'PAIR CODE' && V().bcMakeShown, 'PAIR CODE: type one, or MAKE A CODE');
+    V().bcMake();
+    await settle();
+    ok(JSON.stringify(ops[ops.length - 1]) === '["pairMake"]' && V().bcMadeShown && V().bcMade === 'PHJKLH' && !V().bcTyping
+      && V().bcQuestion === 'Type this code on the other phone.' && V().bcCta === 'DONE', 'the phone makes it and shows it', V().bcMade);
+    V().bcGo();
+    await settle();
+    ok(A.state.screen !== 'betaCode', 'DONE leaves');
+    await openMenuSection(A, 'SETTINGS');
+    ok(prow().value === 'PHJKLH' && prow().valueSub === 'forgotten within a day' && prow().swX === '18px', 'its row', prow().valueSub);
+    // the other phone types it
+    held.pair = '';
+    A._beta = Object.assign({}, A._beta, { pair: '' });
+    A.betaCodeOpen('pair');
+    A.betaCodeType({ target: { value: 'p4m9-xc' } });
+    V().bcGo();
+    await settle();
+    ok(JSON.stringify(ops[ops.length - 1]) === '["pair","P4M9XC"]' && toasts.indexOf('Pair code saved.') >= 0, 'the other phone types it');
+    ok(TESTER_OK.test('T7K3QR') && PAIR_OK.test('P4M9XC'), '(the shapes the stub takes)');
     A.pinOverlay = pad;
     A._beta = { beta: true, on: false, seen: true };
     A.setState({ menuTick: 9 });
     ok(labels().indexOf('TESTER CODE') < 0 && labels().indexOf('PAIR CODE') < 0, 'with reports off, no code rows');
+    // nothing on the page compares a code with the PIN, and the code screen never uses the PIN pad
+    const betaSrc = read('build/app/26v-beta.js');
+    ok(!/pinOverlay|pinCheck|pinAttempt/.test(betaSrc.slice(betaSrc.indexOf('betaCode(which)'), betaSrc.indexOf('// BETA REPORTS, in SETTINGS'))),
+      'the code screens never touch the PIN pad or the PIN');
   }
 
   console.log('');

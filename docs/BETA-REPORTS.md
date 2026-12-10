@@ -20,6 +20,10 @@ must accept. The collector is built and running: the app's address for it (`Beta
   the notice was told only once the phone has answered that it is seen: a `seen` lost on the way leaves it due, and it
   is shown again at the next launch. The phone's `__foxyLaunch` is fixed and frozen, so no later script can change
   what it says. The switch works from the first launch on; turning it on or off also counts as seen.
+  (Build 33, review M3) The phone keeps which notice was seen (`seenVersion`, `BetaReports.noticeVersion`, 33). A phone that
+  saw an older notice (Build 32's shorter words) counts as not seen: the opening screen shows the new words once, and until
+  its PROCEED nothing new is kept and nothing is sent, the steps already waiting included. The page writes down which
+  notice was told (`foxy.beta.told` = `notice-33`); an older build's value is not this one.
 - **One switch.** MENU, SETTINGS, SHARE BETA REPORTS. It reads on only while the phone holds the notice as seen and
   the switch on, since before that nothing is kept or sent. Off deletes everything waiting and the week's tag at once.
   BETA REPORTS shows what is waiting, word for word, with DELETE.
@@ -118,7 +122,7 @@ Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, 
 | `step` | one of the steps below |
 | `ms` | a whole number, 0 to 3,600,000, rounded to two significant figures at and above 100 (a long step past ten seconds: its band's floor, below) |
 | `outcome` | one of the outcomes below |
-| `hour` | `YYYY-MM-DDTHH:00Z`, the UTC hour it happened in |
+| `hour` | `YYYY-MM-DDTHH:00Z`, the UTC hour it happened in; (Build 33) with `since`, the hour its session began (below) |
 | `net` | one of the networks below |
 | `code` | one of the codes below |
 | `counts` | an object of the counts below, each a band: `pieces` is `0`, `1-4`, `5-12`, `13-24` or `25+`; `writes` is `0`, `1`, `2`, `3`, `4-6`, `7-9`, `10-14` or `15+`; the rest (`days` among them) are `0`, `1`, `2`, `3`, `4-6` or `7+` |
@@ -130,10 +134,10 @@ Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, 
 | `heat` | (Build 33) the phone's heat (iOS's thermal state) as the step was kept: one of the heats below |
 | `gen` | (Build 33) on `cellular` only: the best generation of the phone's lines, one of the generations below; never the carrier |
 | `low` | (Build 33) `on` where low data mode is on; absent otherwise |
-| `since` | (Build 33) whole seconds from the session's start (the launch, or Foxy coming back to the front) to the step being kept, 0 to 86,400 |
-| `tester` | (Build 33) the tester's session code, 4 to 8 digits, only where the tester typed one in SETTINGS |
-| `pair` | (Build 33) a pairing code, 4 to 8 digits, only where the tester typed one (the same on two phones for a test between them) |
-| `minute` | (Build 33) `YYYY-MM-DDTHH:MMZ`, the UTC minute, only with `tester` |
+| `since` | (Build 33) whole seconds from the session's start (the launch, or Foxy coming back to the front) to the step being kept, 0 to 86,400; with it, `hour` is the hour the session began. At 86,400 (a session of a day or more), the step's own hour |
+| `tester` | (Build 33) the tester's code: `T`, four characters and a check character from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (Luhn mod 32 over the five before it), only where the tester typed one in SETTINGS in the last 7 days |
+| `pair` | (Build 33) a pairing code: `P`, four characters and a check character, the same way; made by one phone and typed on the other |
+| `minute` | (Build 33) `YYYY-MM-DDTHH:MMZ`, the UTC minute the step happened in, only with `tester`: at or after `hour`, and before `hour` + 1 h + `since` |
 
 Steps: `app.launch.home`, `app.page.reload`, `tor.bootstrap`, `tor.return`, `mint.info`, `mint.keys`,
 `mint.keysets`, `mint.swap`, `mint.checkstate`, `mint.restore`, `mint.quote.mint`, `mint.mint`, `mint.quote.melt`,
@@ -167,7 +171,7 @@ Screens: `home`, `amount`, `currency`, `confirm`, `paid`, `history`, `txDetail`,
 `switchMint`, `newMint`, `holdChoice`, `importSeed`, `rsConfirm`, `fieldLog`, `bankAsk`, `bkStart`, `spAmount`, `spWays`,
 `spShares`, `spPayer`, `spAssign`, `spWaiting`, `spAllPaid`, `tillTips`, `flashcard`, `fcWelcome`, `fcName`, `fcLimits`,
 `fcLimitConfirm`, `fcMoveConfirm`, `fcOuConfirm`, `fcXlConfirm`, `fcXmConfirm`, `fcRestore`, `fcSpeed`, `1a`, `1b`, `1d`, `1e`,
-`1f`, `findLost`, `proofPay`, `reportProblem`, `other`
+`1f`, `findLost`, `proofPay`, `reportProblem`, `betaCode`, `other`
 
 Paths: `history`, `sent.ln`, `sent.ecash`, `sent.onchain`, `sent.unknown`, `receive.ln`, `receive.ecash`, `receive.onchain`,
 `receive.unknown`, `low`
@@ -253,13 +257,23 @@ Every TestFlight user is a field tester; an App Store build still keeps and send
   (`FoxyWallet.betaReportProblem(outcome, began, code)`). Nothing of the report.
 - `pin.wrong`: wrong app PINs in a row, as `tries`, said once the run ends: `ok` when the PIN then opened Foxy, `refused` when the wait
   for too many began. A right PIN first time says nothing. Never a digit.
-- On every step, from the phone: `heat`, `gen` (cellular only), `low`, and `since`, the seconds since the session began. With `since`
-  and the hour, the steps of one session can be put in order: finer than before, as the keeper asked.
-- TESTER CODE and PAIR CODE, in SETTINGS while beta reports are on: a code of 4 to 8 digits the tester types on the PIN pad, given them by
-  the team. With TESTER CODE each step carries it and its exact `minute`; PAIR CODE is typed on two phones for a test between them. Off
-  forgets the code; switching beta reports off forgets both.
+- On every step, from the phone: `heat`, `gen` (cellular only), `low`, and `since`, the seconds since the session began. `since` puts
+  one session's steps in order and tells how far apart they were; it says nothing finer of the clock than the hour. (Review M1) A step
+  with `since` says the hour its SESSION began, the same for all of them: with each step's own hour, the steps either side of an hour
+  line pinned the session's start, and so every step's clock time, to within seconds, with no tester code. A session a day long or
+  more keeps `since` at 86,400 and the step's own hour.
+- TESTER CODE and PAIR CODE, in SETTINGS while beta reports are on. (Review M2) A code can never be a PIN: a letter (`T` for a
+  tester's, `P` for a pairing code), four characters and a check character, from an alphabet with no 0, O, 1 or I, typed in a text
+  field on a screen of its own (never the PIN pad), and never compared with the PIN. The phone and the collector refuse anything
+  else, so a PIN typed there by habit is refused, never kept or sent. A tester's code comes from the team (FoxyBeta
+  `tools/make-tester-codes.js` prints new ones); a pairing code is made by one phone (MAKE A CODE, shown on its screen) and typed on
+  the other. With TESTER CODE each step carries it and its exact `minute`. (Review L2) Each code is forgotten 7 days after it was
+  saved (`BetaSchema.codeKeepDays`; the row says when), so no code links one week's tag to the next for longer. Off forgets the
+  code; switching beta reports off forgets both.
 - No amount band, while the beta is small (the keeper's decision).
 - Many steps at once: kept a line each, 2,000 at most, and sent up to 400 a batch in a block of up to 64 KB, two batches a clock hour.
+  (Review L1) The queue's file is read on the reports' own queue just after launch (`warm`), never on the main thread: a full queue
+  took 14 to 18 ms to read on a Mac.
 
 ### Times of the long steps (decided by the keeper, 2026-12-04)
 

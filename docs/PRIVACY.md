@@ -267,10 +267,18 @@ What a beta build sends.
   before the app opened or locked (the count, never a digit). With each step:
   the phone's heat (as iOS reports it), on cellular the network generation
   (2G to 5G, never the carrier), whether low data mode is on, and the seconds
-  since you opened Foxy, which put a visit's steps in order.
-- Only if you type one in SETTINGS: a tester code or a pairing code the Foxy
-  team gave you. With a tester code, each step also carries the exact minute.
-  Turning the code off, or beta reports off, forgets it.
+  since you opened Foxy, which put a visit's steps in order. A step that
+  carries those seconds gives the hour the visit began, not its own, so the
+  clock time of a step is never known finer than the hour.
+- Only if you type one in SETTINGS: a tester code the Foxy team gave you, or a
+  pairing code one of your two test phones made. A code is a letter and five
+  letters or digits, never a PIN: Foxy refuses anything else, so a PIN typed
+  there by mistake is never kept or sent. With a tester code, each step also
+  carries the exact minute. Foxy forgets each code 7 days after it is saved;
+  turning the code off, or beta reports off, forgets it at once.
+- When the words of the first-launch notice change to say more is sent, a
+  tester sees the new words once, and nothing new is kept or sent until they
+  press PROCEED.
 
 Every field and value is on a fixed list or is a rounded number. A step with
 anything else is dropped. There is no free text: no amount, balance, mint
