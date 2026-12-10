@@ -2033,7 +2033,8 @@ if not generate32 or 'SecRandomCopyBytes(kSecRandomDefault' not in generate32.gr
     problems32.append('a new seed is no longer 128 bits from SecRandomCopyBytes')
 # the counter file, and the lock-key index beside it: both through one writer
 save32 = re.search(r'private func save\(_ c: \[String: UInt64\]\) throws \{(.*?)\n    \}\n', counters32, re.S)
-savedP32 = re.search(r'private func saveP2PK\(_ next: UInt64\) throws \{(.*?)\n    \}\n', counters32, re.S)
+# (the lock keys' and the quote keys' indices are written by one function, Build 33: `saveP2PK` and `saveP2PKQuote` go through it)
+savedP32 = re.search(r'private func saveP2PKFile\(next: UInt64, quote: UInt64\?\) throws \{(.*?)\n    \}\n', counters32, re.S)
 atomic32 = re.search(r'private func write\(_ object: \[String: Any\], to url: URL, beforeRename: \(\(String\) throws -> Void\)\? = nil\) throws \{(.*?)\n    \}\n', counters32, re.S)
 flush32 = re.search(r'static func flush\(_ url: URL\) throws \{(.*?)\n    \}\n', counters32, re.S)
 saved32 = save32.group(1) if save32 else ''
@@ -2050,7 +2051,9 @@ if '.completeFileProtectionUntilFirstUserAuthentication' not in written32 or 'is
 # and neither changes in memory before its file has
 if not (0 <= saved32.find('try write(') < saved32.find('counters = c')):
     problems32.append('the counters change in memory before the file has')
-if not (0 <= savedp32.find('try write(') < savedp32.find('p2pkStored = next')):
+if not (0 <= savedp32.find('try write(') < savedp32.find('p2pkStored = next') < savedp32.find('p2pkQuoteStored = quote')) \
+        or not re.search(r'private func saveP2PK\(_ next: UInt64\) throws \{\s*try saveP2PKFile\(next: next, quote: p2pkQuoteStored\)\s*\}', counters32) \
+        or not re.search(r'private func saveP2PKQuote\(_ quote: UInt64\) throws \{\s*try saveP2PKFile\(next: try loadP2PK\(\), quote: quote\)\s*\}', counters32):
     problems32.append('the lock-key index changes in memory before its file has')
 if 'static let fileName = "foxy-counters.json"' not in counters32 or '"foxy-counters.replaced.\\(stamp).\\(tag).json"' not in counters32:
     problems32.append('the counter file or its moved-aside name changed')
