@@ -758,10 +758,14 @@
    * what FIND LOST MONEY and PROVE THIS PAYMENT read. The full list is the money journal's (b33/journal). undefined for
    * none, so a row without pieces carries no empty list. */
   var ROW_YS_MOST = 16;
-  function rowYs(proofs) {
+  /* An ecash receive's row keeps fewer (leftovers fix L4, speed): HISTORY is saved whole at every money write, and a till's
+   * 500 ecash rows with 16 Ys each made that save some 678 KB against 122 KB with none; with 8, about 400 KB. The swap's
+   * journal step keeps every input's Y. */
+  var ECASH_ROW_YS_MOST = 8;
+  function rowYs(proofs, most) {
     if (!Array.isArray(proofs) || !proofs.length) return undefined;
     try {
-      var ys = proofs.slice(0, ROW_YS_MOST).map(lookupOf).filter(Boolean);
+      var ys = proofs.slice(0, Math.max(1, Math.min(ROW_YS_MOST, Number(most) || ROW_YS_MOST))).map(lookupOf).filter(Boolean);
       return ys.length ? ys : undefined;
     } catch (e) { return undefined; }
   }

@@ -8721,7 +8721,9 @@
    *      QUOTE_WALK_SPAN of them;
    *   3. on from it, as far again (a new phone restored from the words knows a low index, and the old phone's keys are above).
    *
-   * `opts.further` k (1, 2, …) walks the k-th span beyond those instead: the "search further" of FIND LOST MONEY.
+   * `opts.further` k (1, 2, …) walks the k-th span beyond those instead: the "search further" of FIND LOST MONEY, exactly
+   * QUOTE_WALK_SPAN keys a tap (leftovers fix L3): half below what was walked and half above, and where the indexes below run
+   * out at 0, the rest above.
    * Resolves { key: { index, privkey, pubkey } or null, more: whether a further span is left to walk }. A phone that does not
    * derive quote keys: { key: null, more: false }. 300 public keys a question, so a span is 334 questions at most. */
   var QUOTE_WALK_STEP = 300;
@@ -8769,8 +8771,17 @@
       // the index a caller knows first, with a question's worth around it
       var first = (band === 0 && Number.isInteger(hint) && hint >= 0 && hint <= QUOTE_INDEX_LAST)
         ? look(Math.max(0, Math.min(hint - 2, QUOTE_INDEX_LAST - 4)), 5) : Promise.resolve(-1);
-      var downHi = Math.max(0, top - band * span), downLo = Math.max(0, top - (band + 1) * span);
-      var upLo = Math.min(QUOTE_INDEX_LAST + 1, top + band * span), upHi = Math.min(QUOTE_INDEX_LAST + 1, top + (band + 1) * span);
+      var downHi = Math.max(0, top), downLo = Math.max(0, top - span);
+      var upLo = Math.min(QUOTE_INDEX_LAST + 1, top), upHi = Math.min(QUOTE_INDEX_LAST + 1, top + span);
+      if (band > 0) {
+        /* beyond the first walk ([top − span, top + span)), the keys below it and above it taken half a span each a tap until
+         * the ones below run out: tap k walks the k-th span of that order, so exactly `span` keys */
+        var below = Math.max(0, top - span), half = Math.floor(span / 2);
+        var downBy = function (k) { return Math.min(below, k * half); };
+        var upBy = function (k) { return k * span - downBy(k); };
+        downHi = below - downBy(band - 1); downLo = below - downBy(band);
+        upLo = Math.min(QUOTE_INDEX_LAST + 1, top + span + upBy(band - 1)); upHi = Math.min(QUOTE_INDEX_LAST + 1, top + span + upBy(band));
+      }
       return first.then(function (i) {
         return i >= 0 ? i : walk(downLo, downHi, true);
       }).then(function (i) {
@@ -37343,10 +37354,14 @@
    * what FIND LOST MONEY and PROVE THIS PAYMENT read. The full list is the money journal's (b33/journal). undefined for
    * none, so a row without pieces carries no empty list. */
   var ROW_YS_MOST = 16;
-  function rowYs(proofs) {
+  /* An ecash receive's row keeps fewer (leftovers fix L4, speed): HISTORY is saved whole at every money write, and a till's
+   * 500 ecash rows with 16 Ys each made that save some 678 KB against 122 KB with none; with 8, about 400 KB. The swap's
+   * journal step keeps every input's Y. */
+  var ECASH_ROW_YS_MOST = 8;
+  function rowYs(proofs, most) {
     if (!Array.isArray(proofs) || !proofs.length) return undefined;
     try {
-      var ys = proofs.slice(0, ROW_YS_MOST).map(lookupOf).filter(Boolean);
+      var ys = proofs.slice(0, Math.max(1, Math.min(ROW_YS_MOST, Number(most) || ROW_YS_MOST))).map(lookupOf).filter(Boolean);
       return ys.length ? ys : undefined;
     } catch (e) { return undefined; }
   }
@@ -69523,7 +69538,7 @@
           // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
           fp: FoxyWallet.piecesFingerprint(tok.proofs),
           // and their Ys (T7, 08c-units.js `rowYs`): locked to this phone, the money is in
-          ys: rowYs(tok.proofs),
+          ys: rowYs(tok.proofs, ECASH_ROW_YS_MOST),
         }));
         console.log('[foxy] offline: ' + said(net) + ' locked to this phone kept,'
           + ' to be swapped in when there is a route');
@@ -69804,8 +69819,8 @@
           });
           // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
           Object.assign(entryU, receivedCodeMarks(tok.proofs, opts));
-          // and the Ys of the pieces taken (T7, 08c-units.js `rowYs`: at most 16; the swap's journal step has them all), the money in
-          entryU.ys = rowYs(tok.proofs);
+          // and the Ys of the pieces taken (T7, 08c-units.js `rowYs`: at most 8; the swap's journal step has them all), the money in
+          entryU.ys = rowYs(tok.proofs, ECASH_ROW_YS_MOST);
           // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
           if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) {
             entryU.cardSigned = String(opts.cardSigned);
@@ -69899,8 +69914,8 @@
         };
         // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
         Object.assign(entry, receivedCodeMarks(tok.proofs, opts));
-        // and the Ys of the pieces taken (T7, 08c-units.js `rowYs`: at most 16; the swap's journal step has them all), the money in
-        /** @type {any} */ (entry).ys = rowYs(tok.proofs);
+        // and the Ys of the pieces taken (T7, 08c-units.js `rowYs`: at most 8; the swap's journal step has them all), the money in
+        /** @type {any} */ (entry).ys = rowYs(tok.proofs, ECASH_ROW_YS_MOST);
         // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
         if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) {
           /** @type {any} */ (entry).cardSigned = String(opts.cardSigned);
@@ -73585,7 +73600,7 @@
             // the fingerprint of the pieces paid, which the payer's entry keeps too: its QUICK CODE (09a-payment-words.js)
             fp: piecesFingerprint(p.proofs),
             // and their Ys (T7, 08c-units.js `rowYs`), worked out once the payer has had its answer: the money is in
-            ys: rowYs(p.proofs),
+            ys: rowYs(p.proofs, ECASH_ROW_YS_MOST),
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
           claim().then(null, function (e) {
@@ -82133,4 +82148,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b631b5c74b2856c68ae1de21349527281cc9fa9370d39c8d1fd0e1d7e36a8ea6';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'c653f02262d356d6da58cb63ea1281569b7bfcc1b2ac74f4efead25cf0b2b509';
