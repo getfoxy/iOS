@@ -406,7 +406,8 @@
         var x = Number(a.e && a.e.at) || 0, y = Number(b.e && b.e.at) || 0;
         return x !== y ? y - x : a.k - b.k;
       });
-      cur[K.log] = sorted.map(function (o) { return o.e; }).slice(0, 500);
+      // held the way every write of history is: 500 payments, and invoice rows apart from them (`logCapped`, N1)
+      cur[K.log] = logCapped(sorted.map(function (o) { return o.e; }));
     }
 
     // the record goes first (room for what follows), and the done mark and what was kept aside last

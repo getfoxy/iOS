@@ -387,6 +387,8 @@ function wallet(w, opts) {
     rate: () => Promise.resolve(PRICE),
     agreedRate: () => Promise.resolve(PRICE),
     transactions: () => Promise.resolve(txs.slice()),
+    // the wallet's own rule (12-reading-and-price.js `moneyRows`): an invoice's own row is not a payment
+    moneyRows: (l) => l.filter((e) => !(e.invoice && /^inv-/.test(String(e.hash || '')))).length,
     book: () => [],
     remember() {},
     listen: () => () => {},
@@ -1326,10 +1328,24 @@ async function partC() {
   PERF.forEach((l) => console.log('      ' + l));
 }
 
+/* Build 33 (review of b33/receive-keys round 2, N1): 499 payments and 40 invoice rows are every payment there is, so the
+ * books read complete; 500 payments are not. */
+async function partD() {
+  console.log('\nD1. the books read complete with 499 payments beside 40 invoice rows');
+  const invs = Array.from({ length: 40 }, (_, i) => row('inv-' + String(i).padStart(32, '0'), FORGE, 'in', 0, NOW - i, { invoice: 'waiting', settled: false, state: 'pending' }));
+  for (const n of [499, 500]) {
+    const pays = Array.from({ length: n }, (_, i) => row('p-' + i, FORGE, 'in', 1, NOW - 100 - i));
+    const { w, A } = await boot({ txs: invs.concat(pays) });
+    ok(A.state.historyComplete === (n < 500), n + ' payments and 40 invoice rows: complete is ' + (n < 500), String(A.state.historyComplete));
+    w.close();
+  }
+}
+
 (async () => {
   await partA();
   await partB();
   await partC();
+  await partD();
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + (e && e.stack || e)); process.exit(1); });
