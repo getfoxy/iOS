@@ -798,8 +798,8 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
     /* (leftovers fix L1) INVOICE ID only for text nothing else names, never a key: a secret key or another kind's code is never
      * offered to be sent to the mint */
     const R6 = S.W.findLostRules;
-    const notIds = ['nsec1' + 'q'.repeat(40) + '7xkq', 'npub1' + 'q'.repeat(40) + '7xkq', 'xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi',
-      'tprv8ZgxMBicQKsPd9TeAdPADNnSyH9SSUUbTVeFszDE23Ki6TBB5nCefAdHkK8Fm3qMQR6sHwA56zqRmKmxnHk37JkiFzvncDqoKmPWubu7hDF',
+    const notIds = ['nsec1' + 'q'.repeat(40) + '7xkq', 'npub1' + 'q'.repeat(40) + '7xkq', 'xprv9s21ZrQH143K' + 'a1B2c3D4e5'.repeat(9) + 'xyzab',
+      'tprv8ZgxMBicQKsP' + 'f6G7h8J9k1'.repeat(9) + 'mnpqr',
       'lnurl1dp68gurn8ghj7um9wfmxjcm99e3k7mf0v9cxj0m385ekvcenxc6r2c35xvukxefcv5mkvv34x5ekzd3ev56nyd3hxqurzepexejxxepnxscrvwfnv9nxzcn9xq6xyefhvgcxxcmyxymnserxfq5fns',
       'lno1' + 'q'.repeat(40) + '7xk'];
     ok(notIds.every((t) => R6.pasteRead(t).kind !== 'quoteId'), 'L1: a Nostr key, an extended private key, an LNURL or an offer is never read as an invoice ID',
