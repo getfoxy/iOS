@@ -87,10 +87,10 @@
       pillsFirst: true,
       pills: [].concat(
         found ? [{ label: 'SEE WHAT WAS FOUND', glow: true, tap: () => this.flFound() }] : [],
+        // (the keeper's layout, 2026-12-10: YES or NO only; MY BALANCE SEEMS TOO LOW is on NO's question)
         [
           { label: 'YES', tap: () => { this.flStep('history'); this.flPickFromHistory(); } },
           { label: 'NO', tap: () => { fl.answers.history = 'no'; this.flStep('not-history'); this.flQ2(); } },
-          { label: 'MY BALANCE SEEMS TOO LOW', tap: () => { fl.answers.history = 'balance'; this.flStep('balance'); this.flBalance(); } },
         ]),
       shut: { label: 'CLOSE', tap: () => this.flEnd('closed') },
     });
@@ -117,6 +117,7 @@
       pills: [
         { label: 'I SENT MONEY', tap: () => this.flQ3('sent') },
         { label: 'I WAS TO RECEIVE MONEY', tap: () => this.flQ3('receive') },
+        { label: 'MY BALANCE SEEMS TOO LOW', tap: () => { if (fl) fl.answers.history = 'balance'; this.flStep('balance'); this.flBalance(); } },
       ],
       shut: { label: 'CLOSE', tap: () => this.flEnd('closed') },
     });
@@ -526,7 +527,7 @@
   }
 
   /* MY BALANCE SEEMS TOO LOW: the balance now against the journal's from a day before, each change named (`findLostBalance`),
-   * and the history's own books (`histAudit`). With two balances here, which one is asked first. "Now" is the wallet's own
+   * and the history's own books (`histAudit`). Asked from NO's question, beside sent and supposed to receive. With two balances here, which one is asked first. "Now" is the wallet's own
    * sum of the piles at the mint, as the journal's snapshots are, not the figure on the screen. */
   flBalance(unit) {
     const W = window.FoxyWallet;

@@ -1,8 +1,12 @@
 # Problem reports (REPORT A PROBLEM)
 
-From Build 33 a person can send us a report when something went wrong: MENU, HELP, REPORT A PROBLEM; REPORT A PROBLEM on a
-payment's detail; or at the end of FIND LOST MONEY. They write a few words if they like, press SEE WHAT'S SENT, read every
-byte that would go, and press SEND. Nothing leaves before SEND. This file is what the app sends and the exact request the
+From Build 33 a person can send us a report when something went wrong: REPORT A PROBLEM on a payment's detail, or at the
+end of FIND LOST MONEY. They write a few words if they like and press NEXT; one review screen shows what the report is
+about, their words and what was left out, with SEND at the bottom and SEE WHAT IS SENT above it, which shows every byte
+that would go. Nothing leaves before SEND. The reports sent are listed under MENU, HELP, MY SUPPORT REPORTS (SENT, NEW
+REPLY or REPLIED); each case shows what was sent (its date, the payment's date, direction and amount, and the person's
+words, kept on the phone only, beside the case code) and Foxy's reply under it. A reply not yet opened puts a dot on the
+menu button and a count on MY SUPPORT REPORTS. This file is what the app sends and the exact request the
 collector must accept. The page's side is `build/wallet/08q-problem.js` (its one door to the money journal is
 `08q-problem-journal.js`) and `build/app/26x-report-problem.js`; the phone's is `Foxy/Debug/ProblemReports.swift` and
 `Foxy/Bridge/FoxyBridge+Problem.swift`; the collector's is FoxyBeta `server/lib/problem.js`.

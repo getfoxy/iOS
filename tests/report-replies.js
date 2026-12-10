@@ -31,6 +31,10 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  * rpReplyShown, rpReplyHead, rpReplyDate, rpReplyText, rpReplySafe, rpNoReplyShown, rpNoReply, rpReplyBannerShown, rpReplyBanner,
  * rpReplyBannerCode, rpReplyBannerTap; RP_REPLY_DELAY_MIN_MS, RP_REPLY_DELAY_MAX_MS, RP_REPLY_AGAIN_MS, RP_REPLY_SPACED_MS,
  * RP_REPLY_TRIES), rpCaseList, rpBackStep and putAway.
+ * The keeper's layout (2026-12-10): MY SUPPORT REPORTS in HELP (rpMenuRows, rpOpenList, rpListShown, rpCasesNone, rpCasesEmpty),
+ * each case's status (SENT, NEW REPLY, REPLIED), the count on its row and on HELP's heading when shut (rpUnseenCount), the menu
+ * button's dot (menuReplyDot), and a case's WHAT WAS SENT (rpPayLine, rpSentPayShown, rpSentWords, rpSentWordsShown, rpSentNone,
+ * rpSentNoneShown) from what the wallet kept at SEND (problemSentOf, problemCaseShown).
  *
  * Run `python3 tools/pack-index.py` first: this reads build/foxy-app.js and Web/foxy-wallet.js. */
 process.env.TZ = 'UTC';
@@ -39,7 +43,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const ROOT = path.join(__dirname, '..');
-const { loadReal, noBooks } = require('./harness');
+const { loadReal, noBooks, openMenuSection } = require('./harness');
 
 let failed = 0;
 let passed = 0;
@@ -310,6 +314,21 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     const two = cases(store).find((c) => c.c === b2.code);
     ok(two && !two.p && sha('foxy-reply-1:' + two.k) === JSON.parse(b2.body).rk && cases(store).length === 2,
       'sent again and taken: one case, shown, with the secret its report\'s rk was made from', JSON.stringify(cases(store).map((c) => c.c + (c.p ? ' p' : ''))));
+    // (the keeper's layout, 2026-12-10) MY SUPPORT REPORTS shows what was sent: the person's words as they went, never the secret
+    const shownTwo = W.problemCases().find((c) => c.c === b2.code);
+    ok(shownTwo && shownTwo.w === 'pending second' && two.w === 'pending second' && !('k' in shownTwo) && !('pay' in shownTwo),
+      'a case keeps the words that were sent, shown without its secret; no payment, none shown', JSON.stringify(shownTwo));
+    // a payment's date, direction and amount, read back from the text that was sent
+    store.setItem('foxy.cashu.log', JSON.stringify([{ hash: 'paid-1', dir: 'out', sats: 2100, unit: 'sat', at: 1765238400000, mint: 'https://mint.example.com', state: 'success', settled: true }]));
+    const b2p = await W.problemBuild({ text: '', historyRowId: 'paid-1' });
+    const sentPay = JSON.parse(b2p.body).payment;
+    answer = '204';
+    await W.problemSend(b2p.body);
+    const shownPay = W.problemCases().find((c) => c.c === b2p.code);
+    ok(sentPay && sentPay.amt === 2100 && shownPay && !('w' in shownPay) && shownPay.pay && shownPay.pay.amt === 2100 && shownPay.pay.dir === 'out'
+      && shownPay.pay.t === 1765238400 && shownPay.pay.u === 'sat' && Object.keys(shownPay.pay).length === 4,
+      'no words: none kept; a payment sent: its date, direction and amount kept as they went', JSON.stringify(shownPay) + ' / ' + JSON.stringify(sentPay));
+    store.setItem('foxy.problems', JSON.stringify(cases(store).filter((c) => c.c !== b2p.code)));
     // a clear no: nothing kept
     const b3 = await W.problemBuild({ text: 'refused' });
     answer = '400';
@@ -343,7 +362,8 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
   const V = () => A.renderVals();
   const settle = async () => { for (let i = 0; i < 10; i++) await wait(15); };
   const W = stubWallet();
-  let list = [{ c: 'FX-AB12CD', t: 1765238400 }, { c: 'FX-7K3Q9M', t: 1765324800, r: HOSTILE, rd: '2026-12-09', n: true }];
+  let list = [{ c: 'FX-AB12CD', t: 1765238400 }, { c: 'FX-7K3Q9M', t: 1765324800, r: HOSTILE, rd: '2026-12-09', n: true,
+    w: 'the payment <b>never</b> came', pay: { t: 1765238400, dir: 'out', amt: 2100, u: 'sat' } }];
   const checks = [];
   W.problemBuild = () => Promise.reject(new Error('not here'));
   W.problemCases = () => list.map((c) => Object.assign({}, c));
@@ -438,6 +458,8 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
   ok(V().rpReplyBannerShown === true && V().rpReplyBanner === 'FOXY REPLIED' && V().rpReplyBannerCode === 'FX-7K3Q9M', 'home: FOXY REPLIED and the case code');
   const banner = w.document.querySelector('[data-rp-reply-banner]');
   ok(!!banner && /FOXY REPLIED/.test(banner.textContent) && /FX-7K3Q9M/.test(banner.textContent), 'drawn on the home screen', banner ? banner.textContent : 'none');
+  // (the keeper's layout, 2026-12-10) a dot on the menu button while a reply waits
+  ok(V().menuReplyDot === true && !!w.document.querySelector('[data-menu-reply-dot]'), 'a reply waiting: a dot on the menu button');
   V().rpReplyBannerTap();
   await settle();
   ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'case' && V().rpTitle === 'YOUR REPORT', 'the banner opens the case');
@@ -454,19 +476,55 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
   ok(w.__pwned === undefined, 'and nothing in it ran');
   ok(list.find((c) => c.c === 'FX-7K3Q9M').n === false, 'opened: marked read');
   ok(w.document.querySelector('[data-rp-case-code]').textContent === 'FX-7K3Q9M', 'the case code drawn');
+  // what was sent, above the reply: its payment and the person's own words, as text
+  const sentBox = w.document.querySelector('[data-rp-case-sent]');
+  const words = w.document.querySelector('[data-rp-case-words]');
+  ok(V().rpSentHead === 'WHAT WAS SENT' && V().rpSentPay === '2025-12-09 00:00 · −2,100 sat' && !!sentBox
+    && (w.document.querySelector('[data-rp-case-pay]') || {}).textContent === V().rpSentPay
+    && words && words.textContent === 'the payment <b>never</b> came' && words.querySelector('b') === null,
+    'the case shows what was sent: the payment, and the person\'s words as text', V().rpSentPay);
+  ok(sentBox && sentBox.compareDocumentPosition(w.document.querySelector('[data-rp-reply-box]')) === 4, 'and Foxy\'s reply below it');
   V().rpBack();
   await settle();
   ok(A.state.screen === 'home', 'back from a case opened on home goes home', A.state.screen);
   ok(V().rpReplyBannerShown === false, 'and the banner is gone once read');
-  // from the list
-  A.openReportProblem({ from: 'menu' });
+  ok(V().menuReplyDot === false && !w.document.querySelector('[data-menu-reply-dot]'), 'and the menu button\'s dot');
+  // from the list: MY SUPPORT REPORTS, its own screen in MENU's HELP section (the keeper's layout, 2026-12-10)
+  A.setState({ screen: 'home', stack: [], open0: true, rp: null });
   await settle();
+  await openMenuSection(A, 'HELP');
+  const helpRows = () => { const at = V().menuItems.findIndex((m) => m.section && m.label === 'HELP'); const out = [];
+    for (let i = at + 1; i < V().menuItems.length && !V().menuItems[i].section; i++) out.push(V().menuItems[i]); return out; };
+  ok(JSON.stringify(helpRows().map((m) => m.label)) === '["FIND LOST MONEY","MY SUPPORT REPORTS"]',
+    'HELP holds FIND LOST MONEY and MY SUPPORT REPORTS; REPORT A PROBLEM is not in the menu', helpRows().map((m) => m.label).join(', '));
+  const myRow = V().menuItems.find((m) => m.label === 'MY SUPPORT REPORTS');
+  ok(myRow.badge === '', 'no reply waiting: no count on the row');
+  myRow.tap();
+  await settle();
+  ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'list' && V().rpTitle === 'MY SUPPORT REPORTS' && !V().rpWriting && !!w.document.querySelector('[data-rp-list]'),
+    'MY SUPPORT REPORTS opens the list on its own screen, with no report being written', A.rpNow().view);
   const rows = V().rpCases;
-  ok(rows.length === 2 && rows[0].code === 'FX-7K3Q9M' && rows[0].mark === 'REPLIED' && rows[1].mark === '', 'the list says which cases have a reply', JSON.stringify(rows.map((r) => r.mark)));
+  ok(rows.length === 2 && rows[0].code === 'FX-7K3Q9M' && rows[0].mark === 'REPLIED' && rows[1].mark === 'SENT', 'the list gives each case its status: SENT or REPLIED', JSON.stringify(rows.map((r) => r.mark)));
   list = list.map((c) => (c.c === 'FX-7K3Q9M' ? Object.assign({}, c, { n: true }) : c));
-  A.setState({ rp: Object.assign({}, A.rpNow()) });
+  A.rpRepliesChanged();
   await settle();
   ok(V().rpCases[0].mark === 'NEW REPLY', 'and which are new');
+  ok((V().menuItems.find((m) => m.label === 'MY SUPPORT REPORTS') || {}).badge === '1', 'a reply waiting: its count on MY SUPPORT REPORTS');
+  const helpHead = () => V().menuItems.find((m) => m.section && m.label === 'HELP');
+  helpHead().tap();
+  await settle();
+  ok(helpHead().chevRot === 'rotate(0deg)' && helpHead().badge === '1' && !V().menuItems.some((m) => m.label === 'MY SUPPORT REPORTS'),
+    'HELP shut: the count is on its heading', JSON.stringify(helpHead()));
+  await openMenuSection(A, 'HELP');
+  ok(helpHead().badge === '' && (V().menuItems.find((m) => m.label === 'MY SUPPORT REPORTS') || {}).badge === '1', 'opened: on the row again, not the heading');
+  const badgeEl = [...w.document.querySelectorAll('[data-menu-badge]')];
+  ok(badgeEl.length === 0 || badgeEl.some((b) => b.textContent === '1'), 'drawn as the menu\'s count, where the menu is drawn');
+  V().rpCases[0].open();
+  await settle();
+  ok((V().menuItems.find((m) => m.label === 'MY SUPPORT REPORTS') || {}).badge === '' && A.rpUnseenCount() === 0, 'the case opened: the count clears');
+  V().rpBack();
+  await settle();
+  ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'list', 'back from that case: the list again', A.state.screen + ' ' + JSON.stringify(A.rpNow()));
   V().rpCases[1].open();
   await settle();
   ok(A.rpNow().view === 'case' && V().rpCaseCode === 'FX-AB12CD' && V().rpNoReplyShown && !V().rpReplyShown && /No reply yet/.test(V().rpNoReply), 'a case with no reply says so');
@@ -474,7 +532,7 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
   ok(V().rpNoReply === 'No reply yet. Foxy looks while the app is open, a few minutes after you open it.', 'and when Foxy looks for one, truly', V().rpNoReply);
   V().rpBack();
   await settle();
-  ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'write', 'back from a case opened in the list goes back to the list');
+  ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'list' && V().rpTitle === 'MY SUPPORT REPORTS', 'back from a case opened in the list goes back to the list');
   V().rpBack();
   await settle();
   ok(A.state.screen === 'home', 'and out');

@@ -779,7 +779,7 @@ function patchedPage() {
     const FLOW = ['flPasteGo(text, side, opts) {', 'flNothingLines(r) {', 'flChecking() {', 'flFromRow(tx, extra) {', 'flRowByHash(hash, extra) {', 'flSent(how) {',
       'flNothing(r, how) {', 'flFound() {', 'flRescan() {', 'flScanStart() {', 'flDo(fix, v, ctx) {', 'flCloseCard() {', 'flTxOf(hash) {',
       'flBalance(unit) {', 'flBalanceSay(r, mint, u) {', 'flBalanceLine(l, u) {', 'flProve(tx) {', 'flProveSay(tx, r) {', 'flProveWords(tx, r) {',
-      'flProofWithCheck(tx, r) {', 'flPickFromHistory() {', 'flAskPaste(how, side) {', 'flAskWords(how, side) {', 'flChecksLine() {', 'flQ1() {'];
+      'flProofWithCheck(tx, r) {', 'flPickFromHistory() {', 'flAskPaste(how, side) {', 'flAskWords(how, side) {', 'flChecksLine() {', 'flQ1() {', 'flQ2() {', 'flQ3(dir) {'];
     const calls = [];
     const fw = {
       findLostRules: W.findLostRules,
@@ -845,6 +845,26 @@ function patchedPage() {
     eq(shared.checked && shared.checked.spent, 1, 'J8 the proof shared carries the mint\u2019s answer');
     b.flPickFromHistory();
     eq([b.state.screen, b.state.histSearch], ['history', true], 'J8 YES opens HISTORY\u2019s search');
+
+    /* J11 the keeper's layout (2026-12-10): the first question is YES (HISTORY, to pick the payment) or NO; MY BALANCE
+     * SEEMS TOO LOW is a third choice on NO's question, beside sent and supposed to receive */
+    b._fl = { path: 'menu', answers: {}, scan: { items: [{ code: 'held', amount: 1, mint: MB, fix: { op: 'settle' } }] }, began: 1, trail: ['menu'] };
+    b.state.screen = 'home';
+    b.flQ1();
+    const q1 = fc[fc.length - 1];
+    eq(q1.pills.map((p) => p.label), ['SEE WHAT WAS FOUND', 'YES', 'NO'], 'J11 the first question: YES or NO, and what the checks found; no balance choice');
+    ok(/Found 1 to look at/.test(q1.chip), 'J11 the background checks\u2019 line stays', q1.chip);
+    q1.pills[1].tap();
+    eq([b.state.screen, b.state.histSearch, b._fl.trail.slice(-1)[0]], ['history', true, 'history'], 'J11 YES opens HISTORY to pick the payment');
+    b.state.screen = 'home';
+    b._fl = { path: 'menu', answers: {}, scan: { items: [] }, began: 1, trail: ['menu'] };
+    b.flQ1();
+    fc[fc.length - 1].pills.find((p) => p.label === 'NO').tap();
+    const q2 = fc[fc.length - 1];
+    eq(q2.pills.map((p) => p.label), ['I SENT MONEY', 'I WAS TO RECEIVE MONEY', 'MY BALANCE SEEMS TOO LOW'], 'J11 NO\u2019s question: sent, to receive, or the balance seems too low');
+    q2.pills[2].tap();
+    eq([fc[fc.length - 1].title, b._fl.path, b._fl.answers.history, b.flBetaPath(b._fl)], ['WHERE YOUR BALANCE WENT', 'balance', 'balance', 'low'],
+      'J11 MY BALANCE SEEMS TOO LOW on NO\u2019s question runs the balance check, reported as before');
 
     // M5: ASK THE MINT on a token from a mint this phone does not use checks it again, now with the person's say
     const asks = [];
