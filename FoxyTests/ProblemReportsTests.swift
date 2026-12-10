@@ -23,7 +23,7 @@ final class ProblemReportsTests: XCTestCase {
     private func body(_ change: (inout [String: Any]) -> Void = { _ in }) -> Data {
         let code = "FX-7K3Q9M"
         var o: [String: Any] = [
-            "v": 1, "case": code, "pow": pow(code), "from": "menu", "text": "my payment is stuck",
+            "v": 1, "case": code, "pow": pow(code), "from": "menu", "text": "my payment is stuck", "rk": String(repeating: "e3", count: 32),
             "app": ["build": "33", "ios": "26", "lang": "en", "page": "be2bd8de", "phone": "iPhone17,1"],
             "path": [String](), "answers": [String: Any](), "notes": [String](), "pasted": NSNull(), "payment": NSNull(),
             "journal": NSNull(),
@@ -54,6 +54,32 @@ final class ProblemReportsTests: XCTestCase {
         XCTAssertEqual(ProblemReports.check(body { $0["text"] = "here " + token }), "secret")
         XCTAssertEqual(ProblemReports.check(body { $0["answers"] = ["pasted": "lnbc2500u1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypq"] }), "secret")
         XCTAssertEqual(ProblemReports.check(body { $0["text"] = "nsec1" + String(repeating: "q", count: 58) }), "secret")
+    }
+
+    func testTheReplyKeysIdIsNeededAndOfItsShape() {
+        XCTAssertEqual(ProblemReports.check(body { $0.removeValue(forKey: "rk") }), "rk")
+        XCTAssertEqual(ProblemReports.check(body { $0["rk"] = String(repeating: "E3", count: 32) }), "rk")
+        XCTAssertEqual(ProblemReports.check(body { $0["rk"] = String(repeating: "e3", count: 31) }), "rk")
+    }
+
+    /// The reply's lookup carries the case's secret alone, in a body of one size, to the same onion at /q; only an answer
+    /// of the collector's one size is taken.
+    func testTheReplyLookupCarriesTheSecretAloneToQ() {
+        let key = String(repeating: "ab", count: 32)
+        let lookup = ProblemReports.replyLookup(key)
+        XCTAssertEqual(lookup.map { String(decoding: $0, as: UTF8.self) }, "{\"k\":\"\(key)\"}")
+        XCTAssertEqual(lookup?.count, 72)
+        XCTAssertNil(ProblemReports.replyLookup(String(repeating: "AB", count: 32)), "never another shape")
+        XCTAssertNil(ProblemReports.replyLookup(key + "\",\"x\":\"1"), "never anything beside it")
+        XCTAssertNil(ProblemReports.replyLookup(""))
+        XCTAssertEqual(ProblemReports.replyURL()?.path, "/q")
+        XCTAssertEqual(ProblemReports.replyURL()?.host, ProblemReports.destinationURL()?.host)
+        XCTAssertNil(ProblemReports.replyURL(""), "no beta address, no lookup")
+        XCTAssertNil(ProblemReports.replyURL("https://example.com/r"), "never a clear-net address")
+        let full = String(repeating: " ", count: 4096)
+        XCTAssertEqual(ProblemReports.replyAnswer(status: 200, body: full), full)
+        XCTAssertNil(ProblemReports.replyAnswer(status: 200, body: "{}"), "only the collector's one size")
+        XCTAssertNil(ProblemReports.replyAnswer(status: 400, body: full))
     }
 
     func testCaseCodeProofOfWorkSizeAndVersion() {

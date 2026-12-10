@@ -14,7 +14,11 @@ import CryptoKit
  * `allowOnAppStore` is true (it is now: it is their choice),
  * only to an onion address and only through Tor (OnionPost). The address is the beta collector's own
  * (`BetaReports.destination`), with its path made /p. Foundation and CryptoKit only, so tools/nativetests builds it in the
- * FoxyBetaReports module. */
+ * FoxyBetaReports module.
+ *
+ * Replies: the report carries `rk`, the hash of a secret the page made and keeps with the case code. The page asks for a
+ * reply with that secret (op `reply`): it goes only to the same onion, path /q, alone in a body of fixed size
+ * (`replyLookup`), on a circuit of its own, and is never logged. */
 enum ProblemReports {
     /// The largest report, in bytes (the collector refuses more).
     static let largest = 65_536
@@ -31,7 +35,7 @@ enum ProblemReports {
     }
     /// The only fields a report has, at its top.
     static let topFields: Set<String> = ["answers", "app", "case", "from", "journal", "notes", "pasted", "path", "payment",
-                                         "pow", "text", "v"]
+                                         "pow", "rk", "text", "v"]
     /// Where it may come from.
     static let froms: Set<String> = ["menu", "payment", "findlost"]
     /// What never leaves, anywhere in a report: a token, a payment request, a Nostr secret, an extended private key, an
@@ -60,8 +64,35 @@ enum ProblemReports {
         guard let pow = o["pow"] as? String, powHolds(code: code, pow: pow) else { return "pow" }
         guard let from = o["from"] as? String, froms.contains(from) else { return "from" }
         guard let words = o["text"] as? String, words.count <= 600 else { return "text" }
+        guard let rk = o["rk"] as? String, isKey(rk) else { return "rk" }
         for pattern in never where text.range(of: pattern, options: .regularExpression) != nil { return "secret" }
         return nil
+    }
+
+    // MARK: replies (the page's 08r-problem-reply.js)
+
+    /// The answer to a reply's lookup is always exactly this many bytes (the collector's `ANSWER_BYTES`), a reply or none.
+    static let replyAnswerBytes = 4096
+
+    /// The collector's address for replies: the same onion, path /q. Nil where it has none.
+    static func replyURL(_ beta: String = BetaReports.destination) -> URL? {
+        guard let url = destinationURL(beta), let host = url.host else { return nil }
+        return URL(string: "http://\(host)/q")
+    }
+
+    /// A report's reply secret, or the hash of one: 64 lowercase hex.
+    static func isKey(_ s: String) -> Bool {
+        s.utf8.count == 64 && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    /// The lookup's body, the secret and nothing else: {"k":"<64 hex>"} (72 bytes). Nil for anything not a secret's shape.
+    static func replyLookup(_ key: String) -> Data? {
+        isKey(key) ? Data("{\"k\":\"\(key)\"}".utf8) : nil
+    }
+
+    /// The collector's answer, as the page reads it, where it is one: 200 and exactly `replyAnswerBytes`.
+    static func replyAnswer(status: Int, body: String) -> String? {
+        status == 200 && body.utf8.count == replyAnswerBytes ? body : nil
     }
 
     /// "FX-" and six of Crockford's base32 (no I, L, O or U).

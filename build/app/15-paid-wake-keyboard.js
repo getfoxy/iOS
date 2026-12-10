@@ -548,6 +548,8 @@
   wakeWork() {
     // the reminder after fifteen days away, asked once when the Ecash ID is in use (26o-remind.js)
     if (this.remindMaybeAsk) this.remindMaybeAsk();
+    // a reply to a problem report, asked for in the background once nothing moves money (26x-report-replies.js)
+    if (this.rpReplyKick) this.rpReplyKick(true);
     // a token still waiting to be redeemed is asked about again, after a wait
     this.claimWatchResume();
     /* A bill still being collected: its watchers were suspended with the

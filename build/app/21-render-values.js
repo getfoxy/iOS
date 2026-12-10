@@ -571,6 +571,7 @@
       ...this.splitVals(c.s, c.sc),
       ...this.renderFieldLog(c),
       ...this.renderReportProblem(c),
+      ...this.renderReportReplies(c),
     };
   }
 

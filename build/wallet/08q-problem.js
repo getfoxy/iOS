@@ -31,7 +31,10 @@
    * Each report gets a case code made here (FX- and six letters and digits), shown after sending and kept with its date
    * (`foxy.problems`, at most 50), so the person can quote it. A proof of work of 20 bits is made over the case code, in
    * slices, so a flood costs something (about a second on a Mac, a few on an older phone). It starts when the screen
-   * opens (`problemPrepare`), so it is mostly done by the time the person has written their words. */
+   * opens (`problemPrepare`), so it is mostly done by the time the person has written their words.
+   *
+   * Replies (08r-problem-reply.js): each report gets a secret of its own (32 random bytes), kept beside its case code and
+   * never sent in it; the report carries only the secret's hash `rk`, which the collector keeps with it. */
   var PROBLEM_MAX_BYTES = 65536;
   var PROBLEM_TEXT_MAX = 600;
   var PROBLEM_KEY = 'foxy.problems';
@@ -40,7 +43,7 @@
   var PROBLEM_CODE_CHARS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   var PROBLEM_CODE_RE = /^FX-[0-9A-HJKMNP-TV-Z]{6}$/;
   var PROBLEM_FROM = { menu: 1, payment: 1, findlost: 1 };
-  var PROBLEM_TOP = ['answers', 'app', 'case', 'from', 'journal', 'notes', 'pasted', 'path', 'payment', 'pow', 'text', 'v'];
+  var PROBLEM_TOP = ['answers', 'app', 'case', 'from', 'journal', 'notes', 'pasted', 'path', 'payment', 'pow', 'rk', 'text', 'v'];
   var PROBLEM_APP = ['build', 'ios', 'lang', 'page', 'phone'];
   var PROBLEM_ROW = ['amt', 'dir', 'fail', 'fee', 'fp', 'h', 'k', 'ks', 'm', 'ph', 'pre', 'q', 'qh', 'set', 'st', 't', 'u',
     'why', 'yn', 'ys'];
@@ -114,6 +117,9 @@
         else if (q && typeof q === 'object') { add(q.quote); add(q.id); add(q.request); }
       });
     });
+    // every report's reply secret (08r-problem-reply.js): never in a report, its own or another's
+    problemCases().forEach(function (c) { add(c.k); });
+    if (problemLast) add(problemLast.k);
     // a receive written before it was claimed is filed under its quote id
     (load(K.log, []) || []).forEach(function (r) {
       if (r && r.dir === 'in' && r.settled !== true && typeof r.hash === 'string') add(r.hash);
@@ -553,6 +559,7 @@
     if (!problemOnly(o, PROBLEM_TOP) || PROBLEM_TOP.some(function (k) { return !problemOwn(o, k); })) return 'keys';
     if (o.v !== 1 || !PROBLEM_CODE_RE.test(o.case) || !problemListed(PROBLEM_FROM, o.from) || typeof o.text !== 'string'
       || !problemShortOk(o.text.replace(/[\n\t]/g, ' '), PROBLEM_TEXT_MAX)) return 'value';
+    if (!problemHexLc(o.rk, 64)) return 'value';
     if (!problemOnly(o.app, PROBLEM_APP) || !Object.keys(o.app).every(function (k) {
       return typeof o.app[k] === 'string' && /^[A-Za-z0-9,.-]{1,24}$/.test(o.app[k]);
     })) return 'value';
@@ -592,6 +599,8 @@
     var ready = problemPrepare();
     problemReady = null;
     var code = ready.code;
+    // the reply's secret, kept on SEND; the report carries only its hash
+    var reply = problemReplySecret();
     var payment = row ? problemRow(row) : null;
     // the journal around the payment (its hash, and the payment's own quote where the hash is not one), or the last half hour
     return Promise.all([problemJournalWindow(row ? row.hash : '', now), ready.pow]).then(function (got) {
@@ -602,6 +611,7 @@
           entries: win.entries.map(problemJournalEntry).filter(Boolean) };
       } else notes['journal.none'] = true;
       var forbidden = problemForbidden();
+      forbidden[reply.k] = true;
       var said = {};
       var own = problemOwnHex();
       /* The free texts, whatever screen made them: recovery words (08q-problem-words.js `wordsHeld`, alone or across
@@ -624,7 +634,7 @@
       var pasted = problemPasted(o.pasted, own);
       if (pasted && pasted.kind === 'hex') notes['pasted.hex'] = true;
       var b = {
-        v: 1, case: code, pow: got[1], app: problemApp(info), from: from, text: text,
+        v: 1, case: code, pow: got[1], rk: reply.rk, app: problemApp(info), from: from, text: text,
         path: problemPath(o.path), answers: answers, pasted: pasted,
         payment: payment, journal: journal, notes: /** @type {string[]} */ ([]),
       };
@@ -652,7 +662,7 @@
       var body = problemCanon(b);
       var why = problemCheck(body);
       if (why) throw new Error('This report could not be made (' + why + ').');
-      problemLast = { body: body, code: code };
+      problemLast = { body: body, code: code, k: reply.k };
       return { body: body, code: code, notes: b.notes.slice(), bytes: new TextEncoder().encode(body).length };
     });
   }
@@ -671,11 +681,12 @@
     var why = problemCheck(body);
     if (why) return Promise.reject(new Error('This report could not be sent (' + why + ').'));
     var code = problemLast.code;
+    var secret = problemLast.k;
     return bridgeAsk('problemReport', { op: 'send', body: body }, 90000).then(function (t) {
       var status = parseInt(String(t), 10);
       if (!(status >= 200 && status <= 204)) throw new Error('Our server did not take the report. Try again later.');
       var l = problemCases().filter(function (c) { return c.c !== code; });
-      l.push({ c: code, t: Math.floor(Date.now() / 1000) });
+      l.push({ c: code, t: Math.floor(Date.now() / 1000), k: secret });
       save(PROBLEM_KEY, l.slice(-PROBLEM_KEEP));
       problemLast = null;
       return { code: code };

@@ -67,13 +67,14 @@ Connection: close
 The body is one JSON object written with its keys sorted at every level and no spaces (the canonical text: the collector
 writes it again and refuses a body that differs).
 
-Top fields: `answers app case from journal notes pasted path payment pow text v`
+Top fields: `answers app case from journal notes pasted path payment pow rk text v`
 
 | key | value |
 |---|---|
 | `v` | `1` |
 | `case` | `FX-` and six of `0-9 A-H J K M N P-T V-Z` |
 | `pow` | a decimal number, 1 to 10 digits: SHA-256 of `foxy-problem-1:<case>:<pow>` starts with 20 zero bits |
+| `rk` | the reply key's id: 64 lowercase hex, SHA-256 of `foxy-reply-1:<the case's secret, 64 hex>` ("Replies" below) |
 | `from` | `menu`, `payment` or `findlost` |
 | `text` | the person's words, at most 600 characters, may be empty |
 | `app` | an object of the app fields below, each 1 to 24 of `A-Z a-z 0-9 , . -` |
@@ -118,3 +119,42 @@ Journal fields: `i t k b op m u ys yn ks no rng bo q qh amt g try of ok st code 
 - Rate-limit: reports a minute and an hour in all. Keep reports to a budget of their own apart from beta reports (a count
   and bytes, and the disk's free space), refuse past it, and never remove a report or a beta batch to make room.
 - Show reports to the team only on a page of its own, on localhost, behind a key from the server's environment.
+- Keep `rk` with the report, and answer a reply's lookup as "Replies" says.
+
+## Replies
+
+The team can answer a report, and the phone shows the answer. Nothing about it ties a report to the phone.
+
+- **A secret per report.** When the page makes a report it makes a secret of its own, 32 random bytes
+  (`problemReplySecret`, build/wallet/08r-problem-reply.js). The report carries only its hash, `rk`. Once the collector
+  took the report the secret is kept beside the case code in `foxy.problems` (the native store, which is never in a
+  backup) and never logged, never shown, never in a report: every report's check of this phone's own secrets
+  (`problemForbidden`) includes it. A new report has a new secret; nothing ties it to the beta reports' weekly tag.
+- **The team's reply.** On the collector's page, one reply per report, plain text, 1,000 characters at most, kept in the
+  report's own row: it goes with the report after 90 days. A new reply takes the old one's place.
+- **The phone asks.** At launch and at each return, once the home screen is up, the lock is off, Tor is up and no
+  money moves, and at most once an hour (`foxy.problems.asked`), for each case under 30 days old or still with no reply
+  (90 days at most). One case at a time, each on a circuit of its own; a payment started meanwhile stops it before the
+  next case. Never on the launch's path: the first ask waits 15 seconds after the app opens or comes back.
+- **What it shows.** FOXY REPLIED and the case code on the home screen until the person opens it; NEW REPLY, then
+  REPLIED, in REPORT A PROBLEM's list of cases; and on the case, the team's words as plain text (never markup, never
+  run), with the case code and the reply's day. The words around it are in every language; the reply is shown as it
+  was written (English for now).
+
+The lookup:
+
+```
+POST /q HTTP/1.1
+Host: <56 characters>.onion
+Content-Type: application/json
+Content-Length: 72
+Connection: close
+
+{"k":"<the case's secret, 64 lowercase hex>"}
+```
+
+The collector answers `200` with exactly 4,096 bytes of canonical JSON, `{"d":"<the reply's day>","p":"<spaces>","r":"<the
+reply>"}`, or with `d` and `r` empty when there is no reply: for a report with no reply yet, a secret no report has, and a
+lookup past its limits alike (LOOKUPS_PER_MINUTE, LOOKUPS_PER_HOUR). A body of another shape is answered `400`. The
+collector hashes the secret, finds `rk`, and keeps, logs and counts nothing of the lookup. The phone takes only a `200`
+of exactly 4,096 bytes.

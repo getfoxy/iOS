@@ -152,7 +152,7 @@ const NEVER = (token) => [
       for (const [what, s] of NEVER(token)) {
         ok(b.body.indexOf(s) < 0, 'no ' + what + ' in the bundle for "' + (h || 'menu') + '"');
       }
-      ok(JSON.stringify(Object.keys(o).sort()) === JSON.stringify(['answers', 'app', 'case', 'from', 'journal', 'notes', 'pasted', 'path', 'payment', 'pow', 'text', 'v']),
+      ok(JSON.stringify(Object.keys(o).sort()) === JSON.stringify(['answers', 'app', 'case', 'from', 'journal', 'notes', 'pasted', 'path', 'payment', 'pow', 'rk', 'text', 'v']),
         'only the listed fields at the top', Object.keys(o).join(','));
       ok(/^FX-[0-9A-HJKMNP-TV-Z]{6}$/.test(o.case) && o.case === b.code, 'a case code of its one shape', o.case);
       ok(JSON.stringify(o.app) === '{"build":"33","ios":"26","lang":"en","page":"' + String(W.buildStamp).slice(0, 8) + '","phone":"iPhone17,1"}',

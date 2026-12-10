@@ -11,7 +11,8 @@
     problemSend: function (body) { return problemSend(body); },
     // the case code and its proof of work, started as REPORT A PROBLEM opens (nothing is read or sent)
     problemPrepare: function () { problemPrepare(); },
-    problemCases: function () { return problemCases(); },
+    // each with its reply once there is one (08r-problem-reply.js), never its secret
+    problemCases: function () { return problemCases().map(problemCaseShown); },
     problemCheck: function (body) { return problemCheck(body); },
     // whether a text holds recovery words (08q-problem-words.js): the report screen's and the help chat's one rule
     wordsHeld: function (text) { return wordsHeld(text); },

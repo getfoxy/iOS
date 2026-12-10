@@ -46,6 +46,8 @@
     'sentTo', 'sentFrom', 'paidAddedTo', 'pageHash', 'storeLine',
     // REPORT A PROBLEM: WHAT'S SENT shows the report's exact text, and the case codes as they are (26x-report-problem.js)
     'rpBody', 'rpCode',
+    // a reply to a problem report, shown as the team wrote it (26x-report-replies.js), and the case codes beside it
+    'rpReplyText', 'rpCaseCode', 'rpReplyBannerCode',
   ]);
   const RAW_LOOP_BINDINGS = new Set([
     'contactFavs:c.name', 'contactFavs:c.handle', 'contactFavs:c.ini', 'contactFavs:c.initial',

@@ -358,6 +358,7 @@ check "first run"      1 node tests/first-run.js
 check "legal texts"    1 node tests/legal-texts.js
 check "beta reports"   1 node tests/beta-reports.js
 check "report a problem" 1 node tests/report-problem.js
+check "report a problem: replies" 1 node tests/report-replies.js
 check "return speed: the Ecash ID on a return" 1 node tests/return-speed.js
 check "two doors"      1 node tests/two-doors.js
 check "scan twice"     1 node tests/scan-twice.js

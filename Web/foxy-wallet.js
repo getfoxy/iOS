@@ -54903,7 +54903,10 @@
    * Each report gets a case code made here (FX- and six letters and digits), shown after sending and kept with its date
    * (`foxy.problems`, at most 50), so the person can quote it. A proof of work of 20 bits is made over the case code, in
    * slices, so a flood costs something (about a second on a Mac, a few on an older phone). It starts when the screen
-   * opens (`problemPrepare`), so it is mostly done by the time the person has written their words. */
+   * opens (`problemPrepare`), so it is mostly done by the time the person has written their words.
+   *
+   * Replies (08r-problem-reply.js): each report gets a secret of its own (32 random bytes), kept beside its case code and
+   * never sent in it; the report carries only the secret's hash `rk`, which the collector keeps with it. */
   var PROBLEM_MAX_BYTES = 65536;
   var PROBLEM_TEXT_MAX = 600;
   var PROBLEM_KEY = 'foxy.problems';
@@ -54912,7 +54915,7 @@
   var PROBLEM_CODE_CHARS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   var PROBLEM_CODE_RE = /^FX-[0-9A-HJKMNP-TV-Z]{6}$/;
   var PROBLEM_FROM = { menu: 1, payment: 1, findlost: 1 };
-  var PROBLEM_TOP = ['answers', 'app', 'case', 'from', 'journal', 'notes', 'pasted', 'path', 'payment', 'pow', 'text', 'v'];
+  var PROBLEM_TOP = ['answers', 'app', 'case', 'from', 'journal', 'notes', 'pasted', 'path', 'payment', 'pow', 'rk', 'text', 'v'];
   var PROBLEM_APP = ['build', 'ios', 'lang', 'page', 'phone'];
   var PROBLEM_ROW = ['amt', 'dir', 'fail', 'fee', 'fp', 'h', 'k', 'ks', 'm', 'ph', 'pre', 'q', 'qh', 'set', 'st', 't', 'u',
     'why', 'yn', 'ys'];
@@ -54986,6 +54989,9 @@
         else if (q && typeof q === 'object') { add(q.quote); add(q.id); add(q.request); }
       });
     });
+    // every report's reply secret (08r-problem-reply.js): never in a report, its own or another's
+    problemCases().forEach(function (c) { add(c.k); });
+    if (problemLast) add(problemLast.k);
     // a receive written before it was claimed is filed under its quote id
     (load(K.log, []) || []).forEach(function (r) {
       if (r && r.dir === 'in' && r.settled !== true && typeof r.hash === 'string') add(r.hash);
@@ -55425,6 +55431,7 @@
     if (!problemOnly(o, PROBLEM_TOP) || PROBLEM_TOP.some(function (k) { return !problemOwn(o, k); })) return 'keys';
     if (o.v !== 1 || !PROBLEM_CODE_RE.test(o.case) || !problemListed(PROBLEM_FROM, o.from) || typeof o.text !== 'string'
       || !problemShortOk(o.text.replace(/[\n\t]/g, ' '), PROBLEM_TEXT_MAX)) return 'value';
+    if (!problemHexLc(o.rk, 64)) return 'value';
     if (!problemOnly(o.app, PROBLEM_APP) || !Object.keys(o.app).every(function (k) {
       return typeof o.app[k] === 'string' && /^[A-Za-z0-9,.-]{1,24}$/.test(o.app[k]);
     })) return 'value';
@@ -55464,6 +55471,8 @@
     var ready = problemPrepare();
     problemReady = null;
     var code = ready.code;
+    // the reply's secret, kept on SEND; the report carries only its hash
+    var reply = problemReplySecret();
     var payment = row ? problemRow(row) : null;
     // the journal around the payment (its hash, and the payment's own quote where the hash is not one), or the last half hour
     return Promise.all([problemJournalWindow(row ? row.hash : '', now), ready.pow]).then(function (got) {
@@ -55474,6 +55483,7 @@
           entries: win.entries.map(problemJournalEntry).filter(Boolean) };
       } else notes['journal.none'] = true;
       var forbidden = problemForbidden();
+      forbidden[reply.k] = true;
       var said = {};
       var own = problemOwnHex();
       /* The free texts, whatever screen made them: recovery words (08q-problem-words.js `wordsHeld`, alone or across
@@ -55496,7 +55506,7 @@
       var pasted = problemPasted(o.pasted, own);
       if (pasted && pasted.kind === 'hex') notes['pasted.hex'] = true;
       var b = {
-        v: 1, case: code, pow: got[1], app: problemApp(info), from: from, text: text,
+        v: 1, case: code, pow: got[1], rk: reply.rk, app: problemApp(info), from: from, text: text,
         path: problemPath(o.path), answers: answers, pasted: pasted,
         payment: payment, journal: journal, notes: /** @type {string[]} */ ([]),
       };
@@ -55524,7 +55534,7 @@
       var body = problemCanon(b);
       var why = problemCheck(body);
       if (why) throw new Error('This report could not be made (' + why + ').');
-      problemLast = { body: body, code: code };
+      problemLast = { body: body, code: code, k: reply.k };
       return { body: body, code: code, notes: b.notes.slice(), bytes: new TextEncoder().encode(body).length };
     });
   }
@@ -55543,11 +55553,12 @@
     var why = problemCheck(body);
     if (why) return Promise.reject(new Error('This report could not be sent (' + why + ').'));
     var code = problemLast.code;
+    var secret = problemLast.k;
     return bridgeAsk('problemReport', { op: 'send', body: body }, 90000).then(function (t) {
       var status = parseInt(String(t), 10);
       if (!(status >= 200 && status <= 204)) throw new Error('Our server did not take the report. Try again later.');
       var l = problemCases().filter(function (c) { return c.c !== code; });
-      l.push({ c: code, t: Math.floor(Date.now() / 1000) });
+      l.push({ c: code, t: Math.floor(Date.now() / 1000), k: secret });
       save(PROBLEM_KEY, l.slice(-PROBLEM_KEEP));
       problemLast = null;
       return { code: code };
@@ -55560,6 +55571,106 @@
     return bridgeAsk('problemReport', { op: 'info' }, 10000).then(function (t) {
       try { var v = JSON.parse(t); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; }
     }, function () { return {}; });
+  }
+  /* ---- REPORT A PROBLEM: replies (Build 33; docs/PROBLEM-REPORTS.md, "Replies") -------------------------------------
+   *
+   * Each report gets a secret of its own when it is made (`problemReplySecret`: 32 random bytes), kept beside its case
+   * code in `foxy.problems` (the native store, never in a backup) once the collector took the report, and never logged.
+   * The report carries only the secret's hash (`rk`, `problemReplyId`), so nothing in it ties it to this phone or to its
+   * beta reports.
+   *
+   * `problemReplyCheck` asks the collector, over Tor and on a circuit of its own for each case, whether the team replied:
+   * the phone posts the secret alone to the collector's /q (FoxyBridge+Problem.swift, op `reply`) and gets the reply or
+   * "none", the same 4,096 bytes either way. The secret goes nowhere else. At most once an hour, only for a case under 30
+   * days old or still with no reply (90 days at most: the collector keeps a report no longer), and never while money
+   * moves: the screen asks it only once home is up and no payment runs (26x-report-problem.js `rpReplyKick`), and `busy`
+   * is asked again before each case. A reply is kept with its case as plain text, marked new until the person opens it. */
+  var PROBLEM_REPLY_ASKED = 'foxy.problems.asked';
+  var PROBLEM_REPLY_EVERY_S = 3600;
+  var PROBLEM_REPLY_FRESH_S = 30 * 86400;
+  var PROBLEM_REPLY_KEPT_S = 90 * 86400;
+  var PROBLEM_REPLY_MAX = 1000;
+  var problemReplyRunning = null;
+
+  function problemReplyId(k) {
+    return hexOf(sha256(Array.prototype.slice.call(new TextEncoder().encode('foxy-reply-1:' + k))));
+  }
+
+  function problemReplySecret() {
+    var b = new Uint8Array(32);
+    window.crypto.getRandomValues(b);
+    var k = hexOf(Array.prototype.slice.call(b));
+    return { k: k, rk: problemReplyId(k) };
+  }
+
+  // is this case asked about now: a secret of its shape, kept no longer than the collector keeps it, and still waiting
+  // for a reply or under 30 days old
+  function problemReplyDue(c, nowS) {
+    if (!c || !problemHex(c.k, 64)) return false;
+    var age = nowS - Number(c.t);
+    if (!(age >= 0) || age >= PROBLEM_REPLY_KEPT_S) return false;
+    return !c.r || age < PROBLEM_REPLY_FRESH_S;
+  }
+
+  /* The collector's answer: { r, d } (the reply as plain text and its day), or null when it is not one. An empty `r`
+   * is "no reply". The text is kept as it came but for control characters (a line break stays), to PROBLEM_REPLY_MAX. */
+  function problemReplyRead(text) {
+    var o;
+    try { o = JSON.parse(String(text)); } catch (e) { return null; }
+    if (!o || typeof o !== 'object' || Array.isArray(o) || typeof o.r !== 'string' || typeof o.d !== 'string') return null;
+    var r = o.r.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, '').trim();
+    if (r.length > PROBLEM_REPLY_MAX) r = r.slice(0, PROBLEM_REPLY_MAX);
+    return { r: r, d: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(o.d) ? o.d : '' };
+  }
+
+  // one case's record changed, read again from the store first so nothing written meanwhile is lost
+  function problemCaseUpdate(code, patch) {
+    var l = problemCases();
+    var hit = false;
+    l.forEach(function (c) { if (c.c === code) { for (var k in patch) c[k] = patch[k]; hit = true; } });
+    if (hit) save(PROBLEM_KEY, l);
+    return hit;
+  }
+
+  /* Ask about every case due, one after another. `opts.busy()`: true while money moves (asked before each case; the
+   * check stops there). Resolves { asked, found, skipped }: `skipped` 'hour' within the hour of the last check, 'none'
+   * with no case due, 'busy' when it stopped for a payment, 'failed' when the phone could not ask. */
+  function problemReplyCheck(opts) {
+    if (problemReplyRunning) return problemReplyRunning;
+    var o = opts && typeof opts === 'object' ? opts : {};
+    var busy = typeof o.busy === 'function' ? o.busy : function () { return false; };
+    var nowS = Math.floor(Date.now() / 1000);
+    var last = Number(load(PROBLEM_REPLY_ASKED, 0)) || 0;
+    if (last > 0 && nowS - last < PROBLEM_REPLY_EVERY_S && last <= nowS) return Promise.resolve({ asked: 0, found: 0, skipped: 'hour' });
+    var due = problemCases().filter(function (c) { return problemReplyDue(c, nowS); });
+    if (!due.length) return Promise.resolve({ asked: 0, found: 0, skipped: 'none' });
+    if (busy()) return Promise.resolve({ asked: 0, found: 0, skipped: 'busy' });
+    save(PROBLEM_REPLY_ASKED, nowS);
+    var out = { asked: 0, found: 0, skipped: '' };
+    var problemReplyNext = function (i) {
+      if (i >= due.length) return Promise.resolve(out);
+      if (busy()) { out.skipped = 'busy'; return Promise.resolve(out); }
+      var c = due[i];
+      out.asked += 1;
+      return bridgeAsk('problemReport', { op: 'reply', key: c.k }, 90000).then(function (t) {
+        var got = problemReplyRead(t);
+        if (got && got.r && got.r !== c.r) {
+          problemCaseUpdate(c.c, { r: got.r, rd: got.d, n: true });
+          out.found += 1;
+        }
+        return problemReplyNext(i + 1);
+      }, function () { out.skipped = 'failed'; return out; });
+    };
+    problemReplyRunning = problemReplyNext(0).then(function (r) { problemReplyRunning = null; return r; },
+      function () { problemReplyRunning = null; return out; });
+    return problemReplyRunning;
+  }
+
+  // what the screen may read of a case: never its secret
+  function problemCaseShown(c) {
+    var v = { c: c.c, t: c.t };
+    if (typeof c.r === 'string' && c.r) { v.r = c.r; v.rd = typeof c.rd === 'string' ? c.rd : ''; v.n = c.n === true; }
+    return v;
   }
   /* ---- money another version of Foxy left in the old store, brought in ----------------------------------
    *
@@ -76748,10 +76859,18 @@
     problemSend: function (body) { return problemSend(body); },
     // the case code and its proof of work, started as REPORT A PROBLEM opens (nothing is read or sent)
     problemPrepare: function () { problemPrepare(); },
-    problemCases: function () { return problemCases(); },
+    // each with its reply once there is one (08r-problem-reply.js), never its secret
+    problemCases: function () { return problemCases().map(problemCaseShown); },
     problemCheck: function (body) { return problemCheck(body); },
     // whether a text holds recovery words (08q-problem-words.js): the report screen's and the help chat's one rule
     wordsHeld: function (text) { return wordsHeld(text); },
+
+    /* ---- REPORT A PROBLEM: replies (08r-problem-reply.js) ----
+     *
+     * `problemReplyCheck({ busy })` asks the collector over Tor whether the team replied to a case (at most once an hour,
+     * never while `busy()` is true) and resolves { asked, found, skipped }; `problemReplySeen(code)` marks a reply read. */
+    problemReplyCheck: function (opts) { return problemReplyCheck(opts); },
+    problemReplySeen: function (code) { return problemCaseUpdate(String(code), { n: false }); },
     /* ---- the screen lock ---------------------------------------------
      *
      * A PIN in front of the app. The PIN itself is never stored: what is kept
@@ -79174,4 +79293,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '33f83a2cf13799b21229b448e21be6dec44a35e4f055c0ae10c07dc7be4318a7';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '664615befd6bede6f16bc464c937d18b9f3cf12564dc55151ab4614749ba7068';

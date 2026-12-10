@@ -7,11 +7,12 @@
    *            and why, and SEND. Nothing leaves before SEND, and SEND sends that same text (`problemSend` refuses any
    *            other)
    *   sent     the case code, kept on this phone with its date
+   *   case     one case: its code and date, and the team's reply once there is one (26x-report-replies.js)
    *
    * Opened from MENU's HELP section, from a payment's detail (REPORT A PROBLEM), and from FIND LOST MONEY through
    * `openReportProblem({ path, answers, pasted, historyRowId })`, the one call that screen makes. The person's words are
    * held to the help chat's own rule first (`hcRefuse`: recovery words, a token, a key or an invoice is never shown or
-   * sent). Replies come later (not in Build 33). */
+   * sent). Replies: 26x-report-replies.js. */
   // the refusal, as a return value so tools/i18n/extract.js finds it and every language has it (review L1)
   rpRefused() {
     return "That looks like recovery words, a key or money. It was not added. Never share your words, keys or tokens with anyone, us included.";
@@ -97,6 +98,11 @@
       this.rpSet({ view: 'write', body: '', busy: false });
       return true;
     }
+    // a case opened from the list goes back to the list; one opened from home's banner, out
+    if (r.view === 'case' && r.caseFromList) {
+      this.rpSet({ view: 'write', caseCode: '', caseFromList: false });
+      return true;
+    }
     this._rpGen = (this._rpGen || 0) + 1;
     return false;
   }
@@ -104,7 +110,9 @@
   rpCaseList() {
     const W = window.FoxyWallet;
     const list = (W && W.problemCases) ? (W.problemCases() || []) : [];
-    return list.slice().reverse().map((c, i) => ({ key: 'rp' + i, code: String(c.c), date: new Date(c.t * 1000).toISOString().slice(0, 10) }));
+    // each opens its case, and says when the team replied (26x-report-replies.js)
+    return list.slice().reverse().map((c, i) => ({ key: 'rp' + i, code: String(c.c), date: new Date(c.t * 1000).toISOString().slice(0, 10),
+      mark: c.r ? (c.n ? 'NEW REPLY' : 'REPLIED') : '', open: () => this.rpOpenCase(String(c.c), true) }));
   }
 
   // what the report is about, in one line: a payment's date, direction and amount, or FIND LOST MONEY
@@ -147,10 +155,10 @@
     return {
       isReportProblem: on,
       rpView: r.view,
-      rpTitle: r.view === 'preview' ? "WHAT'S SENT" : r.view === 'sent' ? 'REPORT SENT' : 'REPORT A PROBLEM',
+      rpTitle: r.view === 'preview' ? "WHAT'S SENT" : r.view === 'sent' ? 'REPORT SENT' : r.view === 'case' ? 'YOUR REPORT' : 'REPORT A PROBLEM',
       rpSub: r.view === 'preview'
         ? 'This is every word that will be sent, over Tor. Never your recovery words, keys, ecash, balance or contacts.'
-        : r.view === 'sent' ? 'Keep this code. It is how we find your report.'
+        : r.view === 'sent' || r.view === 'case' ? 'Keep this code. It is how we find your report.'
         : 'Tell us what went wrong. A few words are enough. You see everything before it is sent.',
       rpWriting: on && r.view === 'write',
       rpPreviewing: on && r.view === 'preview',

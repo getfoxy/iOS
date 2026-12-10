@@ -13795,6 +13795,8 @@ class Component extends DCLogic {
   wakeWork() {
     // the reminder after fifteen days away, asked once when the Ecash ID is in use (26o-remind.js)
     if (this.remindMaybeAsk) this.remindMaybeAsk();
+    // a reply to a problem report, asked for in the background once nothing moves money (26x-report-replies.js)
+    if (this.rpReplyKick) this.rpReplyKick(true);
     // a token still waiting to be redeemed is asked about again, after a wait
     this.claimWatchResume();
     /* A bill still being collected: its watchers were suspended with the
@@ -16273,6 +16275,8 @@ class Component extends DCLogic {
      * the first (home first), and waited for the unlock even when it did not. */
     // static frames (flow diagrams) skip the live feed, candle fetch and every loop
     if (!this.props.startStatic) { this.openFeed(); this.showKeptLine(); this.loadSeries(this.state.range); }
+    // a reply to a problem report, asked for in the background once home is up and no money moves (26x-report-replies.js)
+    if (!this.props.startStatic && this.rpReplyKick) this.rpReplyKick(true);
     this.applyShell();
     this._onResize = () => this.applyShell();
     window.addEventListener('resize', this._onResize);
@@ -16290,6 +16294,8 @@ class Component extends DCLogic {
     // every timer this component can start, or an orphan keeps running after unmount
     ['_cardBalT','_otpTick','_eta','_balT','_bkT','_headerWarmT'].forEach(k => { clearInterval(this[k]); this[k] = null; });
     ['_toastT','_nfcT','_scanT','_sendA','_sendB','_retryT','_moreT','_spResumeT','_queueT','_claimT','_shieldT','_tapGotT','_cardTapT'].forEach(k => { clearTimeout(this[k]); this[k] = null; });
+    // and the wait before asking for a problem report's reply (26x-report-replies.js)
+    clearTimeout(this._rpReplyT); this._rpReplyT = null;
     Object.keys(this).filter(k => k.indexOf('_afT_') === 0).forEach(k => { (this[k] || []).forEach(clearTimeout); this[k] = null; });
     (this._fullT || []).forEach(clearTimeout); this._fullT = null;
     this.closeFeed();
@@ -19093,6 +19099,7 @@ class Component extends DCLogic {
       ...this.splitVals(c.s, c.sc),
       ...this.renderFieldLog(c),
       ...this.renderReportProblem(c),
+      ...this.renderReportReplies(c),
     };
   }
 
@@ -49401,11 +49408,12 @@ class Component extends DCLogic {
    *            and why, and SEND. Nothing leaves before SEND, and SEND sends that same text (`problemSend` refuses any
    *            other)
    *   sent     the case code, kept on this phone with its date
+   *   case     one case: its code and date, and the team's reply once there is one (26x-report-replies.js)
    *
    * Opened from MENU's HELP section, from a payment's detail (REPORT A PROBLEM), and from FIND LOST MONEY through
    * `openReportProblem({ path, answers, pasted, historyRowId })`, the one call that screen makes. The person's words are
    * held to the help chat's own rule first (`hcRefuse`: recovery words, a token, a key or an invoice is never shown or
-   * sent). Replies come later (not in Build 33). */
+   * sent). Replies: 26x-report-replies.js. */
   // the refusal, as a return value so tools/i18n/extract.js finds it and every language has it (review L1)
   rpRefused() {
     return "That looks like recovery words, a key or money. It was not added. Never share your words, keys or tokens with anyone, us included.";
@@ -49491,6 +49499,11 @@ class Component extends DCLogic {
       this.rpSet({ view: 'write', body: '', busy: false });
       return true;
     }
+    // a case opened from the list goes back to the list; one opened from home's banner, out
+    if (r.view === 'case' && r.caseFromList) {
+      this.rpSet({ view: 'write', caseCode: '', caseFromList: false });
+      return true;
+    }
     this._rpGen = (this._rpGen || 0) + 1;
     return false;
   }
@@ -49498,7 +49511,9 @@ class Component extends DCLogic {
   rpCaseList() {
     const W = window.FoxyWallet;
     const list = (W && W.problemCases) ? (W.problemCases() || []) : [];
-    return list.slice().reverse().map((c, i) => ({ key: 'rp' + i, code: String(c.c), date: new Date(c.t * 1000).toISOString().slice(0, 10) }));
+    // each opens its case, and says when the team replied (26x-report-replies.js)
+    return list.slice().reverse().map((c, i) => ({ key: 'rp' + i, code: String(c.c), date: new Date(c.t * 1000).toISOString().slice(0, 10),
+      mark: c.r ? (c.n ? 'NEW REPLY' : 'REPLIED') : '', open: () => this.rpOpenCase(String(c.c), true) }));
   }
 
   // what the report is about, in one line: a payment's date, direction and amount, or FIND LOST MONEY
@@ -49541,10 +49556,10 @@ class Component extends DCLogic {
     return {
       isReportProblem: on,
       rpView: r.view,
-      rpTitle: r.view === 'preview' ? "WHAT'S SENT" : r.view === 'sent' ? 'REPORT SENT' : 'REPORT A PROBLEM',
+      rpTitle: r.view === 'preview' ? "WHAT'S SENT" : r.view === 'sent' ? 'REPORT SENT' : r.view === 'case' ? 'YOUR REPORT' : 'REPORT A PROBLEM',
       rpSub: r.view === 'preview'
         ? 'This is every word that will be sent, over Tor. Never your recovery words, keys, ecash, balance or contacts.'
-        : r.view === 'sent' ? 'Keep this code. It is how we find your report.'
+        : r.view === 'sent' || r.view === 'case' ? 'Keep this code. It is how we find your report.'
         : 'Tell us what went wrong. A few words are enough. You see everything before it is sent.',
       rpWriting: on && r.view === 'write',
       rpPreviewing: on && r.view === 'preview',
@@ -49581,6 +49596,110 @@ class Component extends DCLogic {
   rpMenuRows(icon, shut) {
     if (!(window.FoxyWallet && window.FoxyWallet.problemBuild)) return [];
     return [{ label: 'REPORT A PROBLEM', path: icon, tap: shut(() => this.openReportProblem({ from: 'menu' })) }];
+  }
+  /* ---- REPORT A PROBLEM: replies (Build 33; 08r-problem-reply.js, docs/PROBLEM-REPORTS.md "Replies") -----------------
+   *
+   * The team can answer a report. The phone asks for the answer by itself (`rpReplyKick`): at launch and at each return,
+   * once the home screen is up, the lock is off, Tor is up and no money moves (`rpReplyQuiet`), at most once an hour
+   * (the wallet keeps the hour), never on the launch's own path: the first ask waits RP_REPLY_FIRST_MS, and a phone
+   * that is not ready asks again later, RP_REPLY_TRIES times at most. A payment started while it asks stops it before
+   * the next case (`busy`).
+   *
+   * A reply shows on home's banner, FOXY REPLIED and the case code, until it is opened; in REPORT A PROBLEM's list of
+   * cases (NEW REPLY, then REPLIED); and on the case itself (`rpOpenCase`), as plain text, as the team wrote it. */
+  RP_REPLY_FIRST_MS = 15000;
+  RP_REPLY_AGAIN_MS = 30000;
+  RP_REPLY_TRIES = 20;
+
+  // nothing moves money, and no tap or card is under way
+  rpReplyQuiet() {
+    const W = window.FoxyWallet;
+    return !((this.moneyBusy && this.moneyBusy()) || this._tapTalking || this.state.tapArmed || (W && W.cardSheetUp && W.cardSheetUp()));
+  }
+
+  // home is up (past the lock and the launch screen), Tor is up, and nothing moves money
+  rpReplyReady() {
+    const W = window.FoxyWallet;
+    const G = window.FoxyGate;
+    const p = W && W.privacy ? W.privacy() : null;
+    return !!this.state.walletLive && !this._pinLocked && !(G && G.visible && G.visible())
+      && !!p && p.tor === 'up' && p.network !== 'none' && !p.offline && this.rpReplyQuiet();
+  }
+
+  /* Ask, once the phone is ready: `first` waits RP_REPLY_FIRST_MS (launch and return), then every RP_REPLY_AGAIN_MS
+   * until it is ready or RP_REPLY_TRIES have gone. One timer at a time; none with no case kept. */
+  rpReplyKick(first, tries) {
+    clearTimeout(this._rpReplyT);
+    this._rpReplyT = null;
+    const W = window.FoxyWallet;
+    if (!W || !W.problemReplyCheck || !W.problemCases) return;
+    const n = tries || 0;
+    const rpReplyLater = (ms) => { if (n < this.RP_REPLY_TRIES) this._rpReplyT = setTimeout(() => this.rpReplyKick(false, n + 1), ms); };
+    if (first) { rpReplyLater(this.RP_REPLY_FIRST_MS); return; }
+    if (!(W.problemCases() || []).length) return;
+    if (!this.rpReplyReady()) { rpReplyLater(this.RP_REPLY_AGAIN_MS); return; }
+    Promise.resolve(W.problemReplyCheck({ busy: () => !this.rpReplyQuiet() })).then((r) => {
+      if (r && r.found) this.rpRepliesChanged();
+      if (r && r.skipped === 'busy') rpReplyLater(this.RP_REPLY_AGAIN_MS);
+    }, () => {});
+  }
+
+  rpRepliesChanged() {
+    this._rpUnseen = null;
+    this.setState({ rpReplies: (this.state.rpReplies || 0) + 1 });
+  }
+
+  // the newest case with a reply not yet opened, or null (read again only when a reply arrives or is opened)
+  rpUnseen() {
+    if (this._rpUnseen !== undefined && this._rpUnseen !== null && this._rpUnseenAt === this.state.rpReplies) return this._rpUnseen || null;
+    const W = window.FoxyWallet;
+    const list = (W && W.problemCases) ? (W.problemCases() || []) : [];
+    const hit = list.slice().reverse().find((c) => c && c.r && c.n) || null;
+    this._rpUnseen = hit || false;
+    this._rpUnseenAt = this.state.rpReplies;
+    return hit;
+  }
+
+  /* One case: from the list (back returns to it) or from home's banner (back goes home). Opening it marks its reply read. */
+  rpOpenCase(code, fromList) {
+    const W = window.FoxyWallet;
+    const c = ((W && W.problemCases && W.problemCases()) || []).find((x) => x && x.c === code);
+    if (!c) return;
+    if (c.r && c.n && W.problemReplySeen) { W.problemReplySeen(code); this._rpUnseen = null; }
+    const rp = { view: 'case', caseCode: code, caseFromList: !!fromList, busy: false };
+    if (fromList && this.state.screen === 'reportProblem') {
+      this.setState(p => ({ rp: Object.assign({}, this.rpNow(), p.rp || {}, rp), rpReplies: (p.rpReplies || 0) + 1 }));
+      return;
+    }
+    this._rpGen = (this._rpGen || 0) + 1;
+    this.setState(p => ({ screen: 'reportProblem', stack: p.stack.concat([p.screen]), rp, rpReplies: (p.rpReplies || 0) + 1 }));
+  }
+
+  /** @param {RenderContext} c */
+  renderReportReplies(c) {
+    const { sc } = c;
+    const r = this.rpNow();
+    const on = sc === 'reportProblem' && r.view === 'case';
+    const W = window.FoxyWallet;
+    const cs = on ? (((W && W.problemCases && W.problemCases()) || []).find((x) => x && x.c === r.caseCode) || null) : null;
+    const unseen = sc === 'home' ? this.rpUnseen() : null;
+    return {
+      rpCaseShown: on,
+      rpCaseCode: cs ? String(cs.c) : '',
+      rpCaseDate: cs ? new Date(cs.t * 1000).toISOString().slice(0, 10) : '',
+      rpReplyShown: !!(cs && cs.r),
+      rpReplyHead: 'FOXY REPLIED',
+      rpReplyDate: cs && cs.r ? String(cs.rd || '') : '',
+      // as the team wrote it: drawn as text, never as markup, and not run through the translator (foxy-render.js RAW_BINDINGS)
+      rpReplyText: cs && cs.r ? String(cs.r) : '',
+      rpNoReplyShown: !!(cs && !cs.r),
+      rpNoReply: 'No reply yet. Foxy looks for one when you open the app.',
+      // home's banner
+      rpReplyBannerShown: !!unseen,
+      rpReplyBanner: 'FOXY REPLIED',
+      rpReplyBannerCode: unseen ? String(unseen.c) : '',
+      rpReplyBannerTap: () => { if (unseen) this.rpOpenCase(String(unseen.c), false); },
+    };
   }
 
   /* ---- money waiting for a card: the keeper's pickup rules (2026-11-27) -------------------------------------------------------

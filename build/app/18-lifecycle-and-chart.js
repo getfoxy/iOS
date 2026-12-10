@@ -37,6 +37,8 @@
      * the first (home first), and waited for the unlock even when it did not. */
     // static frames (flow diagrams) skip the live feed, candle fetch and every loop
     if (!this.props.startStatic) { this.openFeed(); this.showKeptLine(); this.loadSeries(this.state.range); }
+    // a reply to a problem report, asked for in the background once home is up and no money moves (26x-report-replies.js)
+    if (!this.props.startStatic && this.rpReplyKick) this.rpReplyKick(true);
     this.applyShell();
     this._onResize = () => this.applyShell();
     window.addEventListener('resize', this._onResize);
@@ -54,6 +56,8 @@
     // every timer this component can start, or an orphan keeps running after unmount
     ['_cardBalT','_otpTick','_eta','_balT','_bkT','_headerWarmT'].forEach(k => { clearInterval(this[k]); this[k] = null; });
     ['_toastT','_nfcT','_scanT','_sendA','_sendB','_retryT','_moreT','_spResumeT','_queueT','_claimT','_shieldT','_tapGotT','_cardTapT'].forEach(k => { clearTimeout(this[k]); this[k] = null; });
+    // and the wait before asking for a problem report's reply (26x-report-replies.js)
+    clearTimeout(this._rpReplyT); this._rpReplyT = null;
     Object.keys(this).filter(k => k.indexOf('_afT_') === 0).forEach(k => { (this[k] || []).forEach(clearTimeout); this[k] = null; });
     (this._fullT || []).forEach(clearTimeout); this._fullT = null;
     this.closeFeed();

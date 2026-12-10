@@ -13,7 +13,7 @@ crash-reporting code, and no analytics apart from the beta reports below.
 
 An App Store install of Foxy sends Island Bitcoin nothing unless you ask
 Foxy's help chat a question (ASK FOXY, below) or send a problem report (REPORT A
-PROBLEM, below): Island Bitcoin runs no server the app needs to make a payment. A beta build (a TestFlight or Xcode install) can
+PROBLEM, below; the app then asks whether we replied to it): Island Bitcoin runs no server the app needs to make a payment. A beta build (a TestFlight or Xcode install) can
 send Island Bitcoin beta reports: how long the app's own steps take and whether
 they worked, in words and rounded numbers from a fixed list, over Tor only, with
 no amounts, addresses, keys or names. You can see them and turn them off. See
@@ -264,7 +264,18 @@ The exact lists are in docs/PROBLEM-REPORTS.md.
 
 The collector keeps each report with its case code (the FX- code the app shows
 you after sending) and the day it arrived, for at most 90 days, and Island
-Bitcoin reads them on a private page. Replies in the app are not built yet.
+Bitcoin reads them on a private page.
+
+Island Bitcoin can reply to a report. Each report has a secret of its own,
+made on your phone when the report is made and kept there beside its case code
+(never in a backup, never shown, never in a report); the report carries only a
+hash of it, so nothing ties the report to your phone. After you sent a report,
+when you open Foxy (at most once an hour, only while no payment is running, and
+for at most 90 days), the app asks the same collector over Tor, with that
+secret, whether there is a reply. The answer is the same size whether there is
+one or not, and the collector keeps no record of the asking. A reply is plain
+text, kept with the report and gone with it after 90 days; the app shows it on
+the home screen (FOXY REPLIED and the case code) and under REPORT A PROBLEM.
 
 ## Beta builds
 
