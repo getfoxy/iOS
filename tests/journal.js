@@ -8,12 +8,12 @@
  * that the next launch reports; CLEAR HISTORY keeps the archive; the cap never drops an open step; and no secret is ever
  * written into the journal or the archive: the words, a piece's secret or signature, a token, an unclaimed quote's id.
  *
- * What it runs, by name: the door (`journalBefore`, `journalAfter`, `jTakeRanges` with `jNoteRange` from `nativeReserve`,
+ * What it runs, by name: the door (`journalBefore`, `journalAfter`, `jTakeRanges` and `jRanges` with `jNoteRange` from `nativeReserve`,
  * `jPathClass`, `jDetail`, `jScrub`, `jHash16`, `jHex`, `quoteRef`, `jNum`, `jGroups`, `jQuoteSeen`, `jInfoSeen`,
  * `J_QUOTE_PATH`, `J_YS_MOST`, `J_BO_MOST`), the writer (`journal`, `jLoadHead`, `jWrite`, `jRotate`, `jChunksMost`,
  * `jBuild`, `jMono`, `jMeasure`, `jFaults`, `jFaultKeys`, `jLastWall`, `jLastMono`, `jHead`, `jCur`, `jCurChars`,
  * `J_HEAD`, `J_CHUNK`, `J_CHUNK_CHARS`), balances (`jBalancesAt`, `jBalancesAll`, `jSnapAfter`, `jAfterDue`), the launch
- * (`journalLaunch`, `jLaunched`), history rows (`journalTx`, `J_INTERNAL_MEMO`, `noteDidNotGo`, `DNG_WHY`,
+ * (`journalLaunch`, `jLaunched`), history rows (`journalTx`, `J_INTERNAL_MEMO`, `noteDidNotGo` from 16-sending.js `pay` and 15-receiving.js's sweep, `DNG_WHY`,
  * `noteSpentElsewhere`, `jSpentN`, `journalDrop`, `dropSpentInputs`), the archive (`archiveAdd`, `archiveRow`, `archiveAll`,
  * `aLoadHead`, `aHead`, `aCur`, `aCurChars`, `aChunksMost`, `auditYs`, `archiveHelp`, `A_HEAD`, `A_CHUNK`, `A_CHUNK_CHARS`,
  * `A_HELP_FIELDS`), the reads (`journalAll`, `jMatch`, `journalSnapshots`, `journalHelp`, `jHelpEntry`, `J_HELP_FIELDS`,
