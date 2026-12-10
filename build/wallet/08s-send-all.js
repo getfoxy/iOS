@@ -443,7 +443,6 @@
         var took = Math.max(0, before - after);
         var said = saCostSaid(leg, r);
         if (st === 'pending' || st === 'failed' && !(err && err.unsent)) said = Math.max(said, leg.amt || 0);
-        if (st === 'paid' && !(said > 0)) said = leg.amt || 0;
         if (said > took) took = said;
         if (st === 'failed' && err && err.unsent) took = Math.max(0, before - after);
         if (p) p.out += took;
@@ -537,27 +536,34 @@
     };
 
     /* A move to the gathering's mint. */
-    var movePile = function (p) {
+    /* What a move leaves behind (the fee reserve's change, a margin) is moved again, up to three rounds, until too little is left
+     * to move: then it is said, with why. */
+    var movePile = function (p, round) {
       var to = run.target;
+      var n = round || 1;
       var allowed = allowedAt(p);
       if (!(allowed > 0)) return Promise.resolve();
-      var kept = quoted['mv|' + saKey(p.m, p.u)];
+      var kept = n === 1 ? quoted['mv|' + saKey(p.m, p.u)] : null;
       var fresh = kept && saNow() - kept.at < 50000 && kept.amt <= allowed ? Promise.resolve(kept) : saMoveLeg(p.m, p.u, to, allowed, ctx);
       return fresh.then(function (leg) {
         if (leg.left) { leftAdd(p.m, p.u, leg.left); return null; }
         leg.to = to;
-        return legGo(leg, function () { return FoxyWallet.moveRun(leg.plan, function () {}, {}); }).then(function (s) {
+        return legGo(leg, function () { return FoxyWallet.moveRun(leg.plan, function () {}, { visit: true }); }).then(function (s) {
           if (s.st !== 'paid') leftAdd(p.m, p.u, s.st === 'failed' ? 'mint' : 'waiting');
           else {
             var tp = pileOf(to, 'sat');
             if (!tp) { tp = { m: to, u: 'sat', start: 0, out: 0 }; run.piles.push(tp); }
             tp.start += s.get || 0;   // what landed may go on, and nothing more
-            var rest = allowedAt(p);
-            if (rest > 0) leftAdd(p.m, p.u, 'fees');
+            if (allowedAt(p) > 0) return n < 3 ? movePile(p, n + 1) : leftAdd(p.m, p.u, 'fees');
           }
           return null;
         });
-      }, function (e) { leftAdd(p.m, p.u, 'mint'); if (!run.firstErr) run.firstErr = reasonOf(e); return null; });
+      }, function (e) {
+        // a later round refused is what is left being too small to move; the first, the mint
+        leftAdd(p.m, p.u, n > 1 ? 'fees' : 'mint');
+        if (n === 1 && !run.firstErr) run.firstErr = reasonOf(e);
+        return null;
+      });
     };
 
     /* The last leg of a gathering, from the mint it gathered at. */
@@ -621,7 +627,7 @@
     var body;
     if (d.kind === 'ln') body = seq(piles, lnPile);
     else if ((d.kind === 'cid' || d.kind === 'token') && !d.gather) body = seq(piles, function (p) { return ecashPile(p, d.kind, d.to); });
-    else body = seq(piles.filter(function (p) { return !(p.m === run.target && p.u === 'sat'); }), movePile).then(finalLeg);
+    else body = seq(piles.filter(function (p) { return !(p.m === run.target && p.u === 'sat'); }), function (p) { return movePile(p, 1); }).then(finalLeg);
 
     var end = function (stopped) {
       run.state = stopped ? 'stopped' : 'done';
@@ -655,7 +661,8 @@
       return n(r.amount) + n(leg.u === 'sat' ? (r.feeSats !== undefined ? r.feeSats : r.fee) : r.fee);
     }
     if (leg.op === 'onchain') return r.sats !== undefined ? n(r.sats) + n(r.feeSats) : 0;
-    if (leg.op === 'move') return leg.u === 'sat' && r.sats !== undefined ? n(r.sats) + n(r.feeSats) : 0;
+    // (a move's answer says the fee it was quoted at most, not the fee charged: the pile's own measure is the one)
+    if (leg.op === 'move') return 0;
     if (leg.op === 'token') return n(leg.u === 'sat' ? r.sats : r.amount) + n(r.fee);
     if (leg.op === 'cid') return r.sent !== undefined ? n(r.sent) : 0;
     return 0;
