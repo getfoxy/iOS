@@ -535,7 +535,7 @@
 
   /// REPORT A PROBLEM, prefilled: the path, the answers, the pasted info (public parts only) and the payment's row.
   flReport(v, ctx) {
-    const fl = this._fl || {};
+    const fl = /** @type {any} */ (this._fl || {});
     const c = ctx || {};
     this.flBeta({ code: 'report', report: true });
     this.openReportProblem({

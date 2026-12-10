@@ -116,7 +116,7 @@ const ringing = (m) => !!m.ring && m.ring !== 'none';
     const v = await opened({ atRisk: () => [{ hash: 'r1', sats: 5000, mint: MINT }] });
     const labels = v.menuItems.map((m) => m.label);
     ok(/FF5C5C/i.test(String(v.menuRingInk)) && ringing({ ring: v.menuRing }), 'money at risk: the MENU button rings red', v.menuRingInk);
-    ok(JSON.stringify(labels) === JSON.stringify(['MINTS', 'SECURITY', 'SETTINGS']),
+    ok(JSON.stringify(labels) === JSON.stringify(['MINTS', 'SECURITY', 'HELP', 'SETTINGS']),
        'every section is still shut when the menu opens: no section opened by itself', labels.join(', '));
     const hb = tile(v);
     ok(ringing(hb) && String(hb.ringInk).toUpperCase() === RED && hb.ring === v.histRing && hb.ringInk2 === v.histRingInk2,

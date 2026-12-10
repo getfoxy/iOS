@@ -417,17 +417,21 @@
 
   /* ---------- this phone's records ---------- */
 
+  /** @return {Array<any>} */
   function flQuoteRecords() {
-    return [].concat(load(K.quotes, []) || [], load(K.quotesOld, []) || []).filter(function (q) { return q && q.quote; });
+    return /** @type {Array<any>} */ ([]).concat(load(K.quotes, []) || [], load(K.quotesOld, []) || []).filter(function (q) { return q && q.quote; });
   }
+  /** @return {any} */
   function flQuoteByPayHash(ph) {
     if (!ph) return null;
     return flQuoteRecords().filter(function (q) { return q.payHash === ph; })[0] || null;
   }
+  /** @return {any} */
   function flQuoteById(id) {
     if (!id) return null;
     return flQuoteRecords().filter(function (q) { return q.quote === id; })[0] || null;
   }
+  /** @return {Array<any>} */
   function flOnchainRecords() { return (load(K.onchain, []) || []).filter(function (r) { return r && r.quote; }); }
   function flAuditYs(hash) {
     try {
@@ -497,8 +501,8 @@
   /* A pasted text, read and checked (`flPasteCase`): with this phone's history first, then the token's or the invoice's own
    * mint. The text itself is not kept, logged or sent. */
   function flPasteCheck(text) {
-    var r = flPasteRead(text);
-    var f = { hits: [] };
+    var r = /** @type {any} */ (flPasteRead(text));
+    var f = /** @type {any} */ ({ hits: [] });
     var offline = !bridged() || !routeOpen();
     if (offline) f.offline = true;
     var find = function (s) { try { return (FoxyWallet.findPayment(s) || {}); } catch (e) { return {}; } };
