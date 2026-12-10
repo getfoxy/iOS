@@ -425,7 +425,9 @@ const BUSY_SCREENS = ['amount', 'bkStart', 'confirm', 'crossConfirm', 'depConfir
   // SEND > BANK ACCOUNT's username or River's invoice being given (26q-bank.js)
   'bankAsk',
   // ACCEPT TIPS? being answered while a till opens or a cashier code is made (26p-till-tips.js)
-  'tillTips'];
+  'tillTips',
+  // (Build 33) TESTER CODE or PAIR CODE being typed, or a pair code just made and shown for the other phone (26v-beta.js)
+  'betaCode'];
 
 /* What the page logs for a card tap (one line per outcome), taken off the console as it goes. */
 const cardLines = [];
