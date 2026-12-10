@@ -43,6 +43,8 @@
   hcOpen() {
     this.hcSet({ open: true });
     setTimeout(() => this.hcScroll(), 30);
+    // (Build 34) the team's lines are in the chat: opening it sees them (the menu's count and home's banner go)
+    setTimeout(() => { if (this.hxSeen && this.hcNow().open) this.hxSeen(); }, 40);
   }
 
   /* Closed, or Foxy put away (07-history-tokens-mints.js `putAway`): the question under way stops where it is, its puzzle
@@ -119,6 +121,8 @@
     const raw = String(question || '').trim().slice(0, 600);
     const starterCanon = (from === 'starter' && hasOwn.call(this.HC_STORED, raw)) ? raw : '';
     const shown = String(starterCanon ? _tx(starterCanon) : raw).trim().slice(0, 600);
+    // (Build 34) words a help flow waits for (a report's "What happened?", a pasted text): to the flow, never to the chat server
+    if (shown && !from && this.hxTyped && this.hxTyped(raw)) return;
     if (!shown || hc.busy) return;
     this.hcSet({ draft: '' });
     // checked before it is drawn: a refused question is shown as a placeholder, never as itself
@@ -193,8 +197,16 @@
   /* The red chip's tap: the chat put away as its X puts it away (any question under way stopped), then FIND LOST MONEY,
    * as the menu's HELP row opens it. Nothing leaves the phone for it. */
   hcLostMoney() {
-    this.hcClose();
-    if (typeof this.flOpen === 'function') this.flOpen();
+    // (Build 34) FIND LOST MONEY runs in the chat itself now (26x-help-flows.js), still nothing to the chat server; a
+    // question under way is stopped first, as the X stops it
+    this.hcStop();
+    if (typeof this.hxFindStart === 'function') this.hxFindStart();
+  }
+
+  // the orange chip: REPORT A PROBLEM, in the chat (26x-help-flows.js)
+  hcReportProblem() {
+    this.hcStop();
+    if (typeof this.hxReportStart === 'function') this.hxReportStart({});
   }
 
   // a suggestion's key, as the server gave it: opaque, never read, never shown; a plain string, 1 to 200 characters
@@ -346,7 +358,13 @@
       hcLostShown: hc.lines.length === 0,
       hcLostText: _tx('Money missing? Tap here.'),
       hcLostTap: () => this.hcLostMoney(),
-      hcLines: hc.lines.map((l, i) => ({
+      /* (Build 34) above it, outlined in the menu's section orange, "Report a problem": REPORT A PROBLEM in the chat. Nothing
+       * is sent until the person sends their report. */
+      hcReportShown: hc.lines.length === 0 && !!(window.FoxyWallet && window.FoxyWallet.problemBuild),
+      hcReportText: _tx('Report a problem'),
+      hcReportTap: () => this.hcReportProblem(),
+      // (Build 34) the help threads kept on this phone, where they began, among this run's lines (26x-help-flows.js `hxLines`)
+      hcLines: this.hxLines ? this.hxLines(hc.lines, hc.busy) : hc.lines.map((l, i) => ({
         text: l.text,
         style: l.who === 'you' ? bubbleYou : bubbleFoxy,
         standIn: !!l.standIn,

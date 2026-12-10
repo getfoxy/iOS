@@ -325,12 +325,14 @@
       const said = (typeof window !== 'undefined' && window.FoxyI18n) ? String(window.FoxyI18n.tx(en) || en) : en;
       return Math.max(0, ...said.split(/\s+/).map(w => Array.from(w).length));
     };
-    const tile = (side, m) => Object.assign({ side, ringInk: 'transparent', ringInk2: 'transparent', ring: 'none',
+    const tile = (side, m) => Object.assign({ side, ringInk: 'transparent', ringInk2: 'transparent', ring: 'none', badge: '',
       labelSize: tileWords(m.label) >= 12 ? 'long' : 'normal' }, m);
     v.menuTiles = [
       tile('L', { label: 'HISTORY', path: MENU_ICON.history, tap: shut(() => this.go('history')),
         ringInk: v.histRingInk, ringInk2: v.histRingInk2, ring: v.histRing }),
-      tile('R', { label: 'ASK FOXY', path: MENU_ICON.chat, tap: shutOnly(() => this.hcOpen()) }),
+      // (Build 34) with the count of the team's messages not yet seen, which the chat shows (26x-help-flows.js)
+      tile('R', { label: 'ASK FOXY', path: MENU_ICON.chat, tap: shutOnly(() => this.hcOpen()),
+        badge: (() => { const n = this.rpUnseenCount ? this.rpUnseenCount() : 0; return n > 0 ? String(n) : ''; })() }),
       tile('L', { label: 'CONTACTS', path: MENU_ICON.contacts, tap: shut(v.goContacts) }),
       tile('R', { label: 'ECASH ID', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) }),
       tile('L', { label: 'POINT OF SALE', path: MENU_ICON.till,
@@ -464,9 +466,11 @@
       /* HELP, after SECURITY (the help design of 2026-12-07): FIND LOST MONEY (26zb-find-lost.js), fixed rules on this phone
        * and the payment's own mint, cards not in it until Build 34; and REPORT A PROBLEM (26x-report-problem.js), where the
        * page can build a report. One section, both rows. */
+      /* (Build 34) both open ASK FOXY, where the flow runs (26x-help-flows.js); MY SUPPORT REPORTS left the menu: the chat
+       * keeps the reports and the team's answers. */
       section('help', 'HELP', MENU_ICON.support, [
-        { label: 'FIND LOST MONEY', path: MENU_ICON.restore, tap: shut(() => this.flOpen()) },
-      ].concat(this.rpMenuRows ? this.rpMenuRows(MENU_ICON.chat, shut) : [])),
+        { label: 'FIND LOST MONEY', path: MENU_ICON.restore, tap: shutOnly(() => this.hxFindStart()) },
+      ].concat(this.rpMenuRows ? this.rpMenuRows(MENU_ICON.chat, shutOnly) : [])),
       section('settings', 'SETTINGS', MENU_ICON.settings, settingRows),
       capRows.length ? section('limits', 'OFFLINE LIMITS', MENU_ICON.receive, capRows) : [],
     ).map((m, i) => Object.assign({ tilesBefore: false, headTop: '0px', glow: 'none', ringInk: 'transparent',

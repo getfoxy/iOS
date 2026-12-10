@@ -1,0 +1,417 @@
+'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
+/* help-flows.js — help inside ASK FOXY (Build 34; build/app/26x-help-flows.js, Local/designs/chat-help-2026-12-10/PLAN.md):
+ * the screen's own rules, on the chat's functions with the real wallet under them.
+ *
+ *     node tests/help-flows.js
+ *
+ *   A  the menu: HELP holds FIND LOST MONEY and REPORT A PROBLEM, both into ASK FOXY; MY SUPPORT REPORTS is gone; the team's
+ *      unseen messages are counted on ASK FOXY's button
+ *   B  ASK FOXY's two chips: the orange "Report a problem" above the red "Money missing?", each starting its flow in the chat
+ *   C  FIND LOST MONEY in the chat: the checks first, each finding with its button; then "Is your missing money one of these?";
+ *      nothing found said so, then the history question; NO walks the questions as chat lines; nothing goes to the chat
+ *      server or the AI
+ *   D  YES opens the real HISTORY with its search; the payment tapped comes back as the person's line and is checked; back out
+ *      with none, and the chat says so
+ *   E  a paste card's text, typed or pasted into the chat's box, goes to the check and is never drawn as itself
+ *   F  REPORT A PROBLEM in the chat: "What's this about?", then "What happened?", the exact text on SEE WHAT IS SENT, and
+ *      SEND: the first report is the words, the kind and the app line; the flow's lines become the case's thread; recovery
+ *      words are never shown or sent; MONEY runs FIND LOST MONEY first and goes on to the report with its answers; a
+ *      payment's REPORT A PROBLEM comes here with the payment
+ *   G  the team's messages: their badge, date and the fixed safety line; a request's card with what it asks, the exact text,
+ *      APPROVE (that text) and DENY; a refused request shows no button
+ *   H  a closed case folds to one line (code, topic, CLOSED, day); a tap opens it, another folds it; an open case stays open
+ *   I  home's FOXY REPLIED opens the chat at that message, and the chat seen clears the count
+ *
+ * What runs here (so tools/affected-suites.js knows): hxT, hxNowS, hxAdd, hxSay, hxYou, hxChip, hxShow, hxBegin, hxFindStart, hxWhich,
+ * hxHistoryAsk, hxPickHistory, hxPicked, hxPickBack, hxPayLine, hxCard, hxPasteGo, hxReportStart, hxWrite, hxWords, hxMake,
+ * hxSendChips, hxSend, hxKindWord, hxDay, hxFold, hxFieldWords, hxCtx, hxBuild, hxAnswer, hxReqVals, hxLines, hxThreadRows, hxBlank,
+ * hxRow, hxTyped, hxOpenAt, hxSeen (HX_KINDS); and the chat's hcOpen, hcAsk, hcLostMoney, hcReportProblem, helpChatVals
+ * (hcReportShown, hcReportText, hcReportTap, hcLines); find-lost's flCard, flChecksLine, flPickFromHistory, flDo; the report's
+ * openReportProblem, rpMenuRows; the replies' rpUnseen, rpUnseenCount, renderReportReplies (rpReplyBannerTap).
+ *
+ * Run `python3 tools/pack-index.py` first: this reads Web/foxy-wallet.js. */
+process.env.TZ = 'UTC';
+const fs = require('fs');
+const path = require('path');
+const { loadReal, noBooks } = require('./harness');
+const ROOT = path.join(__dirname, '..');
+
+let failed = 0;
+let passed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (good) passed += 1; else failed += 1;
+};
+setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 600000).unref();
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// until `test` holds (a report's proof of work takes a second or more), at most `ms`
+const until = async (test, ms) => { const end = Date.now() + (ms || 150000); while (!test() && Date.now() < end) await wait(50); return test(); };
+const WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+const TOKEN = 'cashuBo2FteCJodHRwczovL21pbnQuZXhhbXBsZS5vcmdhdWNzYXRhdIGiYWlIAJofKTJT5B5hcIOkYWEBYXN4QDQwN2';
+const nowS = () => Math.floor(Date.now() / 1000);
+
+const FILES = ['26x-help-chat.js', '26x-help-flows.js', '26zb-find-lost.js', '26x-report-problem.js', '26x-report-replies.js'];
+const SRC = FILES.map((f) => fs.readFileSync(path.join(ROOT, 'build', 'app', f), 'utf8'));
+const C = new Function('return class C {' + SRC.join('\n') + '}')();
+
+/* The real wallet, its phone answering `problemReport` (send 204, info, facts, answer 204). */
+function wallet() {
+  const msgs = [];
+  const ctx = loadReal({
+    bridge: (w, m) => {
+      msgs.push(JSON.parse(JSON.stringify(m)));
+      if (m.action !== 'problemReport') return;
+      setTimeout(() => {
+        const R = w.FoxyWallet._scanResult;
+        if (m.op === 'info') R(m.id, JSON.stringify({ build: '34', ios: '26', phone: 'iPhone17,1' }), null);
+        else if (m.op === 'send') R(m.id, '204', null);
+        else if (m.op === 'facts') R(m.id, JSON.stringify({ build: '34', ios: '26', phone: 'iPhone17,1', net: 'wifi' }), null);
+        else if (m.op === 'answer') R(m.id, '204', null);
+      }, 0);
+    },
+  });
+  noBooks(ctx, 'no money here');
+  return { W: ctx.W, msgs, store: ctx.storage };
+}
+
+/* The chat's functions on a stand-in component, over `W`. Every request to the chat server is kept (`asked`). */
+function app(W) {
+  const asked = [];
+  W.nativeRequest = (r) => { asked.push(r); return new Promise(() => {}); };
+  W.routeOpen = () => true;
+  W.privacy = () => ({ tor: 'up' });
+  global.window = { crypto: globalThis.crypto, FoxyWallet: W, FoxyI18n: undefined };
+  const c = new C();
+  c.state = { screen: 'home', stack: [], hc: { open: false }, rpReplies: 0, history: [] };
+  c.setState = (f) => { c.state = Object.assign({}, c.state, typeof f === 'function' ? f(c.state) : f); };
+  c.hcScroll = () => {};
+  c.toasts = [];
+  c.toast = (m) => c.toasts.push(m);
+  c.cards = [];
+  c.blockedCard = (k, o) => c.cards.push([k, o]);
+  c.moneyIn = (n, u) => (u === 'usd' ? '$' + (n / 100).toFixed(2) : Number(n).toLocaleString('en-US') + ' sats');
+  c.cidMoney = c.moneyIn;
+  c.agoWords = () => 'an hour ago';
+  c.mintNameOf = () => 'Minibits';
+  c.rows = [];
+  c.histRowsAll = () => [{ items: c.rows }];
+  c.refreshBalance = () => {};
+  c.loadHistory = () => {};
+  c.asked = asked;
+  return c;
+}
+const lines = (c) => c.hcNow().lines;
+const lastLine = (c) => lines(c)[lines(c).length - 1];
+const view = (c) => c.helpChatVals({});
+const chipOf = (l, label) => (l.chips || []).filter((x) => x.label === label)[0];
+const tapChip = (c, label) => {
+  const all = lines(c).slice().reverse();
+  for (const l of all) { const x = chipOf(l, label); if (x) { x.tap(); return true; } }
+  return false;
+};
+
+(async () => {
+  // ---- A the menu ----
+  {
+    const menu = fs.readFileSync(path.join(ROOT, 'build', 'app', '21-render-values.js'), 'utf8');
+    const help = /section\('help', 'HELP'[\s\S]*?\]\.concat\(this\.rpMenuRows[^\n]*/.exec(menu);
+    ok(help && /'FIND LOST MONEY'[^\n]*this\.hxFindStart\(\)/.test(help[0]) && !/MY SUPPORT REPORTS/.test(help[0]), 'A HELP’s FIND LOST MONEY starts in ASK FOXY', help && help[0]);
+    const { W } = wallet();
+    const c = app(W);
+    let started = null;
+    c.hxReportStart = (o) => { started = o; };
+    const rows = c.rpMenuRows('icon', (f) => f);
+    ok(rows.length === 1 && rows[0].label === 'REPORT A PROBLEM' && !rows[0].badge, 'A HELP’s second row is REPORT A PROBLEM, with no count of its own');
+    rows[0].tap();
+    ok(started && Object.keys(started).length === 0, 'A and it starts the report in ASK FOXY');
+    ok(/tile\('R', \{ label: 'ASK FOXY'[\s\S]{0,300}badge: \(\(\) => \{ const n = this\.rpUnseenCount/.test(menu), 'A ASK FOXY’s button carries the count of the team’s unseen messages');
+    const markup = fs.readFileSync(path.join(ROOT, 'build', 'markup.html'), 'utf8');
+    ok(/\{\{ t\.label \}\}<\/div><sc-if value="\{\{ t\.badge \}\}"><div data-menu-badge="1"/.test(markup), 'A the menu’s buttons draw their count');
+  }
+
+  // ---- B the two chips ----
+  {
+    const markup = fs.readFileSync(path.join(ROOT, 'build', 'markup.html'), 'utf8');
+    const iRep = markup.indexOf('{{ hcReportTap }}');
+    const iLost = markup.indexOf('{{ hcLostTap }}');
+    const tag = markup.slice(markup.lastIndexOf('<div', iRep), markup.indexOf('>', iRep) + 1);
+    ok(iRep > 0 && iLost > iRep && /border:1\.5px solid #FFA24D/.test(tag), 'B the orange "Report a problem" sits above the red chip');
+    const { W } = wallet();
+    const c = app(W);
+    const v = view(c);
+    ok(v.hcReportShown && v.hcLostShown && v.hcReportText === 'Report a problem', 'B both shown before the conversation');
+    v.hcReportTap();
+    ok(c.hcNow().open && lastLine(c).text === 'What’s this about?' && lastLine(c).chips.map((x) => x.label).join('|')
+      === 'SCREEN LOOKS WRONG|BLANK OR FROZEN|SLOW|CONTACTS|MONEY|SOMETHING ELSE', 'B "Report a problem" asks what it is about, in the chat');
+    ok(c.asked.length === 0, 'B nothing went to the chat server');
+  }
+
+  // ---- C FIND LOST MONEY in the chat ----
+  {
+    const { W } = wallet();
+    const found = { code: 'ln-in-paid', amount: 5000, unit: 'sat', mint: 'https://mint.minibits.cash/Bitcoin', fix: { op: 'collect', ref: 'q1' } };
+    W.findLostScan = () => Promise.resolve({ items: [found, { code: 'step-running', op: 'melt', mint: 'https://mint.minibits.cash/Bitcoin' }] });
+    let sentCalled = 0;
+    W.findLostSent = () => { sentCalled += 1; return Promise.resolve({ items: [], checks: { invoices: { asked: 1, of: 1 } }, journal: true, since: Date.now() - 3600000 }); };
+    const c = app(W);
+    const v = view(c);
+    v.hcLostTap();
+    ok(c.hcNow().open && lines(c)[0].text === 'Let’s find it. I’m checking your mints now…', 'C the checks start at once, and say so');
+    await wait(10);
+    const L = lines(c);
+    ok(L[1].title === 'PAID, NOT COLLECTED' && L[1].keep && L[1].chips[0].label === 'COLLECT IT' && L[2].title === 'STILL GOING',
+      'C each finding is said first, with its own button', JSON.stringify(L.map((l) => l.title)));
+    ok(L[3].text === 'Is your missing money one of these?' && L[3].chips.map((x) => x.label).join('|') === 'YES, THAT’S IT|NO, SOMETHING ELSE',
+      'C then: is your missing money one of these?');
+    const rows = view(c).hcLines;
+    ok(rows.filter((r) => r.hasChips).length === 2 && rows[1].chips[0].label === 'COLLECT IT' && rows[3].chips.length === 2,
+      'C a finding’s button stays under it; the question’s are under the last line');
+    tapChip(c, 'YES, THAT’S IT');
+    ok(lastLine(c).text === 'Which one?' && lastLine(c).chips.length === 2 && lastLine(c).chips[0].sub === '5,000 sats', 'C YES: which one, by amount or mint');
+    lastLine(c).chips[0].tap();
+    ok(lastLine(c).title === 'PAID, NOT COLLECTED' && chipOf(lastLine(c), 'COLLECT IT') && chipOf(lastLine(c), 'STILL MISSING? REPORT A PROBLEM'),
+      'C its answer with its button, and STILL MISSING?');
+    // NO: the history question, then the questions as chat lines
+    tapChip(c, 'NO, SOMETHING ELSE');
+    ok(lastLine(c).text === 'Is this about a payment in your history?', 'C NO, SOMETHING ELSE: the history question');
+    tapChip(c, 'NO');
+    ok(lastLine(c).text === 'Did you send money, or were you supposed to receive it?' && !/Found|Checked/.test(lastLine(c).text)
+      && lastLine(c).chips.map((x) => x.label).join('|') === 'I SENT MONEY|I WAS TO RECEIVE MONEY|MY BALANCE SEEMS TOO LOW', 'C the questions, as chat lines');
+    tapChip(c, 'I SENT MONEY');
+    ok(lastLine(c).text === 'How was it sent?', 'C how was it sent');
+    tapChip(c, 'LIGHTNING');
+    await wait(10);
+    ok(sentCalled === 1 && lines(c).some((l) => l.title === 'NOTHING FOUND') && c.cards.length === 0, 'C nothing found is said in the chat, never as a card');
+    ok(c.asked.length === 0 && !W._sent, 'C nothing went to the chat server or the AI');
+    const youSaid = lines(c).filter((l) => l.who === 'you').map((l) => l.text);
+    ok(youSaid.indexOf('NO') >= 0 && youSaid.indexOf('I SENT MONEY') >= 0, 'C each button pressed is the person’s own line');
+    // nothing found at all
+    const { W: W2 } = wallet();
+    W2.findLostScan = () => Promise.resolve({ items: [] });
+    const d = app(W2);
+    d.hxFindStart();
+    await wait(10);
+    ok(lines(d)[1].text === 'I checked your mints and found nothing waiting or stuck.' && lastLine(d).text === 'Is this about a payment in your history?',
+      'C nothing found: said, then the history question');
+  }
+
+  // ---- D YES: the real HISTORY ----
+  {
+    const { W } = wallet();
+    W.findLostScan = () => Promise.resolve({ items: [] });
+    const tx = { hash: 'h1', dir: 'out', sats: 8400, at: 1796900000, quick: 'cheerful teal otter', mint: 'https://mint.minibits.cash/Bitcoin' };
+    let checked = null;
+    W.findLostRow = (t) => { checked = t; return Promise.resolve({ code: 'out-pending', mint: t.mint, fix: { op: 'settle' } }); };
+    const c = app(W);
+    c.state.screen = 'home';
+    c.hxFindStart();
+    await wait(10);
+    tapChip(c, 'YES');
+    ok(c.state.screen === 'history' && c.state.histSearch === true && c.hcNow().open === false && c._hxPick, 'D YES opens HISTORY with its search, the chat put away');
+    c.hxPicked(tx);
+    await wait(10);
+    const pay = lines(c).filter((l) => l.who === 'pay')[0];
+    ok(c.state.screen === 'home' && c.hcNow().open && pay && pay.title === 'cheerful teal otter' && /8,400 sats/.test(pay.text), 'D the payment tapped comes back as the person’s line', JSON.stringify(pay));
+    ok(checked === tx && lastLine(c).title === 'STILL WITH THE MINT' && chipOf(lastLine(c), 'CHECK AGAIN'), 'D and is checked, its answer with its button');
+    // back out with none picked
+    tapChip(c, 'STILL MISSING? REPORT A PROBLEM');
+    const e = app(W);
+    e.hxFindStart();
+    await wait(10);
+    tapChip(e, 'YES');
+    e.hxPickBack();
+    await wait(5);
+    ok(e.hcNow().open && lines(e).some((l) => /No payment picked/.test(l.text)) && lastLine(e).text === 'Is this about a payment in your history?',
+      'D back out with none: the chat says so and asks again');
+    const histSrc = fs.readFileSync(path.join(ROOT, 'build', 'app', '26-render-history-and-contacts.js'), 'utf8');
+    ok(/open: \(\) => \(this\._hxPick && this\.hxPicked \? this\.hxPicked\(t\)/.test(histSrc), 'D HISTORY’s rows go back to the chat while it waits');
+    const backSrc = fs.readFileSync(path.join(ROOT, 'build', 'app', '01-ui-basics.js'), 'utf8');
+    ok(/back\(\) \{\n[^\n]*\n    if \(this\.hxPickBack\) this\.hxPickBack\(\);/.test(backSrc), 'D back out of HISTORY tells the chat');
+  }
+
+  // ---- E a paste card ----
+  {
+    const { W } = wallet();
+    W.findLostScan = () => Promise.resolve({ items: [] });
+    let pasted = null;
+    W.findLostPaste = (t) => { pasted = t; return Promise.resolve({ code: 'ecash-in-new', amount: 4000, unit: 'sat', mint: 'https://mint.example.org', fix: { op: 'receive' } }); };
+    W.findLostRules = { pasteRead: (t) => ({ kind: /^cashu/.test(t) ? 'token' : 'other' }) };
+    const c = app(W);
+    c.hxFindStart();
+    await wait(10);
+    tapChip(c, 'NO');
+    tapChip(c, 'I WAS TO RECEIVE MONEY');
+    tapChip(c, 'ECASH');
+    ok(c.hcNow().await && c.hcNow().await.kind === 'paste' && chipOf(lastLine(c), 'PASTE') && chipOf(lastLine(c), 'SCAN'), 'E the paste card waits for the chat’s box, with PASTE and SCAN');
+    c.hcSet({ draft: TOKEN });
+    view(c).hcSend();
+    await wait(10);
+    ok(pasted === TOKEN && c.asked.length === 0, 'E the text goes to the check on the phone, never to the chat server');
+    const all = JSON.stringify(lines(c).map((l) => [l.text, l.title]));
+    ok(all.indexOf(TOKEN) < 0 && all.indexOf(TOKEN.slice(0, 20)) < 0 && lines(c).some((l) => l.who === 'you' && l.text === '(ecash pasted)'),
+      'E and is never drawn: its kind is said instead');
+    ok(lastLine(c).title === 'NOT TAKEN YET' && chipOf(lastLine(c), 'RECEIVE IT'), 'E its answer, with RECEIVE IT');
+  }
+
+  // ---- F REPORT A PROBLEM in the chat ----
+  {
+    const { W, store, msgs } = wallet();
+    const c = app(W);
+    c.hcReportProblem();
+    tapChip(c, 'SCREEN LOOKS WRONG');
+    ok(lastLine(c).text === 'What happened? Tell us in a few words.' && c.hcNow().await.kind === 'report', 'F what happened?');
+    // recovery words: never shown, never sent
+    c.hcSet({ draft: 'my words are ' + WORDS });
+    view(c).hcSend();
+    ok(lines(c).every((l) => String(l.text).indexOf('sausage') < 0) && c.hcNow().await && c.asked.length === 0, 'F recovery words are hidden, nothing is made, the box still waits');
+    c.hcSet({ draft: 'The SEND button is cut off on my phone' });
+    view(c).hcSend();
+    await until(() => chipOf(lastLine(c), 'SEND REPORT'));
+    const said = lastLine(c);
+    ok(/your words, what it is about, and this phone’s build, model and iOS version/.test(said.text) && /Never your recovery words/.test(said.text)
+      && said.chips.map((x) => x.label).join('|') === 'SEE WHAT IS SENT|SEND REPORT', 'F what goes is said, with SEE WHAT IS SENT and SEND REPORT', said.text);
+    tapChip(c, 'SEE WHAT IS SENT');
+    const mono = lines(c).filter((l) => l.mono)[0];
+    const body = JSON.parse(mono.text);
+    ok(body.text === 'The SEND button is cut off on my phone' && body.answers.about === 'screen' && body.journal === null && body.payment === null
+      && body.app.build === '34' && body.app.phone === 'iPhone17,1', 'F WHAT’S SENT: the words, the kind and the app line; no journal, no payment');
+    tapChip(c, 'SEND REPORT');
+    await until(() => W.helpThreads().length === 1);
+    const send = msgs.filter((m) => m.op === 'send');
+    ok(send.length === 1 && send[0].body === mono.text, 'F SEND sends exactly that text');
+    const th = W.helpThreads();
+    ok(th.length === 1 && th[0].c === body.case && th[0].k === 'screen' && th[0].l.some((l) => l.w === 'you' && l.x === 'The SEND button is cut off on my phone')
+      && th[0].l.some((l) => l.w === 'sys' && l.x.indexOf('REPORT ' + body.case + ' SENT') === 0), 'F the flow’s lines are the case’s thread now', JSON.stringify(th));
+    ok(th[0].l.every((l) => l.x.indexOf('{"') < 0), 'F the thread keeps no copy of the report’s text');
+    ok(lines(c).length === 0, 'F and they leave the chat’s memory, drawn once, from the thread');
+    const rows = view(c).hcLines;
+    ok(rows[0].sys && rows[0].sysText === body.case + ' · SCREEN LOOKS WRONG' && rows.some((r) => r.bubble && r.text === 'The SEND button is cut off on my phone'),
+      'F the thread is drawn with its code and what it is about');
+    ok(store.getItem('foxy.help').indexOf(JSON.parse(store.getItem('foxy.problems'))[0].k) < 0, 'F the case’s secret is never in the thread');
+    ok(c.asked.length === 0, 'F nothing went to the chat server or the AI');
+  }
+  {
+    // MONEY: FIND LOST MONEY first, then the report with its answers
+    const { W, msgs } = wallet();
+    W.findLostScan = () => Promise.resolve({ items: [] });
+    W.findLostBalance = () => ({ code: 'unexplained', report: true, start: { t: Date.now() - 86400000, n: 52000 }, now: 37942,
+      lines: [{ code: 'bal-unexplained', amount: 2000 }] });
+    const c = app(W);
+    c.histAudit = () => null;
+    c.unitBalance = () => 37942;
+    c.hcReportProblem();
+    tapChip(c, 'MONEY');
+    await wait(10);
+    ok(lines(c).some((l) => /checking your mints/.test(l.text)), 'F MONEY runs FIND LOST MONEY first');
+    tapChip(c, 'NO');
+    tapChip(c, 'MY BALANCE SEEMS TOO LOW');
+    ok(lastLine(c).title === 'WHERE YOUR BALANCE WENT' && chipOf(lastLine(c), 'REPORT A PROBLEM'), 'F its answer offers REPORT A PROBLEM');
+    tapChip(c, 'REPORT A PROBLEM');
+    ok(lastLine(c).text === 'What happened? Tell us in a few words.', 'F and goes on to the written report, with no second question');
+    c.hcSet({ draft: '2,000 sats are missing' });
+    view(c).hcSend();
+    await until(() => chipOf(lastLine(c), 'SEND REPORT'));
+    tapChip(c, 'SEND REPORT');
+    await until(() => W.helpThreads().length === 1);
+    const b = JSON.parse(msgs.filter((m) => m.op === 'send')[0].body);
+    ok(b.from === 'findlost' && b.answers.about === 'money' && b.answers.outcome === 'balance' && b.answers['bal-unexplained'] === 2000 && b.path.indexOf('balance') >= 0,
+      'F a money report carries the flow’s path and answers', JSON.stringify([b.from, b.answers, b.path]));
+    const th = W.helpThreads()[0];
+    ok(th.k === 'money' && th.l.some((l) => l.h === 'WHERE YOUR BALANCE WENT'), 'F its thread keeps what FIND LOST MONEY found');
+  }
+  {
+    // a payment's detail: here, with the payment, no kind question
+    const { W } = wallet();
+    const c = app(W);
+    c.rows = [{ hash: 'h9', dir: 'in', sats: 3000, at: 1796900000, quick: 'quiet amber moth' }];
+    c.state.tx = c.rows[0];
+    c.rpFromTx();
+    ok(c.hcNow().open && lines(c)[0].who === 'pay' && lines(c)[0].title === 'quiet amber moth' && lastLine(c).text === 'What happened? Tell us in a few words.',
+      'F a payment’s REPORT A PROBLEM comes to the chat with the payment');
+    ok(c._hx.historyRowId === 'h9' && c._hx.from === 'payment', 'F and the report is about that payment');
+  }
+
+  // ---- G the team's messages and requests ----
+  {
+    const { W, store, msgs } = wallet();
+    const code = 'FX-7K3Q9P';
+    store.setItem('foxy.problems', JSON.stringify([{ c: code, t: nowS() - 600, k: '78'.repeat(32) }]));
+    W.helpThreadOpen(code, 'slow', [{ w: 'you', x: 'Foxy is slow' }]);
+    W.helpRules.teamTake(code, { v: 1, case: code, n: 1, d: '2026-12-10', st: 'open', text: 'Could you send us your connection times?',
+      q: { id: 'rq01', kind: 'slow' } });
+    const c = app(W);
+    ok(c.rpUnseenCount() === 1 && c.rpUnseen().c === code, 'G an unseen message is counted for the menu and the banner');
+    let rows = view(c).hcLines;
+    const team = rows.filter((r) => r.team)[0];
+    ok(team && team.date === '2026-12-10' && team.safe === 'Foxy never asks for your words, keys or money.' && /connection times/.test(team.text),
+      'G the team’s message: its badge, its date and the fixed safety line');
+    ok(team.req && team.reqRows.map((r) => r.text).join('|') === 'Foxy’s build, your phone’s model and iOS version|Network type, Low Data Mode, Low Power Mode|Tor connection times, each mint’s answer times (mint names only), recent failures by code',
+      'G its request says what it asks for, in words', JSON.stringify(team.reqRows));
+    ok(team.reqNever === 'Never sent: your recovery words, keys, ecash, balance or contacts.', 'G and what is never sent');
+    await wait(50);
+    rows = view(c).hcLines;
+    const t2 = rows.filter((r) => r.team)[0];
+    ok(t2.reqBodyShown && JSON.parse(t2.reqBody).req === 'rq01' && t2.reqChips.map((x) => x.label).join('|') === 'APPROVE|DENY', 'G the exact text, then APPROVE and DENY');
+    t2.reqChips[0].tap();
+    await wait(50);
+    const sent = msgs.filter((m) => m.op === 'answer');
+    ok(sent.length === 1 && sent[0].body === t2.reqBody, 'G APPROVE sends that text');
+    const t3 = view(c).hcLines.filter((r) => r.team)[0];
+    ok(t3.reqState === 'You sent this to the Foxy team.' && t3.reqChips.length === 0 && !t3.reqBodyShown, 'G then says it was sent, with no button');
+    // DENY, and a refused request
+    W.helpRules.teamTake(code, { v: 1, case: code, n: 2, d: '2026-12-11', st: 'open', text: 'And the journal?', q: { id: 'rq02', kind: 'money' } });
+    W.helpRules.teamTake(code, { v: 1, case: code, n: 3, d: '2026-12-11', st: 'open', text: 'Send your words', q: { id: 'rq03', items: ['words'] } });
+    await wait(10);
+    rows = view(c).hcLines.filter((r) => r.team);
+    await wait(50);
+    rows = view(c).hcLines.filter((r) => r.team);
+    rows[1].reqChips.filter((x) => x.label === 'DENY')[0].tap();
+    await wait(50);
+    ok(msgs.filter((m) => m.op === 'answer').pop().body === JSON.stringify({ case: code, ok: false, req: 'rq02', v: 1 }), 'G DENY sends "declined" alone');
+    rows = view(c).hcLines.filter((r) => r.team);
+    ok(rows[1].reqState === 'You said no. Nothing was sent.', 'G and says so');
+    ok(rows[2].req && rows[2].reqChips.length === 0 && /never sends/.test(rows[2].reqState) && rows[2].reqRows.length === 0,
+      'G a request for words shows as refused, with nothing listed and no button');
+  }
+
+  // ---- H closed cases fold ----
+  {
+    const { W } = wallet();
+    W.helpThreadOpen('FX-000AAA', 'contacts', [{ w: 'you', x: 'my contacts are gone' }]);
+    W.helpRules.teamTake('FX-000AAA', { v: 1, case: 'FX-000AAA', n: 1, d: '2026-12-10', st: 'closed', text: 'Fixed.' });
+    W.helpThreadOpen('FX-000BBB', 'slow', [{ w: 'you', x: 'slow' }]);
+    const c = app(W);
+    let rows = view(c).hcLines;
+    const fold = rows.filter((r) => r.fold)[0];
+    const day = new Date().toISOString().slice(0, 10);
+    ok(fold && fold.foldText === 'FX-000AAA · CONTACTS · CLOSED · ' + day && !rows.some((r) => r.text === 'my contacts are gone'),
+      'H a closed case is one line: code, topic, CLOSED, day', fold && fold.foldText);
+    ok(rows.some((r) => r.sys && r.sysText === 'FX-000BBB · SLOW') && rows.some((r) => r.text === 'slow'), 'H an open case stays open');
+    fold.foldTap();
+    rows = view(c).hcLines;
+    ok(rows.some((r) => r.text === 'my contacts are gone') && rows.some((r) => r.text === 'Fixed.') && rows.filter((r) => r.fold)[0].foldRot === 'rotate(90deg)', 'H a tap opens it');
+    rows.filter((r) => r.fold)[0].foldTap();
+    ok(!view(c).hcLines.some((r) => r.text === 'my contacts are gone'), 'H another folds it');
+  }
+
+  // ---- I home's FOXY REPLIED ----
+  {
+    const { W } = wallet();
+    W.helpThreadOpen('FX-7K3Q9P', 'other', [{ w: 'you', x: 'hello' }]);
+    W.helpRules.teamTake('FX-7K3Q9P', { v: 1, case: 'FX-7K3Q9P', n: 1, d: '2026-12-10', st: 'open', text: 'Hi, this is Sam.' });
+    const c = app(W);
+    c.state.screen = 'home';
+    const v = c.renderReportReplies({ sc: 'home' });
+    ok(v.rpReplyBannerShown && v.rpReplyBannerCode === 'FX-7K3Q9P' && v.menuReplyDot === true, 'I the banner and the menu’s dot');
+    let scrolled = '';
+    c._hcList = { querySelector: (q) => ({ scrollIntoView: () => { scrolled = q; } }), scrollTop: 0, scrollHeight: 0 };
+    v.rpReplyBannerTap();
+    await wait(120);
+    ok(c.hcNow().open && scrolled === '[data-help-at="FX-7K3Q9P-1"]', 'I its tap opens the chat at that message', scrolled);
+    ok(W.helpUnseen().length === 0 && c.rpUnseenCount() === 0, 'I and the message is seen: the count goes');
+  }
+
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('FAIL  ' + (e && e.stack || e)); process.exit(1); });

@@ -58,6 +58,10 @@
     'ctResults:c.name', 'ctResults:c.handle', 'ctResults:c.ini', 'ctResults:c.initial',
     'spContactList:c.name', 'spContactList:c.sub', 'spContactList:c.ini', 'spContactList:c.initial',
     'hcLines:l.text',
+    // (Build 34) ASK FOXY's help threads: case codes and days as they are, words already put in the person's language
+    // (26x-help-flows.js), a request's exact text, and a chip's amount or mint
+    'hcLines:l.sysText', 'hcLines:l.foldText', 'hcLines:l.date', 'hcLines:l.reqBody', 'hcLines:l.reqState', 'hcLines:l.reqNone',
+    'hcLines:l.reqNever', 'hcLines:l.safe', 'l.reqRows:r.text', 'l.chips:c.sub',
     'cfRows:r.value', 'cfStack:x.value', 'cfDetails:d.value',
     'flRows:r.text', 'flRows:r.time',
     'rpCases:r.code',

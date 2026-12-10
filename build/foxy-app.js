@@ -204,6 +204,8 @@ class Component extends DCLogic {
     }, extra || {}));
   }
   back() {
+    // (Build 34) out of HISTORY with no payment picked for ASK FOXY: the chat says so (26x-help-flows.js `hxPickBack`)
+    if (this.hxPickBack) this.hxPickBack();
     /* the till being opened: back off DEFAULT MINT is its set list again; off the set list, the opening stops (26m-till.js,
      * `tillOpenBack`) */
     if (this.tillOpenBack && this.tillOpenBack()) return;
@@ -18941,12 +18943,14 @@ class Component extends DCLogic {
       const said = (typeof window !== 'undefined' && window.FoxyI18n) ? String(window.FoxyI18n.tx(en) || en) : en;
       return Math.max(0, ...said.split(/\s+/).map(w => Array.from(w).length));
     };
-    const tile = (side, m) => Object.assign({ side, ringInk: 'transparent', ringInk2: 'transparent', ring: 'none',
+    const tile = (side, m) => Object.assign({ side, ringInk: 'transparent', ringInk2: 'transparent', ring: 'none', badge: '',
       labelSize: tileWords(m.label) >= 12 ? 'long' : 'normal' }, m);
     v.menuTiles = [
       tile('L', { label: 'HISTORY', path: MENU_ICON.history, tap: shut(() => this.go('history')),
         ringInk: v.histRingInk, ringInk2: v.histRingInk2, ring: v.histRing }),
-      tile('R', { label: 'ASK FOXY', path: MENU_ICON.chat, tap: shutOnly(() => this.hcOpen()) }),
+      // (Build 34) with the count of the team's messages not yet seen, which the chat shows (26x-help-flows.js)
+      tile('R', { label: 'ASK FOXY', path: MENU_ICON.chat, tap: shutOnly(() => this.hcOpen()),
+        badge: (() => { const n = this.rpUnseenCount ? this.rpUnseenCount() : 0; return n > 0 ? String(n) : ''; })() }),
       tile('L', { label: 'CONTACTS', path: MENU_ICON.contacts, tap: shut(v.goContacts) }),
       tile('R', { label: 'ECASH ID', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) }),
       tile('L', { label: 'POINT OF SALE', path: MENU_ICON.till,
@@ -19080,9 +19084,11 @@ class Component extends DCLogic {
       /* HELP, after SECURITY (the help design of 2026-12-07): FIND LOST MONEY (26zb-find-lost.js), fixed rules on this phone
        * and the payment's own mint, cards not in it until Build 34; and REPORT A PROBLEM (26x-report-problem.js), where the
        * page can build a report. One section, both rows. */
+      /* (Build 34) both open ASK FOXY, where the flow runs (26x-help-flows.js); MY SUPPORT REPORTS left the menu: the chat
+       * keeps the reports and the team's answers. */
       section('help', 'HELP', MENU_ICON.support, [
-        { label: 'FIND LOST MONEY', path: MENU_ICON.restore, tap: shut(() => this.flOpen()) },
-      ].concat(this.rpMenuRows ? this.rpMenuRows(MENU_ICON.chat, shut) : [])),
+        { label: 'FIND LOST MONEY', path: MENU_ICON.restore, tap: shutOnly(() => this.hxFindStart()) },
+      ].concat(this.rpMenuRows ? this.rpMenuRows(MENU_ICON.chat, shutOnly) : [])),
       section('settings', 'SETTINGS', MENU_ICON.settings, settingRows),
       capRows.length ? section('limits', 'OFFLINE LIMITS', MENU_ICON.receive, capRows) : [],
     ).map((m, i) => Object.assign({ tilesBefore: false, headTop: '0px', glow: 'none', ringInk: 'transparent',
@@ -22364,7 +22370,8 @@ class Component extends DCLogic {
         amtSub: ofCard ? (usdCard ? '' : this.money(t.sats, this.txFiat(t, t.sats)).sub)
           : t.unit ? this.unitLabel(t.unit) + ' ecash' : t.usd != null ? 'Cash' : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).sub,
         // the collecting screen, not a transaction detail, while a bill is open
-        open: () => (t.split ? this.openPendingSplit() : t.cidWait ? this.cidOfferOpen(t) : this.openTx(t)),
+        // (Build 34) ASK FOXY waiting for a payment (FIND LOST MONEY's YES): the one tapped goes back to the chat
+        open: () => (this._hxPick && this.hxPicked ? this.hxPicked(t) : t.split ? this.openPendingSplit() : t.cidWait ? this.cidOfferOpen(t) : this.openTx(t)),
       /* The card is three lines, each shared with a figure on the right: the title beside the amount, so a note runs as far as
        * the amount and no further; the date beside the amount's other figure; the time, and how the payment stands where it has
        * something to say, beside the mint's name. */
@@ -49111,6 +49118,8 @@ class Component extends DCLogic {
   hcOpen() {
     this.hcSet({ open: true });
     setTimeout(() => this.hcScroll(), 30);
+    // (Build 34) the team's lines are in the chat: opening it sees them (the menu's count and home's banner go)
+    setTimeout(() => { if (this.hxSeen && this.hcNow().open) this.hxSeen(); }, 40);
   }
 
   /* Closed, or Foxy put away (07-history-tokens-mints.js `putAway`): the question under way stops where it is, its puzzle
@@ -49187,6 +49196,8 @@ class Component extends DCLogic {
     const raw = String(question || '').trim().slice(0, 600);
     const starterCanon = (from === 'starter' && hasOwn.call(this.HC_STORED, raw)) ? raw : '';
     const shown = String(starterCanon ? _tx(starterCanon) : raw).trim().slice(0, 600);
+    // (Build 34) words a help flow waits for (a report's "What happened?", a pasted text): to the flow, never to the chat server
+    if (shown && !from && this.hxTyped && this.hxTyped(raw)) return;
     if (!shown || hc.busy) return;
     this.hcSet({ draft: '' });
     // checked before it is drawn: a refused question is shown as a placeholder, never as itself
@@ -49261,8 +49272,16 @@ class Component extends DCLogic {
   /* The red chip's tap: the chat put away as its X puts it away (any question under way stopped), then FIND LOST MONEY,
    * as the menu's HELP row opens it. Nothing leaves the phone for it. */
   hcLostMoney() {
-    this.hcClose();
-    if (typeof this.flOpen === 'function') this.flOpen();
+    // (Build 34) FIND LOST MONEY runs in the chat itself now (26x-help-flows.js), still nothing to the chat server; a
+    // question under way is stopped first, as the X stops it
+    this.hcStop();
+    if (typeof this.hxFindStart === 'function') this.hxFindStart();
+  }
+
+  // the orange chip: REPORT A PROBLEM, in the chat (26x-help-flows.js)
+  hcReportProblem() {
+    this.hcStop();
+    if (typeof this.hxReportStart === 'function') this.hxReportStart({});
   }
 
   // a suggestion's key, as the server gave it: opaque, never read, never shown; a plain string, 1 to 200 characters
@@ -49414,7 +49433,13 @@ class Component extends DCLogic {
       hcLostShown: hc.lines.length === 0,
       hcLostText: _tx('Money missing? Tap here.'),
       hcLostTap: () => this.hcLostMoney(),
-      hcLines: hc.lines.map((l, i) => ({
+      /* (Build 34) above it, outlined in the menu's section orange, "Report a problem": REPORT A PROBLEM in the chat. Nothing
+       * is sent until the person sends their report. */
+      hcReportShown: hc.lines.length === 0 && !!(window.FoxyWallet && window.FoxyWallet.problemBuild),
+      hcReportText: _tx('Report a problem'),
+      hcReportTap: () => this.hcReportProblem(),
+      // (Build 34) the help threads kept on this phone, where they began, among this run's lines (26x-help-flows.js `hxLines`)
+      hcLines: this.hxLines ? this.hxLines(hc.lines, hc.busy) : hc.lines.map((l, i) => ({
         text: l.text,
         style: l.who === 'you' ? bubbleYou : bubbleFoxy,
         standIn: !!l.standIn,
@@ -49496,6 +49521,501 @@ class Component extends DCLogic {
       deltaTap: word === 'SIGN IN TO WI-FI' ? () => this.captiveCard()
         : () => { if (v && typeof v.torBanner === 'function') v.torBanner(); },
     };
+  }
+  /* ---- Help inside ASK FOXY (Build 34; Local/designs/chat-help-2026-12-10/PLAN.md, docs/HELP-CHAT.md) ------------------
+   *
+   * HELP's two rows, FIND LOST MONEY and REPORT A PROBLEM, and ASK FOXY's two chips (orange "Report a problem", red "Money
+   * missing? Tap here.") start their flows inside the chat (`hxFindStart`, `hxReportStart`); a payment's REPORT A PROBLEM
+   * does too, with the payment. Nothing of these flows goes to the chat server or the AI: FIND LOST MONEY runs Build 33's
+   * fixed rules on this phone (26zb-find-lost.js, whose cards are said here as chat lines: `hxCard`), and a report goes to
+   * the team's collector as Build 33's does (08q-problem.js), made smaller: the person's words, what it is about and the
+   * app line (`basic`).
+   *
+   * Lines of a flow live in memory (`hc.lines`) until a report is sent: then they become its thread (08s-help.js
+   * `helpThreadOpen`), kept on this phone, and the team's messages join it there. Threads are drawn in the chat in the order
+   * they began, among the chat's own lines; a closed one folds to a single line (its case code, what it was about, CLOSED and
+   * the day), opened and folded again by a tap (`hxFold`).
+   *
+   * A team message may carry a REQUEST (08s-help.js): the card lists what would be sent, shows the exact text once it is made
+   * (`helpAnswerBuild`) and offers APPROVE (that text, sealed by the phone) and DENY ("declined"). A request off the fixed
+   * lists is shown as refused, with nothing to approve. */
+  HX_KINDS = [['screen', 'SCREEN LOOKS WRONG'], ['frozen', 'BLANK OR FROZEN'], ['slow', 'SLOW'], ['contacts', 'CONTACTS'],
+    ['money', 'MONEY'], ['other', 'SOMETHING ELSE']];
+
+  hxT(s) {
+    return (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.tx) ? window.FoxyI18n.tx(s) : s;
+  }
+
+  hxNowS() { return Math.floor(Date.now() / 1000); }
+
+  // one line into the chat (memory), in this flow when one runs
+  hxAdd(line) {
+    this._hxN = (this._hxN || 0) + 1;
+    const l = Object.assign({ t: this.hxNowS(), id: this._hxN, flow: this._hxFlow || 0 }, line);
+    this.hcAdd(l);
+    return l;
+  }
+
+  hxSay(text, more) { return this.hxAdd(Object.assign({ who: 'foxy', text: this.hxT(text) }, more || {})); }
+
+  // the person's own words: as typed, never translated; a button pressed: its words
+  hxYou(text, raw) { return this.hxAdd({ who: 'you', text: raw ? String(text) : this.hxT(text) }); }
+
+  hxChip(label, tap, o) { return Object.assign({ label, tap }, o || {}); }
+
+  // the sheet up (the chat's own `hcOpen`), at the bottom
+  hxShow() { if (!this.hcNow().open) this.hcOpen(); }
+
+  // a new flow: its lines marked, so a report sent from it takes them into its thread; any flow before it ends
+  hxBegin() {
+    if (this._fl && this._fl.chat && this.flEnd) this.flEnd('left');
+    this._hxFlow = (this._hxFlow || 0) + 1;
+    this._hx = null;
+    this.hcSet({ await: null });
+    return this._hxFlow;
+  }
+
+  /* ---- FIND LOST MONEY, in the chat ---- */
+
+  /* The checks start at once; what they found is said first, one line each with its button; then the questions. `report`:
+   * MONEY chosen under "What's this about?", so a REPORT A PROBLEM at the end goes on to the written report. */
+  hxFindStart(o) {
+    const opt = o || {};
+    this.hxShow();
+    if (!opt.keep) this.hxBegin();
+    this._fl = { path: 'menu', answers: {}, scan: null, scanRun: null, at: 'chat', began: Date.now(), trail: ['chat'], chat: true,
+      report: !!opt.report };
+    const fl = this._fl;
+    this.hxSay('Let’s find it. I’m checking your mints now…');
+    this.flScanStart().then((scan) => {
+      if (this._fl !== fl) return;
+      const items = ((scan && scan.items) || []).slice(0, 4);
+      if (!items.length) {
+        this.hxSay(scan && scan.offline ? 'No connection: this phone’s own records show nothing stuck.'
+          : 'I checked your mints and found nothing waiting or stuck.');
+        this.hxHistoryAsk();
+        return;
+      }
+      items.forEach((v) => {
+        const w = this.flWords(v);
+        const fix = v.fix && v.fix.op ? v.fix : null;
+        this.hxSay(w.says, { title: w.title, keep: true, chips: fix
+          ? [this.hxChip(this.flFixLabel(fix.op, v), () => { this.hxYou(this.flFixLabel(fix.op, v)); this.flDo(fix, v, { again: () => this.flRescan() }); }, { go: true })] : [] });
+      });
+      this.hxSay('Is your missing money one of these?', { chips: [
+        this.hxChip('YES, THAT’S IT', () => { this.hxYou('YES, THAT’S IT'); this.hxWhich(items); }),
+        this.hxChip('NO, SOMETHING ELSE', () => { this.hxYou('NO, SOMETHING ELSE'); this.hxHistoryAsk(); }),
+      ] });
+    });
+  }
+
+  hxWhich(items) {
+    if (items.length === 1) { this.flAnswer(items[0], { again: () => this.flRescan() }); return; }
+    this.hxSay('Which one?', { chips: items.map((v) => {
+      const label = this.flWords(v).title;
+      const sub = Number(v.amount) > 0 ? this.flMoney(v) : this.flHost(v.mint);
+      return this.hxChip(label, () => { this.hxYou(this.hxT(label) + ' · ' + sub, true); this.flAnswer(v, { again: () => this.flRescan() }); }, { sub });
+    }) });
+  }
+
+  hxHistoryAsk() {
+    const fl = this._fl;
+    this.hxSay('Is this about a payment in your history?', { chips: [
+      this.hxChip('YES', () => { this.hxYou('YES'); if (fl) { fl.answers.history = 'yes'; fl.path = 'history'; } this.flStep('history'); this.hxPickHistory(); }),
+      this.hxChip('NO', () => { this.hxYou('NO'); if (fl) fl.answers.history = 'no'; this.flStep('not-history'); this.flQ2(); }),
+    ] });
+  }
+
+  /* YES: the real HISTORY, with its search open. The payment tapped closes it and is posted as the person's own line; FIND THIS
+   * MONEY's check answers it here. Back out of HISTORY with none picked, and the chat says so. */
+  hxPickHistory() {
+    this._hxPick = { flow: this._hxFlow };
+    this.hcSet({ open: false });
+    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histSearch: true, histFindText: '', histFind: null,
+      histFilterOpen: false, open0: false, menuReturn: null }));
+  }
+
+  // a row of HISTORY tapped while the chat waits for one
+  hxPicked(t) {
+    this._hxPick = null;
+    this.setState(p => ({ screen: p.stack.length ? p.stack[p.stack.length - 1] : 'home', stack: p.stack.slice(0, -1), histSearch: false }));
+    this.hxShow();
+    this.hxAdd({ who: 'pay', title: (t && t.quick) || 'PAYMENT', text: this.hxPayLine(t) });
+    this.flFromRow(t);
+  }
+
+  // back out of HISTORY with nothing picked (01-ui-basics.js `back`)
+  hxPickBack() {
+    if (!this._hxPick || this.state.screen !== 'history') return false;
+    this._hxPick = null;
+    setTimeout(() => { this.hxShow(); this.hxSay('No payment picked. Tap YES to look again, or NO for the other questions.'); this.hxHistoryAsk(); }, 0);
+    return false;
+  }
+
+  // a payment as one line: its date and time, and its amount signed by its direction
+  hxPayLine(t) {
+    if (!t) return '';
+    const at = Number(t.at) > 1e11 ? Number(t.at) : Number(t.at) * 1000;
+    const when = at ? new Date(at).toISOString().slice(0, 16).replace('T', ' ') : '';
+    const unit = typeof t.unit === 'string' && t.unit ? t.unit : 'sat';
+    const amt = Math.abs(Math.round(Number(unit === 'sat' ? t.sats : (t.amount != null ? t.amount : t.sats)) || 0));
+    return [this.rpMoney(amt, unit, t.dir === 'in' ? 'in' : 'out'), when].filter(Boolean).join(' · ');
+  }
+
+  /* FIND LOST MONEY's cards (`flCard`), said as chat lines while it runs in the chat: the card's title and words, its buttons
+   * as chips under them (each pressed is echoed as the person's line), a paste card's field as the chat's own box, and
+   * STILL MISSING? as the last chip. CLOSE and DONE are the chat's X. */
+  hxCard(o) {
+    const c = o || {};
+    if (c.title === 'CHECKING') { this.hxSay(c.reason || 'Asking the mint…'); return; }
+    const text = [c.reason, c.chip].filter(Boolean).map((t) => this.hxT(t)).join('\n\n');
+    const chips = [];
+    (c.pills || []).forEach((p) => {
+      if (!p || !p.label) return;
+      chips.push(this.hxChip(p.label, () => { this.hxYou(p.note ? this.hxT(p.label) + ' · ' + p.note : p.label, !!p.note); if (p.tap) p.tap(); },
+        { go: !!p.glow, sub: p.note || '' }));
+    });
+    if (c.field) this.hcSet({ await: { kind: 'paste', go: c.go } });
+    else if (c.retry && typeof c.go === 'function') chips.push(this.hxChip(c.retry, () => c.go(), { go: true }));
+    if (c.also && c.also.label) chips.push(this.hxChip(c.also.label, () => { this.hxYou(c.also.label); if (c.also.tap) c.also.tap(); }));
+    const plain = c.title === 'FIND LOST MONEY';
+    this.hxAdd({ who: 'foxy', text, title: plain ? '' : (c.title || ''), warn: c.tone === 'warn', chips });
+  }
+
+  /* What a paste card waited for, from the chat's box: checked on the phone only. Never drawn as itself (it may be ecash or an
+   * invoice): its kind is said instead. */
+  hxPasteGo(text, go) {
+    const safe = this.flPastedSafe ? this.flPastedSafe(text) : null;
+    const kind = safe && safe.kind;
+    this.hxYou(kind === 'token' ? '(ecash pasted)' : kind === 'invoice' ? '(invoice pasted)' : kind === 'address' ? '(address pasted)'
+      : kind === 'hex' ? '(ID pasted)' : '(text pasted)');
+    this.hcSet({ await: null });
+    if (typeof go === 'function') go(text);
+  }
+
+  /* ---- REPORT A PROBLEM, in the chat ---- */
+
+  /* From HELP, the orange chip, a payment's detail (`historyRowId`) or FIND LOST MONEY's end (`from` 'findlost', with its
+   * path and answers): what it is about first, unless that is known; then "What happened?". */
+  hxReportStart(o) {
+    const g = o && typeof o === 'object' ? o : {};
+    this.hxShow();
+    const known = g.from === 'findlost' || !!g.historyRowId;
+    if (!known) this.hxBegin();
+    if (g.historyRowId) {
+      const t = this.flTxOf ? this.flTxOf(g.historyRowId) : null;
+      if (t) this.hxAdd({ who: 'pay', title: t.quick || 'PAYMENT', text: this.hxPayLine(t) });
+    }
+    try { if (window.FoxyWallet && window.FoxyWallet.problemPrepare) window.FoxyWallet.problemPrepare(); } catch (e) { /* made at SEND */ }
+    if (known) {
+      this.hxWrite({ kind: 'money', from: g.from === 'findlost' ? 'findlost' : 'payment', path: g.path, answers: g.answers,
+        pasted: g.pasted, historyRowId: g.historyRowId || '' });
+      return;
+    }
+    this.hxSay('What’s this about?', { chips: this.HX_KINDS.map(([k, label]) => this.hxChip(label, () => {
+      this.hxYou(label);
+      if (k === 'money') { this.hxFindStart({ report: true, keep: true }); return; }
+      this.hxWrite({ kind: k, from: 'menu' });
+    })) });
+  }
+
+  hxWrite(r) {
+    this._hx = Object.assign({ kind: 'other', from: 'menu', path: [], answers: {}, pasted: null, historyRowId: '' }, r || {});
+    this.hxSay('What happened? Tell us in a few words.');
+    this.hcSet({ await: { kind: 'report' } });
+  }
+
+  // the words, from the chat's box: held to the chat's own rule first; then the report made, as small as it can be
+  hxWords(text) {
+    const r = this._hx;
+    if (!r) return;
+    const said = String(text || '').trim().slice(0, 600);
+    if (!said) return;
+    if (this.hcRefuse && this.hcRefuse(said)) {
+      this.hxYou('(hidden: it looked like a secret)');
+      this.hxSay(this.HC_REFUSED);
+      return;
+    }
+    this.hxYou(said, true);
+    this.hcSet({ await: null });
+    r.text = said;
+    this.hxMake();
+  }
+
+  hxMake() {
+    const r = this._hx;
+    const W = window.FoxyWallet;
+    if (!r || !W || !W.problemBuild) { this.hxSay('Reports cannot be sent from this build.'); return; }
+    const answers = Object.assign({}, r.answers || {}, { about: r.kind });
+    const gen = this._rpGen = (this._rpGen || 0) + 1;
+    Promise.resolve(W.problemBuild({ basic: true, text: r.text, from: r.from, path: r.path, answers, pasted: r.pasted,
+      historyRowId: r.historyRowId })).then((b) => {
+      if (gen !== this._rpGen || this._hx !== r) return;
+      r.body = b.body;
+      r.code = b.code;
+      const gone = (b.notes || []).map((n) => this.rpNoteText(n)).filter(Boolean).map((t) => this.hxT(t));
+      this.hxSay((r.historyRowId ? 'This goes to the Foxy team: your words, the payment above, and this phone’s build, model and iOS version.'
+        : r.from === 'findlost' ? 'This goes to the Foxy team: your words, your answers here, and this phone’s build, model and iOS version.'
+          : 'This goes to the Foxy team: your words, what it is about, and this phone’s build, model and iOS version.')
+        + '\n' + this.hxT('Never your recovery words, keys, ecash, balance or contacts.') + (gone.length ? '\n\n' + gone.join('\n') : ''),
+      { chips: this.hxSendChips() });
+    }, (e) => {
+      if (gen !== this._rpGen) return;
+      this.hxSay((W.reason ? W.reason(e) : String((e && e.message) || e)), { chips: [this.hxChip('TRY AGAIN', () => this.hxMake())] });
+    });
+  }
+
+  hxSendChips() {
+    return [
+      this.hxChip('SEE WHAT IS SENT', () => {
+        const r = this._hx;
+        if (!r || !r.body) return;
+        this.hxYou('SEE WHAT IS SENT');
+        this.hxAdd({ who: 'foxy', mono: true, text: r.body, title: 'WHAT’S SENT' });
+        this.hxSay('Every word of it is above. Send it?', { chips: this.hxSendChips().slice(1) });
+      }),
+      this.hxChip('SEND REPORT', () => this.hxSend(), { go: true }),
+    ];
+  }
+
+  /* SEND: the text made, and nothing else (`problemSend`). Sent, the flow's lines become the case's thread. */
+  hxSend() {
+    const r = this._hx;
+    const W = window.FoxyWallet;
+    if (!r || !r.body || r.sending || !W || !W.problemSend) return;
+    r.sending = true;
+    this.hxYou('SEND REPORT');
+    const wait = this.hxAdd({ who: 'sys', text: this.hxT('Sending the report…') });
+    Promise.resolve(W.problemSend(r.body)).then((got) => {
+      r.sending = false;
+      const code = (got && got.code) || r.code;
+      const day = new Date().toISOString().slice(0, 10);
+      const flow = this._hxFlow;
+      const lines = this.hcNow().lines.filter((l) => l !== wait && l.flow === flow && l.who !== 'sys' && !l.mono);
+      const kept = lines.map((l) => ({ t: l.t, w: l.who, x: String(l.text || ''), h: l.title || '', wr: !!l.warn }))
+        .concat([{ t: this.hxNowS(), w: 'sys', x: 'REPORT ' + code + ' SENT · ' + day },
+          { t: this.hxNowS(), w: 'foxy', x: this.hxT('Sent. The team’s answer will show here, in this chat.') }]);
+      if (W.helpThreadOpen) W.helpThreadOpen(code, r.kind, kept);
+      // the flow's lines are the thread now: drawn from it, not twice
+      this.hcSet(h => ({ lines: h.lines.filter((l) => l !== wait && l.flow !== flow), await: null }));
+      this._hx = null;
+      if (this._fl && this._fl.chat) this._fl = null;
+      this.setState(p => ({ rpReplies: (p.rpReplies || 0) + 1 }));
+      setTimeout(() => this.hcScroll(), 30);
+    }, (e) => {
+      r.sending = false;
+      this.hcSet(h => ({ lines: h.lines.filter((l) => l !== wait) }));
+      this.hxSay(this.hxT('Couldn’t send the report.') + ' ' + (W.reason ? W.reason(e) : String((e && e.message) || e)),
+        { chips: [this.hxChip('TRY AGAIN', () => this.hxSend(), { go: true })] });
+    });
+  }
+
+  /* ---- the threads, drawn ---- */
+
+  hxKindWord(k) { const hit = this.HX_KINDS.filter(([x]) => x === k)[0]; return hit ? hit[1] : 'SOMETHING ELSE'; }
+
+  hxDay(s) { return Number(s) > 0 ? new Date(Number(s) * 1000).toISOString().slice(0, 10) : ''; }
+
+  hxFold(code) {
+    this.hcSet(h => ({ expanded: Object.assign({}, h.expanded || {}, { [code]: !(h.expanded || {})[code] }) }));
+  }
+
+  // what a request's fields are, in words
+  hxFieldWords(f, q) {
+    switch (f) {
+      case 'basics': return 'Foxy’s build, your phone’s model and iOS version';
+      case 'screen': return 'Screen size, Display Zoom, text size, language, light or dark';
+      case 'screenshot': return 'A screenshot';
+      case 'device': return 'Free memory and storage, battery, Low Power Mode, heat';
+      case 'startup': return 'How long Foxy took to start, step by step';
+      case 'crash': return 'The iOS crash report for Foxy';
+      case 'network': return 'Network type, Low Data Mode, Low Power Mode';
+      case 'connection': return 'Tor connection times, each mint’s answer times (mint names only), recent failures by code';
+      case 'contacts': return 'How many contacts you have (no names or keys)';
+      case 'journal': return q && q.from ? 'Your money journal from ' + this.hxDay(q.from) + ' to ' + this.hxDay(q.to) + ' (no balance)'
+        : 'Your money journal for the last day (no balance)';
+      case 'payment': return 'One payment’s receipts and proofs';
+      case 'beta': return 'Recent beta timings';
+      case 'settings': return 'App settings, with secrets removed';
+      default: return '';
+    }
+  }
+
+  // what the screen knows that a request may ask for: its language, light or dark, and the settings it shows
+  hxCtx() {
+    const I = typeof window !== 'undefined' ? window.FoxyI18n : null;
+    let lang = 'en';
+    try { lang = (I && I.lang && I.lang()) || 'en'; } catch (e) { lang = 'en'; }
+    let dark = true;
+    try { dark = !(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches); } catch (e) { dark = true; }
+    const s = this.state || {};
+    return { lang, dark, settings: { lang, currency: typeof s.fiat === 'string' ? s.fiat : '', dark, hidden: !!s.hidden,
+      workOffline: !!(this.offlineNow && this.offlineNow()), twoUnits: !!(this.twoUnitsOn && this.twoUnitsOn()) } };
+  }
+
+  // a request's answer, made once per request while it waits (the exact text it shows)
+  hxBuild(code, q) {
+    const W = window.FoxyWallet;
+    const key = code + ':' + q.id;
+    this._hxBuilt = this._hxBuilt || {};
+    if (this._hxBuilt[key] || !W || !W.helpAnswerBuild) return this._hxBuilt[key] || null;
+    this._hxBuilt[key] = { busy: true };
+    Promise.resolve(W.helpAnswerBuild(code, q.id, this.hxCtx())).then((a) => {
+      this._hxBuilt[key] = a;
+      this.setState(p => ({ rpReplies: (p.rpReplies || 0) + 1 }));
+    }, (e) => {
+      this._hxBuilt[key] = { failed: (W.reason ? W.reason(e) : String((e && e.message) || e)) };
+      this.setState(p => ({ rpReplies: (p.rpReplies || 0) + 1 }));
+    });
+    return this._hxBuilt[key];
+  }
+
+  // APPROVE (the text shown) or DENY
+  hxAnswer(code, q, yes) {
+    const W = window.FoxyWallet;
+    const key = code + ':' + q.id;
+    const built = (this._hxBuilt || {})[key];
+    if (!W || !W.helpAnswerSend || (yes && !(built && built.body)) || this._hxSending) return;
+    this._hxSending = key;
+    this.setState(p => ({ rpReplies: (p.rpReplies || 0) + 1 }));
+    Promise.resolve(W.helpAnswerSend(code, q.id, yes ? built.body : null)).then(() => {
+      this._hxSending = null;
+      if (this._hxBuilt) delete this._hxBuilt[key];
+      this.setState(p => ({ rpReplies: (p.rpReplies || 0) + 1 }));
+    }, (e) => {
+      this._hxSending = null;
+      this.setState(p => ({ rpReplies: (p.rpReplies || 0) + 1 }));
+      this.toast("Couldn't send it. " + (W.reason ? W.reason(e) : String((e && e.message) || e)), true);
+    });
+  }
+
+  /* One request's card: what it asks for, in words; the exact text once made; APPROVE and DENY while it waits; or how it
+   * ended. Never drawn for a request off the lists, which says it was refused. */
+  hxReqVals(code, q) {
+    const none = { req: false, reqRows: [], reqChips: [], reqBody: '', reqBodyShown: false, reqState: '', reqStateShown: false,
+      reqNever: '', reqNone: '', reqNoneShown: false };
+    if (!q) return none;
+    if (q.s === 'refused' || !q.f) {
+      return Object.assign(none, { req: true, reqStateShown: true,
+        reqState: this.hxT('This request asked for something Foxy never sends, so nothing was shown or sent.') });
+    }
+    const rows = q.f.map((f, i) => ({ key: 'rq' + i, text: this.hxT(this.hxFieldWords(f, q)) })).filter((r) => r.text);
+    if (q.s === 'sent' || q.s === 'declined') {
+      return Object.assign(none, { req: true, reqRows: rows, reqStateShown: true,
+        reqState: this.hxT(q.s === 'sent' ? 'You sent this to the Foxy team.' : 'You said no. Nothing was sent.') });
+    }
+    const built = this.hxBuild(code, q) || {};
+    const sending = this._hxSending === code + ':' + q.id;
+    const notYet = (built.none || []).map((f) => this.hxT(this.hxFieldWords(f, q))).filter(Boolean);
+    return Object.assign(none, {
+      req: true, reqRows: rows,
+      reqNever: this.hxT('Never sent: your recovery words, keys, ecash, balance or contacts.'),
+      reqNoneShown: notYet.length > 0,
+      reqNone: notYet.length ? this.hxT('Not in this build, so not sent:') + ' ' + notYet.join('; ') : '',
+      reqBodyShown: !!built.body, reqBody: built.body || '',
+      reqStateShown: !!built.failed || !!built.busy,
+      reqState: built.failed ? String(built.failed) : built.busy ? this.hxT('Making it…') : '',
+      reqChips: built.body ? [
+        { label: sending ? 'SENDING...' : 'APPROVE', go: true, tap: () => this.hxAnswer(code, q, true) },
+        { label: 'DENY', tap: () => this.hxAnswer(code, q, false) },
+      ] : [{ label: 'DENY', tap: () => this.hxAnswer(code, q, false) }],
+    });
+  }
+
+  /* The threads and the chat's own lines, as the sheet draws them: each thread where it began, among the chat's lines. */
+  hxLines(sessionLines, busy) {
+    const W = window.FoxyWallet;
+    const hc = this.hcNow();
+    let threads = [];
+    try { threads = (W && W.helpThreads) ? (W.helpThreads() || []) : []; } catch (e) { threads = []; }
+    const blocks = threads.map((th) => ({ t: th.t, th })).concat(sessionLines.map((l, i) => ({ t: l.t || 0, l, i, last: i === sessionLines.length - 1 })));
+    blocks.sort((a, b) => a.t - b.t);
+    const out = [];
+    blocks.forEach((b) => {
+      if (b.th) { this.hxThreadRows(b.th, hc, out); return; }
+      out.push(this.hxRow(b.l, { last: b.last && !busy, key: 's' + b.l.id + '-' + b.i }));
+    });
+    return out;
+  }
+
+  hxThreadRows(th, hc, out) {
+    const closed = th.st === 'closed';
+    const open = !closed || !!(hc.expanded || {})[th.c];
+    const head = this.hxT(this.hxKindWord(th.k));
+    if (closed) {
+      out.push(this.hxBlank({ key: 'f' + th.c, fold: true, at: th.c, foldRot: open ? 'rotate(90deg)' : 'rotate(0deg)',
+        foldText: th.c + ' · ' + head + ' · ' + this.hxT('CLOSED') + ' · ' + this.hxDay(th.cd || th.a), foldTap: () => this.hxFold(th.c) }));
+      if (!open) return;
+    } else {
+      out.push(this.hxBlank({ key: 'h' + th.c, sys: true, at: th.c, sysText: th.c + ' · ' + head }));
+    }
+    th.l.forEach((l, i) => {
+      out.push(this.hxRow({ who: l.w, text: l.x, title: l.h || '', warn: !!l.wr, date: l.d || this.hxDay(l.t), sg: l.sg, q: l.q, n: l.n },
+        { key: 't' + th.c + '-' + i, code: th.c, at: l.w === 'team' ? th.c + '-' + i : '' }));
+    });
+  }
+
+  hxBlank(over) {
+    return Object.assign({ key: '', at: '', sys: false, sysText: '', fold: false, foldText: '', foldTap: () => {}, foldRot: 'rotate(0deg)',
+      bubble: false, team: false, date: '', safe: '', text: '', style: '', textStyle: '', title: '', hasTitle: false, titleInk: 'var(--ink)',
+      standIn: false, standInText: '', next: [], chips: [], hasChips: false }, this.hxReqVals(null, null), over);
+  }
+
+  hxRow(l, o) {
+    const who = l.who;
+    if (who === 'sys') return this.hxBlank({ key: o.key, sys: true, sysText: String(l.text || ''), at: o.at || '' });
+    const styles = {
+      you: 'background:var(--acc);color:#fff;align-self:flex-end;border-radius:22px 22px 6px 22px',
+      pay: 'background:rgba(var(--ink-rgb),.06);border:1.5px solid var(--acc);color:var(--ink);align-self:flex-end;border-radius:22px 22px 6px 22px',
+      team: 'background:rgba(var(--frost-rgb),.12);border:1.5px solid rgba(var(--frost-rgb),.45);color:var(--ink);align-self:flex-start;border-radius:22px 22px 22px 6px',
+      foxy: 'background:rgba(var(--ink-rgb),.08);color:var(--ink);align-self:flex-start;border-radius:22px 22px 22px 6px',
+    };
+    const showChips = (o.last || l.keep) && Array.isArray(l.chips) && l.chips.length > 0;
+    const chips = showChips ? l.chips.map((c) => ({ label: c.label, sub: c.sub || '', tap: c.tap,
+      edge: c.red ? 'var(--bad)' : c.orange ? '#FFA24D' : c.go ? 'var(--acc)' : 'rgba(var(--ink-rgb),.28)',
+      bg: c.go ? 'rgba(var(--acc-rgb,232,98,42),.16)' : 'transparent' })) : [];
+    const req = who === 'team' && l.q ? this.hxReqVals(o.code, l.q) : this.hxReqVals(null, null);
+    return this.hxBlank(Object.assign({
+      key: o.key, at: o.at || '', bubble: true, team: who === 'team', date: who === 'team' ? String(l.date || '') : '',
+      safe: who === 'team' ? this.hxT('Foxy never asks for your words, keys or money.') : '',
+      text: String(l.text || ''), style: (styles[who] || styles.foxy) + (l.mono ? ';max-width:100%' : ''),
+      textStyle: l.mono ? 'font-family:DM Mono,ui-monospace,monospace;font-size:12px;line-height:1.4;word-break:break-all;max-height:320px;overflow-y:auto' : '',
+      title: l.title || '', hasTitle: !!l.title, titleInk: who === 'pay' ? 'var(--ink)' : l.warn ? '#F7A94A' : 'var(--frost-ink,#BFE3EC)',
+      standIn: !!l.standIn, standInText: l.why || this.hxT('STORED ANSWER · THE CHAT WAS NOT REACHED'),
+      next: (o.last && l.next) ? l.next.map((q, k) => ({ q, tap: () => this.hcAsk(q, 'choice', (l.nextKeys || [])[k]) })) : [],
+      chips, hasChips: chips.length > 0,
+    }, req));
+  }
+
+  /* The chat's box while a flow waits for words: the report's "What happened?", or a paste card's text. True when it took
+   * them (nothing goes to the chat server). */
+  hxTyped(text) {
+    const w = this.hcNow().await;
+    if (!w) return false;
+    if (w.kind === 'report') { this.hcSet({ draft: '' }); this.hxWords(text); return true; }
+    if (w.kind === 'paste') { this.hcSet({ draft: '' }); this.hxPasteGo(text, w.go); return true; }
+    return false;
+  }
+
+  /* The home banner FOXY REPLIED and the menu's count: the team's lines not yet seen; the banner opens the chat at the newest. */
+  hxOpenAt(code) {
+    this.hxShow();
+    const W = window.FoxyWallet;
+    const un = (W && W.helpUnseen) ? (W.helpUnseen() || []) : [];
+    const hit = un.filter((u) => !code || u.c === code).pop();
+    this.hcSet(h => ({ expanded: Object.assign({}, h.expanded || {}, code ? { [code]: true } : {}) }));
+    setTimeout(() => {
+      const el = this._hcList;
+      const at = hit ? hit.c + '-' + hit.i : '';
+      const node = el && at && el.querySelector ? el.querySelector('[data-help-at="' + at + '"]') : null;
+      try { if (node && node.scrollIntoView) node.scrollIntoView({ block: 'start' }); } catch (e) { /* drawn later */ }
+      this.hxSeen();
+    }, 60);
+  }
+
+  hxSeen() {
+    const W = window.FoxyWallet;
+    if (W && W.helpSeen && W.helpSeen() && this.rpRepliesChanged) this.rpRepliesChanged();
   }
   /* ---- LANGUAGE (window.FoxyI18n) -----------------------------------------
    *
@@ -49690,6 +50210,12 @@ class Component extends DCLogic {
    * as references only, 08q-problem.js `problemPasted`) and the payment it was about. */
   openReportProblem(o) {
     const g = o && typeof o === 'object' ? o : {};
+    // (Build 34) any report, wherever it starts, is made in ASK FOXY (26x-help-flows.js), and kept there with its answers
+    if (this.hxReportStart) {
+      const fromFind = g.from === 'findlost' || (g.from !== 'payment' && g.from !== 'menu' && (Array.isArray(g.path) || !!g.answers || !!g.pasted));
+      this.hxReportStart(Object.assign({}, g, { from: fromFind ? 'findlost' : g.historyRowId ? 'payment' : 'menu' }));
+      return;
+    }
     const rowId = typeof g.historyRowId === 'string' ? g.historyRowId : '';
     const from = g.from === 'payment' || g.from === 'menu' ? g.from : (Array.isArray(g.path) || g.answers || g.pasted) ? 'findlost' : rowId ? 'payment' : 'menu';
     this._rpGen = (this._rpGen || 0) + 1;
@@ -49915,8 +50441,8 @@ class Component extends DCLogic {
   rpMenuRows(icon, shut) {
     const W = window.FoxyWallet;
     if (!(W && W.problemBuild)) return [];
-    const n = this.rpUnseenCount ? this.rpUnseenCount() : 0;
-    return [{ label: 'MY SUPPORT REPORTS', path: icon, badge: n > 0 ? String(n) : '', tap: shut(() => this.rpOpenList()) }];
+    // (Build 34) REPORT A PROBLEM, in ASK FOXY; the team's answers are counted on ASK FOXY's button
+    return [{ label: 'REPORT A PROBLEM', path: icon, tap: shut(() => this.hxReportStart({})) }];
   }
   /* ---- REPORT A PROBLEM: replies (Build 33; 08r-problem-reply.js, docs/PROBLEM-REPORTS.md "Replies") -----------------
    *
@@ -50009,8 +50535,10 @@ class Component extends DCLogic {
   rpUnseen() {
     if (this._rpUnseen !== undefined && this._rpUnseen !== null && this._rpUnseenAt === this.state.rpReplies) return this._rpUnseen || null;
     const W = window.FoxyWallet;
+    // (Build 34) the team's newest line not yet seen in ASK FOXY's threads (08s-help.js `helpUnseen`)
+    const un = (W && W.helpUnseen) ? (W.helpUnseen() || []) : null;
     const list = (W && W.problemCases) ? (W.problemCases() || []) : [];
-    const hit = list.slice().reverse().find((c) => c && c.r && c.n) || null;
+    const hit = un ? (un.length ? { c: un[un.length - 1].c } : null) : (list.slice().reverse().find((c) => c && c.r && c.n) || null);
     this._rpUnseen = hit || false;
     this._rpUnseenAt = this.state.rpReplies;
     return hit;
@@ -50022,7 +50550,10 @@ class Component extends DCLogic {
     if (this._rpUnseenN !== undefined && this._rpUnseenNAt === this.state.rpReplies) return this._rpUnseenN;
     const W = window.FoxyWallet;
     let n = 0;
-    try { n = ((W && W.problemCases && W.problemCases()) || []).filter((c) => c && c.r && c.n).length; } catch (e) { n = 0; }
+    try {
+      n = (W && W.helpUnseen) ? (W.helpUnseen() || []).length
+        : ((W && W.problemCases && W.problemCases()) || []).filter((c) => c && c.r && c.n).length;
+    } catch (e) { n = 0; }
     this._rpUnseenN = n;
     this._rpUnseenNAt = this.state.rpReplies;
     return n;
@@ -50088,7 +50619,8 @@ class Component extends DCLogic {
       rpReplyBannerShown: !!unseen,
       rpReplyBanner: 'FOXY REPLIED',
       rpReplyBannerCode: unseen ? String(unseen.c) : '',
-      rpReplyBannerTap: () => { if (unseen) this.rpOpenCase(String(unseen.c), false); },
+      // (Build 34) the chat, at that message (26x-help-flows.js `hxOpenAt`)
+      rpReplyBannerTap: () => { if (unseen) { if (this.hxOpenAt) this.hxOpenAt(String(unseen.c)); else this.rpOpenCase(String(unseen.c), false); } },
       // the menu button's dot while a reply from Foxy waits unopened
       menuReplyDot: (sc === 'home' || sc === 'flashcard') && this.rpUnseenCount() > 0,
     };
@@ -50916,6 +51448,8 @@ class Component extends DCLogic {
   }
 
   flCard(over) {
+    // (Build 34) in ASK FOXY, each card is said as a chat line with its buttons as chips (26x-help-flows.js `hxCard`)
+    if (this._fl && this._fl.chat && this.hxCard) { this.hxCard(over); return; }
     this.blockedCard('findLost', Object.assign({ tone: 'ask' }, over || {}));
   }
 
@@ -50938,6 +51472,8 @@ class Component extends DCLogic {
 
   /// What the background checks said, one line, for the questions' cards.
   flChecksLine() {
+    // (in ASK FOXY the checks' findings are said first, one line each: not again under each question)
+    if (this._fl && this._fl.chat) return '';
     const s = this._fl && this._fl.scan;
     if (!s) return 'Checking with your mints…';
     if (s.failed) return 'The checks could not run. The questions below still find your money.';
@@ -50978,6 +51514,7 @@ class Component extends DCLogic {
   /* YES: HISTORY's own search (16-history-lists.js `histFindSet`), which finds a payment by its QUICK CODE, a receipt or an
    * amount; the payment picked opens its detail, where FIND THIS MONEY runs its check. */
   flPickFromHistory() {
+    if (this._fl && this._fl.chat && this.hxPickHistory) { this.hxPickHistory(); return; }
     const fl = this._fl;
     if (fl) { fl.answers.history = 'yes'; fl.at = 'history'; fl.path = 'history'; }
     this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histSearch: true, histFindText: '', histFind: null,
@@ -51283,6 +51820,8 @@ class Component extends DCLogic {
       if (tx) this.flProve(tx);
       return;
     }
+    // (Build 34) a door to another screen, from ASK FOXY: the chat is put away first, its lines kept, so the screen is seen
+    if (this._fl && this._fl.chat && (op === 'receive' || op === 'takeBack') && this.hcSet) this.hcSet({ open: false });
     if (op === 'receive') { if (c.text) this.takeTokenFromPaste(c.text); return; }
     // a token from a mint this phone does not use: asked about now that the person said so
     if (op === 'askMint') { if (c.text) this.flPasteGo(c.text, c.side, { askNew: true }); return; }

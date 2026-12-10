@@ -321,7 +321,8 @@
         amtSub: ofCard ? (usdCard ? '' : this.money(t.sats, this.txFiat(t, t.sats)).sub)
           : t.unit ? this.unitLabel(t.unit) + ' ecash' : t.usd != null ? 'Cash' : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).sub,
         // the collecting screen, not a transaction detail, while a bill is open
-        open: () => (t.split ? this.openPendingSplit() : t.cidWait ? this.cidOfferOpen(t) : this.openTx(t)),
+        // (Build 34) ASK FOXY waiting for a payment (FIND LOST MONEY's YES): the one tapped goes back to the chat
+        open: () => (this._hxPick && this.hxPicked ? this.hxPicked(t) : t.split ? this.openPendingSplit() : t.cidWait ? this.cidOfferOpen(t) : this.openTx(t)),
       /* The card is three lines, each shared with a figure on the right: the title beside the amount, so a note runs as far as
        * the amount and no further; the date beside the amount's other figure; the time, and how the payment stands where it has
        * something to say, beside the mint's name. */

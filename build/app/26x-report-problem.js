@@ -34,6 +34,12 @@
    * as references only, 08q-problem.js `problemPasted`) and the payment it was about. */
   openReportProblem(o) {
     const g = o && typeof o === 'object' ? o : {};
+    // (Build 34) any report, wherever it starts, is made in ASK FOXY (26x-help-flows.js), and kept there with its answers
+    if (this.hxReportStart) {
+      const fromFind = g.from === 'findlost' || (g.from !== 'payment' && g.from !== 'menu' && (Array.isArray(g.path) || !!g.answers || !!g.pasted));
+      this.hxReportStart(Object.assign({}, g, { from: fromFind ? 'findlost' : g.historyRowId ? 'payment' : 'menu' }));
+      return;
+    }
     const rowId = typeof g.historyRowId === 'string' ? g.historyRowId : '';
     const from = g.from === 'payment' || g.from === 'menu' ? g.from : (Array.isArray(g.path) || g.answers || g.pasted) ? 'findlost' : rowId ? 'payment' : 'menu';
     this._rpGen = (this._rpGen || 0) + 1;
@@ -259,6 +265,6 @@
   rpMenuRows(icon, shut) {
     const W = window.FoxyWallet;
     if (!(W && W.problemBuild)) return [];
-    const n = this.rpUnseenCount ? this.rpUnseenCount() : 0;
-    return [{ label: 'MY SUPPORT REPORTS', path: icon, badge: n > 0 ? String(n) : '', tap: shut(() => this.rpOpenList()) }];
+    // (Build 34) REPORT A PROBLEM, in ASK FOXY; the team's answers are counted on ASK FOXY's button
+    return [{ label: 'REPORT A PROBLEM', path: icon, tap: shut(() => this.hxReportStart({})) }];
   }
