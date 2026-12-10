@@ -56,12 +56,14 @@
 <h2>When you report a problem</h2>
 <p>A report leaves your phone only when you press SEND, and you read every word first on the screen WHAT'S SENT. It goes over Tor to our server, which keeps it 90 days. You get a case code, like FX-7K3Q9M. Quote it when you write to us, because that's how we find your report. A report holds:</p>
 <ul>
+<li>the app's language (for example "en") and the build of the app's web page (a short stamp, for example "bb803277");</li>
 <li>the Foxy build, iOS version and phone model;</li>
 <li>the payment it is about (amount, fee, mint and time) and that payment's proof references: the payment hash, the quote and the pieces' public references;</li>
 <li>the app's money journal around it, about 30 minutes of the app's own steps, which can include other payments' amounts and references;</li>
+<li>the steps you took through FIND LOST MONEY before you reported (fixed step names, for example "q1.no" or "q2.receive"; empty when the report comes from the menu or a payment);</li>
 <li>the few words you write, and your FIND LOST MONEY answers if the report came from there.</li>
 </ul>
-<p>It never holds your recovery words, keys, ecash, balance or contacts.</p>
+<p>Foxy checks every word and answer you type and leaves out anything that looks like recovery words or a key. The check can miss, so WHAT'S SENT shows you exactly what goes before you send it. A report is not built to hold your recovery words, keys, ecash, balance or contacts.</p>
 
 <h2>ASK FOXY in the app</h2>
 <p>When you use ASK FOXY in the app, only your question is sent to getfoxy.io, with the app's language and, if you tapped a listed question, which one, over Tor (or over the open connection if you chose CONTINUE UNPROTECTED). No balances, contacts, IDs or wallet data go with it. The app keeps the conversation only until it closes.</p>

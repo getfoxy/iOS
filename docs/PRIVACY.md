@@ -252,13 +252,15 @@ payment, that payment's direction, amount, fee, mint, state and times, and its
 public references (the pieces' Y values, keysets, payment hash, quote id once
 settled); if it came from FIND LOST MONEY, the steps and answers you chose and
 references to what you pasted (never the token or invoice itself); and the
-app's money journal around that time, held to a fixed list of fields. It never
-holds your recovery words, any key, ecash that can be spent, a token, an
+app's money journal around that time, held to a fixed list of fields. It is not
+built to hold your recovery words, any key, ecash that can be spent, a token, an
 invoice, a quote id not yet claimed, your balance, contacts, or notes you wrote
 on a payment. Sixty-four hex characters you typed or pasted that are not one of
 this phone's own transactions or payment hashes are taken out (they could be a
-private key), and twelve or more recovery words in a row are never sent. The
-exact lists are in docs/PROBLEM-REPORTS.md.
+private key), even broken into groups or over lines; and text that looks like
+recovery words is left out (ten list words in any sixteen, spaced, numbered or
+run together). The check can miss; WHAT'S SENT shows every word before SEND.
+The exact lists are in docs/PROBLEM-REPORTS.md.
 
 The collector keeps each report with its case code (the FX- code the app shows
 you after sending) and the day it arrived, for at most 90 days, and Island
