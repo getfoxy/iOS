@@ -93,9 +93,24 @@
   function flVerdict(code, o) { return Object.assign({ code: code, fix: null, report: false }, o || {}); }
   function flAllSpent(s) { return !!s && s.n > 0 && s.spent === s.n; }
   function flNoneSpent(s) { return !!s && s.n > 0 && s.unspent === s.n; }
+  /// What a journal step was doing, in a word the words can say: 'melt' (a payment), 'mint' (collecting) or 'swap'.
+  function flStepOp(s) { var op = String((s && (s.op || (s.step && s.step.op))) || ''); return op === 'melt' || op === 'mint' ? op : 'swap'; }
+  /* The newest of Foxy's older records (archive rows) a text names, as a verdict's figures: { dir, amount, unit, mint, at }.
+   * A row of the archive is a payment HISTORY no longer shows (past its 500 rows, or cleared), never a guess. */
+  function flArchivedPick(list) {
+    var rows = (Array.isArray(list) ? list : []).filter(function (a) { return a && (a.dir === 'in' || a.dir === 'out'); });
+    if (!rows.length) return null;
+    var a = rows[rows.length - 1];
+    return { dir: a.dir, amount: Math.max(0, Math.round(Number(a.a) || 0)), unit: a.u === 'usd' ? 'usd' : 'sat', mint: String(a.m || ''),
+      at: Number(a.t) > 0 ? Number(a.t) * 1000 : 0, failed: a.s === 'fail' };
+  }
 
   /* One history row (`tx`, as HISTORY shows it) and what was found about it (`f`):
-   *   open      journal steps for this payment written and never marked done (Foxy closed mid-step)
+   *   open      the journal's `killed` steps for this payment: Foxy was stopped in the middle of them, and no recovery
+   *             followed (08q-find-lost-journal.js `killed`)
+   *   running   its steps under way right now (`journalOpen`): still going, waiting for the mint's answer
+   *   unmatched the mint issued its invoice and this phone could not account for the claim (`issuedUnmatched`, kept for a
+   *             report)
    *   offline   no route to any mint right now
    *   stuck     the paid-not-collected record of its invoice ({ quote, unclaimed })
    *   quote     this phone's record of its invoice still open ({ quote, expiry }), and `quoteState` the mint's word for it
@@ -114,14 +129,18 @@
     var base = { hash: String(t.hash || ''), mint: String(t.mint || ''), amount: Math.round(Number(t.unit === 'usd' ? t.amount : t.sats) || 0),
       unit: t.unit === 'usd' ? 'usd' : 'sat', at: Number(t.atMs) || 0 };
     var v = function (code, more) { return flVerdict(code, Object.assign({}, base, more || {})); };
+    if (Array.isArray(x.running) && x.running.length) return v('step-running', { op: flStepOp(x.running[0]) });
     if (Array.isArray(x.open) && x.open.length) return v('open-step', { fix: flFix('recover') });
+    if (x.unmatched) return v('ln-in-unmatched', { report: true });
     if (t.spentElsewhere) return v('spent-elsewhere');
     if (out && (t.didNotGo || t.failed)) return v('out-back');
     if (x.offline && (t.pending || t.atRisk || (out && t.token))) return v('offline', { fix: flFix('again') });
     if (net === 'ln' && !out) {
       if (x.stuck) return v('ln-in-paid', { fix: flFix('collect', x.stuck.quote) });
       if (x.quoteState === 'PAID') return v('ln-in-paid', { fix: flFix('collect', x.quote && x.quote.quote) });
-      if (x.quoteState === 'ISSUED') return t.pending ? v('ln-in-paid', { fix: flFix('collect', x.quote && x.quote.quote) }) : v('in-done');
+      /* ISSUED: the mint has signed. A record still here means the answer was lost (or a claim is finishing now): the
+       * recovery door brings it back (`sweepQuotes` -> `recoverIssued`), never a fresh claim, which the mint refuses */
+      if (x.quoteState === 'ISSUED') return t.pending ? v('ln-in-issued', { fix: flFix('recover') }) : v('in-done');
       if (x.quoteState === 'UNPAID') {
         var expired = !!(x.quote && Number(x.quote.expiry) > 0 && Number(x.quote.expiry) * 1000 < Date.now());
         return v(expired ? 'ln-in-expired' : 'ln-in-unpaid');
@@ -177,7 +196,12 @@
    *   quote      this phone's open invoice record with its payment hash, `quoteState`, `quoteSilent`
    *   states     a token's pieces at its mint ({ n, spent, unspent, pending }), or `statesSilent`
    *   onchain    this phone's address record, `onchainState` ({ paid, issued }), `chainSilent`
-   *   offline    no route */
+   *   offline    no route
+   *   mintBad    a token's mint address is not one Foxy contacts (`mintUrlProblem`): it is never asked
+   *   mintNew    a token's mint is not one of this phone's, and the person has not said to ask it yet
+   *   unmatched  this phone's invoice was issued and the claim could not be accounted for (`issuedUnmatched`)
+   *   archived   rows of Foxy's older records (`archiveFind`: past HISTORY's 500 rows, or cleared) the text names
+   *   capped     a token's pieces past the first FL_YS_MOST, not asked about */
   function flPasteCase(p, f) {
     var r = p || { kind: 'unknown' };
     var x = f || {};
@@ -185,30 +209,52 @@
     if (r.kind === 'empty' || r.kind === 'toolong' || r.kind === 'unknown') return flVerdict('unreadable');
     if (r.kind === 'token') {
       var tb = { mint: r.mint, amount: r.amount, unit: r.unit };
+      if (r.n > FL_YS_MOST) tb.capped = { asked: FL_YS_MOST, of: r.n };
+      if (x.mintBad) return flVerdict('ecash-mint-bad', { amount: r.amount, unit: r.unit });
+      if (x.mintNew) return flVerdict('ecash-mint-new', Object.assign(tb, { fix: flFix('askMint'), unprotected: !!x.unprotected }));
       if (x.offline) return flVerdict('offline', Object.assign(tb, { fix: flFix('again') }));
       if (x.statesSilent) return flVerdict('mint-silent', Object.assign(tb, { fix: flFix('again') }));
       var s = x.states;
       if (s && s.pending > 0) return flVerdict('ecash-in-pending', Object.assign(tb, { fix: flFix('again') }));
       if (flNoneSpent(s)) return flVerdict(r.locked ? 'ecash-in-locked' : 'ecash-in-new', Object.assign(tb, { fix: flFix('receive') }));
-      if (hits.length || x.taken) return flVerdict('ecash-in-ours', Object.assign(tb, { hash: hits[0] ? hits[0].hash : '', at: x.taken ? Number(x.taken.at) * 1000 || 0 : 0 }));
+      /* spent, and this phone's rows name it: which way decides the words. Money in (a receive, or ecash this phone swapped
+       * in) means this phone took it. A payment out alone means the other side took it; out and back in means it came
+       * back to this phone. */
+      var ins = hits.filter(function (h) { return h && h.dir === 'in'; });
+      var outs = hits.filter(function (h) { return h && h.dir !== 'in'; });
+      var tookIn = ins.length > 0 || !!x.taken;
+      var at = x.taken ? Number(x.taken.at) * 1000 || 0 : 0;
+      if (outs.length && tookIn) return flVerdict('ecash-out-back', Object.assign(tb, { hash: ins[0] ? ins[0].hash : outs[0].hash, at: at }));
+      if (outs.length) return flVerdict('ecash-out-taken', Object.assign(tb, { hash: outs[0].hash, fix: flFix('prove') }));
+      if (tookIn) return flVerdict('ecash-in-ours', Object.assign(tb, { hash: ins[0] ? ins[0].hash : '', at: at }));
+      var oldT = flArchivedPick(x.archived);
+      if (oldT) return flVerdict('archived', Object.assign(tb, oldT));
       return flVerdict('ecash-in-gone', tb);
     }
     if (r.kind === 'proof' && hits.length) return flVerdict('row', { hash: hits[0].hash });
     if (r.kind === 'invoice' || r.kind === 'hex' || r.kind === 'proof') {
       var proofOk = r.kind === 'hex' && !!x.quote && x.quote.payHash === r.hashed;
       var more = proofOk ? { proof: true } : {};
+      if (x.quote && x.unmatched) {
+        return flVerdict('ln-in-unmatched', { mint: String(x.quote.mint || ''), amount: satsOf(x.quote.amount) || 0,
+          unit: x.quote.unit === 'usd' ? 'usd' : 'sat', report: true });
+      }
       if (x.quote) {
         var qb = Object.assign({ mint: String(x.quote.mint || ''), amount: satsOf(x.quote.amount) || 0,
           unit: x.quote.unit === 'usd' ? 'usd' : 'sat' }, more);
         if (x.offline) return flVerdict('offline', Object.assign(qb, { fix: flFix('again') }));
         if (x.quoteSilent) return flVerdict('mint-silent', Object.assign(qb, { fix: flFix('again') }));
-        if (x.quoteState === 'PAID' || (x.quoteState === 'ISSUED' && !hits.length)) return flVerdict('ln-in-paid', Object.assign(qb, { fix: flFix('collect', x.quote.quote) }));
+        if (x.quoteState === 'PAID') return flVerdict('ln-in-paid', Object.assign(qb, { fix: flFix('collect', x.quote.quote) }));
+        // issued, with no row here: the answer was lost; the recovery door brings it back, never a fresh claim
+        if (x.quoteState === 'ISSUED' && !hits.length) return flVerdict('ln-in-issued', Object.assign(qb, { fix: flFix('recover') }));
         if (x.quoteState === 'UNPAID') {
           var gone = r.expired || (Number(x.quote.expiry) > 0 && Number(x.quote.expiry) * 1000 < Date.now());
           return flVerdict(gone ? 'ln-in-expired' : 'ln-in-unpaid', qb);
         }
       }
       if (hits.length) return flVerdict('row', Object.assign({ hash: hits[0].hash }, more));
+      var oldR = flArchivedPick(x.archived);
+      if (oldR) return flVerdict('archived', Object.assign(oldR, more));
       if (r.kind === 'invoice') return flVerdict(r.expired ? 'ln-in-expired-other' : 'ln-in-not-ours');
       return flVerdict('not-found');
     }
@@ -227,7 +273,8 @@
   }
 
   /* Money sent that is not in history (the worst case): every place it can be, from this phone's own records.
-   *   open       journal steps never marked done
+   *   open       steps Foxy was stopped in the middle of (the journal's `killed`, with no recovery after)
+   *   running    steps under way right now: still going, not lost
    *   held       [{ mint, amount, unit }]: pieces set aside while a mint answers about a swap
    *   melts      [{ quote, mint, amount, unit }]: payments still with a mint
    *   unclaimed  [{ hash, mint, amount, unit }]: ecash sent and not picked up
@@ -239,6 +286,9 @@
   function flSentCase(f) {
     var x = f || {};
     var items = [];
+    if (Array.isArray(x.running) && x.running.length) {
+      items.push(flVerdict('step-running', { mint: (x.running[0] && x.running[0].m) || '', count: x.running.length, op: flStepOp(x.running[0]) }));
+    }
     if (Array.isArray(x.open) && x.open.length) {
       var openMints = {};
       x.open.forEach(function (s) { if (s && s.m) openMints[s.m] = true; });
@@ -257,14 +307,16 @@
     if (x.fall && Number(x.fall.by) > 0) {
       items.push(flVerdict('balance-fell', { mint: x.fall.m, amount: Math.round(Number(x.fall.by)), unit: x.fall.u === 'usd' ? 'usd' : 'sat', at: Number(x.fall.t) || 0, report: true }));
     }
-    return { code: items.length ? 'found' : 'nothing', items: items, since: Number(x.since) || 0, journal: !!x.journal, report: !items.length };
+    return { code: items.length ? 'found' : 'nothing', items: items, since: Number(x.since) || 0, journal: !!x.journal, report: !items.length,
+      checks: x.checks || null };
   }
 
   /* "My balance seems too low": the balance at one mint in one unit now (`now`), against the journal's snapshot at `start`
    * ({ t, n, rate }), and every change between them named:
    *   rows    the history rows since (each { dir, amt, fee, int, failed, didNotGo, spentElsewhere, pending, forKeeper })
    *   drops   journal `drop` entries since (pieces taken out with no payment)
-   *   held    sats set aside now (a swap the mint has not answered, a melt still with the mint)
+   *   held    sats set aside now (a swap the mint has not answered), and `heldStart` the part of them already set aside at
+   *           the start (outside the start's balance too): only the change between the two is named
    *   silent  whether this mint has not been answering
    *   rateNow the dollar price now, to name a price move
    * { lines: [{ code, amount }], start, now, unexplained, report }. A fall no record explains is a bug in Foxy's records,
@@ -296,7 +348,9 @@
       if (d.why === 'set aside') dropsAside += Math.round(Number(d.amt) || 0);
       else dropsElse += Math.round(Number(d.amt) || 0);
     });
-    var held = Math.max(0, Math.round(Number(x.held) || 0));
+    // held now, less what was already held at the start: the start's balance did not hold that either
+    var heldMove = Math.round(Number(x.held) || 0) - Math.round(Number(x.heldStart) || 0);
+    var held = Math.max(0, heldMove);
     var now = Math.round(Number(x.now) || 0);
     var start = x.start && Number.isFinite(Number(x.start.n)) ? { t: Number(x.start.t) || 0, n: Math.round(Number(x.start.n)), rate: Number(x.start.rate) || 0 } : null;
     add('bal-paid', paid);
@@ -318,7 +372,7 @@
     }
     if (!start) return { code: 'no-start', lines: lines, start: null, now: now, unexplained: 0, report: false };
     // what the records say the balance should be now; the drops are already in the spent elsewhere and set aside rows
-    var expected = start.n + got - paid - fees - moved - spentTotal - dropsAside - held;
+    var expected = start.n + got - paid - fees - moved - spentTotal - dropsAside - heldMove;
     var unexplained = now - expected;
     if (unexplained < 0) lines.push({ code: 'bal-unexplained', amount: -unexplained });
     return { code: unexplained < 0 ? 'unexplained' : 'explained', lines: lines, start: start, now: now, unexplained: unexplained, report: unexplained < 0 };
@@ -363,7 +417,9 @@
   function flAsk(mint, path, method, body, key) {
     if (!bridged() || !routeOpen()) return Promise.reject(Object.assign(new Error('no route'), { flOffline: true }));
     var at = canonicalMint(String(mint || ''));
-    if (!/^https?:\/\//.test(at)) return Promise.reject(new Error('no-mint'));
+    /* only an address the app would take as a mint: https (or an .onion over Tor), and never one with a sign-in part, a
+     * query or a fragment, whatever a pasted text or a record named (`mintUrlProblem`, the app's one gate for them) */
+    if (!/^https?:\/\//.test(at) || mintUrlProblem(at)) return Promise.reject(new Error('no-mint'));
     var o = { endpoint: at + path, method: method, foxyCircuit: circuitFor(key) };
     if (body) { o.headers = { 'Content-Type': 'application/json' }; o.requestBody = body; }
     return withTimeout(FoxyWallet.nativeRequest(o), FL_ASK_MS, 'the mint');
@@ -439,21 +495,35 @@
       return (rec && Array.isArray(rec.ys) ? rec.ys : []).filter(function (y) { return typeof y === 'string'; });
     } catch (e) { return []; }
   }
-  function flOpenFor(hash) {
-    if (!hash) return [];
-    var mine = flJournal.forRef(hash, 0);
-    var done = {};
-    mine.forEach(function (e) { if (e && e.k === 'done') done[e.of] = true; });
-    var open = {};
-    flJournal.open().forEach(function (s) { if (s && s.i != null) open[s.i] = true; });
-    return mine.filter(function (e) { return e && e.k === 'step' && !done[e.i] && open[e.i]; });
+  /* This payment's journal steps that Foxy was stopped in the middle of (`killed`, with no recovery after) and those under
+   * way right now (`running`): { killed, running }. */
+  function flStepsFor(hash) {
+    var out = { killed: [], running: [] };
+    if (!hash) return out;
+    var mine = {};
+    flJournal.forRef(hash, 0).forEach(function (e) { if (e && e.k === 'step') mine[e.i] = e; });
+    if (!Object.keys(mine).length) return out;
+    flJournal.killed(0).forEach(function (k) { if (mine[k.of]) out.killed.push(Object.assign({}, k, { step: mine[k.of] })); });
+    flJournal.running().forEach(function (st) { if (st && mine[st.i]) out.running.push(st); });
+    return out;
+  }
+  /* Whether a mint is one of this phone's: the one it is on, its home mint, one it has connected to before, or one it
+   * holds a pile at. A token from any other is asked about only once the person says so (`flPasteCheck`). */
+  function flMintKnown(m) {
+    var at = canonicalMint(String(m || ''));
+    if (!at) return false;
+    if (at === canonicalMint(String(mintUrl || ''))) return true;
+    try { if (FoxyWallet.homeMint && canonicalMint(String(FoxyWallet.homeMint() || '')) === at) return true; } catch (e) {}
+    try { if (FoxyWallet.mintUsedBefore && FoxyWallet.mintUsedBefore(at)) return true; } catch (e) {}
+    try { return piles().some(function (p) { return canonicalMint(p.mint) === at; }); } catch (e) { return false; }
   }
 
   /* Everything this phone and the payment's own mint say about one history row, then its rule (`flRowCase`). Asks nothing
    * of a mint for a row the rules already settle from this phone's records. */
   function flRowCheck(tx) {
     var t = tx || {};
-    var f = { open: flOpenFor(t.hash) };
+    var steps = flStepsFor(t.hash);
+    var f = /** @type {any} */ ({ open: steps.killed, running: steps.running });
     var offline = !bridged() || !routeOpen();
     var out = t.dir !== 'in';
     var mint = String(t.mint || mintUrl || '');
@@ -462,6 +532,8 @@
     try { stuck = (FoxyWallet.stuckInvoices() || []).filter(function (q) { return q && q.quote === t.hash; })[0] || null; } catch (e) { stuck = null; }
     if (stuck) f.stuck = stuck;
     var quote = !out ? (flQuoteById(t.hash) || flQuoteByPayHash(t.payHash)) : null;
+    // (an issued invoice this phone could not account for is kept for a report, and asked about no more: receive-keys)
+    if (quote && quote.issuedUnmatched) { f.unmatched = true; return Promise.resolve(flRowCase(t, f)); }
     var melt = out ? (load(K.melting, []) || []).filter(function (m) { return m && (m.quote === t.hash || (t.bolt11 && m.bolt11 === t.bolt11)); })[0] : null;
     var chain = !out && /^onchain-/.test(String(t.hash || '')) ? flOnchainRecords().filter(function (r) {
       return String(t.hash).indexOf(r.quote) >= 0 || (t.address && r.address === t.address);
@@ -499,19 +571,25 @@
   }
 
   /* A pasted text, read and checked (`flPasteCase`): with this phone's history first, then the token's or the invoice's own
-   * mint. The text itself is not kept, logged or sent. */
-  function flPasteCheck(text) {
+   * mint. The text itself is not kept, logged or sent. A token's mint is asked only when it is an address Foxy contacts
+   * (`mintUrlProblem`), and, when it is not one of this phone's mints, only once the person said so (`opts.askNew`), as
+   * the receive path asks before it goes to a new mint (`offerNewMint`). */
+  function flPasteCheck(text, opts) {
+    var o = opts || {};
     var r = /** @type {any} */ (flPasteRead(text));
     var f = /** @type {any} */ ({ hits: [] });
     var offline = !bridged() || !routeOpen();
     if (offline) f.offline = true;
     var find = function (s) { try { return (FoxyWallet.findPayment(s) || {}); } catch (e) { return {}; } };
+    var old = function (ref) { flJournal.archived(ref).forEach(function (a) { (f.archived = f.archived || []).push(a); }); };
     var asks = [];
     if (r.kind === 'token') {
       var got = find(String(text || '').trim());
       f.hits = got.hits || [];
       if (got.taken) f.taken = got.taken;
-      if (!offline) asks.push(flYsStates(r.mint, r.ys).then(function (s) { f.states = s; }, function () { f.statesSilent = true; }));
+      if (mintUrlProblem(r.mint)) f.mintBad = true;
+      else if (!flMintKnown(r.mint) && !o.askNew) { f.mintNew = true; f.unprotected = !!privacy.unprotected; }
+      else if (!offline) asks.push(flYsStates(r.mint, r.ys).then(function (s) { f.states = s; }, function () { f.statesSilent = true; }));
     } else if (r.kind === 'invoice' || r.kind === 'hex' || r.kind === 'proof') {
       var ph = r.kind === 'invoice' ? r.payHash : r.kind === 'hex' ? r.hex : (r.proof.paymentHash || '');
       var q = flQuoteByPayHash(ph) || (r.kind === 'hex' ? flQuoteByPayHash(r.hashed) : null)
@@ -522,7 +600,14 @@
         });
         if (!f.hits.length) f.hits = find(JSON.stringify(r.proof)).hits || [];
       } else f.hits = find(String(text || '').trim().replace(/^lightning:/i, '')).hits || [];
-      if (q && !q.unclaimed) {
+      // Foxy's older records (past HISTORY's 500 rows, or cleared): by payment hash, and a preimage by what it hashes to
+      if (!f.hits.length) {
+        if (ph) old(ph);
+        if (r.kind === 'hex' && r.hashed) old(r.hashed);
+        if (r.kind === 'proof' && r.proof.preimage) old(flSha(r.proof.preimage));
+      }
+      if (q && q.issuedUnmatched) { f.quote = q; f.unmatched = true; }
+      else if (q && !q.unclaimed) {
         f.quote = q;
         if (!offline) asks.push(flMintQuoteState(q.mint || mintUrl, q.quote).then(function (s) { f.quoteState = s; }, function () { f.quoteSilent = true; }));
       } else if (q && q.unclaimed) { f.quote = q; f.quoteState = 'PAID'; }
@@ -538,21 +623,29 @@
   }
 
   /* What this phone holds that is not in the balance and not settled: the background checks FIND LOST MONEY runs the
-   * moment it opens. Read from this phone's records, then the open invoices (the newest ten, not past their expiry) and
-   * the payments still with a mint are asked of their own mints. { items: [verdict], asked, mints, journal, since }. */
+   * moment it opens. Read from this phone's records, then the open invoices (the newest FL_SCAN_INVOICES, not past their
+   * expiry) and the payments still with a mint are asked of their own mints.
+   * { items: [verdict], asked, mints, journal, since, offline, checks }. `checks` says exactly what was looked at and what
+   * was not: { invoices: { asked, of } | 'offline', melts: n, sent: n | 'failed', held: true, steps: true | 'none' }. */
+  var FL_SCAN_INVOICES = 10;
   function flScan() {
     var items = [];
     var mints = {};
     var asked = 0;
     var offline = !bridged() || !routeOpen();
+    var checks = /** @type {any} */ ({ held: true, steps: flJournal.available() ? true : 'none' });
     var push = function (v) { items.push(v); };
     try {
       (FoxyWallet.stuckInvoices() || []).forEach(function (q) {
         push(flVerdict('ln-in-paid', { mint: q.mint, amount: q.amount, unit: q.unit === 'usd' ? 'usd' : 'sat', fix: flFix('collect', q.quote) }));
       });
     } catch (e) {}
-    var open = flJournal.open();
-    if (open.length) push(flVerdict('open-step', { count: open.length, mint: (open[0] && open[0].m) || '', fix: flFix('recover') }));
+    // steps Foxy was stopped in the middle of (each launch's `killed`, with no recovery since), and those under way now
+    var since30 = Date.now() - 30 * 86400000;
+    var killed = flJournal.killed(since30);
+    if (killed.length) push(flVerdict('open-step', { count: killed.length, mint: killed[0].m || (killed[0].step && killed[0].step.m) || '', fix: flFix('recover') }));
+    var running = flJournal.running();
+    if (running.length) push(flVerdict('step-running', { count: running.length, mint: (running[0] && running[0].m) || '', op: flStepOp(running[0]) }));
     // pieces held while a mint answers about a swap, per mint
     var heldBy = {};
     try {
@@ -570,92 +663,161 @@
     flOnchainRecords().forEach(function (r) {
       if (onchainOwed(r)) push(flVerdict('chain-in-claim', { mint: r.mint, amount: (Number(r.paid) || 0) - Math.max(Number(r.issued) || 0, Number(r.seenIssued) || 0), fix: flFix('collectChain', r.quote) }));
     });
+    // invoices the mint issued that this phone could not account for (receive-keys' `issuedUnmatched`): kept for a report
+    flQuoteRecords().forEach(function (q) {
+      if (q.issuedUnmatched) push(flVerdict('ln-in-unmatched', { mint: q.mint, amount: satsOf(q.amount) || 0, unit: q.unit === 'usd' ? 'usd' : 'sat', report: true }));
+    });
     var asks = [];
+    var melting = (load(K.melting, []) || []).filter(function (m) { return m && m.quote; });
+    checks.melts = melting.length;
+    // ecash sent and not picked up: from this phone's own records, with or without a connection
+    asks.push(Promise.resolve().then(function () { return FoxyWallet.tokensNotClaimed(); }).then(function (list) {
+      checks.sent = (list || []).length;
+      (list || []).forEach(function (u) {
+        mints[canonicalMint(u.mint)] = true;
+        push(flVerdict('ecash-out-waiting', { hash: u.hash, mint: u.mint, amount: u.unit === 'usd' ? u.amount : u.sats, unit: u.unit === 'usd' ? 'usd' : 'sat', fix: flFix('takeBack', u.hash) }));
+      });
+    }, function () { checks.sent = 'failed'; }));
     if (!offline) {
       var now = Date.now();
       var stuckIds = {};
       items.forEach(function (v) { if (v.fix && v.fix.op === 'collect') stuckIds[v.fix.ref] = true; });
-      flQuoteRecords().filter(function (q) {
-        return !q.unclaimed && !stuckIds[q.quote] && q.mint && !(Number(q.expiry) > 0 && Number(q.expiry) * 1000 < now - 3600000);
-      }).slice(0, 10).forEach(function (q) {
+      var open = flQuoteRecords().filter(function (q) {
+        return !q.unclaimed && !q.issuedUnmatched && !stuckIds[q.quote] && q.mint && !(Number(q.expiry) > 0 && Number(q.expiry) * 1000 < now - 3600000);
+      }).sort(function (x, y) { return (Number(y.at) || 0) - (Number(x.at) || 0); });
+      var ask = open.slice(0, FL_SCAN_INVOICES);
+      checks.invoices = { asked: ask.length, of: open.length };
+      ask.forEach(function (q) {
         asked += 1; mints[canonicalMint(q.mint)] = true;
         asks.push(flMintQuoteState(q.mint, q.quote).then(function (s) {
-          if (s === 'PAID' || s === 'ISSUED') push(flVerdict('ln-in-paid', { mint: q.mint, amount: q.amount, unit: q.unit === 'usd' ? 'usd' : 'sat', fix: flFix('collect', q.quote) }));
+          if (s === 'PAID') push(flVerdict('ln-in-paid', { mint: q.mint, amount: q.amount, unit: q.unit === 'usd' ? 'usd' : 'sat', fix: flFix('collect', q.quote) }));
+          // issued: the mint signed and the answer was lost; the recovery door brings it back (`sweepQuotes` -> `recoverIssued`)
+          else if (s === 'ISSUED') push(flVerdict('ln-in-issued', { mint: q.mint, amount: q.amount, unit: q.unit === 'usd' ? 'usd' : 'sat', fix: flFix('recover') }));
         }, function () { push(flVerdict('mint-silent', { mint: q.mint, fix: flFix('again') })); }));
       });
-      (load(K.melting, []) || []).forEach(function (m) {
-        if (!m || !m.quote) return;
+      melting.forEach(function (m) {
         asked += 1; mints[canonicalMint(m.mint || mintUrl)] = true;
         asks.push(flMeltQuoteState(m.mint || mintUrl, m.quote).then(function (s) {
           push(flVerdict(s === 'PAID' ? 'out-paid' : s === 'PENDING' ? 'out-pending' : 'out-back',
             { mint: m.mint, amount: m.amount, unit: m.unit === 'usd' ? 'usd' : 'sat', fix: flFix('settle') }));
         }, function () { push(flVerdict('out-pending', { mint: m.mint, amount: m.amount, unit: m.unit === 'usd' ? 'usd' : 'sat', fix: flFix('settle') })); }));
       });
-      asks.push(Promise.resolve().then(function () { return FoxyWallet.tokensNotClaimed(); }).then(function (list) {
-        (list || []).forEach(function (u) {
-          asked += 1; mints[canonicalMint(u.mint)] = true;
-          push(flVerdict('ecash-out-waiting', { hash: u.hash, mint: u.mint, amount: u.unit === 'usd' ? u.amount : u.sats, unit: u.unit === 'usd' ? 'usd' : 'sat', fix: flFix('takeBack', u.hash) }));
-        });
-      }, function () {}));
     } else {
-      (load(K.melting, []) || []).forEach(function (m) {
-        if (m && m.quote) push(flVerdict('out-pending', { mint: m.mint, amount: m.amount, unit: m.unit === 'usd' ? 'usd' : 'sat', fix: flFix('settle') }));
+      checks.invoices = 'offline';
+      melting.forEach(function (m) {
+        push(flVerdict('out-pending', { mint: m.mint, amount: m.amount, unit: m.unit === 'usd' ? 'usd' : 'sat', fix: flFix('settle') }));
       });
     }
-    var st = flJournal.stats();
     return Promise.all(asks).then(function () {
       return { items: items, asked: asked, mints: Object.keys(mints).length, offline: offline, journal: flJournal.available(),
-        since: st && Number(st.first) > 0 ? Number(st.first) : 0 };
+        since: flJournal.since(), checks: checks };
     });
   }
 
+  /* A history row as the journal last wrote it (08q-find-lost-journal.js `rows`): whether its money left the balance, and
+   * how. A "did not go" row (or one whose newest state is failed) never left it; a "spent elsewhere" row is named by its
+   * own `drop` as well, and counted once (`flBalanceCase`). */
+  function flRowLeft(e) {
+    var failed = e.st === 'failed' || !!e.dng || /^dng-/.test(String(e.h || ''));
+    return { dir: e.dir === 'in' ? 'in' : 'out', amt: Math.round(Number(e.amt) || 0), fee: Math.round(Number(e.fee) || 0), int: !!e.int,
+      failed: failed, didNotGo: failed && e.dir !== 'in', spentElsewhere: !!e.spent || /^spent-/.test(String(e.h || '')), pending: e.set === false };
+  }
+
   /* The worst case's facts (`flSentCase`): the scan, plus the journal's drops, "did not go" rows and the largest fall in a
-   * balance between two snapshots. */
+   * balance between two snapshots of one mint and unit that no record between them explains. Each history row is counted
+   * once, in the gap it was first written in, with its newest state (a row is written again at each change). */
   function flSentCheck(scan) {
     var s = scan || { items: [] };
     var since = Date.now() - 30 * 86400000;
     var drops = flJournal.read({ from: since, kinds: ['drop'] });
     var dng = flJournal.read({ from: since, kinds: ['dng'] });
     var snaps = flJournal.snapshots({ from: since });
+    var rowsBy = {};
+    var rowsOf = function (m, u) {
+      var k = m + '|' + u;
+      if (!rowsBy[k]) rowsBy[k] = flJournal.rows({ from: since, mint: m, unit: u });
+      return rowsBy[k];
+    };
     var fall = null;
     var last = {};
     snaps.forEach(function (sn) {
       if (!sn) return;
-      var k = sn.m + '|' + (sn.u || 'sat');
+      var u = sn.u || 'sat';
+      var k = sn.m + '|' + u;
       if (last[k] && Number(last[k].n) > Number(sn.n)) {
         var by = Number(last[k].n) - Number(sn.n);
+        var lo = last[k].t, hi = sn.t;
+        var within = function (t) { return t > lo && t <= hi; };
         /* explained when a row, a fee, a drop or a step still in flight between the two names it: a payment out by its row
          * and its fee; pieces spent elsewhere by their drop, less any "spent elsewhere" row already counted (both are
          * written for one event); a step with no answer yet by its amount, as no row has been written for it */
-        var rows = flJournal.read({ from: last[k].t, to: sn.t, mint: sn.m, kinds: ['tx', 'fee', 'drop', 'step', 'done'] });
         var outs = 0, fees = 0, dropped = 0, spentRows = 0, inFlight = 0;
+        rowsOf(sn.m, u).forEach(function (e) {
+          if (!within(e.t)) return;
+          var r = flRowLeft(e);
+          if (r.dir === 'in' || r.failed) return;
+          outs += r.amt; fees += r.fee;
+          if (r.spentElsewhere) spentRows += r.amt;
+        });
+        var steps = flJournal.read({ from: lo, to: hi, mint: sn.m, unit: u, kinds: ['drop', 'step', 'done'] });
         var answered = {};
-        rows.forEach(function (e) { if (e && e.k === 'done') answered[e.of] = true; });
-        rows.forEach(function (e) {
-          if (!e) return;
-          if (e.k === 'tx' && e.dir !== 'in') { outs += Number(e.amt) || 0; if (/^spent-/.test(String(e.h || ''))) spentRows += Number(e.amt) || 0; }
-          else if (e.k === 'fee') fees += Number(e.amt) || 0;
-          else if (e.k === 'drop') dropped += Number(e.amt) || 0;
+        steps.forEach(function (e) { if (e && e.k === 'done') answered[e.of] = true; });
+        steps.forEach(function (e) {
+          if (!e || !within(e.t)) return;
+          if (e.k === 'drop') dropped += Number(e.amt) || 0;
           else if (e.k === 'step' && !answered[e.i]) inFlight += Number(e.amt) || 0;
         });
         var named = outs + fees + Math.max(0, dropped - spentRows) + inFlight;
         var left = by - named;
-        if (left > 0 && (!fall || left > fall.by)) fall = { t: sn.t, m: sn.m, u: sn.u || 'sat', by: left };
+        if (left > 0 && (!fall || left > fall.by)) fall = { t: sn.t, m: sn.m, u: u, by: left };
       }
       last[k] = sn;
     });
     var pick = function (code) { return s.items.filter(function (v) { return v.code === code; }); };
     return flSentCase({
-      open: pick('open-step').length ? flJournal.open() : [],
+      open: pick('open-step').length ? flJournal.killed(since) : [],
+      running: pick('step-running').length ? flJournal.running() : [],
       melts: pick('out-pending').concat(pick('out-paid'), pick('out-back')),
       held: pick('held'),
       unclaimed: pick('ecash-out-waiting'),
       drops: drops, dng: dng, fall: fall, journal: s.journal, since: s.since,
+      checks: Object.assign({}, s.checks || {}, { failed: !!s.failed, journalFrom: s.journal ? since : 0 }),
     });
   }
 
+  /* Sats held for a mint now at `mint`, and the part of them already held at `t`: { now, atStart }. A held record keeps no
+   * time of its own, so its time is the journal's: the step that sent its pieces (a piece is named by its Y in the step's
+   * `ys`). A held piece no step in the journal names was held before the journal began, and so before any snapshot. */
+  function flHeldAt(mint, t) {
+    var out = { now: 0, atStart: 0 };
+    try {
+      var all = load(K.held, {}) || {};
+      var ids = Object.keys(all).filter(function (id) {
+        var h = all[id];
+        return h && !(h.unit && h.unit !== 'sat') && canonicalMint(h.mint) === mint;
+      });
+      // (and what is kept out of the pile in memory, its held copy not written: `keepOut`, as `heldSats` counts it; new)
+      if (typeof keptOutSats === 'function') out.now += Math.round(Number(keptOutSats(mint, all)) || 0);
+      if (!ids.length) return out;
+      var sentAt = {};
+      flJournal.read({ mint: mint, kinds: ['step'] }).forEach(function (e) {
+        (Array.isArray(e && e.ys) ? e.ys : []).forEach(function (y) { if (sentAt[y] === undefined) sentAt[y] = Number(e.t) || 0; });
+      });
+      ids.forEach(function (id) {
+        var list = Array.isArray(all[id].proofs) ? all[id].proofs : [];
+        var n = Math.round(Number(sumProofs(list)) || 0);
+        out.now += n;
+        var when = 0;
+        list.slice(0, 16).some(function (p) { var y = ''; try { y = lookupOf(p); } catch (e) { y = ''; } if (y && sentAt[y] !== undefined) { when = sentAt[y]; return true; } return false; });
+        if (!when || when <= t) out.atStart += n;
+      });
+    } catch (e) {}
+    return out;
+  }
+
   /* The balance path's facts (`flBalanceCase`) for one mint and unit, from the journal's first snapshot at or after `from`
-   * (a day ago unless said), the journal's own rows since, and what is held now. */
+   * (a day ago unless said), the journal's own rows since (each once), and what is held now and was held then. "Now" is
+   * the wallet's own sum of the piles at that mint, as the journal's snapshots are (`jBalancesAt`), not the screen's. */
   function flBalanceCheck(o) {
     var x = o || {};
     var mint = canonicalMint(String(x.mint || mintUrl || ''));
@@ -666,21 +828,21 @@
     var rows = [];
     var drops = [];
     if (first) {
-      flJournal.read({ from: first.t, mint: mint, unit: unit, kinds: ['tx', 'fee', 'drop'] }).forEach(function (e) {
-        if (!e) return;
-        // (a "did not go" row never left the balance; a "spent elsewhere" row is named by its own `drop`, `flBalanceCase`)
-        if (e.k === 'tx') rows.push({ dir: e.dir, amt: e.amt, int: !!e.int, failed: e.st === 'failed' || /^dng-/.test(String(e.h || '')),
-          spentElsewhere: /^spent-/.test(String(e.h || '')), pending: e.set === false });
-        else if (e.k === 'fee') rows.push({ dir: 'out', amt: 0, fee: e.amt });
-        else if (e.k === 'drop') drops.push({ amt: e.amt, why: e.why });
+      flJournal.rows({ from: first.t, mint: mint, unit: unit }).forEach(function (e) {
+        // (only rows first written after the snapshot: one written at the same moment is in it already)
+        if (e.t > first.t) rows.push(flRowLeft(e));
+      });
+      flJournal.read({ from: first.t, mint: mint, unit: unit, kinds: ['drop'] }).forEach(function (e) {
+        if (e && e.t > first.t) drops.push({ amt: e.amt, why: e.why });
       });
     }
-    var held = 0;
-    try { held = unit === 'sat' ? (Number(FoxyWallet.heldSats(mint)) || 0) : 0; } catch (e) { held = 0; }
+    var held = unit === 'sat' ? flHeldAt(mint, first ? first.t : 0) : { now: 0, atStart: 0 };
     var rate = 0;
     try { rate = Number((FoxyWallet.lastPrice() || {}).rate) || 0; } catch (e) { rate = 0; }
-    var out = flBalanceCase({ start: first ? { t: first.t, n: first.n, rate: first.rate } : null, now: x.now, rows: rows, drops: drops,
-      held: held, silent: !!x.silent, rateNow: rate, unit: unit });
+    var now = Math.round(Number(x.now) || 0);
+    try { if (typeof jBalancesAt === 'function') now = Math.round(Number(jBalancesAt(mint)[unit]) || 0); } catch (e) {}
+    var out = flBalanceCase({ start: first ? { t: first.t, n: first.n, rate: first.rate } : null, now: now, rows: rows, drops: drops,
+      held: held.now, heldStart: first ? held.atStart : 0, silent: !!x.silent, rateNow: rate, unit: unit });
     out.mint = mint; out.unit = unit; out.journal = flJournal.available();
     return out;
   }

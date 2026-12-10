@@ -26,7 +26,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  * flCloseCard flTxOf flScanStart flFound flRescan flAskPaste flAskWords flChecksLine flQ1 openReportProblem. */
 process.env.TZ = 'UTC';
 const crypto = require('crypto');
-const { loadReal } = require('./harness');
+const { loadReal, noBooks } = require('./harness');
 
 let failed = 0;
 let passed = 0;
@@ -81,6 +81,34 @@ function tokenOf(w, mint, amounts, secrets) {
 // a piece's Y as the mint knows it (NUT-00), from the wallet's own cashu-ts
 const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode(secret)).toHex(true));
 
+/* A page whose wallet also hands the tests b33/journal's own writers (`logTx`, `amendTx`, `archiveAdd`), so the journal's
+ * entries are the ones it really writes, not fixtures shaped by hand. The wallet's text is the shipped one, with one line
+ * added on a test page only. */
+function patchedPage() {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const src = fs.readFileSync(process.env.FOXY_WALLET_JS || path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');
+  const at = src.indexOf('  function journalTx(row, settling) {');
+  if (at < 0) throw new Error('journalTx not found in Web/foxy-wallet.js');
+  const hook = '  if (window.__foxyTestHooks) window.__flJ = { logTx: function (e, a) { return logTx(e, a); }, amendTx: function (h, f) { return amendTx(h, f); },'
+    + ' archiveAdd: function (r, w) { return archiveAdd(r, w, {}); } };\n';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'find-lost-'));
+  const file = path.join(dir, 'foxy-wallet.js');
+  fs.writeFileSync(file, src.slice(0, at) + hook + src.slice(at));
+  const was = process.env.FOXY_WALLET_JS;
+  process.env.FOXY_WALLET_JS = file;
+  try {
+    const ctx = loadReal();
+    // (rows and piles are written behind the wallet's back here, to make the journal's entries: not a page to judge the books of)
+    noBooks(ctx, 'find-lost writes rows and piles itself to make real journal entries');
+    return ctx;
+  } finally {
+    if (was === undefined) delete process.env.FOXY_WALLET_JS; else process.env.FOXY_WALLET_JS = was;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 (async () => {
   const ctx = loadReal();
   const { W, window: w } = ctx;
@@ -129,13 +157,16 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
   {
     const row = (o) => Object.assign({ hash: 'h1', mint: MB, dir: 'in', sats: 25000, net: 'ln' }, o);
     const code = (tx, f) => { const v = R.rowCase(tx, f || {}); return [v.code, v.fix ? v.fix.op : null, !!v.report]; };
-    eq(code(row({ pending: true }), { open: [{ k: 'step', i: 4 }] }), ['open-step', 'recover', false], 'B1 a step left open when Foxy closed: ASK THE MINT');
+    eq(code(row({ pending: true }), { open: [{ k: 'killed', of: 4, op: 'mint', m: MB }] }), ['open-step', 'recover', false], 'B1 a step Foxy was stopped in (the journal\u2019s killed): ASK THE MINT');
+    const run = R.rowCase(row({ pending: true }), { running: [{ k: 'step', i: 5, op: 'mint', m: MB }] });
+    eq([run.code, run.fix, run.op, run.report], ['step-running', null, 'mint', false], 'B1 a step under way right now: STILL GOING, what it waits for, and no button');
+    eq(code(row({ pending: true }), { unmatched: true }), ['ln-in-unmatched', null, true], 'B1 an issued invoice this phone could not account for: kept, and REPORT A PROBLEM');
     eq(code(row({ dir: 'out', spentElsewhere: true })), ['spent-elsewhere', null, false], 'B2 spent elsewhere');
     eq(code(row({ dir: 'out', didNotGo: true, failed: true })), ['out-back', null, false], 'B3 did not go: the money stayed');
     eq(code(row({ pending: true }), { stuck: { quote: 'q1' } }), ['ln-in-paid', 'collect', false], 'B4 paid, not collected: COLLECT IT');
     eq(R.rowCase(row({ pending: true }), { stuck: { quote: 'q1' } }).fix.ref, 'q1', 'B4 its button collects that invoice');
     eq(code(row({ pending: true }), { quote: { quote: 'q1' }, quoteState: 'PAID' }), ['ln-in-paid', 'collect', false], 'B5 the mint says PAID: COLLECT IT');
-    eq(code(row({ pending: true }), { quote: { quote: 'q1' }, quoteState: 'ISSUED' }), ['ln-in-paid', 'collect', false], 'B5 ISSUED and still pending here: the answer was lost, COLLECT IT');
+    eq(code(row({ pending: true }), { quote: { quote: 'q1' }, quoteState: 'ISSUED' }), ['ln-in-issued', 'recover', false], 'B5 ISSUED and still pending here: the answer was lost, ASK THE MINT (the recovery door), never a fresh claim');
     eq(code(row({ pending: true }), { quote: { quote: 'q1', expiry: 2e9 }, quoteState: 'UNPAID' }), ['ln-in-unpaid', null, false], 'B6 not paid yet');
     eq(code(row({ pending: true }), { quote: { quote: 'q1', expiry: 1000 }, quoteState: 'UNPAID' }), ['ln-in-expired', null, false], 'B6 never paid, expired');
     eq(code(row({ pending: true }), { quote: { quote: 'q1' }, quoteSilent: true }), ['mint-silent', 'again', false], 'B7 the mint did not answer: TRY AGAIN');
@@ -167,7 +198,10 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
     const code = (p, f) => { const v = R.pasteCase(p, f || {}); return [v.code, v.fix ? v.fix.op : null]; };
     eq(code(tk, { states: { n: 2, spent: 0, unspent: 2, pending: 0 } }), ['ecash-in-new', 'receive'], 'C1 nobody took it: RECEIVE IT');
     eq(code(Object.assign({}, tk, { locked: true }), { states: { n: 2, spent: 0, unspent: 2, pending: 0 } }), ['ecash-in-locked', 'receive'], 'C1 locked: RECEIVE IT if the key is ours');
-    eq(code(tk, { states: { n: 2, spent: 2, unspent: 0, pending: 0 }, hits: [{ hash: 'r1' }] }), ['ecash-in-ours', null], 'C2 this phone took it');
+    eq(code(tk, { states: { n: 2, spent: 2, unspent: 0, pending: 0 }, hits: [{ hash: 'r1', dir: 'in' }] }), ['ecash-in-ours', null], 'C2 a receive row names it: this phone took it');
+    eq(code(tk, { states: { n: 2, spent: 2, unspent: 0, pending: 0 }, hits: [{ hash: 's1', dir: 'out' }] }), ['ecash-out-taken', 'prove'], 'C2 only a payment out names it: the other side took it (never "back in your balance")');
+    eq(code(tk, { states: { n: 2, spent: 2, unspent: 0, pending: 0 }, hits: [{ hash: 's1', dir: 'out' }, { hash: 'r2', dir: 'in' }] }), ['ecash-out-back', null], 'C2 a payment out and a receive of it: it came back to this phone');
+    eq(code(tk, { states: { n: 2, spent: 2, unspent: 0, pending: 0 }, hits: [{ hash: 's1', dir: 'out' }], taken: { at: 1 } }), ['ecash-out-back', null], 'C2 a payment out this phone swapped back in: back');
     eq(code(tk, { states: { n: 2, spent: 2, unspent: 0, pending: 0 }, taken: { at: 1 } }), ['ecash-in-ours', null], 'C2 taken before rows kept a fingerprint');
     eq(code(tk, { states: { n: 2, spent: 2, unspent: 0, pending: 0 } }), ['ecash-in-gone', null], 'C3 spent, not by this phone');
     eq(code(tk, { states: { n: 2, spent: 1, unspent: 0, pending: 1 } }), ['ecash-in-pending', 'again'], 'C4 being spent right now');
@@ -176,11 +210,20 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
     const inv = { kind: 'invoice', payHash: 'ab'.repeat(32), expired: false };
     const q = { quote: 'q1', mint: MB, amount: 25000, payHash: 'ab'.repeat(32), expiry: 2e9 };
     eq(code(inv, { quote: q, quoteState: 'PAID' }), ['ln-in-paid', 'collect'], 'C6 our invoice, paid: COLLECT IT');
-    eq(code(inv, { quote: q, quoteState: 'ISSUED' }), ['ln-in-paid', 'collect'], 'C6 issued with no row here: COLLECT IT brings it back');
+    eq(code(inv, { quote: q, quoteState: 'ISSUED' }), ['ln-in-issued', 'recover'], 'C6 issued with no row here: ASK THE MINT brings it back (never a fresh claim)');
+    eq(code(inv, { quote: q, unmatched: true }), ['ln-in-unmatched', null], 'C6 issued and not accounted for (receive-keys): kept, a report');
+    eq(R.pasteCase(inv, { quote: q, unmatched: true }).report, true, 'C6 with REPORT A PROBLEM');
     eq(code(inv, { quote: q, quoteState: 'UNPAID' }), ['ln-in-unpaid', null], 'C7 our invoice, not paid');
     eq(code(Object.assign({}, inv, { expired: true }), { quote: q, quoteState: 'UNPAID' }), ['ln-in-expired', null], 'C7 not paid and expired');
     eq(code(inv, { hits: [{ hash: 'r1', dir: 'in' }] }), ['row', null], 'C8 a payment in history: its own row is checked');
     eq(code(inv, {}), ['ln-in-not-ours', null], 'C9 not made by this phone');
+    const arch = R.pasteCase(inv, { archived: [{ t: 1700000000, dir: 'out', a: 4000, m: MB, s: 'ok', ph: 'ab'.repeat(32) }] });
+    eq([arch.code, arch.dir, arch.amount, arch.at], ['archived', 'out', 4000, 1700000000000], 'C9 in Foxy\u2019s older records (the archive): this phone paid it, never "not sent from here"');
+    eq(code(tk, { mintBad: true }), ['ecash-mint-bad', null], 'C14 a token naming a mint address Foxy does not contact: nothing asked');
+    const nm = R.pasteCase(tk, { mintNew: true, unprotected: true });
+    eq([nm.code, nm.fix && nm.fix.op, nm.unprotected, nm.mint], ['ecash-mint-new', 'askMint', true, MB], 'C14 a mint this phone does not use: asked first, and said when Tor is off');
+    const big = R.pasteCase(Object.assign({}, tk, { n: 300 }), { states: { n: 256, spent: 0, unspent: 256, pending: 0 } });
+    eq(big.capped, { asked: 256, of: 300 }, 'C15 a token of more than 256 pieces: says it checked the first 256');
     const hx = { kind: 'hex', hex: 'cd'.repeat(32), hashed: 'ab'.repeat(32) };
     const v = R.pasteCase(hx, { quote: q, quoteState: 'PAID' });
     eq([v.code, v.proof], ['ln-in-paid', true], 'C10 a preimage that hashes to our invoice: the receipt checks out, and the money is collected');
@@ -231,50 +274,101 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
     eq([nostart.code, nostart.report, nostart.lines.map((l) => l.code)], ['no-start', false, ['bal-held']], 'E4 no snapshot to start from: said, with what is known now');
     const silent = R.balanceCase({ start: { t: 1, n: 100 }, now: 100, silent: true });
     ok(silent.lines.some((l) => l.code === 'bal-mint-silent'), 'E5 a mint not answering is named');
+    const hs = R.balanceCase({ start: { t: 1, n: 10000 }, now: 9900, held: 600, heldStart: 500 });
+    eq([hs.code, hs.unexplained, hs.lines.map((l) => [l.code, l.amount])], ['explained', 0, [['bal-held', 100]]], 'E7 what was already held at the start is not taken off again: only the change in held');
     const usd = R.balanceCase({ start: { t: 1, n: 1000, rate: 1 }, now: 900, rateNow: 2, unit: 'usd', rows: [{ dir: 'out', amt: 100 }] });
     ok(!usd.lines.some((l) => l.code === 'bal-price') && usd.code === 'explained', 'E6 a dollar balance has no price move');
   }
 
-  /* ---------------- F: the journal's door ---------------- */
+  /* ---------------- F: the journal's door, on the real journal (b33/journal, merged) ---------------- */
   {
     const J = W.findLostJournal;
-    eq([J.available(), J.read({}).length, J.open().length, J.snapshots({}).length, J.stats()], [false, 0, 0, 0, null], 'F1 no journal: said as none (available false), read as empty');
-    const nojournal = W.findLostBalance({ mint: MB, unit: 'sat', now: 100 });
+    // F1: a build with no journal
+    const JF = ['journalRead', 'journalSnapshots', 'journalOpen', 'journalFor', 'journalStats', 'archiveFind'];
+    const had = {};
+    for (const k of JF) { had[k] = W[k]; W[k] = undefined; }
+    eq([J.available(), J.read({}).length, J.running().length, J.killed(0).length, J.snapshots({}).length, J.stats(), J.since(), J.archived('x').length],
+      [false, 0, 0, 0, 0, null, 0, 0], 'F1 no journal: said as none (available false), read as empty');
+    const nojournal = W.findLostBalance({ mint: MB, unit: 'sat' });
     eq([nojournal.code, nojournal.journal], ['no-start', false], 'F1 the balance path says the journal could not be used');
-    // fixtures in JOURNAL-API.md's shapes
-    const T0 = Date.now() - 3600000;
-    const entries = [
-      { i: 1, t: T0, k: 'launch', b: 'abcd1234', open: [], gap: 0 },
-      { i: 2, t: T0 + 1, k: 'snap', b: 'abcd1234', m: MB, bal: { sat: 30000 }, why: 'launch' },
-      { i: 3, t: T0 + 10, k: 'step', b: 'abcd1234', op: 'melt', m: MB, ys: ['02' + 'aa'.repeat(32)], yn: 1, q: 'mq1', amt: 5000, bal: { sat: 30000 } },
-      { i: 4, t: T0 + 20, k: 'done', b: 'abcd1234', of: 3, ok: true, st: 200, ms: 900, state: 'PAID', pre: true },
-      { i: 5, t: T0 + 21, k: 'tx', b: 'abcd1234', h: 'mq1', dir: 'out', amt: 5000, m: MB, st: 'success', set: true },
-      { i: 6, t: T0 + 22, k: 'fee', b: 'abcd1234', h: 'mq1', amt: 12, m: MB },
-      { i: 7, t: T0 + 30, k: 'drop', b: 'abcd1234', m: MB, u: 'sat', amt: 64, n: 1, ys: [], why: 'spent elsewhere' },
-      { i: 8, t: T0 + 31, k: 'tx', b: 'abcd1234', h: 'spent-1-1', dir: 'out', amt: 64, m: MB, st: 'success', set: true },
-      { i: 9, t: T0 + 40, k: 'step', b: 'abcd1234', op: 'swap', m: MB, ys: [], yn: 2, ks: ['00ad'], no: 2 },
-    ];
-    const snaps = [{ t: T0 + 1, m: MB, u: 'sat', n: 30000, why: 'launch' }, { t: T0 + 50, m: MB, u: 'sat', n: 23000, why: 'after' }];
-    const inRange = (e, o) => (!o.from || e.t >= o.from) && (!o.to || e.t <= o.to) && (!o.mint || !e.m || e.m === o.mint) && (!o.kinds || o.kinds.includes(e.k));
-    W.journalRead = (o) => entries.filter((e) => inRange(e, o || {}));
-    W.journalSnapshots = (o) => snaps.filter((s) => (!o.from || s.t >= o.from) && (!o.mint || s.m === o.mint));
-    W.journalOpen = () => [entries[8]];
-    W.journalFor = (ref) => entries.filter((e) => e.h === ref || e.q === ref || (e.k === 'done' && e.of === 3));
-    W.journalStats = () => ({ bytes: 4000, entries: entries.length, chunks: 1, first: T0, last: T0 + 40, faults: 0, open: 1 });
-    eq([J.available(), J.open().length, J.stats().first], [true, 1, T0], 'F2 with the journal, the door reads it');
-    const bal = W.findLostBalance({ mint: MB, unit: 'sat', now: 23000, from: T0 - 1 });
+    for (const k of JF) W[k] = had[k];
+    W.journalRead = () => { throw new Error('a chunk would not parse'); };
+    eq(J.read({}), [], 'F1 a journal whose read throws is read as empty, not as a crash');
+    W.journalRead = had.journalRead;
+
+    /* A page whose journal is written by b33/journal's own writers: history rows through `logTx` and `amendTx` (each change
+     * a `tx` entry with `amend`), snapshots and steps through `journal` (`_journal`), the launch through `_journalRelaunch`,
+     * the archive through `archiveAdd`. */
+    const P = patchedPage();
+    const W2 = P.W;
+    const H = P.window.__flJ;
+    const pile = (n) => { const out = []; for (let b = 1 << 20; b >= 1; b >>= 1) if (n & b) out.push({ id: '00ad268c4d1f5826', amount: b, secret: rnd(), C: '02' + rnd() }); return out; };
+    const tick = (ms) => new Promise((r) => setTimeout(r, ms || 3));
+    W2._rate = 100000; W2._rateAt = Date.now();
+    const T0 = Date.now();
+    W2._journal('snap', { m: MB, bal: { sat: 30000 }, why: 'launch', rate: 100000 });
+    await tick();
+    // a Lightning payment logged pending, then settled: the same row written twice
+    H.logTx({ dir: 'out', sats: 5000, feeSats: 12, hash: 'mq1', mint: MB, settled: false, state: 'pending' });
+    await tick();
+    H.amendTx('mq1', { settled: true, state: 'success' });
+    // a dollar payment in the same span: cents never count against a fall in sats
+    H.logTx({ dir: 'out', unit: 'usd', amount: 2000, hash: 'mq-usd', mint: MB, settled: true, state: 'success' });
+    await tick();
+    W2._journal('snap', { m: MB, bal: { sat: 22988 }, why: 'after', rate: 100000 });
+    P.window.localStorage.setItem('foxy.cashu.proofs.' + MB, JSON.stringify(pile(22988)));
+    const txs = W2.journalRead({ kinds: ['tx'] }).filter((e) => e.h === 'mq1');
+    eq(txs.map((e) => [e.st, !!e.amend]), [['pending', false], ['success', true]], 'F2 the real journal writes the row twice: pending, then settled with amend');
+    W2._rate = 90000; W2._rateAt = Date.now();
+    const bal = W2.findLostBalance({ mint: MB, unit: 'sat', from: T0 - 1 });
     const by = {};
     bal.lines.forEach((l) => { by[l.code] = l.amount; });
-    // 30000 - 5000 - 12 - 64 = 24924; 23000 now: 1924 no record explains
-    eq([bal.code, by['bal-paid'], by['bal-fees'], by['bal-spent-elsewhere'], by['bal-unexplained']], ['unexplained', 5000, 12, 64, 1924],
-      'F3 the balance path from the journal: the payment, its fee, spent elsewhere counted once, and the rest named as unexplained');
-    W.journalRead = () => { throw new Error('a chunk would not parse'); };
-    eq(J.read({}), [], 'F4 a journal whose read throws is read as empty, not as a crash');
-    W.journalRead = (o) => entries.filter((e) => inRange(e, o || {}));
-    const sent = W.findLostSent({ items: [{ code: 'open-step' }], journal: true, since: T0 });
-    eq(sent.items.map((v) => v.code), ['open-step', 'spent-elsewhere', 'balance-fell'], 'F5 the worst case from the journal: the open step, the drop, and the fall nothing explains');
-    eq(sent.items[2].amount, 30000 - 23000 - 5000 - 12 - 64, 'F5 the fall nothing explains, to the sat');
-    for (const k of ['journalRead', 'journalSnapshots', 'journalOpen', 'journalFor', 'journalStats']) delete W[k];
+    // 30000 - 5000 - 12 = 24988; the pile holds 22988: 2000 no record explains
+    eq([bal.code, bal.now, by['bal-paid'], by['bal-fees'], by['bal-unexplained']], ['unexplained', 22988, 5000, 12, 2000],
+      'F3 M1: a payment logged pending and settled is counted once; the 2,000 sats gone are named, not "explained"');
+    eq(bal.report, true, 'F3 and REPORT A PROBLEM is offered');
+    eq(by['bal-price'], 230, 'F3 the price line from the snapshot’s own rate: the same sats worth $2.30 less');
+    const sent = W2.findLostSent({ items: [], journal: true, since: T0 });
+    const fell = sent.items.filter((v) => v.code === 'balance-fell');
+    eq(fell.map((v) => [v.amount, v.unit, v.report]), [[2000, 'sat', true]], 'F4 M1 and L3: the worst case names the 2,000-sat fall, the dollar payment not counted against it');
+    // a balance path with no price at the start says nothing of the price
+    W2._journal('snap', { m: MB, bal: { sat: 22988 }, why: 'after' });
+    const noRate = W2.findLostBalance({ mint: MB, unit: 'sat', from: Date.now() - 1 });
+    ok(!noRate.lines.some((l) => l.code === 'bal-price'), 'F5 L1: a snapshot with no price: no price line, and no claim about it');
+    // held: pieces held before the start are not taken off again (L4)
+    const heldPieces = pile(64);
+    P.window.localStorage.setItem('foxy.cashu.held', JSON.stringify({ s1: { mint: MB, unit: 'sat', proofs: heldPieces } }));
+    const withHeld = W2.findLostBalance({ mint: MB, unit: 'sat', from: T0 - 1 });
+    eq([withHeld.unexplained, withHeld.lines.some((l) => l.code === 'bal-held')], [-2000, false], 'F6 L4: pieces held since before the journal are outside the start’s balance too: not subtracted');
+    P.window.localStorage.removeItem('foxy.cashu.held');
+
+    /* M2: a step under way now is "still going"; one Foxy was stopped in (the next launch's `killed`) is "interrupted",
+     * until the same request is sent again and answered */
+    W2._privacy({ tor: 'up', progress: 100, everUp: true, network: 'none' });
+    W2.tokensNotClaimed = () => Promise.resolve([]);
+    const stepId = W2._journal('step', { op: 'melt', m: MB, q: 'mq-run', amt: 700, g: 'g-run', ys: [], yn: 0 });
+    let sc = await W2.findLostScan();
+    eq(sc.items.map((v) => [v.code, v.op || null, v.fix ? v.fix.op : null]), [['step-running', 'melt', null]], 'F7 M2: a step under way right now: STILL GOING, a payment, no button');
+    const rowRun = await W2.findLostRow({ hash: 'mq-run', mint: MB, dir: 'out', sats: 700, net: 'ln', pending: true });
+    eq(rowRun.code, 'step-running', 'F7 FIND THIS MONEY on that payment: still going, not interrupted');
+    W2._journalRelaunch();
+    sc = await W2.findLostScan();
+    eq(sc.items.map((v) => [v.code, v.fix ? v.fix.op : null]), [['open-step', 'recover']], 'F8 M2: after a launch, the step Foxy was stopped in: INTERRUPTED, ASK THE MINT');
+    eq((await W2.findLostRow({ hash: 'mq-run', mint: MB, dir: 'out', sats: 700, net: 'ln', pending: true })).code, 'open-step', 'F8 and on its payment');
+    const again = W2._journal('step', { op: 'melt', m: MB, q: 'mq-run', amt: 700, g: 'g-run', ys: [], yn: 0 });
+    W2._journal('done', { of: again, ok: true, st: 200, state: 'PAID' });
+    sc = await W2.findLostScan();
+    eq(sc.items.map((v) => v.code), [], 'F9 M2: once the same request was sent again and answered, it is interrupted no more');
+    ok(stepId > 0 && sc.checks && sc.checks.invoices === 'offline' && sc.checks.sent === 0, 'F10 L2: offline, the checks say invoices were not asked and sent ecash was read from this phone');
+    ok(sc.since > 0 && sc.since <= T0, 'F10 when the journal began is its oldest entry’s time, not a chunk number');
+    W2._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
+
+    // L6: a payment past HISTORY's 500 rows is found in the archive
+    const oldPh = rnd();
+    H.archiveAdd([{ at: Math.floor(Date.now() / 1000) - 86400 * 90, dir: 'out', sats: 4000, mint: MB, hash: 'old-1', payHash: oldPh, settled: true, state: 'success' }], 'cap');
+    const oldV = await W2.findLostPaste(invoiceWith(oldPh));
+    eq([oldV.code, oldV.dir, oldV.amount], ['archived', 'out', 4000], 'F11 L6: an invoice paid long ago: found in Foxy’s older records, not "not sent from here"');
+    P.window.close();
   }
 
   /* ---------------- G: what leaves the phone ---------------- */
@@ -286,14 +380,17 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
     W.nativeRequest = (o) => { asked.push(o); return Promise.resolve(answer(o)); };
     const tk = tokenOf(w, MB, [8, 4]);
     answer = (o) => ({ states: (o.requestBody.Ys || []).map((Y) => ({ Y, state: 'UNSPENT' })) });
-    const v = await W.findLostPaste(tk.text);
-    eq([v.code, v.fix && v.fix.op], ['ecash-in-new', 'receive'], 'G1 a pasted token nobody took: RECEIVE IT');
+    const first = await W.findLostPaste(tk.text);
+    eq([first.code, first.fix && first.fix.op, first.unprotected, asked.length], ['ecash-mint-new', 'askMint', false, 0],
+      'G1 M5: a token from a mint this phone does not use: the person is asked first, and nothing is asked of the mint yet');
+    const v = await W.findLostPaste(tk.text, { askNew: true });
+    eq([v.code, v.fix && v.fix.op], ['ecash-in-new', 'receive'], 'G1 once they say so, a pasted token nobody took: RECEIVE IT');
     ok(asked.length === 1 && asked[0].endpoint === MB + '/v1/checkstate', 'G1 one question, to the token’s own mint', JSON.stringify(asked.map((a) => a.endpoint)));
     const sent = JSON.stringify(asked);
     ok(!sent.includes(tk.text) && !tk.proofs.some((p) => sent.includes(p.secret) || sent.includes(p.C)), 'G1 the token, its secrets and signatures were not sent');
     asked.length = 0;
     answer = (o) => ({ states: (o.requestBody.Ys || []).slice(1).map((Y) => ({ Y, state: 'SPENT' })) });
-    eq((await W.findLostPaste(tk.text)).code, 'mint-silent', 'G2 a mint that answers for some pieces only is not read as an answer');
+    eq((await W.findLostPaste(tk.text, { askNew: true })).code, 'mint-silent', 'G2 a mint that answers for some pieces only is not read as an answer');
     // an invoice of this phone's own, at another mint than the phone is on: asked of that mint only
     const ph = rnd();
     w.localStorage.setItem('foxy.cashu.quotes', JSON.stringify([{ quote: 'quote-secret-1', amount: 2100, mint: FORGE, payHash: ph, at: Date.now(), expiry: Math.floor(Date.now() / 1000) + 3600 }]));
@@ -312,14 +409,14 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
     const was = w.console.log;
     w.console.log = (...a) => { logs.push(a.join(' ')); };
     w.console.warn = (...a) => { logs.push(a.join(' ')); };
-    await W.findLostPaste(tk.text);
+    await W.findLostPaste(tk.text, { askNew: true });
     await W.findLostPaste(invoiceWith(ph));
     w.console.log = was;
     ok(!logs.some((l) => l.includes(tk.text.slice(0, 40)) || l.includes(ph)), 'G5 nothing pasted is written to the log');
     // no route: nothing asked, said as no connection
     W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'none' });
     asked.length = 0;
-    eq([(await W.findLostPaste(tk.text)).code, asked.length], ['offline', 0], 'G6 with no route: nothing is asked, and it says no connection');
+    eq([(await W.findLostPaste(tk.text, { askNew: true })).code, asked.length], ['offline', 0], 'G6 with no route: nothing is asked, and it says no connection');
     W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
     // a payment still with its mint, and an on-chain deposit: each asked of its own mint
     w.localStorage.setItem('foxy.cashu.melting', JSON.stringify([{ quote: 'melt-7', mint: FORGE, amount: 900, bolt11: 'lnbc1x', at: 1 }]));
@@ -343,6 +440,42 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
     const scan = await W.findLostScan();
     eq(scan.items.map((x) => [x.code, x.fix && x.fix.ref]), [['ln-in-paid', 'quote-secret-1']], 'G7 the background checks find an invoice paid and not collected');
     ok(asked.every((a) => a.endpoint.indexOf(FORGE + '/') === 0), 'G7 and asked only its own mint', JSON.stringify(asked.map((a) => a.endpoint)));
+    answer = (o) => (/mint\/quote/.test(o.endpoint) ? { state: 'ISSUED' } : {});
+    const issued = await W.findLostScan();
+    eq(issued.items.map((x) => [x.code, x.fix && x.fix.op]), [['ln-in-issued', 'recover']], 'G7 M3: an invoice the mint says ISSUED: ASK THE MINT (the recovery door), never COLLECT IT');
+    const pv2 = await W.findLostPaste(invoiceWith(ph));
+    eq([pv2.code, pv2.fix && pv2.fix.op], ['ln-in-issued', 'recover'], 'G7 M3: the same invoice pasted');
+    eq(issued.checks.invoices, { asked: 1, of: 1 }, 'G7 L5: the checks say how many open invoices were asked, of how many');
+    // receive-keys' record of an issued invoice this phone could not account for: kept, a report, and never asked again
+    w.localStorage.setItem('foxy.cashu.quotes', JSON.stringify([{ quote: 'quote-secret-1', amount: 2100, mint: FORGE, payHash: ph, at: Date.now(), expiry: Math.floor(Date.now() / 1000) + 3600,
+      issuedUnmatched: { at: Date.now(), why: 'outputs', held: [] } }]));
+    asked.length = 0;
+    const um = await W.findLostScan();
+    eq([um.items.map((x) => [x.code, x.report]), asked.length], [[['ln-in-unmatched', true]], 0], 'G7 M3: an issued invoice kept unmatched (receive-keys): named, a report, and its mint not asked again');
+    w.localStorage.removeItem('foxy.cashu.quotes');
+    // M5: a token naming an address Foxy would not take as a mint is never asked about, said or not
+    for (const bad of ['http://plain.example.com', 'https://u:p@evil.example.com/x', 'https://evil.example.com/a?b=c#d']) {
+      asked.length = 0;
+      const t = tokenOf(w, bad, [8]);
+      const bv = await W.findLostPaste(t.text, { askNew: true });
+      eq([bv.code, asked.length], ['ecash-mint-bad', 0], 'G10 M5: ' + bad + ' is not contacted');
+    }
+    // M5: with Tor off, the question says the mint will see this phone's address
+    W._privacy({ tor: 'connecting', progress: 0, everUp: true, unprotected: true, network: 'wifi' });
+    asked.length = 0;
+    const naked = await W.findLostPaste(tokenOf(w, 'https://other.example.com', [8]).text);
+    eq([naked.code, naked.unprotected, asked.length], ['ecash-mint-new', true, 0], 'G11 M5: unprotected, the question says so before anything is asked');
+    W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
+    // L2: offline, sent ecash not picked up is still listed from this phone's own records
+    W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'none' });
+    W.tokensNotClaimed = () => Promise.resolve([{ hash: 'tok-1', mint: MB, sats: 21, unit: 'sat' }]);
+    const off = await W.findLostScan();
+    ok(off.items.some((x) => x.code === 'ecash-out-waiting' && x.hash === 'tok-1') && off.checks.invoices === 'offline' && off.checks.sent === 1,
+      'G12 L2: offline, ecash sent and not picked up is still listed, and the invoices are said as not asked', JSON.stringify(off.checks));
+    W.tokensNotClaimed = () => Promise.reject(new Error('records'));
+    eq((await W.findLostScan()).checks.sent, 'failed', 'G12 L2: a read that failed is said as not checked');
+    W.tokensNotClaimed = () => Promise.resolve([]);
+    W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
   }
 
   /* ---------------- H: PROVE THIS PAYMENT shares public values only ---------------- */
@@ -407,7 +540,8 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
       return src.slice(start + 3, i + 1);
     };
     const SIGS = ['flBeta(v) {', 'flBetaPath(fl) {', 'flBetaAnswer(v) {', 'flSentSide(v) {', 'flAnswer(v, ctx) {', 'flFixLabel(op, v) {',
-      'flWords(v) {', 'flPastedSafe(text) {', 'flReport(v, ctx) {', 'flEnd(code) {', 'flCard(over) {'];
+      'flWords(v) {', 'flPastedSafe(text) {', 'flReport(v, ctx) {', 'flEnd(code) {', 'flCard(over) {', 'flStep(name) {', 'flAnswerChip(v) {',
+      'flCappedInvoices(inv) {'];
     const said = [];
     const win = { FoxyWallet: { betaFindLost: (p, a, b) => said.push([p, a, b]), findLostRules: W.findLostRules } };
     const M = new Function('window', 'return {' + SIGS.map(method).join(',') + '}')(win);
@@ -440,23 +574,29 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
     a.flAnswer({ code: 'out-back' }, {});
     eq(said.length, 4, 'J4 with no beta event in this build, nothing is sent and nothing breaks');
     win.FoxyWallet.betaFindLost = (p, x, b) => said.push([p, x, b]);
-    eq(['ecash-in-new', 'ecash-in-gone', 'ecash-in-ours', 'ln-in-not-ours', 'chain-not-ours', 'not-found', 'ln-in-paid']
-      .map((code) => a.flSentSide({ code }).code), ['ecash-out-mine', 'ecash-out-taken', 'ecash-out-back', 'sent-not-found', 'sent-not-found', 'sent-not-found', 'ln-in-paid'],
-      'J5 for the one who paid, the same answers in their own words');
+    eq(['ecash-in-new', 'ecash-in-gone', 'ecash-in-ours', 'ecash-out-back', 'ecash-out-taken', 'archived', 'ln-in-not-ours', 'chain-not-ours', 'not-found', 'ln-in-paid']
+      .map((code) => a.flSentSide({ code }).code), ['ecash-out-mine', 'ecash-out-taken', 'ecash-in-ours', 'ecash-out-back', 'ecash-out-taken', 'archived', 'sent-not-found', 'sent-not-found', 'sent-not-found', 'ln-in-paid'],
+      'J5 M4: for the one who paid, the same answers in their own words; ecash this phone received stays ALREADY YOURS (never ALREADY BACK)');
     const tk = tokenOf(w, MB, [16]);
     const safe = a.flPastedSafe(tk.text);
     ok(safe.kind === 'token' && !JSON.stringify(safe).includes(tk.text) && !JSON.stringify(safe).includes(tk.proofs[0].secret), 'J6 a report carries a pasted token’s public parts only');
     a._fl = { path: 'receive', answers: { how: 'ecash', dir: 'receive' }, began: 1, pasted: tk.text, row: '' };
     a.flReport({ code: 'ecash-in-gone' }, { text: tk.text });
     const rp = reports.pop();
-    eq([rp.path, rp.answers.how, rp.answers.outcome, rp.pasted.kind, rp.historyRowId], ['receive', 'ecash', 'ecash-in-gone', 'token', ''], 'J7 REPORT A PROBLEM is prefilled: the path, the answers, the pasted info');
+    eq([rp.from, rp.path, rp.answers.how, rp.answers.outcome, rp.pasted.kind, rp.historyRowId], ['findlost', ['receive'], 'ecash', 'ecash-in-gone', 'token', ''],
+      'J7 REPORT A PROBLEM is prefilled as b33/report takes it: from findlost, the path as a list of steps, the answers, the pasted info');
+    a._fl.trail = ['menu', 'not-history', 'receive', 'ecash', 'pasted'];
+    a.flReport({ code: 'ecash-in-gone' }, { text: tk.text });
+    const rp2 = reports.pop();
+    ok(Array.isArray(rp2.path) && rp2.path.join('>') === 'menu>not-history>receive>ecash>pasted' && rp2.path.every((x) => /^[a-z0-9][a-z0-9_.:-]{0,59}$/.test(x)),
+      'J7 the steps taken, each a fixed step name b33/report keeps', JSON.stringify(rp2.path));
     ok(!JSON.stringify(rp).includes(tk.text), 'J7 and never the pasted ecash itself');
     a.flReport({ code: 'out-paid', hash: 'h-9' }, { tx: { hash: 'h-9' } });
     eq(reports.pop().historyRowId, 'h-9', 'J7 a payment’s report names its row');
 
     /* J8 the flows, each through its wallet call and onto its card or its fixing door: a paste, a row, money sent, a balance,
      * PROVE, and each button */
-    const FLOW = ['flPasteGo(text, side) {', 'flChecking() {', 'flFromRow(tx, extra) {', 'flRowByHash(hash, extra) {', 'flSent(how) {',
+    const FLOW = ['flPasteGo(text, side, opts) {', 'flNothingLines(r) {', 'flChecking() {', 'flFromRow(tx, extra) {', 'flRowByHash(hash, extra) {', 'flSent(how) {',
       'flNothing(r, how) {', 'flFound() {', 'flRescan() {', 'flScanStart() {', 'flDo(fix, v, ctx) {', 'flCloseCard() {', 'flTxOf(hash) {',
       'flBalance(unit) {', 'flBalanceSay(r, mint, u) {', 'flBalanceLine(l, u) {', 'flProve(tx) {', 'flProveSay(tx, r) {', 'flProveWords(tx, r) {',
       'flProofWithCheck(tx, r) {', 'flPickFromHistory() {', 'flAskPaste(how, side) {', 'flAskWords(how, side) {', 'flChecksLine() {', 'flQ1() {'];
@@ -525,6 +665,29 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
     eq(shared.checked && shared.checked.spent, 1, 'J8 the proof shared carries the mint\u2019s answer');
     b.flPickFromHistory();
     eq([b.state.screen, b.state.histSearch], ['history', true], 'J8 YES opens HISTORY\u2019s search');
+
+    // M5: ASK THE MINT on a token from a mint this phone does not use checks it again, now with the person's say
+    const asks = [];
+    fw.findLostPaste = (t, o) => { asks.push(o || null); return Promise.resolve(o && o.askNew ? { code: 'ecash-in-new', amount: 5, mint: 'https://other.example.com', fix: { op: 'receive' } }
+      : { code: 'ecash-mint-new', amount: 5, mint: 'https://other.example.com', unprotected: true, fix: { op: 'askMint' } }); };
+    b._fl = { path: 'receive', answers: { how: 'ecash' }, began: 1 };
+    b.flPasteGo(tk4.text, 'receive');
+    await tick(); await tick();
+    const mq = fc[fc.length - 1];
+    eq([mq.title, mq.pills.map((p) => p.label)], ['ANOTHER MINT', ['ASK THE MINT']], 'J9 M5: a token from another mint: the question first, and ASK THE MINT');
+    ok(/will see your IP address/.test(mq.chip), 'J9 M5: with Tor off, it says the mint will see this phone\u2019s address', mq.chip);
+    mq.pills[0].tap();
+    await tick(); await tick();
+    eq([asks.map((o) => !!(o && o.askNew)), fc[fc.length - 1].title], [[false, true], 'NOT TAKEN YET'], 'J9 M5: asked only after the tap, then its answer');
+    // L2: NOTHING FOUND says exactly what was checked and what was not
+    const offLines = b.flNothingLines({ journal: true, since: Date.now() - 3600000, checks: { invoices: 'offline', sent: 0, journalFrom: Date.now() - 86400000 } });
+    ok(offLines.some((l) => /^Not checked: invoices and payments at the mints/.test(l)) && !offLines.some((l) => /no payment out/.test(l)),
+      'J10 L2: offline, the invoices are said as not checked, and nothing says "no payment out"', JSON.stringify(offLines));
+    const capLines = b.flNothingLines({ journal: true, since: 1, checks: { invoices: { asked: 10, of: 14 }, sent: 'failed' } });
+    ok(capLines.includes('Checked the 10 newest open invoices of 14.') && capLines.includes('Not checked: ecash you sent. Its records could not be read.'),
+      'J10 L2 and L5: a capped check says how many of how many; a failed read says so', JSON.stringify(capLines));
+    eq(b.flNothingLines({ checks: { failed: true } })[0], 'Not checked: the background checks could not run.', 'J10 L2: checks that could not run are not said as clean');
+    eq(b.flAnswerChip({ capped: { asked: 256, of: 300 } }), 'Checked the first 256 pieces of 300. The rest were not asked about.', 'J10 L5: a token checked in part says so');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

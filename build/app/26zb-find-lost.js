@@ -14,7 +14,7 @@
    * or put in a report (`flPastedSafe` hands a report its public parts only). */
 
   flOpen() {
-    this._fl = { path: 'menu', answers: {}, scan: null, scanRun: null, at: 'q1', began: Date.now() };
+    this._fl = { path: 'menu', answers: {}, scan: null, scanRun: null, at: 'q1', began: Date.now(), trail: ['menu'] };
     this.flScanStart();
     this.flQ1();
   }
@@ -40,6 +40,13 @@
     this.blockedCard('findLost', Object.assign({ tone: 'ask' }, over || {}));
   }
 
+  /// One step taken, for REPORT A PROBLEM's path (fixed step names only, twelve at most, as b33/report keeps them).
+  flStep(name) {
+    const fl = this._fl;
+    if (!fl || !/^[a-z0-9][a-z0-9_.:-]{0,59}$/.test(String(name || ''))) return;
+    fl.trail = (fl.trail || []).concat([String(name)]).slice(-12);
+  }
+
   flHost(m) {
     const u = String(m || '').replace(/\/+$/, '');
     if (!u) return 'the mint';
@@ -58,7 +65,14 @@
     const n = (s.items || []).length;
     if (s.offline) return n ? 'No connection: this phone’s own records found ' + n + ' to look at.'
       : 'No connection: this phone’s own records show nothing stuck.';
-    return n ? 'Found ' + n + ' to look at.' : 'Nothing is stuck on this phone.';
+    const said = n ? 'Found ' + n + ' to look at.' : 'Nothing is stuck on this phone.';
+    const inv = s.checks && s.checks.invoices;
+    return inv && inv.of > inv.asked ? said + '\n' + this.flCappedInvoices(inv) : said;
+  }
+
+  /// When the background checks asked about only the newest open invoices, how many of how many.
+  flCappedInvoices(inv) {
+    return 'Checked the ' + inv.asked + ' newest open invoices of ' + inv.of + '.';
   }
 
   flQ1() {
@@ -74,9 +88,9 @@
       pills: [].concat(
         found ? [{ label: 'SEE WHAT WAS FOUND', glow: true, tap: () => this.flFound() }] : [],
         [
-          { label: 'YES', tap: () => this.flPickFromHistory() },
-          { label: 'NO', tap: () => { fl.answers.history = 'no'; this.flQ2(); } },
-          { label: 'MY BALANCE SEEMS TOO LOW', tap: () => { fl.answers.history = 'balance'; this.flBalance(); } },
+          { label: 'YES', tap: () => { this.flStep('history'); this.flPickFromHistory(); } },
+          { label: 'NO', tap: () => { fl.answers.history = 'no'; this.flStep('not-history'); this.flQ2(); } },
+          { label: 'MY BALANCE SEEMS TOO LOW', tap: () => { fl.answers.history = 'balance'; this.flStep('balance'); this.flBalance(); } },
         ]),
       shut: { label: 'CLOSE', tap: () => this.flEnd('closed') },
     });
@@ -111,8 +125,10 @@
   flQ3(dir) {
     const fl = this._fl;
     if (fl) { fl.at = 'q3'; fl.answers.dir = dir; fl.path = dir; }
+    this.flStep(dir);
     const pick = (how) => () => {
       if (fl) fl.answers.how = how;
+      this.flStep(how);
       if (dir === 'sent') this.flSent(how); else this.flAskPaste(how, 'receive');
     };
     this.flCard({
@@ -173,26 +189,28 @@
   }
 
   /// A pasted text, checked: for a receiver, or (`side` 'sent') for a payer looking for money that left.
-  flPasteGo(text, side) {
+  flPasteGo(text, side, opts) {
     const W = window.FoxyWallet;
     const t = String(text || '');
     if (!t.trim()) { this.flAskPaste(this._fl && this._fl.answers.how, side); return; }
     const fl = this._fl;
     if (fl) fl.pasted = t;
+    this.flStep(opts && opts.askNew ? 'ask-mint' : 'pasted');
     this.flChecking();
-    Promise.resolve().then(() => W.findLostPaste(t)).then((v) => {
+    Promise.resolve().then(() => W.findLostPaste(t, opts && opts.askNew ? { askNew: true } : undefined)).then((v) => {
       if (v && v.code === 'row') { this.flRowByHash(v.hash, v); return; }
       this.flAnswer(side === 'sent' ? this.flSentSide(v) : v, { text: t, side, again: () => this.flPasteGo(t, side) });
     }, () => this.flAnswer({ code: 'mint-silent', fix: { op: 'again' } }, { text: t, side, again: () => this.flPasteGo(t, side) }));
   }
 
   /* The same answers, for someone who paid: their own ecash still unspent is theirs to take back (RECEIVE IT takes it), and an
-   * invoice or address with no payment of this phone's behind it is money that did not leave from here. */
+   * invoice or address with no payment of this phone's behind it is money that did not leave from here. Ecash this phone
+   * took in stays "ALREADY YOURS" (it is true: this phone received it); "ALREADY BACK" comes only from the rules, for a
+   * payment out that came back here (`flPasteCase`). */
   flSentSide(v) {
     const c = v && v.code;
     if (c === 'ecash-in-new' || c === 'ecash-in-locked') return Object.assign({}, v, { code: 'ecash-out-mine' });
     if (c === 'ecash-in-gone') return Object.assign({}, v, { code: 'ecash-out-taken', fix: null });
-    if (c === 'ecash-in-ours') return Object.assign({}, v, { code: 'ecash-out-back' });
     if (c === 'ln-in-not-ours' || c === 'ln-in-expired-other' || c === 'chain-not-ours' || c === 'not-found') {
       return { code: 'sent-not-found', report: true };
     }
@@ -215,6 +233,7 @@
     const fl = this._fl;
     fl.at = 'row';
     if (fl.path === 'menu' || !fl.path) fl.path = 'payment';
+    this.flStep('row');
     fl.row = tx.hash || '';
     this.flChecking();
     Promise.resolve().then(() => W.findLostRow(tx)).then((v) => {
@@ -230,6 +249,8 @@
     const when = Number(v && v.at) > 0 ? this.agoWords(Date.now() - Number(v.at)) : '';
     switch (v && v.code) {
       case 'ln-in-paid': return { title: 'PAID, NOT COLLECTED', says: money + ' was paid to your invoice at ' + host + '. The mint is holding it for you.' };
+      case 'ln-in-issued': return { title: 'PAID, BEING COLLECTED', says: money + ' was paid to your invoice at ' + host + ', and the mint has made the ecash. Its answer did not reach this phone. ASK THE MINT brings it back.' };
+      case 'ln-in-unmatched': return { title: 'KEPT FOR A CHECK', says: money + ' was paid to your invoice at ' + host + ', but this phone could not match all of what the mint made. Its record is kept. Report it so Foxy can look into it.' };
       case 'ln-in-unpaid': return { title: 'NOT PAID YET', says: host + ' says this invoice has not been paid. The money has not left the payer: ask them to check their wallet.' };
       case 'ln-in-expired': return { title: 'NEVER PAID', says: host + ' says this invoice was never paid, and it has expired. Nothing left the payer. Make a new invoice.' };
       case 'ln-in-expired-other': return { title: 'EXPIRED', says: 'This invoice has expired, and this phone did not make it. Nothing was paid to this phone with it.' };
@@ -242,6 +263,8 @@
       case 'ecash-out-taken': return { title: 'PICKED UP', says: host + ' says this ecash was taken. Whoever holds it now was paid.' };
       case 'ecash-out-mine': return { title: 'NOT PICKED UP YET', says: 'Nobody has taken this ecash yet. RECEIVE IT takes it back into your balance.' };
       case 'ecash-out-back': return { title: 'ALREADY BACK', says: 'This phone took this ecash back. It is in your balance.' };
+      case 'ecash-mint-bad': return { title: 'NOT A MINT FOXY USES', says: 'This ecash names a mint address Foxy does not contact, so nothing was asked. Ask the sender for ecash from a mint with an https:// address.' };
+      case 'ecash-mint-new': return { title: 'ANOTHER MINT', says: 'This ecash is ' + money + ' at ' + host + ', a mint this phone does not use. Ask ' + host + ' about this ecash?' };
       case 'ecash-in-new': return { title: 'NOT TAKEN YET', says: 'Nobody has taken this ecash yet: ' + money + ' at ' + host + '. Take it now.' };
       case 'ecash-in-locked': return { title: 'LOCKED ECASH', says: 'This ecash is locked to a key. RECEIVE IT takes it if the key is this phone’s. If not, only its owner can.' };
       case 'ecash-in-ours': return { title: 'ALREADY YOURS', says: 'This phone already took this ecash. It is in your balance.' };
@@ -253,6 +276,13 @@
       case 'spent-elsewhere': return { title: 'SPENT ELSEWHERE', says: host + ' says these pieces were spent by another wallet with your words. This phone did not send them.' };
       case 'set-aside': return { title: 'SET ASIDE', says: money + ' at ' + host + ' was set aside because the mint refused those pieces.' };
       case 'held': return { title: 'HELD FOR THE MINT', says: money + ' is set aside while ' + host + ' answers about an earlier step. CHECK AGAIN asks it now.' };
+      case 'step-running': return { title: 'STILL GOING', says: v.op === 'melt' ? host + ' is still making a payment. Foxy is waiting for its answer, and nothing is lost.'
+        : v.op === 'mint' ? host + ' is still handing over money you received. Foxy is waiting for its answer, and nothing is lost.'
+          : host + ' is still swapping pieces of your money. Foxy is waiting for its answer, and nothing is lost.' };
+      case 'archived': return { title: 'IN OLDER RECORDS', says: v.dir === 'in'
+        ? 'This phone received this: ' + money + ' at ' + host + '. It is in Foxy’s older records, past what HISTORY shows.'
+        : v.failed ? 'This phone tried to pay this: ' + money + ' at ' + host + '. It did not go, and the money stayed. It is in Foxy’s older records.'
+          : 'This phone paid this: ' + money + ' at ' + host + '. It is in Foxy’s older records, past what HISTORY shows.' };
       case 'open-step': return { title: 'INTERRUPTED', says: 'Foxy closed in the middle of a step at ' + host + '. ASK THE MINT brings back anything the mint made.' };
       case 'mint-silent': return { title: 'MINT NOT ANSWERING', says: host + ' did not answer. This phone’s record is all that is known until it does. Try again later.' };
       case 'offline': return { title: 'NO CONNECTION', says: 'This phone cannot reach the mint right now. Connect, then try again.' };
@@ -272,7 +302,8 @@
     if (op === 'collect' || op === 'collectChain') return 'COLLECT IT';
     if (op === 'takeBack') return 'TAKE IT BACK';
     if (op === 'receive') return 'RECEIVE IT';
-    if (op === 'recover') return (v && v.code === 'open-step') ? 'ASK THE MINT' : 'CHECK AGAIN';
+    if (op === 'recover') return (v && (v.code === 'open-step' || v.code === 'ln-in-issued')) ? 'ASK THE MINT' : 'CHECK AGAIN';
+    if (op === 'askMint') return 'ASK THE MINT';
     if (op === 'settle') return 'CHECK AGAIN';
     if (op === 'prove') return 'PROVE THIS PAYMENT';
     return 'TRY AGAIN';
@@ -284,10 +315,12 @@
     const fl = this._fl || (this._fl = { path: 'payment', answers: {}, scan: null, scanRun: null, began: Date.now() });
     fl.at = 'answer';
     fl.last = v && v.code;
+    if (v && v.code) this.flStep(String(v.code));
     const c = ctx || {};
     const w = this.flWords(v || {});
-    this.flBeta(v);
     const fix = v && v.fix && v.fix.op ? v.fix : null;
+    // (a question before the check, not an answer: the beta report waits for the answer itself)
+    if (!fix || fix.op !== 'askMint') this.flBeta(v);
     const report = !!(v && v.report);
     const pills = [];
     if (fix) pills.push({ label: this.flFixLabel(fix.op, v), glow: true, tap: () => this.flDo(fix, v, c) });
@@ -296,12 +329,22 @@
       tone: report ? 'warn' : 'ask',
       title: w.title,
       reason: w.says,
-      chip: v && v.proof ? 'This receipt matches the invoice: it was paid.' : '',
+      chip: this.flAnswerChip(v),
       pillsFirst: true,
       pills,
       shut: { label: 'DONE', tap: () => this.flEnd(v && v.code) },
       also: report ? null : { label: 'STILL MISSING? REPORT A PROBLEM', tap: () => this.flReport(v, c) },
     });
+  }
+
+  /// The line under an answer: a receipt that matched, Tor being off before a new mint is asked, or a check that was capped.
+  flAnswerChip(v) {
+    const T = (t) => (typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.tx ? window.FoxyI18n.tx(t) : t);
+    const lines = [];
+    if (v && v.proof) lines.push(T('This receipt matches the invoice: it was paid.'));
+    if (v && v.code === 'ecash-mint-new' && v.unprotected) lines.push(T('Foxy is not using Tor now, so ' + this.flHost(v.mint) + ' will see your IP address.'));
+    if (v && v.capped && v.capped.of > v.capped.asked) lines.push(T('Checked the first ' + v.capped.asked + ' pieces of ' + v.capped.of + '. The rest were not asked about.'));
+    return lines.join('\n');
   }
 
   /// SEE WHAT WAS FOUND: the background checks' answers, each with its own button (four at most; the rest after those).
@@ -355,6 +398,8 @@
       return;
     }
     if (op === 'receive') { if (c.text) this.takeTokenFromPaste(c.text); return; }
+    // a token from a mint this phone does not use: asked about now that the person said so
+    if (op === 'askMint') { if (c.text) this.flPasteGo(c.text, c.side, { askNew: true }); return; }
     if (op === 'takeBack') {
       const tx = c.tx && c.tx.token ? c.tx : this.flTxOf(fix.ref);
       if (tx && tx.token) this.reclaimFromTx(tx.token, tx.hash);
@@ -421,15 +466,35 @@
     }, () => this.flAnswer({ code: 'mint-silent', fix: { op: 'again' } }, { again: () => this.flSent(how) }));
   }
 
+  /* NOTHING FOUND, with exactly what was checked and what was not (the scan's `checks`): never more than was looked at. */
+  flNothingLines(r) {
+    const T = (t) => (typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.tx ? window.FoxyI18n.tx(t) : t);
+    const k = (r && r.checks) || {};
+    const lines = [];
+    if (k.failed) lines.push('Not checked: the background checks could not run.');
+    else {
+      if (k.invoices === 'offline') lines.push('Not checked: invoices and payments at the mints. There is no connection.');
+      else if (k.invoices) {
+        lines.push('Checked with the mints: open invoices and payments still with a mint.');
+        if (k.invoices.of > k.invoices.asked) lines.push(this.flCappedInvoices(k.invoices));
+      }
+      lines.push(k.sent === 'failed' ? 'Not checked: ecash you sent. Its records could not be read.' : 'Checked: ecash you sent that nobody has picked up.');
+      lines.push('Checked: money held for a mint, and steps Foxy was stopped in.');
+    }
+    const since = Math.max(Number(r && r.since) || 0, Number(k.journalFrom) || 0);
+    if (r && r.journal && since) lines.push('Checked the money journal from ' + this.agoWords(Date.now() - since) + ' to now: no fall in a balance that its records do not explain.');
+    else lines.push('Foxy’s money journal began with this version, so earlier steps are not in it.');
+    return lines.map(T);
+  }
+
   flNothing(r, how) {
-    const since = Number(r && r.since) || 0;
     this.flBeta({ code: 'nothing', report: true });
+    this.flStep('nothing');
     this.flCard({
       tone: 'warn',
       title: 'NOTHING FOUND',
-      reason: (r && r.journal && since
-        ? 'Foxy checked its records from ' + this.agoWords(Date.now() - since) + ' to now: no payment out, no money held, no step left open and no fall in a balance they do not explain.'
-        : 'This phone’s history, held money and open payments show nothing stuck. Its money journal began with this version, so earlier steps are not in it.'),
+      reason: this.flNothingLines(r).join('\n'),
+      long: true,
       chip: 'If you have the invoice you paid, the address or the ecash, Foxy can check it.',
       pillsFirst: true,
       pills: [
@@ -441,7 +506,8 @@
   }
 
   /* MY BALANCE SEEMS TOO LOW: the balance now against the journal's from a day before, each change named (`findLostBalance`),
-   * and the history's own books (`histAudit`). With two balances here, which one is asked first. */
+   * and the history's own books (`histAudit`). With two balances here, which one is asked first. "Now" is the wallet's own
+   * sum of the piles at the mint, as the journal's snapshots are, not the figure on the screen. */
   flBalance(unit) {
     const W = window.FoxyWallet;
     const fl = this._fl;
@@ -457,10 +523,9 @@
     const u = unit === 'usd' ? 'usd' : 'sat';
     if (fl) { fl.at = 'balance'; fl.path = 'balance'; fl.answers.unit = u; }
     const mint = W.mintUrl || '';
-    const now = this.unitBalance(u);
     let r = null;
-    try { r = W.findLostBalance({ mint, unit: u, now, silent: !!(this.offlineNow && this.offlineNow()) }); } catch (e) { r = null; }
-    this.flBalanceSay(r || { code: 'no-start', lines: [], now }, mint, u);
+    try { r = W.findLostBalance({ mint, unit: u, silent: !!(this.offlineNow && this.offlineNow()) }); } catch (e) { r = null; }
+    this.flBalanceSay(r || { code: 'no-start', lines: [], now: this.unitBalance(u) }, mint, u);
   }
 
   flBalanceLine(l, u) {
@@ -533,21 +598,24 @@
     return out;
   }
 
-  /// REPORT A PROBLEM, prefilled: the path, the answers, the pasted info (public parts only) and the payment's row.
+  /* REPORT A PROBLEM, prefilled: the steps taken (`path`, as b33/report takes it: fixed step names), the answers, the pasted
+   * info (public parts only) and the payment's row. */
   flReport(v, ctx) {
     const fl = /** @type {any} */ (this._fl || {});
     const c = ctx || {};
     this.flBeta({ code: 'report', report: true });
     this.openReportProblem({
-      path: fl.path || 'menu',
+      from: 'findlost',
+      path: (Array.isArray(fl.trail) && fl.trail.length ? fl.trail : [fl.path || 'menu']).slice(-12),
       answers: Object.assign({}, fl.answers || {}, { outcome: (v && v.code) || '' }, v && v.lines ? { lines: v.lines } : {}),
       pasted: this.flPastedSafe(c.text || fl.pasted || ''),
       historyRowId: (c.tx && c.tx.hash) || (v && v.hash) || fl.row || '',
     });
   }
 
-  /* REPORT A PROBLEM is built on b33/report, which exports this name. Until that branch is in, this stub says it is coming.
-   * (At the merge, b33/report's own `openReportProblem` replaces this one.) */
+  /* REPORT A PROBLEM is built on b33/report, which exports this name with this signature
+   * (`openReportProblem({ from, path: [step], answers, pasted, historyRowId })`). Until that branch is in, this stub says it
+   * is coming. (At the merge, delete this one: b33/report's own replaces it.) */
   openReportProblem(o) {
     void o;
     this.blockedCard('findLostReport', {

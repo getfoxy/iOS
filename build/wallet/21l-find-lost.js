@@ -1,12 +1,12 @@
     /* ---- FIND LOST MONEY and PROVE THIS PAYMENT (08r-find-lost.js, build/app/26zb-find-lost.js) ----
      *
-     * `findLostScan()` the background checks, `findLostRow(tx)` one history row, `findLostPaste(text)` what the other side
-     * sent, `findLostSent(scan)` money sent that is not in history, `findLostBalance({ mint, unit, now })` a balance that
-     * seems too low, `proveCheck(tx)` PROVE THIS PAYMENT's question to the mint. `findLostRules` the rules alone, for the
+     * `findLostScan()` the background checks, `findLostRow(tx)` one history row, `findLostPaste(text, { askNew })` what the
+     * other side sent (a token from a mint not on this phone is asked about only with `askNew`), `findLostSent(scan)` money
+     * sent that is not in history, `findLostBalance({ mint, unit })` a balance that seems too low, `proveCheck(tx)` PROVE THIS PAYMENT's question to the mint. `findLostRules` the rules alone, for the
      * tests, and `findLostJournal` the one door to the money journal (08q-find-lost-journal.js). */
     findLostScan: function () { return flScan(); },
     findLostRow: function (tx) { return flRowCheck(tx); },
-    findLostPaste: function (text) { return flPasteCheck(text); },
+    findLostPaste: function (text, opts) { return flPasteCheck(text, opts); },
     findLostSent: function (scan) { return flSentCheck(scan); },
     findLostBalance: function (o) { return flBalanceCheck(o); },
     proveCheck: function (tx) { return flProveCheck(tx); },
