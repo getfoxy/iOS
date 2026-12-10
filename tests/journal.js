@@ -10,7 +10,7 @@
  *
  * What it runs, by name: the door (`journalBefore`, `journalAfter`, `jTakeRanges` and `jRanges` with `jNoteRange` from `nativeReserve`,
  * `jPathClass`, `jDetail`, `jScrub`, `jHash16`, `jHex`, `quoteRef`, `jNum`, `jGroups`, `jQuoteSeen`, `jInfoSeen`,
- * `J_QUOTE_PATH`, `J_YS_MOST`, `J_BO_MOST`), the writer (`journal`, `jLoadHead`, `jWrite`, `jRotate`, `jBytesMost`,
+ * `J_QUOTE_PATH`, `J_YS_MOST`, `J_BO_MOST`), the Ys once a request has left (`journalLeft`, `jYsByG`, `jYsOrder`, `jYsMore`, `jYsLine`, `ysMsAll`), the writer (`journal`, `jLoadHead`, `jPlace`, `jSaveCur`, `jSaveHead`, `jWrite`, `jRotate`, `jBytesMost` (`_journalBytesMost`),
  * `jBuild`, `jMono`, `jMeasure`, `jFaults`, `jFaultKeys`, `jLastWall`, `J_CLOCK_BACK_MS`, `jHead`, `jCur`, `jCurChars`,
  * `J_HEAD`, `J_CHUNK`, `J_CHUNK_CHARS`), balances (`jBalancesAt`, `jBalancesAll`, `jSnapAfter`, `jAfterDue`), the launch
  * (`journalLaunch`, `jLaunched`), history rows (`journalTx`, `J_INTERNAL_MEMO`, `noteDidNotGo` from 16-sending.js `pay` and 15-receiving.js's sweep, `DNG_WHY`,

@@ -411,19 +411,19 @@
       jYsOrder.push(j.g);
       if (jYsOrder.length > 32) delete jYsByG[/** @type {string} */ (jYsOrder.shift())];
       var list = ins.slice(0, J_YS_MOST), out = /** @type {Array<string>} */ ([]), at = 0;
-      var more = function () {
+      var jYsMore = function () {
         try {
           var began = jMono();
           for (var end = Math.min(list.length, at + 16); at < end; at++) { var y = lookupOf(list[at]); if (y) out.push(y); }
           jMeasure.ysMs += jMono() - began;
-          if (at < list.length) { setTimeout(more, 0); return; }
+          if (at < list.length) { setTimeout(jYsMore, 0); return; }
           w.ys = out;
           var all = w.wait;
           w.wait = [];
           all.forEach(function (x) { jYsLine(x, out, ins.length); });
         } catch (x0) {}
       };
-      setTimeout(more, 0);
+      setTimeout(jYsMore, 0);
     } catch (x) {}
   }
   function jYsLine(j, ys, yn) {
