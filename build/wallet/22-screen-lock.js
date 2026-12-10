@@ -607,7 +607,10 @@
       /* (Build 33) The money journal: a swap, melt or claim is written down here, before it leaves, in the batch the
        * request waits on; its answer marks it done (08p-journal.js). Nothing here changes the request or its answer. */
       var jr = journalBefore(o);
-      var run = ask(o.foxyCircuit ? String(o.foxyCircuit) : '').then(function answered(text) {
+      var asked = ask(o.foxyCircuit ? String(o.foxyCircuit) : '');
+      // (and once it has left, the inputs' Ys for its entry: nothing heavier than the entry itself goes before the request)
+      journalLeft(jr);
+      var run = asked.then(function answered(text) {
         torCarried();
         var s = String(text || '');
         var nl = s.indexOf('\n');

@@ -55199,9 +55199,11 @@
    * memory). */
   var J_CHUNK_CHARS = 4 * 1024;
   var A_CHUNK_CHARS = 64 * 1024;
-  /* The most chunks kept: 2 MB of journal and 4 MB of archive in a store whose cap is 16 MB or more (the native store's 32 MB),
-   * 256 KB each in a small one (a browser, a test page at WebKit's 4.5 MB). */
-  function jChunksMost() { return storeCap() >= 16 * 1024 * 1024 ? 512 : 64; }
+  /* The most kept, counted in characters as each chunk is stored: 2 MB of journal in a store whose cap is 16 MB or more (the
+   * native store's 32 MB), 256 KB in a small one (a browser, a test page at WebKit's 4.5 MB). By size, not by chunks: a chunk
+   * ends once it passes 4 KB, and one step of 128 Ys and 64 blinded outputs is about 13 KB, so 512 chunks could hold several
+   * times the cap. The archive: 4 MB (64 chunks of at most 64 KB) and 256 KB (4). */
+  function jBytesMost() { return storeCap() >= 16 * 1024 * 1024 ? 2 * 1024 * 1024 : 256 * 1024; }
   function aChunksMost() { return storeCap() >= 16 * 1024 * 1024 ? 64 : 4; }
   var J_YS_MOST = 128, J_BO_MOST = 64;
 
@@ -55210,9 +55212,13 @@
   var jCurChars = 0;
   var jFaults = 0;                               // journal writes refused since the last that landed
   var jFaultKeys = /** @type {Object<string, number>} */ ({});
-  var jLastWall = 0, jLastMono = 0;
+  /* The wall clock of the last entry this page wrote. A clock that goes back by more than `J_CLOCK_BACK_MS` is said (`clock`). Wall
+   * clock against wall clock only: the time since the page began (`performance.now`) stops while the phone sleeps, so set against
+   * it every wake read as the clock jumping forward. A clock set forward shows in the entries' own times. */
+  var jLastWall = 0;
+  var J_CLOCK_BACK_MS = 10000;
   // what writing costs, and what the whole entry before a money step costs (its Ys and balances too), for `journalStats`
-  var jMeasure = { writes: 0, ms: 0, most: 0, steps: 0, stepMs: 0, stepMost: 0 };
+  var jMeasure = { writes: 0, ms: 0, most: 0, steps: 0, stepMs: 0, stepMost: 0, ysMs: 0 };
 
   function jMono() {
     try { if (typeof performance !== 'undefined' && performance.now) return performance.now(); } catch (e) {}
@@ -55241,8 +55247,11 @@
   function jLoadHead() {
     if (jHead) return jHead;
     var hd = load(J_HEAD, null);
-    var h = /** @type {any} */ ({ v: 1, n: 0, first: 0, seq: 0, open: {}, last: 0 });
+    var h = /** @type {any} */ ({ v: 1, n: 0, first: 0, seq: 0, open: {}, last: 0, tot: 0 });
     if (hd && typeof hd === 'object' && hd.v === 1) { h.n = Number(hd.n) || 0; h.first = Number(hd.first) || 0; }
+    // (`tot`: the characters of the chunks let go and still kept, first to n - 1; counted once where a head has none)
+    if (hd && typeof hd === 'object' && Number(hd.tot) >= 0 && hd.tot !== undefined) h.tot = Number(hd.tot);
+    else for (var cn = h.first; cn < h.n; cn++) { try { h.tot += String(FoxyStore.getItem(J_CHUNK + cn) || '').length; } catch (e0) {} }
     jHead = h;
     var c = load(J_CHUNK + h.n, null);
     jCur = jEntriesOf(c).slice();
@@ -55256,7 +55265,7 @@
     return jHead;
   }
   function jSaveCur(h) { return jWrite(J_CHUNK + h.n, { o: h.open, s: h.seq, l: h.last, e: jCur }); }
-  function jSaveHead(h) { return jWrite(J_HEAD, { v: 1, n: h.n, first: h.first }); }
+  function jSaveHead(h) { return jWrite(J_HEAD, { v: 1, n: h.n, first: h.first, tot: h.tot }); }
   function jWrite(key, value) {
     if (save(key, value)) return true;
     jFaults += 1;
@@ -55265,11 +55274,16 @@
   }
 
   /* Past the cap: the oldest chunk goes, its open steps first copied into the newest (`carried`), so an open entry is never
-   * dropped. */
+   * dropped (open steps alone past the cap stay, in the chunk being written). */
   function jRotate(h) {
-    var most = jChunksMost();
-    while (h.n - h.first + 1 > most) {
-      jEntriesOf(load(J_CHUNK + h.first, null)).forEach(function (e) {
+    var most = jBytesMost();
+    while (h.first < h.n && h.tot + jCurChars > most) {
+      var raw = null;
+      try { raw = FoxyStore.getItem(J_CHUNK + h.first); } catch (x1) { raw = null; }
+      h.tot = Math.max(0, h.tot - String(raw || '').length);
+      var gone = null;
+      try { gone = raw ? JSON.parse(raw) : null; } catch (x2) { gone = null; }
+      jEntriesOf(gone).forEach(function (e) {
         if (e && e.k === 'step' && h.open[e.i] !== undefined) {
           var c = Object.assign({}, e, { carried: true });
           jCur.push(c);
@@ -55296,6 +55310,7 @@
     if (jCur.length && jCurChars + text.length + 1 > J_CHUNK_CHARS) {
       // the chunk ends whole (what this write placed in it so far too), and the head names the next
       jSaveCur(h);
+      try { h.tot += String(FoxyStore.getItem(J_CHUNK + h.n) || '').length; } catch (x3) {}
       h.n += 1;
       jCur = [];
       jCurChars = 2;
@@ -55328,14 +55343,15 @@
     var began = jMono();
     try {
       var h = jLoadHead();
-      var now = Date.now(), mono = jMono();
-      /* The phone's clock moved apart from the time that passed (set by hand, a network time fix, a dead battery's reset):
-       * said once, so the times either side of it are read for what they are. */
-      if (kind !== 'clock' && jLastWall > 0) {
-        var jump = (now - jLastWall) - (mono - jLastMono);
-        if (Math.abs(jump) > 120000) { jLastWall = now; jLastMono = mono; journal('clock', { jump: Math.round(jump), from: Math.round(now - jump), to: now }); }
+      var now = Date.now();
+      /* The phone's clock went back (set by hand, a network time fix, a dead battery's reset): said once, so the times either
+       * side of it are read for what they are. */
+      if (kind !== 'clock' && jLastWall > 0 && now < jLastWall - J_CLOCK_BACK_MS) {
+        var from = jLastWall;
+        jLastWall = now;
+        journal('clock', { jump: now - from, from: from, to: now });
       }
-      jLastWall = now; jLastMono = mono;
+      jLastWall = now;
       /* Writes refused since the last that landed: said before this one. */
       if (jFaults > 0 && kind !== 'fault') {
         var n = jFaults, keys = Object.keys(jFaultKeys);
@@ -55381,7 +55397,12 @@
       for (var i = 0; i < c.length; i++) if (c[i] && typeof c[i] === 'object') out.push(c[i]);
     }
     // and what waits to be written (`jPend`)
-    return out.concat(jPend);
+    out = out.concat(jPend);
+    // each step with its Ys, from its `ys` line (written once the request had left): a copy, never the entry kept
+    var ysOf = /** @type {Object<string, any>} */ ({});
+    out.forEach(function (e) { if (e && e.k === 'ys' && e.of !== undefined && Array.isArray(e.ys)) ysOf[e.of] = e.ys; });
+    if (!Object.keys(ysOf).length) return out;
+    return out.map(function (e) { return e && e.k === 'step' && !e.ys && ysOf[e.i] ? Object.assign({}, e, { ys: ysOf[e.i] }) : e; });
   }
 
   /* ---- balances: what a pile holds, per mint and unit ---- */
@@ -55463,10 +55484,17 @@
     p = i >= 0 ? p.slice(i) : p;
     return p.replace(/\/v1\/(mint|melt)\/quote\/([a-z0-9_]+)\/[^/]+$/, '/v1/$1/quote/$2/:q').slice(0, 60);
   }
-  function jDetail(e, parsed) {
+  /* `ids`: the claim quote ids the request named, taken out of the mint's words before anything is kept (a mint's detail can
+   * repeat the quote it was asked about: "quote <id> not paid"). */
+  function jDetail(e, parsed, ids) {
     var d = (parsed && (typeof parsed.detail === 'string' ? parsed.detail : typeof parsed.error === 'string' ? parsed.error : ''))
       || (e && e.body && typeof e.body.detail === 'string' ? e.body.detail : '') || (e && e.message) || '';
-    return jScrub(String(d)).slice(0, 160);
+    return jScrub(jNoQuotes(String(d), ids)).slice(0, 160);
+  }
+  function jNoQuotes(s, ids) {
+    var out = String(s || '');
+    (ids || []).forEach(function (q) { if (typeof q === 'string' && q.length >= 4) out = out.split(q).join('[quote]'); });
+    return out;
   }
   /* Anything that looks like a token or a long secret, out of free text (a mint's detail can repeat what it was sent). */
   function jScrub(s) {
@@ -55474,7 +55502,12 @@
   }
 
   /* Before a request leaves: a money step's entry (written now, so it is in the batch the request waits on), or for anything
-   * else what to say once it is answered. Never throws. */
+   * else what to say once it is answered. Never throws.
+   *
+   * Only what costs next to nothing, before the request: the inputs' count, the outputs' keysets and counter ranges, the quote,
+   * the balance. Each input's Y (a hash to the curve, about 0.2 ms a piece in Node, 25 ms for 128) is worked out after the
+   * request has left (`journalLeft`) and written on a line of its own (`ys`, `of` the step), which the reads put back on the
+   * step. A kill before that line lands leaves the step with its count (`yn`) and no Ys. */
   function journalBefore(o) {
     try {
       var url = String((o && o.endpoint) || '');
@@ -55491,10 +55524,9 @@
         var op = /\/v1\/swap$/.test(path) ? 'swap' : /\/v1\/melt\//.test(path) ? 'melt' : 'mint';
         var ins = body && Array.isArray(body.inputs) ? body.inputs : [];
         var outs = body && Array.isArray(body.outputs) ? body.outputs : [];
-        var ys = ins.slice(0, J_YS_MOST).map(lookupOf).filter(Boolean);
         var ks = [];
         outs.forEach(function (x) { var id = x && x.id ? String(x.id) : ''; if (id && ks.indexOf(id) < 0) ks.push(id); });
-        var f = /** @type {any} */ ({ op: op, m: m, ys: ys, yn: ins.length, ks: ks, no: outs.length });
+        var f = /** @type {any} */ ({ op: op, m: m, yn: ins.length, ks: ks, no: outs.length });
         var rng = jTakeRanges(ks);
         if (rng.length) f.rng = rng;
         else if (outs.length) f.bo = outs.slice(0, J_BO_MOST).map(function (x) { return String((x && x.B_) || ''); });
@@ -55506,7 +55538,8 @@
           else if (qids.length) f.qh = qids.map(function (q) { return quoteRef(q); }).join(',');
         }
         var firstOut = outs.length ? String((outs[0] && outs[0].B_) || '') : '';
-        f.g = jHash16(op + '|' + (qid || qids.join(',')) + '|' + firstOut + '|' + ys.slice(0, 4).join(','));
+        // (what fixes the request: a swap's and a claim's first output, a melt's quote; and the count of its inputs)
+        f.g = jHash16(op + '|' + (qid || qids.join(',')) + '|' + firstOut + '|' + ins.length);
         jGroups[f.g] = (jGroups[f.g] || 0) + 1;
         f['try'] = jGroups[f.g];
         f.bal = jBalancesAt(m);
@@ -55515,7 +55548,9 @@
         var took = jMono() - stepBegan;
         jMeasure.steps += 1; jMeasure.stepMs += took;
         if (took > jMeasure.stepMost) jMeasure.stepMost = took;
-        return { kind: 'step', id: id, at: at, m: m, op: op, path: path };
+        // (`qs`: a claim's quote ids, in memory only, so its answer's words are kept without them: `jDetail`)
+        // (`ins`: the inputs, in memory only, for their Ys once the request has left: `journalLeft`)
+        return { kind: 'step', id: id, at: at, m: m, op: op, path: path, g: f.g, ins: ins, qs: op === 'mint' ? (qid ? [qid] : qids.map(String)) : [] };
       }
       var qm = J_QUOTE_PATH.exec(path);
       if (qm) {
@@ -55531,6 +55566,44 @@
     } catch (e) { return null; }
   }
 
+  /* Once the request has left (`nativeRequest`, right after it is posted): the inputs' Ys, worked out a tick later, 16 at a time so
+   * the screen is not held, once for every copy of one request (a race's two copies, the same `g`), and written as each step's
+   * `ys` line. Rides the next write, as every line but a step does. */
+  var jYsByG = /** @type {Object<string, any>} */ ({});
+  var jYsOrder = /** @type {Array<string>} */ ([]);
+  function journalLeft(j) {
+    try {
+      if (!j || j.kind !== 'step' || !j.id) return;
+      var ins = Array.isArray(j.ins) ? j.ins : [];
+      j.ins = null;
+      if (!ins.length) return;
+      var known = jYsByG[j.g];
+      if (known && known.ys) { jYsLine(j, known.ys, ins.length); return; }
+      if (known) { known.wait.push(j); return; }
+      var w = { ys: /** @type {any} */ (null), wait: [j] };
+      jYsByG[j.g] = w;
+      jYsOrder.push(j.g);
+      if (jYsOrder.length > 32) delete jYsByG[/** @type {string} */ (jYsOrder.shift())];
+      var list = ins.slice(0, J_YS_MOST), out = /** @type {Array<string>} */ ([]), at = 0;
+      var jYsMore = function () {
+        try {
+          var began = jMono();
+          for (var end = Math.min(list.length, at + 16); at < end; at++) { var y = lookupOf(list[at]); if (y) out.push(y); }
+          jMeasure.ysMs += jMono() - began;
+          if (at < list.length) { setTimeout(jYsMore, 0); return; }
+          w.ys = out;
+          var all = w.wait;
+          w.wait = [];
+          all.forEach(function (x) { jYsLine(x, out, ins.length); });
+        } catch (x0) {}
+      };
+      setTimeout(jYsMore, 0);
+    } catch (x) {}
+  }
+  function jYsLine(j, ys, yn) {
+    if (ys.length) journal('ys', { of: j.id, m: j.m, g: j.g, ys: ys, yn: yn });
+  }
+
   /* Once a request is answered (`parsed`) or failed (`err`). `tries`: how many times the door asked it again itself. */
   function journalAfter(j, parsed, err, tries) {
     if (!j) return;
@@ -55543,7 +55616,7 @@
         if (err) {
           var code = Number(err.code || (err.body && err.body.code)) || 0;
           if (code) f.code = code;
-          f.det = jDetail(err, err.body);
+          f.det = jDetail(err, err.body, j.qs);
           if (err.unsent) f.unsent = true;
         } else if (parsed && typeof parsed === 'object') {
           var sigs = Array.isArray(parsed.signatures) ? parsed.signatures.length : Array.isArray(parsed.change) ? parsed.change.length : 0;
@@ -55570,7 +55643,7 @@
         if (p && p.amount !== undefined) q.amt = jNum(p.amount);
         var u = (p && typeof p.unit === 'string' && p.unit) || j.unit;
         if (u && u !== 'sat') q.u = u;
-        if (err) { q.det = jDetail(err, err.body); var c = Number(err.code || (err.body && err.body.code)) || 0; if (c) q.code = c; }
+        if (err) { q.det = jDetail(err, err.body, j.op === 'mintq' ? [j.qid] : []); var c = Number(err.code || (err.body && err.body.code)) || 0; if (c) q.code = c; }
         journal('quote', q);
         return;
       }
@@ -55729,7 +55802,8 @@
       : (e.network === 'ON-CHAIN' || /^onchain-/.test(String(e.hash || ''))) ? 'onchain' : e.swap ? 'swap' : e.memo === 'opening' ? 'open' : 'ecash';
     if (e.payHash) r.ph = String(e.payHash).slice(0, 64);
     if (e.preimage) r.pi = String(e.preimage).slice(0, 64);
-    if (e.quote) r.q = String(e.quote).slice(0, 80);
+    // (a melt's quote; never a claim's, which a row that came in may carry by name: it is kept as `qh` above)
+    if (e.quote && e.dir !== 'in') r.q = String(e.quote).slice(0, 80);
     if (typeof e.fp === 'string' && e.fp) r.fp = e.fp.slice(0, 32);
     var ys = Array.isArray(e.ys) && e.ys.length ? e.ys : (ysOf && ysOf[e.hash]) || [];
     if (ys.length) { r.ys = ys.slice(0, 4); r.yn = ys.length; }
@@ -55787,11 +55861,12 @@
   function journalTrim() {
     try {
       var h = jLoadHead();
-      var keep = Math.max(2, Math.floor(jChunksMost() / 4));
+      var keep = Math.floor(jBytesMost() / 4);
       var gone = false;
       var openIn = {};
       Object.keys(h.open).forEach(function (id) { openIn[h.open[id]] = true; });
-      while (h.n - h.first + 1 > keep && !openIn[h.first]) {
+      while (h.first < h.n && h.tot + jCurChars > keep && !openIn[h.first]) {
+        try { h.tot = Math.max(0, h.tot - String(FoxyStore.getItem(J_CHUNK + h.first) || '').length); } catch (x0) {}
         try { FoxyStore.removeItem(J_CHUNK + h.first); } catch (x) {}
         h.first += 1;
         gone = true;
@@ -55811,13 +55886,23 @@
       var now = Date.now();
       var open = Object.keys(h.open).map(Number).filter(function (x) { return x > 0; });
       var steps = {};
-      if (open.length) journalAll().forEach(function (e) { if (e && e.k === 'step' && h.open[e.i] !== undefined) steps[e.i] = e; });
-      var f = /** @type {any} */ ({ gap: h.last ? now - Number(h.last) : 0, open: open });
+      /* Only the chunks the open steps are in (`h.open` names each one's), never the whole journal: up to 2 MB to parse at a launch
+       * for a line or two. */
+      var inChunk = {};
+      open.forEach(function (id) { inChunk[h.open[id]] = true; });
+      Object.keys(inChunk).forEach(function (cn) {
+        var n = Number(cn);
+        var list = n === h.n ? jCur : jEntriesOf(load(J_CHUNK + n, null));
+        list.forEach(function (e) { if (e && e.k === 'step' && h.open[e.i] !== undefined) steps[e.i] = e; });
+      });
+      // (the last entry's time, read before the launch's own line takes its place)
+      var lastBefore = Number(h.last) || 0;
+      var f = /** @type {any} */ ({ gap: lastBefore ? now - lastBefore : 0, open: open });
       if (rateNow()) f.rate = rateNow();
-      jLastWall = now; jLastMono = jMono();
+      jLastWall = now;
       journal('launch', f);
       // the clock behind the last entry: it went back while the app was closed
-      if (h.last && now < Number(h.last) - 120000) journal('clock', { jump: now - Number(h.last), from: Number(h.last), to: now });
+      if (lastBefore && now < lastBefore - J_CLOCK_BACK_MS) journal('clock', { jump: now - lastBefore, from: lastBefore, to: now });
       open.forEach(function (id) {
         var s = steps[id] || {};
         journal('killed', { of: id, op: s.op || '', m: s.m || '', age: s.t ? now - Number(s.t) : 0 });
@@ -55867,7 +55952,7 @@
     // and the done of each step found, and each step of each done
     var ids = {};
     hits.forEach(function (e) { if (e.k === 'step') ids[e.i] = true; });
-    all.forEach(function (e) { if (e && e.k === 'done' && ids[e.of]) hits.push(e); });
+    all.forEach(function (e) { if (e && (e.k === 'done' || e.k === 'ys') && ids[e.of]) hits.push(e); });
     if (around && hits.length) {
       var lo = Infinity, hi = -Infinity;
       hits.forEach(function (e) { lo = Math.min(lo, e.t); hi = Math.max(hi, e.t); });
@@ -55921,7 +56006,8 @@
     return { bytes: bytes, entries: entries, chunks: chunks, first: h.first, last: h.n, seq: h.seq, faults: jFaults,
              open: Object.keys(h.open).length, waiting: jPend.length, writes: jMeasure.writes, msAll: Math.round(jMeasure.ms * 100) / 100,
              msMost: Math.round(jMeasure.most * 100) / 100, steps: jMeasure.steps,
-             stepMsAll: Math.round(jMeasure.stepMs * 100) / 100, stepMsMost: Math.round(jMeasure.stepMost * 100) / 100 };
+             stepMsAll: Math.round(jMeasure.stepMs * 100) / 100, stepMsMost: Math.round(jMeasure.stepMost * 100) / 100,
+             ysMsAll: Math.round(jMeasure.ysMs * 100) / 100 };
   }
   function archiveRead(opts) {
     var o = opts || {};
@@ -80866,7 +80952,10 @@
       /* (Build 33) The money journal: a swap, melt or claim is written down here, before it leaves, in the batch the
        * request waits on; its answer marks it done (08p-journal.js). Nothing here changes the request or its answer. */
       var jr = journalBefore(o);
-      var run = ask(o.foxyCircuit ? String(o.foxyCircuit) : '').then(function answered(text) {
+      var asked = ask(o.foxyCircuit ? String(o.foxyCircuit) : '');
+      // (and once it has left, the inputs' Ys for its entry: nothing heavier than the entry itself goes before the request)
+      journalLeft(jr);
+      var run = asked.then(function answered(text) {
         torCarried();
         var s = String(text || '');
         var nl = s.indexOf('\n');
@@ -82684,14 +82773,14 @@
   FoxyWallet._cardOpeningsFree = function (card) { return cardOpeningsFree(card); };
   // (for the suites: the journal's launch again, as a new page would make it, and its in-memory view dropped, 08p-journal.js)
   FoxyWallet._journalRelaunch = function () { jFlush(); jHead = null; aHead = null; jLaunched = false; journalLaunch(); };
-  // (for the suites: one entry written as the wallet writes it, and the cap on chunks, `jChunksMost`)
+  // (for the suites: one entry written as the wallet writes it, and the cap in characters, `jBytesMost`)
   FoxyWallet._journal = function (kind, fields) { var id = journal(kind, fields); jFlush(); return id; };
   // (for the suites: what waits written now, `jFlush`)
   FoxyWallet._journalFlush = function () { jFlush(); };
   // (for the suites: a history row written and changed as the wallet writes them, `logTx`, `amendTx`)
   FoxyWallet._logTxTest = function (row) { return logTx(row); };
   FoxyWallet._amendTxTest = function (hash, fields) { return amendTx(hash, fields); };
-  FoxyWallet._journalChunksMost = function () { return jChunksMost(); };
+  FoxyWallet._journalBytesMost = function () { return jBytesMost(); };
   // (for the suites: a relay delivery through the phone, to time it, `journalRelay`)
   FoxyWallet._journalRelayTest = function () { return bridgeAsk('nostrSend', { target: {}, body: '' }, 2000); };
   window.FoxyWallet = FoxyWallet;
@@ -82702,4 +82791,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '22e603997db1ec0ea350ead03e162aa5b6ff16262075611a12f37dee59aefc85';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '51037186bb8da8aa746a3d729c5a1ba13d1f18a95a82f08a425199558ed8ecbc';
