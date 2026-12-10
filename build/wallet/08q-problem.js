@@ -613,7 +613,7 @@
       var journal = null;
       if (win) {
         journal = { v: 1, from: win.from, to: win.to, b: /^[0-9a-f]{1,16}$/.test(win.b) ? win.b : '',
-          entries: win.entries.map(problemJournalEntry).filter(Boolean) };
+          entries: /** @type {any[]} */ (win.entries.map(problemJournalEntry).filter(Boolean)) };
       } else notes['journal.none'] = true;
       var forbidden = problemForbidden();
       forbidden[reply.k] = true;

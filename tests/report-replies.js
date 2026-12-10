@@ -142,7 +142,8 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     ok(k2 !== k1 && sha('foxy-reply-1:' + k2) === bo.rk, 'the second case keeps its own secret');
     const shown = W.problemCases();
     ok(shown.length === 2 && shown.every((c) => !('k' in c)) && JSON.stringify(shown).indexOf(k1) < 0, 'the screen\'s list of cases never holds a secret', JSON.stringify(shown));
-    ok(a.body.indexOf('"k"') < 0 && !/"phone":"iPhone17,1".*"tag"/.test(a.body), 'nothing else in the report ties it to the phone beyond its app line');
+    // (the merge: with the journal in, its entries carry their kind as "k"; the report itself has no "k", and no secret)
+    ok(!('k' in ao) && a.body.indexOf(k1) < 0 && !/"phone":"iPhone17,1".*"tag"/.test(a.body), 'nothing else in the report ties it to the phone beyond its app line');
     // one case a check (M1): asked again with the hour let go until both have been asked
     for (let i = 0; i < 60 && new Set(msgs.filter((m) => m.op === 'reply').map((m) => m.key)).size < 2; i++) {
       store.setItem('foxy.problems.asked', '0');

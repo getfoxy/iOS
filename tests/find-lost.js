@@ -92,7 +92,8 @@ function patchedPage() {
   const os = require('os');
   const path = require('path');
   const src = fs.readFileSync(process.env.FOXY_WALLET_JS || path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');
-  const at = src.indexOf('  function journalTx(row, settling) {');
+  // (the merge: b33/journal c971c192 gave journalTx a third parameter, feeBefore)
+  const at = src.indexOf('  function journalTx(row, settling');
   if (at < 0) throw new Error('journalTx not found in Web/foxy-wallet.js');
   const hook = '  if (window.__foxyTestHooks) window.__flJ = { logTx: function (e, a) { return logTx(e, a); }, amendTx: function (h, f) { return amendTx(h, f); },'
     + ' archiveAdd: function (r, w) { return archiveAdd(r, w, {}); } };\n';
