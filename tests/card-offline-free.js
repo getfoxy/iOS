@@ -395,6 +395,10 @@ async function hedge() {
 }
 
 if (scenario) (async () => {
+  /* (review M2) a scenario runs under its parent's lock (FOXY_TEST_LOCK_UNDER: at once), and one started by hand takes the lock
+   * itself, so it waits for a full run going elsewhere rather than run beside it */
+  const lock = await require('./test-lock').takeTestLock('card-offline-free').catch((e) => ({ error: e }));
+  if (lock.error) { console.log('FAIL  the machine-wide lock — ' + lock.error.message); process.exit(1); }
   if (scenario === 'hedge') await hedge();
   else if (scenario === 'room') await room();
   else if (scenario === 'spin') await spin();

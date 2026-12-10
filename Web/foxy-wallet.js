@@ -8721,7 +8721,9 @@
    *      QUOTE_WALK_SPAN of them;
    *   3. on from it, as far again (a new phone restored from the words knows a low index, and the old phone's keys are above).
    *
-   * `opts.further` k (1, 2, …) walks the k-th span beyond those instead: the "search further" of FIND LOST MONEY.
+   * `opts.further` k (1, 2, …) walks the k-th span beyond those instead: the "search further" of FIND LOST MONEY, exactly
+   * QUOTE_WALK_SPAN keys a tap (leftovers fix L3): half below what was walked and half above, and where the indexes below run
+   * out at 0, the rest above.
    * Resolves { key: { index, privkey, pubkey } or null, more: whether a further span is left to walk }. A phone that does not
    * derive quote keys: { key: null, more: false }. 300 public keys a question, so a span is 334 questions at most. */
   var QUOTE_WALK_STEP = 300;
@@ -8769,8 +8771,17 @@
       // the index a caller knows first, with a question's worth around it
       var first = (band === 0 && Number.isInteger(hint) && hint >= 0 && hint <= QUOTE_INDEX_LAST)
         ? look(Math.max(0, Math.min(hint - 2, QUOTE_INDEX_LAST - 4)), 5) : Promise.resolve(-1);
-      var downHi = Math.max(0, top - band * span), downLo = Math.max(0, top - (band + 1) * span);
-      var upLo = Math.min(QUOTE_INDEX_LAST + 1, top + band * span), upHi = Math.min(QUOTE_INDEX_LAST + 1, top + (band + 1) * span);
+      var downHi = Math.max(0, top), downLo = Math.max(0, top - span);
+      var upLo = Math.min(QUOTE_INDEX_LAST + 1, top), upHi = Math.min(QUOTE_INDEX_LAST + 1, top + span);
+      if (band > 0) {
+        /* beyond the first walk ([top − span, top + span)), the keys below it and above it taken half a span each a tap until
+         * the ones below run out: tap k walks the k-th span of that order, so exactly `span` keys */
+        var below = Math.max(0, top - span), half = Math.floor(span / 2);
+        var downBy = function (k) { return Math.min(below, k * half); };
+        var upBy = function (k) { return k * span - downBy(k); };
+        downHi = below - downBy(band - 1); downLo = below - downBy(band);
+        upLo = Math.min(QUOTE_INDEX_LAST + 1, top + span + upBy(band - 1)); upHi = Math.min(QUOTE_INDEX_LAST + 1, top + span + upBy(band));
+      }
       return first.then(function (i) {
         return i >= 0 ? i : walk(downLo, downHi, true);
       }).then(function (i) {
@@ -37343,10 +37354,14 @@
    * what FIND LOST MONEY and PROVE THIS PAYMENT read. The full list is the money journal's (b33/journal). undefined for
    * none, so a row without pieces carries no empty list. */
   var ROW_YS_MOST = 16;
-  function rowYs(proofs) {
+  /* An ecash receive's row keeps fewer (leftovers fix L4, speed): HISTORY is saved whole at every money write, and a till's
+   * 500 ecash rows with 16 Ys each made that save some 678 KB against 122 KB with none; with 8, about 400 KB. The swap's
+   * journal step keeps every input's Y. */
+  var ECASH_ROW_YS_MOST = 8;
+  function rowYs(proofs, most) {
     if (!Array.isArray(proofs) || !proofs.length) return undefined;
     try {
-      var ys = proofs.slice(0, ROW_YS_MOST).map(lookupOf).filter(Boolean);
+      var ys = proofs.slice(0, Math.max(1, Math.min(ROW_YS_MOST, Number(most) || ROW_YS_MOST))).map(lookupOf).filter(Boolean);
       return ys.length ? ys : undefined;
     } catch (e) { return undefined; }
   }
@@ -57281,6 +57296,17 @@
    * id, all 64 hex digits), 'proof' (a PROOF OF PAYMENT another Foxy shared: { proof } with its public parts only),
    * 'address' ({ address }), 'unknown'. Hostile text is only ever matched against fixed shapes: nothing is run, nothing
    * longer than FL_TEXT_MOST is read, and no field of the answer holds the text itself or anything that can spend. */
+  /* (leftovers fix L1) Text that is never an invoice's ID, by its prefix, so never sent to a mint as one: a Nostr key or
+   * note (nsec is a secret key), an extended key (xprv/tprv… are secret), an LNURL, a Lightning offer, invoice or address
+   * code, a cashu token or request, a fedimint code, an Ecash ID. */
+  var FL_NOT_QUOTE_ID = /^(?:(?:nsec|npub|nprofile|nevent|naddr|nrelay|note|ncryptsec|lnurl|lno|lni|fed|ecashid|foxyid)1|[xtyzuv](?:prv|pub)|ln(?:bc|tb|bcrt)|cashu[AB]|creq[AB])/i;
+
+  /* 64 hex digits are a quote id only at a mint whose quote ids this phone has seen in that shape (a payment hash, a preimage
+   * or a hex private key otherwise: never sent to a mint as an ID). */
+  function flHexQuoteShape(home) {
+    return flQuoteRecords().some(function (q) { return canonicalMint(String(q.mint || '')) === home && /^[0-9a-f]{64}$/.test(String(q.quote || '')); });
+  }
+
   function flPasteRead(text) {
     var raw = String(text == null ? '' : text);
     if (raw.length > FL_TEXT_MOST) return { kind: 'toolong' };
@@ -57323,7 +57349,7 @@
     if (kind === 'address') return { kind: 'address', address: plain };
     /* an invoice's ID at its mint (a quote id: letters, digits, - and _), as a receipt, a report or another phone's history
      * keeps it: asked of a mint only when the person says so (`flFromWords`) */
-    if (/^[A-Za-z0-9_-]{16,128}$/.test(t) && /[0-9]/.test(t)) return { kind: 'quoteId' };
+    if (!kind && /^[A-Za-z0-9_-]{16,128}$/.test(t) && /[0-9]/.test(t) && !FL_NOT_QUOTE_ID.test(t)) return { kind: 'quoteId' };
     return { kind: 'unknown' };
   }
 
@@ -57850,7 +57876,7 @@
     var asks = [];
     // the mint an invoice's ID would be asked of: the one this phone is on (a phone restored from its words is on its mint)
     var home = canonicalMint(String(mintUrl || ''));
-    if ((r.kind === 'quoteId' || r.kind === 'hex') && home && !mintUrlProblem(home)) f.home = home;
+    if ((r.kind === 'quoteId' || (r.kind === 'hex' && flHexQuoteShape(home))) && home && !mintUrlProblem(home)) f.home = home;
     if (r.kind === 'token') {
       var got = find(String(text || '').trim());
       f.hits = got.hits || [];
@@ -57911,8 +57937,18 @@
     var base = { mint: home };
     if (!id || !home) return Promise.resolve(flVerdict('unreadable'));
     if (!bridged() || !routeOpen()) return Promise.resolve(flVerdict('offline', Object.assign(base, { fix: flFix('again') })));
+    if (r.kind === 'hex' && !flHexQuoteShape(home)) return Promise.resolve(flVerdict('not-found'));
     var k = Math.max(0, Math.floor(Number(further) || 0));
-    return Promise.resolve().then(function () { return FoxyWallet.claimQuoteFromWords(home, id, k ? { further: k } : {}); }).then(function (got) {
+    /* (leftovers fix M1) A record of this invoice already on this phone: its state asked first, and only a paid one claimed;
+     * after a claim that failed, a record now here (the key found and written, the mint having said PAID) is said by its
+     * state, never as NOT AT THIS MINT, which is only for an ID the mint does not know with nothing of it here. */
+    var claimIt = function () {
+      return Promise.resolve().then(function () { return FoxyWallet.claimQuoteFromWords(home, id, k ? { further: k } : {}); });
+    };
+    var first = flQuoteById(id) ? flFromWordsLocal(id, base).then(function (v) { return v.code === 'ln-in-paid' ? claimIt() : { verdict: v }; })
+      : claimIt();
+    return first.then(function (got) {
+      if (got && got.verdict) return got.verdict;
       var st = String((got && got.state) || '');
       if (st === 'claimed') return flVerdict('in-done', Object.assign(base, { amount: Math.max(0, Math.round(Number(got.sats) || 0)), unit: 'sat', fixed: true }));
       if (st === 'unpaid') return flVerdict('ln-in-unpaid', base);
@@ -57921,11 +57957,33 @@
       if (st === 'not-ours') return flVerdict('ln-in-not-ours', base);
       return flVerdict('mint-silent', Object.assign(base, { fix: flFix('again') }));
     }, function (e) {
+      if (flQuoteById(id)) return flFromWordsLocal(id, base);
       var status = Number(e && (e.status || (e.response && e.response.status))) || 0;
       var said = String((e && e.message) || e || '');
       if ((status >= 400 && status < 500) || /not found|unknown|no such|does not exist/i.test(said)) return flVerdict('quote-not-here', base);
       return flVerdict('mint-silent', Object.assign(base, { fix: flFix('again') }));
     });
+  }
+
+  /* An invoice's record on this phone (M1), said by the state its mint gives now, as a pasted invoice of this phone's is:
+   * PAID, NOT COLLECTED (COLLECT IT); PAID, BEING COLLECTED (ASK THE MINT); in history already; not paid yet; or the mint
+   * silent (TRY AGAIN). */
+  function flFromWordsLocal(id, base) {
+    var q = flQuoteById(id);
+    var qb = Object.assign({}, base, { mint: String((q && q.mint) || base.mint || ''), amount: satsOf(q && q.amount) || 0,
+      unit: q && q.unit === 'usd' ? 'usd' : 'sat' });
+    if (q && q.issuedUnmatched) return Promise.resolve(flVerdict('ln-in-unmatched', Object.assign(qb, { report: true })));
+    if (!bridged() || !routeOpen()) return Promise.resolve(flVerdict('offline', Object.assign(qb, { fix: flFix('again') })));
+    return flMintQuoteState(qb.mint || base.mint, id).then(function (st) {
+      if (st === 'PAID') return flVerdict('ln-in-paid', Object.assign(qb, { fix: flFix('collect', id) }));
+      if (st === 'ISSUED') {
+        var hits = [];
+        try { hits = (FoxyWallet.findPayment(id) || {}).hits || []; } catch (e) { hits = []; }
+        return hits.length ? flVerdict('row', { hash: hits[0].hash }) : flVerdict('ln-in-issued', Object.assign(qb, { fix: flFix('recover') }));
+      }
+      var gone = Number(q && q.expiry) > 0 && Number(q.expiry) * 1000 < Date.now();
+      return flVerdict(gone ? 'ln-in-expired' : 'ln-in-unpaid', qb);
+    }, function () { return flVerdict('mint-silent', Object.assign(qb, { fix: flFix('again') })); });
   }
 
   /* What this phone holds that is not in the balance and not settled: the background checks FIND LOST MONEY runs the
@@ -69652,7 +69710,7 @@
           // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
           fp: FoxyWallet.piecesFingerprint(tok.proofs),
           // and their Ys (T7, 08c-units.js `rowYs`): locked to this phone, the money is in
-          ys: rowYs(tok.proofs),
+          ys: rowYs(tok.proofs, ECASH_ROW_YS_MOST),
         }));
         console.log('[foxy] offline: ' + said(net) + ' locked to this phone kept,'
           + ' to be swapped in when there is a route');
@@ -69933,8 +69991,8 @@
           });
           // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
           Object.assign(entryU, receivedCodeMarks(tok.proofs, opts));
-          // and the Ys of the pieces taken (T7, 08c-units.js `rowYs`: at most 16; the swap's journal step has them all), the money in
-          entryU.ys = rowYs(tok.proofs);
+          // and the Ys of the pieces taken (T7, 08c-units.js `rowYs`: at most 8; the swap's journal step has them all), the money in
+          entryU.ys = rowYs(tok.proofs, ECASH_ROW_YS_MOST);
           // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
           if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) {
             entryU.cardSigned = String(opts.cardSigned);
@@ -70028,8 +70086,8 @@
         };
         // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
         Object.assign(entry, receivedCodeMarks(tok.proofs, opts));
-        // and the Ys of the pieces taken (T7, 08c-units.js `rowYs`: at most 16; the swap's journal step has them all), the money in
-        /** @type {any} */ (entry).ys = rowYs(tok.proofs);
+        // and the Ys of the pieces taken (T7, 08c-units.js `rowYs`: at most 8; the swap's journal step has them all), the money in
+        /** @type {any} */ (entry).ys = rowYs(tok.proofs, ECASH_ROW_YS_MOST);
         // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
         if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) {
           /** @type {any} */ (entry).cardSigned = String(opts.cardSigned);
@@ -73714,7 +73772,7 @@
             // the fingerprint of the pieces paid, which the payer's entry keeps too: its QUICK CODE (09a-payment-words.js)
             fp: piecesFingerprint(p.proofs),
             // and their Ys (T7, 08c-units.js `rowYs`), worked out once the payer has had its answer: the money is in
-            ys: rowYs(p.proofs),
+            ys: rowYs(p.proofs, ECASH_ROW_YS_MOST),
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
           claim().then(null, function (e) {
@@ -82265,4 +82323,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '1f9052ffcb395e8daae1ce5ea59f17b49f324075332fb0c1bf3bfecfbc635a36';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '944d9acdc16769a3c27db354b4c802a37f7dce37aacce20114eeda714f3e5a0a';

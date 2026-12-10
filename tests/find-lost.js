@@ -715,6 +715,12 @@ function patchedPage() {
     a.flAnswer({ code: 'out-back' }, {});
     eq(said.length, 4, 'J4 with no beta event in this build, nothing is sent and nothing breaks');
     win.FoxyWallet.betaFindLost = (p, x, b) => said.push([p, x, b]);
+    // (leftovers fix L2) SEARCH FURTHER is said as fixable; the claim with the words that then finds it, as fixed
+    a._fl = { path: 'receive', answers: { how: 'ln' }, began: 5 };
+    a.flAnswer({ code: 'ln-in-search-further', mint: MB, fix: { op: 'further', ref: '1' } }, {});
+    a.flAnswer({ code: 'in-done', mint: MB, amount: 61, unit: 'sat', fixed: true }, {});
+    eq(said.slice(4), [['receive.ln', 'fixable', 5], ['receive.ln', 'fixed', 5]], 'J4b L2: a claim with the words that succeeds is said as fixed, after SEARCH FURTHER\u2019s fixable');
+    cards.length = 0;
     eq(['ecash-in-new', 'ecash-in-gone', 'ecash-in-ours', 'ecash-out-back', 'ecash-out-taken', 'archived', 'ln-in-not-ours', 'chain-not-ours', 'not-found', 'ln-in-paid']
       .map((code) => a.flSentSide({ code }).code), ['ecash-out-mine', 'ecash-out-taken', 'ecash-in-ours', 'ecash-out-back', 'ecash-out-taken', 'archived', 'sent-not-found', 'sent-not-found', 'sent-not-found', 'ln-in-paid'],
       'J5 M4: for the one who paid, the same answers in their own words; ecash this phone received stays ALREADY YOURS (never ALREADY BACK)');

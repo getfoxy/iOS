@@ -26,7 +26,8 @@
  * (16b-two-balances.js); stuckInvoices (22-screen-lock.js); _onchainAddressNew and _onchainClaimWith (16a-onchain.js),
  * and the constants QUOTE_KEY_POOL, QUOTE_KEY_VERSION, QUOTE_KEY_WANT, QUOTE_WALK_SPAN, QUOTE_WALK_STEP, QUOTE_INDEX_LAST,
  * quoteKeyPoolChecked, quoteKeysPeeked, quoteKeysPriming, quoteKeysStale, quoteKeysUnknown, INVOICE_GONE_KEEP,
- * INVOICE_ROWS_KEEP, INVOICE_ROW, LOG_ROWS_MOST and ROW_YS_MOST behind them.
+ * INVOICE_ROWS_KEEP, INVOICE_ROW, LOG_ROWS_MOST, ROW_YS_MOST and ECASH_ROW_YS_MOST behind them; and FIND LOST MONEY's flFromWords,
+ * flFromWordsLocal, flHexQuoteShape and FL_NOT_QUOTE_ID (08r-find-lost.js, the leftovers fix round).
  *
  * Two pages on a mint of cashu-ts's own crypto that wants NUT-20 signatures, and the phone's seed actions as
  * tests/harness.js `nativePhone` answers them. No real mint, no real money.
@@ -499,14 +500,31 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
     const qUp = mk(5700, 43);
     const up = await R1.W.claimQuoteFromWords(MINT, qUp, { span: 1000 });
     ok(up && up.state === 'claimed' && up.sats === 43, 'and on from it, for a phone that knows a lower index than its old one used', JSON.stringify(up));
-    const qFar = mk(2500, 47);
+    const qFar = mk(3100, 47);
     R1.phone.quotes.set(W4, 5100);
+    // (leftovers fix L3) the quote keys each walk asks the phone for: SEARCH FURTHER is exactly one span a tap
+    const walked = [];
+    const answer0 = R1.phone.answer;
+    R1.phone.answer = function (w, m) { if (m && m.action === 'p2pkPubkeys' && m.use === 'quote') walked.push([m.start, m.count]); return answer0.call(this, w, m); };
+    const keysWalked = () => { const n = walked.reduce((a, r) => a + r[1], 0); const lo = Math.min(...walked.map((r) => r[0])); walked.length = 0; return [n, lo]; };
     const first = await R1.W.claimQuoteFromWords(MINT, qFar, { span: 1000 });
     ok(first && first.state === 'not-ours' && first.further === 1, 'past one span it says so, and how to search further', JSON.stringify(first));
+    keysWalked();
     const second = await R1.W.claimQuoteFromWords(MINT, qFar, { span: 1000, further: 1 });
+    const w2 = keysWalked();
     ok(second && second.state === 'not-ours' && second.further === 2, 'the next span, if still not there', JSON.stringify(second));
+    ok(w2[0] === 1000 && w2[1] === 3600, 'L3: SEARCH FURTHER walks exactly one span (here 1,000), half below the first walk and half above', JSON.stringify(w2));
     const third = await R1.W.claimQuoteFromWords(MINT, qFar, { span: 1000, further: 2 });
     ok(third && third.state === 'claimed' && third.sats === 47, 'and the one after finds it', JSON.stringify(third));
+    // a phone that knows a low index (restored): nothing below to walk, so a tap walks one span above, still exactly one
+    R1.phone.quotes.set(W4, 200);
+    const qNone = mk(900000, 5);
+    keysWalked();
+    const low = await R1.W.claimQuoteFromWords(MINT, qNone, { span: 1000, further: 1 });
+    const wl = keysWalked();
+    ok(low && low.state === 'not-ours' && low.further === 2 && wl[0] === 1000 && wl[1] === 1200,
+      'L3: with nothing left below, SEARCH FURTHER walks one span above, exactly', JSON.stringify([low, wl]));
+    R1.phone.answer = answer0;
 
     // a quote key of the first Build 33 candidates, taken from the lock keys' own index (below their next): still found
     const O_WORDS = 'hamster diagram private dutch cause delay private meat slide toddler razor book';
@@ -652,8 +670,57 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
     const row = rowOf(F, got && got.hash);
     ok(want.length === 8 && !!row && row.dir === 'in' && Array.isArray(row.ys) && row.ys.length === want.length
       && row.ys.every((y, i) => y === want[i]),
-      'an ecash receive\'s row names the pieces taken by their Ys (at most 16), the ones the sender\'s token has',
+      'an ecash receive\'s row names the pieces taken by their Ys (at most 8), the ones the sender\'s token has',
       JSON.stringify({ want: want.length, row: row && { hash: row.hash, ys: row.ys } }));
+
+    /* (leftovers fix L4 and L5) more than 8 pieces: the row keeps the first 8 (HISTORY is saved whole at each money write), and the
+     * swap's journal step has every one; on each ecash receive path: the plain sat swap, dollars, a payment kept offline, and a
+     * request paid */
+    const tenYs = (c, token) => c.W.findLostRules.pasteRead(token).ys;
+    const rowKeeps8 = (c, row, all, name) => {
+      ok(all.length === 10 && !!row && Array.isArray(row.ys) && row.ys.length === 8 && row.ys.every((y, i) => y === all[i]),
+        name + ': its row keeps the first 8 Ys of 10 pieces', JSON.stringify({ all: all.length, row: row && { hash: row.hash, n: row.ys && row.ys.length } }));
+    };
+    const inJournal = (c, all) => { const j = JSON.stringify(c.W.journalRead()); return all.every((y) => j.includes(y)); };
+    // the plain sat swap
+    const big = await A.W.sendToken(1023, { unit: 'sat' });
+    const allS = tenYs(F, big.token);
+    const gotS = await F.W.receiveToken(big.token);
+    rowKeeps8(F, rowOf(F, gotS && gotS.hash), allS, 'L4 an ecash receive in sats');
+    ok(inJournal(F, allS), 'L4 and the swap\'s journal step names all 10');
+    // dollars, the request paid and the payment kept offline, at a mint with dollars and locks
+    const U = page({ mintOpts: { units: ['sat', 'usd'], p2pk: true } });
+    await U.W.connect(MINT, null, null, { remember: true });
+    await settle(50);
+    const fundU = async (c, amt, unit) => { const inv = await c.W.invoice(amt, '', { unit }); U.mint.payQuote(inv.hash); return c.W.claim(inv.hash); };
+    await fundU(U, 3000, 'usd');
+    await fundU(U, 5000, 'sat');
+    const V = page({ mint: U.mint, words: 'legal winner thank year wave sausage worth useful legal winner thank yellow' });
+    await V.W.connect(MINT, null, null, { remember: true });
+    await V.W.primeLocks();
+    await settle(50);
+    const usd = await U.W.sendToken(1023, { unit: 'usd' });
+    const allU = tenYs(V, usd.token);
+    const gotU = await V.W.receiveToken(usd.token);
+    const rowU = rowOf(V, gotU && gotU.hash);
+    rowKeeps8(V, rowU, allU, 'L5 a dollar receive');
+    ok(!!rowU && rowU.unit === 'usd', 'L5 (the dollar row is in dollars)', JSON.stringify(rowU && rowU.unit));
+    // a request paid, with a route
+    const ask = V.W.decodeRequest(V.W.paymentRequest(1023, { purpose: 'receive' })) || {};
+    const payR = await U.W.sendToken(1023, { unit: 'sat', lockTo: ask.lockTo });
+    const allR = tenYs(V, payR.token);
+    V.W._requestPaid(JSON.stringify({ id: ask.id, mint: MINT, unit: 'sat', proofs: V.W.tokenInfo(payR.token).proofs }), 'inbox-1');
+    await settle(400);
+    rowKeeps8(V, rowOf(V, 'req-' + ask.id), allR, 'L5 a payment request paid');
+    // a payment locked to this phone, kept with no route
+    const ask2 = V.W.decodeRequest(V.W.paymentRequest(1023, { purpose: 'receive' })) || {};
+    const payK = await U.W.sendToken(1023, { unit: 'sat', lockTo: ask2.lockTo });
+    const allK = tenYs(V, payK.token);
+    V.W._privacy({ tor: 'connecting', progress: 0, everUp: true, unprotected: false, transport: 'direct' });
+    const gotK = await V.W.receiveToken(payK.token).catch((e) => ({ e: e.message }));
+    rowKeeps8(V, rowOf(V, gotK && gotK.hash), allK, 'L5 a locked payment kept offline');
+    ok(!!gotK && gotK.kept === true, 'L5 (it was kept offline, not swapped)', JSON.stringify(gotK));
+    V.W._privacy({ tor: 'up', progress: 100, everUp: true, unprotected: false, transport: 'direct' });
   }
 
   /* ---- 20. FIND LOST MONEY: a paid invoice's ID pasted, claimed with the words; SEARCH FURTHER past the first walk (leftovers item 1:
@@ -674,7 +741,7 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
     const real = S.W.claimQuoteFromWords;
     const calls = [];
     S.W.claimQuoteFromWords = (m, id, o) => { calls.push(Object.assign({ m, id }, o)); return real.call(S.W, m, id, Object.assign({ span: 1000 }, o)); };
-    const qFar = mk(2500, 61);
+    const qFar = mk(3100, 61);
     S.phone.quotes.set(W6, 5100);
     ok(S.W.findLostRules.pasteRead(qFar).kind === 'quoteId', 'a pasted invoice ID is read as one', JSON.stringify(S.W.findLostRules.pasteRead(qFar)));
     const before = S.asked.length;
@@ -705,6 +772,45 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
     ok((await S.W.findLostFromWords(unpaid.quote, 0)).code === 'ln-in-unpaid', 'an ID not paid yet: NOT PAID YET');
     const none = await S.W.findLostFromWords('0123456789abcdef0123456789abcdef', 0);
     ok(none.code === 'quote-not-here', 'an ID the mint has no invoice for: NOT AT THIS MINT', JSON.stringify(none));
+
+    /* (leftovers fix M1) a claim that fails after the mint said PAID and the key was found: the record is written, so it is said
+     * as paid and not collected, never NOT AT THIS MINT; asked again, it is collected */
+    const realClaim = S.W.claim;
+    const qNear = mk(5105, 33);
+    S.W.claimQuoteFromWords = (m, id, o) => real.call(S.W, m, id, Object.assign({ span: 1000 }, o));
+    S.W.claim = () => Promise.reject(Object.assign(new Error('unknown keyset'), { status: 400 }));
+    const m1 = await S.W.findLostFromWords(qNear, 0);
+    ok(m1.code === 'ln-in-paid' && m1.fix && m1.fix.op === 'collect' && m1.amount === 33 && !!quoteRec(S, qNear),
+      'M1: a claim refused after the key was found and its record written is PAID, NOT COLLECTED (COLLECT IT), never NOT AT THIS MINT', JSON.stringify(m1));
+    S.W.claim = realClaim;
+    const bal1 = await S.W.balanceSats();
+    const m1b = await S.W.findLostFromWords(qNear, 0);
+    ok(m1b.code === 'in-done' && await S.W.balanceSats() === bal1 + 33, 'M1: asked again, the record here is collected, once', JSON.stringify(m1b));
+    // a record still on this phone of an invoice not paid yet: its state asked first, and nothing claimed
+    const inv9 = await S.W.invoice(9, '');
+    const claimed = [];
+    S.W.claim = (id) => { claimed.push(id); return Promise.reject(Object.assign(new Error('quote not paid'), { status: 400 })); };
+    const m1c = await S.W.findLostFromWords(inv9.hash, 0);
+    ok(m1c.code === 'ln-in-unpaid' && claimed.length === 0, 'M1: a record here not paid yet is NOT PAID YET, asked before any claim', JSON.stringify(m1c) + ' claims ' + claimed.length);
+    S.W.claim = realClaim;
+    S.W.claimQuoteFromWords = real;
+
+    /* (leftovers fix L1) INVOICE ID only for text nothing else names, never a key: a secret key or another kind's code is never
+     * offered to be sent to the mint */
+    const R6 = S.W.findLostRules;
+    const notIds = ['nsec1' + 'q'.repeat(40) + '7xkq', 'npub1' + 'q'.repeat(40) + '7xkq', 'xprv9s21ZrQH143K' + 'a1B2c3D4e5'.repeat(9) + 'xyzab',
+      'tprv8ZgxMBicQKsP' + 'f6G7h8J9k1'.repeat(9) + 'mnpqr',
+      'lnurl1dp68gurn8ghj7um9wfmxjcm99e3k7mf0v9cxj0m385ekvcenxc6r2c35xvukxefcv5mkvv34x5ekzd3ev56nyd3hxqurzepexejxxepnxscrvwfnv9nxzcn9xq6xyefhvgcxxcmyxymnserxfq5fns',
+      'lno1' + 'q'.repeat(40) + '7xk'];
+    ok(notIds.every((t) => R6.pasteRead(t).kind !== 'quoteId'), 'L1: a Nostr key, an extended private key, an LNURL or an offer is never read as an invoice ID',
+      JSON.stringify(notIds.map((t) => R6.pasteRead(t).kind)));
+    const hexKey = 'a'.repeat(63) + '1';
+    ok(R6.pasteRead(hexKey).kind === 'hex' && (await S.W.findLostPaste(hexKey)).code === 'not-found' && (await S.W.findLostFromWords(hexKey, 0)).code === 'not-found',
+      'L1: 64 hex digits (a hash, a preimage or a private key) at a mint whose quote ids are not hex are not offered, nor sent, as an invoice ID',
+      JSON.stringify(await S.W.findLostPaste(hexKey)));
+    const ids = ['0123456789abcdef0123456789abcdef', 'Yk3_xD9-fQ2mBn7wLp4sRt8v', '7e1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'];
+    ok(ids.every((t) => R6.pasteRead(t).kind === 'quoteId'), 'L1: a mint\'s quote ids, hex, base64url or a UUID, are still read as one',
+      JSON.stringify(ids.map((t) => R6.pasteRead(t).kind)));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');

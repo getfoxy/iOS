@@ -4019,7 +4019,9 @@
    *      QUOTE_WALK_SPAN of them;
    *   3. on from it, as far again (a new phone restored from the words knows a low index, and the old phone's keys are above).
    *
-   * `opts.further` k (1, 2, …) walks the k-th span beyond those instead: the "search further" of FIND LOST MONEY.
+   * `opts.further` k (1, 2, …) walks the k-th span beyond those instead: the "search further" of FIND LOST MONEY, exactly
+   * QUOTE_WALK_SPAN keys a tap (leftovers fix L3): half below what was walked and half above, and where the indexes below run
+   * out at 0, the rest above.
    * Resolves { key: { index, privkey, pubkey } or null, more: whether a further span is left to walk }. A phone that does not
    * derive quote keys: { key: null, more: false }. 300 public keys a question, so a span is 334 questions at most. */
   var QUOTE_WALK_STEP = 300;
@@ -4067,8 +4069,17 @@
       // the index a caller knows first, with a question's worth around it
       var first = (band === 0 && Number.isInteger(hint) && hint >= 0 && hint <= QUOTE_INDEX_LAST)
         ? look(Math.max(0, Math.min(hint - 2, QUOTE_INDEX_LAST - 4)), 5) : Promise.resolve(-1);
-      var downHi = Math.max(0, top - band * span), downLo = Math.max(0, top - (band + 1) * span);
-      var upLo = Math.min(QUOTE_INDEX_LAST + 1, top + band * span), upHi = Math.min(QUOTE_INDEX_LAST + 1, top + (band + 1) * span);
+      var downHi = Math.max(0, top), downLo = Math.max(0, top - span);
+      var upLo = Math.min(QUOTE_INDEX_LAST + 1, top), upHi = Math.min(QUOTE_INDEX_LAST + 1, top + span);
+      if (band > 0) {
+        /* beyond the first walk ([top − span, top + span)), the keys below it and above it taken half a span each a tap until
+         * the ones below run out: tap k walks the k-th span of that order, so exactly `span` keys */
+        var below = Math.max(0, top - span), half = Math.floor(span / 2);
+        var downBy = function (k) { return Math.min(below, k * half); };
+        var upBy = function (k) { return k * span - downBy(k); };
+        downHi = below - downBy(band - 1); downLo = below - downBy(band);
+        upLo = Math.min(QUOTE_INDEX_LAST + 1, top + span + upBy(band - 1)); upHi = Math.min(QUOTE_INDEX_LAST + 1, top + span + upBy(band));
+      }
       return first.then(function (i) {
         return i >= 0 ? i : walk(downLo, downHi, true);
       }).then(function (i) {
