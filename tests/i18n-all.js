@@ -777,7 +777,9 @@ async function runAsyncChecks() {
   // Offline starter tap: keeps canonical q for render-snapshots parity (foxy-render translates s.q on display),
   // while hcAsk translates starter question & resolves canonical HC_STORED -> Spanish with localized stand-in note
   const offlineHc = new HcClass();
-  w.FoxyWallet = { routeOpen: () => false, privacy: () => ({ tor: 'connecting', offline: true }), nativeRequest: () => Promise.reject(new Error('offline')) };
+  // the chat asks the wallet's one recovery-words detector (08q-problem-words.js `wordsHeld`, review R1): the real one
+  const realWordsHeld = ((W) => (t) => W.wordsHeld(t))(require('./harness').loadReal().W);
+  w.FoxyWallet = { wordsHeld: realWordsHeld, routeOpen: () => false, privacy: () => ({ tor: 'connecting', offline: true }), nativeRequest: () => Promise.reject(new Error('offline')) };
   const hv = offlineHc.helpChatVals({});
   check(hv.hcStarters.length === 5 && w.FoxyI18n.tx(hv.hcStarters[0].q) === '¿Para quién es Foxy?',
     '26x-help-chat exposes all 5 starters translating cleanly in Spanish', hv.hcStarters[0] && hv.hcStarters[0].q);
@@ -796,6 +798,7 @@ async function runAsyncChecks() {
   const sentBodies = [];
   const onlineHc = new HcClass();
   w.FoxyWallet = {
+    wordsHeld: realWordsHeld,
     routeOpen: () => true,
     privacy: () => ({ tor: 'up', unprotected: false }),
     nativeRequest: (o) => { sentBodies.push(o.requestBody); return Promise.resolve(JSON.stringify({ answer: 'Respuesta en español.' })); },
