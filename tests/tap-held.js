@@ -174,7 +174,7 @@ const TALKING = { _tapTalking: true };
    * touches no link. `syncHeaderWarm` asks for the newest block for a card's clock while a card's screen or the till is up
    * (26u-header-warm.js): it asks the wallet's fetch and touches no link. */
   const known = ['syncAccent', 'syncAwake', 'syncCardOut', 'syncShake', 'syncFlip', 'syncClaim', 'syncHaptics', 'syncHeaderWarm', 'syncHome', 'syncInbox',
-                 'syncOcAddr', 'syncPreview', 'syncQueue', 'syncReqQr', 'syncSend', 'syncSlide', 'syncSnow',
+                 'syncOcAddr', 'syncPreview', 'syncQueue', 'syncReqQr', 'syncSend', 'syncSendAll', 'syncSlide', 'syncSnow',
                  'syncTap', 'syncTokenQr', 'syncUnit'].sort();
   ok('the passes that run on every update are the ones this file knows about',
     JSON.stringify(passes) === JSON.stringify(known),

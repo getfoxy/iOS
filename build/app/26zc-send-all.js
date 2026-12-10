@@ -162,8 +162,7 @@
   // MAKE ECASH on the SEND screen: keep or gather, the gathering's fee worked out at once (nothing sent)
   saEcashOpen() {
     const W = window.FoxyWallet;
-    this.setState(p => ({ screen: 'switchMint', stack: p.stack.concat([p.screen]), tillList: 'sendall', saStep: 'ecash', saSteps: [],
-      saGather: false, saGatherAt: '', saGatherFee: null }));
+    this.goSwitchMint({ tillList: 'sendall', saStep: 'ecash', saSteps: [], saGather: false, saGatherAt: '', saGatherFee: null });
     if (!W || !W.sendAllPlan) return;
     Promise.resolve(W.sendAllPlan({ kind: 'token', gather: true }, this.saPicks(), { usdPerBtc: this.px ? (this.px() || 0) : 0 }))
       .then((plan) => this.setState({ saGatherFee: this.saMoveFees(plan) }), () => this.setState({ saGatherFee: { sat: 0, usd: 0 } }));
