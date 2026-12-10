@@ -113,7 +113,8 @@
     if (!p || typeof p !== 'object') return '';
     const when = Number(p.t) > 0 ? new Date(Number(p.t) * 1000).toISOString().slice(0, 16).replace('T', ' ') : '';
     const unit = typeof p.u === 'string' && p.u ? p.u : 'sat';
-    const amt = Number(p.amt) >= 0 && p.amt != null ? (p.dir === 'in' ? '+' : p.dir === 'out' ? '−' : '') + Math.round(Number(p.amt)).toLocaleString('en-US') + ' ' + unit : '';
+    // as the app says amounts elsewhere (26x-report-problem.js `rpMoney`; review of b33/ux1, L3)
+    const amt = Number(p.amt) >= 0 && p.amt != null ? this.rpMoney(p.amt, unit, p.dir) : '';
     return [when, amt].filter(Boolean).join(' · ');
   }
 

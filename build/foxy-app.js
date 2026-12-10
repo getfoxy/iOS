@@ -49790,10 +49790,24 @@ class Component extends DCLogic {
       const when = at ? new Date(at).toISOString().slice(0, 16).replace('T', ' ') : '';
       const unit = typeof t.unit === 'string' && t.unit ? t.unit : 'sat';
       const amt = Math.abs(Math.round(Number(unit === 'sat' ? t.sats : (t.amount != null ? t.amount : t.sats)) || 0));
-      return [when, (t.dir === 'in' ? '+' : '−') + amt.toLocaleString('en-US') + ' ' + unit].filter(Boolean).join(' · ');
+      return [when, this.rpMoney(amt, unit, t.dir === 'in' ? 'in' : 'out')].filter(Boolean).join(' · ');
     }
     if (r.from === 'findlost') return 'Your answers from FIND LOST MONEY are added.';
     return '';
+  }
+
+  /* An amount as the app says amounts elsewhere (`cidMoney`: "2,100 sats", "1 sat", "$0.04", in the person's language
+   * where the words are translated; review of b33/ux1, L3), signed by its direction. A dollar amount is in cents. */
+  rpMoney(amt, unit, dir) {
+    const sign = dir === 'in' ? '+' : dir === 'out' ? '−' : '';
+    return sign + this.cidMoney(Math.round(Number(amt) || 0), unit === 'usd' ? 'usd' : 'sat');
+  }
+
+  // the person's words as the report carries them (its `text`), or '' (none, or a body that does not read)
+  rpSentText(body) {
+    let b = null;
+    try { b = typeof body === 'string' && body ? JSON.parse(body) : null; } catch (e) { b = null; }
+    return b && typeof b.text === 'string' ? b.text : '';
   }
 
   rpNoteText(n) {
@@ -49816,8 +49830,17 @@ class Component extends DCLogic {
     // (worked out on the words too, where it is not drawn: what the report is about is known from the start)
     const about = on && (r.view === 'review' || r.view === 'write') ? this.rpAboutLine(r) : '';
     const cases = on && r.view === 'list' ? this.rpCaseList() : [];
-    const notes = on && (r.view === 'preview' || r.view === 'review')
-      ? (r.notes || []).map((n, i) => ({ key: 'rn' + i, text: this.rpNoteText(n) })).filter(x => x.text) : [];
+    /* (review of b33/ux1, M1) The note shown on the review is the one in the report that goes (`problemBuild` can take out
+     * what looks like a key, a quote or a 64-hex string, or the whole text), never the draft as typed; where the text sent
+     * is not the draft and no line says so already, the "left out" line is added. */
+    const built = on && (r.view === 'preview' || r.view === 'review');
+    const sentNote = built ? this.rpSentText(r.body) : '';
+    const noteCodes = (r.notes || []).slice();
+    const flat = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+    if (built && flat(r.draft) && flat(sentNote).indexOf(flat(r.draft)) < 0 && noteCodes.indexOf('removed') < 0 && noteCodes.indexOf('text.cut') < 0) {
+      noteCodes.push('removed');
+    }
+    const notes = built ? noteCodes.map((n, i) => ({ key: 'rn' + i, text: this.rpNoteText(n) })).filter(x => x.text) : [];
     const tx = sc === 'txDetail' ? this.state.tx : null;
     return {
       isReportProblem: on,
@@ -49841,9 +49864,9 @@ class Component extends DCLogic {
       rpDraft: r.draft,
       rpAsk: 'What happened?',
       rpNoteHead: 'YOUR NOTE',
-      rpNoteShown: !!r.draft,
-      rpNoteNoneShown: !r.draft,
-      rpNote: r.draft || '',
+      rpNoteShown: !!sentNote,
+      rpNoteNoneShown: !sentNote,
+      rpNote: sentNote,
       rpNoteNone: 'No note.',
       rpCodeHead: 'YOUR CASE CODE',
       rpType: (e) => this.rpSet({ draft: String((e && e.target && e.target.value) || '').slice(0, 600) }),
@@ -49997,7 +50020,8 @@ class Component extends DCLogic {
     if (!p || typeof p !== 'object') return '';
     const when = Number(p.t) > 0 ? new Date(Number(p.t) * 1000).toISOString().slice(0, 16).replace('T', ' ') : '';
     const unit = typeof p.u === 'string' && p.u ? p.u : 'sat';
-    const amt = Number(p.amt) >= 0 && p.amt != null ? (p.dir === 'in' ? '+' : p.dir === 'out' ? '−' : '') + Math.round(Number(p.amt)).toLocaleString('en-US') + ' ' + unit : '';
+    // as the app says amounts elsewhere (26x-report-problem.js `rpMoney`; review of b33/ux1, L3)
+    const amt = Number(p.amt) >= 0 && p.amt != null ? this.rpMoney(p.amt, unit, p.dir) : '';
     return [when, amt].filter(Boolean).join(' · ');
   }
 

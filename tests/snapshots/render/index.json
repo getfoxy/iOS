@@ -3402,22 +3402,22 @@
  "reportProblem, step 1: what happened, NEXT at the bottom": {
   "file": "850-reportproblem-step-1-what-happened-next-at-the-bottom.html",
   "markup": "077ddf1cde024bf70fd2e59dc6ab495c33036b572d8e14bcac31828c65014856",
-  "vals": "abc916189a34fef2011296b25d0c9b8c283636a8f16598179c55289adac5e433"
+  "vals": "5c24d145659e7993631613a10cd013b9d62ed5231032f919bdcd0d81547799ad"
  },
  "reportProblem, step 2: the review, SEE WHAT IS SENT over SEND": {
   "file": "851-reportproblem-step-2-the-review-see-what-is-sent-over-send.html",
-  "markup": "dd5411d4442da94e5a38f5767f663d73d73dba3e7c4a25a0c1361f28c584799b",
-  "vals": "07f7e4925b7c4c7e02d5cb2af225737cdfe781d40809533d82ceadc3b04e836d"
+  "markup": "739902be6aae90ffef35560afe0aa8244ab5c3d7908695376420f82b41dc7acb",
+  "vals": "164d6219a35b3cc333382a2bf5261220a50779591ac8faafe235b2b69c919a3e"
  },
  "reportProblem, step 2 with no note": {
   "file": "852-reportproblem-step-2-with-no-note.html",
-  "markup": "c63d63fbea8ad39a7f78c82cb890d4755db3c90607b20867bcc895e5e6b1320b",
-  "vals": "436a17a0e55628e7c89318679fa73019c856943285c283848ee99fdb38129668"
+  "markup": "362953c747abbaa34841a416c66cbf8d7d7ccca8e265bcd477cc3ed71ef9d26d",
+  "vals": "3fb20d9bbf7d97c512a478d8a3fbbe80555ef5ed8f82a859939afb6e49974707"
  },
  "reportProblem, WHAT’S SENT": {
   "file": "853-reportproblem-what-s-sent.html",
   "markup": "e7273d28ea1a9d0cd22f49de82bed500051625918ae4175bb4eff92cc40cdbcd",
-  "vals": "db15304b43a68697c074df65df19e5c1205fa7c31ceea39a76532b2a61f2a505"
+  "vals": "c49dac83e264c72b155126a327d3893753a1c859a30239dcd644a4117c93f906"
  },
  "reportProblem, the case code": {
   "file": "854-reportproblem-the-case-code.html",
@@ -3436,8 +3436,8 @@
  },
  "MY SUPPORT REPORTS, a case: what was sent, then the reply": {
   "file": "857-my-support-reports-a-case-what-was-sent-then-the-reply.html",
-  "markup": "5ff830b9ff9522ce764b9d6edf3994db174e1df4d5f55fc2b1b29190c302675d",
-  "vals": "c31ba828237be54dc83ceb9aa3646177d24511e8f801a5193bf8bf8104649b50"
+  "markup": "1166bb5c18168c5bc7366ccb4779c22e528c36b4e8a6015337ee9b2c20eed0dd",
+  "vals": "924f5c1112902657a5918ecc76f3f9b537ee8f03b3164e2e3ca3a1637ff90f6a"
  },
  "MY SUPPORT REPORTS, a case with no reply yet": {
   "file": "858-my-support-reports-a-case-with-no-reply-yet.html",

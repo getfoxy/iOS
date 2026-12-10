@@ -402,6 +402,16 @@ const NEVER = (token) => [
     ok(pay.ph === PH && !('h' in pay) && !('q' in pay) && !('qh' in pay) && b.body.indexOf(INV_H) < 0 && b.body.indexOf(INV_Q) < 0,
       'an invoice\u2019s own row: its payment hash, and no inv- hash, quote or reference', JSON.stringify(pay));
   }
+  // (review of b33/ux1, L3) SEND pressed again while the first send is out: the same send, one post
+  {
+    const { W, sent } = pageWith({ status: 201 });
+    const b = await W.problemBuild({ text: 'twice' });
+    sent.length = 0;
+    const p1 = W.problemSend(b.body), p2 = W.problemSend(b.body);
+    const [g1, g2] = await Promise.all([p1, p2]);
+    ok(p1 === p2 && sent.filter((m) => m.op === 'send').length === 1 && g1.code === b.code && g2.code === b.code,
+      'a second SEND while the first is out posts nothing more', sent.filter((m) => m.op === 'send').length + ' sends');
+  }
   // (Build 33 merge) each send says how it ended to the beta reports (help.report: ok, or failed with the collector's status), and
   // nothing of the report: no case code, no words
   const helpSteps = (steps) => steps.filter((m) => m.step === 'help.report');
@@ -445,10 +455,14 @@ const NEVER = (token) => [
   A.toast = (msg) => { toasts.push(String(msg)); };
   const V = () => A.renderVals();
   const settle = async () => { for (let i = 0; i < 10; i++) await wait(15); };
-  const BODY = '{"answers":{},"app":{"build":"33"},"case":"FX-7K3Q9M","text":"a \\"quoted\\" word & <b>x</b>","v":1}';
+  /* The report the stub builds carries the draft as its text, with a quoted word and markup after it (shown as text, never
+   * drawn); `BODY` is the last one built. (Review of b33/ux1, M1: the review shows the note from the report, so the stub's
+   * text follows the draft as the real wallet's does.) */
+  let BODY = '';
+  const bodyOf = (text) => JSON.stringify({ answers: {}, app: { build: '33' }, case: 'FX-7K3Q9M', text: text ? text + ' & a "quoted" word <b>x</b>' : '', v: 1 });
   const W = stubWallet();
   W.built = []; W.sentBodies = [];
-  W.problemBuild = (o) => { W.built.push(o); return Promise.resolve({ body: BODY, code: 'FX-7K3Q9M', notes: ['journal.none'], bytes: BODY.length }); };
+  W.problemBuild = (o) => { W.built.push(o); BODY = bodyOf(o.text); return Promise.resolve({ body: BODY, code: 'FX-7K3Q9M', notes: ['journal.none'], bytes: BODY.length }); };
   W.problemSend = (body) => { W.sentBodies.push(body); return Promise.resolve({ code: 'FX-7K3Q9M' }); };
   W.problemCases = () => [{ c: 'FX-AB12CD', t: 1765238400 }];
   w.FoxyWallet = W;
@@ -501,11 +515,42 @@ const NEVER = (token) => [
   V().rpPreview();
   await settle();
   ok(V().rpReviewing && W.built[W.built.length - 1].text === '' && V().rpNote === '' && V().rpNoteNoneShown && V().rpNoteNone === 'No note.', 'the note can be skipped: NEXT with no words, the review says No note.');
+  // (review of b33/ux1, M1) the review's note is the one that goes, never the draft: the wallet took out a quote id and a
+  // 64-hex string (its text '[removed] tail', or nothing at all), and the review says what was left out
+  {
+    const keep = W.problemBuild;
+    const HEX = 'cd'.repeat(32), QID = 'q' + 'Zx9'.repeat(8);
+    const drafts = [];
+    const builtAs = (text, notes) => (o) => { drafts.push(o.text); W.built.push(o); BODY = JSON.stringify({ answers: {}, case: 'FX-7K3Q9M', text, v: 1 });
+      return Promise.resolve({ body: BODY, code: 'FX-7K3Q9M', notes, bytes: BODY.length }); };
+    for (const [text, notes, name] of [['[removed] tail', ['removed'], 'a 64-hex string taken out'], ['', ['removed'], 'the whole note taken out'],
+      ['[removed] tail', [], 'taken out with no line from the wallet']]) {
+      A.rpBackStep(); await settle();
+      W.problemBuild = builtAs(text, notes);
+      V().rpType({ target: { value: 'my quote ' + QID + ' and ' + HEX + ' tail' } });
+      await settle();
+      V().rpPreview();
+      await settle();
+      const drawn = w.document.querySelector('[data-rp-note]');
+      ok(V().rpReviewing && V().rpNote === JSON.parse(BODY).text && V().rpNoteShown === !!text && V().rpNoteNoneShown === !text
+        && drawn && drawn.textContent.indexOf(HEX) < 0 && drawn.textContent.indexOf(QID) < 0
+        && V().rpNotes.filter((n) => /was left out/.test(n.text)).length === 1,
+        'the review shows the note that is sent, and says something was left out: ' + name, JSON.stringify({ note: V().rpNote, notes: V().rpNotes }));
+    }
+    W.problemBuild = keep;
+    A.rpBackStep(); await settle();
+    V().rpType({ target: { value: '' } });
+    await settle();
+    V().rpPreview();
+    await settle();
+  }
   V().rpSeeSent();
   await settle();
+  // (the stub's text follows the draft now: the text WHAT'S SENT shows at this moment)
+  const shownNow = (w.document.querySelector('[data-rp-body]') || {}).textContent;
   V().rpSend();
   await settle();
-  ok(W.sentBodies.length === 1 && W.sentBodies[0] === BODY && W.sentBodies[0] === shown.textContent, 'SEND sends the text WHAT\'S SENT showed, byte for byte');
+  ok(W.sentBodies.length === 1 && W.sentBodies[0] === BODY && W.sentBodies[0] === shownNow, 'SEND sends the text WHAT\'S SENT showed, byte for byte');
   // SEND from the review sends the same text the full view would have shown
   A.setState({ screen: 'home', stack: [], rp: null });
   A.openReportProblem({ from: 'menu' });

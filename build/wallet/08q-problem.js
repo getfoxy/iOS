@@ -687,7 +687,18 @@
    * On the collector's yes the case code is shown with its date (`p` gone); on a clear no it is dropped; with no answer
    * it stays pending, out of the list, and a pending case is dropped a day on (`problemPendingTidy`). Sent again (the
    * same text), the same case and secret are kept. */
+  // (review of b33/ux1, L3) the send that is out: a second SEND of the same report while it is out is that same send,
+  // never a second post
+  var problemSending = null;
   function problemSend(body) {
+    if (problemSending && problemSending.body === body) return problemSending.p;
+    var p = problemSendOnce(body);
+    var mine = problemSending = { body: body, p: p };
+    var done = function () { if (problemSending === mine) problemSending = null; };
+    p.then(done, done);
+    return p;
+  }
+  function problemSendOnce(body) {
     if (!problemLast || body !== problemLast.body) return Promise.reject(new Error('That is not the report shown. Open WHAT\'S SENT again.'));
     var why = problemCheck(body);
     if (why) return Promise.reject(new Error('This report could not be sent (' + why + ').'));

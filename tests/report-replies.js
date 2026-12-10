@@ -479,10 +479,13 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
   // what was sent, above the reply: its payment and the person's own words, as text
   const sentBox = w.document.querySelector('[data-rp-case-sent]');
   const words = w.document.querySelector('[data-rp-case-words]');
-  ok(V().rpSentHead === 'WHAT WAS SENT' && V().rpSentPay === '2025-12-09 00:00 · −2,100 sat' && !!sentBox
+  ok(V().rpSentHead === 'WHAT WAS SENT' && V().rpSentPay === '2025-12-09 00:00 · −2,100 sats' && !!sentBox
     && (w.document.querySelector('[data-rp-case-pay]') || {}).textContent === V().rpSentPay
     && words && words.textContent === 'the payment <b>never</b> came' && words.querySelector('b') === null,
     'the case shows what was sent: the payment, and the person\'s words as text', V().rpSentPay);
+  // (review of b33/ux1, L3) amounts as the app says them elsewhere: a dollar amount (in cents) as dollars, one sat as one
+  ok(A.rpPayLine({ t: 1765238400, dir: 'in', amt: 404, u: 'usd' }) === '2025-12-09 00:00 · +$4.04' && A.rpPayLine({ dir: 'out', amt: 1, u: 'sat' }) === '−1 sat',
+    'a case\'s amount as the app says amounts: $4.04 for 404 cents, 1 sat', A.rpPayLine({ t: 1765238400, dir: 'in', amt: 404, u: 'usd' }));
   ok(sentBox && sentBox.compareDocumentPosition(w.document.querySelector('[data-rp-reply-box]')) === 4, 'and Foxy\'s reply below it');
   V().rpBack();
   await settle();
