@@ -286,7 +286,7 @@
     fl.last = v && v.code;
     const c = ctx || {};
     const w = this.flWords(v || {});
-    this.flBeta(fl.path, (v && v.code) || '');
+    this.flBeta(v);
     const fix = v && v.fix && v.fix.op ? v.fix : null;
     const report = !!(v && v.report);
     const pills = [];
@@ -312,7 +312,6 @@
     if (fl) { fl.at = 'found'; fl.path = 'found'; }
     if (items.length === 1) { this.flAnswer(items[0], { again: () => this.flRescan() }); return; }
     const shown = items.slice(0, 4);
-    this.flBeta('found', 'found');
     this.flCard({
       title: 'FOUND',
       reason: shown.map((v) => this.flWords(v).says).join('\n\n'),
@@ -367,6 +366,7 @@
       this.flChecking();
       Promise.resolve().then(() => W.retryRefusedClaim(fix.ref)).then((got) => {
         this.flCloseCard();
+        this.flBeta({ code: 'fixed' });
         this.stuckCollected(hit, got);
         this.loadHistory();
       }, (e) => { this.flCloseCard(); this.claimFailed(e, null, hit.mint); });
@@ -376,6 +376,7 @@
       this.flChecking();
       Promise.resolve().then(() => W.onchainClaim(fix.ref)).catch(() => W.onchainClaimAway(fix.ref)).then((n) => {
         this.flCloseCard();
+        if (Number(n) > 0) this.flBeta({ code: 'fixed' });
         this.toast(Number(n) > 0 ? 'Collected ' + this.moneyIn(n, 'sat') : 'Nothing to collect yet.');
         this.refreshBalance();
         this.loadHistory();
@@ -422,7 +423,7 @@
 
   flNothing(r, how) {
     const since = Number(r && r.since) || 0;
-    this.flBeta('sent', 'nothing');
+    this.flBeta({ code: 'nothing', report: true });
     this.flCard({
       tone: 'warn',
       title: 'NOTHING FOUND',
@@ -488,16 +489,18 @@
     const lines = (r.lines || []).map((l) => T(this.flBalanceLine(l, u))).filter(Boolean);
     // the history's own books, as HISTORY's card works them out
     let books = '';
+    let booksOff = false;
     try {
       const A = u === 'usd' && this.histAuditUsd ? this.histAuditUsd() : this.histAudit();
+      if (A && A.whole) booksOff = !!A.off;
       if (A && A.whole) books = T(A.off ? 'History and balance differ by ' + this.moneyIn(Math.abs(A.off), u) + '.' : 'History and balance add up.');
     } catch (e) { books = ''; }
     const start = r.start;
     const reason = start
       ? 'At ' + host + ', ' + this.agoWords(Date.now() - start.t) + ': ' + this.moneyIn(start.n, u) + '. Now: ' + this.moneyIn(r.now, u) + '.'
       : 'Foxy’s money journal has no earlier balance at ' + host + ' to start from, so these come from history and what is held now.';
-    const report = !!r.report || (!!books && /differ/.test(books) && !start);
-    this.flBeta('balance', r.code || '');
+    const report = !!r.report || (booksOff && !start);
+    this.flBeta({ code: report ? 'unexplained' : 'explained', report });
     this.flCard({
       tone: report ? 'warn' : 'ask',
       title: 'WHERE YOUR BALANCE WENT',
@@ -534,7 +537,7 @@
   flReport(v, ctx) {
     const fl = this._fl || {};
     const c = ctx || {};
-    this.flBeta(fl.path || 'menu', 'report');
+    this.flBeta({ code: 'report', report: true });
     this.openReportProblem({
       path: fl.path || 'menu',
       answers: Object.assign({}, fl.answers || {}, { outcome: (v && v.code) || '' }, v && v.lines ? { lines: v.lines } : {}),
@@ -554,14 +557,46 @@
     });
   }
 
-  /// The beta report of each outcome (b33/beta adds the event).
-  flBeta(path, code) {
-    void path; void code; // TODO(b33/beta): hand FIND LOST MONEY's path and outcome code to the beta report's event here
+  /* The beta report of each case (b33/beta's `betaFindLost(path, answer, began)`, from its fixed lists): how the person came
+   * and how it ended, once a case, and FIXED once a button fixed it. Nothing of the money, the mint or what was pasted. */
+  flBeta(v) {
+    const W = window.FoxyWallet;
+    const fl = this._fl;
+    // TODO(b33/beta): `betaFindLost` arrives with b33/beta; until it is merged this sends nothing
+    if (!fl || !W || typeof W.betaFindLost !== 'function') return;
+    const path = this.flBetaPath(fl);
+    const answer = this.flBetaAnswer(v);
+    if (!path || !answer || (fl.betaSaid && answer !== 'fixed' && answer !== 'report')) return;
+    fl.betaSaid = true;
+    try { W.betaFindLost(path, answer, fl.began); } catch (e) { /* a beta report never stops FIND LOST MONEY */ }
+  }
+
+  /// The beta report's path: history, sent.<how>, receive.<how> or low.
+  flBetaPath(fl) {
+    const how = { ln: 'ln', ecash: 'ecash', chain: 'onchain', any: 'unknown' }[fl.answers && fl.answers.how] || 'unknown';
+    if (fl.path === 'balance') return 'low';
+    if (fl.path === 'sent' || fl.path === 'receive') return fl.path + '.' + how;
+    if (fl.path === 'history' || fl.path === 'payment' || fl.path === 'found' || fl.path === 'menu') return 'history';
+    return '';
+  }
+
+  /// The beta report's answer, from the rule's code and button.
+  flBetaAnswer(v) {
+    const c = String((v && v.code) || '');
+    if (c === 'fixed' || c === 'left' || c === 'explained') return c;
+    if (v && v.report) return 'report';
+    if (c === 'spent-elsewhere') return 'spent_elsewhere';
+    const op = v && v.fix && v.fix.op;
+    if (op && op !== 'again' && op !== 'prove' && op !== 'settle') return 'fixable';
+    if (op === 'settle' || c === 'out-pending' || c === 'chain-in-wait' || c === 'ln-in-unpaid' || c === 'ecash-in-pending'
+      || c === 'mint-silent' || c === 'offline') return 'waiting';
+    return 'settled';
   }
 
   flEnd(code) {
     const fl = this._fl;
-    if (fl) this.flBeta(fl.path || 'menu', 'end:' + String(code || ''));
+    void code;
+    if (fl && !fl.betaSaid) this.flBeta({ code: 'left' });
     this._fl = null;
   }
 
@@ -604,7 +639,6 @@
   flProveSay(tx, r) {
     const proof = this.flProofWithCheck(tx, r);
     const text = proof ? JSON.stringify(proof, null, 1) : '';
-    this.flBeta('prove', r && r.states ? 'pieces' : r && r.quoteState ? 'invoice' : r && r.offline ? 'offline' : r && r.silent ? 'silent' : 'none');
     this.flCard({
       title: 'PROVE THIS PAYMENT',
       reason: this.flProveWords(tx, r),

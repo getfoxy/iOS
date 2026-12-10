@@ -13,7 +13,10 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   F  the journal's door (08q-find-lost-journal.js): no journal is said as such; fixtures in JOURNAL-API.md's shapes feed
  *      the worst case and the balance path end to end
  *   G  what leaves the phone: each question goes to the payment's own mint and no other; a pasted text is never sent
- *   H  PROVE THIS PAYMENT shares public values only: nothing that can spend, whatever the record held */
+ *   H  PROVE THIS PAYMENT shares public values only: nothing that can spend, whatever the record held
+ *   I  every code the rules give has its own words, and none says "we don't know"
+ *   J  the screens' own rules: the answer card and its buttons, the beta report of each case, the payer's side, and a
+ *      prefilled REPORT A PROBLEM that never carries pasted ecash */
 process.env.TZ = 'UTC';
 const crypto = require('crypto');
 const { loadReal } = require('./harness');
@@ -356,7 +359,7 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
     const app = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26zb-find-lost.js'), 'utf8');
     const codes = new Set([...rules.matchAll(/flVerdict\('([a-z-]+)'/g)].map((m) => m[1]).concat([...rules.matchAll(/\bv\('([a-z-]+)'/g)].map((m) => m[1])));
     for (const m of app.matchAll(/code: '([a-z-]+)'/g)) codes.add(m[1]);
-    ['row', 'found', 'nothing', 'balance', 'no-start'].forEach((c) => codes.delete(c));
+    ['row', 'found', 'nothing', 'balance', 'no-start', 'fixed', 'left', 'explained', 'unexplained', 'report'].forEach((c) => codes.delete(c));
     const worded = new Set([...app.matchAll(/case '([a-z-]+)': return \{ title:/g)].map((m) => m[1]));
     const missing = [...codes].filter((c) => !worded.has(c) && c !== 'done');
     eq(missing, [], 'I1 every code the rules give has its own words (' + codes.size + ' codes)');
@@ -366,6 +369,68 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
     const words = [...app.matchAll(/'([^'\n]{12,})'/g)].map((m) => m[1]);
     ok(!words.some((t) => /we don.t know|do not know|don.t know what|unknown/i.test(t) && !/I DON.T KNOW/.test(t)),
       'I3 no answer says "we don\u2019t know" (only the question\u2019s own I DON\u2019T KNOW choice)');
+  }
+
+
+  /* ---------------- J: the screens' own rules (26zb-find-lost.js, lifted as tests/amount-entry.js lifts methods) ---------------- */
+  {
+    const fs = require('fs');
+    const path = require('path');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26zb-find-lost.js'), 'utf8');
+    const method = (sig) => {
+      const start = src.indexOf('\n  ' + sig);
+      if (start < 0) throw new Error('missing ' + sig);
+      let i = src.indexOf('{', start), depth = 0;
+      for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}') { depth--; if (depth === 0) break; } }
+      return src.slice(start + 3, i + 1);
+    };
+    const SIGS = ['flBeta(v) {', 'flBetaPath(fl) {', 'flBetaAnswer(v) {', 'flSentSide(v) {', 'flAnswer(v, ctx) {', 'flFixLabel(op, v) {',
+      'flWords(v) {', 'flPastedSafe(text) {', 'flReport(v, ctx) {', 'flEnd(code) {', 'flCard(over) {'];
+    const said = [];
+    const win = { FoxyWallet: { betaFindLost: (p, a, b) => said.push([p, a, b]), findLostRules: W.findLostRules } };
+    const M = new Function('window', 'return {' + SIGS.map(method).join(',') + '}')(win);
+    const cards = [];
+    const reports = [];
+    const a = Object.assign({
+      blockedCard(kind, over) { cards.push(Object.assign({ kind }, over)); },
+      flHost: () => 'Minibits', flMoney: (v) => (v && v.amount) + ' sats', agoWords: () => '5 minutes ago',
+      openReportProblem(o) { reports.push(o); },
+    }, M);
+    a._fl = { path: 'receive', answers: { how: 'ecash' }, began: 42 };
+    a.flAnswer({ code: 'ecash-in-new', amount: 2100, mint: MB, fix: { op: 'receive' } }, {});
+    const c = cards.pop();
+    eq([c.title, c.pills.map((p) => p.label), c.also && c.also.label], ['NOT TAKEN YET', ['RECEIVE IT'], 'STILL MISSING? REPORT A PROBLEM'], 'J1 an answer: its words, its button, and the quiet REPORT A PROBLEM');
+    eq(said, [['receive.ecash', 'fixable', 42]], 'J2 the beta report: how they came, how it ended, from when it opened');
+    a.flAnswer({ code: 'out-pending', fix: { op: 'settle' } }, {});
+    eq(said.length, 1, 'J2 once a case');
+    a.flBeta({ code: 'fixed' });
+    eq(said[1], ['receive.ecash', 'fixed', 42], 'J2 and FIXED once a button fixed it');
+    a._fl = { path: 'balance', answers: {}, began: 7 };
+    a.flEnd('closed');
+    eq(said[2], ['low', 'left', 7], 'J2 closed with no answer: left');
+    a._fl = { path: 'history', answers: {}, began: 1 };
+    a.flAnswer({ code: 'no-record', report: true }, {});
+    const rc = cards.pop();
+    eq([rc.tone, rc.pills.map((p) => p.label), rc.also], ['warn', ['REPORT A PROBLEM'], null], 'J3 a case the rules cannot settle: REPORT A PROBLEM is the button');
+    eq(said[3], ['history', 'report', 1], 'J3 said as report');
+    delete win.FoxyWallet.betaFindLost;
+    a._fl = { path: 'sent', answers: { how: 'ln' }, began: 1 };
+    a.flAnswer({ code: 'out-back' }, {});
+    eq(said.length, 4, 'J4 with no beta event in this build, nothing is sent and nothing breaks');
+    win.FoxyWallet.betaFindLost = (p, x, b) => said.push([p, x, b]);
+    eq(['ecash-in-new', 'ecash-in-gone', 'ecash-in-ours', 'ln-in-not-ours', 'chain-not-ours', 'not-found', 'ln-in-paid']
+      .map((code) => a.flSentSide({ code }).code), ['ecash-out-mine', 'ecash-out-taken', 'ecash-out-back', 'sent-not-found', 'sent-not-found', 'sent-not-found', 'ln-in-paid'],
+      'J5 for the one who paid, the same answers in their own words');
+    const tk = tokenOf(w, MB, [16]);
+    const safe = a.flPastedSafe(tk.text);
+    ok(safe.kind === 'token' && !JSON.stringify(safe).includes(tk.text) && !JSON.stringify(safe).includes(tk.proofs[0].secret), 'J6 a report carries a pasted token’s public parts only');
+    a._fl = { path: 'receive', answers: { how: 'ecash', dir: 'receive' }, began: 1, pasted: tk.text, row: '' };
+    a.flReport({ code: 'ecash-in-gone' }, { text: tk.text });
+    const rp = reports.pop();
+    eq([rp.path, rp.answers.how, rp.answers.outcome, rp.pasted.kind, rp.historyRowId], ['receive', 'ecash', 'ecash-in-gone', 'token', ''], 'J7 REPORT A PROBLEM is prefilled: the path, the answers, the pasted info');
+    ok(!JSON.stringify(rp).includes(tk.text), 'J7 and never the pasted ecash itself');
+    a.flReport({ code: 'out-paid', hash: 'h-9' }, { tx: { hash: 'h-9' } });
+    eq(reports.pop().historyRowId, 'h-9', 'J7 a payment’s report names its row');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
