@@ -17,6 +17,12 @@
  *   - a record written with no row (killed between the two writes) gets its row at the next sweep;
  *   - an ISSUED invoice whose outputs do not add up is kept, marked, and not dropped (T6).
  *
+ * What it runs, by name: quoteLock, takeQuoteKey, primeQuoteKeys, quoteKeyPool, quoteKeyPoolOfThisSeed, dropQuoteKeyPool and
+ * clearNativeSecrets (03-seed-counters-logs.js); quoteKeyFind and claimQuoteFromWords; keepQuote, invoiceRowWanted,
+ * invoiceRowOf, invoiceRowWrite, invoiceRowSay, invoiceRowDrop, invoiceRowsGonePrune, invoiceRowsOwed, markIssuedUnmatched,
+ * rowYsLater, quoteIdShort's form on the row (08c-units.js); invoice, _claimOnce, sweepQuotes, recoverIssued, quoteKeysReady
+ * (15-receiving.js).
+ *
  * Two pages on a mint of cashu-ts's own crypto that wants NUT-20 signatures, and the phone's seed actions as
  * tests/harness.js `nativePhone` answers them. No real mint, no real money.
  */
@@ -275,6 +281,27 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
     ok(stale.length === 4 && pool.length === 4 && pool.every((k) => p2pkAt(parent, k.i).pub === k.pub)
       && !pool.some((k) => stale.some((s) => s.pub === k.pub)),
       'another seed\'s quote keys are dropped and this seed\'s made', JSON.stringify({ stale: stale.map((k) => k.i), pool: pool.map((k) => k.i) }));
+  }
+
+  /* ---- 12. a seed change (words typed on the phone and adopted) drops the pool at once (`clearNativeSecrets`) ---- */
+  {
+    const NEW_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    const H = page({ mint: A.mint });
+    await H.W.connect(MINT, { remember: true });
+    const fund = await H.W.invoice(100, '');
+    H.mint.payQuote(fund.hash);
+    await H.W.claim(fund.hash);
+    await H.W.primeQuoteKeys();
+    const had = H.W.quoteKeysReady();
+    H.phone.hooks.enter = () => NEW_WORDS;
+    const candidate = await H.W.enterSeedNative();
+    await H.W.adoptScan([], { candidate });
+    ok(had === 4 && H.W.quoteKeysReady() === 0 && read(H, 'foxy.quote.keypool', []).length === 0,
+      'a seed change drops the quote keys made ahead under the old seed', 'had ' + had + ', now ' + H.W.quoteKeysReady());
+    await H.W.primeQuoteKeys();
+    const parent = p2pkParent(seedOf(NEW_WORDS), 30);
+    const pool = read(H, 'foxy.quote.keypool', []);
+    ok(pool.length === 4 && pool.every((k) => p2pkAt(parent, k.i).pub === k.pub), 'and the next ones are the new words\'');
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
