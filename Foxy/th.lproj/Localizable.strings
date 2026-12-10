@@ -110,6 +110,7 @@
 "Scan an Ecash ID" = "สแกน Ecash ID";
 "Scan an ecash token" = "สแกนโทเค็น ecash";
 "Scan the mint address" = "สแกนที่อยู่ Mint";
+"Scan what they sent" = "สแกนสิ่งที่เขาส่งมา";
 "See the screen." = "ดูที่หน้าจอ";
 "Show your wallet's seed" = "แสดงชุดคำกู้คืนกระเป๋าของคุณ";
 "Start empty" = "เริ่มกระเป๋าเปล่า";

@@ -3236,7 +3236,7 @@
  },
  "card: FIND LOST MONEY, found three things": {
   "file": "841-card-find-lost-money-found-three-things.html",
-  "markup": "b324a63b0455882fb06bb7397543f4dccca1e11cef2142e42afa8cfd2401011d",
+  "markup": "b612b83f39ec4d644efb89cf9f294b8de03e10b7899a5b414a6bc304808a8df3",
   "vals": "2378a4a3e3916b23a16679bdadb47c5b2afab4a313ca3b824c68042762350f29"
  },
  "card: FIND LOST MONEY, nothing found": {
@@ -3266,7 +3266,7 @@
  },
  "card: PROVE THIS PAYMENT, the mint not answering": {
   "file": "847-card-prove-this-payment-the-mint-not-answering.html",
-  "markup": "7151b8772db41e0f800b2e3f4e3302d92d4b0732282614ad349c11111046ebef",
+  "markup": "0fdf1dbed6f60445e1a1cd6ab2228ccbf957b2223b7ccfcf2a9604ed91999de3",
   "vals": "2378a4a3e3916b23a16679bdadb47c5b2afab4a313ca3b824c68042762350f29"
  },
  "contacts, an Ecash ID among them": {

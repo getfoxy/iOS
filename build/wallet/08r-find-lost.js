@@ -351,8 +351,8 @@
       var ck = {};
       if (typeof c.at === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(c.at)) ck.at = c.at;
       ['pieces', 'spent', 'unspent', 'pending'].forEach(function (k) { if (Number.isSafeInteger(c[k]) && c[k] >= 0) ck[k] = c[k]; });
-      if (c.invoice === 'paid' || c.invoice === 'not paid') ck.invoice = c.invoice;
-      if (c.mint === 'not reached' || c.mint === 'no answer' || c.mint === 'not asked') ck.mint = c.mint;
+      if (c.invoice === 'paid' || c.invoice === 'unpaid') ck.invoice = c.invoice;
+      if (c.mint === 'unreached' || c.mint === 'silent' || c.mint === 'unasked') ck.mint = c.mint;
       out.checked = ck;
     }
     return Object.keys(out).length ? out : null;
@@ -363,7 +363,7 @@
   function flAsk(mint, path, method, body, key) {
     if (!bridged() || !routeOpen()) return Promise.reject(Object.assign(new Error('no route'), { flOffline: true }));
     var at = canonicalMint(String(mint || ''));
-    if (!/^https?:\/\//.test(at)) return Promise.reject(new Error('no mint'));
+    if (!/^https?:\/\//.test(at)) return Promise.reject(new Error('no-mint'));
     var o = { endpoint: at + path, method: method, foxyCircuit: circuitFor(key) };
     if (body) { o.headers = { 'Content-Type': 'application/json' }; o.requestBody = body; }
     return withTimeout(FoxyWallet.nativeRequest(o), FL_ASK_MS, 'the mint');

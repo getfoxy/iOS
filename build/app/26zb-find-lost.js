@@ -260,7 +260,9 @@
       case 'not-found': return { title: 'NOT ON THIS PHONE', says: 'Nothing on this phone matches that. For a transaction ID, paste the address it paid instead.' };
       case 'sent-not-found': return { title: 'NOT SENT FROM HERE', says: 'This phone has no payment to that, and holds nothing for one. If money left, it left another wallet, or before this phone’s records begin.' };
       case 'no-record': return { title: 'NO RECORD LEFT', says: 'This phone no longer holds what the mint needs to settle this payment. Report it and Foxy will look into it.' };
-      case 'balance-fell': return { title: 'BALANCE FELL', says: 'Your balance at ' + host + ' fell by ' + money + ' ' + (when || 'earlier') + ', and no record explains it. That is a bug in Foxy’s records: please report it.' };
+      case 'balance-fell': return { title: 'BALANCE FELL', says: when
+        ? 'Your balance at ' + host + ' fell by ' + money + ' ' + when + ', and no record explains it. That is a bug in Foxy’s records: please report it.'
+        : 'Your balance at ' + host + ' fell by ' + money + ', and no record explains it. That is a bug in Foxy’s records: please report it.' };
       default: return { title: 'COMPLETE', says: 'This payment is complete. Its proof is on its detail.' };
     }
   }
@@ -317,7 +319,9 @@
       long: true,
       pillsFirst: true,
       pills: shown.filter((v) => v.fix && v.fix.op).map((v) => ({
-        label: this.flFixLabel(v.fix.op, v) + ' · ' + (Number(v.amount) > 0 ? this.flMoney(v) : this.flHost(v.mint)),
+        label: this.flFixLabel(v.fix.op, v),
+        // (which one: its amount, or its mint's name, under the button)
+        note: Number(v.amount) > 0 ? this.flMoney(v) : this.flHost(v.mint),
         tap: () => this.flDo(v.fix, v, { again: () => this.flRescan() }),
       })),
       shut: { label: 'DONE', tap: () => this.flEnd('found') },
@@ -478,12 +482,15 @@
 
   flBalanceSay(r, mint, u) {
     const host = this.flHost(mint);
-    const lines = (r.lines || []).map((l) => this.flBalanceLine(l, u)).filter(Boolean);
+    /* each line put into the person's language on its own: joined first, a pattern's last value reached to the end of the
+     * text and took the lines under it with it */
+    const T = (t) => (typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.tx ? window.FoxyI18n.tx(t) : t);
+    const lines = (r.lines || []).map((l) => T(this.flBalanceLine(l, u))).filter(Boolean);
     // the history's own books, as HISTORY's card works them out
     let books = '';
     try {
       const A = u === 'usd' && this.histAuditUsd ? this.histAuditUsd() : this.histAudit();
-      if (A && A.whole) books = A.off ? 'History and balance differ by ' + this.moneyIn(Math.abs(A.off), u) + '.' : 'History and balance add up.';
+      if (A && A.whole) books = T(A.off ? 'History and balance differ by ' + this.moneyIn(Math.abs(A.off), u) + '.' : 'History and balance add up.');
     } catch (e) { books = ''; }
     const start = r.start;
     const reason = start
@@ -574,8 +581,8 @@
     if (!base) return null;
     const checked = { at: new Date(Number(r && r.at) || Date.now()).toISOString() };
     if (r && r.states) Object.assign(checked, { pieces: r.states.n, spent: r.states.spent, unspent: r.states.unspent, pending: r.states.pending });
-    else if (r && r.quoteState) checked.invoice = r.quoteState === 'ISSUED' || r.quoteState === 'PAID' ? 'paid' : 'not paid';
-    else checked.mint = r && r.offline ? 'not reached' : r && r.silent ? 'no answer' : 'not asked';
+    else if (r && r.quoteState) checked.invoice = r.quoteState === 'ISSUED' || r.quoteState === 'PAID' ? 'paid' : 'unpaid';
+    else checked.mint = r && r.offline ? 'unreached' : r && r.silent ? 'silent' : 'unasked';
     // through the wallet's list of what may be shared, and nothing else (08r-find-lost.js `flShareProof`)
     const W = window.FoxyWallet;
     return W && W.findLostRules && W.findLostRules.shareProof ? W.findLostRules.shareProof(base, checked) : null;

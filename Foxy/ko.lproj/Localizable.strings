@@ -110,6 +110,7 @@
 "Scan an Ecash ID" = "Ecash ID 스캔";
 "Scan an ecash token" = "ecash 토큰 스캔";
 "Scan the mint address" = "Mint 주소 스캔";
+"Scan what they sent" = "상대가 보낸 것 스캔하기";
 "See the screen." = "화면을 확인하세요.";
 "Show your wallet's seed" = "지갑 시드 보기";
 "Start empty" = "빈 지갑으로 시작";

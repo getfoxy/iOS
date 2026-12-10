@@ -416,42 +416,42 @@ point-of-sale: the till, and the codes cashiers use.
 
 what the wallet holds.
 
-| Language | "BALANCE" | "CARD BALANCE" |
+| Language | "BALANCE" | "BALANCE FELL" |
 |---|---|---|
-| Spanish (es) | SALDO | SALDO DE TARJETA |
-| Portuguese (Brazil) (pt-BR) | SALDO | SALDO DO CARTÃO |
-| Portuguese (Portugal) (pt-PT) | SALDO | SALDO DO CARTÃO |
-| French (fr) | SOLDE | SOLDE DE LA CARTE |
-| Italian (it) | SALDO | SALDO CARTA |
-| German (de) | GUTHABEN | KARTENGUTHABEN |
-| Dutch (nl) | SALDO | KAARTSALDO |
-| Russian (ru) | БАЛАНС | БАЛАНС КАРТЫ |
-| Ukrainian (uk) | БАЛАНС | БАЛАНС КАРТКИ |
-| Polish (pl) | SALDO | SALDO KARTY |
-| Czech (cs) | ZŮSTATEK | ZŮSTATEK KARTY |
-| Swedish (sv) | SALDO | KORTSALDO |
-| Finnish (fi) | SALDO | KORTIN SALDO |
-| Hausa (ha) | ADADIN KUƊI | MA'AUNIN KATI |
-| Yoruba (yo) | ÌYỌKÙ OWÓ | ÌYÓKÙ OWÓ KÁÀDÌ |
-| Igbo (ig) | EGO FỌDỤRỤ | EGO KAADỊ |
-| Afrikaans (af) | SALDO | KAARTSALDO |
-| Zulu (zu) | IBHALANSI | IBHALANSI YEKHADI |
-| Xhosa (xh) | IBHALANSI | IBHALANSI YEKHADI |
-| Swahili (sw) | SALIO | SALIO LA KADI |
-| Japanese (ja) | 残高 | カード残高 |
-| Korean (ko) | 잔액 | 카드 잔액 |
-| Mandarin Chinese (Simplified) (zh-Hans) | 余额 | 卡片余额 |
-| Vietnamese (vi) | SỐ DƯ | SỐ DƯ THẺ |
-| Thai (th) | ยอดเงิน | ยอดคงเหลือในบัตร |
-| Khmer (km) | សមតុល្យ | សមតុល្យកាត |
-| Hindi (hi) | बैलेंस | कार्ड बैलेंस |
-| Indonesian (id) | SALDO | SALDO KARTU |
-| Malay (ms) | BAKI | BAKI KAD |
-| Tagalog (tl) | BALANSE | BALANSE NG CARD |
-| Turkish (tr) | BAKİYE | KART BAKİYESİ |
-| Arabic (ar) | الرصيد | رصيد البطاقة |
-| Farsi (Persian) (fa) | موجودی | موجودی کارت |
-| Urdu (ur) | بیلنس | کارڈ بیلنس |
+| Spanish (es) | SALDO | SALDO BAJÓ |
+| Portuguese (Brazil) (pt-BR) | SALDO | SALDO CAIU |
+| Portuguese (Portugal) (pt-PT) | SALDO | SALDO DESCEU |
+| French (fr) | SOLDE | SOLDE EN BAISSE |
+| Italian (it) | SALDO | SALDO SCESO |
+| German (de) | GUTHABEN | GUTHABEN GESUNKEN |
+| Dutch (nl) | SALDO | SALDO GEDAALD |
+| Russian (ru) | БАЛАНС | БАЛАНС УМЕНЬШИЛСЯ |
+| Ukrainian (uk) | БАЛАНС | БАЛАНС ЗМЕНШИВСЯ |
+| Polish (pl) | SALDO | SALDO SPAŁO |
+| Czech (cs) | ZŮSTATEK | ZŮSTATEK KLESL |
+| Swedish (sv) | SALDO | SALDOT MINSKADE |
+| Finnish (fi) | SALDO | SALDO LASKI |
+| Hausa (ha) | ADADIN KUƊI | ADADIN KUƊI YA ƘASA |
+| Yoruba (yo) | ÌYỌKÙ OWÓ | ÌYỌKÙ OWÓ TI DÍNKÙ |
+| Igbo (ig) | EGO FỌDỤRỤ | EGO FỌDỤRỤ GBADARA |
+| Afrikaans (af) | SALDO | SALDO HET GEDAAL |
+| Zulu (zu) | IBHALANSI | IBHALANSI IWELE |
+| Xhosa (xh) | IBHALANSI | IBHALANSI IWILE |
+| Swahili (sw) | SALIO | SALIO LIMESHUKA |
+| Japanese (ja) | 残高 | 残高が減りました |
+| Korean (ko) | 잔액 | 잔액이 줄었습니다 |
+| Mandarin Chinese (Simplified) (zh-Hans) | 余额 | 余额减少了 |
+| Vietnamese (vi) | SỐ DƯ | SỐ DƯ ĐÃ GIẢM |
+| Thai (th) | ยอดเงิน | ยอดเงินลดลง |
+| Khmer (km) | សមតុល្យ | សមតុល្យបានថយចុះ |
+| Hindi (hi) | बैलेंस | बैलेंस घट गया |
+| Indonesian (id) | SALDO | SALDO TURUN |
+| Malay (ms) | BAKI | BAKI TURUN |
+| Tagalog (tl) | BALANSE | BUMABA ANG BALANSE |
+| Turkish (tr) | BAKİYE | BAKİYE DÜŞTÜ |
+| Arabic (ar) | الرصيد | انخفض الرصيد |
+| Farsi (Persian) (fa) | موجودی | موجودی کم شد |
+| Urdu (ur) | بیلنس | بیلنس گھٹ گیا |
 
 ## wallet
 
