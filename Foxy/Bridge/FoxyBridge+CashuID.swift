@@ -276,8 +276,11 @@ extension FoxyBridge {
         let ticket = UUID()
         cashuIdTicket = ticket
         Self.seedQueue.async {
-            // (Build 34) the next day's REQs of today's group, as the inbox will send them, for SOMETHING NEW's look
-            var lookNext: [SomethingNewRules.Req] = []
+            /* (Build 34) The next day's IDs' delivery secrets, copied out for SOMETHING NEW's look: its REQs are made after the
+             * listen has been handed on, never in its way (speed), and these are wiped then. */
+            var nextKeys: [[UInt8]] = []
+            var nextAt: [UInt32: Int] = [:]
+            var nextSalt: [UInt8] = []
             /* Made straight into the HandOff: a `Result` held in a local beside it shared the secrets' buffers with it, and
              * the main queue's wipe, run while that local still held them, wiped a copy and left the read itself (review
              * of lows-a, M9.3). */
@@ -294,7 +297,14 @@ extension FoxyBridge {
                 guard let zero = at[0] else { throw CashuID.Failure.badPoint }
                 let salt = Self.cashuIdPadSalt(base: keys[zero])
                 if !nextPlan.isEmpty {
-                    lookNext = Self.cashuIdLookREQs(nextPlan, keys: keys, at: at, salt: salt)
+                    var wanted = Set<UInt32>()
+                    for ask in nextPlan { for pair in ask.pairs { wanted.insert(pair.index) } }
+                    for index in wanted.sorted() {
+                        guard let k = at[index] else { continue }
+                        nextAt[index] = nextKeys.count
+                        nextKeys.append(keys[k].withUnsafeBufferPointer { Array($0) })
+                    }
+                    nextSalt = salt.withUnsafeBufferPointer { Array($0) }
                 }
                 // (read in place: a copy of ID 0's delivery secret would be one more to wipe; `keys` is wiped above)
                 let secrets = try CashuID.anySecrets(base: keys[zero], ids: any)
@@ -304,11 +314,15 @@ extension FoxyBridge {
                 return (days, lasting, salt)
             })
             let anyHex = any.map { NUT13.hex($0) }
-            let next = lookNext
             DispatchQueue.main.async {
-                self.listenCashuIdDays(id: id, read: hand, any: anyHex, plan: plan, today: today, short: short, skip: skip, ticket: ticket,
-                                       lookNext: next)
+                self.listenCashuIdDays(id: id, read: hand, any: anyHex, plan: plan, today: today, short: short, skip: skip, ticket: ticket)
             }
+            // (Build 34) then, the listen on its way, the next day's REQs for SOMETHING NEW's look, kept for this listen's end
+            guard !nextKeys.isEmpty else { return }
+            let next = Self.cashuIdLookREQs(nextPlan, keys: nextKeys, at: nextAt, salt: nextSalt)
+            for i in nextKeys.indices { NUT13.wipe(&nextKeys[i]) }
+            NUT13.wipe(&nextSalt)
+            DispatchQueue.main.async { if self.cashuIdTicket == ticket { self.cashuIdLookNext = (ticket, next) } }
         }
     }
 
@@ -318,7 +332,7 @@ extension FoxyBridge {
     private func listenCashuIdDays(id: String, read hand: HandOff<Result<(days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted],
                                                                      salt: [UInt8]), Error>>,
                                    any: [String], plan: [CashuID.ListenAsk], today: Int, short: Bool = false,
-                                   skip: Set<String> = [], ticket: UUID, lookNext: [SomethingNewRules.Req] = []) {
+                                   skip: Set<String> = [], ticket: UUID) {
         dispatchPrecondition(condition: .onQueue(.main))
         var wanted: (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted], salt: [UInt8])
         // taken, not copied: once the switch is over nothing but `wanted` holds the secrets, and its wipe reaches them
@@ -415,7 +429,9 @@ extension FoxyBridge {
             /* (Build 34) Only a listen read to its end: then every wrap there is to its IDs' keys was read (`onWrapRead`), and
              * SOMETHING NEW's look takes as new only what comes after. */
             if heardAll, SomethingNew.enabled {
-                SomethingNew.keepLook(SomethingNewRules.Look(day: today, today: Self.cashuIdSentToday(plan, inbox.asks), tomorrow: lookNext))
+                // the next day's, if they were made for this listen (made on the seed's queue as it went: ready long before its end)
+                let tomorrow = self.cashuIdLookNext?.ticket == ticket ? self.cashuIdLookNext?.reqs ?? [] : []
+                SomethingNew.keepLook(SomethingNewRules.Look(day: today, today: Self.cashuIdSentToday(plan, inbox.asks), tomorrow: tomorrow))
             }
             waiting?(heardAll ? 1 : 0)
         }
