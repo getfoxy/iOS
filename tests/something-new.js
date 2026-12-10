@@ -1,0 +1,402 @@
+'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
+/* something-new.js — SOMETHING NEW (build/wallet/08s-something-new.js, build/app/26x-something-new.js, Foxy/Notify).
+ *
+ *     node tests/something-new.js
+ *
+ *   1  the switch: the first home screen's one ask ('first'), asked once whatever comes of it; on, refused, off; a turn-off
+ *      owed is sent again; the page follows the phone's word
+ *   2  the background run: off, nothing is asked; nothing outstanding, no mint is asked and nothing is found (no
+ *      notification); an invoice paid and not collected is found; one still unpaid is not; a deposit on chain is found; a
+ *      mint that answers 429 is not asked again in the run (no retry storm), and the other mint still is; only mint
+ *      questions and the reply lookup leave the page; collecting runs the open-time steps in order and starts none without
+ *      the time for it; a cut step leaves the run answering in time
+ *   3  SETTINGS: SOMETHING NEW with its line under it, off by default; on refused by iOS says how to allow it; off turns off
+ *   4  the first home screen: the ask once, never over a card, the menu, the lock or a till, and never twice
+ *
+ * The real wallet over a stand-in phone, and the real page over a stand-in wallet (as tests/remind.js). Run
+ * `python3 tools/pack-index.py` first: this reads build/foxy-app.js. */
+process.env.TZ = 'UTC';
+const { JSDOM, VirtualConsole } = require('jsdom');
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.join(__dirname, '..');
+const { loadReal, openMenuSection } = require('./harness');
+
+let failed = 0;
+let passed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (good) passed += 1; else failed += 1;
+};
+setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 120000).unref();
+
+// ---- the page, as render-snapshots.js builds it -------------------------------------------------
+const shell = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shell', 'page.json'), 'utf8'));
+const assets = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shell', 'manifest.json'), 'utf8'));
+const markup = fs.readFileSync(path.join(ROOT, 'build', 'markup.html'), 'utf8');
+const app = fs.readFileSync(path.join(ROOT, 'build', 'foxy-app.js'), 'utf8');
+const RENDERER = fs.readFileSync(path.join(ROOT, 'build', 'foxy-render.js'), 'utf8');
+const unpack = (uuid) => fs.readFileSync(path.join(ROOT, assets.find((a) => a.uuid === uuid).file), 'utf8');
+const REACT = unpack('8d4aa6b2-16cb-4c42-a6f2-d85feb8c0047');
+const REACT_DOM = unpack('93c76fbd-259d-463c-a60d-5ed97ad7e690');
+const open = shell.open.replace(/data-props="([^"]*)"/, (m, v) => {
+  const props = JSON.parse(v.replace(/&quot;/g, '"'));
+  props.startStatic = { default: true };
+  return 'data-props="' + JSON.stringify(props).replace(/"/g, '&quot;') + '"';
+});
+const page = markup
+  .replace(/<script src="64b433ba-[^"]*"><\/script>/, '')
+  .replace(shell.marker, () => open + app + '</script>');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function mount() {
+  const errors = [];
+  const vc = new VirtualConsole();
+  vc.on('error', (...a) => errors.push(a.map(String).join(' ').slice(0, 300)));
+  vc.on('jsdomError', (e) => errors.push('jsdom: ' + String(e && e.message).slice(0, 300)));
+  const dom = new JSDOM(page, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://foxy.test/index.html', virtualConsole: vc });
+  const w = dom.window;
+  w.matchMedia = w.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
+  w.ResizeObserver = w.ResizeObserver || class { observe() {} unobserve() {} disconnect() {} };
+  w.IntersectionObserver = w.IntersectionObserver || class { observe() {} unobserve() {} disconnect() {} };
+  w.HTMLCanvasElement.prototype.getContext = () => null;
+  w.scrollTo = () => {};
+  const run = (text) => { const s = w.document.createElement('script'); s.textContent = text; w.document.head.appendChild(s); };
+  run('(function(){var n=Number.prototype.toLocaleString;Number.prototype.toLocaleString=function(l,o){return n.call(this,l===undefined?"en-US":l,o);};})();');
+  run(REACT);
+  run(REACT_DOM);
+  const dc = w.document.querySelector('script[type="text/x-dc"]');
+  run('window.__foxyComponentFactory = function (DCLogic, StreamableLogic, React) {\n' + dc.textContent
+    + '\n;return (typeof Component!=="undefined"&&Component)||undefined;\n};');
+  run('(function(){var f=window.__foxyComponentFactory;window.__foxyComponentFactory=function(a,b,R){'
+    + 'var C=f(a,b,R);return class extends C{constructor(p){super(p);window.__logic=this;}};};})();');
+  run(RENDERER);
+  return { dom, w, errors };
+}
+
+// ---- the stand-in wallet ------------------------------------------------------------------------
+const MINT = 'https://forge.example.com';
+const PRICE = 80000;
+const REAL = loadReal().W;
+// two signed IDs (version 2), each from the words of a phone of harness.js's; and Alice's as version 1, unsigned
+const seedOfWords = (words) => require('crypto').pbkdf2Sync(Buffer.from(words, 'utf8'), Buffer.from('mnemonic', 'utf8'), 2048, 64, 'sha512');
+const KEYS_ALICE = require('./harness').cashuIdKeys(seedOfWords('legal winner thank year wave sausage worth useful legal winner thank yellow'));
+const KEYS_MINE = require('./harness').cashuIdKeys(seedOfWords(require('./harness').PHONE_WORDS));
+const ID_ALICE = REAL._cashuIdEncode(KEYS_ALICE.id, KEYS_ALICE.nostr, KEYS_ALICE.sig);
+const ID_MINE = REAL._cashuIdEncode(KEYS_MINE.id, KEYS_MINE.nostr, KEYS_MINE.sig);
+const ID_ALICE_V1 = REAL._cashuIdEncode(KEYS_ALICE.id, KEYS_ALICE.nostr);
+
+function stubWallet() {
+  const calls = { shares: [], shown: 0, adds: [], pays: [], listens: 0 };
+  const book = [];
+  const W = {
+    connected: true, mintUrl: MINT,
+    mintHost() { return String(W.mintUrl).replace(/^https?:\/\//, ''); },
+    mints: () => [MINT],
+    qr: (text) => 'data:image/svg+xml;stub,' + encodeURIComponent(String(text).slice(0, 24)),
+    classify: (t) => REAL.classify(t),
+    tagsFor: () => ({}), tag() {}, backedUp: () => true,
+    pinIsSet: () => false, faceLock: () => false, screenLocked: () => false, secureChoice: () => 'none',
+    reason: (e) => String((e && e.message) || e),
+    unitName: (u) => String(u).toUpperCase(),
+    balances: () => [{ unit: 'sat', amount: 50000, mint: MINT }],
+    balanceAt: () => 50000, balanceSats: () => Promise.resolve(50000), balanceOf: (u) => (u === 'usd' ? 0 : 50000),
+    rate: () => Promise.resolve(PRICE), agreedRate: () => Promise.resolve(PRICE),
+    transactions: () => Promise.resolve([]),
+    book: () => book.slice(), remember() {},
+    listen() { return () => {}; },
+    privacy: () => ({ tor: 'up', progress: 100, everUp: true, unprotected: false, offline: false, network: 'wifi', orbot: 'none', vpn: false }),
+    mintUnits: () => ['sat'], twoUnits: () => false, walletChoice: () => ({ hold: '' }), heldIn: () => 0, recoveringIn: () => 0,
+    primeLocks: () => Promise.resolve(1), openInbox: () => Promise.reject(new Error('no inbox here')), closeInbox() {},
+    watch: () => () => {}, warm: () => Promise.resolve(true), defaultRail: () => 'LIGHTNING',
+    lastToken: () => ({}), clearLastToken() {}, pendingMelts: () => [], splitPending: () => null,
+    stopPreview() {}, notify() {},
+    share(text) { calls.shares.push(String(text)); return true; },
+    // ---- the Ecash ID's contract (build/wallet/21c-cashu-id.js) ----
+    cashuIdMine: () => Promise.resolve({ text: ID_MINE, id: REAL.cashuIdDecode(ID_MINE).id, nostr: REAL.cashuIdDecode(ID_MINE).nostr }),
+    cashuIdShown() { calls.shown += 1; return Promise.resolve(1); },
+    cashuIdListen() { calls.listens += 1; return Promise.resolve(1); },
+    cashuIdDeliver: () => Promise.resolve(0),
+    cashuIdLockSeconds: () => 30 * 86400,
+    cashuIdCheck(text) {
+      const r = REAL.cashuIdDecode(text);
+      if (!r) return Promise.reject(new Error(REAL.cashuIdProblem(text)));
+      const known = book.find((c) => c.cid && c.cid.id === r.id);
+      return Promise.resolve({ id: r.id, nostr: r.nostr, text, own: text === ID_MINE, name: known ? known.name : '' });
+    },
+    cashuIdAdd(text, name) {
+      calls.adds.push([text, name]);
+      const r = REAL.cashuIdDecode(text);
+      const at = book.findIndex((c) => c.cid && c.cid.id === r.id);
+      const row = { handle: text, name, at: Date.now(), cid: r };
+      if (at >= 0) book[at] = row; else book.unshift(row);
+      return Promise.resolve(row);
+    },
+    cashuIdPay(who, amount, opts) { calls.pays.push({ who, amount, opts }); return Promise.resolve({ hash: 'cid-h1', token: 'cashuB', sent: true, name: opts && opts.name }); },
+  };
+  W.calls = calls;
+  return W;
+}
+
+async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
+
+// ---- the wallet over a stand-in phone -------------------------------------------------------------------------------
+const MINT_A = 'https://mint-a.example.com';
+const MINT_B = 'https://mint-b.example.com';
+function realWith(o) {
+  const asked = [];
+  const ctx = loadReal({
+    storage: o.storage || {},
+    bridge: (w, m) => {
+      const said = (text, err) => setTimeout(() => w.FoxyWallet._scanResult(m.id, text, err || null), 0);
+      if (m.action === 'somethingNew') {
+        asked.push({ action: m.action, op: m.op });
+        const a = typeof o.phone === 'function' ? o.phone(m) : o.phone;
+        return said(a === null ? '' : a, a === null ? 'the bridge was busy' : null);
+      }
+      if (m.action === 'mintRequest') {
+        asked.push({ action: m.action, url: m.url, method: m.method });
+        const r = o.mint ? o.mint(m) : { status: 200, body: {} };
+        if (r === 'hang') return;
+        return setTimeout(() => said(r.status + '\n' + JSON.stringify(r.body || {})), r.wait || 0);
+      }
+      if (m.action === 'problemReport') { asked.push({ action: m.action, op: m.op }); return said('', 'none'); }
+      // every other message is the page's own business (the store, the log), not something that leaves the phone
+      if (o.other) o.other(m, said);
+    },
+  });
+  if (o.state) ctx.storage.setItem('foxy.new', JSON.stringify(o.state));
+  return { W: ctx.W, asked, ctx, store: () => JSON.parse(ctx.storage.getItem('foxy.new') || 'null') };
+}
+const quote = (id, mint, extra) => Object.assign({ quote: id, mint, amount: 100, at: Date.now() - 60000, expiry: Math.floor(Date.now() / 1000) + 3600 }, extra || {});
+
+// ---- the page over a stand-in wallet ----------------------------------------------------------------------------------
+function newStub(o) {
+  const W = stubWallet();
+  const said = { first: 0, on: 0, off: 0, settle: 0, settings: 0 };
+  let on = !!o.on;
+  W.calls.said = said;
+  W.openSettings = () => { said.settings += 1; };
+  W.newView = () => ({ on, phone: o.phone !== false });
+  W.newFirstAsk = () => { said.first += 1; on = o.grant !== false; return Promise.resolve(on ? 'on' : 'off'); };
+  W.newSettle = () => { said.settle += 1; return Promise.resolve(on); };
+  W.newTurnOn = () => { said.on += 1; on = o.grant !== false; return Promise.resolve(on ? 'on' : 'refused'); };
+  W.newTurnOff = () => { said.off += 1; on = false; return Promise.resolve('off'); };
+  return W;
+}
+
+(async () => {
+  // ---- 1: the switch ----
+  {
+    let r = realWith({ phone: 'ok' });
+    ok(JSON.stringify(r.W.newView()) === '{"on":false,"phone":true}', 'off by default', JSON.stringify(r.W.newView()));
+    ok((await r.W.newFirstAsk()) === 'on' && r.asked.length === 1 && r.asked[0].op === 'first', 'the first home screen: the phone asked once ("first"), a yes turns it on');
+    ok(JSON.stringify(r.store()) === '{"on":true,"asked":true,"owed":false}', 'kept on and asked', JSON.stringify(r.store()));
+    ok((await r.W.newFirstAsk()) === 'done' && r.asked.length === 1, 'never asked by itself again');
+
+    r = realWith({ phone: 'refused' });
+    ok((await r.W.newFirstAsk()) === 'off' && r.W.newView().on === false, 'a no: off');
+    ok((await r.W.newFirstAsk()) === 'done' && r.asked.length === 1, 'and never asked by itself again');
+
+    r = realWith({ phone: 'skip' });
+    ok((await r.W.newFirstAsk()) === 'off' && r.W.newView().on === false && r.store().asked === true, 'notifications already allowed (the reminder): left off, asked', JSON.stringify(r.store()));
+
+    r = realWith({ phone: null });
+    ok((await r.W.newFirstAsk()) === 'off' && r.store().asked === true, 'the phone not answering: off, and still never asked again');
+
+    r = realWith({ phone: (m) => (m.op === 'on' ? 'refused' : 'ok') });
+    ok((await r.W.newTurnOn()) === 'refused' && r.W.newView().on === false, 'the switch on, refused in iOS\'s Settings: refused, off');
+    r = realWith({ phone: 'ok' });
+    ok((await r.W.newTurnOn()) === 'on' && r.W.newView().on === true && r.asked[0].op === 'on', 'the switch on: on');
+    ok((await r.W.newTurnOff()) === 'off' && r.W.newView().on === false && r.asked[1].op === 'off', 'the switch off: off, and the phone told');
+
+    let fail = true;
+    r = realWith({ phone: (m) => (m.op === 'off' && fail ? null : m.op === 'status' ? 'off' : 'ok') });
+    await r.W.newTurnOn();
+    await r.W.newTurnOff();
+    ok(r.store().on === false && r.store().owed === true, 'a turn-off the phone did not hear is owed', JSON.stringify(r.store()));
+    fail = false;
+    const n = r.asked.length;
+    await r.W.newSettle();
+    ok(r.asked.length === n + 1 && r.asked[n].op === 'off' && r.store().owed === false, 'the next home screen sends it again, once', JSON.stringify(r.asked.slice(n)));
+
+    r = realWith({ phone: (m) => (m.op === 'status' ? 'on' : 'ok'), state: { on: false, asked: true, owed: false } });
+    ok((await r.W.newSettle()) === true && r.W.newView().on === true, 'the page\'s switch follows the phone\'s word');
+  }
+
+  // ---- 2: the background run ----
+  {
+    let r = realWith({ phone: 'ok', storage: { 'foxy.cashu.quotes': JSON.stringify([quote('q-paid', MINT_A)]) } });
+    let out = await r.W.newBackground({ ms: 20000 });
+    ok(out.found.length === 0 && r.asked.length === 0, 'off: nothing is asked, nothing found', JSON.stringify(r.asked));
+
+    const on = { on: true, asked: true, owed: false };
+    r = realWith({ phone: 'ok', state: on });
+    out = await r.W.newBackground({ ms: 20000 });
+    ok(out.found.length === 0 && !r.asked.some((a) => a.action === 'mintRequest'), 'nothing outstanding: no mint is asked, nothing is found (no notification)', JSON.stringify(r.asked));
+
+    r = realWith({
+      phone: 'ok', state: on,
+      storage: { 'foxy.cashu.quotes': JSON.stringify([quote('q-paid', MINT_A), quote('q-unpaid', MINT_A), quote('q-old', MINT_A, { expiry: Math.floor(Date.now() / 1000) - 7200 }),
+        quote('q-till', MINT_A, { lockPub: '02' + 'ab'.repeat(32) })]) },
+      mint: (m) => ({ status: 200, body: { quote: m.url.split('/').pop(), state: /q-paid/.test(m.url) ? 'PAID' : 'UNPAID', request: 'lnbc1', amount: 100, unit: 'sat' } }),
+    });
+    out = await r.W.newBackground({ ms: 20000 });
+    const urls = r.asked.filter((a) => a.action === 'mintRequest').map((a) => a.url);
+    ok(out.found.indexOf('q:q-paid') >= 0 && out.found.length === 1, 'an invoice paid and not collected is found, and only it', JSON.stringify(out));
+    ok(urls.length === 2 && urls.every((u) => u.indexOf(MINT_A + '/v1/mint/quote/bolt11/') === 0 && r.asked.find((a) => a.url === u).method === 'GET'), 'only what is outstanding is asked: no expired invoice, no till\'s', JSON.stringify(urls));
+    ok(out.collected === 0, 'looking collects nothing');
+
+    // a mint that answers 429: not asked again in the run; the other mint still is
+    r = realWith({
+      phone: 'ok', state: on,
+      storage: { 'foxy.cashu.quotes': JSON.stringify([quote('a1', MINT_A), quote('a2', MINT_A), quote('a3', MINT_A), quote('b1', MINT_B)]) },
+      mint: (m) => (m.url.indexOf(MINT_A) === 0 ? { status: 429, body: { detail: 'Rate limit exceeded.' } }
+        : { status: 200, body: { quote: 'b1', state: 'PAID', request: 'lnbc1', amount: 100, unit: 'sat' } }),
+    });
+    r.W._busyPauseMs = 0;
+    out = await r.W.newBackground({ ms: 20000 });
+    const toA = r.asked.filter((a) => a.action === 'mintRequest' && a.url.indexOf(MINT_A) === 0).length;
+    ok(toA === 1, 'a 429: that mint is asked nothing more this run, not even once more on another circuit', String(toA));
+    ok(out.found.indexOf('q:b1') >= 0, 'and the other mint is still asked', JSON.stringify(out.found));
+
+    // a mint that does not answer: the run still answers within its time, cut
+    r = realWith({ phone: 'ok', state: on, storage: { 'foxy.cashu.quotes': JSON.stringify([quote('h1', MINT_A)]) }, mint: () => 'hang' });
+    const t0 = Date.now();
+    out = await r.W.newBackground({ ms: 2500 });
+    ok(Date.now() - t0 < 4000 && out.found.length === 0, 'a mint that never answers: the run answers in its time', (Date.now() - t0) + ' ms');
+
+    // on chain: a deposit confirmed and not taken
+    r = realWith({
+      phone: 'ok', state: on,
+      storage: { 'foxy.cashu.onchain': JSON.stringify([{ quote: 'oc1', mint: MINT_A, address: 'bc1qxyz', at: Date.now() - 3600000 }]) },
+      mint: () => ({ status: 200, body: { quote: 'oc1', request: 'bc1qxyz', unit: 'sat', amount_paid: 5000, amount_issued: 0 } }),
+    });
+    out = await r.W.newBackground({ ms: 20000 });
+    ok(out.found.indexOf('o:oc1:5000') >= 0, 'a deposit on chain confirmed and not taken is found', JSON.stringify(out) + ' ' + JSON.stringify(r.asked));
+
+    // collecting: the open-time steps in order, none started without the time for it
+    r = realWith({ phone: 'ok', state: on });
+    const steps = [];
+    r.W.sweepQuotes = () => { steps.push('invoices'); return Promise.resolve([]); };
+    r.W.onchainDuePass = () => { steps.push('on chain'); return { here: [], away: [] }; };
+    r.W.sweepMelts = () => { steps.push('own payments'); return Promise.resolve([]); };
+    out = await r.W.newBackground({ ms: 25000, collect: true });
+    ok(steps.slice(0, 3).join(',') === 'invoices,on chain,own payments', 'collecting: invoices, then on chain, then the ID\'s inbox, then this phone\'s own payments', steps.join(','));
+    steps.length = 0;
+    out = await r.W.newBackground({ ms: 5000, collect: true });
+    ok(steps.indexOf('invoices') < 0 && steps.indexOf('own payments') < 0 && out.cut === true, 'with less than a step needs left, no step starts, and the run says it was cut', steps.join(','));
+
+    // a step that runs past the time: the run still answers within it
+    r = realWith({ phone: 'ok', state: on });
+    r.W.sweepQuotes = () => new Promise(() => {});
+    const t1 = Date.now();
+    out = await r.W.newBackground({ ms: 9000, collect: true });
+    ok(Date.now() - t1 < 10500 && out.cut === true, 'a step cut by the time: the run answers in its time, cut', (Date.now() - t1) + ' ms');
+
+    // nothing leaves the page but mint questions and the reply lookup
+    const leaving = r.asked.map((a) => a.action).filter((a) => a !== 'mintRequest' && a !== 'problemReport');
+    ok(leaving.length === 0, 'nothing else leaves the page in a run', leaving.join(','));
+  }
+
+  // ---- 3 and 4: the page ----
+  const { w, errors } = mount();
+  for (let t = 0; t < 100 && !w.__logic; t++) await wait(100);
+  await wait(400);
+  const A = w.__logic;
+  if (!A) { console.log('FAIL  the app did not mount\n      ' + errors.join(' | ')); process.exit(1); }
+  try { w.sessionStorage.setItem('foxyBallRolled', '1'); } catch (e) {}
+  const initial = Object.assign({}, A.state);
+  const V = () => A.renderVals();
+  const card = () => (A._blockedEl && A._blockedEl.parentNode ? A._blockedEl.textContent : '');
+  const shutCard = () => { if (A._blockedEl) A._blockedEl.remove(); A._blockedEl = null; A._blockedKind = null; A._cardQueue = []; };
+  const press = (root, label) => {
+    const el = root && Array.prototype.slice.call(root.querySelectorAll('div')).filter((d) => d.textContent === label).pop();
+    if (!el) return false;
+    el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    return true;
+  };
+  const fresh = async (W, state) => {
+    w.FoxyWallet = W;
+    shutCard();
+    A.hideStage();
+    // held asked while the state is laid, so the update's own call does not ask first (`newMaybeAsk`, componentDidUpdate)
+    A._newAsked = true; A._newBusy = false;
+    A.setState(Object.assign({}, initial, { walletLive: true, balSats: 50000, balUsdCents: null, livePrice: PRICE,
+      satUsd: PRICE / 1e8, screen: 'home', stack: [], open0: true, till: null, history: [], contacts: W.book() }, state || {}));
+    await settle();
+  };
+  const row = () => V().menuItems.find((m) => m.label === 'SOMETHING NEW');
+  const LINE = 'Foxy checks your mints every 6 hours and tells you if something arrived. Apple and our server only learn that this is on.';
+  {
+    let W = newStub({});
+    await fresh(W);
+    await openMenuSection(A, 'SETTINGS');
+    const L = V().menuItems.map((m) => m.label);
+    const j = L.indexOf('SETTINGS');
+    ok(!!row() && L[j + 1] === 'BLUETOOTH TAP' && L[j + 2] === 'SOMETHING NEW', 'SETTINGS: SOMETHING NEW, after BLUETOOTH TAP', L.slice(j, j + 4).join(', '));
+    ok(row().note === LINE && row().hasSwitch && row().swX === '0px', 'its line under it, and its switch off by default', JSON.stringify(row()));
+    const drawn = w.document.querySelector('[data-menu-note]');
+    ok(!!drawn && drawn.textContent === LINE, 'the line is drawn under the row', drawn ? drawn.textContent : 'none');
+    row().tap();
+    await settle();
+    ok(W.calls.said.on === 1 && row().swX === '18px' && card() === '', 'turned on: on, no card');
+    row().tap();
+    await settle();
+    ok(W.calls.said.off === 1 && row().swX === '0px', 'turned off: off');
+
+    W = newStub({ grant: false });
+    await fresh(W);
+    await openMenuSection(A, 'SETTINGS');
+    row().tap();
+    await settle();
+    ok(/NOTIFICATIONS ARE OFF/.test(card()) && /OPEN SETTINGS/.test(card()) && row().swX === '0px', 'refused in iOS\'s Settings: NOTIFICATIONS ARE OFF, with OPEN SETTINGS', card());
+    press(A._blockedEl, 'OPEN SETTINGS');
+    await settle();
+    ok(W.calls.said.settings === 1, 'OPEN SETTINGS opens iOS\'s Settings');
+
+    W = newStub({ phone: false });
+    await fresh(W);
+    await openMenuSection(A, 'SETTINGS');
+    ok(!row(), 'no phone (a browser): no row');
+  }
+  {
+    // the first home screen: the ask once, never over a card, the menu, the lock or a till
+    let W = newStub({});
+    await fresh(W, { open0: true });
+    A._newAsked = false; A.newMaybeAsk(); await settle();
+    ok(W.calls.said.first === 0, 'not with the menu open');
+    await fresh(W, { open0: false, screen: 'history' });
+    A._newAsked = false; A.newMaybeAsk(); await settle();
+    ok(W.calls.said.first === 0, 'not on another screen');
+    await fresh(W, { open0: false });
+    A.blockedCard('remindRefused', { tone: 'warn', title: 'A CARD', reason: 'x', shut: { label: 'NOT NOW' } });
+    A._newAsked = false; A.newMaybeAsk(); await settle();
+    ok(W.calls.said.first === 0, 'not over a card');
+    await fresh(W, { open0: false });
+    A._pinLocked = true;
+    A._newAsked = false; A.newMaybeAsk(); await settle();
+    A._pinLocked = false;
+    ok(W.calls.said.first === 0, 'not over the lock');
+    await fresh(W, { open0: false, till: { open: true } });
+    A._newAsked = false; A.newMaybeAsk(); await settle();
+    ok(W.calls.said.first === 0, 'not in a till');
+    await fresh(W, { open0: false });
+    A.moneyBusy = () => true;
+    A._newAsked = false; A.newMaybeAsk(); await settle();
+    delete A.moneyBusy;
+    ok(W.calls.said.first === 0, 'not while money moves');
+    await fresh(W, { open0: false });
+    A._newAsked = false; A.newMaybeAsk(); await settle();
+    ok(W.calls.said.settle === 1 && W.calls.said.first === 1, 'home, free: the phone settled, then the one ask');
+    A.setState({ screen: 'history' }); await settle();
+    A.setState({ screen: 'home' }); await settle();
+    ok(W.calls.said.first === 1, 'and not again in this page\'s life (the wallet keeps it asked for good)');
+    ok(card() === '', 'with no card of Foxy\'s: only iOS\'s own sheet');
+  }
+
+  console.log('');
+  console.log(failed ? failed + ' failed, ' + passed + ' passed' : passed + ' passed, 0 failed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('FAIL  ' + (e && e.stack || e)); process.exit(1); });

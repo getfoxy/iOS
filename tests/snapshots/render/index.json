@@ -1609,9 +1609,19 @@
   "markup": "269e138f8dd3257de8ac605b846cba9086be410a80087a439b5095d78ecb1e04",
   "vals": "004ab7e1fcb4ae0079365302da0ab0f5e6df9446b3d9c22206b5e16fa7d523ee"
  },
+ "settings, SOMETHING NEW off": {
+  "file": "862-settings-something-new-off.html",
+  "markup": "1c5ad0f90ca04ce41a9ce2d092c99f9bd9ce5cf423426c1666a119fe8e7346c2",
+  "vals": "bc4eec4dc9cdbdd8b05becd23b34c4937e90befb41127a94bc5dc6b6a4400eeb"
+ },
+ "settings, SOMETHING NEW on": {
+  "file": "863-settings-something-new-on.html",
+  "markup": "b962bc203d8f090613d3234c21426fbad4de410f949934fa2b6d83c642c2b126",
+  "vals": "ce40a1e9e3d6b008522d10e852983965900e125a4256190aecb8621994d4a5db"
+ },
  "settings, what it takes offline": {
   "file": "503-settings-what-it-takes-offline.html",
-  "markup": "48349d8b8fd2b322ebad764b4a099da6e081e1cb229f6ee196d1833b53afec8f",
+  "markup": "6410c97d7e233bc2dd1e52a2292d81858032c2c32b15adeea7c0c55dfcc4fd14",
   "vals": "43ad652913fd1d8ad845c7e43f9172c746f654b46c1ea8ef4d692b3b0bb6b995"
  },
  "SET AMOUNT, what one payer may hand you offline": {

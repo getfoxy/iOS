@@ -17532,6 +17532,8 @@ class Component extends DCLogic {
     if (this.reqEarlyWatch) this.reqEarlyWatch();
     // a screen opened from the menu, and left: the menu again (01-ui-basics.js, `menuReturnWatch`)
     if (this.state.menuReturn && this.menuReturnWatch) this.menuReturnWatch();
+    // (Build 34) SOMETHING NEW's one ask by itself, on the first home screen that is free (26x-something-new.js)
+    if (this.newMaybeAsk) this.newMaybeAsk();
     // every screen the person is actually shown, in order
     if (prevState && prevState.screen !== this.state.screen) {
       // each visit to a screen its own: a paste asked on one visit is not answered on the next (09-melt-paste-switch.js `pasteDone`)
@@ -18693,6 +18695,8 @@ class Component extends DCLogic {
       // a building with columns under a roof: a mint (the menu's MINTS)
       mint: 'M3.5 9 12 4l8.5 5M5.5 9.5v7.5M9.8 9.5v7.5M14.2 9.5v7.5M18.5 9.5v7.5M3.5 20h17',
       // a speech bubble with a question mark in it: ASK FOXY, the help chat (26x-help-chat.js)
+      // a bell: SOMETHING NEW (26x-something-new.js)
+      bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2H4.4zM10 20.5a2 2 0 0 0 4 0',
       chat: 'M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8.5L6 21v-3.5H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM9.8 9.3a2.2 2.2 0 1 1 3 2c-.5.2-.8.6-.8 1.1v.4M12 15.2h.01',
       // a head over a pair of shoulders: a person's own profile (MY ECASH ID, and home's round button at the top left)
       profile: 'M12 12.2a4.1 4.1 0 1 0 0-8.2 4.1 4.1 0 0 0 0 8.2ZM4.5 20.5c0-3.9 3.4-6.4 7.5-6.4s7.5 2.5 7.5 6.4',
@@ -19042,6 +19046,8 @@ class Component extends DCLogic {
           this.tapAutoSet(btHeld ? true : !tapAuto);
           this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
         } }, sw(tapAuto))],
+      /* (Build 34) SOMETHING NEW: a switch, with what it costs on the line under it (26x-something-new.js). On a phone only. */
+      this.newRow ? this.newRow(MENU_ICON.bell, sw) : [],
       [
         { label: 'LANGUAGE', path: MENU_ICON.globe, value: this.langValue(), tap: shut(() => this.langOpen()) },
         /* Everything that happened, errors among them. Kept on the phone and copied out by hand: there is no reporting of
@@ -50055,6 +50061,74 @@ class Component extends DCLogic {
       // the menu button's dot while a reply from Foxy waits unopened
       menuReplyDot: (sc === 'home' || sc === 'flashcard') && this.rpUnseenCount() > 0,
     };
+  }
+  /* ---- SOMETHING NEW (Build 34; 08s-something-new.js, Foxy/Notify, docs/NOTIFICATIONS.md) ----
+   *
+   * A switch in SETTINGS, off by default, with its one line of what it costs under it. The first home screen after install
+   * (or after the update to Build 34) shows iOS's own question by itself, once, with nothing of Foxy's before it: past the
+   * opening screen and its PROCEED, past the lock, with no card, sheet or menu up and nothing moving money; a yes turns it
+   * on, anything else leaves it off and it is never asked by itself again (the keeper, 2026-12-10). The switch turned on
+   * later asks iOS if it never was, and where iOS was told no it says how to allow it in iOS's Settings. */
+
+  newRow(icon, sw) {
+    const W = window.FoxyWallet;
+    if (!W || !W.newView) return [];
+    const v = W.newView();
+    if (!v.phone) return [];
+    return [Object.assign({
+      label: 'SOMETHING NEW', path: icon,
+      note: 'Foxy checks your mints every 6 hours and tells you if something arrived. Apple and our server only learn that this is on.',
+      tap: () => this.newToggle(),
+    }, sw(!!v.on))];
+  }
+
+  newPaint() { this.setState({ menuTick: (this.state.menuTick || 0) + 1 }); }
+
+  // the switch: off at once; on asks iOS if it never was, and a no from iOS's Settings is said with the way there
+  newToggle() {
+    const W = window.FoxyWallet;
+    if (!W || !W.newView || this._newBusy) return;
+    if (W.newView().on) {
+      Promise.resolve(W.newTurnOff()).catch(() => {}).then(() => this.newPaint());
+      this.newPaint();
+      return;
+    }
+    this._newBusy = true;
+    Promise.resolve(W.newTurnOn()).then((st) => {
+      this._newBusy = false;
+      this.newPaint();
+      if (st === 'on') return;
+      this.blockedCard('newRefused', {
+        tone: 'warn', title: 'NOTIFICATIONS ARE OFF',
+        reason: 'Foxy is not allowed to notify you. Turn notifications on for Foxy in Settings, then try again.',
+        retry: 'OPEN SETTINGS', go: () => { if (W.openSettings) W.openSettings(); },
+        shut: { label: 'NOT NOW' },
+      });
+    }).catch((e) => {
+      this._newBusy = false;
+      this.newPaint();
+      this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true);
+    });
+  }
+
+  /* After every update (19-update-keypad-balance.js `componentDidUpdate`): the one ask by itself, when the home screen is
+   * really in front and free. Asked once in the page's life at most; the wallet marks it asked before iOS is asked. */
+  newMaybeAsk() {
+    const W = window.FoxyWallet;
+    if (this._newAsked || !W || !W.newFirstAsk || !W.newView) return;
+    if (this.state.screen !== 'home') return;
+    const G = window.FoxyGate;
+    if (G && G.visible && G.visible()) return;
+    if (!this.state.walletLive || this._pinLocked || this._putAway || this._blockedEl || this.state.open0 || this.state.till) return;
+    // never over a money step: nothing moving money, no tap or card sheet (26x-report-replies.js `rpReplyQuiet`)
+    if (this.rpReplyQuiet && !this.rpReplyQuiet()) return;
+    if (!W.newView().phone) return;
+    this._newAsked = true;
+    // a turn-off owed to the phone first, and the page's switch made the phone's; then the ask, if it was never made
+    Promise.resolve(W.newSettle ? W.newSettle() : null).catch(() => null)
+      .then(() => W.newFirstAsk())
+      .then((st) => { if (st === 'on' || st === 'off') this.newPaint(); })
+      .catch(() => {});
   }
 
   /* ---- money waiting for a card: the keeper's pickup rules (2026-11-27) -------------------------------------------------------

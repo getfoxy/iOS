@@ -170,6 +170,7 @@
 "YOUR SEED PHRASE" = "عبارة الاسترداد الخاصة بك";
 "Yes" = "نعم";
 "You have not opened Foxy in 15 days. A payment may be waiting for you." = "لم تفتح Foxy منذ 15 يوماً. قد تكون هناك دفعة بانتظارك.";
+"You have something new in Foxy" = "لديك شيء جديد في Foxy";
 "bitcoin" = "Bitcoin";
 "dollars" = "الدولار";
 "its allowance without a PIN" = "حدها المسموح دون PIN";

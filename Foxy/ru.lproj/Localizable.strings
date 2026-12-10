@@ -170,6 +170,7 @@
 "YOUR SEED PHRASE" = "ВАША СИД-ФРАЗА";
 "Yes" = "Да";
 "You have not opened Foxy in 15 days. A payment may be waiting for you." = "Вы не открывали Foxy уже 15 дней. Возможно, вас ждёт платёж.";
+"You have something new in Foxy" = "В Foxy есть что-то новое";
 "bitcoin" = "Bitcoin";
 "dollars" = "доллары";
 "its allowance without a PIN" = "её лимит без PIN";

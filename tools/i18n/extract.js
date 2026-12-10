@@ -462,7 +462,7 @@ function harvestSwift(ios) {
       if (/^\s*\/\//.test(line)) return;
       // FoxyLang.t("..."), FoxyLang.t(cond ? "a" : "b")
       for (const m of line.matchAll(/FoxyLang\.t\(([^)]*)\)/g)) for (const s of m[1].matchAll(lit)) take(s[1], ln, 'FoxyLang.t');
-      if (/static let (?:biometricReasons|scannerPrompts|nativeBarText|title|body)\b/.test(line) && /Reminder|FoxyBridge|SeedScreens/.test(rel)) for (const s of line.matchAll(lit)) take(s[1], ln, 'list');
+      if (/static let (?:biometricReasons|scannerPrompts|nativeBarText|title|body)\b/.test(line) && /Reminder|SomethingNew|FoxyBridge|SeedScreens/.test(rel)) for (const s of line.matchAll(lit)) take(s[1], ln, 'list');
       // the words of an alert: NativePrompt(title:message:no:yes:), Question(...), (title:, message:, confirm:)
       if (/\b(?:title|message|yes|no|confirm):\s*"/.test(line) && !/(?:Refusal|Failure|Error|Fault)\(|\bthrow\b/.test(line)) {
         for (const s of line.matchAll(lit)) {
