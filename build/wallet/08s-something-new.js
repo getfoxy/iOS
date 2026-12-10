@@ -102,7 +102,7 @@
   function newOutstanding(nowMs) {
     var now = nowMs || Date.now();
     var nowS = Math.floor(now / 1000);
-    var by = {};
+    var by = /** @type {Object<string, Array<{ kind: string, id: string, path: string }>>} */ ({});
     var add = function (mint, item) {
       var at = canonicalMint(String(mint || ''));
       if (!/^https?:\/\//.test(at) || mintUrlProblem(at)) return;
@@ -116,7 +116,7 @@
       if (!exp && Number(e.at) > 0 && now - Number(e.at) > QUOTE_GONE_MS) return;
       add(e.mint, { kind: 'q', id: e.quote, path: '/v1/mint/quote/bolt11/' + encodeURIComponent(e.quote) });
     });
-    var pass = { here: [], away: [] };
+    var pass = /** @type {{ here: any[], away: any[] }} */ ({ here: [], away: [] });
     try { pass = FoxyWallet.onchainDuePass(); } catch (x) { pass = { here: [], away: [] }; }
     pass.here.concat(pass.away).forEach(function (r) {
       if (!r || !r.mint || !r.quote) return;
@@ -131,7 +131,7 @@
   function newLook(left, out, found) {
     var by = newOutstanding();
     var mints = Object.keys(by);
-    var asked = [];
+    var asked = /** @type {string[]} */ ([]);
     var one = function (mint) {
       return by[mint].reduce(function (chain, item) {
         return chain.then(function (stop) {
@@ -175,7 +175,7 @@
     var began = Date.now();
     var budget = Math.max(0, Number(o && o.ms) || 0);
     var left = function () { return budget - (Date.now() - began); };
-    var out = { found: [], checks: 0, cut: false, collected: 0 };
+    var out = /** @type {{ found: string[], checks: number, cut: boolean, collected: number }} */ ({ found: [], checks: 0, cut: false, collected: 0 });
     var found = function (k) { if (out.found.indexOf(k) < 0 && out.found.length < 64) out.found.push(k); };
     // (never called while the phone's switch is off: SomethingNewWake.swift `wake`, SomethingNewTests)
     var before = newInRows();
