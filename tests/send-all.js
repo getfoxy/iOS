@@ -17,7 +17,13 @@
  *   7. Ecash ID: each balance as it is, no fee where the mint charges none, exactly zero;
  *   8. on chain: gathered at one mint, then one payment; refused under the mint's minimum; the address paid before said;
  *   9. an invoice: larger than all of it refused; smaller paid, with what stays said;
- *  10. the journal: a `sall` entry going, written before the leg's money left, and one with how it ended. */
+ *  10. the journal: a `sall` entry going, written before the leg's money left, and one with how it ended;
+ *  11. a finished run's record let go (`sendAllForget`), never a running one; an on-chain address paid before (`sendAllPaidBefore`).
+ *
+ * The parts of 08s-send-all.js it runs, through those doors: saSources, saFree, saLocked, saPerUnit, saPlan, saLnLimits (stood in
+ * as `lnurlLimits`), saLnGuess, saLnLeg and its tryOnce, saEcashAmount, saMoveLeg, saTarget, saPaidBefore, saSum, saRun, saVisit,
+ * saSave, saSaveSoft, saStored, saLoad, saJournal, saRecover, saCostSaid, saTotals, saRunning, piecesFreeAtSafe, reasonOf, saNow,
+ * and its constants SA_KEY, SA_QUOTE_KEEP_MS, SA_ROUNDS_MOST; and the journal's J_NOW, which writes a `sall` at once. */
 const { load, proof } = require('./harness');
 
 let failed = 0, passed = 0;
@@ -314,6 +320,20 @@ async function run() {
     ok(!plan2.refuse && !plan2.noMoves && plan2.legs[0].op === 'move', 'one too small: B moves to A first', JSON.stringify({ r: plan2.refuse, legs: plan2.legs.map((l) => l.op) }));
     const r2 = await Q.W.sendAllRun(plan2);
     ok(Q.calls.pay.length === 1 && Q.calls.pay[0].sats === 4000 && r2.state === 'done', 'then the invoice, once', JSON.stringify(Q.calls.pay));
+  }
+
+  // ---- 11. the record let go; an address paid before ------------------------------------------------------------------
+  console.log('\n11. a finished run let go; an address paid before');
+  {
+    const P = page({ [A + ' sat']: 1000 }, { storage: { 'foxy.txmeta': JSON.stringify({ h1: { to: 'bitcoin:BC1QOLD?amount=1' } }) } });
+    const plan = await P.W.sendAllPlan({ kind: 'ln', to: 'bob@pay.test' }, [{ m: A, u: 'sat' }]);
+    await P.W.sendAllRun(plan);
+    ok(P.W.sendAllState().state === 'done', 'the run is kept as done', '');
+    ok(P.W.sendAllForget() === true && P.W.sendAllState() === null, 'and let go', '');
+    P.R.storage.setItem('foxy.sendall', JSON.stringify({ v: 1, state: 'running', legs: [] }));
+    P.W.sendAllState();   // (read: a running record with nothing running here is a kill's, and is stopped)
+    ok(P.W.sendAllState().state === 'stopped', 'a run cut short is marked stopped when read', '');
+    ok(P.W.sendAllPaidBefore('bc1qold') === true && P.W.sendAllPaidBefore('bc1qnew') === false, 'an address paid before is known, however it was written', '');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

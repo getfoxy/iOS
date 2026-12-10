@@ -35,7 +35,7 @@ function member(sig) {
 const A = 'https://a.test', B = 'https://b.test';
 const METHODS = ['SA_SCREENS = ', 'SA_WHY = ', 'SA_ST = ', 'saMode() {', 'syncSendAll() {', 'saKey(m, u) {', 'saOpen() {', 'saFig(n, u) {', 'saWhy(w) {',
   'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saBank(ex, addr) {',
-  'saHowAsk(kind, to, name) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'saSpec() {', 'saGo() {', 'saRun(plan) {', 'saDoneSpec() {'];
+  'saHowAsk(kind, to, name) {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'saSpec() {', 'saGo() {', 'saRun(plan) {', 'saDoneSpec() {'];
 
 function make(over) {
   const o = over || {};
@@ -182,6 +182,24 @@ async function run() {
     ok(b.state.tillList === 'sendall', 'back from BANK ACCOUNT’s list: the pick list again, not switching', String(b.state.tillList));
   }
 
+  console.log('\n6b. tokens: shown one by one, and DONE asks whether they were saved');
+  {
+    const a = make({ wallet: { tagsFor: (h) => ({ token: 'cashuBtok-' + h }) },
+      state: { saOn: true, screen: 'saDone', stack: [], saRun: { state: 'done', legs: [{ op: 'token', u: 'sat', get: 500, h: 't1', st: 'paid' }], left: [], tokens: ['t1'], got: { sat: 500 }, fees: {} } } });
+    const sp = a.saDoneSpec();
+    ok(sp.cta === 'SHOW TOKEN 1 OF 1', 'SHOW TOKEN 1 OF 1', sp.cta);
+    sp.go();
+    ok(a.state.screen === 'tokenOut' && a.state.tokenOut === 'cashuBtok-t1' && a.state.tokenOutSats === 500, 'the token screen, with that token', JSON.stringify({ sc: a.state.screen, t: a.state.tokenOut }));
+    let closed = false;
+    a.saSavedAsk(() => { closed = true; });
+    const card = a.calls.cards.pop();
+    ok(card.kind === 'saSaved' && card.spec.retry === 'YES, SAVED', 'DID YOU SAVE EVERY TOKEN?', card.spec.title);
+    card.spec.shut.tap();
+    ok(!closed, 'NOT YET keeps it open', '');
+    card.spec.go();
+    ok(closed, 'YES, SAVED closes', '');
+  }
+
   console.log('\n7. the doors into it');
   {
     const at = (sig) => member(sig);
@@ -191,7 +209,10 @@ async function run() {
     const send = at('renderSend(c) {');
     ok(/clCardOn: !cardOut && !sa/.test(send) && /sa \? this\.saHowAsk\('token'/.test(send) && /emailOk && sa\) \{ this\.saAccept/.test(send),
        'the SEND screen: FOXY CARD hidden, MAKE ECASH asks, TYPE reads a destination', '');
-    ok(/label: 'SEND ALL'/.test(src) && /tillList === 'sendall'|mode === 'sendall'/.test(src), 'the menu row and the pick list are in', '');
+    ok(/sendHowTitle: sa \? 'SEND ALL TO'/.test(send) && /sendHowLine: sa \?/.test(send), 'the SEND screen\u2019s title and line say SEND ALL TO in its mode (sendHowTitle, sendHowLine)', '');
+    ok(/mode === 'sendall'\) return this\.saListVals/.test(at('tillListVals(row0) {')), 'tillListVals hands the pick list to saListVals', '');
+    ok(/tillPastLabel: \(L && L\.pastLabel\) \|\| 'PAST'/.test(at('renderMints(c) {')), 'the list\u2019s second heading is its own (tillPastLabel: NOT INCLUDED)', '');
+    ok(/label: 'SEND ALL'/.test(src), 'the menu row is in', '');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
