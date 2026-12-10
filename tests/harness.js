@@ -1269,11 +1269,12 @@ function bip32Child(node, index) {
   return { key: Buffer.from(child.toString(16).padStart(64, '0'), 'hex'), chain: mac.subarray(32) };
 }
 
-/* The four hardened levels, which every index shares. */
-function p2pkParent(seed) {
+/* The four hardened levels, which every index shares. `account`: 10 for a lock key (NUT-13), 30 for a mint quote's NUT-20
+ * key (P2PK.Use.quote, Build 33). */
+function p2pkParent(seed, account) {
   const mac = crypto.createHmac('sha512', 'Bitcoin seed').update(Buffer.from(seed)).digest();
   let node = { key: mac.subarray(0, 32), chain: mac.subarray(32) };
-  for (const level of [129373, 10, 0, 0]) node = bip32Child(node, level + 0x80000000);
+  for (const level of [129373, account === undefined ? 10 : account, 0, 0]) node = bip32Child(node, level + 0x80000000);
   return node;
 }
 
@@ -2149,21 +2150,32 @@ function nativePhone(opts) {
   const lockParents = new Map();
   const lockKeys = new Map();
 
-  function lockKeyAt(w, index) {
-    const at = w + '|' + index;
+  /* `use` 'quote': a mint quote's NUT-20 key, m/129373'/30'/0'/0'/{index} (P2PK.Use.quote, Build 33), from the same index. */
+  function lockKeyAt(w, index, use) {
+    const q = use === 'quote';
+    const at = w + '|' + index + (q ? '|quote' : '');
     if (lockKeys.has(at)) return lockKeys.get(at);
     const seedKey = (phone.toSeed ? 'real|' : 'stand-in|') + w;
     if (!seeds.has(seedKey)) seeds.set(seedKey, toSeed(w));
-    if (!lockParents.has(seedKey)) lockParents.set(seedKey, p2pkParent(seeds.get(seedKey)));
-    const pair = p2pkAt(lockParents.get(seedKey), index);
+    const parentKey = seedKey + (q ? '|quote' : '');
+    if (!lockParents.has(parentKey)) lockParents.set(parentKey, p2pkParent(seeds.get(seedKey), q ? 30 : 10));
+    const pair = p2pkAt(lockParents.get(parentKey), index);
     lockKeys.set(at, pair);
     return pair;
   }
 
-  const lockPubs = (w, start, count) => {
+  const lockPubs = (w, start, count, use) => {
     const out = [];
-    for (let i = 0; i < count; i++) out.push(lockKeyAt(w, start + i).pub);
+    for (let i = 0; i < count; i++) out.push(lockKeyAt(w, start + i, use).pub);
     return out;
+  };
+  /* NativeSeedBridge.p2pkUseCheck: absent or 'lock' a lock key, 'quote' a quote key, anything else refused. A phone
+   * built before Build 33 (`phone.noQuoteUse`) reads no `use` and answers a lock key, saying nothing of it. */
+  const useOf = (m) => {
+    if (phone.noQuoteUse) return { use: 'lock', said: {} };
+    if (m.use === undefined || m.use === null || m.use === 'lock') return { use: 'lock', said: {} };
+    if (m.use === 'quote') return { use: 'quote', said: { use: 'quote' } };
+    return null;
   };
   /* P2PK.largestNext: a normal BIP-32 index stops one below the hardened half,
    * which is the same 2^31 a 00 keyset's hardened counters stop at. */
@@ -2316,43 +2328,49 @@ function nativePhone(opts) {
      * read and nothing moved. The seed is read before the range is checked, as
      * the Swift does. */
     p2pkReserve(m) {
+      const u = useOf(m);
+      if (!u) return no(SAYS.bad);
       if (!int(m.count, 0, R.lockBatch)) return no(SAYS.bad);
       const next = phone.locks.get(words()) || 0;
-      if (m.count === 0) return ok({ start: next, next: next, pubkeys: [] });
+      if (m.count === 0) return ok(Object.assign({ start: next, next: next, pubkeys: [] }, u.said));
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('p2pkReserve', 'read')) return no(SAYS.unreadable);
       if (next + m.count > lockCeiling) return no(SAYS.outOfRange);
       phone.locks.set(words(), next + m.count);
-      return ok({ start: next, next: next + m.count, pubkeys: lockPubs(words(), next, m.count) });
+      return ok(Object.assign({ start: next, next: next + m.count, pubkeys: lockPubs(words(), next, m.count, u.use) }, u.said));
     },
     /* handleP2PKPubkeys, SeedActions.p2pkPubkeys: public halves for exactly that
      * range, moving nothing, and the range noted so p2pkKey will answer inside
      * it. This is the walk a restore does to find which index a token in hand is
      * locked to. */
     p2pkPubkeys(m) {
+      const u = useOf(m);
+      if (!u) return no(SAYS.bad);
       if (!int(m.start, 0, Number.MAX_SAFE_INTEGER) || !int(m.count, 1, R.lockScan) ||
           m.start + m.count > R.lockCap) return no(SAYS.bad);
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('p2pkPubkeys', 'read')) return no(SAYS.unreadable);
-      const keys = lockPubs(words(), m.start, m.count);
+      const keys = lockPubs(words(), m.start, m.count, u.use);
       phone.lockServed = Math.max(phone.lockServed, m.start + m.count);
-      return ok({ start: m.start, next: phone.locks.get(words()) || 0, pubkeys: keys });
+      return ok(Object.assign({ start: m.start, next: phone.locks.get(words()) || 0, pubkeys: keys }, u.said));
     },
     /* handleP2PKKey, SeedActions.p2pkKey: one index's private half, inside 1000
      * of the last index reserved or inside a range this session's walk served.
      * The window is checked before the seed is read, as the Swift does. */
     p2pkKey(m) {
+      const u = useOf(m);
+      if (!u) return no(SAYS.bad);
       if (!int(m.index, 0, lockCeiling - 1)) return no(SAYS.bad);
       const next = phone.locks.get(words()) || 0;
       if (!(m.index < phone.lockServed || m.index < next + R.window)) return no(SAYS.lockWindow);
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('p2pkKey', 'read')) return no(SAYS.unreadable);
-      const pair = lockKeyAt(words(), m.index);
+      const pair = lockKeyAt(words(), m.index, u.use);
       /* CounterStore.p2pkConfirm: a key a walk found moves the lock index past it (STR-H5), however far only during a
        * restore the person started, otherwise by at most a reservation's 64 (B4-H13; the pace is not modelled here) */
       if (m.index >= next && m.index < phone.lockServed && m.index < R.lockCap - R.lockBatch
           && (phone.restoring() || m.index + 1 - next <= R.lockBatch)) phone.locks.set(words(), m.index + 1);
-      return ok({ index: m.index, privkey: pair.priv, pubkey: pair.pub });
+      return ok(Object.assign({ index: m.index, privkey: pair.priv, pubkey: pair.pub }, u.said));
     },
     /* handleCashuIdPublic, SeedActions.cashuIdPublic: the ID key's public half
      * (33 bytes), the delivery key's x-only one (32), and the ID key's signature

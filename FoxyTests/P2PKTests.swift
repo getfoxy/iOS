@@ -113,6 +113,65 @@ final class P2PKTests: XCTestCase {
         }
     }
 
+    // MARK: A mint quote's NUT-20 key (P2PK.Use.quote, Build 33)
+
+    /// index, private key, public key at m/129373'/30'/0'/0'/{index}, from tests/harness.js's own derivation
+    /// (`p2pkParent(seed, 30)`), which reproduces the lock path's vectors above.
+    private let savedQuoteKeys: [(UInt64, String, String)] = [
+        (0, "9be0db7f9944c488be225b49b4a4d29a901ae18a6f24bb9e29f6de2aa0ce8a43",
+            "037448a89570b977d26b869845b46f002c30f0aa625dc09f939fc1dab79710dd9d"),
+        (1, "9e29eb42d733cd8772710ec236b71fb0ec43ceb81ff93218008665e84f6103cd",
+            "03ef28db75a9f946a2abd8b6032c3677d662a2ead224a7d4825aa3d7a6a68c8369"),
+        (300, "b8bfe144667bcc34d544a3c9ee2811e9fd17a0cc2a6d5e3ffa3c823c3d5f45dc",
+            "03c32f2d1ad194193584863675a3d93308a9ab650b36b1ed9b955f9b2afcefca4f"),
+        (20_000, "5f64bcd3953a8085d8772305d78232c1d489916beea9fcb4e177de9a2a76b46e",
+            "02b69f1f0bc92ae48d19fb482766c2d23017cd2cb628455c3e8aa675ab9e16256a"),
+    ]
+    private let phoneQuoteKeys: [(UInt64, String, String)] = [
+        (0, "c7ed296ff6155e63e8c944596e503f39837dc65141ec812c9f8ee60413950347",
+            "029cf69c4057615b3cbde025b5e4dae2e4d7ae35b8879d1c39dd3379a016dd8644"),
+        (1, "3a46dfaae6d3a843f2fc16e7aa1448668cdc029e9c821f8c3207f889e874515c",
+            "035dcb73989818122722cdabff491f0e721566840f78c9f20cb07711db3fd957c6"),
+        (2, "7d35eb6195ea2413a2294e6f4fb930a6e2f5e7ce647ab47769f33c42c54b2c64",
+            "03d4041e1884c22195fcdf525abb1f9b102db74b9efa9818356a0cbe28b57e0f87"),
+        (0x7FFF_FFFF, "9de8449245eb848ed97bcf854bd4d4791385f47d1a44ec38c1ee564df9107de9",
+            "0297222cbb2f1fdb946c549ab5e443dc468d1bb77eef86e8d999b6740e7a1bc911"),
+    ]
+
+    /// The quote path is fixed and its own: the same words give the same quote keys on every phone, and no quote key is
+    /// a lock key of any index the walk reaches (account 30', not 10', and not the Ecash ID's 20').
+    func testAQuoteKeyIsDerivedOnItsOwnPath() throws {
+        XCTAssertEqual(P2PK.quoteAccount, 30)
+        XCTAssertEqual(P2PK.Use.quote.account, 30)
+        XCTAssertEqual(P2PK.Use.lock.account, 10)
+        for (words, vectors) in [(saved, savedQuoteKeys), (phone, phoneQuoteKeys)] {
+            let s = try seed(words)
+            for (index, privateKey, publicKey) in vectors {
+                let pair = try P2PK.key(seed: s, index: index, use: .quote)
+                XCTAssertEqual(NUT13.hex(pair.privateKey), privateKey, "m/129373'/30'/0'/0'/\(index)")
+                XCTAssertEqual(NUT13.hex(pair.publicKey), publicKey, "m/129373'/30'/0'/0'/\(index)")
+            }
+            let locks = Set(try P2PK.publicKeys(seed: s, start: 0, count: 300).map { NUT13.hex($0) })
+            let quotes = try P2PK.publicKeys(seed: s, start: 0, count: 300, use: .quote).map { NUT13.hex($0) }
+            XCTAssertEqual(quotes.count, 300)
+            for key in quotes { XCTAssertFalse(locks.contains(key), "a quote key is a lock key") }
+        }
+    }
+
+    /// The bridge's answers say which path they are of: a quote key's carries `"use":"quote"`, a lock key's says nothing
+    /// new, byte for byte as before.
+    func testAQuoteKeysAnswerSaysItIsOne() throws {
+        let s = try seed(phone)
+        let lock = try P2PK.key(seed: s, index: 1)
+        let quote = try P2PK.key(seed: s, index: 1, use: .quote)
+        XCTAssertFalse(P2PK.keyReply(lock).contains("use"))
+        XCTAssertTrue(P2PK.keyReply(quote, use: .quote).hasSuffix(",\"use\":\"quote\"}"))
+        XCTAssertEqual(P2PK.pubkeysReply(start: 0, next: 1, pubkeys: [quote.publicKey], use: .quote),
+                       "{\"start\":0,\"next\":1,\"pubkeys\":[\"" + phoneQuoteKeys[1].2 + "\"],\"use\":\"quote\"}")
+        XCTAssertEqual(P2PK.pubkeysReply(start: 0, next: 1, pubkeys: [lock.publicKey]),
+                       "{\"start\":0,\"next\":1,\"pubkeys\":[\"" + phoneKeys[1].2 + "\"]}")
+    }
+
     /// The same path walked by hand, level by level, with the last one hardened.
     /// Every key it gives has to be a key this file does *not* give — a wallet
     /// that derived these would be consistent with itself and with nothing else.

@@ -63,6 +63,28 @@ enum P2PK {
     static let purpose: UInt32 = 129373
     static let account: UInt32 = 10
 
+    /// What an index's key is for. A lock key (NUT-13's path, above) or the key a mint quote is signed with (NUT-20,
+    /// Build 33): the same index file and the same window, and a path of its own, `m/129373'/30'/0'/0'/{index}`.
+    ///
+    /// An invoice's NUT-20 key was random, kept only in the page's record of the quote: a phone whose data was lost lost
+    /// every paid invoice not yet claimed, the words included. Derived here, the words give it back, once the quote's
+    /// id is known (the mint's answer about a quote names its key, and a walk of this path finds the index). Account 30'
+    /// is Foxy's own (no NUT names a path for quote keys; 20' is the Ecash ID's), and the `0'` below it is the derivation's version, 1: a
+    /// later one takes `1'`, so a key of either can be told apart. An index is used for a lock or for a quote, never
+    /// both: each is reserved from the one index file, so the two paths share nothing a mint or a payer could join.
+    enum Use: Equatable {
+        case lock
+        case quote
+
+        /// The account level of this use's path.
+        var account: UInt32 { self == .lock ? P2PK.account : P2PK.quoteAccount }
+        /// The word the bridge takes and answers for it: none for a lock key, as before.
+        var word: String? { self == .lock ? nil : "quote" }
+    }
+
+    /// The account of a NUT-20 quote key's path (`Use.quote`).
+    static let quoteAccount: UInt32 = 30
+
     /// The largest `{index}`. A normal BIP-32 child index stops one below the
     /// hardened half; 2^31 would be `0'`, a different key entirely.
     static let lastIndex: UInt64 = 0x7FFF_FFFF
@@ -201,8 +223,10 @@ enum P2PK {
     /// The four hardened levels are the same for every index, so they are walked
     /// once and the parent is reused — as `NUT13.derive` does for a keyset's
     /// path. Each key on the way is wiped as soon as the next is made.
-    static func derive(seed: NUT13.Seed, start: UInt64, count: Int) throws -> [Pair] {
+    static func derive(seed: NUT13.Seed, start: UInt64, count: Int, use: Use = .lock) throws -> [Pair] {
         guard indicesFit(start: start, count: count) else { throw Failure.badIndex }
+        // a lock key's account, 10', or a quote key's, 30' (`Use`)
+        let account = use.account
         return try NUT13.withContext { ctx in
             var parent = try NUT13.master(seed: seed, ctx)
             defer { parent.wipe() }
@@ -233,16 +257,16 @@ enum P2PK {
 
     /// The public keys for a range, with the private halves wiped here: nothing
     /// that answers `p2pkReserve` or `p2pkPubkeys` ever holds one.
-    static func publicKeys(seed: NUT13.Seed, start: UInt64, count: Int) throws -> [[UInt8]] {
+    static func publicKeys(seed: NUT13.Seed, start: UInt64, count: Int, use: Use = .lock) throws -> [[UInt8]] {
         guard count > 0 else { return [] }
-        var pairs = try derive(seed: seed, start: start, count: count)
+        var pairs = try derive(seed: seed, start: start, count: count, use: use)
         defer { for i in pairs.indices { pairs[i].wipe() } }
         return pairs.map { $0.publicKey }
     }
 
     /// One index's pair. The caller wipes it.
-    static func key(seed: NUT13.Seed, index: UInt64) throws -> Pair {
-        guard let one = try derive(seed: seed, start: index, count: 1).first else { throw Failure.badIndex }
+    static func key(seed: NUT13.Seed, index: UInt64, use: Use = .lock) throws -> Pair {
+        guard let one = try derive(seed: seed, start: index, count: 1, use: use).first else { throw Failure.badIndex }
         return one
     }
 
@@ -252,16 +276,25 @@ enum P2PK {
     /// lowercase and compressed, in index order. `next` is the index file's, so
     /// the page can see how far the phone has been asked to go without a second
     /// request.
-    static func pubkeysReply(start: UInt64, next: UInt64, pubkeys: [[UInt8]]) -> String {
+    /// A quote key's answer says `"use":"quote"`: the page takes a key as a quote key only where the phone says it
+    /// derived one (a phone that does not know the word answers a lock key, which the page then does not file as one).
+    static func pubkeysReply(start: UInt64, next: UInt64, pubkeys: [[UInt8]], use: Use = .lock) -> String {
         let list = pubkeys.map { "\"" + NUT13.hex($0) + "\"" }.joined(separator: ",")
-        return "{\"start\":\(start),\"next\":\(next),\"pubkeys\":[\(list)]}"
+        return "{\"start\":\(start),\"next\":\(next),\"pubkeys\":[\(list)]" + useField(use) + "}"
+    }
+
+    /// `,"use":"quote"` for a quote key's answer, nothing for a lock key's.
+    static func useField(_ use: Use) -> String {
+        guard let word = use.word else { return "" }
+        return ",\"use\":\"" + word + "\""
     }
 
     /// `p2pkKey`: `{index, privkey, pubkey}`. The page checks the public key
     /// against the one its row kept before it spends anything with the private
     /// half — a row left behind by a seed that has since been replaced derives a
     /// different key, and that mismatch is the only thing that catches it.
-    static func keyReply(_ pair: Pair) -> String {
-        "{\"index\":\(pair.index),\"privkey\":\"\(NUT13.hex(pair.privateKey))\",\"pubkey\":\"\(NUT13.hex(pair.publicKey))\"}"
+    static func keyReply(_ pair: Pair, use: Use = .lock) -> String {
+        "{\"index\":\(pair.index),\"privkey\":\"\(NUT13.hex(pair.privateKey))\",\"pubkey\":\"\(NUT13.hex(pair.publicKey))\""
+            + useField(use) + "}"
     }
 }

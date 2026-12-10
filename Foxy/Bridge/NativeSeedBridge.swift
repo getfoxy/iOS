@@ -143,6 +143,17 @@ extension FoxyBridge {
         return .ok(P2PKRange(start: start, count: count))
     }
 
+    /// The optional `use` of a p2pk action: absent or "lock" for a lock key (NUT-13's path), "quote" for a mint quote's
+    /// NUT-20 key (P2PK.Use). Anything else is refused, never read as a lock.
+    static func p2pkUseCheck(_ body: [String: Any]) -> NativeCheck<P2PK.Use> {
+        guard let value = body["use"], !(value is NSNull) else { return .ok(.lock) }
+        switch value as? String {
+        case "lock": return .ok(.lock)
+        case "quote": return .ok(.quote)
+        default: return .refuse("bad request")
+        }
+    }
+
     /// p2pkKey {index}: an index a normal BIP-32 child has. Whether this phone
     /// will answer for it is the window's question (SeedActions.p2pkKey), not
     /// this one's.
@@ -465,18 +476,20 @@ extension FoxyBridge {
     /// {count} → {"start", "next", "pubkeys"} for `next ..< next + count`, which
     /// is reserved first. Count 0 is a peek. Public halves only.
     func handleP2PKReserve(id: String, body: [String: Any]) {
+        guard case .ok(let use) = Self.p2pkUseCheck(body) else { resolve(id: id, text: nil, error: "bad request"); return }
         switch Self.p2pkReserveCheck(body) {
         case .refuse(let why): resolve(id: id, text: nil, error: why)
-        case .ok(let count): onSeedQueue(id: id) { SeedActions.p2pkReserve(count: count, env: $0) }
+        case .ok(let count): onSeedQueue(id: id) { SeedActions.p2pkReserve(count: count, env: $0, use: use) }
         }
     }
 
     /// {start, count} → the same shape for exactly that range, moving nothing.
     /// The scan a restore uses to find which index a token in hand is locked to.
     func handleP2PKPubkeys(id: String, body: [String: Any]) {
+        guard case .ok(let use) = Self.p2pkUseCheck(body) else { resolve(id: id, text: nil, error: "bad request"); return }
         switch Self.p2pkPubkeysCheck(body) {
         case .refuse(let why): resolve(id: id, text: nil, error: why)
-        case .ok(let range): onSeedQueue(id: id) { SeedActions.p2pkPubkeys(range, env: $0) }
+        case .ok(let range): onSeedQueue(id: id) { SeedActions.p2pkPubkeys(range, env: $0, use: use) }
         }
     }
 
@@ -484,9 +497,10 @@ extension FoxyBridge {
     /// inside 300 of the last index reserved or inside a range this session's
     /// scan served. "outside the lock-key window" otherwise.
     func handleP2PKKey(id: String, body: [String: Any]) {
+        guard case .ok(let use) = Self.p2pkUseCheck(body) else { resolve(id: id, text: nil, error: "bad request"); return }
         switch Self.p2pkKeyCheck(body) {
         case .refuse(let why): resolve(id: id, text: nil, error: why)
-        case .ok(let index): onSeedQueue(id: id) { SeedActions.p2pkKey(index: index, env: $0) }
+        case .ok(let index): onSeedQueue(id: id) { SeedActions.p2pkKey(index: index, env: $0, use: use) }
         }
     }
 

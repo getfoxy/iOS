@@ -166,4 +166,17 @@ final class CounterRangeCheckTests: XCTestCase {
             }
         }
     }
+
+    /// The `use` of a p2pk action (Build 33): absent or "lock" is a lock key, "quote" a mint quote's NUT-20 key, and
+    /// anything else is refused rather than read as a lock.
+    func testAP2PKUseIsALockAQuoteOrRefused() {
+        XCTAssertEqual(FoxyBridge.p2pkUseCheck([:]), .ok(.lock))
+        XCTAssertEqual(FoxyBridge.p2pkUseCheck(["use": NSNull()]), .ok(.lock))
+        XCTAssertEqual(FoxyBridge.p2pkUseCheck(["use": "lock"]), .ok(.lock))
+        XCTAssertEqual(FoxyBridge.p2pkUseCheck(["use": "quote"]), .ok(.quote))
+        for bad: Any in ["Quote", "", "ecash-id", 1, true, ["quote"]] {
+            XCTAssertEqual(FoxyBridge.p2pkUseCheck(["use": bad]), .refuse("bad request"), "\(bad)")
+        }
+    }
+
 }

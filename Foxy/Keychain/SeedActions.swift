@@ -533,19 +533,20 @@ enum SeedActions {
     /// Only the public halves come back. The private half of one index is
     /// p2pkKey's answer, asked for when there is ecash to open, so a page that
     /// primes a pool of locks is not also holding the keys that open them.
-    static func p2pkReserve(count: Int, env: SeedEnvironment) -> SeedReply {
+    /// `use`: a lock key's path or a quote key's (P2PK.Use), from the one index file; the answer says which.
+    static func p2pkReserve(count: Int, env: SeedEnvironment, use: P2PK.Use = .lock) -> SeedReply {
         do {
             guard count > 0 else {
                 // a peek, settled as counterReserve's is
                 try settleCounters(env)
                 let next = try env.counters.p2pkReserve(count: 0)
-                return .answer(P2PK.pubkeysReply(start: next, next: next, pubkeys: []))
+                return .answer(P2PK.pubkeysReply(start: next, next: next, pubkeys: [], use: use))
             }
             // the seed before the index: without one, no index is used up
             let seed = try seedForCounters(env)
             let start = try env.counters.p2pkReserve(count: count)
-            let keys = try P2PK.publicKeys(seed: seed, start: start, count: count)
-            return .answer(P2PK.pubkeysReply(start: start, next: start + UInt64(count), pubkeys: keys))
+            let keys = try P2PK.publicKeys(seed: seed, start: start, count: count, use: use)
+            return .answer(P2PK.pubkeysReply(start: start, next: start + UInt64(count), pubkeys: keys, use: use))
         } catch {
             return .refuse(problem(error))
         }
@@ -565,15 +566,15 @@ enum SeedActions {
     /// would make every P2PK-locked token in hand unopenable, for good, with no
     /// way out of the app (review finding). `next` is told for information;
     /// unreadable, it is told as 0.
-    static func p2pkPubkeys(_ range: P2PKRange, env: SeedEnvironment) -> SeedReply {
+    static func p2pkPubkeys(_ range: P2PKRange, env: SeedEnvironment, use: P2PK.Use = .lock) -> SeedReply {
         do {
             /* The saved seed, with the files made its own where they can be; a counter or index file that cannot be
              * read must not stop a walk that reads neither (STR-L1). A seed change resets what was served either way. */
             let seed = try seedForWalk(env)
-            let keys = try P2PK.publicKeys(seed: seed, start: range.start, count: range.count)
+            let keys = try P2PK.publicKeys(seed: seed, start: range.start, count: range.count, use: use)
             let next = (try? env.counters.p2pkNext()) ?? 0
             env.counters.noteP2PKServed(end: range.start + UInt64(range.count))
-            return .answer(P2PK.pubkeysReply(start: range.start, next: next, pubkeys: keys))
+            return .answer(P2PK.pubkeysReply(start: range.start, next: next, pubkeys: keys, use: use))
         } catch {
             return .refuse(problem(error))
         }
@@ -587,7 +588,7 @@ enum SeedActions {
     /// that has since been replaced names a public key this seed does not derive,
     /// and that comparison is the only thing that catches it — the index alone
     /// says nothing about which seed it belonged to.
-    static func p2pkKey(index: UInt64, env: SeedEnvironment) -> SeedReply {
+    static func p2pkKey(index: UInt64, env: SeedEnvironment, use: P2PK.Use = .lock) -> SeedReply {
         do {
             /* The window a scan opened is memory's, and needs no file.
              *
@@ -619,12 +620,12 @@ enum SeedActions {
             }
             // and again once the index is the seed's
             guard try inside() else { throw Refusal(message: "outside the lock-key window") }
-            var pair = try P2PK.key(seed: seed, index: index)
+            var pair = try P2PK.key(seed: seed, index: index, use: use)
             defer { pair.wipe() }
             /* A key asked for at an index a scan found is one this seed used: the index file moved past it, so the key
              * is still answered after a relaunch and no new request reuses it (STR-H5). Not written is not refused. */
             _ = try? env.counters.p2pkConfirm(index)
-            return .answer(P2PK.keyReply(pair))
+            return .answer(P2PK.keyReply(pair, use: use))
         } catch {
             return .refuse(problem(error))
         }

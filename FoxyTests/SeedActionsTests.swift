@@ -796,6 +796,33 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertEqual(pubkeys(first)[3], NUT13.hex(alone.publicKey))
     }
 
+    /// A mint quote's NUT-20 key (Build 33) comes from the same index file as a lock key and from its own path: a
+    /// reservation for a quote moves the one index, so no index is a lock and a quote both; its answer says "quote";
+    /// and its private half, asked for by index, is the one the words derive at m/129373'/30'/0'/0'/{index}.
+    func testAQuoteKeyIsReservedFromTheLockIndexOnItsOwnPath() throws {
+        let locks = run(SeedActions.p2pkReserve(count: 2, env: env))
+        XCTAssertEqual(parsed(locks)["start"] as? Int, 0)
+        XCTAssertNil(parsed(locks)["use"], "a lock key's answer is as it was")
+        let quote = run(SeedActions.p2pkReserve(count: 1, env: env, use: .quote))
+        XCTAssertEqual(parsed(quote)["start"] as? Int, 2, "the same index file")
+        XCTAssertEqual(parsed(quote)["use"] as? String, "quote")
+        XCTAssertEqual(try env.counters.p2pkNext(), 3)
+        let words = try NUT13.seed(mnemonic: saved)
+        XCTAssertEqual(pubkeys(quote).first, NUT13.hex(try P2PK.key(seed: words, index: 2, use: .quote).publicKey))
+        XCTAssertNotEqual(pubkeys(quote).first, NUT13.hex(try P2PK.key(seed: words, index: 2).publicKey))
+
+        let key = parsed(run(SeedActions.p2pkKey(index: 2, env: env, use: .quote)))
+        XCTAssertEqual(key["use"] as? String, "quote")
+        XCTAssertEqual(key["pubkey"] as? String, pubkeys(quote).first)
+        XCTAssertEqual(key["privkey"] as? String, NUT13.hex(try P2PK.key(seed: words, index: 2, use: .quote).privateKey))
+
+        // a restore's walk of the quote path moves nothing and says which path it walked
+        let walk = run(SeedActions.p2pkPubkeys(.init(start: 0, count: 3), env: env, use: .quote))
+        XCTAssertEqual(parsed(walk)["use"] as? String, "quote")
+        XCTAssertEqual(pubkeys(walk)[2], pubkeys(quote).first)
+        XCTAssertEqual(try env.counters.p2pkNext(), 3)
+    }
+
     /// No seed, no index: a reservation that cannot derive must not spend one.
     func testAReservationWithNoSeedMovesNothing() {
         vault.words = nil
