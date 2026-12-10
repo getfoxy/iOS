@@ -1072,6 +1072,7 @@ async function partB() {
        'one balance: its pill opens HISTORY with no filter', JSON.stringify([one.A.state.screen, one.V().histFilterCount, one.A.state.histFilter]));
   }
 
+  // (26-render-history-and-contacts.js `txProof`, run through each row's detail)
   console.log('\nB11. PROOF OF PAYMENT on every payment’s detail, and nothing in it that spends (the keeper, 2026-11-27)');
   {
     const PRE = rnd(), PH = sha(PRE), PH_IN = rnd(), TXID = rnd();
