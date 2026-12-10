@@ -35,7 +35,7 @@
     const now = Date.now();
     const held = this._screenAt ? now - this._screenAt : 0;
     // (Build 33) the screen just left, for the beta reports (`betaScreenLeft`)
-    this.betaScreenLeft(prevState, this._screenAt);
+    if (this.betaScreenLeft) this.betaScreenLeft(prevState, this._screenAt);
     this._screenAt = now;
     const flags = [];
     const add = (name, v) => { if (v) flags.push(name + '=' + v); };

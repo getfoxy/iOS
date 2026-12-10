@@ -941,10 +941,10 @@
         return { rsRows: rows };
       });
     }).then(() => {
-      this.setState({ rsBusy: false }, () => this.betaRestoreSaid(scanBegan, true));
+      this.setState({ rsBusy: false }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, true); });
       this.seedScanEnded();
     }).catch(e => {
-      this.setState({ rsBusy: false, rsErr: W.reason(e) }, () => this.betaRestoreSaid(scanBegan, false));
+      this.setState({ rsBusy: false, rsErr: W.reason(e) }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, false); });
       this.seedScanEnded();
     });
   }

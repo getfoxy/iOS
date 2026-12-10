@@ -905,7 +905,7 @@
     const W = window.FoxyWallet;
     const r = W.pinAttempt ? W.pinAttempt(pin) : { ok: W.pinCheck(pin), waitMs: 0 };
     // (Build 33) the beta reports' wrong PINs, counted (`betaPinWrong`)
-    this.betaPinWrong(!!r.ok, !!r.locked);
+    if (this.betaPinWrong) this.betaPinWrong(!!r.ok, !!r.locked);
     if (r.ok) return { ok: true };
     const secs = Math.ceil((r.waitMs || 0) / 1000);
     const span = secs >= 120 ? Math.ceil(secs / 60) + ' minutes'

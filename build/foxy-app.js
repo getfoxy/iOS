@@ -3354,10 +3354,10 @@ class Component extends DCLogic {
         return { rsRows: rows };
       });
     }).then(() => {
-      this.setState({ rsBusy: false }, () => this.betaRestoreSaid(scanBegan, true));
+      this.setState({ rsBusy: false }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, true); });
       this.seedScanEnded();
     }).catch(e => {
-      this.setState({ rsBusy: false, rsErr: W.reason(e) }, () => this.betaRestoreSaid(scanBegan, false));
+      this.setState({ rsBusy: false, rsErr: W.reason(e) }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, false); });
       this.seedScanEnded();
     });
   }
@@ -9261,7 +9261,7 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const r = W.pinAttempt ? W.pinAttempt(pin) : { ok: W.pinCheck(pin), waitMs: 0 };
     // (Build 33) the beta reports' wrong PINs, counted (`betaPinWrong`)
-    this.betaPinWrong(!!r.ok, !!r.locked);
+    if (this.betaPinWrong) this.betaPinWrong(!!r.ok, !!r.locked);
     if (r.ok) return { ok: true };
     const secs = Math.ceil((r.waitMs || 0) / 1000);
     const span = secs >= 120 ? Math.ceil(secs / 60) + ' minutes'
@@ -17409,7 +17409,7 @@ class Component extends DCLogic {
     const now = Date.now();
     const held = this._screenAt ? now - this._screenAt : 0;
     // (Build 33) the screen just left, for the beta reports (`betaScreenLeft`)
-    this.betaScreenLeft(prevState, this._screenAt);
+    if (this.betaScreenLeft) this.betaScreenLeft(prevState, this._screenAt);
     this._screenAt = now;
     const flags = [];
     const add = (name, v) => { if (v) flags.push(name + '=' + v); };
