@@ -204,6 +204,8 @@ class Component extends DCLogic {
     }, extra || {}));
   }
   back() {
+    // WHAT'S SENT: back to the report's words (26x-report-problem.js, `rpBackStep`)
+    if (this.rpBackStep && this.rpBackStep()) return;
     /* the till being opened: back off DEFAULT MINT is its set list again; off the set list, the opening stops (26m-till.js,
      * `tillOpenBack`) */
     if (this.tillOpenBack && this.tillOpenBack()) return;
@@ -18773,6 +18775,7 @@ class Component extends DCLogic {
      *             (keeper, 2026-11-22; HIDE BALANCE moved here from WALLET 2026-12-04)
      *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only) · TERMS · PRIVACY POLICY · DELETE ALL DATA
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
+     *   HELP:     REPORT A PROBLEM (Build 33, 26x-report-problem.js)
      *
      * (TOOLS, which held POINT OF SALE and SPLIT A BILL, and the ASK FOXY row at the foot went when the buttons came; WALLET,
      * left with HIDE BALANCE alone, went next, HIDE BALANCE joining SECURITY after the two locks: like them it is about who
@@ -18971,6 +18974,8 @@ class Component extends DCLogic {
       section('security', 'SECURITY', MENU_ICON.lock, securityRows),
       section('settings', 'SETTINGS', MENU_ICON.settings, settingRows),
       capRows.length ? section('limits', 'OFFLINE LIMITS', MENU_ICON.receive, capRows) : [],
+      /* HELP, last (Build 33): REPORT A PROBLEM (26x-report-problem.js); FIND LOST MONEY joins it */
+      (() => { const rows = this.rpMenuRows ? this.rpMenuRows(MENU_ICON.chat, shut) : []; return rows.length ? section('help', 'HELP', MENU_ICON.chat, rows) : []; })(),
     ).map((m, i) => Object.assign({ tilesBefore: false, headTop: '0px', glow: 'none', ringInk: 'transparent',
       ringInk2: 'transparent', ring: 'none', indent: '0px', hasSwitch: false, swBg: 'transparent',
       swX: '0px', value: '', valueSub: '', hasChev: false, chevRot: 'rotate(0deg)', chevInk: 'rgba(var(--ink-rgb),.5)',
@@ -19089,6 +19094,7 @@ class Component extends DCLogic {
       ...this.renderBackup(c),
       ...this.splitVals(c.s, c.sc),
       ...this.renderFieldLog(c),
+      ...this.renderReportProblem(c),
     };
   }
 
@@ -49410,6 +49416,186 @@ class Component extends DCLogic {
     if (typeof window !== 'undefined' && window.FoxyI18n) window.FoxyI18n.setMode(next);
     if (this.loadHistory) { try { this.loadHistory(); } catch (e) {} }
     this.setState({ langTick: (this.state.langTick || 0) + 1, menuTick: (this.state.menuTick || 0) + 1 });
+  }
+  /* ---- REPORT A PROBLEM (Build 33; 08q-problem.js, docs/PROBLEM-REPORTS.md) ------------------------------------------
+   *
+   * Three views on one screen (`reportProblem`):
+   *   write    a few words (optional), what the report is about (a payment, or FIND LOST MONEY's answers), SEE WHAT'S
+   *            SENT, and the case codes of reports already sent, with their dates
+   *   preview  WHAT'S SENT: the exact text that will go, every byte of it (`FoxyWallet.problemBuild`), what was left out
+   *            and why, and SEND. Nothing leaves before SEND, and SEND sends that same text (`problemSend` refuses any
+   *            other)
+   *   sent     the case code, kept on this phone with its date
+   *
+   * Opened from MENU's HELP section, from a payment's detail (REPORT A PROBLEM), and from FIND LOST MONEY through
+   * `openReportProblem({ path, answers, pasted, historyRowId })`, the one call that screen makes. The person's words are
+   * held to the help chat's own rule first (`hcRefuse`: recovery words, a token, a key or an invoice is never shown or
+   * sent). Replies come later (not in Build 33). */
+  RP_REFUSED = "That looks like recovery words, a key or money. It was not added. Never share your words, keys or tokens "
+    + 'with anyone, us included.';
+
+  rpNow() {
+    return Object.assign({ view: 'write', draft: '', from: 'menu', path: [], answers: {}, pasted: null, historyRowId: '',
+      body: '', code: '', bytes: 0, notes: [], busy: false }, this.state.rp || {});
+  }
+
+  rpSet(patch) {
+    this.setState(p => ({ rp: Object.assign({}, this.rpNow(), p.rp || {}, patch) }));
+  }
+
+  /* The one call FIND LOST MONEY makes: the report prefilled with its path, the person's answers, what was pasted (sent
+   * as references only, 08q-problem.js `problemPasted`) and the payment it was about. */
+  openReportProblem(o) {
+    const g = o && typeof o === 'object' ? o : {};
+    const rowId = typeof g.historyRowId === 'string' ? g.historyRowId : '';
+    const from = g.from === 'payment' || g.from === 'menu' ? g.from : (Array.isArray(g.path) || g.answers || g.pasted) ? 'findlost' : rowId ? 'payment' : 'menu';
+    this._rpGen = (this._rpGen || 0) + 1;
+    this.setState(p => ({
+      screen: 'reportProblem', stack: p.stack.concat([p.screen]),
+      rp: { view: 'write', draft: '', from, path: Array.isArray(g.path) ? g.path.slice() : [],
+        answers: g.answers && typeof g.answers === 'object' ? Object.assign({}, g.answers) : {},
+        pasted: g.pasted == null ? null : g.pasted, historyRowId: rowId, body: '', code: '', bytes: 0, notes: [], busy: false },
+    }));
+  }
+
+  // from a payment's detail
+  rpFromTx() {
+    const t = this.state.tx;
+    this.openReportProblem({ from: 'payment', historyRowId: t && typeof t.hash === 'string' ? t.hash : '' });
+  }
+
+  /* SEE WHAT'S SENT: the bundle made once, from its allowlists, and shown as it is. */
+  rpPreview() {
+    const r = this.rpNow();
+    if (r.busy) return;
+    const W = window.FoxyWallet;
+    if (!W || !W.problemBuild) { this.toast('That is not in this build.', true); return; }
+    if (this.hcRefuse && this.hcRefuse(r.draft)) { this.toast(this.RP_REFUSED, true); return; }
+    const gen = this._rpGen = (this._rpGen || 0) + 1;
+    this.rpSet({ busy: true });
+    Promise.resolve(W.problemBuild({ text: r.draft, from: r.from, path: r.path, answers: r.answers, pasted: r.pasted,
+      historyRowId: r.historyRowId })).then((b) => {
+      if (gen !== this._rpGen || this.state.screen !== 'reportProblem') return;
+      this.rpSet({ view: 'preview', body: b.body, code: b.code, bytes: b.bytes, notes: b.notes || [], busy: false });
+    }, (e) => {
+      if (gen !== this._rpGen) return;
+      this.rpSet({ busy: false });
+      this.toast((W.reason ? W.reason(e) : String((e && e.message) || e)), true);
+    });
+  }
+
+  /* SEND: the text shown, and nothing else. */
+  rpSend() {
+    const r = this.rpNow();
+    if (r.busy || r.view !== 'preview' || !r.body) return;
+    const W = window.FoxyWallet;
+    const gen = this._rpGen = (this._rpGen || 0) + 1;
+    this.rpSet({ busy: true });
+    Promise.resolve(W.problemSend(r.body)).then((got) => {
+      if (gen !== this._rpGen) return;
+      this.rpSet({ view: 'sent', code: (got && got.code) || r.code, body: '', busy: false });
+    }, (e) => {
+      if (gen !== this._rpGen) return;
+      this.rpSet({ busy: false });
+      this.toast("Couldn't send the report. " + (W.reason ? W.reason(e) : String((e && e.message) || e)), true);
+    });
+  }
+
+  /* Back: WHAT'S SENT goes back to the words (the report made again at the next SEE WHAT'S SENT, with a new case code);
+   * from the words or the case code, out. `back()` asks this first (01-ui-basics.js). */
+  rpBackStep() {
+    if (this.state.screen !== 'reportProblem') return false;
+    const r = this.rpNow();
+    if (r.view === 'preview') {
+      this._rpGen = (this._rpGen || 0) + 1;
+      this.rpSet({ view: 'write', body: '', busy: false });
+      return true;
+    }
+    this._rpGen = (this._rpGen || 0) + 1;
+    return false;
+  }
+
+  rpCaseList() {
+    const W = window.FoxyWallet;
+    const list = (W && W.problemCases) ? (W.problemCases() || []) : [];
+    return list.slice().reverse().map((c, i) => ({ key: 'rp' + i, code: String(c.c), date: new Date(c.t * 1000).toISOString().slice(0, 10) }));
+  }
+
+  // what the report is about, in one line: a payment's date, direction and amount, or FIND LOST MONEY
+  rpAboutLine(r) {
+    if (r.historyRowId) {
+      const rows = this.state.history || [];
+      const t = (this.state.tx && this.state.tx.hash === r.historyRowId) ? this.state.tx
+        : rows.find(x => x && x.hash === r.historyRowId);
+      if (!t) return r.historyRowId ? 'A payment from your history.' : '';
+      const at = Number(t.at) > 1e11 ? Number(t.at) : Number(t.at) * 1000;
+      const when = at ? new Date(at).toISOString().slice(0, 16).replace('T', ' ') : '';
+      const unit = typeof t.unit === 'string' && t.unit ? t.unit : 'sat';
+      const amt = Math.abs(Math.round(Number(unit === 'sat' ? t.sats : (t.amount != null ? t.amount : t.sats)) || 0));
+      return [when, (t.dir === 'in' ? '+' : '−') + amt.toLocaleString('en-US') + ' ' + unit].filter(Boolean).join(' · ');
+    }
+    if (r.from === 'findlost') return 'Your answers from FIND LOST MONEY are added.';
+    return '';
+  }
+
+  rpNoteText(n) {
+    switch (n) {
+      case 'journal.none': return 'Your money journal is not in this build, so it is not added.';
+      case 'journal.cut': return 'Your money journal was too long: the entries nearest the payment are added.';
+      case 'payment.none': return 'That payment is no longer in your history, so it is not added.';
+      case 'text.cut': return 'Your words were cut to 600 letters.';
+      case 'removed': return 'Something that looked like a key, a token or a quote was left out.';
+      default: return '';
+    }
+  }
+
+  /** @param {RenderContext} c */
+  renderReportProblem(c) {
+    const { sc } = c;
+    const on = sc === 'reportProblem';
+    const r = this.rpNow();
+    const about = on && r.view === 'write' ? this.rpAboutLine(r) : '';
+    const cases = on && r.view === 'write' ? this.rpCaseList() : [];
+    const tx = sc === 'txDetail' ? this.state.tx : null;
+    return {
+      isReportProblem: on,
+      rpView: r.view,
+      rpTitle: r.view === 'preview' ? "WHAT'S SENT" : r.view === 'sent' ? 'REPORT SENT' : 'REPORT A PROBLEM',
+      rpSub: r.view === 'preview'
+        ? 'This is every word that will be sent, over Tor. Never your recovery words, keys, ecash, balance or contacts.'
+        : r.view === 'sent' ? 'Keep this code. It is how we find your report.'
+        : 'Tell us what went wrong. A few words are enough. You see everything before it is sent.',
+      rpWriting: on && r.view === 'write',
+      rpPreviewing: on && r.view === 'preview',
+      rpSentShown: on && r.view === 'sent',
+      rpAboutShown: !!about,
+      rpAboutTitle: r.from === 'findlost' && !r.historyRowId ? 'FIND LOST MONEY' : 'PAYMENT',
+      rpAbout: about,
+      rpDraft: r.draft,
+      rpType: (e) => this.rpSet({ draft: String((e && e.target && e.target.value) || '').slice(0, 600) }),
+      rpPreview: () => this.rpPreview(),
+      rpPreviewCta: r.busy && r.view === 'write' ? 'MAKING IT...' : "SEE WHAT'S SENT",
+      rpGoOpacity: r.busy ? '0.6' : '1',
+      rpCasesShown: cases.length > 0,
+      rpCases: cases,
+      rpNotes: on && r.view === 'preview' ? (r.notes || []).map((n, i) => ({ key: 'rn' + i, text: this.rpNoteText(n) })).filter(x => x.text) : [],
+      rpBody: on && r.view === 'preview' ? r.body : '',
+      rpSize: on && r.view === 'preview' ? (Math.max(1, Math.round(r.bytes / 1024)) + ' KB') : '',
+      rpSend: () => this.rpSend(),
+      rpSendCta: r.busy && r.view === 'preview' ? 'SENDING...' : 'SEND',
+      rpCode: r.code,
+      rpDone: () => this.back(),
+      rpBack: () => this.back(),
+      // REPORT A PROBLEM on a payment's detail
+      txReportShown: !!(tx && typeof tx.hash === 'string' && tx.hash && window.FoxyWallet && window.FoxyWallet.problemBuild),
+      txReport: () => this.rpFromTx(),
+    };
+  }
+
+  // MENU's HELP section: REPORT A PROBLEM (FIND LOST MONEY joins it from b33/find-lost)
+  rpMenuRows(icon, shut) {
+    if (!(window.FoxyWallet && window.FoxyWallet.problemBuild)) return [];
+    return [{ label: 'REPORT A PROBLEM', path: icon, tap: shut(() => this.openReportProblem({ from: 'menu' })) }];
   }
 
   /* ---- money waiting for a card: the keeper's pickup rules (2026-11-27) -------------------------------------------------------

@@ -251,6 +251,7 @@
      *             (keeper, 2026-11-22; HIDE BALANCE moved here from WALLET 2026-12-04)
      *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only) · TERMS · PRIVACY POLICY · DELETE ALL DATA
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
+     *   HELP:     REPORT A PROBLEM (Build 33, 26x-report-problem.js)
      *
      * (TOOLS, which held POINT OF SALE and SPLIT A BILL, and the ASK FOXY row at the foot went when the buttons came; WALLET,
      * left with HIDE BALANCE alone, went next, HIDE BALANCE joining SECURITY after the two locks: like them it is about who
@@ -449,6 +450,8 @@
       section('security', 'SECURITY', MENU_ICON.lock, securityRows),
       section('settings', 'SETTINGS', MENU_ICON.settings, settingRows),
       capRows.length ? section('limits', 'OFFLINE LIMITS', MENU_ICON.receive, capRows) : [],
+      /* HELP, last (Build 33): REPORT A PROBLEM (26x-report-problem.js); FIND LOST MONEY joins it */
+      (() => { const rows = this.rpMenuRows ? this.rpMenuRows(MENU_ICON.chat, shut) : []; return rows.length ? section('help', 'HELP', MENU_ICON.chat, rows) : []; })(),
     ).map((m, i) => Object.assign({ tilesBefore: false, headTop: '0px', glow: 'none', ringInk: 'transparent',
       ringInk2: 'transparent', ring: 'none', indent: '0px', hasSwitch: false, swBg: 'transparent',
       swX: '0px', value: '', valueSub: '', hasChev: false, chevRot: 'rotate(0deg)', chevInk: 'rgba(var(--ink-rgb),.5)',
@@ -567,6 +570,7 @@
       ...this.renderBackup(c),
       ...this.splitVals(c.s, c.sc),
       ...this.renderFieldLog(c),
+      ...this.renderReportProblem(c),
     };
   }
 

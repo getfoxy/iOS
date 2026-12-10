@@ -1,0 +1,13 @@
+
+    /* ---- REPORT A PROBLEM (08q-problem.js, docs/PROBLEM-REPORTS.md) ----
+     *
+     * `problemBuild(opts)` makes the details bundle once, from its allowlists, and resolves { body, code, notes, bytes }:
+     * `body` is the exact text WHAT'S SENT shows and the only text `problemSend(body)` will send (the case code is kept
+     * with its date once the collector took it). `problemCases()` lists the codes kept; `problemCheck(body)` is the
+     * collector's own check of a text ('' where it holds). */
+    problemBuild: function (opts) {
+      return problemInfo().then(function (info) { return problemBuild(opts, info); });
+    },
+    problemSend: function (body) { return problemSend(body); },
+    problemCases: function () { return problemCases(); },
+    problemCheck: function (body) { return problemCheck(body); },

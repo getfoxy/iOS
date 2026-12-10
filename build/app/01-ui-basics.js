@@ -202,6 +202,8 @@ class Component extends DCLogic {
     }, extra || {}));
   }
   back() {
+    // WHAT'S SENT: back to the report's words (26x-report-problem.js, `rpBackStep`)
+    if (this.rpBackStep && this.rpBackStep()) return;
     /* the till being opened: back off DEFAULT MINT is its set list again; off the set list, the opening stops (26m-till.js,
      * `tillOpenBack`) */
     if (this.tillOpenBack && this.tillOpenBack()) return;

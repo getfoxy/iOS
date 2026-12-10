@@ -489,6 +489,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         // beta reports: a step for the queue, and the switch, the notice and what is waiting (BetaReports.swift)
         "betaStep": FoxyBridge.handleBetaStep,
         "betaReports": FoxyBridge.handleBetaReports,
+        // REPORT A PROBLEM: the phone's line for the report, and the report itself over Tor (FoxyBridge+Problem.swift)
+        "problemReport": FoxyBridge.handleProblemReport,
         "covered": FoxyBridge.handleCovered,
         "price": FoxyBridge.handlePrice,
         "candles": FoxyBridge.handleCandles,

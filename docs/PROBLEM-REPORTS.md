@@ -1,0 +1,100 @@
+# Problem reports (REPORT A PROBLEM)
+
+From Build 33 a person can send us a report when something went wrong: MENU, HELP, REPORT A PROBLEM; REPORT A PROBLEM on a
+payment's detail; or at the end of FIND LOST MONEY. They write a few words if they like, press SEE WHAT'S SENT, read every
+byte that would go, and press SEND. Nothing leaves before SEND. This file is what the app sends and the exact request the
+collector must accept. The page's side is `build/wallet/08q-problem.js` (its one door to the money journal is
+`08q-problem-journal.js`) and `build/app/26x-report-problem.js`; the phone's is `Foxy/Debug/ProblemReports.swift` and
+`Foxy/Bridge/FoxyBridge+Problem.swift`; the collector's is FoxyBeta `server/lib/problem.js`.
+
+## The rules the app keeps
+
+- **Only on SEND.** The person's choice, every time. On a TestFlight build and an App Store build alike (beta reports,
+  by contrast, are beta builds only).
+- **What they saw is what goes.** The page builds the report once and shows that text on WHAT'S SENT. SEND sends that
+  same text and the page refuses any other (`problemSend`). The phone checks it again (`ProblemReports.check`) before it
+  posts it.
+- **Made from allowlists.** Every field is made from the lists below, never copied whole from a record. Every string is
+  scanned for the shapes of tokens, keys, invoices and payment requests, and checked against this phone's own secrets
+  (its pieces' secrets and signatures, its unclaimed quote ids); a string holding one is left out and the report says so
+  (`removed`). The person's own words are held to the help chat's rule first: recovery words, a token, a key or an
+  invoice is never added.
+- **Over Tor only**, to the beta collector's onion (`BetaReports.destination`), path `/p`, on a circuit of its own. No
+  Tor, nothing goes, and the app says so.
+- **A case code.** `FX-` and six of Crockford's base32 (no I, L, O or U), made on the phone, shown after sending and kept
+  on the phone with its date (`foxy.problems`, the newest 50). A proof of work over it (16 zero bits of SHA-256 of
+  `foxy-problem-1:<case>:<pow>`) costs a flood something.
+- **Small.** At most 65,536 bytes. A long journal window is cut, the entries farthest from the payment first, and the
+  report says so (`journal.cut`).
+
+## Never sent
+
+The recovery words or anything that can sign or spend; any key; a piece's secret or signature (`C`); a token; an invoice
+(only its payment hash); a quote id not yet claimed (only its reference `qh`, the first 16 hex of SHA-256 of
+`foxy-quote:<id>`, as the journal writes it); the balance (the journal's `bal` and `rate` are dropped, its snapshots keep
+only `off` and `whole`); contacts and names; notes the person typed on a payment; the IP address (Tor).
+
+## The request
+
+```
+POST /p HTTP/1.1
+Host: <56 characters>.onion
+Content-Type: application/json
+Content-Length: <1 to 65536>
+Connection: close
+
+<body>
+```
+
+The body is one JSON object written with its keys sorted at every level and no spaces (the canonical text: the collector
+writes it again and refuses a body that differs).
+
+Top fields: `answers app case from journal notes pasted path payment pow text v`
+
+| key | value |
+|---|---|
+| `v` | `1` |
+| `case` | `FX-` and six of `0-9 A-H J K M N P-T V-Z` |
+| `pow` | a decimal number, 1 to 10 digits: SHA-256 of `foxy-problem-1:<case>:<pow>` starts with 16 zero bits |
+| `from` | `menu`, `payment` or `findlost` |
+| `text` | the person's words, at most 600 characters, may be empty |
+| `app` | an object of the app fields below, each 1 to 24 of `A-Z a-z 0-9 , . -` |
+| `path` | FIND LOST MONEY's steps, at most 12, each `^[a-z0-9][a-z0-9_.:-]{0,59}$` |
+| `answers` | at most 12, each key `^[a-z0-9_.-]{1,40}$`, each value a boolean, a number or a string of at most 120 characters |
+| `pasted` | null, or an object of the pasted fields below |
+| `payment` | null, or an object of the payment fields below |
+| `journal` | null, or `{ v, from, to, b, entries }`, each entry an object of the journal fields below |
+| `notes` | what was left out, each one of `journal.none`, `journal.cut`, `payment.none`, `text.cut`, `removed` |
+
+App fields: `build ios lang page phone`
+
+(`build` the build number, `ios` iOS's major version, `phone` the model identifier as beta reports send it, `page` the
+first 8 hex of the page's build stamp, `lang` the app's language.)
+
+Payment fields: `amt dir fail fee fp h k ks m ph pre q qh set st t u why yn ys`
+
+(`t` seconds, `dir` in or out, `amt` and `fee` in the unit `u`, `m` the mint, `st` its state, `set` settled, `fail`, `k`
+one of `ln ecash onchain swap dng spent` or empty, `h` the history hash (left out where it could be an unclaimed quote
+id: then `qh`), `q` the quote id only once settled, `ph` the payment hash, `pre` whether this phone holds the payment's
+proof (never the preimage itself), `fp` the pieces' fingerprint, `ys` up to 64 Ys and `yn` their count, `ks` keysets,
+`why` a "did not go" row's fixed reason.)
+
+Pasted fields: `amt kind m ph txid u yn ys`
+
+(`kind` one of `token invoice txid other`; a token as its mint, unit, amount and Ys; an invoice as its payment hash and
+amount; a transaction id as itself; anything else as its kind alone.)
+
+Journal fields: `i t k b op m u ys yn ks no rng bo q qh amt g try of ok st code det ms tries sigs state pre why open gap age n spent pending ver p err h dir set int fee what key jump off whole`
+
+(JOURNAL-API.md's list "Safe for a help request", held again here.)
+
+## What the collector must do
+
+- Answer `204` with no body when it keeps a report, and `204` again to the same report sent again (same case code, same
+  text); `400` with no body to everything else.
+- Refuse a body over 65,536 bytes, not one canonical JSON object, with a field or value off the lists above, a proof of
+  work that does not hold, a case code it already holds with another text, or any of the shapes of a token, a key, an
+  invoice or a request anywhere.
+- Keep no address, no header and no arrival time finer than the day; keep reports 90 days at most.
+- Rate-limit: reports a minute and an hour in all.
+- Show reports to the team only on a page of its own, on localhost, behind a key from the server's environment.

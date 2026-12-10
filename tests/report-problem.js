@@ -1,0 +1,410 @@
+'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
+/* report-problem.js — REPORT A PROBLEM (Build 33): the details bundle (build/wallet/08q-problem.js, its one door to the
+ * journal 08q-problem-journal.js), the screen (build/app/26x-report-problem.js) and the lists docs/PROBLEM-REPORTS.md
+ * and the phone (Foxy/Debug/ProblemReports.swift) hold.
+ *
+ *     node tests/report-problem.js
+ *
+ *   1  the bundle from realistic fixtures (piles, an unclaimed receive, a paid Lightning send with its invoice and
+ *      preimage, an ecash send with its token, a "did not go" row, a journal that lets through what it must not): every
+ *      field on the allowlist, and none of the words' stand-ins, keys, secrets, signatures, tokens, invoices, preimages,
+ *      unclaimed quote ids, balances, contacts or notes anywhere in it; what was pasted goes as references only
+ *   2  the size cap (the journal cut nearest the payment first), the proof of work, and the collector's own check
+ *      (`problemCheck`): an extra field, a secret's shape, a text not canonical are refused
+ *   3  SEND sends the text built, byte for byte, and only that; the case code is kept with its date on the collector's yes,
+ *      and not on a refusal
+ *   4  the screen: HELP in MENU, the payment's REPORT A PROBLEM, FIND LOST MONEY's `openReportProblem`, recovery words
+ *      refused before anything is made, WHAT'S SENT shows exactly the text SEND sends, the case code after
+ *   5  docs/PROBLEM-REPORTS.md lists exactly the page's fields, and the phone's lists agree
+ *
+ * Run `python3 tools/pack-index.py` first: this reads build/foxy-app.js and Web/foxy-wallet.js. */
+process.env.TZ = 'UTC';
+const { JSDOM, VirtualConsole } = require('jsdom');
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.join(__dirname, '..');
+const { loadReal, noBooks, openMenuSection } = require('./harness');
+
+let failed = 0;
+let passed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (good) passed += 1; else failed += 1;
+};
+setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 240000).unref();
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const read = (p) => { try { return fs.readFileSync(path.join(ROOT, p), 'utf8'); } catch (e) { return ''; } };
+
+// ---- fixtures: what a real phone holds -------------------------------------------------------------------------------
+const MINT = 'https://mint.minibits.cash/Bitcoin';
+const KEYSET = '009a1f293253e41e';
+const G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+const SECRETS = ['407915bc212be61a77e3e6d2aeb4c727980bda51cd06a6afc29e2861768a7837', 'fe15109314e61d7756b0f8ee0f23a624acaa3f4e042f61433c728c7057b931be'];
+const SIGS = ['02bc9097997d81afb2cc7346b5e4345a9346bd2a506eb7958598a72f0cf85163ea', '029e8e5050b890a7d6c0968db16bc1d5d5fa040ea1de284f6ec69d61299f671059'];
+const PILE = SECRETS.map((s, i) => ({ id: KEYSET, amount: i ? 64 : 32, secret: s, C: SIGS[i] }));
+const UNCLAIMED_Q = 'Q7xUnclaimedQuote0000aZ9kL2mN4pR';
+const PAID_MELT_Q = 'MeltQuote9f3ca71e00000000000001';
+const INVOICE = 'lnbc2500u1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpuaztrnwngzn3kdzw5hydlzf03qdgm2hdq27cqv3agm2awhz5se903vruatfhq77w3ls4evs3ch9zw97j25emudupq63nyw24cg27h2rspfj9srp';
+const INVOICE_HASH = '0001020304050607080900010203040506070809000102030405060708090102';
+const PREIMAGE = 'a3f1'.repeat(16);
+const CONTACT = 'Alice Wonderland';
+const NOTE = 'rent for the flat';
+const BALANCE = 777123;
+const YS = ['02' + 'ab'.repeat(32), '03' + 'cd'.repeat(32)];
+const STRANGE_WORDS = 'zoo zone zero youth young yellow year yard wrong write wrist wreck';
+
+const now = Math.floor(Date.now() / 1000);
+const HISTORY = [
+  // a receive made and not yet claimed: filed under its quote id
+  { at: now - 60, dir: 'in', sats: 2100, feeSats: 0, settled: false, state: 'pending', hash: UNCLAIMED_Q, quote: UNCLAIMED_Q,
+    bolt11: INVOICE, mint: MINT, memo: NOTE },
+  // a Lightning payment, paid, with its invoice and proof
+  { at: now - 3600, dir: 'out', sats: 250000, feeSats: 12, settled: true, state: 'success', hash: 'ln-out-1', quote: PAID_MELT_Q,
+    bolt11: INVOICE, preimage: PREIMAGE, mint: MINT, memo: NOTE, to: CONTACT, contact: CONTACT, note: NOTE, balanceAfter: BALANCE },
+  // ecash sent, with the token itself on the row (rows that can take it back keep it)
+  { at: now - 7200, dir: 'out', sats: 96, feeSats: 0, settled: true, state: 'success', hash: 'ecash-out-1', fp: 'abcdefghij0123',
+    token: 'TOKEN_PLACEHOLDER', mint: MINT, to: CONTACT },
+  // a Lightning payment that did not go
+  { at: now - 9000, dir: 'out', sats: 500, feeSats: 0, settled: false, state: 'failed', failed: true, didNotGo: true,
+    hash: 'dng-' + PAID_MELT_Q, quote: PAID_MELT_Q, ys: YS, why: 'the mint said no', whyCode: 'refused', mint: MINT, bolt11: INVOICE },
+];
+// a journal that lets through what it must not (a balance, a rate, a secret, a token, an unclaimed quote id)
+const journalOf = (token) => (opts) => ({
+  v: 1, from: Date.now() - 1800000, to: Date.now(), b: 'be2bd8de', entries: [
+    { i: 1, t: Date.now() - 5000, k: 'step', b: 'be2bd8de', op: 'melt', m: MINT, ys: YS, yn: 2, ks: [KEYSET], q: PAID_MELT_Q,
+      rng: [{ k: KEYSET, s: 10, n: 3 }], bal: { sat: BALANCE }, rate: 91000, secret: SECRETS[0] },
+    { i: 2, t: Date.now() - 4000, k: 'done', of: 1, ok: true, st: 200, ms: 812, state: 'PAID', pre: true, det: 'fine ' + token },
+    { i: 3, t: Date.now() - 3000, k: 'tx', h: UNCLAIMED_Q, dir: 'in', amt: 2100, u: 'sat', m: MINT, set: false },
+    { i: 4, t: Date.now() - 2000, k: 'snap', m: MINT, bal: { sat: BALANCE }, why: 'after', off: 0, whole: true, n: BALANCE },
+    { i: 5, t: Date.now() - 1000, k: 'note', words: STRANGE_WORDS, C: SIGS[1] },
+  ], asked: opts,
+});
+
+function pageWith(answer) {
+  const sent = [];
+  const ctx = loadReal({
+    bridge: (w, m) => {
+      if (m.action !== 'problemReport') return;
+      sent.push(JSON.parse(JSON.stringify(m)));
+      setTimeout(() => {
+        if (m.op === 'info') w.FoxyWallet._scanResult(m.id, JSON.stringify({ build: '33', ios: '26', phone: 'iPhone17,1' }), null);
+        else if (typeof answer.status === 'number') w.FoxyWallet._scanResult(m.id, String(answer.status), null);
+        else w.FoxyWallet._scanResult(m.id, null, answer.error || 'no Tor');
+      }, 0);
+    },
+  });
+  noBooks(ctx, 'a fixture wallet');
+  const W = ctx.W;
+  const token = ctx.window.CashuTS.getEncodedToken({ mint: MINT, unit: 'sat', proofs: PILE.map((p) => Object.assign({}, p)) });
+  const rows = HISTORY.map((r) => (r.token ? Object.assign({}, r, { token }) : r));
+  ctx.storage.setItem('foxy.cashu.log', JSON.stringify(rows));
+  ctx.storage.setItem('foxy.cashu.proofs.' + MINT, JSON.stringify(PILE));
+  ctx.storage.setItem('foxy.cashu.quotes', JSON.stringify([{ quote: UNCLAIMED_Q, amount: 2100, request: INVOICE }]));
+  ctx.storage.setItem('foxy.contacts', JSON.stringify([{ name: CONTACT, handle: 'alice@example.com' }]));
+  W.journalHelp = journalOf(token);
+  return { ctx, W, sent, token };
+}
+
+// everything that must never be in a bundle, as text
+const NEVER = (token) => [
+  ['a piece\'s secret', SECRETS[0]], ['another piece\'s secret', SECRETS[1]], ['a piece\'s signature', SIGS[0]], ['a signature', SIGS[1]],
+  ['the token', token], ['a token\'s start', 'cashuB'], ['the invoice', INVOICE], ['an invoice\'s start', 'lnbc'],
+  ['the preimage', PREIMAGE], ['the unclaimed quote id', UNCLAIMED_Q], ['the balance', String(BALANCE)], ['a contact', CONTACT],
+  ['a contact\'s handle', 'alice@example.com'], ['a note the person typed', NOTE], ['recovery-like words', 'zoo zone zero'],
+  ['a rate', '91000'], ['a field named bal', '"bal"'], ['a field named secret', '"secret"'], ['a field named words', '"words"'],
+];
+
+(async () => {
+  // ---- 1: the bundle from realistic fixtures ----
+  {
+    const { W, sent, token } = pageWith({ status: 204 });
+    ok(typeof W.problemBuild === 'function' && typeof W.problemSend === 'function' && typeof W.problemCheck === 'function',
+      'the wallet has problemBuild, problemSend and problemCheck');
+    const all = [];
+    for (const h of [UNCLAIMED_Q, 'ln-out-1', 'ecash-out-1', 'dng-' + PAID_MELT_Q, '']) {
+      const b = await W.problemBuild({ text: 'it is stuck', from: h ? 'payment' : 'menu', historyRowId: h, pasted: token });
+      all.push([h, b]);
+      const o = JSON.parse(b.body);
+      ok(W.problemCheck(b.body) === '', 'the bundle for "' + (h || 'menu') + '" passes the collector\'s check', W.problemCheck(b.body));
+      for (const [what, s] of NEVER(token)) {
+        ok(b.body.indexOf(s) < 0, 'no ' + what + ' in the bundle for "' + (h || 'menu') + '"');
+      }
+      ok(JSON.stringify(Object.keys(o).sort()) === JSON.stringify(['answers', 'app', 'case', 'from', 'journal', 'notes', 'pasted', 'path', 'payment', 'pow', 'text', 'v']),
+        'only the listed fields at the top', Object.keys(o).join(','));
+      ok(/^FX-[0-9A-HJKMNP-TV-Z]{6}$/.test(o.case) && o.case === b.code, 'a case code of its one shape', o.case);
+      ok(JSON.stringify(o.app) === '{"build":"33","ios":"26","lang":"en","page":"' + String(W.buildStamp).slice(0, 8) + '","phone":"iPhone17,1"}',
+        'the app line: build, iOS, model, page, language', JSON.stringify(o.app));
+    }
+    const by = Object.fromEntries(all.map(([h, b]) => [h, JSON.parse(b.body)]));
+    const un = by[UNCLAIMED_Q].payment;
+    ok(un && !('h' in un) && !('q' in un) && /^[0-9a-f]{16}$/.test(un.qh), 'an unclaimed receive goes by its quote\'s reference, never its id', JSON.stringify(un));
+    const ln = by['ln-out-1'].payment;
+    ok(ln && ln.h === 'ln-out-1' && ln.q === PAID_MELT_Q && ln.ph === INVOICE_HASH && ln.pre === true && ln.k === 'ln'
+      && ln.amt === 250000 && ln.fee === 12 && ln.m === MINT && ln.set === true,
+    'a paid Lightning send: its hash, its quote, its payment hash, that a proof is held, amount, fee, mint', JSON.stringify(ln));
+    ok(Object.keys(ln).every((k) => ['amt', 'dir', 'fail', 'fee', 'fp', 'h', 'k', 'ks', 'm', 'ph', 'pre', 'q', 'qh', 'set', 'st', 't', 'u', 'why', 'yn', 'ys'].indexOf(k) >= 0),
+      'a payment holds only the listed fields', Object.keys(ln).join(','));
+    const dng = by['dng-' + PAID_MELT_Q].payment;
+    ok(dng && dng.k === 'dng' && JSON.stringify(dng.ys) === JSON.stringify(YS) && dng.why === 'refused' && dng.fail === true,
+      'a "did not go" row: its kind, its pieces\' Ys, its fixed reason', JSON.stringify(dng));
+    ok(by['ecash-out-1'].payment.fp === 'abcdefghij0123' && by['ecash-out-1'].payment.k === 'ecash', 'an ecash send: its fingerprint, never its token');
+    ok(by[''].payment === null && by[''].from === 'menu', 'from MENU: no payment');
+    // the journal, held to its help list again
+    const j = by['ln-out-1'].journal;
+    const fields = new Set([].concat(...j.entries.map((e) => Object.keys(e))));
+    ok(['bal', 'rate', 'secret', 'words', 'C'].every((k) => !fields.has(k)), 'the journal\'s entries lose every field off the help list', [...fields].join(','));
+    ok(!j.entries.some((e) => e.h === UNCLAIMED_Q), 'a journal entry naming an unclaimed quote id loses that field (this phone\'s own secrets are checked)');
+    ok(j.entries.some((e) => e.k === 'step' && e.q === PAID_MELT_Q && JSON.stringify(e.ks) === JSON.stringify([KEYSET]) && JSON.stringify(e.rng) === JSON.stringify([{ k: KEYSET, n: 3, s: 10 }])),
+      'the receipt\'s step keeps its quote, keysets and counter range');
+    ok(by['ln-out-1'].notes.indexOf('removed') >= 0, 'and the bundle says something was left out', JSON.stringify(by['ln-out-1'].notes));
+    ok(W.journalHelp && by['ln-out-1'].journal, 'the journal is asked through its help call');
+    // pasted: references only
+    const p = by[''].pasted;
+    ok(p && p.kind === 'token' && p.m === MINT.replace(/\/+$/, '') && p.u === 'sat' && p.amt === 96 && p.yn === 2 && p.ys.length === 2
+      && p.ys.every((y) => /^0[23][0-9a-f]{64}$/.test(y)), 'a pasted token goes as its mint, unit, amount and Ys', JSON.stringify(p));
+    const pi = JSON.parse((await W.problemBuild({ pasted: INVOICE, from: 'findlost', path: ['q1.no', 'q2.receive', 'q3.lightning'], answers: { q1: 'no', how: 'lightning', 'Bad Key': 'x', long: 'y'.repeat(500) } })).body);
+    ok(pi.pasted.kind === 'invoice' && pi.pasted.ph === INVOICE_HASH && pi.pasted.amt === 250000 && !('bolt11' in pi.pasted),
+      'a pasted invoice goes as its payment hash and amount', JSON.stringify(pi.pasted));
+    ok(JSON.stringify(pi.path) === '["q1.no","q2.receive","q3.lightning"]' && JSON.stringify(pi.answers) === '{"how":"lightning","q1":"no"}' && pi.from === 'findlost',
+      'FIND LOST MONEY\'s path and answers, held to their shapes', JSON.stringify([pi.path, pi.answers]));
+    const pt = JSON.parse((await W.problemBuild({ pasted: 'f'.repeat(64) })).body).pasted;
+    ok(pt.kind === 'txid' && pt.txid === 'f'.repeat(64), 'a pasted transaction id goes as itself');
+    const po = JSON.parse((await W.problemBuild({ pasted: 'my words are ' + STRANGE_WORDS })).body);
+    ok(po.pasted.kind === 'other' && Object.keys(po.pasted).length === 1 && JSON.stringify(po).indexOf('zoo') < 0, 'anything else pasted: its kind alone');
+    // the person's own words with a token in them: left out
+    const tt = JSON.parse((await W.problemBuild({ text: 'here it is ' + token })).body);
+    ok(tt.text === '' && tt.notes.indexOf('removed') >= 0, 'the person\'s words holding a token are left out, and the bundle says so');
+    // no journal in this build: said
+    delete W.journalHelp;
+    const nj = JSON.parse((await W.problemBuild({ historyRowId: 'ln-out-1' })).body);
+    ok(nj.journal === null && nj.notes.indexOf('journal.none') >= 0, 'no journal in the build: none sent, and the bundle says so');
+    ok(sent.filter((m) => m.op === 'send').length === 0, 'nothing was sent while reports were only made');
+
+    // ---- 2: the size cap, the proof of work, the collector's check ----
+    W.journalHelp = () => ({ v: 1, from: 0, to: 0, b: 'be2bd8de', entries: Array.from({ length: 3000 }, (_, i) => ({ i, t: Date.now() - (3000 - i) * 1000, k: 'net', m: MINT, p: 'swap', st: 0, ms: 10001, err: 'x'.repeat(60) })) });
+    const big = await W.problemBuild({ historyRowId: 'ln-out-1' });
+    const bo = JSON.parse(big.body);
+    ok(Buffer.byteLength(big.body) <= 65536 && bo.notes.indexOf('journal.cut') >= 0 && bo.journal.entries.length > 50,
+      'a long journal is cut to fit 64 KB, and the bundle says so', Buffer.byteLength(big.body) + ' bytes, ' + bo.journal.entries.length + ' entries');
+    ok(bo.journal.entries.every((e, i, a) => i === 0 || a[i - 1].i < e.i), 'what is kept is in the journal\'s own order');
+    const crypto = require('crypto');
+    const bits = (h) => { let n = 0; for (const b of h) { if (b === 0) { n += 8; continue; } let x = b; while (!(x & 0x80)) { n++; x <<= 1; } break; } return n; };
+    ok(bits(crypto.createHash('sha256').update('foxy-problem-1:' + bo.case + ':' + bo.pow).digest()) >= 16, 'the proof of work holds over the case code');
+    const edit = (f) => { const o = JSON.parse(big.body); f(o); return JSON.stringify(o, Object.keys(o).sort()); };
+    const canon = (v) => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v);
+    const with_ = (f) => { const o = JSON.parse(big.body); f(o); return canon(o); };
+    ok(W.problemCheck(with_((o) => { o.balance = 5; })) === 'field balance', 'the check refuses an extra field');
+    ok(W.problemCheck(with_((o) => { o.payment.token = 'x'; })) === 'payment', 'and an extra field in the payment');
+    ok(W.problemCheck(with_((o) => { o.journal.entries[0].bal = 5; })) === 'journal entry', 'and an extra field in a journal entry');
+    ok(W.problemCheck(with_((o) => { o.text = 'see ' + token; })) === 'secret', 'and a token anywhere');
+    ok(W.problemCheck(with_((o) => { o.pow = '0'; })) === 'pow', 'and a proof of work that does not hold');
+    const keepJ = W.journalHelp; delete W.journalHelp;
+    const small = (await W.problemBuild({ text: 'x' })).body;
+    W.journalHelp = keepJ;
+    ok(W.problemCheck(JSON.stringify(JSON.parse(small), null, 1)) === 'not canonical', 'and a text that is not the canonical one');
+    ok(W.problemCheck('x'.repeat(70000)) === 'too large', 'and more than 64 KB');
+    void edit;
+
+    // ---- 3: SEND sends the text built, byte for byte ----
+    const b = await W.problemBuild({ text: 'stuck', historyRowId: 'ln-out-1' });
+    let threw = '';
+    try { await W.problemSend(b.body.replace('stuck', 'STUCK')); } catch (e) { threw = String(e.message); }
+    ok(/not the report shown/.test(threw), 'a text other than the one built is refused', threw);
+    sent.length = 0;
+    const got = await W.problemSend(b.body);
+    const s = sent.filter((m) => m.op === 'send');
+    ok(s.length === 1 && s[0].body === b.body, 'SEND hands the phone the exact text built', s.length + ' sends');
+    ok(got.code === b.code && W.problemCases().some((c) => c.c === b.code && Math.abs(c.t - Date.now() / 1000) < 60),
+      'the case code is kept with its date', JSON.stringify(W.problemCases()));
+    threw = '';
+    try { await W.problemSend(b.body); } catch (e) { threw = String(e.message); }
+    ok(/not the report shown/.test(threw), 'and it is not sent twice');
+  }
+  {
+    const { W } = pageWith({ status: 400 });
+    const b = await W.problemBuild({ text: 'refused' });
+    let threw = '';
+    try { await W.problemSend(b.body); } catch (e) { threw = String(e.message); }
+    ok(/did not take/.test(threw) && W.problemCases().length === 0, 'a refusal: said, and no case code kept', threw);
+  }
+  {
+    const { W } = pageWith({ error: 'Tor is not running.' });
+    const b = await W.problemBuild({ text: 'no tor' });
+    let threw = '';
+    try { await W.problemSend(b.body); } catch (e) { threw = String(e.message); }
+    ok(/Tor/.test(threw) && W.problemCases().length === 0, 'no Tor: said, nothing kept', threw);
+  }
+
+  // ---- 4: the screen ----
+  const page = buildPage();
+  const { w, errors } = mount(page);
+  for (let t = 0; t < 100 && !w.__logic; t++) await wait(100);
+  await wait(400);
+  const A = w.__logic;
+  if (!A) { console.log('FAIL  the app did not mount\n      ' + errors.join(' | ')); process.exit(1); }
+  const initial = Object.assign({}, A.state);
+  let toasts = [];
+  A.toast = (msg) => { toasts.push(String(msg)); };
+  const V = () => A.renderVals();
+  const settle = async () => { for (let i = 0; i < 10; i++) await wait(15); };
+  const BODY = '{"answers":{},"app":{"build":"33"},"case":"FX-7K3Q9M","text":"a \\"quoted\\" word & <b>x</b>","v":1}';
+  const W = stubWallet();
+  W.built = []; W.sentBodies = [];
+  W.problemBuild = (o) => { W.built.push(o); return Promise.resolve({ body: BODY, code: 'FX-7K3Q9M', notes: ['journal.none'], bytes: BODY.length }); };
+  W.problemSend = (body) => { W.sentBodies.push(body); return Promise.resolve({ code: 'FX-7K3Q9M' }); };
+  W.problemCases = () => [{ c: 'FX-AB12CD', t: 1765238400 }];
+  w.FoxyWallet = W;
+  A.setState(Object.assign({}, initial, { walletLive: true, balSats: 50000, livePrice: 80000, satUsd: 80000 / 1e8,
+    screen: 'home', stack: [], open0: true, till: null, history: [] }));
+  await settle();
+  await openMenuSection(A, 'HELP');
+  const row = V().menuItems.find((m) => m.label === 'REPORT A PROBLEM');
+  ok(!!row, 'MENU has HELP with REPORT A PROBLEM', V().menuItems.map((m) => m.label).join(', '));
+  row.tap();
+  await settle();
+  ok(A.state.screen === 'reportProblem' && V().rpTitle === 'REPORT A PROBLEM' && V().rpWriting, 'it opens REPORT A PROBLEM');
+  ok(V().rpCases.length === 1 && V().rpCases[0].code === 'FX-AB12CD' && V().rpCases[0].date === '2025-12-09', 'with the case codes kept, and their dates', JSON.stringify(V().rpCases));
+  V().rpType({ target: { value: 'my words are ' + STRANGE_WORDS } });
+  await settle();
+  V().rpPreview();
+  await settle();
+  ok(W.built.length === 0 && A.rpNow().view === 'write' && toasts.some((t) => /recovery words/.test(t)), 'recovery words are refused before anything is made', toasts.join(' | '));
+  V().rpType({ target: { value: 'the payment never arrived' } });
+  await settle();
+  V().rpPreview();
+  await settle();
+  ok(W.built.length === 1 && W.built[0].text === 'the payment never arrived' && W.built[0].from === 'menu', 'SEE WHAT\'S SENT makes the report from the words', JSON.stringify(W.built[0]));
+  ok(V().rpTitle === "WHAT'S SENT" && V().rpPreviewing, 'WHAT\'S SENT is shown');
+  const shown = w.document.querySelector('[data-rp-body]');
+  ok(shown && shown.textContent === BODY, 'WHAT\'S SENT shows the exact text, every character', shown ? shown.textContent : 'nothing drawn');
+  ok(V().rpNotes.some((n) => /journal/.test(n.text)), 'and what was left out, in words');
+  A.back();
+  await settle();
+  ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'write' && W.sentBodies.length === 0, 'back from WHAT\'S SENT is the words again, nothing sent');
+  V().rpPreview();
+  await settle();
+  V().rpSend();
+  await settle();
+  ok(W.sentBodies.length === 1 && W.sentBodies[0] === BODY && W.sentBodies[0] === shown.textContent, 'SEND sends the text WHAT\'S SENT showed, byte for byte');
+  ok(V().rpSentShown && V().rpCode === 'FX-7K3Q9M' && (w.document.querySelector('[data-rp-code]') || {}).textContent === 'FX-7K3Q9M', 'and the case code is shown');
+  // from a payment's detail
+  const tx = { hash: 'ln-out-1', dir: 'out', sats: 2100, at: 1765238400, unit: 'sat', settled: true, state: 'success' };
+  A.setState({ screen: 'txDetail', stack: ['home', 'history'], tx, rp: null });
+  await settle();
+  ok(V().txReportShown === true, 'a payment\'s detail has REPORT A PROBLEM');
+  V().txReport();
+  await settle();
+  ok(A.state.screen === 'reportProblem' && A.rpNow().historyRowId === 'ln-out-1' && A.rpNow().from === 'payment' && /2,100 sat/.test(V().rpAbout),
+    'it opens the report about that payment', V().rpAbout);
+  // from FIND LOST MONEY
+  A.setState({ screen: 'home', stack: [], rp: null });
+  A.openReportProblem({ path: ['q1.no', 'q2.receive'], answers: { how: 'ecash' }, pasted: 'cashuBxyz', historyRowId: '' });
+  await settle();
+  ok(A.state.screen === 'reportProblem' && A.rpNow().from === 'findlost' && V().rpAboutTitle === 'FIND LOST MONEY', 'openReportProblem: the report prefilled from FIND LOST MONEY');
+  W.built.length = 0;
+  V().rpPreview();
+  await settle();
+  ok(W.built.length === 1 && JSON.stringify(W.built[0].path) === '["q1.no","q2.receive"]' && W.built[0].pasted === 'cashuBxyz' && W.built[0].answers.how === 'ecash',
+    'with its path, answers and what was pasted', JSON.stringify(W.built[0]));
+  // no problem calls in the wallet: no row, no button
+  delete W.problemBuild;
+  A.setState({ screen: 'home', stack: [], open0: true, rp: null });
+  await settle();
+  ok(!V().menuItems.some((m) => m.label === 'HELP' || m.label === 'REPORT A PROBLEM'), 'a wallet with no reports: no HELP section');
+
+  // ---- 5: the lists, in the doc and on the phone ----
+  {
+    const doc = read('docs/PROBLEM-REPORTS.md');
+    const wallet = read('build/wallet/08q-problem.js');
+    const listIn = (name) => { const m = new RegExp('var ' + name + ' = \\[([^\\]]*)\\]').exec(wallet); return m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : []; };
+    const docList = (head) => { const m = new RegExp(head + ': `([^`]*)`').exec(doc); return m ? m[1].split(' ') : []; };
+    for (const [name, head] of [['PROBLEM_TOP', 'Top fields'], ['PROBLEM_APP', 'App fields'], ['PROBLEM_ROW', 'Payment fields'], ['PROBLEM_PASTED', 'Pasted fields']]) {
+      const a = listIn(name), d = docList(head);
+      ok(a.length > 3 && JSON.stringify(a) === JSON.stringify(d), 'docs/PROBLEM-REPORTS.md lists the page\'s ' + head.toLowerCase(), a.join(' ') + ' / ' + d.join(' '));
+    }
+    const jf = /PROBLEM_JOURNAL_FIELDS = \('([^']*)'\s*\+\s*'([^']*)'\)/.exec(wallet);
+    const jl = jf ? (jf[1] + jf[2]).split(' ') : [];
+    ok(jl.length > 40 && JSON.stringify(jl) === JSON.stringify(docList('Journal fields')), 'the doc lists the journal\'s help fields as the page holds them');
+    const api = read('Local/reports/build33/JOURNAL-API.md') || '';
+    const apiList = (/`(i t k b op[^`]*)`/.exec(api) || [])[1];
+    if (apiList) ok(apiList.split(/\s+/).join(' ') === jl.join(' '), 'and they are JOURNAL-API.md\'s help list');
+    const swift = read('Foxy/Debug/ProblemReports.swift');
+    const top = (/static let topFields: Set<String> = \[([\s\S]*?)\]/.exec(swift) || [])[1] || '';
+    ok(JSON.stringify([...top.matchAll(/"([^"]+)"/g)].map((x) => x[1]).sort()) === JSON.stringify(listIn('PROBLEM_TOP').slice().sort()),
+      'the phone checks the same top fields');
+  }
+
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('FAIL  ' + (e && e.stack || e)); process.exit(1); });
+
+// ---- the page, as tests/beta-reports.js mounts it ---------------------------------------------------------------------
+function buildPage() {
+  const shell = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shell', 'page.json'), 'utf8'));
+  const markup = fs.readFileSync(path.join(ROOT, 'build', 'markup.html'), 'utf8');
+  const app = fs.readFileSync(path.join(ROOT, 'build', 'foxy-app.js'), 'utf8');
+  const open = shell.open.replace(/data-props="([^"]*)"/, (m, v) => {
+    const props = JSON.parse(v.replace(/&quot;/g, '"'));
+    props.startStatic = { default: true };
+    return 'data-props="' + JSON.stringify(props).replace(/"/g, '&quot;') + '"';
+  });
+  return markup.replace(/<script src="64b433ba-[^"]*"><\/script>/, '').replace(shell.marker, () => open + app + '</script>');
+}
+
+function mount(page) {
+  const assets = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shell', 'manifest.json'), 'utf8'));
+  const unpack = (uuid) => fs.readFileSync(path.join(ROOT, assets.find((a) => a.uuid === uuid).file), 'utf8');
+  const errors = [];
+  const vc = new VirtualConsole();
+  vc.on('error', (...a) => errors.push(a.map(String).join(' ').slice(0, 300)));
+  vc.on('jsdomError', (e) => errors.push('jsdom: ' + String(e && e.message).slice(0, 300)));
+  const dom = new JSDOM(page, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://foxy.test/index.html', virtualConsole: vc });
+  const w = dom.window;
+  w.matchMedia = w.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
+  w.ResizeObserver = w.ResizeObserver || class { observe() {} unobserve() {} disconnect() {} };
+  w.IntersectionObserver = w.IntersectionObserver || class { observe() {} unobserve() {} disconnect() {} };
+  w.HTMLCanvasElement.prototype.getContext = () => null;
+  w.scrollTo = () => {};
+  const run = (text) => { const s = w.document.createElement('script'); s.textContent = text; w.document.head.appendChild(s); };
+  run('(function(){var n=Number.prototype.toLocaleString;Number.prototype.toLocaleString=function(l,o){return n.call(this,l===undefined?"en-US":l,o);};})();');
+  run(unpack('8d4aa6b2-16cb-4c42-a6f2-d85feb8c0047'));
+  run(unpack('93c76fbd-259d-463c-a60d-5ed97ad7e690'));
+  const dc = w.document.querySelector('script[type="text/x-dc"]');
+  run('window.__foxyComponentFactory = function (DCLogic, StreamableLogic, React) {\n' + dc.textContent
+    + '\n;return (typeof Component!=="undefined"&&Component)||undefined;\n};');
+  run('(function(){var f=window.__foxyComponentFactory;window.__foxyComponentFactory=function(a,b,R){'
+    + 'var C=f(a,b,R);return class extends C{constructor(p){super(p);window.__logic=this;}};};})();');
+  run(fs.readFileSync(path.join(ROOT, 'build', 'foxy-render.js'), 'utf8'));
+  return { dom, w, errors };
+}
+
+// ---- a stand-in wallet with what the home screen and the menu read (as tests/remind.js) -------------------------------
+function stubWallet() {
+  const MINT = 'https://forge.example.com';
+  const W = {
+    connected: true, mintUrl: MINT,
+    mintHost() { return String(W.mintUrl).replace(/^https?:\/\//, ''); },
+    mints: () => [MINT],
+    qr: (text) => 'data:image/svg+xml;stub,' + encodeURIComponent(String(text).slice(0, 24)),
+    tagsFor: () => ({}), tag() {}, backedUp: () => true,
+    pinIsSet: () => false, faceLock: () => false, screenLocked: () => false, secureChoice: () => 'none',
+    reason: (e) => String((e && e.message) || e),
+    unitName: (u) => String(u).toUpperCase(),
+    balances: () => [{ unit: 'sat', amount: 50000, mint: MINT }],
+    balanceAt: () => 50000, balanceSats: () => Promise.resolve(50000), balanceOf: (u) => (u === 'usd' ? 0 : 50000),
+    rate: () => Promise.resolve(80000), agreedRate: () => Promise.resolve(80000),
+    transactions: () => Promise.resolve([]),
+    book: () => [], remember() {},
+    listen() { return () => {}; },
+    privacy: () => ({ tor: 'up', progress: 100, everUp: true, unprotected: false, offline: false, network: 'wifi', orbot: 'none', vpn: false }),
+    mintUnits: () => ['sat'], twoUnits: () => false, walletChoice: () => ({ hold: '' }), heldIn: () => 0, recoveringIn: () => 0,
+    primeLocks: () => Promise.resolve(1), openInbox: () => Promise.reject(new Error('no inbox here')), closeInbox() {},
+    watch: () => () => {}, warm: () => Promise.resolve(true), defaultRail: () => 'LIGHTNING',
+    lastToken: () => ({}), clearLastToken() {}, pendingMelts: () => [], splitPending: () => null,
+    stopPreview() {}, notify() {},
+    share() { return true; },
+    fieldLog: () => Promise.resolve([{ at: Date.now(), text: '[foxy] a line', bad: false }]),
+  };
+  return W;
+}

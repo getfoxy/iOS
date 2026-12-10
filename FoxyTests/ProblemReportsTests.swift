@@ -1,0 +1,66 @@
+import XCTest
+import CryptoKit
+#if canImport(FoxyBetaReports)
+@testable import FoxyBetaReports
+#else
+@testable import Foxy
+#endif
+
+/// REPORT A PROBLEM's phone check (Foxy/Debug/ProblemReports.swift): only a report of the page's shape goes, to the beta
+/// collector's onion at /p, and never one holding a token, a key or an invoice. Runs in FoxyTests and in tools/nativetests
+/// (module FoxyBetaReports).
+final class ProblemReportsTests: XCTestCase {
+
+    private func pow(_ code: String) -> String {
+        var n = 0
+        while !ProblemReports.powHolds(code: code, pow: String(n)) { n += 1 }
+        return String(n)
+    }
+
+    private func body(_ change: (inout [String: Any]) -> Void = { _ in }) -> Data {
+        let code = "FX-7K3Q9M"
+        var o: [String: Any] = [
+            "v": 1, "case": code, "pow": pow(code), "from": "menu", "text": "my payment is stuck",
+            "app": ["build": "33", "ios": "26", "lang": "en", "page": "be2bd8de", "phone": "iPhone17,1"],
+            "path": [String](), "answers": [String: Any](), "notes": [String](), "pasted": NSNull(), "payment": NSNull(),
+            "journal": NSNull(),
+        ]
+        change(&o)
+        return try! JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
+    }
+
+    func testAReportOfThePagesShapeGoes() {
+        XCTAssertNil(ProblemReports.check(body()))
+    }
+
+    func testTheAddressIsTheBetaCollectorsOnionAtP() {
+        let url = ProblemReports.destinationURL()
+        XCTAssertEqual(url?.path, "/p")
+        XCTAssertEqual(url?.host, BetaReports.destinationURL(BetaReports.destination)?.host)
+        XCTAssertNil(ProblemReports.destinationURL(""), "no beta address, no report address")
+        XCTAssertNil(ProblemReports.destinationURL("https://example.com/r"), "never a clear-net address")
+    }
+
+    func testAnExtraFieldIsRefused() {
+        XCTAssertEqual(ProblemReports.check(body { $0["balance"] = 50000 }), "field balance")
+        XCTAssertEqual(ProblemReports.check(body { $0["words"] = "abandon ability" }), "field words")
+    }
+
+    func testTheShapesOfSecretsAreRefusedAnywhere() {
+        let token = "cashuBo2FteBtodHRwczovL21pbnQubWluaWJpdHMuY2FzaGFhdWNzYXRhdIGiYWlIAJofKTJT5B5hcIOkYWEBYXN4QDdj"
+        XCTAssertEqual(ProblemReports.check(body { $0["text"] = "here " + token }), "secret")
+        XCTAssertEqual(ProblemReports.check(body { $0["answers"] = ["pasted": "lnbc2500u1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypq"] }), "secret")
+        XCTAssertEqual(ProblemReports.check(body { $0["text"] = "nsec1" + String(repeating: "q", count: 58) }), "secret")
+    }
+
+    func testCaseCodeProofOfWorkSizeAndVersion() {
+        XCTAssertEqual(ProblemReports.check(body { $0["case"] = "FX-7K3Q9I" }), "case", "no I in a case code")
+        XCTAssertEqual(ProblemReports.check(body { $0["pow"] = "x" }), "pow")
+        XCTAssertEqual(ProblemReports.check(body { $0["v"] = 2 }), "version")
+        XCTAssertEqual(ProblemReports.check(body { $0["from"] = "elsewhere" }), "from")
+        XCTAssertEqual(ProblemReports.check(body { $0["text"] = String(repeating: "a", count: 601) }), "text")
+        XCTAssertEqual(ProblemReports.check(body { $0["path"] = [String](repeating: "x", count: 70_000) }), "too large")
+        XCTAssertEqual(ProblemReports.check(Data("[1]".utf8)), "not an object")
+        XCTAssertEqual(ProblemReports.check(Data()), "empty")
+    }
+}
