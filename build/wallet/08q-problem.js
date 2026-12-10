@@ -65,6 +65,8 @@
   var problemReady = null;
 
   function problemOwn(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  // a word on a fixed list: a string first, so a list holding the word is not taken for it (the collector's Set.has; review L-a)
+  function problemListed(o, k) { return typeof k === 'string' && problemOwn(o, k); }
   function problemInt(n) { var v = Math.round(Number(n)); return isFinite(v) ? v : null; }
   function problemHex(s, n) { return typeof s === 'string' && new RegExp('^[0-9a-f]{' + n + '}$').test(s.toLowerCase()); }
   function problemShort(s, most) {
@@ -506,7 +508,7 @@
   function problemHexLc(s, n) { return typeof s === 'string' && new RegExp('^[0-9a-f]{' + n + '}$').test(s); }
   function problemRowOk(r) {
     if (!problemOnly(r, PROBLEM_ROW)) return false;
-    if (problemOwn(r, 'k') && !problemOwn(PROBLEM_KINDS, r.k)) return false;
+    if (problemOwn(r, 'k') && !problemListed(PROBLEM_KINDS, r.k)) return false;
     return Object.keys(r).every(function (k) {
       var v = r[k];
       if (['amt', 'fee', 't', 'yn'].indexOf(k) >= 0) return problemNum(v);
@@ -520,7 +522,7 @@
     });
   }
   function problemPastedOk(p) {
-    if (!problemOnly(p, PROBLEM_PASTED) || !problemOwn(PROBLEM_PASTE_KINDS, p.kind)) return false;
+    if (!problemOnly(p, PROBLEM_PASTED) || !problemListed(PROBLEM_PASTE_KINDS, p.kind)) return false;
     if (problemOwn(p, 'ph') && !problemHexLc(p.ph, 64)) return false;
     if (problemOwn(p, 'txid') && !problemHexLc(p.txid, 64)) return false;
     if (problemOwn(p, 'ys') && !(Array.isArray(p.ys) && p.ys.length <= 64 && p.ys.every(function (y) { return problemHexLc(y, 66); }))) return false;
@@ -557,7 +559,7 @@
     try { o = JSON.parse(body); } catch (e) { return 'json'; }
     if (!problemIsObj(o) || problemCanon(o) !== body) return 'json';
     if (!problemOnly(o, PROBLEM_TOP) || PROBLEM_TOP.some(function (k) { return !problemOwn(o, k); })) return 'keys';
-    if (o.v !== 1 || !PROBLEM_CODE_RE.test(o.case) || !problemOwn(PROBLEM_FROM, o.from) || typeof o.text !== 'string'
+    if (o.v !== 1 || !PROBLEM_CODE_RE.test(o.case) || !problemListed(PROBLEM_FROM, o.from) || typeof o.text !== 'string'
       || !problemShortOk(o.text.replace(/[\n\t]/g, ' '), PROBLEM_TEXT_MAX)) return 'value';
     if (!problemOnly(o.app, PROBLEM_APP) || !Object.keys(o.app).every(function (k) {
       return typeof o.app[k] === 'string' && /^[A-Za-z0-9,.-]{1,24}$/.test(o.app[k]);
@@ -569,7 +571,7 @@
       var v = o.answers[k];
       return /^[a-z0-9_.-]{1,40}$/.test(k) && (typeof v === 'boolean' || problemNum(v) || problemShortOk(v, 120));
     })) return 'value';
-    if (!Array.isArray(o.notes) || !o.notes.every(function (n) { return problemOwn(PROBLEM_NOTES, n); })) return 'value';
+    if (!Array.isArray(o.notes) || !o.notes.every(function (n) { return problemListed(PROBLEM_NOTES, n); })) return 'value';
     if (o.payment !== null && !problemRowOk(o.payment)) return 'value';
     if (o.pasted !== null && !problemPastedOk(o.pasted)) return 'value';
     if (o.journal !== null && !problemJournalOk(o.journal)) return 'value';
@@ -592,7 +594,7 @@
       for (var i = 0; i < (Array.isArray(list) ? list.length : 0); i++) if (list[i] && list[i].hash === rowId) { row = list[i]; break; }
       if (!row) notes['payment.none'] = true;
     }
-    var from = PROBLEM_FROM[o.from] ? o.from : rowId ? 'payment' : 'menu';
+    var from = problemListed(PROBLEM_FROM, o.from) ? o.from : rowId ? 'payment' : 'menu';
     var text = String(o.text == null ? '' : o.text).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim();
     if (text.length > PROBLEM_TEXT_MAX) { text = text.slice(0, PROBLEM_TEXT_MAX); notes['text.cut'] = true; }
     var ready = problemPrepare();

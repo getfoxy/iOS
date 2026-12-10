@@ -268,6 +268,9 @@ const NEVER = (token) => [
     const VEC = JSON.parse(read('tests/fixtures/problem-vectors.json') || '[]');
     const wrong = VEC.filter((v) => W.problemCheck(v.body) !== v.reason).map((v) => v.name + ': ' + W.problemCheck(v.body) + ' not ' + JSON.stringify(v.reason));
     ok(VEC.length >= 20 && wrong.length === 0, 'the page answers every one of the collector\'s ' + VEC.length + ' test vectors as the collector does', wrong.join(' | '));
+    // L-a: a list holding a listed word is no word, in the check (the vectors above) and in the build
+    const fromList = JSON.parse((await W.problemBuild({ text: 'a', from: ['findlost'] })).body).from;
+    ok(fromList === 'menu', 'a "from" that is a list is taken as MENU, never sent as a list', fromList);
     // the proof of work starts ahead (problemPrepare), and a build takes it once
     W.problemPrepare();
     const p1 = await W.problemBuild({ text: 'a' });
