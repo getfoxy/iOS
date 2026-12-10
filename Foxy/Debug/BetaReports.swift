@@ -99,6 +99,8 @@ enum BetaSchema {
         // (Build 33) a screen left by turning back, or by going on; an offline payment locked to this phone or taken on trust; a
         // restore whose every mint answered, some, or none
         "nav.back", "nav.on", "offline.locked", "offline.trusted", "restore.all", "restore.part", "restore.none",
+        // (Build 33) a receive whose claim's answer was lost, brought back from its counters (`receive.ln`)
+        "recovered",
         "other",
     ]
 

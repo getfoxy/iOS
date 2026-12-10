@@ -46364,6 +46364,43 @@
     else betaStep('help.report', began, 'failed');
   }
 
+  /* (Build 33) `receive.ln` once a quote, whichever path takes the money. The receive screen's watch opens the quote's
+   * record (`betaLnBegin`, with its start and a reader of its counts); the watch's claim says it (`ok`, or `failed` where it
+   * gives up), and so does the claim's lost answer brought back (`recoverIssued`: `ok` with the code `recovered`), from the
+   * watch itself or from the sweep beside it. Whichever says first says it; the other says nothing. A watch let go before
+   * either drops its record, as before: only a receive a person waited on is said. */
+  var betaLnOpen = {};
+  var BETA_LN_KEEP_MS = 86400000;
+  function betaLnBegin(quote, began, counts) {
+    var q = String(quote || '');
+    if (!q) return null;
+    var now = Date.now();
+    Object.keys(betaLnOpen).forEach(function (k) { if (now - betaLnOpen[k].began > BETA_LN_KEEP_MS) delete betaLnOpen[k]; });
+    var r = betaLnOpen[q];
+    if (r && r.said) return r;
+    r = betaLnOpen[q] = { began: began, said: false, counts: counts };
+    return r;
+  }
+  function betaLnSaid(quote) {
+    var r = betaLnOpen[String(quote || '')];
+    return !r || r.said;
+  }
+  function betaLnSay(quote, outcome, code) {
+    var r = betaLnOpen[String(quote || '')];
+    if (!r || r.said) return false;
+    r.said = true;
+    var lnBegan = r.began;
+    var counts = {};
+    try { counts = typeof r.counts === 'function' ? r.counts() : {}; } catch (e) { counts = {}; }
+    if (outcome === 'ok') betaStep('receive.ln', lnBegan, 'ok', { counts: counts, code: code || null });
+    else betaStep('receive.ln', lnBegan, 'failed', { counts: counts, code: code || null });
+    return true;
+  }
+  function betaLnDrop(quote) {
+    var q = String(quote || '');
+    if (betaLnOpen[q] && !betaLnOpen[q].said) delete betaLnOpen[q];
+  }
+
   // a card's software by family: 2.0 to 2.3 and (Build 32) 3.0 to 3.3 by name, any 1.x as "1.x", anything else "other"
   function betaCardSoftware(version) {
     var v = String(version == null ? '' : version);
@@ -62364,7 +62401,9 @@
        * quote (`checks`, banded by the phone) and the claims that failed before it (`retries`). Said once, at the end: `ok` when a claim
        * takes the money, however many tries it took; `failed` only where the watch gives up (bad signatures, or its last try, the
        * sweep taking over). Review of 2be2bdcc, M1: the first failed claim said `failed` and the retry that took the money said nothing. */
-      var lnBegan = started, lnChecks = 0, lnSaid = !o.early;
+      var lnBegan = started, lnChecks = 0;
+      // (Build 33) said once a quote, by this watch's claim or by the lost answer brought back (08j-beta.js `betaLnSay`)
+      if (o.early) betaLnBegin(quoteId, lnBegan, function () { return { checks: lnChecks, retries: claimFails }; });
       var done = false;
       var timer = null;
       /* The caller let go. Its own flag, because `stop` alone only clears the
@@ -62647,9 +62686,9 @@
         // two handlers, not then().catch(): only the mint's failure is the mint's failure
         // (the screen's watch: a person waits on it, so its claim is raced, `claim`'s `how`)
         // (Build 32) the beta reports' `store.write`: the claim's store writes, for a watch a person waits on
-        var storeMark = lnSaid ? null : betaStoreMark();
+        var storeMark = betaLnSaid(quoteId) ? null : betaStoreMark();
         FoxyWallet.claim(quoteId, away ? { w: away } : undefined, { now: true }).then(function (got) {
-          if (!lnSaid) { lnSaid = true; betaStep('receive.ln', lnBegan, 'ok', { counts: { checks: lnChecks, retries: claimFails } }); betaStoreTell(storeMark); }
+          if (betaLnSay(quoteId, 'ok')) betaStoreTell(storeMark);
           tell(onPaid, paidSay(got, awaySay(!!away)));
         }, function (e) {
           if (onWord && quoteNotPaidYet(e)) {
@@ -62662,7 +62701,7 @@
           noteClaimTrouble(quoteId, e);
           // invalid signatures: not asked again, so no more polling for it
           if (badSignatures(e)) {
-            if (!lnSaid) { lnSaid = true; betaStep('receive.ln', lnBegan, 'failed', { counts: { checks: lnChecks, retries: claimFails } }); }
+            betaLnSay(quoteId, 'failed');
             tell(o.onError, e);
             return;
           }
@@ -62676,7 +62715,7 @@
            * three failed in under a minute of a Tor blip, and the screen stopped trying with the money paid (neon audit
            * REL-CONN-36). The next sweep still takes it if these do not. */
           if (claimFails >= 3 + CLAIM_SLOW_TRIES) {
-            if (!lnSaid) { lnSaid = true; betaStep('receive.ln', lnBegan, 'failed', { counts: { checks: lnChecks, retries: claimFails } }); }
+            betaLnSay(quoteId, 'failed');
             console.warn('[foxy] claim: ' + claimFails + ' tries failed; leaving it for the next sweep');
             return;
           }
@@ -62781,6 +62820,7 @@
           }
           if (Date.now() > deadline) {
             done = true; stop();
+            betaLnDrop(quoteId);
             tell(o.onExpired);
             return;
           }
@@ -62831,7 +62871,7 @@
       }
 
       poll();
-      return function () { halted = true; stop(); };
+      return function () { halted = true; stop(); betaLnDrop(quoteId); };
     },
 
     /* The phone's NUT-17 socket for a quote at a mint said its state (`mintQuoteSubscribe`, PERF-APP-06), or that it ended
@@ -63535,6 +63575,8 @@
             if (entry.swap) unitSwapLanded(entry.swap, 'mint');
             console.log('[foxy] invoice', short, 'was issued but its answer was lost — restored',
               formatAmount(got, unit), 'from its counters');
+            // (Build 33) a receive a person waits on, taken this way, is said here (once: 08j-beta.js `betaLnSay`)
+            betaLnSay(quoteId, 'ok', 'recovered');
             return got;
           });
         });
@@ -82092,4 +82134,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '4d459be11847b8c034d37a2de5bbd0052c13d7570253e13d49bc931855deae6b';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0c3f85a8728a815d42fe2f6499fa35f9aea476035ddc2ab23914d89e5b109548';

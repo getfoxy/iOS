@@ -70,6 +70,43 @@
     else betaStep('help.report', began, 'failed');
   }
 
+  /* (Build 33) `receive.ln` once a quote, whichever path takes the money. The receive screen's watch opens the quote's
+   * record (`betaLnBegin`, with its start and a reader of its counts); the watch's claim says it (`ok`, or `failed` where it
+   * gives up), and so does the claim's lost answer brought back (`recoverIssued`: `ok` with the code `recovered`), from the
+   * watch itself or from the sweep beside it. Whichever says first says it; the other says nothing. A watch let go before
+   * either drops its record, as before: only a receive a person waited on is said. */
+  var betaLnOpen = {};
+  var BETA_LN_KEEP_MS = 86400000;
+  function betaLnBegin(quote, began, counts) {
+    var q = String(quote || '');
+    if (!q) return null;
+    var now = Date.now();
+    Object.keys(betaLnOpen).forEach(function (k) { if (now - betaLnOpen[k].began > BETA_LN_KEEP_MS) delete betaLnOpen[k]; });
+    var r = betaLnOpen[q];
+    if (r && r.said) return r;
+    r = betaLnOpen[q] = { began: began, said: false, counts: counts };
+    return r;
+  }
+  function betaLnSaid(quote) {
+    var r = betaLnOpen[String(quote || '')];
+    return !r || r.said;
+  }
+  function betaLnSay(quote, outcome, code) {
+    var r = betaLnOpen[String(quote || '')];
+    if (!r || r.said) return false;
+    r.said = true;
+    var lnBegan = r.began;
+    var counts = {};
+    try { counts = typeof r.counts === 'function' ? r.counts() : {}; } catch (e) { counts = {}; }
+    if (outcome === 'ok') betaStep('receive.ln', lnBegan, 'ok', { counts: counts, code: code || null });
+    else betaStep('receive.ln', lnBegan, 'failed', { counts: counts, code: code || null });
+    return true;
+  }
+  function betaLnDrop(quote) {
+    var q = String(quote || '');
+    if (betaLnOpen[q] && !betaLnOpen[q].said) delete betaLnOpen[q];
+  }
+
   // a card's software by family: 2.0 to 2.3 and (Build 32) 3.0 to 3.3 by name, any 1.x as "1.x", anything else "other"
   function betaCardSoftware(version) {
     var v = String(version == null ? '' : version);
