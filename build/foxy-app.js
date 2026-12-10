@@ -49637,9 +49637,10 @@ class Component extends DCLogic {
 
   // the wait before this opening's lookup: uniform between the two, from the phone's random source
   rpReplyDelay() {
-    const b = new Uint32Array(1);
+    const b = new Uint8Array(4);
     window.crypto.getRandomValues(b);
-    return this.RP_REPLY_DELAY_MIN_MS + Math.floor(b[0] / 4294967296 * (this.RP_REPLY_DELAY_MAX_MS - this.RP_REPLY_DELAY_MIN_MS + 1));
+    const u = ((b[0] * 256 + b[1]) * 256 + b[2]) * 256 + b[3];
+    return this.RP_REPLY_DELAY_MIN_MS + Math.floor(u / 4294967296 * (this.RP_REPLY_DELAY_MAX_MS - this.RP_REPLY_DELAY_MIN_MS + 1));
   }
 
   /* `first` (a launch or a return): a new opening, its one lookup after `rpReplyDelay`. Otherwise this opening's lookup

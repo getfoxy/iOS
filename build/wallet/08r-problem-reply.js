@@ -90,9 +90,9 @@
 
   // a whole number below n, from the phone's random source
   function problemReplyPick(n) {
-    var b = new Uint32Array(1);
+    var b = new Uint8Array(4);
     window.crypto.getRandomValues(b);
-    return Math.floor(b[0] / 4294967296 * n);
+    return Math.floor((((b[0] * 256 + b[1]) * 256 + b[2]) * 256 + b[3]) / 4294967296 * n);
   }
 
   /* Ask about one case due, picked at random. `opts.busy()`: true while money moves (asked before the round and again
