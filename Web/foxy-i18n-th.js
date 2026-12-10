@@ -1353,6 +1353,7 @@
     "Remove from favorites": "ลบออกจากรายการโปรด",
     "Renewing a card": "การต่ออายุบัตร",
     "Rent, groceries, thanks…": "ค่าเช่า, ของใช้, ขอบคุณ…",
+    "Report a problem": "รายงานปัญหา",
     "Request Copied": "คัดลอกคำขอแล้ว",
     "Resetting a card": "การรีเซ็ตบัตร",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "กู้คืน seed phrase นั้นใน Foxy บนโทรศัพท์เครื่องนี้หรือเครื่องอื่น เพื่อทำสิ่งนี้",

@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Xóa khỏi mục yêu thích",
     "Renewing a card": "Gia hạn thẻ",
     "Rent, groceries, thanks…": "Tiền nhà, đi chợ, cảm ơn…",
+    "Report a problem": "Báo cáo sự cố",
     "Request Copied": "Đã sao chép yêu cầu",
     "Resetting a card": "Đặt lại thẻ",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Hãy khôi phục cụm từ seed đó trong Foxy, trên điện thoại này hoặc điện thoại khác, để làm việc này.",

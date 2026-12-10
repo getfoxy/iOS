@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Khipha ezintandokazini",
     "Renewing a card": "Ukuvuselela ikhadi",
     "Rent, groceries, thanks…": "Irenti, ukudla, ngiyabonga…",
+    "Report a problem": "Bika inkinga",
     "Request Copied": "Isicelo Sikopishiwe",
     "Resetting a card": "Ukusetha ikhadi kabusha",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Buyisela leso sisho se-seed ku-Foxy, kule foni noma kwenye, ukuze ukwenze.",

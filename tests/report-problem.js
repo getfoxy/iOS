@@ -149,6 +149,13 @@ const NEVER = (token) => [
     const { ctx, W, sent, token } = pageWith({ status: 204 });
     ok(typeof W.problemBuild === 'function' && typeof W.problemSend === 'function' && typeof W.problemCheck === 'function',
       'the wallet has problemBuild, problemSend and problemCheck');
+    // ASK FOXY's "Report a problem" chip (2026-12-10): from chat, no payment, and the collector's check takes it
+    {
+      const bc = await W.problemBuild({ text: 'the app froze', from: 'chat' });
+      const oc = JSON.parse(bc.body);
+      ok(oc.from === 'chat' && oc.payment === null && oc.path.length === 0 && Object.keys(oc.answers).length === 0 && W.problemCheck(bc.body) === '',
+        'a report from the chat is marked from: chat, with no payment, and passes the collector\u2019s check', bc.body.slice(0, 200));
+    }
     const all = [];
     for (const h of [UNCLAIMED_Q, 'ln-out-1', 'ecash-out-1', 'dng-' + PAID_MELT_Q, '']) {
       const b = await W.problemBuild({ text: 'it is stuck', from: h ? 'payment' : 'menu', historyRowId: h, pasted: token });
@@ -581,6 +588,18 @@ const NEVER = (token) => [
   await settle();
   ok(W.built.length === 1 && JSON.stringify(W.built[0].path) === '["q1.no","q2.receive"]' && W.built[0].pasted === 'cashuBxyz' && W.built[0].answers.how === 'ecash',
     'with its path, answers and what was pasted', JSON.stringify(W.built[0]));
+  // from ASK FOXY's "Report a problem" chip: step 1 with no payment and nothing from FIND LOST MONEY, from: chat
+  A.setState({ screen: 'home', stack: [], rp: null });
+  A.openReportProblem({ from: 'chat' });
+  await settle();
+  ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'write' && A.rpNow().from === 'chat' && A.rpNow().historyRowId === ''
+    && A.rpNow().pasted === null && A.rpNow().path.length === 0 && V().rpAboutShown === false,
+    'openReportProblem from the chat: step 1, "What happened?", no payment attached', JSON.stringify(A.rpNow()));
+  W.built.length = 0;
+  V().rpPreview();
+  await settle();
+  ok(W.built.length === 1 && W.built[0].from === 'chat' && W.built[0].historyRowId === '' && W.built[0].pasted === null,
+    'its NEXT builds the report from: chat with no payment', JSON.stringify(W.built[0]));
   // in another language too: the text is the report itself, never translated on its way to the screen (a sentence in it
   // that the language pack knows stays as it will be sent)
   w.eval(read('Web/foxy-i18n.js'));

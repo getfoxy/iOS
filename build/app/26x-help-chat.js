@@ -190,6 +190,13 @@
     });
   }
 
+  /* The orange chip's tap: the chat put away as its X puts it away, then REPORT A PROBLEM's step 1 ("What happened?"), with
+   * no payment attached and nothing from FIND LOST MONEY: only `from: 'chat'`. Nothing leaves the phone before its SEND. */
+  hcReport() {
+    this.hcClose();
+    if (typeof this.openReportProblem === 'function') this.openReportProblem({ from: 'chat' });
+  }
+
   /* The red chip's tap: the chat put away as its X puts it away (any question under way stopped), then FIND LOST MONEY,
    * as the menu's HELP row opens it. Nothing leaves the phone for it. */
   hcLostMoney() {
@@ -343,6 +350,12 @@
       /* The keeper, 2026-12-10: under the first questions, always last, one red-outlined chip, "Money missing? Tap here."
        * It asks nothing: no question is sent, none is counted, no model is called. It puts the chat away and opens FIND
        * LOST MONEY (26zb-find-lost.js `flOpen`), the one screen it can open: no link, no amount, no payment. */
+      /* The keeper, 2026-12-10, second chip: "Report a problem", just above the red one (so money missing stays last), outlined
+       * in the app's own orange (the FOXY accent, #E8622A: 6.2:1 on black, 3.4:1 on white). It asks nothing either: it puts
+       * the chat away and opens REPORT A PROBLEM with no payment attached, its report marked from: chat. */
+      hcReportShown: hc.lines.length === 0,
+      hcReportText: _tx('Report a problem'),
+      hcReportTap: () => this.hcReport(),
       hcLostShown: hc.lines.length === 0,
       hcLostText: _tx('Money missing? Tap here.'),
       hcLostTap: () => this.hcLostMoney(),

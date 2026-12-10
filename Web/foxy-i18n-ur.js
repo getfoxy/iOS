@@ -1353,6 +1353,7 @@
     "Remove from favorites": "پسندیدہ سے ہٹائیں",
     "Renewing a card": "کارڈ کی تجدید",
     "Rent, groceries, thanks…": "کرایہ، سودا سلف، شکریہ…",
+    "Report a problem": "مسئلہ رپورٹ کریں",
     "Request Copied": "درخواست کاپی ہو گئی",
     "Resetting a card": "کارڈ ری سیٹ کرنا",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "ایسا کرنے کے لیے وہ seed phrase Foxy میں، اس فون پر یا کسی اور پر، بحال کریں۔",

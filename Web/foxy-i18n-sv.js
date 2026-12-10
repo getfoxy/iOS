@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Ta bort från favoriter",
     "Renewing a card": "Att förnya ett kort",
     "Rent, groceries, thanks…": "Hyra, mat, tack…",
+    "Report a problem": "Rapportera ett problem",
     "Request Copied": "Förfrågan kopierad",
     "Resetting a card": "Att återställa ett kort",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Återställ den seed-frasen i Foxy, på den här telefonen eller en annan, för att göra det.",

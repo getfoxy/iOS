@@ -83,6 +83,13 @@ final class ProblemReportsTests: XCTestCase {
         XCTAssertNil(ProblemReports.replyAnswer(status: 400, body: full))
     }
 
+    /// ASK FOXY's "Report a problem" chip (2026-12-10): a report from the chat, with no payment, goes like the others.
+    func testEveryPlaceAReportComesFromGoesTheChatIncluded() {
+        for from in ["menu", "payment", "findlost", "chat"] {
+            XCTAssertNil(ProblemReports.check(body { $0["from"] = from }), from)
+        }
+    }
+
     func testCaseCodeProofOfWorkSizeAndVersion() {
         XCTAssertEqual(ProblemReports.check(body { $0["case"] = "FX-7K3Q9I" }), "case", "no I in a case code")
         XCTAssertEqual(ProblemReports.check(body { $0["pow"] = "x" }), "pow")

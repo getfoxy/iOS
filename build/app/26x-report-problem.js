@@ -12,7 +12,7 @@
    *            NEW REPLY or REPLIED
    *   case     one case: its code and date, and the team's reply once there is one (26x-report-replies.js)
    *
-   * Opened from a payment's detail (REPORT A PROBLEM) and from FIND LOST MONEY through
+   * Opened from a payment's detail (REPORT A PROBLEM), from ASK FOXY's "Report a problem" chip and from FIND LOST MONEY through
    * `openReportProblem({ path, answers, pasted, historyRowId })`, the one call that screen makes. The person's words are
    * held to the help chat's own rule first (`hcRefuse`: recovery words, a token, a key or an invoice is never shown or
    * sent). Replies: 26x-report-replies.js. */
@@ -35,7 +35,8 @@
   openReportProblem(o) {
     const g = o && typeof o === 'object' ? o : {};
     const rowId = typeof g.historyRowId === 'string' ? g.historyRowId : '';
-    const from = g.from === 'payment' || g.from === 'menu' ? g.from : (Array.isArray(g.path) || g.answers || g.pasted) ? 'findlost' : rowId ? 'payment' : 'menu';
+    // ('chat': ASK FOXY's "Report a problem" chip, 26x-help-chat.js `hcReport`, no payment and no answers)
+    const from = g.from === 'payment' || g.from === 'menu' || g.from === 'chat' ? g.from : (Array.isArray(g.path) || g.answers || g.pasted) ? 'findlost' : rowId ? 'payment' : 'menu';
     this._rpGen = (this._rpGen || 0) + 1;
     // the case code's proof of work starts now, while the person writes (08q-problem.js `problemPrepare`)
     try { if (window.FoxyWallet && window.FoxyWallet.problemPrepare) window.FoxyWallet.problemPrepare(); } catch (e) { /* made at NEXT */ }

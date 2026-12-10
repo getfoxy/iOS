@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Alisin sa mga paborito",
     "Renewing a card": "Pag-renew ng card",
     "Rent, groceries, thanks…": "Upa, grocery, salamat…",
+    "Report a problem": "Iulat ang problema",
     "Request Copied": "Nakopya ang Request",
     "Resetting a card": "Pag-reset ng card",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Ibalik ang seed phrase na iyon sa Foxy, sa phone na ito o sa iba, para magawa ito.",

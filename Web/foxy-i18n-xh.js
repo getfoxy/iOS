@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Susa kwezithandwayo",
     "Renewing a card": "Ukuhlaziya ikhadi",
     "Rent, groceries, thanks…": "Irenti, ukutya, enkosi…",
+    "Report a problem": "Xela ingxaki",
     "Request Copied": "Isicelo Sikhutshelwe",
     "Resetting a card": "Ukuseta ikhadi kwakhona",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Buyisela elo gama lembewu kwi-Foxy, kule foni okanye kwenye, ukuze oku kwenzeke.",

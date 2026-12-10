@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Hapus dari favorit",
     "Renewing a card": "Memperbarui kartu",
     "Rent, groceries, thanks…": "Sewa, belanja, terima kasih…",
+    "Report a problem": "Laporkan masalah",
     "Request Copied": "Permintaan Disalin",
     "Resetting a card": "Mengatur ulang kartu",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Pulihkan seed phrase itu di Foxy, di ponsel ini atau lainnya, untuk melakukannya.",

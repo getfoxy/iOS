@@ -79,7 +79,7 @@ Top fields: `answers app case from journal notes pasted path payment pow rk text
 | `case` | `FX-` and six of `0-9 A-H J K M N P-T V-Z` |
 | `pow` | a decimal number, 1 to 10 digits: SHA-256 of `foxy-problem-1:<case>:<pow>` starts with 20 zero bits |
 | `rk` | the reply key's id: 64 lowercase hex, SHA-256 of `foxy-reply-1:<the case's secret, 64 hex>` ("Replies" below) |
-| `from` | `menu`, `payment` or `findlost` |
+| `from` | `menu`, `payment`, `findlost` or `chat` (ASK FOXY's "Report a problem" chip) |
 | `text` | the person's words, at most 600 characters, may be empty |
 | `app` | an object of the app fields below, each 1 to 24 of `A-Z a-z 0-9 , . -` |
 | `path` | FIND LOST MONEY's steps, at most 12, each `^[a-z0-9][a-z0-9_.:-]{0,59}$` |
