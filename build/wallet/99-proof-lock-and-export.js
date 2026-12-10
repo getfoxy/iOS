@@ -329,9 +329,11 @@
   // (the openings a card has free for a payment's change, `cardOpeningsFree`: eight before 3.3, sixteen on it; for the price suite)
   FoxyWallet._cardOpeningsFree = function (card) { return cardOpeningsFree(card); };
   // (for the suites: the journal's launch again, as a new page would make it, and its in-memory view dropped, 08p-journal.js)
-  FoxyWallet._journalRelaunch = function () { jHead = null; aHead = null; jLaunched = false; journalLaunch(); };
+  FoxyWallet._journalRelaunch = function () { jFlush(); jHead = null; aHead = null; jLaunched = false; journalLaunch(); };
   // (for the suites: one entry written as the wallet writes it, and the cap on chunks, `jChunksMost`)
-  FoxyWallet._journal = function (kind, fields) { return journal(kind, fields); };
+  FoxyWallet._journal = function (kind, fields) { var id = journal(kind, fields); jFlush(); return id; };
+  // (for the suites: what waits written now, `jFlush`)
+  FoxyWallet._journalFlush = function () { jFlush(); };
   FoxyWallet._journalChunksMost = function () { return jChunksMost(); };
   // (for the suites: a relay delivery through the phone, to time it, `journalRelay`)
   FoxyWallet._journalRelayTest = function () { return bridgeAsk('nostrSend', { target: {}, body: '' }, 2000); };

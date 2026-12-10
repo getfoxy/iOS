@@ -13,20 +13,23 @@
    * a receive invoice, a person's notes or contacts. It never leaves the phone; a help request the person sends takes a
    * window of it through `journalHelp`, which also drops the balances (JOURNAL-API.md in the Build 33 reports).
    *
-   * Kept in chunks of the store (`foxy.journal.<n>`, about 16 KB each) under a head (`foxy.journal`), to a cap, oldest
+   * Kept in chunks of the store (`foxy.journal.<n>`, about 4 KB each) under a head (`foxy.journal`), to a cap, oldest
    * chunk first, an open step carried forward rather than dropped. Written with `save`, never the reserve: a journal write
    * refused never stops a payment, and is counted and said at the next one that lands. docs/STORAGE.md. */
   var J_HEAD = 'foxy.journal';
   var J_CHUNK = 'foxy.journal.';
   var A_HEAD = 'foxy.archive';
   var A_CHUNK = 'foxy.archive.';
-  var J_CHUNK_CHARS = 16 * 1024;
+  /* 4 KB a chunk: each entry rewrites the chunk it joins, and that whole value is what the step's batch carries to the phone, so
+   * the smaller the chunk the less each money step writes (16 KB chunks ran the store-kill suite, which keeps every batch, out of
+   * memory). */
+  var J_CHUNK_CHARS = 4 * 1024;
   var A_CHUNK_CHARS = 64 * 1024;
   /* The most chunks kept: 2 MB of journal and 4 MB of archive in a store whose cap is 16 MB or more (the native store's 32 MB),
    * 256 KB each in a small one (a browser, a test page at WebKit's 4.5 MB). */
-  function jChunksMost() { return storeCap() >= 16 * 1024 * 1024 ? 128 : 16; }
+  function jChunksMost() { return storeCap() >= 16 * 1024 * 1024 ? 512 : 64; }
   function aChunksMost() { return storeCap() >= 16 * 1024 * 1024 ? 64 : 4; }
-  var J_YS_MOST = 256, J_BO_MOST = 64;
+  var J_YS_MOST = 128, J_BO_MOST = 64;
 
   var jHead = /** @type {any} */ (null);
   var jCur = /** @type {any} */ (null);         // the chunk being written, as an array
@@ -94,7 +97,46 @@
     }
   }
 
-  /* One entry, appended. Answers its id (0 where nothing could be written). Never throws. */
+  /* Kinds written at once, in the batch of the moment: a step (before it leaves: the one write that must be on disk before the
+   * mint can act), and what is written beside money already (a history row and its fee, pieces dropped, a "did not go", a
+   * cleared history, a refused write). Every other kind (a step's done, quotes, checks, timings, snapshots, the launch) waits in
+   * memory and rides with the next of those, or goes on its own within 2 s (`jFlushSoon`): written apart, each was a batch of
+   * its own, an fsync on the phone, and the store-kill suite's batches doubled. A kill can lose what waits, so a step answered
+   * just before a kill may read as open at the next launch, said as killed: never the other way round. */
+  var J_NOW = { step: 1, tx: 1, fee: 1, drop: 1, dng: 1, clear: 1, fault: 1 };
+  var J_WAIT_MS = 2000;
+  var jPend = /** @type {Array<any>} */ ([]);
+  var jPendT = /** @type {any} */ (null);
+  function jPlace(h, e) {
+    var text = JSON.stringify(e);
+    if (jCur.length && jCurChars + text.length + 1 > J_CHUNK_CHARS) {
+      h.n += 1;
+      jCur = [];
+      jCurChars = 2;
+      jRotate(h);
+    }
+    jCur.push(e);
+    jCurChars += text.length + 1;
+    if (e.k === 'step') h.open[e.i] = h.n;
+  }
+  function jFlush() {
+    if (jPendT) { clearTimeout(jPendT); jPendT = null; }
+    if (!jPend.length || storageNewer) return;
+    try {
+      var h = jLoadHead();
+      var all = jPend;
+      jPend = [];
+      all.forEach(function (e) { jPlace(h, e); });
+      jWrite(J_CHUNK + h.n, jCur);
+      jWrite(J_HEAD, h);
+    } catch (x) { jFaults += 1; }
+  }
+  function jFlushSoon() {
+    if (jPendT) return;
+    jPendT = setTimeout(function () { jPendT = null; jFlush(); }, J_WAIT_MS);
+  }
+
+  /* One entry. Answers its id (0 where nothing could be written). Never throws. */
   function journal(kind, fields) {
     if (storageNewer) return 0;
     var began = jMono();
@@ -118,18 +160,20 @@
       var e = /** @type {any} */ (Object.assign({ i: h.seq, t: now, k: kind }, fields || {}));
       var b = jBuild();
       if (b) e.b = b;
-      var text = JSON.stringify(e);
-      if (jCur.length && jCurChars + text.length + 1 > J_CHUNK_CHARS) {
-        h.n += 1;
-        jCur = [];
-        jCurChars = 2;
-        jRotate(h);
-      }
-      jCur.push(e);
-      jCurChars += text.length + 1;
-      if (kind === 'step') h.open[e.i] = h.n;
-      if (kind === 'done' && e.of !== undefined) delete h.open[e.of];
       h.last = now;
+      // (in memory at once, so the reads and the next launch's view agree with what waits)
+      if (kind === 'done' && e.of !== undefined) delete h.open[e.of];
+      if (!J_NOW[kind]) {
+        jPend.push(e);
+        jFlushSoon();
+        return e.i;
+      }
+      // what waits goes first, in order, in this same write
+      var waiting = jPend;
+      jPend = [];
+      if (jPendT) { clearTimeout(jPendT); jPendT = null; }
+      waiting.forEach(function (x) { jPlace(h, x); });
+      jPlace(h, e);
       jWrite(J_CHUNK + h.n, jCur);
       jWrite(J_HEAD, h);
       return e.i;
@@ -151,7 +195,8 @@
       var c = n === h.n ? jCur : load(J_CHUNK + n, []);
       if (Array.isArray(c)) for (var i = 0; i < c.length; i++) if (c[i] && typeof c[i] === 'object') out.push(c[i]);
     }
-    return out;
+    // and what waits to be written (`jPend`)
+    return out.concat(jPend);
   }
 
   /* ---- balances: what a pile holds, per mint and unit ---- */
@@ -227,6 +272,7 @@
     return isFinite(n) ? n : 0;
   }
   function jPathClass(path) {
+    if (path === 'not-mint') return path;
     var p = String(path || '').replace(/^https?:\/\/[^/]+/, '').split(/[?#]/)[0];
     var i = p.indexOf('/v1/');
     p = i >= 0 ? p.slice(i) : p;
@@ -248,7 +294,8 @@
     try {
       var url = String((o && o.endpoint) || '');
       var path = url.split(/[?#]/)[0].replace(/\/+$/, '');
-      if (o && (o.foxyText || o.foxyNoPace)) return { kind: 'other', at: Date.now(), path: path, m: '' };
+      // not a mint (a block explorer, a Lightning address's server, the help chat): no host and no path, which can name a person
+      if (o && (o.foxyText || o.foxyNoPace)) return { kind: 'other', at: Date.now(), path: 'not-mint', m: '' };
       var m = mintOfEndpoint(url);
       var method = String((o && o.method) || 'GET').toUpperCase();
       var body = (o && o.requestBody) || null;
@@ -582,7 +629,7 @@
         delete h.open[id];
       });
       if (open.length) {
-        save(J_HEAD, h);
+        // (the head goes with the killed lines, when they are written: `jFlush`)
         console.warn('[foxy] journal: ' + open.length + ' money step(s) were under way when Foxy last stopped');
       }
       var all = jBalancesAll();
@@ -676,7 +723,7 @@
       try { entries += JSON.parse(raw).length; } catch (e) {}
     }
     return { bytes: bytes, entries: entries, chunks: chunks, first: h.first, last: h.n, seq: h.seq, faults: jFaults,
-             open: Object.keys(h.open).length, writes: jMeasure.writes, msAll: Math.round(jMeasure.ms * 100) / 100,
+             open: Object.keys(h.open).length, waiting: jPend.length, writes: jMeasure.writes, msAll: Math.round(jMeasure.ms * 100) / 100,
              msMost: Math.round(jMeasure.most * 100) / 100, steps: jMeasure.steps,
              stepMsAll: Math.round(jMeasure.stepMs * 100) / 100, stepMsMost: Math.round(jMeasure.stepMost * 100) / 100 };
   }
