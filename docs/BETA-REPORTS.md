@@ -171,7 +171,7 @@ Screens: `home`, `amount`, `currency`, `confirm`, `paid`, `history`, `txDetail`,
 `switchMint`, `newMint`, `holdChoice`, `importSeed`, `rsConfirm`, `fieldLog`, `bankAsk`, `bkStart`, `spAmount`, `spWays`,
 `spShares`, `spPayer`, `spAssign`, `spWaiting`, `spAllPaid`, `tillTips`, `flashcard`, `fcWelcome`, `fcName`, `fcLimits`,
 `fcLimitConfirm`, `fcMoveConfirm`, `fcOuConfirm`, `fcXlConfirm`, `fcXmConfirm`, `fcRestore`, `fcSpeed`, `1a`, `1b`, `1d`, `1e`,
-`1f`, `findLost`, `proofPay`, `reportProblem`, `betaCode`, `other`
+`1f`, `findLost`, `proofPay`, `reportProblem`, `betaCode`, `saConfirm`, `saExact`, `saDone`, `other`
 
 Paths: `history`, `sent.ln`, `sent.ecash`, `sent.onchain`, `sent.unknown`, `receive.ln`, `receive.ecash`, `receive.onchain`,
 `receive.unknown`, `low`
