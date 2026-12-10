@@ -574,6 +574,73 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
       'its row carries 16 Ys (of 17 pieces), and the waiting row is gone in that same write', JSON.stringify(bigRow && bigRow.ys && bigRow.ys.length));
   }
 
+  /* ---- 17. HISTORY reads every payment kept, beside the invoice rows (review round 2, N1: 459 of 499 shown) ---- */
+  {
+    const W6 = 'jelly better achieve collect unaware mountain thought cargo oxygen act hood bridge';
+    const realRows = Array.from({ length: 499 }, (_, i) => ({ hash: 'real-' + i, dir: 'in', sats: 0, feeSats: 0, settled: true,
+      state: 'success', at: 1700000000 - i, mint: MINT, memo: '' }));
+    const P6 = page({ mint: A.mint, words: W6, storage: { 'foxy.cashu.log': JSON.stringify(realRows) } });
+    await P6.W.connect(MINT, null, null, { remember: true });
+    await settle(50);
+    for (let i = 0; i < 50; i++) await P6.W.invoice(300 + i, '');
+    const all = await P6.W.transactions(500);
+    const reals = all.filter((e) => /^real-/.test(e.hash)).length;
+    const ownN = all.filter((e) => e.invoice && /^inv-/.test(e.hash)).length;
+    ok(reals === 499 && ownN === 40, 'HISTORY\'s read holds all 499 payments beside the 40 invoice rows',
+      reals + ' of 499 payments, ' + ownN + ' invoice rows, ' + all.length + ' read');
+    ok(typeof P6.W.moneyRows === 'function' && P6.W.moneyRows(all) === 499,
+      'and counts 499 payments, so the books read complete (fewer than 500)', String(P6.W.moneyRows && P6.W.moneyRows(all)));
+    ok((await P6.W.transactions(50)).length === 50, 'a short read is still cut where it asks');
+  }
+
+  /* ---- 18. a row let go: its record is marked before the row goes, so no kill brings it back (review round 2, N2) ---- */
+  {
+    // every state a kill could leave in the middle of one invoice: a copy of the store after each write of history or quotes
+    const killPoints = async (P, run) => {
+      const proto = P.window.Storage.prototype;
+      const orig = proto.setItem;
+      const snaps = [];
+      proto.setItem = function (k, v) {
+        const r = orig.call(this, k, v);
+        if (k === 'foxy.cashu.log' || k === 'foxy.cashu.quotes' || k === 'foxy.cashu.quotes.old') {
+          const st = {};
+          for (const key of ['foxy.cashu.log', 'foxy.cashu.quotes', 'foxy.cashu.quotes.old']) st[key] = this.getItem(key);
+          snaps.push(st);
+        }
+        return r;
+      };
+      try { await run(); await settle(20); } finally { proto.setItem = orig; }
+      return snaps;
+    };
+    // the row gone and its record not marked: `invoiceRowsOwed` would write it again at the top as a fresh NOT PAID YET
+    const unmarkedGone = (snaps, id) => snaps.filter((st) => {
+      const rows = JSON.parse(st['foxy.cashu.log'] || '[]');
+      const recs = JSON.parse(st['foxy.cashu.quotes'] || '[]').concat(JSON.parse(st['foxy.cashu.quotes.old'] || '[]'));
+      const rec = recs.filter((r) => r && r.quote === id)[0];
+      return rec && rec.inv === 1 && !rows.some((e) => e && e.hash === invRow(id));
+    }).length;
+
+    const W7 = 'jelly better achieve collect unaware mountain thought cargo oxygen act hood bridge';
+    const P7 = page({ mint: A.mint, words: W7 });
+    await P7.W.connect(MINT, null, null, { remember: true });
+    await settle(50);
+    // a code taken over by the next one on the same screen (`invoiceRowWrite` with `replaces`)
+    const first = await P7.W.invoice(400, '');
+    const s1 = await killPoints(P7, () => P7.W.invoice(401, '', { replaces: first.hash }));
+    ok(s1.length > 0 && unmarkedGone(s1, first.hash) === 0,
+      'a code taken over: at no point of the write is its row gone and its record unmarked', unmarkedGone(s1, first.hash) + ' of ' + s1.length + ' points');
+    // the oldest of forty rows let go by the forty-first (`invoiceRowsHold`)
+    const ids = [];
+    for (let i = 0; i < 39; i++) ids.push((await P7.W.invoice(500 + i, '')).hash);
+    const oldest = log(P7).filter((e) => e.invoice && /^inv-/.test(e.hash)).slice(-1)[0];
+    const oldestId = read(P7, 'foxy.cashu.quotes', []).concat(read(P7, 'foxy.cashu.quotes.old', []))
+      .filter((r) => r && invRow(r.quote) === (oldest && oldest.hash))[0];
+    const s2 = await killPoints(P7, () => P7.W.invoice(600, ''));
+    ok(!!oldestId && !rowOf(P7, oldest.hash) && unmarkedGone(s2, oldestId.quote) === 0,
+      'the oldest row past forty: at no point of the write is it gone and its record unmarked',
+      (oldestId ? unmarkedGone(s2, oldestId.quote) : 'no record') + ' of ' + s2.length + ' points');
+  }
+
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

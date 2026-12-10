@@ -633,8 +633,10 @@
       var gone = old && load(K.log, []).some(function (e) {
         return e && e.hash === old && (e.invoice === 'waiting' || e.invoice === 'expired');
       });
-      logTx(invoiceRowOf(rec, onchain), undefined, gone ? old : undefined);
+      // the record is marked first: a kill between the two then leaves a marked record beside its row, never an unmarked
+      // record with no row that `invoiceRowsOwed` writes again (N2)
       if (gone) invoiceRowsLetGo([old]);
+      logTx(invoiceRowOf(rec, onchain), undefined, gone ? old : undefined);
       invoiceRowsHold();
     } catch (e) {
       console.warn('[foxy] an invoice’s row could not be written:', (e && e.message) || e);
@@ -654,8 +656,8 @@
       return false;
     });
     if (!dropped.length) return;
+    invoiceRowsLetGo(dropped);  // marked before the row goes (N2)
     save(K.log, kept);
-    invoiceRowsLetGo(dropped);
   }
 
   /* Rows let go (taken over by a newer invoice, or past the most kept): their records say so (`inv` 2), so `invoiceRowsOwed`
@@ -703,8 +705,8 @@
       return false;
     });
     if (!dropped.length) return;
+    invoiceRowsLetGo(dropped);  // marked before the row goes (N2)
     save(K.log, kept);
-    invoiceRowsLetGo(dropped);
   }
 
   /* Rows owed: a record RECEIVE made whose row was never written (a kill between the two writes), given one now. One read
