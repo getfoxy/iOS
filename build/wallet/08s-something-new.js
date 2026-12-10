@@ -177,7 +177,7 @@
     var left = function () { return budget - (Date.now() - began); };
     var out = { found: [], checks: 0, cut: false, collected: 0 };
     var found = function (k) { if (out.found.indexOf(k) < 0 && out.found.length < 64) out.found.push(k); };
-    if (!newLoad().on && !(o && o.force)) return Promise.resolve(out);
+    // (never called while the phone's switch is off: SomethingNewWake.swift `wake`, SomethingNewTests)
     var before = newInRows();
     var chain = Promise.resolve();
     var step = function (name, fn) {

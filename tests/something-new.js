@@ -6,7 +6,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *
  *   1  the switch: the first home screen's one ask ('first'), asked once whatever comes of it; on, refused, off; a turn-off
  *      owed is sent again; the page follows the phone's word
- *   2  the background run: off, nothing is asked; nothing outstanding, no mint is asked and nothing is found (no
+ *   2  the background run (the phone never starts one while off): nothing outstanding, no mint is asked and nothing is found (no
  *      notification); an invoice paid and not collected is found; one still unpaid is not; a deposit on chain is found; a
  *      mint that answers 429 is not asked again in the run (no retry storm), and the other mint still is; only mint
  *      questions and the reply lookup leave the page; collecting runs the open-time steps in order and starts none without
@@ -227,13 +227,10 @@ function newStub(o) {
 
   // ---- 2: the background run ----
   {
-    let r = realWith({ phone: 'ok', storage: { 'foxy.cashu.quotes': JSON.stringify([quote('q-paid', MINT_A)]) } });
-    let out = await r.W.newBackground({ ms: 20000 });
-    ok(out.found.length === 0 && r.asked.length === 0, 'off: nothing is asked, nothing found', JSON.stringify(r.asked));
-
+    // (off, the phone never starts a run: SomethingNewTests `testOffByDefaultAndNeverRunsWhenOff`)
     const on = { on: true, asked: true, owed: false };
-    r = realWith({ phone: 'ok', state: on });
-    out = await r.W.newBackground({ ms: 20000 });
+    let r = realWith({ phone: 'ok', state: on });
+    let out = await r.W.newBackground({ ms: 20000 });
     ok(out.found.length === 0 && !r.asked.some((a) => a.action === 'mintRequest'), 'nothing outstanding: no mint is asked, nothing is found (no notification)', JSON.stringify(r.asked));
 
     r = realWith({

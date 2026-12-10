@@ -74,10 +74,19 @@ final class FoxyAppDelegate: NSObject, UIApplicationDelegate {
         print("[foxy] something new: iOS gave no push token (\((error as NSError).code))")
     }
 
+    /// iOS's background fetch, which is how the simulator hands a silent push to a scene app (UIFetchContentInBackgroundAction),
+    /// and which iOS may also give on its own (the `fetch` background mode): the same run (SomethingNewWake.swift).
+    func application(_ application: UIApplication, performFetchWithCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        print("[foxy] something new: background fetch, Foxy \(application.applicationState == .active ? "in front" : "in the background")")
+        guard application.applicationState != .active else { completionHandler(.noData); return }
+        SomethingNew.wake("fetch") { found in completionHandler(found ? .newData : .noData) }
+    }
+
     /// The relay's silent push (SOMETHING NEW): the same for every phone, with nothing in it. In front, Foxy is already
     /// doing all of it; in the background, the run (SomethingNewWake.swift).
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        print("[foxy] something new: a silent push, Foxy \(application.applicationState == .active ? "in front" : "in the background")")
         guard application.applicationState != .active else { completionHandler(.noData); return }
         SomethingNew.wake("push") { found in completionHandler(found ? .newData : .noData) }
     }
