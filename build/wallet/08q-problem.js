@@ -174,8 +174,9 @@
     var settledOk = r.settled === true && r.failed !== true;
     var hash = typeof r.hash === 'string' ? r.hash : '';
     if (hash && hash.length <= 120) {
-      if (r.dir === 'in' && !settledOk) o.qh = problemQuoteRef(hash);
-      else o.h = hash;
+      // a receive is filed in the journal by its reference (`qh`) either way; its hash itself only once claimed
+      if (r.dir === 'in') o.qh = problemQuoteRef(hash);
+      if (r.dir !== 'in' || settledOk) o.h = hash;
     }
     // a melt's quote id is no bearer (JOURNAL-API.md): kept as it is; a claim's only once claimed
     var q = typeof r.quote === 'string' ? r.quote : '';
@@ -419,7 +420,7 @@
       var b = {
         v: 1, case: code, pow: got[1], app: problemApp(info), from: from, text: text,
         path: problemPath(o.path), answers: problemAnswers(o.answers), pasted: problemPasted(o.pasted),
-        payment: payment, journal: journal, notes: [],
+        payment: payment, journal: journal, notes: /** @type {string[]} */ ([]),
       };
       b = problemScrub(b, forbidden, said);
       if (said.removed) notes.removed = true;
