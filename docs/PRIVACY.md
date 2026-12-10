@@ -12,8 +12,8 @@ through. Foxy works without an account. The app contains no advertising or
 crash-reporting code, and no analytics apart from the beta reports below.
 
 An App Store install of Foxy sends Island Bitcoin nothing unless you ask
-Foxy's help chat a question (ASK FOXY, below): Island Bitcoin runs no server the
-app needs to make a payment. A beta build (a TestFlight or Xcode install) can
+Foxy's help chat a question (ASK FOXY, below) or send a problem report (REPORT A
+PROBLEM, below): Island Bitcoin runs no server the app needs to make a payment. A beta build (a TestFlight or Xcode install) can
 send Island Bitcoin beta reports: how long the app's own steps take and whether
 they worked, in words and rounded numbers from a fixed list, over Tor only, with
 no amounts, addresses, keys or names. You can see them and turn them off. See
@@ -237,6 +237,29 @@ share crash reports and usage statistics with Island Bitcoin, and feedback
 you send through TestFlight reaches Island Bitcoin with the details you
 include. Apple's privacy policy applies to that. A TestFlight build also has
 Foxy's own beta reports, described next.
+
+## Problem reports (REPORT A PROBLEM, from Build 33)
+
+MENU, HELP, REPORT A PROBLEM (and the same button on a payment's detail, and at the
+end of FIND LOST MONEY) sends Island Bitcoin a report, on any build, only when you
+press SEND. Before SEND, WHAT'S SENT shows every character that will go, and SEND
+sends exactly that. It goes over Tor only, to the beta reports' collector (path
+/p), so it carries no IP address.
+
+A report holds: the build number, iOS's major version, the phone's model
+identifier, the app's language; the few words you wrote; if it is about a
+payment, that payment's direction, amount, fee, mint, state and times, and its
+public references (the pieces' Y values, keysets, payment hash, quote id once
+settled); if it came from FIND LOST MONEY, the steps and answers you chose and
+references to what you pasted (never the token or invoice itself); and the
+app's money journal around that time, held to a fixed list of fields. It never
+holds your recovery words, any key, ecash that can be spent, a token, an
+invoice, a quote id not yet claimed, your balance, contacts, or notes you wrote
+on a payment. The exact lists are in docs/PROBLEM-REPORTS.md.
+
+The collector keeps each report with its case code (the FX- code the app shows
+you after sending) and the day it arrived, for at most 90 days, and Island
+Bitcoin reads them on a private page. Replies in the app are not built yet.
 
 ## Beta builds
 
