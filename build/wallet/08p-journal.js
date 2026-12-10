@@ -289,10 +289,17 @@
     p = i >= 0 ? p.slice(i) : p;
     return p.replace(/\/v1\/(mint|melt)\/quote\/([a-z0-9_]+)\/[^/]+$/, '/v1/$1/quote/$2/:q').slice(0, 60);
   }
-  function jDetail(e, parsed) {
+  /* `ids`: the claim quote ids the request named, taken out of the mint's words before anything is kept (a mint's detail can
+   * repeat the quote it was asked about: "quote <id> not paid"). */
+  function jDetail(e, parsed, ids) {
     var d = (parsed && (typeof parsed.detail === 'string' ? parsed.detail : typeof parsed.error === 'string' ? parsed.error : ''))
       || (e && e.body && typeof e.body.detail === 'string' ? e.body.detail : '') || (e && e.message) || '';
-    return jScrub(String(d)).slice(0, 160);
+    return jScrub(jNoQuotes(String(d), ids)).slice(0, 160);
+  }
+  function jNoQuotes(s, ids) {
+    var out = String(s || '');
+    (ids || []).forEach(function (q) { if (typeof q === 'string' && q.length >= 4) out = out.split(q).join('[quote]'); });
+    return out;
   }
   /* Anything that looks like a token or a long secret, out of free text (a mint's detail can repeat what it was sent). */
   function jScrub(s) {
@@ -341,7 +348,8 @@
         var took = jMono() - stepBegan;
         jMeasure.steps += 1; jMeasure.stepMs += took;
         if (took > jMeasure.stepMost) jMeasure.stepMost = took;
-        return { kind: 'step', id: id, at: at, m: m, op: op, path: path };
+        // (`qs`: a claim's quote ids, in memory only, so its answer's words are kept without them: `jDetail`)
+        return { kind: 'step', id: id, at: at, m: m, op: op, path: path, qs: op === 'mint' ? (qid ? [qid] : qids.map(String)) : [] };
       }
       var qm = J_QUOTE_PATH.exec(path);
       if (qm) {
@@ -369,7 +377,7 @@
         if (err) {
           var code = Number(err.code || (err.body && err.body.code)) || 0;
           if (code) f.code = code;
-          f.det = jDetail(err, err.body);
+          f.det = jDetail(err, err.body, j.qs);
           if (err.unsent) f.unsent = true;
         } else if (parsed && typeof parsed === 'object') {
           var sigs = Array.isArray(parsed.signatures) ? parsed.signatures.length : Array.isArray(parsed.change) ? parsed.change.length : 0;
@@ -396,7 +404,7 @@
         if (p && p.amount !== undefined) q.amt = jNum(p.amount);
         var u = (p && typeof p.unit === 'string' && p.unit) || j.unit;
         if (u && u !== 'sat') q.u = u;
-        if (err) { q.det = jDetail(err, err.body); var c = Number(err.code || (err.body && err.body.code)) || 0; if (c) q.code = c; }
+        if (err) { q.det = jDetail(err, err.body, j.op === 'mintq' ? [j.qid] : []); var c = Number(err.code || (err.body && err.body.code)) || 0; if (c) q.code = c; }
         journal('quote', q);
         return;
       }
@@ -555,7 +563,8 @@
       : (e.network === 'ON-CHAIN' || /^onchain-/.test(String(e.hash || ''))) ? 'onchain' : e.swap ? 'swap' : e.memo === 'opening' ? 'open' : 'ecash';
     if (e.payHash) r.ph = String(e.payHash).slice(0, 64);
     if (e.preimage) r.pi = String(e.preimage).slice(0, 64);
-    if (e.quote) r.q = String(e.quote).slice(0, 80);
+    // (a melt's quote; never a claim's, which a row that came in may carry by name: it is kept as `qh` above)
+    if (e.quote && e.dir !== 'in') r.q = String(e.quote).slice(0, 80);
     if (typeof e.fp === 'string' && e.fp) r.fp = e.fp.slice(0, 32);
     var ys = Array.isArray(e.ys) && e.ys.length ? e.ys : (ysOf && ysOf[e.hash]) || [];
     if (ys.length) { r.ys = ys.slice(0, 4); r.yn = ys.length; }
@@ -638,12 +647,14 @@
       var open = Object.keys(h.open).map(Number).filter(function (x) { return x > 0; });
       var steps = {};
       if (open.length) journalAll().forEach(function (e) { if (e && e.k === 'step' && h.open[e.i] !== undefined) steps[e.i] = e; });
-      var f = /** @type {any} */ ({ gap: h.last ? now - Number(h.last) : 0, open: open });
+      // (the last entry's time, read before the launch's own line takes its place)
+      var lastBefore = Number(h.last) || 0;
+      var f = /** @type {any} */ ({ gap: lastBefore ? now - lastBefore : 0, open: open });
       if (rateNow()) f.rate = rateNow();
       jLastWall = now; jLastMono = jMono();
       journal('launch', f);
       // the clock behind the last entry: it went back while the app was closed
-      if (h.last && now < Number(h.last) - 120000) journal('clock', { jump: now - Number(h.last), from: Number(h.last), to: now });
+      if (lastBefore && now < lastBefore - 120000) journal('clock', { jump: now - lastBefore, from: lastBefore, to: now });
       open.forEach(function (id) {
         var s = steps[id] || {};
         journal('killed', { of: id, op: s.op || '', m: s.m || '', age: s.t ? now - Number(s.t) : 0 });

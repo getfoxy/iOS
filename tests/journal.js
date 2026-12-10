@@ -268,6 +268,43 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     JSON.stringify(help.entries.filter((e) => e.bal !== undefined).slice(0, 1)));
   void made;
 
+  /* ---- 10 (review): a mint's words that repeat a claim's quote id, a row that came in carrying its quote, a clock behind ---- */
+  {
+    const R = await funded({}, 2000);
+    const invR = await R.W.invoice(400);
+    const qR = invR.hash;
+    R.fate = (m) => {
+      const p = new URL(m.url).pathname;
+      if (/\/v1\/mint\/bolt11$/.test(p)) return '400\n' + JSON.stringify({ code: 20001, detail: 'quote ' + qR + ' is not paid' });
+      if (/\/v1\/mint\/quote\/bolt11\//.test(p) && m.method === 'GET') return '404\n' + JSON.stringify({ detail: 'Unknown quote ' + qR });
+      return null;
+    };
+    try { await R.W.claim(qR); } catch (e) { /* refused */ }
+    try { await R.W.nativeRequest({ endpoint: MINT + '/v1/mint/quote/bolt11/' + qR, method: 'GET' }); } catch (e) { /* refused */ }
+    R.fate = null;
+    await settle();
+    R.W._journalFlush();
+    check('a claim quote id the mint repeats in its words is kept out of the journal and a help bundle',
+      journalText(R).indexOf(qR) < 0 && JSON.stringify(R.W.journalHelp({ from: 0 })).indexOf(qR) < 0
+      && R.W.journalRead({ kinds: ['done', 'quote'] }).some((e) => /\[quote\]/.test(e.det || '')),
+      JSON.stringify(R.W.journalRead({ kinds: ['done', 'quote'] }).filter((e) => e.det).slice(-2)));
+    noBooks(R, 'a row written straight below, with no money behind it');
+    R.W._logTxTest({ dir: 'in', sats: 1, feeSats: 0, settled: true, state: 'success', hash: 'claimq-review-1', quote: 'claimq-review-1', mint: MINT });
+    R.W.clearHistory({});
+    await settle();
+    check('a row that came in, carrying its claim quote by name, goes to the archive without it (and is still found by it)',
+      journalText(R).indexOf('claimq-review-1') < 0 && R.W.archiveFind('claimq-review-1').length === 1
+      && R.W.archiveFind('claimq-review-1').every((r) => r.q === undefined),
+      JSON.stringify(R.W.archiveFind('claimq-review-1')));
+    R.W._journal('net', { m: MINT, p: '/v1/keys' });
+    const realNow = R.window.Date.now.bind(R.window.Date);
+    R.window.Date.now = () => realNow() - 600000;
+    R.W._journalRelaunch();
+    R.window.Date.now = realNow;
+    check('a launch with the clock ten minutes behind the last entry writes a clock line',
+      R.W.journalRead({ kinds: ['clock'] }).some((e) => e.jump < -500000), JSON.stringify(R.W.journalRead({ kinds: ['clock', 'launch'] }).slice(-2)));
+  }
+
   console.log(failed ? failed + ' failed' : 'all passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
