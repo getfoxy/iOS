@@ -205,6 +205,8 @@ class Component extends DCLogic {
     /* the till being opened: back off DEFAULT MINT is its set list again; off the set list, the opening stops (26m-till.js,
      * `tillOpenBack`) */
     if (this.tillOpenBack && this.tillOpenBack()) return;
+    // SEND ALL's choices are steps on one list: back is the step before (26zc-send-all.js `saBack`)
+    if (this.saBack && this.saBack()) return;
     // a removal's TO WHICH MINT?: the list in edit mode again; off the list, edit mode ends (26s-mint-remove.js `mrBack`)
     if (this.mrBack && this.mrBack()) return;
     // a card's set-up asking an amount: back is a step back in it, or out of it (26j-card-wheel.js, `fcSuAmountBack`)

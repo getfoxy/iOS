@@ -4,12 +4,18 @@
    *
    *   MENU > MINTS > SEND ALL .... the mint list's rows (`tillList: 'sendall'`, `saListVals`): each mint and currency with
    *                                money, its balance and a tick, all ticked; NOT INCLUDED under them, with why; NEXT.
-   *   NEXT ....................... the SEND screen (`saOn`): the camera, PASTE, TYPE, CONTACTS, BANK ACCOUNT, MAKE ECASH. FOXY
-   *                                CARD is not on it (Build 35), hidden as the SEND screen hides what a mode cannot do.
-   *                                What is read goes to `saAccept`: a Lightning address or LNURL, an invoice, an Ecash ID, a
-   *                                bitcoin address. A contact with an Ecash ID, and MAKE ECASH, ask EACH AS IT IS or GATHER
-   *                                FIRST. BANK ACCOUNT is its own flow; the exchange's address (Strike) is the destination,
-   *                                split to its cap; River and Cash App's invoice is one.
+   *   NEXT ....................... HOW DO YOU WANT TO SEND IT? (the keeper, 10 Dec), the same rows (`saStep`, back a step at a
+   *                                time: `saBack`): CONTACTS, LIGHTNING, CASHU, ON-CHAIN.
+   *     CONTACTS ................. the contacts list (`saContact`): an Ecash ID asks EACH AS IT IS or GATHER FIRST; an address
+   *                                is Lightning.
+   *     LIGHTNING ................ INVOICE FOR EXACTLY ₿ N (the amount worked out at once, copied on a tap, `saAskMost`), a
+   *                                LIGHTNING ADDRESS, or BANK ACCOUNT (Strike, Cash App: their address, split to its cap;
+   *                                River: an exact invoice). The first two open the SEND screen's camera, PASTE and TYPE in
+   *                                SEND ALL's mode (`saKind`: only what that choice takes is read).
+   *     CASHU .................... KEEP THEM AT EACH MINT or GATHER THEM AT ONE MINT (which, on the next rows), then SEND TO AN
+   *                                ECASH ID (the contacts list) or MAKE ECASH. Ecash made ends on the token screen, one code a
+   *                                mint ("TOKEN 1 OF 3"), each with COPY, SHARE and TAKE IT BACK, NEXT TOKEN / DONE at the foot.
+   *     ON-CHAIN ................. the SEND screen's camera, PASTE and TYPE, for a bitcoin address.
    *   the confirmation ........... 'saConfirm' (`saSpec`): what they get in large type, the full destination, what leaves,
    *                                the conversion fee for dollars, the network fees, each mint's part, what stays and why.
    *                                SEND ALL asks Face ID (or the phone's passcode) first.
@@ -43,7 +49,8 @@
     if (this.offlineNow && this.offlineNow()) { this.offlineNo('Sending everything'); return; }
     const src = W.sendAllSources();
     if (!src.piles.length) { this.toast('There is no money to send.', true); return; }
-    this.goSwitchMint({ tillList: 'sendall', saOn: true, saTick: src.piles.map((p) => this.saKey(p.m, p.u)), saPlan: null, saRun: null });
+    this.goSwitchMint({ tillList: 'sendall', saOn: true, saTick: src.piles.map((p) => this.saKey(p.m, p.u)), saPlan: null, saRun: null,
+      saStep: 'pick', saSteps: [], saKind: '', saGather: false, saGatherAt: '', saAsk: -1, saTokIx: 0 });
   }
 
   saFig(n, u) { return this.state.hidden ? '••••' : this.unitFigure(n, u); }
@@ -60,6 +67,7 @@
   // the pick list: the mint list's rows
   saListVals() {
     const s = this.state;
+    if (s.saStep && s.saStep !== 'pick') return this.saStepVals();
     const W = window.FoxyWallet;
     const src = W && W.sendAllSources ? W.sendAllSources() : { piles: [], out: [] };
     const ticked = s.saTick || [];
@@ -96,16 +104,102 @@
     return (this.state.saTick || []).map((k) => { const i = k.lastIndexOf('|'); return { m: k.slice(0, i), u: k.slice(i + 1) }; });
   }
 
-  // NEXT: the SEND screen, in SEND ALL's mode
+  // NEXT: HOW DO YOU WANT TO SEND IT?
   saNext() {
     if (!(this.state.saTick || []).length) { this.toast('Tick at least one.', true); return; }
-    this.setState(p => ({ screen: 'sendHow', stack: p.stack.concat([p.screen]), flow: 'send', saOn: true }));
+    this.saStepTo('how');
+  }
+
+  // a step of the choice, on the same list; back is the step before (`saBack`)
+  saStepTo(step, extra) {
+    this.setState(p => Object.assign({ saStep: step, saSteps: (p.saSteps || []).concat([p.saStep || 'pick']) }, extra || {}));
+  }
+
+  saBack() {
+    const s = this.state;
+    if (!s.saOn || s.screen !== 'switchMint' || s.tillList !== 'sendall' || !(s.saSteps || []).length) return false;
+    const steps = s.saSteps.slice();
+    this.setState({ saStep: steps.pop(), saSteps: steps });
+    return true;
+  }
+
+  /* The rows of each step. Each row: its words, the line under them, and what a tap does. To change the choices, change these. */
+  saStepVals() {
+    const s = this.state;
+    const row = (name, host, tap, o) => Object.assign({ name, host, tap, dim: '1', down: false, downText: '', tint: 'var(--acc)', logo: 'none',
+      busy: false, bg: 'var(--surface)', border: 'rgba(var(--ink-rgb),.12)', ink: 'rgba(var(--ink-rgb),.55)', here: false, notHere: true, text: '',
+      initial: String(name || '?').slice(0, 1).toUpperCase() }, o || {});
+    const none = { shown: false, label: '', tap: () => {} };
+    const L = (title, line, rows) => ({ title, line, rows, past: [], add: none, next: none });
+    if (s.saStep === 'how') {
+      return L('HOW DO YOU WANT TO SEND IT?', '', [
+        row('CONTACTS', 'Someone you saved: their Ecash ID or Lightning address.', () => this.saGoContacts('')),
+        row('LIGHTNING', 'An invoice, a Lightning address, or your bank account.', () => this.saLnOpen()),
+        row('CASHU', 'To an Ecash ID, or as ecash you hand over.', () => this.saStepTo('cashu')),
+        row('ON-CHAIN', 'A bitcoin address.', () => this.saScan('onchain')),
+      ]);
+    }
+    if (s.saStep === 'ln') {
+      const most = s.saAsk;
+      return L('LIGHTNING', '', [
+        row(most > 0 ? 'INVOICE FOR EXACTLY ' + this.saFig(most, 'sat') : 'INVOICE',
+          most > 0 ? 'Tap to copy the amount. Then paste or scan the invoice.' : most === 0 ? 'Too little to pay an invoice.' : 'Working out the exact amount…',
+          () => { if (most > 0) { this.copyText(String(most)); this.toast('Copied'); } this.saScan('ln'); }),
+        row('LIGHTNING ADDRESS', 'Paste, scan or type it. Large amounts are split for you.', () => this.saScan('ln')),
+        row('BANK ACCOUNT', 'Strike, Cash App or River.', () => { this.setState({ saKind: 'ln' }); this.bankStart(); }),
+      ]);
+    }
+    if (s.saStep === 'cashu') {
+      return L('CASHU', '', [
+        row('KEEP THEM AT EACH MINT', 'One for each mint and currency. No fees.', () => this.saStepTo('cashuTo', { saGather: false, saGatherAt: '' })),
+        row('GATHER THEM AT ONE MINT', 'Moved to one mint first, with the fees of moving.', () => this.saStepTo('gatherAt', { saGather: true })),
+      ]);
+    }
+    if (s.saStep === 'gatherAt') {
+      const seen = {};
+      const mints = this.saPicks().map((p) => p.m).filter((m) => (seen[m] ? false : (seen[m] = true)));
+      return L('GATHER AT WHICH MINT?', '', mints.map((m) => row(this.mintNameOf(m), m.replace(/^https?:\/\//, ''),
+        () => this.saStepTo('cashuTo', { saGatherAt: m }))));
+    }
+    if (s.saStep === 'cashuTo') {
+      return L('CASHU', '', [
+        row('SEND TO AN ECASH ID', 'Locked to them. Only they can take it.', () => this.saGoContacts('cid')),
+        row('MAKE ECASH', 'Codes to hand over. Anyone holding one can take it.', () => this.saDest({ kind: 'token', gather: !!s.saGather })),
+      ]);
+    }
+    return L('SEND ALL', '', []);
+  }
+
+  // LIGHTNING: the exact amount an invoice should ask for, worked out at once (nothing sent)
+  saLnOpen() {
+    const W = window.FoxyWallet;
+    this.saStepTo('ln', { saAsk: -1 });
+    if (!W || !W.sendAllPlan) return;
+    Promise.resolve(W.sendAllPlan({ kind: 'invoice', to: '' }, this.saPicks(), { usdPerBtc: this.px ? (this.px() || 0) : 0 }))
+      .then((plan) => this.setState({ saAsk: Math.max(0, Math.round(Number(plan && plan.askMost) || 0)) }), () => this.setState({ saAsk: 0 }));
+  }
+
+  // the SEND screen's camera, PASTE and TYPE, reading only what this choice takes ('ln', 'onchain', 'cid')
+  saScan(kind) {
+    this.setState(p => ({ screen: 'sendHow', stack: p.stack.concat([p.screen]), flow: 'send', saOn: true, saKind: kind }));
+  }
+
+  // CONTACTS, from HOW DO YOU WANT TO SEND IT? (kind '') or CASHU's SEND TO AN ECASH ID ('cid')
+  saGoContacts(kind) {
+    this.setState(p => ({ screen: 'contacts', stack: p.stack.concat([p.screen]), saKind: kind || '', ctSearch: false }));
   }
 
   // what the camera, PASTE or TYPE read, in SEND ALL's mode
   saAccept(t, kind) {
     const W = window.FoxyWallet;
     const k = kind || (W && W.classify ? W.classify(t) : null);
+    const want = this.state.saKind || '';
+    const takes = { ln: ['lnurl', 'invoice'], onchain: ['address'], cid: ['cashuid'] }[want];
+    if (takes && takes.indexOf(k) < 0) {
+      this.toast(want === 'ln' ? 'Scan or paste a Lightning invoice or address.' : want === 'onchain' ? 'Scan or paste a bitcoin address.' : 'Scan or paste an Ecash ID.', true);
+      return false;
+    }
+    if (k === 'cashuid' && want === 'cid') { this.saCidTo(t, ''); return true; }
     if (k === 'lnurl') { this.saDest({ kind: 'ln', to: t, ex: this.saBankOf(t) }); return true; }
     if (k === 'invoice') { this.saDest({ kind: 'invoice', to: t }); return true; }
     if (k === 'cashuid') { this.saHowAsk('cid', t); return true; }
@@ -122,10 +216,15 @@
 
   // a contact picked on CONTACTS in SEND ALL's mode
   saContact(c, typed) {
-    if (c && c.cid) { this.saHowAsk('cid', c.handle, c.name); return; }
+    const cashu = this.state.saKind === 'cid';
+    if (c && c.cid) { if (cashu) this.saCidTo(c.handle, c.name); else this.saHowAsk('cid', c.handle, c.name); return; }
+    if (cashu) { this.toast('Pick a contact with an Ecash ID.', true); return; }
     const to = c ? c.handle : String(typed || '');
     if (to) this.saDest({ kind: 'ln', to });
   }
+
+  // an Ecash ID from CASHU: kept at each mint or gathered, as chosen there
+  saCidTo(to, name) { this.saDest({ kind: 'cid', to, name: name || '', gather: !!this.state.saGather }); }
 
   // BANK ACCOUNT's address (Strike): split to the exchange's cap, which its address says
   saBank(ex, addr) { this.setState({ bank: { ex, to: String(addr) } }); this.saDest({ kind: 'ln', to: String(addr), ex }); }
@@ -151,7 +250,8 @@
     if (this.offlineNow && this.offlineNow()) { this.offlineNo('Sending everything'); return; }
     this.setState({ saBusy: true });
     this.showMelt('Checking every mint…');
-    Promise.resolve(W.sendAllPlan(dest, this.saPicks(), { usdPerBtc: this.px ? (this.px() || 0) : 0 })).then((plan) => {
+    const opts = Object.assign({ usdPerBtc: this.px ? (this.px() || 0) : 0 }, dest.gather && this.state.saGatherAt ? { target: this.state.saGatherAt } : {});
+    Promise.resolve(W.sendAllPlan(dest, this.saPicks(), opts)).then((plan) => {
       this.hideMelt();
       this.setState(p => ({ saBusy: false, saPlan: plan, screen: 'saConfirm', stack: p.stack.concat([p.screen]) }));
     }, (e) => {
@@ -273,6 +373,8 @@
     const saStage = (what) => { if (what === 'leg') this.setState({ saRun: W.sendAllState() }); };
     Promise.resolve(W.sendAllRun(plan, saStage)).then((run) => {
       this.setState({ saBusy: false, saRun: run });
+      // ecash made: its codes on screen at once, one a mint, the report behind them
+      if (run && (run.tokens || []).length && this.state.screen === 'saDone') this.saShowToken(0);
     }, (e) => {
       this.setState({ saBusy: false, saRun: W.sendAllState() });
       this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true);
@@ -302,11 +404,7 @@
     const unknown = (r.legs || []).some((l) => l.st === 'unknown');
     const warn = unknown ? 'Foxy was closed while a payment was going. It is not sent again: your history says how it ended.'
       : r.state === 'stopped' ? 'SEND ALL stopped before the end. What stayed is listed.' : '';
-    const saClose = () => {
-      const W = window.FoxyWallet;
-      if (W && W.sendAllForget) W.sendAllForget();
-      this.setState({ screen: 'home', stack: [], saOn: false, saRun: null, saPlan: null });
-    };
+    const saClose = () => this.saClose();
     if (running) return { title: 'SEND ALL', amountLabel: 'SENDING', amount: fig, rows, cta: 'SENDING…', ctaBusy: true, go: () => {} };
     if (toks) {
       return { title: 'SEND ALL', amountLabel: 'TOKENS MADE', amount: fig, amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn,
@@ -317,7 +415,8 @@
       amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn, cta: 'OK', go: saClose };
   }
 
-  // a token of the run, on the token screen (back comes here)
+  /* A token of the run on the token screen, its code and COPY and SHARE as any token's, and at its foot "TOKEN 1 OF 3", TAKE IT
+   * BACK, and NEXT TOKEN or DONE (`renderSendAll`). Back from it is the report. */
   saShowToken(i) {
     const W = window.FoxyWallet;
     const r = this.state.saRun || {};
@@ -325,9 +424,56 @@
     const tag = h && W && W.tagsFor ? W.tagsFor(h) : {};
     if (!tag || !tag.token) { this.toast('That token is in your history.', true); return; }
     const leg = (r.legs || []).filter((l) => l.h === h)[0] || {};
-    this.setState(p => ({ screen: 'tokenOut', stack: p.stack.concat([p.screen]), tokenOut: tag.token, tokenOutHash: h, tokenCopied: false,
+    this.setState(p => ({ screen: 'tokenOut', stack: p.screen === 'tokenOut' ? p.stack : p.stack.concat([p.screen]), saTokIx: i, tokenOut: tag.token, tokenOutHash: h, tokenCopied: false,
       tokenOutSats: leg.u === 'usd' ? 0 : (leg.get || 0), tokenOutUnit: leg.u === 'usd' ? 'usd' : '', tokenOutAmount: leg.get || 0,
       tokenOutFee: 0, tokenForPayee: false }));
+  }
+
+  // the end of SEND ALL: its record let go, home
+  saClose() {
+    const W = window.FoxyWallet;
+    if (W && W.sendAllForget) W.sendAllForget();
+    this.setState({ screen: 'home', stack: [], saOn: false, saRun: null, saPlan: null, tokenOut: '', saTaken: [] });
+  }
+
+  // NEXT TOKEN, or DONE on the last (asking whether every one was saved); the token screen's X does the same
+  saTokDone() {
+    const r = this.state.saRun || {};
+    const n = (r.tokens || []).length, i = Number(this.state.saTokIx) || 0;
+    if (i < n - 1) { this.saShowToken(i + 1); return; }
+    this.saSavedAsk(() => this.saClose());
+  }
+
+  // TAKE IT BACK: this token comes home (it is not money handed over any more); said, and the button says so
+  saTokTake() {
+    const W = window.FoxyWallet;
+    const s = this.state;
+    const i = Number(s.saTokIx) || 0;
+    if ((s.saTaken || [])[i] || !W || !W.takeBackToken || !s.tokenOut) return;
+    Promise.resolve(W.takeBackToken(s.tokenOut)).then(() => {
+      const t = (this.state.saTaken || []).slice(); t[i] = true;
+      this.setState({ saTaken: t });
+      this.toast('Taken back');
+      if (this.refreshBalance) this.refreshBalance();
+    }, (e) => this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true));
+  }
+
+  /** @param {RenderContext} c */
+  renderSendAll(c) {
+    const { s, sc } = c;
+    const r = s.saRun || {};
+    const n = (r.tokens || []).length, i = Number(s.saTokIx) || 0;
+    const taken = !!(s.saTaken || [])[i];
+    return {
+      saTokShown: sc === 'tokenOut' && !!s.saOn && n > 0,
+      saTokPage: 'TOKEN ' + (i + 1) + ' OF ' + n,
+      saTokCta: i < n - 1 ? 'NEXT TOKEN' : 'DONE',
+      saTokInk: CTA_INK(s),
+      saTokGo: () => this.saTokDone(),
+      saTokTake: () => this.saTokTake(),
+      saTokTakeLabel: taken ? 'TAKEN BACK' : 'TAKE IT BACK',
+      saTokTakeDim: taken ? '0.45' : '1',
+    };
   }
 
   // DONE with tokens: the person says every one was saved

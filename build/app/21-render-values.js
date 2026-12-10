@@ -561,6 +561,7 @@
     const c = this.renderContext();
     return {
       ...this.renderShell(c),
+      ...(this.renderSendAll ? this.renderSendAll(c) : {}),
       ...this.renderNote(c),
       ...this.renderHome(c),
       ...this.renderAmount(c),

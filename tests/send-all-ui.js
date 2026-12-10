@@ -34,7 +34,7 @@ function member(sig) {
 }
 const A = 'https://a.test', B = 'https://b.test';
 const METHODS = ['SA_SCREENS = ', 'SA_WHY = ', 'SA_ST = ', 'saMode() {', 'syncSendAll() {', 'saKey(m, u) {', 'saOpen() {', 'saFig(n, u) {', 'saWhy(w) {',
-  'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saBank(ex, addr) {',
+  'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saStepTo(step, extra) {', 'saBack() {', 'saStepVals() {', 'saLnOpen() {', 'saScan(kind) {', 'saGoContacts(kind) {', 'saCidTo(to, name) {', 'saClose() {', 'saTokDone() {', 'saTokTake() {', 'renderSendAll(c) {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saBank(ex, addr) {',
   'saHowAsk(kind, to, name) {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {'];
 
 function make(over) {
@@ -71,6 +71,7 @@ function make(over) {
   return a;
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
+global.CTA_INK = () => '#000';
 
 async function run() {
   console.log('1. the pick list');
@@ -94,7 +95,48 @@ async function run() {
     ok(a.state.screen === 'switchMint', 'and does nothing', a.state.screen);
     a.state.saTick = [A + '|sat'];
     a.saListVals().next.tap();
-    ok(a.state.screen === 'sendHow' && a.state.saOn, 'NEXT: the SEND screen, in SEND ALL’s mode', a.state.screen);
+    const how = a.saListVals();
+    ok(a.state.screen === 'switchMint' && how.title === 'HOW DO YOU WANT TO SEND IT?' && how.rows.map((r) => r.name).join() === 'CONTACTS,LIGHTNING,CASHU,ON-CHAIN',
+       'NEXT: HOW DO YOU WANT TO SEND IT? CONTACTS, LIGHTNING, CASHU, ON-CHAIN', JSON.stringify(how.rows.map((r) => r.name)));
+    ok(!how.next.shown, 'no button under it: a row is the choice', '');
+    how.rows[2].tap();
+    ok(a.saListVals().rows.map((r) => r.name).join() === 'KEEP THEM AT EACH MINT,GATHER THEM AT ONE MINT', 'CASHU: keep at each mint, or gather', '');
+    ok(a.saBack() && a.state.saStep === 'how' && a.saBack() && a.state.saStep === 'pick' && !a.saBack(), 'back is a step at a time, to the pick list', a.state.saStep);
+  }
+
+  console.log('\n1b. LIGHTNING, CASHU and ON-CHAIN');
+  {
+    const a = make({ plan: { refuse: 'no-amount', askMost: 4321, legs: [], left: [], sum: {}, get: {} },
+      state: { saOn: true, saTick: [A + '|sat', B + '|sat'], screen: 'switchMint', tillList: 'sendall', saStep: 'how', saSteps: ['pick'], stack: ['home'] } });
+    a.saListVals().rows[1].tap();
+    ok(a.state.saStep === 'ln' && /Working out/.test(a.saListVals().rows[0].host), 'LIGHTNING: the exact amount is worked out at once', a.saListVals().rows[0].host);
+    await tick();
+    const ln = a.saListVals();
+    ok(a.calls.plan[0].d.kind === 'invoice' && ln.rows[0].name === 'INVOICE FOR EXACTLY ₿ 4321', 'INVOICE FOR EXACTLY ₿ 4321', ln.rows[0].name);
+    ok(ln.rows.map((r) => r.name).slice(1).join() === 'LIGHTNING ADDRESS,BANK ACCOUNT', 'then LIGHTNING ADDRESS and BANK ACCOUNT', '');
+    ln.rows[0].tap();
+    ok(a.calls.copied[0] === '4321' && a.state.screen === 'sendHow' && a.state.saKind === 'ln', 'a tap copies the amount and opens the camera for the invoice', JSON.stringify({ c: a.calls.copied, sc: a.state.screen }));
+    ok(a.saAccept('bc1qx', 'address') === false && /Lightning/.test(a.calls.toasts.pop()), 'a bitcoin address is not read there', '');
+    a.saAccept('lnbc1x', 'invoice'); await tick();
+    ok(a.calls.plan[1].d.kind === 'invoice' && a.calls.plan[1].d.to === 'lnbc1x', 'the invoice: its plan', JSON.stringify(a.calls.plan[1].d));
+    const b = make({ state: { saOn: true, saTick: [A + '|sat', B + '|sat'], screen: 'switchMint', tillList: 'sendall', saStep: 'cashu', saSteps: ['pick', 'how'], stack: ['home'] } });
+    b.saListVals().rows[1].tap();
+    const at = b.saListVals();
+    ok(at.title === 'GATHER AT WHICH MINT?' && at.rows.length === 2, 'GATHER THEM AT ONE MINT: which mint', JSON.stringify(at.rows.map((r) => r.name)));
+    at.rows[1].tap();
+    ok(b.state.saGatherAt === B, 'the mint picked', b.state.saGatherAt);
+    const to = b.saListVals();
+    ok(to.rows.map((r) => r.name).join() === 'SEND TO AN ECASH ID,MAKE ECASH', 'then SEND TO AN ECASH ID or MAKE ECASH', '');
+    to.rows[1].tap(); await tick();
+    ok(b.calls.plan[0].d.kind === 'token' && b.calls.plan[0].d.gather === true, 'MAKE ECASH, gathered', JSON.stringify(b.calls.plan[0].d));
+    b.state.screen = 'switchMint';
+    to.rows[0].tap();
+    ok(b.state.screen === 'contacts' && b.state.saKind === 'cid', 'SEND TO AN ECASH ID: the contacts', b.state.screen);
+    b.saContact({ handle: 'ecashid1q', name: 'Q', cid: { id: '02' } }); await tick();
+    ok(b.calls.plan[1].d.kind === 'cid' && b.calls.plan[1].d.gather === true && b.calls.cards.length === 0, 'a contact\u2019s Ecash ID, gathered as chosen, with no second question', JSON.stringify(b.calls.plan[1].d));
+    const c = make({ state: { saOn: true, saTick: [A + '|sat'], screen: 'switchMint', tillList: 'sendall', saStep: 'how', saSteps: ['pick'], stack: ['home'] } });
+    c.saListVals().rows[3].tap();
+    ok(c.state.screen === 'sendHow' && c.state.saKind === 'onchain', 'ON-CHAIN: the camera for a bitcoin address', c.state.saKind);
   }
 
   console.log('\n2. what is read is a destination');
@@ -193,6 +235,25 @@ async function run() {
     ok(sp.cta === 'SHOW TOKEN 1 OF 1', 'SHOW TOKEN 1 OF 1', sp.cta);
     sp.go();
     ok(a.state.screen === 'tokenOut' && a.state.tokenOut === 'cashuBtok-t1' && a.state.tokenOutSats === 500, 'the token screen, with that token', JSON.stringify({ sc: a.state.screen, t: a.state.tokenOut }));
+    // three tokens, paged on the token screen
+    const p3 = make({ wallet: { tagsFor: (h) => ({ token: 'cashuBtok-' + h }), takeBackToken: (t) => { p3.calls.taken = t; return Promise.resolve({ sats: 1 }); } },
+      state: { saOn: true, screen: 'saDone', stack: [], saRun: { state: 'done', left: [], tokens: ['a', 'b', 'c'], got: {}, fees: {},
+        legs: ['a', 'b', 'c'].map((h) => ({ op: 'token', u: 'sat', get: 100, h, st: 'paid' })) } } });
+    p3.saShowToken(0);
+    let v = p3.renderSendAll({ s: p3.state, sc: p3.state.screen });
+    ok(v.saTokShown && v.saTokPage === 'TOKEN 1 OF 3' && v.saTokCta === 'NEXT TOKEN' && v.saTokTakeLabel === 'TAKE IT BACK', 'TOKEN 1 OF 3, TAKE IT BACK, NEXT TOKEN at the foot', JSON.stringify(v));
+    v.saTokTake(); await tick(); await tick();
+    v = p3.renderSendAll({ s: p3.state, sc: p3.state.screen });
+    ok(p3.calls.taken === 'cashuBtok-a' && v.saTokTakeLabel === 'TAKEN BACK', 'TAKE IT BACK takes that token back', v.saTokTakeLabel);
+    v.saTokGo(); v = p3.renderSendAll({ s: p3.state, sc: p3.state.screen });
+    ok(p3.state.tokenOut === 'cashuBtok-b' && v.saTokPage === 'TOKEN 2 OF 3' && v.saTokTakeLabel === 'TAKE IT BACK', 'NEXT TOKEN: the second', v.saTokPage);
+    v.saTokGo(); v = p3.renderSendAll({ s: p3.state, sc: p3.state.screen });
+    ok(v.saTokCta === 'DONE', 'DONE on the last', v.saTokCta);
+    v.saTokGo();
+    const ask = p3.calls.cards.pop();
+    ok(ask && ask.kind === 'saSaved', 'DONE asks whether every one was saved', JSON.stringify(ask && ask.kind));
+    ask.spec.go();
+    ok(p3.state.screen === 'home' && !p3.state.saOn, 'and then home', p3.state.screen);
     let closed = false;
     a.saSavedAsk(() => { closed = true; });
     const card = a.calls.cards.pop();
@@ -210,9 +271,10 @@ async function run() {
     ok(/this\.state\.saOn && this\.saContact/.test(at('ctPayOne(c, typed) {')), 'ctPayOne to saContact', '');
     ok(/this\.state\.saOn && this\.saBank/.test(at('bankAmount(ex, addr, short) {')), 'bankAmount to saBank', '');
     const send = at('renderSend(c) {');
-    ok(/clCardOn: !cardOut && !sa/.test(send) && /sa \? this\.saHowAsk\('token'/.test(send) && /emailOk && sa\) \{ this\.saAccept/.test(send),
-       'the SEND screen: FOXY CARD hidden, MAKE ECASH asks, TYPE reads a destination', '');
-    ok(/sendHowTitle: sa \? 'SEND ALL TO'/.test(send) && /sendHowLine: sa \?/.test(send), 'the SEND screen\u2019s title and line say SEND ALL TO in its mode (sendHowTitle, sendHowLine)', '');
+    ok(/clCardOn: !cardOut && !sa/.test(send) && /clEcashOn: !cardOut && !sa/.test(send) && /clBankOn: !cardOut && !sa/.test(send)
+       && /clContactsOn: !sa/.test(send) && /emailOk && sa\) \{ this\.saAccept/.test(send),
+       'the SEND screen in SEND ALL\u2019s mode only reads (camera, PASTE, TYPE): the choices were made on its rows', '');
+    ok(/sendHowTitle: sa \? 'SEND ALL TO'/.test(send) && /sendHowLine: !sa \?/.test(send), 'the SEND screen\u2019s title and line say SEND ALL TO in its mode (sendHowTitle, sendHowLine)', '');
     ok(/mode === 'sendall'\) return this\.saListVals/.test(at('tillListVals(row0) {')), 'tillListVals hands the pick list to saListVals', '');
     ok(/tillPastLabel: \(L && L\.pastLabel\) \|\| 'PAST'/.test(at('renderMints(c) {')), 'the list\u2019s second heading is its own (tillPastLabel: NOT INCLUDED)', '');
     ok(/label: 'SEND ALL'/.test(src), 'the menu row is in', '');
