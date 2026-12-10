@@ -16,7 +16,8 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   7  the wallet: `foxyKeepCircuit` never asks a 429 again; without it, once more on a new circuit
  *   8  round 2: a 429 then the chat closed, or WORK OFFLINE chosen, sends no second post; the chat's own one retry stays on
  *      its circuit; a stopped question's time-out says nothing about the next; a phrase split 6 + 6 over two questions,
- *      or broken by one word, is refused; ordinary questions, one after another, are not
+ *      or broken by one word, is refused (`hcRefuseWithEarlier`, `hcWordsHeld`, the wallet's `wordsHeld`); the reviewer's
+ *      R1 attacks are refused; ordinary questions, one after another, are not
  *   9  `lang` and `pick`: a first question pressed sends the app's language and "en:" with its English text, though shown
  *      translated; a suggestion with the server's key sends "k:" and that key; one with no key, typed words, and a
  *      response whose `nextKeys` is missing, of the wrong length, not strings or too long send no `pick`; nothing else

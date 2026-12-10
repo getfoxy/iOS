@@ -30,7 +30,8 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  * rpGoOpacity, rpBack, rpDone, txReportShown, txReport, txReportCta) and rpRefused (RP_REFUSED before the fix round).
  * The fix round (review M3, L2, L3): problemPrepare and problemReady; the free-text rules, the one recovery-words
  * detector wordsHeld (PROBLEM_WORDS, wordsReady, wordsPlain, wordsApart, WORDS_WINDOW, WORDS_DISTINCT, WORDS_TOTAL,
- * WORDS_NEAR, WORDS_FILLERS, WORDS_COMMON, WORDS_INVISIBLE, WORDS_LOOKALIKE; review R1), the broken-up key search
+ * WORDS_NEAR, WORDS_NEAR_IN, WORDS_RUN, WORDS_FILLERS, WORDS_COMMON, WORDS_INVISIBLE, WORDS_LOOKALIKE, wordsSet, wordsPre,
+ * wordsFill, wordsCommon; review R1; it replaced problemWordRun, problemWordSet, problemWordPre, PROBLEM_WORDS_MOST), the broken-up key search
  * problemKeyHidden (PROBLEM_KEY_SHAPES, PROBLEM_WIF; review R2), problemListed (review L-a), problemHexOut (PROBLEM_HEX_OUT), problemOwnHex (problemHexAdd,
  * problemTxWalk); the page's keys problemPageKeys (PROBLEM_KEY_FIELD, problemKeyWalk); problemClean; and problemCheck's
  * port of the collector, problemShortOk, problemNum, problemIsObj, problemOnly, problemHexLc, problemRowOk,
