@@ -3861,7 +3861,10 @@
   /* One key off the front of the pool for a quote: { privkey, pubkey, qk, qkv }, or null (the pool empty, stale, or its
    * write refused: an index taken and not written off could be handed to a second quote). */
   function takeQuoteKey() {
-    if (quoteKeysStale) return null;
+    /* nor before this launch's check that the pool is this seed's (`quoteKeyPoolOfThisSeed`), as `takeLockKey` waits for
+     * `lockPoolChecked`: a key of words since replaced would claim (the record keeps it) and the words would never give it
+     * back (review of b33/receive-keys, L1) */
+    if (quoteKeysStale || !quoteKeyPoolChecked) return null;
     var pool = quoteKeyPool();
     if (!pool.length) return null;
     var one = pool[0];
@@ -3890,7 +3893,35 @@
   function primeQuoteKeys() {
     if (quoteKeysPriming) return quoteKeysPriming;
     if (quoteKeysUnknown || !bridged()) return Promise.resolve(quoteKeyPool().length);
-    var run = quoteKeyPoolOfThisSeed(quoteKeyPool()).then(function () {
+    /* Asked first, once a launch, with a peek that moves nothing: a phone built before quote keys answers it as a lock-key
+     * peek, without `use`, and is asked no more this launch. A reservation asked of it cost lock indices every launch
+     * (review of b33/receive-keys, L2). */
+    var peek = quoteKeysPeeked ? Promise.resolve(true) : nativeJson('p2pkReserve', { count: 0, use: 'quote' }, 60000).then(function (j) {
+      if (!j || j.use !== 'quote') {
+        quoteKeysUnknown = true;
+        console.log('[foxy] this phone does not derive quote keys; invoices keep random keys');
+        return false;
+      }
+      quoteKeysPeeked = true;
+      return true;
+    });
+    var run = peek.then(function (knows) {
+      if (!knows) return quoteKeyPool().length;
+      return quoteKeyPoolOfThisSeed(quoteKeyPool()).then(function () { return fillQuoteKeys(); });
+    }).then(function (n) { return n; }, function (e) {
+      console.warn('[foxy] quote keys were not made ahead:', (e && e.message) || e);
+      return quoteKeyPool().length;
+    });
+    quoteKeysPriming = run;
+    run.then(function () { quoteKeysPriming = null; });
+    return run;
+  }
+  // this launch's phone has said it derives quote keys (`primeQuoteKeys`' peek)
+  var quoteKeysPeeked = false;
+
+  /* The pool topped up to QUOTE_KEY_WANT, once the pool is known to be this seed's. */
+  function fillQuoteKeys() {
+    return Promise.resolve().then(function () {
       var have = quoteKeysStale ? [] : quoteKeyPool();
       if (have.length >= QUOTE_KEY_WANT) return have.length;
       var want = QUOTE_KEY_WANT - have.length;
@@ -3935,13 +3966,7 @@
           return pool.length;
         });
       });
-    }).then(function (n) { return n; }, function (e) {
-      console.warn('[foxy] quote keys were not made ahead:', (e && e.message) || e);
-      return quoteKeyPool().length;
     });
-    quoteKeysPriming = run;
-    run.then(function () { quoteKeysPriming = null; });
-    return run;
   }
 
   /* The index and private key of the quote key `pubkey`, found by walking the quote path from 0 (a restore: nothing on this

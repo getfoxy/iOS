@@ -981,6 +981,8 @@
    * whoever holds its id). null where this phone kept nothing that proves the payment. */
   txProof(tx, audit) {
     if (!tx || tx.cardReceipt) return null;
+    // nor for an invoice's own row (NOT PAID YET, EXPIRED, Build 33): no money came; the claim's own row is the payment
+    if (tx.invoice) return null;
     /* Never for a payment that did not happen (the review of 2026-11-27): a failed one, one taken back by this phone, or the
      * taking back itself (`reclaimed`), whose pieces read as spent at the mint and could be shown as a payment made. */
     if (tx.failed || tx.takenBack || tx.memo === 'reclaimed' || /^reclaim-/.test(String(tx.hash || ''))) return null;

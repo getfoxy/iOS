@@ -1092,6 +1092,8 @@ async function partB() {
       row('pf-ec-back', MB, 'out', 250, NOW - 900, { memo: 'ecash', fp: 'qazwsxedcrfvtg' }),
       row('reclaim-1700000000', MB, 'in', 250, NOW - 950, { memo: 'reclaimed', fp: 'qazwsxedcrfvtg' }),
       row('pf-ec-refused', MB, 'out', 260, NOW - 990, { memo: 'ecash', fp: 'plmoknijbuhvyg', takenBack: true }),
+      // (an invoice's own row, NOT PAID YET: money never received is no payment to prove; review of b33/receive-keys, L3)
+      row('inv-pf-wait', FORGE, 'in', 0, NOW - 995, { payHash: rnd(), invoice: 'waiting', asked: 3000, settled: false, state: 'pending', quote: 'pfwait' }),
     ];
     const metaHere = {
       'pf-ec-out': { to: 'ecash', fp: 'mnbvcxzasdfghj', token: TOKEN },
@@ -1145,8 +1147,8 @@ async function partB() {
     const oc = json('onchain-pf1');
     ok(!!oc && oc.network === 'chain' && oc.txid === TXID && oc.address === 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', 'on chain: the transaction id and the address', all['onchain-pf1'].text);
     ok(all['pf-old-in'].shown === false && all['pf-old-in'].text === '', 'a payment that kept nothing that proves it: no section');
-    ['pf-ln-failed', 'pf-ec-back', 'reclaim-1700000000', 'pf-ec-refused'].forEach((h) => ok(all[h].shown === false && all[h].text === '' && !/SHARE PROOF/.test(all[h].drawn),
-      h + ': failed, taken back, or the taking back itself: no PROOF OF PAYMENT and no SHARE PROOF', all[h].text));
+    ['pf-ln-failed', 'pf-ec-back', 'reclaim-1700000000', 'pf-ec-refused', 'inv-pf-wait'].forEach((h) => ok(all[h].shown === false && all[h].text === '' && !/SHARE PROOF/.test(all[h].drawn),
+      h + ': failed, taken back, the taking back itself, or an invoice not paid yet: no PROOF OF PAYMENT and no SHARE PROOF', all[h].text));
     ok(lo && lo.status === 'paid' && ei && ei.status === 'paid', 'a settled payment’s proof says "status": "paid"', all['pf-ln-out'].text);
     ok(eo && eo.status === 'pending' && all['pf-ec-out'].v.txProofPending === true && /PROOF OF PAYMENT\s*PENDING/.test(all['pf-ec-out'].drawn),
        'a pending one says "status": "pending", and PENDING beside the heading', all['pf-ec-out'].text);

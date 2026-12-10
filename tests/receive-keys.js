@@ -171,9 +171,15 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
   ok(await C.W.balanceSats() === 0, 'and nothing is added');
 
   /* ---- 6. a phone that does not derive quote keys: random keys, as before, and they claim ---- */
-  const D = page({ mint: A.mint, noQuoteUse: true, words: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong' });
+  const D_WORDS = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
+  const D = page({ mint: A.mint, noQuoteUse: true, words: D_WORDS });
   await D.W.connect(MINT, null, null, { remember: true });
+  await settle(50);
+  const dLocks = D.phone.locks.get(D_WORDS) || 0;
   await D.W.primeQuoteKeys();
+  await D.W.primeQuoteKeys();
+  // (review L2: it was asked for four quote keys every launch, and answered four lock indices, each spent for nothing)
+  ok((D.phone.locks.get(D_WORDS) || 0) === dLocks, 'asked once with a peek, it spends no lock index', dLocks + ' → ' + D.phone.locks.get(D_WORDS));
   ok(D.W.quoteKeysReady() === 0, 'a phone that answers lock keys for quote keys: none are kept', 'ready: ' + D.W.quoteKeysReady());
   const inv4 = await D.W.invoice(200, '');
   const rec4 = quoteRec(D, inv4.hash);
@@ -283,6 +289,20 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
     ok(stale.length === 4 && pool.length === 4 && pool.every((k) => p2pkAt(parent, k.i).pub === k.pub)
       && !pool.some((k) => stale.some((s) => s.pub === k.pub)),
       'another seed\'s quote keys are dropped and this seed\'s made', JSON.stringify({ stale: stale.map((k) => k.i), pool: pool.map((k) => k.i) }));
+  }
+
+  /* ---- 11b. a pool not yet checked this launch is not taken from (review L1, as `takeLockKey` waits for its check) ---- */
+  {
+    const G_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    await A.W.primeQuoteKeys();
+    const stale = read(A, 'foxy.quote.keypool', []);
+    const G = page({ mint: A.mint, words: G_WORDS, storage: { 'foxy.quote.keypool': JSON.stringify(stale) } });
+    await G.W.connect(MINT, null, null, { remember: true });
+    const gi = await G.W.invoice(50, '');
+    const gr = quoteRec(G, gi.hash);
+    const parent = p2pkParent(seedOf(G_WORDS), 30);
+    ok(!!gr && (gr.qk === undefined || p2pkAt(parent, gr.qk).pub === gr.pubkey) && !stale.some((k) => k.pub === gr.pubkey),
+      'an invoice made before this launch\'s check takes no key of the pool on file', JSON.stringify(gr && { qk: gr.qk, pub: gr.pubkey }));
   }
 
   /* ---- 12. a seed change (words typed on the phone and adopted) drops the pool at once (`clearNativeSecrets`) ---- */
