@@ -25,7 +25,8 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  * flNothing flBalance flBalanceSay flBalanceLine flProve flProveSay flProveWords flProofWithCheck flPickFromHistory flChecking
  * flCloseCard flTxOf flScanStart flFound flRescan flAskPaste flAskWords flChecksLine flQ1 openReportProblem, and since the review
  * flStepsFor flMintKnown flArchivedPick flHeldAt flRowLeft flStepOp FL_SCAN_INVOICES, the door's forRef running killed since
- * archived rows, and the app's flStep flAnswerChip flCappedInvoices flNothingLines. */
+ * archived rows, and the app's flStep flAnswerChip flCappedInvoices flNothingLines; since the second review the door's
+ * _rowStates (a killed step whose payment settled since) and rows' newest fee, and the app's flReportAnswers. */
 process.env.TZ = 'UTC';
 const crypto = require('crypto');
 const { loadReal, noBooks } = require('./harness');
@@ -356,16 +357,51 @@ function patchedPage() {
     eq(sc.items.map((v) => [v.code, v.op || null, v.fix ? v.fix.op : null]), [['step-running', 'melt', null]], 'F7 M2: a step under way right now: STILL GOING, a payment, no button');
     const rowRun = await W2.findLostRow({ hash: 'mq-run', mint: MB, dir: 'out', sats: 700, net: 'ln', pending: true });
     eq(rowRun.code, 'step-running', 'F7 FIND THIS MONEY on that payment: still going, not interrupted');
+    // (a melt is never sent without its hold in K.melting: holdMelt writes it first)
+    const holds = (qs) => P.window.localStorage.setItem('foxy.cashu.melting', JSON.stringify(qs.map((q) => ({ quote: q, unit: 'sat', amount: 700, proofs: [], mint: MB }))));
+    holds(['mq-run']);
     W2._journalRelaunch();
     sc = await W2.findLostScan();
-    eq(sc.items.map((v) => [v.code, v.fix ? v.fix.op : null]), [['open-step', 'recover']], 'F8 M2: after a launch, the step Foxy was stopped in: INTERRUPTED, ASK THE MINT');
+    eq(sc.items.map((v) => [v.code, v.fix ? v.fix.op : null]), [['open-step', 'recover'], ['out-pending', 'settle']],
+      'F8 M2: after a launch, the step Foxy was stopped in: INTERRUPTED, ASK THE MINT (and its held payment, still with the mint)');
     eq((await W2.findLostRow({ hash: 'mq-run', mint: MB, dir: 'out', sats: 700, net: 'ln', pending: true })).code, 'open-step', 'F8 and on its payment');
+    holds([]);   // (the answered melt's hold is dropped as it is settled)
     const again = W2._journal('step', { op: 'melt', m: MB, q: 'mq-run', amt: 700, g: 'g-run', ys: [], yn: 0 });
     W2._journal('done', { of: again, ok: true, st: 200, state: 'PAID' });
     sc = await W2.findLostScan();
     eq(sc.items.map((v) => v.code), [], 'F9 M2: once the same request was sent again and answered, it is interrupted no more');
     ok(stepId > 0 && sc.checks && sc.checks.invoices === 'offline' && sc.checks.sent === 0, 'F10 L2: offline, the checks say invoices were not asked and sent ecash was read from this phone');
     ok(sc.since > 1e12 && sc.since === W2.journalRead({})[0].t && sc.since <= T0 + 1000, 'F10 when the journal began is its oldest entry\u2019s time, not a chunk number', String(sc.since));
+
+    /* N-M1: a step Foxy was killed in counts as recovered once its payment has settled since: a melt whose row now says paid
+     * or failed, whose "did not go" row was written, or whose quote has left the held melts; a claim whose row settled.
+     * (The relaunch's sweepMelts settles a melt with a quote GET, which is not a step, then writes the row.) */
+    const kq = ['mqK', 'mqF', 'mqD', 'mqH', 'mqX'];
+    kq.forEach((q) => W2._journal('step', { op: 'melt', m: MB, q, g: 'g-' + q, ys: [], yn: 0 }));
+    const claimQh = W2.quoteRef('quote-k1');
+    W2._journal('step', { op: 'mint', m: MB, qh: claimQh, g: 'g-k1', ys: [], yn: 0 });
+    holds(kq);
+    W2._journalRelaunch();
+    const openCount = async () => { const v = (await W2.findLostScan()).items.find((x) => x.code === 'open-step'); return v ? v.count : 0; };
+    eq(await openCount(), 6, 'N-M1 six steps Foxy was killed in: INTERRUPTED');
+    W2._journal('net', { m: MB, p: 'meltq', st: 200, ms: 300 });
+    H.logTx({ dir: 'out', sats: 700, feeSats: 2, hash: 'mqK', mint: MB, settled: true, state: 'success' });
+    eq(await openCount(), 5, 'N-M1 a killed melt whose row now says paid is interrupted no more (probe p2)');
+    eq((await W2.findLostRow({ hash: 'mqK', mint: MB, dir: 'out', sats: 700, net: 'ln', settled: true })).code === 'open-step', false,
+      'N-M1 FIND THIS MONEY on that paid payment does not say INTERRUPTED');
+    H.logTx({ dir: 'out', sats: 700, feeSats: 0, hash: 'mqF', mint: MB, settled: false, state: 'pending' });
+    eq(await openCount(), 5, 'N-M1 a row still pending does not clear it');
+    H.amendTx('mqF', { settled: true, state: 'failed', failed: true });
+    eq(await openCount(), 4, 'N-M1 a killed melt whose row now says failed is interrupted no more');
+    W2._journal('dng', { h: 'dng-mqD', q: 'mqD', m: MB, amt: 700, ys: [], why: 'refused' });
+    eq(await openCount(), 3, 'N-M1 a killed melt with its "did not go" row is interrupted no more');
+    holds(['mqX']);
+    eq(await openCount(), 2, 'N-M1 a killed melt whose quote left the held melts is interrupted no more; one still held stays');
+    H.logTx({ dir: 'in', sats: 300, hash: 'quote-k1', mint: MB, settled: true, state: 'success' });
+    eq(await openCount(), 1, 'N-M1 a killed claim whose row settled is interrupted no more');
+    const left = W2.findLostJournal.killed(0).map((k) => k.step && k.step.q);
+    eq(left, ['mqX'], 'N-M1 only the melt still held and with no row stays INTERRUPTED');
+    P.window.localStorage.removeItem('foxy.cashu.melting');
     W2._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
 
     // L6: a payment past HISTORY's 500 rows is found in the archive
@@ -374,6 +410,74 @@ function patchedPage() {
     const oldV = await W2.findLostPaste(invoiceWith(oldPh));
     eq([oldV.code, oldV.dir, oldV.amount], ['archived', 'out', 4000], 'F11 L6: an invoice paid long ago: found in Foxy’s older records, not "not sent from here"');
     P.window.close();
+
+    /* N-M2: a row's fee written again when it is set or changes (b33/journal: a `fee` entry each time): the newest is the
+     * row's fee. An on-chain send is logged pending with its split fee and amended with the fee paid; a top-up fee is
+     * charged to the row before it later. The `fee` entries are written here as b33/journal will write them. */
+    {
+      const P3 = patchedPage();
+      const W3 = P3.W;
+      const H3 = P3.window.__flJ;
+      const T3 = Date.now();
+      W3._journal('snap', { m: MB, bal: { sat: 30000 }, why: 'launch' });
+      await tick();
+      H3.logTx({ dir: 'out', sats: 5000, feeSats: 3, hash: 'oc1', mint: MB, settled: false, state: 'pending', network: 'chain' });
+      await tick();
+      H3.amendTx('oc1', { settled: true, state: 'success', feeSats: 412 });
+      W3._journal('fee', { h: 'oc1', amt: 412, m: MB });
+      await tick();
+      P3.window.localStorage.setItem('foxy.cashu.proofs.' + MB, JSON.stringify(pile(30000 - 5000 - 412)));
+      W3._journal('snap', { m: MB, bal: { sat: 30000 - 5000 - 412 }, why: 'after' });
+      let b3 = W3.findLostBalance({ mint: MB, unit: 'sat', from: T3 - 1 });
+      eq([b3.code, b3.unexplained, (b3.lines.find((l) => l.code === 'bal-fees') || {}).amount], ['explained', 0, 412],
+        'N-M2 an on-chain send whose fee is known at settle: the fee paid is the row’s fee, nothing "not explained"');
+      const fell3 = W3.findLostSent({ items: [], journal: true, since: T3 }).items.filter((v) => v.code === 'balance-fell');
+      eq(fell3.length, 0, 'N-M2 and the worst case finds no fall in the on-chain send');
+      await tick();
+      H3.amendTx('oc1', { feeSats: 414, topUpFee: 2 });
+      W3._journal('fee', { h: 'oc1', amt: 414, m: MB });
+      await tick();
+      P3.window.localStorage.setItem('foxy.cashu.proofs.' + MB, JSON.stringify(pile(30000 - 5000 - 414)));
+      W3._journal('snap', { m: MB, bal: { sat: 30000 - 5000 - 414 }, why: 'after' });
+      b3 = W3.findLostBalance({ mint: MB, unit: 'sat', from: T3 - 1 });
+      eq([b3.code, b3.unexplained, (b3.lines.find((l) => l.code === 'bal-fees') || {}).amount], ['explained', 0, 414],
+        'N-M2 a top-up fee charged to the row later: the newest fee, never the fees added up');
+      P3.window.close();
+    }
+
+    /* N-L2: a step out with no answer yet during a fall: a melt's amount (`amt`, JOURNAL-API.md) names it; a step with no
+     * amount leaves the fall unjudged (still going, never "not explained"); a step answered within the gap, or one that only
+     * begins at the gap's end, does not hide a real fall. */
+    {
+      const P4 = patchedPage();
+      const W4 = P4.W;
+      const T4 = Date.now();
+      const fallOf = () => W4.findLostSent({ items: [], journal: true, since: T4 }).items.filter((v) => v.code === 'balance-fell').map((v) => v.amount);
+      W4._journal('snap', { m: MB, bal: { sat: 10000 }, why: 'launch' });
+      await tick();
+      W4._journal('step', { op: 'melt', m: MB, q: 'slow-1', g: 'g-s1', ys: [], yn: 0, bal: { sat: 10000 } });
+      await tick();
+      W4._journal('snap', { m: MB, bal: { sat: 9300 }, why: 'after' });
+      eq(fallOf(), [], 'N-L2 a fall while a slow melt is out with no answer: still going, not "not explained"');
+      await tick();
+      W4._journal('step', { op: 'melt', m: MB, q: 'slow-2', amt: 500, g: 'g-s2', ys: [], yn: 0, bal: { sat: 9300 } });
+      await tick();
+      W4._journal('snap', { m: MB, bal: { sat: 8700 }, why: 'after' });
+      eq(fallOf(), [100], 'N-L2 a melt out with its amount: 500 of a 600 fall named, the other 100 said');
+      await tick();
+      const sid = W4._journal('step', { op: 'swap', m: MB, g: 'g-s3', ys: [], yn: 0, bal: { sat: 8700 } });
+      await tick();
+      W4._journal('done', { of: sid, ok: true, st: 200 });
+      await tick();
+      W4._journal('snap', { m: MB, bal: { sat: 7700 }, why: 'after' });
+      eq(fallOf(), [1000], 'N-L2 a step answered within the gap does not hide a 1,000-sat fall');
+      await tick();
+      W4._journal('snap', { m: MB, bal: { sat: 5700 }, why: 'x' });
+      await tick();
+      W4._journal('step', { op: 'swap', m: MB, g: 'g-s4', ys: [], yn: 0, bal: { sat: 5700 } });
+      eq(fallOf(), [2000], 'N-L2 nor does a step that begins only at the gap’s end');
+      P4.window.close();
+    }
   }
 
   /* ---------------- G: what leaves the phone ---------------- */
@@ -409,6 +513,15 @@ function patchedPage() {
     asked.length = 0;
     const done = await W.findLostRow({ hash: 'settled-1', mint: MB, dir: 'in', sats: 5, net: 'ln' });
     eq([done.code, asked.length], ['in-done', 0], 'G4 a settled receive asks no mint');
+    /* N-L1: the guard in the one function that contacts a mint (`flAsk`) refuses what the app would not take as a mint,
+     * whatever record named it: a held melt whose mint has a sign-in part or a query is asked of no one */
+    for (const bad of ['https://u:p@mint.example.com', 'https://mint.example.com/?q=1', 'https://mint.example.com/#f', 'http://mint.example.com']) {
+      w.localStorage.setItem('foxy.cashu.melting', JSON.stringify([{ quote: 'mq-bad', unit: 'sat', amount: 5, proofs: [], mint: bad }]));
+      asked.length = 0;
+      const badV = await W.findLostRow({ hash: 'mq-bad', mint: bad, dir: 'out', sats: 5, net: 'ln', pending: true });
+      eq([asked.length, badV.code], [0, 'mint-silent'], 'N-L1 a held melt at ' + bad + ': nothing is asked of it, and the mint is said as not answering');
+    }
+    w.localStorage.removeItem('foxy.cashu.melting');
     // a pasted text is never logged
     const logs = [];
     const was = w.console.log;
@@ -546,7 +659,7 @@ function patchedPage() {
     };
     const SIGS = ['flBeta(v) {', 'flBetaPath(fl) {', 'flBetaAnswer(v) {', 'flSentSide(v) {', 'flAnswer(v, ctx) {', 'flFixLabel(op, v) {',
       'flWords(v) {', 'flPastedSafe(text) {', 'flReport(v, ctx) {', 'flEnd(code) {', 'flCard(over) {', 'flStep(name) {', 'flAnswerChip(v) {',
-      'flCappedInvoices(inv) {'];
+      'flCappedInvoices(inv) {', 'flReportAnswers(given, v) {'];
     const said = [];
     const win = { FoxyWallet: { betaFindLost: (p, a, b) => said.push([p, a, b]), findLostRules: W.findLostRules } };
     const M = new Function('window', 'return {' + SIGS.map(method).join(',') + '}')(win);
@@ -613,6 +726,28 @@ function patchedPage() {
       if (what === 'an invoice') eq(got.pasted, { kind: 'invoice', ph: invPh }, 'J7 an invoice gives only the payment hash decoded from it');
       if (what === 'recovery words') eq(got.pasted, { kind: 'other' }, 'J7 recovery words give no more than "other"');
     }
+    /* N-L3: the balance path's figures reach a report as answers b33/report keeps (its `problemAnswers`: 12 keys at most,
+     * each a string, number or yes/no): one fixed code per line with its number, the fall no record explains first */
+    const keeps = (ans) => {   // b33/report's problemAnswers, as it is on that branch
+      const out = {};
+      Object.keys(ans).filter((k) => /^[a-z0-9_.-]{1,40}$/.test(k)).slice(0, 12).forEach((k) => {
+        const v = ans[k];
+        if (typeof v === 'boolean' || (typeof v === 'number' && isFinite(v)) || (typeof v === 'string' && v.length <= 120 && !/[\u0000-\u001f]/.test(v))) out[k] = v;
+      });
+      return out;
+    };
+    a._fl = { path: 'balance', answers: { history: 'balance', unit: 'sat' }, began: 1, trail: ['menu', 'balance'] };
+    const allLines = ['bal-paid', 'bal-fees', 'bal-moved', 'bal-spent-elsewhere', 'bal-set-aside', 'bal-held', 'bal-received', 'bal-did-not-go', 'bal-mint-silent', 'bal-price']
+      .map((code, i) => ({ code, amount: code === 'bal-mint-silent' ? 0 : 100 + i })).concat([{ code: 'bal-unexplained', amount: 676 }]);
+    a.flReport({ code: 'unexplained', lines: allLines }, {});
+    const br = reports.pop().answers;
+    eq(keeps(br), br, 'N-L3 every answer is one b33/report keeps as it is: nothing dropped, no list');
+    eq([br.outcome, br.history, br.unit, br['bal-unexplained'], br['bal-paid'], br['bal-fees']], ['unexplained', 'balance', 'sat', 676, 100, 101],
+      'N-L3 the figures as fixed codes and numbers, the fall no record explains among them');
+    ok(Object.keys(br).length === 12 && Object.keys(br).every((k) => /^[a-z]+$|^bal-[a-z-]+$/.test(k)) && Object.values(br).every((v) => typeof v === 'number' || /^[a-z-]{0,20}$/.test(v)),
+      'N-L3 twelve at most, as many lines as fit; fixed codes and numbers only', JSON.stringify(br));
+    a.flReport({ code: 'explained', lines: [{ code: 'bal-paid', amount: 5 }, { code: '<b>x</b>', amount: 1 }, { code: 'bal-fees', amount: 'cashuA..' }] }, {});
+    eq(reports.pop().answers, { history: 'balance', unit: 'sat', outcome: 'explained', 'bal-paid': 5 }, 'N-L3 a line that is not a fixed code with a whole number is left out');
     a.flReport({ code: 'out-paid', hash: 'h-9' }, { tx: { hash: 'h-9' } });
     eq(reports.pop().historyRowId, 'h-9', 'J7 a payment’s report names its row');
 

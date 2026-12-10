@@ -611,10 +611,24 @@
     this.openReportProblem({
       from: 'findlost',
       path: (Array.isArray(fl.trail) && fl.trail.length ? fl.trail : [fl.path || 'menu']).slice(-12),
-      answers: Object.assign({}, fl.answers || {}, { outcome: (v && v.code) || '' }, v && v.lines ? { lines: v.lines } : {}),
+      answers: this.flReportAnswers(fl.answers, v),
       pasted: this.flPastedSafe(c.text || fl.pasted || ''),
       historyRowId: (c.tx && c.tx.hash) || (v && v.hash) || fl.row || '',
     });
+  }
+
+  /* The answers a report carries, as b33/report keeps them (`problemAnswers`: at most 12, each a fixed key and a string,
+   * number or yes/no): the questions' answers, the outcome's code, and the balance path's figures flattened one per line
+   * (`bal-paid: 5000`), the fall no record explains first, as many as fit. Fixed codes and whole numbers only. */
+  flReportAnswers(given, v) {
+    const out = {};
+    const a = given && typeof given === 'object' ? given : {};
+    Object.keys(a).forEach((k) => { if (/^[a-z]{1,20}$/.test(k) && typeof a[k] === 'string' && /^[a-z0-9-]{0,20}$/.test(a[k])) out[k] = a[k]; });
+    out.outcome = (v && typeof v.code === 'string' && /^[a-z0-9-]{1,40}$/.test(v.code)) ? v.code : '';
+    const lines = (v && Array.isArray(v.lines) ? v.lines : []).filter((l) => l && /^bal-[a-z-]{1,36}$/.test(String(l.code)) && Number.isSafeInteger(l.amount) && l.amount >= 0);
+    lines.sort((x, y) => (y.code === 'bal-unexplained' ? 1 : 0) - (x.code === 'bal-unexplained' ? 1 : 0));
+    lines.forEach((l) => { if (Object.keys(out).length < 12 && !(l.code in out)) out[l.code] = l.amount; });
+    return out;
   }
 
   /* REPORT A PROBLEM is built on b33/report, which exports this name with this signature

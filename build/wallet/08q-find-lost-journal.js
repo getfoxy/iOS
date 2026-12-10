@@ -48,7 +48,10 @@
     running: function () { var r = flJournal._call('journalOpen', [], []); return Array.isArray(r) ? r : []; },
     /* The steps Foxy was killed in the middle of: the `killed` entries each launch writes for a step still open, since
      * `from`, each with its step (`step`) when the journal still has it, and none that was followed by its recovery: the
-     * same request sent again and answered (its retry group, `g`), or a restore at that mint (NUT-09) after it. */
+     * same request sent again and answered (its retry group, `g`), or a restore at that mint (NUT-09) after it, or its
+     * payment settled since: a melt whose row (`h` its quote) now says paid or failed, whose "did not go" row was written, or
+     * whose quote has left the held melts (`K.melting`: a melt is never sent without its hold, and the relaunch's sweep
+     * drops the hold once the mint answers); a claim whose row (`qh`) has settled. */
     killed: function (from) {
       var kills = flJournal.read({ from: Number(from) || 0, kinds: ['killed'] });
       if (!kills.length) return [];
@@ -57,16 +60,47 @@
       after.forEach(function (e) { if (e && e.k === 'step') steps[e.i] = e; });
       var okDone = {};
       after.forEach(function (e) { if (e && e.k === 'done' && e.ok) okDone[e.of] = true; });
+      var rowState = flJournal._rowStates(kills[0].t - 7 * 86400000);
+      var melting = null;
+      var heldMelt = function (q) {
+        if (!melting) { try { melting = load(K.melting, []) || []; } catch (e) { melting = []; } }
+        return !Array.isArray(melting) || melting.some(function (h) { return h && h.quote === q; });
+      };
+      var settled = function (s) {
+        if (!s) return false;
+        if (s.op === 'melt' && typeof s.q === 'string' && s.q) {
+          var r = rowState['h:' + s.q];
+          if (r && (r.st === 'success' || r.st === 'failed')) return true;
+          if (rowState['h:dng-' + s.q] || rowState['dng:' + s.q]) return true;
+          return !heldMelt(s.q);
+        }
+        if (s.op === 'mint' && typeof s.qh === 'string' && s.qh) {
+          return s.qh.split(',').every(function (qh) { var q = rowState['q:' + qh]; return !!q && (q.set === true || q.st === 'success'); });
+        }
+        return false;
+      };
       return kills.filter(function (k) {
         if (!k) return false;
         var s = steps[k.of] || null;
         var mint = String(k.m || (s && s.m) || '');
+        if (settled(s)) return false;
         return !after.some(function (e) {
           if (!e || e.t < k.t) return false;
           if (e.k === 'restore' && mint && e.m === mint && e.st === 200) return true;
           return e.k === 'step' && s && s.g && e.g === s.g && e.i !== s.i && okDone[e.i];
         });
       }).map(function (k) { return Object.assign({}, k, { step: steps[k.of] || null }); });
+    },
+    /* Each history row's newest `tx` entry since `from`, by `h:<hash>` or `q:<qh>`, and each "did not go" (`dng`) entry by
+     * `dng:<quote>`: what `killed` asks of a payment's row. */
+    _rowStates: function (from) {
+      var out = {};
+      flJournal.read({ from: Number(from) || 0, kinds: ['tx', 'dng'] }).forEach(function (e) {
+        if (!e) return;
+        if (e.k === 'dng') { if (e.q) out['dng:' + e.q] = e; return; }
+        if (e.h) out['h:' + e.h] = e; else if (e.qh) out['q:' + e.qh] = e;
+      });
+      return out;
     },
     /// When the journal's record begins (ms), from its oldest entry; 0 with no journal or nothing in it.
     since: function () {
@@ -96,6 +130,8 @@
         if (!e) return;
         var key = e.h ? 'h:' + e.h : e.qh ? 'q:' + e.qh : '';
         if (!key) return;
+        // a row's fee is written again whenever it is set or changes (an on-chain send's fee known at settle, a top-up fee
+        // charged to it later): the newest entry is the row's fee, never their sum (the journal is read in write order)
         if (e.k === 'fee') { fees[key] = e; return; }
         if (!by[key]) {
           if (e.amend) { by[key] = { skip: true }; return; }

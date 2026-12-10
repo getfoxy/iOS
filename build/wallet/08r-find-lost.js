@@ -750,8 +750,10 @@
         var within = function (t) { return t > lo && t <= hi; };
         /* explained when a row, a fee, a drop or a step still in flight between the two names it: a payment out by its row
          * and its fee; pieces spent elsewhere by their drop, less any "spent elsewhere" row already counted (both are
-         * written for one event); a step with no answer yet by its amount, as no row has been written for it */
-        var outs = 0, fees = 0, dropped = 0, spentRows = 0, inFlight = 0;
+         * written for one event); a step with no answer yet by its amount (a melt's `amt`, the quote's, in its unit), as no
+         * row has been written for it. A step with no answer and no amount (its worth not written) leaves the gap unjudged:
+         * a fall while a slow step was out is still going, said by STILL GOING or INTERRUPTED, never as unexplained. */
+        var outs = 0, fees = 0, dropped = 0, spentRows = 0, inFlight = 0, unweighed = false;
         rowsOf(sn.m, u).forEach(function (e) {
           if (!within(e.t)) return;
           var r = flRowLeft(e);
@@ -759,14 +761,19 @@
           outs += r.amt; fees += r.fee;
           if (r.spentElsewhere) spentRows += r.amt;
         });
-        var steps = flJournal.read({ from: lo, to: hi, mint: sn.m, unit: u, kinds: ['drop', 'step', 'done'] });
+        var steps = flJournal.read({ from: lo, to: hi, mint: sn.m, unit: u, kinds: ['drop', 'step'] });
+        // (an answer, `done`, names no mint or unit: it is matched to its step by `of`)
         var answered = {};
-        steps.forEach(function (e) { if (e && e.k === 'done') answered[e.of] = true; });
+        flJournal.read({ from: lo, to: hi, kinds: ['done'] }).forEach(function (e) { if (e && e.k === 'done') answered[e.of] = true; });
         steps.forEach(function (e) {
-          if (!e || !within(e.t)) return;
-          if (e.k === 'drop') dropped += Number(e.amt) || 0;
-          else if (e.k === 'step' && !answered[e.i]) inFlight += Number(e.amt) || 0;
+          if (!e) return;
+          if (e.k === 'drop') { if (within(e.t)) dropped += Number(e.amt) || 0; return; }
+          // a step out during the gap: from the one that begins it (its balance is the one before it left) to before its end
+          if (e.k === 'step' && e.t >= lo && e.t < hi && !answered[e.i]) {
+            if (Number(e.amt) > 0) { if ((e.u || 'sat') === u) inFlight += Number(e.amt); } else unweighed = true;
+          }
         });
+        if (unweighed) { last[k] = sn; return; }
         var named = outs + fees + Math.max(0, dropped - spentRows) + inFlight;
         var left = by - named;
         if (left > 0 && (!fall || left > fall.by)) fall = { t: sn.t, m: sn.m, u: u, by: left };

@@ -55444,7 +55444,10 @@
     running: function () { var r = flJournal._call('journalOpen', [], []); return Array.isArray(r) ? r : []; },
     /* The steps Foxy was killed in the middle of: the `killed` entries each launch writes for a step still open, since
      * `from`, each with its step (`step`) when the journal still has it, and none that was followed by its recovery: the
-     * same request sent again and answered (its retry group, `g`), or a restore at that mint (NUT-09) after it. */
+     * same request sent again and answered (its retry group, `g`), or a restore at that mint (NUT-09) after it, or its
+     * payment settled since: a melt whose row (`h` its quote) now says paid or failed, whose "did not go" row was written, or
+     * whose quote has left the held melts (`K.melting`: a melt is never sent without its hold, and the relaunch's sweep
+     * drops the hold once the mint answers); a claim whose row (`qh`) has settled. */
     killed: function (from) {
       var kills = flJournal.read({ from: Number(from) || 0, kinds: ['killed'] });
       if (!kills.length) return [];
@@ -55453,16 +55456,47 @@
       after.forEach(function (e) { if (e && e.k === 'step') steps[e.i] = e; });
       var okDone = {};
       after.forEach(function (e) { if (e && e.k === 'done' && e.ok) okDone[e.of] = true; });
+      var rowState = flJournal._rowStates(kills[0].t - 7 * 86400000);
+      var melting = null;
+      var heldMelt = function (q) {
+        if (!melting) { try { melting = load(K.melting, []) || []; } catch (e) { melting = []; } }
+        return !Array.isArray(melting) || melting.some(function (h) { return h && h.quote === q; });
+      };
+      var settled = function (s) {
+        if (!s) return false;
+        if (s.op === 'melt' && typeof s.q === 'string' && s.q) {
+          var r = rowState['h:' + s.q];
+          if (r && (r.st === 'success' || r.st === 'failed')) return true;
+          if (rowState['h:dng-' + s.q] || rowState['dng:' + s.q]) return true;
+          return !heldMelt(s.q);
+        }
+        if (s.op === 'mint' && typeof s.qh === 'string' && s.qh) {
+          return s.qh.split(',').every(function (qh) { var q = rowState['q:' + qh]; return !!q && (q.set === true || q.st === 'success'); });
+        }
+        return false;
+      };
       return kills.filter(function (k) {
         if (!k) return false;
         var s = steps[k.of] || null;
         var mint = String(k.m || (s && s.m) || '');
+        if (settled(s)) return false;
         return !after.some(function (e) {
           if (!e || e.t < k.t) return false;
           if (e.k === 'restore' && mint && e.m === mint && e.st === 200) return true;
           return e.k === 'step' && s && s.g && e.g === s.g && e.i !== s.i && okDone[e.i];
         });
       }).map(function (k) { return Object.assign({}, k, { step: steps[k.of] || null }); });
+    },
+    /* Each history row's newest `tx` entry since `from`, by `h:<hash>` or `q:<qh>`, and each "did not go" (`dng`) entry by
+     * `dng:<quote>`: what `killed` asks of a payment's row. */
+    _rowStates: function (from) {
+      var out = {};
+      flJournal.read({ from: Number(from) || 0, kinds: ['tx', 'dng'] }).forEach(function (e) {
+        if (!e) return;
+        if (e.k === 'dng') { if (e.q) out['dng:' + e.q] = e; return; }
+        if (e.h) out['h:' + e.h] = e; else if (e.qh) out['q:' + e.qh] = e;
+      });
+      return out;
     },
     /// When the journal's record begins (ms), from its oldest entry; 0 with no journal or nothing in it.
     since: function () {
@@ -55492,6 +55526,8 @@
         if (!e) return;
         var key = e.h ? 'h:' + e.h : e.qh ? 'q:' + e.qh : '';
         if (!key) return;
+        // a row's fee is written again whenever it is set or changes (an on-chain send's fee known at settle, a top-up fee
+        // charged to it later): the newest entry is the row's fee, never their sum (the journal is read in write order)
         if (e.k === 'fee') { fees[key] = e; return; }
         if (!by[key]) {
           if (e.amend) { by[key] = { skip: true }; return; }
@@ -56257,8 +56293,10 @@
         var within = function (t) { return t > lo && t <= hi; };
         /* explained when a row, a fee, a drop or a step still in flight between the two names it: a payment out by its row
          * and its fee; pieces spent elsewhere by their drop, less any "spent elsewhere" row already counted (both are
-         * written for one event); a step with no answer yet by its amount, as no row has been written for it */
-        var outs = 0, fees = 0, dropped = 0, spentRows = 0, inFlight = 0;
+         * written for one event); a step with no answer yet by its amount (a melt's `amt`, the quote's, in its unit), as no
+         * row has been written for it. A step with no answer and no amount (its worth not written) leaves the gap unjudged:
+         * a fall while a slow step was out is still going, said by STILL GOING or INTERRUPTED, never as unexplained. */
+        var outs = 0, fees = 0, dropped = 0, spentRows = 0, inFlight = 0, unweighed = false;
         rowsOf(sn.m, u).forEach(function (e) {
           if (!within(e.t)) return;
           var r = flRowLeft(e);
@@ -56266,14 +56304,19 @@
           outs += r.amt; fees += r.fee;
           if (r.spentElsewhere) spentRows += r.amt;
         });
-        var steps = flJournal.read({ from: lo, to: hi, mint: sn.m, unit: u, kinds: ['drop', 'step', 'done'] });
+        var steps = flJournal.read({ from: lo, to: hi, mint: sn.m, unit: u, kinds: ['drop', 'step'] });
+        // (an answer, `done`, names no mint or unit: it is matched to its step by `of`)
         var answered = {};
-        steps.forEach(function (e) { if (e && e.k === 'done') answered[e.of] = true; });
+        flJournal.read({ from: lo, to: hi, kinds: ['done'] }).forEach(function (e) { if (e && e.k === 'done') answered[e.of] = true; });
         steps.forEach(function (e) {
-          if (!e || !within(e.t)) return;
-          if (e.k === 'drop') dropped += Number(e.amt) || 0;
-          else if (e.k === 'step' && !answered[e.i]) inFlight += Number(e.amt) || 0;
+          if (!e) return;
+          if (e.k === 'drop') { if (within(e.t)) dropped += Number(e.amt) || 0; return; }
+          // a step out during the gap: from the one that begins it (its balance is the one before it left) to before its end
+          if (e.k === 'step' && e.t >= lo && e.t < hi && !answered[e.i]) {
+            if (Number(e.amt) > 0) { if ((e.u || 'sat') === u) inFlight += Number(e.amt); } else unweighed = true;
+          }
         });
+        if (unweighed) { last[k] = sn; return; }
         var named = outs + fees + Math.max(0, dropped - spentRows) + inFlight;
         var left = by - named;
         if (left > 0 && (!fall || left > fall.by)) fall = { t: sn.t, m: sn.m, u: u, by: left };
@@ -80061,4 +80104,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '80047c510fb5e0c17d4888b13d4042091ee51ae3942426d69c31eee20c847b05';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '05b71a5e830dd557e4f6c5ecca7bef01a3eb43fc4bfa190ea6536d614d17b315';
