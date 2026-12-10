@@ -334,8 +334,11 @@ function patchedPage() {
     const fell = sent.items.filter((v) => v.code === 'balance-fell');
     eq(fell.map((v) => [v.amount, v.unit, v.report]), [[2000, 'sat', true]], 'F4 M1 and L3: the worst case names the 2,000-sat fall, the dollar payment not counted against it');
     // a balance path with no price at the start says nothing of the price
+    await tick(5);
+    const tNoRate = Date.now();
+    await tick(5);
     W2._journal('snap', { m: MB, bal: { sat: 22988 }, why: 'after' });
-    const noRate = W2.findLostBalance({ mint: MB, unit: 'sat', from: Date.now() - 1 });
+    const noRate = W2.findLostBalance({ mint: MB, unit: 'sat', from: tNoRate });
     ok(!noRate.lines.some((l) => l.code === 'bal-price'), 'F5 L1: a snapshot with no price: no price line, and no claim about it');
     // held: pieces held before the start are not taken off again (L4)
     const heldPieces = pile(64);
@@ -362,7 +365,7 @@ function patchedPage() {
     sc = await W2.findLostScan();
     eq(sc.items.map((v) => v.code), [], 'F9 M2: once the same request was sent again and answered, it is interrupted no more');
     ok(stepId > 0 && sc.checks && sc.checks.invoices === 'offline' && sc.checks.sent === 0, 'F10 L2: offline, the checks say invoices were not asked and sent ecash was read from this phone');
-    ok(sc.since > 0 && sc.since <= T0, 'F10 when the journal began is its oldest entry’s time, not a chunk number');
+    ok(sc.since > 1e12 && sc.since === W2.journalRead({})[0].t && sc.since <= T0 + 1000, 'F10 when the journal began is its oldest entry\u2019s time, not a chunk number', String(sc.since));
     W2._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
 
     // L6: a payment past HISTORY's 500 rows is found in the archive
