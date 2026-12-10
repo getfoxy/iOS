@@ -2,7 +2,7 @@
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
   "web.exact": 0,
-  "web.patterns": 6,
+  "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
   "ios.patterns": 0,
@@ -11,77 +11,7 @@
  },
  "web": {
   "exact": {},
-  "patterns": {
-   "g_gathered_at_one_mint_first_fee_about_gd8": {
-    "en": "Gathered at one mint first. Fee about {0}. Tap to copy the amount.",
-    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "a value the app fills in"
-    },
-    "from": [],
-    "generated": false,
-    "missing": "all"
-   },
-   "g_invoice_for_exactly_0_9oq": {
-    "en": "INVOICE FOR EXACTLY {0}",
-    "note": "text on a screen. ALL CAPS: a title or button. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "a value the app fills in"
-    },
-    "from": [],
-    "generated": false,
-    "missing": "all"
-   },
-   "g_moved_to_one_mint_first_fee_about_52h": {
-    "en": "Moved to one mint first. Fee about {0}.",
-    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "words or a sentence Foxy puts here, already in your language (f)"
-    },
-    "from": [
-     "build/app/26zc-send-all.js:142"
-    ],
-    "generated": true,
-    "missing": "all"
-   },
-   "g_show_token_1_of_0_zp4": {
-    "en": "SHOW TOKEN 1 OF {0}",
-    "note": "a button or a label. ALL CAPS: a title or button. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "words or a sentence Foxy puts here, already in your language (toks)"
-    },
-    "from": [
-     "build/app/26zc-send-all.js:406"
-    ],
-    "generated": true,
-    "missing": "all"
-   },
-   "g_stayed_0_l9z": {
-    "en": "STAYED · {0}",
-    "note": "text on a screen. ALL CAPS: a title or button. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "the name of a mint (a service that holds ecash)"
-    },
-    "from": [
-     "build/app/26zc-send-all.js:393"
-    ],
-    "generated": true,
-    "missing": "all"
-   },
-   "g_token_0_of_1_8pp": {
-    "en": "TOKEN {0} OF {1}",
-    "note": "text on a screen. ALL CAPS: a title or button. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "words or a sentence Foxy puts here, already in your language (i + 1)",
-     "{1}": "a number"
-    },
-    "from": [
-     "build/app/26zc-send-all.js:463"
-    ],
-    "generated": true,
-    "missing": "all"
-   }
-  },
+  "patterns": {},
   "units": {}
  },
  "ios": {

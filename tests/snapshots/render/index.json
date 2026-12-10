@@ -3481,8 +3481,8 @@
  },
  "send all, an invoice larger than everything": {
   "file": "866-send-all-an-invoice-larger-than-everything.html",
-  "markup": "78c7a7c791f4a3da15e706a87b93713afbb219759ef5ebef2ade3f09f43e077d",
-  "vals": "9d411c7bb2f1b29eccd8f8605dbc30024d95e876647365f54d7795e7028162b1"
+  "markup": "5614411e5f141543c8d5186448a498953a813b41d819914d8152148e726cf4f9",
+  "vals": "02e3bb95a0ca0d6e6b5d1e5450044ea1b4363a5619687695f9a899af529cc345"
  },
  "send all, on chain to an address paid before": {
   "file": "867-send-all-on-chain-to-an-address-paid-before.html",
@@ -3506,8 +3506,8 @@
  },
  "send all, ecash, keep or gather": {
   "file": "871-send-all-ecash-keep-or-gather.html",
-  "markup": "3c0955ca9ed9a773f072d716ffe4de537ff4b87aab834de2dd80b5561cfe8d13",
-  "vals": "02e37a2d98ffe14cf2b8422ef76a3c06715a9570150b91cc64b6de77c885718a"
+  "markup": "35e214983c58216d66b971041efea6bd4b048e47ee7db624c5b5faf5f33f321d",
+  "vals": "c6dab8f6121f9e4902ddbc53d1af80f5662921fa52a0a6e3aafcd264e6be3135"
  },
  "send all, ecash, gather at which mint": {
   "file": "872-send-all-ecash-gather-at-which-mint.html",
