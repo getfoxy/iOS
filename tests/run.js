@@ -2923,7 +2923,8 @@ const eq = (got, want, what) =>
     return eq(await ctx.W.balanceSats(), 8, 'balance after the recovery');
   });
 
-  await test('STR-H11: misses asked within minutes of each other count once; the record goes at the third miss minutes apart', async () => {
+  /* (Build 33, T6) at the third miss the record is kept, marked `issuedUnmatched`, where it was dropped */
+  await test('STR-H11: misses asked within minutes of each other count once; the record is marked at the third miss minutes apart', async () => {
     const realNow = Date.now;
     let skew = 0;
     Date.now = () => realNow() + skew;
@@ -2945,9 +2946,13 @@ const eq = (got, want, what) =>
       skew += 5 * 60 * 1000;
       await ctx.W.recoverIssued('q1');
       if (!read('foxy.cashu.quotes', '[]').length) return 'the record was dropped at the second miss minutes apart';
+      if (read('foxy.cashu.quotes', '[]')[0].issuedUnmatched) return 'the record was marked before the third miss';
       skew += 5 * 60 * 1000;
       await ctx.W.recoverIssued('q1');
-      if (read('foxy.cashu.quotes', '[]').length) return 'the record was kept after a third miss minutes apart';
+      const kept = read('foxy.cashu.quotes', '[]');
+      if (kept.length !== 1 || !kept[0].issuedUnmatched || kept[0].issuedUnmatched.why !== 'outputs do not add up') {
+        return 'after a third miss minutes apart the record was not kept, marked: ' + JSON.stringify(kept);
+      }
       return null;
     } finally { Date.now = realNow; }
   });
@@ -2991,13 +2996,17 @@ const eq = (got, want, what) =>
     return eq(await ctx.W.balanceSats(), 8, 'balance');
   });
 
-  await test('an ISSUED invoice with no recorded outputs is dropped as before, and nothing is restored', async () => {
+  /* (Build 33, T6) kept and marked rather than dropped: the record is all this phone has of the payment */
+  await test('an ISSUED invoice with no recorded outputs is kept, marked, not asked again, and nothing is restored', async () => {
     const { ctx, mint, read } = await lostCtx({ quoteState: 'ISSUED' }, {
       'foxy.cashu.quotes': JSON.stringify([{ quote: 'q1', amount: 8, mint: 'https://m.test' }]),
     });
     await ctx.W.sweepQuotes();
-    if (read('foxy.cashu.quotes', '[]').length) return 'the invoice is still on file';
+    const kept = read('foxy.cashu.quotes', '[]');
+    if (kept.length !== 1 || !kept[0].issuedUnmatched || kept[0].issuedUnmatched.why !== 'no outputs') return 'the invoice was not kept, marked: ' + JSON.stringify(kept);
     if (mint.restores.length) return 'restored ' + JSON.stringify(mint.restores);
+    await ctx.W.sweepQuotes();
+    if (mint.restores.length) return 'restored on the next sweep ' + JSON.stringify(mint.restores);
     return eq(await ctx.W.balanceSats(), 0, 'balance');
   });
 

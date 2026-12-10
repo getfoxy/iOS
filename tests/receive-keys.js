@@ -1,0 +1,282 @@
+'use strict';
+/* receive-keys.js — an invoice's NUT-20 key from the words, and its row in history from the moment it is made (Build 33).
+ *
+ *     node tests/receive-keys.js
+ *
+ * A paid invoice not yet claimed was lost with the phone's data, words or no words: its NUT-20 key was random and kept in
+ * its record alone. Now:
+ *
+ *   - the key comes from the seed, on the phone, at m/129373'/30'/0'/0'/{index} (P2PK.Use.quote): fixed vectors here, the
+ *     same ones Swift's P2PKTests pins, from tests/harness.js's own second implementation;
+ *   - a page with the words and nothing else (a new phone) claims a paid quote by its id: the mint names the key, the walk
+ *     of the quote path finds it (`claimQuoteFromWords`);
+ *   - a phone that does not derive quote keys (built before them) gets a random key, as before, and its quotes claim;
+ *     an old record with a random key claims as it always did;
+ *   - an invoice has a row the moment it is made, NOT PAID YET, that never counts: no sats on it, nothing in the balance;
+ *     paid it is replaced by the claim's own row (with the quote and its pieces' Ys, T7); expired it says so;
+ *   - a record written with no row (killed between the two writes) gets its row at the next sweep;
+ *   - an ISSUED invoice whose outputs do not add up is kept, marked, and not dropped (T6).
+ *
+ * Two pages on a mint of cashu-ts's own crypto that wants NUT-20 signatures, and the phone's seed actions as
+ * tests/harness.js `nativePhone` answers them. No real mint, no real money.
+ */
+const crypto = require('crypto');
+const { loadReal, fakeMint, nativePhone, PHONE_WORDS, p2pkParent, p2pkAt } = require('./harness');
+
+const MINT = 'https://m.test';
+let failed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || !detail ? '' : ' — ' + detail));
+  if (!good) failed += 1;
+};
+const settle = async (n) => { for (let i = 0; i < (n || 200); i++) await new Promise((r) => setTimeout(r, 0)); };
+const read = (c, key, dflt) => { try { const v = JSON.parse(c.storage.getItem(key)); return v === null ? dflt : v; } catch (e) { return dflt; } };
+const seedOf = (words) => crypto.pbkdf2Sync(Buffer.from(words.normalize('NFKD')), Buffer.from('mnemonic'), 2048, 64, 'sha512');
+
+let shared = null;
+function page(o) {
+  const opts = o || {};
+  const phone = nativePhone({ words: opts.words || PHONE_WORDS });
+  if (opts.noQuoteUse) phone.noQuoteUse = true;
+  const reply = (w, id, text, err) => setTimeout(() => w.FoxyWallet._scanResult(id, text, err), 0);
+  let ctx = null;
+  ctx = loadReal({
+    storage: opts.storage,
+    bridge: (w, m) => {
+      if (m.action === 'mintRequest') {
+        if (ctx.deaf) return reply(w, m.id, null, 'The Internet connection appears to be offline');
+        ctx.asked.push(m);
+        return reply(w, m.id, ctx.mint.handle(m));
+      }
+      const got = phone.answer(w, m);
+      if (!got) return reply(w, m.id, null, 'not in this test');
+      return Promise.resolve(got).then((r) => reply(w, m.id, r[0], r[1]));
+    },
+    before: (w) => {
+      phone.attach(w);
+      shared = opts.mint || fakeMint(w, Object.assign({ nut20: true, quotesUnpaid: true }, opts.mintOpts || {}));
+    },
+  });
+  ctx.mint = shared;
+  ctx.phone = phone;
+  ctx.asked = [];
+  ctx.W._nodeProbeDelay = [86400000, 86400000];
+  return ctx;
+}
+
+const log = (c) => read(c, 'foxy.cashu.log', []);
+const rowOf = (c, hash) => log(c).filter((e) => e && e.hash === hash)[0] || null;
+const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'foxy.cashu.quotes.old', [])).filter((e) => e && e.quote === id)[0] || null;
+
+(async () => {
+  /* ---- 1. the derivation, by fixed vectors ---- */
+  {
+    const vec = {
+      'legal winner thank year wave sausage worth useful legal winner thank yellow': [
+        [0, '9be0db7f9944c488be225b49b4a4d29a901ae18a6f24bb9e29f6de2aa0ce8a43', '037448a89570b977d26b869845b46f002c30f0aa625dc09f939fc1dab79710dd9d'],
+        [300, 'b8bfe144667bcc34d544a3c9ee2811e9fd17a0cc2a6d5e3ffa3c823c3d5f45dc', '03c32f2d1ad194193584863675a3d93308a9ab650b36b1ed9b955f9b2afcefca4f'],
+      ],
+      [PHONE_WORDS]: [
+        [0, 'c7ed296ff6155e63e8c944596e503f39837dc65141ec812c9f8ee60413950347', '029cf69c4057615b3cbde025b5e4dae2e4d7ae35b8879d1c39dd3379a016dd8644'],
+        [1, '3a46dfaae6d3a843f2fc16e7aa1448668cdc029e9c821f8c3207f889e874515c', '035dcb73989818122722cdabff491f0e721566840f78c9f20cb07711db3fd957c6'],
+        [20000, '94b22d9c1d1ee5752ad8dc417c471011fcd1e77b3ad9487a33407eda53bb6550', '025cf3191ee2f9cbcec25633481c6476f36f560c4f06bb058ed95158fbff1e9353'],
+      ],
+    };
+    let bad = '';
+    for (const [words, rows] of Object.entries(vec)) {
+      const parent = p2pkParent(seedOf(words), 30);
+      const lockParent = p2pkParent(seedOf(words));
+      for (const [i, priv, pub] of rows) {
+        const k = p2pkAt(parent, i);
+        if (k.priv !== priv || k.pub !== pub) bad += ' index ' + i + ' gave ' + k.pub;
+        if (p2pkAt(lockParent, i).pub === pub) bad += ' index ' + i + ' is a lock key too';
+      }
+    }
+    ok(!bad, 'a quote key is m/129373\'/30\'/0\'/0\'/{index} of the words: fixed vectors, and never the lock key of that index', bad);
+  }
+
+  /* ---- 2. an invoice takes a key of the words, and has a row from the moment it is made ---- */
+  const A = page();
+  await A.W.connect(MINT, null, null, { remember: true });
+  await A.W.primeQuoteKeys();
+  ok(A.W.quoteKeysReady() === 4, 'four quote keys are made ahead', 'ready: ' + A.W.quoteKeysReady());
+  const balBefore = await A.W.balanceSats();
+  const inv = await A.W.invoice(1000, 'lunch');
+  const rec = quoteRec(A, inv.hash);
+  const want = p2pkAt(p2pkParent(seedOf(PHONE_WORDS), 30), rec && Number.isInteger(rec.qk) ? rec.qk : -1);
+  ok(!!rec && Number.isInteger(rec.qk) && rec.qkv === 1 && rec.pubkey === want.pub && rec.privkey === want.priv,
+    'the invoice\'s NUT-20 key is the words\' quote key at the index its record names', JSON.stringify(rec && { qk: rec.qk, qkv: rec.qkv, pub: rec.pubkey }));
+  ok(A.mint.quotes[inv.hash] && A.mint.quotes[inv.hash].pubkey === want.pub, 'the mint holds the quote locked to that key');
+  const waiting = rowOf(A, 'inv-' + inv.hash);
+  ok(!!waiting && waiting.dir === 'in' && waiting.invoice === 'waiting' && waiting.settled === false && waiting.sats === 0
+    && waiting.asked === 1000 && waiting.quote === inv.hash && waiting.qk === rec.qk,
+    'the invoice has a row at once: waiting, 1,000 asked, 0 on it, unsettled', JSON.stringify(waiting));
+  ok(await A.W.balanceSats() === balBefore, 'a waiting row is not in the balance', String(await A.W.balanceSats()));
+  await settle(50);
+  ok(A.W.quoteKeysReady() === 4, 'the pool is filled again behind the invoice', 'ready: ' + A.W.quoteKeysReady());
+  // the sweep sees it unpaid: the row stays waiting
+  await A.W.sweepQuotes();
+  ok((rowOf(A, 'inv-' + inv.hash) || {}).invoice === 'waiting', 'unpaid, the row still waits');
+
+  /* ---- 3. paid and claimed: the claim's own row takes its place, with the quote and its pieces' Ys (T7) ---- */
+  A.mint.payQuote(inv.hash);
+  await A.W.sweepQuotes();
+  await settle(50);
+  const paidRow = rowOf(A, inv.hash);
+  ok(!!paidRow && paidRow.settled === true && paidRow.sats === 1000 && paidRow.quote === inv.hash,
+    'claimed: one settled row under the quote id, naming the quote', JSON.stringify(paidRow));
+  ok(!rowOf(A, 'inv-' + inv.hash), 'and the waiting row is gone: one payment, one row');
+  ok(!!paidRow && Array.isArray(paidRow.ys) && paidRow.ys.length > 0 && paidRow.ys.every((y) => /^0[23][0-9a-f]{64}$/.test(y)),
+    'the claimed row carries its pieces\' Ys', JSON.stringify(paidRow && paidRow.ys));
+  ok(await A.W.balanceSats() === balBefore + 1000, 'and the 1,000 is in the balance once, by the claim', String(await A.W.balanceSats()));
+  ok(A.mint.nut20Checked() >= 1, 'the mint checked the claim\'s NUT-20 signature');
+
+  /* ---- 4. a restore from the words claims a paid quote whose record is gone ---- */
+  const inv2 = await A.W.invoice(500, '');
+  const rec2 = quoteRec(A, inv2.hash);
+  A.mint.payQuote(inv2.hash);
+  // a new phone, the same words, nothing of A's store
+  const B = page({ mint: A.mint });
+  await B.W.connect(MINT, null, null, { remember: true });
+  ok(!quoteRec(B, inv2.hash), 'the new phone has no record of the invoice');
+  const got = await B.W.claimQuoteFromWords(MINT, inv2.hash);
+  ok(got && got.state === 'claimed' && got.sats === 500, 'the words claim the paid quote by its id', JSON.stringify(got));
+  ok(await B.W.balanceSats() === 500, 'and it is in the new phone\'s balance', String(await B.W.balanceSats()));
+  const bRow = rowOf(B, inv2.hash);
+  ok(!!bRow && bRow.settled === true && bRow.sats === 500, 'with its row in history', JSON.stringify(bRow));
+  ok(!!rec2 && quoteRec(B, inv2.hash) === null, 'the record the walk wrote is let go once claimed');
+  // asked again: the mint says it was given out, and nothing more comes
+  const again = await B.W.claimQuoteFromWords(MINT, inv2.hash);
+  ok(again && again.state === 'issued' && again.sats === 0, 'asked again, it is already given out', JSON.stringify(again));
+  // the old phone's own record now reads ISSUED at the mint: its sweep must not count it again
+  const aBal = await A.W.balanceSats();
+  await A.W.sweepQuotes();
+  ok(await A.W.balanceSats() === aBal, 'the first phone does not count it as well', String(await A.W.balanceSats()));
+
+  /* ---- 5. a quote made with another key (a random one, another seed's) is not this seed's ---- */
+  const C = page({ mint: A.mint, words: 'legal winner thank year wave sausage worth useful legal winner thank yellow' });
+  await C.W.connect(MINT, null, null, { remember: true });
+  const inv3 = await A.W.invoice(300, '');
+  A.mint.payQuote(inv3.hash);
+  const other = await C.W.claimQuoteFromWords(MINT, inv3.hash);
+  ok(other && other.state === 'not-ours' && other.sats === 0, 'another seed\'s quote is not claimed by these words', JSON.stringify(other));
+  ok(await C.W.balanceSats() === 0, 'and nothing is added');
+
+  /* ---- 6. a phone that does not derive quote keys: random keys, as before, and they claim ---- */
+  const D = page({ mint: A.mint, noQuoteUse: true, words: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong' });
+  await D.W.connect(MINT, null, null, { remember: true });
+  await D.W.primeQuoteKeys();
+  ok(D.W.quoteKeysReady() === 0, 'a phone that answers lock keys for quote keys: none are kept', 'ready: ' + D.W.quoteKeysReady());
+  const inv4 = await D.W.invoice(200, '');
+  const rec4 = quoteRec(D, inv4.hash);
+  ok(!!rec4 && rec4.qk === undefined && /^0[23][0-9a-f]{64}$/.test(rec4.pubkey || '') && /^[0-9a-f]{64}$/.test(rec4.privkey || ''),
+    'its invoice has a random key, no index', JSON.stringify(rec4 && { qk: rec4.qk, pub: rec4.pubkey }));
+  D.mint.payQuote(inv4.hash);
+  await D.W.sweepQuotes();
+  ok(await D.W.balanceSats() === 200, 'and it claims', String(await D.W.balanceSats()));
+
+  /* an old record with a random key (written by a build before this one) claims as it always did */
+  const E = page({ mint: A.mint, words: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon agent' });
+  await E.W.connect(MINT, null, null, { remember: true });
+  {
+    const C2 = E.window.CashuTS;
+    const sk = C2.createRandomSecretKey();
+    const hx = (b) => Buffer.from(Array.from(b)).toString('hex');
+    const pub = hx(C2.getPubKeyFromPrivKey(sk));
+    // the mint makes a quote locked to that key, as an older Foxy asked it to
+    const made = JSON.parse(A.mint.handle({ method: 'POST', url: MINT + '/v1/mint/quote/bolt11', body: JSON.stringify({ amount: 64, unit: 'sat', pubkey: pub }) }).split('\n').slice(1).join('\n'));
+    A.mint.payQuote(made.quote);
+    E.storage.setItem('foxy.cashu.quotes', JSON.stringify([{ quote: made.quote, amount: 64, quoted: 64, memo: '', at: Date.now(), unit: 'sat',
+      expiry: made.expiry, mint: MINT, pubkey: pub, privkey: hx(sk) }]));
+    await E.W.sweepQuotes();
+    ok(await E.W.balanceSats() === 64, 'an old record with a random key still claims', String(await E.W.balanceSats()));
+  }
+
+  /* ---- 7. killed after the record, before the row: the row is written at the next sweep ---- */
+  const inv5 = await A.W.invoice(700, 'kill');
+  // the row as if it had never been written
+  A.storage.setItem('foxy.cashu.log', JSON.stringify(log(A).filter((e) => e.hash !== 'inv-' + inv5.hash)));
+  ok(!rowOf(A, 'inv-' + inv5.hash) && !!quoteRec(A, inv5.hash), 'the record is on file with no row (a kill between the writes)');
+  await A.W.sweepQuotes();
+  const owed = rowOf(A, 'inv-' + inv5.hash);
+  ok(!!owed && owed.invoice === 'waiting' && owed.sats === 0 && owed.asked === 700, 'the next sweep writes its row, waiting', JSON.stringify(owed));
+  const n0 = log(A).filter((e) => e.hash === 'inv-' + inv5.hash).length;
+  await A.W.sweepQuotes();
+  ok(n0 === 1 && log(A).filter((e) => e.hash === 'inv-' + inv5.hash).length === 1, 'once, not on every sweep');
+
+  /* ---- 8. expired: the row says so, and stays out of the balance ---- */
+  {
+    const realNow = Date.now;
+    let skew = 0;
+    A.window.Date.now = () => realNow() + skew;
+    try {
+      const inv6 = await A.W.invoice(900, 'late');
+      const bal6 = await A.W.balanceSats();
+      skew = 3 * 3600 * 1000;
+      await A.W.sweepQuotes();
+      const gone = rowOf(A, 'inv-' + inv6.hash);
+      ok(!!gone && gone.invoice === 'expired' && gone.settled === false && gone.sats === 0 && gone.state === 'failed',
+        'an invoice that expired unpaid: its row says expired', JSON.stringify(gone));
+      ok(!quoteRec(A, inv6.hash), 'and its record goes, as before');
+      ok(await A.W.balanceSats() === bal6, 'nothing counted');
+    } finally { A.window.Date.now = realNow; }
+  }
+
+  /* ---- 9. no expired row past the newest twenty ---- */
+  {
+    const realNow = Date.now;
+    let skew = 0;
+    A.window.Date.now = () => realNow() + skew;
+    try {
+      for (let i = 0; i < 24; i++) await A.W.invoice(10 + i, '');
+      skew = 6 * 3600 * 1000;
+      await A.W.sweepQuotes();
+      const expired = log(A).filter((e) => e.invoice === 'expired');
+      ok(expired.length === 20, 'expired invoices keep twenty rows at most', String(expired.length));
+    } finally { A.window.Date.now = realNow; }
+  }
+
+  /* ---- 10. T6: an ISSUED invoice whose outputs do not add up is kept and marked, not dropped ---- */
+  {
+    const realNow = Date.now;
+    let skew = 0;
+    const F = page({ mint: A.mint, words: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon above' });
+    await F.W.connect(MINT, null, null, { remember: true });
+    F.window.Date.now = () => realNow() + skew;
+    try {
+      const inv7 = await F.W.invoice(128, '');
+      // somebody else's claim: the mint reads ISSUED, and this phone's record names counters the mint never signed
+      F.mint.quotes[inv7.hash].state = 'ISSUED';
+      const list = read(F, 'foxy.cashu.quotes', []).map((e) => (e.quote === inv7.hash
+        ? Object.assign({}, e, { outputs: [{ keysetId: F.mint.keysetId(), start: 900, count: 2 }], outputsMint: MINT }) : e));
+      F.storage.setItem('foxy.cashu.quotes', JSON.stringify(list));
+      for (let i = 0; i < 4; i++) { skew += 6 * 60 * 1000; await F.W.recoverIssued(inv7.hash); }
+      const kept = quoteRec(F, inv7.hash);
+      ok(!!kept && !!kept.issuedUnmatched && kept.issuedUnmatched.why === 'outputs do not add up',
+        'after three misses the record is kept, marked', JSON.stringify(kept && kept.issuedUnmatched));
+      ok((rowOf(F, 'inv-' + inv7.hash) || {}).invoice === 'unmatched', 'and its row says the mint gave it out and it was not found here');
+      const asks = F.asked.length;
+      await F.W.sweepQuotes();
+      ok(!F.asked.slice(asks).some((m) => String(m.url).indexOf(inv7.hash) >= 0), 'and the sweep asks about it no more');
+      ok(await F.W.balanceSats() === 0, 'nothing counted');
+    } finally { F.window.Date.now = realNow; }
+  }
+
+  /* ---- 11. quote keys made ahead under another seed are not used (a store carried to another seed's phone) ---- */
+  {
+    const G_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    await A.W.primeQuoteKeys();
+    const stale = read(A, 'foxy.quote.keypool', []);
+    const G = page({ mint: A.mint, words: G_WORDS, storage: { 'foxy.quote.keypool': JSON.stringify(stale) } });
+    await G.W.connect(MINT, null, null, { remember: true });
+    await G.W.primeQuoteKeys();
+    const pool = read(G, 'foxy.quote.keypool', []);
+    const parent = p2pkParent(seedOf(G_WORDS), 30);
+    ok(stale.length === 4 && pool.length === 4 && pool.every((k) => p2pkAt(parent, k.i).pub === k.pub)
+      && !pool.some((k) => stale.some((s) => s.pub === k.pub)),
+      'another seed\'s quote keys are dropped and this seed\'s made', JSON.stringify({ stale: stale.map((k) => k.i), pool: pool.map((k) => k.i) }));
+  }
+
+  console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

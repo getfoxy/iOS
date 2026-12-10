@@ -616,7 +616,8 @@
       const waitingIn = !!t.pending && t.dir === 'in';
       /* A row another version of Foxy wrote, brought in with its money (09-bring-in.js): what it says happened in that
        * wallet. The row that brought the money in carries the sum, so the brought rows are shown and never counted. */
-      const moved = !changeRow && !waitingIn && !t.failed && !t.atRisk && !t.split && !t.brought && !(t.unit && t.unit !== 'sat');
+      /* (nor an invoice's own row, whatever it says: the claim's row is the payment, Build 33) */
+      const moved = !changeRow && !waitingIn && !t.failed && !t.atRisk && !t.split && !t.brought && !t.invoice && !(t.unit && t.unit !== 'sat');
       const owedBack = t.dir !== 'in' && t.changeState === 'owed' ? (Number(t.changeSats) || 0) : 0;
       if (owedBack > 0 || (t.dir !== 'in' && t.changeState === 'never came' && Number(t.changeSats) > 0)) {
         dueChange += Number(t.changeSats) || 0;
@@ -1043,11 +1044,17 @@
           // and what the wallet called it, which is what a card's own list names it by
           memo: t.memo || '',
           dir: t.dir,
-          sats: t.sats,
+          /* An invoice's own row (the wallet's `invoiceRowOf`, Build 33): on the wallet's row nothing is on it, and here the
+           * figure asked is shown; it is never settled, so the books never count it (`histAudit`). */
+          sats: t.invoice ? (t.unit && t.unit !== 'sat' ? 0 : Number(t.asked) || 0) : t.sats,
           fee: t.feeSats,
           // another unit's ecash: its own amount and fee, never shown as sats
           unit: t.unit && t.unit !== 'sat' ? t.unit : '',
-          amount: t.amount,
+          amount: t.invoice && t.unit && t.unit !== 'sat' ? Number(t.asked) || 0 : t.amount,
+          // how an invoice stands, on its own row: 'waiting', 'paid', 'refused', 'unmatched', 'expired'; '' on every other row
+          invoice: t.invoice || '',
+          // the quote an invoice's payment is, by name (T7): the detail's PAYMENT ID
+          quote: typeof t.quote === 'string' ? t.quote : '',
           feeAmount: t.feeAmount,
           // the mint it was at, and for one leg of a swap between balances: the swap, and the mint's rate then
           mint: t.mint || '',

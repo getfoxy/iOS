@@ -533,6 +533,11 @@
       // NUT-20: the key the mint will want a signature from, in this same write
       pubkey: lock ? lock.pubkey : undefined,
       privkey: lock ? lock.privkey : undefined,
+      /* Where the key came from (Build 33): the index of the words that derives it and the derivation (`qkv` 1:
+       * m/129373'/30'/0'/0'/{qk}), or neither for a random key. What a restore from the words finds it by is its public
+       * key, which the mint names; these say which it was. */
+      qk: lock && lock.qk !== undefined ? lock.qk : undefined,
+      qkv: lock && lock.qk !== undefined ? lock.qkv : undefined,
       /* The invoice's payment hash. A payer's proof that they paid is a
        * preimage that hashes to this, and the invoice itself is not kept
        * once it is paid, so without this there was nothing here to hold
@@ -559,6 +564,158 @@
     return rec;
   }
 
+  /* ---- an invoice's row in history, from the moment it is made (Build 33) ----
+   *
+   * An invoice used to reach history only once it was claimed: one paid and never collected, or lost with the phone's
+   * data, had no row anywhere, and nobody could say what happened to it. Now the moment an invoice (or an on-chain
+   * address) is written down it has a row of its own, NOT PAID YET, under its own name (`inv-` and the quote id), and
+   * the row says what became of it: paid at the mint, refused, expired. Once the money is claimed the claim's own row,
+   * under the quote id, is the payment, and this one goes (`invoiceRowDrop`): one payment, one row, announced as before.
+   *
+   * It never counts. Its `sats` and `amount` are 0 whatever was asked, the figure asked is `asked`, and it is never
+   * settled: no balance, books, fee or reader of amounts finds money on it (16-history-lists.js shows `asked`). A record
+   * written and its row not (a kill between the two writes) is given its row at the next sweep (`invoiceRowsOwed`). */
+  var INVOICE_ROW = 'inv-';
+  // expired invoices' rows kept in history, newest first; older ones go, so a receive screen asking a new invoice a minute
+  // (a dollar invoice at Forge lives sixty seconds) never pushes real payments out of the 500 rows history keeps
+  var INVOICE_GONE_KEEP = 20;
+  function invoiceRowHash(quoteId) { return INVOICE_ROW + String(quoteId || ''); }
+
+  // whether this record is one an invoice row is kept for: made by RECEIVE (`inv`), not a till's or a swap's leg
+  function invoiceRowWanted(rec) {
+    return !!(rec && rec.inv === 1 && rec.quote && !rec.lockPub && !rec.till && !rec.swap);
+  }
+
+  /* The short form of a quote id people see beside a payment's QUICK CODE: enough to tell one from another, and the
+   * whole id is on the row for asking the mint. */
+  function quoteIdShort(quoteId) {
+    var q = String(quoteId || '');
+    return q.length > 12 ? q.slice(0, 12) + '…' : q;
+  }
+
+  function invoiceRowOf(rec, onchain) {
+    var unit = recordUnit(rec);
+    var asked = Math.max(0, Math.round(Number(onchain ? 0 : rec.amount) || 0));
+    var row = /** @type {any} */ ({
+      dir: 'in', sats: 0, feeSats: 0, settled: false, state: 'pending',
+      invoice: 'waiting', asked: asked, memo: rec.memo || '',
+      hash: invoiceRowHash(rec.quote), quote: String(rec.quote),
+      mint: String(rec.mint || '').replace(/\/+$/, ''),
+      payHash: rec.payHash || undefined,
+    });
+    if (unit !== 'sat') { row.unit = unit; row.amount = 0; row.feeAmount = 0; }
+    if (onchain) { row.network = 'ON-CHAIN'; row.to = 'on chain'; }
+    if (rec.qk !== undefined) { row.qk = rec.qk; row.qkv = rec.qkv; }
+    return row;
+  }
+
+  // the row, written once; never throws (the record is what holds the money's key, and it is already written)
+  function invoiceRowWrite(rec, onchain) {
+    try {
+      var h = invoiceRowHash(rec.quote);
+      if (load(K.log, []).some(function (e) { return e && e.hash === h; })) return;
+      logTx(invoiceRowOf(rec, onchain));
+    } catch (e) {
+      console.warn('[foxy] an invoice’s row could not be written:', (e && e.message) || e);
+    }
+  }
+
+  /* What became of the invoice: 'paid' (at the mint, not collected yet), 'refused' (the mint would not give it), 'unmatched'
+   * (the mint says it was given and what this phone has of it does not add up), 'expired' (nobody can pay it now). Never
+   * settles it and never gives it an amount. An invoice already said to be that is left alone. */
+  function invoiceRowSay(quoteId, what, more) {
+    try {
+      var h = invoiceRowHash(quoteId);
+      var row = load(K.log, []).filter(function (e) { return e && e.hash === h; })[0];
+      if (!row || row.invoice === what) return false;
+      var fields = Object.assign({ invoice: what, settled: false }, more || {});
+      // an expired invoice is not money that went wrong; it is not money at all, and history shows it apart (EXPIRED)
+      if (what === 'expired') fields.state = 'failed';
+      amendTx(h, fields);
+      if (what === 'expired') invoiceRowsGonePrune();
+      return true;
+    } catch (e) { return false; }
+  }
+
+  // the row let go: its invoice's claim has written the payment's own row
+  function invoiceRowDrop(quoteId) {
+    try {
+      var h = invoiceRowHash(quoteId);
+      var list = load(K.log, []);
+      var kept = list.filter(function (e) { return !(e && e.hash === h); });
+      if (kept.length !== list.length) save(K.log, kept);
+    } catch (e) {}
+  }
+
+  // expired invoices' rows past the newest INVOICE_GONE_KEEP let go
+  function invoiceRowsGonePrune() {
+    var list = load(K.log, []);
+    var seen = 0;
+    var kept = list.filter(function (e) {
+      if (!(e && e.invoice === 'expired' && String(e.hash || '').indexOf(INVOICE_ROW) === 0)) return true;
+      seen += 1;
+      return seen <= INVOICE_GONE_KEEP;
+    });
+    if (kept.length !== list.length) save(K.log, kept);
+  }
+
+  /* Rows owed: a record RECEIVE made whose row was never written (a kill between the two writes), given one now. One read
+   * of history for every record. Never throws. */
+  function invoiceRowsOwed() {
+    try {
+      var recs = load(K.quotes, []).concat(load(K.quotesOld, [])).filter(invoiceRowWanted);
+      if (!recs.length) return 0;
+      var have = {};
+      load(K.log, []).forEach(function (e) { if (e && e.hash) have[e.hash] = true; });
+      var n = 0;
+      recs.forEach(function (r) {
+        if (have[invoiceRowHash(r.quote)] || have[r.quote]) return;
+        logTx(invoiceRowOf(r));
+        n += 1;
+      });
+      if (n) console.log('[foxy] ' + n + ' invoice(s) had no row in history; written now');
+      return n;
+    } catch (e) { return 0; }
+  }
+
+  /* An ISSUED invoice whose claim this phone cannot account for (T6): its record kept and marked `issuedUnmatched` with what
+   * was found ({ at, why, held: the sums the restores held }), its row said to be that, and the sweep asks about it no
+   * more (15-receiving.js). A write refused leaves it as it was, to be asked again: never dropped. */
+  function markIssuedUnmatched(found, quoteId, why, held) {
+    var mark = { at: Date.now(), why: String(why || ''), held: Array.isArray(held) ? held.slice(0, 16) : [] };
+    try {
+      if (found.key === K.move) {
+        var note = moveNote(quoteId);
+        if (note) { note.issuedUnmatched = mark; putMoveNote(note); }
+      } else {
+        [K.quotes, K.quotesOld].forEach(function (key) {
+          var list = load(key, []);
+          var hit = false;
+          list.forEach(function (q) { if (q && q.quote === quoteId) { q.issuedUnmatched = mark; hit = true; } });
+          if (hit) save(key, list);
+        });
+      }
+    } catch (e) {
+      console.warn('[foxy] an issued invoice could not be marked; it is asked again later:', (e && e.message) || e);
+    }
+    invoiceRowSay(quoteId, 'unmatched');
+  }
+
+  /* What the mint knows a receive's pieces by (T7): the Y of each (NUT-07), at most ROW_YS_MOST, put on its row once the
+   * payment is in, off the path the person waits on (each is a hash to the curve). With the quote id the row already
+   * carries, it is what the mint can be asked about a payment by, and what FIND LOST MONEY and PROVE THIS PAYMENT read. */
+  var ROW_YS_MOST = 64;
+  function rowYsLater(hash, proofs) {
+    if (!hash || !Array.isArray(proofs) || !proofs.length) return;
+    var list = proofs.slice(0, ROW_YS_MOST);
+    setTimeout(function () {
+      try {
+        var ys = list.map(lookupOf).filter(Boolean);
+        if (ys.length) amendTx(hash, { ys: ys });
+      } catch (e) {}
+    }, 0);
+  }
+
   /* The archive held to ARCHIVE_CAP, newest first, by what each record is
    * rather than by its age alone. The newest 500 used to be kept blind: a
    * paid invoice waiting for TRY AGAIN, or one at a mint that is down, went
@@ -577,6 +734,8 @@
   function archiveHolds(e) {
     if (!e) return false;
     if (e.unclaimed || e.paid || e.state === 'PAID' || e.state === 'ISSUED') return true;
+    // an ISSUED invoice whose claim's outputs did not add up, kept for the person (15-receiving.js `recoverIssued`, T6)
+    if (e.issuedUnmatched) return true;
     if (e.outputs && e.outputs.length) return true;
     // a cashier's invoice whose outputs are locked to the keeper at random (`tillQuoteNote`): this record is their only copy (STR-H10, POS-H1)
     if (e.tillLocked && e.tillLocked.length) return true;

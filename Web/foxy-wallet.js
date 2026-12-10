@@ -2072,8 +2072,11 @@
    * the mint also wants a signature over the outputs, and only this device
    * holds the key.
    *
-   * A fresh random key for every quote, as Nutshell and cashu.me do: nothing
-   * links one invoice to another, and no new derivation from the seed. The key
+   * A fresh key for every quote, as Nutshell and cashu.me do: nothing links one
+   * invoice to another. Since Build 33 it is derived from the seed, one index
+   * each, at a path of its own (03-seed-counters-logs.js `takeQuoteKey`), so the
+   * twelve words give a paid quote's key back once its id is known; with none
+   * made ahead it is random, as it always was. The key
    * is stored with the quote, in the same write, before the invoice is shown —
    * a quote whose key was lost is money the mint will not release. (Losing both
    * together loses nothing a signed quote adds: the quote id is gone too.)
@@ -2183,6 +2186,10 @@
       if (!w || typeof w.createLockedMintQuote !== 'function') return null;
       if (!CT || !CT.createRandomSecretKey || !CT.getPubKeyFromPrivKey) return null;
       if (!w.getMintInfo().isSupported(20).supported) return null;
+      // from the words where one was made ahead (`qk` its index, `qkv` the derivation), and the pool refilled behind it
+      var derived = takeQuoteKey();
+      if (quoteKeyPool().length < QUOTE_KEY_WANT) setTimeout(function () { primeQuoteKeys(); }, 0);
+      if (derived) return derived;
       var sk = CT.createRandomSecretKey();
       return { privkey: hexOf(sk), pubkey: hexOf(CT.getPubKeyFromPrivKey(sk)) };
     } catch (e) {
@@ -2223,6 +2230,9 @@
       if (lock && made.key && made.key !== lock) {
         lock.privkey = made.key.privkey;
         lock.pubkey = made.key.pubkey;
+        // and where it came from: an index of the words, or nothing (random)
+        if (made.key.qk !== undefined) { lock.qk = made.key.qk; lock.qkv = made.key.qkv; }
+        else { delete lock.qk; delete lock.qkv; }
       }
       return made.q;
     }).then(function (q) {
@@ -5276,6 +5286,8 @@
     if (seedChanged) {
       secretEpoch++;
       dropLockPool();
+      // and the quote keys made ahead from it (`dropQuoteKeyPool`)
+      dropQuoteKeyPool();
       // and the Ecash ID shown for the seed that went (08e-cashu-id.js)
       cidForget();
       // and every card viewing key read under it (08n-qr-taps.js): the next wallet reads no notes about its cards (H14)
@@ -8496,6 +8508,166 @@
     return out;
   }
 
+
+  /* ---- a mint quote's NUT-20 key, from the words (Build 33) ------------------------------------------------------------
+   *
+   * An invoice's or an on-chain address's NUT-20 key was random, kept in its record and nowhere else: a phone whose data
+   * was lost lost every paid invoice not yet claimed, the twelve words included. It is derived from the seed now, on the
+   * phone, at m/129373'/30'/0'/0'/{index} (Foxy/Keychain/P2PK.swift `Use.quote`), the index reserved from the lock keys' one
+   * index file: so a restore from the words gives the key back, once the quote's id is known (the mint's answer about a
+   * quote names its key, and a walk of the path finds which index made it: `quoteKeyFind`).
+   *
+   * `quoteLock` makes a key in the middle of asking for an invoice and cannot wait for the phone, so a few are derived ahead
+   * of time (`primeQuoteKeys`), the private halves with them: the record keeps a quote's private key whichever way it was
+   * made, as it always has, and a claim signs with it there. An empty pool, a phone that does not know quote keys (one built
+   * before them answers a lock key and does not say "quote"), or a key the phone's own answer does not match: a random key,
+   * as before. Never no key. A quote made either way claims as it always has. */
+  var QUOTE_KEY_POOL = 'foxy.quote.keypool';
+  var QUOTE_KEY_WANT = 4;
+  // the derivation a record's `qkv` names: 1 is m/129373'/30'/0'/0'/{qk}
+  var QUOTE_KEY_VERSION = 1;
+  var quoteKeysPriming = /** @type {?Promise<number>} */ (null);
+  // set in a launch whose phone answered a quote key as no quote key: not asked again until the next launch
+  var quoteKeysUnknown = false;
+  var quoteKeyPoolChecked = false;
+
+  /* The pool's rows this build can use: an index, its key pair, and the derivation. */
+  function quoteKeyPool() {
+    var raw;
+    try { raw = JSON.parse(FoxyStore.getItem(QUOTE_KEY_POOL) || '[]'); } catch (e) { return []; }
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(function (x) {
+      return x && typeof x === 'object' && Number.isInteger(x.i) && x.i >= 0 && x.v === QUOTE_KEY_VERSION
+        && typeof x.pub === 'string' && /^0[23][0-9a-f]{64}$/.test(x.pub)
+        && typeof x.priv === 'string' && /^[0-9a-f]{64}$/.test(x.priv);
+    });
+  }
+
+  /* Thrown away with the seed they came from (`clearNativeSecrets`): a quote made with one would claim (its record keeps
+   * the private key) but the words now held would never give it back. */
+  function dropQuoteKeyPool() {
+    quoteKeyPoolChecked = false;
+    if (!quoteKeyPool().length) return;
+    quoteKeysStale = !save(QUOTE_KEY_POOL, []);
+    if (quoteKeysStale) console.warn('[foxy] the quote keys of the old seed could not be dropped; invoices get random keys until they are');
+  }
+  // set when that write was refused: `takeQuoteKey` hands out nothing while it stands
+  var quoteKeysStale = false;
+
+  /* One key off the front of the pool for a quote: { privkey, pubkey, qk, qkv }, or null (the pool empty, stale, or its
+   * write refused: an index taken and not written off could be handed to a second quote). */
+  function takeQuoteKey() {
+    if (quoteKeysStale) return null;
+    var pool = quoteKeyPool();
+    if (!pool.length) return null;
+    var one = pool[0];
+    if (!save(QUOTE_KEY_POOL, pool.slice(1))) return null;
+    return { privkey: one.priv, pubkey: one.pub, qk: one.i, qkv: QUOTE_KEY_VERSION };
+  }
+
+  /* Whether the pool on disk is this seed's, asked of the phone once a launch, as the lock pool is (`lockPoolOfThisSeed`):
+   * its first row's public key is asked again at its index. Another seed's goes. */
+  function quoteKeyPoolOfThisSeed(pool) {
+    if (quoteKeyPoolChecked || !pool.length) { quoteKeyPoolChecked = true; return Promise.resolve(true); }
+    var first = pool[0];
+    return nativeJson('p2pkPubkeys', { start: first.i, count: 1, use: 'quote' }, 60000).then(function (j) {
+      quoteKeyPoolChecked = true;
+      var theirs = String(((j && j.pubkeys) || [])[0] || '').toLowerCase();
+      if (!j || j.use !== 'quote' || !/^0[23][0-9a-f]{64}$/.test(theirs)) return true;
+      if (theirs === first.pub) return true;
+      console.warn('[foxy] the quote keys made ahead are another seed’s; they go, and this seed’s are made');
+      save(QUOTE_KEY_POOL, []);
+      return false;
+    }, function () { return true; });
+  }
+
+  /* The pool filled to QUOTE_KEY_WANT. Resolves how many it holds and never rejects: every caller's answer to "none" is a
+   * random key, as before. Not on a page with no phone under it, nor while the seed is changing. */
+  function primeQuoteKeys() {
+    if (quoteKeysPriming) return quoteKeysPriming;
+    if (quoteKeysUnknown || !bridged()) return Promise.resolve(quoteKeyPool().length);
+    var run = quoteKeyPoolOfThisSeed(quoteKeyPool()).then(function () {
+      var have = quoteKeysStale ? [] : quoteKeyPool();
+      if (have.length >= QUOTE_KEY_WANT) return have.length;
+      var want = QUOTE_KEY_WANT - have.length;
+      var epoch = secretEpoch;
+      return nativeJson('p2pkReserve', { count: want, use: 'quote' }, 60000).then(function (j) {
+        var start = j && j.start, pubs = (j && j.pubkeys) || [];
+        if (!j || j.use !== 'quote') {
+          // a phone that does not know quote keys answered lock keys: those indices are spent, and nothing is kept
+          quoteKeysUnknown = true;
+          console.log('[foxy] this phone does not derive quote keys; invoices keep random keys');
+          return quoteKeyPool().length;
+        }
+        if (!Number.isInteger(start) || start < 0 || !Array.isArray(pubs) || pubs.length !== want) {
+          throw new Error('the phone’s quote keys were not for what was asked');
+        }
+        // each private half, one at a time, held to the public key the reservation answered
+        var got = [];
+        var chain = Promise.resolve();
+        pubs.forEach(function (pub, k) {
+          chain = chain.then(function () {
+            return nativeJson('p2pkKey', { index: start + k, use: 'quote' }, 60000).then(function (kj) {
+              var p = String((kj && kj.pubkey) || '').toLowerCase();
+              var s = String((kj && kj.privkey) || '').toLowerCase();
+              if (!kj || kj.use !== 'quote' || kj.index !== start + k || p !== String(pub).toLowerCase()
+                  || !/^[0-9a-f]{64}$/.test(s)) {
+                throw new Error('the phone’s quote key ' + (start + k) + ' was not the one it reserved');
+              }
+              got.push({ i: start + k, v: QUOTE_KEY_VERSION, pub: p, priv: s });
+            });
+          });
+        });
+        return chain.then(function () {
+          // the seed changed while the phone answered: these are the old one's
+          if (epoch !== secretEpoch) return quoteKeyPool().length;
+          // read again: a quote may have taken one meanwhile
+          var pool = (quoteKeysStale ? [] : quoteKeyPool()).concat(got);
+          if (!save(QUOTE_KEY_POOL, pool)) {
+            console.warn('[foxy] the quote keys made ahead could not be kept; invoices get random keys until a write lands');
+            return quoteKeyPool().length;
+          }
+          quoteKeysStale = false;
+          return pool.length;
+        });
+      });
+    }).then(function (n) { return n; }, function (e) {
+      console.warn('[foxy] quote keys were not made ahead:', (e && e.message) || e);
+      return quoteKeyPool().length;
+    });
+    quoteKeysPriming = run;
+    run.then(function () { quoteKeysPriming = null; });
+    return run;
+  }
+
+  /* The index and private key of the quote key `pubkey`, found by walking the quote path from 0 (a restore: nothing on this
+   * phone says which index made it). Resolves { index, privkey, pubkey } or null when the walk reaches its end (P2PK.lastScanned,
+   * 20,000: every index the lock keys' one file can hand out) without it. A phone that does not derive quote keys: null. */
+  var QUOTE_WALK_STEP = 300;
+  var QUOTE_WALK_END = 20000;
+  function quoteKeyFind(pubkey, opts) {
+    var want = String(pubkey || '').toLowerCase();
+    if (!/^0[23][0-9a-f]{64}$/.test(want) || !bridged()) return Promise.resolve(null);
+    var end = Math.min(QUOTE_WALK_END, Math.max(1, Math.round(Number(opts && opts.end) || QUOTE_WALK_END)));
+    var step = function (start) {
+      if (start >= end) return Promise.resolve(null);
+      var count = Math.min(QUOTE_WALK_STEP, end - start);
+      return nativeJson('p2pkPubkeys', { start: start, count: count, use: 'quote' }, 60000).then(function (j) {
+        if (!j || j.use !== 'quote') return null;
+        var keys = (j.pubkeys || []).map(function (k) { return String(k).toLowerCase(); });
+        var at = keys.indexOf(want);
+        if (at < 0) return step(start + count);
+        var index = start + at;
+        return nativeJson('p2pkKey', { index: index, use: 'quote' }, 60000).then(function (kj) {
+          if (!kj || kj.use !== 'quote' || String(kj.pubkey || '').toLowerCase() !== want || !/^[0-9a-f]{64}$/i.test(String(kj.privkey || ''))) {
+            return null;
+          }
+          return { index: index, privkey: String(kj.privkey).toLowerCase(), pubkey: want };
+        });
+      });
+    };
+    return step(0);
+  }
   /* ---- answers the wallet never heard -----------------------------------
    *
    * A mint can do what it was asked and the answer can still be lost: the
@@ -36830,6 +37002,11 @@
       // NUT-20: the key the mint will want a signature from, in this same write
       pubkey: lock ? lock.pubkey : undefined,
       privkey: lock ? lock.privkey : undefined,
+      /* Where the key came from (Build 33): the index of the words that derives it and the derivation (`qkv` 1:
+       * m/129373'/30'/0'/0'/{qk}), or neither for a random key. What a restore from the words finds it by is its public
+       * key, which the mint names; these say which it was. */
+      qk: lock && lock.qk !== undefined ? lock.qk : undefined,
+      qkv: lock && lock.qk !== undefined ? lock.qkv : undefined,
       /* The invoice's payment hash. A payer's proof that they paid is a
        * preimage that hashes to this, and the invoice itself is not kept
        * once it is paid, so without this there was nothing here to hold
@@ -36856,6 +37033,158 @@
     return rec;
   }
 
+  /* ---- an invoice's row in history, from the moment it is made (Build 33) ----
+   *
+   * An invoice used to reach history only once it was claimed: one paid and never collected, or lost with the phone's
+   * data, had no row anywhere, and nobody could say what happened to it. Now the moment an invoice (or an on-chain
+   * address) is written down it has a row of its own, NOT PAID YET, under its own name (`inv-` and the quote id), and
+   * the row says what became of it: paid at the mint, refused, expired. Once the money is claimed the claim's own row,
+   * under the quote id, is the payment, and this one goes (`invoiceRowDrop`): one payment, one row, announced as before.
+   *
+   * It never counts. Its `sats` and `amount` are 0 whatever was asked, the figure asked is `asked`, and it is never
+   * settled: no balance, books, fee or reader of amounts finds money on it (16-history-lists.js shows `asked`). A record
+   * written and its row not (a kill between the two writes) is given its row at the next sweep (`invoiceRowsOwed`). */
+  var INVOICE_ROW = 'inv-';
+  // expired invoices' rows kept in history, newest first; older ones go, so a receive screen asking a new invoice a minute
+  // (a dollar invoice at Forge lives sixty seconds) never pushes real payments out of the 500 rows history keeps
+  var INVOICE_GONE_KEEP = 20;
+  function invoiceRowHash(quoteId) { return INVOICE_ROW + String(quoteId || ''); }
+
+  // whether this record is one an invoice row is kept for: made by RECEIVE (`inv`), not a till's or a swap's leg
+  function invoiceRowWanted(rec) {
+    return !!(rec && rec.inv === 1 && rec.quote && !rec.lockPub && !rec.till && !rec.swap);
+  }
+
+  /* The short form of a quote id people see beside a payment's QUICK CODE: enough to tell one from another, and the
+   * whole id is on the row for asking the mint. */
+  function quoteIdShort(quoteId) {
+    var q = String(quoteId || '');
+    return q.length > 12 ? q.slice(0, 12) + '…' : q;
+  }
+
+  function invoiceRowOf(rec, onchain) {
+    var unit = recordUnit(rec);
+    var asked = Math.max(0, Math.round(Number(onchain ? 0 : rec.amount) || 0));
+    var row = /** @type {any} */ ({
+      dir: 'in', sats: 0, feeSats: 0, settled: false, state: 'pending',
+      invoice: 'waiting', asked: asked, memo: rec.memo || '',
+      hash: invoiceRowHash(rec.quote), quote: String(rec.quote),
+      mint: String(rec.mint || '').replace(/\/+$/, ''),
+      payHash: rec.payHash || undefined,
+    });
+    if (unit !== 'sat') { row.unit = unit; row.amount = 0; row.feeAmount = 0; }
+    if (onchain) { row.network = 'ON-CHAIN'; row.to = 'on chain'; }
+    if (rec.qk !== undefined) { row.qk = rec.qk; row.qkv = rec.qkv; }
+    return row;
+  }
+
+  // the row, written once; never throws (the record is what holds the money's key, and it is already written)
+  function invoiceRowWrite(rec, onchain) {
+    try {
+      var h = invoiceRowHash(rec.quote);
+      if (load(K.log, []).some(function (e) { return e && e.hash === h; })) return;
+      logTx(invoiceRowOf(rec, onchain));
+    } catch (e) {
+      console.warn('[foxy] an invoice’s row could not be written:', (e && e.message) || e);
+    }
+  }
+
+  /* What became of the invoice: 'paid' (at the mint, not collected yet), 'refused' (the mint would not give it), 'unmatched'
+   * (the mint says it was given and what this phone has of it does not add up), 'expired' (nobody can pay it now). Never
+   * settles it and never gives it an amount. An invoice already said to be that is left alone. */
+  function invoiceRowSay(quoteId, what, more) {
+    try {
+      var h = invoiceRowHash(quoteId);
+      var row = load(K.log, []).filter(function (e) { return e && e.hash === h; })[0];
+      if (!row || row.invoice === what) return false;
+      var fields = Object.assign({ invoice: what, settled: false }, more || {});
+      // an expired invoice is not money that went wrong; it is not money at all, and history shows it apart (EXPIRED)
+      if (what === 'expired') fields.state = 'failed';
+      amendTx(h, fields);
+      if (what === 'expired') invoiceRowsGonePrune();
+      return true;
+    } catch (e) { return false; }
+  }
+
+  // the row let go: its invoice's claim has written the payment's own row
+  function invoiceRowDrop(quoteId) {
+    try {
+      var h = invoiceRowHash(quoteId);
+      var list = load(K.log, []);
+      var kept = list.filter(function (e) { return !(e && e.hash === h); });
+      if (kept.length !== list.length) save(K.log, kept);
+    } catch (e) {}
+  }
+
+  // expired invoices' rows past the newest INVOICE_GONE_KEEP let go
+  function invoiceRowsGonePrune() {
+    var list = load(K.log, []);
+    var seen = 0;
+    var kept = list.filter(function (e) {
+      if (!(e && e.invoice === 'expired' && String(e.hash || '').indexOf(INVOICE_ROW) === 0)) return true;
+      seen += 1;
+      return seen <= INVOICE_GONE_KEEP;
+    });
+    if (kept.length !== list.length) save(K.log, kept);
+  }
+
+  /* Rows owed: a record RECEIVE made whose row was never written (a kill between the two writes), given one now. One read
+   * of history for every record. Never throws. */
+  function invoiceRowsOwed() {
+    try {
+      var recs = load(K.quotes, []).concat(load(K.quotesOld, [])).filter(invoiceRowWanted);
+      if (!recs.length) return 0;
+      var have = {};
+      load(K.log, []).forEach(function (e) { if (e && e.hash) have[e.hash] = true; });
+      var n = 0;
+      recs.forEach(function (r) {
+        if (have[invoiceRowHash(r.quote)] || have[r.quote]) return;
+        logTx(invoiceRowOf(r));
+        n += 1;
+      });
+      if (n) console.log('[foxy] ' + n + ' invoice(s) had no row in history; written now');
+      return n;
+    } catch (e) { return 0; }
+  }
+
+  /* An ISSUED invoice whose claim this phone cannot account for (T6): its record kept and marked `issuedUnmatched` with what
+   * was found ({ at, why, held: the sums the restores held }), its row said to be that, and the sweep asks about it no
+   * more (15-receiving.js). A write refused leaves it as it was, to be asked again: never dropped. */
+  function markIssuedUnmatched(found, quoteId, why, held) {
+    var mark = { at: Date.now(), why: String(why || ''), held: Array.isArray(held) ? held.slice(0, 16) : [] };
+    try {
+      if (found.key === K.move) {
+        var note = moveNote(quoteId);
+        if (note) { note.issuedUnmatched = mark; putMoveNote(note); }
+      } else {
+        [K.quotes, K.quotesOld].forEach(function (key) {
+          var list = load(key, []);
+          var hit = false;
+          list.forEach(function (q) { if (q && q.quote === quoteId) { q.issuedUnmatched = mark; hit = true; } });
+          if (hit) save(key, list);
+        });
+      }
+    } catch (e) {
+      console.warn('[foxy] an issued invoice could not be marked; it is asked again later:', (e && e.message) || e);
+    }
+    invoiceRowSay(quoteId, 'unmatched');
+  }
+
+  /* What the mint knows a receive's pieces by (T7): the Y of each (NUT-07), at most ROW_YS_MOST, put on its row once the
+   * payment is in, off the path the person waits on (each is a hash to the curve). With the quote id the row already
+   * carries, it is what the mint can be asked about a payment by, and what FIND LOST MONEY and PROVE THIS PAYMENT read. */
+  var ROW_YS_MOST = 64;
+  function rowYsLater(hash, proofs) {
+    if (!hash || !Array.isArray(proofs) || !proofs.length) return;
+    var list = proofs.slice(0, ROW_YS_MOST);
+    setTimeout(function () {
+      try {
+        var ys = list.map(lookupOf).filter(Boolean);
+        if (ys.length) amendTx(hash, { ys: ys });
+      } catch (e) {}
+    }, 0);
+  }
+
   /* The archive held to ARCHIVE_CAP, newest first, by what each record is
    * rather than by its age alone. The newest 500 used to be kept blind: a
    * paid invoice waiting for TRY AGAIN, or one at a mint that is down, went
@@ -36874,6 +37203,8 @@
   function archiveHolds(e) {
     if (!e) return false;
     if (e.unclaimed || e.paid || e.state === 'PAID' || e.state === 'ISSUED') return true;
+    // an ISSUED invoice whose claim's outputs did not add up, kept for the person (15-receiving.js `recoverIssued`, T6)
+    if (e.issuedUnmatched) return true;
     if (e.outputs && e.outputs.length) return true;
     // a cashier's invoice whose outputs are locked to the keeper at random (`tillQuoteNote`): this record is their only copy (STR-H10, POS-H1)
     if (e.tillLocked && e.tillLocked.length) return true;
@@ -54647,6 +54978,8 @@
     /* keys made ahead for requests, from this seed: an older store's were another seed's, and a request made from one could
      * never be paid to this wallet (the pool's first entry alone is checked, once a launch; neon HIGH-05). Made again here. */
     'foxy.req.lockpool': 1,
+    // and the NUT-20 quote keys made ahead, for the same reason (03-seed-counters-logs.js `primeQuoteKeys`)
+    'foxy.quote.keypool': 1,
   };
   var BRING_EMPTY = { '': 1, '[]': 1, '{}': 1, 'null': 1, '""': 1, '0': 1 };
   var BRING_MEMO = 'Brought in from another version of Foxy';
@@ -58678,10 +59011,14 @@
        * answer is the invoice, and it is its key that is kept. The other, if
        * it comes, is a quote nobody was shown. The record is written in the
        * same step (`keepQuote`). */
+      /* An invoice of this phone's own (not a till's, which is the keeper's money) has a row in history from now on
+       * (08c-units.js `invoiceRowWrite`): its record says so (`inv`), so a row a kill kept from being written is written later. */
+      var extra = tillExtra || { inv: 1 };
       return unitWalletOn(w, unit).then(function (via) {
-        return makeQuote(via, amount, memo || '', unit, tillExtra);
+        return makeQuote(via, amount, memo || '', unit, extra);
       }).then(function (made) {
         var q = made.q;
+        if (invoiceRowWanted(made.record)) invoiceRowWrite(made.record);
         var expiry = Number(q.expiry) || 0;
         return {
           bolt11: q.request,
@@ -59379,7 +59716,13 @@
           payHash: entry.payHash || undefined,
           // where it was claimed, which is not always where the phone is by now (`logTx`)
           mint: mintOf(w),
+          // the quote, by name, for asking the mint about it (T7), and the words' index its key came from
+          quote: quoteId,
+          qk: entry.qk !== undefined ? entry.qk : undefined,
         })));
+        // the invoice's own row, NOT PAID YET until now, goes: this row is the payment (08c-units.js `invoiceRowDrop`)
+        invoiceRowDrop(quoteId);
+        rowYsLater(quoteId, fresh);
         // the second leg of a swap between units, landed (`swapRun`)
         if (entry.swap) unitSwapLanded(entry.swap, 'mint');
         return sumProofs(fresh);
@@ -59527,6 +59870,8 @@
       var hereQ = String((other ? other.here : mintUrl) || '').replace(/\/+$/, '');
       var awayArg = other ? { w: other.w } : undefined;
       var nowS = Math.floor(Date.now() / 1000);
+      // an invoice whose row a kill kept from being written has it now (08c-units.js `invoiceRowsOwed`); once, at home's sweep
+      if (!other) invoiceRowsOwed();
       /* Archived invoices too, 25 a pass, least recently asked first, so every
        * one gets its turn. Nothing is dropped before the mint is asked: an
        * invoice paid before it expired stays claimable after. */
@@ -59555,6 +59900,8 @@
           return !(e.unclaimed && (e.unclaimed.gaveUp || e.unclaimed.badSignatures
                                    || e.unclaimed.refused >= 3));
         })
+        // nor one ISSUED whose claim this phone could not account for: kept, marked, for the person (`recoverIssued`, T6)
+        .filter(function (e) { return !e.issuedUnmatched; })
         /* Nor, more than once a launch, an old invoice with no expiry known (QUOTE_QUIET_MS): one that holds anything (paid
          * and not collected, outputs a claim reserved, a share of a bill, a swap's leg) is asked as before, every sweep. */
         .filter(function (e) {
@@ -59634,14 +59981,20 @@
                 var gone = function (p) { return p.quote !== entry.quote; };
                 save(K.quotes, load(K.quotes, []).filter(gone));
                 save(K.quotesOld, load(K.quotesOld, []).filter(gone));
+                // and its row says so: EXPIRED, never paid (08c-units.js `invoiceRowSay`)
+                invoiceRowSay(entry.quote, 'expired');
               }
               return;
             }
+            // paid at the mint, and collected next: its row says paid until the claim's own row takes its place
+            invoiceRowSay(entry.quote, 'paid');
             return FoxyWallet.claim(entry.quote, awayArg).then(function (got) {
               claimed.push(said(got));
             }, function (e) {
               // only a claim that failed is "paid, not collected" — not an offline check
               noteClaimTrouble(entry.quote, e);
+              // and a refusal is said on its row (the money is still at the mint, and the record still holds its key)
+              if (mintRefused(e)) invoiceRowSay(entry.quote, 'refused');
               throw e;
             });
           }).catch(function (e) {
@@ -59661,6 +60014,85 @@
       });
       return chain.then(function () { return claimed; });
     },
+
+    /* A paid invoice whose record this phone no longer has, claimed with the twelve words (Build 33).
+     *
+     * The phone's data was lost, or this is a new phone restored from the words: the invoice's record, which held its
+     * NUT-20 key, is gone, and the mint will release the money only to a signature from that key. Since Build 33 the key
+     * comes from the words (03-seed-counters-logs.js `takeQuoteKey`), so with the quote's id, from wherever it was kept
+     * (a receipt, a report, the history row of a phone that still has one), and its mint:
+     *
+     *   1. the mint is asked about the quote; its answer names the key it was made with (`pubkey`) and the amount;
+     *   2. the words' quote path is walked from index 0 for that key (`quoteKeyFind`: up to 20,000, every index the
+     *      phone's one index file can hand out, 300 a question);
+     *   3. found, the record is written as RECEIVE would have written it, and claimed as any invoice is (`claim`), into
+     *      the balance and history.
+     *
+     * `opts.method`: 'bolt11' (the default) or 'onchain' (an address: its record is written, and `onchainClaim` takes
+     * what has confirmed). Resolves { state, sats } with state 'claimed', 'unpaid', 'issued' (already given out),
+     * 'not-ours' (made with a key these words do not derive: a random key of an older Foxy, or another wallet's),
+     * 'no-amount' (a mint that does not say a quote's amount) or the mint's own word. A record still on this phone is
+     * claimed as it is. Nothing is spent and nothing is guessed: a key the walk does not find is no claim. */
+    claimQuoteFromWords: function (mint, quoteId, opts) {
+      var o = opts || {};
+      var id = String(quoteId || '').trim();
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return Promise.reject(new Error('That is not an invoice’s quote id.'));
+      var onchain = o.method === 'onchain';
+      var at = canonicalMint(String(mint || mintUrl || ''));
+      var bad = mintUrlProblem(at);
+      if (bad) return Promise.reject(new Error(bad));
+      try { assertRoute(); } catch (e) { return Promise.reject(e); }
+      var home = at === canonicalMint(String(mintUrl || ''));
+      var away = home ? undefined : null;
+      if (!onchain && quoteRecord(id)) {
+        return (home ? FoxyWallet.claim(id) : awayWallet(at).then(function (ow) { return FoxyWallet.claim(id, { w: ow }); }))
+          .then(function (sats) { return { state: 'claimed', sats: sats }; });
+      }
+      if (onchain && !home) return Promise.reject(new Error('Switch to ' + hostOf(at) + ' to take what was paid to that address.'));
+      var base;
+      try { base = home ? Promise.resolve(need()) : awayWallet(at); } catch (eW) { return Promise.reject(eW); }
+      return base.then(function (w0) {
+        if (!home) away = { w: w0 };
+        var w = onCircuit(w0, 'quote:' + id);
+        var asked = onchain ? w.checkMintQuoteOnchain(id) : w.checkMintQuoteBolt11(id);
+        return withTimeout(Promise.resolve(asked), 20000, 'the invoice’s state').then(function (q) {
+          var state = String((q && q.state) || '').toUpperCase();
+          var pub = String((q && q.pubkey) || '').toLowerCase();
+          if (!onchain && state === 'UNPAID') return { state: 'unpaid', sats: 0 };
+          if (!onchain && state === 'ISSUED') return { state: 'issued', sats: 0 };
+          if (!onchain && state !== 'PAID') return { state: state.toLowerCase() || 'unknown', sats: 0 };
+          if (!pub) return { state: 'not-ours', sats: 0 };
+          return quoteKeyFind(pub).then(function (key) {
+            if (!key) return { state: 'not-ours', sats: 0 };
+            console.log('[foxy] invoice', String(id).slice(0, 12) + '…', 'is this seed’s: its key is the words’ quote key', key.index);
+            if (onchain) {
+              var list = load(K.onchain, []);
+              if (!list.some(function (r) { return r && r.quote === id; })) {
+                list.unshift({ quote: id, address: q.request, at: Date.now(), mint: at, answer: q, privkey: key.privkey,
+                               qk: key.index, qkv: QUOTE_KEY_VERSION,
+                               // what the mint has given out already is no claim of this phone's to rebuild
+                               issued: satsOf(q.amount_issued) || 0, fromWords: true });
+                mustSave(K.onchain, list);
+              }
+              return FoxyWallet.onchainClaim(id).then(function (r) { return { state: 'claimed', sats: (r && r.sats) || 0 }; });
+            }
+            var amount = satsOf(q.amount);
+            if (!(amount > 0)) return { state: 'no-amount', sats: 0 };
+            var unit = unitOf(q.unit) || 'sat';
+            var rec = { quote: id, amount: amount, quoted: amount, memo: '', at: Date.now(), unit: unit, expiry: Number(q.expiry) || null,
+                        mint: at, pubkey: key.pubkey, privkey: key.privkey, qk: key.index, qkv: QUOTE_KEY_VERSION,
+                        payHash: invoicePaymentHash(q.request) || undefined, fromWords: true };
+            // written before anything is asked of the mint, as every record with a key is (`keepQuote`)
+            mustSave(K.quotes, [rec].concat(load(K.quotes, []).filter(function (e) { return !(e && e.quote === id); })));
+            return FoxyWallet.claim(id, away).then(function (sats) { return { state: 'claimed', sats: sats }; });
+          });
+        });
+      });
+    },
+
+    // the quote keys made ahead (03-seed-counters-logs.js), for the suites and FIND LOST MONEY: how many, never the keys
+    quoteKeysReady: function () { return quoteKeyPool().length; },
+    primeQuoteKeys: function () { return primeQuoteKeys(); },
 
     /* One more claim on a paid invoice the mint refused three times, asked for
      * by the person. The count starts over, so a refusal here counts again. */
@@ -59725,6 +60157,8 @@
       var short = String(quoteId).slice(0, 12) + '…';
       var first = quoteRecord(quoteId);
       if (!first) return Promise.resolve(0);
+      // one already found not to add up is kept for the person, and not restored again on every pass (T6)
+      if (first.entry.issuedUnmatched) return Promise.resolve(0);
       var at = canonicalMint(first.entry.outputsMint || first.entry.mint || first.entry.to || here);
       if (at !== here) return Promise.resolve(0);
       // asked by the wallet of the invoice's unit (`watch`)
@@ -59751,9 +60185,11 @@
           entry = Object.assign({}, entry, { outputs: ever });
         }
         if (!Array.isArray(entry.outputs) || !entry.outputs.length) {
-          console.log('[foxy] invoice', short, 'is ISSUED with no claim outputs on record; dropped. ' +
-            'If its claim answer was lost, a seed restore finds it.');
-          dropQuoteRecord(rec0);
+          /* Kept, marked, never dropped (Build 33): the record is the only thing on this phone that says the invoice was
+           * made and the mint gave its money to somebody, and "a seed restore finds it" is not an answer anybody can check.
+           * The sweep asks about it no more (`issuedUnmatched`); FIND LOST MONEY reads it. */
+          console.log('[foxy] invoice', short, 'is ISSUED with no claim outputs on record; kept, marked, and not asked again');
+          markIssuedUnmatched(rec0, quoteId, 'no outputs', []);
           return 0;
         }
         /* What the mint was asked to sign: the amount it quoted where that differs from the one asked (`mintAmountOf`),
@@ -59779,10 +60215,13 @@
               return 0;
             }
             delete issuedMisses[quoteId];
+            /* Kept, marked (T6): the record of a paid invoice the mint says it gave out, whose outputs here hold
+             * something else, was dropped at the third miss, and with it every trace of the payment on this phone. It
+             * stays now, with what the restores found, out of the sweep (`issuedUnmatched`), for FIND LOST MONEY. */
             console.warn('[foxy] invoice', short, 'is ISSUED but its recorded outputs hold',
               JSON.stringify(rows.map(function (r) { return sumProofs(r.proofs); })), 'not', amount,
-              '— dropped; a seed restore finds it');
-            dropQuoteRecord(rec0);
+              '— kept, marked, and not asked again');
+            markIssuedUnmatched(rec0, quoteId, 'outputs do not add up', rows.map(function (r) { return sumProofs(r.proofs); }));
             return 0;
           }
           delete issuedMisses[quoteId];
@@ -59808,7 +60247,11 @@
               hash: quoteId,
               mint: here,
               payHash: entry.payHash || undefined,
+              // (T7) the quote by name, as a claim's row carries it
+              quote: quoteId,
             })));
+            invoiceRowDrop(quoteId);
+            rowYsLater(quoteId, live);
             if (entry.swap) unitSwapLanded(entry.swap, 'mint');
             console.log('[foxy] invoice', short, 'was issued but its answer was lost — restored',
               formatAmount(got, unit), 'from its counters');
@@ -61659,6 +62102,9 @@
           // the whole answer: cashu-ts signs the NUT-20 message from it when claiming
           answer: q,
           privkey: privkey,
+          // the words' index its key came from, where it did (03-seed-counters-logs.js `takeQuoteKey`)
+          qk: lock.qk !== undefined ? lock.qk : undefined,
+          qkv: lock.qk !== undefined ? lock.qkv : undefined,
           issued: 0,
         });
         /* Nothing is dropped: an address can be paid at any time, and its key is in its row and nowhere else. A row past
@@ -61668,6 +62114,8 @@
          * claimed). It throws, and the screen says the store is full. */
         var now = Date.now();
         mustSave(K.onchain, pending.map(function (r) { return onchainSlim(r, now); }));
+        // its row in history from now, NOT PAID YET, until the first payment to it has a row of its own (08c-units.js)
+        invoiceRowWrite({ quote: q.quote, mint: at, qk: lock.qk, qkv: lock.qkv }, true);
         console.log('[foxy] on chain: an address from', hostOf(at));
         return { quote: q.quote, address: address, mint: at };
       });
@@ -61863,6 +62311,9 @@
             network: 'ON-CHAIN', mint: mintOf(w),
           });
           FoxyWallet.tag(hash, { to: 'on chain' });
+          // the address's own row goes: this payment has its row (08c-units.js `invoiceRowDrop`), with its pieces' Ys (T7)
+          invoiceRowDrop(quoteId);
+          rowYsLater(hash, fresh);
           record.issued = open ? (Number(record.issued) || 0) + got : seen.issued + got;
           saveOnchainIssued(quoteId, record.issued);
           console.log('[foxy] on chain:', got, 'sats claimed');
@@ -68720,6 +69171,9 @@
      * scan beats a lock they never see. */
     primeLocks: function () {
       var filling = primeLockPool();
+      /* and the NUT-20 quote keys an invoice takes (03-seed-counters-logs.js `primeQuoteKeys`), after the lock keys, so the code
+       * on screen never waits for them */
+      filling.then(function () { primeQuoteKeys(); }, function () { primeQuoteKeys(); });
       return new Promise(function (ok) {
         var done = false;
         var timer = setTimeout(function () {
@@ -78210,4 +78664,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'be2bd8deabbc8dbb677073734613cb4e908b00432c92ba3fbc074e149a34c9b0';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '866a1e8ff0e934caf78830c4ddf97ce13e9717c016706144c3cdc506cb6adad5';

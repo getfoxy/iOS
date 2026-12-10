@@ -588,6 +588,8 @@
     if (seedChanged) {
       secretEpoch++;
       dropLockPool();
+      // and the quote keys made ahead from it (`dropQuoteKeyPool`)
+      dropQuoteKeyPool();
       // and the Ecash ID shown for the seed that went (08e-cashu-id.js)
       cidForget();
       // and every card viewing key read under it (08n-qr-taps.js): the next wallet reads no notes about its cards (H14)
@@ -3808,3 +3810,163 @@
     return out;
   }
 
+
+  /* ---- a mint quote's NUT-20 key, from the words (Build 33) ------------------------------------------------------------
+   *
+   * An invoice's or an on-chain address's NUT-20 key was random, kept in its record and nowhere else: a phone whose data
+   * was lost lost every paid invoice not yet claimed, the twelve words included. It is derived from the seed now, on the
+   * phone, at m/129373'/30'/0'/0'/{index} (Foxy/Keychain/P2PK.swift `Use.quote`), the index reserved from the lock keys' one
+   * index file: so a restore from the words gives the key back, once the quote's id is known (the mint's answer about a
+   * quote names its key, and a walk of the path finds which index made it: `quoteKeyFind`).
+   *
+   * `quoteLock` makes a key in the middle of asking for an invoice and cannot wait for the phone, so a few are derived ahead
+   * of time (`primeQuoteKeys`), the private halves with them: the record keeps a quote's private key whichever way it was
+   * made, as it always has, and a claim signs with it there. An empty pool, a phone that does not know quote keys (one built
+   * before them answers a lock key and does not say "quote"), or a key the phone's own answer does not match: a random key,
+   * as before. Never no key. A quote made either way claims as it always has. */
+  var QUOTE_KEY_POOL = 'foxy.quote.keypool';
+  var QUOTE_KEY_WANT = 4;
+  // the derivation a record's `qkv` names: 1 is m/129373'/30'/0'/0'/{qk}
+  var QUOTE_KEY_VERSION = 1;
+  var quoteKeysPriming = /** @type {?Promise<number>} */ (null);
+  // set in a launch whose phone answered a quote key as no quote key: not asked again until the next launch
+  var quoteKeysUnknown = false;
+  var quoteKeyPoolChecked = false;
+
+  /* The pool's rows this build can use: an index, its key pair, and the derivation. */
+  function quoteKeyPool() {
+    var raw;
+    try { raw = JSON.parse(FoxyStore.getItem(QUOTE_KEY_POOL) || '[]'); } catch (e) { return []; }
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(function (x) {
+      return x && typeof x === 'object' && Number.isInteger(x.i) && x.i >= 0 && x.v === QUOTE_KEY_VERSION
+        && typeof x.pub === 'string' && /^0[23][0-9a-f]{64}$/.test(x.pub)
+        && typeof x.priv === 'string' && /^[0-9a-f]{64}$/.test(x.priv);
+    });
+  }
+
+  /* Thrown away with the seed they came from (`clearNativeSecrets`): a quote made with one would claim (its record keeps
+   * the private key) but the words now held would never give it back. */
+  function dropQuoteKeyPool() {
+    quoteKeyPoolChecked = false;
+    if (!quoteKeyPool().length) return;
+    quoteKeysStale = !save(QUOTE_KEY_POOL, []);
+    if (quoteKeysStale) console.warn('[foxy] the quote keys of the old seed could not be dropped; invoices get random keys until they are');
+  }
+  // set when that write was refused: `takeQuoteKey` hands out nothing while it stands
+  var quoteKeysStale = false;
+
+  /* One key off the front of the pool for a quote: { privkey, pubkey, qk, qkv }, or null (the pool empty, stale, or its
+   * write refused: an index taken and not written off could be handed to a second quote). */
+  function takeQuoteKey() {
+    if (quoteKeysStale) return null;
+    var pool = quoteKeyPool();
+    if (!pool.length) return null;
+    var one = pool[0];
+    if (!save(QUOTE_KEY_POOL, pool.slice(1))) return null;
+    return { privkey: one.priv, pubkey: one.pub, qk: one.i, qkv: QUOTE_KEY_VERSION };
+  }
+
+  /* Whether the pool on disk is this seed's, asked of the phone once a launch, as the lock pool is (`lockPoolOfThisSeed`):
+   * its first row's public key is asked again at its index. Another seed's goes. */
+  function quoteKeyPoolOfThisSeed(pool) {
+    if (quoteKeyPoolChecked || !pool.length) { quoteKeyPoolChecked = true; return Promise.resolve(true); }
+    var first = pool[0];
+    return nativeJson('p2pkPubkeys', { start: first.i, count: 1, use: 'quote' }, 60000).then(function (j) {
+      quoteKeyPoolChecked = true;
+      var theirs = String(((j && j.pubkeys) || [])[0] || '').toLowerCase();
+      if (!j || j.use !== 'quote' || !/^0[23][0-9a-f]{64}$/.test(theirs)) return true;
+      if (theirs === first.pub) return true;
+      console.warn('[foxy] the quote keys made ahead are another seed’s; they go, and this seed’s are made');
+      save(QUOTE_KEY_POOL, []);
+      return false;
+    }, function () { return true; });
+  }
+
+  /* The pool filled to QUOTE_KEY_WANT. Resolves how many it holds and never rejects: every caller's answer to "none" is a
+   * random key, as before. Not on a page with no phone under it, nor while the seed is changing. */
+  function primeQuoteKeys() {
+    if (quoteKeysPriming) return quoteKeysPriming;
+    if (quoteKeysUnknown || !bridged()) return Promise.resolve(quoteKeyPool().length);
+    var run = quoteKeyPoolOfThisSeed(quoteKeyPool()).then(function () {
+      var have = quoteKeysStale ? [] : quoteKeyPool();
+      if (have.length >= QUOTE_KEY_WANT) return have.length;
+      var want = QUOTE_KEY_WANT - have.length;
+      var epoch = secretEpoch;
+      return nativeJson('p2pkReserve', { count: want, use: 'quote' }, 60000).then(function (j) {
+        var start = j && j.start, pubs = (j && j.pubkeys) || [];
+        if (!j || j.use !== 'quote') {
+          // a phone that does not know quote keys answered lock keys: those indices are spent, and nothing is kept
+          quoteKeysUnknown = true;
+          console.log('[foxy] this phone does not derive quote keys; invoices keep random keys');
+          return quoteKeyPool().length;
+        }
+        if (!Number.isInteger(start) || start < 0 || !Array.isArray(pubs) || pubs.length !== want) {
+          throw new Error('the phone’s quote keys were not for what was asked');
+        }
+        // each private half, one at a time, held to the public key the reservation answered
+        var got = [];
+        var chain = Promise.resolve();
+        pubs.forEach(function (pub, k) {
+          chain = chain.then(function () {
+            return nativeJson('p2pkKey', { index: start + k, use: 'quote' }, 60000).then(function (kj) {
+              var p = String((kj && kj.pubkey) || '').toLowerCase();
+              var s = String((kj && kj.privkey) || '').toLowerCase();
+              if (!kj || kj.use !== 'quote' || kj.index !== start + k || p !== String(pub).toLowerCase()
+                  || !/^[0-9a-f]{64}$/.test(s)) {
+                throw new Error('the phone’s quote key ' + (start + k) + ' was not the one it reserved');
+              }
+              got.push({ i: start + k, v: QUOTE_KEY_VERSION, pub: p, priv: s });
+            });
+          });
+        });
+        return chain.then(function () {
+          // the seed changed while the phone answered: these are the old one's
+          if (epoch !== secretEpoch) return quoteKeyPool().length;
+          // read again: a quote may have taken one meanwhile
+          var pool = (quoteKeysStale ? [] : quoteKeyPool()).concat(got);
+          if (!save(QUOTE_KEY_POOL, pool)) {
+            console.warn('[foxy] the quote keys made ahead could not be kept; invoices get random keys until a write lands');
+            return quoteKeyPool().length;
+          }
+          quoteKeysStale = false;
+          return pool.length;
+        });
+      });
+    }).then(function (n) { return n; }, function (e) {
+      console.warn('[foxy] quote keys were not made ahead:', (e && e.message) || e);
+      return quoteKeyPool().length;
+    });
+    quoteKeysPriming = run;
+    run.then(function () { quoteKeysPriming = null; });
+    return run;
+  }
+
+  /* The index and private key of the quote key `pubkey`, found by walking the quote path from 0 (a restore: nothing on this
+   * phone says which index made it). Resolves { index, privkey, pubkey } or null when the walk reaches its end (P2PK.lastScanned,
+   * 20,000: every index the lock keys' one file can hand out) without it. A phone that does not derive quote keys: null. */
+  var QUOTE_WALK_STEP = 300;
+  var QUOTE_WALK_END = 20000;
+  function quoteKeyFind(pubkey, opts) {
+    var want = String(pubkey || '').toLowerCase();
+    if (!/^0[23][0-9a-f]{64}$/.test(want) || !bridged()) return Promise.resolve(null);
+    var end = Math.min(QUOTE_WALK_END, Math.max(1, Math.round(Number(opts && opts.end) || QUOTE_WALK_END)));
+    var step = function (start) {
+      if (start >= end) return Promise.resolve(null);
+      var count = Math.min(QUOTE_WALK_STEP, end - start);
+      return nativeJson('p2pkPubkeys', { start: start, count: count, use: 'quote' }, 60000).then(function (j) {
+        if (!j || j.use !== 'quote') return null;
+        var keys = (j.pubkeys || []).map(function (k) { return String(k).toLowerCase(); });
+        var at = keys.indexOf(want);
+        if (at < 0) return step(start + count);
+        var index = start + at;
+        return nativeJson('p2pkKey', { index: index, use: 'quote' }, 60000).then(function (kj) {
+          if (!kj || kj.use !== 'quote' || String(kj.pubkey || '').toLowerCase() !== want || !/^[0-9a-f]{64}$/i.test(String(kj.privkey || ''))) {
+            return null;
+          }
+          return { index: index, privkey: String(kj.privkey).toLowerCase(), pubkey: want };
+        });
+      });
+    };
+    return step(0);
+  }

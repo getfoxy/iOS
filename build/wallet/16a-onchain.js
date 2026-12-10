@@ -131,6 +131,9 @@
           // the whole answer: cashu-ts signs the NUT-20 message from it when claiming
           answer: q,
           privkey: privkey,
+          // the words' index its key came from, where it did (03-seed-counters-logs.js `takeQuoteKey`)
+          qk: lock.qk !== undefined ? lock.qk : undefined,
+          qkv: lock.qk !== undefined ? lock.qkv : undefined,
           issued: 0,
         });
         /* Nothing is dropped: an address can be paid at any time, and its key is in its row and nowhere else. A row past
@@ -140,6 +143,8 @@
          * claimed). It throws, and the screen says the store is full. */
         var now = Date.now();
         mustSave(K.onchain, pending.map(function (r) { return onchainSlim(r, now); }));
+        // its row in history from now, NOT PAID YET, until the first payment to it has a row of its own (08c-units.js)
+        invoiceRowWrite({ quote: q.quote, mint: at, qk: lock.qk, qkv: lock.qkv }, true);
         console.log('[foxy] on chain: an address from', hostOf(at));
         return { quote: q.quote, address: address, mint: at };
       });
@@ -335,6 +340,9 @@
             network: 'ON-CHAIN', mint: mintOf(w),
           });
           FoxyWallet.tag(hash, { to: 'on chain' });
+          // the address's own row goes: this payment has its row (08c-units.js `invoiceRowDrop`), with its pieces' Ys (T7)
+          invoiceRowDrop(quoteId);
+          rowYsLater(hash, fresh);
           record.issued = open ? (Number(record.issued) || 0) + got : seen.issued + got;
           saveOnchainIssued(quoteId, record.issued);
           console.log('[foxy] on chain:', got, 'sats claimed');

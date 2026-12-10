@@ -31,6 +31,8 @@
     /* keys made ahead for requests, from this seed: an older store's were another seed's, and a request made from one could
      * never be paid to this wallet (the pool's first entry alone is checked, once a launch; neon HIGH-05). Made again here. */
     'foxy.req.lockpool': 1,
+    // and the NUT-20 quote keys made ahead, for the same reason (03-seed-counters-logs.js `primeQuoteKeys`)
+    'foxy.quote.keypool': 1,
   };
   var BRING_EMPTY = { '': 1, '[]': 1, '{}': 1, 'null': 1, '""': 1, '0': 1 };
   var BRING_MEMO = 'Brought in from another version of Foxy';
