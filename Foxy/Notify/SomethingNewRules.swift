@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// SOMETHING NEW's rules, with nothing of the app in them (Foundation only): the relay's two requests, what is owed to
 /// it, which background run may do what in the time it has, and which findings are new since the last notification.
@@ -108,55 +109,150 @@ enum SomethingNewRules {
 
     // MARK: The background run
 
-    /// iOS gives a silent push about 30 seconds. Everything ends by `budget`, with `margin` to tell iOS it is done.
-    static let budget: TimeInterval = 27
-    static let margin: TimeInterval = 2
+    /// iOS gives a silent push about 30 seconds. The whole run, Tor parked again included, ends by `deadline` (review L1);
+    /// the work (Tor's start, the page's look, the inbox's look, the beta batch) ends by `workEnds`, leaving `parkNeeds` for
+    /// putting Tor away (up to 4 s, TorService.backgrounded) and telling iOS it is done.
+    static let deadline: TimeInterval = 28
+    static let parkNeeds: TimeInterval = 5
+    static let workEnds: TimeInterval = deadline - parkNeeds
+    /// What a step's own wait keeps back from the time left, to hand its answer on.
+    static let margin: TimeInterval = 1
     /// Tor is waited for at most this long; with no Tor by then nothing is asked and the run ends (cut).
     static let torWait: TimeInterval = 15
-    /// A collecting step is started only with at least this long left (the keeper: never start a step it cannot finish).
-    static let stepNeeds: TimeInterval = 8
-    /// The beta batch is tried only with this long left.
+    /// The beta batch is tried only with this long left of the work's time.
     static let betaNeeds: TimeInterval = 6
 
-    /// What the run may do. `storeOpen`: the wallet's store can be read (it cannot while the phone is locked if iOS
-    /// started Foxy afresh for the push: its files open only once unlocked). `seedQuiet`: the seed can be had with no
-    /// prompt (Face ID cannot be asked with Foxy in the background). `page`: the wallet's page is loaded and answering.
+    /// The time a step started `elapsed` seconds into the run may wait (review L2): what is left of the work's time, less
+    /// the margin; never below zero.
+    static func stepWait(elapsed: TimeInterval) -> TimeInterval { max(0, workEnds - elapsed - margin) }
+
+    /// What the run does. It only looks, ever (the keeper, 2026-12-10, review M4): nothing is collected in the background.
     enum Plan: Equatable {
-        /// Only what the phone itself holds outside the store: the Ecash ID's inbox, looked at (NewPeek). Notify only.
+        /// Only what the phone itself holds outside the store: the Ecash ID's inbox, looked at (NewPeek).
         case peek
-        /// Look, never collect: the page asks the mints and the collector what is waiting, the ID's inbox is looked at,
-        /// and a notification says so.
+        /// The page asks the mints and the collector what is waiting, and the ID's inbox is looked at.
         case look
-        /// Collect with the app's own open-time steps first, then look at what is still waiting, and notify.
-        case collect
     }
 
-    static func plan(storeOpen: Bool, seedQuiet: Bool, page: Bool) -> Plan {
-        guard storeOpen, page else { return .peek }
-        return seedQuiet ? .collect : .look
-    }
-
-    /// Whether a step needing `needs` seconds may start with `left` seconds of the run remaining.
-    static func mayStart(left: TimeInterval, needs: TimeInterval) -> Bool { left >= needs }
+    /// `storeOpen`: the wallet's store can be read (not while the phone is locked if iOS started Foxy afresh for the push).
+    /// `page`: the wallet's page is loaded and answering.
+    static func plan(storeOpen: Bool, page: Bool) -> Plan { storeOpen && page ? .look : .peek }
 
     // MARK: New since the last notification
 
-    /// The findings already told (each a short key: "q:<quote>", "c:<case>", "w:<wrap id>", "o:<quote>:<paid>",
-    /// "r:<history row>"), newest last, at most `toldMost`.
+    /// The findings already told, newest last, at most `toldMost`: each kept only as a salted hash (`toldHash`), never as the
+    /// key itself, which can be a quote id that alone collects a paid invoice (review M3).
     static let toldMost = 512
 
-    /// The findings that were not told before, in the order found, each once.
-    static func fresh(_ found: [String], told: [String]) -> [String] {
+    /// SHA-256(salt ‖ key), hex: what the told list keeps of a finding.
+    static func toldHash(_ key: String, salt: String) -> String {
+        SHA256.hash(data: Data((salt + "\u{0}" + key).utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The findings not told before, as their hashes, in the order found, each once.
+    static func fresh(_ found: [String], told: [String], salt: String) -> [String] {
         var seen = Set(told)
         var out: [String] = []
-        for k in found where !k.isEmpty && k.count <= 200 && !seen.contains(k) { seen.insert(k); out.append(k) }
+        for k in found where !k.isEmpty && k.count <= 200 {
+            let h = toldHash(k, salt: salt)
+            if seen.insert(h).inserted { out.append(h) }
+        }
         return out
     }
 
-    /// The told list once `fresh` has been told.
+    /// The told list once `fresh` (hashes) has been told.
     static func remember(_ fresh: [String], told: [String]) -> [String] {
         let all = told + fresh
         return all.count > toldMost ? Array(all.suffix(toldMost)) : all
+    }
+
+    // MARK: What is kept for the look (a file kept out of backups, review M3)
+
+    /// One REQ of the Ecash ID's inbox as the inbox sends it: its `since` and its 48 keys, x-only hex, in the order sent.
+    struct Req: Codable, Equatable {
+        var since: Int
+        var keys: [String]
+    }
+
+    /// The inbox's REQs of today's group (`CashuID.listenAsks` group 0) from the last listen that heard every ID (`day`), as
+    /// they were sent, and the next day's as the inbox will send them (made with the seed at that listen): the look resends
+    /// only these (review M1).
+    struct Look: Codable, Equatable {
+        var day: Int
+        var today: [Req]
+        var tomorrow: [Req]
+    }
+
+    /// The REQs the look may send on UTC `day`: the inbox's own of that day, or none.
+    static func lookReqs(_ look: Look?, day: Int) -> [Req] {
+        guard let look else { return [] }
+        if day == look.day { return look.today }
+        if day == look.day + 1 { return look.tomorrow }
+        return []
+    }
+
+    /// What the phone keeps for SOMETHING NEW beside the switch, in one file out of backups (`KeptFile`): the salt of the
+    /// told hashes, the told hashes, the ids of wraps the inbox has read, and the look's REQs.
+    struct Kept: Codable, Equatable {
+        var salt: String = ""
+        var told: [String] = []
+        var wraps: [String] = []
+        var look: Look?
+    }
+
+    static let wrapsMost = 2048
+
+    /// The file it lives in: written whole, atomically, excluded from iCloud and computer backups, and readable once the
+    /// phone has been unlocked after it started (the background run needs it with the phone locked).
+    struct KeptFile {
+        let url: URL
+
+        /// nil where the file is there and cannot be read (the phone not unlocked since it started): nothing may be written
+        /// over it then. An empty `Kept` with a fresh salt where there is no file yet.
+        func load() -> Kept? {
+            let fm = FileManager.default
+            guard fm.fileExists(atPath: url.path) else { return Kept(salt: Self.newSalt()) }
+            // there and not readable (protected until the first unlock): nil, and nothing is written over it
+            guard let d = try? Data(contentsOf: url) else { return nil }
+            // read but not ours (broken): started again
+            guard var k = try? JSONDecoder().decode(Kept.self, from: d) else { return Kept(salt: Self.newSalt()) }
+            if k.salt.count != 64 { k.salt = Self.newSalt(); k.told = [] }
+            return k
+        }
+
+        func save(_ k: Kept) {
+            let fm = FileManager.default
+            let folder = url.deletingLastPathComponent()
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            guard let d = try? JSONEncoder().encode(k) else { return }
+            #if os(iOS)
+            try? d.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            #else
+            try? d.write(to: url, options: [.atomic])
+            #endif
+            var u = url
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? u.setResourceValues(values)
+        }
+
+        func remove() { try? FileManager.default.removeItem(at: url) }
+
+        static func newSalt() -> String {
+            var g = SystemRandomNumberGenerator()
+            return (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &g)) }.joined()
+        }
+    }
+
+    /// The lists an earlier Build 34 kept in UserDefaults (backed up), moved into the file once and then wiped (review M3):
+    /// the told keys hashed, the wraps read kept; the IDs' keys dropped (the look waits for the next full listen).
+    static func migrated(_ k: Kept, oldTold: [String], oldWraps: [String]) -> Kept {
+        var out = k
+        let fresh = Self.fresh(oldTold, told: out.told, salt: out.salt)
+        out.told = remember(fresh, told: out.told)
+        for w in oldWraps where w.count == 64 && !out.wraps.contains(w) { out.wraps.append(w) }
+        if out.wraps.count > wrapsMost { out.wraps = Array(out.wraps.suffix(wrapsMost)) }
+        return out
     }
 
     // MARK: The beta step
@@ -169,7 +265,6 @@ enum SomethingNewRules {
         switch plan {
         case .peek: code = found ? "new.peek.found" : "new.peek.none"
         case .look: code = found ? "new.found" : "new.none"
-        case .collect: code = found ? "new.collected" : "new.none"
         }
         return ("notify.check", max(0, ms), cut ? "cut" : "ok", code, ["checks": max(0, checks)])
     }

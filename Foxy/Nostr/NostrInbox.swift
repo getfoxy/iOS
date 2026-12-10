@@ -692,6 +692,21 @@ final class NostrInbox {
         return asks[index]
     }
 
+    /// (Build 34) The REQs at `places` of an inbox made with `init(asks: wanted, stablePads: true, padSalt: salt)`, as that
+    /// inbox will send them: each one's `since` and its keys in the order sent, worked out by the same `build` the inbox
+    /// runs. SOMETHING NEW's look keeps the next day's this way, made while the seed is in hand (CashuIDPeek.swift, review
+    /// M1). nil if one cannot be made; the secrets made here are wiped, the caller wipes its own.
+    static func stableREQs(_ wanted: [Wanted], salt: [UInt8], places: [Int]) -> [(since: Int, keys: [[UInt8]])]? {
+        var out: [(since: Int, keys: [[UInt8]])] = []
+        for at in places {
+            guard wanted.indices.contains(at), wanted[at].secrets.count <= askKeys,
+                  var b = build(wanted[at], stablePads: true, salt: salt, at: at) else { return nil }
+            for k in Array(b.held.keys) { NUT13.wipe(&b.held[k]!) }
+            out.append((wanted[at].since, b.keys))
+        }
+        return out
+    }
+
     /// A filler key for a REQ whose real keys' secrets are `material` (concatenated, in their keys' order): the `n`th,
     /// as a secret, worked out from them (SHA-256 of a fixed label, the secrets and `n`), so the same set always has
     /// the same fillers, and nobody without those secrets can work them out. They were worked out from the public

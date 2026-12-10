@@ -8,22 +8,19 @@
    * first home screen after install or after the update: iOS's own sheet, and nothing of Foxy's); `owed`, a turn-off the
    * phone has not heard yet. The phone keeps its own word too (SomethingNew.swift), and it is the one the wake reads.
    *
-   * `newBackground` is the wake's work in the page (SomethingNewWake.swift calls it), within the time it is given:
-   *   1. with `collect` (the seed to hand with no prompt), the app's own open-time steps, in the keeper's order, each started
-   *      only with NEW_STEP_MS left: paid invoices claimed (`sweepQuotes`), deposits on chain claimed (`onchainClaim`), the
-   *      Ecash ID's inbox read and its payments swapped in (`cidListenNow`), and this phone's own payments still out
-   *      settled (`sweepMelts`). Each writes down what it does before it asks, as at open; a step the phone's suspension
-   *      cuts is the kill the app already recovers from at the next open (the journal, `recoverIssued`, `recoverSwaps`).
-   *   2. then a look at what is still waiting, asking each mint only about what is outstanding there (`newOutstanding`):
-   *      an invoice not yet collected (PAID), an on-chain address due a question (a deposit confirmed and not taken). A
-   *      mint that answers 429 or 5xx is not asked again in this run, and no question is asked twice (`foxyKeepCircuit`).
-   *      A mint with nothing outstanding is not asked anything.
-   *   3. and a reply to a problem report, by the screen's own once-an-hour lookup (`problemReplyCheck`).
-   * It answers { found: [keys], checks, cut, collected }: each key names what was found ("q:<quote>", "o:<quote>:<paid>",
-   * "c:<case>:<day>", "r:<history row>") and never an amount; the phone tells only keys it has not told before. */
+   * `newBackground` is the wake's work in the page (SomethingNewWake.swift calls it), within the time it is given. It ONLY
+   * LOOKS (the keeper, 2026-12-10): nothing is collected, claimed, swapped or sent in the background; all of that happens
+   * when Foxy is opened, as always. While it runs the page is in its background look (`newLooking`): a route change the
+   * phone reports is not taken in (`_privacy`), so no sweep, claim, outbox, till, connect or warm circuit starts behind it.
+   *   1. each mint is asked only about what is outstanding there (`newOutstanding`): an invoice not yet collected (PAID), an
+   *      on-chain address due a question (a deposit confirmed and not taken). A mint that answers 429 or 5xx is not asked
+   *      again in this run, and no question is asked twice (`foxyKeepCircuit`). A mint with nothing outstanding is not
+   *      asked anything. Each question waits at most NEW_ASK_MS, and never past the time left.
+   *   2. then a reply to a problem report, by the screen's own once-an-hour lookup (`problemReplyCheck`), waited for only
+   *      while the run has time: a slow lookup never takes away what the mints already said.
+   * It answers { found: [keys], checks, cut }: each key names what was found ("q:<quote>", "o:<quote>:<paid>",
+   * "c:<case>:<day>") and never an amount; the phone keeps only salted hashes of keys it told (SomethingNew.swift). */
   var NEW_KEY = 'foxy.new';
-  // a collecting step is started only with this long left (the keeper: never start a step that cannot finish)
-  var NEW_STEP_MS = 8000;
   // one question to a mint, at most
   var NEW_ASK_MS = 12000;
   // at most this many questions to one mint in one run
@@ -41,11 +38,13 @@
   function newView() { return { on: newLoad().on, phone: bridged() }; }
 
   /* The one ask by itself, on the first home screen (26x-something-new.js `newMaybeAsk`): marked asked before iOS is asked, so
-   * whatever comes of it it is never asked again by itself. Resolves 'on', 'off' or 'done' (asked before, or no phone). */
-  function newFirstAsk() {
+   * whatever comes of it it is never asked again by itself. Resolves 'on', 'off' or 'done' (asked before, or no phone), or
+   * 'later' when `o.still()`, asked right before iOS is, says the screen is no longer free (review L3): nothing is marked then. */
+  function newFirstAsk(o) {
     if (!bridged()) return Promise.resolve('done');
     var s = newLoad();
     if (s.asked) return Promise.resolve('done');
+    if (o && typeof o.still === 'function' && !o.still()) return Promise.resolve('later');
     newSave({ on: s.on, asked: true, owed: s.owed });
     return bridgeAsk('somethingNew', { op: 'first' }, 180000).then(function (t) {
       if (t !== 'ok') return 'off';
@@ -87,13 +86,6 @@
       if (now.on !== on) newSave({ on: on, asked: now.asked || on, owed: false });
       return on;
     }, function () { return newLoad().on; });
-  }
-
-  // the hashes of the history's rows of money in
-  function newInRows() {
-    var seen = {};
-    (load(K.log, []) || []).forEach(function (e) { if (e && e.dir === 'in' && e.hash) seen[e.hash] = true; });
-    return seen;
   }
 
   /* What is outstanding at each mint, by mint: { mint: [{ kind, id, path }] }. Invoices of this phone's (not a till's, given up,
@@ -163,55 +155,32 @@
       // the pacing of on-chain questions counts these as asked (`onchainAsked`)
       if (asked.length) { try { FoxyWallet.onchainAsked(asked); } catch (x) {} }
       if (left() < 5000) return null;
-      return problemReplyCheck({}).then(function (r) {
+      /* Waited for only while the run has time (review M2): the lookup's own wait is 90 s, and a run that waited on it
+       * answered too late and lost every finding above. Cut, the run answers what it has; the lookup ends on its own. */
+      return withTimeout(problemReplyCheck({}), Math.max(1000, left() - 1000), 'something new: the reply lookup').then(function (r) {
         if (r && r.asked) out.checks += 1;
         if (r && r.found && r.code) found('c:' + r.code + ':' + (r.day || 0));
-      }, function () {});
+      }, function (e) {
+        if (/did not answer within/.test(String(e && e.message))) { out.checks += 1; out.cut = true; }
+      });
     });
   }
 
-  /* The wake's work (SomethingNewWake.swift): `o.ms`, the time it has; `o.collect`, whether it may collect. Never throws. */
+  /* The background look's flag (review M4): set for the run's time and a little more, so a run the phone never ends cannot
+   * leave the page deaf for long. `_privacy` (11-routing.js) takes in no route change while it is set. */
+  var newLookingUntil = 0;
+  function newLooking() { return Date.now() < newLookingUntil; }
+
+  /* The wake's work (SomethingNewWake.swift): `o.ms`, the time it has. Only looks; never throws. */
   function newBackground(o) {
     var began = Date.now();
     var budget = Math.max(0, Number(o && o.ms) || 0);
     var left = function () { return budget - (Date.now() - began); };
-    var out = /** @type {{ found: string[], checks: number, cut: boolean, collected: number }} */ ({ found: [], checks: 0, cut: false, collected: 0 });
+    var out = /** @type {{ found: string[], checks: number, cut: boolean }} */ ({ found: [], checks: 0, cut: false });
     var found = function (k) { if (out.found.indexOf(k) < 0 && out.found.length < 64) out.found.push(k); };
     // (never called while the phone's switch is off: SomethingNewWake.swift `wake`, SomethingNewTests)
-    var before = newInRows();
-    var chain = /** @type {Promise<any>} */ (Promise.resolve());
-    var step = function (name, fn) {
-      chain = chain.then(function () {
-        if (left() < NEW_STEP_MS) { out.cut = true; return null; }
-        return withTimeout(Promise.resolve().then(fn), Math.max(1000, left() - 1000), 'something new: ' + name).then(null, function (e) {
-          console.warn('[foxy] something new: ' + name + ':', (e && e.message) || e);
-          if (/did not answer within/.test(String(e && e.message))) out.cut = true;
-        });
-      });
-    };
-    if (o && o.collect) {
-      step('invoices', function () { return FoxyWallet.sweepQuotes(); });
-      step('on chain', function () {
-        var pass = FoxyWallet.onchainDuePass();
-        var at = canonicalMint(String(mintUrl || ''));
-        var all = pass.here.concat(pass.away);
-        if (all.length) FoxyWallet.onchainAsked(all.map(function (r) { return r.quote; }));
-        // one at a time: every claim reserves counters (26b-onchain.js `onchainWatch`)
-        return all.reduce(function (c, r) {
-          return c.then(function () {
-            if (left() < NEW_STEP_MS) { out.cut = true; return null; }
-            var away = canonicalMint(String(r.mint || '')) !== at;
-            return (away ? FoxyWallet.onchainClaimAway(r.quote) : FoxyWallet.onchainClaim(r.quote)).then(null, function () {});
-          });
-        }, Promise.resolve());
-      });
-      step('ecash id', function () { return cidListenNow({ ifClosed: true }); });
-      step('own payments', function () { return FoxyWallet.sweepMelts(); });
-    }
-    return chain.then(function () {
-      var after = newInRows();
-      Object.keys(after).forEach(function (h) { if (!before[h]) { out.collected += 1; found('r:' + h); } });
-      if (left() < 1500) { out.cut = true; return null; }
-      return newLook(left, out, found);
-    }).then(function () { return out; }, function () { return out; });
+    newLookingUntil = began + budget + 5000;
+    var end = function () { newLookingUntil = 0; return out; };
+    if (left() < 1500) { out.cut = true; return Promise.resolve(end()); }
+    return newLook(left, out, found).then(end, end);
   }

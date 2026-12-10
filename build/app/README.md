@@ -67,7 +67,7 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26x-language.js` | 157 | `langMode`, `langValue`, `langOpen`, `langChoose` |
 | `26x-report-problem.js` | 241 | `rpRefused`, `rpNow`, `rpSet`, `openReportProblem`, `rpFromTx`, `rpPreview`, `rpSeeSent`, `rpOpenList`, `rpSend`, `rpBackStep`, `rpCaseList`, `rpAboutLine`, `rpNoteText`, `renderReportProblem`, `rpMenuRows` |
 | `26x-report-replies.js` | 174 | `rpReplyQuiet`, `rpReplyReady`, `rpReplyDelay`, `rpReplyKick`, `rpReplyStop`, `rpRepliesChanged`, `rpUnseen`, `rpUnseenCount`, `rpPayLine`, `rpOpenCase`, `renderReportReplies` |
-| `26x-something-new.js` | 68 | `newRow`, `newToggle`, `newMaybeAsk` |
+| `26x-something-new.js` | 78 | `newRow`, `newToggle`, `newMaybeAsk`, `newAskFree` |
 | `26y-dropoff-pickup.js` | 316 | `fcDpOffer`, `fcDpWhenFree`, `fcDpStep`, `fcDpStranger`, `fcDpNotice`, `fcDpNext`, `fcDpOwnerRun`, `fcDpLand`, `fcDpTileWarn`, `fcDpTileTap`, `fcDpShort`, `fcDpTake`, `fcDpAfterError`, `fcDpNeed` |
 | `26z-qr-claim.js` | 252 | `fcQrOffer`, `fcQrSums`, `fcQrNewUnit`, `fcQrRun`, `fcQrOwed`, `fcQrOwedSum`, `fcQrOwedOnly`, `fcQrNewUnitAsk`, `fcQrFinishWhenSwapped`, `fcQrTimer`, `fcQrPinLive`, `fcQrFinish`, `fcQrSignTap`, `fcQrAfterSetUpTap`, `fcQrAfterSendLoad`, `fcQrAfterSetUp`, `fcQrResetWarn`, `fcQrGivenAway` |
 | `26z1-qr-pay.js` | 216 | `qrpStart`, `qrpNext`, `qrpQuoteNow`, `qrpSpec`, `qrpLetGo`, `qrpSend` |

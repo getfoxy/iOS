@@ -2,53 +2,35 @@ import Foundation
 
 /// SOMETHING NEW's look at the Ecash ID's inbox with no seed (docs/NOTIFICATIONS.md, "The Ecash ID").
 ///
-/// In the background the seed cannot be read where Face ID guards it, so the ID's inbox cannot be opened. It can be
-/// looked at: a payment to the ID is a wrap addressed to one of the day's sixteen drop keys, and those keys are worked
-/// out from the ID's public delivery key alone (`CashuID.dropKey`). A wrap there that the phone has not read before is
-/// something new.
+/// In the background the seed cannot be read where Face ID guards it, so the ID's inbox cannot be opened. It can be looked
+/// at: a payment to the ID is a wrap addressed to one of the day's sixteen drop keys, and a wrap there that the phone has not
+/// read before is something new.
 ///
-/// Only REQs the inbox itself sends are sent: today's group of three days, `CashuID.pairsPerAsk` (ID, day) pairs to a
-/// REQ, each of exactly `askKeys` real keys, sorted, as the inbox sorts a REQ with stable fillers (NostrInbox `build`):
-/// a full REQ has no fillers, so it is the very REQ the inbox sends for the same IDs that day, and a relay comparing
-/// the two learns nothing it did not have. A REQ that would need fillers (an ID that has not listened in two days, or a
-/// group's power-of-two filler REQs) is not sent: its fillers come from the seed, and fresh ones would show which keys
-/// are real. So the look covers every ID that listened in the last two days, which is every ID of a phone opened since.
+/// Only REQs the inbox itself sends are sent, exactly as it sends them, fillers and all (review M1): at each listen that
+/// heard every ID, the phone keeps the REQs of today's group as the inbox sent them, and makes the next day's as the inbox
+/// will send them (the page names that day's IDs, `cidIdsNext`; the REQs are built by the inbox's own code,
+/// `NostrInbox.stableREQs`, with the seed in hand). The look resends the ones of its UTC day (SomethingNewRules `lookReqs`):
+/// a relay comparing them with the inbox's sees the same REQ again and learns nothing it did not have. Two days after the
+/// last full listen there is nothing to send, and the look of the ID's inbox waits for Foxy to be opened.
 enum CashuIDPeek {
-    /// An Ecash ID this phone listens for: its index and its delivery key (x-only, 32 bytes).
-    struct ID: Equatable {
-        let index: UInt32
-        let nostr: [UInt8]
-    }
-
-    /// One REQ: its keys, x-only, sorted by their hex, and its `since`.
+    /// One REQ: its keys, x-only, in the order the inbox sent them, and its `since`.
     struct Ask: Equatable {
         let keys: [[UInt8]]
         let since: Int
     }
 
-    /// How many keys a full REQ names (NostrInbox.askKeys: three days of sixteen).
+    /// How many keys a REQ names (NostrInbox.askKeys: three days of sixteen).
     static let keysPerAsk = CashuID.pairsPerAsk * CashuID.dropSlots
 
-    /// Today's group's full REQs for `ids`, in the inbox's order. Empty for no IDs or a key that is not one.
-    static func asks(ids: [ID], today: Int) -> [Ask] {
-        guard !ids.isEmpty else { return [] }
-        let byIndex = Dictionary(ids.map { ($0.index, $0.nostr) }, uniquingKeysWith: { a, _ in a })
-        let plan = CashuID.listenAsks(ids: ids.map { CashuID.ListenID(index: $0.index, oldest: today - 2) }, today: today)
-        var out: [Ask] = []
-        for ask in plan where ask.group == 0 && ask.pairs.count == CashuID.pairsPerAsk {
-            var keys: [[UInt8]] = []
-            for pair in ask.pairs {
-                guard let q = byIndex[pair.index], q.count == 32, pair.day >= 0 else { return [] }
-                for slot in 0..<UInt8(CashuID.dropSlots) {
-                    guard let k = try? CashuID.dropKey(nostr: q, day: UInt32(pair.day), slot: slot) else { return [] }
-                    keys.append(k)
-                }
-            }
-            guard keys.count == keysPerAsk else { continue }
-            keys.sort { hex($0) < hex($1) }
-            out.append(Ask(keys: keys, since: ask.since))
+    /// A kept REQ read back: nil unless it is exactly `keysPerAsk` keys of 32 bytes each and a `since` that can be one.
+    static func ask(since: Int, keys: [String]) -> Ask? {
+        guard since >= 0, keys.count == keysPerAsk else { return nil }
+        var out: [[UInt8]] = []
+        for k in keys {
+            guard k.count == 64, let b = unhex(k), b.count == 32 else { return nil }
+            out.append(b)
         }
-        return out
+        return Ask(keys: out, since: since)
     }
 
     static func hex(_ b: [UInt8]) -> String { b.map { String(format: "%02x", $0) }.joined() }

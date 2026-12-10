@@ -59,6 +59,8 @@ final class FoxyAppDelegate: NSObject, UIApplicationDelegate {
                 SomethingNew.wake("background time") { _ in if !over { task.setTaskCompleted(success: true) } }
             }
         }
+        // an earlier Build 34's lists in UserDefaults (backed up): moved to the file out of backups, or wiped (review M3)
+        SomethingNew.tidyOld()
         if SomethingNew.enabled {
             application.registerForRemoteNotifications()
             SomethingNew.scheduleRefresh()

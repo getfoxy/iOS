@@ -103,9 +103,9 @@ enum BetaSchema {
         "nav.back", "nav.on", "offline.locked", "offline.trusted", "restore.all", "restore.part", "restore.none",
         // (Build 33) a receive whose claim's answer was lost, brought back from its counters (`receive.ln`)
         "recovered",
-        // (Build 34) what SOMETHING NEW's run came to: found something (looking), collected something, nothing; or, with no page
-        // to ask, what the look at the Ecash ID's inbox alone found
-        "new.found", "new.collected", "new.none", "new.peek.found", "new.peek.none",
+        // (Build 34) what SOMETHING NEW's run came to (it only looks): found something, nothing; or, with no page to ask, what the
+        // look at the Ecash ID's inbox alone found
+        "new.found", "new.none", "new.peek.found", "new.peek.none",
         "other",
     ]
 

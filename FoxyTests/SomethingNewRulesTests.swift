@@ -64,24 +64,67 @@ final class SomethingNewRulesTests: XCTestCase {
     }
 
     func testWhatARunMayDo() {
-        XCTAssertEqual(R.plan(storeOpen: false, seedQuiet: true, page: true), .peek, "the store locked: notify only")
-        XCTAssertEqual(R.plan(storeOpen: true, seedQuiet: true, page: false), .peek, "no page: the ID's inbox only")
-        XCTAssertEqual(R.plan(storeOpen: true, seedQuiet: false, page: true), .look, "no seed without a prompt: look, never collect")
-        XCTAssertEqual(R.plan(storeOpen: true, seedQuiet: true, page: true), .collect)
-        XCTAssertFalse(R.mayStart(left: 5, needs: R.stepNeeds))
-        XCTAssertTrue(R.mayStart(left: 9, needs: R.stepNeeds))
-        XCTAssertLessThan(R.budget, 30, "inside the 30 seconds iOS gives a silent push")
+        // it only looks, ever (review M4): there is no plan that collects
+        XCTAssertEqual(R.plan(storeOpen: false, page: true), .peek, "the store locked: the ID's inbox only")
+        XCTAssertEqual(R.plan(storeOpen: true, page: false), .peek, "no page: the ID's inbox only")
+        XCTAssertEqual(R.plan(storeOpen: true, page: true), .look)
     }
 
-    func testAFindingIsToldOnce() {
+    func testTheRunEndsBy28SecondsTorParkedIncluded() {
+        // review L1: the work ends with room for Tor's park (up to 4 s) and telling iOS, all by 28 s
+        XCTAssertLessThanOrEqual(R.deadline, 28)
+        XCTAssertGreaterThanOrEqual(R.parkNeeds, 4 + 0.5)
+        XCTAssertLessThanOrEqual(R.workEnds + R.parkNeeds, R.deadline)
+        XCTAssertLessThan(R.torWait, R.workEnds, "Tor's wait leaves time to look")
+        // review L2: each step waits only for what is left of the work's time
+        XCTAssertEqual(R.stepWait(elapsed: 0), R.workEnds - R.margin)
+        XCTAssertEqual(R.stepWait(elapsed: 15), R.workEnds - 15 - R.margin)
+        XCTAssertEqual(R.stepWait(elapsed: 40), 0)
+    }
+
+    func testAFindingIsToldOnceAndKeptOnlyAsASaltedHash() {
+        let salt = String(repeating: "5a", count: 32)
         var told: [String] = []
-        let a = R.fresh(["q:1", "w:2", "q:1", ""], told: told)
-        XCTAssertEqual(a, ["q:1", "w:2"])
+        let a = R.fresh(["q:1", "w:2", "q:1", ""], told: told, salt: salt)
+        XCTAssertEqual(a.count, 2)
+        XCTAssertFalse(a.contains("q:1") || a.joined().contains("q:1"), "never the key itself (review M3): a quote id can collect a paid invoice")
+        XCTAssertEqual(a.first, R.toldHash("q:1", salt: salt))
+        XCTAssertNotEqual(R.toldHash("q:1", salt: salt), R.toldHash("q:1", salt: String(repeating: "5b", count: 32)), "salted per install")
         told = R.remember(a, told: told)
-        XCTAssertEqual(R.fresh(["q:1", "w:2"], told: told), [], "nothing new since the last notification")
-        XCTAssertEqual(R.fresh(["w:2", "c:FX:3"], told: told), ["c:FX:3"])
-        let big = (0..<600).map { "k\($0)" }
+        XCTAssertEqual(R.fresh(["q:1", "w:2"], told: told, salt: salt), [], "nothing new since the last notification")
+        XCTAssertEqual(R.fresh(["w:2", "c:FX:3"], told: told, salt: salt), [R.toldHash("c:FX:3", salt: salt)])
+        let big = (0..<600).map { R.toldHash("k\($0)", salt: salt) }
         XCTAssertEqual(R.remember(big, told: []).count, R.toldMost)
+    }
+
+    func testTheKeptFileIsOutOfBackupsAndAnEarlierBuildsListsMove() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("foxy-new-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = R.KeptFile(url: folder.appendingPathComponent("kept.json"))
+        var k = try XCTUnwrap(file.load())
+        XCTAssertEqual(k.salt.count, 64, "a fresh salt")
+        k = R.migrated(k, oldTold: ["q:abc", "r:def"], oldWraps: [String(repeating: "e", count: 64), "short"])
+        XCTAssertEqual(k.told, [R.toldHash("q:abc", salt: k.salt), R.toldHash("r:def", salt: k.salt)])
+        XCTAssertEqual(k.wraps, [String(repeating: "e", count: 64)])
+        file.save(k)
+        let text = try String(contentsOf: file.url, encoding: .utf8)
+        XCTAssertFalse(text.contains("abc") || text.contains("def"), "no quote id in what is kept")
+        XCTAssertEqual(file.load(), k)
+        let excluded = try file.url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+        XCTAssertEqual(excluded, true, "out of iCloud and computer backups")
+        // a broken file is started again; an unreadable one is not written over (load answers nil)
+        try Data("not json".utf8).write(to: file.url)
+        XCTAssertEqual(file.load()?.told, [])
+    }
+
+    func testTheLookSendsOnlyTheInboxsREQsOfItsDay() {
+        let req = R.Req(since: 1, keys: [String(repeating: "ab", count: 32)])
+        let look = R.Look(day: 100, today: [req], tomorrow: [R.Req(since: 2, keys: req.keys)])
+        XCTAssertEqual(R.lookReqs(look, day: 100), look.today)
+        XCTAssertEqual(R.lookReqs(look, day: 101), look.tomorrow)
+        XCTAssertEqual(R.lookReqs(look, day: 102), [], "two days after the last full listen: nothing the inbox would send is known")
+        XCTAssertEqual(R.lookReqs(look, day: 99), [])
+        XCTAssertEqual(R.lookReqs(nil, day: 100), [])
     }
 
     func testTheSlots() {
@@ -100,6 +143,5 @@ final class SomethingNewRulesTests: XCTestCase {
         XCTAssertEqual(s.counts, ["checks": 3])
         XCTAssertEqual(R.betaStep(ms: 1, found: false, cut: true, checks: 0, plan: .peek).code, "new.peek.none")
         XCTAssertEqual(R.betaStep(ms: 1, found: false, cut: true, checks: 0, plan: .peek).outcome, "cut")
-        XCTAssertEqual(R.betaStep(ms: 1, found: true, cut: false, checks: 1, plan: .collect).code, "new.collected")
     }
 }

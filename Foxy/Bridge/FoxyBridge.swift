@@ -158,7 +158,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             // (Build 34) a registration or removal owed to SOMETHING NEW's relay goes once Tor is up (SomethingNew.settle)
             SomethingNew.settle()
             /* (Build 34) Not while SOMETHING NEW looks in the background (SomethingNewWake.swift): the page is not told the
-             * route is open, so it starts nothing of its own; a run that collects tells it itself (`newRouteToPage`). */
+             * route is open, so it starts nothing of its own (review M4); it is told the route once the run ends. */
             guard !SomethingNew.quietPage else { return }
             self?.pushPrivacy()
             /* Tor up: start publishing an address before anyone asks for one.
@@ -228,10 +228,13 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         (from?.traitCollection ?? UITraitCollection.current).sceneCaptureState == .active
     }
 
-    /// (Build 34) SOMETHING NEW's collecting run: the page told the route as it is now (SomethingNewWake.swift).
-    func newRouteToPage() { pushPrivacy() }
+    /// (Build 34) SOMETHING NEW's run has ended: the page told the route as it is now (SomethingNewWake.swift), parked in
+    /// the background, or up where Foxy came to the front during the run.
+    func routeToPageAfterRun() { pushPrivacy() }
 
     private func pushPrivacy() {
+        // (Build 34) not during SOMETHING NEW's background look, whatever reports the change (a network move as well as Tor)
+        guard !SomethingNew.quietPage else { return }
         evaluate("window.FoxyWallet && window.FoxyWallet._privacy && window.FoxyWallet._privacy("
                  + Route.snapshot() + ")")
     }
@@ -249,7 +252,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// then never again for that page. A page that has taken it is told every
     /// later change by `pushPrivacy`, as before.
     func tellPageTheRoute() {
-        guard !routeTold else { return }
+        // (Build 34) not during SOMETHING NEW's background look (review M4): the run's end tells it (`routeToPageAfterRun`)
+        guard !routeTold, !SomethingNew.quietPage else { return }
         let page = routePage
         let js = "!!(window.FoxyWallet && window.FoxyWallet._privacy && (window.FoxyWallet._privacy("
             + Route.snapshot() + "), true))"

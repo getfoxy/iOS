@@ -9,13 +9,17 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   2  the background run (the phone never starts one while off): nothing outstanding, no mint is asked and nothing is found (no
  *      notification); an invoice paid and not collected is found; one still unpaid is not; a deposit on chain is found; a
  *      mint that answers 429 is not asked again in the run (no retry storm), and the other mint still is; only mint
- *      questions and the reply lookup leave the page; collecting runs the open-time steps in order and starts none without
- *      the time for it; a cut step leaves the run answering in time
+ *      questions and the reply lookup leave the page; it only looks, never collects (M4); a route change is not taken in
+ *      while it looks (M4); a hanging reply lookup keeps the mints' findings (M2); one invoice, one key (L6)
  *   3  SETTINGS: SOMETHING NEW with its line under it, off by default; on refused by iOS says how to allow it; off turns off
- *   4  the first home screen: the ask once, never over a card, the menu, the lock or a till, and never twice
+ *   4  the first home screen: the ask once, never over a card, the menu, the lock or a till, and never twice; the screen checked
+ *      again right before iOS's sheet (L3)
+ *   5  the next day's listen named to the phone for the look at the Ecash ID's inbox: the IDs and days the inbox really asks
+ *      then (M1), and tests/fixtures/something-new-next.json, which FoxyTests/CashuIDPeekTests.swift builds the REQs from
  *
  * What runs, through the calls above: the wallet's newLoad and newSave (every switch), newOutstanding (with _newOutstanding, its
- * suite door), newLook and newInRows (every run), NEW_KEY, NEW_STEP_MS, NEW_ASK_MS and NEW_ASKS_PER_MINT; the page's newRow,
+ * suite door), newLook and newLooking (_newLooking; every run), cidIdsNext (_cidIdsNext; every listen while on),
+ * NEW_KEY, NEW_ASK_MS and NEW_ASKS_PER_MINT; the page's newRow,
  * newToggle and newPaint (the SETTINGS row and its taps).
  *
  * The real wallet over a stand-in phone, and the real page over a stand-in wallet (as tests/remind.js). Run
@@ -165,7 +169,7 @@ function realWith(o) {
         if (r === 'hang') return;
         return setTimeout(() => said(r.status + '\n' + JSON.stringify(r.body || {})), r.wait || 0);
       }
-      if (m.action === 'problemReport') { asked.push({ action: m.action, op: m.op }); return said('', 'none'); }
+      if (m.action === 'problemReport') { asked.push({ action: m.action, op: m.op }); if (o.reply === 'hang') return; return said('', 'none'); }
       // every other message is the page's own business (the store, the log), not something that leaves the phone
       if (o.other) o.other(m, said);
     },
@@ -247,7 +251,7 @@ function newStub(o) {
     const urls = r.asked.filter((a) => a.action === 'mintRequest').map((a) => a.url);
     ok(out.found.indexOf('q:q-paid') >= 0 && out.found.length === 1, 'an invoice paid and not collected is found, and only it', JSON.stringify(out));
     ok(urls.length === 2 && urls.every((u) => u.indexOf(MINT_A + '/v1/mint/quote/bolt11/') === 0 && r.asked.find((a) => a.url === u).method === 'GET'), 'only what is outstanding is asked: no expired invoice, no till\'s', JSON.stringify(urls));
-    ok(out.collected === 0, 'looking collects nothing');
+    ok(out.collected === undefined && Object.keys(out).sort().join() === 'checks,cut,found', 'it answers what it found and nothing of collecting', JSON.stringify(out));
 
     // a mint that answers 429: not asked again in the run; the other mint still is
     r = realWith({
@@ -277,28 +281,116 @@ function newStub(o) {
     out = await r.W.newBackground({ ms: 20000 });
     ok(out.found.indexOf('o:oc1:5000') >= 0, 'a deposit on chain confirmed and not taken is found', JSON.stringify(out) + ' ' + JSON.stringify(r.asked));
 
-    // collecting: the open-time steps in order, none started without the time for it
-    r = realWith({ phone: 'ok', state: on });
+    // it only looks (review M4): asked to collect, it still collects nothing, and none of the open-time steps run
+    r = realWith({ phone: 'ok', state: on, storage: { 'foxy.cashu.quotes': JSON.stringify([quote('q-paid', MINT_A)]) },
+      mint: () => ({ status: 200, body: { quote: 'q-paid', state: 'PAID', request: 'lnbc1', amount: 100, unit: 'sat' } }) });
     const steps = [];
     r.W.sweepQuotes = () => { steps.push('invoices'); return Promise.resolve([]); };
-    r.W.onchainDuePass = () => { steps.push('on chain'); return { here: [], away: [] }; };
+    r.W.onchainClaim = () => { steps.push('on chain'); return Promise.resolve(null); };
+    r.W.onchainClaimAway = () => { steps.push('on chain away'); return Promise.resolve(null); };
     r.W.sweepMelts = () => { steps.push('own payments'); return Promise.resolve([]); };
-    out = await r.W.newBackground({ ms: 25000, collect: true });
-    ok(steps.slice(0, 3).join(',') === 'invoices,on chain,own payments', 'collecting: invoices, then on chain, then the ID\'s inbox, then this phone\'s own payments', steps.join(','));
-    steps.length = 0;
-    out = await r.W.newBackground({ ms: 5000, collect: true });
-    ok(steps.indexOf('invoices') < 0 && steps.indexOf('own payments') < 0 && out.cut === true, 'with less than a step needs left, no step starts, and the run says it was cut', steps.join(','));
+    r.W.claimUnclaimed = () => { steps.push('kept payments'); return Promise.resolve([]); };
+    r.W.cashuIdListen = () => { steps.push('ecash id'); return Promise.resolve(0); };
+    out = await r.W.newBackground({ ms: 20000, collect: true });
+    ok(steps.length === 0 && out.collected === undefined && !r.asked.some((a) => a.action === 'cashuIdInboxOpen'),
+      'it only looks: nothing is collected, claimed or swept, even asked to (review M4)', steps.join(',') + ' ' + JSON.stringify(out));
+    ok(r.asked.filter((a) => a.action === 'mintRequest').every((a) => a.method === 'GET'), 'every question to a mint is a GET');
 
-    // a step that runs past the time: the run still answers within it
-    r = realWith({ phone: 'ok', state: on });
-    r.W.sweepQuotes = () => new Promise(() => {});
-    const t1 = Date.now();
-    out = await r.W.newBackground({ ms: 9000, collect: true });
-    ok(Date.now() - t1 < 10500 && out.cut === true, 'a step cut by the time: the run answers in its time, cut', (Date.now() - t1) + ' ms');
+    // the background look: a route change the phone reports is not taken in while it runs, and is after (review M4)
+    r = realWith({ phone: 'ok', state: on, storage: { 'foxy.cashu.quotes': JSON.stringify([quote('q-slow', MINT_A)]) },
+      mint: () => ({ status: 200, wait: 300, body: { quote: 'q-slow', state: 'UNPAID', request: 'lnbc1', amount: 100, unit: 'sat' } }) });
+    const heard = [];
+    r.W.onPrivacy((p) => heard.push(p.tor));
+    const torBefore = r.W.privacy().tor;
+    const running = r.W.newBackground({ ms: 20000 });
+    await wait(50);
+    ok(r.W._newLooking() === true, 'while it looks, the page is in its background look');
+    r.W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
+    ok(r.W.privacy().tor === torBefore && heard.length === 0, 'a route change during the look is not taken in: nothing of the page\'s own starts behind it', r.W.privacy().tor + ' ' + heard.join(','));
+    await running;
+    ok(r.W._newLooking() === false, 'and the look ends with the run');
+    r.W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
+    ok(r.W.privacy().tor === 'up' && heard.length === 1, 'after the run, the route the phone tells is taken in as always', r.W.privacy().tor);
+
+    // a slow reply lookup never takes away what the mints said (review M2; the reviewer's probe, rv-notify/probe/reply-hang.js)
+    {
+      const nowS = Math.floor(Date.now() / 1000);
+      r = realWith({
+        phone: 'ok', state: on,
+        storage: {
+          'foxy.cashu.quotes': JSON.stringify([quote('q-paid', MINT_A)]),
+          'foxy.problems': JSON.stringify([{ c: 'FX-7K3M9Q', t: nowS - 3600, k: 'ab'.repeat(32) }]),
+        },
+        mint: () => ({ status: 200, wait: 50, body: { quote: 'q-paid', state: 'PAID', request: 'lnbc1', amount: 100, unit: 'sat' } }),
+        reply: 'hang',
+      });
+      const t2 = Date.now();
+      out = await r.W.newBackground({ ms: 8000 });
+      const took = Date.now() - t2;
+      ok(r.asked.some((a) => a.action === 'problemReport') && took <= 8000 && out.found.indexOf('q:q-paid') >= 0 && out.cut === true,
+        'a reply lookup left hanging: the run answers within its 8 s with the paid invoice still found, and says cut', took + ' ms ' + JSON.stringify(out));
+    }
+
+    // one invoice is one finding, run after run (review L6): the same key each time, and no second kind of key for it
+    r = realWith({ phone: 'ok', state: on, storage: { 'foxy.cashu.quotes': JSON.stringify([quote('q-twice', MINT_A)]) },
+      mint: () => ({ status: 200, body: { quote: 'q-twice', state: 'PAID', request: 'lnbc1', amount: 100, unit: 'sat' } }) });
+    const first = (await r.W.newBackground({ ms: 20000 })).found;
+    const second = (await r.W.newBackground({ ms: 20000, collect: true })).found;
+    ok(JSON.stringify(first) === '["q:q-twice"]' && JSON.stringify(second) === '["q:q-twice"]', 'one invoice: the same one key in every run (the phone tells a key once)', JSON.stringify([first, second]));
 
     // nothing leaves the page but mint questions and the reply lookup
     const leaving = r.asked.map((a) => a.action).filter((a) => a !== 'mintRequest' && a !== 'problemReport');
     ok(leaving.length === 0, 'nothing else leaves the page in a run', leaving.join(','));
+  }
+
+  // ---- 5: the next day's listen, for the look at the Ecash ID's inbox (review M1) ----
+  {
+    const DAY_MS = 86400000;
+    const today = Math.floor(Date.now() / DAY_MS);
+    const opened = [];
+    const ctx = loadReal({
+      storage: {
+        'foxy.new': JSON.stringify({ on: true, asked: true, owed: false }),
+        'foxy.cid.shown': String(Date.now() - 40 * DAY_MS),
+        'foxy.cid.heard': JSON.stringify(today - 5),
+        'foxy.cid.ids': JSON.stringify({ v: 1, next: 3, rd: 0, rows: { 1: { h: today - 1, s: Date.now() - 2 * DAY_MS }, 2: { h: today - 3 } } }),
+      },
+      bridge: (w, m) => {
+        const said = (text, err) => setTimeout(() => w.FoxyWallet._scanResult(m.id, text, err || null), 0);
+        if (m.action === 'cashuIdInboxOpen') { opened.push(m); return said('1'); }
+        if (m.action === 'cashuIdInboxClose') return said('ok');
+        return said('', 'not in this test');
+      },
+    });
+    const W = ctx.W;
+    await W.cashuIdListen();
+    const body = opened[0] || {};
+    const heardNow = JSON.parse(ctx.storage.getItem('foxy.cid.heard') || '0');
+    const real = W._cashuIdListenPlan(Date.now() + DAY_MS).ids;
+    ok(Array.isArray(body.next) && body.next.length > 0, 'with SOMETHING NEW on, the listen names the next day\'s IDs to the phone (`next`)', JSON.stringify(body));
+    ok(heardNow === today && JSON.stringify(body.next) === JSON.stringify(real),
+      'and they are the very IDs and days the inbox asks the next day, by its own rules (cidIdsPlan, cidIdsOldest), once this listen is heard',
+      JSON.stringify({ heardNow, today, next: body.next, real }));
+    ok((body.next || []).every((x) => x[1] === today + 1), 'every ID heard today is asked from the next day on, one day each (h + 1)', JSON.stringify(body.next));
+    // the fixture the Swift side builds the inbox's REQs from (FoxyTests/CashuIDPeekTests.swift): this code's output, by day offset
+    const rel = (l) => (l || []).map((x) => [x[0], x[1] - today]);
+    const fx = { ids: rel(body.ids), next: rel(body.next) };
+    const fxPath = path.join(ROOT, 'tests', 'fixtures', 'something-new-next.json');
+    if (process.env.UPDATE_FIXTURES) fs.writeFileSync(fxPath, JSON.stringify(fx) + '\n');
+    const kept = fs.existsSync(fxPath) ? JSON.parse(fs.readFileSync(fxPath, 'utf8')) : null;
+    ok(!!kept && JSON.stringify(kept) === JSON.stringify(fx), 'tests/fixtures/something-new-next.json is what this code sends (UPDATE_FIXTURES=1 to write it)', JSON.stringify(fx));
+    // off: no `next`, nothing made for a look
+    const opened2 = [];
+    const off = loadReal({
+      storage: { 'foxy.cid.shown': String(Date.now()), 'foxy.new': JSON.stringify({ on: false, asked: true, owed: false }) },
+      bridge: (w, m) => {
+        const said = (text, err) => setTimeout(() => w.FoxyWallet._scanResult(m.id, text, err || null), 0);
+        if (m.action === 'cashuIdInboxOpen') { opened2.push(m); return said('1'); }
+        return said('', 'not in this test');
+      },
+    });
+    await off.W.cashuIdListen();
+    ok(opened2.length === 1 && opened2[0].next === undefined, 'off: the listen names no next day');
   }
 
   // ---- 3 and 4: the page ----
@@ -395,6 +487,22 @@ function newStub(o) {
     A.setState({ screen: 'home' }); await settle();
     ok(W.calls.said.first === 1, 'and not again in this page\'s life (the wallet keeps it asked for good)');
     ok(card() === '', 'with no card of Foxy\'s: only iOS\'s own sheet');
+
+    // a tap or money step begun while the phone settled: no sheet over it, and the ask waits for the next free home (review L3)
+    W = newStub({});
+    let busyNow = false;
+    W.newSettle = () => { W.calls.said.settle += 1; busyNow = true; return Promise.resolve(false); };
+    W.newFirstAsk = (o) => (o && o.still && !o.still() ? Promise.resolve('later') : (W.calls.said.first += 1, Promise.resolve('on')));
+    await fresh(W, { open0: false });
+    A.moneyBusy = () => busyNow;
+    A._newAsked = false; A.newMaybeAsk(); await settle();
+    ok(W.calls.said.settle === 1 && W.calls.said.first === 0, 'money moving by the time iOS would ask: the screen is checked again and nothing is asked', JSON.stringify(W.calls.said));
+    busyNow = false;
+    W.newSettle = () => { W.calls.said.settle += 1; return Promise.resolve(false); };
+    A.setState({ screen: 'history' }); await settle();
+    A.setState({ screen: 'home' }); await settle();
+    delete A.moneyBusy;
+    ok(W.calls.said.first === 1, 'and it is asked at the next free home screen', JSON.stringify(W.calls.said));
   }
 
   console.log('');

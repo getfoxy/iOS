@@ -50116,19 +50116,29 @@ class Component extends DCLogic {
   newMaybeAsk() {
     const W = window.FoxyWallet;
     if (this._newAsked || !W || !W.newFirstAsk || !W.newView) return;
-    if (this.state.screen !== 'home') return;
-    const G = window.FoxyGate;
-    if (G && G.visible && G.visible()) return;
-    if (!this.state.walletLive || this._pinLocked || this._putAway || this._blockedEl || this.state.open0 || this.state.till) return;
-    // never over a money step: nothing moving money, no tap or card sheet (26x-report-replies.js `rpReplyQuiet`)
-    if (this.rpReplyQuiet && !this.rpReplyQuiet()) return;
+    if (!this.newAskFree()) return;
     if (!W.newView().phone) return;
     this._newAsked = true;
-    // a turn-off owed to the phone first, and the page's switch made the phone's; then the ask, if it was never made
+    // a turn-off owed to the phone first, and the page's switch made the phone's; then the ask, if it was never made, and only
+    // if the screen is still free right before iOS's sheet (review L3): a tap or money step begun meanwhile waits it out
     Promise.resolve(W.newSettle ? W.newSettle() : null).catch(() => null)
-      .then(() => W.newFirstAsk())
-      .then((st) => { if (st === 'on' || st === 'off') this.newPaint(); })
+      .then(() => W.newFirstAsk({ still: () => this.newAskFree() }))
+      .then((st) => {
+        if (st === 'later') { this._newAsked = false; return; }
+        if (st === 'on' || st === 'off') this.newPaint();
+      })
       .catch(() => {});
+  }
+
+  // the home screen really in front and free: no gate, lock, card, sheet, menu or till, and nothing moving money
+  newAskFree() {
+    if (this.state.screen !== 'home') return false;
+    const G = window.FoxyGate;
+    if (G && G.visible && G.visible()) return false;
+    if (!this.state.walletLive || this._pinLocked || this._putAway || this._blockedEl || this.state.open0 || this.state.till) return false;
+    // never over a money step: nothing moving money, no tap or card sheet (26x-report-replies.js `rpReplyQuiet`)
+    if (this.rpReplyQuiet && !this.rpReplyQuiet()) return false;
+    return true;
   }
 
   /* ---- money waiting for a card: the keeper's pickup rules (2026-11-27) -------------------------------------------------------

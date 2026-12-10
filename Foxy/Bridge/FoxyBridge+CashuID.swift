@@ -98,6 +98,49 @@ extension FoxyBridge {
         return [UInt8](SHA256.hash(data: data))
     }
 
+    /// The REQs' secrets of a listen's plan, in its order, each with whose it is (`keys` the IDs' delivery secrets, `at` an
+    /// index's place in them). The caller wipes them.
+    static func cashuIdWanted(_ plan: [CashuID.ListenAsk], keys: [[UInt8]], at: [UInt32: Int]) throws -> [NostrInbox.Wanted] {
+        try plan.map { ask -> NostrInbox.Wanted in
+            var wanted = NostrInbox.Wanted(secrets: [], since: ask.since)
+            for pair in ask.pairs {
+                guard let k = at[pair.index] else { continue }
+                let made = try CashuID.dropSecrets(base: keys[k], days: [UInt32(pair.day)])
+                wanted.secrets += made
+                wanted.whose += Array(repeating: Int(pair.index), count: made.count)
+            }
+            return wanted
+        }
+    }
+
+    /// (Build 34) The next day's listen for SOMETHING NEW's look: the page's `next` ([[index, oldest day], …] for the day after
+    /// `today`, `cidIdsNext`), planned as the inbox will plan it then; empty while it is off, or for a `next` that is missing
+    /// or names anything it should not.
+    static func cashuIdNextPlan(_ value: Any?, today: Int, on: Bool) -> [CashuID.ListenAsk] {
+        guard on, let list = value as? [Any], !list.isEmpty else { return [] }
+        let pick = cashuIdListenPick(list, days: nil, today: today + 1)
+        guard !pick.dropped else { return [] }
+        return CashuID.listenAsks(ids: pick.ids, today: today + 1)
+    }
+
+    /// (Build 34) The REQs of `plan`'s today's group (group 0) as the inbox will send them, by the inbox's own code
+    /// (`NostrInbox.stableREQs`, the Ecash ID inbox's stable fillers and `salt`): empty if one cannot be made.
+    static func cashuIdLookREQs(_ plan: [CashuID.ListenAsk], keys: [[UInt8]], at: [UInt32: Int], salt: [UInt8]) -> [SomethingNewRules.Req] {
+        guard var wanted = try? cashuIdWanted(plan, keys: keys, at: at) else { return [] }
+        defer { for i in wanted.indices { for j in wanted[i].secrets.indices { NUT13.wipe(&wanted[i].secrets[j]) } } }
+        let places = plan.indices.filter { plan[$0].group == 0 }
+        guard let made = NostrInbox.stableREQs(wanted, salt: salt, places: places) else { return [] }
+        return made.map { SomethingNewRules.Req(since: $0.since, keys: $0.keys.map { NUT13.hex($0) }) }
+    }
+
+    /// (Build 34) Today's group's REQs as this listen's inbox sent them (`asks`, in the plan's order), for SOMETHING NEW's look.
+    static func cashuIdSentToday(_ plan: [CashuID.ListenAsk], _ asks: [NostrInbox.Ask]) -> [SomethingNewRules.Req] {
+        guard asks.count == plan.count else { return [] }
+        let sent = plan.indices.filter { plan[$0].group == 0 }.map { asks[$0] }
+        guard sent.allSatisfy({ $0.pubkeys.count == NostrInbox.askKeys }) else { return [] }
+        return sent.map { SomethingNewRules.Req(since: $0.since, keys: $0.pubkeys.map { NUT13.hex($0) }) }
+    }
+
     /// Whether a listen that opened is the answer "1", which marks every ID it asked heard for the day: every REQ went
     /// with its own keys, none was cut short at a relay counted, and as many relays as were wanted ended them all.
     static func cashuIdHeardAll(ok: Bool, everyAskAsked: Bool, cutShort: Bool, relaysEnded: Int, relaysWanted: Int) -> Bool {
@@ -223,6 +266,9 @@ extension FoxyBridge {
         let short = pick.dropped || !day.agreed
         if short { print("[foxy] ecash id inbox: the listen asks less than the page named; its answer will not mark them heard") }
         let plan = CashuID.listenAsks(ids: pick.ids, today: today)
+        /* (Build 34) The next day's listen as the page will ask it (`next`, `cidIdsNext`), while SOMETHING NEW is on: its REQs
+         * of today's group are made below with the seed in hand, for the look with no seed (CashuIDPeek.swift, review M1). */
+        let nextPlan = Self.cashuIdNextPlan(body["next"], today: today, on: SomethingNew.enabled)
         let any = Self.cashuIdAnyIds(body["any"])
         let skip = Self.cashuIdSkip(body["skip"])
         // an ANY WALLET request is heard for a year; its payments reach back as far as a payment waits, rounded to the day
@@ -230,38 +276,26 @@ extension FoxyBridge {
         let ticket = UUID()
         cashuIdTicket = ticket
         Self.seedQueue.async {
-            // (Build 34) the IDs' public delivery keys, for SOMETHING NEW's look with no seed (CashuIDPeek): public, kept only while it is on
-            var peekIDs: [CashuIDPeek.ID] = []
+            // (Build 34) the next day's REQs of today's group, as the inbox will send them, for SOMETHING NEW's look
+            var lookNext: [SomethingNewRules.Req] = []
             /* Made straight into the HandOff: a `Result` held in a local beside it shared the secrets' buffers with it, and
              * the main queue's wipe, run while that local still held them, wiped a copy and left the read itself (review
              * of lows-a, M9.3). */
             let hand = HandOff(Result { () -> (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted], salt: [UInt8]) in
                 var indexes: [UInt32] = []
-                for ask in plan { for pair in ask.pairs where !indexes.contains(pair.index) { indexes.append(pair.index) } }
+                for ask in plan + nextPlan { for pair in ask.pairs where !indexes.contains(pair.index) { indexes.append(pair.index) } }
                 if !indexes.contains(0) { indexes.append(0) }
                 var keys = try SeedActions.cashuIdDeliverySecrets(.live, indexes: indexes)
                 defer { for i in keys.indices { NUT13.wipe(&keys[i]) } }
                 var at: [UInt32: Int] = [:]
                 for (i, index) in indexes.enumerated() { at[index] = i }
-                let days = try plan.map { ask -> NostrInbox.Wanted in
-                    var wanted = NostrInbox.Wanted(secrets: [], since: ask.since)
-                    for pair in ask.pairs {
-                        guard let k = at[pair.index] else { continue }
-                        let made = try CashuID.dropSecrets(base: keys[k], days: [UInt32(pair.day)])
-                        wanted.secrets += made
-                        wanted.whose += Array(repeating: Int(pair.index), count: made.count)
-                    }
-                    return wanted
-                }
+                let days = try Self.cashuIdWanted(plan, keys: keys, at: at)
                 // the ANY WALLET codes are keys moved from ID 0's delivery key, and the day's fillers are worked out from it
                 guard let zero = at[0] else { throw CashuID.Failure.badPoint }
-                if SomethingNew.enabled {
-                    for one in pick.ids {
-                        guard let k = at[one.index], let q = try? NUT13.withContext({ ctx in try NUT13.xOnlyKey(keys[k], ctx) }) else { continue }
-                        peekIDs.append(CashuIDPeek.ID(index: one.index, nostr: q))
-                    }
-                }
                 let salt = Self.cashuIdPadSalt(base: keys[zero])
+                if !nextPlan.isEmpty {
+                    lookNext = Self.cashuIdLookREQs(nextPlan, keys: keys, at: at, salt: salt)
+                }
                 // (read in place: a copy of ID 0's delivery secret would be one more to wipe; `keys` is wiped above)
                 let secrets = try CashuID.anySecrets(base: keys[zero], ids: any)
                 let lasting = stride(from: 0, to: secrets.count, by: NostrInbox.askKeys).map {
@@ -270,10 +304,10 @@ extension FoxyBridge {
                 return (days, lasting, salt)
             })
             let anyHex = any.map { NUT13.hex($0) }
-            let peek = peekIDs
+            let next = lookNext
             DispatchQueue.main.async {
                 self.listenCashuIdDays(id: id, read: hand, any: anyHex, plan: plan, today: today, short: short, skip: skip, ticket: ticket,
-                                       peek: peek)
+                                       lookNext: next)
             }
         }
     }
@@ -284,7 +318,7 @@ extension FoxyBridge {
     private func listenCashuIdDays(id: String, read hand: HandOff<Result<(days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted],
                                                                      salt: [UInt8]), Error>>,
                                    any: [String], plan: [CashuID.ListenAsk], today: Int, short: Bool = false,
-                                   skip: Set<String> = [], ticket: UUID, peek: [CashuIDPeek.ID] = []) {
+                                   skip: Set<String> = [], ticket: UUID, lookNext: [SomethingNewRules.Req] = []) {
         dispatchPrecondition(condition: .onQueue(.main))
         var wanted: (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted], salt: [UInt8])
         // taken, not copied: once the switch is over nothing but `wanted` holds the secrets, and its wipe reaches them
@@ -380,7 +414,9 @@ extension FoxyBridge {
                                                           relaysEnded: inbox.relaysEnded, relaysWanted: inbox.relaysWanted)
             /* (Build 34) Only a listen read to its end: then every wrap there is to its IDs' keys was read (`onWrapRead`), and
              * SOMETHING NEW's look takes as new only what comes after. */
-            if heardAll { SomethingNew.keepIDs(peek) }
+            if heardAll, SomethingNew.enabled {
+                SomethingNew.keepLook(SomethingNewRules.Look(day: today, today: Self.cashuIdSentToday(plan, inbox.asks), tomorrow: lookNext))
+            }
             waiting?(heardAll ? 1 : 0)
         }
         guard let lasting else { return }

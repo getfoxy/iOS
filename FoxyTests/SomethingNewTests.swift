@@ -21,14 +21,18 @@ final class SomethingNewTests: XCTestCase {
     private var center = Center()
     private var sent: [(path: String, body: String)] = []
     private var pushOn = 0, pushOff = 0
-    private var kept: (SomethingNew.Center, UserDefaults, (URL, Data, @escaping (Bool) -> Void) -> Void, () -> Bool, String, () -> Void, () -> Void)!
+    private var kept: (SomethingNew.Center, UserDefaults, (URL, Data, @escaping (Bool) -> Void) -> Void, () -> Bool, String, () -> Void, () -> Void,
+                       SomethingNewRules.KeptFile)!
+    private var folder: URL!
     private let tok = Data(repeating: 0xab, count: 32)
     private let onion = "http://" + String(repeating: "b", count: 56) + ".onion"
 
     override func setUp() {
         kept = (SomethingNew.center, SomethingNew.store, SomethingNew.send, SomethingNew.torUp, SomethingNew.relayAddress,
-                SomethingNew.registerPush, SomethingNew.unregisterPush)
+                SomethingNew.registerPush, SomethingNew.unregisterPush, SomethingNew.keptFile)
         UserDefaults().removePersistentDomain(forName: suite)
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("foxy-new-tests-\(UUID().uuidString)")
+        SomethingNew.keptFile = SomethingNewRules.KeptFile(url: folder.appendingPathComponent("kept.json"))
         center = Center()
         sent = []
         pushOn = 0; pushOff = 0
@@ -47,6 +51,8 @@ final class SomethingNewTests: XCTestCase {
     override func tearDown() {
         SomethingNew.center = kept.0; SomethingNew.store = kept.1; SomethingNew.send = kept.2; SomethingNew.torUp = kept.3
         SomethingNew.relayAddress = kept.4; SomethingNew.registerPush = kept.5; SomethingNew.unregisterPush = kept.6
+        SomethingNew.keptFile = kept.7
+        try? FileManager.default.removeItem(at: folder)
         UserDefaults().removePersistentDomain(forName: suite)
     }
 
@@ -106,18 +112,59 @@ final class SomethingNewTests: XCTestCase {
         XCTAssertTrue(sent.isEmpty)
     }
 
+    private let look = SomethingNewRules.Look(day: Int(Date().timeIntervalSince1970) / 86_400,
+                                              today: [SomethingNewRules.Req(since: 1, keys: Array(repeating: String(repeating: "ab", count: 32), count: 48))],
+                                              tomorrow: [])
+
     func testTurnedOffTheRelayIsToldAndWhatWasKeptGoes() {
         _ = answer("on")
         SomethingNew.tokenArrived(tok)
-        SomethingNew.keepIDs([CashuIDPeek.ID(index: 0, nostr: [UInt8](repeating: 3, count: 32))])
+        SomethingNew.keepLook(look)
         SomethingNew.wrapRead(String(repeating: "e", count: 64))
+        SomethingNew.flushWraps()
         drain()
-        XCTAssertEqual(SomethingNew.ids.count, 1)
+        XCTAssertEqual(SomethingNew.lookAsks(day: look.day).count, 1)
+        XCTAssertEqual(SomethingNew.wrapsRead, [String(repeating: "e", count: 64)])
         XCTAssertEqual(answer("off"), "ok")
         XCTAssertFalse(SomethingNew.enabled)
         XCTAssertEqual(pushOff, 1)
         XCTAssertEqual(sent.map(\.path), ["/r", "/u"], "unregistered")
-        XCTAssertTrue(SomethingNew.ids.isEmpty && SomethingNew.wrapsRead.isEmpty, "the IDs' keys and the wraps read go with it")
+        XCTAssertTrue(SomethingNew.lookAsks(day: look.day).isEmpty && SomethingNew.wrapsRead?.isEmpty == true, "the look's REQs and the wraps read go with it")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: SomethingNew.keptFile.url.path))
+    }
+
+    func testNothingOfTheLookOrWhatWasToldIsInBackedUpStorage() throws {
+        // review M3: UserDefaults goes into iCloud and computer backups; a quote id there could collect a paid invoice
+        _ = answer("on")
+        SomethingNew.keepLook(look)
+        XCTAssertTrue(SomethingNew.tell(["q:the-quote-id"]))
+        SomethingNew.wrapRead(String(repeating: "e", count: 64))
+        SomethingNew.flushWraps()
+        let all = SomethingNew.store.dictionaryRepresentation().filter { $0.key.hasPrefix("foxy.new") }
+        XCTAssertTrue(Set(all.keys).isSubset(of: [SomethingNew.onKey, SomethingNew.ledgerKey, SomethingNew.tokenKey]),
+                      "only the switch, the token and what the relay was told: \(all.keys.sorted())")
+        let text = try String(contentsOf: SomethingNew.keptFile.url, encoding: .utf8)
+        XCTAssertFalse(text.contains("the-quote-id"), "only a salted hash of what was told")
+        XCTAssertEqual(try SomethingNew.keptFile.url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
+
+    func testAnEarlierBuildsListsMoveOutOfUserDefaultsAndAreWiped() {
+        _ = answer("on")
+        SomethingNew.store.set(["q:old-quote"], forKey: SomethingNew.oldKeys.told)
+        SomethingNew.store.set([String(repeating: "f", count: 64)], forKey: SomethingNew.oldKeys.wraps)
+        SomethingNew.store.set([["0", String(repeating: "03", count: 32)]], forKey: SomethingNew.oldKeys.ids)
+        SomethingNew.tidyOld()
+        XCTAssertNil(SomethingNew.store.object(forKey: SomethingNew.oldKeys.told))
+        XCTAssertNil(SomethingNew.store.object(forKey: SomethingNew.oldKeys.wraps))
+        XCTAssertNil(SomethingNew.store.object(forKey: SomethingNew.oldKeys.ids))
+        XCTAssertFalse(SomethingNew.tell(["q:old-quote"]), "what was told before is still told")
+        XCTAssertEqual(SomethingNew.wrapsRead, [String(repeating: "f", count: 64)])
+        // off: wiped, nothing moved
+        _ = answer("off")
+        SomethingNew.store.set(["q:x"], forKey: SomethingNew.oldKeys.told)
+        SomethingNew.tidyOld()
+        XCTAssertNil(SomethingNew.store.object(forKey: SomethingNew.oldKeys.told))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: SomethingNew.keptFile.url.path))
     }
 
     func testARemovalOwedGoesWhenTorComesUp() {

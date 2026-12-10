@@ -14,9 +14,8 @@ enum SomethingNew {
     static let onKey = "foxy.new.on"
     static let ledgerKey = "foxy.new.ledger"
     static let tokenKey = "foxy.new.token"
-    static let idsKey = "foxy.new.ids"
-    static let wrapsKey = "foxy.new.wraps"
-    static let toldKey = "foxy.new.told"
+    /// What an earlier Build 34 kept in UserDefaults, which iOS backs up: moved to `kept` and wiped (review M3).
+    static let oldKeys = (ids: "foxy.new.ids", wraps: "foxy.new.wraps", told: "foxy.new.told")
     /// The BGAppRefreshTask's name (tools/app.plist BGTaskSchedulerPermittedIdentifiers): iOS's own background time, the
     /// fallback for a push that does not come.
     static let refreshTask = "foxy.new.check"
@@ -25,6 +24,9 @@ enum SomethingNew {
     static let identifier = "foxy.new"
 
     static var store: UserDefaults = .standard
+    /// The told hashes, the wraps read and the look's REQs: a file out of backups (SomethingNewRules.KeptFile).
+    static var keptFile = SomethingNewRules.KeptFile(url: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("SomethingNew", isDirectory: true).appendingPathComponent("kept.json"))
 
     /// A Debug build is signed for Apple's sandbox push service; TestFlight and the App Store for production.
     static var sandbox: Bool {
@@ -128,10 +130,9 @@ enum SomethingNew {
     static func turnOff() {
         store.set(false, forKey: onKey)
         store.set(SomethingNewRules.turnedOff(ledger).encoded, forKey: ledgerKey)
-        // what the phone kept for the look goes with it: the IDs' public keys, the wraps read, what was told
-        store.removeObject(forKey: idsKey)
-        store.removeObject(forKey: wrapsKey)
-        store.removeObject(forKey: toldKey)
+        // what the phone kept for the look goes with it: the look's REQs, the wraps read, what was told
+        keptLock.lock(); keptFile.remove(); keptLock.unlock()
+        wipeOld()
         unregisterPush()
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: refreshTask)
         settle()
@@ -201,38 +202,87 @@ enum SomethingNew {
 
     static func nextSlot(after now: Date) -> Date { SomethingNewRules.nextSlot(after: now) }
 
-    // MARK: The Ecash ID's keys and the wraps read (CashuIDPeek)
+    // MARK: What is kept for the look (a file out of backups)
 
-    /// The IDs the inbox last listened for, by their public delivery keys: kept only while SOMETHING NEW is on.
-    static func keepIDs(_ ids: [CashuIDPeek.ID]) {
-        guard enabled, !ids.isEmpty else { return }
-        store.set(ids.map { [String($0.index), CashuIDPeek.hex($0.nostr)] }, forKey: idsKey)
+    private static let keptLock = NSLock()
+
+    /// At launch: an earlier build's lists moved into the file while on (where it can be read now), wiped while off.
+    static func tidyOld() {
+        let had = store.object(forKey: oldKeys.ids) != nil || store.object(forKey: oldKeys.wraps) != nil || store.object(forKey: oldKeys.told) != nil
+        guard had else { return }
+        if enabled { withKept { _ in } } else { wipeOld() }
     }
 
-    static var ids: [CashuIDPeek.ID] {
-        (store.array(forKey: idsKey) as? [[String]] ?? []).compactMap { pair in
-            guard pair.count == 2, let i = UInt32(pair[0]), let q = CashuIDPeek.unhex(pair[1]), q.count == 32 else { return nil }
-            return CashuIDPeek.ID(index: i, nostr: q)
-        }
+    /// The earlier lists in UserDefaults, wiped.
+    static func wipeOld() {
+        store.removeObject(forKey: oldKeys.ids)
+        store.removeObject(forKey: oldKeys.wraps)
+        store.removeObject(forKey: oldKeys.told)
     }
 
-    private static let wrapsLock = NSLock()
-    static let wrapsMost = 2048
+    /// Reads the file (moving an earlier build's lists into it once), lets `change` alter it and writes it back if it did.
+    /// nil, and nothing written, where the file cannot be read now (the phone not unlocked since it started).
+    @discardableResult
+    static func withKept<T>(_ change: (inout SomethingNewRules.Kept) -> T) -> T? {
+        keptLock.lock(); defer { keptLock.unlock() }
+        guard var k = keptFile.load() else { return nil }
+        let before = k
+        let oldTold = store.stringArray(forKey: oldKeys.told) ?? []
+        let oldWraps = store.stringArray(forKey: oldKeys.wraps) ?? []
+        let hadOld = !oldTold.isEmpty || !oldWraps.isEmpty || store.object(forKey: oldKeys.ids) != nil
+        if hadOld { k = SomethingNewRules.migrated(k, oldTold: oldTold, oldWraps: oldWraps) }
+        let out = change(&k)
+        if k != before || hadOld { keptFile.save(k) }
+        if hadOld { wipeOld() }
+        return out
+    }
+
+    /// The listen that heard every ID: today's REQs of today's group as the inbox sent them, and the next day's as it will
+    /// send them (FoxyBridge+CashuID.swift). Kept only while SOMETHING NEW is on.
+    static func keepLook(_ look: SomethingNewRules.Look) {
+        guard enabled, !(look.today.isEmpty && look.tomorrow.isEmpty) else { return }
+        withKept { $0.look = look }
+    }
+
+    /// The REQs the look sends today: the inbox's own, or none.
+    static func lookAsks(day: Int) -> [CashuIDPeek.Ask] {
+        let reqs = withKept { SomethingNewRules.lookReqs($0.look, day: day) } ?? []
+        return reqs.compactMap { CashuIDPeek.ask(since: $0.since, keys: $0.keys) }
+    }
+
+    /// Wraps the inbox read, waiting to be written (one write for many: a listen reads them one after another).
+    private static var wrapsWaiting: [String] = []
+    private static var wrapsWriteSoon = false
 
     /// A wrap to one of the ID's keys was read by the inbox: never news again.
     static func wrapRead(_ id: String) {
         guard enabled, id.count == 64 else { return }
-        wrapsLock.lock(); defer { wrapsLock.unlock() }
-        var all = store.stringArray(forKey: wrapsKey) ?? []
-        guard !all.contains(id) else { return }
-        all.append(id)
-        if all.count > wrapsMost { all = Array(all.suffix(wrapsMost)) }
-        store.set(all, forKey: wrapsKey)
+        keptLock.lock()
+        if !wrapsWaiting.contains(id) { wrapsWaiting.append(id) }
+        let schedule = !wrapsWriteSoon
+        wrapsWriteSoon = true
+        keptLock.unlock()
+        if schedule { DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { flushWraps() } }
     }
 
-    static var wrapsRead: Set<String> {
-        wrapsLock.lock(); defer { wrapsLock.unlock() }
-        return Set(store.stringArray(forKey: wrapsKey) ?? [])
+    /// The wraps waiting, written.
+    static func flushWraps() {
+        keptLock.lock()
+        let waiting = wrapsWaiting
+        wrapsWaiting = []
+        wrapsWriteSoon = false
+        keptLock.unlock()
+        guard !waiting.isEmpty, enabled else { return }
+        withKept { k in
+            for id in waiting where !k.wraps.contains(id) { k.wraps.append(id) }
+            if k.wraps.count > SomethingNewRules.wrapsMost { k.wraps = Array(k.wraps.suffix(SomethingNewRules.wrapsMost)) }
+        }
+    }
+
+    /// The wraps read, or nil where the file cannot be read now.
+    static var wrapsRead: Set<String>? {
+        flushWraps()
+        return withKept { Set($0.wraps) }
     }
 
     // MARK: The notification
@@ -250,10 +300,15 @@ enum SomethingNew {
     /// Findings (SomethingNewRules `fresh`): the notification once, only for what was not told before. True if shown.
     @discardableResult
     static func tell(_ found: [String]) -> Bool {
-        let told = store.stringArray(forKey: toldKey) ?? []
-        let fresh = SomethingNewRules.fresh(found, told: told)
-        guard !fresh.isEmpty, enabled else { return false }
-        store.set(SomethingNewRules.remember(fresh, told: told), forKey: toldKey)
+        guard enabled, !found.isEmpty else { return false }
+        // only salted hashes are kept of what was told, in the file out of backups (review M3); none told where it cannot be read
+        let fresh = withKept { k -> Bool in
+            let fresh = SomethingNewRules.fresh(found, told: k.told, salt: k.salt)
+            guard !fresh.isEmpty else { return false }
+            k.told = SomethingNewRules.remember(fresh, told: k.told)
+            return true
+        } ?? false
+        guard fresh else { return false }
         center.post(request())
         return true
     }
