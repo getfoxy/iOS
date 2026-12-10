@@ -46301,13 +46301,67 @@
    *
    * `betaView` is the phone's last answer, so a build that is not a beta stops asking after the first. */
   var BETA_MINTS = { 'forge.flashapp.me': 'forge', 'mint.minibits.cash': 'minibits', 'mint.macadamia.cash': 'macadamia' };
-  var BETA_GIVEN = { code: 1, counts: 1, mint: 1, card: 1, saved: 1 };
+  // (Build 33) and a screen's name, FIND LOST MONEY's path and answer: words only, each checked by the phone against its list
+  var BETA_GIVEN = { code: 1, counts: 1, mint: 1, card: 1, saved: 1, screen: 1, path: 1, answer: 1 };
   var betaView = null;
 
   // a shipped mint by name; any other mint, and anything that is not a mint's address, is "other"
   function betaMintName(url) {
     var host = String(url || '').toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
     return Object.prototype.hasOwnProperty.call(BETA_MINTS, host) ? BETA_MINTS[host] : 'other';
+  }
+
+  /* (Build 33) The screens the beta reports may name (BetaSchema.screens, the same list): any other is "other", so a screen added
+   * later is never sent by its name until it is on both lists. Only the name: nothing a screen shows. */
+  var BETA_SCREENS = ['home', 'amount', 'currency', 'confirm', 'paid', 'history', 'txDetail', 'contacts', 'change', 'walletPick',
+    'payFrom', 'sendHow', 'sendType', 'sendScan', 'sendConfirm', 'sendDone', 'sendFail', 'feeTooLow', 'tokenOut', 'reqOffer',
+    'depConfirm', 'trConfirm', 'ocConfirm', 'priceConfirm', 'crossConfirm', 'cidConfirm', 'qrpConfirm', 'swap', 'swapConfirm',
+    'swapDone', 'switchMint', 'newMint', 'holdChoice', 'importSeed', 'rsConfirm', 'fieldLog', 'bankAsk', 'bkStart',
+    'spAmount', 'spWays', 'spShares', 'spPayer', 'spAssign', 'spWaiting', 'spAllPaid', 'tillTips',
+    'flashcard', 'fcWelcome', 'fcName', 'fcLimits', 'fcLimitConfirm', 'fcMoveConfirm', 'fcOuConfirm', 'fcXlConfirm',
+    'fcXmConfirm', 'fcRestore', 'fcSpeed', '1a', '1b', '1d', '1e', '1f',
+    'findLost', 'proofPay', 'reportProblem', 'betaCode', 'other'];
+  function betaScreenName(name) {
+    var n = String(name == null ? '' : name);
+    return BETA_SCREENS.indexOf(n) >= 0 ? n : 'other';
+  }
+
+  /* (Build 33) A step that can run past the hour a step may say (an offline payment waiting days to clear): its time capped at the
+   * hour, and the whole days past it as the count `days`. */
+  var BETA_HOUR_MS = 3600000;
+  function betaLong(step, began, outcome, more) {
+    var b = Number(began);
+    if (!isFinite(b)) return;
+    var over = Date.now() - b;
+    var m = Object.assign({}, more || {});
+    if (over > BETA_HOUR_MS) {
+      m.counts = Object.assign({}, m.counts || {}, { days: Math.floor(over / 86400000) });
+      b = Date.now() - BETA_HOUR_MS;
+    }
+    betaStep(step, b, outcome, m);
+  }
+
+  /* (Build 33) FIND LOST MONEY's outcome, one step a case: `path` how the person came (history, sent.ln … receive.unknown, low), `answer`
+   * how it ended (settled, fixed, fixable, waiting, spent_elsewhere, explained, report, left), `began` when FIND LOST MONEY opened
+   * (Date.now() then). Both from BetaSchema's lists, or the phone drops the step. Called by the FIND LOST MONEY screens (b33/find-lost). */
+  var BETA_FIND_PATHS = ['history', 'sent.ln', 'sent.ecash', 'sent.onchain', 'sent.unknown',
+    'receive.ln', 'receive.ecash', 'receive.onchain', 'receive.unknown', 'low'];
+  var BETA_FIND_ANSWERS = ['settled', 'fixed', 'fixable', 'waiting', 'spent_elsewhere', 'explained', 'report', 'left'];
+  function betaFindLost(path, answer, began) {
+    var p = String(path || ''), a = String(answer || '');
+    if (BETA_FIND_PATHS.indexOf(p) < 0 || BETA_FIND_ANSWERS.indexOf(a) < 0) return;
+    if (a === 'left') betaLong('help.find', began, 'cut', { path: p, answer: a });
+    else betaLong('help.find', began, 'ok', { path: p, answer: a });
+  }
+
+  /* (Build 33) REPORT A PROBLEM sent (`ok`), not sent (`failed`, with a code from the list where one is known: `timeout`, `no_route`,
+   * `http.400` …), or given up by the person (`cut`), from SEND pressed (`began`). Called by REPORT A PROBLEM (b33/report). Nothing of
+   * the report itself. */
+  function betaReportProblem(outcome, began, code) {
+    if (outcome === 'ok') betaStep('help.report', began, 'ok');
+    else if (outcome === 'cut') betaStep('help.report', began, 'cut');
+    else if (code) betaStep('help.report', began, 'failed', { code: String(code) });
+    else betaStep('help.report', began, 'failed');
   }
 
   // a card's software by family: 2.0 to 2.3 and (Build 32) 3.0 to 3.3 by name, any 1.x as "1.x", anything else "other"
@@ -46416,18 +46470,25 @@
     else betaStep('mint.race', began, 'ok', { code: 'race.second', mint: endpoint, saved: saved });
   }
 
-  /* The switch, the notice and the BETA REPORTS screen: 'state', 'seen', 'on', 'off' or 'clear'. Resolves
-   * { beta, on, seen, count, addressed, envelope, waiting: [{ hour, text }] }; with no phone, a build that is not a beta. */
-  function betaReports(op) {
-    var none = { beta: false, on: false, seen: false, count: 0, addressed: false, envelope: '', waiting: [] };
+  /* The switch, the notice and the BETA REPORTS screen: 'state', 'seen', 'on', 'off' or 'clear', and (Build 33) 'tester' or 'pair'
+   * with a code, or 'pairMake' (the phone makes a pairing code). Resolves { beta, on, seen, count, addressed, envelope, waiting:
+   * [{ hour, text }], tester, pair, testerDays, pairDays, keepDays }; with no phone, a build that is not a beta. */
+  function betaReports(op, code) {
+    var none = { beta: false, on: false, seen: false, count: 0, addressed: false, envelope: '', waiting: [], tester: '', pair: '',
+      testerDays: 0, pairDays: 0, keepDays: 0 };
     if (!betaNative()) return Promise.resolve(none);
-    return bridgeAsk('betaReports', { op: String(op || 'state') }, 10000).then(function (t) {
+    var ask = { op: String(op || 'state') };
+    // (Build 33) a tester's or pairing code, for 'tester' and 'pair' (the phone keeps only a code of its kind, never a PIN; '' forgets it)
+    if ((ask.op === 'tester' || ask.op === 'pair') && code !== undefined) ask.code = String(code);
+    return bridgeAsk('betaReports', ask, 10000).then(function (t) {
       var v;
       try { v = JSON.parse(t); } catch (e) { v = null; }
       if (!v || typeof v !== 'object') return none;
       betaView = {
         beta: v.beta === true, on: v.on === true, seen: v.seen === true, count: Number(v.count) || 0,
         addressed: v.addressed === true, envelope: String(v.envelope || ''),
+        tester: typeof v.tester === 'string' ? v.tester : '', pair: typeof v.pair === 'string' ? v.pair : '',
+        testerDays: Number(v.testerDays) || 0, pairDays: Number(v.pairDays) || 0, keepDays: Number(v.keepDays) || 0,
         waiting: Array.isArray(v.waiting) ? v.waiting.map(function (w) {
           return { hour: String((w && w.hour) || ''), text: String((w && w.text) || '') };
         }) : [],
@@ -70448,6 +70509,13 @@
                 convertDueIds.push(id);
               }
               console.log('[foxy] a payment for a request was claimed late: ' + said(got));
+              /* (Build 33) A payment taken with no route, cleared: the beta reports' `pay.offline`, its wait from taken to cleared (past an
+               * hour, the hour and the whole days, `betaLong`), and whether it was locked to this phone or taken on trust. No amount. */
+              if (one.offlineAt > 0) {
+                var offBegan = Number(one.offlineAt);
+                if (one.trusted) betaLong('pay.offline', offBegan, 'ok', { code: 'offline.trusted' });
+                else betaLong('pay.offline', offBegan, 'ok', { code: 'offline.locked' });
+              }
               /* Every one of them is said, so the screen can add them up:
                * what was waiting is now this phone's and nobody else's. */
               // (a card's payment kept with no route: its record and entry say settled first, 08a-flashcard.js)
@@ -70501,6 +70569,12 @@
               catch (eMine) { mineBefore = null; }
               if (gone && one.trusted && mineBefore) {
                 console.log('[foxy] a payment taken on trust was already swapped in by this phone; nothing was taken back');
+              }
+              // (Build 33) an offline payment that will never clear: spent by someone else first (`pay.offline`, failed)
+              if (gone && !mineBefore && one.offlineAt > 0) {
+                var lostBegan = Number(one.offlineAt);
+                if (one.trusted) betaLong('pay.offline', lostBegan, 'failed', { code: 'offline.trusted' });
+                else betaLong('pay.offline', lostBegan, 'failed', { code: 'offline.locked' });
               }
               if (gone && one.trusted && !mineBefore) {
                 console.warn('[foxy] a payment taken on trust while offline was spent by the payer: ' + said(amountOfRecord(one)));
@@ -70997,7 +71071,8 @@
            * none), so the till caps can count it until it settles (`payerHeld`). */
           /* And at another mint, `away`: its claim is made there by a wallet made for it, the phone not moving. */
           // (and while the mint switched to has not answered, so the payer is counted as it is offline: review p4)
-          var keepExtra = /** @type {any} */ ((routeOpen() && !mintPendingNow()) ? null : { payer: p.from || '' });
+          // (Build 33) and when, for the beta reports' `pay.offline`: from taken here to cleared at the mint (`claimUnclaimed`)
+          var keepExtra = /** @type {any} */ ((routeOpen() && !mintPendingNow()) ? null : { payer: p.from || '', offlineAt: Date.now() });
           if (away) keepExtra = Object.assign(keepExtra || {}, { away: true });
           /* Two marks, for a payment not taken on trust (red team of b5/request-burn-29, MEDIUM, and its recheck):
            *   - `unproved`: no mint's signature proved here, however it is locked. Nothing says it is money until the mint signs its
@@ -76948,10 +77023,17 @@
      * when every field is on its lists; `betaReports(op)` reads or sets the switch ('state', 'seen', 'on', 'off',
      * 'clear'); `betaMintName(url)` is a shipped mint's name or "other". */
     betaStep: function (step, began, outcome, more) { betaStep(step, began, outcome, more); },
-    betaReports: function (op) { return betaReports(op); },
+    betaReports: function (op, code) { return betaReports(op, code); },
     betaMintName: function (url) { return betaMintName(url); },
     // (Build 32) how a card's flow ended, from its error (`betaCardOutcome`): for the app's `card.pay` and `card.pickup`
     betaCardOutcome: function (e) { return betaCardOutcome(e); },
+    // (Build 33) FIND LOST MONEY's outcome and REPORT A PROBLEM's (b33/find-lost and b33/report call these), a screen's name for the
+    // beta reports, and a step that may run for days (an offline payment)
+    betaFindLost: function (path, answer, began) { betaFindLost(path, answer, began); },
+    betaReportProblem: function (outcome, began, code) { betaReportProblem(outcome, began, code); },
+    betaScreenName: function (name) { return betaScreenName(name); },
+    // (a test's way to `betaLong`, BETA_HOUR_MS: tests/beta-reports.js)
+    _betaLong: function (step, began, outcome, more) { betaLong(step, began, outcome, more); },
 
     /* ---- money sent to a Cashu Card 2.3 for pickup (08j-card-delivery.js) ----
      *
@@ -79712,4 +79794,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9c734f92750fd71f526d30c2efd41c6567cc34fc258db72b38f9fa8d4286ee17';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'ac0f6527e666d666e20fbe64cce32f557be925a7206c86f35d3f6a0d06e4cd87';

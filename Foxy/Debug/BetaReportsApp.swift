@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import Security
+import CoreTelephony
 
 /* The app's side of beta reports (BetaReports.swift): which build this is, the
  * phone's model and network, Tor, and the one way out, which is OnionPost to an
@@ -44,7 +45,12 @@ extension BetaReports {
                     bytes = (0..<n).map { _ in UInt8.random(in: 0...255, using: &g) }
                 }
                 return bytes
-            })
+            },
+            // (Build 33) read as each step is kept, on the reports' own queue
+            heat: { heatWord(ProcessInfo.processInfo.thermalState) },
+            gen: { generation() },
+            lowData: { Route.lowData },
+            sessionBegan: { sessionBegan })
         return BetaReports(dir: base.appendingPathComponent("foxy-beta", isDirectory: true), env: env) { url, body, circuit, timeout, done in
             // the batch is made on `flushQueue`; the request leaves from the main queue, as every OnionPost does
             DispatchQueue.main.async {
@@ -73,6 +79,56 @@ extension BetaReports {
         }
     }
 
+    /// (Build 33) The phone's heat as a word (BetaSchema.heats).
+    static func heatWord(_ s: ProcessInfo.ThermalState) -> String {
+        switch s {
+        case .nominal: return "nominal"
+        case .fair: return "fair"
+        case .serious: return "serious"
+        case .critical: return "critical"
+        @unknown default: return "nominal"
+        }
+    }
+
+    /// (Build 33) The cellular generation as a word (BetaSchema.gens), from the radio's technology: never the carrier, never its name.
+    /// Read only for a step kept on cellular (BetaEvent.make).
+    static func generation() -> String {
+        telephonyLock.lock(); defer { telephonyLock.unlock() }
+        let techs = Array((telephony.serviceCurrentRadioAccessTechnology ?? [:]).values)
+        return generationWord(techs)
+    }
+    private static let telephony = CTTelephonyNetworkInfo()
+    private static let telephonyLock = NSLock()
+
+    /// The best generation among the phone's lines' technologies (CTRadioAccessTechnology*), "unknown" for none.
+    static func generationWord(_ techs: [String]) -> String {
+        func gen(_ t: String) -> Int {
+            switch t {
+            case CTRadioAccessTechnologyNR, CTRadioAccessTechnologyNRNSA: return 5
+            case CTRadioAccessTechnologyLTE: return 4
+            case CTRadioAccessTechnologyWCDMA, CTRadioAccessTechnologyHSDPA, CTRadioAccessTechnologyHSUPA,
+                 CTRadioAccessTechnologyCDMAEVDORev0, CTRadioAccessTechnologyCDMAEVDORevA, CTRadioAccessTechnologyCDMAEVDORevB,
+                 CTRadioAccessTechnologyeHRPD: return 3
+            case CTRadioAccessTechnologyGPRS, CTRadioAccessTechnologyEdge, CTRadioAccessTechnologyCDMA1x: return 2
+            default: return 0
+            }
+        }
+        let best = techs.map(gen).max() ?? 0
+        return best == 0 ? "unknown" : "\(best)g"
+    }
+
+    /// (Build 33) When this session began: the launch, then each time Foxy comes back to the front (`begin`). Read on the reports'
+    /// queue as a step is kept (`since`).
+    private static let sessionLock = NSLock()
+    private static var sessionStart = Date()
+    static var sessionBegan: Date {
+        sessionLock.lock(); defer { sessionLock.unlock() }
+        return sessionStart
+    }
+    static func newSession() {
+        sessionLock.lock(); sessionStart = Date(); sessionLock.unlock()
+    }
+
     /// "iPhone17,1": the model, shared by every phone of it. The simulator says so.
     static func modelIdentifier() -> String {
         #if targetEnvironment(simulator)
@@ -96,7 +152,11 @@ extension BetaReports {
     /// try (Build 32) fits inside the put-away's own hold of Tor (Route.holding, appEnteredBackground), and holds neither
     /// the seed nor the door.
     static func begin() {
+        newSession()
         _ = shared
+        /* (Build 33, review L1) The queue's file read on the reports' own queue, not here: a full queue (2,000 steps) took 14 to 18 ms
+         * on a Mac, and this is didFinishLaunching, before the first frame. Making `shared` reads only the small state file. */
+        flushQueue.async { shared.warm() }
         /* Off the main thread (PERF-APP-04, FOXY-MED-66). A batch carries a proof of work (`powBits`, about 65,000
          * hashes) made under the queue's lock, and these observers are added before the page's: on the main thread it
          * ran ahead of the app-switcher cover, while iOS took the switcher's picture. */
@@ -108,6 +168,8 @@ extension BetaReports {
         }
         // a new stretch in front: a try that failed while Foxy was away no longer holds this visit's
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+            // (Build 33) and a new session: a step's `since` counts from here
+            newSession()
             flushQueue.async { shared.newStretch() }
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
@@ -195,7 +257,8 @@ extension BetaReports {
     func pageState() -> String {
         let s = state
         let out: [String: Any] = [
-            "beta": s.beta, "on": s.on, "seen": s.seen, "count": s.count,
+            "beta": s.beta, "on": s.on, "seen": s.seen, "count": s.count, "tester": s.tester, "pair": s.pair,
+            "testerDays": s.testerDays, "pairDays": s.pairDays, "keepDays": BetaSchema.codeKeepDays,
             "addressed": !s.destination.isEmpty,
             "envelope": envelopeText,
             "waiting": waiting.map { ["hour": $0.hour, "text": $0.wireText] },

@@ -214,7 +214,8 @@ final class WebHostController: UIViewController {
         // CBManager.authorization, a class property: reading it asks nothing and starts no Bluetooth. Three
         // fixed words and two booleans, read once, at launch.
         config.userContentController.addUserScript(WKUserScript(
-            source: Self.launchFacts(beta: BetaReports.shared.state.beta, betaSeen: BetaReports.shared.state.seen,
+            // (Build 33, review L1) `notice`, not `state`: it never reads the queue's file here, on the main thread at launch
+            source: Self.launchFacts(beta: BetaReports.shared.notice.beta, betaSeen: BetaReports.shared.notice.seen,
                                      bluetooth: CBManager.authorization),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true))

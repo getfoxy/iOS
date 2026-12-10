@@ -1,5 +1,8 @@
 import XCTest
 import CryptoKit
+#if !canImport(FoxyBetaReports)
+import CoreTelephony
+#endif
 #if canImport(FoxyBetaReports)
 @testable import FoxyBetaReports
 #else
@@ -15,6 +18,7 @@ final class BetaReportsTests: XCTestCase {
     private var clock = Date(timeIntervalSince1970: 1_794_672_000)   // 2026-11-14 16:00 UTC
     private var tor = true
     private var counter: UInt8 = 0
+    private var sequence: UInt32 = 0
     private var posts: [(URL, Data, String)] = []
     private var collectorTakes = true
     /// The post never reaches the collector (Tor gone, the onion not found): `.unreachable`.
@@ -46,7 +50,13 @@ final class BetaReportsTests: XCTestCase {
         BetaReports.Env(beta: beta, build: build, ios: ios, phone: phone,
                         network: { net }, torUp: { [unowned self] in self.tor }, now: { [unowned self] in self.clock },
                         random: { [unowned self] n in
-                            (0..<n).map { _ in self.counter &+= 37; return self.counter }
+                            var b: [UInt8] = (0..<n).map { _ in self.counter &+= 37; return self.counter }
+                            // (Build 33) ids stay apart past 256 steps: the cycle alone repeats every 256 values
+                            if n >= 8 {
+                                self.sequence &+= 1
+                                for k in 0..<4 { b[n - 1 - k] ^= UInt8(truncatingIfNeeded: self.sequence >> (8 * k)) }
+                            }
+                            return b
                         })
     }
 
@@ -107,15 +117,16 @@ final class BetaReportsTests: XCTestCase {
     func testWithAnEmptyAddressNothingIsEverSent() {
         let r = reports(destination: "")
         r.markSeen()
-        for i in 0..<1200 { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
+        for i in 0..<(BetaReports.capacity + 1) { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
         // kept on the phone, within the limit, for the screen
-        XCTAssertEqual(r.state.count, BetaReports.capacity)
+        let kept = BetaReports.capacity - BetaReports.trimSlack
+        XCTAssertEqual(r.state.count, kept)
         for hours in [1, 7, 30, 200] {
             clock = clock.addingTimeInterval(TimeInterval(hours) * 3600)
             r.flushIfDue()
         }
         XCTAssertTrue(posts.isEmpty, "nothing goes anywhere while the address is empty")
-        XCTAssertEqual(r.state.count, BetaReports.capacity)
+        XCTAssertEqual(r.state.count, kept)
     }
 
     func testOnlyAnOnionAddressIsEverAnAddress() {
@@ -176,6 +187,7 @@ final class BetaReportsTests: XCTestCase {
         XCTAssertEqual(r.state.count, 0)
         XCTAssertFalse(r.state.on)
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("queue.json").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("queue.jsonl").path))
         XCTAssertFalse(r.record(good))
         r.flushIfDue()
         XCTAssertTrue(posts.isEmpty)
@@ -201,10 +213,14 @@ final class BetaReportsTests: XCTestCase {
         let r = reports()
         r.markSeen()
         for i in 0..<(BetaReports.capacity + 50) { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
-        XCTAssertEqual(r.state.count, BetaReports.capacity)
-        XCTAssertEqual(r.waiting.first?.ms, 50)
+        // (Build 33) past the cap the oldest go down to `trimSlack` below it at once, then the queue fills again
+        let kept = BetaReports.capacity - BetaReports.trimSlack + 49
+        XCTAssertEqual(r.state.count, kept)
+        XCTAssertLessThanOrEqual(r.state.count, BetaReports.capacity)
+        XCTAssertEqual(r.waiting.last?.ms, BetaSchema.roundMs(BetaReports.capacity + 49))
         let again = reports()
-        XCTAssertEqual(again.state.count, BetaReports.capacity)
+        XCTAssertEqual(again.state.count, kept)
+        XCTAssertEqual(again.waiting, r.waiting)
     }
 
     // MARK: Nothing but the list
@@ -328,9 +344,14 @@ final class BetaReportsTests: XCTestCase {
         }
         let (body, carried) = BetaReports.batch(events, tag: "0123456789abcdef", batchId: "fedcba9876543210",
                                                 build: "27", ios: "26", phone: "iPhone17,1")
-        XCTAssertEqual(body.count, BetaReports.largeBlock)
+        // (Build 33) a full batch is the 64 KB block now, and what does not fit waits
+        XCTAssertEqual(body.count, BetaReports.hugeBlock)
         XCTAssertGreaterThan(carried.count, 0)
         XCTAssertLessThanOrEqual(carried.count, events.count)
+        // and one that fits in 16 KB still goes in 16 KB, as Build 32's did
+        let (mid, _) = BetaReports.batch(Array(events.prefix(60)), tag: "0123456789abcdef", batchId: "fedcba9876543210",
+                                         build: "27", ios: "26", phone: "iPhone17,1")
+        XCTAssertEqual(mid.count, BetaReports.largeBlock)
     }
 
     // MARK: Late, spaced, and kept until taken
@@ -639,10 +660,13 @@ final class BetaReportsTests: XCTestCase {
         r.flushIfDue()
         XCTAssertNotNil(held, "a batch is in flight")
         r.setOn(false)
-        let q = dir.appendingPathComponent("queue.json")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: q.path), "off deletes the queue")
+        for q in [dir.appendingPathComponent("queue.json"), dir.appendingPathComponent("queue.jsonl")] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: q.path), "off deletes the queue")
+        }
         held?(.took)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: q.path), "and the batch taken after it writes none")
+        for q in [dir.appendingPathComponent("queue.json"), dir.appendingPathComponent("queue.jsonl")] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: q.path), "and the batch taken after it writes none")
+        }
     }
 
     // MARK: Build 32: sent as Foxy is put away, made ahead, never an hour's wait
@@ -747,7 +771,7 @@ final class BetaReportsTests: XCTestCase {
     func testFastSwitchingSendsAtMostOnceInFiveMinutes() {
         let r = reports()
         r.markSeen()
-        for i in 0..<250 { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
+        for i in 0..<(BetaReports.batchMost * 5 / 2) { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
         clock = clock.addingTimeInterval(7 * 3600)       // 23:00 UTC
         r.flushIfDue()
         XCTAssertEqual(posts.count, 1)
@@ -843,7 +867,7 @@ final class BetaReportsTests: XCTestCase {
         let step = #"[{"id":"0011223344556677","step":"mint.swap","ms":5600,"outcome":"ok","hour":"2026-11-14T10:00Z","net":"wifi","sendAfter":\#(hourNow)}]"#
         try Data(step.utf8).write(to: dir.appendingPathComponent("queue.json"))
         let lastBatch = clock.timeIntervalSince1970 - 600
-        try Data(#"{"off":false,"seen":true,"lastTry":\#(lastBatch)}"#.utf8).write(to: dir.appendingPathComponent("state.json"))
+        try Data(#"{"off":false,"seen":true,"seenVersion":33,"lastTry":\#(lastBatch)}"#.utf8).write(to: dir.appendingPathComponent("state.json"))
         let r = reports()
         XCTAssertEqual(r.waiting.count, 1)
         r.flushIfDue()
@@ -965,7 +989,7 @@ final class BetaReportsTests: XCTestCase {
         r.flushIfDue()
         // a week on, and more steps than the queue holds pushing the batch's own steps out
         clock = clock.addingTimeInterval(7 * 86400)
-        for i in 0..<BetaReports.capacity { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
+        for i in 0..<(BetaReports.capacity + 1) { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
         clock = clock.addingTimeInterval(7 * 3600)
         r.prepare()
         XCTAssertTrue(r.hasPrepared)
@@ -980,7 +1004,7 @@ final class BetaReportsTests: XCTestCase {
     func testARepeatedNoAnswerCountsOnceForTheHour() {
         let r = reports()
         r.markSeen()
-        for i in 0..<150 { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
+        for i in 0..<(BetaReports.batchMost * 3 / 2) { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
         clock = clock.addingTimeInterval(7 * 3600)       // 23:00
         answers = [.answerLost, .answerLost]
         r.flushIfDue()
@@ -992,7 +1016,7 @@ final class BetaReportsTests: XCTestCase {
         r.newStretch()
         r.flushIfDue()                                   // the same batch, taken: still one
         XCTAssertEqual(posts.count, 3)
-        XCTAssertEqual(r.state.count, 50)
+        XCTAssertEqual(r.state.count, BetaReports.batchMost / 2)
         clock = clock.addingTimeInterval(BetaReports.spacing)
         r.newStretch()
         r.flushIfDue()                                   // the second batch of the hour goes
@@ -1033,7 +1057,7 @@ final class BetaReportsTests: XCTestCase {
     func testRefusalsWaitForTheNextClockHourAndNoAnswerCountsForTheHour() {
         let r = reports()
         r.markSeen()
-        for i in 0..<250 { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
+        for i in 0..<(BetaReports.batchMost * 5 / 2) { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
         clock = clock.addingTimeInterval(7 * 3600)       // 23:00 UTC
         r.flushIfDue()                                   // taken: one this hour
         clock = clock.addingTimeInterval(BetaReports.spacing)
@@ -1046,19 +1070,19 @@ final class BetaReportsTests: XCTestCase {
         XCTAssertEqual(posts.count, 2, "a third would meet the collector's two a tag an hour")
         // a refusal near the hour's end: the next clock hour, same batch
         clock = Date(timeIntervalSince1970: (floor(clock.timeIntervalSince1970 / 3600) + 1) * 3600 - 30)  // 23:59:30
-        XCTAssertEqual(r.state.count, 150)
+        XCTAssertEqual(r.state.count, BetaReports.batchMost * 3 / 2)
         clock = clock.addingTimeInterval(30)             // 00:00
         r.newStretch()
         r.flushIfDue()                                   // the no-answer batch again, taken
         XCTAssertEqual(posts.count, 3)
         XCTAssertEqual(posts[1].1, posts[2].1)
-        XCTAssertEqual(r.state.count, 50)
+        XCTAssertEqual(r.state.count, BetaReports.batchMost / 2)
         clock = clock.addingTimeInterval(BetaReports.spacing)
         r.newStretch()
         collectorTakes = false
         r.flushIfDue()
         XCTAssertEqual(posts.count, 4)
-        XCTAssertEqual(r.state.count, 50, "refused: nothing lost")
+        XCTAssertEqual(r.state.count, BetaReports.batchMost / 2, "refused: nothing lost")
         collectorTakes = true
         clock = clock.addingTimeInterval(20 * 60)
         r.newStretch()
@@ -1280,4 +1304,427 @@ final class BetaReportsTests: XCTestCase {
         let swaps = events.filter { $0["step"] as? String == "mint.swap" }.map { ($0["ms"] as? Int) ?? -1 }
         XCTAssertEqual(swaps, swaps.sorted(), "the same step in one hour goes shortest first")
     }
+
+    // MARK: Build 33: field testers
+
+    /// A reports object whose phone says these things (heat, generation, low data, the session's start).
+    private func reports33(net: String = "cellular", heat: String? = "fair", gen: String? = "5g", low: Bool = true,
+                           began: Date? = nil) -> BetaReports {
+        var e = env(net: net)
+        e.heat = { heat }
+        e.gen = { gen }
+        e.lowData = { low }
+        let start = began ?? clock.addingTimeInterval(-42.7)
+        e.sessionBegan = { start }
+        return BetaReports(dir: dir, env: e, destination: onion) { [unowned self] url, body, circuit, timeout, done in
+            self.posts.append((url, body, circuit))
+            done(.took)
+        }
+    }
+
+    /// The new steps and the page's new fields, each only from its list: anything else and the whole step goes.
+    func testBuild33StepsAndFieldsAreListedOrTheStepGoes() {
+        let r = reports()
+        r.markSeen()
+        XCTAssertTrue(r.record(["step": "screen.view", "ms": 5_635, "outcome": "ok", "code": "nav.back", "screen": "sendConfirm"]))
+        XCTAssertTrue(r.record(["step": "pay.offline", "ms": 3_600_000, "outcome": "ok", "code": "offline.locked", "counts": ["days": 3]]))
+        XCTAssertTrue(r.record(["step": "restore.scan", "ms": 12_345, "outcome": "ok", "code": "restore.part"]))
+        XCTAssertTrue(r.record(["step": "help.find", "ms": 61_000, "outcome": "ok", "path": "receive.ln", "answer": "fixable"]))
+        XCTAssertTrue(r.record(["step": "help.report", "ms": 4_000, "outcome": "failed", "code": "timeout"]))
+        XCTAssertTrue(r.record(["step": "pin.wrong", "ms": 9_000, "outcome": "refused", "counts": ["tries": 5]]))
+        // a screen, a path or an answer off its list, or not a word at all: refused whole
+        for bad: [String: Any] in [
+            ["screen": "Send 2,100 sats to Bob"], ["screen": "lnbc21u1p"], ["screen": 7], ["screen": ["home"]],
+            ["path": "sent.paypal"], ["path": "history 3 words"], ["answer": "the mint lied"], ["answer": true],
+            ["since": 12], ["heat": "nominal"], ["gen": "5g"], ["low": "on"], ["tester": "1234"], ["pair": "1234"],
+            ["minute": "2026-11-14T16:07Z"], ["amount": 2100], ["counts": ["days": "three"]], ["counts": ["sats": 2100]],
+        ] {
+            var g: [String: Any] = ["step": "screen.view", "ms": 100, "outcome": "ok"]
+            for (k, v) in bad { g[k] = v }
+            XCTAssertFalse(r.record(g), "\(bad)")
+        }
+        XCTAssertEqual(r.state.count, 6)
+        let w = r.waiting
+        XCTAssertEqual(w[0].screen, "sendConfirm")
+        XCTAssertEqual(w[0].code, "nav.back")
+        XCTAssertEqual(w[1].counts, ["days": "3"])
+        XCTAssertEqual(w[1].ms, 3_600_000)
+        XCTAssertEqual(w[3].path, "receive.ln")
+        XCTAssertEqual(w[3].answer, "fixable")
+        XCTAssertEqual(w[3].ms, 40_000, "FIND LOST MONEY is a long step: its band's floor")
+        XCTAssertEqual(w[5].counts, ["tries": "4-6"])
+        // and with nothing set by the phone, none of the phone's own fields
+        for e in w { XCTAssertNil(e.heat); XCTAssertNil(e.gen); XCTAssertNil(e.low); XCTAssertNil(e.since); XCTAssertNil(e.tester); XCTAssertNil(e.minute) }
+    }
+
+    /// The phone's heat, cellular generation, low data and seconds since the session began ride on each step it keeps.
+    func testThePhoneAddsHeatGenerationLowDataAndSecondsSinceTheSessionBegan() throws {
+        let r = reports33()
+        r.markSeen()
+        XCTAssertTrue(r.record(good))
+        let e = try XCTUnwrap(r.waiting.first)
+        XCTAssertEqual(e.heat, "fair")
+        XCTAssertEqual(e.gen, "5g")
+        XCTAssertEqual(e.low, "on")
+        XCTAssertEqual(e.since, 42, "whole seconds since the session began")
+        XCTAssertNil(e.minute, "no minute without a tester's code")
+        XCTAssertEqual(Set(e.wire.keys), ["step", "ms", "outcome", "hour", "net", "code", "counts", "mint", "heat", "gen", "low", "since"])
+
+        // on wifi there is no generation; an unknown heat or generation is never sent as given
+        try? FileManager.default.removeItem(at: dir)
+        let w = reports33(net: "wifi", heat: "melting", gen: "6g", low: false, began: clock.addingTimeInterval(-200_000))
+        w.markSeen()
+        XCTAssertTrue(w.record(good))
+        let f = try XCTUnwrap(w.waiting.first)
+        XCTAssertNil(f.heat)
+        XCTAssertNil(f.gen)
+        XCTAssertNil(f.low)
+        XCTAssertEqual(f.since, BetaSchema.longestSince, "a day at most")
+        try? FileManager.default.removeItem(at: dir)
+        let c = reports33(net: "cellular", gen: "6g")
+        c.markSeen()
+        XCTAssertTrue(c.record(good))
+        XCTAssertEqual(c.waiting.first?.gen, "unknown")
+        // a session that began after the step (a clock moved back): none below zero
+        XCTAssertEqual(BetaEvent.make(good, net: "wifi", now: clock, delayHours: 1, id: "x", context: BetaContext(since: -5))?.since, 0)
+    }
+
+    /// (Review M2) The tester's codes: a letter (T or P), four characters and a check character, from an alphabet with no 0, O, 1
+    /// or I. Never digits alone, so never a PIN or a passcode; one character wrong or two swapped fails the check. With the tester's
+    /// code each step carries the exact minute.
+    func testTesterAndPairCodesCanNeverBeAPinAndAddTheMinute() throws {
+        let r = reports()
+        r.markSeen()
+        // every PIN shape, and every near miss of a good code, refused
+        var pins = ["0000", "1234", "123456", "12345678", "4821", "55555555", "999999", "000000"]
+        for n in 4...8 { pins.append(String(repeating: "7", count: n)) }
+        for bad in pins + ["123", "123456789", "12a4", "ABCD", "１２３４", " 1234", "1234\n", "-123", "12.4",
+                           "T7K3QX", "T7K3Q", "T7K3QRR", "t7k3qr", "T7K3RQ", "TK73QR", "T7K3QR ", "P7K3QR", "X7K3QR",
+                           "T0K3QR", "TOK3QR", "T1K3QR", "TIK3QR", "P4M9XD", "P4M9X", "T4M9XC"] {
+            XCTAssertFalse(r.setCode("tester", bad), bad)
+            XCTAssertFalse(r.setCode("pair", bad), bad)
+        }
+        // an all-digit string is never a code of either kind, whatever its length
+        for n in 0..<2_000 {
+            let digits = String(n * 7919 % 100_000_000)
+            XCTAssertFalse(BetaSchema.testerCodeOk(digits) || BetaSchema.pairCodeOk(digits), digits)
+        }
+        // a tester's code is not a pairing code, nor the other way
+        XCTAssertFalse(r.setCode("pair", "T7K3QR"))
+        XCTAssertFalse(r.setCode("tester", "P4M9XC"))
+        XCTAssertFalse(r.setCode("name", "T7K3QR"))
+        XCTAssertEqual(r.state.tester, "")
+        XCTAssertTrue(r.setCode("pair", "P4M9XC"))
+        XCTAssertTrue(r.record(good))
+        XCTAssertEqual(r.waiting.last?.pair, "P4M9XC", "a pairing code alone")
+        XCTAssertNil(r.waiting.last?.minute)
+        XCTAssertTrue(r.setCode("tester", "T7K3QR"))
+        clock = clock.addingTimeInterval(7 * 60 + 13)
+        XCTAssertTrue(r.record(good))
+        let e = try XCTUnwrap(r.waiting.last)
+        XCTAssertEqual(e.tester, "T7K3QR")
+        XCTAssertEqual(e.pair, "P4M9XC")
+        XCTAssertEqual(e.minute, "2026-11-14T16:07Z")
+        XCTAssertEqual(e.hour, "2026-11-14T16:00Z")
+        // kept across a launch
+        let again = reports()
+        XCTAssertEqual(again.state.tester, "T7K3QR")
+        XCTAssertEqual(again.state.pair, "P4M9XC")
+        // removed with ""; steps already kept keep theirs, new ones have none
+        XCTAssertTrue(again.setCode("tester", ""))
+        XCTAssertTrue(again.record(good))
+        XCTAssertNil(again.waiting.last?.tester)
+        XCTAssertNil(again.waiting.last?.minute)
+        // switching reports off forgets both codes
+        again.setOn(false)
+        again.setOn(true)
+        XCTAssertEqual(again.state.tester, "")
+        XCTAssertEqual(again.state.pair, "")
+        // off a beta build there is nothing to set
+        try? FileManager.default.removeItem(at: dir)
+        XCTAssertFalse(reports(beta: false).setCode("tester", "T7K3QR"))
+        XCTAssertNil(reports(beta: false).makePairCode())
+        XCTAssertEqual(BetaSchema.minuteText(Date(timeIntervalSince1970: 1_794_672_000 + 59 * 60 + 59)), "2026-11-14T16:59Z")
+    }
+
+    /// (Review M2) PAIR CODE's MAKE A CODE: one phone makes the code (kept, and shown), the other types it. Every code made is a good
+    /// pairing code, and the alphabet's 32 characters come up alike.
+    func testOnePhoneMakesThePairCodeAndTheOtherTypesIt() throws {
+        let r = reports()
+        r.markSeen()
+        let made = try XCTUnwrap(r.makePairCode())
+        XCTAssertTrue(BetaSchema.pairCodeOk(made), made)
+        XCTAssertEqual(r.state.pair, made)
+        XCTAssertEqual(made.count, 6)
+        XCTAssertEqual(made.first, "P")
+        // the other phone types it
+        let otherDir = dir.appendingPathComponent("other")
+        let other = BetaReports(dir: otherDir, env: env(), destination: onion) { _, _, _, _, done in done(.took) }
+        other.markSeen()
+        XCTAssertTrue(other.setCode("pair", made))
+        XCTAssertEqual(other.state.pair, made)
+        // every byte value lands on the alphabet evenly, and every code made checks
+        var seen: [Character: Int] = [:]
+        for b in 0..<256 {
+            let c = try XCTUnwrap(BetaSchema.makeCode(prefix: "T", random: [UInt8(b), UInt8(255 - b), UInt8(b / 2), UInt8((b * 7) % 256)]))
+            XCTAssertTrue(BetaSchema.testerCodeOk(c), c)
+            seen[Array(c)[1], default: 0] += 1
+            for ch in c { XCTAssertFalse("01OI".contains(ch), c) }
+        }
+        XCTAssertEqual(Set(seen.values), [8], "each of the 32 characters from 8 of the 256 bytes")
+        XCTAssertNil(BetaSchema.makeCode(prefix: "P", random: [1, 2, 3]))
+        // reports off: nothing made
+        r.setOn(false)
+        XCTAssertNil(r.makePairCode())
+    }
+
+    /// (Review L2) Both codes are forgotten 7 days after they were typed, and the screen is told the days left.
+    func testCodesAreForgottenSevenDaysAfterTheyWereTyped() throws {
+        let r = reports()
+        r.markSeen()
+        XCTAssertTrue(r.setCode("tester", "T7K3QR"))
+        clock = clock.addingTimeInterval(2 * 86_400)
+        XCTAssertTrue(r.setCode("pair", "P4M9XC"))
+        XCTAssertEqual(r.state.testerDays, 5)
+        XCTAssertEqual(r.state.pairDays, 7)
+        clock = clock.addingTimeInterval(5 * 86_400 - 1)
+        XCTAssertEqual(r.state.tester, "T7K3QR", "still there a second before its seventh day ends")
+        XCTAssertEqual(r.state.testerDays, 1)
+        XCTAssertTrue(r.record(good))
+        XCTAssertEqual(r.waiting.last?.tester, "T7K3QR")
+        clock = clock.addingTimeInterval(1)
+        XCTAssertTrue(r.record(good))
+        XCTAssertNil(r.waiting.last?.tester, "seven days after it was typed: forgotten")
+        XCTAssertNil(r.waiting.last?.minute)
+        XCTAssertEqual(r.waiting.last?.pair, "P4M9XC")
+        XCTAssertEqual(r.state.tester, "")
+        XCTAssertEqual(r.state.testerDays, 0)
+        // and after a launch too, forty days on: nothing links one week's tag to the next
+        clock = clock.addingTimeInterval(40 * 86_400)
+        let again = reports()
+        XCTAssertEqual(again.state.pair, "")
+        XCTAssertTrue(again.record(good))
+        XCTAssertNil(again.waiting.last?.pair)
+        let saved = try String(contentsOf: dir.appendingPathComponent("state.json"), encoding: .utf8)
+        XCTAssertFalse(saved.contains("P4M9XC"), "gone from the file as well")
+        // a code kept by an earlier test build (digits, no time) is forgotten at once
+        try Data(#"{"off":false,"seen":true,"seenVersion":33,"tester":"4821","pair":"55555555"}"#.utf8)
+            .write(to: dir.appendingPathComponent("state.json"))
+        let old = reports()
+        XCTAssertEqual(old.state.tester, "")
+        XCTAssertEqual(old.state.pair, "")
+        XCTAssertEqual(BetaSchema.codeKeepDays, 7)
+    }
+
+    /// (Review M1) The reviewer's attack: a session that began 16:08:47 with no tester code, screens every 19 s across 17:00. With
+    /// each step's own hour, the steps either side of the hour line pinned the session's start to 20 s, and every step's clock time
+    /// with it. Each step now says the hour its session began: the start is known only to the hour, as before `since`.
+    func testSinceNoLongerPinsTheClockAcrossAnHour() throws {
+        let start = Date(timeIntervalSince1970: 1_794_672_000 + 8 * 60 + 47)
+        let r = reports33(net: "wifi", began: start)
+        r.markSeen()
+        var t = 1_794_672_000.0 + 58 * 60
+        while t < 1_794_672_000.0 + 62 * 60 {
+            clock = Date(timeIntervalSince1970: t)
+            XCTAssertTrue(r.record(["step": "screen.view", "ms": 20_000, "outcome": "ok", "code": "nav.on", "screen": "home"]))
+            t += 19
+        }
+        XCTAssertEqual(Set(r.waiting.map { $0.hour }), ["2026-11-14T16:00Z"], "every step says the hour its session began")
+        // the collector's view: hour + since only. Each step allows a start in [hour, hour + 3600) and nothing narrower
+        var lo = -Double.infinity, hi = Double.infinity
+        for e in r.waiting {
+            let h = ISO8601DateFormatter().date(from: e.hour.replacingOccurrences(of: "Z", with: ":00Z"))!.timeIntervalSince1970
+            let s = Double(try XCTUnwrap(e.since))
+            // the reviewer's reading (each step inside its hour): a start in [h - s, h + 3600 - s)
+            lo = max(lo, h - s - 1); hi = min(hi, h + 3600 - s)
+        }
+        // (before the fix this window was 20 s; now it is the hour less the four minutes the steps themselves span)
+        XCTAssertGreaterThan(hi - lo, 3_000, "the reviewer's reading no longer finds a 20 s window: [\(lo), \(hi)]")
+        // the right reading: the session's start is somewhere in the stated hour, an hour wide
+        for e in r.waiting {
+            let h = ISO8601DateFormatter().date(from: e.hour.replacingOccurrences(of: "Z", with: ":00Z"))!.timeIntervalSince1970
+            XCTAssertTrue(h <= start.timeIntervalSince1970 && start.timeIntervalSince1970 < h + 3600)
+        }
+        // with no session to count from, a step says its own hour as before
+        let own = try XCTUnwrap(BetaEvent.make(good, net: "wifi", now: clock, delayHours: 1, id: "x"))
+        XCTAssertEqual(own.hour, "2026-11-14T17:00Z")
+        XCTAssertNil(own.since)
+        // a session over a day long: `since` at its cap, which says only "a day or more", and the step's own hour
+        let long = try XCTUnwrap(BetaEvent.make(good, net: "wifi", now: clock, delayHours: 1, id: "x", context: BetaContext(since: 200_000)))
+        XCTAssertEqual(long.since, BetaSchema.longestSince)
+        XCTAssertEqual(long.hour, "2026-11-14T17:00Z")
+        // with a tester's code the minute is the step's own, inside [the session's hour, that hour + 3600 + since)
+        let coded = try XCTUnwrap(BetaEvent.make(good, net: "wifi", now: clock, delayHours: 1, id: "x",
+                                                 context: BetaContext(since: 3_200, tester: "T7K3QR")))
+        XCTAssertEqual(coded.hour, "2026-11-14T16:00Z")
+        XCTAssertEqual(coded.minute, BetaSchema.minuteText(clock))
+    }
+
+    /// (Review M3) A tester who saw the older notice (Build 32's words) is shown the new one, and nothing new is kept or sent until its
+    /// PROCEED: the steps waiting from before stay, and go only after it.
+    func testAnOlderNoticeIsNotEnoughUntilTheNewOnesProceed() throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // a Build 32 phone: notice seen (no version), one step waiting
+        let old = #"{"id":"0011223344556677","step":"mint.swap","ms":5600,"outcome":"ok","code":"http.200","mint":"minibits","hour":"2026-11-14T15:00Z","net":"wifi","sendAfter":498520}"#
+        try Data((old + "\n").utf8).write(to: dir.appendingPathComponent("queue.jsonl"))
+        try Data(#"{"off":false,"seen":true}"#.utf8).write(to: dir.appendingPathComponent("state.json"))
+        let r = reports()
+        XCTAssertFalse(r.state.seen, "the older notice is not this build's")
+        XCTAssertFalse(r.notice.seen, "so the opening screen shows the new one")
+        XCTAssertTrue(r.state.on)
+        XCTAssertFalse(r.record(good), "nothing new kept")
+        clock = clock.addingTimeInterval(8 * 3600)
+        r.prepare()
+        r.flushIfDue()
+        XCTAssertTrue(posts.isEmpty, "nothing sent")
+        XCTAssertEqual(r.state.count, 1, "what was waiting stays")
+        // PROCEED on the new notice
+        r.markSeen()
+        XCTAssertTrue(r.state.seen)
+        XCTAssertTrue(r.notice.seen)
+        XCTAssertTrue(r.record(good))
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 1)
+        // kept across a launch, as this build's
+        XCTAssertTrue(reports().notice.seen)
+        let saved = try String(contentsOf: dir.appendingPathComponent("state.json"), encoding: .utf8)
+        XCTAssertTrue(saved.contains(#""seenVersion":33"#), saved)
+        XCTAssertEqual(BetaReports.noticeVersion, 33)
+    }
+
+    /// (Review L1) At launch only the small state file is read: the queue's file waits for the reports' own queue (`warm`), or the first
+    /// use that needs it. The reviewer measured 14 to 18 ms for a full queue on the main thread; making the object is now a state read.
+    func testAFullQueueIsNotReadWhenTheObjectIsMade() throws {
+        let r = reports33()
+        r.markSeen()
+        XCTAssertTrue(r.setCode("tester", "T7K3QR"))
+        for i in 0..<2_000 { _ = r.record(["step": "help.find", "ms": i, "outcome": "ok", "path": "history", "answer": "settled", "code": "nav.on"]) }
+        let n = r.state.count
+        var made = 1e9, read = 1e9
+        for _ in 0..<5 {
+            let t0 = Date()
+            let again = reports33()
+            made = min(made, Date().timeIntervalSince(t0) * 1000)
+            XCTAssertFalse(again.queueReadYet, "making it does not read the queue")
+            XCTAssertEqual(again.notice.beta, true)
+            XCTAssertTrue(again.notice.seen)
+            XCTAssertFalse(again.queueReadYet, "nor does the opening screen's question")
+            let t1 = Date()
+            again.warm()
+            read = min(read, Date().timeIntervalSince(t1) * 1000)
+            XCTAssertTrue(again.queueReadYet)
+            XCTAssertEqual(again.state.count, n)
+        }
+        print("[beta] a queue of \(n): made in \(String(format: "%.2f", made)) ms (state file only), read by warm() in \(String(format: "%.1f", read)) ms off the main thread")
+        // whatever needs the queue first reads it: a step kept before warm() is added to what was there, not written over it
+        let cold = reports33()
+        XCTAssertTrue(cold.record(good))
+        XCTAssertEqual(cold.state.count, n < BetaReports.capacity ? n + 1 : BetaReports.capacity - BetaReports.trimSlack)
+    }
+
+    /// Rush hour: many steps at once are all kept (none dropped below the cap), across a launch, at a line each.
+    func testARushOfStepsIsKeptWholeAndCheaply() throws {
+        let r = reports33()
+        r.markSeen()
+        let n = 1_500
+        let t0 = Date()
+        for i in 0..<n { XCTAssertTrue(r.record(["step": "screen.view", "ms": i, "outcome": "ok", "screen": "home"])) }
+        let per = Date().timeIntervalSince(t0) / Double(n) * 1000
+        print("[beta] \(n) steps kept in a row: \(String(format: "%.3f", per)) ms each")
+        XCTAssertEqual(r.state.count, n, "none dropped")
+        XCTAssertLessThan(per, 5, "a step costs a line, not the whole queue")
+        let again = reports33()
+        XCTAssertEqual(again.state.count, n, "and all read back after a launch")
+        XCTAssertEqual(again.waiting, r.waiting)
+        let lines = try String(contentsOf: dir.appendingPathComponent("queue.jsonl"), encoding: .utf8)
+        XCTAssertEqual(lines.split(separator: "\n").count, n)
+        // a step cut short by a kill mid-write is let go, the rest kept, and the next step is a whole line of its own
+        let h = try FileHandle(forWritingTo: dir.appendingPathComponent("queue.jsonl"))
+        _ = try h.seekToEnd()
+        try h.write(contentsOf: Data(#"{"id":"0011","step":"screen.vi"#.utf8))
+        try h.close()
+        let cut = reports33()
+        XCTAssertEqual(cut.state.count, n)
+        XCTAssertTrue(cut.record(good))
+        XCTAssertEqual(reports33().state.count, n + 1)
+    }
+
+    /// An earlier build's queue (one JSON list) is read once and kept as lines from then on.
+    func testAnEarlierQueueFileBecomesLines() throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let old = #"[{"id":"0011223344556677","step":"mint.swap","ms":5600,"outcome":"ok","code":"http.200","mint":"minibits","hour":"2026-11-14T16:00Z","net":"wifi","sendAfter":498520,"saved":"0"}]"#
+        try Data(old.utf8).write(to: dir.appendingPathComponent("queue.json"))
+        try Data(#"{"off":false,"seen":true,"seenVersion":33}"#.utf8).write(to: dir.appendingPathComponent("state.json"))
+        let r = reports()
+        XCTAssertEqual(r.waiting.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("queue.json").path))
+        XCTAssertTrue(r.record(good))
+        XCTAssertEqual(reports().waiting.count, 2)
+    }
+
+    /// Whatever the page hands over, a batch holds only listed words, rounded numbers and the codes the tester typed: never an amount, an
+    /// id, an address, a mint's URL, a token, a key or a screen's words.
+    func testABatchCanNeverCarryAmountsIdsAddressesOrScreenContents() throws {
+        let r = reports33()
+        r.markSeen()
+        XCTAssertTrue(r.setCode("tester", "T7K3QR"))
+        let secrets: [Any] = ["2100", "2,100 sats", "$12.50", "cashuBo2FteCJodHRwczovL21pbnQ", "lnbc21u1p3xyz", "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh",
+                              "npub1abcdefgh", "https://mint.example.com", "mint.minibits.cash", "abandon abandon about",
+                              "02a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90", "Bob", "0123456789abcdef", 2100, 12.5]
+        let keys = ["step", "outcome", "code", "mint", "card", "screen", "path", "answer", "saved", "heat", "gen", "low", "since",
+                    "tester", "pair", "minute", "amount", "sats", "address", "token", "text"]
+        // (the bridge's own fields, `id` among them, are taken off before a step is read: testTheBridgesOwnFieldsAreNotTheEvents)
+        var kept = 0
+        for k in keys {
+            for v in secrets {
+                var g: [String: Any] = ["step": "help.find", "ms": 61_000, "outcome": "ok", "path": "history", "answer": "settled"]
+                g[k] = v
+                if r.record(g) { kept += 1 }
+                var c = g
+                c[k] = nil
+                c["counts"] = [k: v]
+                if r.record(c) { kept += 1 }
+            }
+        }
+        // only `saved` takes a number, as a time it bands ("2000-4999", "1-499"): the two numbers there
+        XCTAssertEqual(kept, 2)
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.flushIfDue()
+        let body = try XCTUnwrap(posts.last?.1)
+        let text = String(decoding: body, as: UTF8.self)
+        for v in secrets.compactMap({ $0 as? String }) where v != "2100" { XCTAssertFalse(text.contains(v), v) }
+        // every string in it is a listed word, a band, a shape the batch defines, or the tester's own code
+        let o = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let words = BetaSchema.steps.union(BetaSchema.outcomes).union(BetaSchema.codes).union(BetaSchema.mints).union(BetaSchema.cards)
+            .union(BetaSchema.nets).union(BetaSchema.bands).union(BetaSchema.savedBands).union(BetaSchema.screens)
+            .union(BetaSchema.findPaths).union(BetaSchema.findAnswers).union(BetaSchema.heats).union(BetaSchema.gens).union(["on", "T7K3QR"])
+        for e in try XCTUnwrap(o["events"] as? [[String: Any]]) {
+            for (k, v) in e {
+                if k == "counts" { for (_, b) in try XCTUnwrap(v as? [String: String]) { XCTAssertTrue(BetaSchema.bands.contains(b)) }; continue }
+                if let n = v as? Int { XCTAssertTrue(["ms", "since"].contains(k), k); XCTAssertTrue(n >= 0); continue }
+                let s = try XCTUnwrap(v as? String, k)
+                if k == "hour" || k == "minute" { XCTAssertNotNil(s.range(of: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$", options: .regularExpression)); continue }
+                XCTAssertTrue(words.contains(s), "\(k): \(s)")
+            }
+        }
+    }
+
+    #if !canImport(FoxyBetaReports)
+    /// (Build 33) The cellular generation from the radio's technology, the best of the phone's lines; the heat as its word.
+    func testTheAppsGenerationAndHeatWords() {
+        XCTAssertEqual(BetaReports.generationWord([]), "unknown")
+        XCTAssertEqual(BetaReports.generationWord(["something new"]), "unknown")
+        XCTAssertEqual(BetaReports.generationWord([CTRadioAccessTechnologyEdge]), "2g")
+        XCTAssertEqual(BetaReports.generationWord([CTRadioAccessTechnologyHSDPA]), "3g")
+        XCTAssertEqual(BetaReports.generationWord([CTRadioAccessTechnologyLTE, CTRadioAccessTechnologyWCDMA]), "4g")
+        XCTAssertEqual(BetaReports.generationWord([CTRadioAccessTechnologyNRNSA]), "5g")
+        XCTAssertEqual(BetaReports.generationWord([CTRadioAccessTechnologyNR]), "5g")
+        for g in ["2g", "3g", "4g", "5g", "unknown"] { XCTAssertTrue(BetaSchema.gens.contains(g)) }
+        XCTAssertEqual(BetaReports.heatWord(.nominal), "nominal")
+        XCTAssertEqual(BetaReports.heatWord(.critical), "critical")
+        for h in [ProcessInfo.ThermalState.nominal, .fair, .serious, .critical] {
+            XCTAssertTrue(BetaSchema.heats.contains(BetaReports.heatWord(h)))
+        }
+    }
+    #endif
 }

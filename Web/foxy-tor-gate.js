@@ -1907,10 +1907,16 @@
    *
    * It comes back once on a beta build whose notice was never seen, though the
    * opening screen was passed on an earlier build (whose words said nothing of
-   * reports): `foxy.beta.told` is written beside `foxy.warned` when it is. */
+   * reports): `foxy.beta.told` is written beside `foxy.warned` when it is.
+   *
+   * (Build 33, review M3) And once more on a beta build whose phone holds an OLDER notice as seen: Build 33's words say more is
+   * sent (screens used, how long things take), and the phone keeps and sends nothing until they are seen (BetaReports.swift
+   * `noticeVersion`, which says `betaSeen` false until then). `foxy.beta.told` now holds which notice was told
+   * (`BETA_NOTICE_TOLD`): an older build's (a time) is not this one. */
   var warning = null;
   var WARNED = 'foxy.warned';
   var BETA_TOLD = 'foxy.beta.told';
+  var BETA_NOTICE_TOLD = 'notice-33';
   function launchFacts() {
     var L = window.__foxyLaunch;
     return (L && typeof L === 'object') ? L : {};
@@ -1921,7 +1927,7 @@
     try {
       if (!FoxyStore.getItem(WARNED)) return true;
       var L = launchFacts();
-      return L.beta === true && L.betaSeen === false && !FoxyStore.getItem(BETA_TOLD);
+      return L.beta === true && L.betaSeen === false && FoxyStore.getItem(BETA_TOLD) !== BETA_NOTICE_TOLD;
     } catch (e) { return false; }
   }
   /* PROCEED on a beta build: the phone is told the notice was seen, which is
@@ -1936,7 +1942,7 @@
   function betaConfirmed(answer) {
     try {
       Promise.resolve(answer).then(function (v) {
-        if (v && v.seen === true) { try { FoxyStore.setItem(BETA_TOLD, String(Date.now())); } catch (x) {} }
+        if (v && v.seen === true) { try { FoxyStore.setItem(BETA_TOLD, BETA_NOTICE_TOLD); } catch (x) {} }
       }).catch(function () {});
     } catch (x) {}
   }
@@ -1972,12 +1978,14 @@
     '@keyframes ftg-grain{0%,100%{transform:translate(0,0)}50%{transform:translate(-2%,1.5%)}}' +
     '#ftg-warn p{margin:0}' +
     '#ftg-warn-go:active{transform:scale(.98)}';
-  /* The keeper's words (2026-11-19). The middle one only on a beta build: an App Store build sends no reports. */
+  /* The keeper's words (2026-11-19). The middle one only on a beta build: an App Store build sends no reports. (Build 33: the middle
+   * one is the keeper's new notice of 2026-12-09, for what field testers' reports now carry.) */
   var WARNING_WORDS = {
     title: 'Foxy is in beta.',
     young: 'Foxy is young beta software, so expect rough edges. Only keep small amounts in it.',
-    reports: "While we're in beta, Foxy sends us a little data about what worked and what didn't, so we can fix problems " +
-      "quickly. It never includes your money, your keys or who you paid.",
+    reports: "You're testing Foxy. To help us fix problems, this test version sends us how long things take, what failed, and " +
+      "which screens you used. Never your amounts, balance, addresses, contacts or words. It goes over Tor, with nothing that " +
+      "identifies you. Turn it off anytime: Menu \u2192 Settings \u2192 Share beta reports.",
     agree: 'By continuing, you agree to our Terms and Privacy Policy.',
   };
   /* The design (risk-warning.html), with the texture as a

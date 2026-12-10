@@ -47,7 +47,8 @@ const LEGAL = fs.readFileSync(path.join(ROOT, 'Web', 'foxy-legal.js'), 'utf8');
 const WORDS = {
   title: 'Foxy is in beta.',
   young: 'Foxy is young beta software, so expect rough edges. Only keep small amounts in it.',
-  reports: "While we're in beta, Foxy sends us a little data about what worked and what didn't, so we can fix problems quickly. It never includes your money, your keys or who you paid.",
+  // (Build 33) the keeper's new notice, word for word (2026-12-09)
+  reports: "You're testing Foxy. To help us fix problems, this test version sends us how long things take, what failed, and which screens you used. Never your amounts, balance, addresses, contacts or words. It goes over Tor, with nothing that identifies you. Turn it off anytime: Menu \u2192 Settings \u2192 Share beta reports.",
   agree: 'By continuing, you agree to our Terms and Privacy Policy.',
 };
 
@@ -170,6 +171,35 @@ function opening(o) {
     ok(lost.length === 0, 'no "seen" that failed is left as an unhandled error', JSON.stringify(lost));
   }
 
+  /* (Build 33, review M3) A tester who saw an older notice (Build 32's words, its "told" a time) is shown the new one once: the phone
+   * says betaSeen false until this build's notice is seen (BetaReports.swift `noticeVersion`). Once told, not again. */
+  {
+    const older = { 'foxy.warned': String(Date.now() - 9e8), 'foxy.beta.told': String(Date.now() - 9e8) };
+    const t = opening({ launch: { beta: true, betaSeen: false }, store: older, betaPhone: {} });
+    await sleep(40);
+    ok(!!t.warn() && t.paras()[1] === WORDS.reports, 'an older notice told: the new one is shown once', String(!!t.warn()));
+    t.click('ftg-warn-go');
+    await sleep(120);
+    ok(t.seenTold() === 1 && t.w.localStorage.getItem('foxy.beta.told') === 'notice-33', 'PROCEED tells the phone, and this notice is written down',
+      String(t.w.localStorage.getItem('foxy.beta.told')));
+    const store = { 'foxy.warned': t.w.localStorage.getItem('foxy.warned'), 'foxy.beta.told': t.w.localStorage.getItem('foxy.beta.told') };
+    t.G.holdVerify(false);
+    const t2 = opening({ launch: { beta: true, betaSeen: true }, store, betaPhone: {} });
+    await sleep(40);
+    ok(!t2.warn(), 'the next launch: not again');
+    t2.G.holdVerify(false);
+    // the phone holding the older notice but this one told (its "seen" lost on the way back): not shown again on the page's word
+    const t3 = opening({ launch: { beta: true, betaSeen: false }, store, betaPhone: {} });
+    await sleep(40);
+    ok(!t3.warn(), 'this notice already told: not shown again');
+    t3.G.holdVerify(false);
+    // an App Store build: nothing about reports, whatever is stored
+    const t4 = opening({ launch: { beta: false, betaSeen: false }, store: older, betaPhone: {} });
+    await sleep(40);
+    ok(!t4.warn(), 'an App Store build: no notice again');
+    t4.G.holdVerify(false);
+  }
+
   // window.__foxyLaunch as the phone sets it (FoxyWebView.swift `launchFacts`, red team 2026-11-20, A-4): fixed and frozen
   {
     const swift = fs.readFileSync(path.join(ROOT, 'Foxy', 'FoxyWebView.swift'), 'utf8');
@@ -221,7 +251,9 @@ function opening(o) {
   // ---- 3: who sees it again ----
   for (const [what, launch, store, due] of [
     ['a beta passed the opening screen on an earlier build and never saw the notice', { beta: true, betaSeen: false }, { 'foxy.warned': '1' }, true],
-    ['the same, once the new screen was passed', { beta: true, betaSeen: false }, { 'foxy.warned': '1', 'foxy.beta.told': '1' }, false],
+    ['the same, once the new screen was passed', { beta: true, betaSeen: false }, { 'foxy.warned': '1', 'foxy.beta.told': 'notice-33' }, false],
+    // (Build 33, review M3) an older build's notice told (its told a time): the new notice once more
+    ['the same, told an older notice', { beta: true, betaSeen: false }, { 'foxy.warned': '1', 'foxy.beta.told': '1' }, true],
     ['a beta that saw the notice on an earlier build (its card)', { beta: true, betaSeen: true }, { 'foxy.warned': '1' }, false],
     ['an App Store build past the opening screen', { beta: false, betaSeen: false }, { 'foxy.warned': '1' }, false],
   ]) {

@@ -47,6 +47,12 @@ const CARDS = setOf('cards');
 const NETS = setOf('nets');
 const COUNTS = setOf('countNames');
 const FIELDS = setOf('eventFields');
+// (Build 33)
+const SCREENS = setOf('screens');
+const PATHS = setOf('findPaths');
+const ANSWERS = setOf('findAnswers');
+const HEATS = setOf('heats');
+const GENS = setOf('gens');
 const SHIPPED = (() => {
   const m = /static let shippedMintHosts: \[String: String\] = \[([\s\S]*?)\]/.exec(SWIFT);
   return m ? Object.fromEntries([...m[1].matchAll(/"([^"]+)": "([^"]+)"/g)].map((x) => [x[1], x[2]])) : {};
@@ -132,11 +138,58 @@ const SHIPPED = (() => {
     ok(W.betaMintName('https://forge.flashapp.me') === 'forge' && W.betaMintName('https://FORGE.flashapp.me/') === 'forge'
       && W.betaMintName('https://forge.flashapp.me.evil.example') === 'other' && W.betaMintName('') === 'other',
     'betaMintName: shipped names only');
+
+    // (Build 33) the helpers other branches call: FIND LOST MONEY's outcome, REPORT A PROBLEM's, a screen's name, a long wait
+    const sent2 = [];
+    const c2 = loadReal({
+      bridge: (w2, m) => {
+        if (m.action !== 'betaStep' && m.action !== 'betaReports') return;
+        sent2.push(JSON.parse(JSON.stringify(m)));
+        setTimeout(() => w2.FoxyWallet._scanResult(m.id, m.action === 'betaStep' ? 'queued'
+          : JSON.stringify({ beta: true, on: true, seen: true, count: 0, waiting: [], tester: 'T7K3QR', pair: '' }), null), 0);
+      },
+    });
+    const W2 = c2.W;
+    ok(['betaFindLost', 'betaReportProblem', 'betaScreenName'].every((f) => typeof W2[f] === 'function'), 'the wallet has the Build 33 helpers');
+    const opened = Date.now() - 61000;
+    W2.betaFindLost('receive.ln', 'fixable', opened);
+    W2.betaFindLost('history', 'left', opened);
+    W2.betaFindLost('sent by pigeon', 'fixed', opened);
+    W2.betaFindLost('low', 'the mint ate it', opened);
+    W2.betaReportProblem('ok', opened);
+    W2.betaReportProblem('failed', opened, 'timeout');
+    W2.betaReportProblem('weird', opened);
+    await wait(30);
+    const st = (n) => sent2.filter((x) => x.action === 'betaStep')[n] || {};
+    ok(sent2.length === 5, 'a path or answer off the lists is not sent at all', JSON.stringify(sent2));
+    ok(st(0).step === 'help.find' && st(0).outcome === 'ok' && st(0).path === 'receive.ln' && st(0).answer === 'fixable' && st(0).ms >= 61000,
+      'FIND LOST MONEY: its path, its answer and its time, nothing else', JSON.stringify(st(0)));
+    ok(st(1).outcome === 'cut' && st(1).answer === 'left', 'left before an answer is cut');
+    ok(st(2).step === 'help.report' && st(2).outcome === 'ok' && st(3).outcome === 'failed' && st(3).code === 'timeout'
+      && st(4).outcome === 'failed' && !('code' in st(4)), 'REPORT A PROBLEM: sent, or not and why', JSON.stringify([st(2), st(3), st(4)]));
+    ok(W2.betaScreenName('sendConfirm') === 'sendConfirm' && W2.betaScreenName('Send 2,100 sats to Bob') === 'other'
+      && W2.betaScreenName(undefined) === 'other' && W2.betaScreenName('toString') === 'other', 'a screen goes by a listed name or "other"');
+    // betaLong (BETA_HOUR_MS): a step past the hour goes as the hour, with its whole days; BETA_GIVEN passes only listed fields
+    sent2.length = 0;
+    W2._betaLong('pay.offline', Date.now() - 3 * 86400000 - 5000, 'ok', { code: 'offline.locked', amount: 2100 });
+    W2._betaLong('pay.offline', Date.now() - 125000, 'ok', { code: 'offline.trusted' });
+    await wait(30);
+    ok(sent2.length === 2 && sent2[0].ms >= 3600000 && sent2[0].ms < 3602000 && sent2[0].counts.days === 3 && !('amount' in sent2[0])
+      && sent2[1].ms >= 125000 && sent2[1].ms < 127000 && !sent2[1].counts, 'pay.offline past the hour: the hour and the days; under it, its time',
+      JSON.stringify(sent2));
+    // the tester's code goes to the phone only with 'tester' or 'pair', and the answer carries both codes
+    sent2.length = 0;
+    const v2 = await W2.betaReports('tester', 'T7K3QR');
+    await W2.betaReports('state', '9999');
+    await W2.betaReports('pairMake');
+    ok(sent2[0].op === 'tester' && sent2[0].code === 'T7K3QR' && !('code' in sent2[1]) && sent2[2].op === 'pairMake' && !('code' in sent2[2])
+      && v2.tester === 'T7K3QR' && v2.pair === '',
+      'a code goes only with tester or pair', JSON.stringify(sent2));
   }
 
   // ---- 2: every call in the sources, against the phone's lists ----
   {
-    ok(STEPS.size > 10 && CODES.size > 30 && OUTCOMES.size === 4 && FIELDS.size === 8, 'the phone\'s lists were read',
+    ok(STEPS.size > 10 && CODES.size > 30 && OUTCOMES.size === 4 && FIELDS.size === 11 && SCREENS.size > 40, 'the phone\'s lists were read',
       [STEPS.size, CODES.size, OUTCOMES.size, FIELDS.size].join(' '));
     const files = ['build/app', 'build/wallet'].flatMap((d) => fs.readdirSync(path.join(ROOT, d))
       .filter((f) => f.endsWith('.js')).map((f) => path.join(d, f)));
@@ -144,7 +197,8 @@ const SHIPPED = (() => {
     for (const f of files) {
       const src = read(f);
       // the calls, not the definition: betaStep( or .betaStep( followed by a quoted step
-      for (const c of src.matchAll(/betaStep\(\s*'([^']*)',\s*([^,]+),\s*([^,)]+)(?:,\s*(\{[^;]*?\}))?\s*\)/g)) {
+      // (Build 33) and betaLong, the same call for a step that may run past the hour
+      for (const c of src.matchAll(/beta(?:Step|Long)\(\s*'([^']*)',\s*([^,]+),\s*([^,)]+)(?:,\s*(\{[^;]*?\}))?\s*\)/g)) {
         calls.push({ file: f, step: c[1], began: c[2].trim(), outcome: c[3].trim(), more: c[4] || '' });
       }
     }
@@ -158,8 +212,8 @@ const SHIPPED = (() => {
       // (Build 32: a step's own start may be named for it, `bleBegan`, `lnBegan`)
       ok(/^(began|[a-z][a-zA-Z]*Began|performance\.timeOrigin)$/.test(c.began), where + ': timed from when it began (' + c.began + ')');
       const given = [...c.more.matchAll(/(?:^\{|,)\s*([a-zA-Z]+):/g)].map((x) => x[1]);
-      ok(given.every((k) => ['code', 'counts', 'mint', 'card', 'saved'].indexOf(k) >= 0 || COUNTS.has(k)),
-        where + ': gives only code, counts, mint, card and saved', given.join(' '));
+      ok(given.every((k) => ['code', 'counts', 'mint', 'card', 'saved', 'screen', 'path', 'answer'].indexOf(k) >= 0 || COUNTS.has(k)),
+        where + ': gives only code, counts, mint, card, saved, screen, path and answer', given.join(' '));
       for (const lit of [...c.more.matchAll(/code:\s*'([^']*)'/g)].map((x) => x[1])) ok(CODES.has(lit), where + ': code ' + lit);
       for (const k of [...c.more.matchAll(/counts:\s*\{([^}]*)\}/g)].flatMap((x) => [...x[1].matchAll(/([a-zA-Z]+):/g)].map((y) => y[1]))) {
         ok(COUNTS.has(k), where + ': count ' + k);
@@ -175,6 +229,7 @@ const SHIPPED = (() => {
     // (Build 32) every step on the phone's list is measured somewhere: none listed and never said (the four that never reported)
     const said = new Set(calls.map((c) => c.step));
     for (const c of native.matchAll(/"((?:tor|app|mint|clock|price|card|tap|pay|receive|deliver|store)\.[a-z.]+)"/g)) said.add(c[1]);
+    // (Build 33) FIND LOST MONEY's and REPORT A PROBLEM's steps are said by the functions those screens call (betaFindLost, betaReportProblem)
     const unsaid = [...STEPS].filter((st) => !said.has(st) && !/^mint\./.test(st));
     ok(unsaid.length === 0, 'every listed step is measured somewhere (the mint.* steps by the phone, from the request\'s path)', unsaid.join(' '));
     for (const st of ['pay.tap', 'receive.ln', 'card.pay', 'card.pickup', 'deliver.id', 'deliver.qr', 'mint.race', 'store.write', 'tap.ble.deliver',
@@ -192,7 +247,21 @@ const SHIPPED = (() => {
       'a step is answered at once and kept on the reports\' own queue, never on the measured step\'s thread');
     ok(SWIFT.indexOf('static let destination = "http://x27dyh5ij5keg2vyp4nom7e3k4rxn62ne7tscxvw2qbsb7rikxbcjiid.onion/r"\n') >= 0,
       'the address beta reports go to is the collector\u2019s onion, set once the keeper said yes (FoxyBeta RUNBOOK.md)');
-    ok(/static let capacity = 500\n/.test(SWIFT), 'the queue holds at most 500 steps');
+    ok(/static let capacity = 2000\n/.test(SWIFT), '(Build 33) the queue holds at most 2,000 steps');
+    for (const st of ['screen.view', 'pay.offline', 'restore.scan', 'help.find', 'help.report', 'pin.wrong']) ok(said.has(st), 'Build 33: ' + st + ' is measured');
+    // the page's screens are the phone's
+    const bwSrc = read('build/wallet/08j-beta.js');
+    const jsScreens = new Set([...(/BETA_SCREENS = \[([\s\S]*?)\];/.exec(bwSrc) || ['', ''])[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
+    ok(jsScreens.size === SCREENS.size && [...SCREENS].every((x) => jsScreens.has(x)), 'the page and the phone name the same screens');
+    const jsPaths = new Set([...(/BETA_FIND_PATHS = \[([\s\S]*?)\];/.exec(bwSrc) || ['', ''])[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
+    const jsAnswers = new Set([...(/BETA_FIND_ANSWERS = \[([\s\S]*?)\];/.exec(bwSrc) || ['', ''])[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
+    ok(jsPaths.size === PATHS.size && [...PATHS].every((x) => jsPaths.has(x)) && jsAnswers.size === ANSWERS.size
+      && [...ANSWERS].every((x) => jsAnswers.has(x)), 'and the same FIND LOST MONEY paths and answers');
+    // every screen the app sets by name is on the list (any other would go as "other")
+    const appSrc = ['build/app'].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.js')).map((f) => read(path.join(d, f)))).join('\n');
+    const setScreens = new Set([...appSrc.matchAll(/screen: ?'([a-zA-Z0-9]+)'/g)].map((x) => x[1]));
+    const offList = [...setScreens].filter((x) => !SCREENS.has(x));
+    ok(offList.length === 0, 'every screen the app opens by name is on the list', offList.join(' '));
     ok(!/URLSession|https:\/\//.test(SWIFT.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')),
       'BetaReports.swift has no way out but the transport it is given');
     const app = read('Foxy/Debug/BetaReportsApp.swift');
@@ -243,6 +312,11 @@ const SHIPPED = (() => {
     ok(same(listIn('Cards:'), CARDS), 'its card software is the phone\'s');
     ok(same(listIn('Networks:'), NETS), 'its networks are the phone\'s');
     ok(same(listIn('Counts:'), COUNTS), 'its counts are the phone\'s');
+    ok(same(listIn('Screens:'), SCREENS), '(Build 33) its screens are the phone\'s');
+    ok(same(listIn('Paths:'), PATHS), 'its FIND LOST MONEY paths are the phone\'s');
+    ok(same(listIn('Answers:'), ANSWERS), 'its FIND LOST MONEY answers are the phone\'s');
+    ok(same(listIn('Heat:'), HEATS), 'its heats are the phone\'s');
+    ok(same(listIn('Generations:'), GENS), 'its generations are the phone\'s');
   }
 
   // ---- 3b (Build 32 review): receive.ln is said once, at the end, and store.write only with reports on ----
@@ -457,6 +531,165 @@ const SHIPPED = (() => {
     row.tap();
     await settle();
     ok(W.ops[W.ops.length - 1] === 'on', 'and back on');
+  }
+
+  {
+    // (Build 33) screen.view: each screen left, by its name, and whether by turning back; nothing it showed
+    const W = stub({});
+    const steps = [];
+    W.betaStep = (step, began, outcome, more) => steps.push({ step, began, outcome, more });
+    W.betaScreenName = (n) => (['home', 'amount', 'history', 'txDetail'].indexOf(n) >= 0 ? n : 'other');
+    await fresh(W);
+    A._screenAt = Date.now() - 4000;
+    A.setState((p) => ({ screen: 'history', stack: p.stack.concat(['home']) }));
+    await settle();
+    A.setState((p) => ({ screen: 'txDetail', stack: p.stack.concat(['history']) }));
+    await settle();
+    A.back();
+    await settle();
+    A.setState({ screen: 'secretPlace', stack: [] });
+    await settle();
+    const views = steps.filter((x) => x.step === 'screen.view');
+    ok(views.length === 4 && views[0].more.screen === 'home' && views[0].more.code === 'nav.on' && Date.now() - views[0].began >= 4000,
+      'leaving home for HISTORY: home, its time, gone on', JSON.stringify(views[0]));
+    ok(views[2].more.screen === 'txDetail' && views[2].more.code === 'nav.back', 'back off a payment: turned back', JSON.stringify(views[2]));
+    ok(views[3].more.screen === 'history' && views[3].more.code === 'nav.on', 'home by HOME is not a turn back', JSON.stringify(views[3]));
+    ok(views.every((x) => Object.keys(x.more).sort().join() === 'code,screen'), 'only the name and how it was left');
+
+    // (the views above come from betaScreenLeft, called by noteScreen)
+    // restore.scan (betaRestoreSaid): every mint whole, some, none; never amounts or which mints
+    steps.length = 0;
+    const rsBegan = Date.now() - 9000;
+    A.setState({ rsRows: [{ url: 'a', state: 'done', sats: 500 }, { url: 'b', state: 'done', sats: 7 }] });
+    await settle();
+    A.betaRestoreSaid(rsBegan, true);
+    A.setState({ rsRows: [{ url: 'a', state: 'done', sats: 500 }, { url: 'b', state: 'done', partial: true }] });
+    await settle();
+    A.betaRestoreSaid(rsBegan, true);
+    A.setState({ rsRows: [{ url: 'a', state: 'failed' }] });
+    await settle();
+    A.betaRestoreSaid(rsBegan, true);
+    A.betaRestoreSaid(rsBegan, false);
+    const rs = steps.filter((x) => x.step === 'restore.scan');
+    ok(rs.length === 4 && rs.map((x) => x.outcome + ':' + x.more.code).join(' ') === 'ok:restore.all ok:restore.part ok:restore.none failed:restore.none'
+      && rs.every((x) => x.began === rsBegan && Object.keys(x.more).join() === 'code'), 'restore.scan: all, part, none, and only that',
+      JSON.stringify(rs));
+    // pin.wrong (betaPinWrong): wrong PINs counted, said once when the run ends; a right PIN first time says nothing
+    steps.length = 0;
+    let tries = [false, false, true];
+    W.pinAttempt = () => ({ ok: tries.shift(), waitMs: 0 });
+    A.pinTry('0000'); A.pinTry('1111'); A.pinTry('1234');
+    W.pinAttempt = () => ({ ok: true, waitMs: 0 });
+    A.pinTry('1234');
+    let pins = steps.filter((x) => x.step === 'pin.wrong');
+    ok(pins.length === 1 && pins[0].outcome === 'ok' && pins[0].more.counts.tries === 2 && Object.keys(pins[0].more).join() === 'counts',
+      'two wrong, then right: one step, the count only', JSON.stringify(pins));
+    steps.length = 0;
+    tries = [false, false, false, false];
+    W.pinAttempt = () => (tries.length ? { ok: tries.shift(), waitMs: 0 } : { ok: false, locked: true, waitMs: 60000 });
+    for (let i = 0; i < 7; i++) A.pinTry('0000');
+    W.pinAttempt = () => ({ ok: true, waitMs: 0 });
+    A.pinTry('1234');
+    pins = steps.filter((x) => x.step === 'pin.wrong');
+    ok(pins.length === 1 && pins[0].outcome === 'refused' && pins[0].more.counts.tries === 5,
+      'too many: said once as the wait begins, not again while it runs or when it opens', JSON.stringify(pins));
+
+    /* TESTER CODE and PAIR CODE (betaCode, betaCodeToggle, betaCodeSave, betaPairMake): only with reports on. (Review M2) On opens a
+     * screen of its own with a text field, never the PIN pad; what the phone refuses (a PIN typed by habit) is said and not kept;
+     * PAIR CODE's MAKE A CODE has the phone make it and shows it. (Review L2) The row shows the code and when it is forgotten. */
+    const W3 = stub({ tester: '', pair: '' });
+    const ops = [];
+    const TESTER_OK = /^T[2-9A-HJ-NP-Z]{5}$/, PAIR_OK = /^P[2-9A-HJ-NP-Z]{5}$/;
+    let held = { tester: '', pair: '' };
+    W3.betaReports = (op, code) => {
+      ops.push(code === undefined ? [op] : [op, code]);
+      if (op === 'tester') held.tester = code === '' ? '' : (code === 'T7K3QR' ? code : held.tester);
+      if (op === 'pair') held.pair = code === '' ? '' : (code === 'P4M9XC' ? code : held.pair);
+      if (op === 'pairMake') held.pair = 'PHJKLH';
+      const v = { beta: true, on: true, seen: true, count: 0, addressed: true, envelope: '', waiting: [], tester: held.tester, pair: held.pair,
+        testerDays: held.tester ? 7 : 0, pairDays: held.pair ? 1 : 0, keepDays: 7 };
+      return Promise.resolve(v);
+    };
+    await fresh(W3, { open0: true });
+    A._beta = { beta: true, on: true, seen: true, tester: '', pair: '' };
+    await openMenuSection(A, 'SETTINGS');
+    const trow = () => V().menuItems.find((x) => x.label === 'TESTER CODE');
+    const prow = () => V().menuItems.find((x) => x.label === 'PAIR CODE');
+    ok(!!trow() && trow().hasSwitch && trow().swX === '0px' && labels().indexOf('PAIR CODE') > labels().indexOf('TESTER CODE'),
+      'TESTER CODE and PAIR CODE in SETTINGS, off', labels().join(', '));
+    let padAsked = 0;
+    const pad = A.pinOverlay.bind(A);
+    A.pinOverlay = () => { padAsked++; return null; };
+    trow().tap();
+    await settle();
+    ok(A.state.screen === 'betaCode' && V().isBetaCode && V().bcTitle === 'TESTER CODE' && /Foxy team/.test(V().bcQuestion) && padAsked === 0,
+      'on opens the code\'s own screen, never the PIN pad', A.state.screen + ' ' + padAsked);
+    ok(V().bcTyping && !V().bcMakeShown && V().bcNote === 'Foxy forgets it 7 days after it is saved.' && V().bcCta === 'SAVE', 'a field, SAVE, and when it is forgotten');
+    const field = w.document.querySelector('input[data-beta-code="1"]');
+    ok(!!field && field.getAttribute('type') === 'text' && field.getAttribute('autocapitalize') === 'characters'
+      && !/numeric|decimal|tel/.test(field.getAttribute('inputmode') || ''), 'a text field for letters, not a number pad');
+    ok(A.state.bcWhich === 'tester' && V().bcActSh === 'none' && V().bcAnim === 'none', 'SAVE grey until something is typed');
+    V().onBcType({ target: { value: 'x' } });
+    ok(V().bcDraft === 'X' && V().bcActSh !== 'none' && V().bcAnim !== 'none', 'and lit once it is');
+    ok(A.betaCodeClean(' p4m9\u2013xc ') === 'P4M9XC' && A.betaCodeClean('T'.repeat(40)).length === 12 && A.betaCodeClean(null) === '',
+      'betaCodeClean: capitals, no spaces or dashes, never longer than a code could be');
+    ok(A.renderBetaCode({ s: A.state, sc: 'home' }).isBetaCode === false && A.renderBetaCode({ s: A.state, sc: 'betaCode' }).bcTitle === 'TESTER CODE',
+      'renderBetaCode only on its screen');
+    // a PIN typed by habit: the phone refuses it, nothing is kept, and the screen says so
+    A.betaCodeType({ target: { value: '1234' } });
+    V().bcGo();
+    await settle();
+    ok(JSON.stringify(ops[ops.length - 1]) === '["tester","1234"]' && A.state.screen === 'betaCode' && /not a code/.test(V().bcSay)
+      && held.tester === '' && toasts.indexOf('Tester code saved.') < 0, 'a PIN is refused and not kept', JSON.stringify(ops) + V().bcSay);
+    // the team's code, typed in small letters with a space: sent in capitals, kept, and the screen goes
+    A.betaCodeType({ target: { value: 't7k3 qr' } });
+    ok(V().bcDraft === 'T7K3QR' && V().bcSay === '', 'typed: in capitals, spaces out, the warning gone');
+    V().bcGo();
+    await settle();
+    ok(JSON.stringify(ops[ops.length - 1]) === '["tester","T7K3QR"]' && toasts.indexOf('Tester code saved.') >= 0 && A.state.screen !== 'betaCode',
+      'the code is kept and the screen goes', JSON.stringify(ops) + ' ' + A.state.screen);
+    await openMenuSection(A, 'SETTINGS');
+    ok(trow().swX === '18px' && trow().value === 'T7K3QR' && trow().valueSub === 'forgotten in 7 days', 'the row: on, its code, when it is forgotten',
+      JSON.stringify([trow().value, trow().valueSub]));
+    trow().tap();
+    await settle();
+    ok(JSON.stringify(ops[ops.length - 1]) === '["tester",""]' && toasts.indexOf('Tester code removed.') >= 0, 'off forgets it');
+    // PAIR CODE: MAKE A CODE on one phone, shown for the other to type
+    prow().tap();
+    await settle();
+    ok(A.state.screen === 'betaCode' && V().bcTitle === 'PAIR CODE' && V().bcMakeShown, 'PAIR CODE: type one, or MAKE A CODE');
+    V().bcMake();
+    await settle();
+    ok(JSON.stringify(ops[ops.length - 1]) === '["pairMake"]' && V().bcMadeShown && V().bcMade === 'PHJKLH' && !V().bcTyping
+      && V().bcQuestion === 'Type this code on the other phone.' && V().bcCta === 'DONE', 'the phone makes it and shows it', V().bcMade);
+    V().bcGo();
+    await settle();
+    ok(A.state.screen !== 'betaCode', 'DONE leaves');
+    await openMenuSection(A, 'SETTINGS');
+    ok(prow().value === 'PHJKLH' && prow().valueSub === 'forgotten within a day' && prow().swX === '18px', 'its row', prow().valueSub);
+    ok(A.betaCodeLeft('tester') === '' && A.betaCodeLeft('pair') === 'forgotten within a day', 'betaCodeLeft: nothing with no code');
+    // back off the screen with nothing saved (betaCodeLeave): the screen under it, nothing sent
+    const before = ops.length;
+    A.betaCodeOpen('tester');
+    A.betaCodeLeave();
+    ok(A.state.screen !== 'betaCode' && ops.length === before && A.state.bcDraft === '', 'left with nothing saved: nothing sent');
+    // the other phone types it
+    held.pair = '';
+    A._beta = Object.assign({}, A._beta, { pair: '' });
+    A.betaCodeOpen('pair');
+    A.betaCodeType({ target: { value: 'p4m9-xc' } });
+    V().bcGo();
+    await settle();
+    ok(JSON.stringify(ops[ops.length - 1]) === '["pair","P4M9XC"]' && toasts.indexOf('Pair code saved.') >= 0, 'the other phone types it');
+    ok(TESTER_OK.test('T7K3QR') && PAIR_OK.test('P4M9XC'), '(the shapes the stub takes)');
+    A.pinOverlay = pad;
+    A._beta = { beta: true, on: false, seen: true };
+    A.setState({ menuTick: 9 });
+    ok(labels().indexOf('TESTER CODE') < 0 && labels().indexOf('PAIR CODE') < 0, 'with reports off, no code rows');
+    // nothing on the page compares a code with the PIN, and the code screen never uses the PIN pad
+    const betaSrc = read('build/app/26v-beta.js');
+    ok(!/pinOverlay|pinCheck|pinAttempt/.test(betaSrc.slice(betaSrc.indexOf('betaCode(which)'), betaSrc.indexOf('// BETA REPORTS, in SETTINGS'))),
+      'the code screens never touch the PIN pad or the PIN');
   }
 
   console.log('');

@@ -873,6 +873,29 @@
     });
   }
 
+  /* (Build 33) The beta reports' `pin.wrong`: how many wrong PINs came before the PIN opened (`ok`) or the wait for too many began
+   * (`refused`), and the time from the first. Counts only: never a digit. Said once a run of wrong PINs ends; a right PIN first time says
+   * nothing, and the presses while a wait runs are one run. */
+  betaPinWrong(ok, locked) {
+    if (!ok && !locked) {
+      if (!this._pinWrong) this._pinWrong = { n: 0, began: Date.now(), shut: false };
+      this._pinWrong.n += 1;
+      return;
+    }
+    const w = this._pinWrong;
+    if (ok) this._pinWrong = null;
+    if (!w || w.shut) return;
+    if (locked) { w.n += 1; w.shut = true; }
+    const W = window.FoxyWallet;
+    const wrongBegan = w.began;
+    try {
+      if (W && W.betaStep) {
+        if (ok) W.betaStep('pin.wrong', wrongBegan, 'ok', { counts: { tries: w.n } });
+        else W.betaStep('pin.wrong', wrongBegan, 'refused', { counts: { tries: w.n } });
+      }
+    } catch (e) { /* a report is never worth an error */ }
+  }
+
   /* One PIN attempt, through the wallet's stored count of wrong ones.
    *
    * Used by the app lock and by leaving POS mode. The count outlives the app,
@@ -881,6 +904,8 @@
   pinTry(pin) {
     const W = window.FoxyWallet;
     const r = W.pinAttempt ? W.pinAttempt(pin) : { ok: W.pinCheck(pin), waitMs: 0 };
+    // (Build 33) the beta reports' wrong PINs, counted (`betaPinWrong`)
+    if (this.betaPinWrong) this.betaPinWrong(!!r.ok, !!r.locked);
     if (r.ok) return { ok: true };
     const secs = Math.ceil((r.waitMs || 0) / 1000);
     const span = secs >= 120 ? Math.ceil(secs / 60) + ' minutes'

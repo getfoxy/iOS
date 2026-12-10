@@ -3325,6 +3325,8 @@ class Component extends DCLogic {
     }));
 
     this._rsScanning = true;
+    // (Build 33) the beta reports' `restore.scan`, from here to the last mint's answer (`betaRestoreSaid`)
+    const scanBegan = Date.now();
     W.scanSeed(words, urls, row => {
       // The seed may already have been adopted while this was still running —
       // a mint that answers now still belongs to it, so it is written here
@@ -3352,12 +3354,29 @@ class Component extends DCLogic {
         return { rsRows: rows };
       });
     }).then(() => {
-      this.setState({ rsBusy: false });
+      this.setState({ rsBusy: false }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, true); });
       this.seedScanEnded();
     }).catch(e => {
-      this.setState({ rsBusy: false, rsErr: W.reason(e) });
+      this.setState({ rsBusy: false, rsErr: W.reason(e) }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, false); });
       this.seedScanEnded();
     });
+  }
+
+  /* (Build 33) The beta reports' `restore.scan`: how long a restore's look for money took, and whether every mint asked answered whole
+   * (`restore.all`), some did (`restore.part`: a mint, or one of its keysets, did not answer), or none did (`restore.none`). Never how much
+   * was found, nor which mints. `ok` when the look ended, `failed` when it stopped on an error. */
+  betaRestoreSaid(scanBegan, ended) {
+    const W = window.FoxyWallet;
+    if (!W || !W.betaStep) return;
+    try {
+      const rows = this.state.rsRows || [];
+      const whole = rows.filter(r => r && r.state === 'done' && !r.partial).length;
+      const all = rows.length > 0 && whole === rows.length;
+      if (!ended) W.betaStep('restore.scan', scanBegan, 'failed', { code: all ? 'restore.all' : whole ? 'restore.part' : 'restore.none' });
+      else if (all) W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.all' });
+      else if (whole) W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.part' });
+      else W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.none' });
+    } catch (e) { /* a report is never worth an error */ }
   }
 
   /* A candidate left to forget while its scan was running goes now, unless
@@ -9210,6 +9229,29 @@ class Component extends DCLogic {
     });
   }
 
+  /* (Build 33) The beta reports' `pin.wrong`: how many wrong PINs came before the PIN opened (`ok`) or the wait for too many began
+   * (`refused`), and the time from the first. Counts only: never a digit. Said once a run of wrong PINs ends; a right PIN first time says
+   * nothing, and the presses while a wait runs are one run. */
+  betaPinWrong(ok, locked) {
+    if (!ok && !locked) {
+      if (!this._pinWrong) this._pinWrong = { n: 0, began: Date.now(), shut: false };
+      this._pinWrong.n += 1;
+      return;
+    }
+    const w = this._pinWrong;
+    if (ok) this._pinWrong = null;
+    if (!w || w.shut) return;
+    if (locked) { w.n += 1; w.shut = true; }
+    const W = window.FoxyWallet;
+    const wrongBegan = w.began;
+    try {
+      if (W && W.betaStep) {
+        if (ok) W.betaStep('pin.wrong', wrongBegan, 'ok', { counts: { tries: w.n } });
+        else W.betaStep('pin.wrong', wrongBegan, 'refused', { counts: { tries: w.n } });
+      }
+    } catch (e) { /* a report is never worth an error */ }
+  }
+
   /* One PIN attempt, through the wallet's stored count of wrong ones.
    *
    * Used by the app lock and by leaving POS mode. The count outlives the app,
@@ -9218,6 +9260,8 @@ class Component extends DCLogic {
   pinTry(pin) {
     const W = window.FoxyWallet;
     const r = W.pinAttempt ? W.pinAttempt(pin) : { ok: W.pinCheck(pin), waitMs: 0 };
+    // (Build 33) the beta reports' wrong PINs, counted (`betaPinWrong`)
+    if (this.betaPinWrong) this.betaPinWrong(!!r.ok, !!r.locked);
     if (r.ok) return { ok: true };
     const secs = Math.ceil((r.waitMs || 0) / 1000);
     const span = secs >= 120 ? Math.ceil(secs / 60) + ' minutes'
@@ -17369,10 +17413,27 @@ class Component extends DCLogic {
    * actually caused a wrong screen, and none of them is anyone's money.
    *
    * Debug builds only, like every console line (13-console-and-qr.js). */
+  /* (Build 33) The beta reports' `screen.view`: the screen just left by its name only (`betaScreenName`: a name off the list is "other"),
+   * the time it was up, and whether it was left by turning back (the screen under it on the stack came back: `nav.back`) or by going on
+   * (`nav.on`). Never what it showed. Nothing waits on it, and nothing is sent unless the phone keeps beta reports (08j-beta.js). */
+  betaScreenLeft(prevState, screenBegan) {
+    const W = window.FoxyWallet;
+    if (!screenBegan || !prevState || !W || !W.betaStep || !W.betaScreenName) return;
+    try {
+      const was = prevState.stack || [], is = this.state.stack || [];
+      const back = was.length === is.length + 1 && was[was.length - 1] === this.state.screen;
+      const screen = W.betaScreenName(prevState.screen);
+      if (back) W.betaStep('screen.view', screenBegan, 'ok', { code: 'nav.back', screen: screen });
+      else W.betaStep('screen.view', screenBegan, 'ok', { code: 'nav.on', screen: screen });
+    } catch (e) { /* a report is never worth an error */ }
+  }
+
   noteScreen(prevState) {
     const s = this.state;
     const now = Date.now();
     const held = this._screenAt ? now - this._screenAt : 0;
+    // (Build 33) the screen just left, for the beta reports (`betaScreenLeft`)
+    if (this.betaScreenLeft) this.betaScreenLeft(prevState, this._screenAt);
     this._screenAt = now;
     const flags = [];
     const add = (name, v) => { if (v) flags.push(name + '=' + v); };
@@ -18795,7 +18856,8 @@ class Component extends DCLogic {
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · HIDE BALANCE · BACKUP · RESTORE · RESTORE LOST CARD
      *             (keeper, 2026-11-22; HIDE BALANCE moved here from WALLET 2026-12-04)
-     *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only) · TERMS · PRIVACY POLICY · DELETE ALL DATA
+     *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only; with reports on, TESTER CODE and PAIR CODE too, each
+     *             with its code and when it is forgotten) · TERMS · PRIVACY POLICY · DELETE ALL DATA
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
      *
      * (TOOLS, which held POINT OF SALE and SPLIT A BILL, and the ASK FOXY row at the foot went when the buttons came; WALLET,
@@ -18981,6 +19043,15 @@ class Component extends DCLogic {
         tap: () => this.betaToggle() }, sw(this.betaSharing()))] : [],
       (this._beta && this._beta.beta && this.betaSharing())
         ? [{ label: 'BETA REPORTS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : [],
+      /* (Build 33) A tester's session code and a two-phone test's pairing code, while beta reports are on: each a switch, on while a
+       * code is set, the code and when the phone forgets it beside it; on opens the code's own screen (a text field, never the PIN
+       * pad), off forgets it at once (26v-beta.js `betaCodeToggle`). */
+      (this._beta && this._beta.beta && this.betaSharing()) ? ['tester', 'pair'].map((which) => {
+        const code = this.betaCode(which);
+        return Object.assign({ label: which === 'tester' ? 'TESTER CODE' : 'PAIR CODE', path: MENU_ICON.logs,
+          value: code, valueSub: this.betaCodeLeft(which),
+          tap: code ? () => this.betaCodeToggle(which) : shut(() => this.betaCodeOpen(which)) }, sw(!!code));
+      }) : [],
       /* The texts the opening screen asks the person to agree to, kept in the app (26v-legal.js, Web/foxy-legal.js). */
       [
         { label: 'TERMS', path: MENU_ICON.logs, tap: shut(() => this.legalShow('terms')) },
@@ -19108,6 +19179,7 @@ class Component extends DCLogic {
       ...this.renderCardName(c),
       ...this.renderTillTips(c),
       ...this.renderBank(c),
+      ...this.renderBetaCode(c),
       ...this.renderNewMint(c),
       ...this.renderRestore(c),
       ...this.renderBackup(c),
@@ -48195,10 +48267,10 @@ class Component extends DCLogic {
     this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
   }
 
-  betaSet(op, said) {
+  betaSet(op, said, code) {
     const W = window.FoxyWallet;
     if (!W || !W.betaReports) return Promise.resolve(null);
-    return Promise.resolve(W.betaReports(op)).then((v) => {
+    return Promise.resolve(code === undefined ? W.betaReports(op) : W.betaReports(op, code)).then((v) => {
       this.betaKeep(v);
       if (said) this.toast(said);
       if (this.state.screen === 'fieldLog' && this.state.flView === 'beta') this.betaShow(v);
@@ -48217,6 +48289,116 @@ class Component extends DCLogic {
     const on = this.betaSharing();
     if (on) this.betaSet('off', 'Beta reports are off. Everything waiting was deleted.');
     else this.betaSet('on', 'Beta reports are on.');
+  }
+
+  /* (Build 33) TESTER CODE and PAIR CODE, in SETTINGS while beta reports are on. A tester the Foxy team works with types the code
+   * the team gave them: every step kept from then on carries it and the exact minute, so the team can find that tester's steps.
+   * PAIR CODE puts two phones' steps side by side for a test between them: one phone makes it (MAKE A CODE), the other types it.
+   * (Review M2) A code can never be a PIN: a letter (T or P), four characters and a check character, typed in a text field on a
+   * screen of its own ('betaCode', the look of BANK ACCOUNT's username screen), never on the PIN pad, and never compared with the
+   * PIN; the phone takes only a code of its kind (BetaReports.swift `setCode`), so a PIN typed there by habit is refused and never
+   * kept. (Review L2) The phone forgets each code a week after it was saved, and the row says when. With no code, the reports
+   * are as before. */
+  betaCode(which) {
+    return String((this._beta && this._beta[which]) || '');
+  }
+
+  // the row's switch: on opens the code's screen, off forgets the code at once
+  betaCodeToggle(which) {
+    const W = window.FoxyWallet;
+    if (!W || !W.betaReports) return;
+    if (this.betaCode(which)) {
+      this.betaSet(which, which === 'tester' ? 'Tester code removed.' : 'Pair code removed.', '');
+      return;
+    }
+    this.betaCodeOpen(which);
+  }
+
+  betaCodeOpen(which) {
+    this.setState(p => ({ screen: 'betaCode', stack: p.screen === 'betaCode' ? p.stack : p.stack.concat([p.screen]),
+                          bcWhich: which === 'pair' ? 'pair' : 'tester', bcDraft: '', bcSay: '', bcMade: '' }));
+  }
+
+  // as typed, in capitals, with the spaces and dashes a code is read out with taken out; never longer than a code could be
+  betaCodeClean(v) {
+    return String(v == null ? '' : v).toUpperCase().replace(/[\s\-\u2010-\u2015]/g, '').slice(0, 12);
+  }
+
+  betaCodeType(e) {
+    this.setState({ bcDraft: this.betaCodeClean(e && e.target ? e.target.value : ''), bcSay: '' });
+  }
+
+  // off the code's screen, to the one under it
+  betaCodeLeave() {
+    this.setState(p => ({ screen: p.stack.length ? p.stack[p.stack.length - 1] : 'home', stack: p.stack.slice(0, -1),
+                          bcDraft: '', bcSay: '', bcMade: '' }));
+  }
+
+  // SAVE: the phone keeps it only if it is a code of its kind; anything else is said, and nothing is kept
+  betaCodeSave() {
+    const s = this.state;
+    if (s.screen !== 'betaCode') return;
+    if (s.bcMade) { this.betaCodeLeave(); return; }
+    const which = s.bcWhich === 'pair' ? 'pair' : 'tester';
+    const code = this.betaCodeClean(s.bcDraft);
+    if (!code) { this.setState({ bcSay: 'Type the code first.' }); return; }
+    const bad = () => { if (this.state.screen === 'betaCode') this.setState({ bcSay: 'That is not a code. Check it and type it again.' }); };
+    this.betaSet(which, null, code).then((v) => {
+      if (!v || String(v[which] || '') !== code) { bad(); return; }
+      this.toast(which === 'tester' ? 'Tester code saved.' : 'Pair code saved.');
+      if (this.state.screen === 'betaCode') this.betaCodeLeave();
+    }, bad);
+  }
+
+  // MAKE A CODE, on PAIR CODE's screen: this phone makes it, keeps it, and shows it for the other phone to type
+  betaPairMake() {
+    if (this.state.screen !== 'betaCode' || this.state.bcWhich !== 'pair') return;
+    this.betaSet('pairMake', null).then((v) => {
+      const made = String((v && v.pair) || '');
+      if (made && this.state.screen === 'betaCode') this.setState({ bcMade: made, bcSay: '', bcDraft: '' });
+    }, () => {});
+  }
+
+  // the row's line under its code: when the phone forgets it
+  betaCodeLeft(which) {
+    const d = Number(this._beta && this._beta[which + 'Days']) || 0;
+    if (!this.betaCode(which) || d <= 0) return '';
+    return d <= 1 ? 'forgotten within a day' : `forgotten in ${d} days`;
+  }
+
+  /** @param {RenderContext} c */
+  renderBetaCode(c) {
+    const { s, sc } = c;
+    const on = sc === 'betaCode';
+    const pair = on && s.bcWhich === 'pair';
+    const made = on ? String(s.bcMade || '') : '';
+    const typed = on && !!this.betaCodeClean(s.bcDraft);
+    const lit = !!made || typed;
+    const keep = Number(this._beta && this._beta.keepDays) || 7;
+    return {
+      isBetaCode: on,
+      bcTitle: pair ? 'PAIR CODE' : 'TESTER CODE',
+      bcQuestion: made ? 'Type this code on the other phone.'
+        : pair ? 'Make a code on one phone, then type it on the other.'
+        : 'Only if the Foxy team gave you one. Your beta reports then carry the exact minute.',
+      bcTyping: on && !made,
+      bcMadeShown: !!made,
+      bcMade: made,
+      bcDraft: on ? String(s.bcDraft || '') : '',
+      onBcType: (e) => this.betaCodeType(e),
+      bcSay: on ? String(s.bcSay || '') : '',
+      bcNote: on ? `Foxy forgets it ${keep} days after it is saved.` : '',
+      bcCta: made ? 'DONE' : 'SAVE',
+      bcGo: () => this.betaCodeSave(),
+      bcMakeShown: pair && !made,
+      bcMake: () => this.betaPairMake(),
+      // SAVE, as BANK ACCOUNT's: the accent once something is typed, grey until then
+      bcActSh: lit ? 'inset 0 2px 0 rgba(255,255,255,.4),inset 0 -2px 0 rgba(0,0,0,.16),0 5px 12px rgba(var(--acc-rgb),.3)' : 'none',
+      bcSh: lit ? 'inset 0 2px 0 rgba(255,255,255,.4),inset 0 -4px 0 rgba(0,0,0,.16),0 12px 24px rgba(var(--acc-rgb),.34)' : 'none',
+      bcAnim: lit ? 'shineLoop 3.4s cubic-bezier(.32,0,.28,1) 3s infinite' : 'none',
+      bcBg: lit ? 'var(--acc)' : 'rgba(var(--ink-rgb),.14)',
+      bcInk: lit ? CTA_INK(s) : 'rgba(var(--ink-rgb),.4)',
+    };
   }
 
   // BETA REPORTS, in SETTINGS: the LOGS screen, on what is waiting
