@@ -169,6 +169,14 @@ const SHIPPED = (() => {
       && st(4).outcome === 'failed' && !('code' in st(4)), 'REPORT A PROBLEM: sent, or not and why', JSON.stringify([st(2), st(3), st(4)]));
     ok(W2.betaScreenName('sendConfirm') === 'sendConfirm' && W2.betaScreenName('Send 2,100 sats to Bob') === 'other'
       && W2.betaScreenName(undefined) === 'other' && W2.betaScreenName('toString') === 'other', 'a screen goes by a listed name or "other"');
+    // betaLong (BETA_HOUR_MS): a step past the hour goes as the hour, with its whole days; BETA_GIVEN passes only listed fields
+    sent2.length = 0;
+    W2._betaLong('pay.offline', Date.now() - 3 * 86400000 - 5000, 'ok', { code: 'offline.locked', amount: 2100 });
+    W2._betaLong('pay.offline', Date.now() - 125000, 'ok', { code: 'offline.trusted' });
+    await wait(30);
+    ok(sent2.length === 2 && sent2[0].ms >= 3600000 && sent2[0].ms < 3602000 && sent2[0].counts.days === 3 && !('amount' in sent2[0])
+      && sent2[1].ms >= 125000 && sent2[1].ms < 127000 && !sent2[1].counts, 'pay.offline past the hour: the hour and the days; under it, its time',
+      JSON.stringify(sent2));
     // the tester's code goes to the phone only with 'tester' or 'pair', and the answer carries both codes
     sent2.length = 0;
     const v2 = await W2.betaReports('tester', '4821');
@@ -546,7 +554,25 @@ const SHIPPED = (() => {
     ok(views[3].more.screen === 'history' && views[3].more.code === 'nav.on', 'home by HOME is not a turn back', JSON.stringify(views[3]));
     ok(views.every((x) => Object.keys(x.more).sort().join() === 'code,screen'), 'only the name and how it was left');
 
-    // pin.wrong: wrong PINs counted, said once when the run ends; a right PIN first time says nothing
+    // (the views above come from betaScreenLeft, called by noteScreen)
+    // restore.scan (betaRestoreSaid): every mint whole, some, none; never amounts or which mints
+    steps.length = 0;
+    const rsBegan = Date.now() - 9000;
+    A.setState({ rsRows: [{ url: 'a', state: 'done', sats: 500 }, { url: 'b', state: 'done', sats: 7 }] });
+    await settle();
+    A.betaRestoreSaid(rsBegan, true);
+    A.setState({ rsRows: [{ url: 'a', state: 'done', sats: 500 }, { url: 'b', state: 'done', partial: true }] });
+    await settle();
+    A.betaRestoreSaid(rsBegan, true);
+    A.setState({ rsRows: [{ url: 'a', state: 'failed' }] });
+    await settle();
+    A.betaRestoreSaid(rsBegan, true);
+    A.betaRestoreSaid(rsBegan, false);
+    const rs = steps.filter((x) => x.step === 'restore.scan');
+    ok(rs.length === 4 && rs.map((x) => x.outcome + ':' + x.more.code).join(' ') === 'ok:restore.all ok:restore.part ok:restore.none failed:restore.none'
+      && rs.every((x) => x.began === rsBegan && Object.keys(x.more).join() === 'code'), 'restore.scan: all, part, none, and only that',
+      JSON.stringify(rs));
+    // pin.wrong (betaPinWrong): wrong PINs counted, said once when the run ends; a right PIN first time says nothing
     steps.length = 0;
     let tries = [false, false, true];
     W.pinAttempt = () => ({ ok: tries.shift(), waitMs: 0 });
@@ -566,7 +592,7 @@ const SHIPPED = (() => {
     ok(pins.length === 1 && pins[0].outcome === 'refused' && pins[0].more.counts.tries === 5,
       'too many: said once as the wait begins, not again while it runs or when it opens', JSON.stringify(pins));
 
-    // TESTER CODE and PAIR CODE: only with reports on; the code on the PIN pad, off forgets it
+    // TESTER CODE and PAIR CODE (betaCode, betaCodeToggle, betaSet): only with reports on; the code on the PIN pad, off forgets it
     const W3 = stub({ tester: '', pair: '' });
     const ops = [];
     W3.betaReports = (op, code) => {

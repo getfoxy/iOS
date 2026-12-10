@@ -13,3 +13,5 @@
     betaFindLost: function (path, answer, began) { betaFindLost(path, answer, began); },
     betaReportProblem: function (outcome, began, code) { betaReportProblem(outcome, began, code); },
     betaScreenName: function (name) { return betaScreenName(name); },
+    // (a test's way to `betaLong`, BETA_HOUR_MS: tests/beta-reports.js)
+    _betaLong: function (step, began, outcome, more) { betaLong(step, began, outcome, more); },
