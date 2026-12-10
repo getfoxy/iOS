@@ -1,8 +1,8 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 6,
-  "web.patterns": 2,
+  "web.exact": 7,
+  "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
   "ios.patterns": 0,
@@ -11,81 +11,64 @@
  },
  "web": {
   "exact": {
-   "A contact, or scan theirs. Locked to them: only they can take it.": {
-    "en": "A contact, or scan theirs. Locked to them: only they can take it.",
-    "note": "text on a screen.",
+   "ASK FOR EXACTLY": {
+    "en": "ASK FOR EXACTLY",
+    "note": "text on a screen. ALL CAPS: a title or button.",
     "from": [
-     "build/app/26zc-send-all.js:171"
+     "build/app/26zc-send-all.js:195"
     ],
     "missing": "all"
    },
-   "An invoice, a Lightning address, a contact or your bank account.": {
-    "en": "An invoice, a Lightning address, a contact or your bank account.",
-    "note": "text on a screen.",
+   "Everything is gathered at one mint first, then paid from there.": {
+    "en": "Everything is gathered at one mint first, then paid from there.",
+    "note": "a title.",
     "from": [
-     "build/app/26zc-send-all.js:137"
+     "build/app/26zc-send-all.js:198"
     ],
     "missing": "all"
    },
-   "Paid from each mint. Large amounts are split for you.": {
-    "en": "Paid from each mint. Large amounts are split for you.",
-    "note": "text on a screen.",
+   "GATHERING FEE": {
+    "en": "GATHERING FEE",
+    "note": "text on a screen. ALL CAPS: a title or button.",
     "from": [
-     "build/app/26zc-send-all.js:150"
+     "build/app/26zc-send-all.js:194"
     ],
     "missing": "all"
    },
-   "Pick a contact with a Lightning address.": {
-    "en": "Pick a contact with a Lightning address.",
-    "note": "a short message at the bottom of the screen (toast).",
+   "Make an invoice for exactly this amount, then paste or scan it.": {
+    "en": "Make an invoice for exactly this amount, then paste or scan it.",
+    "note": "a title.",
     "from": [
-     "build/app/26zc-send-all.js:243"
+     "build/app/26zc-send-all.js:198"
     ],
     "missing": "all"
    },
-   "Someone you saved with a Lightning address.": {
-    "en": "Someone you saved with a Lightning address.",
-    "note": "text on a screen.",
+   "PASTE AN INVOICE": {
+    "en": "PASTE AN INVOICE",
+    "note": "a title. ALL CAPS: a title or button.",
     "from": [
-     "build/app/26zc-send-all.js:151"
+     "build/app/26zc-send-all.js:197"
     ],
     "missing": "all"
    },
-   "Working out the fee…": {
-    "en": "Working out the fee…",
+   "THE AMOUNT": {
+    "en": "THE AMOUNT",
+    "note": "text on a screen. ALL CAPS: a title or button.",
+    "from": [
+     "build/app/26zc-send-all.js:199"
+    ],
+    "missing": "all"
+   },
+   "That invoice is for less than all of it.": {
+    "en": "That invoice is for less than all of it.",
     "note": "text on a screen.",
     "from": [
-     "build/app/26zc-send-all.js:159"
+     "build/app/26zc-send-all.js:193"
     ],
     "missing": "all"
    }
   },
-  "patterns": {
-   "g_gathered_at_one_mint_first_fee_about_gd8": {
-    "en": "Gathered at one mint first. Fee about {0}. Tap to copy the amount.",
-    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "words or a sentence Foxy puts here, already in your language (f)"
-    },
-    "from": [
-     "build/app/26zc-send-all.js:147"
-    ],
-    "generated": true,
-    "missing": "all"
-   },
-   "g_moved_to_one_mint_first_fee_about_52h": {
-    "en": "Moved to one mint first. Fee about {0}.",
-    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "words or a sentence Foxy puts here, already in your language (f)"
-    },
-    "from": [
-     "build/app/26zc-send-all.js:159"
-    ],
-    "generated": true,
-    "missing": "all"
-   }
-  },
+  "patterns": {},
   "units": {}
  },
  "ios": {

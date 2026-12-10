@@ -9,7 +9,7 @@
 // and agreeing to pay somebody at another mint. Both are a person looking at
 // figures and deciding, which is what this shell is for.
 // Kept as one plain array literal — a suite reads this line as JSON.
-const CONFIRM_SCREENS = ['depConfirm', 'sendConfirm', 'reqOffer', 'trConfirm', 'ocConfirm', 'priceConfirm', 'crossConfirm', 'fcMoveConfirm', 'fcLimitConfirm', 'swapConfirm', 'fcXmConfirm', 'fcXlConfirm', 'fcOuConfirm', 'cidConfirm', 'qrpConfirm', 'saConfirm', 'saDone'];
+const CONFIRM_SCREENS = ['depConfirm', 'sendConfirm', 'reqOffer', 'trConfirm', 'ocConfirm', 'priceConfirm', 'crossConfirm', 'fcMoveConfirm', 'fcLimitConfirm', 'swapConfirm', 'fcXmConfirm', 'fcXlConfirm', 'fcOuConfirm', 'cidConfirm', 'qrpConfirm', 'saConfirm', 'saExact', 'saDone'];
 // how long a fetched price still counts when a refresh fails, and how long a
 // launch with no price waits before saying so (09-melt-paste-switch.js)
 const PRICE_STANDS_MS = 3 * 60 * 1000;
@@ -445,7 +445,7 @@ class Component extends DCLogic {
    *    diffLine?: ?{ text: string, amber: boolean, pct: number },
    *    stack?: Array<{ label: string, value: string, big?: boolean, small?: boolean, ink?: string, sub?: string }>,
    *    details?: Array<{ label: string, value: string, wide?: boolean }>, detailNote?: string,
-   *    from?: ?{ word: string, go: ?(() => void) },
+   *    from?: ?{ word: string, go: ?(() => void), label?: string },
    *    go?: () => void }} ConfirmSpec */
   /* What the confirmation shell shows (renderConfirmShell). */
   /** @returns {ConfirmSpec} */
@@ -485,6 +485,7 @@ class Component extends DCLogic {
     if (s.screen === 'qrpConfirm') return this.qrpSpec();
     // SEND ALL: its confirmation, and its payments as they go and when they are done (26zc-send-all.js)
     if (s.screen === 'saConfirm') return this.saSpec();
+    if (s.screen === 'saExact') return this.saExactSpec();
     if (s.screen === 'saDone') return this.saDoneSpec();
     // sendConfirm
     const W = window.FoxyWallet;
@@ -20903,10 +20904,8 @@ class Component extends DCLogic {
       clWdOn: cardOut,
       // (SEND ALL's own title and line: where everything ticked goes)
       sendHowTitle: sa ? 'SEND ALL TO' : 'SEND MONEY',
-      sendHowLine: !sa ? 'Scan a QR or select another way.' : s.saKind === 'onchain' ? 'Scan or paste the bitcoin address.'
-        : s.saKind === 'cid' ? 'Scan or paste the Ecash ID.' : 'Scan or paste the invoice or Lightning address.',
-      // (in SEND ALL's mode the screen only reads: what it reads for was chosen on its own rows, 26zc-send-all.js)
-      clEcashOn: !cardOut && !sa,
+      sendHowLine: sa ? 'Scan or pick where everything ticked goes.' : 'Scan a QR or select another way.',
+      clEcashOn: !cardOut,
       goWithdraw: () => this.fcOutWithdraw(),
       pickType: () => {
         if (off) { this.offlineNo('Typing an address'); return; }
@@ -20945,7 +20944,7 @@ class Component extends DCLogic {
       // TYPE, CONTACTS and PASTE are always on this screen. The markup still
       // asks, so the flags stay; what it asked — clHide over the fork's hide-*
       // props, which nothing here sets — is gone (finding 19).
-      clTypeOn: true, clContactsOn: !sa, clPasteOn: true,
+      clTypeOn: true, clContactsOn: true, clPasteOn: true,
       // and offline the two that need a network are dimmed, not removed
       clTypeDim: off ? '0.38' : '1',
       clContactsDim: off ? '0.38' : '1',
@@ -20956,10 +20955,10 @@ class Component extends DCLogic {
       goSendCard: () => this.fcSendCard(),
       /* BANK ACCOUNT, under it: the balance to an exchange the person uses, for dollars (26q-bank.js). Lightning, so dimmed
        * offline and said why; not from a card, whose rows are the card's. */
-      clBankOn: !cardOut && !sa,
+      clBankOn: !cardOut,
       clBankDim: off ? '0.38' : '1',
       goBank: () => this.bankStart(),
-      goMakeEcash: () => (sa ? null : this.setState(p => ({
+      goMakeEcash: () => (sa ? this.saEcashOpen() : this.setState(p => ({
         screen: 'amount', stack: p.stack.concat([p.screen]),
         flow: 'send', tokenMode: true, asset: 'BITCOIN',
         // dollars, like receive's pad; the toggle swaps to sats
@@ -21740,6 +21739,8 @@ class Component extends DCLogic {
       // PAYING FROM at the foot: the pill names the balance that pays, and opens the choice where there is one
       cfFromShown: !!from,
       cfFromWord: from ? String(from.word || '') : '',
+      // the line over the pill: PAYING FROM, or a spec's own (SEND ALL's PASTE AN INVOICE: THE AMOUNT)
+      cfFromLabel: (from && from.label) || 'PAYING FROM',
       cfFromMany: !!(from && from.go),
       cfFromGo: (from && from.go) || (() => {}),
       cfFromCursor: (from && from.go) ? 'pointer' : 'default',
@@ -51521,18 +51522,18 @@ class Component extends DCLogic {
    *
    *   MENU > MINTS > SEND ALL .... the mint list's rows (`tillList: 'sendall'`, `saListVals`): each mint and currency with
    *                                money, its balance and a tick, all ticked; NOT INCLUDED under them, with why; NEXT.
-   *   NEXT ....................... HOW DO YOU WANT TO SEND IT? (the keeper's final shape, 10 Dec), the same rows (`saStep`, back
-   *                                a step at a time: `saBack`): LIGHTNING, ECASH, ON-CHAIN. No contacts at the top: they are
-   *                                inside LIGHTNING (a Lightning address) and ECASH (an Ecash ID), never inside ON-CHAIN.
-   *     LIGHTNING ................ INVOICE FOR EXACTLY ₿ N (gathered at one mint first, its fee said; the amount worked out at
-   *                                once and copied on a tap: `saLnOpen`), LIGHTNING ADDRESS (paid from each mint, split for
-   *                                its cap), CONTACTS (those with a Lightning address), BANK ACCOUNT (Strike, Cash App: their
-   *                                address; River: an exact invoice). The camera, PASTE and TYPE are the SEND screen's, in
-   *                                SEND ALL's mode (`saKind`: only what that choice takes is read).
-   *     ECASH .................... KEEP THEM AT EACH MINT, or GATHER THEM AT ONE MINT (its fee said; which mint on the next rows),
-   *                                then SEND TO AN ECASH ID (contacts, or scanned) or MAKE ECASH. Ecash made ends on the token
-   *                                screen, one code a mint ("TOKEN 1 OF 3"), COPY, SHARE, TAKE IT BACK, NEXT TOKEN / DONE.
-   *     ON-CHAIN ................. the camera for a bitcoin address; what is under the mint's least is listed as not included.
+   *   NEXT ....................... the SEND screen in SEND ALL's mode (the keeper's final shape, 10 Dec): the camera, PASTE,
+   *                                TYPE, CONTACTS, BANK ACCOUNT, MAKE ECASH; FOXY CARD hidden (Build 35). What is read is a
+   *                                destination (`saAccept`): a Lightning address or LNURL (paid from each mint, split to its
+   *                                cap), an Ecash ID (EACH AS IT IS or GATHER FIRST), a bitcoin address (gathered at one mint
+   *                                that sends on chain; under its least every balance is listed as not included), or an
+   *                                invoice. An invoice for anything but exactly what everything makes goes to PASTE AN INVOICE
+   *                                ('saExact', `saExactSpec`): ASK FOR EXACTLY ₿ N, the gathering's fee, COPY AMOUNT, PASTE
+   *                                and SCAN at the foot. CONTACTS: an Ecash ID or a Lightning address. BANK ACCOUNT: Strike and
+   *                                Cash App by their address, River by an exact invoice.
+   *     MAKE ECASH ............... KEEP THEM AT EACH MINT or GATHER THEM AT ONE MINT (its fee said; which mint next), on the list's
+   *                                rows (`saStep`, `saBack`). It ends on the token screen, one code a mint ("TOKEN 1 OF 3"),
+   *                                COPY, SHARE, TAKE IT BACK, NEXT TOKEN / DONE at the foot.
    *   the confirmation ........... 'saConfirm' (`saSpec`): what they get in large type, the full destination, what leaves,
    *                                the conversion fee for dollars, the network fees, each mint's part, what stays and why.
    *                                SEND ALL asks Face ID (or the phone's passcode) first.
@@ -51540,7 +51541,7 @@ class Component extends DCLogic {
    *                                SHOW TOKEN for each, and DONE asks whether every one was saved.
    *   a run cut short ............ opening SEND ALL again shows the last run's report first, until OK. */
 
-  SA_SCREENS = ['switchMint', 'sendHow', 'sendType', 'contacts', 'saConfirm', 'saDone', 'bankAsk', 'tokenOut'];
+  SA_SCREENS = ['switchMint', 'sendHow', 'sendType', 'contacts', 'saConfirm', 'saExact', 'saDone', 'bankAsk', 'tokenOut'];
 
   // SEND ALL's mode is on only while its screens are (`syncSendAll`, from the update)
   saMode() { return !!(this.state && this.state.saOn); }
@@ -51551,6 +51552,8 @@ class Component extends DCLogic {
     if (this.SA_SCREENS.indexOf(s.screen) < 0) { this.setState({ saOn: false, saPlan: null }); return; }
     // back from BANK ACCOUNT's list of exchanges to the pick list: the pick list again, not switching
     if (s.screen === 'switchMint' && !s.bankPick && s.tillList !== 'sendall') this.setState({ tillList: 'sendall' });
+    // on the SEND screen, MAKE ECASH's steps start again, so back from it is the pick list as it was
+    if (s.screen === 'sendHow' && s.saStep && s.saStep !== 'pick') this.setState({ saStep: 'pick', saSteps: [] });
   }
 
   saKey(m, u) { return String(m || '').replace(/\/+$/, '') + '|' + (u || 'sat'); }
@@ -51621,13 +51624,13 @@ class Component extends DCLogic {
     return (this.state.saTick || []).map((k) => { const i = k.lastIndexOf('|'); return { m: k.slice(0, i), u: k.slice(i + 1) }; });
   }
 
-  // NEXT: HOW DO YOU WANT TO SEND IT?
+  // NEXT: the SEND screen, in SEND ALL's mode (the keeper's final shape, 10 Dec)
   saNext() {
     if (!(this.state.saTick || []).length) { this.toast('Tick at least one.', true); return; }
-    this.saStepTo('how');
+    this.setState(p => ({ screen: 'sendHow', stack: p.stack.concat([p.screen]), flow: 'send', saOn: true, saKind: '', saStep: 'pick', saSteps: [] }));
   }
 
-  // a step of the choice, on the same list; back is the step before (`saBack`)
+  // a step of MAKE ECASH's choice, on the list's rows; back is the step before (`saBack`), and off the first, the SEND screen
   saStepTo(step, extra) {
     this.setState(p => Object.assign({ saStep: step, saSteps: (p.saSteps || []).concat([p.saStep || 'pick']) }, extra || {}));
   }
@@ -51640,7 +51643,8 @@ class Component extends DCLogic {
     return true;
   }
 
-  /* The rows of each step. Each row: its words, the line under them, and what a tap does. To change the choices, change these. */
+  /* MAKE ECASH's rows: KEEP THEM AT EACH MINT, or GATHER THEM AT ONE MINT with its fee, then which mint. Each row: its words, the
+   * line under them, and what a tap does. To change the choices, change these. */
   saStepVals() {
     const s = this.state;
     const row = (name, host, tap, o) => Object.assign({ name, host, tap, dim: '1', down: false, downText: '', tint: 'var(--acc)', logo: 'none',
@@ -51649,30 +51653,10 @@ class Component extends DCLogic {
     const none = { shown: false, label: '', tap: () => {} };
     const L = (title, line, rows) => ({ title, line, rows, past: [], add: none, next: none });
     const fee = (f) => (f && (f.sat > 0 || f.usd > 0) ? this.saFigs(f) : '');
-    if (s.saStep === 'how') {
-      return L('HOW DO YOU WANT TO SEND IT?', '', [
-        row('LIGHTNING', 'An invoice, a Lightning address, a contact or your bank account.', () => this.saLnOpen()),
-        row('ECASH', 'To an Ecash ID, or as ecash you hand over.', () => this.saEcashOpen()),
-        row('ON-CHAIN', 'A bitcoin address.', () => this.saScan('onchain')),
-      ]);
-    }
-    if (s.saStep === 'ln') {
-      const most = s.saAsk;
-      const f = fee(s.saAskFee);
-      return L('LIGHTNING', '', [
-        row(most > 0 ? 'INVOICE FOR EXACTLY ' + this.saFig(most, 'sat') : 'INVOICE',
-          most > 0 ? (f ? 'Gathered at one mint first. Fee about ' + f + '. Tap to copy the amount.' : 'Tap to copy the amount. Then paste or scan the invoice.')
-            : most === 0 ? 'Too little to pay an invoice.' : 'Working out the exact amount…',
-          () => { if (most > 0) { this.copyText(String(most)); this.toast('Copied'); } this.saScan('ln'); }),
-        row('LIGHTNING ADDRESS', 'Paid from each mint. Large amounts are split for you.', () => this.saScan('ln')),
-        row('CONTACTS', 'Someone you saved with a Lightning address.', () => this.saGoContacts('ln')),
-        row('BANK ACCOUNT', 'Strike, Cash App or River.', () => { this.setState({ saKind: 'ln' }); this.bankStart(); }),
-      ]);
-    }
     if (s.saStep === 'ecash') {
       const f = fee(s.saGatherFee);
-      return L('ECASH', '', [
-        row('KEEP THEM AT EACH MINT', 'One for each mint and currency. No fees.', () => this.saStepTo('ecashTo', { saGather: false, saGatherAt: '' })),
+      return L('MAKE ECASH', '', [
+        row('KEEP THEM AT EACH MINT', 'One for each mint and currency. No fees.', () => this.saDest({ kind: 'token', gather: false })),
         row('GATHER THEM AT ONE MINT', f ? 'Moved to one mint first. Fee about ' + f + '.' : s.saGatherFee === null ? 'Working out the fee…' : 'Moved to one mint first, with the fees of moving.',
           () => this.saStepTo('gatherAt', { saGather: true })),
       ]);
@@ -51681,13 +51665,7 @@ class Component extends DCLogic {
       const seen = {};
       const mints = this.saPicks().map((p) => p.m).filter((m) => (seen[m] ? false : (seen[m] = true)));
       return L('GATHER AT WHICH MINT?', '', mints.map((m) => row(this.mintNameOf(m), m.replace(/^https?:\/\//, ''),
-        () => this.saStepTo('ecashTo', { saGatherAt: m }))));
-    }
-    if (s.saStep === 'ecashTo') {
-      return L('ECASH', '', [
-        row('SEND TO AN ECASH ID', 'A contact, or scan theirs. Locked to them: only they can take it.', () => this.saGoContacts('cid')),
-        row('MAKE ECASH', 'Codes to hand over. Anyone holding one can take it.', () => this.saDest({ kind: 'token', gather: !!s.saGather })),
-      ]);
+        () => { this.setState({ saGatherAt: m }); this.saDest({ kind: 'token', gather: true }); })));
     }
     return L('SEND ALL', '', []);
   }
@@ -51699,52 +51677,48 @@ class Component extends DCLogic {
     return f;
   }
 
-  // LIGHTNING: the exact amount an invoice should ask for, and the fee of gathering for it, worked out at once (nothing sent)
-  saLnOpen() {
-    const W = window.FoxyWallet;
-    this.saStepTo('ln', { saAsk: -1, saAskFee: null });
-    if (!W || !W.sendAllPlan) return;
-    Promise.resolve(W.sendAllPlan({ kind: 'invoice', to: '' }, this.saPicks(), { usdPerBtc: this.px ? (this.px() || 0) : 0 }))
-      .then((plan) => this.setState({ saAsk: Math.max(0, Math.round(Number(plan && plan.askMost) || 0)), saAskFee: this.saMoveFees(plan) }),
-        () => this.setState({ saAsk: 0, saAskFee: null }));
-  }
-
-  // ECASH: keep or gather, the gathering's fee worked out at once (nothing sent)
+  // MAKE ECASH on the SEND screen: keep or gather, the gathering's fee worked out at once (nothing sent)
   saEcashOpen() {
     const W = window.FoxyWallet;
-    this.saStepTo('ecash', { saGatherFee: null });
+    this.setState(p => ({ screen: 'switchMint', stack: p.stack.concat([p.screen]), tillList: 'sendall', saStep: 'ecash', saSteps: [],
+      saGather: false, saGatherAt: '', saGatherFee: null }));
     if (!W || !W.sendAllPlan) return;
     Promise.resolve(W.sendAllPlan({ kind: 'token', gather: true }, this.saPicks(), { usdPerBtc: this.px ? (this.px() || 0) : 0 }))
       .then((plan) => this.setState({ saGatherFee: this.saMoveFees(plan) }), () => this.setState({ saGatherFee: { sat: 0, usd: 0 } }));
   }
 
-  // the SEND screen's camera, PASTE and TYPE, reading only what this choice takes ('ln', 'onchain', 'cid')
-  saScan(kind) {
-    this.setState(p => ({ screen: 'sendHow', stack: p.stack.concat([p.screen]), flow: 'send', saOn: true, saKind: kind }));
-  }
-
-  // CONTACTS, inside LIGHTNING (kind 'ln': those with an address) or ECASH's SEND TO AN ECASH ID ('cid')
-  saGoContacts(kind) {
-    this.setState(p => ({ screen: 'contacts', stack: p.stack.concat([p.screen]), saKind: kind || '', ctSearch: false }));
-  }
-
-  // what the camera, PASTE or TYPE read, in SEND ALL's mode
+  // what the camera, PASTE or TYPE read, in SEND ALL's mode: a destination, never an amount
   saAccept(t, kind) {
     const W = window.FoxyWallet;
     const k = kind || (W && W.classify ? W.classify(t) : null);
-    const want = this.state.saKind || '';
-    const takes = { ln: ['lnurl', 'invoice'], onchain: ['address'], cid: ['cashuid'] }[want];
-    if (takes && takes.indexOf(k) < 0) {
-      this.toast(want === 'ln' ? 'Scan or paste a Lightning invoice or address.' : want === 'onchain' ? 'Scan or paste a bitcoin address.' : 'Scan or paste an Ecash ID.', true);
-      return false;
-    }
-    if (k === 'cashuid' && want === 'cid') { this.saCidTo(t, ''); return true; }
     if (k === 'lnurl') { this.saDest({ kind: 'ln', to: t, ex: this.saBankOf(t) }); return true; }
     if (k === 'invoice') { this.saDest({ kind: 'invoice', to: t }); return true; }
     if (k === 'cashuid') { this.saHowAsk('cid', t); return true; }
     if (k === 'address') { this.saDest({ kind: 'onchain', to: t }); return true; }
     this.toast('SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.', true);
     return false;
+  }
+
+  /* An invoice not for exactly what everything ticked makes (none named, too much, or too little): PASTE AN INVOICE FOR EXACTLY
+   * ₿ N, the figure from this invoice's own plan (the gathering at one mint and its fee counted), COPY AMOUNT on its pill, PASTE
+   * and SCAN at the foot. One for exactly N goes straight on. */
+  saExactSpec() {
+    const s = this.state;
+    const plan = s.saPlan || {};
+    const most = Math.max(0, Math.round(Number(plan.askMost) || 0));
+    const f = this.saMoveFees(plan);
+    const why = plan.refuse === 'no-amount' ? 'That invoice names no amount.' : plan.refuse === 'too-big' ? 'That invoice is for more than all of it.'
+      : 'That invoice is for less than all of it.';
+    const stack = (f.sat > 0 || f.usd > 0 ? [{ label: 'GATHERING FEE', value: this.saFigs(f) }] : [])
+      .concat([{ label: 'ASK FOR EXACTLY', value: this.saFig(most, 'sat'), big: true }]);
+    return {
+      title: 'PASTE AN INVOICE', stack, warn: why,
+      subtitle: f.sat > 0 || f.usd > 0 ? 'Everything is gathered at one mint first, then paid from there.' : 'Make an invoice for exactly this amount, then paste or scan it.',
+      from: { label: 'THE AMOUNT', word: 'COPY AMOUNT', go: () => { this.copyText(String(most)); this.toast('Copied'); } },
+      close: () => this.back(),
+      cta: 'PASTE', ctaTone: 'go', go: () => this.pasteRead((t) => this.saAccept(t), 'Use scan.'),
+      secondary: { label: 'SCAN', go: () => this.back() },
+    };
   }
 
   // the exchange BANK ACCOUNT chose, while this is its address
@@ -51754,20 +51728,12 @@ class Component extends DCLogic {
   }
 
   // a contact picked on CONTACTS in SEND ALL's mode
+  // a contact picked on CONTACTS in SEND ALL's mode: an Ecash ID asks EACH AS IT IS or GATHER FIRST; an address is Lightning
   saContact(c, typed) {
-    const want = this.state.saKind;
-    if (c && c.cid) {
-      if (want === 'ln') { this.toast('Pick a contact with a Lightning address.', true); return; }
-      if (want === 'cid') this.saCidTo(c.handle, c.name); else this.saHowAsk('cid', c.handle, c.name);
-      return;
-    }
-    if (want === 'cid') { this.toast('Pick a contact with an Ecash ID.', true); return; }
+    if (c && c.cid) { this.saHowAsk('cid', c.handle, c.name); return; }
     const to = c ? c.handle : String(typed || '');
     if (to) this.saDest({ kind: 'ln', to });
   }
-
-  // an Ecash ID from ECASH: kept at each mint or gathered, as chosen there
-  saCidTo(to, name) { this.saDest({ kind: 'cid', to, name: name || '', gather: !!this.state.saGather }); }
 
   // BANK ACCOUNT's address (Strike): split to the exchange's cap, which its address says
   saBank(ex, addr) { this.setState({ bank: { ex, to: String(addr) } }); this.saDest({ kind: 'ln', to: String(addr), ex }); }
@@ -51796,7 +51762,11 @@ class Component extends DCLogic {
     const opts = Object.assign({ usdPerBtc: this.px ? (this.px() || 0) : 0 }, dest.gather && this.state.saGatherAt ? { target: this.state.saGatherAt } : {});
     Promise.resolve(W.sendAllPlan(dest, this.saPicks(), opts)).then((plan) => {
       this.hideMelt();
-      this.setState(p => ({ saBusy: false, saPlan: plan, screen: 'saConfirm', stack: p.stack.concat([p.screen]) }));
+      // an invoice for anything but exactly what everything makes: PASTE AN INVOICE FOR EXACTLY (`saExactSpec`)
+      const exact = dest.kind === 'invoice' && plan && plan.askMost > 0
+        && (plan.refuse === 'no-amount' || plan.refuse === 'too-big' || (!plan.refuse && Number(plan.asked) !== Number(plan.askMost)));
+      this.setState(p => ({ saBusy: false, saPlan: plan, screen: exact ? 'saExact' : 'saConfirm',
+        stack: p.screen === 'saExact' ? p.stack : p.stack.concat([p.screen]) }));
     }, (e) => {
       this.hideMelt();
       this.setState({ saBusy: false });

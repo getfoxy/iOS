@@ -551,10 +551,8 @@
       clWdOn: cardOut,
       // (SEND ALL's own title and line: where everything ticked goes)
       sendHowTitle: sa ? 'SEND ALL TO' : 'SEND MONEY',
-      sendHowLine: !sa ? 'Scan a QR or select another way.' : s.saKind === 'onchain' ? 'Scan or paste the bitcoin address.'
-        : s.saKind === 'cid' ? 'Scan or paste the Ecash ID.' : 'Scan or paste the invoice or Lightning address.',
-      // (in SEND ALL's mode the screen only reads: what it reads for was chosen on its own rows, 26zc-send-all.js)
-      clEcashOn: !cardOut && !sa,
+      sendHowLine: sa ? 'Scan or pick where everything ticked goes.' : 'Scan a QR or select another way.',
+      clEcashOn: !cardOut,
       goWithdraw: () => this.fcOutWithdraw(),
       pickType: () => {
         if (off) { this.offlineNo('Typing an address'); return; }
@@ -593,7 +591,7 @@
       // TYPE, CONTACTS and PASTE are always on this screen. The markup still
       // asks, so the flags stay; what it asked — clHide over the fork's hide-*
       // props, which nothing here sets — is gone (finding 19).
-      clTypeOn: true, clContactsOn: !sa, clPasteOn: true,
+      clTypeOn: true, clContactsOn: true, clPasteOn: true,
       // and offline the two that need a network are dimmed, not removed
       clTypeDim: off ? '0.38' : '1',
       clContactsDim: off ? '0.38' : '1',
@@ -604,10 +602,10 @@
       goSendCard: () => this.fcSendCard(),
       /* BANK ACCOUNT, under it: the balance to an exchange the person uses, for dollars (26q-bank.js). Lightning, so dimmed
        * offline and said why; not from a card, whose rows are the card's. */
-      clBankOn: !cardOut && !sa,
+      clBankOn: !cardOut,
       clBankDim: off ? '0.38' : '1',
       goBank: () => this.bankStart(),
-      goMakeEcash: () => (sa ? null : this.setState(p => ({
+      goMakeEcash: () => (sa ? this.saEcashOpen() : this.setState(p => ({
         screen: 'amount', stack: p.stack.concat([p.screen]),
         flow: 'send', tokenMode: true, asset: 'BITCOIN',
         // dollars, like receive's pad; the toggle swaps to sats

@@ -7,7 +7,7 @@
 // and agreeing to pay somebody at another mint. Both are a person looking at
 // figures and deciding, which is what this shell is for.
 // Kept as one plain array literal — a suite reads this line as JSON.
-const CONFIRM_SCREENS = ['depConfirm', 'sendConfirm', 'reqOffer', 'trConfirm', 'ocConfirm', 'priceConfirm', 'crossConfirm', 'fcMoveConfirm', 'fcLimitConfirm', 'swapConfirm', 'fcXmConfirm', 'fcXlConfirm', 'fcOuConfirm', 'cidConfirm', 'qrpConfirm', 'saConfirm', 'saDone'];
+const CONFIRM_SCREENS = ['depConfirm', 'sendConfirm', 'reqOffer', 'trConfirm', 'ocConfirm', 'priceConfirm', 'crossConfirm', 'fcMoveConfirm', 'fcLimitConfirm', 'swapConfirm', 'fcXmConfirm', 'fcXlConfirm', 'fcOuConfirm', 'cidConfirm', 'qrpConfirm', 'saConfirm', 'saExact', 'saDone'];
 // how long a fetched price still counts when a refresh fails, and how long a
 // launch with no price waits before saying so (09-melt-paste-switch.js)
 const PRICE_STANDS_MS = 3 * 60 * 1000;
@@ -443,7 +443,7 @@ class Component extends DCLogic {
    *    diffLine?: ?{ text: string, amber: boolean, pct: number },
    *    stack?: Array<{ label: string, value: string, big?: boolean, small?: boolean, ink?: string, sub?: string }>,
    *    details?: Array<{ label: string, value: string, wide?: boolean }>, detailNote?: string,
-   *    from?: ?{ word: string, go: ?(() => void) },
+   *    from?: ?{ word: string, go: ?(() => void), label?: string },
    *    go?: () => void }} ConfirmSpec */
   /* What the confirmation shell shows (renderConfirmShell). */
   /** @returns {ConfirmSpec} */
@@ -483,6 +483,7 @@ class Component extends DCLogic {
     if (s.screen === 'qrpConfirm') return this.qrpSpec();
     // SEND ALL: its confirmation, and its payments as they go and when they are done (26zc-send-all.js)
     if (s.screen === 'saConfirm') return this.saSpec();
+    if (s.screen === 'saExact') return this.saExactSpec();
     if (s.screen === 'saDone') return this.saDoneSpec();
     // sendConfirm
     const W = window.FoxyWallet;
