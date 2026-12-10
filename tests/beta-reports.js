@@ -358,22 +358,29 @@ const SHIPPED = (() => {
       W.watch(inv.hash, (x) => paid.push(x), { early: true });
       await wait(100);
       mint.payQuote(inv.hash);
-      for (let i = 0; i < 200 && !paid.length; i++) await wait(25);
-      await wait(200);
+      // (the merge) until the condition, with a cap, not a fixed time: paid within 15 s; then, with reports on, receive.ln
+      // within 5 s and 200 ms more for any second one; with reports off, the whole 5 s, and still nothing may be sent
+      for (let i = 0; i < 750 && !paid.length; i++) await wait(20);
+      if (on) { for (let i = 0; i < 250 && !steps.some((x) => x.step === 'receive.ln'); i++) await wait(20); await wait(200); }
+      else await wait(5000);
       return { paid: paid.length, posts, steps };
     };
     const r = await run(true);
     const ln = r.steps.filter((x) => x.step === 'receive.ln');
     ok(r.paid === 1 && r.posts >= 5, 'a receive whose first claims failed is paid by a retry', JSON.stringify({ paid: r.paid, posts: r.posts }));
-    ok(ln.length === 1 && ln[0].outcome === 'ok' && ln[0].counts && ln[0].counts.retries === 4 && ln[0].counts.checks >= 1,
+    /* (the merge) Under load the claim that took the money can have its answer lost too (the wallet gave up waiting on it), and
+     * the money comes back from its counters: then the step says recovered, and that claim counts among the failed ones. */
+    ok(ln.length === 1 && ln[0].outcome === 'ok' && ln[0].counts && ln[0].counts.checks >= 1
+      && ((!ln[0].code && ln[0].counts.retries === 4) || (ln[0].code === 'recovered' && ln[0].counts.retries >= 4)),
       'receive.ln is said once, ok, with the claims that failed first (review M1)', JSON.stringify(ln));
     const off = await run(false);
     ok(off.paid === 1 && off.steps.length === 0, 'with reports off nothing is sent, store.write and receive.ln included (review L1)',
       JSON.stringify(off.steps.map((x) => x.step)));
     // the sources: only the giving-up places say failed; the store's timing waits on reports being on; a rescued race has no saved
     const recv = read('build/wallet/15-receiving.js');
-    ok((recv.match(/betaStep\('receive\.ln', lnBegan, 'failed'/g) || []).length === 2
-      && /if \(badSignatures\(e\)\) \{\s*\n\s*if \(!lnSaid\) \{ lnSaid = true; betaStep\('receive\.ln', lnBegan, 'failed'/.test(recv),
+    // (the merge: said through the once-a-quote guard, 08j-beta.js betaLnSay)
+    ok((recv.match(/betaLnSay\(quoteId, 'failed'\)/g) || []).length === 2
+      && /if \(badSignatures\(e\)\) \{\s*\n\s*betaLnSay\(quoteId, 'failed'\)/.test(recv),
       'receive.ln says failed only where the watch gives up');
     const bw = read('build/wallet/08j-beta.js');
     ok(/function betaStoreMark\(\) \{\s*\n\s*if \(!betaOn\(\)\) return null;/.test(bw), 'the store\'s timing only with reports on');
@@ -383,6 +390,69 @@ const SHIPPED = (() => {
     ok(/fcBetaBegin\(kind, began, at\) \{\s*\n\s*try \{/.test(fc) && /fcBetaEnd\(kind, e\) \{\s*\n\s*try \{/.test(fc)
       && /if \(!\(Date\.now\(\) - b\.began <= this\.FC_BETA_MOST_MS\)\) return;/.test(fc),
       'a card flow\'s report cannot throw, and one over ten minutes says nothing either way (review L7, L8)');
+  }
+
+  // ---- 3c (Build 33 merge): receive.ln once a quote, whichever path takes the money ----
+  // The claim's answer lost (the mint signed, the phone heard nothing): the money comes back through `recoverIssued`, from the
+  // watch's own check or the sweep beside it. That said nothing before (under load, beta-reports' 3b saw no receive.ln).
+  {
+    const lostRun = async (on, o) => {
+      const phone = nativePhone({ words: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about' });
+      let mint = null, claims = 0;
+      const steps = [];
+      const answer = (w, id, text, err) => setTimeout(() => w.FoxyWallet._scanResult(id, text, err), 0);
+      const ctx = loadReal({
+        bridge: (w, m) => {
+          if (m.action === 'betaStep') { steps.push(m); return answer(w, m.id, 'queued'); }
+          if (m.action === 'betaReports') return answer(w, m.id, JSON.stringify({ beta: on, on, seen: on, count: 0, addressed: true, envelope: '', waiting: [] }));
+          if (m.action === 'mintRequest') {
+            const p = new URL(m.url).pathname;
+            // the first claim: the mint signs it, and its answer is lost on the way back
+            if (p === '/v1/mint/bolt11' && claims++ === 0) { mint.handle(m); return answer(w, m.id, null, 'failed: connection lost'); }
+            return answer(w, m.id, mint.handle(m));
+          }
+          if (m.action === 'mintQuoteSubscribe') return answer(w, m.id, null, 'no');
+          const got = phone.answer(w, m);
+          if (!got) return answer(w, m.id, null, 'not in this test');
+          return Promise.resolve(got).then((r) => answer(w, m.id, r[0], r[1]));
+        },
+        before: (w) => {
+          phone.attach(w);
+          mint = fakeMint(w, { quotesUnpaid: true });
+          const set = w.setTimeout.bind(w);
+          w.setTimeout = (fn, ms, ...a) => set(fn, Math.min(Number(ms) || 0, 30), ...a);
+        },
+      });
+      const W = ctx.window.FoxyWallet;
+      await W.betaReports('state');
+      await W.seedReady(); await W.connect('https://m.test');
+      const inv = await W.invoice(100, '');
+      const paid = [];
+      W.watch(inv.hash, (x) => paid.push(x), { early: true });
+      await wait(100);
+      mint.payQuote(inv.hash);
+      // the sweep beside the watch, as a launch or a return to the app runs it, once the lost claim is in
+      if (o && o.sweep) { for (let i = 0; i < 500 && claims < 1; i++) await wait(10); await Promise.all([W.sweepQuotes(), W.sweepQuotes()]); }
+      for (let i = 0; i < 750 && W.balanceOf('sat') < 100; i++) await wait(20);
+      // then long enough for any second step to show (the claim's retries are cut to 30 ms here)
+      await wait(1500);
+      return { got: W.balanceOf('sat'), paid: paid.length, claims, steps };
+    };
+    const one = await lostRun(true);
+    const lnOne = one.steps.filter((x) => x.step === 'receive.ln');
+    ok(one.got === 100 && one.claims >= 1, 'a claim whose answer was lost: the money comes back', JSON.stringify({ got: one.got, claims: one.claims }));
+    ok(lnOne.length === 1 && lnOne[0].outcome === 'ok' && lnOne[0].code === 'recovered' && lnOne[0].counts && lnOne[0].counts.checks >= 1,
+      'and receive.ln is said once, ok, recovered', JSON.stringify(lnOne));
+    const race = await lostRun(true, { sweep: true });
+    const lnRace = race.steps.filter((x) => x.step === 'receive.ln');
+    ok(race.got === 100 && lnRace.length === 1 && lnRace[0].outcome === 'ok',
+      'the watch and two sweeps racing for it: the money once, receive.ln once', JSON.stringify({ got: race.got, steps: lnRace }));
+    const offLost = await lostRun(false, { sweep: true });
+    ok(offLost.got === 100 && offLost.steps.length === 0, 'with reports off, the same: nothing is sent', JSON.stringify(offLost.steps.map((x) => x.step)));
+    // the sources: the lost answer's path says it, through the one guard the watch's claim uses
+    const recv = read('build/wallet/15-receiving.js');
+    ok(/was issued but its answer was lost[\s\S]{0,400}betaLnSay\(quoteId, 'ok', 'recovered'\)/.test(recv)
+      && !/betaStep\('receive\.ln'/.test(recv), 'receive.ln is said only through betaLnSay, the lost answer\u2019s path included');
   }
 
   // ---- 4: the page ----

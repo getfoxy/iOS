@@ -154,7 +154,7 @@ Codes: `http.200`, `http.201`, `http.204`, `http.400`, `http.401`, `http.403`, `
 `connection_lost`, `offline`, `no_connection`, `no_such_host`, `tls`, `bad_answer`, `too_large`, `no_route`,
 `put_away`, `nfc.session_ended`, `nfc.lost`, `nfc.refused`, `ble.none`, `ble.lost`, `via.direct`, `via.bridge`,
 `via.orbot`, `race.first`, `race.twin`, `race.second`, `nav.back`, `nav.on`, `offline.locked`, `offline.trusted`,
-`restore.all`, `restore.part`, `restore.none`, `other`
+`restore.all`, `restore.part`, `restore.none`, `recovered`, `other`
 
 Mints: `forge`, `minibits`, `macadamia`, `other`
 
@@ -213,8 +213,10 @@ Generations: `2g`, `3g`, `4g`, `5g`, `unknown`
   person's own time**: reading the confirmation and pressing PAY.
 - `receive.ln`: a Lightning receive on the receive screen, from its request to the money claimed, with `checks`, the
   times the mint was asked about the quote, and `retries`, the claims that failed before the one that took it. **It
-  includes the payer's time to pay.** Said once, at the end: `ok` whenever a claim took the money, `failed` only where
-  the watch gave up (bad signatures, or its last try, left to the next sweep).
+  includes the payer's time to pay.** Said once a quote, at the end: `ok` whenever a claim took the money, `failed` only
+  where the watch gave up (bad signatures, or its last try, left to the next sweep). A claim whose answer was lost and
+  whose money was brought back from its counters (the watch's own check or the sweep beside it) says `ok` with the code
+  `recovered`; whichever path says first, the other says nothing.
 - `card.pay`: a card payment from its first tap to done (its change tap included), and `card.pickup`: money waiting for
   a card, from the tap that read it to the money on the card; each with `sheets` and `taps`. Both include the person's
   time (the PIN, the second tap). A card paying out of this phone (SEND on the card's screen) ends when the card has
