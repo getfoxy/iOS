@@ -66,7 +66,7 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26x-help-chat.js` | 418 | `hcNow`, `hcSet`, `hcOpen`, `hcStop`, `hcCircuit`, `hcScroll`, `hcAdd`, `hcRefuse`, `hcWordsHeld`, `hcRefuseWithEarlier`, `hcAsk`, `hcLang`, `hcSend`, `hcPuzzle`, `hcSolve`, `helpChatVals`, `captiveNow`, `captiveCard`, `routePillVals` |
 | `26x-language.js` | 157 | `langMode`, `langValue`, `langOpen`, `langChoose` |
 | `26x-report-problem.js` | 198 | `rpRefused`, `rpNow`, `rpSet`, `openReportProblem`, `rpFromTx`, `rpPreview`, `rpSend`, `rpBackStep`, `rpCaseList`, `rpAboutLine`, `rpNoteText`, `renderReportProblem`, `rpMenuRows` |
-| `26x-report-replies.js` | 138 | `rpReplyQuiet`, `rpReplyReady`, `rpReplyDelay`, `rpReplyKick`, `rpReplyStop`, `rpRepliesChanged`, `rpUnseen`, `rpOpenCase`, `renderReportReplies` |
+| `26x-report-replies.js` | 139 | `rpReplyQuiet`, `rpReplyReady`, `rpReplyDelay`, `rpReplyKick`, `rpReplyStop`, `rpRepliesChanged`, `rpUnseen`, `rpOpenCase`, `renderReportReplies` |
 | `26y-dropoff-pickup.js` | 316 | `fcDpOffer`, `fcDpWhenFree`, `fcDpStep`, `fcDpStranger`, `fcDpNotice`, `fcDpNext`, `fcDpOwnerRun`, `fcDpLand`, `fcDpTileWarn`, `fcDpTileTap`, `fcDpShort`, `fcDpTake`, `fcDpAfterError`, `fcDpNeed` |
 | `26z-qr-claim.js` | 252 | `fcQrOffer`, `fcQrSums`, `fcQrNewUnit`, `fcQrRun`, `fcQrOwed`, `fcQrOwedSum`, `fcQrOwedOnly`, `fcQrNewUnitAsk`, `fcQrFinishWhenSwapped`, `fcQrTimer`, `fcQrPinLive`, `fcQrFinish`, `fcQrSignTap`, `fcQrAfterSetUpTap`, `fcQrAfterSendLoad`, `fcQrAfterSetUp`, `fcQrResetWarn`, `fcQrGivenAway` |
 | `26z1-qr-pay.js` | 216 | `qrpStart`, `qrpNext`, `qrpQuoteNow`, `qrpSpec`, `qrpLetGo`, `qrpSend` |
