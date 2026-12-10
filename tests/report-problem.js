@@ -435,6 +435,9 @@ const NEVER = (token) => [
       && /never holds your recovery words, keys, ecash, balance or contacts/.test(priv), 'the in-app privacy text has "When you report a problem"');
     ok(!/"your payment history;"/.test(priv) && /reaches us only inside a report you choose to send/.test(priv), 'and payment history is no longer said never to reach us');
     ok(/problem report, quote its case code/.test(priv), 'and a report can be found by its case code');
+    // and the beta part says what Build 33's beta reports carry (b33/beta), the tester code's exact minute among them
+    ok(/which screens you open/.test(priv) && /wrong PIN tries in a row, never the digits/.test(priv) && /low data mode/.test(priv)
+      && /TESTER CODE or PAIR CODE/.test(priv) && /exact minute/.test(priv), 'the beta part says what Build 33\'s beta reports carry');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
