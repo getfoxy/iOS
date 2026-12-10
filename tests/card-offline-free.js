@@ -63,6 +63,11 @@ const runChild = (name, ms) => new Promise((resolve) => {
 const scenario = process.argv[2];
 if (!scenario) {
   (async () => {
+    /* One copy on this Mac at a time (tests/test-lock.js): two at once start children of six gigabytes each, and both stalled until
+     * called hung. A second copy waits here, saying so once a minute, and runs once the first has ended (or died). */
+    const lock = await require('./test-lock').takeTestLock('card-offline-free').catch((e) => ({ error: e }));
+    if (lock.error) { console.log('FAIL  the machine-wide lock — ' + lock.error.message); process.exit(1); }
+    if (lock.waited > 5000) console.log('..    card-offline-free waited ' + Math.round(lock.waited / 60000) + ' min for another copy to end');
     let failed = 0;
     const only = process.env.FOXY_OFFLINE_FREE_ONLY ? process.env.FOXY_OFFLINE_FREE_ONLY.split(',') : null;
     for (const name of SCENARIOS.filter((n) => !only || only.includes(n))) {
