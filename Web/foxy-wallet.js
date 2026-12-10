@@ -54637,6 +54637,134 @@
       return { v: 1, from: Number(j.from) || 0, to: Number(j.to) || 0, b: String(j.b || ''), entries: j.entries };
     }, function () { return null; });
   }
+  /* ---- REPORT A PROBLEM: recovery words are never sent (Build 33; 08q-problem.js `problemWordRun`) ---------------------
+   *
+   * The English recovery list, the 2,048 words of Foxy/Keychain/bip39-english.txt (tests/report-problem.js holds the two
+   * the same, as tests/help-chat.js does for the help chat's own copy, 26x-help-chat.js HC_WORDS). The page makes and
+   * checks no words (that is the phone's): this list is here only so a report holding a phrase is never sent, whichever
+   * screen built it. Split into its set the first time a report is made. */
+  var PROBLEM_WORDS = 'abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve '
+    + 'acid acoustic acquire across act action actor actress actual adapt add addict address adjust admit adult '
+    + 'advance advice aerobic affair afford afraid again age agent agree ahead aim air airport aisle alarm album '
+    + 'alcohol alert alien all alley allow almost alone alpha already also alter always amateur amazing among amount '
+    + 'amused analyst anchor ancient anger angle angry animal ankle announce annual another answer antenna antique '
+    + 'anxiety any apart apology appear apple approve april arch arctic area arena argue arm armed armor army around '
+    + 'arrange arrest arrive arrow art artefact artist artwork ask aspect assault asset assist assume asthma athlete '
+    + 'atom attack attend attitude attract auction audit august aunt author auto autumn average avocado avoid awake '
+    + 'aware away awesome awful awkward axis baby bachelor bacon badge bag balance balcony ball bamboo banana banner '
+    + 'bar barely bargain barrel base basic basket battle beach bean beauty because become beef before begin behave '
+    + 'behind believe below belt bench benefit best betray better between beyond bicycle bid bike bind biology bird '
+    + 'birth bitter black blade blame blanket blast bleak bless blind blood blossom blouse blue blur blush board boat '
+    + 'body boil bomb bone bonus book boost border boring borrow boss bottom bounce box boy bracket brain brand brass '
+    + 'brave bread breeze brick bridge brief bright bring brisk broccoli broken bronze broom brother brown brush '
+    + 'bubble buddy budget buffalo build bulb bulk bullet bundle bunker burden burger burst bus business busy butter '
+    + 'buyer buzz cabbage cabin cable cactus cage cake call calm camera camp can canal cancel candy cannon canoe '
+    + 'canvas canyon capable capital captain car carbon card cargo carpet carry cart case cash casino castle casual '
+    + 'cat catalog catch category cattle caught cause caution cave ceiling celery cement census century cereal '
+    + 'certain chair chalk champion change chaos chapter charge chase chat cheap check cheese chef cherry chest '
+    + 'chicken chief child chimney choice choose chronic chuckle chunk churn cigar cinnamon circle citizen city civil '
+    + 'claim clap clarify claw clay clean clerk clever click client cliff climb clinic clip clock clog close cloth '
+    + 'cloud clown club clump cluster clutch coach coast coconut code coffee coil coin collect color column combine '
+    + 'come comfort comic common company concert conduct confirm congress connect consider control convince cook cool '
+    + 'copper copy coral core corn correct cost cotton couch country couple course cousin cover coyote crack cradle '
+    + 'craft cram crane crash crater crawl crazy cream credit creek crew cricket crime crisp critic crop cross crouch '
+    + 'crowd crucial cruel cruise crumble crunch crush cry crystal cube culture cup cupboard curious current curtain '
+    + 'curve cushion custom cute cycle dad damage damp dance danger daring dash daughter dawn day deal debate debris '
+    + 'decade december decide decline decorate decrease deer defense define defy degree delay deliver demand demise '
+    + 'denial dentist deny depart depend deposit depth deputy derive describe desert design desk despair destroy '
+    + 'detail detect develop device devote diagram dial diamond diary dice diesel diet differ digital dignity dilemma '
+    + 'dinner dinosaur direct dirt disagree discover disease dish dismiss disorder display distance divert divide '
+    + 'divorce dizzy doctor document dog doll dolphin domain donate donkey donor door dose double dove draft dragon '
+    + 'drama drastic draw dream dress drift drill drink drip drive drop drum dry duck dumb dune during dust dutch '
+    + 'duty dwarf dynamic eager eagle early earn earth easily east easy echo ecology economy edge edit educate effort '
+    + 'egg eight either elbow elder electric elegant element elephant elevator elite else embark embody embrace '
+    + 'emerge emotion employ empower empty enable enact end endless endorse enemy energy enforce engage engine '
+    + 'enhance enjoy enlist enough enrich enroll ensure enter entire entry envelope episode equal equip era erase '
+    + 'erode erosion error erupt escape essay essence estate eternal ethics evidence evil evoke evolve exact example '
+    + 'excess exchange excite exclude excuse execute exercise exhaust exhibit exile exist exit exotic expand expect '
+    + 'expire explain expose express extend extra eye eyebrow fabric face faculty fade faint faith fall false fame '
+    + 'family famous fan fancy fantasy farm fashion fat fatal father fatigue fault favorite feature february federal '
+    + 'fee feed feel female fence festival fetch fever few fiber fiction field figure file film filter final find '
+    + 'fine finger finish fire firm first fiscal fish fit fitness fix flag flame flash flat flavor flee flight flip '
+    + 'float flock floor flower fluid flush fly foam focus fog foil fold follow food foot force forest forget fork '
+    + 'fortune forum forward fossil foster found fox fragile frame frequent fresh friend fringe frog front frost '
+    + 'frown frozen fruit fuel fun funny furnace fury future gadget gain galaxy gallery game gap garage garbage '
+    + 'garden garlic garment gas gasp gate gather gauge gaze general genius genre gentle genuine gesture ghost giant '
+    + 'gift giggle ginger giraffe girl give glad glance glare glass glide glimpse globe gloom glory glove glow glue '
+    + 'goat goddess gold good goose gorilla gospel gossip govern gown grab grace grain grant grape grass gravity '
+    + 'great green grid grief grit grocery group grow grunt guard guess guide guilt guitar gun gym habit hair half '
+    + 'hammer hamster hand happy harbor hard harsh harvest hat have hawk hazard head health heart heavy hedgehog '
+    + 'height hello helmet help hen hero hidden high hill hint hip hire history hobby hockey hold hole holiday hollow '
+    + 'home honey hood hope horn horror horse hospital host hotel hour hover hub huge human humble humor hundred '
+    + 'hungry hunt hurdle hurry hurt husband hybrid ice icon idea identify idle ignore ill illegal illness image '
+    + 'imitate immense immune impact impose improve impulse inch include income increase index indicate indoor '
+    + 'industry infant inflict inform inhale inherit initial inject injury inmate inner innocent input inquiry insane '
+    + 'insect inside inspire install intact interest into invest invite involve iron island isolate issue item ivory '
+    + 'jacket jaguar jar jazz jealous jeans jelly jewel job join joke journey joy judge juice jump jungle junior junk '
+    + 'just kangaroo keen keep ketchup key kick kid kidney kind kingdom kiss kit kitchen kite kitten kiwi knee knife '
+    + 'knock know lab label labor ladder lady lake lamp language laptop large later latin laugh laundry lava law lawn '
+    + 'lawsuit layer lazy leader leaf learn leave lecture left leg legal legend leisure lemon lend length lens '
+    + 'leopard lesson letter level liar liberty library license life lift light like limb limit link lion liquid list '
+    + 'little live lizard load loan lobster local lock logic lonely long loop lottery loud lounge love loyal lucky '
+    + 'luggage lumber lunar lunch luxury lyrics machine mad magic magnet maid mail main major make mammal man manage '
+    + 'mandate mango mansion manual maple marble march margin marine market marriage mask mass master match material '
+    + 'math matrix matter maximum maze meadow mean measure meat mechanic medal media melody melt member memory '
+    + 'mention menu mercy merge merit merry mesh message metal method middle midnight milk million mimic mind minimum '
+    + 'minor minute miracle mirror misery miss mistake mix mixed mixture mobile model modify mom moment monitor '
+    + 'monkey monster month moon moral more morning mosquito mother motion motor mountain mouse move movie much '
+    + 'muffin mule multiply muscle museum mushroom music must mutual myself mystery myth naive name napkin narrow '
+    + 'nasty nation nature near neck need negative neglect neither nephew nerve nest net network neutral never news '
+    + 'next nice night noble noise nominee noodle normal north nose notable note nothing notice novel now nuclear '
+    + 'number nurse nut oak obey object oblige obscure observe obtain obvious occur ocean october odor off offer '
+    + 'office often oil okay old olive olympic omit once one onion online only open opera opinion oppose option '
+    + 'orange orbit orchard order ordinary organ orient original orphan ostrich other outdoor outer output outside '
+    + 'oval oven over own owner oxygen oyster ozone pact paddle page pair palace palm panda panel panic panther paper '
+    + 'parade parent park parrot party pass patch path patient patrol pattern pause pave payment peace peanut pear '
+    + 'peasant pelican pen penalty pencil people pepper perfect permit person pet phone photo phrase physical piano '
+    + 'picnic picture piece pig pigeon pill pilot pink pioneer pipe pistol pitch pizza place planet plastic plate '
+    + 'play please pledge pluck plug plunge poem poet point polar pole police pond pony pool popular portion position '
+    + 'possible post potato pottery poverty powder power practice praise predict prefer prepare present pretty '
+    + 'prevent price pride primary print priority prison private prize problem process produce profit program project '
+    + 'promote proof property prosper protect proud provide public pudding pull pulp pulse pumpkin punch pupil puppy '
+    + 'purchase purity purpose purse push put puzzle pyramid quality quantum quarter question quick quit quiz quote '
+    + 'rabbit raccoon race rack radar radio rail rain raise rally ramp ranch random range rapid rare rate rather '
+    + 'raven raw razor ready real reason rebel rebuild recall receive recipe record recycle reduce reflect reform '
+    + 'refuse region regret regular reject relax release relief rely remain remember remind remove render renew rent '
+    + 'reopen repair repeat replace report require rescue resemble resist resource response result retire retreat '
+    + 'return reunion reveal review reward rhythm rib ribbon rice rich ride ridge rifle right rigid ring riot ripple '
+    + 'risk ritual rival river road roast robot robust rocket romance roof rookie room rose rotate rough round route '
+    + 'royal rubber rude rug rule run runway rural sad saddle sadness safe sail salad salmon salon salt salute same '
+    + 'sample sand satisfy satoshi sauce sausage save say scale scan scare scatter scene scheme school science '
+    + 'scissors scorpion scout scrap screen script scrub sea search season seat second secret section security seed '
+    + 'seek segment select sell seminar senior sense sentence series service session settle setup seven shadow shaft '
+    + 'shallow share shed shell sheriff shield shift shine ship shiver shock shoe shoot shop short shoulder shove '
+    + 'shrimp shrug shuffle shy sibling sick side siege sight sign silent silk silly silver similar simple since sing '
+    + 'siren sister situate six size skate sketch ski skill skin skirt skull slab slam sleep slender slice slide '
+    + 'slight slim slogan slot slow slush small smart smile smoke smooth snack snake snap sniff snow soap soccer '
+    + 'social sock soda soft solar soldier solid solution solve someone song soon sorry sort soul sound soup source '
+    + 'south space spare spatial spawn speak special speed spell spend sphere spice spider spike spin spirit split '
+    + 'spoil sponsor spoon sport spot spray spread spring spy square squeeze squirrel stable stadium staff stage '
+    + 'stairs stamp stand start state stay steak steel stem step stereo stick still sting stock stomach stone stool '
+    + 'story stove strategy street strike strong struggle student stuff stumble style subject submit subway success '
+    + 'such sudden suffer sugar suggest suit summer sun sunny sunset super supply supreme sure surface surge surprise '
+    + 'surround survey suspect sustain swallow swamp swap swarm swear sweet swift swim swing switch sword symbol '
+    + 'symptom syrup system table tackle tag tail talent talk tank tape target task taste tattoo taxi teach team tell '
+    + 'ten tenant tennis tent term test text thank that theme then theory there they thing this thought three thrive '
+    + 'throw thumb thunder ticket tide tiger tilt timber time tiny tip tired tissue title toast tobacco today toddler '
+    + 'toe together toilet token tomato tomorrow tone tongue tonight tool tooth top topic topple torch tornado '
+    + 'tortoise toss total tourist toward tower town toy track trade traffic tragic train transfer trap trash travel '
+    + 'tray treat tree trend trial tribe trick trigger trim trip trophy trouble truck true truly trumpet trust truth '
+    + 'try tube tuition tumble tuna tunnel turkey turn turtle twelve twenty twice twin twist two type typical ugly '
+    + 'umbrella unable unaware uncle uncover under undo unfair unfold unhappy uniform unique unit universe unknown '
+    + 'unlock until unusual unveil update upgrade uphold upon upper upset urban urge usage use used useful useless '
+    + 'usual utility vacant vacuum vague valid valley valve van vanish vapor various vast vault vehicle velvet vendor '
+    + 'venture venue verb verify version very vessel veteran viable vibrant vicious victory video view village '
+    + 'vintage violin virtual virus visa visit visual vital vivid vocal voice void volcano volume vote voyage wage '
+    + 'wagon wait walk wall walnut want warfare warm warrior wash wasp waste water wave way wealth weapon wear weasel '
+    + 'weather web wedding weekend weird welcome west wet whale what wheat wheel when where whip whisper wide width '
+    + 'wife wild will win window wine wing wink winner winter wire wisdom wise wish witness wolf woman wonder wood '
+    + 'wool word work world worry worth wrap wreck wrestle wrist write wrong yard year yellow you young youth zebra '
+    + 'zero zone zoo';
   /* ---- REPORT A PROBLEM: the details bundle (Build 33; docs/PROBLEM-REPORTS.md) ---------------------------------------
    *
    * What a person sends us when something went wrong, only when they press SEND, and only what WHAT'S SENT showed them,
@@ -54652,21 +54780,29 @@
    * the money journal's help-safe window around it (08q-problem-journal.js, held to JOURNAL-API.md's help list again).
    *
    * Never: the words, any key, a piece's secret or signature, a token, an invoice, an unclaimed quote id, the balance,
-   * contacts, notes the person typed on a payment. Held three ways: only listed fields are made (`problemRow`,
-   * `problemJournalEntry`, `problemPasted`); every string is scanned for the shapes of tokens, keys, invoices and
-   * requests (`PROBLEM_NEVER`); and every string is checked against this phone's own secrets, its pieces' secrets and
-   * signatures and its unclaimed quote ids (`problemForbidden`), and dropped where one is found. `problemCheck` is the
-   * same allowlist the collector holds (FoxyBeta server/lib/problem.js), run on the exact text before it is shown and
-   * again before it is sent.
+   * contacts, notes the person typed on a payment. Held five ways: only listed fields are made (`problemRow`,
+   * `problemJournalEntry`, `problemPasted`); every free text (the person's words, FIND LOST MONEY's answers) is held to
+   * the recovery-words check (`problemWordRun`, the help chat's own rule, run here so no screen can skip it) and any 64
+   * hex characters in it that are not a transaction id or payment hash of this phone's own history are taken out
+   * (`problemHexOut`: they could be a private key); every string is scanned for the shapes of tokens, keys, invoices and
+   * requests (`PROBLEM_NEVER`); and every string is checked against this phone's own secrets: its pieces' secrets and
+   * signatures, its unclaimed quote ids, and every private key the page holds (old lock keys, NUT-20 quote keys, on-chain
+   * claim keys, a till's keys: `problemForbidden`), and dropped where one is found. The keys the phone keeps in its
+   * Keychain (the seed's lock keys, the Ecash ID's and Nostr keys) never reach the page, so they cannot be in a report;
+   * the hex rule above is their guard if a person pastes one. `problemCheck` is the collector's own check (FoxyBeta
+   * server/lib/problem.js `checkProblem`, the same reasons, held to the same test vectors), run on the exact text before
+   * it is shown and again before it is sent; `problemClean` first makes every string pass it (no U+FFFD, no control
+   * characters), so nothing the collector would refuse is ever shown.
    *
    * Each report gets a case code made here (FX- and six letters and digits), shown after sending and kept with its date
-   * (`foxy.problems`, at most 50), so the person can quote it. A small proof of work (16 bits, as beta reports) is made
-   * over the case code, in slices, so a flood costs something. */
+   * (`foxy.problems`, at most 50), so the person can quote it. A proof of work of 20 bits is made over the case code, in
+   * slices, so a flood costs something (about a second on a Mac, a few on an older phone). It starts when the screen
+   * opens (`problemPrepare`), so it is mostly done by the time the person has written their words. */
   var PROBLEM_MAX_BYTES = 65536;
   var PROBLEM_TEXT_MAX = 600;
   var PROBLEM_KEY = 'foxy.problems';
   var PROBLEM_KEEP = 50;
-  var PROBLEM_POW_BITS = 16;
+  var PROBLEM_POW_BITS = 20;
   var PROBLEM_CODE_CHARS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   var PROBLEM_CODE_RE = /^FX-[0-9A-HJKMNP-TV-Z]{6}$/;
   var PROBLEM_FROM = { menu: 1, payment: 1, findlost: 1 };
@@ -54679,9 +54815,12 @@
   var PROBLEM_JOURNAL_FIELDS = ('i t k b op m u ys yn ks no rng bo q qh amt g try of ok st code det ms tries sigs state pre '
     + 'why open gap age n spent pending ver p err h dir set int fee what key jump off whole').split(' ');
   // fixed words for what the bundle had to leave out, so WHAT'S SENT can say so
-  var PROBLEM_NOTES = { 'journal.none': 1, 'journal.cut': 1, 'payment.none': 1, 'text.cut': 1, 'removed': 1 };
+  var PROBLEM_NOTES = { 'journal.none': 1, 'journal.cut': 1, 'payment.none': 1, 'text.cut': 1, 'removed': 1, 'pasted.hex': 1 };
   var PROBLEM_KINDS = { ln: 1, ecash: 1, onchain: 1, swap: 1, dng: 1, spent: 1, '': 1 };
-  var PROBLEM_PASTE_KINDS = { token: 1, invoice: 1, txid: 1, other: 1 };
+  // `hex`: 64 hex characters pasted that are no transaction of this phone's own: their kind alone, never the characters
+  var PROBLEM_PASTE_KINDS = { token: 1, invoice: 1, txid: 1, hex: 1, other: 1 };
+  // what stands in a free text for 64 hex characters that are not sent (`problemHexOut`)
+  var PROBLEM_HEX_OUT = '(64 hex characters, not sent)';
   // the shapes that never leave, anywhere in a bundle (the help chat's own list, 26x-help-chat.js `hcRefuse`)
   var PROBLEM_NEVER = [
     /cashu[AB][A-Za-z0-9_\-+/=]{20,}/, /creq[AB][A-Za-z0-9_\-+/=]{20,}/i, /nsec1[02-9ac-hj-np-z]{20,}/i,
@@ -54689,6 +54828,8 @@
     /lnurl1[02-9ac-hj-np-z]{20,}/i, /lno1[02-9ac-hj-np-z]{20,}/i,
   ];
   var problemLast = null;
+  // the case code and its proof of work, started when the screen opens (`problemPrepare`), used by the next build
+  var problemReady = null;
 
   function problemOwn(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
   function problemInt(n) { var v = Math.round(Number(n)); return isFinite(v) ? v : null; }
@@ -54742,7 +54883,119 @@
       if (r && r.dir === 'in' && r.settled !== true && typeof r.hash === 'string') add(r.hash);
       if (r && r.dir === 'in' && typeof r.quote === 'string' && r.settled !== true) add(r.quote);
     });
+    problemPageKeys().forEach(add);
     return out;
+  }
+
+  /* Every private key the page holds, in any record: a field named as one (`privkey`, `priv`, `sk`, `seckey`,
+   * `secretKey`, `nsec`, or `key`) whose value is 64 hex characters (or an nsec). Old lock keys (`foxy.req.lockkeys`
+   * rows' `key`), NUT-20 quote keys, on-chain claim keys, a till's keys. Only records whose text names such a field are
+   * read. The seed's own keys, the Ecash ID's and Nostr's stay in the phone's Keychain and are never here. */
+  var PROBLEM_KEY_FIELD = /"(privkey|priv|sk|seckey|secretKey|nsec|key)"\s*:\s*"/;
+  function problemPageKeys() {
+    var out = [];
+    var problemKeyWalk = function (v, depth) {
+      if (!v || depth > 8 || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) problemKeyWalk(v[i], depth + 1); return; }
+      for (var k in v) {
+        if (!problemOwn(v, k)) continue;
+        var x = v[k];
+        if (typeof x === 'string' && /^(privkey|priv|sk|seckey|secretKey|nsec|key)$/.test(k)
+          && (/^[0-9a-fA-F]{64}$/.test(x) || /^nsec1/.test(x))) { out.push(x); out.push(x.toLowerCase()); }
+        else if (x && typeof x === 'object') problemKeyWalk(x, depth + 1);
+      }
+    };
+    try {
+      for (var i = 0; i < FoxyStore.length; i++) {
+        var name = FoxyStore.key(i);
+        var text = name ? FoxyStore.getItem(name) : null;
+        if (typeof text !== 'string' || !PROBLEM_KEY_FIELD.test(text)) continue;
+        try { problemKeyWalk(JSON.parse(text), 0); } catch (e) { /* not a record */ }
+      }
+    } catch (e) { /* a store that cannot be listed: the hex rule still holds */ }
+    return out;
+  }
+
+  /* The longest run of recovery-list words in a text, as the help chat counts it (26x-help-chat.js `hcWordRun`, the chat
+   * server's `longestWordRun`): a word known by its first four letters counts; and a phrase broken by one word off the
+   * list, where only words spelt exactly as the list has them count. Twelve or more: recovery words. */
+  var problemWordSet = null;
+  var problemWordPre = null;
+  function problemWordRun(text) {
+    if (!problemWordSet) {
+      var list = PROBLEM_WORDS.split(' ');
+      problemWordSet = {}; problemWordPre = {};
+      list.forEach(function (w) { problemWordSet[w] = true; problemWordPre[w.slice(0, 4)] = true; });
+    }
+    var words = String(text == null ? '' : text).toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    var exact = words.map(function (w) { return problemWordSet[w] === true; });
+    var loose = words.map(function (w, i) { return exact[i] || (w.length >= 4 && w.length <= 9 && problemWordPre[w.slice(0, 4)] === true); });
+    var best = 0, run = 0;
+    loose.forEach(function (m) { run = m ? run + 1 : 0; if (run > best) best = run; });
+    for (var i = 0; i < exact.length; i++) {
+      if (!exact[i]) continue;
+      var n = 0, gap = false;
+      for (var k = i; k < exact.length; k++) {
+        if (exact[k]) { n += 1; continue; }
+        if (gap) break;
+        gap = true;
+      }
+      if (n > best) best = n;
+    }
+    return best;
+  }
+  var PROBLEM_WORDS_MOST = 11;
+
+  /* The transaction ids and payment hashes of this phone's own history, lower case: the only 64 hex characters a report
+   * may carry from what a person typed or pasted. Read from the history, its notes, and the on-chain records. */
+  function problemOwnHex() {
+    var out = {};
+    var problemHexAdd = function (v) {
+      var h = typeof v === 'string' ? v.trim().toLowerCase().replace(/:\d+$/, '') : '';
+      if (/^[0-9a-f]{64}$/.test(h)) out[h] = true;
+    };
+    var problemTxWalk = function (v, depth) {
+      if (!v || depth > 6 || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) problemTxWalk(v[i], depth + 1); return; }
+      for (var k in v) {
+        if (!problemOwn(v, k)) continue;
+        if (k === 'txid' || k === 'outpoint') problemHexAdd(v[k]);
+        else if (v[k] && typeof v[k] === 'object') problemTxWalk(v[k], depth + 1);
+      }
+    };
+    var rows = load(K.log, []);
+    (Array.isArray(rows) ? rows : []).forEach(function (r) {
+      if (!r || typeof r !== 'object') return;
+      problemHexAdd(r.payHash);
+      if (typeof r.bolt11 === 'string') { try { problemHexAdd(invoicePaymentHash(r.bolt11)); } catch (e) {} }
+      problemTxWalk(r, 0);
+    });
+    [load('foxy.txmeta', {}), load(K.onchain, null), load(K.onchainOut, null)].forEach(function (v) { problemTxWalk(v, 0); });
+    return out;
+  }
+
+  // a free text with every run of 64 hex characters that is not this phone's own taken out (`PROBLEM_HEX_OUT`)
+  function problemHexOut(s, own, said) {
+    return String(s).replace(/[0-9a-fA-F]{64,}/g, function (h) {
+      if (h.length === 64 && own[h.toLowerCase()]) return h.toLowerCase();
+      said.removed = true;
+      return PROBLEM_HEX_OUT;
+    });
+  }
+
+  /* Every string of the bundle made to pass the collector's own rules: U+FFFD (a character that could not be read) and
+   * every control character become a space, but in the person's words, where a line break and a tab stay. */
+  function problemClean(v, keepLines) {
+    if (typeof v === 'string') {
+      return v.replace(/\uFFFD/g, ' ').replace(keepLines ? /[\u0000-\u0008\u000b-\u001f\u007f]/g : /[\u0000-\u001f\u007f]/g, ' ');
+    }
+    if (Array.isArray(v)) return v.map(function (x) { return problemClean(x, false); });
+    if (v && typeof v === 'object') {
+      var o = {};
+      Object.keys(v).forEach(function (k) { o[k] = problemClean(v[k], false); });
+      return o;
+    }
+    return v;
   }
 
   function problemDirty(s, forbidden) {
@@ -54869,8 +55122,9 @@
 
   /* What the person pasted in FIND LOST MONEY, as references only: a token's Ys (never its secrets), mint, unit and
    * amount; an invoice's payment hash and amount (never the invoice); a transaction id. Anything else: its kind alone. */
-  function problemPasted(p) {
+  function problemPasted(p, own) {
     if (p == null || p === '') return null;
+    own = own || {};
     var text = typeof p === 'string' ? p : (p && typeof p.text === 'string') ? p.text : '';
     var given = p && typeof p === 'object' ? p : {};
     var t = String(text || '').trim();
@@ -54911,11 +55165,22 @@
       } catch (e) {}
       return out;
     }
-    if (problemHex(t, 64)) { out.kind = 'txid'; out.txid = t.toLowerCase(); return out; }
+    // 64 hex characters: a transaction id of this phone's own history goes as itself; anything else could be a private
+    // key, so only its kind goes ('hex', and WHAT'S SENT says it was not sent)
+    var bare = t.toLowerCase().replace(/:\d+$/, '');
+    if (problemHex(bare, 64)) {
+      if (own[bare]) { out.kind = 'txid'; out.txid = bare; } else out.kind = 'hex';
+      return out;
+    }
     // a caller that already read it (FIND LOST MONEY): only the reference fields, each held to its shape
     if (PROBLEM_PASTE_KINDS[given.kind]) out.kind = given.kind;
     if (problemHex(given.ph, 64)) out.ph = given.ph.toLowerCase();
-    if (problemHex(given.txid, 64)) out.txid = given.txid.toLowerCase();
+    var gt = typeof given.txid === 'string' ? given.txid.toLowerCase().replace(/:\d+$/, '') : '';
+    var gh = typeof given.hex === 'string' ? given.hex.toLowerCase().replace(/:\d+$/, '') : '';
+    if (problemHex(gt, 64) || problemHex(gh, 64)) {
+      var hx = problemHex(gt, 64) ? gt : gh;
+      if (own[hx]) { out.kind = 'txid'; out.txid = hx; } else { out.kind = 'hex'; delete out.ph; }
+    } else if (out.kind === 'txid') out.kind = 'other';
     var gy = problemYs(given.ys);
     if (gy.length) { out.ys = gy; out.yn = gy.length; }
     return out;
@@ -54975,6 +55240,17 @@
     var h = sha256(Array.prototype.slice.call(new TextEncoder().encode('foxy-problem-1:' + code + ':' + pow)));
     return problemZeroBits(h) >= PROBLEM_POW_BITS;
   }
+  /* The case code and its proof of work, started ahead: REPORT A PROBLEM calls this as it opens, so the work (about a
+   * million hashes) runs while the person writes. The next `problemBuild` takes it; a report that has been sent, or
+   * tried, never reuses its code. */
+  function problemPrepare() {
+    if (!problemReady) {
+      var code = problemCode();
+      problemReady = { code: code, pow: problemPow(code) };
+    }
+    return problemReady;
+  }
+
   // the proof of work, in slices of a few thousand tries, so the screen keeps moving
   function problemPow(code) {
     return new Promise(function (ok) {
@@ -54987,43 +55263,85 @@
     });
   }
 
-  /* The exact text's own check, the collector's rules (server/lib/problem.js): '' where it holds, else why not. */
-  function problemCheck(body) {
-    if (typeof body !== 'string' || !body) return 'empty';
-    if (new TextEncoder().encode(body).length > PROBLEM_MAX_BYTES) return 'too large';
-    var o;
-    try { o = JSON.parse(body); } catch (e) { return 'not json'; }
-    if (!o || typeof o !== 'object' || Array.isArray(o)) return 'not an object';
-    if (problemCanon(o) !== body) return 'not canonical';
-    var keys = Object.keys(o);
-    for (var i = 0; i < keys.length; i++) if (PROBLEM_TOP.indexOf(keys[i]) < 0) return 'field ' + keys[i];
-    if (o.v !== 1) return 'v';
-    if (!PROBLEM_CODE_RE.test(o.case)) return 'case';
-    if (!problemPowHolds(o.case, o.pow)) return 'pow';
-    if (!PROBLEM_FROM[o.from]) return 'from';
-    if (typeof o.text !== 'string' || o.text.length > PROBLEM_TEXT_MAX) return 'text';
-    if (!o.app || typeof o.app !== 'object' || Array.isArray(o.app) || Object.keys(o.app).some(function (k) {
-      return PROBLEM_APP.indexOf(k) < 0 || typeof o.app[k] !== 'string' || !/^[A-Za-z0-9,.-]{1,24}$/.test(o.app[k]);
-    })) return 'app';
-    if (!Array.isArray(o.path) || problemPath(o.path).length !== o.path.length) return 'path';
-    if (!o.answers || typeof o.answers !== 'object' || Array.isArray(o.answers)
-      || problemCanon(problemAnswers(o.answers)) !== problemCanon(o.answers)) return 'answers';
-    if (!Array.isArray(o.notes) || o.notes.some(function (n) { return !PROBLEM_NOTES[n]; })) return 'notes';
-    if (o.payment !== null && (typeof o.payment !== 'object' || Array.isArray(o.payment)
-      || Object.keys(o.payment).some(function (k) { return PROBLEM_ROW.indexOf(k) < 0; }))) return 'payment';
-    if (o.payment && !PROBLEM_KINDS[o.payment.k]) return 'payment kind';
-    if (o.pasted !== null && (typeof o.pasted !== 'object' || Array.isArray(o.pasted) || !PROBLEM_PASTE_KINDS[o.pasted.kind]
-      || Object.keys(o.pasted).some(function (k) { return PROBLEM_PASTED.indexOf(k) < 0; }))) return 'pasted';
-    if (o.journal !== null) {
-      var j = o.journal;
-      if (!j || typeof j !== 'object' || Array.isArray(j) || !Array.isArray(j.entries)
-        || Object.keys(j).some(function (k) { return ['b', 'entries', 'from', 'to', 'v'].indexOf(k) < 0; })) return 'journal';
-      for (var e = 0; e < j.entries.length; e++) {
-        var en = j.entries[e];
-        if (!en || typeof en !== 'object' || Object.keys(en).some(function (k) { return PROBLEM_JOURNAL_FIELDS.indexOf(k) < 0; })) return 'journal entry';
-      }
+  /* The exact text's own check: the collector's `checkProblem` (FoxyBeta server/lib/problem.js), rule for rule and in its
+   * order, with its reasons ('size', 'bytes', 'json', 'keys', 'value', 'secret', 'pow'); '' where it holds. Both sides run
+   * the same test vectors (tests/fixtures/problem-vectors.json, the collector's test/fixtures/problem-vectors.json). */
+  function problemShortOk(s, most) { return typeof s === 'string' && s.length <= most && !/[\u0000-\u001f]/.test(s); }
+  function problemNum(n) { return typeof n === 'number' && isFinite(n); }
+  function problemIsObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+  function problemOnly(o, list) { return problemIsObj(o) && Object.keys(o).every(function (k) { return list.indexOf(k) >= 0; }); }
+  function problemHexLc(s, n) { return typeof s === 'string' && new RegExp('^[0-9a-f]{' + n + '}$').test(s); }
+  function problemRowOk(r) {
+    if (!problemOnly(r, PROBLEM_ROW)) return false;
+    if (problemOwn(r, 'k') && !problemOwn(PROBLEM_KINDS, r.k)) return false;
+    return Object.keys(r).every(function (k) {
+      var v = r[k];
+      if (['amt', 'fee', 't', 'yn'].indexOf(k) >= 0) return problemNum(v);
+      if (['set', 'fail', 'pre'].indexOf(k) >= 0) return typeof v === 'boolean';
+      if (['dir', 'u', 'st', 'why', 'k', 'fp', 'qh'].indexOf(k) >= 0) return problemShortOk(v, 24);
+      if (['h', 'q', 'm'].indexOf(k) >= 0) return problemShortOk(v, 200);
+      if (k === 'ph') return problemHexLc(v, 64);
+      if (k === 'ys') return Array.isArray(v) && v.length <= 64 && v.every(function (y) { return problemHexLc(y, 66); });
+      if (k === 'ks') return Array.isArray(v) && v.length <= 8 && v.every(function (y) { return problemShortOk(y, 66); });
+      return true;
+    });
+  }
+  function problemPastedOk(p) {
+    if (!problemOnly(p, PROBLEM_PASTED) || !problemOwn(PROBLEM_PASTE_KINDS, p.kind)) return false;
+    if (problemOwn(p, 'ph') && !problemHexLc(p.ph, 64)) return false;
+    if (problemOwn(p, 'txid') && !problemHexLc(p.txid, 64)) return false;
+    if (problemOwn(p, 'ys') && !(Array.isArray(p.ys) && p.ys.length <= 64 && p.ys.every(function (y) { return problemHexLc(y, 66); }))) return false;
+    if ((problemOwn(p, 'amt') && !problemNum(p.amt)) || (problemOwn(p, 'yn') && !problemNum(p.yn))) return false;
+    if ((problemOwn(p, 'm') && !problemShortOk(p.m, 200)) || (problemOwn(p, 'u') && !problemShortOk(p.u, 8))) return false;
+    return true;
+  }
+  function problemEntryValueOk(v) {
+    if (problemNum(v) || typeof v === 'boolean') return true;
+    if (typeof v === 'string') return v.length <= 200;
+    if (Array.isArray(v)) {
+      return v.length <= 256 && v.every(function (x) {
+        return problemNum(x) || (typeof x === 'string' && x.length <= 80) || (problemIsObj(x) && Object.keys(x).every(function (k) {
+          return ['k', 's', 'n'].indexOf(k) >= 0 && (problemNum(x[k]) || problemShortOk(x[k], 80));
+        }));
+      });
     }
+    return false;
+  }
+  function problemJournalOk(j) {
+    if (!problemOnly(j, ['b', 'entries', 'from', 'to', 'v']) || j.v !== 1 || !Array.isArray(j.entries)) return false;
+    if (!problemNum(j.from) || !problemNum(j.to) || !problemShortOk(j.b, 16)) return false;
+    return j.entries.every(function (e) {
+      return problemOnly(e, PROBLEM_JOURNAL_FIELDS) && Object.keys(e).every(function (k) { return problemEntryValueOk(e[k]); });
+    });
+  }
+  function problemCheck(body) {
+    if (typeof body !== 'string') return 'size';
+    var bytes = new TextEncoder().encode(body);
+    if (bytes.length < 2 || bytes.length > PROBLEM_MAX_BYTES) return 'size';
+    // a lone surrogate is no UTF-8 (the collector reads it back as U+FFFD); and U+FFFD itself is refused
+    if (/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/.test(body) || body.indexOf('�') >= 0) return 'bytes';
+    var o;
+    try { o = JSON.parse(body); } catch (e) { return 'json'; }
+    if (!problemIsObj(o) || problemCanon(o) !== body) return 'json';
+    if (!problemOnly(o, PROBLEM_TOP) || PROBLEM_TOP.some(function (k) { return !problemOwn(o, k); })) return 'keys';
+    if (o.v !== 1 || !PROBLEM_CODE_RE.test(o.case) || !problemOwn(PROBLEM_FROM, o.from) || typeof o.text !== 'string'
+      || !problemShortOk(o.text.replace(/[\n\t]/g, ' '), PROBLEM_TEXT_MAX)) return 'value';
+    if (!problemOnly(o.app, PROBLEM_APP) || !Object.keys(o.app).every(function (k) {
+      return typeof o.app[k] === 'string' && /^[A-Za-z0-9,.-]{1,24}$/.test(o.app[k]);
+    })) return 'value';
+    if (!Array.isArray(o.path) || o.path.length > 12 || !o.path.every(function (s) {
+      return typeof s === 'string' && /^[a-z0-9][a-z0-9_.:-]{0,59}$/.test(s);
+    })) return 'value';
+    if (!problemIsObj(o.answers) || Object.keys(o.answers).length > 12 || !Object.keys(o.answers).every(function (k) {
+      var v = o.answers[k];
+      return /^[a-z0-9_.-]{1,40}$/.test(k) && (typeof v === 'boolean' || problemNum(v) || problemShortOk(v, 120));
+    })) return 'value';
+    if (!Array.isArray(o.notes) || !o.notes.every(function (n) { return problemOwn(PROBLEM_NOTES, n); })) return 'value';
+    if (o.payment !== null && !problemRowOk(o.payment)) return 'value';
+    if (o.pasted !== null && !problemPastedOk(o.pasted)) return 'value';
+    if (o.journal !== null && !problemJournalOk(o.journal)) return 'value';
     if (PROBLEM_NEVER.some(function (r) { return r.test(body); })) return 'secret';
+    if (!problemPowHolds(o.case, o.pow)) return 'pow';
     return '';
   }
 
@@ -55044,10 +55362,12 @@
     var from = PROBLEM_FROM[o.from] ? o.from : rowId ? 'payment' : 'menu';
     var text = String(o.text == null ? '' : o.text).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim();
     if (text.length > PROBLEM_TEXT_MAX) { text = text.slice(0, PROBLEM_TEXT_MAX); notes['text.cut'] = true; }
-    var code = problemCode();
+    var ready = problemPrepare();
+    problemReady = null;
+    var code = ready.code;
     var payment = row ? problemRow(row) : null;
     // the journal around the payment (its hash, and the payment's own quote where the hash is not one), or the last half hour
-    return Promise.all([problemJournalWindow(row ? row.hash : '', now), problemPow(code)]).then(function (got) {
+    return Promise.all([problemJournalWindow(row ? row.hash : '', now), ready.pow]).then(function (got) {
       var win = got[0];
       var journal = null;
       if (win) {
@@ -55056,12 +55376,37 @@
       } else notes['journal.none'] = true;
       var forbidden = problemForbidden();
       var said = {};
+      var own = problemOwnHex();
+      /* The free texts, whatever screen made them: recovery words (twelve or more of the list in a row, alone or across
+       * the person's words and the answers together) are never sent, and 64 hex characters that are not this phone's own
+       * transaction or payment hash are taken out. */
+      var answers = problemAnswers(o.answers);
+      Object.keys(answers).forEach(function (k) {
+        if (typeof answers[k] !== 'string') return;
+        if (problemWordRun(answers[k]) > PROBLEM_WORDS_MOST) { delete answers[k]; said.removed = true; return; }
+        answers[k] = problemHexOut(answers[k], own, said);
+      });
+      if (problemWordRun(text) > PROBLEM_WORDS_MOST) { text = ''; said.removed = true; }
+      var together = [text].concat(Object.keys(answers).map(function (k) { return typeof answers[k] === 'string' ? answers[k] : ''; })).join(' ');
+      if (problemWordRun(together) > PROBLEM_WORDS_MOST) {
+        text = '';
+        Object.keys(answers).forEach(function (k) { if (typeof answers[k] === 'string') delete answers[k]; });
+        said.removed = true;
+      }
+      text = problemHexOut(text, own, said);
+      if (text.length > PROBLEM_TEXT_MAX) { text = text.slice(0, PROBLEM_TEXT_MAX); notes['text.cut'] = true; }
+      var pasted = problemPasted(o.pasted, own);
+      if (pasted && pasted.kind === 'hex') notes['pasted.hex'] = true;
       var b = {
         v: 1, case: code, pow: got[1], app: problemApp(info), from: from, text: text,
-        path: problemPath(o.path), answers: problemAnswers(o.answers), pasted: problemPasted(o.pasted),
+        path: problemPath(o.path), answers: answers, pasted: pasted,
         payment: payment, journal: journal, notes: /** @type {string[]} */ ([]),
       };
       b = problemScrub(b, forbidden, said);
+      // every string made to pass the collector's own rules (U+FFFD and control characters out), the words with their lines
+      var keepText = b.text;
+      b = problemClean(b, false);
+      if (typeof keepText === 'string') b.text = problemClean(keepText, true);
       if (said.removed) notes.removed = true;
       // the scrub may have left a field out: put the bundle's own fields back as nothing
       ['payment', 'pasted', 'journal'].forEach(function (k) { if (!problemOwn(b, k)) b[k] = null; });
@@ -76303,6 +76648,8 @@
       return problemInfo().then(function (info) { return problemBuild(opts, info); });
     },
     problemSend: function (body) { return problemSend(body); },
+    // the case code and its proof of work, started as REPORT A PROBLEM opens (nothing is read or sent)
+    problemPrepare: function () { problemPrepare(); },
     problemCases: function () { return problemCases(); },
     problemCheck: function (body) { return problemCheck(body); },
     /* ---- the screen lock ---------------------------------------------
@@ -78727,4 +79074,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0f979d5d8d1d6b4474b4dce362593b146c4537a08f419c43bea57177bd1ffb2a';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'bb803277fff230432294e824690e83c3b580859009553d559d419fad34666a52';

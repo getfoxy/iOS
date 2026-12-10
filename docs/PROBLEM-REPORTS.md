@@ -9,21 +9,33 @@ collector must accept. The page's side is `build/wallet/08q-problem.js` (its one
 
 ## The rules the app keeps
 
-- **Only on SEND.** The person's choice, every time. On a TestFlight build and an App Store build alike (beta reports,
-  by contrast, are beta builds only).
+- **Only on SEND.** The person's choice, every time. On a TestFlight build, and on an App Store build while
+  `ProblemReports.allowOnAppStore` is true (it is now; the keeper's decision is pending, and false makes it beta builds
+  only, as beta reports are).
 - **What they saw is what goes.** The page builds the report once and shows that text on WHAT'S SENT. SEND sends that
   same text and the page refuses any other (`problemSend`). The phone checks it again (`ProblemReports.check`) before it
   posts it.
 - **Made from allowlists.** Every field is made from the lists below, never copied whole from a record. Every string is
   scanned for the shapes of tokens, keys, invoices and payment requests, and checked against this phone's own secrets
   (its pieces' secrets and signatures, its unclaimed quote ids); a string holding one is left out and the report says so
-  (`removed`). The person's own words are held to the help chat's rule first: recovery words, a token, a key or an
-  invoice is never added.
+  (`removed`). It is also checked against every private key the page holds (old lock keys, NUT-20 quote keys, on-chain
+  claim keys, a till's keys); the seed's keys, the Ecash ID's and Nostr's never reach the page.
+- **Free text is held inside `problemBuild`**, whatever screen called it: the person's words and every FIND LOST MONEY
+  answer lose twelve or more recovery words in a row (the help chat's own count, also across the words and the answers
+  together), and any 64 hex characters that are not a transaction id or payment hash of this phone's own history become
+  `(64 hex characters, not sent)`: they could be a private key. A pasted 64 hex goes as a `txid` only when it is one of
+  this phone's own transactions; otherwise as kind `hex` alone, and the report says so (`pasted.hex`). (An on-chain
+  lookup is not made: it would send the characters, perhaps a key, to an explorer.)
+- **Nothing the collector refuses is shown.** Every string has U+FFFD and control characters made spaces (the words keep
+  their line breaks and tabs), and the page's `problemCheck` is the collector's `checkProblem`, rule for rule, with the
+  same reasons; both run the same vectors (`tests/fixtures/problem-vectors.json`, the collector's
+  `test/fixtures/problem-vectors.json`).
 - **Over Tor only**, to the beta collector's onion (`BetaReports.destination`), path `/p`, on a circuit of its own. No
   Tor, nothing goes, and the app says so.
 - **A case code.** `FX-` and six of Crockford's base32 (no I, L, O or U), made on the phone, shown after sending and kept
-  on the phone with its date (`foxy.problems`, the newest 50). A proof of work over it (16 zero bits of SHA-256 of
-  `foxy-problem-1:<case>:<pow>`) costs a flood something.
+  on the phone with its date (`foxy.problems`, the newest 50). A proof of work over it (20 zero bits of SHA-256 of
+  `foxy-problem-1:<case>:<pow>`, about a million hashes) costs a flood something. It starts when the screen opens
+  (`problemPrepare`), so it runs while the person writes.
 - **Small.** At most 65,536 bytes. A long journal window is cut, the entries farthest from the payment first, and the
   report says so (`journal.cut`).
 
@@ -55,7 +67,7 @@ Top fields: `answers app case from journal notes pasted path payment pow text v`
 |---|---|
 | `v` | `1` |
 | `case` | `FX-` and six of `0-9 A-H J K M N P-T V-Z` |
-| `pow` | a decimal number, 1 to 10 digits: SHA-256 of `foxy-problem-1:<case>:<pow>` starts with 16 zero bits |
+| `pow` | a decimal number, 1 to 10 digits: SHA-256 of `foxy-problem-1:<case>:<pow>` starts with 20 zero bits |
 | `from` | `menu`, `payment` or `findlost` |
 | `text` | the person's words, at most 600 characters, may be empty |
 | `app` | an object of the app fields below, each 1 to 24 of `A-Z a-z 0-9 , . -` |
@@ -64,7 +76,7 @@ Top fields: `answers app case from journal notes pasted path payment pow text v`
 | `pasted` | null, or an object of the pasted fields below |
 | `payment` | null, or an object of the payment fields below |
 | `journal` | null, or `{ v, from, to, b, entries }`, each entry an object of the journal fields below |
-| `notes` | what was left out, each one of `journal.none`, `journal.cut`, `payment.none`, `text.cut`, `removed` |
+| `notes` | what was left out, each one of `journal.none`, `journal.cut`, `payment.none`, `text.cut`, `removed`, `pasted.hex` |
 
 App fields: `build ios lang page phone`
 
@@ -81,8 +93,9 @@ proof (never the preimage itself), `fp` the pieces' fingerprint, `ys` up to 64 Y
 
 Pasted fields: `amt kind m ph txid u yn ys`
 
-(`kind` one of `token invoice txid other`; a token as its mint, unit, amount and Ys; an invoice as its payment hash and
-amount; a transaction id as itself; anything else as its kind alone.)
+(`kind` one of `token invoice txid hex other`; a token as its mint, unit, amount and Ys; an invoice as its payment hash
+and amount; a transaction id of this phone's own as itself; 64 hex characters that are not as `hex` alone; anything else
+as its kind alone.)
 
 Journal fields: `i t k b op m u ys yn ks no rng bo q qh amt g try of ok st code det ms tries sigs state pre why open gap age n spent pending ver p err h dir set int fee what key jump off whole`
 
@@ -96,5 +109,6 @@ Journal fields: `i t k b op m u ys yn ks no rng bo q qh amt g try of ok st code 
   work that does not hold, a case code it already holds with another text, or any of the shapes of a token, a key, an
   invoice or a request anywhere.
 - Keep no address, no header and no arrival time finer than the day; keep reports 90 days at most.
-- Rate-limit: reports a minute and an hour in all.
+- Rate-limit: reports a minute and an hour in all. Keep reports to a budget of their own apart from beta reports (a count
+  and bytes, and the disk's free space), refuse past it, and never remove a report or a beta batch to make room.
 - Show reports to the team only on a page of its own, on localhost, behind a key from the server's environment.

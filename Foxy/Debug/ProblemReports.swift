@@ -10,7 +10,8 @@ import CryptoKit
  * shapes of a token, a key, an invoice or a request anywhere in it (`never`). The collector holds every field again
  * (FoxyBeta server/lib/problem.js).
  *
- * Sent only when the person presses SEND, on any build (a TestFlight beta and the App Store alike: it is their choice),
+ * Sent only when the person presses SEND, on a TestFlight or Xcode build, and on an App Store build while
+ * `allowOnAppStore` is true (it is now: it is their choice),
  * only to an onion address and only through Tor (OnionPost). The address is the beta collector's own
  * (`BetaReports.destination`), with its path made /p. Foundation and CryptoKit only, so tools/nativetests builds it in the
  * FoxyBetaReports module. */
@@ -18,7 +19,16 @@ enum ProblemReports {
     /// The largest report, in bytes (the collector refuses more).
     static let largest = 65_536
     /// The proof of work's leading zero bits over "foxy-problem-1:<case>:<pow>" (the page's `PROBLEM_POW_BITS`).
-    static let powBits = 16
+    static let powBits = 20
+    /// Whether an App Store install may send a report when the person presses SEND (the keeper's decision is pending,
+    /// board d20). true: TestFlight, Xcode and App Store builds alike. false: beta builds only (BetaGate's receipt rule).
+    /// The one line to change; FoxyBridge+Problem.swift asks `maySend` before anything goes.
+    static let allowOnAppStore = true
+
+    /// Whether this build may send a report: a beta build always, an App Store build only while `allowOnAppStore`.
+    static func maySend(isBeta: Bool, allowOnAppStore: Bool = ProblemReports.allowOnAppStore) -> Bool {
+        isBeta || allowOnAppStore
+    }
     /// The only fields a report has, at its top.
     static let topFields: Set<String> = ["answers", "app", "case", "from", "journal", "notes", "pasted", "path", "payment",
                                          "pow", "text", "v"]

@@ -11,9 +11,12 @@ import CryptoKit
 /// (module FoxyBetaReports).
 final class ProblemReportsTests: XCTestCase {
 
+    private static var pows: [String: String] = [:]
     private func pow(_ code: String) -> String {
+        if let p = Self.pows[code] { return p }
         var n = 0
         while !ProblemReports.powHolds(code: code, pow: String(n)) { n += 1 }
+        Self.pows[code] = String(n)
         return String(n)
     }
 
@@ -62,5 +65,25 @@ final class ProblemReportsTests: XCTestCase {
         XCTAssertEqual(ProblemReports.check(body { $0["path"] = [String](repeating: "x", count: 70_000) }), "too large")
         XCTAssertEqual(ProblemReports.check(Data("[1]".utf8)), "not an object")
         XCTAssertEqual(ProblemReports.check(Data()), "empty")
+    }
+
+    func testTheProofOfWorkIsTwentyBits() {
+        XCTAssertEqual(ProblemReports.powBits, 20)
+        // a nonce with 16 to 19 leading zero bits (enough before) is refused now
+        let code = "FX-7K3Q9M"
+        var n = 0
+        while true {
+            let bits = BetaReports.leadingZeroBits(SHA256.hash(data: Data("foxy-problem-1:\(code):\(n)".utf8)))
+            if bits >= 16 && bits < 20 { break }
+            n += 1
+        }
+        XCTAssertFalse(ProblemReports.powHolds(code: code, pow: String(n)))
+    }
+
+    func testTheAppStoreSwitchIsOneNamedLine() {
+        XCTAssertTrue(ProblemReports.allowOnAppStore, "App Store builds may send while the keeper decides (board d20)")
+        XCTAssertTrue(ProblemReports.maySend(isBeta: true, allowOnAppStore: false), "a beta build always may")
+        XCTAssertTrue(ProblemReports.maySend(isBeta: false, allowOnAppStore: true))
+        XCTAssertFalse(ProblemReports.maySend(isBeta: false, allowOnAppStore: false), "switched off: an App Store build sends nothing")
     }
 }

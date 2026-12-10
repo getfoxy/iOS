@@ -27,7 +27,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  * problemCases (PROBLEM_KEY, PROBLEM_KEEP); the screen's openReportProblem, rpNow, rpSet, rpPreview, rpSend, rpBackStep,
  * rpFromTx, rpCaseList, rpAboutLine, rpNoteText, rpMenuRows, renderReportProblem (isReportProblem, rpView, rpTitle, rpSub,
  * rpAboutShown, rpAbout, rpDraft, rpBody, rpSize, rpCasesShown, rpCasesHead, rpCodeHead, rpPreviewCta, rpSendCta,
- * rpGoOpacity, rpBack, rpDone, txReportShown, txReport, txReportCta) and RP_REFUSED.
+ * rpGoOpacity, rpBack, rpDone, txReportShown, txReport, txReportCta) and rpRefused.
  *
  * Run `python3 tools/pack-index.py` first: this reads build/foxy-app.js and Web/foxy-wallet.js. */
 process.env.TZ = 'UTC';
@@ -64,6 +64,9 @@ const NOTE = 'rent for the flat';
 const BALANCE = 777123;
 const YS = ['02' + 'ab'.repeat(32), '03' + 'cd'.repeat(32)];
 const STRANGE_WORDS = 'zoo zone zero youth young yellow year yard wrong write wrist wreck';
+const OWN_TXID = 'c0ffee'.repeat(10) + 'c0ff';
+const LOCK_KEY = '5c1d0b7e'.repeat(8);
+const QUOTE_KEY = '9a7e3f21'.repeat(8);
 
 const now = Math.floor(Date.now() / 1000);
 const HISTORY = [
@@ -129,7 +132,7 @@ const NEVER = (token) => [
 (async () => {
   // ---- 1: the bundle from realistic fixtures ----
   {
-    const { W, sent, token } = pageWith({ status: 204 });
+    const { ctx, W, sent, token } = pageWith({ status: 204 });
     ok(typeof W.problemBuild === 'function' && typeof W.problemSend === 'function' && typeof W.problemCheck === 'function',
       'the wallet has problemBuild, problemSend and problemCheck');
     const all = [];
@@ -179,8 +182,49 @@ const NEVER = (token) => [
       'a pasted invoice goes as its payment hash and amount', JSON.stringify(pi.pasted));
     ok(JSON.stringify(pi.path) === '["q1.no","q2.receive","q3.lightning"]' && JSON.stringify(pi.answers) === '{"how":"lightning","q1":"no"}' && pi.from === 'findlost',
       'FIND LOST MONEY\'s path and answers, held to their shapes', JSON.stringify([pi.path, pi.answers]));
-    const pt = JSON.parse((await W.problemBuild({ pasted: 'f'.repeat(64) })).body).pasted;
-    ok(pt.kind === 'txid' && pt.txid === 'f'.repeat(64), 'a pasted transaction id goes as itself');
+    // L3: 64 hex characters pasted go as a transaction id only when they are one of this phone's own; anything else could
+    // be a private key, so its kind alone goes, and WHAT'S SENT says why
+    const ptb = await W.problemBuild({ pasted: 'f'.repeat(64) });
+    const pt = JSON.parse(ptb.body);
+    ok(pt.pasted.kind === 'hex' && Object.keys(pt.pasted).length === 1 && ptb.body.indexOf('f'.repeat(64)) < 0 && pt.notes.indexOf('pasted.hex') >= 0,
+      'pasted 64 hex characters that are no transaction of this phone: their kind alone, never the characters', JSON.stringify(pt.pasted));
+    ctx.storage.setItem('foxy.txmeta', JSON.stringify({ 'chain-1': { txid: OWN_TXID + ':1' } }));
+    const pown = JSON.parse((await W.problemBuild({ pasted: OWN_TXID })).body).pasted;
+    ok(pown.kind === 'txid' && pown.txid === OWN_TXID, 'a pasted transaction id of this phone\'s own history goes as itself', JSON.stringify(pown));
+    const pgiven = JSON.parse((await W.problemBuild({ pasted: { kind: 'hex', hex: LOCK_KEY } })).body);
+    ok(pgiven.pasted.kind === 'hex' && JSON.stringify(pgiven).indexOf(LOCK_KEY) < 0, 'and FIND LOST MONEY\'s own reading of a key ({kind: hex}) never carries it', JSON.stringify(pgiven.pasted));
+    const pgt = JSON.parse((await W.problemBuild({ pasted: { kind: 'txid', txid: LOCK_KEY } })).body);
+    ok(pgt.pasted.kind === 'hex' && JSON.stringify(pgt).indexOf(LOCK_KEY) < 0, 'nor a caller\'s txid that is no transaction of this phone', JSON.stringify(pgt.pasted));
+    // L3: the recovery-words check runs inside problemBuild, whatever screen called it: on the words and on every answer
+    const ws = JSON.parse((await W.problemBuild({ text: 'my words: ' + STRANGE_WORDS })).body);
+    ok(ws.text === '' && ws.notes.indexOf('removed') >= 0 && JSON.stringify(ws).indexOf('wrist') < 0, 'recovery words in the person\'s words are never sent, even past the screen', JSON.stringify(ws.text));
+    const wa = JSON.parse((await W.problemBuild({ from: 'findlost', answers: { q1: 'no', what: STRANGE_WORDS } })).body);
+    ok(!('what' in wa.answers) && wa.answers.q1 === 'no' && wa.notes.indexOf('removed') >= 0, 'nor in a FIND LOST MONEY answer', JSON.stringify(wa.answers));
+    const half = STRANGE_WORDS.split(' ');
+    const wsplit = JSON.parse((await W.problemBuild({ text: half.slice(0, 6).join(' '), from: 'findlost', answers: { rest: half.slice(6).join(' ') } })).body);
+    ok(wsplit.text === '' && !('rest' in wsplit.answers), 'nor a phrase split between the words and an answer', JSON.stringify([wsplit.text, wsplit.answers]));
+    const fine = JSON.parse((await W.problemBuild({ text: 'store recovery words on paper, steel, a password manager, never a photo' })).body);
+    ok(/store recovery words/.test(fine.text), 'an ordinary sentence about words is kept');
+    // L3: 64 hex characters typed in the words are taken out, unless this phone's own transaction or payment hash
+    const hx = JSON.parse((await W.problemBuild({ text: 'key ' + LOCK_KEY + ' tx ' + OWN_TXID + ' hash ' + INVOICE_HASH, from: 'findlost', answers: { k: 'x' + LOCK_KEY.toUpperCase() } })).body);
+    ok(hx.text.indexOf(LOCK_KEY) < 0 && hx.text.indexOf('(64 hex characters, not sent)') >= 0 && hx.text.indexOf(OWN_TXID) >= 0 && hx.text.indexOf(INVOICE_HASH) >= 0
+      && JSON.stringify(hx.answers).toLowerCase().indexOf(LOCK_KEY) < 0, 'a key typed in the words or an answer is taken out; the phone\'s own transaction and payment hash stay', JSON.stringify([hx.text, hx.answers]));
+    // L3: problemForbidden holds the private keys the page keeps (an old lock key row, a NUT-20 quote key)
+    ctx.storage.setItem('foxy.req.lockkeys', JSON.stringify({ 'req-1': { key: LOCK_KEY, at: 1 } }));
+    ctx.storage.setItem('foxy.cashu.quotes', JSON.stringify([{ quote: UNCLAIMED_Q, amount: 2100, request: INVOICE, privkey: QUOTE_KEY, pubkey: '02' + 'ab'.repeat(32) }]));
+    const keepJH = W.journalHelp;
+    W.journalHelp = () => ({ v: 1, from: 0, to: 0, b: 'be2bd8de', entries: [{ i: 1, t: Date.now(), k: 'note', det: 'lock ' + LOCK_KEY }, { i: 2, t: Date.now(), k: 'note', det: 'quote ' + QUOTE_KEY }, { i: 3, t: Date.now(), k: 'net', det: 'fine' }] });
+    const fk = await W.problemBuild({ historyRowId: 'ln-out-1' });
+    W.journalHelp = keepJH;
+    ok(fk.body.indexOf(LOCK_KEY) < 0 && fk.body.indexOf(QUOTE_KEY) < 0 && /"fine"/.test(fk.body), 'a private key the page holds is dropped wherever it shows up (problemForbidden)');
+    // L2: U+FFFD and control characters are made to pass the collector's rules before anything is shown
+    W.journalHelp = () => ({ v: 1, from: 0, to: 0, b: 'be2bd8de', entries: [{ i: 1, t: Date.now(), k: 'net', det: 'mint said \uFFFD\u0001', rng: [{ k: 'a\u0002b', s: 1, n: 1 }] }] });
+    const ff = await W.problemBuild({ text: 'it said \uFFFD here\nand\tthere\u0003' });
+    W.journalHelp = keepJH;
+    const ffo = JSON.parse(ff.body);
+    ok(W.problemCheck(ff.body) === '' && ff.body.indexOf('\uFFFD') < 0 && !/\\u000[0-9a-f]|\\u001/.test(ff.body.replace(/\\u000[9a]/g, '')),
+      'U+FFFD and control characters are cleaned out of every string, so the collector takes it', ff.body.slice(0, 300));
+    ok(ffo.text === 'it said   here\nand\tthere' || ffo.text === 'it said   here\nand\tthere ', 'the person\'s line breaks and tabs stay', JSON.stringify(ffo.text));
     const po = JSON.parse((await W.problemBuild({ pasted: 'my words are ' + STRANGE_WORDS })).body);
     ok(po.pasted.kind === 'other' && Object.keys(po.pasted).length === 1 && JSON.stringify(po).indexOf('zoo') < 0, 'anything else pasted: its kind alone');
     // the person's own words with a token in them: left out
@@ -201,20 +245,29 @@ const NEVER = (token) => [
     ok(bo.journal.entries.every((e, i, a) => i === 0 || a[i - 1].i < e.i), 'what is kept is in the journal\'s own order');
     const crypto = require('crypto');
     const bits = (h) => { let n = 0; for (const b of h) { if (b === 0) { n += 8; continue; } let x = b; while (!(x & 0x80)) { n++; x <<= 1; } break; } return n; };
-    ok(bits(crypto.createHash('sha256').update('foxy-problem-1:' + bo.case + ':' + bo.pow).digest()) >= 16, 'the proof of work holds over the case code');
+    ok(bits(crypto.createHash('sha256').update('foxy-problem-1:' + bo.case + ':' + bo.pow).digest()) >= 20, 'the proof of work holds over the case code, 20 bits');
     const edit = (f) => { const o = JSON.parse(big.body); f(o); return JSON.stringify(o, Object.keys(o).sort()); };
     const canon = (v) => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v);
     const with_ = (f) => { const o = JSON.parse(big.body); f(o); return canon(o); };
-    ok(W.problemCheck(with_((o) => { o.balance = 5; })) === 'field balance', 'the check refuses an extra field');
-    ok(W.problemCheck(with_((o) => { o.payment.token = 'x'; })) === 'payment', 'and an extra field in the payment');
-    ok(W.problemCheck(with_((o) => { o.journal.entries[0].bal = 5; })) === 'journal entry', 'and an extra field in a journal entry');
+    ok(W.problemCheck(with_((o) => { o.balance = 5; })) === 'keys', 'the check refuses an extra field');
+    ok(W.problemCheck(with_((o) => { o.payment.token = 'x'; })) === 'value', 'and an extra field in the payment');
+    ok(W.problemCheck(with_((o) => { o.journal.entries[0].bal = 5; })) === 'value', 'and an extra field in a journal entry');
     ok(W.problemCheck(with_((o) => { o.text = 'see ' + token; })) === 'secret', 'and a token anywhere');
     ok(W.problemCheck(with_((o) => { o.pow = '0'; })) === 'pow', 'and a proof of work that does not hold');
     const keepJ = W.journalHelp; delete W.journalHelp;
     const small = (await W.problemBuild({ text: 'x' })).body;
     W.journalHelp = keepJ;
-    ok(W.problemCheck(JSON.stringify(JSON.parse(small), null, 1)) === 'not canonical', 'and a text that is not the canonical one');
-    ok(W.problemCheck('x'.repeat(70000)) === 'too large', 'and more than 64 KB');
+    ok(W.problemCheck(JSON.stringify(JSON.parse(small), null, 1)) === 'json', 'and a text that is not the canonical one');
+    ok(W.problemCheck('x'.repeat(70000)) === 'size', 'and more than 64 KB');
+    // L2: the collector's own vectors (FoxyBeta server/test/fixtures/problem-vectors.json, the same file): the same answers
+    const VEC = JSON.parse(read('tests/fixtures/problem-vectors.json') || '[]');
+    const wrong = VEC.filter((v) => W.problemCheck(v.body) !== v.reason).map((v) => v.name + ': ' + W.problemCheck(v.body) + ' not ' + JSON.stringify(v.reason));
+    ok(VEC.length >= 20 && wrong.length === 0, 'the page answers every one of the collector\'s ' + VEC.length + ' test vectors as the collector does', wrong.join(' | '));
+    // the proof of work starts ahead (problemPrepare), and a build takes it once
+    W.problemPrepare();
+    const p1 = await W.problemBuild({ text: 'a' });
+    const p2 = await W.problemBuild({ text: 'a' });
+    ok(p1.code !== p2.code && W.problemCheck(p1.body) === '' && W.problemCheck(p2.body) === '', 'a prepared case code is used once, never twice');
     void edit;
 
     // ---- 3: SEND sends the text built, byte for byte ----
@@ -362,6 +415,21 @@ const NEVER = (token) => [
     const top = (/static let topFields: Set<String> = \[([\s\S]*?)\]/.exec(swift) || [])[1] || '';
     ok(JSON.stringify([...top.matchAll(/"([^"]+)"/g)].map((x) => x[1]).sort()) === JSON.stringify(listIn('PROBLEM_TOP').slice().sort()),
       'the phone checks the same top fields');
+    ok(/static let powBits = 20\b/.test(swift) && /var PROBLEM_POW_BITS = 20;/.test(wallet), 'the phone and the page hold the same 20-bit proof of work');
+    ok(/static let allowOnAppStore = (true|false)\n/.test(swift) && /ProblemReports\.maySend\(isBeta: BetaReports\.isBetaBuild\)/.test(read('Foxy/Bridge/FoxyBridge+Problem.swift')),
+      'App Store builds are one named switch (ProblemReports.allowOnAppStore), asked before anything is sent');
+    // the page's own copy of the recovery list is the phone's 2,048 words
+    const bip = read('Foxy/Keychain/bip39-english.txt').split(/\s+/).filter(Boolean);
+    const pw = (/var PROBLEM_WORDS = ([\s\S]*?);\n/.exec(read('build/wallet/08q-problem-words.js')) || [])[1] || '';
+    const pwl = [...pw.matchAll(/'([^']*)'/g)].map((x) => x[1]).join('').split(' ').filter(Boolean);
+    ok(bip.length === 2048 && JSON.stringify(pwl) === JSON.stringify(bip), 'the report\'s recovery list is the phone\'s 2,048 words');
+    // M4: the privacy text in the app says what a report holds, and no longer that payment history never reaches us
+    const legal = read('Web/foxy-legal.js');
+    const priv = legal.slice(legal.indexOf('privacy: {'));
+    ok(/"When you report a problem"/.test(priv) && /only when you press SEND/.test(priv) && /90 days/.test(priv) && /case code/.test(priv)
+      && /never holds your recovery words, keys, ecash, balance or contacts/.test(priv), 'the in-app privacy text has "When you report a problem"');
+    ok(!/"your payment history;"/.test(priv) && /reaches us only inside a report you choose to send/.test(priv), 'and payment history is no longer said never to reach us');
+    ok(/problem report, quote its case code/.test(priv), 'and a report can be found by its case code');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

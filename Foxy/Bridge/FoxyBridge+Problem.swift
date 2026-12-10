@@ -7,7 +7,7 @@ import Security
 ///     reports say them), nothing else;
 ///   - `send`: `{body}`, the exact text the person saw on WHAT'S SENT, checked again here (ProblemReports.check) and posted
 ///     over Tor to the beta collector's onion, path /p, on a circuit of its own. Answers the collector's status.
-/// Only when the person presses SEND, on any build. Tor only: with no Tor, nothing goes, and the page says so.
+/// Only when the person presses SEND, on a beta build, and on an App Store build while `ProblemReports.allowOnAppStore`. Tor only: with no Tor, nothing goes, and the page says so.
 extension FoxyBridge {
 
     func handleProblemReport(id: String, body: [String: Any]) {
@@ -21,6 +21,10 @@ extension FoxyBridge {
             let data = (try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])) ?? Data("{}".utf8)
             resolve(id: id, text: String(decoding: data, as: UTF8.self), error: nil)
         case "send":
+            guard ProblemReports.maySend(isBeta: BetaReports.isBetaBuild) else {
+                resolve(id: id, text: nil, error: "Reports cannot be sent from this build.")
+                return
+            }
             let report = Data((body["body"] as? String ?? "").utf8)
             if let why = ProblemReports.check(report) {
                 resolve(id: id, text: nil, error: "This report could not be sent (\(why)).")

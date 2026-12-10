@@ -12,8 +12,10 @@
    * `openReportProblem({ path, answers, pasted, historyRowId })`, the one call that screen makes. The person's words are
    * held to the help chat's own rule first (`hcRefuse`: recovery words, a token, a key or an invoice is never shown or
    * sent). Replies come later (not in Build 33). */
-  RP_REFUSED = "That looks like recovery words, a key or money. It was not added. Never share your words, keys or tokens "
-    + 'with anyone, us included.';
+  // the refusal, as a return value so tools/i18n/extract.js finds it and every language has it (review L1)
+  rpRefused() {
+    return "That looks like recovery words, a key or money. It was not added. Never share your words, keys or tokens with anyone, us included.";
+  }
 
   rpNow() {
     return Object.assign({ view: 'write', draft: '', from: 'menu', path: [], answers: {}, pasted: null, historyRowId: '',
@@ -31,6 +33,8 @@
     const rowId = typeof g.historyRowId === 'string' ? g.historyRowId : '';
     const from = g.from === 'payment' || g.from === 'menu' ? g.from : (Array.isArray(g.path) || g.answers || g.pasted) ? 'findlost' : rowId ? 'payment' : 'menu';
     this._rpGen = (this._rpGen || 0) + 1;
+    // the case code's proof of work starts now, while the person writes (08q-problem.js `problemPrepare`)
+    try { if (window.FoxyWallet && window.FoxyWallet.problemPrepare) window.FoxyWallet.problemPrepare(); } catch (e) { /* made at SEE WHAT'S SENT */ }
     this.setState(p => ({
       screen: 'reportProblem', stack: p.stack.concat([p.screen]),
       rp: { view: 'write', draft: '', from, path: Array.isArray(g.path) ? g.path.slice() : [],
@@ -51,7 +55,7 @@
     if (r.busy) return;
     const W = window.FoxyWallet;
     if (!W || !W.problemBuild) { this.toast('That is not in this build.', true); return; }
-    if (this.hcRefuse && this.hcRefuse(r.draft)) { this.toast(this.RP_REFUSED, true); return; }
+    if (this.hcRefuse && this.hcRefuse(r.draft)) { this.toast(this.rpRefused(), true); return; }
     const gen = this._rpGen = (this._rpGen || 0) + 1;
     this.rpSet({ busy: true });
     Promise.resolve(W.problemBuild({ text: r.draft, from: r.from, path: r.path, answers: r.answers, pasted: r.pasted,
@@ -89,6 +93,7 @@
     const r = this.rpNow();
     if (r.view === 'preview') {
       this._rpGen = (this._rpGen || 0) + 1;
+      try { if (window.FoxyWallet && window.FoxyWallet.problemPrepare) window.FoxyWallet.problemPrepare(); } catch (e) { /* made again later */ }
       this.rpSet({ view: 'write', body: '', busy: false });
       return true;
     }
@@ -126,6 +131,7 @@
       case 'payment.none': return 'That payment is no longer in your history, so it is not added.';
       case 'text.cut': return 'Your words were cut to 600 letters.';
       case 'removed': return 'Something that looked like a key, a token or a quote was left out.';
+      case 'pasted.hex': return 'What you pasted is not one of your payments, so it is not sent. It could be a key.';
       default: return '';
     }
   }

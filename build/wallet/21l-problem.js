@@ -9,5 +9,7 @@
       return problemInfo().then(function (info) { return problemBuild(opts, info); });
     },
     problemSend: function (body) { return problemSend(body); },
+    // the case code and its proof of work, started as REPORT A PROBLEM opens (nothing is read or sent)
+    problemPrepare: function () { problemPrepare(); },
     problemCases: function () { return problemCases(); },
     problemCheck: function (body) { return problemCheck(body); },
