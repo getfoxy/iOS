@@ -210,6 +210,9 @@ final class NostrInbox {
     /// Where an inbox of several IDs' keys says the wrap's id too (the Ecash ID's): the payment, the index of the ID whose
     /// key it opened with, and the wrap's id, in place of `onPaymentFrom`.
     var onPaymentWrap: ((_ body: String, _ index: Int, _ wrap: String) -> Void)?
+    /// (Build 34) Every wrap addressed to one of this inbox's real keys, by its id, as it is read: opened or not, handled
+    /// before or not (the Ecash ID's: SOMETHING NEW's look takes only wraps this never saw as new, SomethingNew.swift).
+    var onWrapRead: ((_ wrap: String) -> Void)?
     /// `seen` in the order it was filled, so a full one lets its oldest go rather than all at once: under a flood of
     /// wraps it was emptied, and every relay's copy of a payment was handed on again (review 2, round 2, C1).
     private var seenOrder: [String] = []
@@ -1524,6 +1527,11 @@ final class NostrInbox {
                 p.fresh += 1
                 paging[pk] = p
             }
+        }
+
+        if let onWrapRead, !wrap.id.isEmpty,
+           let p = wrap.tags.first(where: { $0.count >= 2 && $0[0] == "p" })?[1].lowercased(), secrets[p] != nil {
+            onWrapRead(wrap.id)
         }
 
         // every relay sends the same wrap, and the payer sent it to all of them:

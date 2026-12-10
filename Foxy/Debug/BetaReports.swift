@@ -77,6 +77,8 @@ enum BetaSchema {
         // from taken to cleared (`offline.*`, `days`); a restore's look for money, and whether all of it answered (`restore.*`); FIND LOST
         // MONEY's outcome (`path`, `answer`); REPORT A PROBLEM sent or not; wrong PINs before the lock opened or shut (`tries`)
         "screen.view", "pay.offline", "restore.scan", "help.find", "help.report", "pin.wrong",
+        // (Build 34) SOMETHING NEW's background run: woke, checked, found or not (`code`), its time, cut by the limit (`outcome`)
+        "notify.check",
     ]
 
     /// ok, refused (the other side said no), failed (no answer, or a broken
@@ -101,6 +103,9 @@ enum BetaSchema {
         "nav.back", "nav.on", "offline.locked", "offline.trusted", "restore.all", "restore.part", "restore.none",
         // (Build 33) a receive whose claim's answer was lost, brought back from its counters (`receive.ln`)
         "recovered",
+        // (Build 34) what SOMETHING NEW's run came to: found something (looking), collected something, nothing; or, with no page
+        // to ask, what the look at the Ecash ID's inbox alone found
+        "new.found", "new.collected", "new.none", "new.peek.found", "new.peek.none",
         "other",
     ]
 

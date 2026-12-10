@@ -43,5 +43,10 @@
 	<array>
 		<string>applinks:getfoxy.io</string>
 	</array>
+	<!-- (Build 34) SOMETHING NEW's silent push. The app ID needs Push Notifications turned on in Apple's developer site
+	     first, or a build signed with this file is refused (FoxyOps relay/RUNBOOK.md, the keeper's steps). Xcode signs a
+	     TestFlight or App Store build for production; a Debug build uses Apple's sandbox. -->
+	<key>aps-environment</key>
+	<string>development</string>
 </dict>
 </plist>

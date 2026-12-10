@@ -173,10 +173,15 @@ let package = Package(
             name: "FoxyLang",
             path: "Sources/FoxyLang"
         ),
+        // (Build 34) Foxy/Notify/SomethingNewRules.swift, SOMETHING NEW's rules (Foundation only): SomethingNewRulesTests
+        .target(
+            name: "FoxyNotify",
+            path: "Sources/FoxyNotify"
+        ),
         .testTarget(
             name: "FoxyTests",
             dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports", "FoxyDeliveryRules", "FoxyParsers",
-                           "FoxyTap", "FoxyJobPool", "FoxyNameField", "FoxyNostr", "FoxyOnion", "FoxyLang"],
+                           "FoxyTap", "FoxyJobPool", "FoxyNameField", "FoxyNostr", "FoxyOnion", "FoxyLang", "FoxyNotify"],
             path: "Tests/FoxyTests",
             // the app's own tests, which need Foxy.app (sh tools/unit-tests.sh)
             exclude: [
@@ -190,6 +195,8 @@ let package = Package(
                 "NUT13LengthGuardTests.swift",
                 "P2PKTests.swift",
                 "CashuIDTests.swift",
+                "CashuIDPeekTests.swift",
+                "SomethingNewRulesTests.swift",
                 "TillSaleKeyTests.swift",
                 "BIP39Tests.swift",
                 "SeedPhraseShapeTests.swift",

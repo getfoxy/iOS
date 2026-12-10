@@ -7,6 +7,7 @@
 
 import SwiftUI
 import UIKit
+import BackgroundTasks
 
 @main
 struct FoxyApp: App {
@@ -49,7 +50,36 @@ final class FoxyAppDelegate: NSObject, UIApplicationDelegate {
         BetaReports.begin()
         // a push token and secret an earlier build kept, gone (RetiredKeys.swift)
         RetiredKeys.remove()
+        /* (Build 34) SOMETHING NEW (Foxy/Notify): iOS's own background time, the fallback for a push that does not come, and the
+         * push token asked for at every launch while it is on, as Apple asks (a token can change; the relay is told when it does). */
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: SomethingNew.refreshTask, using: nil) { task in
+            var over = false
+            task.expirationHandler = { over = true; task.setTaskCompleted(success: false) }
+            DispatchQueue.main.async {
+                SomethingNew.wake("background time") { _ in if !over { task.setTaskCompleted(success: true) } }
+            }
+        }
+        if SomethingNew.enabled {
+            application.registerForRemoteNotifications()
+            SomethingNew.scheduleRefresh()
+        }
         return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        SomethingNew.tokenArrived(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        print("[foxy] something new: iOS gave no push token (\((error as NSError).code))")
+    }
+
+    /// The relay's silent push (SOMETHING NEW): the same for every phone, with nothing in it. In front, Foxy is already
+    /// doing all of it; in the background, the run (SomethingNewWake.swift).
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        guard application.applicationState != .active else { completionHandler(.noData); return }
+        SomethingNew.wake("push") { found in completionHandler(found ? .newData : .noData) }
     }
 
     func application(_ application: UIApplication,

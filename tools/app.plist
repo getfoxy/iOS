@@ -32,5 +32,16 @@
 	     App Store Connect never asks for it on upload. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- (Build 34) SOMETHING NEW (Foxy/Notify, docs/NOTIFICATIONS.md): the relay's silent push wakes Foxy in the background
+	     (remote-notification), and iOS's own background time is the fallback (fetch, the task named below). -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>remote-notification</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>foxy.new.check</string>
+	</array>
 </dict>
 </plist>

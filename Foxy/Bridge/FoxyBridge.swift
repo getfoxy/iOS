@@ -155,6 +155,11 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         _ = Route.network
 #if canImport(Tor)
         TorService.onChange = { [weak self] in
+            // (Build 34) a registration or removal owed to SOMETHING NEW's relay goes once Tor is up (SomethingNew.settle)
+            SomethingNew.settle()
+            /* (Build 34) Not while SOMETHING NEW looks in the background (SomethingNewWake.swift): the page is not told the
+             * route is open, so it starts nothing of its own; a run that collects tells it itself (`newRouteToPage`). */
+            guard !SomethingNew.quietPage else { return }
             self?.pushPrivacy()
             /* Tor up: start publishing an address before anyone asks for one.
              * Half a minute of publishing done in advance is half a minute a
@@ -222,6 +227,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     static func screenCaptured(_ from: UIViewController?) -> Bool {
         (from?.traitCollection ?? UITraitCollection.current).sceneCaptureState == .active
     }
+
+    /// (Build 34) SOMETHING NEW's collecting run: the page told the route as it is now (SomethingNewWake.swift).
+    func newRouteToPage() { pushPrivacy() }
 
     private func pushPrivacy() {
         evaluate("window.FoxyWallet && window.FoxyWallet._privacy && window.FoxyWallet._privacy("
@@ -553,6 +561,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "notify": FoxyBridge.notify,
         // the reminder after fifteen days away, made on the phone (Reminder.swift)
         "reminder": FoxyBridge.handleReminder,
+        // (Build 34) SOMETHING NEW: the switch and the first home screen's one ask (Foxy/Notify/SomethingNew.swift)
+        "somethingNew": FoxyBridge.handleSomethingNew,
         "share": FoxyBridge.handleShare,
         // a text kept outside Foxy as a file the person puts where they choose, never the pasteboard (TextExport.swift)
         "exportText": FoxyBridge.handleExportText,
@@ -1744,6 +1754,15 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             ask = asking
         }
         Reminder.turnOn(ask: ask) { answer in
+            DispatchQueue.main.async { self.resolve(id: id, text: answer, error: nil) }
+        }
+    }
+
+    /// SOMETHING NEW (SomethingNew.swift): `{ op: "first" | "on" | "off" | "status" }`; any other op is refused.
+    private func handleSomethingNew(id: String, body: [String: Any]) {
+        let op = body["op"] as? String ?? ""
+        guard ["first", "on", "off", "status"].contains(op) else { resolve(id: id, text: "", error: "unknown op"); return }
+        SomethingNew.handle(op: op) { answer in
             DispatchQueue.main.async { self.resolve(id: id, text: answer, error: nil) }
         }
     }

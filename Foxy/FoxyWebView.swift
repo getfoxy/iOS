@@ -75,7 +75,14 @@ final class WebHostController: UIViewController {
         super.motionEnded(motion, with: event)
     }
 
+    /// (Build 34) The host there is, for SOMETHING NEW's background run (SomethingNewWake.swift): none in a Foxy iOS woke
+    /// with no screen.
+    static weak var current: WebHostController?
+    /// The page and its bridge, once the page is made.
+    var newPage: (webView: WKWebView, bridge: FoxyBridge)? { webView.map { ($0, bridge) } }
+
     override func viewDidLoad() {
+        WebHostController.current = self
         Launch.mark("viewDidLoad")
         let viewDidLoadBegan = Date()
         defer { Launch.note("viewDidLoad", since: viewDidLoadBegan) }

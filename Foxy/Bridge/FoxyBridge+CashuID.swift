@@ -230,6 +230,8 @@ extension FoxyBridge {
         let ticket = UUID()
         cashuIdTicket = ticket
         Self.seedQueue.async {
+            // (Build 34) the IDs' public delivery keys, for SOMETHING NEW's look with no seed (CashuIDPeek): public, kept only while it is on
+            var peekIDs: [CashuIDPeek.ID] = []
             /* Made straight into the HandOff: a `Result` held in a local beside it shared the secrets' buffers with it, and
              * the main queue's wipe, run while that local still held them, wiped a copy and left the read itself (review
              * of lows-a, M9.3). */
@@ -253,6 +255,12 @@ extension FoxyBridge {
                 }
                 // the ANY WALLET codes are keys moved from ID 0's delivery key, and the day's fillers are worked out from it
                 guard let zero = at[0] else { throw CashuID.Failure.badPoint }
+                if SomethingNew.enabled {
+                    for one in pick.ids {
+                        guard let k = at[one.index], let q = try? NUT13.withContext({ ctx in try NUT13.xOnlyKey(keys[k], ctx) }) else { continue }
+                        peekIDs.append(CashuIDPeek.ID(index: one.index, nostr: q))
+                    }
+                }
                 let salt = Self.cashuIdPadSalt(base: keys[zero])
                 // (read in place: a copy of ID 0's delivery secret would be one more to wipe; `keys` is wiped above)
                 let secrets = try CashuID.anySecrets(base: keys[zero], ids: any)
@@ -262,8 +270,10 @@ extension FoxyBridge {
                 return (days, lasting, salt)
             })
             let anyHex = any.map { NUT13.hex($0) }
+            let peek = peekIDs
             DispatchQueue.main.async {
-                self.listenCashuIdDays(id: id, read: hand, any: anyHex, plan: plan, today: today, short: short, skip: skip, ticket: ticket)
+                self.listenCashuIdDays(id: id, read: hand, any: anyHex, plan: plan, today: today, short: short, skip: skip, ticket: ticket,
+                                       peek: peek)
             }
         }
     }
@@ -274,7 +284,7 @@ extension FoxyBridge {
     private func listenCashuIdDays(id: String, read hand: HandOff<Result<(days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted],
                                                                      salt: [UInt8]), Error>>,
                                    any: [String], plan: [CashuID.ListenAsk], today: Int, short: Bool = false,
-                                   skip: Set<String> = [], ticket: UUID) {
+                                   skip: Set<String> = [], ticket: UUID, peek: [CashuIDPeek.ID] = []) {
         dispatchPrecondition(condition: .onQueue(.main))
         var wanted: (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted], salt: [UInt8])
         // taken, not copied: once the switch is over nothing but `wanted` holds the secrets, and its wipe reaches them
@@ -303,6 +313,8 @@ extension FoxyBridge {
         // with the wrap's id, which the page keeps in memory once it has handled it (`cidWraps`); and those it has, skipped
         inbox.onPaymentWrap = { [weak self] body, index, wrap in self?.cashuIdArrived(body, index: index, wrap: wrap) }
         inbox.skipWraps = skip
+        // (Build 34) every wrap to one of the IDs' keys that is read, handled or not: never news to SOMETHING NEW's look again
+        inbox.onWrapRead = { SomethingNew.wrapRead($0) }
         // today's keys, sent first (`CashuID.listenAsks`), stay open to hear a payment made while Foxy is in front
         inbox.stayOpen = CashuID.todayFirst(plan)
         /* Each ID whose REQs have all ended at the relay listening is heard for the day, and handed back as such
@@ -364,8 +376,12 @@ extension FoxyBridge {
             if ok, inbox.relaysEnded < inbox.relaysWanted {
                 print("[foxy] ecash id inbox: \(inbox.relaysEnded) of \(inbox.relaysWanted) relays ended every REQ; the page asks again")
             }
-            waiting?(!short && Self.cashuIdHeardAll(ok: ok, everyAskAsked: inbox.everyAskAsked, cutShort: inbox.cutShort,
-                                                    relaysEnded: inbox.relaysEnded, relaysWanted: inbox.relaysWanted) ? 1 : 0)
+            let heardAll = !short && Self.cashuIdHeardAll(ok: ok, everyAskAsked: inbox.everyAskAsked, cutShort: inbox.cutShort,
+                                                          relaysEnded: inbox.relaysEnded, relaysWanted: inbox.relaysWanted)
+            /* (Build 34) Only a listen read to its end: then every wrap there is to its IDs' keys was read (`onWrapRead`), and
+             * SOMETHING NEW's look takes as new only what comes after. */
+            if heardAll { SomethingNew.keepIDs(peek) }
+            waiting?(heardAll ? 1 : 0)
         }
         guard let lasting else { return }
         /* Not in the same REQ, nor on the same circuit, nor at the same moment:
