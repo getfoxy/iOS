@@ -153,6 +153,9 @@
       rpAboutTitle: r.from === 'findlost' && !r.historyRowId ? 'FIND LOST MONEY' : 'PAYMENT',
       rpAbout: about,
       rpDraft: r.draft,
+      rpAsk: 'What happened?',
+      rpCasesHead: 'YOUR REPORTS',
+      rpCodeHead: 'YOUR CASE CODE',
       rpType: (e) => this.rpSet({ draft: String((e && e.target && e.target.value) || '').slice(0, 600) }),
       rpPreview: () => this.rpPreview(),
       rpPreviewCta: r.busy && r.view === 'write' ? 'MAKING IT...' : "SEE WHAT'S SENT",
@@ -170,6 +173,7 @@
       // REPORT A PROBLEM on a payment's detail
       txReportShown: !!(tx && typeof tx.hash === 'string' && tx.hash && window.FoxyWallet && window.FoxyWallet.problemBuild),
       txReport: () => this.rpFromTx(),
+      txReportCta: 'REPORT A PROBLEM',
     };
   }
 

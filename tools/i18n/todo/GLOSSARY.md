@@ -949,42 +949,42 @@ not finished yet.
 
 one payment in or out.
 
-| Language | unit (one / many) | "a payment" | "PAYMENT ID" |
+| Language | unit (one / many) | "PAYMENT" | "a payment" |
 |---|---|---|---|
-| Spanish (es) | pago / pagos | un pago | ID DE PAGO |
-| Portuguese (Brazil) (pt-BR) | pagamento / pagamentos | um pagamento | ID DO PAGAMENTO |
-| Portuguese (Portugal) (pt-PT) | pagamento / pagamentos | um pagamento | ID DO PAGAMENTO |
-| French (fr) | paiement / paiements | un paiement | ID DE PAIEMENT |
-| Italian (it) | pagamento / pagamenti | un pagamento | ID PAGAMENTO |
-| German (de) | Zahlung / Zahlungen | eine Zahlung | ZAHLUNGS-ID |
-| Dutch (nl) | betaling / betalingen | een betaling | BETALINGS-ID |
-| Russian (ru) | платёж / плат. | платёж | ID ПЛАТЕЖА |
-| Ukrainian (uk) | платіж / плат. | платіж | ID ПЛАТЕЖУ |
-| Polish (pl) | płatność / płatności | płatność | ID PŁATNOŚCI |
-| Czech (cs) | platba / plat. | platba | ID PLATBY |
-| Swedish (sv) | betalning / betalningar | en betalning | BETALNINGS-ID |
-| Finnish (fi) | maksu / maksua | maksu | MAKSUN TUNNUS |
-| Hausa (ha) | biya / biye-biye | biya | ID ƊIN BIYA |
-| Yoruba (yo) | ìsanwó / ìsanwó | ìsanwó kan | ID ÌSANWÓ |
-| Igbo (ig) | ịkwụ ụgwọ / ịkwụ ụgwọ | ịkwụ ụgwọ | ID ỊKWỤ ỤGWỌ |
-| Afrikaans (af) | betaling / betalings | 'n betaling | BETALINGS-ID |
-| Zulu (zu) | inkokhelo / izinkokhelo | inkokhelo | I-ID YENKOKHELO |
-| Xhosa (xh) | intlawulo / iintlawulo | intlawulo | I-ID YENTLAWULO |
-| Swahili (sw) | malipo / malipo | malipo | ID YA MALIPO |
-| Japanese (ja) | 件の支払い / 件の支払い | 支払い | 支払いID |
-| Korean (ko) | 건 결제 / 건 결제 | 결제 | 결제 ID |
-| Mandarin Chinese (Simplified) (zh-Hans) | 笔付款 / 笔付款 | 一笔付款 | 付款 ID |
-| Vietnamese (vi) | giao dịch / giao dịch | một thanh toán | MÃ THANH TOÁN |
-| Thai (th) | รายการ / รายการ | การชำระเงิน | รหัสการชำระเงิน |
-| Khmer (km) | ប្រតិបត្តិការ / ប្រតិបត្តិការ | ការទូទាត់ | លេខសម្គាល់ការទូទាត់ |
-| Hindi (hi) | भुगतान / भुगतान | एक भुगतान | भुगतान ID |
-| Indonesian (id) | pembayaran / pembayaran | sebuah pembayaran | ID PEMBAYARAN |
-| Malay (ms) | bayaran / bayaran | bayaran | ID BAYARAN |
-| Tagalog (tl) | bayad / bayad | isang bayad | PAYMENT ID |
-| Turkish (tr) | ödeme / ödeme | bir ödeme | ÖDEME ID'Sİ |
-| Arabic (ar) | دفعة / دفعات | دفعة | معرّف الدفعة |
-| Farsi (Persian) (fa) | پرداخت / پرداخت | پرداخت | شناسه پرداخت |
-| Urdu (ur) | ادائیگی / ادائیگیاں | ایک ادائیگی | پیمنٹ ID |
+| Spanish (es) | pago / pagos | PAGO | un pago |
+| Portuguese (Brazil) (pt-BR) | pagamento / pagamentos | PAGAMENTO | um pagamento |
+| Portuguese (Portugal) (pt-PT) | pagamento / pagamentos | PAGAMENTO | um pagamento |
+| French (fr) | paiement / paiements | PAIEMENT | un paiement |
+| Italian (it) | pagamento / pagamenti | PAGAMENTO | un pagamento |
+| German (de) | Zahlung / Zahlungen | ZAHLUNG | eine Zahlung |
+| Dutch (nl) | betaling / betalingen | BETALING | een betaling |
+| Russian (ru) | платёж / плат. | ПЛАТЁЖ | платёж |
+| Ukrainian (uk) | платіж / плат. | ПЛАТІЖ | платіж |
+| Polish (pl) | płatność / płatności | PŁATNOŚĆ | płatność |
+| Czech (cs) | platba / plat. | PLATBA | platba |
+| Swedish (sv) | betalning / betalningar | BETALNING | en betalning |
+| Finnish (fi) | maksu / maksua | MAKSU | maksu |
+| Hausa (ha) | biya / biye-biye | BIYA | biya |
+| Yoruba (yo) | ìsanwó / ìsanwó | ÌSANWÓ | ìsanwó kan |
+| Igbo (ig) | ịkwụ ụgwọ / ịkwụ ụgwọ | IKWỤ ỤGWỌ | ịkwụ ụgwọ |
+| Afrikaans (af) | betaling / betalings | BETALING | 'n betaling |
+| Zulu (zu) | inkokhelo / izinkokhelo | INKOKHELO | inkokhelo |
+| Xhosa (xh) | intlawulo / iintlawulo | INTLAWULO | intlawulo |
+| Swahili (sw) | malipo / malipo | MALIPO | malipo |
+| Japanese (ja) | 件の支払い / 件の支払い | 支払い | 支払い |
+| Korean (ko) | 건 결제 / 건 결제 | 결제 | 결제 |
+| Mandarin Chinese (Simplified) (zh-Hans) | 笔付款 / 笔付款 | 付款 | 一笔付款 |
+| Vietnamese (vi) | giao dịch / giao dịch | THANH TOÁN | một thanh toán |
+| Thai (th) | รายการ / รายการ | การชำระเงิน | การชำระเงิน |
+| Khmer (km) | ប្រតិបត្តិការ / ប្រតិបត្តិការ | ការបង់ប្រាក់ | ការទូទាត់ |
+| Hindi (hi) | भुगतान / भुगतान | भुगतान | एक भुगतान |
+| Indonesian (id) | pembayaran / pembayaran | PEMBAYARAN | sebuah pembayaran |
+| Malay (ms) | bayaran / bayaran | PEMBAYARAN | bayaran |
+| Tagalog (tl) | bayad / bayad | BAYAD | isang bayad |
+| Turkish (tr) | ödeme / ödeme | ÖDEME | bir ödeme |
+| Arabic (ar) | دفعة / دفعات | دفعة | دفعة |
+| Farsi (Persian) (fa) | پرداخت / پرداخت | پرداخت | پرداخت |
+| Urdu (ur) | ادائیگی / ادائیگیاں | ادائیگی | ایک ادائیگی |
 
 ## claim
 
