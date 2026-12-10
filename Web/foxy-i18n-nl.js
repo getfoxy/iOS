@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Geld van daar dat apart was gezet kan nog worden teruggezet.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Er wacht geld om op deze kaart te gaan. Zet het erop en verplaats dan de kaart.",
     "Money may be waiting.": "Er staat misschien geld klaar.",
+    "Money missing? Tap here.": "Mis je geld? Tik hier.",
     "Money waiting for your card. Tap it to add.": "Er wacht geld op je kaart. Tik om het toe te voegen.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Geld dat je aanneemt wordt aan de beheerder vergrendeld en naar hem gestuurd. Deze telefoon houdt het nooit vast.",
     "More details": "Meer details",

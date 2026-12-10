@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "المال الذي رُصد من هناك يمكن إعادته.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "هناك مال ينتظر الوضع على هذه البطاقة. ضعه، ثم انقل البطاقة.",
     "Money may be waiting.": "قد تكون هناك أموال بانتظارك.",
+    "Money missing? Tap here.": "هل اختفى مال؟ اضغط هنا.",
     "Money waiting for your card. Tap it to add.": "هناك مال ينتظر بطاقتك. انقر لإضافته.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "المال الذي تستلمه يُقفل لصاحب الصندوق ويُرسل إليه. لا يحمله هذا الهاتف أبداً.",
     "More details": "تفاصيل أكثر",

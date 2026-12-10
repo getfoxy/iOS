@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Pengar därifrån som lagts undan kan fortfarande läggas tillbaka.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Pengar väntar på att läggas på det här kortet. Lägg på dem och flytta sedan kortet.",
     "Money may be waiting.": "Pengar kan vänta.",
+    "Money missing? Tap here.": "Saknas pengar? Tryck här.",
     "Money waiting for your card. Tap it to add.": "Pengar väntar på ditt kort. Tryck för att lägga till.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Pengar du tar emot låses till ägaren och skickas till dem. Den här telefonen håller dem aldrig.",
     "More details": "Mer detaljer",

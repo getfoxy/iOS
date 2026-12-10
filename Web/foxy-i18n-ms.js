@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Wang dari sana yang diasingkan masih boleh dikembalikan.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Wang sedang menunggu untuk dimuat ke kad ini. Muatkan, kemudian pindahkan kad.",
     "Money may be waiting.": "Wang mungkin sedang menunggu.",
+    "Money missing? Tap here.": "Wang hilang? Ketik di sini.",
     "Money waiting for your card. Tap it to add.": "Ada wang menunggu kad anda. Ketik untuk menambah.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Wang yang anda terima dikunci kepada penjaga dan dihantar kepada mereka. Telefon ini tidak pernah memegangnya.",
     "More details": "Butiran lanjut",

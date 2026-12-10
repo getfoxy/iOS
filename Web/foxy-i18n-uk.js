@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Гроші звідти, що були відкладені, ще можна повернути.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Гроші чекають, щоб потрапити на цю картку. Покладіть їх, потім перенесіть картку.",
     "Money may be waiting.": "Можливо, на вас чекають кошти.",
+    "Money missing? Tap here.": "Зникли гроші? Торкніться тут.",
     "Money waiting for your card. Tap it to add.": "Гроші чекають на вашу картку. Торкніться, щоб додати.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Гроші, які ви приймаєте, блокуються на власника і надсилаються йому. Цей телефон їх ніколи не тримає.",
     "More details": "Детальніше",

@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Oradan ayrılan para yine de geri konabilir.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Bu karta konmayı bekleyen para var. Önce koyun, sonra kartı taşıyın.",
     "Money may be waiting.": "Bekleyen para olabilir.",
+    "Money missing? Tap here.": "Para mı kayıp? Buraya dokunun.",
     "Money waiting for your card. Tap it to add.": "Kartınızı bekleyen para var. Eklemek için dokunun.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Aldığınız para sahibine kilitlenir ve ona gönderilir. Bu telefon onu hiç tutmaz.",
     "More details": "Daha fazla detay",

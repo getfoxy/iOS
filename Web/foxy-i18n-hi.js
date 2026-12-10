@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "वहाँ से अलग रखा गया पैसा अब भी वापस रखा जा सकता है।",
     "Money is waiting to go onto this card. Put it on, then move the card.": "इस कार्ड पर जाने के लिए पैसा रुका है। उसे चढ़ाएं, फिर कार्ड को ले जाएं।",
     "Money may be waiting.": "पैसे इंतज़ार में हो सकते हैं।",
+    "Money missing? Tap here.": "पैसा गायब है? यहाँ टैप करें।",
     "Money waiting for your card. Tap it to add.": "आपके कार्ड के लिए पैसा रुका है। जोड़ने के लिए टैप करें।",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "आप जो पैसा लेते हैं वह रखवाले के लिए लॉक होकर उन्हें भेजा जाता है। यह फ़ोन उसे कभी नहीं रखता।",
     "More details": "और विवरण",

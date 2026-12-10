@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "A ṣì lè dá owó tí a fi sí ẹ̀gbẹ́ láti ibẹ̀ padà.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Owó ń dúró láti lọ sórí káàdì yìí. Fi sí i, lẹ́yìn náà gbé káàdì náà lọ.",
     "Money may be waiting.": "Owó lè máa dúró.",
+    "Money missing? Tap here.": "Ṣé owó sọnù? Tẹ ibí.",
     "Money waiting for your card. Tap it to add.": "Owó ń dúró de káàdì rẹ. Tẹ̀ ẹ́ láti fi kún un.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "A ti owó tí o gbà mọ́ olùpamọ́, a sì fi ránṣẹ́ sí wọn. Fóònù yìí kì í dì í mú.",
     "More details": "Àlàyé síwájú sí i",

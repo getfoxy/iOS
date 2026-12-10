@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Uang dari sana yang disisihkan masih bisa dikembalikan.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Ada uang menunggu masuk ke kartu ini. Masukkan, lalu pindahkan kartu.",
     "Money may be waiting.": "Mungkin ada uang menunggu.",
+    "Money missing? Tap here.": "Uang hilang? Ketuk di sini.",
     "Money waiting for your card. Tap it to add.": "Ada uang menunggu kartu Anda. Ketuk untuk menambahkan.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Uang yang Anda terima dikunci ke pemilik kasir dan dikirim kepadanya. Ponsel ini tidak pernah menyimpannya.",
     "More details": "Detail lainnya",

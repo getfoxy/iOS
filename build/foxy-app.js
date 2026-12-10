@@ -49258,6 +49258,13 @@ class Component extends DCLogic {
     });
   }
 
+  /* The red chip's tap: the chat put away as its X puts it away (any question under way stopped), then FIND LOST MONEY,
+   * as the menu's HELP row opens it. Nothing leaves the phone for it. */
+  hcLostMoney() {
+    this.hcClose();
+    if (typeof this.flOpen === 'function') this.flOpen();
+  }
+
   // a suggestion's key, as the server gave it: opaque, never read, never shown; a plain string, 1 to 200 characters
   hcKeyOk(k) { return typeof k === 'string' && k.length > 0 && k.length <= 200; }
 
@@ -49401,6 +49408,12 @@ class Component extends DCLogic {
       hcClose: () => this.hcClose(),
       hcGreeting: hc.lines.length === 0,
       hcStarters: hc.lines.length === 0 ? this.HC_STARTERS.map(q => ({ q, tap: () => this.hcAsk(q, 'starter') })) : [],
+      /* The keeper, 2026-12-10: under the first questions, always last, one red-outlined chip, "Money missing? Tap here."
+       * It asks nothing: no question is sent, none is counted, no model is called. It puts the chat away and opens FIND
+       * LOST MONEY (26zb-find-lost.js `flOpen`), the one screen it can open: no link, no amount, no payment. */
+      hcLostShown: hc.lines.length === 0,
+      hcLostText: _tx('Money missing? Tap here.'),
+      hcLostTap: () => this.hcLostMoney(),
       hcLines: hc.lines.map((l, i) => ({
         text: l.text,
         style: l.who === 'you' ? bubbleYou : bubbleFoxy,

@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Kuɗin da aka tanada daga can har yanzu ana iya mayar da shi.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Kuɗi yana jiran shiga wannan kati. Saka shi, sannan ka motsa katin.",
     "Money may be waiting.": "Kuɗi na iya jira.",
+    "Money missing? Tap here.": "Kuɗi sun ɓace? Taɓa nan.",
     "Money waiting for your card. Tap it to add.": "Akwai kuɗi da ke jiran katinka. Taɓa don ƙarawa.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Kuɗin da ka karɓa an kulle shi ga mai riƙo kuma ana tura masa. Wannan wayar ba ta taɓa riƙe shi ba.",
     "More details": "Ƙarin bayani",

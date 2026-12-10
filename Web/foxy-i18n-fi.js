@@ -850,6 +850,7 @@
     "Money from there that was set aside can still be put back.": "Sieltä syrjäytetty raha voidaan yhä palauttaa.",
     "Money is waiting to go onto this card. Put it on, then move the card.": "Rahaa odottaa pääsyä tälle kortille. Laita se kortille ja siirrä sitten kortti.",
     "Money may be waiting.": "Rahaa saattaa odottaa.",
+    "Money missing? Tap here.": "Puuttuuko rahaa? Napauta tästä.",
     "Money waiting for your card. Tap it to add.": "Rahaa odottaa korttiasi. Lisää napauttamalla.",
     "Money you take is locked to the keeper and sent to them. This phone never holds it.": "Ottamasi raha lukitaan pitäjälle ja lähetetään hänelle. Tämä puhelin ei koskaan pidä sitä.",
     "More details": "Lisätiedot",
