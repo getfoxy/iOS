@@ -10,8 +10,8 @@
  *
  * What it runs, by name: the door (`journalBefore`, `journalAfter`, `jTakeRanges` and `jRanges` with `jNoteRange` from `nativeReserve`,
  * `jPathClass`, `jDetail`, `jScrub`, `jHash16`, `jHex`, `quoteRef`, `jNum`, `jGroups`, `jQuoteSeen`, `jInfoSeen`,
- * `J_QUOTE_PATH`, `J_YS_MOST`, `J_BO_MOST`), the writer (`journal`, `jLoadHead`, `jWrite`, `jRotate`, `jChunksMost`,
- * `jBuild`, `jMono`, `jMeasure`, `jFaults`, `jFaultKeys`, `jLastWall`, `jLastMono`, `jHead`, `jCur`, `jCurChars`,
+ * `J_QUOTE_PATH`, `J_YS_MOST`, `J_BO_MOST`), the Ys once a request has left (`journalLeft`, `jYsByG`, `jYsOrder`, `jYsMore`, `jYsLine`, `ysMsAll`), the writer (`journal`, `jLoadHead`, `jPlace`, `jSaveCur`, `jSaveHead`, `jWrite`, `jRotate`, `jBytesMost` (`_journalBytesMost`),
+ * `jBuild`, `jMono`, `jMeasure`, `jFaults`, `jFaultKeys`, `jLastWall`, `J_CLOCK_BACK_MS`, `jHead`, `jCur`, `jCurChars`,
  * `J_HEAD`, `J_CHUNK`, `J_CHUNK_CHARS`), balances (`jBalancesAt`, `jBalancesAll`, `jSnapAfter`, `jAfterDue`), the launch
  * (`journalLaunch`, `jLaunched`), history rows (`journalTx`, `J_INTERNAL_MEMO`, `noteDidNotGo` from 16-sending.js `pay` and 15-receiving.js's sweep, `DNG_WHY`,
  * `noteSpentElsewhere`, `jSpentN`, `journalDrop`, `dropSpentInputs`), the archive (`archiveAdd`, `archiveRow`, `archiveAll`,
@@ -194,7 +194,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const big = 'x'.repeat(900);
   for (let i = 0; i < 2000; i++) D.W._journal('net', { m: MINT, p: '/v1/keys', err: big });
   const stD = D.W.journalStats();
-  check('the journal stays within its cap (' + stD.chunks + ' chunks of at most ' + D.W._journalChunksMost() + ')', stD.chunks <= D.W._journalChunksMost() + 1, JSON.stringify(stD));
+  check('the journal stays within its cap (' + stD.bytes + ' characters in ' + stD.chunks + ' chunks, at most ' + D.W._journalBytesMost() + ')',
+    stD.bytes <= D.W._journalBytesMost() + 4 * 1024 + 1024, JSON.stringify(stD));
   check('and the open step is still there', D.W.journalOpen().some((e) => e.i === openId), JSON.stringify(D.W.journalOpen()));
   D.W._journalRelaunch();
   check('so the next launch still reports it', D.W.journalRead({ kinds: ['killed'] }).some((e) => e.of === openId));
@@ -267,6 +268,138 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   check('a help bundle carries no balance and no rate', help.entries.length > 0 && help.entries.every((e) => e.bal === undefined && e.rate === undefined),
     JSON.stringify(help.entries.filter((e) => e.bal !== undefined).slice(0, 1)));
   void made;
+
+  /* ---- 10 (review): a mint's words that repeat a claim's quote id, a row that came in carrying its quote, a clock behind ---- */
+  {
+    const R = await funded({}, 2000);
+    const invR = await R.W.invoice(400);
+    const qR = invR.hash;
+    R.fate = (m) => {
+      const p = new URL(m.url).pathname;
+      if (/\/v1\/mint\/bolt11$/.test(p)) return '400\n' + JSON.stringify({ code: 20001, detail: 'quote ' + qR + ' is not paid' });
+      if (/\/v1\/mint\/quote\/bolt11\//.test(p) && m.method === 'GET') return '404\n' + JSON.stringify({ detail: 'Unknown quote ' + qR });
+      return null;
+    };
+    try { await R.W.claim(qR); } catch (e) { /* refused */ }
+    try { await R.W.nativeRequest({ endpoint: MINT + '/v1/mint/quote/bolt11/' + qR, method: 'GET' }); } catch (e) { /* refused */ }
+    R.fate = null;
+    await settle();
+    R.W._journalFlush();
+    check('a claim quote id the mint repeats in its words is kept out of the journal and a help bundle',
+      journalText(R).indexOf(qR) < 0 && JSON.stringify(R.W.journalHelp({ from: 0 })).indexOf(qR) < 0
+      && R.W.journalRead({ kinds: ['done', 'quote'] }).some((e) => /\[quote\]/.test(e.det || '')),
+      JSON.stringify(R.W.journalRead({ kinds: ['done', 'quote'] }).filter((e) => e.det).slice(-2)));
+    noBooks(R, 'a row written straight below, with no money behind it');
+    R.W._logTxTest({ dir: 'in', sats: 1, feeSats: 0, settled: true, state: 'success', hash: 'claimq-review-1', quote: 'claimq-review-1', mint: MINT });
+    R.W.clearHistory({});
+    await settle();
+    check('a row that came in, carrying its claim quote by name, goes to the archive without it (and is still found by it)',
+      journalText(R).indexOf('claimq-review-1') < 0 && R.W.archiveFind('claimq-review-1').length === 1
+      && R.W.archiveFind('claimq-review-1').every((r) => r.q === undefined),
+      JSON.stringify(R.W.archiveFind('claimq-review-1')));
+    R.W._journal('net', { m: MINT, p: '/v1/keys' });
+    const realNow = R.window.Date.now.bind(R.window.Date);
+    R.window.Date.now = () => realNow() - 600000;
+    R.W._journalRelaunch();
+    R.window.Date.now = realNow;
+    check('a launch with the clock ten minutes behind the last entry writes a clock line',
+      R.W.journalRead({ kinds: ['clock'] }).some((e) => e.jump < -500000), JSON.stringify(R.W.journalRead({ kinds: ['clock', 'launch'] }).slice(-2)));
+  }
+
+  /* ---- 11 (review, second round): nothing heavy before a request leaves; the cap in bytes; sleep is no clock jump; launch reads little ---- */
+  {
+    // 3: a swap of 64 pieces, sent twice as a race sends it: no Y is worked out before either copy leaves, and once for both after
+    const S = await funded({}, 2000);
+    await settle();
+    const realCT = S.window.CashuTS;
+    let hashed = 0;
+    S.window.CashuTS = Object.assign({}, realCT, { hashToCurve: function () { hashed += 1; return realCT.hashToCurve.apply(realCT, arguments); } });
+    const crypto = require('crypto');
+    const ins = [], outs = [];
+    for (let i = 0; i < 64; i++) ins.push({ id: '009a1f293253e41e', amount: 1, secret: crypto.randomBytes(32).toString('hex'), C: '02' + crypto.randomBytes(32).toString('hex') });
+    for (let i = 0; i < 64; i++) outs.push({ id: '009a1f293253e41e', amount: 1, B_: '02' + crypto.randomBytes(32).toString('hex') });
+    // (at the moment the page posts the request, `FoxyStore.post`: the native store's stand-in may hold it a few turns more, until its batch is durable)
+    const atPost = [];
+    const sStore = S.window.FoxyStore;
+    const sPost = sStore.post;
+    sStore.post = function (m) {
+      if (m && m.action === 'mintRequest' && /\/v1\/swap$/.test(new URL(m.url).pathname)) {
+        const head = JSON.parse(S.storage.getItem('foxy.journal') || '{"n":0}');
+        const cur = JSON.parse(S.storage.getItem('foxy.journal.' + head.n) || '{}');
+        atPost.push({ hashed, step: (cur.e || []).filter((e) => e.k === 'step').pop() });
+      }
+      return sPost.apply(this, arguments);
+    };
+    S.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n' + JSON.stringify({ code: 11000, detail: 'not these' }) : null);
+    const body = { inputs: ins, outputs: outs };
+    const two = [S.W.nativeRequest({ endpoint: MINT + '/v1/swap', method: 'POST', requestBody: body }),
+      Promise.resolve().then(() => S.W.nativeRequest({ endpoint: MINT + '/v1/swap', method: 'POST', requestBody: body }))];
+    for (const p of two) { try { await p; } catch (e) { /* refused */ } }
+    await settle();
+    S.W._journalFlush();
+    sStore.post = sPost; S.fate = null;
+    check('no Y is worked out before a money request leaves, and its step is on disk without them (both raced copies)',
+      atPost.length === 2 && atPost.every((x) => x.hashed === 0 && x.step && x.step.yn === 64 && x.step.ys === undefined), JSON.stringify(atPost.map((x) => ({ hashed: x.hashed, yn: x.step && x.step.yn, ys: x.step && x.step.ys && x.step.ys.length }))));
+    const ysLines = S.W.journalRead({ kinds: ['ys'] });
+    const steps64 = S.W.journalRead({ kinds: ['step'] }).filter((e) => e.yn === 64);
+    check('the Ys are worked out once for both copies, after they left, and each step reads with them',
+      hashed === 64 && ysLines.length === 2 && steps64.length === 2 && steps64.every((e) => Array.isArray(e.ys) && e.ys.length === 64 && e.ys[0] === realCT.hashToCurve(new TextEncoder().encode(ins[0].secret)).toHex(true))
+      && steps64[0].g === steps64[1].g && steps64[1]['try'] === 2, JSON.stringify({ hashed, ysLines: ysLines.length, steps: steps64.map((e) => ({ i: e.i, g: e.g, t: e['try'], ys: e.ys && e.ys.length })) }));
+    S.window.CashuTS = realCT;
+
+    // 5: the cap counts bytes: big steps (128 Ys, 64 blinded outputs) stay within it, and an open one is never dropped
+    const P = page({});
+    const most = P.W._journalBytesMost();
+    const bigYs = Array.from({ length: 128 }, (_, i) => '02' + String(i).padStart(64, '0'));
+    const bigBo = Array.from({ length: 64 }, (_, i) => '03' + String(i).padStart(64, '0'));
+    const openBig = [];
+    for (let i = 0; i < 3; i++) openBig.push(P.W._journal('step', { op: 'swap', m: MINT, ys: bigYs, yn: 128, ks: ['00'], no: 64, bo: bigBo }));
+    for (let i = 0; i < 120; i++) {
+      const id = P.W._journal('step', { op: 'swap', m: MINT, ys: bigYs, yn: 128, ks: ['00'], no: 64, bo: bigBo });
+      P.W._journal('done', { of: id, ok: true, st: 200, ms: 5 });
+    }
+    let kept = 0;
+    for (let i = 0; i < P.storage.length; i++) { const k = P.storage.key(i); if (k.indexOf('foxy.journal') === 0) kept += P.storage.getItem(k).length; }
+    const openNow = P.W.journalOpen().map((e) => e.i);
+    // (one step of this size is about 13 KB: the cap may be passed by the chunk being written and the open steps carried into it)
+    check('the journal’s cap counts bytes: 120 big steps keep ' + kept + ' characters, within ' + most + ' and what is open',
+      kept <= most + 4 * 14000, JSON.stringify(P.W.journalStats()));
+    check('and the open big steps are all still there', openBig.every((id) => openNow.indexOf(id) >= 0), JSON.stringify(openNow));
+
+    // 6: a phone asleep is no clock jump (its monotonic time stops while the wall clock goes on); a clock set back is one
+    const Q = page({});
+    Q.W._journal('net', { m: MINT, p: '/v1/keys' });
+    const qNow = Q.window.Date.now.bind(Q.window.Date);
+    const qPerf = Q.window.performance.now.bind(Q.window.performance);
+    const frozen = qPerf();
+    Q.window.performance.now = () => frozen;
+    Q.window.Date.now = () => qNow() + 3600000;
+    Q.W._journal('net', { m: MINT, p: '/v1/keys' });
+    Q.window.Date.now = qNow;
+    Q.window.performance.now = qPerf;
+    Q.W._journal('net', { m: MINT, p: '/v1/keys' });
+    const clocks = Q.W.journalRead({ kinds: ['clock'] });
+    check('an hour asleep writes no clock line', clocks.length === 1 && clocks[0].jump < 0, JSON.stringify(clocks));
+    Q.window.Date.now = () => qNow() - 600000;
+    Q.W._journal('net', { m: MINT, p: '/v1/keys' });
+    Q.window.Date.now = qNow;
+    check('the clock set ten minutes back while Foxy runs writes one', Q.W.journalRead({ kinds: ['clock'] }).some((e) => e.jump < -500000),
+      JSON.stringify(Q.W.journalRead({ kinds: ['clock'] })));
+
+    // 7: a launch after a kill reads only the chunks the open steps are in
+    const L = page({});
+    const openL = L.W._journal('step', { op: 'swap', m: MINT, ys: [], yn: 0, ks: [], no: 0 });
+    for (let i = 0; i < 300; i++) L.W._journal('net', { m: MINT, p: '/v1/keys', err: 'x'.repeat(300) });
+    const chunksL = L.W.journalStats().chunks;
+    const store = L.window.FoxyStore;
+    const realGet = store.getItem;
+    const read = new Set();
+    store.getItem = function (k) { if (/^foxy\.journal\.\d+$/.test(String(k))) read.add(String(k)); return realGet.apply(this, arguments); };
+    L.W._journalRelaunch();
+    store.getItem = realGet;
+    check('a launch after a kill reads ' + read.size + ' of ' + chunksL + ' journal chunks: the one being written and the open step’s',
+      chunksL > 10 && read.size <= 2 && L.W.journalRead({ kinds: ['killed'] }).some((e) => e.of === openL && e.op === 'swap'), JSON.stringify([...read]));
+  }
 
   console.log(failed ? failed + ' failed' : 'all passed');
   process.exit(failed ? 1 : 0);
