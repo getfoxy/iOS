@@ -643,7 +643,10 @@ check "ANY WALLET deliveries never leave a run past the restore gap" 1 node test
 # one ledger of the counters reserved and not signed, and one budget: a till's card payments, take-backs, requests, ANY WALLET, kills, rotation, upgrade
 check "every kind of refused swap together never leaves a run past the restore gap" 1 node tests/counter-ledger.js
 check "a refused tap payment is sent back only through the budget" 1 node tests/counter-ledger-tapfund.js
+# (one copy on this Mac at a time: a second, from another worktree or run, waits for the first, saying so each minute, so it is never
+# called hung for waiting; tests/test-lock.js, and its own suite)
 check "a till with no signal takes every card payment, and its catch-up online loses nothing at a kill" 1 node tests/card-offline-free.js
+check "a suite that cannot run twice at once waits for the copy running" 1 node tests/machine-lock.js
 check "forged payments over days and kills: a restore from the words finds every sat" 1 node tests/request-burn-restore.js
 check "a card swap within the mint's array cap" 1 node tests/card-swap-array-cap.js
 check "ecash id, drop boxes" 1 node tests/attack-dropbox-2026-11-06.js

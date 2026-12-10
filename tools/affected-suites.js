@@ -400,6 +400,13 @@ function main(argv) {
   // a stage --run starts that runs --run again would never end (tests/affected-suites.js names files it runs)
   if (process.env.FOXY_AFFECTED_RUN === '1') { console.error('affected-suites: --run inside --run refused'); return 2; }
   if (!chosen.length) { console.log('\nnothing to run: no stage covers these files (--allow-empty)'); return 0; }
+  /* a suite that cannot run twice at once (tests/test-lock.js) waits here for a copy running elsewhere: said before the run, so a
+   * long wait is not read as a stall */
+  try {
+    require(path.join(ROOT, 'tests', 'test-lock.js')).heldLocks().forEach((h) => {
+      console.log('note: ' + h.name + ' is running elsewhere on this Mac (pid ' + h.pid + '): its stage waits for that copy to end');
+    });
+  } catch (e) { /* no lock module in this tree: nothing waits */ }
   console.log('\nrunning the ' + chosen.length + ' stage(s), and the canary, through check-all --keep-going');
   return runStages(chosen, text);
 }

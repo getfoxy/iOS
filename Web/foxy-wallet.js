@@ -56193,19 +56193,26 @@
     /* History rows as the journal wrote them, one per row (`h`, or `qh` for a row that came in), from its `tx` entries:
      * a row is written once and again at each change (`amendTx`, `amend: true`), so each is counted once, with its newest
      * state, at the time it was first written (`t`); a row first written before `from` (only its changes are here) is
-     * left out, as its money moved before then. `fee`s are kept one per row the same way. Entries as `read` takes them. */
+     * left out, as its money moved before then. `fee`s are kept one per row the same way (`fee`, the newest), and in the order
+     * they were written (`fees`: [{ t, amt, amend }]). Entries as `read` takes them. */
     rows: function (o) {
       var list = flJournal.read(Object.assign({}, o || {}, { kinds: ['tx', 'fee'] }));
       var by = {};
       var order = [];
       var fees = {};
+      var feeLog = {};
       list.forEach(function (e) {
         if (!e) return;
         var key = e.h ? 'h:' + e.h : e.qh ? 'q:' + e.qh : '';
         if (!key) return;
         // a row's fee is written again whenever it is set or changes (an on-chain send's fee known at settle, a top-up fee
         // charged to it later): the newest entry is the row's fee, never their sum (the journal is read in write order)
-        if (e.k === 'fee') { fees[key] = e; return; }
+        if (e.k === 'fee') {
+          // (and each in turn, with when it was written: the worst case counts a fee in the gap it was charged in)
+          (feeLog[key] = feeLog[key] || []).push({ t: Number(e.t) || 0, amt: Math.round(Number(e.amt) || 0), amend: !!e.amend });
+          fees[key] = e;
+          return;
+        }
         if (!by[key]) {
           if (e.amend) { by[key] = { skip: true }; return; }
           by[key] = { t: e.t, e: e };
@@ -56214,7 +56221,7 @@
       });
       return order.map(function (key) {
         var r = by[key];
-        return Object.assign({}, r.e, { t: r.t, newest: r.e.t, fee: fees[key] ? Number(fees[key].amt) || 0 : 0 });
+        return Object.assign({}, r.e, { t: r.t, newest: r.e.t, fee: fees[key] ? Number(fees[key].amt) || 0 : 0, fees: feeLog[key] || [] });
       });
     },
   };
@@ -57281,6 +57288,9 @@
     var hex = plain.toLowerCase().replace(/:\d{1,6}$/, '');
     if (/^[0-9a-f]{64}$/.test(hex)) return { kind: 'hex', hex: hex, hashed: flSha(hex) };
     if (kind === 'address') return { kind: 'address', address: plain };
+    /* an invoice's ID at its mint (a quote id: letters, digits, - and _), as a receipt, a report or another phone's history
+     * keeps it: asked of a mint only when the person says so (`flFromWords`) */
+    if (/^[A-Za-z0-9_-]{16,128}$/.test(t) && /[0-9]/.test(t)) return { kind: 'quoteId' };
     return { kind: 'unknown' };
   }
 
@@ -57474,8 +57484,12 @@
       var oldR = flArchivedPick(x.archived);
       if (oldR) return flVerdict('archived', Object.assign(oldR, more));
       if (r.kind === 'invoice') return flVerdict(r.expired ? 'ln-in-expired-other' : 'ln-in-not-ours');
+      // (64 hex digits that name nothing here may be an invoice's ID at its mint, as a quote id often is: asked only if the person says so)
+      if (r.kind === 'hex' && x.home) return flVerdict('ln-in-quote-id', { mint: x.home, fix: flFix('fromWords') });
       return flVerdict('not-found');
     }
+    // an invoice's ID: its key from the words is looked for at the mint this phone is on, once the person says so (`flFromWords`)
+    if (r.kind === 'quoteId') return x.home ? flVerdict('ln-in-quote-id', { mint: x.home, fix: flFix('fromWords') }) : flVerdict('unreadable');
     if (r.kind === 'address') {
       if (hits.length) return flVerdict('row', { hash: hits[0].hash });
       if (!x.onchain) return flVerdict('chain-not-ours');
@@ -57801,6 +57815,9 @@
     var find = function (s) { try { return (FoxyWallet.findPayment(s) || {}); } catch (e) { return {}; } };
     var old = function (ref) { flJournal.archived(ref).forEach(function (a) { (f.archived = f.archived || []).push(a); }); };
     var asks = [];
+    // the mint an invoice's ID would be asked of: the one this phone is on (a phone restored from its words is on its mint)
+    var home = canonicalMint(String(mintUrl || ''));
+    if ((r.kind === 'quoteId' || r.kind === 'hex') && home && !mintUrlProblem(home)) f.home = home;
     if (r.kind === 'token') {
       var got = find(String(text || '').trim());
       f.hits = got.hits || [];
@@ -57838,6 +57855,44 @@
       }
     }
     return Promise.all(asks).then(function () { return Object.assign(flPasteCase(r, f), { kind: r.kind }); });
+  }
+
+  /* A paid invoice whose record is gone (a phone restored from its words, its data lost), by the ID the person pasted
+   * (`flPasteRead` 'quoteId', or 64 hex digits that named nothing here): asked of the mint this phone is on, once the person
+   * said so (ASK THE MINT on 'ln-in-quote-id'), and its key looked for among the keys the words make for invoices
+   * (15-receiving.js `claimQuoteFromWords`, 50,000 back and on from the newest known). `further` k: SEARCH FURTHER's k-th
+   * next 50,000, the person's own choice each time; nothing walks on by itself. The ID goes to that mint alone and is not
+   * kept, logged or put in a verdict. A verdict, as `flPasteCase` gives:
+   *   in-done            found and claimed: in the balance, with its row in history (`amount`, `unit`)
+   *   ln-in-unpaid       the mint says it is not paid yet
+   *   ln-in-given-out    the mint says it was paid out already (collected, on this phone or another with these words)
+   *   ln-in-search-further  not among the keys walked, and more are left: SEARCH FURTHER (`fix.ref`, the next k)
+   *   ln-in-not-ours     not made with these words, or no key left to walk
+   *   quote-not-here      the mint does not know that ID
+   *   offline / mint-silent  no route, or no answer: TRY AGAIN */
+  function flFromWords(text, further) {
+    var r = flPasteRead(text);
+    var id = r.kind === 'quoteId' ? String(text).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '').trim()
+      : r.kind === 'hex' ? r.hex : '';
+    var home = canonicalMint(String(mintUrl || ''));
+    var base = { mint: home };
+    if (!id || !home) return Promise.resolve(flVerdict('unreadable'));
+    if (!bridged() || !routeOpen()) return Promise.resolve(flVerdict('offline', Object.assign(base, { fix: flFix('again') })));
+    var k = Math.max(0, Math.floor(Number(further) || 0));
+    return Promise.resolve().then(function () { return FoxyWallet.claimQuoteFromWords(home, id, k ? { further: k } : {}); }).then(function (got) {
+      var st = String((got && got.state) || '');
+      if (st === 'claimed') return flVerdict('in-done', Object.assign(base, { amount: Math.max(0, Math.round(Number(got.sats) || 0)), unit: 'sat', fixed: true }));
+      if (st === 'unpaid') return flVerdict('ln-in-unpaid', base);
+      if (st === 'issued') return flVerdict('ln-in-given-out', base);
+      if (st === 'not-ours' && Number(got.further) > 0) return flVerdict('ln-in-search-further', Object.assign(base, { fix: flFix('further', got.further) }));
+      if (st === 'not-ours') return flVerdict('ln-in-not-ours', base);
+      return flVerdict('mint-silent', Object.assign(base, { fix: flFix('again') }));
+    }, function (e) {
+      var status = Number(e && (e.status || (e.response && e.response.status))) || 0;
+      var said = String((e && e.message) || e || '');
+      if ((status >= 400 && status < 500) || /not found|unknown|no such|does not exist/i.test(said)) return flVerdict('quote-not-here', base);
+      return flVerdict('mint-silent', Object.assign(base, { fix: flFix('again') }));
+    });
   }
 
   /* What this phone holds that is not in the balance and not settled: the background checks FIND LOST MONEY runs the
@@ -57941,6 +57996,26 @@
       failed: failed, didNotGo: failed && e.dir !== 'in', spentElsewhere: !!e.spent || /^spent-/.test(String(e.h || '')), pending: e.set === false };
   }
 
+  /* What a row's fee took from the balance between two snapshots (`lo` < t <= `hi`), from the journal's `fee` entries in the
+   * order they were written (08q-find-lost-journal.js `rows`, `fees`): each entry is the row's whole fee as it then was, so
+   * what it charged is its rise over the one before, counted when it was written, as the balance path takes the newest. A
+   * payment's fee at its first write left with it; a receive's came off what arrived, never out of the balance, so only its
+   * later changes count (a top-up fee charged to it). A row read with no fee list (an older reader's shape): its fee, in the
+   * gap it was first written in, for a payment. */
+  function flFeeWithin(e, r, lo, hi) {
+    var list = Array.isArray(e.fees) ? e.fees : null;
+    if (!list) return (r.dir !== 'in' && e.t > lo && e.t <= hi) ? r.fee : 0;
+    var before = 0, got = 0;
+    list.forEach(function (f, i) {
+      var amt = Math.round(Number(f.amt) || 0);
+      // (a receive's first fee, written with the row, is the mint's on what came in: where it stands, not a charge)
+      var charged = (r.dir === 'in' && i === 0 && !f.amend) ? 0 : amt - before;
+      if (f.t > lo && f.t <= hi) got += charged;
+      before = amt;
+    });
+    return got;
+  }
+
   /* The worst case's facts (`flSentCase`): the scan, plus the journal's drops, "did not go" rows and the largest fall in a
    * balance between two snapshots of one mint and unit that no record between them explains. Each history row is counted
    * once, in the gap it was first written in, with its newest state (a row is written again at each change). */
@@ -57973,10 +58048,12 @@
          * a fall while a slow step was out is still going, said by STILL GOING or INTERRUPTED, never as unexplained. */
         var outs = 0, fees = 0, dropped = 0, spentRows = 0, inFlight = 0, unweighed = false;
         rowsOf(sn.m, u).forEach(function (e) {
-          if (!within(e.t)) return;
           var r = flRowLeft(e);
-          if (r.dir === 'in' || r.failed) return;
-          outs += r.amt; fees += r.fee;
+          if (r.failed) return;
+          // a row's fee in the gap it was charged in (`flFeeWithin`): a top-up fee charged to an earlier row, in or out, later
+          fees += flFeeWithin(e, r, lo, hi);
+          if (!within(e.t) || r.dir === 'in') return;
+          outs += r.amt;
           if (r.spentElsewhere) spentRows += r.amt;
         });
         var steps = flJournal.read({ from: lo, to: hi, mint: sn.m, unit: u, kinds: ['drop', 'step'] });
@@ -69530,6 +69607,8 @@
           memo: 'ecash', hash: 'req-' + id,
           // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
           fp: FoxyWallet.piecesFingerprint(tok.proofs),
+          // and their Ys (T7, 08c-units.js `rowYs`): locked to this phone, the money is in
+          ys: rowYs(tok.proofs),
         }));
         console.log('[foxy] offline: ' + said(net) + ' locked to this phone kept,'
           + ' to be swapped in when there is a route');
@@ -69810,6 +69889,8 @@
           });
           // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
           Object.assign(entryU, receivedCodeMarks(tok.proofs, opts));
+          // and the Ys of the pieces taken (T7, 08c-units.js `rowYs`: at most 16; the swap's journal step has them all), the money in
+          entryU.ys = rowYs(tok.proofs);
           // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
           if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) {
             entryU.cardSigned = String(opts.cardSigned);
@@ -69903,6 +69984,8 @@
         };
         // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
         Object.assign(entry, receivedCodeMarks(tok.proofs, opts));
+        // and the Ys of the pieces taken (T7, 08c-units.js `rowYs`: at most 16; the swap's journal step has them all), the money in
+        /** @type {any} */ (entry).ys = rowYs(tok.proofs);
         // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
         if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) {
           /** @type {any} */ (entry).cardSigned = String(opts.cardSigned);
@@ -73586,6 +73669,8 @@
             mint: p.mint,
             // the fingerprint of the pieces paid, which the payer's entry keeps too: its QUICK CODE (09a-payment-words.js)
             fp: piecesFingerprint(p.proofs),
+            // and their Ys (T7, 08c-units.js `rowYs`), worked out once the payer has had its answer: the money is in
+            ys: rowYs(p.proofs),
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
           claim().then(null, function (e) {
@@ -79650,6 +79735,8 @@
     findLostScan: function () { return flScan(); },
     findLostRow: function (tx) { return flRowCheck(tx); },
     findLostPaste: function (text, opts) { return flPasteCheck(text, opts); },
+    // a paid invoice's ID claimed with the words (`flFromWords`), and SEARCH FURTHER's next span (`further`)
+    findLostFromWords: function (text, further) { return flFromWords(text, further); },
     findLostSent: function (scan) { return flSentCheck(scan); },
     findLostBalance: function (o) { return flBalanceCheck(o); },
     proveCheck: function (tx) { return flProveCheck(tx); },
@@ -82134,4 +82221,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0c3f85a8728a815d42fe2f6499fa35f9aea476035ddc2ab23914d89e5b109548';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '2f82a2332974b0dca99c822fa2d66a9114a7c6900f74939b4439b288ae6e11ca';

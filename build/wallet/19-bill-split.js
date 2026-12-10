@@ -1108,6 +1108,8 @@
           memo: 'ecash', hash: 'req-' + id,
           // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
           fp: FoxyWallet.piecesFingerprint(tok.proofs),
+          // and their Ys (T7, 08c-units.js `rowYs`): locked to this phone, the money is in
+          ys: rowYs(tok.proofs),
         }));
         console.log('[foxy] offline: ' + said(net) + ' locked to this phone kept,'
           + ' to be swapped in when there is a route');
@@ -1388,6 +1390,8 @@
           });
           // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
           Object.assign(entryU, receivedCodeMarks(tok.proofs, opts));
+          // and the Ys of the pieces taken (T7, 08c-units.js `rowYs`: at most 16; the swap's journal step has them all), the money in
+          entryU.ys = rowYs(tok.proofs);
           // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
           if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) {
             entryU.cardSigned = String(opts.cardSigned);
@@ -1481,6 +1485,8 @@
         };
         // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
         Object.assign(entry, receivedCodeMarks(tok.proofs, opts));
+        // and the Ys of the pieces taken (T7, 08c-units.js `rowYs`: at most 16; the swap's journal step has them all), the money in
+        /** @type {any} */ (entry).ys = rowYs(tok.proofs);
         // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
         if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) {
           /** @type {any} */ (entry).cardSigned = String(opts.cardSigned);
