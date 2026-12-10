@@ -656,7 +656,8 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
       JSON.stringify({ want: want.length, row: row && { hash: row.hash, ys: row.ys } }));
   }
 
-  /* ---- 20. FIND LOST MONEY: a paid invoice's ID pasted, claimed with the words; SEARCH FURTHER past the first walk (leftovers item 1) ---- */
+  /* ---- 20. FIND LOST MONEY: a paid invoice's ID pasted, claimed with the words; SEARCH FURTHER past the first walk (leftovers item 1:
+   * 08r-find-lost.js `flPasteRead`'s quoteId, `flPasteCase`, `flPasteCheck` and `flFromWords`) ---- */
   {
     const W6 = 'cat swing flag economy stadium alone churn speed unique patch report train';
     const p6 = p2pkParent(seedOf(W6), 30);

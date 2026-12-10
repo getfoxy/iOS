@@ -443,7 +443,7 @@ function patchedPage() {
       b3 = W3.findLostBalance({ mint: MB, unit: 'sat', from: T3 - 1 });
       eq([b3.code, b3.unexplained, (b3.lines.find((l) => l.code === 'bal-fees') || {}).amount], ['explained', 0, 414],
         'N-M2 a top-up fee charged to the row later: the newest fee, never the fees added up');
-      /* (leftovers item 4) and the worst case counts that late fee in the gap it was charged in, by its own `fee` entry, as the
+      /* (leftovers item 4: flSentCheck's `flFeeWithin`) and the worst case counts that late fee in the gap it was charged in, by its own `fee` entry, as the
        * balance path does: the 2 sats are no "balance fell" (REPORT-find-lost-fix round 2, "You should know") */
       const fellLate = W3.findLostSent({ items: [], journal: true, since: T3 }).items.filter((v) => v.code === 'balance-fell');
       eq(fellLate.map((v) => v.amount), [], 'leftovers 4: a top-up fee charged to an earlier payment later: no 2-sat fall "not explained"');
@@ -869,7 +869,7 @@ function patchedPage() {
     eq(b.flNothingLines({ checks: { failed: true } })[0], 'Not checked: the background checks could not run.', 'J10 L2: checks that could not run are not said as clean');
     eq(b.flAnswerChip({ capped: { asked: 256, of: 300 } }), 'Checked the first 256 pieces of 300. The rest were not asked about.', 'J10 L5: a token checked in part says so');
 
-    /* J11 (leftovers item 1) a paid invoice's ID: ASK THE MINT claims it with the words; not found yet, SEARCH FURTHER walks the
+    /* J11 (leftovers item 1; the wallet's side, `flFromWords`, runs in tests/receive-keys.js 20) a paid invoice's ID: ASK THE MINT claims it with the words; not found yet, SEARCH FURTHER walks the
      * next 50,000, each time the person presses it, with the pasted ID and the span the answer named */
     const qid = '0000000000000000000000000000002a';
     const fromWords = [];
