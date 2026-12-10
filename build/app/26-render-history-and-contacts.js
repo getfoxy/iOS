@@ -89,8 +89,14 @@
     const findHashes = new Set(looking && s.histFind ? (s.histFind.hashes || []) : []);
     const receipt = looking && !!s.histFind && s.histFind.kind && s.histFind.kind !== 'id';
     const q = findText.toLowerCase().replace(/\s+/g, ' ');
+    /* And an amount, typed as digits (with or without its commas): the payments of exactly that many sats, or of that many
+     * dollars and cents on a dollar row (FIND LOST MONEY's "a payment in your history?", 26zb-find-lost.js). */
+    const qAmt = /^[0-9][0-9,. ]*$/.test(q) ? q.replace(/[, ]/g, '') : '';
+    const amtHit = (t) => !!qAmt && (t.unit === 'usd'
+      ? (/^\d+(\.\d{1,2})?$/.test(qAmt) && Math.round(Number(qAmt) * 100) === Math.round(Number(t.amount) || 0))
+      : (/^\d+$/.test(qAmt) && Number(qAmt) > 0 && Number(qAmt) === Math.round(Number(t.sats) || 0)));
     const found = (t) => findHashes.has(t.hash) || (!receipt && q.length >= 2
-      && [t.note, t.name, t.party, t.memo].some((x) => String(x || '').toLowerCase().indexOf(q) >= 0));
+      && [t.note, t.name, t.party, t.memo].some((x) => String(x || '').toLowerCase().indexOf(q) >= 0)) || (!receipt && amtHit(t));
     /* The books of every mint and currency in the list (`histBooks`): each row's running balance is its own mint's in its own
      * currency, and the card under the list says them all. */
     const books = (allMode && this.histBooks) ? this.histBooks(rowsAll, s) : [];
@@ -708,6 +714,13 @@
         const copied = this.copyText(proofText);
         this.toast(copied ? 'Proof of payment copied' : 'Could not copy', !copied);
       },
+      /* PROVE THIS PAYMENT, under the proof (26zb-find-lost.js `flProve`): the mint asked again now, and the proof shared with
+       * what it said. FIND THIS MONEY, for any payment of this phone's own: its rules, and the button that fixes it. */
+      txProveCta: 'PROVE THIS PAYMENT',
+      txProve: () => this.flProve(tx),
+      txFindShown: sc === 'txDetail' && !!tx && !!tx.hash && !tx.cardReceipt && !tx.forKeeper,
+      txFindCta: 'FIND THIS MONEY',
+      txFindLost: () => this.flFromRow(tx),
       txCopyPreimage: () => {
         if (!tx.preimage) return;
         this.toast(this.copyText(tx.preimage) ? 'Proof of payment copied' : 'Could not copy');

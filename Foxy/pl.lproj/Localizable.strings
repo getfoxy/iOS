@@ -110,6 +110,7 @@
 "Scan an Ecash ID" = "Zeskanuj Ecash ID";
 "Scan an ecash token" = "Zeskanuj token ecash";
 "Scan the mint address" = "Zeskanuj adres mintu";
+"Scan what they sent" = "Zeskanuj to, co wysłali";
 "See the screen." = "Zobacz ekran.";
 "Show your wallet's seed" = "Pokaż frazę seed portfela";
 "Start empty" = "Zacznij od zera";

@@ -810,6 +810,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       'MINTS', 'SWITCH/ADD MINTS', 'TRANSFER MONEY',
       // HIDE BALANCE, after the two locks (the keeper, 2026-12-04: WALLET went, its one row with it)
       'SECURITY', 'FACE ID LOCK', 'SET PIN', 'HIDE BALANCE', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD',
+      // HELP, after SECURITY (Build 33, the help design of 2026-12-07): FIND LOST MONEY
+      'HELP', 'FIND LOST MONEY',
       'SETTINGS', 'BLUETOOTH TAP', 'LANGUAGE', 'TEST LOGS',
       // the texts the opening screen asks the person to agree to (26v-legal.js)
       'TERMS', 'PRIVACY POLICY',
@@ -830,14 +832,14 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await openAllMenuSections(A);
     ok(JSON.stringify(labels()) === JSON.stringify(ORDER), 'the keeper’s order, every section open', labels().join(', '));
     const items = V().menuItems;
-    const heads = ['MINTS', 'SECURITY', 'SETTINGS', 'OFFLINE LIMITS'];
+    const heads = ['MINTS', 'SECURITY', 'HELP', 'SETTINGS', 'OFFLINE LIMITS'];
     ok(items.filter((m) => m.hasChev).map((m) => m.label).join() === heads.join()
-       && items.filter((m) => m.hasChev).every((m) => m.chevRot === 'rotate(90deg)'), 'five sections, SECURITY just before SETTINGS, OFFLINE LIMITS its own after SETTINGS, each opening and closing, each open');
+       && items.filter((m) => m.hasChev).every((m) => m.chevRot === 'rotate(90deg)'), 'six sections, SECURITY then HELP before SETTINGS, OFFLINE LIMITS its own after SETTINGS, each opening and closing, each open');
     /* SECURITY (the keeper, 2026-11-22): FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD, exactly, in that order, and
      * SETTINGS holds none of them. */
     {
       const L = labels();
-      const sec = L.slice(L.indexOf('SECURITY') + 1, L.indexOf('SETTINGS'));
+      const sec = L.slice(L.indexOf('SECURITY') + 1, L.indexOf('HELP'));
       const set = L.slice(L.indexOf('SETTINGS') + 1, L.indexOf('OFFLINE LIMITS'));
       const moved = ['FACE ID LOCK', 'SET PIN', 'HIDE BALANCE', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD'];
       ok(JSON.stringify(sec) === JSON.stringify(moved) && moved.every((l) => set.indexOf(l) < 0) && L.filter((l) => moved.indexOf(l) >= 0).length === 6

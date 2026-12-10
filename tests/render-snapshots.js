@@ -1745,6 +1745,35 @@ function cards() {
   }
   // SEND > BANK ACCOUNT's question before a username (26q-bank.js)
   add('card: ALREADY HAVE AN ACCOUNT WITH STRIKE?', (a) => a.bankHaveAsk('strike'));
+  /* FIND LOST MONEY and PROVE THIS PAYMENT (26zb-find-lost.js): each question, the paste card, an answer of each kind of
+   * button, the found list, nothing found, the balance path with and without a cause no record explains, and the proof. */
+  const FL = (a, scan) => { a._fl = { path: 'menu', answers: {}, scan: scan || null, scanRun: null, at: 'q1', began: 0 }; };
+  add('card: FIND LOST MONEY, the first question while the checks run', (a) => a.flOpen());
+  add('card: FIND LOST MONEY, the first question with something found', (a) => { FL(a, { items: [{ code: 'ln-in-paid', amount: 25000, unit: 'sat', mint: MINT, fix: { op: 'collect', ref: 'q1' } }] }); a.flQ1(); });
+  add('card: FIND LOST MONEY, sent or received', (a) => { FL(a, { items: [] }); a.flQ2(); });
+  add('card: FIND LOST MONEY, how was it sent', (a) => { FL(a, { items: [] }); a.flQ3('receive'); });
+  add('card: FIND LOST MONEY, what they sent', (a) => { FL(a, { items: [] }); a.flAskPaste('ln', 'receive'); });
+  add('card: FIND LOST MONEY, paid not collected', (a) => { FL(a); a.flAnswer({ code: 'ln-in-paid', amount: 25000, unit: 'sat', mint: MINT, fix: { op: 'collect', ref: 'q1' } }, {}); });
+  add('card: FIND LOST MONEY, ecash not taken yet', (a) => { FL(a); a.flAnswer({ code: 'ecash-in-new', amount: 2100, unit: 'sat', mint: MINT, fix: { op: 'receive' } }, {}); });
+  add('card: FIND LOST MONEY, ecash taken by someone else', (a) => { FL(a); a.flAnswer({ code: 'ecash-in-gone', amount: 2100, unit: 'sat', mint: MINT }, {}); });
+  add('card: FIND LOST MONEY, the mint not answering', (a) => { FL(a); a.flAnswer({ code: 'mint-silent', mint: MINT, fix: { op: 'again' } }, {}); });
+  add('card: FIND LOST MONEY, no record left: report', (a) => { FL(a); a.flAnswer({ code: 'no-record', report: true, mint: MINT }, {}); });
+  add('card: FIND LOST MONEY, the receipt matches', (a) => { FL(a); a.flAnswer({ code: 'in-done', proof: true, at: Date.now() - 3600000 }, {}); });
+  add('card: FIND LOST MONEY, found three things', (a) => { FL(a, { items: [
+    { code: 'ln-in-paid', amount: 25000, unit: 'sat', mint: MINT, fix: { op: 'collect', ref: 'q1' } },
+    { code: 'ecash-out-waiting', amount: 500, unit: 'sat', mint: MINT, hash: 'h1', fix: { op: 'takeBack', ref: 'h1' } },
+    { code: 'open-step', mint: MINT, fix: { op: 'recover' } }] }); a.flFound(); });
+  add('card: FIND LOST MONEY, nothing found', (a) => { FL(a); a.flNothing({ journal: true, since: Date.now() - 3 * 86400000 }, 'ln'); });
+  add('card: FIND LOST MONEY, the balance explained', (a) => { FL(a); a.flBalanceSay({ code: 'explained', start: { t: Date.now() - 86400000, n: 30000 }, now: 24000,
+    lines: [{ code: 'bal-paid', amount: 5000 }, { code: 'bal-fees', amount: 12 }, { code: 'bal-held', amount: 988 }] }, MINT, 'sat'); });
+  add('card: FIND LOST MONEY, the balance not explained: report', (a) => { FL(a); a.flBalanceSay({ code: 'unexplained', report: true, start: { t: Date.now() - 86400000, n: 30000 }, now: 20000,
+    lines: [{ code: 'bal-paid', amount: 5000 }, { code: 'bal-unexplained', amount: 5000 }] }, MINT, 'sat'); });
+  add('card: FIND LOST MONEY, REPORT A PROBLEM before b33/report', (a) => a.openReportProblem({}));
+  add('card: PROVE THIS PAYMENT, all pieces spent', (a) => a.flProveSay(Object.assign({}, TX_OUT, { net: 'cashu', pending: false, fp: 'abcdefghij0123', mint: MINT, atMs: 1767225600000 }),
+    { at: 1767225600000, kind: 'pieces', states: { n: 3, spent: 3, unspent: 0, pending: 0 } }), { wallet: { auditTrail: () => [{ ys: ['02' + 'ab'.repeat(32)] }],
+      findLostRules: { shareProof: (b, c) => Object.assign({}, b, { checked: c }) } } });
+  add('card: PROVE THIS PAYMENT, the mint not answering', (a) => a.flProveSay(Object.assign({}, TX_OUT, { net: 'cashu', pending: false, fp: 'abcdefghij0123', mint: MINT, atMs: 1767225600000 }),
+    { at: 1767225600000, kind: 'pieces', silent: true }), { wallet: { auditTrail: () => [] } });
   return v;
 }
 
