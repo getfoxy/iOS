@@ -38,6 +38,8 @@
   var PROBLEM_MAX_BYTES = 65536;
   var PROBLEM_TEXT_MAX = 600;
   var PROBLEM_KEY = 'foxy.problems';
+  // a case kept before its send (review L1) and never taken is dropped after this long
+  var PROBLEM_PENDING_S = 86400;
   var PROBLEM_KEEP = 50;
   var PROBLEM_POW_BITS = 20;
   var PROBLEM_CODE_CHARS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -675,22 +677,44 @@
   }
 
   /* Sends the text WHAT'S SENT showed, and only that: a text this page did not just build is refused. The phone checks
-   * it again and posts it over Tor (FoxyBridge+Problem.swift). On the collector's yes the case code is kept with its date. */
+   * it again and posts it over Tor (FoxyBridge+Problem.swift).
+   *
+   * The case is kept before it goes, as pending (`p`), with its reply secret (review L1): a report the collector took
+   * while the phone lost the answer (the app killed, the wait ended) keeps its secret, so its reply can still be read.
+   * On the collector's yes the case code is shown with its date (`p` gone); on a clear no it is dropped; with no answer
+   * it stays pending, out of the list, and a pending case is dropped a day on (`problemPendingTidy`). Sent again (the
+   * same text), the same case and secret are kept. */
   function problemSend(body) {
     if (!problemLast || body !== problemLast.body) return Promise.reject(new Error('That is not the report shown. Open WHAT\'S SENT again.'));
     var why = problemCheck(body);
     if (why) return Promise.reject(new Error('This report could not be sent (' + why + ').'));
     var code = problemLast.code;
     var secret = problemLast.k;
+    var pending = problemPendingTidy().filter(function (c) { return c.c !== code; });
+    pending.push({ c: code, t: Math.floor(Date.now() / 1000), k: secret, p: 1 });
+    save(PROBLEM_KEY, pending.slice(-PROBLEM_KEEP));
     return bridgeAsk('problemReport', { op: 'send', body: body }, 90000).then(function (t) {
       var status = parseInt(String(t), 10);
-      if (!(status >= 200 && status <= 204)) throw new Error('Our server did not take the report. Try again later.');
+      if (!(status >= 200 && status <= 204)) {
+        // the collector said no: nothing of it was kept there, so nothing is kept here
+        save(PROBLEM_KEY, problemCases().filter(function (c) { return !(c.c === code && c.p); }));
+        throw new Error('Our server did not take the report. Try again later.');
+      }
       var l = problemCases().filter(function (c) { return c.c !== code; });
       l.push({ c: code, t: Math.floor(Date.now() / 1000), k: secret });
       save(PROBLEM_KEY, l.slice(-PROBLEM_KEEP));
       problemLast = null;
       return { code: code };
     });
+  }
+
+  // the cases kept, less any pending one a day old (its send never had a yes): written back only when one went
+  function problemPendingTidy() {
+    var nowS = Math.floor(Date.now() / 1000);
+    var all = problemCases();
+    var l = all.filter(function (c) { return !c.p || (nowS - c.t >= 0 && nowS - c.t < PROBLEM_PENDING_S); });
+    if (l.length !== all.length) save(PROBLEM_KEY, l);
+    return l;
   }
 
   // the phone's build, iOS major and model; with no phone, nothing (a browser, a test)

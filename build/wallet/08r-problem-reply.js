@@ -5,17 +5,23 @@
    * The report carries only the secret's hash (`rk`, `problemReplyId`), so nothing in it ties it to this phone or to its
    * beta reports.
    *
-   * `problemReplyCheck` asks the collector, over Tor and on a circuit of its own for each case, whether the team replied:
-   * the phone posts the secret alone to the collector's /q (FoxyBridge+Problem.swift, op `reply`) and gets the reply or
-   * "none", the same 4,096 bytes either way. The secret goes nowhere else. At most once an hour, only for a case under 30
-   * days old or still with no reply (90 days at most: the collector keeps a report no longer), and never while money
-   * moves: the screen asks it only once home is up and no payment runs (26x-report-problem.js `rpReplyKick`), and `busy`
-   * is asked again before each case. A reply is kept with its case as plain text, marked new until the person opens it. */
+   * `problemReplyCheck` asks the collector, over Tor and on a circuit of its own, whether the team replied to ONE case,
+   * picked at random among those due (review M1: cases asked together, again and again, would tell the collector they
+   * are one phone's): the phone posts the secret alone, with a small proof of work, to the collector's /q
+   * (FoxyBridge+Problem.swift, op `reply`) and gets the reply or "none", the same 4,096 bytes either way. The secret goes
+   * nowhere else. At most once an hour, only for a case under 30 days old or still with no reply (90 days at most: the
+   * collector keeps a report no longer), and never while money moves: the screen asks it once per opening, minutes after
+   * Foxy comes to the front, only while home is up and no payment runs (26x-report-replies.js `rpReplyKick`), and `busy`
+   * is asked again just before. The phone refuses a lookup within two minutes of a beta batch, either side
+   * (ProblemReports.swift `OnionSpacing`): then the hour is not used, and the screen asks again later in the same visit.
+   * A reply is kept with its case as plain text (`problemReplyPlain`), marked new until the person opens it. */
   var PROBLEM_REPLY_ASKED = 'foxy.problems.asked';
   var PROBLEM_REPLY_EVERY_S = 3600;
   var PROBLEM_REPLY_FRESH_S = 30 * 86400;
   var PROBLEM_REPLY_KEPT_S = 90 * 86400;
   var PROBLEM_REPLY_MAX = 1000;
+  // the phone's answer when a beta batch went, or goes, within two minutes (FoxyBridge+Problem.swift): ask later
+  var PROBLEM_REPLY_SPACING = 'Not now: asked again later.';
   var problemReplyRunning = null;
 
   function problemReplyId(k) {
@@ -38,14 +44,34 @@
     return !c.r || age < PROBLEM_REPLY_FRESH_S;
   }
 
+  /* The team's words as the phone keeps and shows them, by the collector's own rule (FoxyBeta server/lib/reply.js
+   * `replyPlain`, both held to tests/fixtures/reply-plain-vectors.json): line breaks as \n (a line or paragraph separator
+   * too), no control character, no direction mark, override or isolate, no invisible character but the joiners an emoji
+   * or a script needs (U+200C, U+200D), at most one empty line in a row, trimmed. */
+  var PROBLEM_REPLY_STRIP = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u061c\u17b4\u17b5\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff9-\ufffb]/g;
+  function problemReplyPlain(text) {
+    return String(text).replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(PROBLEM_REPLY_STRIP, '').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  // at most `most` characters as a person counts them (an emoji, a flag or an accented letter is one): never split
+  function problemReplyCut(t, most) {
+    var parts = [];
+    if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+      var it = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(t);
+      for (var g of it) { if (parts.length >= most) return parts.join('').trim(); parts.push(g.segment); }
+      return t;
+    }
+    var cps = Array.from(t);
+    return cps.length > most ? cps.slice(0, most).join('').trim() : t;
+  }
+
   /* The collector's answer: { r, d } (the reply as plain text and its day), or null when it is not one. An empty `r`
-   * is "no reply". The text is kept as it came but for control characters (a line break stays), to PROBLEM_REPLY_MAX. */
+   * is "no reply". The text is kept by `problemReplyPlain`, to PROBLEM_REPLY_MAX characters. */
   function problemReplyRead(text) {
     var o;
     try { o = JSON.parse(String(text)); } catch (e) { return null; }
     if (!o || typeof o !== 'object' || Array.isArray(o) || typeof o.r !== 'string' || typeof o.d !== 'string') return null;
-    var r = o.r.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, '').trim();
-    if (r.length > PROBLEM_REPLY_MAX) r = r.slice(0, PROBLEM_REPLY_MAX);
+    var r = problemReplyCut(problemReplyPlain(o.r), PROBLEM_REPLY_MAX);
     return { r: r, d: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(o.d) ? o.d : '' };
   }
 
@@ -53,14 +79,27 @@
   function problemCaseUpdate(code, patch) {
     var l = problemCases();
     var hit = false;
-    l.forEach(function (c) { if (c.c === code) { for (var k in patch) c[k] = patch[k]; hit = true; } });
+    l.forEach(function (c) {
+      if (c.c !== code) return;
+      for (var k in patch) { if (patch[k] === null) delete c[k]; else c[k] = patch[k]; }
+      hit = true;
+    });
     if (hit) save(PROBLEM_KEY, l);
     return hit;
   }
 
-  /* Ask about every case due, one after another. `opts.busy()`: true while money moves (asked before each case; the
-   * check stops there). Resolves { asked, found, skipped }: `skipped` 'hour' within the hour of the last check, 'none'
-   * with no case due, 'busy' when it stopped for a payment, 'failed' when the phone could not ask. */
+  // a whole number below n, from the phone's random source
+  function problemReplyPick(n) {
+    var b = new Uint32Array(1);
+    window.crypto.getRandomValues(b);
+    return Math.floor(b[0] / 4294967296 * n);
+  }
+
+  /* Ask about one case due, picked at random. `opts.busy()`: true while money moves (asked before the round and again
+   * just before the lookup). Resolves { asked, found, skipped }: `skipped` 'hour' within the hour of the last check,
+   * 'none' with no case due, 'busy' when money moves, 'spacing' when the phone said not now (a beta batch near: the hour
+   * is not used), 'failed' when the phone could not ask. A pending case (sent, no yes heard: 08q-problem.js
+   * `problemSend`) is asked too; a reply to it shows the collector took it, and it is kept as sent. */
   function problemReplyCheck(opts) {
     if (problemReplyRunning) return problemReplyRunning;
     var o = opts && typeof opts === 'object' ? opts : {};
@@ -68,27 +107,29 @@
     var nowS = Math.floor(Date.now() / 1000);
     var last = Number(load(PROBLEM_REPLY_ASKED, 0)) || 0;
     if (last > 0 && nowS - last < PROBLEM_REPLY_EVERY_S && last <= nowS) return Promise.resolve({ asked: 0, found: 0, skipped: 'hour' });
-    var due = problemCases().filter(function (c) { return problemReplyDue(c, nowS); });
+    var due = problemPendingTidy().filter(function (c) { return problemReplyDue(c, nowS); });
     if (!due.length) return Promise.resolve({ asked: 0, found: 0, skipped: 'none' });
     if (busy()) return Promise.resolve({ asked: 0, found: 0, skipped: 'busy' });
+    var c = due[problemReplyPick(due.length)];
     save(PROBLEM_REPLY_ASKED, nowS);
-    var out = { asked: 0, found: 0, skipped: '' };
-    var problemReplyNext = function (i) {
-      if (i >= due.length) return Promise.resolve(out);
-      if (busy()) { out.skipped = 'busy'; return Promise.resolve(out); }
-      var c = due[i];
-      out.asked += 1;
-      return bridgeAsk('problemReport', { op: 'reply', key: c.k }, 90000).then(function (t) {
-        var got = problemReplyRead(t);
-        if (got && got.r && got.r !== c.r) {
-          problemCaseUpdate(c.c, { r: got.r, rd: got.d, n: true });
-          out.found += 1;
-        }
-        return problemReplyNext(i + 1);
-      }, function () { out.skipped = 'failed'; return out; });
-    };
-    problemReplyRunning = problemReplyNext(0).then(function (r) { problemReplyRunning = null; return r; },
-      function () { problemReplyRunning = null; return out; });
+    var out = { asked: 1, found: 0, skipped: '' };
+    problemReplyRunning = bridgeAsk('problemReport', { op: 'reply', key: c.k }, 90000).then(function (t) {
+      var got = problemReplyRead(t);
+      if (got && got.r && got.r !== c.r) {
+        var patch = { r: got.r, rd: got.d, n: true };
+        if (c.p) patch.p = null;
+        problemCaseUpdate(c.c, patch);
+        out.found = 1;
+      }
+      return out;
+    }, function (e) {
+      if (e && String(e.message || e) === PROBLEM_REPLY_SPACING) {
+        save(PROBLEM_REPLY_ASKED, last);
+        return { asked: 0, found: 0, skipped: 'spacing' };
+      }
+      out.skipped = 'failed';
+      return out;
+    }).then(function (r) { problemReplyRunning = null; return r; }, function () { problemReplyRunning = null; return out; });
     return problemReplyRunning;
   }
 

@@ -62,16 +62,17 @@ final class ProblemReportsTests: XCTestCase {
         XCTAssertEqual(ProblemReports.check(body { $0["rk"] = String(repeating: "e3", count: 31) }), "rk")
     }
 
-    /// The reply's lookup carries the case's secret alone, in a body of one size, to the same onion at /q; only an answer
-    /// of the collector's one size is taken.
-    func testTheReplyLookupCarriesTheSecretAloneToQ() {
+    /// The reply's lookup carries the case's secret and its proof of work alone, in a body of one size, to the same onion
+    /// at /q; only an answer of the collector's one size is taken.
+    func testTheReplyLookupCarriesTheSecretAndItsWorkAloneToQ() {
         let key = String(repeating: "ab", count: 32)
-        let lookup = ProblemReports.replyLookup(key)
-        XCTAssertEqual(lookup.map { String(decoding: $0, as: UTF8.self) }, "{\"k\":\"\(key)\"}")
-        XCTAssertEqual(lookup?.count, 72)
-        XCTAssertNil(ProblemReports.replyLookup(String(repeating: "AB", count: 32)), "never another shape")
-        XCTAssertNil(ProblemReports.replyLookup(key + "\",\"x\":\"1"), "never anything beside it")
-        XCTAssertNil(ProblemReports.replyLookup(""))
+        let lookup = ProblemReports.replyLookup(key, hour: 493_000, isBeta: true)
+        // the shared vector: FoxyBeta server/test/reply.test.js holds the same work for the same secret and hour
+        XCTAssertEqual(lookup.map { String(decoding: $0, as: UTF8.self) }, "{\"k\":\"\(key)\",\"w\":\"000000000004bd3b\"}")
+        XCTAssertEqual(lookup?.count, 95)
+        XCTAssertNil(ProblemReports.replyLookup(String(repeating: "AB", count: 32), isBeta: true), "never another shape")
+        XCTAssertNil(ProblemReports.replyLookup(key + "\",\"x\":\"1", isBeta: true), "never anything beside it")
+        XCTAssertNil(ProblemReports.replyLookup("", isBeta: true))
         XCTAssertEqual(ProblemReports.replyURL()?.path, "/q")
         XCTAssertEqual(ProblemReports.replyURL()?.host, ProblemReports.destinationURL()?.host)
         XCTAssertNil(ProblemReports.replyURL(""), "no beta address, no lookup")
@@ -111,5 +112,57 @@ final class ProblemReportsTests: XCTestCase {
         XCTAssertTrue(ProblemReports.maySend(isBeta: true, allowOnAppStore: false), "a beta build always may")
         XCTAssertTrue(ProblemReports.maySend(isBeta: false, allowOnAppStore: true))
         XCTAssertFalse(ProblemReports.maySend(isBeta: false, allowOnAppStore: false), "switched off: an App Store build sends nothing")
+    }
+
+    /// Review L3: a lookup follows the App Store switch as sending does: switched off, an App Store build asks nothing.
+    func testTheReplyLookupFollowsTheAppStoreSwitch() {
+        let key = String(repeating: "cd", count: 32)
+        XCTAssertNil(ProblemReports.replyLookup(key, hour: 1, isBeta: false, allowOnAppStore: false))
+        XCTAssertNotNil(ProblemReports.replyLookup(key, hour: 1, isBeta: false, allowOnAppStore: true))
+        XCTAssertNotNil(ProblemReports.replyLookup(key, hour: 1, isBeta: true, allowOnAppStore: false))
+    }
+
+    /// Review M2: each lookup carries 18 bits of work over its secret and the hour; measured here (the phone's older
+    /// models are a few times slower than a Mac, so under a second there).
+    func testTheLookupsWorkIsEighteenBitsAndQuick() {
+        XCTAssertEqual(ProblemReports.lookupPowBits, 18)
+        let key = String(repeating: "ab", count: 32)
+        XCTAssertTrue(ProblemReports.lookupWorkHolds(key: key, hour: 493_000, work: "000000000004bd3b"))
+        XCTAssertFalse(ProblemReports.lookupWorkHolds(key: key, hour: 493_001, work: "000000000004bd3b"), "another hour, another work")
+        XCTAssertFalse(ProblemReports.lookupWorkHolds(key: key, hour: 493_000, work: "000000000004BD3B"))
+        var total: TimeInterval = 0
+        let runs = 12
+        for i in 0..<runs {
+            let k = String(repeating: String(format: "%02x", i + 16), count: 32)
+            let start = Date()
+            let w = ProblemReports.lookupWork(key: k, hour: 493_000 + i)
+            total += Date().timeIntervalSince(start)
+            XCTAssertTrue(ProblemReports.lookupWorkHolds(key: k, hour: 493_000 + i, work: w))
+        }
+        print("lookup work: \(Int(total / Double(runs) * 1000)) ms on average over \(runs)")
+        XCTAssertLessThan(total / Double(runs), 0.5)
+    }
+
+    /// Review M1: a lookup and a beta batch never within two minutes of each other, either side.
+    func testLookupsAndBetaBatchesKeepTwoMinutesApart() {
+        let t0 = Date(timeIntervalSince1970: 2_000_000_000)
+        let a = OnionSpacing()
+        XCTAssertTrue(a.replyClaim(t0), "nothing near: the lookup goes")
+        XCTAssertEqual(a.betaWait(t0.addingTimeInterval(30)), 90, accuracy: 0.001, "a batch 30 s after it waits 90 s more")
+        XCTAssertEqual(a.betaWait(t0.addingTimeInterval(120)), 0, "two minutes on, it goes")
+        let b = OnionSpacing()
+        b.betaTried(t0)
+        XCTAssertFalse(b.replyClaim(t0.addingTimeInterval(119)), "a lookup within two minutes after a batch: not now")
+        XCTAssertTrue(b.replyClaim(t0.addingTimeInterval(121)))
+        let c = OnionSpacing()
+        c.betaPlanned(t0.addingTimeInterval(100))
+        XCTAssertFalse(c.replyClaim(t0), "a batch planned within two minutes: not now")
+        c.betaPlanned(nil)
+        XCTAssertTrue(c.replyClaim(t0), "the plan dropped (Foxy put away): it goes")
+        let d = OnionSpacing()
+        d.betaPlanned(t0.addingTimeInterval(200))
+        XCTAssertTrue(d.replyClaim(t0), "a batch planned more than two minutes on: the lookup goes, and the batch will wait")
+        XCTAssertEqual(d.betaWait(t0.addingTimeInterval(200)), 0)
+        XCTAssertEqual(ProblemReports.replyNotNow, "Not now: asked again later.", "the page's PROBLEM_REPLY_SPACING")
     }
 }

@@ -85,10 +85,45 @@ enum ProblemReports {
         s.utf8.count == 64 && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
-    /// The lookup's body, the secret and nothing else: {"k":"<64 hex>"} (72 bytes). Nil for anything not a secret's shape.
-    static func replyLookup(_ key: String) -> Data? {
-        isKey(key) ? Data("{\"k\":\"\(key)\"}".utf8) : nil
+    /// The proof of work on a reply's lookup (review M2): SHA-256 of "foxy-q-1:<secret>:<hour>:<w>" starts with this many
+    /// zero bits (the collector's `LOOKUP_POW_BITS`), so a flood of lookups costs its sender about 260,000 hashes each.
+    /// `hour` is the Unix hour (the collector takes the hour before and after too); `w` is 16 hex.
+    static let lookupPowBits = 18
+
+    /// The Unix hour a lookup's work is made over.
+    static func lookupHour(_ now: Date = Date()) -> Int { Int((now.timeIntervalSince1970 / 3600).rounded(.down)) }
+
+    /// The work for one lookup: the first `w` (16 hex, counted up from 0) whose hash holds. One buffer, rewritten in place.
+    static func lookupWork(key: String, hour: Int, bits: Int = lookupPowBits) -> String {
+        var buf = Array("foxy-q-1:\(key):\(hour):".utf8)
+        let at = buf.count
+        buf.append(contentsOf: [UInt8](repeating: 48, count: 16))
+        let digits = Array("0123456789abcdef".utf8)
+        var n: UInt64 = 0
+        while true {
+            var v = n
+            for i in stride(from: 15, through: 0, by: -1) { buf[at + i] = digits[Int(v & 15)]; v >>= 4 }
+            if BetaReports.leadingZeroBits(SHA256.hash(data: buf)) >= bits { return String(decoding: buf[at...], as: UTF8.self) }
+            n &+= 1
+        }
     }
+
+    static func lookupWorkHolds(key: String, hour: Int, work: String, bits: Int = lookupPowBits) -> Bool {
+        guard work.utf8.count == 16, work.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return false }
+        return BetaReports.leadingZeroBits(SHA256.hash(data: Data("foxy-q-1:\(key):\(hour):\(work)".utf8))) >= bits
+    }
+
+    /// The lookup's body, the secret and its work and nothing else: {"k":"<64 hex>","w":"<16 hex>"} (95 bytes). Nil for
+    /// anything not a secret's shape, and on a build that may not send a report (review L3: lookups follow `maySend`).
+    static func replyLookup(_ key: String, hour: Int = lookupHour(), isBeta: Bool,
+                            allowOnAppStore: Bool = ProblemReports.allowOnAppStore) -> Data? {
+        guard maySend(isBeta: isBeta, allowOnAppStore: allowOnAppStore), isKey(key) else { return nil }
+        return Data("{\"k\":\"\(key)\",\"w\":\"\(lookupWork(key: key, hour: hour))\"}".utf8)
+    }
+
+    /// The bridge's answer when a lookup would come within `OnionSpacing.gap` of a beta batch (the page's
+    /// PROBLEM_REPLY_SPACING): asked again later, and the hour not used.
+    static let replyNotNow = "Not now: asked again later."
 
     /// The collector's answer, as the page reads it, where it is one: 200 and exactly `replyAnswerBytes`.
     static func replyAnswer(status: Int, body: String) -> String? {
@@ -103,5 +138,41 @@ enum ProblemReports {
     static func powHolds(code: String, pow: String) -> Bool {
         guard (1...10).contains(pow.count), pow.allSatisfy({ $0.isASCII && $0.isNumber }) else { return false }
         return BetaReports.leadingZeroBits(SHA256.hash(data: Data("foxy-problem-1:\(code):\(pow)".utf8))) >= powBits
+    }
+}
+
+/* Review M1: a reply's lookup and a beta batch never reach the onion within `gap` of each other, either side, so a
+ * collector that logs arrival times cannot pair a case with the beta weekly tag. The bridge claims a lookup
+ * (`replyClaim`: refused while a batch went, or is planned, within the gap); a batch asks `betaWait` before its try (a
+ * front try waits it out, a put-away try is left for the next time) and says when it goes (`betaTried`) and when the next
+ * is planned (`betaPlanned`). In memory only. */
+final class OnionSpacing {
+    static let shared = OnionSpacing()
+    static let gap: TimeInterval = 120
+
+    private let lock = NSLock()
+    private var betaAt: Date?
+    private var betaNext: Date?
+    private var replyAt: Date?
+
+    func betaPlanned(_ at: Date?) { lock.lock(); betaNext = at; lock.unlock() }
+
+    func betaTried(_ at: Date = Date()) { lock.lock(); betaAt = at; betaNext = nil; lock.unlock() }
+
+    /// Seconds a beta batch must still wait for the last lookup to be `gap` behind it; 0 when it may go.
+    func betaWait(_ now: Date = Date()) -> TimeInterval {
+        lock.lock(); defer { lock.unlock() }
+        guard let r = replyAt else { return 0 }
+        let since = now.timeIntervalSince(r)
+        return since >= 0 && since < Self.gap ? Self.gap - since : 0
+    }
+
+    /// True, and the lookup noted, when no batch went within `gap` before now and none is planned within `gap` after.
+    func replyClaim(_ now: Date = Date()) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if let b = betaAt, abs(now.timeIntervalSince(b)) < Self.gap { return false }
+        if let n = betaNext, n.timeIntervalSince(now) > -Self.gap, n.timeIntervalSince(now) < Self.gap { return false }
+        replyAt = now
+        return true
     }
 }

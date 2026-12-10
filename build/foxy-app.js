@@ -4021,6 +4021,8 @@ class Component extends DCLogic {
     try { const Wa = window.FoxyWallet; if (Wa && Wa._stopAskingAgain) Wa._stopAskingAgain(); } catch (e) {}
     // the help chat's question under way stops, its puzzle and its post with it (26x-help-chat.js `hcStop`)
     if (this.hcStop) this.hcStop();
+    // and a problem report's reply is not asked for from the background (26x-report-replies.js `rpReplyStop`)
+    if (this.rpReplyStop) this.rpReplyStop();
     // a card set-up's entries kept for a TRY AGAIN, its PIN among them, are not kept in the background (26j-card-wheel.js `fcSuForget`)
     if (this.fcSuForget) this.fcSuForget();
     /* nor the card PINs kept for a screen's next step (26f-flashcard.js `fcPinsForget`): with no screen lock nothing else lets them go; and
@@ -49599,16 +49601,23 @@ class Component extends DCLogic {
   }
   /* ---- REPORT A PROBLEM: replies (Build 33; 08r-problem-reply.js, docs/PROBLEM-REPORTS.md "Replies") -----------------
    *
-   * The team can answer a report. The phone asks for the answer by itself (`rpReplyKick`): at launch and at each return,
-   * once the home screen is up, the lock is off, Tor is up and no money moves (`rpReplyQuiet`), at most once an hour
-   * (the wallet keeps the hour), never on the launch's own path: the first ask waits RP_REPLY_FIRST_MS, and a phone
-   * that is not ready asks again later, RP_REPLY_TRIES times at most. A payment started while it asks stops it before
-   * the next case (`busy`).
+   * The team can answer a report. The phone asks for the answer by itself (`rpReplyKick`), once per opening (a launch
+   * or a return): a random 1 to 10 minutes after Foxy comes to the front (RP_REPLY_DELAY_MIN_MS to RP_REPLY_DELAY_MAX_MS),
+   * never on the launch's path, and only while Foxy stays in front (`rpReplyStop` as it is put away). Then once home is
+   * up, the lock is off, Tor is up and no money moves (`rpReplyQuiet`); a phone not ready then asks again later in the
+   * same visit, RP_REPLY_TRIES times at most. The wallet asks about one case, picked at random, at most once an hour.
+   * A beta batch within two minutes, either side, makes the phone say not now (`spacing`): asked again RP_REPLY_SPACED_MS
+   * on. Review M1: lookups that came at a fixed time after each opening, all cases together and beside the beta batch,
+   * would let a logging collector tie a phone's cases to each other, to its beta weekly tag and to its opening times.
+   * A person whose visits are short (under a minute) gets replies later: only a visit that lasts past the delay asks.
    *
    * A reply shows on home's banner, FOXY REPLIED and the case code, until it is opened; in REPORT A PROBLEM's list of
-   * cases (NEW REPLY, then REPLIED); and on the case itself (`rpOpenCase`), as plain text, as the team wrote it. */
-  RP_REPLY_FIRST_MS = 15000;
+   * cases (NEW REPLY, then REPLIED); and on the case itself (`rpOpenCase`), as plain text, as the team wrote it, with a
+   * fixed line under it that Foxy never asks for words, keys or money (review L2). */
+  RP_REPLY_DELAY_MIN_MS = 60000;
+  RP_REPLY_DELAY_MAX_MS = 600000;
   RP_REPLY_AGAIN_MS = 30000;
+  RP_REPLY_SPACED_MS = 150000;
   RP_REPLY_TRIES = 20;
 
   // nothing moves money, and no tap or card is under way
@@ -49617,31 +49626,55 @@ class Component extends DCLogic {
     return !((this.moneyBusy && this.moneyBusy()) || this._tapTalking || this.state.tapArmed || (W && W.cardSheetUp && W.cardSheetUp()));
   }
 
-  // home is up (past the lock and the launch screen), Tor is up, and nothing moves money
+  // home is up (past the lock and the launch screen), Foxy in front, Tor is up, and nothing moves money
   rpReplyReady() {
     const W = window.FoxyWallet;
     const G = window.FoxyGate;
     const p = W && W.privacy ? W.privacy() : null;
-    return !!this.state.walletLive && !this._pinLocked && !(G && G.visible && G.visible())
+    return !!this.state.walletLive && !this._pinLocked && !this._putAway && !(G && G.visible && G.visible())
       && !!p && p.tor === 'up' && p.network !== 'none' && !p.offline && this.rpReplyQuiet();
   }
 
-  /* Ask, once the phone is ready: `first` waits RP_REPLY_FIRST_MS (launch and return), then every RP_REPLY_AGAIN_MS
-   * until it is ready or RP_REPLY_TRIES have gone. One timer at a time; none with no case kept. */
+  // the wait before this opening's lookup: uniform between the two, from the phone's random source
+  rpReplyDelay() {
+    const b = new Uint32Array(1);
+    window.crypto.getRandomValues(b);
+    return this.RP_REPLY_DELAY_MIN_MS + Math.floor(b[0] / 4294967296 * (this.RP_REPLY_DELAY_MAX_MS - this.RP_REPLY_DELAY_MIN_MS + 1));
+  }
+
+  /* `first` (a launch or a return): a new opening, its one lookup after `rpReplyDelay`. Otherwise this opening's lookup
+   * now, or later if the phone is not ready. One timer at a time; none with no case kept; one lookup asked per opening. */
   rpReplyKick(first, tries) {
     clearTimeout(this._rpReplyT);
     this._rpReplyT = null;
     const W = window.FoxyWallet;
     if (!W || !W.problemReplyCheck || !W.problemCases) return;
+    if (first) { this._rpReplyOpen = (this._rpReplyOpen || 0) + 1; this._rpReplyAsked = false; }
+    const open = this._rpReplyOpen;
+    if (this._rpReplyAsked) return;
     const n = tries || 0;
-    const rpReplyLater = (ms) => { if (n < this.RP_REPLY_TRIES) this._rpReplyT = setTimeout(() => this.rpReplyKick(false, n + 1), ms); };
-    if (first) { rpReplyLater(this.RP_REPLY_FIRST_MS); return; }
+    const rpReplyLater = (ms) => {
+      if (n < this.RP_REPLY_TRIES) this._rpReplyT = setTimeout(() => { if (open === this._rpReplyOpen) this.rpReplyKick(false, n + 1); }, ms);
+    };
+    if (first) { this._rpReplyT = setTimeout(() => { if (open === this._rpReplyOpen) this.rpReplyKick(false, 0); }, this.rpReplyDelay()); return; }
     if (!(W.problemCases() || []).length) return;
     if (!this.rpReplyReady()) { rpReplyLater(this.RP_REPLY_AGAIN_MS); return; }
+    this._rpReplyAsked = true;
     Promise.resolve(W.problemReplyCheck({ busy: () => !this.rpReplyQuiet() })).then((r) => {
       if (r && r.found) this.rpRepliesChanged();
-      if (r && r.skipped === 'busy') rpReplyLater(this.RP_REPLY_AGAIN_MS);
+      if (open !== this._rpReplyOpen || !r) return;
+      if (r.skipped === 'busy' || r.skipped === 'spacing') {
+        this._rpReplyAsked = false;
+        rpReplyLater(r.skipped === 'busy' ? this.RP_REPLY_AGAIN_MS : this.RP_REPLY_SPACED_MS);
+      }
     }, () => {});
+  }
+
+  // Foxy put away: this opening's lookup is not asked (a return starts a new one)
+  rpReplyStop() {
+    clearTimeout(this._rpReplyT);
+    this._rpReplyT = null;
+    this._rpReplyOpen = (this._rpReplyOpen || 0) + 1;
   }
 
   rpRepliesChanged() {
@@ -49693,6 +49726,8 @@ class Component extends DCLogic {
       // as the team wrote it: drawn as text, never as markup, and not run through the translator (foxy-render.js RAW_BINDINGS)
       rpReplyText: cs && cs.r ? String(cs.r) : '',
       rpNoReplyShown: !!(cs && !cs.r),
+      // under every reply, whatever it says (review L2): the team never asks for these
+      rpReplySafe: 'Foxy never asks for your words, keys or money.',
       rpNoReply: 'No reply yet. Foxy looks for one when you open the app.',
       // home's banner
       rpReplyBannerShown: !!unseen,

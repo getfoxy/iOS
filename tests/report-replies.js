@@ -16,14 +16,21 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      up, past the lock, on Tor, with nothing moving money, and never on the launch's own path
  *   4  the screen: home's banner FOXY REPLIED with the case code, the case with the team's words as plain text (hostile
  *      markup and scripts inert), NEW REPLY then REPLIED in the list, back to where it came from
+ *   5  the review's fixes (REVIEW-replies.md): one case a lookup, picked at random, a random 1 to 10 minutes after an
+ *      opening and only while Foxy stays in front, asked again later when the phone says a beta batch is near (M1); a
+ *      case kept as pending before its send, its secret with it (L1); the fixed safety line under a reply, the
+ *      collector's plain-text rule by shared vectors, and a cut that never splits an emoji (L2); rk through the rewritten
+ *      checks (report-rv)
  *
  * What runs here (so tools/affected-suites.js knows): the wallet's problemReplySecret, problemReplyId, problemReplyDue,
- * problemReplyRead, problemReplyCheck, problemReplyNext, problemCaseUpdate, problemCaseShown (PROBLEM_REPLY_ASKED,
+ * problemReplyRead, problemReplyPlain, problemReplyCut, problemReplyPick, problemReplyCheck, problemCaseUpdate, problemCaseShown,
+ * problemPendingTidy (PROBLEM_PENDING_S, PROBLEM_REPLY_SPACING, PROBLEM_REPLY_STRIP, PROBLEM_REPLY_ASKED,
  * PROBLEM_REPLY_EVERY_S, PROBLEM_REPLY_FRESH_S, PROBLEM_REPLY_KEPT_S, PROBLEM_REPLY_MAX, problemReplyRunning), problemReplySeen,
- * and problemBuild, problemSend, problemCheck, problemForbidden, problemCases with `rk`; the screen's rpReplyKick (rpReplyLater), rpReplyQuiet,
+ * and problemBuild, problemSend, problemCheck, problemForbidden, problemCases with `rk`; the screen's rpReplyKick (rpReplyLater), rpReplyDelay, rpReplyStop, rpReplyQuiet,
  * rpReplyReady, rpRepliesChanged, rpUnseen, rpOpenCase, renderReportReplies (rpCaseShown, rpCaseCode, rpCaseDate,
- * rpReplyShown, rpReplyHead, rpReplyDate, rpReplyText, rpNoReplyShown, rpNoReply, rpReplyBannerShown, rpReplyBanner,
- * rpReplyBannerCode, rpReplyBannerTap; RP_REPLY_FIRST_MS, RP_REPLY_AGAIN_MS, RP_REPLY_TRIES), rpCaseList and rpBackStep.
+ * rpReplyShown, rpReplyHead, rpReplyDate, rpReplyText, rpReplySafe, rpNoReplyShown, rpNoReply, rpReplyBannerShown, rpReplyBanner,
+ * rpReplyBannerCode, rpReplyBannerTap; RP_REPLY_DELAY_MIN_MS, RP_REPLY_DELAY_MAX_MS, RP_REPLY_AGAIN_MS, RP_REPLY_SPACED_MS,
+ * RP_REPLY_TRIES), rpCaseList, rpBackStep and putAway.
  *
  * Run `python3 tools/pack-index.py` first: this reads build/foxy-app.js and Web/foxy-wallet.js. */
 process.env.TZ = 'UTC';
@@ -136,15 +143,20 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     const shown = W.problemCases();
     ok(shown.length === 2 && shown.every((c) => !('k' in c)) && JSON.stringify(shown).indexOf(k1) < 0, 'the screen\'s list of cases never holds a secret', JSON.stringify(shown));
     ok(a.body.indexOf('"k"') < 0 && !/"phone":"iPhone17,1".*"tag"/.test(a.body), 'nothing else in the report ties it to the phone beyond its app line');
-    await W.problemReplyCheck({});
+    // one case a check (M1): asked again with the hour let go until both have been asked
+    for (let i = 0; i < 60 && new Set(msgs.filter((m) => m.op === 'reply').map((m) => m.key)).size < 2; i++) {
+      store.setItem('foxy.problems.asked', '0');
+      const one = await W.problemReplyCheck({});
+      if (one.asked !== 1) { ok(false, 'each check asks one case', JSON.stringify(one)); break; }
+    }
     const all = JSON.stringify(msgs);
     const lookups = msgs.filter((m) => m.action === 'problemReport' && m.op === 'reply');
     // beside the store's own envelope (foxy-store.js `post`: w, wg, dl, numbers only)
-    ok(lookups.length === 2 && lookups.every((m) => Object.keys(m).filter((x) => !['w', 'wg', 'dl'].includes(x) || typeof m[x] !== 'number').sort().join() === 'action,id,key,op'),
+    ok(lookups.length >= 2 && lookups.every((m) => Object.keys(m).filter((x) => !['w', 'wg', 'dl'].includes(x) || typeof m[x] !== 'number').sort().join() === 'action,id,key,op'),
       'a lookup holds its case\'s secret and nothing else', JSON.stringify(lookups.map((m) => Object.keys(m))));
     const where = (k) => msgs.filter((m) => JSON.stringify(m).indexOf(k) >= 0);
-    ok(where(k1).length === 1 && where(k1)[0].op === 'reply' && where(k1)[0].key === k1, 'the first secret went to its own lookup only', all.length);
-    ok(where(k2).length === 1 && where(k2)[0].op === 'reply' && where(k2)[0].key === k2, 'the second too');
+    ok(where(k1).length >= 1 && where(k1).every((m) => m.op === 'reply' && m.key === k1), 'the first secret went to its own lookup only', all.length);
+    ok(where(k2).length >= 1 && where(k2).every((m) => m.op === 'reply' && m.key === k2), 'the second too');
     ok(!logs.join('\n').includes(k1) && !logs.join('\n').includes(k2), 'no secret in any log line', logs.length + ' lines');
     void ctx;
   }
@@ -165,40 +177,77 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     ]));
     replies[k(1)] = answerOf(HOSTILE, '2026-12-09');
     replies[k(4)] = answerOf('first, then more', '2026-12-09');
-    const r1 = await W.problemReplyCheck({});
-    const asked = msgs.filter((m) => m.op === 'reply').map((m) => m.key);
-    ok(JSON.stringify(asked) === JSON.stringify([k(1), k(2), k(4)]), 'only cases under 30 days or with no reply are asked, none past 90 days', JSON.stringify(asked.map((x) => x[0])));
-    ok(r1.asked === 3 && r1.found === 2 && r1.skipped === '', 'two replies found', JSON.stringify(r1));
+    // one case a check, picked at random among those due (M1): over many checks, each due case and no other
+    const seen = {};
+    let each = true;
+    for (let i = 0; i < 60; i++) {
+      msgs.length = 0;
+      store.setItem('foxy.problems.asked', '0');
+      const r = await W.problemReplyCheck({});
+      const keys = msgs.filter((m) => m.op === 'reply').map((m) => m.key);
+      if (r.asked !== 1 || keys.length !== 1) each = false;
+      keys.forEach((x) => { seen[x[0]] = (seen[x[0]] || 0) + 1; });
+    }
+    ok(each, 'each check asks exactly one case (M1: never all of a phone\'s cases together)');
+    ok(JSON.stringify(Object.keys(seen).sort()) === JSON.stringify(['1', '2', '4']) && Object.values(seen).every((n) => n >= 8),
+      'picked at random among the cases under 30 days or with no reply, none past 90 days', JSON.stringify(seen));
     const kept = Object.fromEntries(cases(store).map((c) => [c.c, c]));
-    ok(kept['FX-000001'].r === HOSTILE.replace(/\u000a/g, '\n') && kept['FX-000001'].rd === '2026-12-09' && kept['FX-000001'].n === true,
-      'a reply is kept as it came, with its day, marked new', JSON.stringify(kept['FX-000001']));
-    ok(kept['FX-000004'].r === 'first, then more' && kept['FX-000004'].n === true, 'a changed reply takes the old one\'s place, new again');
+    ok(kept['FX-000001'].r === HOSTILE.replace(/\u000a/g, '\n') && kept['FX-000001'].rd === '2026-12-09' && typeof kept['FX-000001'].n === 'boolean',
+      'a reply is kept as it came, with its day', JSON.stringify(kept['FX-000001']));
+    ok(kept['FX-000004'].r === 'first, then more', 'a changed reply takes the old one\'s place');
     ok(!kept['FX-000002'].r && kept['FX-000003'].r === 'done', '"none" keeps nothing; a case not asked is left as it was');
+    // a fresh reply is new
+    store.setItem('foxy.problems', JSON.stringify([{ c: 'FX-000007', t: now - DAY, k: k(7) }]));
+    replies[k(7)] = answerOf('fresh', '2026-12-10');
+    store.setItem('foxy.problems.asked', '0');
+    const f = await W.problemReplyCheck({});
+    ok(f.asked === 1 && f.found === 1 && cases(store)[0].n === true, 'a reply found is marked new', JSON.stringify(f));
     ok(Number(store.getItem('foxy.problems.asked')) >= now, 'the hour is kept');
     msgs.length = 0;
     const r2 = await W.problemReplyCheck({});
     ok(r2.skipped === 'hour' && msgs.filter((m) => m.op === 'reply').length === 0, 'within the hour: nothing asked', JSON.stringify(r2));
-    store.setItem('foxy.problems.asked', JSON.stringify(now - 3599));
-    ok((await W.problemReplyCheck({})).skipped === 'hour', 'still within the hour a second before it ends');
-    store.setItem('foxy.problems.asked', JSON.stringify(now - 3601));
-    replies[k(1)] = 'not json';
-    replies[k(2)] = '{"r":5,"d":""}';
-    replies[k(4)] = new Error('Tor is not running.');
+    const now2 = Math.floor(Date.now() / 1000);
+    store.setItem('foxy.problems.asked', JSON.stringify(now2 - 3598));
+    ok((await W.problemReplyCheck({})).skipped === 'hour', 'still within the hour two seconds before it ends');
+    store.setItem('foxy.problems.asked', JSON.stringify(now2 - 3601));
+    replies[k(7)] = new Error('Tor is not running.');
     const r3 = await W.problemReplyCheck({});
-    ok(r3.asked === 3 && r3.skipped === 'failed', 'an hour later it asks again; a failure ends the round', JSON.stringify(r3));
-    const again = Object.fromEntries(cases(store).map((c) => [c.c, c]));
-    ok(again['FX-000001'].r === kept['FX-000001'].r && !again['FX-000002'].r, 'a broken answer keeps and changes nothing');
-    W.problemReplySeen('FX-000001');
-    ok(cases(store).find((c) => c.c === 'FX-000001').n === false && W.problemCases().find((c) => c.c === 'FX-000001').n === false, 'opened: no longer new');
-    ok(W.problemCases().find((c) => c.c === 'FX-000001').r === kept['FX-000001'].r, 'and the screen reads the reply as kept');
-    const long = await (async () => {
+    ok(r3.asked === 1 && r3.skipped === 'failed' && Number(store.getItem('foxy.problems.asked')) >= now2, 'an hour later it asks again; a failure uses the hour', JSON.stringify(r3));
+    // the phone says a beta batch is near (M1, ProblemReports.swift OnionSpacing): not now, and the hour not used
+    store.setItem('foxy.problems.asked', JSON.stringify(now - 7200));
+    replies[k(7)] = new Error('Not now: asked again later.');
+    const sp = await W.problemReplyCheck({});
+    ok(sp.skipped === 'spacing' && sp.asked === 0 && Number(store.getItem('foxy.problems.asked')) === now - 7200,
+      'a beta batch near: "spacing", and the hour is given back', JSON.stringify(sp) + ' ' + store.getItem('foxy.problems.asked'));
+    replies[k(7)] = 'not json';
+    store.setItem('foxy.problems.asked', '0');
+    await W.problemReplyCheck({});
+    replies[k(7)] = '{"r":5,"d":""}';
+    store.setItem('foxy.problems.asked', '0');
+    await W.problemReplyCheck({});
+    ok(cases(store)[0].r === 'fresh', 'a broken answer keeps and changes nothing');
+    W.problemReplySeen('FX-000007');
+    ok(cases(store)[0].n === false && W.problemCases()[0].n === false, 'opened: no longer new');
+    ok(W.problemCases()[0].r === 'fresh', 'and the screen reads the reply as kept');
+    const asReply = async (text) => {
       store.setItem('foxy.problems.asked', '0');
-      replies[k(1)] = answerOf('x'.repeat(1500), '2026-12-09');
-      replies[k(4)] = answerOf('first, then more', '2026-12-09');
+      replies[k(7)] = answerOf(text, '2026-12-09');
       await W.problemReplyCheck({});
-      return cases(store).find((c) => c.c === 'FX-000001').r;
-    })();
-    ok(long.length === 1000, 'a reply is kept to 1,000 characters', long.length);
+      return cases(store)[0].r;
+    };
+    ok((await asReply('x'.repeat(1500))).length === 1000, 'a reply is kept to 1,000 characters');
+    // L2: cut as a person counts characters, never inside an emoji
+    const fam = '\u{1F468}\u200d\u{1F469}\u200d\u{1F467}';
+    const cut = await asReply('x'.repeat(999) + fam + fam);
+    const segs = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(cut), (x) => x.segment);
+    ok(segs.length === 1000 && segs[999] === fam && cut === 'x'.repeat(999) + fam, 'a long reply is cut at 1,000 characters as a person counts them, its last emoji whole', segs.length + ' ' + JSON.stringify(segs[segs.length - 1]));
+    const acc = 'e\u0301'.repeat(1000);
+    ok((await asReply(acc)) === acc, '1,000 accented letters of two code points each are kept whole');
+    // L2: the collector's own plain-text rule, by the shared vectors (FoxyBeta server/test/fixtures/reply-plain-vectors.json)
+    const PV = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'reply-plain-vectors.json'), 'utf8'));
+    const bad = PV.filter((v) => W.problemReplyPlain(v.in) !== v.out);
+    ok(PV.length >= 12 && bad.length === 0, 'the shared plain-text vectors: the phone strips what the collector strips', bad.map((v) => v.name).join('; '));
+    ok((await asReply('pay \u202e000,05\u202c now\u200e\u200b')) === 'pay 000,05 now', 'a reply\'s overrides and invisible marks are gone when kept');
   }
 
   // ---- 3: no lookup while a payment runs ----
@@ -209,13 +258,77 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     const r1 = await W.problemReplyCheck({ busy: () => true });
     ok(r1.skipped === 'busy' && msgs.filter((m) => m.op === 'reply').length === 0 && !store.getItem('foxy.problems.asked'),
       'money moving: nothing asked, and the hour not used', JSON.stringify(r1));
-    let paying = false;
-    const W2 = W;
-    const orig = W2._scanResult;
-    W2._scanResult = function (id, t, e) { paying = true; return orig.call(this, id, t, e); };   // a payment starts while the first case is asked
-    const r2 = await W.problemReplyCheck({ busy: () => paying });
-    W2._scanResult = orig;
-    ok(r2.asked === 1 && r2.skipped === 'busy' && msgs.filter((m) => m.op === 'reply').length === 1, 'a payment started meanwhile stops it before the next case', JSON.stringify(r2));
+    const r2 = await W.problemReplyCheck({ busy: () => false });
+    ok(r2.asked === 1 && msgs.filter((m) => m.op === 'reply').length === 1, 'quiet: one case asked', JSON.stringify(r2));
+  }
+
+  // ---- 5 (L1): a case kept, pending, before its send ----
+  {
+    let answer = '204';
+    const msgs = [];
+    const ctx = loadReal({
+      bridge: (w, m) => {
+        msgs.push(m);
+        if (m.action !== 'problemReport') return;
+        setTimeout(() => {
+          if (m.op === 'info') w.FoxyWallet._scanResult(m.id, '{}', null);
+          else if (m.op === 'send') {
+            // what the phone holds at the moment the report goes
+            msgs.push({ heldAtSend: w.localStorage.getItem('foxy.problems') });
+            if (answer instanceof Error) w.FoxyWallet._scanResult(m.id, null, answer.message);
+            else w.FoxyWallet._scanResult(m.id, answer, null);
+          } else if (m.op === 'reply') w.FoxyWallet._scanResult(m.id, answerOf('we have it', '2026-12-10'), null);
+        }, 0);
+      },
+    });
+    noBooks(ctx, 'no money here');
+    const W = ctx.W;
+    const store = ctx.storage;
+    const b = await W.problemBuild({ text: 'pending first' });
+    const code = b.code;
+    answer = new Error('The wait ended.');
+    let failed = false;
+    try { await W.problemSend(b.body); } catch (e) { failed = true; }
+    const held = JSON.parse(msgs.find((m) => m.heldAtSend).heldAtSend || '[]');
+    ok(held.length === 1 && held[0].c === code && /^[0-9a-f]{64}$/.test(held[0].k) && held[0].p === 1,
+      'the case and its secret are kept before the report goes, as pending', JSON.stringify(held.map((c) => Object.keys(c))));
+    const sec = held[0].k;
+    ok(failed && cases(store).length === 1 && cases(store)[0].p === 1 && cases(store)[0].k === sec, 'no answer: it stays pending, its secret with it');
+    ok(W.problemCases().length === 0, 'a pending case is not in the list');
+    // its lookup still goes: a reply shows the collector took it
+    store.setItem('foxy.problems.asked', '0');
+    const look = await W.problemReplyCheck({});
+    ok(look.found === 1 && !cases(store)[0].p && W.problemCases().length === 1 && W.problemCases()[0].r === 'we have it',
+      'a reply to a pending case: the collector took it, and the case shows with its reply', JSON.stringify(cases(store)[0]));
+    // sent again (the same text) and taken: the same case and secret
+    const b2 = await W.problemBuild({ text: 'pending second' });
+    answer = new Error('The wait ended.');
+    try { await W.problemSend(b2.body); } catch (e) { void e; }
+    answer = '204';
+    await W.problemSend(b2.body);
+    const two = cases(store).find((c) => c.c === b2.code);
+    ok(two && !two.p && sha('foxy-reply-1:' + two.k) === JSON.parse(b2.body).rk && cases(store).length === 2,
+      'sent again and taken: one case, shown, with the secret its report\'s rk was made from', JSON.stringify(cases(store).map((c) => c.c + (c.p ? ' p' : ''))));
+    // a clear no: nothing kept
+    const b3 = await W.problemBuild({ text: 'refused' });
+    answer = '400';
+    let no = false;
+    try { await W.problemSend(b3.body); } catch (e) { no = true; }
+    ok(no && !cases(store).some((c) => c.c === b3.code), 'the collector\'s no: the pending case is dropped');
+    // a pending case a day old is dropped
+    const b4 = await W.problemBuild({ text: 'old' });
+    answer = new Error('No Tor.');
+    try { await W.problemSend(b4.body); } catch (e) { void e; }
+    const l = cases(store).map((c) => (c.c === b4.code ? Object.assign({}, c, { t: c.t - 86401 }) : c));
+    store.setItem('foxy.problems', JSON.stringify(l));
+    store.setItem('foxy.problems.asked', '0');
+    await W.problemReplyCheck({});
+    ok(!cases(store).some((c) => c.c === b4.code) && cases(store).length === 2, 'a pending case a day old is dropped; the others stay');
+    // report-rv's checks leave rk as made: a 64-hex text (dropped as maybe a key) and recovery-word-like words around it
+    const b5 = await W.problemBuild({ text: 'my key is ' + 'c'.repeat(32) + ' ' + 'd'.repeat(32), answers: { q1: 'e'.repeat(64) } });
+    const o5 = JSON.parse(b5.body);
+    ok(/^[0-9a-f]{64}$/.test(o5.rk) && W.problemCheck(b5.body) === '' && o5.text === '' && o5.notes.includes('pasted.hex'),
+      'rk survives the cleaning, the 64-hex rule and both checks', JSON.stringify({ rk: o5.rk, text: o5.text, notes: o5.notes }));
   }
 
   // ---- 3 and 4: the screen ----
@@ -241,44 +354,81 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
   A._pinLocked = false;
   await settle();
 
-  // when it asks
+  // when it asks (M1): once per opening, a random 1 to 10 minutes after it, never on the launch's path
   const timers = [];
   const realSet = w.setTimeout;
   w.setTimeout = (f, ms) => { timers.push(ms); return realSet(f, 1); };
+  ok(A.RP_REPLY_DELAY_MIN_MS === 60000 && A.RP_REPLY_DELAY_MAX_MS === 600000 && A.RP_REPLY_FIRST_MS === undefined, 'the wait is 1 to 10 minutes, nothing at 15 s');
+  const delays = Array.from({ length: 400 }, () => A.rpReplyDelay());
+  ok(delays.every((d) => d >= 60000 && d <= 600000) && delays.some((d) => d < 120000) && delays.some((d) => d > 540000)
+    && new Set(delays).size > 390, 'the wait is random across the whole range', Math.min(...delays) + '..' + Math.max(...delays));
   A.rpReplyKick(true);
-  ok(checks.length === 0 && timers[0] === 15000, 'at launch and at a return it only sets a timer: nothing is asked on the launch\'s path', JSON.stringify(timers));
+  ok(checks.length === 0 && timers.length === 1 && timers[0] >= 60000 && timers[0] <= 600000,
+    'at launch and at a return it only sets the wait: nothing is asked on the launch\'s path', JSON.stringify(timers));
   await settle();
-  ok(checks.length === 1 && typeof checks[0].busy === 'function' && checks[0].busy() === false, 'once home is up and quiet, it asks, with the payment check handed over');
-  A._sendRun = true;
-  ok(checks[0].busy() === true && A.rpReplyReady() === false, 'a send running: busy, and not ready');
+  ok(checks.length === 1 && typeof checks[0].busy === 'function' && checks[0].busy() === false, 'once the wait is over, home up and quiet, it asks, with the payment check handed over');
+  A.rpReplyKick(false); await settle();
+  ok(checks.length === 1, 'one lookup per opening: asked again in the same visit, nothing');
+  // a new opening; put away before the wait ends: nothing asked
   timers.length = 0;
-  A.rpReplyKick(false);
-  ok(checks.length === 1 && timers[0] === 30000, 'a payment running: nothing asked, tried again later', JSON.stringify(timers));
+  const parked = [];
+  w.setTimeout = (f, ms) => { timers.push(ms); parked.push(f); return 0; };
+  A.rpReplyKick(true);
+  let stopped = 0;
+  const realStop = A.rpReplyStop.bind(A);
+  A.rpReplyStop = () => { stopped += 1; realStop(); };
+  try { A.putAway(true); } catch (e) { void e; }
+  A.putAway(false);
+  A.rpReplyStop = realStop;
+  parked.forEach((f) => f());
+  await settle();
+  ok(stopped === 1 && checks.length === 1, 'Foxy put away before the wait ended: this opening asks nothing', stopped + ' ' + checks.length);
+  w.setTimeout = (f, ms) => { timers.push(ms); return realSet(f, 1); };
+  // a payment running when the wait ends
+  timers.length = 0;
+  A._sendRun = true;
+  A.rpReplyKick(true);
+  await wait(4);
+  ok(checks.length === 1 && A.rpReplyReady() === false && timers.includes(30000), 'a payment running: nothing asked, tried again later in the same visit', JSON.stringify(timers));
   A._sendRun = false;
   await settle();
-  ok(checks.length === 2, 'and asked once the payment is done');
+  ok(checks.length === 2 && checks[1].busy() === false, 'and asked once the payment is done');
+  A._sendRun = true;
+  ok(checks[1].busy() === true, 'a send running: busy');
+  A._sendRun = false;
+  // the phone says a beta batch is near: asked again 150 s on, in the same visit
+  W.problemReplyCheck = (o) => { checks.push(o); return Promise.resolve(checks.length === 3 ? { asked: 0, found: 0, skipped: 'spacing' } : { asked: 1, found: 0, skipped: '' }); };
+  timers.length = 0;
+  A.rpReplyKick(true);
+  await settle(); await settle();
+  ok(checks.length === 4 && timers.includes(A.RP_REPLY_SPACED_MS) && A.RP_REPLY_SPACED_MS === 150000, 'a beta batch near: asked again 150 s on', JSON.stringify(timers) + ' ' + checks.length);
+  W.problemReplyCheck = (o) => { checks.push(o); return Promise.resolve({ asked: 1, found: 0, skipped: '' }); };
+  const before = checks.length;
   A._pinLocked = true;
-  A.rpReplyKick(false); await settle();
-  ok(checks.length === 2, 'behind the lock: nothing asked');
+  A.rpReplyKick(true); await settle();
+  ok(checks.length === before, 'behind the lock: nothing asked');
   A._pinLocked = false;
   const tor = W.privacy;
   W.privacy = () => Object.assign(tor(), { tor: 'connecting' });
-  A.rpReplyKick(false); await settle();
-  ok(checks.length === 2, 'Tor not up: nothing asked');
+  A.rpReplyKick(true); await settle();
+  ok(checks.length === before, 'Tor not up: nothing asked');
   W.privacy = tor;
   timers.length = 0;
   let n = 0;
   A._sendRun = true;
   w.setTimeout = (f, ms) => { timers.push(ms); n += 1; return n < 40 ? realSet(f, 0) : 0; };
-  A.rpReplyKick(false);
+  A.rpReplyKick(true);
   await settle(); await settle();
-  ok(timers.length === A.RP_REPLY_TRIES && checks.length === 2, 'a phone never ready stops trying after ' + A.RP_REPLY_TRIES + ' tries', timers.length);
+  ok(timers.length === A.RP_REPLY_TRIES + 1 && checks.length === before, 'a phone never ready stops trying after ' + A.RP_REPLY_TRIES + ' tries', timers.length);
   A._sendRun = false;
   w.setTimeout = realSet;
   const keep = list;
   list = [];
-  A.rpReplyKick(false); await settle();
-  ok(checks.length === 2, 'no case kept: nothing asked');
+  const n0 = checks.length;
+  w.setTimeout = (f, ms) => realSet(f, 1);
+  A.rpReplyKick(true); await settle();
+  w.setTimeout = realSet;
+  ok(checks.length === n0, 'no case kept: nothing asked');
   list = keep;
 
   // home's banner
@@ -294,6 +444,10 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     'with its code, its date, FOXY REPLIED and the reply\'s day');
   const shown = w.document.querySelector('[data-rp-reply]');
   ok(shown && shown.textContent === HOSTILE, 'the reply is shown as the team wrote it, every character', shown ? JSON.stringify(shown.textContent) : 'none');
+  // L2: a fixed line under every reply, whatever it says
+  const safe = w.document.querySelector('[data-rp-reply-safe]');
+  ok(V().rpReplySafe === 'Foxy never asks for your words, keys or money.' && safe && safe.textContent === V().rpReplySafe
+    && shown.parentNode === safe.parentNode && shown.nextElementSibling === safe, 'under the reply, the fixed line: Foxy never asks for your words, keys or money', safe ? safe.textContent : 'none');
   ok(shown && shown.querySelector('img, script') === null && w.document.querySelectorAll('img[src="x"]').length === 0, 'its markup is text: no element made of it');
   await wait(50);
   ok(w.__pwned === undefined, 'and nothing in it ran');

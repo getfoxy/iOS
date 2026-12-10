@@ -48,8 +48,15 @@ extension FoxyBridge {
                 }
             }
         case "reply":
-            // the case's secret, to its own lookup and nowhere else; never logged
-            guard let lookup = ProblemReports.replyLookup(body["key"] as? String ?? "") else {
+            // the case's secret, to its own lookup and nowhere else; never logged. Only where a report may be sent (L3), and
+            // never within two minutes of a beta batch (M1, `OnionSpacing`)
+            let isBeta = BetaReports.isBetaBuild
+            guard ProblemReports.maySend(isBeta: isBeta) else {
+                resolve(id: id, text: nil, error: "Reports cannot be sent from this build.")
+                return
+            }
+            let key = body["key"] as? String ?? ""
+            guard ProblemReports.isKey(key) else {
                 resolve(id: id, text: nil, error: "That is not a case's key.")
                 return
             }
@@ -57,18 +64,29 @@ extension FoxyBridge {
                 resolve(id: id, text: nil, error: "Reports cannot be sent from this build.")
                 return
             }
-            var bytes = [UInt8](repeating: 0, count: 8)
-            _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-            let circuit = "reply-" + BetaReports.hex(bytes)
-            OnionPost.send(url, body: lookup, circuit: circuit, timeout: 60, answerTimeout: 30, what: "reply lookup") { [weak self] result in
-                switch result {
-                case .success(let answer):
-                    if let text = ProblemReports.replyAnswer(status: answer.status, body: answer.body) {
-                        self?.resolve(id: id, text: text, error: nil)
-                    } else {
-                        self?.resolve(id: id, text: nil, error: "Our server did not answer.")
+            guard OnionSpacing.shared.replyClaim() else {
+                resolve(id: id, text: nil, error: ProblemReports.replyNotNow)
+                return
+            }
+            // the lookup's proof of work (M2), off the main thread: a fraction of a second
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                guard let lookup = ProblemReports.replyLookup(key, isBeta: isBeta) else {
+                    self?.resolve(id: id, text: nil, error: "That is not a case's key.")
+                    return
+                }
+                var bytes = [UInt8](repeating: 0, count: 8)
+                _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+                let circuit = "reply-" + BetaReports.hex(bytes)
+                OnionPost.send(url, body: lookup, circuit: circuit, timeout: 60, answerTimeout: 30, what: "reply lookup") { [weak self] result in
+                    switch result {
+                    case .success(let answer):
+                        if let text = ProblemReports.replyAnswer(status: answer.status, body: answer.body) {
+                            self?.resolve(id: id, text: text, error: nil)
+                        } else {
+                            self?.resolve(id: id, text: nil, error: "Our server did not answer.")
+                        }
+                    case .failure(let failure): self?.resolve(id: id, text: nil, error: failure.serviceText)
                     }
-                case .failure(let failure): self?.resolve(id: id, text: nil, error: failure.serviceText)
                 }
             }
         default:

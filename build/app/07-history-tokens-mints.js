@@ -495,6 +495,8 @@
     try { const Wa = window.FoxyWallet; if (Wa && Wa._stopAskingAgain) Wa._stopAskingAgain(); } catch (e) {}
     // the help chat's question under way stops, its puzzle and its post with it (26x-help-chat.js `hcStop`)
     if (this.hcStop) this.hcStop();
+    // and a problem report's reply is not asked for from the background (26x-report-replies.js `rpReplyStop`)
+    if (this.rpReplyStop) this.rpReplyStop();
     // a card set-up's entries kept for a TRY AGAIN, its PIN among them, are not kept in the background (26j-card-wheel.js `fcSuForget`)
     if (this.fcSuForget) this.fcSuForget();
     /* nor the card PINs kept for a screen's next step (26f-flashcard.js `fcPinsForget`): with no screen lock nothing else lets them go; and
