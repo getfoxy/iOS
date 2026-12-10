@@ -26,7 +26,7 @@ extension SomethingNew {
     /// Whether the seed can be had with no prompt: kept in memory for this visit, or behind the phone's own lock only
     /// with the phone unlocked. Where Face ID guards it (the default) it cannot, in the background.
     static var seedQuiet: () -> Bool = {
-        SeedVault.kept() != nil || (SeedStore.protection == .none && UIApplication.shared.isProtectedDataAvailable)
+        SeedVault.kept() != nil || (SeedVault.protection == .none && UIApplication.shared.isProtectedDataAvailable)
     }
 
     /// The relays the Ecash ID's inbox listens on, one picked at random for the look.
@@ -97,7 +97,7 @@ extension SomethingNew {
             let finish = {
                 let ms = Int(Date().timeIntervalSince(began) * 1000)
                 let s = SomethingNewRules.betaStep(ms: ms, found: !found.isEmpty, cut: cut, checks: checks, plan: plan)
-                BetaReports.note(s.step, ms: s.ms, outcome: s.outcome, code: s.code, counts: s.counts)
+                BetaReports.note("notify.check", ms: s.ms, outcome: s.outcome, code: s.code, counts: s.counts)
                 print("[foxy] something new: done in \(ms) ms; \(found.count) finding(s), " + (shown ? "told" : "nothing new to tell") + (cut ? "; cut short" : ""))
                 putAway {
                     running = false

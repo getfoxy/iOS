@@ -36,10 +36,10 @@ final class NewPeek {
                 if error != nil { DispatchQueue.main.async { self?.finish(false) } }
             }
         }
-        read(socket, known: read)
+        listen(socket, known: read)
     }
 
-    private func read(_ socket: NostrRelaySocket, known: Set<String>) {
+    private func listen(_ socket: NostrRelaySocket, known: Set<String>) {
         socket.receiveText { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.socket === socket else { return }
@@ -56,7 +56,7 @@ final class NewPeek {
                         self.finish(false); return
                     default: break
                     }
-                    self.read(socket, known: known)
+                    self.listen(socket, known: known)
                 }
             }
         }
