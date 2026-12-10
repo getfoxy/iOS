@@ -21,7 +21,9 @@
  * clearNativeSecrets (03-seed-counters-logs.js); quoteKeyFind and claimQuoteFromWords; keepQuote, invoiceRowWanted,
  * invoiceRowOf, invoiceRowWrite, invoiceRowSay, invoiceRowDrop, invoiceRowsGonePrune, invoiceRowsOwed, markIssuedUnmatched,
  * rowYsLater, quoteIdShort's form on the row (08c-units.js); invoice, _claimOnce, sweepQuotes, recoverIssued, quoteKeysReady
- * (15-receiving.js).
+ * (15-receiving.js); _onchainAddressNew and _onchainClaimWith (16a-onchain.js), and the constants QUOTE_KEY_POOL,
+ * QUOTE_KEY_VERSION, QUOTE_KEY_WANT, QUOTE_WALK_END, QUOTE_WALK_STEP, quoteKeyPoolChecked, quoteKeysPriming, quoteKeysStale,
+ * quoteKeysUnknown, INVOICE_GONE_KEEP, INVOICE_ROW, ROW_YS_MOST and invoiceRowHash behind them.
  *
  * Two pages on a mint of cashu-ts's own crypto that wants NUT-20 signatures, and the phone's seed actions as
  * tests/harness.js `nativePhone` answers them. No real mint, no real money.
@@ -302,6 +304,40 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
     const parent = p2pkParent(seedOf(NEW_WORDS), 30);
     const pool = read(H, 'foxy.quote.keypool', []);
     ok(pool.length === 4 && pool.every((k) => p2pkAt(parent, k.i).pub === k.pub), 'and the next ones are the new words\'');
+  }
+
+  /* ---- 13. an on-chain address: a key of the words, a row at once, the row replaced by the payment's; and the words take it ---- */
+  {
+    const OC_WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+    const J = page({ words: OC_WORDS, mintOpts: { onchain: true } });
+    await J.W.connect(MINT, { remember: true });
+    await J.W.primeQuoteKeys();
+    const addr = await J.W.onchainAddress();
+    const oc = read(J, 'foxy.cashu.onchain', []).filter((r) => r.quote === addr.quote)[0];
+    const want = p2pkAt(p2pkParent(seedOf(OC_WORDS), 30), oc && Number.isInteger(oc.qk) ? oc.qk : -1);
+    ok(!!oc && oc.privkey === want.priv && oc.qkv === 1, 'an address\'s key is the words\' quote key at its index', JSON.stringify(oc && { qk: oc.qk }));
+    const ocRow = rowOf(J, 'inv-' + addr.quote);
+    ok(!!ocRow && ocRow.invoice === 'waiting' && ocRow.network === 'ON-CHAIN' && ocRow.sats === 0 && ocRow.settled === false,
+      'the address has a row at once, waiting, with nothing on it', JSON.stringify(ocRow));
+    J.mint.onchainCredit(addr.quote, 20000);
+    const took = await J.W.onchainClaim(addr.quote);
+    await settle(50);
+    const paid = rowOf(J, took && took.hash);
+    ok(took && took.sats === 20000 && !!paid && paid.settled === true && Array.isArray(paid.ys) && paid.ys.length > 0,
+      'paid and claimed: the payment\'s row, with its pieces\' Ys', JSON.stringify(took));
+    ok(!rowOf(J, 'inv-' + addr.quote), 'and the address\'s waiting row is gone');
+    // an address another phone of these words made and never claimed from, taken by a new phone with the words alone
+    const L_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    const L = page({ words: L_WORDS, mint: J.mint });
+    await L.W.connect(MINT, { remember: true });
+    await L.W.primeQuoteKeys();
+    const addr2 = await L.W.onchainAddress();
+    J.mint.onchainCredit(addr2.quote, 15000);
+    const M = page({ words: L_WORDS, mint: J.mint });
+    await M.W.connect(MINT, { remember: true });
+    const back = await M.W.claimQuoteFromWords(MINT, addr2.quote, { method: 'onchain' });
+    ok(back && back.state === 'claimed' && back.sats === 15000, 'the words take what was paid to an address whose record is gone', JSON.stringify(back));
+    ok(await M.W.balanceSats() === 15000, 'in the new phone\'s balance', String(await M.W.balanceSats()));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
