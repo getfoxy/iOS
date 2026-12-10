@@ -573,6 +573,7 @@
     "Foxy lost its Tor connection and is getting it back.": "Foxy kehilangan sambungan Tor dan sedang memulihkannya.",
     "Foxy lost its Tor connection and is getting it back. Nothing was sent.": "Foxy terputus sambungan Tor dan sedang menyambung semula. Tiada apa dihantar.",
     "Foxy needs a connection to finish setting up this card.": "Foxy memerlukan sambungan untuk menyiapkan penyediaan kad ini.",
+    "Foxy never asks for your words, keys or money.": "Foxy tidak pernah meminta perkataan, kunci atau wang anda.",
     "Foxy runs its own Tor, and it cannot run inside Orbot’s. Let Foxy past, and Orbot stays on.": "Foxy menjalankan Tor sendiri dan tidak boleh berjalan dalam Tor Orbot. Benarkan Foxy melepasinya, dan Orbot kekal aktif.",
     "Foxy swaps it into dollars at the mint as soon as it is in.": "Foxy menukarnya kepada dolar di mint sebaik sahaja diterima.",
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Foxy menukarnya kepada dolar di mint sebaik sahaja anda dalam talian.",

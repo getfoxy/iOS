@@ -573,6 +573,7 @@
     "Foxy lost its Tor connection and is getting it back.": "Foxy mất kết nối Tor và đang kết nối lại.",
     "Foxy lost its Tor connection and is getting it back. Nothing was sent.": "Foxy đã mất kết nối Tor và đang khôi phục lại. Chưa có khoản tiền nào được gửi.",
     "Foxy needs a connection to finish setting up this card.": "Foxy cần có kết nối để hoàn tất thiết lập thẻ này.",
+    "Foxy never asks for your words, keys or money.": "Foxy không bao giờ hỏi từ khôi phục, khóa hay tiền của bạn.",
     "Foxy runs its own Tor, and it cannot run inside Orbot’s. Let Foxy past, and Orbot stays on.": "Foxy chạy Tor riêng nên không thể chạy bên trong Tor của Orbot. Cho phép Foxy đi qua, Orbot vẫn sẽ tiếp tục hoạt động.",
     "Foxy swaps it into dollars at the mint as soon as it is in.": "Foxy sẽ đổi ngay sang đô la tại Mint khi tiền vào.",
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Foxy sẽ đổi ngay sang đô la tại Mint khi bạn trực tuyến.",

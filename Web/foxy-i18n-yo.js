@@ -573,6 +573,7 @@
     "Foxy lost its Tor connection and is getting it back.": "Foxy pàdánù asopọ̀ Tor rẹ̀, ó sì ń gbà á padà.",
     "Foxy lost its Tor connection and is getting it back. Nothing was sent.": "Foxy pàdánù ìsopọ̀ Tor rẹ̀, ó sì ń dá a padà. A kò fi ohunkóhun ránṣẹ́.",
     "Foxy needs a connection to finish setting up this card.": "Foxy nílò asopọ̀ láti parí ṣíṣètò káàdì yìí.",
+    "Foxy never asks for your words, keys or money.": "Foxy kò ní béèrè àwọn ọ̀rọ̀, kọ́kọ́rọ́ tàbí owó rẹ láéláé.",
     "Foxy runs its own Tor, and it cannot run inside Orbot’s. Let Foxy past, and Orbot stays on.": "Foxy ń lo Tor tirẹ̀ fúnra rẹ̀, kò sì lè ṣiṣẹ́ nínú ti Orbot. Jẹ́ kí Foxy kọjá, Orbot yóò sì máa ṣiṣẹ́ lọ.",
     "Foxy swaps it into dollars at the mint as soon as it is in.": "Foxy yóò pààrọ̀ rẹ̀ sí dọ́là ní mint ní kété tí ó bá wọlé.",
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Foxy yóò pààrọ̀ rẹ̀ sí dọ́là ní mint ní kété tí o bá dé orí íńtánẹ́ẹ̀tì.",

@@ -573,6 +573,7 @@
     "Foxy lost its Tor connection and is getting it back.": "I-Foxy ilahlekelwe luqhagamshelo lwe-Tor kwaye iyabuya nalo.",
     "Foxy lost its Tor connection and is getting it back. Nothing was sent.": "I-Foxy ilahlekelwe luqhagamshelwano lwayo lwe-Tor kwaye iyalubuyisa. Akukho nto ithunyelweyo.",
     "Foxy needs a connection to finish setting up this card.": "I-Foxy ifuna uqhagamshelo ukugqibezela ukuseka eli khadi.",
+    "Foxy never asks for your words, keys or money.": "IFoxy ayize icele amagama akho, izitshixo okanye imali yakho.",
     "Foxy runs its own Tor, and it cannot run inside Orbot’s. Let Foxy past, and Orbot stays on.": "I-Foxy isebenzisa eyayo i-Tor, kwaye ayikwazi ukusebenza ngaphakathi kweye-Orbot. Vumela i-Foxy igqithe, kwaye i-Orbot iza kuhlala ivuliwe.",
     "Foxy swaps it into dollars at the mint as soon as it is in.": "I-Foxy iyitshintshela kwiidola kwi-mint kamsinya nje yakungena.",
     "Foxy swaps it into dollars at the mint as soon as you are online.": "I-Foxy iyitshintshela kwiidola kwi-mint kamsinya nje wakuqhagamshela.",

@@ -573,6 +573,7 @@
     "Foxy lost its Tor connection and is getting it back.": "Foxy förlorade sin Tor-anslutning och återskapar den.",
     "Foxy lost its Tor connection and is getting it back. Nothing was sent.": "Foxy förlorade sin Tor-anslutning och återupprättar den. Inget skickades.",
     "Foxy needs a connection to finish setting up this card.": "Foxy behöver en anslutning för att slutföra inställningen av det här kortet.",
+    "Foxy never asks for your words, keys or money.": "Foxy ber aldrig om dina ord, nycklar eller pengar.",
     "Foxy runs its own Tor, and it cannot run inside Orbot’s. Let Foxy past, and Orbot stays on.": "Foxy kör sin egen Tor och kan inte köra inuti Orbots. Släpp förbi Foxy så förblir Orbot på.",
     "Foxy swaps it into dollars at the mint as soon as it is in.": "Foxy växlar det till dollar hos minten så snart det kommer in.",
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Foxy växlar det till dollar hos minten så snart du är online.",

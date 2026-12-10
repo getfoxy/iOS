@@ -573,6 +573,7 @@
     "Foxy lost its Tor connection and is getting it back.": "Foxy ya rasa haɗinsa da Tor kuma yana dawo da shi.",
     "Foxy lost its Tor connection and is getting it back. Nothing was sent.": "Foxy ya rasa haɗinsa na Tor kuma yana sake dawo da shi. Ba a tura komai ba.",
     "Foxy needs a connection to finish setting up this card.": "Foxy yana buƙatar haɗi don kammala kafa wannan kati.",
+    "Foxy never asks for your words, keys or money.": "Foxy ba ta taɓa neman kalmominka, maɓallanka ko kuɗinka ba.",
     "Foxy runs its own Tor, and it cannot run inside Orbot’s. Let Foxy past, and Orbot stays on.": "Foxy yana gudanar da nasa Tor, kuma ba zai iya aiki a cikin na Orbot ba. Bari Foxy ya wuce, kuma Orbot zai ci gaba da aiki.",
     "Foxy swaps it into dollars at the mint as soon as it is in.": "Foxy yana musaya shi zuwa daloli a mint da zarar ya shigo.",
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Foxy yana musaya shi zuwa daloli a mint da zarar ka hau intanet.",

@@ -573,6 +573,7 @@
     "Foxy lost its Tor connection and is getting it back.": "Foxy का Tor कनेक्शन टूट गया और वह उसे वापस पा रहा है।",
     "Foxy lost its Tor connection and is getting it back. Nothing was sent.": "Foxy का Tor कनेक्शन टूट गया और फिर जुड़ रहा है। कुछ भी नहीं भेजा गया।",
     "Foxy needs a connection to finish setting up this card.": "इस कार्ड का सेट अप पूरा करने के लिए Foxy को कनेक्शन चाहिए।",
+    "Foxy never asks for your words, keys or money.": "Foxy कभी आपके शब्द, कुंजियाँ या पैसे नहीं माँगता।",
     "Foxy runs its own Tor, and it cannot run inside Orbot’s. Let Foxy past, and Orbot stays on.": "Foxy अपना खुद का Tor चलाता है, और यह Orbot के Tor के अंदर नहीं चल सकता। Foxy को आगे जाने दें, Orbot भी चालू रहेगा।",
     "Foxy swaps it into dollars at the mint as soon as it is in.": "पैसा आते ही Foxy इसे mint पर डॉलर में बदल देता है।",
     "Foxy swaps it into dollars at the mint as soon as you are online.": "ऑनलाइन होते ही Foxy इसे mint पर डॉलर में बदल देता है।",

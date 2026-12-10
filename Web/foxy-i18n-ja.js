@@ -573,6 +573,7 @@
     "Foxy lost its Tor connection and is getting it back.": "FoxyはTor接続を失い、再接続しています。",
     "Foxy lost its Tor connection and is getting it back. Nothing was sent.": "FoxyのTor接続が切れ、再接続を試みています。送金は行われていません。",
     "Foxy needs a connection to finish setting up this card.": "このカードの設定を完了するには、Foxyに接続が必要です。",
+    "Foxy never asks for your words, keys or money.": "Foxyが単語・鍵・お金を求めることは絶対にありません。",
     "Foxy runs its own Tor, and it cannot run inside Orbot’s. Let Foxy past, and Orbot stays on.": "Foxyは独自のTorを内蔵しており、OrbotのTor内では動作できません。Foxyを除外許可すると、Orbotをオンのまま使えます。",
     "Foxy swaps it into dollars at the mint as soon as it is in.": "着金するとすぐにMintでドルへ交換されます。",
     "Foxy swaps it into dollars at the mint as soon as you are online.": "オンラインになるとすぐにMintでドルへ交換されます。",

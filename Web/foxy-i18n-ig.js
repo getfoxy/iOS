@@ -573,6 +573,7 @@
     "Foxy lost its Tor connection and is getting it back.": "Foxy furu njikọ Tor ya ma na-akpọghachi ya.",
     "Foxy lost its Tor connection and is getting it back. Nothing was sent.": "Foxy tụfuru njikọ Tor ya ma na-eweghachite ya. Ezigaghị ihe ọ bụla.",
     "Foxy needs a connection to finish setting up this card.": "Foxy chọrọ njikọ ka o mezue ịtọlite kaadị a.",
+    "Foxy never asks for your words, keys or money.": "Foxy anaghị arịọ okwu gị, igodo gị ma ọ bụ ego gị.",
     "Foxy runs its own Tor, and it cannot run inside Orbot’s. Let Foxy past, and Orbot stays on.": "Foxy na-agba Tor nke ya, ọ pụghịkwa ịgba n'ime nke Orbot. Kwe ka Foxy gafee, Orbot ga-anọgide na-arụ ọrụ.",
     "Foxy swaps it into dollars at the mint as soon as it is in.": "Foxy na-agbanwe ya ka ọ bụrụ dọla na mint ozugbo o rutere.",
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Foxy na-agbanwe ya ka ọ bụrụ dọla na mint ozugbo ị banyere n'ịntanetị.",

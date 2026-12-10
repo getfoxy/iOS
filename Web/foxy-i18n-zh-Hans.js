@@ -573,6 +573,7 @@
     "Foxy lost its Tor connection and is getting it back.": "Foxy 丢失了 Tor 连接，正在恢复。",
     "Foxy lost its Tor connection and is getting it back. Nothing was sent.": "Foxy 断开了 Tor 连接，正在尝试重连。未发送任何资金。",
     "Foxy needs a connection to finish setting up this card.": "Foxy 需要联网才能完成这张卡片的设置。",
+    "Foxy never asks for your words, keys or money.": "Foxy 绝不会索要你的助记词、密钥或资金。",
     "Foxy runs its own Tor, and it cannot run inside Orbot’s. Let Foxy past, and Orbot stays on.": "Foxy 运行自带的 Tor，无法在 Orbot 的 Tor 内嵌套运行。允许 Foxy 绕过后，Orbot 仍可保持开启。",
     "Foxy swaps it into dollars at the mint as soon as it is in.": "到账后，Foxy 会立即在铸币厂将其兑换为美元。",
     "Foxy swaps it into dollars at the mint as soon as you are online.": "联网后，Foxy 会立即在铸币厂将其兑换为美元。",
