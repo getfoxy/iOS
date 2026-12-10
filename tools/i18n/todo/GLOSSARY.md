@@ -47,42 +47,42 @@ the service that holds ecash and pays Lightning for it (a brand-like word: many 
 
 digital cash a mint signs; a brand word, kept as "ecash" in most packs.
 
-| Language | "ECASH ID" | "SEND ECASH" |
+| Language | "ECASH ID" | "MAKE ECASH" |
 |---|---|---|
-| Spanish (es) | ECASH ID | ENVIAR ECASH |
-| Portuguese (Brazil) (pt-BR) | ECASH ID | ENVIAR ECASH |
-| Portuguese (Portugal) (pt-PT) | ECASH ID | ENVIAR ECASH |
-| French (fr) | ECASH ID | ENVOYER ECASH |
-| Italian (it) | ECASH ID | INVIA ECASH |
-| German (de) | ECASH ID | ECASH SENDEN |
-| Dutch (nl) | ECASH ID | ECASH VERSTUREN |
-| Russian (ru) | ECASH ID | ОТПРАВИТЬ ECASH |
-| Ukrainian (uk) | ECASH ID | НАДІСЛАТИ ECASH |
-| Polish (pl) | ECASH ID | WYŚLIJ ECASH |
-| Czech (cs) | ECASH ID | POSLAT ECASH |
-| Swedish (sv) | ECASH ID | SKICKA ECASH |
-| Finnish (fi) | ECASH ID | LÄHETÄ ECASHIA |
-| Hausa (ha) | ECASH ID | TURA ECASH |
-| Yoruba (yo) | ECASH ID | FI ECASH RÁNṢẸ́ |
-| Igbo (ig) | ECASH ID | ZIGA ECASH |
-| Afrikaans (af) | ECASH ID | STUUR ECASH |
-| Zulu (zu) | ECASH ID | THUMELA I-ECASH |
-| Xhosa (xh) | ECASH ID | THUMELA I-ECASH |
-| Swahili (sw) | ECASH ID | TUMA ECASH |
-| Japanese (ja) | ECASH ID | ECASHを送金 |
-| Korean (ko) | ECASH ID | ECASH 보내기 |
-| Mandarin Chinese (Simplified) (zh-Hans) | ECASH ID | 发送 ECASH |
-| Vietnamese (vi) | ECASH ID | GỬI ECASH |
-| Thai (th) | ECASH ID | ส่ง ECASH |
-| Khmer (km) | ECASH ID | ផ្ញើ ECASH |
-| Hindi (hi) | ECASH ID | ECASH भेजें |
-| Indonesian (id) | ECASH ID | KIRIM ECASH |
-| Malay (ms) | ECASH ID | HANTAR ECASH |
-| Tagalog (tl) | ECASH ID | MAGPADALA NG ECASH |
-| Turkish (tr) | ECASH ID | ECASH GÖNDER |
-| Arabic (ar) | Ecash ID | إرسال ecash |
-| Farsi (Persian) (fa) | Ecash ID | ارسال ecash |
-| Urdu (ur) | Ecash ID | ecash بھیجیں |
+| Spanish (es) | ECASH ID | CREAR ECASH |
+| Portuguese (Brazil) (pt-BR) | ECASH ID | CRIAR ECASH |
+| Portuguese (Portugal) (pt-PT) | ECASH ID | CRIAR ECASH |
+| French (fr) | ECASH ID | CRÉER DE L'ECASH |
+| Italian (it) | ECASH ID | CREA ECASH |
+| German (de) | ECASH ID | ECASH ERSTELLEN |
+| Dutch (nl) | ECASH ID | ECASH MAKEN |
+| Russian (ru) | ECASH ID | СОЗДАТЬ ECASH |
+| Ukrainian (uk) | ECASH ID | СТВОРИТИ ECASH |
+| Polish (pl) | ECASH ID | UTWÓRZ ECASH |
+| Czech (cs) | ECASH ID | VYTVOŘIT ECASH |
+| Swedish (sv) | ECASH ID | GÖR ECASH |
+| Finnish (fi) | ECASH ID | LUO ECASHIA |
+| Hausa (ha) | ECASH ID | YI ECASH |
+| Yoruba (yo) | ECASH ID | ṢE ECASH |
+| Igbo (ig) | ECASH ID | MEE ECASH |
+| Afrikaans (af) | ECASH ID | MAAK ECASH |
+| Zulu (zu) | ECASH ID | KHA I-ECASH |
+| Xhosa (xh) | ECASH ID | YENZA I-ECASH |
+| Swahili (sw) | ECASH ID | TENGENEZA ECASH |
+| Japanese (ja) | ECASH ID | ECASHを作成 |
+| Korean (ko) | ECASH ID | ECASH 만들기 |
+| Mandarin Chinese (Simplified) (zh-Hans) | ECASH ID | 生成 ECASH |
+| Vietnamese (vi) | ECASH ID | TẠO ECASH |
+| Thai (th) | ECASH ID | สร้าง ECASH |
+| Khmer (km) | ECASH ID | បង្កើត ECASH |
+| Hindi (hi) | ECASH ID | ECASH बनाएं |
+| Indonesian (id) | ECASH ID | BUAT ECASH |
+| Malay (ms) | ECASH ID | BUAT ECASH |
+| Tagalog (tl) | ECASH ID | GUMAWA NG ECASH |
+| Turkish (tr) | ECASH ID | ECASH OLUŞTUR |
+| Arabic (ar) | Ecash ID | إنشاء ecash |
+| Farsi (Persian) (fa) | Ecash ID | ساخت ecash |
+| Urdu (ur) | Ecash ID | ecash بنائیں |
 
 ## sats
 
@@ -539,42 +539,42 @@ the two main actions.
 
 a Lightning payment request.
 
-| Language | "RECEIVE INVOICE" | "BY INVOICE" |
+| Language | "RECEIVE INVOICE" | "INVOICE" |
 |---|---|---|
-| Spanish (es) | RECIBIR FACTURA | POR FACTURA |
-| Portuguese (Brazil) (pt-BR) | RECEBER FATURA | POR FATURA |
-| Portuguese (Portugal) (pt-PT) | RECEBER FATURA | POR FATURA |
-| French (fr) | RECEVOIR UNE FACTURE | PAR FACTURE |
-| Italian (it) | RICEVI FATTURA | CON FATTURA |
-| German (de) | RECHNUNG EMPFANGEN | PER RECHNUNG |
-| Dutch (nl) | FACTUUR ONTVANGEN | MET FACTUUR |
-| Russian (ru) | ПОЛУЧИТЬ ПО СЧЁТУ | ПО СЧЁТУ |
-| Ukrainian (uk) | ОТРИМАТИ РАХУНОК | ЗА РАХУНКОМ |
-| Polish (pl) | ODBIERZ FAKTURĘ | FAKTURĄ |
-| Czech (cs) | PŘIJMOUT FAKTURU | FAKTUROU |
-| Swedish (sv) | TA EMOT FAKTURA | MED FAKTURA |
-| Finnish (fi) | VASTAANOTA LASKU | LASKULLA |
-| Hausa (ha) | KARƁI TAKARDAR BIYA | TA TAKARDAR BIYA |
-| Yoruba (yo) | GBA ÌWÉ OWÓ | NÍPASẸ̀ ÌWÉ OWÓ |
-| Igbo (ig) | NATA AKWỤKWỌ ỤGWỌ | SITE NA AKWỤKWỌ ỤGWỌ |
-| Afrikaans (af) | ONTVANG FAKTUUR | MET FAKTUUR |
-| Zulu (zu) | AMUKELA I-INVOYISI | NGE-INVOYISI |
-| Xhosa (xh) | FUMANA I-INVOYISI | NGE-INVOYISI |
-| Swahili (sw) | POKEA ANKARA | KWA ANKARA |
-| Japanese (ja) | 請求書で受け取る | 請求書で |
-| Korean (ko) | 인보이스 받기 | 인보이스로 |
-| Mandarin Chinese (Simplified) (zh-Hans) | 收款账单 | 按账单 |
-| Vietnamese (vi) | NHẬN HÓA ĐƠN | BẰNG HÓA ĐƠN |
-| Thai (th) | รับใบแจ้งหนี้ | ด้วยใบแจ้งหนี้ |
-| Khmer (km) | ទទួលវិក្កយបត្រ | តាមវិក្កយបត្រ |
-| Hindi (hi) | इनवॉइस प्राप्त करें | इनवॉइस से |
-| Indonesian (id) | TERIMA FAKTUR | DENGAN FAKTUR |
-| Malay (ms) | TERIMA INVOIS | MELALUI INVOIS |
-| Tagalog (tl) | TANGGAPIN ANG INVOICE | GAMIT ANG INVOICE |
-| Turkish (tr) | FATURA AL | FATURAYLA |
-| Arabic (ar) | استلام فاتورة | بفاتورة |
-| Farsi (Persian) (fa) | دریافت صورت‌حساب | با صورت‌حساب |
-| Urdu (ur) | انوائس وصول کریں | انوائس سے |
+| Spanish (es) | RECIBIR FACTURA | FACTURA |
+| Portuguese (Brazil) (pt-BR) | RECEBER FATURA | FATURA |
+| Portuguese (Portugal) (pt-PT) | RECEBER FATURA | FATURA |
+| French (fr) | RECEVOIR UNE FACTURE | FACTURE |
+| Italian (it) | RICEVI FATTURA | FATTURA |
+| German (de) | RECHNUNG EMPFANGEN | RECHNUNG |
+| Dutch (nl) | FACTUUR ONTVANGEN | FACTUUR |
+| Russian (ru) | ПОЛУЧИТЬ ПО СЧЁТУ | СЧЁТ |
+| Ukrainian (uk) | ОТРИМАТИ РАХУНОК | РАХУНОК |
+| Polish (pl) | ODBIERZ FAKTURĘ | FAKTURA |
+| Czech (cs) | PŘIJMOUT FAKTURU | FAKTURA |
+| Swedish (sv) | TA EMOT FAKTURA | FAKTURA |
+| Finnish (fi) | VASTAANOTA LASKU | LASKU |
+| Hausa (ha) | KARƁI TAKARDAR BIYA | TAKARDAR BIYA |
+| Yoruba (yo) | GBA ÌWÉ OWÓ | ÌWÉ OWÓ |
+| Igbo (ig) | NATA AKWỤKWỌ ỤGWỌ | AKWỤKWỌ ỤGWỌ |
+| Afrikaans (af) | ONTVANG FAKTUUR | FAKTUUR |
+| Zulu (zu) | AMUKELA I-INVOYISI | I-INVOYISI |
+| Xhosa (xh) | FUMANA I-INVOYISI | I-INVOYISI |
+| Swahili (sw) | POKEA ANKARA | ANKARA |
+| Japanese (ja) | 請求書で受け取る | 請求書 |
+| Korean (ko) | 인보이스 받기 | 인보이스 |
+| Mandarin Chinese (Simplified) (zh-Hans) | 收款账单 | 账单 |
+| Vietnamese (vi) | NHẬN HÓA ĐƠN | HÓA ĐƠN |
+| Thai (th) | รับใบแจ้งหนี้ | ใบแจ้งหนี้ |
+| Khmer (km) | ទទួលវិក្កយបត្រ | វិក្កយបត្រ |
+| Hindi (hi) | इनवॉइस प्राप्त करें | इनवॉइस |
+| Indonesian (id) | TERIMA FAKTUR | FAKTUR |
+| Malay (ms) | TERIMA INVOIS | INVOIS |
+| Tagalog (tl) | TANGGAPIN ANG INVOICE | INVOICE |
+| Turkish (tr) | FATURA AL | FATURA |
+| Arabic (ar) | استلام فاتورة | فاتورة |
+| Farsi (Persian) (fa) | دریافت صورت‌حساب | صورت‌حساب |
+| Urdu (ur) | انوائس وصول کریں | انوائس |
 
 ## fee
 

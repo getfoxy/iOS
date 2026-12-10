@@ -328,7 +328,12 @@
       if (d.kind === 'onchain') {
         var send = sends[target] || null;
         plan.onchainMin = send && Number(send.min) > 0 ? Number(send.min) : 0;
-        if (plan.onchainMin && landing < plan.onchainMin) plan.refuse = 'below-onchain-min';
+        if (plan.onchainMin && landing < plan.onchainMin) {
+          plan.refuse = 'below-onchain-min';
+          // nothing goes: each balance is listed as not included, with why (the keeper, 10 Dec)
+          piles.forEach(function (p) { if (!left.some(function (l) { return l.m === p.m && l.u === p.u; })) leftOf(p, 'below-onchain-min'); });
+          plan.legs = plan.legs.filter(function (l) { return l.op !== 'move'; });
+        }
         plan.paidBefore = saPaidBefore(d.to);
       }
       plan.legs.push(fin);

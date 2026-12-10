@@ -416,10 +416,10 @@ function sendAllViews() {
   // the keeper's flow of 10 Dec: the choices as rows, and the ecash shown at the end
   const step = (label, st, extra) => add(label, at('switchMint', Object.assign({ tillList: 'sendall', saOn: true, saTick: ticks, saStep: st, saSteps: ['pick'], stack: ['home'] }, extra || {}), W));
   step('send all, how do you want to send it', 'how');
-  step('send all, lightning, the exact amount worked out', 'ln', { saAsk: 63200 });
-  step('send all, cashu, keep or gather', 'cashu');
-  step('send all, cashu, gather at which mint', 'gatherAt');
-  step('send all, cashu, to an ecash id or ecash', 'cashuTo', { saGather: true, saGatherAt: MINT });
+  step('send all, lightning, the exact amount worked out', 'ln', { saAsk: 63200, saAskFee: { sat: 90, usd: 0 } });
+  step('send all, ecash, keep or gather', 'ecash', { saGatherFee: { sat: 90, usd: 25 } });
+  step('send all, ecash, gather at which mint', 'gatherAt');
+  step('send all, ecash, to an ecash id or ecash', 'ecashTo', { saGather: true, saGatherAt: MINT });
   add('send all, on-chain, the camera for the address', at('sendHow', { saOn: true, saKind: 'onchain', saTick: ticks, flow: 'send', stack: ['home', 'switchMint'] }, W));
   add('send all, ecash made, the first of two codes', at('tokenOut', { saOn: true, saTokIx: 0, tokenOut: 'cashuBstubtoken', tokenOutSats: 52000, tokenOutHash: 'tok-1',
     saRun: { state: 'done', legs: [], left: [], tokens: ['tok-1', 'tok-2'], got: { sat: 52000 } }, stack: ['saDone'] }, W));

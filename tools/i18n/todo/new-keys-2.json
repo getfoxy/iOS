@@ -1,7 +1,7 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 31,
+  "web.exact": 6,
   "web.patterns": 2,
   "web.units": 0,
   "ios.exact": 0,
@@ -11,277 +11,76 @@
  },
  "web": {
   "exact": {
-   "A bitcoin address.": {
-    "en": "A bitcoin address.",
+   "A contact, or scan theirs. Locked to them: only they can take it.": {
+    "en": "A contact, or scan theirs. Locked to them: only they can take it.",
     "note": "text on a screen.",
     "from": [
-     "build/app/26zc-send-all.js:139"
+     "build/app/26zc-send-all.js:171"
     ],
     "missing": "all"
    },
-   "An invoice, a Lightning address, or your bank account.": {
-    "en": "An invoice, a Lightning address, or your bank account.",
+   "An invoice, a Lightning address, a contact or your bank account.": {
+    "en": "An invoice, a Lightning address, a contact or your bank account.",
     "note": "text on a screen.",
     "from": [
      "build/app/26zc-send-all.js:137"
     ],
     "missing": "all"
    },
-   "Codes to hand over. Anyone holding one can take it.": {
-    "en": "Codes to hand over. Anyone holding one can take it.",
+   "Paid from each mint. Large amounts are split for you.": {
+    "en": "Paid from each mint. Large amounts are split for you.",
     "note": "text on a screen.",
     "from": [
-     "build/app/26zc-send-all.js:167"
+     "build/app/26zc-send-all.js:150"
     ],
     "missing": "all"
    },
-   "GATHER AT WHICH MINT?": {
-    "en": "GATHER AT WHICH MINT?",
-    "note": "text on a screen. ALL CAPS: a title or button.",
-    "from": [
-     "build/app/26zc-send-all.js:161"
-    ],
-    "missing": "all"
-   },
-   "GATHER THEM AT ONE MINT": {
-    "en": "GATHER THEM AT ONE MINT",
-    "note": "text on a screen. ALL CAPS: a title or button.",
-    "from": [
-     "build/app/26zc-send-all.js:155"
-    ],
-    "missing": "all"
-   },
-   "HOW DO YOU WANT TO SEND IT?": {
-    "en": "HOW DO YOU WANT TO SEND IT?",
-    "note": "text on a screen. ALL CAPS: a title or button.",
-    "from": [
-     "build/app/26zc-send-all.js:135"
-    ],
-    "missing": "all"
-   },
-   "INVOICE": {
-    "en": "INVOICE",
-    "note": "text on a screen. ALL CAPS: a title or button.",
-    "from": [
-     "build/app/26zc-send-all.js:145"
-    ],
-    "missing": "all"
-   },
-   "KEEP THEM AT EACH MINT": {
-    "en": "KEEP THEM AT EACH MINT",
-    "note": "text on a screen. ALL CAPS: a title or button.",
-    "from": [
-     "build/app/26zc-send-all.js:154"
-    ],
-    "missing": "all"
-   },
-   "LIGHTNING ADDRESS": {
-    "en": "LIGHTNING ADDRESS",
-    "note": "text on a screen. ALL CAPS: a title or button.",
-    "from": [
-     "build/app/26zc-send-all.js:148"
-    ],
-    "missing": "all"
-   },
-   "Locked to them. Only they can take it.": {
-    "en": "Locked to them. Only they can take it.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26zc-send-all.js:166"
-    ],
-    "missing": "all"
-   },
-   "MAKE ECASH": {
-    "en": "MAKE ECASH",
-    "note": "text on a screen. ALL CAPS: a title or button.",
-    "from": [
-     "build/app/26zc-send-all.js:167"
-    ],
-    "missing": "all"
-   },
-   "Moved to one mint first, with the fees of moving.": {
-    "en": "Moved to one mint first, with the fees of moving.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26zc-send-all.js:155"
-    ],
-    "missing": "all"
-   },
-   "NEXT TOKEN": {
-    "en": "NEXT TOKEN",
-    "note": "a button or a label. ALL CAPS: a title or button.",
-    "from": [
-     "build/app/26zc-send-all.js:470"
-    ],
-    "missing": "all"
-   },
-   "One for each mint and currency. No fees.": {
-    "en": "One for each mint and currency. No fees.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26zc-send-all.js:154"
-    ],
-    "missing": "all"
-   },
-   "Paste, scan or type it. Large amounts are split for you.": {
-    "en": "Paste, scan or type it. Large amounts are split for you.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26zc-send-all.js:148"
-    ],
-    "missing": "all"
-   },
-   "Pick a contact with an Ecash ID.": {
-    "en": "Pick a contact with an Ecash ID.",
+   "Pick a contact with a Lightning address.": {
+    "en": "Pick a contact with a Lightning address.",
     "note": "a short message at the bottom of the screen (toast).",
     "from": [
-     "build/app/26zc-send-all.js:221"
+     "build/app/26zc-send-all.js:243"
     ],
     "missing": "all"
    },
-   "SEND TO AN ECASH ID": {
-    "en": "SEND TO AN ECASH ID",
-    "note": "text on a screen. ALL CAPS: a title or button.",
-    "from": [
-     "build/app/26zc-send-all.js:166"
-    ],
-    "missing": "all"
-   },
-   "Scan or paste a Lightning invoice or address.": {
-    "en": "Scan or paste a Lightning invoice or address.",
-    "note": "a short message at the bottom of the screen (toast).",
-    "from": [
-     "build/app/26zc-send-all.js:199"
-    ],
-    "missing": "all"
-   },
-   "Scan or paste a bitcoin address.": {
-    "en": "Scan or paste a bitcoin address.",
-    "note": "a short message at the bottom of the screen (toast).",
-    "from": [
-     "build/app/26zc-send-all.js:199"
-    ],
-    "missing": "all"
-   },
-   "Scan or paste an Ecash ID.": {
-    "en": "Scan or paste an Ecash ID.",
-    "note": "a short message at the bottom of the screen (toast).",
-    "from": [
-     "build/app/26zc-send-all.js:199"
-    ],
-    "missing": "all"
-   },
-   "Scan or paste the Ecash ID.": {
-    "en": "Scan or paste the Ecash ID.",
+   "Someone you saved with a Lightning address.": {
+    "en": "Someone you saved with a Lightning address.",
     "note": "text on a screen.",
     "from": [
-     "build/app/24-render-receive-and-send.js:555"
+     "build/app/26zc-send-all.js:151"
     ],
     "missing": "all"
    },
-   "Scan or paste the bitcoin address.": {
-    "en": "Scan or paste the bitcoin address.",
+   "Working out the fee…": {
+    "en": "Working out the fee…",
     "note": "text on a screen.",
     "from": [
-     "build/app/24-render-receive-and-send.js:554"
-    ],
-    "missing": "all"
-   },
-   "Scan or paste the invoice or Lightning address.": {
-    "en": "Scan or paste the invoice or Lightning address.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/24-render-receive-and-send.js:555"
-    ],
-    "missing": "all"
-   },
-   "Someone you saved: their Ecash ID or Lightning address.": {
-    "en": "Someone you saved: their Ecash ID or Lightning address.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26zc-send-all.js:136"
-    ],
-    "missing": "all"
-   },
-   "Strike, Cash App or River.": {
-    "en": "Strike, Cash App or River.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26zc-send-all.js:149"
-    ],
-    "missing": "all"
-   },
-   "TAKEN BACK": {
-    "en": "TAKEN BACK",
-    "note": "a button or a label. ALL CAPS: a title or button.",
-    "from": [
-     "build/app/26zc-send-all.js:474"
-    ],
-    "missing": "all"
-   },
-   "Taken back": {
-    "en": "Taken back",
-    "note": "a short message at the bottom of the screen (toast).",
-    "from": [
-     "build/app/26zc-send-all.js:456"
-    ],
-    "missing": "all"
-   },
-   "Tap to copy the amount. Then paste or scan the invoice.": {
-    "en": "Tap to copy the amount. Then paste or scan the invoice.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26zc-send-all.js:146"
-    ],
-    "missing": "all"
-   },
-   "To an Ecash ID, or as ecash you hand over.": {
-    "en": "To an Ecash ID, or as ecash you hand over.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26zc-send-all.js:138"
-    ],
-    "missing": "all"
-   },
-   "Too little to pay an invoice.": {
-    "en": "Too little to pay an invoice.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26zc-send-all.js:146"
-    ],
-    "missing": "all"
-   },
-   "Working out the exact amount…": {
-    "en": "Working out the exact amount…",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26zc-send-all.js:146"
+     "build/app/26zc-send-all.js:159"
     ],
     "missing": "all"
    }
   },
   "patterns": {
-   "g_invoice_for_exactly_0_9oq": {
-    "en": "INVOICE FOR EXACTLY {0}",
-    "note": "text on a screen. ALL CAPS: a title or button. Keep every {n}; move it where your language needs it.",
+   "g_gathered_at_one_mint_first_fee_about_gd8": {
+    "en": "Gathered at one mint first. Fee about {0}. Tap to copy the amount.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
     "values": {
-     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+     "{0}": "words or a sentence Foxy puts here, already in your language (f)"
     },
     "from": [
-     "build/app/26zc-send-all.js:145"
+     "build/app/26zc-send-all.js:147"
     ],
     "generated": true,
     "missing": "all"
    },
-   "g_token_0_of_1_8pp": {
-    "en": "TOKEN {0} OF {1}",
-    "note": "text on a screen. ALL CAPS: a title or button. Keep every {n}; move it where your language needs it.",
+   "g_moved_to_one_mint_first_fee_about_52h": {
+    "en": "Moved to one mint first. Fee about {0}.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
     "values": {
-     "{0}": "words or a sentence Foxy puts here, already in your language (i + 1)",
-     "{1}": "a number"
+     "{0}": "words or a sentence Foxy puts here, already in your language (f)"
     },
     "from": [
-     "build/app/26zc-send-all.js:469"
+     "build/app/26zc-send-all.js:159"
     ],
     "generated": true,
     "missing": "all"

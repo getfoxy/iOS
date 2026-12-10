@@ -4,18 +4,18 @@
    *
    *   MENU > MINTS > SEND ALL .... the mint list's rows (`tillList: 'sendall'`, `saListVals`): each mint and currency with
    *                                money, its balance and a tick, all ticked; NOT INCLUDED under them, with why; NEXT.
-   *   NEXT ....................... HOW DO YOU WANT TO SEND IT? (the keeper, 10 Dec), the same rows (`saStep`, back a step at a
-   *                                time: `saBack`): CONTACTS, LIGHTNING, CASHU, ON-CHAIN.
-   *     CONTACTS ................. the contacts list (`saContact`): an Ecash ID asks EACH AS IT IS or GATHER FIRST; an address
-   *                                is Lightning.
-   *     LIGHTNING ................ INVOICE FOR EXACTLY ₿ N (the amount worked out at once, copied on a tap, `saAskMost`), a
-   *                                LIGHTNING ADDRESS, or BANK ACCOUNT (Strike, Cash App: their address, split to its cap;
-   *                                River: an exact invoice). The first two open the SEND screen's camera, PASTE and TYPE in
+   *   NEXT ....................... HOW DO YOU WANT TO SEND IT? (the keeper's final shape, 10 Dec), the same rows (`saStep`, back
+   *                                a step at a time: `saBack`): LIGHTNING, ECASH, ON-CHAIN. No contacts at the top: they are
+   *                                inside LIGHTNING (a Lightning address) and ECASH (an Ecash ID), never inside ON-CHAIN.
+   *     LIGHTNING ................ INVOICE FOR EXACTLY ₿ N (gathered at one mint first, its fee said; the amount worked out at
+   *                                once and copied on a tap: `saLnOpen`), LIGHTNING ADDRESS (paid from each mint, split for
+   *                                its cap), CONTACTS (those with a Lightning address), BANK ACCOUNT (Strike, Cash App: their
+   *                                address; River: an exact invoice). The camera, PASTE and TYPE are the SEND screen's, in
    *                                SEND ALL's mode (`saKind`: only what that choice takes is read).
-   *     CASHU .................... KEEP THEM AT EACH MINT or GATHER THEM AT ONE MINT (which, on the next rows), then SEND TO AN
-   *                                ECASH ID (the contacts list) or MAKE ECASH. Ecash made ends on the token screen, one code a
-   *                                mint ("TOKEN 1 OF 3"), each with COPY, SHARE and TAKE IT BACK, NEXT TOKEN / DONE at the foot.
-   *     ON-CHAIN ................. the SEND screen's camera, PASTE and TYPE, for a bitcoin address.
+   *     ECASH .................... KEEP THEM AT EACH MINT, or GATHER THEM AT ONE MINT (its fee said; which mint on the next rows),
+   *                                then SEND TO AN ECASH ID (contacts, or scanned) or MAKE ECASH. Ecash made ends on the token
+   *                                screen, one code a mint ("TOKEN 1 OF 3"), COPY, SHARE, TAKE IT BACK, NEXT TOKEN / DONE.
+   *     ON-CHAIN ................. the camera for a bitcoin address; what is under the mint's least is listed as not included.
    *   the confirmation ........... 'saConfirm' (`saSpec`): what they get in large type, the full destination, what leaves,
    *                                the conversion fee for dollars, the network fees, each mint's part, what stays and why.
    *                                SEND ALL asks Face ID (or the phone's passcode) first.
@@ -131,52 +131,74 @@
       initial: String(name || '?').slice(0, 1).toUpperCase() }, o || {});
     const none = { shown: false, label: '', tap: () => {} };
     const L = (title, line, rows) => ({ title, line, rows, past: [], add: none, next: none });
+    const fee = (f) => (f && (f.sat > 0 || f.usd > 0) ? this.saFigs(f) : '');
     if (s.saStep === 'how') {
       return L('HOW DO YOU WANT TO SEND IT?', '', [
-        row('CONTACTS', 'Someone you saved: their Ecash ID or Lightning address.', () => this.saGoContacts('')),
-        row('LIGHTNING', 'An invoice, a Lightning address, or your bank account.', () => this.saLnOpen()),
-        row('CASHU', 'To an Ecash ID, or as ecash you hand over.', () => this.saStepTo('cashu')),
+        row('LIGHTNING', 'An invoice, a Lightning address, a contact or your bank account.', () => this.saLnOpen()),
+        row('ECASH', 'To an Ecash ID, or as ecash you hand over.', () => this.saEcashOpen()),
         row('ON-CHAIN', 'A bitcoin address.', () => this.saScan('onchain')),
       ]);
     }
     if (s.saStep === 'ln') {
       const most = s.saAsk;
+      const f = fee(s.saAskFee);
       return L('LIGHTNING', '', [
         row(most > 0 ? 'INVOICE FOR EXACTLY ' + this.saFig(most, 'sat') : 'INVOICE',
-          most > 0 ? 'Tap to copy the amount. Then paste or scan the invoice.' : most === 0 ? 'Too little to pay an invoice.' : 'Working out the exact amount…',
+          most > 0 ? (f ? 'Gathered at one mint first. Fee about ' + f + '. Tap to copy the amount.' : 'Tap to copy the amount. Then paste or scan the invoice.')
+            : most === 0 ? 'Too little to pay an invoice.' : 'Working out the exact amount…',
           () => { if (most > 0) { this.copyText(String(most)); this.toast('Copied'); } this.saScan('ln'); }),
-        row('LIGHTNING ADDRESS', 'Paste, scan or type it. Large amounts are split for you.', () => this.saScan('ln')),
+        row('LIGHTNING ADDRESS', 'Paid from each mint. Large amounts are split for you.', () => this.saScan('ln')),
+        row('CONTACTS', 'Someone you saved with a Lightning address.', () => this.saGoContacts('ln')),
         row('BANK ACCOUNT', 'Strike, Cash App or River.', () => { this.setState({ saKind: 'ln' }); this.bankStart(); }),
       ]);
     }
-    if (s.saStep === 'cashu') {
-      return L('CASHU', '', [
-        row('KEEP THEM AT EACH MINT', 'One for each mint and currency. No fees.', () => this.saStepTo('cashuTo', { saGather: false, saGatherAt: '' })),
-        row('GATHER THEM AT ONE MINT', 'Moved to one mint first, with the fees of moving.', () => this.saStepTo('gatherAt', { saGather: true })),
+    if (s.saStep === 'ecash') {
+      const f = fee(s.saGatherFee);
+      return L('ECASH', '', [
+        row('KEEP THEM AT EACH MINT', 'One for each mint and currency. No fees.', () => this.saStepTo('ecashTo', { saGather: false, saGatherAt: '' })),
+        row('GATHER THEM AT ONE MINT', f ? 'Moved to one mint first. Fee about ' + f + '.' : s.saGatherFee === null ? 'Working out the fee…' : 'Moved to one mint first, with the fees of moving.',
+          () => this.saStepTo('gatherAt', { saGather: true })),
       ]);
     }
     if (s.saStep === 'gatherAt') {
       const seen = {};
       const mints = this.saPicks().map((p) => p.m).filter((m) => (seen[m] ? false : (seen[m] = true)));
       return L('GATHER AT WHICH MINT?', '', mints.map((m) => row(this.mintNameOf(m), m.replace(/^https?:\/\//, ''),
-        () => this.saStepTo('cashuTo', { saGatherAt: m }))));
+        () => this.saStepTo('ecashTo', { saGatherAt: m }))));
     }
-    if (s.saStep === 'cashuTo') {
-      return L('CASHU', '', [
-        row('SEND TO AN ECASH ID', 'Locked to them. Only they can take it.', () => this.saGoContacts('cid')),
+    if (s.saStep === 'ecashTo') {
+      return L('ECASH', '', [
+        row('SEND TO AN ECASH ID', 'A contact, or scan theirs. Locked to them: only they can take it.', () => this.saGoContacts('cid')),
         row('MAKE ECASH', 'Codes to hand over. Anyone holding one can take it.', () => this.saDest({ kind: 'token', gather: !!s.saGather })),
       ]);
     }
     return L('SEND ALL', '', []);
   }
 
-  // LIGHTNING: the exact amount an invoice should ask for, worked out at once (nothing sent)
+  // the fees of a gathering's moves, by unit, from a plan (nothing sent)
+  saMoveFees(plan) {
+    const f = { sat: 0, usd: 0 };
+    ((plan && plan.legs) || []).forEach((l) => { if (l.op === 'move') f[l.u === 'usd' ? 'usd' : 'sat'] += Math.max(0, Math.round(Number(l.fee) || 0)); });
+    return f;
+  }
+
+  // LIGHTNING: the exact amount an invoice should ask for, and the fee of gathering for it, worked out at once (nothing sent)
   saLnOpen() {
     const W = window.FoxyWallet;
-    this.saStepTo('ln', { saAsk: -1 });
+    this.saStepTo('ln', { saAsk: -1, saAskFee: null });
     if (!W || !W.sendAllPlan) return;
     Promise.resolve(W.sendAllPlan({ kind: 'invoice', to: '' }, this.saPicks(), { usdPerBtc: this.px ? (this.px() || 0) : 0 }))
-      .then((plan) => this.setState({ saAsk: Math.max(0, Math.round(Number(plan && plan.askMost) || 0)) }), () => this.setState({ saAsk: 0 }));
+      .then((plan) => this.setState({ saAsk: Math.max(0, Math.round(Number(plan && plan.askMost) || 0)), saAskFee: this.saMoveFees(plan) }),
+        () => this.setState({ saAsk: 0, saAskFee: null }));
+  }
+
+  // ECASH: keep or gather, the gathering's fee worked out at once (nothing sent)
+  saEcashOpen() {
+    const W = window.FoxyWallet;
+    this.saStepTo('ecash', { saGatherFee: null });
+    if (!W || !W.sendAllPlan) return;
+    Promise.resolve(W.sendAllPlan({ kind: 'token', gather: true }, this.saPicks(), { usdPerBtc: this.px ? (this.px() || 0) : 0 }))
+      .then((plan) => this.setState({ saGatherFee: this.saMoveFees(plan) }), () => this.setState({ saGatherFee: { sat: 0, usd: 0 } }));
   }
 
   // the SEND screen's camera, PASTE and TYPE, reading only what this choice takes ('ln', 'onchain', 'cid')
@@ -184,7 +206,7 @@
     this.setState(p => ({ screen: 'sendHow', stack: p.stack.concat([p.screen]), flow: 'send', saOn: true, saKind: kind }));
   }
 
-  // CONTACTS, from HOW DO YOU WANT TO SEND IT? (kind '') or CASHU's SEND TO AN ECASH ID ('cid')
+  // CONTACTS, inside LIGHTNING (kind 'ln': those with an address) or ECASH's SEND TO AN ECASH ID ('cid')
   saGoContacts(kind) {
     this.setState(p => ({ screen: 'contacts', stack: p.stack.concat([p.screen]), saKind: kind || '', ctSearch: false }));
   }
@@ -216,14 +238,18 @@
 
   // a contact picked on CONTACTS in SEND ALL's mode
   saContact(c, typed) {
-    const cashu = this.state.saKind === 'cid';
-    if (c && c.cid) { if (cashu) this.saCidTo(c.handle, c.name); else this.saHowAsk('cid', c.handle, c.name); return; }
-    if (cashu) { this.toast('Pick a contact with an Ecash ID.', true); return; }
+    const want = this.state.saKind;
+    if (c && c.cid) {
+      if (want === 'ln') { this.toast('Pick a contact with a Lightning address.', true); return; }
+      if (want === 'cid') this.saCidTo(c.handle, c.name); else this.saHowAsk('cid', c.handle, c.name);
+      return;
+    }
+    if (want === 'cid') { this.toast('Pick a contact with an Ecash ID.', true); return; }
     const to = c ? c.handle : String(typed || '');
     if (to) this.saDest({ kind: 'ln', to });
   }
 
-  // an Ecash ID from CASHU: kept at each mint or gathered, as chosen there
+  // an Ecash ID from ECASH: kept at each mint or gathered, as chosen there
   saCidTo(to, name) { this.saDest({ kind: 'cid', to, name: name || '', gather: !!this.state.saGather }); }
 
   // BANK ACCOUNT's address (Strike): split to the exchange's cap, which its address says

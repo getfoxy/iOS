@@ -34,7 +34,7 @@ function member(sig) {
 }
 const A = 'https://a.test', B = 'https://b.test';
 const METHODS = ['SA_SCREENS = ', 'SA_WHY = ', 'SA_ST = ', 'saMode() {', 'syncSendAll() {', 'saKey(m, u) {', 'saOpen() {', 'saFig(n, u) {', 'saWhy(w) {',
-  'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saStepTo(step, extra) {', 'saBack() {', 'saStepVals() {', 'saLnOpen() {', 'saScan(kind) {', 'saGoContacts(kind) {', 'saCidTo(to, name) {', 'saClose() {', 'saTokDone() {', 'saTokTake() {', 'renderSendAll(c) {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saBank(ex, addr) {',
+  'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saStepTo(step, extra) {', 'saBack() {', 'saStepVals() {', 'saMoveFees(plan) {', 'saLnOpen() {', 'saEcashOpen() {', 'saScan(kind) {', 'saGoContacts(kind) {', 'saCidTo(to, name) {', 'saClose() {', 'saTokDone() {', 'saTokTake() {', 'renderSendAll(c) {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saBank(ex, addr) {',
   'saHowAsk(kind, to, name) {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {'];
 
 function make(over) {
@@ -45,7 +45,7 @@ function make(over) {
     sendAllSources: () => ({ piles: [{ m: A, u: 'sat', amt: 5000 }, { m: A, u: 'usd', amt: 900 }, { m: B, u: 'sat', amt: 700 }],
       out: [{ m: B, u: 'sat', amt: 64, why: 'locked' }] }),
     sendAllState: () => null, sendAllRunning: () => false,
-    sendAllPlan: (d, picks) => { calls.plan.push({ d, picks }); return Promise.resolve(o.plan || { dest: d, legs: [{ op: 'ln', m: A, u: 'sat', get: 4900, amt: 4950, fee: 50 }], left: [], sum: { sat: { out: 4950, fee: 50 } }, get: { sat: 4900 } }); },
+    sendAllPlan: (d, picks) => { calls.plan.push({ d, picks }); return Promise.resolve(o.plan || { dest: d, legs: [{ op: 'move', m: B, u: 'sat', to: A, get: 650, amt: 700, fee: 50 }, { op: 'ln', m: A, u: 'sat', get: 4900, amt: 4950, fee: 50 }], left: [], sum: { sat: { out: 4950, fee: 50 } }, get: { sat: 4900 } }); },
     sendAllRun: (p) => { calls.run.push(p); return Promise.resolve({ state: 'done', legs: [], left: [], sent: {}, fees: {}, got: {} }); },
     classify: (t) => (/^lnbc/.test(t) ? 'invoice' : /^ecashid1/.test(t) ? 'cashuid' : /^bc1/.test(t) ? 'address' : /@/.test(t) ? 'lnurl' : /^cashuB/.test(t) ? 'token' : null),
     biometric: () => { calls.bio += 1; return Promise.resolve(o.bio || 'yes'); },
@@ -96,30 +96,42 @@ async function run() {
     a.state.saTick = [A + '|sat'];
     a.saListVals().next.tap();
     const how = a.saListVals();
-    ok(a.state.screen === 'switchMint' && how.title === 'HOW DO YOU WANT TO SEND IT?' && how.rows.map((r) => r.name).join() === 'CONTACTS,LIGHTNING,CASHU,ON-CHAIN',
-       'NEXT: HOW DO YOU WANT TO SEND IT? CONTACTS, LIGHTNING, CASHU, ON-CHAIN', JSON.stringify(how.rows.map((r) => r.name)));
+    ok(a.state.screen === 'switchMint' && how.title === 'HOW DO YOU WANT TO SEND IT?' && how.rows.map((r) => r.name).join() === 'LIGHTNING,ECASH,ON-CHAIN',
+       'NEXT: HOW DO YOU WANT TO SEND IT? LIGHTNING, ECASH, ON-CHAIN (no contacts at the top)', JSON.stringify(how.rows.map((r) => r.name)));
     ok(!how.next.shown, 'no button under it: a row is the choice', '');
-    how.rows[2].tap();
-    ok(a.saListVals().rows.map((r) => r.name).join() === 'KEEP THEM AT EACH MINT,GATHER THEM AT ONE MINT', 'CASHU: keep at each mint, or gather', '');
+    how.rows[1].tap();
+    ok(a.saListVals().title === 'ECASH' && a.saListVals().rows.map((r) => r.name).join() === 'KEEP THEM AT EACH MINT,GATHER THEM AT ONE MINT', 'ECASH: keep at each mint, or gather', '');
+    await tick();
+    ok(/Fee about ₿ 50/.test(a.saListVals().rows[1].host), 'the gathering\u2019s fee beside it', a.saListVals().rows[1].host);
     ok(a.saBack() && a.state.saStep === 'how' && a.saBack() && a.state.saStep === 'pick' && !a.saBack(), 'back is a step at a time, to the pick list', a.state.saStep);
   }
 
-  console.log('\n1b. LIGHTNING, CASHU and ON-CHAIN');
+  console.log('\n1b. LIGHTNING, ECASH and ON-CHAIN');
   {
-    const a = make({ plan: { refuse: 'no-amount', askMost: 4321, legs: [], left: [], sum: {}, get: {} },
+    const a = make({ plan: { refuse: 'no-amount', askMost: 4321, legs: [{ op: 'move', m: B, u: 'sat', fee: 12 }], left: [], sum: {}, get: {} },
       state: { saOn: true, saTick: [A + '|sat', B + '|sat'], screen: 'switchMint', tillList: 'sendall', saStep: 'how', saSteps: ['pick'], stack: ['home'] } });
-    a.saListVals().rows[1].tap();
+    a.saListVals().rows[0].tap();
     ok(a.state.saStep === 'ln' && /Working out/.test(a.saListVals().rows[0].host), 'LIGHTNING: the exact amount is worked out at once', a.saListVals().rows[0].host);
     await tick();
     const ln = a.saListVals();
     ok(a.calls.plan[0].d.kind === 'invoice' && ln.rows[0].name === 'INVOICE FOR EXACTLY ₿ 4321', 'INVOICE FOR EXACTLY ₿ 4321', ln.rows[0].name);
-    ok(ln.rows.map((r) => r.name).slice(1).join() === 'LIGHTNING ADDRESS,BANK ACCOUNT', 'then LIGHTNING ADDRESS and BANK ACCOUNT', '');
+    ok(/Gathered at one mint first\. Fee about ₿ 12/.test(ln.rows[0].host), 'the invoice gathers at one mint first, its fee said', ln.rows[0].host);
+    ok(ln.rows.map((r) => r.name).slice(1).join() === 'LIGHTNING ADDRESS,CONTACTS,BANK ACCOUNT', 'then LIGHTNING ADDRESS, CONTACTS and BANK ACCOUNT', '');
     ln.rows[0].tap();
     ok(a.calls.copied[0] === '4321' && a.state.screen === 'sendHow' && a.state.saKind === 'ln', 'a tap copies the amount and opens the camera for the invoice', JSON.stringify({ c: a.calls.copied, sc: a.state.screen }));
     ok(a.saAccept('bc1qx', 'address') === false && /Lightning/.test(a.calls.toasts.pop()), 'a bitcoin address is not read there', '');
     a.saAccept('lnbc1x', 'invoice'); await tick();
     ok(a.calls.plan[1].d.kind === 'invoice' && a.calls.plan[1].d.to === 'lnbc1x', 'the invoice: its plan', JSON.stringify(a.calls.plan[1].d));
-    const b = make({ state: { saOn: true, saTick: [A + '|sat', B + '|sat'], screen: 'switchMint', tillList: 'sendall', saStep: 'cashu', saSteps: ['pick', 'how'], stack: ['home'] } });
+    // CONTACTS inside LIGHTNING: those with an address; an Ecash ID contact is not one
+    a.state.screen = 'switchMint';
+    ln.rows[2].tap();
+    ok(a.state.screen === 'contacts' && a.state.saKind === 'ln', 'LIGHTNING > CONTACTS', a.state.saKind);
+    const n0 = a.calls.plan.length;
+    a.saContact({ handle: 'ecashid1z', name: 'Z', cid: { id: '02' } });
+    ok(a.calls.plan.length === n0 && /Lightning address/.test(a.calls.toasts.pop()), 'an Ecash ID contact is not paid by Lightning', '');
+    a.saContact({ handle: 'zed@x.test', name: 'Zed' }); await tick();
+    ok(a.calls.plan[n0].d.kind === 'ln' && a.calls.plan[n0].d.to === 'zed@x.test', 'a contact\u2019s address is', JSON.stringify(a.calls.plan[n0].d));
+    const b = make({ state: { saOn: true, saTick: [A + '|sat', B + '|sat'], screen: 'switchMint', tillList: 'sendall', saStep: 'ecash', saSteps: ['pick', 'how'], stack: ['home'] } });
     b.saListVals().rows[1].tap();
     const at = b.saListVals();
     ok(at.title === 'GATHER AT WHICH MINT?' && at.rows.length === 2, 'GATHER THEM AT ONE MINT: which mint', JSON.stringify(at.rows.map((r) => r.name)));
@@ -135,7 +147,7 @@ async function run() {
     b.saContact({ handle: 'ecashid1q', name: 'Q', cid: { id: '02' } }); await tick();
     ok(b.calls.plan[1].d.kind === 'cid' && b.calls.plan[1].d.gather === true && b.calls.cards.length === 0, 'a contact\u2019s Ecash ID, gathered as chosen, with no second question', JSON.stringify(b.calls.plan[1].d));
     const c = make({ state: { saOn: true, saTick: [A + '|sat'], screen: 'switchMint', tillList: 'sendall', saStep: 'how', saSteps: ['pick'], stack: ['home'] } });
-    c.saListVals().rows[3].tap();
+    c.saListVals().rows[2].tap();
     ok(c.state.screen === 'sendHow' && c.state.saKind === 'onchain', 'ON-CHAIN: the camera for a bitcoin address', c.state.saKind);
   }
 

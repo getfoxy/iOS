@@ -291,6 +291,8 @@ async function run() {
     const small = await Q.W.sendAllPlan({ kind: 'onchain', to: 'bc1qnew' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
     ok(small.refuse === 'below-onchain-min', 'under the mint’s on-chain minimum: refused before anything moves', small.refuse);
     ok(Q.calls.move.length === 0 && Q.pileOf(B, 'sat') === 5000, 'nothing moved', '');
+    ok(small.left.length === 2 && small.left.some((l) => l.m === A && l.why === 'below-onchain-min') && !small.legs.some((l) => l.op === 'move'),
+       'each balance is listed as not included, with why', JSON.stringify(small.left));
   }
 
   // ---- 9. an invoice --------------------------------------------------------------------------------------------------

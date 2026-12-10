@@ -3441,28 +3441,28 @@
  },
  "send all, how do you want to send it": {
   "file": "858-send-all-how-do-you-want-to-send-it.html",
-  "markup": "b3d19aec1e02a505de6ad5858e308397e220369cf6e0df4eb98ee96470e834ce",
-  "vals": "723736d295f0bf18026ef4f6984b3bd6771eb5fda4d4a4a939915d554db0cebf"
+  "markup": "282dabb9ba12117622c320a31f16b36c47d88405f1229c95d313325abd420539",
+  "vals": "19cdc895e451570ac6ca9ec9c15a4ae7b3d79e1d697b7fb3d7932812e29b5551"
  },
  "send all, lightning, the exact amount worked out": {
   "file": "859-send-all-lightning-the-exact-amount-worked-out.html",
-  "markup": "51f4814892a3f487e4d0d295cb859e52c0d0519c5536a171ec771c754f785fa7",
-  "vals": "ee2319612ae0a86d6184f988ae1c3329c89d905ef0dbe28c86ed0427adf33db6"
+  "markup": "905b038a74eabdd98d779573b1d3c7aafa87e885f4b04466a90e51e534cef674",
+  "vals": "7ebe7ffbbe8646b06cabecc0f6c28bb161dfe4d6b86aa215eaff93ee7f8647d3"
  },
- "send all, cashu, keep or gather": {
-  "file": "860-send-all-cashu-keep-or-gather.html",
-  "markup": "14469802139c7f4ce00d20d835c48dd105f06cb4f468cbe2396f83a554570086",
-  "vals": "3ee18ae339432b32e48fe9da127fc43904925582b6a07321fea89bbc32359511"
+ "send all, ecash, keep or gather": {
+  "file": "865-send-all-ecash-keep-or-gather.html",
+  "markup": "ef61bfb27c168a4f1c9d214eb4d05a2e76714cc01451e3227d54f5e64064a7c2",
+  "vals": "e4ea0b75ddf80efa68d168da0aef7cb62ce0d001a8f87c78368b3138946efce1"
  },
- "send all, cashu, gather at which mint": {
-  "file": "861-send-all-cashu-gather-at-which-mint.html",
+ "send all, ecash, gather at which mint": {
+  "file": "866-send-all-ecash-gather-at-which-mint.html",
   "markup": "7513b89573459b0aa2afa6b76e043b81b9679291a7bf4e4e14b91a1adce9b13e",
-  "vals": "f486554adb7c76d3bab4d5bae839ce26106c3063ce0e4d49a42910217ba45e20"
+  "vals": "6c571de52a91f31a8389d769f052f8d3abe759e7ffd5af6fff3e9353f3942e40"
  },
- "send all, cashu, to an ecash id or ecash": {
-  "file": "862-send-all-cashu-to-an-ecash-id-or-ecash.html",
-  "markup": "dc9e2ab5ce494ce4e5e131afa2a644619abddd7b811f380bb63476215901e548",
-  "vals": "4a61067449ab4dab0f999fdbc4284a889f8d7f1ab394d866c5934c4787e10886"
+ "send all, ecash, to an ecash id or ecash": {
+  "file": "867-send-all-ecash-to-an-ecash-id-or-ecash.html",
+  "markup": "74ea8af25b56bd4fb6f8d54c4c71f0de17f79fd0a9023a00a428d620707f50ee",
+  "vals": "0246e4fcc2dc341d154a7dbe11b6dd133220af9b177ea249f176f8176310a660"
  },
  "send all, on-chain, the camera for the address": {
   "file": "863-send-all-on-chain-the-camera-for-the-address.html",
