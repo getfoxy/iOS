@@ -16,7 +16,14 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   H  PROVE THIS PAYMENT shares public values only: nothing that can spend, whatever the record held
  *   I  every code the rules give has its own words, and none says "we don't know"
  *   J  the screens' own rules: the answer card and its buttons, the beta report of each case, the payer's side, and a
- *      prefilled REPORT A PROBLEM that never carries pasted ecash */
+ *      prefilled REPORT A PROBLEM that never carries pasted ecash, and each flow through its wallet call to its card or door
+ *
+ * Runs: flPasteRead flPasteCase flRowCase flSentCase flBalanceCase flProofPublic flShareProof flJournal flAsk flYsStates
+ * flMintQuoteState flMeltQuoteState flOnchainState flQuoteRecords flQuoteById flQuoteByPayHash flOnchainRecords flAuditYs flOpenFor
+ * flRowCheck flPasteCheck flScan flSentCheck flBalanceCheck flProveCheck flSha flFix flAllSpent flNoneSpent, and in the app flAnswer
+ * flWords flFixLabel flBeta flBetaPath flBetaAnswer flSentSide flPastedSafe flReport flEnd flPasteGo flFromRow flRowByHash flDo flSent
+ * flNothing flBalance flBalanceSay flBalanceLine flProve flProveSay flProveWords flProofWithCheck flPickFromHistory flChecking
+ * flCloseCard flTxOf flScanStart flFound flRescan flAskPaste flAskWords flChecksLine flQ1 openReportProblem. */
 process.env.TZ = 'UTC';
 const crypto = require('crypto');
 const { loadReal } = require('./harness');
@@ -314,6 +321,21 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
     asked.length = 0;
     eq([(await W.findLostPaste(tk.text)).code, asked.length], ['offline', 0], 'G6 with no route: nothing is asked, and it says no connection');
     W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
+    // a payment still with its mint, and an on-chain deposit: each asked of its own mint
+    w.localStorage.setItem('foxy.cashu.melting', JSON.stringify([{ quote: 'melt-7', mint: FORGE, amount: 900, bolt11: 'lnbc1x', at: 1 }]));
+    w.localStorage.setItem('foxy.cashu.onchain', JSON.stringify([{ quote: 'oq-1', mint: FORGE, address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq', paid: 0, issued: 0, at: Date.now() }]));
+    asked.length = 0;
+    answer = (o) => (/melt\/quote/.test(o.endpoint) ? { state: 'PENDING' } : /quote\/onchain/.test(o.endpoint) ? { amount_paid: 7000, amount_issued: 0 } : {});
+    const mv = await W.findLostRow({ hash: 'melt-7', mint: FORGE, dir: 'out', sats: 900, net: 'ln', pending: true });
+    eq([mv.code, mv.fix.op, asked.map((a) => a.endpoint)], ['out-pending', 'settle', [FORGE + '/v1/melt/quote/bolt11/melt-7']], 'G8 a payment still with its mint: asked of that mint, CHECK AGAIN');
+    asked.length = 0;
+    const cv = await W.findLostRow({ hash: 'onchain-oq-1', mint: FORGE, dir: 'in', sats: 0, net: 'chain', pending: true });
+    eq([cv.code, cv.fix.op, cv.fix.ref, asked.map((a) => a.endpoint)], ['chain-in-claim', 'collectChain', 'oq-1', [FORGE + '/v1/mint/quote/onchain/oq-1']], 'G9 a deposit confirmed and not collected: COLLECT IT');
+    asked.length = 0;
+    const av = await W.findLostPaste('bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq');
+    eq([av.code, asked.length], ['chain-in-claim', 1], 'G9 the same, by its address pasted');
+    w.localStorage.removeItem('foxy.cashu.melting');
+    w.localStorage.removeItem('foxy.cashu.onchain');
     // the background checks ask about each open invoice of this phone at its own mint
     asked.length = 0;
     answer = (o) => (/mint\/quote/.test(o.endpoint) ? { state: 'PAID' } : {});
@@ -431,6 +453,78 @@ const yOf = (w, secret) => String(w.CashuTS.hashToCurve(new TextEncoder().encode
     ok(!JSON.stringify(rp).includes(tk.text), 'J7 and never the pasted ecash itself');
     a.flReport({ code: 'out-paid', hash: 'h-9' }, { tx: { hash: 'h-9' } });
     eq(reports.pop().historyRowId, 'h-9', 'J7 a payment’s report names its row');
+
+    /* J8 the flows, each through its wallet call and onto its card or its fixing door: a paste, a row, money sent, a balance,
+     * PROVE, and each button */
+    const FLOW = ['flPasteGo(text, side) {', 'flChecking() {', 'flFromRow(tx, extra) {', 'flRowByHash(hash, extra) {', 'flSent(how) {',
+      'flNothing(r, how) {', 'flFound() {', 'flRescan() {', 'flScanStart() {', 'flDo(fix, v, ctx) {', 'flCloseCard() {', 'flTxOf(hash) {',
+      'flBalance(unit) {', 'flBalanceSay(r, mint, u) {', 'flBalanceLine(l, u) {', 'flProve(tx) {', 'flProveSay(tx, r) {', 'flProveWords(tx, r) {',
+      'flProofWithCheck(tx, r) {', 'flPickFromHistory() {', 'flAskPaste(how, side) {', 'flAskWords(how, side) {', 'flChecksLine() {', 'flQ1() {'];
+    const calls = [];
+    const fw = {
+      findLostRules: W.findLostRules,
+      findLostPaste: (t) => { calls.push(['paste', t.length]); return Promise.resolve({ code: 'ecash-in-new', amount: 5, mint: MB, fix: { op: 'receive' } }); },
+      findLostRow: (tx) => { calls.push(['row', tx.hash]); return Promise.resolve({ code: 'ln-in-paid', amount: 9, mint: MB, fix: { op: 'collect', ref: 'q-9' } }); },
+      findLostScan: () => Promise.resolve({ items: [] }),
+      findLostSent: () => ({ code: 'nothing', items: [], journal: true, since: Date.now() - 1000 }),
+      findLostBalance: (o) => { calls.push(['balance', o.unit, o.now]); return { code: 'unexplained', report: true, start: { t: Date.now() - 1000, n: 100 }, now: 50, lines: [{ code: 'bal-unexplained', amount: 50 }] }; },
+      proveCheck: () => Promise.resolve({ at: Date.now(), kind: 'pieces', states: { n: 1, spent: 1, unspent: 0, pending: 0 } }),
+      retryRefusedClaim: (q) => { calls.push(['claim', q]); return Promise.resolve(9); },
+      recoverSwaps: () => { calls.push(['recoverSwaps']); return Promise.resolve([]); },
+      sweepMelts: () => { calls.push(['sweepMelts']); return Promise.resolve(); },
+      sweepQuotes: () => { calls.push(['sweepQuotes']); return Promise.resolve([]); },
+      auditTrail: () => [], mintUrl: MB, share: (t) => { calls.push(['share', t]); return true; },
+    };
+    const F = new Function('window', 'return {' + SIGS.concat(FLOW).map(method).join(',') + '}')({ FoxyWallet: fw });
+    const fc = [];
+    const b = Object.assign({
+      state: { stack: [], screen: 'home' },
+      setState(u) { Object.assign(this.state, typeof u === 'function' ? u(this.state) : u); },
+      blockedCard(kind, over) { fc.push(Object.assign({ kind }, over)); this._blockedKind = kind; },
+      toast(m) { calls.push(['toast', m]); },
+      flHost: () => 'Minibits', flMoney: (v) => (v && v.amount) + ' sats', agoWords: () => 'a moment ago', moneyIn: (n) => n + ' sats',
+      takeTokenFromPaste: (t) => calls.push(['receive', t.length]), reclaimFromTx: (t, h) => calls.push(['reclaim', h]),
+      stuckCollected: (hit, got) => calls.push(['collected', hit.quote, got]), claimFailed: () => calls.push(['claimFailed']),
+      loadHistory() {}, refreshBalance() {}, histRowsAll: () => [{ items: [{ hash: 'h-tok', token: 'cashuBtok', dir: 'out' }] }],
+      twoUnitsOn: () => false, unitBalance: () => 50, offlineNow: () => false, histAudit: () => ({ whole: true, off: 0 }),
+      txProof: () => ({ mint: MB, network: 'cashu', dir: 'out', amount: 1, unit: 'sat', status: 'paid', fingerprint: 'abcdefghij0123' }),
+      copyText: () => true,
+    }, F);
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    b._fl = { path: 'receive', answers: { how: 'ecash' }, began: 1 };
+    const tk4 = tokenOf(w, MB, [4]);
+    b.flPasteGo(tk4.text, 'receive');
+    await tick(); await tick();
+    eq([fc[fc.length - 2].title, fc[fc.length - 1].title], ['CHECKING', 'NOT TAKEN YET'], 'J8 a paste: checking, then its answer');
+    fc[fc.length - 1].pills[0].tap();
+    eq(calls.filter((c) => c[0] === 'receive').length, 1, 'J8 RECEIVE IT takes the pasted ecash through the app\u2019s own receive');
+    b.flFromRow({ hash: 'h-1', mint: MB });
+    await tick(); await tick();
+    eq(fc[fc.length - 1].title, 'PAID, NOT COLLECTED', 'J8 FIND THIS MONEY: the row\u2019s answer');
+    fc[fc.length - 1].pills[0].tap();
+    await tick(); await tick();
+    ok(calls.some((c) => c[0] === 'claim' && c[1] === 'q-9') && calls.some((c) => c[0] === 'collected' && c[2] === 9), 'J8 COLLECT IT claims that invoice', JSON.stringify(calls));
+    b.flDo({ op: 'takeBack', ref: 'h-tok' }, {}, {});
+    ok(calls.some((c) => c[0] === 'reclaim' && c[1] === 'h-tok'), 'J8 TAKE IT BACK takes back the row\u2019s own token');
+    let again = 0;
+    b.flDo({ op: 'recover' }, {}, { again: () => { again += 1; } });
+    await tick(); await tick();
+    ok(['recoverSwaps', 'sweepMelts', 'sweepQuotes'].every((k) => calls.some((c) => c[0] === k)) && again === 1, 'J8 ASK THE MINT runs the recoveries, then checks again');
+    b.flSent('ln');
+    await tick(); await tick();
+    eq(fc[fc.length - 1].title, 'NOTHING FOUND', 'J8 money sent and nothing found: said, with what was checked');
+    b.flBalance();
+    eq([fc[fc.length - 1].title, fc[fc.length - 1].tone], ['WHERE YOUR BALANCE WENT', 'warn'], 'J8 the balance path: a fall no record explains is a warning');
+    ok(/Not explained by any record: 50 sats/.test(fc[fc.length - 1].chip) && /History and balance add up\./.test(fc[fc.length - 1].chip), 'J8 each line named, and the books');
+    b.flProve({ hash: 'p-1', mint: MB });
+    await tick(); await tick();
+    const pc = fc[fc.length - 1];
+    eq([pc.title, pc.retry], ['PROVE THIS PAYMENT', 'SHARE PROOF'], 'J8 PROVE: the mint\u2019s answer and SHARE PROOF');
+    pc.go();
+    const shared = JSON.parse(calls.filter((c) => c[0] === 'share').pop()[1]);
+    eq(shared.checked && shared.checked.spent, 1, 'J8 the proof shared carries the mint\u2019s answer');
+    b.flPickFromHistory();
+    eq([b.state.screen, b.state.histSearch], ['history', true], 'J8 YES opens HISTORY\u2019s search');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
