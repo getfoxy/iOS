@@ -1,7 +1,7 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 0,
+  "web.exact": 2,
   "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
@@ -10,7 +10,24 @@
   "recheck": 2
  },
  "web": {
-  "exact": {},
+  "exact": {
+   "A token is money. One lost before it is claimed can only come back with TAKE IT BACK, from your history.": {
+    "en": "A token is money. One lost before it is claimed can only come back with TAKE IT BACK, from your history.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26zc-send-all.js:318"
+    ],
+    "missing": "all"
+   },
+   "Each token is money until someone claims it. Until then it is in your history, with TAKE IT BACK.": {
+    "en": "Each token is money until someone claims it. Until then it is in your history, with TAKE IT BACK.",
+    "note": "a title.",
+    "from": [
+     "build/app/26zc-send-all.js:294"
+    ],
+    "missing": "all"
+   }
+  },
   "patterns": {},
   "units": {}
  },

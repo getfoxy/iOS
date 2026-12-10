@@ -112,6 +112,7 @@
 "Scan the mint address" = "สแกนที่อยู่ Mint";
 "Scan what they sent" = "สแกนสิ่งที่เขาส่งมา";
 "See the screen." = "ดูที่หน้าจอ";
+"Send everything" = "ส่งทุกอย่าง";
 "Show your wallet's seed" = "แสดงชุดคำกู้คืนกระเป๋าของคุณ";
 "Start empty" = "เริ่มกระเป๋าเปล่า";
 "Start with an empty wallet?" = "เริ่มต้นด้วยกระเป๋าเปล่า?";

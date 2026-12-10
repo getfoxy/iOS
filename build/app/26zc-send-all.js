@@ -291,7 +291,7 @@
     if (running) return { title: 'SEND ALL', amountLabel: 'SENDING', amount: fig, rows, cta: 'SENDING…', ctaBusy: true, go: () => {} };
     if (toks) {
       return { title: 'SEND ALL', amountLabel: 'TOKENS MADE', amount: fig, amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn,
-        subtitle: 'Each token is money until someone claims it. Until then it is in your history, with TAKE BACK.',
+        subtitle: 'Each token is money until someone claims it. Until then it is in your history, with TAKE IT BACK.',
         cta: 'SHOW TOKEN 1 OF ' + toks, go: () => this.saShowToken(0), secondary: { label: 'DONE', go: () => this.saSavedAsk(close) } };
     }
     return { title: 'SEND ALL', amountLabel: r.state === 'done' ? 'SENT' : 'SENT SO FAR', amount: fig,
@@ -315,7 +315,7 @@
   saSavedAsk(then) {
     this.blockedCard('saSaved', {
       tone: 'ask', title: 'DID YOU SAVE EVERY TOKEN?',
-      reason: 'A token is money. One lost before it is claimed can only come back with TAKE BACK, from your history.',
+      reason: 'A token is money. One lost before it is claimed can only come back with TAKE IT BACK, from your history.',
       retry: 'YES, SAVED', go: then,
       shut: { label: 'NOT YET', pill: true, tap: () => {} },
     });
