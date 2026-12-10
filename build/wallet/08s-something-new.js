@@ -179,7 +179,7 @@
     var found = function (k) { if (out.found.indexOf(k) < 0 && out.found.length < 64) out.found.push(k); };
     // (never called while the phone's switch is off: SomethingNewWake.swift `wake`, SomethingNewTests)
     var before = newInRows();
-    var chain = Promise.resolve();
+    var chain = /** @type {Promise<any>} */ (Promise.resolve());
     var step = function (name, fn) {
       chain = chain.then(function () {
         if (left() < NEW_STEP_MS) { out.cut = true; return null; }
