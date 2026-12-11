@@ -49,7 +49,7 @@ with its case code, what it is about, open or closed, and its lines (the person'
 messages, a request and what became of it). At most **50 threads of 60 lines**, each line at most 1,000 characters. A
 thread goes **a year after it was closed**, or a year after its last line if it never was; past 50, the oldest closed
 thread goes first. Beside the threads, one small record per case (`cs`, at most 200): the highest team message number
-taken, when it closed and when it was last asked about, numbers only, so a dropped thread never takes an old message as
+taken, when it closed and when it was last asked about, and the ids of the newest 32 requests taken (no words), so a dropped thread never takes an old message or request as
 new again. The case's reply secret stays in `foxy.problems`, never in a thread. General questions to the AI are
 kept in memory only, as before. DELETE ALL DATA takes it all.
 
@@ -131,7 +131,9 @@ and the journal says how many: `items.journal.cut` (or `items.payment.cut`), a w
 A request id is used once in a case. The Mac carries a request the person has not answered into its next message, the
 same id and the same asks, unless the keeper withdraws it (a newer message replaces the one before it at the collector,
 and the phone may never have seen that one): a phone that already holds that request keeps its card and draws no second
-one; the same id asking for anything else is refused.
+one, and the same id asking for anything else is refused; where the card was cut from the thread, the id in the case
+record is enough for no card to be drawn again. A carried message with no words still counts its number and its open or
+closed (the Mac asks for words when it carries a request).
 
 A request is answered once, ever: one send at a time, the request written `sending` before the post. The collector's
 refusal, or the phone's before it posted, puts it back to waiting; a post that may have arrived, or an app closed

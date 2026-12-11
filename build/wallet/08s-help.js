@@ -12,7 +12,8 @@
    *
    *   cases     beside the threads, one small record per case that outlives its thread (`cs`, at most HELP_CASES_MAX):
    *             the highest team message number taken, when the case was closed and when it was last asked about, and
-   *             nothing else. A thread dropped by the cap or by age so never takes an old message as new again.
+   *             the ids of the newest HELP_CASE_IDS_MAX requests taken (team re-review N-L1), nothing else. A thread
+   *             dropped by the cap or by age so never takes an old message, or a request it already had, as new again.
    *
    *   team      a message from the Foxy team, read from a reply's lookup (08r-problem-reply.js). The phone checks its
    *             signature against the team keys pinned in the app (Foxy/Debug/HelpTeam.swift) and hands the page the
@@ -42,6 +43,7 @@
   var HELP_LINE_MAX = 1000;
   var HELP_KEEP_S = 365 * 86400;
   var HELP_CASES_MAX = 200;
+  var HELP_CASE_IDS_MAX = 32;
   // a closed case: asked about at most once a day, for 30 days after it closed
   var HELP_CLOSED_ASK_S = 30 * 86400;
   var HELP_CLOSED_EVERY_S = 86400;
@@ -135,6 +137,12 @@
     var o = { c: e.c, n: Number.isSafeInteger(e.n) && e.n > 0 ? e.n : 0 };
     if (Number.isSafeInteger(e.cd) && e.cd > 0) o.cd = e.cd;
     if (Number.isSafeInteger(e.q) && e.q > 0) o.q = e.q;
+    // (team re-review N-L1) the request ids this phone has taken in the case, the newest HELP_CASE_IDS_MAX: a request the
+    // Mac carries again is known after its card has been cut from the thread, or the thread dropped
+    if (Array.isArray(e.r)) {
+      var ids = e.r.filter(function (x) { return typeof x === 'string' && /^[a-z0-9]{4,16}$/.test(x); }).slice(-HELP_CASE_IDS_MAX);
+      if (ids.length) o.r = ids;
+    }
     return o;
   }
 
@@ -330,11 +338,13 @@
       list.push(th);
     }
     // (review L2) the highest number taken for this case, even when its thread was dropped since
-    var rec = helpCasesRead().filter(function (x) { return x.c === code; })[0];
+    var cases = helpCasesRead();
+    var rec = cases.filter(function (x) { return x.c === code; })[0];
     if (Math.max(Number(th.n || 0), rec ? rec.n : 0) >= m.n) return null;
     th.n = m.n;
     var line = { t: helpNowS(), w: 'team', x: helpText(m.text), sg: true, u: true, n: m.n,
       d: typeof m.d === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(m.d) ? m.d : '' };
+    var carried = false;
     if (m.q != null) {
       var got = helpRequestRead(m.q);
       // (review L3) a request id is used once in a case: a second request under it is refused
@@ -343,14 +353,23 @@
       // (team review L2) the Mac carries an unanswered request forward, the same id and the same asks, into its next
       // message, in case the earlier message was replaced before this phone looked: where this phone already holds it,
       // the earlier card stands (asked, sent or declined) and this message adds none
-      var carried = !!(had && got.rq && helpRequestSame(had.q, got.rq));
+      carried = !!(had && got.rq && helpRequestSame(had.q, got.rq));
+      // (team re-review N-L1) its card cut from the thread (60 lines) or the thread dropped: the case record still knows
+      // the id, so it is not asked again
+      if (!had && rqId && rec && (rec.r || []).indexOf(rqId) >= 0) carried = true;
       if (!carried) line.q = got.rq && !had ? Object.assign(got.rq, { s: 'asked' }) : { s: 'refused' };
+      if (line.q && line.q.s === 'asked') {
+        if (!rec) { rec = { c: code, n: 0 }; cases.push(rec); }
+        rec.r = (rec.r || []).concat([rqId]).slice(-HELP_CASE_IDS_MAX);
+      }
     }
-    if (!line.x && !line.q) return null;
-    th.l.push(line);
+    var adds = !!(line.x || line.q);
+    // (team re-review N-L4) a carried request with no words adds no line, but its number and its open or closed still count
+    if (!adds && !carried) return null;
+    if (adds) th.l.push(line);
     if (m.st === 'closed') { th.st = 'closed'; th.cd = helpNowS(); } else if (m.st === 'open') { th.st = 'open'; delete th.cd; }
-    helpWrite(list);
-    return line;
+    helpWrite(list, cases);
+    return adds ? line : null;
   }
 
   /* Build 33's plain reply (not signed): its words in the thread, once each, and nothing else; drawn under "Reply (not

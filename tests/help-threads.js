@@ -447,6 +447,37 @@ const teamMsg = (code, n, over) => Object.assign({ v: 1, case: code, rk: '00', n
     ok(l6 && l6.q && l6.q.s === 'asked', '6 team L2 a phone that missed the first message is asked by the carried one');
   }
   {
+    // (team re-review N-L1, probe T1) the card answered, then cut from the thread's 60 lines: the carried request is not
+    // asked again, the case record (helpCaseClean, helpCasesWith) knows its id
+    const code = 'FX-7K3Q9P';
+    const { W, store } = pageWith();
+    caseKept(store, code, '9e'.repeat(32));
+    W.helpRules.teamTake(code, teamMsg(code, 1, { q: { id: 'rq61', kind: 'money' } }));
+    const list = JSON.parse(store.getItem('foxy.help'));
+    list.th[0].l.forEach((l) => { if (l.q && l.q.id === 'rq61') l.q.s = 'sent'; });
+    store.setItem('foxy.help', JSON.stringify(list));
+    for (let i = 0; i < 60; i++) W.helpThreadAdd(code, { w: 'you', x: 'line ' + i, t: nowS() });
+    ok(thread(store, code).l.filter((l) => l.q && l.q.id === 'rq61').length === 0, '6 team N-L1 (the card is cut from the thread)');
+    const l2 = W.helpRules.teamTake(code, teamMsg(code, 2, { text: 'Still there?', q: { id: 'rq61', kind: 'money' } }));
+    ok(l2 && l2.x === 'Still there?' && !l2.q, '6 team N-L1 a carried request whose card was cut is not asked again', JSON.stringify(l2 && l2.q));
+    const cs = JSON.parse(store.getItem('foxy.help')).cs.filter((e) => e.c === code)[0];
+    ok(cs && Array.isArray(cs.r) && cs.r.indexOf('rq61') >= 0, '6 team N-L1 the case record keeps the request ids', JSON.stringify(cs));
+    // with its thread dropped too
+    for (let i = 0; i < 51; i++) W.helpThreadOpen('FX-' + String(300000 + i), 'other', [{ w: 'you', x: 'n' + i }]);
+    const l3 = W.helpRules.teamTake(code, teamMsg(code, 3, { text: 'Hello?', q: { id: 'rq61', kind: 'money' } }));
+    ok(!!l3 && !l3.q, '6 team N-L1 nor after the thread was dropped', JSON.stringify(l3 && l3.q));
+  }
+  {
+    // (team re-review N-L4, probe T2) a carried message with no words still closes the case and counts its number
+    const code = 'FX-7K3Q9P';
+    const { W, store } = pageWith();
+    caseKept(store, code, '9e'.repeat(32));
+    W.helpRules.teamTake(code, teamMsg(code, 1, { q: { id: 'rq62', kind: 'money' } }));
+    W.helpRules.teamTake(code, teamMsg(code, 2, { text: '', st: 'closed', q: { id: 'rq62', kind: 'money' } }));
+    ok(thread(store, code).st === 'closed' && thread(store, code).n === 2, '6 team N-L4 a carried message with no words still closes the case', JSON.stringify({ st: thread(store, code).st, n: thread(store, code).n }));
+    ok(W.helpRules.teamTake(code, teamMsg(code, 2, { text: 'again' })) === null, '6 team N-L4 and its number is taken (not read again)');
+  }
+  {
     // L5: the threads read again only when the store changed
     const { W, store } = pageWith();
     W.helpThreadOpen('FX-7K3Q9P', 'other', [{ w: 'you', x: 'one' }]);
