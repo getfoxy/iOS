@@ -160,7 +160,8 @@
       rpSentNone: 'No note.',
       rpSentNoneShown: !!cs && !(typeof cs.w === 'string' && cs.w),
       rpReplyShown: !!(cs && cs.r),
-      rpReplyHead: 'FOXY REPLIED',
+      // (Build 34 audit H6) a case's own reply is Build 33's plain one, never signed: said so, as in the chat (26x-help-flows.js)
+      rpReplyHead: 'Reply (not verified)',
       rpReplyDate: cs && cs.r ? String(cs.rd || '') : '',
       // as the team wrote it: drawn as text, never as markup, and not run through the translator (foxy-render.js RAW_BINDINGS)
       rpReplyText: cs && cs.r ? String(cs.r) : '',

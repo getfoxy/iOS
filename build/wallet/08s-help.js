@@ -68,7 +68,7 @@
   var HELP_WINDOW_MAX_S = 7 * 86400;
   var HELP_ANSWER_MAX = 65536;
   // the keys an answer may never hold, at any depth (a builder that went wrong is refused, not trusted)
-  var HELP_NEVER_KEYS = /^(words?|mnemonic|seed|phrase|secrets?|priv|privkey|private|keys|nsec|xprv|proofs?|tokens?|ecash|balance|bal|rate|contacts?|names?|npub|pubkey|address(es)?|messages?|memo|notes?|invoice|bolt11|preimage)$/i;
+  var HELP_NEVER_KEYS = /^(words?|mnemonic|seed|phrase|secrets?|priv|privkey|private|keys|nsec|xprv|quote|sk|seckey|wif|cashuId|proofs?|tokens?|ecash|balance|bal|rate|contacts?|names?|npub|pubkey|address(es)?|messages?|memo|notes?|invoice|bolt11|preimage)$/i;
   var helpAnswers = {};
   // the answers out now, by case and request: one at a time (`helpAnswerSend`)
   var helpSending = {};
@@ -372,6 +372,14 @@
     return adds ? line : null;
   }
 
+  /* (Build 34 audit H6) whether the team has sent this case a signed message the phone took (its number, in the case's
+   * record or its thread): from then on no plain reply is taken for it. */
+  function helpSigned(code) {
+    var rec = helpCasesRead().filter(function (x) { return x.c === code; })[0];
+    var th = helpRead().filter(function (x) { return x.c === code; })[0];
+    return !!((rec && rec.n > 0) || (th && Number(th.n) > 0));
+  }
+
   /* Build 33's plain reply (not signed): its words in the thread, once each, and nothing else; drawn under "Reply (not
    * verified)", never as the team's (26x-help-flows.js `hxRow`). */
   function helpPlainReply(code, text, day) {
@@ -380,8 +388,8 @@
     var list = helpRead();
     var th = list.filter(function (t) { return t.c === code; })[0];
     if (!th) { th = { c: code, t: helpNowS(), k: 'other', st: 'open', l: [] }; list.push(th); }
-    var last = th.l.filter(function (l) { return l.w === 'team' && !l.sg; }).pop();
-    if (last && last.x === x) return null;
+    // (Build 34 audit H6) once each: the same words as any earlier plain reply in the thread add nothing (A, B, A is two)
+    if (th.l.some(function (l) { return l.w === 'team' && !l.sg && l.x === x; })) return null;
     var line = { t: helpNowS(), w: 'team', x: x, sg: false, u: true, d: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(day)) ? day : '' };
     th.l.push(line);
     helpWrite(list);
@@ -488,11 +496,13 @@
     try { o = JSON.parse(body); } catch (e) { return 'json'; }
     var bad = '';
     var walk = function (v, depth, under) {
-      if (bad || depth > 8) return;
+      if (bad) return;
+      // (Build 34 audit M2) deeper than any builder makes: refused, never passed over unread
+      if (depth > 8) { bad = 'depth'; return; }
       if (typeof v === 'string') {
         if (problemDirty(v, forbidden)) bad = 'secret';
-        // a phrase in one string (no builder makes free text: a string of five words or more is looked at)
-        else if (v.trim().split(/\s+/).length >= 5 && wordsHeld(v)) bad = 'words';
+        // a phrase in one string, however it is joined (spaces, commas, hyphens, underscores or nothing: audit M2)
+        else if (v.length >= 9 && wordsHeld(v)) bad = 'words';
         return;
       }
       if (Array.isArray(v)) {
@@ -504,7 +514,7 @@
       if (v && typeof v === 'object') {
         Object.keys(v).forEach(function (k) {
           // (a field's own name under `items`, such as `contacts`, is the field, made by its builder)
-          if (HELP_NEVER_KEYS.test(k) && !(under === 'items' && problemListed(HELP_FIELDS, k))) bad = bad || 'field ' + k;
+          if ((HELP_NEVER_KEYS.test(k) || k === 'C') && !(under === 'items' && problemListed(HELP_FIELDS, k))) bad = bad || 'field ' + k;
           walk(v[k], depth + 1, depth === 0 ? k : '');
         });
       }
@@ -585,8 +595,10 @@
     });
   }
 
-  // the phone's words for a post that may have reached the collector (OnionPost's timedOut, answerLost, broken)
-  var HELP_MAYBE_SENT = /did not answer in time|connection broke/i;
+  /* the phone's words for a post that may have reached the collector (OnionPost's answerLost, broken), and (Build 34 audit
+   * M4) the bridge's own "did not answer." when the phone said nothing in time: it may still have posted it. A time out
+   * before it went says "could not be reached" (FoxyBridge+Problem.swift `answerFailureText`), so it may be sent again. */
+  var HELP_MAYBE_SENT = /did not answer in time|connection broke|problemReport did not answer/i;
 
   /* APPROVE (`body`, the exact text shown) or DENY (`body` null): sealed by the phone to the team's inbox keys and posted
    * with the case's secret (FoxyBridge+Problem.swift op `answer`). Resolves the request's new state.
@@ -612,7 +624,8 @@
     }
     helpSending[key] = true;
     helpRequestState(code, id, 'sending');
-    return bridgeAsk('problemReport', { op: 'answer', key: c.k, case: code, body: text }, 90000).then(function (t) {
+    // (audit M4) longer than the phone's own: its proof of work, 60 s to reach and send, 30 s for the answer
+    return bridgeAsk('problemReport', { op: 'answer', key: c.k, case: code, body: text }, 120000).then(function (t) {
       delete helpSending[key];
       var status = parseInt(String(t), 10);
       if (!(status >= 200 && status <= 204)) {

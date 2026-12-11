@@ -56831,6 +56831,12 @@
         else if (q && typeof q === 'object') { add(q.quote); add(q.id); add(q.request); }
       });
     });
+    // (Build 34 audit H8) every on-chain address's NUT-30 quote id (16a-onchain.js), claimed or not: it opens the address
+    // and its deposits to whoever holds it
+    (function () {
+      var chain = load(K.onchain, []);
+      (Array.isArray(chain) ? chain : []).forEach(function (a) { if (a && typeof a === 'object') add(a.quote); });
+    })();
     // every report's reply secret (08r-problem-reply.js): never in a report, its own or another's
     problemCases().forEach(function (c) { add(c.k); });
     if (problemLast) add(problemLast.k);
@@ -57015,16 +57021,20 @@
      * hash: never its `inv-` hash nor a quote, not even as a reference, whatever the row holds. */
     var invRow = !!r.invoice;
     var hash = !invRow && typeof r.hash === 'string' ? r.hash : '';
+    /* (Build 34 audit H8) An on-chain receive is filed under its NUT-30 quote id ('onchain-<quote>-<issued>'), and that
+     * id, settled or not, lets anyone holding it ask the mint for the deposit address and every deposit to it, now and
+     * later: such a row carries only its reference (`qh`), never its hash nor its quote. */
+    var chainIn = r.dir === 'in' && (o.k === 'onchain' || /^onchain-/.test(hash));
     if (hash && hash.length <= 120) {
       // a receive is filed in the journal by its reference (`qh`) either way; its hash itself only once claimed
       if (r.dir === 'in') o.qh = problemQuoteRef(hash);
-      if (r.dir !== 'in' || settledOk) o.h = hash;
+      if (r.dir !== 'in' || (settledOk && !chainIn)) o.h = hash;
     }
     // a melt's quote id is no bearer (JOURNAL-API.md): kept as it is; a claim's only once claimed
     var q = !invRow && typeof r.quote === 'string' ? r.quote : '';
     if (q && q.length <= 120) {
-      if (r.dir === 'out' || settledOk) o.q = q;
-      else o.qh = problemQuoteRef(q);
+      if (r.dir === 'out' || (settledOk && !chainIn)) o.q = q;
+      else if (!(chainIn && o.qh)) o.qh = problemQuoteRef(q);
     }
     var ph = typeof r.payHash === 'string' ? r.payHash.toLowerCase() : '';
     if (!problemHex(ph, 64) && typeof r.bolt11 === 'string') ph = invoicePaymentHash(r.bolt11);
@@ -57427,7 +57437,8 @@
     // (Build 33) the beta report of the send (08j-beta.js `betaReportProblem`): how it ended, from SEND, and the collector's
     // status where it said no; nothing of the report
     var began = Date.now();
-    return bridgeAsk('problemReport', { op: 'send', body: body }, 90000).then(function (t) {
+    // (Build 34 audit H7) up to two minutes more: the phone holds a report back until a beta batch is two minutes behind it
+    return bridgeAsk('problemReport', { op: 'send', body: body }, 215000).then(function (t) {
       var status = parseInt(String(t), 10);
       if (!(status >= 200 && status <= 204)) {
         problemBeta('failed', began, PROBLEM_BETA_HTTP.indexOf(status) >= 0 ? 'http.' + status : 'http.other');
@@ -58621,13 +58632,19 @@
       } else if (got && got.forged) {
         // (review M2) the phone said the signature did not hold: the words are dropped whole, never shown
         if (c.p) problemCaseUpdate(c.c, { p: null });
-      } else if (got && got.r && got.r !== c.r) {
-        var patch = { r: got.r, rd: got.d, n: true };
+      } else if (got && got.r && got.r !== c.r && !helpSigned(c.c)) {
+        // (Build 34 audit H6) a case that has had a signed message from the team takes no plain words again: a collector
+        // that strips the signature could otherwise speak in the team's place, banner and all. Dropped whole, never told.
+        // words already in the thread as an earlier plain reply (A, B, A) are not new: nothing marked, nothing told
+        var added = helpPlainReply(c.c, got.r, got.d);
+        var patch = added ? { r: got.r, rd: got.d, n: true } : {};
         if (c.p) patch.p = null;
-        problemCaseUpdate(c.c, patch);
-        helpPlainReply(c.c, got.r, got.d);
-        out.found = 1;
-        out.day = Number(got.d) || 0;
+        if (Object.keys(patch).length) problemCaseUpdate(c.c, patch);
+        if (added) {
+          out.found = 1;
+          // (audit L2) the reply's day as a number, 20261211, for SOMETHING NEW's key: a second reply on another day is told
+          out.day = Number(String(got.d).replace(/-/g, '')) || 0;
+        }
       }
       if (got && got.forged) out.forged = 1;
       return out;
@@ -58729,7 +58746,7 @@
   var HELP_WINDOW_MAX_S = 7 * 86400;
   var HELP_ANSWER_MAX = 65536;
   // the keys an answer may never hold, at any depth (a builder that went wrong is refused, not trusted)
-  var HELP_NEVER_KEYS = /^(words?|mnemonic|seed|phrase|secrets?|priv|privkey|private|keys|nsec|xprv|proofs?|tokens?|ecash|balance|bal|rate|contacts?|names?|npub|pubkey|address(es)?|messages?|memo|notes?|invoice|bolt11|preimage)$/i;
+  var HELP_NEVER_KEYS = /^(words?|mnemonic|seed|phrase|secrets?|priv|privkey|private|keys|nsec|xprv|quote|sk|seckey|wif|cashuId|proofs?|tokens?|ecash|balance|bal|rate|contacts?|names?|npub|pubkey|address(es)?|messages?|memo|notes?|invoice|bolt11|preimage)$/i;
   var helpAnswers = {};
   // the answers out now, by case and request: one at a time (`helpAnswerSend`)
   var helpSending = {};
@@ -59033,6 +59050,14 @@
     return adds ? line : null;
   }
 
+  /* (Build 34 audit H6) whether the team has sent this case a signed message the phone took (its number, in the case's
+   * record or its thread): from then on no plain reply is taken for it. */
+  function helpSigned(code) {
+    var rec = helpCasesRead().filter(function (x) { return x.c === code; })[0];
+    var th = helpRead().filter(function (x) { return x.c === code; })[0];
+    return !!((rec && rec.n > 0) || (th && Number(th.n) > 0));
+  }
+
   /* Build 33's plain reply (not signed): its words in the thread, once each, and nothing else; drawn under "Reply (not
    * verified)", never as the team's (26x-help-flows.js `hxRow`). */
   function helpPlainReply(code, text, day) {
@@ -59041,8 +59066,8 @@
     var list = helpRead();
     var th = list.filter(function (t) { return t.c === code; })[0];
     if (!th) { th = { c: code, t: helpNowS(), k: 'other', st: 'open', l: [] }; list.push(th); }
-    var last = th.l.filter(function (l) { return l.w === 'team' && !l.sg; }).pop();
-    if (last && last.x === x) return null;
+    // (Build 34 audit H6) once each: the same words as any earlier plain reply in the thread add nothing (A, B, A is two)
+    if (th.l.some(function (l) { return l.w === 'team' && !l.sg && l.x === x; })) return null;
     var line = { t: helpNowS(), w: 'team', x: x, sg: false, u: true, d: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(day)) ? day : '' };
     th.l.push(line);
     helpWrite(list);
@@ -59149,11 +59174,13 @@
     try { o = JSON.parse(body); } catch (e) { return 'json'; }
     var bad = '';
     var walk = function (v, depth, under) {
-      if (bad || depth > 8) return;
+      if (bad) return;
+      // (Build 34 audit M2) deeper than any builder makes: refused, never passed over unread
+      if (depth > 8) { bad = 'depth'; return; }
       if (typeof v === 'string') {
         if (problemDirty(v, forbidden)) bad = 'secret';
-        // a phrase in one string (no builder makes free text: a string of five words or more is looked at)
-        else if (v.trim().split(/\s+/).length >= 5 && wordsHeld(v)) bad = 'words';
+        // a phrase in one string, however it is joined (spaces, commas, hyphens, underscores or nothing: audit M2)
+        else if (v.length >= 9 && wordsHeld(v)) bad = 'words';
         return;
       }
       if (Array.isArray(v)) {
@@ -59165,7 +59192,7 @@
       if (v && typeof v === 'object') {
         Object.keys(v).forEach(function (k) {
           // (a field's own name under `items`, such as `contacts`, is the field, made by its builder)
-          if (HELP_NEVER_KEYS.test(k) && !(under === 'items' && problemListed(HELP_FIELDS, k))) bad = bad || 'field ' + k;
+          if ((HELP_NEVER_KEYS.test(k) || k === 'C') && !(under === 'items' && problemListed(HELP_FIELDS, k))) bad = bad || 'field ' + k;
           walk(v[k], depth + 1, depth === 0 ? k : '');
         });
       }
@@ -59246,8 +59273,10 @@
     });
   }
 
-  // the phone's words for a post that may have reached the collector (OnionPost's timedOut, answerLost, broken)
-  var HELP_MAYBE_SENT = /did not answer in time|connection broke/i;
+  /* the phone's words for a post that may have reached the collector (OnionPost's answerLost, broken), and (Build 34 audit
+   * M4) the bridge's own "did not answer." when the phone said nothing in time: it may still have posted it. A time out
+   * before it went says "could not be reached" (FoxyBridge+Problem.swift `answerFailureText`), so it may be sent again. */
+  var HELP_MAYBE_SENT = /did not answer in time|connection broke|problemReport did not answer/i;
 
   /* APPROVE (`body`, the exact text shown) or DENY (`body` null): sealed by the phone to the team's inbox keys and posted
    * with the case's secret (FoxyBridge+Problem.swift op `answer`). Resolves the request's new state.
@@ -59273,7 +59302,8 @@
     }
     helpSending[key] = true;
     helpRequestState(code, id, 'sending');
-    return bridgeAsk('problemReport', { op: 'answer', key: c.k, case: code, body: text }, 90000).then(function (t) {
+    // (audit M4) longer than the phone's own: its proof of work, 60 s to reach and send, 30 s for the answer
+    return bridgeAsk('problemReport', { op: 'answer', key: c.k, case: code, body: text }, 120000).then(function (t) {
       delete helpSending[key];
       var status = parseInt(String(t), 10);
       if (!(status >= 200 && status <= 204)) {
@@ -85283,4 +85313,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '850b187fc2db5d38e1f08cb34685bed162f785e7c261bf9ef05bda5cbc7784df';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'dd849cee90d635e88ddf367f42b01ddb756e03ec7b44720bdc14dffa6ade0acc';

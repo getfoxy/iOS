@@ -139,13 +139,19 @@
       } else if (got && got.forged) {
         // (review M2) the phone said the signature did not hold: the words are dropped whole, never shown
         if (c.p) problemCaseUpdate(c.c, { p: null });
-      } else if (got && got.r && got.r !== c.r) {
-        var patch = { r: got.r, rd: got.d, n: true };
+      } else if (got && got.r && got.r !== c.r && !helpSigned(c.c)) {
+        // (Build 34 audit H6) a case that has had a signed message from the team takes no plain words again: a collector
+        // that strips the signature could otherwise speak in the team's place, banner and all. Dropped whole, never told.
+        // words already in the thread as an earlier plain reply (A, B, A) are not new: nothing marked, nothing told
+        var added = helpPlainReply(c.c, got.r, got.d);
+        var patch = added ? { r: got.r, rd: got.d, n: true } : {};
         if (c.p) patch.p = null;
-        problemCaseUpdate(c.c, patch);
-        helpPlainReply(c.c, got.r, got.d);
-        out.found = 1;
-        out.day = Number(got.d) || 0;
+        if (Object.keys(patch).length) problemCaseUpdate(c.c, patch);
+        if (added) {
+          out.found = 1;
+          // (audit L2) the reply's day as a number, 20261211, for SOMETHING NEW's key: a second reply on another day is told
+          out.day = Number(String(got.d).replace(/-/g, '')) || 0;
+        }
       }
       if (got && got.forged) out.forged = 1;
       return out;

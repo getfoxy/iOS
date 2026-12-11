@@ -269,11 +269,14 @@
     r.sending = true;
     this.hxYou('SEND REPORT');
     const wait = this.hxAdd({ who: 'sys', text: this.hxT('Sending the report…') });
+    // (Build 34 audit L3) the flow this report belongs to, taken before the send: a new report begun while it is out keeps
+    // its own lines and its own draft
+    const flow = this._hxFlow;
     Promise.resolve(W.problemSend(r.body)).then((got) => {
       r.sending = false;
       const code = (got && got.code) || r.code;
       const day = new Date().toISOString().slice(0, 10);
-      const flow = this._hxFlow;
+      const still = this._hx === r;
       const lines = this.hcNow().lines.filter((l) => l !== wait && l.flow === flow && l.who !== 'sys' && !l.mono);
       /* a payment's line is kept as PAYMENT, never its three words: the quick code is a title on screen only, never stored with
        * the case (tests/quick-code-cases.js, the merge's review) */
@@ -282,9 +285,11 @@
           { t: this.hxNowS(), w: 'foxy', x: this.hxT('Sent. The team’s answer will show here, in this chat.') }]);
       if (W.helpThreadOpen) W.helpThreadOpen(code, r.kind, kept);
       // the flow's lines are the thread now: drawn from it, not twice
-      this.hcSet(h => ({ lines: h.lines.filter((l) => l !== wait && l.flow !== flow), await: null }));
-      this._hx = null;
-      if (this._fl && this._fl.chat) this._fl = null;
+      this.hcSet(h => Object.assign({ lines: h.lines.filter((l) => l !== wait && l.flow !== flow) }, still ? { await: null } : {}));
+      if (still) {
+        this._hx = null;
+        if (this._fl && this._fl.chat) this._fl = null;
+      }
       this.setState(p => ({ rpReplies: (p.rpReplies || 0) + 1 }));
       setTimeout(() => this.hcScroll(), 30);
     }, (e) => {

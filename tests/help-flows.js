@@ -524,6 +524,33 @@ const tapChip = (c, label) => {
     ok(String(store.getItem('foxy.help') || '').length > 0 && String(store.getItem('foxy.help')).indexOf(WORDS) < 0, 'Q never in the help thread kept');
   }
 
+  // ---- K (Build 34 audit L3) a report still going while another is begun: each keeps its own lines and its own draft ----
+  {
+    const { W } = wallet();
+    const c = app(W);
+    let release;
+    const opened = [];
+    W.problemSend = () => new Promise((r) => { release = r; });
+    const keepOpen = W.helpThreadOpen;
+    W.helpThreadOpen = (code, kind, kept) => { opened.push({ code, kind, kept }); return keepOpen(code, kind, kept); };
+    c.hxBegin();
+    c.hxYou('FLOW 1: my payment vanished');
+    c._hx = { body: '{"report":1}', kind: 'money', code: 'FX-AAAAAA' };
+    c.hxSend();
+    // while it is out over Tor, a second report begun in the chat
+    c.hxBegin();
+    c.hxYou('FLOW 2: the SEND button is cut off');
+    const second = { kind: 'screen', body: '' };
+    c._hx = second;
+    release({ code: 'FX-AAAAAA' });
+    await until(() => opened.length === 1, 3000);
+    const you = opened.length ? opened[0].kept.filter((l) => l.w === 'you').map((l) => l.x) : [];
+    ok(you.indexOf('FLOW 1: my payment vanished') >= 0 && you.every((x) => x.indexOf('FLOW 2') < 0),
+      'K audit L3 the sent case keeps its own flow’s words, not the new one’s', JSON.stringify(you));
+    ok(c._hx === second, 'K audit L3 the report begun meanwhile keeps its draft');
+    ok(lines(c).some((l) => l.text === 'FLOW 2: the SEND button is cut off'), 'K audit L3 and its lines stay on screen');
+  }
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('FAIL  ' + (e && e.stack || e)); process.exit(1); });

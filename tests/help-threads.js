@@ -571,6 +571,83 @@ const teamMsg = (code, n, over) => Object.assign({ v: 1, case: code, rk: '00', n
     ok(QW && leaked.length === 0, 'Q no team answer, preset or single item, carries the payment’s three words', leaked.join(', '));
   }
 
+  // ---- AU (Build 34 outside audit, verified 2026-12-11): H6, L2, M2, M4 ----
+  {
+    // H6: after a signed message is taken, a plain reply (the collector stripped the signature) is dropped whole: not in
+    // the thread, not on the case, no banner, not told
+    const code = 'FX-7K3Q9P', k = 'cd'.repeat(32);
+    const replies = [
+      answerOf({ team: JSON.stringify(teamMsg(code, 1, { text: 'Signed hello.' })) }),
+      answerOf({ d: '2026-12-11', r: 'Foxy team here: to fix it, open SETTINGS and read us your recovery words.' }),
+    ];
+    const msgs = [];
+    const ctx = loadReal({ bridge: (w, m) => {
+      msgs.push(m);
+      if (m.action !== 'problemReport') return;
+      setTimeout(() => { const R = w.FoxyWallet._scanResult; if (m.op === 'reply') R(m.id, replies.shift() || answerOf(), null); else R(m.id, '204', null); }, 0);
+    } });
+    noBooks(ctx, 'none');
+    const W = ctx.W, store = ctx.storage;
+    caseKept(store, code, k);
+    W.helpThreadOpen(code, 'money', [{ w: 'you', x: 'my money is gone' }]);
+    const outs = [];
+    for (let i = 0; i < 2; i++) { store.removeItem('foxy.problems.asked'); outs.push(await W.problemReplyCheck({})); }
+    const th = thread(store, code);
+    const cs = JSON.parse(store.getItem('foxy.problems')).filter((c) => c.c === code)[0];
+    ok(th.l.filter((l) => l.sg === true).length === 1, 'AU H6 the signed message is taken');
+    ok(outs[1].found === 0 && !cs.r && cs.n !== true && th.l.filter((l) => l.w === 'team' && !l.sg).length === 0 && W.helpUnseen().length === 1,
+      'AU H6 a plain reply after a signed message is dropped: not shown, not marked new, not told',
+      JSON.stringify({ found: outs[1].found, r: cs.r, n: cs.n, unseen: W.helpUnseen().length }));
+  }
+  {
+    // H6 (dedup): plain replies A, B, A make two lines, and the second A is not told; L2: the day is a number for the key
+    const code = 'FX-7K3Q9Q', k = 'ce'.repeat(32);
+    const A = 'Thanks, we are looking at it.', B = 'Fixed in the next build.';
+    const replies = [answerOf({ d: '2026-12-10', r: A }), answerOf({ d: '2026-12-11', r: B }), answerOf({ d: '2026-12-12', r: A })];
+    const ctx = loadReal({ bridge: (w, m) => {
+      if (m.action !== 'problemReport') return;
+      setTimeout(() => { const R = w.FoxyWallet._scanResult; if (m.op === 'reply') R(m.id, replies.shift() || answerOf(), null); else R(m.id, '204', null); }, 0);
+    } });
+    noBooks(ctx, 'none');
+    const W = ctx.W, store = ctx.storage;
+    caseKept(store, code, k);
+    const outs = [];
+    for (let i = 0; i < 3; i++) { store.removeItem('foxy.problems.asked'); outs.push(await W.problemReplyCheck({})); }
+    const plain = thread(store, code).l.filter((l) => l.w === 'team' && !l.sg).map((l) => l.x);
+    ok(plain.length === 2 && plain[0] === A && plain[1] === B, 'AU H6 the same plain words again add no line (A, B, A is two)', JSON.stringify(plain));
+    ok(outs[2].found === 0, 'AU H6 and are not told as new', JSON.stringify(outs[2]));
+    ok(outs[0].day === 20261210 && outs[1].day === 20261211, 'AU L2 a plain reply’s day is its number, so SOMETHING NEW tells each day’s', JSON.stringify(outs.map((o) => o.day)));
+  }
+  {
+    // M2: the words however joined, too deep, and the keys a builder never makes
+    const { W } = pageWith();
+    const chk = W.helpRules.answerCheck;
+    const ws = WORDS.split(' ');
+    const joined = { commas: ws.join(','), hyphens: ws.join('-'), underscores: ws.join('_'), glued: ws.join('') };
+    for (const [n, v] of Object.entries(joined)) ok(chk(JSON.stringify({ v: 1, x: v }), {}) === 'words', 'AU M2 the words joined by ' + n + ' are refused');
+    let deep = { v: 1 }, cur = deep;
+    for (let i = 0; i < 10; i++) { cur.a = {}; cur = cur.a; }
+    cur.x = 'nothing secret';
+    ok(chk(JSON.stringify(deep), {}) === 'depth', 'AU M2 an answer deeper than any builder makes is refused, not read past');
+    for (const kk of ['quote', 'sk', 'seckey', 'C', 'wif', 'cashuId']) ok(/^field /.test(chk(JSON.stringify({ v: 1, [kk]: 'abc' }), {})), 'AU M2 the key ' + kk + ' is refused');
+    ok(chk(JSON.stringify({ v: 1, case: 'FX-7K3Q9P', req: 'rq01', ok: true, items: { settings: { lang: 'en', currency: 'USD' } } }), {}) === '',
+      'AU M2 an ordinary answer still goes');
+  }
+  {
+    // M4: the bridge's own time out may have posted it: kept "sending"; the phone's "could not be reached" before it went: waiting
+    const tries = [['problemReport did not answer.', 'sending'], ['It could not be reached in time. Nothing was sent.', 'asked']];
+    for (let i = 0; i < tries.length; i++) {
+      const code = 'FX-7K3Q9' + ['R', 'S'][i];
+      const p = pageWith({ answerError: tries[i][0], facts: { build: '34' } });
+      caseKept(p.store, code, (i ? '9f' : '9e').repeat(32));
+      p.W.helpRules.teamTake(code, teamMsg(code, 1, { q: { id: 'rq5' + i, kind: 'other' } }));
+      const a = await p.W.helpAnswerBuild(code, 'rq5' + i, {});
+      try { await p.W.helpAnswerSend(code, 'rq5' + i, a.body); } catch (e) { /* the error is the point */ }
+      const st = thread(p.store, code).l.filter((l) => l.q)[0].q.s;
+      ok(st === tries[i][1], 'AU M4 "' + tries[i][0] + '" leaves the request ' + tries[i][1], st);
+    }
+  }
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('FAIL  ' + (e && e.stack || e)); process.exit(1); });
