@@ -431,6 +431,20 @@ const teamMsg = (code, n, over) => Object.assign({ v: 1, case: code, rk: '00', n
     W.helpRules.teamTake(code, teamMsg(code, 1, { q: { id: 'rq60', items: ['basics'] } }));
     const l2 = W.helpRules.teamTake(code, teamMsg(code, 2, { q: { id: 'rq60', items: ['basics', 'journal'] } }));
     ok(l2 && l2.q && l2.q.s === 'refused' && !l2.q.f, '6 L3 a second request under the same id is refused', JSON.stringify(l2 && l2.q));
+    // (team review L2, helpRequestSame) the Mac carries an unanswered request into its next message, the same id and asks: the phone that
+    // already holds it keeps its one card and draws no second one, refused or not
+    W.helpRules.teamTake(code, teamMsg(code, 3, { q: { id: 'rq61', kind: 'money', from: nowS() - 86400, to: nowS() } }));
+    const first = thread(store, code).l.filter((l) => l.q && l.q.id === 'rq61')[0].q;
+    const l4 = W.helpRules.teamTake(code, teamMsg(code, 4, { text: 'Still there?', q: { id: 'rq61', kind: 'money', from: first.from, to: first.to } }));
+    ok(l4 && l4.x === 'Still there?' && !l4.q, '6 team L2 a request carried forward (same id, same asks) adds no card to a phone that holds it', JSON.stringify(l4 && l4.q));
+    ok(thread(store, code).l.filter((l) => l.q && l.q.id === 'rq61').length === 1 && first.s === 'asked', '6 team L2 the first card stands, still to answer');
+    const l5 = W.helpRules.teamTake(code, teamMsg(code, 5, { text: 'And?', q: { id: 'rq61', kind: 'money' } }));
+    ok(l5 && l5.q && l5.q.s === 'refused', '6 team L2 the same id asking for something else is still refused', JSON.stringify(l5 && l5.q));
+    // a phone that never saw the earlier message (it was replaced before it looked) gets the carried request as new
+    const other = pageWith();
+    caseKept(other.store, code, '9e'.repeat(32));
+    const l6 = other.W.helpRules.teamTake(code, teamMsg(code, 4, { text: 'Still there?', q: { id: 'rq61', kind: 'money' } }));
+    ok(l6 && l6.q && l6.q.s === 'asked', '6 team L2 a phone that missed the first message is asked by the carried one');
   }
   {
     // L5: the threads read again only when the store changed

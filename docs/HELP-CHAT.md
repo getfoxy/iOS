@@ -63,7 +63,10 @@ A lookup's answer (`POST /q`, PROBLEM-REPORTS.md "Replies") may carry, beside `d
 
 padded to **exactly 8,192 bytes** (the phone takes 4,096, as Build 33's collector answers, or 8,192, nothing else).
 
-The message is one canonical JSON object (keys sorted, no spaces), at most 6,144 bytes:
+The message is one canonical JSON object (keys sorted, no spaces), at most **6,042 bytes** (`HelpTeam.messageMax`, the
+vectors' `max`): the most that fits the 8,192-byte answer. `{"d":"YYYY-MM-DD","m":"","p":"","r":"","s":"<88>"}` takes
+134 bytes, so the base64 is at most 8,058 characters, 2,014 groups of 4 for 3 bytes. The Mac refuses to sign a longer
+one, the inbox and the collector refuse it, and the phone takes it as forged:
 
 | key | value |
 |---|---|
@@ -125,6 +128,11 @@ DENY `{"case","ok":false,"req","v":1}`. APPROVE sends exactly the text the card 
 oldest entries are left out until it fits (the request's journal first, then a payment's, then the oldest beta steps),
 and the journal says how many: `items.journal.cut` (or `items.payment.cut`), a whole number, only when some were.
 
+A request id is used once in a case. The Mac carries a request the person has not answered into its next message, the
+same id and the same asks, unless the keeper withdraws it (a newer message replaces the one before it at the collector,
+and the phone may never have seen that one): a phone that already holds that request keeps its card and draws no second
+one; the same id asking for anything else is refused.
+
 A request is answered once, ever: one send at a time, the request written `sending` before the post. The collector's
 refusal, or the phone's before it posted, puts it back to waiting; a post that may have arrived, or an app closed
 mid-post, leaves it `sending`, never answered again (the team asks again under a new id).
@@ -140,7 +148,10 @@ Content-Type: application/json
 {"k":"<the case's secret>","s":"<base64 of the sealed answer>","w":"<16 hex>"}
 ```
 
-`w`: SHA-256 of `foxy-a-1:<secret>:<hour>:<w>` starts with 18 zero bits (as the lookup's, with its own label). The phone
+`w`: SHA-256 of `foxy-a-1:<secret>:<hour>:<w>` starts with 18 zero bits (as the lookup's, with its own label); the
+phone's search starts from a random number, so no two answers carry the same work. The collector takes an answer only
+for a case whose newest team message carries a request, at most 2 for each message number, in a storage share of its
+own (so answers can never crowd out reports, messages or replies). The phone
 keeps a lookup and an answer two minutes from a beta batch (`OnionSpacing`). Until the inbox keys are pinned, nothing is
 sent and the person is told.
 

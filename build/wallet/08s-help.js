@@ -311,6 +311,13 @@
     return { rq: rq };
   }
 
+  /* (team review L2) whether two requests ask for the same: the same id, fields, kind, window and payment */
+  function helpRequestSame(a, b) {
+    if (!a || !b || a.s === 'refused' || !a.f) return false;
+    var asksOf = function (q) { return JSON.stringify([q.id, q.f, q.kind || null, q.from || null, q.to || null, q.pay || null]); };
+    return asksOf(a) === asksOf(b);
+  }
+
   /* A team message the phone verified (HelpTeam.swift `readAnswer`), for the case it was asked about: taken once, by its
    * number. Resolves the line added, or null (not taken: another case, an old number, a shape off the list). */
   function helpTeamTake(code, msg) {
@@ -331,8 +338,12 @@
     if (m.q != null) {
       var got = helpRequestRead(m.q);
       // (review L3) a request id is used once in a case: a second request under it is refused
-      var used = got.rq && th.l.some(function (l) { return l.w === 'team' && l.q && l.q.id === got.rq.id; });
-      line.q = got.rq && !used ? Object.assign(got.rq, { s: 'asked' }) : { s: 'refused' };
+      var had = got.rq && th.l.filter(function (l) { return l.w === 'team' && l.q && l.q.id === got.rq.id; })[0];
+      // (team review L2) the Mac carries an unanswered request forward, the same id and the same asks, into its next
+      // message, in case the earlier message was replaced before this phone looked: where this phone already holds it,
+      // the earlier card stands (asked, sent or declined) and this message adds none
+      var carried = had && helpRequestSame(had.q, got.rq);
+      if (!carried) line.q = got.rq && !had ? Object.assign(got.rq, { s: 'asked' }) : { s: 'refused' };
     }
     if (!line.x && !line.q) return null;
     th.l.push(line);
