@@ -392,13 +392,31 @@
 
   /* The fee a mint charges for spending a whole pile's pieces (NUT-02), from its keysets on file: { fee, known }. Unknown
    * (nothing on file) is 0 and not known: the confirmation then marks its fees as estimated. */
+  /* Each piece is charged by its own keyset's `input_fee_ppk` (NUT-02: the sum over the pieces, rounded up), never the
+   * largest fee of any keyset the mint has: an old keyset with a fee made a mint that charges nothing show a fee on the
+   * confirmation (the keeper's test, 2026-12-11). A piece whose keyset is not on file is charged the largest. */
   function saPiecesFee(m, u) {
     var ppk = null;
     try { ppk = FoxyWallet.pieceFeePpkAt(m, u); } catch (e) { ppk = null; }
     if (ppk === null || ppk === undefined) return { fee: 0, known: false };
-    var list = proofs(canonicalMint(String(m || '')), unitOf(u) || 'sat') || [];
-    var n = list.length - lockedProofs(list).length;
-    return { fee: Math.ceil(n * (Number(ppk) || 0) / 1000), known: true };
+    var c = canonicalMint(String(m || ''));
+    var list = proofs(c, unitOf(u) || 'sat') || [];
+    var lockedIds = {};
+    lockedProofs(list).forEach(function (p) { lockedIds[p.secret] = true; });
+    var byId = {};
+    try {
+      var got = mintCacheFor(c);
+      ((got && got.keys && got.keys.keysets) || []).forEach(function (k) {
+        var f = k && (k.input_fee_ppk === undefined || k.input_fee_ppk === null) ? 0 : parseInt(String(k && k.input_fee_ppk), 10);
+        if (k && k.id) byId[k.id] = isFinite(f) ? f : Number(ppk) || 0;
+      });
+    } catch (e2) { byId = {}; }
+    var sum = 0;
+    list.forEach(function (p) {
+      if (lockedIds[p.secret]) return;
+      sum += Object.prototype.hasOwnProperty.call(byId, p.id) ? byId[p.id] : (Number(ppk) || 0);
+    });
+    return { fee: Math.ceil(sum / 1000), known: true };
   }
 
   /* The plan's sums, by unit: what leaves the piles (`out`), the fees in that (`fee`), and what arrives (`get`, sats for a
@@ -469,6 +487,12 @@
       var stored = { n: leg.n, op: leg.op, m: leg.m, u: leg.u, amt: leg.amt, get: leg.get, fee: leg.fee, st: 'going', t: leg.t };
       if (leg.to) stored.to = leg.to;
       if (leg.q && leg.q.quote && leg.q.quote.quote && leg.q.quote.quote.quote) stored.qid = leg.q.quote.quote.quote;
+      /* A move's own two quotes, written before it goes: the melt here (its SENT row) and the invoice at the far mint (its
+       * landing row). The page says neither as a payment of its own (`sendAllOwns`): SEND ALL's screen is the one report. */
+      if (leg.op === 'move' && leg.plan) {
+        if (leg.plan.meltQuote && leg.plan.meltQuote.quote) stored.qid = String(leg.plan.meltQuote.quote);
+        if (leg.plan.mintQuote && leg.plan.mintQuote.quote) stored.land = String(leg.plan.mintQuote.quote);
+      }
       run.legs.push(stored);
       try { saSave(run); } catch (e) { run.legs.pop(); throw e; }
       saJournal(run, stored, 'go');
@@ -592,12 +616,18 @@
       return saFresh.then(function (leg) {
         if (leg.left) { leftAdd(p.m, p.u, leg.left); return null; }
         leg.to = to;
-        return legGo(leg, function () { return FoxyWallet.moveRun(leg.plan, function () {}, Object.assign({ visit: true }, at(p.m))); }).then(function (s) {
+        /* `warm`: the far mint's keysets and the claim's circuit made ready while the melt runs, as TRANSFER's crossing
+         * does (14-moving-between-mints.js): the connect and the claim then leave at once (2.8 s of the keeper's run). */
+        return legGo(leg, function () { return FoxyWallet.moveRun(leg.plan, function () {}, Object.assign({ visit: true, warm: true }, at(p.m))); }).then(function (s) {
           if (s.st !== 'paid') leftAdd(p.m, p.u, s.elsewhere ? 'elsewhere' : s.st === 'failed' ? 'mint' : 'waiting');
           else {
             var tp = pileOf(to, 'sat');
             if (!tp) { tp = { m: to, u: 'sat', start: 0, out: 0 }; run.piles.push(tp); }
             tp.start += s.get || 0;   // what landed may go on, and nothing more
+            /* An invoice is for a set amount, made before the run: the move's fee change cannot be part of it, so it is
+             * never moved again on its own (a second crossing for 100 sats took 17 s of the keeper's 33, 2026-12-11).
+             * It stays where it is, said. */
+            if (allowedAt(p) > 0 && d.kind === 'invoice') { leftAdd(p.m, p.u, 'move-change'); return null; }
             if (allowedAt(p) > 0) return n < 3 ? movePile(p, n + 1) : leftAdd(p.m, p.u, 'fees');
           }
           return null;
@@ -617,7 +647,12 @@
       var allowed = allowedAt(tp);
       if (d.kind === 'cid' || d.kind === 'token') return ecashPile(tp, d.kind, d.to);
       if (d.kind === 'invoice') {
-        return FoxyWallet.quoteFeeAt(tp.m, d.to, 'sat').then(function (q) {
+        /* The quote asked as the run began (`finalAsk`), side by side with the moves, while it is young and fits; else asked
+         * now. A melt quote commits to nothing and spends nothing, so asking it early changes no money rule. */
+        var early = finalAsk ? finalAsk.then(function (q) {
+          return q && saNow() - finalAt < SA_QUOTE_KEEP_MS && q.need <= allowed ? q : null;
+        }, function () { return null; }) : Promise.resolve(null);
+        return early.then(function (q) { return q || FoxyWallet.quoteFeeAt(tp.m, d.to, 'sat'); }).then(function (q) {
           if (!(q.need <= allowed)) { leftAdd(tp.m, 'sat', 'too-big'); return null; }
           var asked = Number(FoxyWallet.amountOf(d.to)) || q.amount;
           var leg = { op: 'invoice', m: tp.m, u: 'sat', amt: q.need, get: asked, fee: q.need - asked, q: q };
@@ -700,7 +735,15 @@
     };
 
     var piles = run.piles.slice();
+    /* An invoice: its quote at the mint it is paid from is asked at once, beside the moves (it was asked after them, 4 s
+     * of the keeper's run). Its answer is used only if it still fits when the moves are over. */
+    var finalAsk = /** @type {any} */ (null), finalAt = 0;
     var saBody = function () {
+      if (d.kind === 'invoice' && run.target) {
+        finalAt = saNow();
+        finalAsk = Promise.resolve().then(function () { return FoxyWallet.quoteFeeAt(run.target, d.to, 'sat'); });
+        finalAsk.catch(function () {});
+      }
       if (d.kind === 'ln') return saSeq(piles, lnPile);
       if ((d.kind === 'cid' || d.kind === 'token') && !d.gather) return saSeq(piles, function (p) { return ecashPile(p, d.kind, d.to); });
       return onchainFirst().then(function (go) {

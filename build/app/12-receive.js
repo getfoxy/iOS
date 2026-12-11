@@ -1593,6 +1593,16 @@
      * of it (26m-till.js `tillHoldsPaid`, red team 2026-11-22, POS-C4). */
     if (this.tillHoldsPaid && this.tillHoldsPaid(ev)) { this.tillHoldPaid(ev); return 'held'; }
 
+    /* SEND ALL's own rows (a crossing's landing, a move's melt, a leg's payment) are reported by its own screen alone: a
+     * crossing's landing came up as RECEIVED over SEND ALL's report, and the last payment as SENT over home after it
+     * (the keeper's test, 2026-12-11). `saOwnsEv`, 26zc-send-all.js. */
+    if (!ev.force && this.saOwnsEv && this.saOwnsEv(ev)) {
+      this.txIsNew(ev.hash || ev.tokenHash);
+      if (this._paidQueue) this._paidQueue = this._paidQueue.filter((q) => !(q && q.hash && q.hash === ev.hash));
+      console.log('[foxy] confirmation: SEND ALL’s own, said on its screen, not raised');
+      return;
+    }
+
     /* Change is never a payment received. It is the rest of a payment this
      * phone made, and it was counted when it came back; swapping it in later
      * is bookkeeping. It was announced as ₿ 29 RECEIVED when the phone next

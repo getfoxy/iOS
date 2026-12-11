@@ -12543,6 +12543,16 @@ class Component extends DCLogic {
      * of it (26m-till.js `tillHoldsPaid`, red team 2026-11-22, POS-C4). */
     if (this.tillHoldsPaid && this.tillHoldsPaid(ev)) { this.tillHoldPaid(ev); return 'held'; }
 
+    /* SEND ALL's own rows (a crossing's landing, a move's melt, a leg's payment) are reported by its own screen alone: a
+     * crossing's landing came up as RECEIVED over SEND ALL's report, and the last payment as SENT over home after it
+     * (the keeper's test, 2026-12-11). `saOwnsEv`, 26zc-send-all.js. */
+    if (!ev.force && this.saOwnsEv && this.saOwnsEv(ev)) {
+      this.txIsNew(ev.hash || ev.tokenHash);
+      if (this._paidQueue) this._paidQueue = this._paidQueue.filter((q) => !(q && q.hash && q.hash === ev.hash));
+      console.log('[foxy] confirmation: SEND ALL’s own, said on its screen, not raised');
+      return;
+    }
+
     /* Change is never a payment received. It is the rest of a payment this
      * phone made, and it was counted when it came back; swapping it in later
      * is bookkeeping. It was announced as ₿ 29 RECEIVED when the phone next
@@ -52420,11 +52430,25 @@ class Component extends DCLogic {
     'no-price': 'No dollar price from this mint yet.', 'too-big': 'Not enough for that invoice.', 'invoice-smaller': 'The invoice was for less.',
     'below-onchain-min': 'Less than the mint sends on chain.', waiting: 'A payment is still with the mint.', stopped: 'SEND ALL stopped.',
     elsewhere: 'Foxy had moved to another mint. Nothing was sent from it.',
-    reserve: 'The mint’s fee reserve, given back after the payment.',
+    reserve: 'Kept back for network fees that were not needed. The invoice was already made, so it stays here.',
+    'move-change': 'Change from moving it. The invoice was already made, so it stays here.',
     'usd-here': 'Dollars at the mint it gathers at. Swap them to bitcoin first.',
     'onchain-no': 'The mint would not quote this on-chain payment.',
   };
   saWhy(w) { return this.SA_WHY[w] || 'Not sent.'; }
+
+  /* A payment row that is SEND ALL's own (a crossing's landing, a move's melt, a leg's payment): its screen reports it, so
+   * no RECEIVED or SENT is raised for it (12-receive.js `announcePayment`). While the run goes or its report is up, every
+   * payment out is the run's (its hold on the visit keeps any other waiting); a payment in is the run's only when the
+   * wallet says so (`sendAllOwns`), so money from someone else is still said. */
+  saOwnsEv(ev) {
+    const W = window.FoxyWallet;
+    if (!ev || !W) return false;
+    const h = String(ev.hash || ev.tokenHash || '');
+    if (h && W.sendAllOwns && W.sendAllOwns(h)) return true;
+    const live = !!(W.sendAllRunning && W.sendAllRunning()) || (!!this.state.saOn && this.state.screen === 'saDone');
+    return live && ev.dir !== 'in';
+  }
 
   // the pick list: the mint list's rows
   saListVals() {
@@ -52669,9 +52693,11 @@ class Component extends DCLogic {
 
   saLook(sp) {
     const rows = sp.rows || [];
-    const top = rows.filter((r) => this.SA_TOP.indexOf(r.label) >= 0);
-    const rest = rows.filter((r) => this.SA_TOP.indexOf(r.label) < 0);
-    const stack = top.map((r) => ({ label: r.label, value: r.value, small: r.label === 'TO' }))
+    // what stayed, on SEND ALL's report, is shown at once with why: never only under MORE DETAILS (the keeper's test, 2026-12-11)
+    const isTop = (r) => this.SA_TOP.indexOf(r.label) >= 0 || (!!sp.stayedTop && !!r.stayed);
+    const top = rows.filter(isTop);
+    const rest = rows.filter((r) => !isTop(r));
+    const stack = top.map((r) => ({ label: r.label, value: r.value, small: r.label === 'TO' || !!r.stayed }))
       .concat([{ label: sp.amountLabel || '', value: sp.amount || '', big: true, sub: sp.amountSub || '', ink: sp.amountInk || '' }]);
     return Object.assign({}, sp, { stack, details: rest.length ? rest.map((r) => ({ label: r.label, value: r.value, wide: true })) : null });
   }
@@ -52709,7 +52735,13 @@ class Component extends DCLogic {
     rows.push(this.cfRow('TOTAL', this.saFigs(out), { half: true }));
     const conv = this.saConversion(plan.legs);
     if (conv > 0) rows.push(this.cfRow('CONVERSION FEE', this.saFig(conv, 'usd'), { half: true }));
-    rows.push(this.cfRow('NETWORK FEES', this.saFigs(fees) + ((plan.legs || []).some((l) => l.est) ? ' +' : ''), { half: true }));
+    /* Ecash (an Ecash ID or MAKE ECASH, each as it is) goes over no network: its only fee is the mint's for the pieces, from
+     * their keysets (`saPiecesFee`), and none is NONE, never a figure (the keeper's test, 2026-12-11). */
+    const ecashOnly = (plan.legs || []).length > 0 && (plan.legs || []).every((l) => l.op === 'cid' || l.op === 'token');
+    const est = (plan.legs || []).some((l) => l.est);
+    const noFee = !Object.keys(fees).some((u) => fees[u] > 0);
+    if (ecashOnly) rows.push(this.cfRow('FEES', noFee && !est ? 'NONE' : this.saFigs(fees) + (est ? ' +' : ''), { half: true }));
+    else rows.push(this.cfRow('NETWORK FEES', this.saFigs(fees) + (est ? ' +' : ''), { half: true }));
     // each mint's part
     (plan.legs || []).forEach((l) => {
       const what = l.op === 'move' ? 'TO ' + this.mintNameOf(l.to).toUpperCase() : this.saFig(l.get, (l.op === 'cid' || l.op === 'token') ? l.u : 'sat');
@@ -52771,23 +52803,39 @@ class Component extends DCLogic {
     const rows = (r.legs || []).map((l) => this.cfRow(this.mintNameOf(l.m).toUpperCase() + ' · ' + (l.op === 'token' && l.st === 'paid' ? 'MADE' : (this.SA_ST[l.st] || '')),
       l.op === 'move' ? 'TO ' + this.mintNameOf(l.to || r.target).toUpperCase() : this.saFig(l.get || l.amt, (l.op === 'cid' || l.op === 'token') ? l.u : 'sat'),
       { ink: l.st === 'paid' ? 'var(--ink)' : '#F7931A', wide: true }));
-    (r.left || []).forEach((l) => rows.push(this.cfRow('STAYED · ' + this.mintNameOf(l.m).toUpperCase(), this.saFig(l.amt, l.u) + ' · ' + this.saWhy(l.why), { ink: '#F7931A', wide: true })));
+    (r.left || []).forEach((l) => rows.push(Object.assign(this.cfRow('STAYED · ' + this.mintNameOf(l.m).toUpperCase(), this.saFig(l.amt, l.u) + ' · ' + this.saWhy(l.why), { ink: '#F7931A', wide: true }), { stayed: true })));
     if (!running && r.fees) rows.push(this.cfRow('FEES', this.saFigs(r.fees)));
     const got = r.got || {};
+    /* While it goes: what the plan sends, from the confirmation (`saPlan.get`), never the nothing that has arrived yet
+     * (SENDING $0.00 on the keeper's phone, 2026-12-11); and as each leg ends, what has gone, once that is more. */
+    const planned = (s.saPlan && s.saPlan.get) || {};
+    const pick = (o) => (o.sat > 0 ? this.saFig(o.sat, 'sat') + (o.usd > 0 ? ' + ' + this.saFig(o.usd, 'usd') : '') : o.usd > 0 ? this.saFig(o.usd, 'usd') : '');
     const fig = got.sat > 0 ? this.saFig(got.sat, 'sat') : this.saFig(got.usd || 0, 'usd');
+    const runFig = pick(planned) || pick(this.saGotSoFar(r)) || fig;
     const toks = (r.tokens || []).length;
     const unknown = (r.legs || []).some((l) => l.st === 'unknown');
     const warn = unknown ? 'Foxy was closed while a payment was going. It is not sent again: your history says how it ended.'
       : r.state === 'stopped' ? 'SEND ALL stopped before the end. What stayed is listed.' : '';
     const saClose = () => this.saClose();
-    if (running) return { title: 'SEND ALL', amountLabel: 'SENDING', amount: fig, rows, cta: 'SENDING…', ctaBusy: true, go: () => {} };
+    if (running) return { title: 'SEND ALL', amountLabel: 'SENDING', amount: runFig, rows, cta: 'SENDING…', ctaBusy: true, go: () => {} };
     if (toks) {
-      return { title: 'SEND ALL', amountLabel: 'TOKENS MADE', amount: fig, amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn,
+      return { title: 'SEND ALL', amountLabel: 'TOKENS MADE', amount: fig, amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn, stayedTop: true,
         subtitle: 'Each token is money until someone claims it. Until then it is in your history, with TAKE IT BACK.',
         cta: 'SHOW TOKEN 1 OF ' + toks, go: () => this.saShowToken(0), secondary: { label: 'DONE', go: () => this.saSavedAsk(saClose) } };
     }
     return { title: 'SEND ALL', amountLabel: r.state === 'done' ? 'SENT' : 'SENT SO FAR', amount: fig,
-      amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn, cta: 'OK', go: saClose };
+      amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn, stayedTop: true, cta: 'OK', go: saClose };
+  }
+
+  // what the legs that have ended so far got, by unit (a run's `got` is made only at its end)
+  saGotSoFar(r) {
+    const o = {};
+    ((r && r.legs) || []).forEach((l) => {
+      if (l.st !== 'paid' || l.op === 'move') return;
+      const u = (l.op === 'cid' || l.op === 'token') ? (l.u || 'sat') : 'sat';
+      o[u] = (o[u] || 0) + (Number(l.get) || 0);
+    });
+    return o;
   }
 
   /* A token of the run on the token screen, its code and COPY and SHARE as any token's, and at its foot "TOKEN 1 OF 3", TAKE IT
@@ -52807,6 +52855,13 @@ class Component extends DCLogic {
   // the end of SEND ALL: its record let go, home
   saClose() {
     const W = window.FoxyWallet;
+    /* Before the run's record goes (it is how `sendAllOwns` knows its rows): its rows in the history read so far are marked
+     * said, so a history pass after OK does not raise them over home. */
+    try {
+      const own = (W && W.sendAllOwns) ? ((this.state.history || []).concat(this.state.histAllFor || [])) : [];
+      own.forEach((t) => { if (t && t.hash && W.sendAllOwns(t.hash)) { this._seenTx = this._seenTx || {}; this._seenTx[t.hash] = true; } });
+      if (this._paidQueue && W && W.sendAllOwns) this._paidQueue = this._paidQueue.filter((q) => !(q && q.hash && W.sendAllOwns(q.hash)));
+    } catch (e) {}
     if (W && W.sendAllForget) W.sendAllForget();
     this.setState({ screen: 'home', stack: [], saOn: false, saRun: null, saPlan: null, tokenOut: '', saTaken: [] });
   }

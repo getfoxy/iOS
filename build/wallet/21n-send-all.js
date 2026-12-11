@@ -10,6 +10,17 @@
     sendAllRun: function (plan, onStage) { return saRun(plan, onStage); },
     sendAllState: function () { return saRunning ? saStored(saRunning) : saRecover(); },
     sendAllRunning: function () { return !!saRunning; },
+    /* Whether a history row is one SEND ALL's run (running, or the last kept) made: a leg's payment, a move's melt or its
+     * landing at the far mint. The page raises no RECEIVED or SENT for it: the run's own screen is its report. */
+    sendAllOwns: function (hash) {
+      var h = String(hash || '');
+      if (!h) return false;
+      var run = saRunning || saLoad();
+      if (!run) return false;
+      return (run.legs || []).some(function (l) {
+        return [l.h, l.qid, l.land].some(function (x) { return !!x && (h === String(x) || h.indexOf(String(x)) >= 0); });
+      });
+    },
     sendAllForget: function () {
       if (saRunning) return false;
       var r = saLoad();
