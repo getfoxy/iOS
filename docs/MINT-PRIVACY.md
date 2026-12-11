@@ -171,7 +171,7 @@ sweeps asked about each outstanding invoice, each held melt and each lost-swap
 record straight after one another. Each split row's check now waits a random
 1.5 to 5 seconds, and the melt and swap sweeps wait between them (`sweepPause`),
 never inside the proof lock where a payment would wait too. The invoice sweep
-is narrower since Build 34 (the keeper's brief): a paid invoice found at a
+is narrower since Build 34 (the keeper's decision, 2026-12-11): a paid invoice found at a
 return waited for that pause and for every other invoice's answer before its
 RECEIVED, 9 to 15 seconds on a phone. Its first check now leaves at once, and
 each after it a random 0.1 to 0.3 seconds after the one before (`sweepApart`),
