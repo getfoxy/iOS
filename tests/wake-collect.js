@@ -89,9 +89,13 @@ const lockSeed = (c) => { c.phone.hooks.unlock = () => false; };
 const unlockSeed = (c) => { c.phone.hooks.unlock = null; };
 const claims = (c) => c.asked.filter((a) => a.method === 'POST' && a.path === '/v1/mint/bolt11').length;
 const proofsSum = (c) => { let n = 0; for (let i = 0; i < c.storage.length; i++) { const k = c.storage.key(i); if (k.indexOf('foxy.cashu.proofs') === 0) n += (read(c, k, []) || []).reduce((s, p) => s + Number(p.amount || 0), 0); } return n; };
+const prepMs = [];
 async function made(c, sats) {
+  const began = Date.now();
   const inv = await c.W.invoice(sats, 'lunch');
+  const shown = Date.now();
   for (let i = 0; i < 40 && !c.W._prepLoad(inv.hash); i++) await settle(20);
+  if (c.W._prepLoad(inv.hash)) prepMs.push([shown - began, Date.now() - shown]);
   return inv;
 }
 
@@ -338,6 +342,10 @@ async function made(c, sats) {
     ok(took && took.sats === 20000, 'and claims it at the open', JSON.stringify(took));
   }
 
+  if (prepMs.length) {
+    const most = Math.max(...prepMs.map((x) => x[1]));
+    console.log('MEASURE  making an invoice ready, after it is shown (never before): at most ' + most + ' ms over ' + prepMs.length + ' invoices (this machine, a stand-in phone)');
+  }
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('FAIL  the suite threw: ' + (e && e.stack)); process.exit(1); });
