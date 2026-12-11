@@ -171,6 +171,11 @@ final class BridgeTests: XCTestCase {
     func testTheScannerSaysOnlyFoxysWords() {
         XCTAssertEqual(FoxyBridge.scannerPrompt("Scan an ecash token"), "Scan an ecash token")
         XCTAssertEqual(FoxyBridge.scannerPrompt("Scan the mint address"), "Scan the mint address")
+        // FIND LOST MONEY's scanner (build/app/26zb-find-lost.js) shows its title; it opened with none before b35/paste-guard
+        XCTAssertEqual(FoxyBridge.scannerPrompt("Scan what they sent"), "Scan what they sent")
+        if let page = try? String(contentsOf: repoRoot().appendingPathComponent("build/app/26zb-find-lost.js"), encoding: .utf8) {
+            XCTAssertTrue(page.contains("W.scan('Scan what they sent')"), "the page asks with these exact words")
+        }
         XCTAssertEqual(FoxyBridge.scannerPrompt("Scan to claim your prize"), "")
         XCTAssertEqual(FoxyBridge.scannerPrompt(nil), "")
         XCTAssertEqual(FoxyBridge.scannerPrompt(42), "")
