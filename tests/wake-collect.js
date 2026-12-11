@@ -21,6 +21,8 @@
  *      the open restores from every range ever reserved (L1)
  *   8  the second review: P8 the screen up and the wake's answer lost says PAID; P9 one sweep says a late landing once; P7 a
  *      recover under way when the wake lands counts once; L-b a collect at another mint is said there
+ *   9  the third review: the open's sweep never waits in line behind a wake's claim (measured); the wake lands under the
+ *      proof lock (L3)
  *   6  nothing else is collected: an invoice paid with no material is only found, marked for the open, and the open asks it first
  *      (measured: how much sooner it lands); a deposit seen paid is due first at the open
  *
@@ -29,7 +31,8 @@
  * PREP_KEEP_MOST, PREP_RUN_MOST, PREP_LEAST_LEFT_S, PREP_ASK_MS, PREP_HEX64 (08t-prepared-collect.js); newBackground, newLook,
  * newSeenPaid, newSeenDeposit, newOutstanding's order and skip, NEW_PREP_MS (08s-something-new.js); prepToldKeep, prepToldTake,
  * PREP_TOLD_KEY, PREP_TOLD_MOST, prepRuns, recoverAfterClaim, RECOVER_WAIT_MS; liveUnheld's second look (04-lost-answers.js);
- * the proof lock's claim and recoverIssued sharing a wake's claim (99-proof-lock-and-export.js); recoverIssued's claim lock and outputsEver, the watch's ISSUED word (15-receiving.js); jDropRange and jFlush (08p-journal.js); _sweepQuotesOnce's paidSeen order
+ * the proof lock's claim and recoverIssued sharing a wake's claim, lockedClaim and lockedRecover (99-proof-lock-and-export.js);
+ * _sweepQuotesOnce's beside walk for an invoice the wake is claiming (15-receiving.js); recoverIssued's claim lock and outputsEver, the watch's ISSUED word (15-receiving.js); jDropRange and jFlush (08p-journal.js); _sweepQuotesOnce's paidSeen order
  * (15-receiving.js); _onchainDueOf's seenPaid (16a-onchain.js).
  *
  * The real page over a fake mint that wants NUT-20 signatures (tests/harness.js `fakeMint`), the phone's seed actions as
@@ -514,10 +517,16 @@ async function made(c, sats) {
     for (let i = 0; i < 300 && !H.post; i++) await wait(10);
     A.W._scanResult(H.rget.id, A.mint.handle(H.rget), null);
     for (let i = 0; i < 300 && !H.late; i++) await wait(10);
+    // the wake's answer lands while the recover's request is out; then that request is answered, and only then is either waited for
+    // (the wake files its money under the proof lock, which the recover holds: waited for first, the two stalled 30 s, review L4)
     A.W._scanResult(H.post.m.id, H.post.said, null);
-    await run; await settle(200);
+    await settle(50);
+    const midHeld = proofsSum(A) - before;
     if (H.late) A.W._scanResult(H.late.id, A.mint.handle(H.late), null);
-    await rec; await settle(200);
+    const t7 = Date.now();
+    await rec; await run; await settle(200);
+    ok(Date.now() - t7 < 5000 && midHeld === 0, 'P7 (' + variant + '): the wake\'s landing waits for the recover holding the lock, and nothing stalls',
+      'waited ' + (Date.now() - t7) + ' ms, gained ' + midHeld + ' while the recover held the lock');
     ok(proofsSum(A) - before === 1000 && rowsOf(A, inv.hash).filter((r) => r.dir === 'in' && r.settled).length === 1,
       'P7 (' + variant + '): a recover under way when the wake\'s answer lands: 1,000 once, one row', 'gained ' + (proofsSum(A) - before));
   }
@@ -535,6 +544,75 @@ async function made(c, sats) {
     const home = swept.find((x) => x.quote === 'q-home') || {};
     ok(away.away === true && away.awayAt === 'https://other.test' && away.mint === 'https://other.test' && !home.away && home.amount === 200,
       'L-b: a wake collect at another mint is said at that mint; one at home as at home', JSON.stringify(swept));
+  }
+
+  /* ---- 9. third review (REVIEW-wake-collect-fix2.md) ---- */
+  // M1: the open's sweep while a wake's claim is out: a second paid invoice after it lands at once, and the sweep is not held
+  {
+    const A = page({ storage: {} });
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const other = await A.W.invoice(777, 'second');       // not made ready (SOMETHING NEW off when it was made)
+    await settle(50);
+    A.storage.setItem('foxy.new', NEW_ON);
+    const inv = await made(A, 1000);                       // made ready; newer, so first in the list
+    A.mint.payQuote(inv.hash);
+    A.mint.payQuote(other.hash);
+    let post = null;
+    A.hold = (m, p) => { if (p === '/v1/mint/bolt11' && !post) { A.mint.handle(m); post = m; return true; } return false; };
+    lockSeed(A);
+    const run = A.W.newBackground({ ms: 20000 });
+    for (let i = 0; i < 300 && !post; i++) await wait(10);
+    unlockSeed(A);
+    let swept = [];
+    A.W._onSwept = (l) => { swept = swept.concat(l); };
+    const t0 = Date.now();
+    let landed = 0;
+    const poll = setInterval(() => { if (!landed && proofsSum(A) - before >= 777) landed = Date.now() - t0; }, 10);
+    await A.W.sweepQuotes();
+    const sweepMs = Date.now() - t0;
+    for (let i = 0; i < 300 && !landed; i++) await wait(10);
+    clearInterval(poll);
+    console.log('MEASURE  the open\'s sweep with a wake claim out: the second paid invoice landed after ' + landed + ' ms, the sweep returned after ' + sweepMs + ' ms');
+    ok(landed > 0 && landed < 2000 && sweepMs < 2000, 'M1 (3rd): a second paid invoice after a wake claim still out lands at once, and the sweep is not held',
+      'landed ' + landed + ' ms, sweep ' + sweepMs + ' ms');
+    await run;
+    for (let i = 0; i < 600 && proofsSum(A) - before < 1777; i++) await wait(50);
+    await settle(100);
+    ok(proofsSum(A) - before === 1777 && rowsOf(A, inv.hash).filter((r) => r.settled).length === 1
+      && swept.filter((x) => x.quote === inv.hash).length === 1 && swept.filter((x) => x.quote === other.hash).length === 1,
+      'and the wake\'s invoice is restored once its claim gives up, and each is said once', (proofsSum(A) - before) + ' ' + JSON.stringify(swept.map((x) => x.quote.slice(-2))));
+  }
+  // L3: the wake files its money under the proof lock: while a locked call holds it, the landing waits; then it lands
+  {
+    const A = page({ storage: {} });
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const holder = await A.W.invoice(300, 'holds the lock');
+    await settle(50);
+    A.storage.setItem('foxy.new', NEW_ON);
+    const inv = await made(A, 1000);
+    A.mint.payQuote(inv.hash);
+    let post = null, held = null;
+    A.hold = (m, p) => {
+      if (p === '/v1/mint/bolt11' && !post) { post = { m, said: A.mint.handle(m) }; return true; }
+      if (!held && m.method === 'GET' && p === '/v1/mint/quote/bolt11/' + holder.hash) { held = m; return true; }
+      return false;
+    };
+    lockSeed(A);
+    const run = A.W.newBackground({ ms: 20000 });
+    for (let i = 0; i < 300 && !post; i++) await wait(10);
+    // a locked call (a restore's question) takes the proof lock and waits on the mint
+    const rec = A.W.recoverIssued(holder.hash);
+    for (let i = 0; i < 300 && !held; i++) await wait(10);
+    A.W._scanResult(post.m.id, post.said, null);
+    await wait(300);
+    const whileHeld = proofsSum(A) - before;
+    A.W._scanResult(held.id, A.mint.handle(held), null);
+    await rec; await run; await settle(200);
+    unlockSeed(A);
+    ok(whileHeld === 0 && proofsSum(A) - before === 1000 && rowsOf(A, inv.hash).length === 1,
+      'L3: the wake\'s landing waits while a locked call holds the proof lock, then lands once', 'while held ' + whileHeld + ', after ' + (proofsSum(A) - before));
   }
 
   /* ---- 6b. a deposit the look saw paid: due at once at the open, whatever its pacing ---- */

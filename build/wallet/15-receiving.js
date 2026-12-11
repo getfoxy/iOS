@@ -981,9 +981,10 @@
       if (!pending.length) return Promise.resolve([]);
 
       var claimed = [];
+      var beside = /** @type {Array<Promise<any>>} */ ([]);
       var chain = Promise.resolve();
       pending.forEach(function (entry) {
-        chain = afterPause(chain).then(function () {
+        var step = function () {
           /* A pause can outlast a trip to the background: its timer fires the
            * moment Foxy is back, before Tor is. Seen on a phone.
            * The rest wait for the next sweep, which the route coming up
@@ -1076,12 +1077,27 @@
             console.warn('[foxy] could not claim invoice', String(entry.quote).slice(0, 12) + '\u2026',
               '\u2014', kind + ':', FoxyWallet.reason(e));
           });
+        };
+        /* (Build 34) An invoice the wake is claiming right now (08t-prepared-collect.js) is settled beside the walk, not in it:
+         * its question waits for that claim (`recoverAfterClaim`, up to its own time), and in the walk every invoice after it,
+         * and everything after the sweep, waited too (review of b34/wake-collect fix 2, M1: 12.4 s). Not waited for at all:
+         * once it is settled, what it took (and the wake's note) is said on its own (`toldSwept`). */
+        chain = afterPause(chain).then(function () {
+          if (claiming[entry.quote]) { beside.push(Promise.resolve().then(step).then(null, function () {})); return; }
+          return step();
         });
       });
       return chain.then(function () {
         // material made ready for the wake whose invoice is gone (claimed, expired and dropped): let go (08t-prepared-collect.js)
         if (!other) prepTidy();
-        return claimed;
+        var now = claimed.slice();
+        if (beside.length) {
+          Promise.all(beside).then(function () {
+            if (!other) prepTidy();
+            toldSwept(claimed.slice(now.length).concat(prepToldTake()));
+          });
+        }
+        return now;
       });
     },
 
