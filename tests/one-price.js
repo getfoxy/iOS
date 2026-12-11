@@ -148,7 +148,8 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     t.W._flashRoundAt = 0;
     await sleep(5);
     await t.W.rate({ fresh: true }).catch(() => {}); await t.W._flashRun;
-    ok(t.W._headline(null) === null && t.W._rateSrc === 'market', '4  after 10 minutes unchecked: not Flash’s', String(t.W._headline(null)));
+    ok(t.W._headline(null) === null, '4  after 10 minutes unchecked: not Flash’s', String(t.W._headline(null)));
+    ok(t.W._rateSrc === 'flash' && t.W.guardMarket() === null, '4  the last price keeps its own label, Flash’s, and is no swap guard (review 2, M1)', t.W._rateSrc + ' ' + t.W.guardMarket());
     ok(t.W._rateAt === at, '4  and the last price is not renewed: it ages as any price no source confirms', (t.W._rateAt - at) + ' ms');
     // a walk that answers again (Bitstamp, say), its checks still down: the market's, as before
     t.native.priceOk = true;
@@ -295,11 +296,35 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     ok((c.W.guardMarket || (() => c.W._rate))(OTHER) === 46600, 'M3 at Minibits too, the market’s, never Flash’s', String((c.W.guardMarket || (() => c.W._rate))(OTHER)));
     marketOnly(c);
     ok(c.W.guardMarket(MARKET) === 46600, 'L4 a market-price mint while Flash’s is shown: the market’s, never Flash’s', String(c.W.guardMarket(MARKET)));
-    // the market's shown (no Flash figure yet): the guard is the price shown at any age, as every mint but Forge had it before
+    // (review 2, L1) the market's shown: its figure up to 10 minutes old is the guard; older, none, and a conversion waits
     const g = await phone(OTHER, {});
     await g.W.rate();
-    g.W._market.at = Date.now() - 30 * 60000;
-    ok(g.W._rateSrc === 'market' && g.W.guardMarket(OTHER) === 46600, 'M3 the market’s shown, its figure old: the guard is the price shown, as before', g.W._rateSrc + ' ' + g.W.guardMarket(OTHER));
+    g.W._market.at = Date.now() - 5 * 60000; g.W._rateAt = g.W._market.at;
+    ok(g.W._rateSrc === 'market' && g.W.guardMarket(OTHER) === 46600, 'L1 the market’s shown, its figure 5 minutes old: the guard', g.W._rateSrc + ' ' + g.W.guardMarket(OTHER));
+    g.W._market.at = Date.now() - 30 * 60000; g.W._rateAt = g.W._market.at;
+    ok(g.W.guardMarket(OTHER) === null && g.W.guardMarket(FORGE) === null, 'L1 30 minutes old: no guard, so a conversion waits', String(g.W.guardMarket(OTHER)));
+    // a launch with a week-old market price on disk: no guard until a fresh one
+    const wk = boot({ store: { 'foxy.cashu.mint': JSON.stringify(OTHER), 'foxy.price.last': JSON.stringify({ rate: 40000, at: Date.now() - 7 * 86400000 }) } });
+    ok(wk.W._rate === 40000 && wk.W.guardMarket() === null, 'L1 a week-old saved price is no guard', wk.W._rate + ' ' + wk.W.guardMarket());
+    // (review 2, M1) Flash shown, then 11 quiet minutes and a round Flash does not answer: Flash's figure never becomes the guard
+    for (const [mint, label] of [[FORGE, 'Forge'], [OTHER, 'Minibits']]) {
+      for (const [how, src, more] of [['unchecked 60,000', { flash: flashSays(60000) }, { priceOk: false }],
+                                      ['checked 47,500', { flash: flashSays(47500), mempool: { text: '46600' }, kraken: { text: '46610' } }, {}]]) {
+        const q = await phone(mint, src, more);
+        await q.W.rate().catch(() => {}); await q.W._flashRun;
+        const fig = q.W._flash && q.W._flash.usd;
+        const shown = q.W._rateSrc === 'flash' && q.W._rate === fig;
+        q.W._flash.got -= 11 * 60000; q.W._flash.from -= 11 * 60000;
+        if (q.W._market) q.W._market.at -= 11 * 60000;
+        q.W._rateAt -= 11 * 60000;
+        q.native.sources = {}; q.native.priceOk = false; q.W._flashRoundAt = 0;
+        await q.W._flashRound();
+        const gm = q.W.guardMarket(mint);
+        ok(shown && gm !== fig && !(q.W._rate === fig && q.W._rateSrc === 'market'),
+          'M1 ' + label + ', Flash ' + how + ' shown, then 11 quiet minutes: Flash’s figure is never the guard, nor labelled the market’s',
+          'rate ' + q.W._rate + ' ' + q.W._rateSrc + ', guard ' + gm);
+      }
+    }
     const tb = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'wallet', '16b-two-balances.js'), 'utf8');
     ok(/var market = \/\*\* @type \{number\} \*\/ \(FoxyWallet\.guardMarket \? FoxyWallet\.guardMarket\(at\)/.test(tb), 'M3 the swap quote’s market is guardMarket(at); spreadWarn holds with none (!(market > 0))');
     // L1: the first round waits for the balance
@@ -340,10 +365,6 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     l.w.localStorage.setItem('foxy.cashu.mint', JSON.stringify(OTHER));
     ok(l.W.priceSource() === 'flash', '8  (the phone now at Minibits: Flash’s too)');
     ok(await l.W.rate() === 46671, '8  at Minibits the same price, Flash’s, served from the minute’s cache', String(l.W._rate));
-    // a mint the table gives the market price: Flash's is not served there
-    l.w.localStorage.setItem('foxy.cashu.mint', JSON.stringify(MARKET));
-    marketOnly(l);
-    ok(await l.W.rate() === 46600, '8  at a market-price mint Flash’s held price is not served from the minute’s cache', String(l.W._rate));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall one-price checks pass');

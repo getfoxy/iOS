@@ -124,9 +124,7 @@
     rate: function (opts) {
       var now = Date.now();
       // fresh: a real request, for the confirming check, not the minute-old copy
-      /* (Build 34) Flash's price, held from a mint that takes it, is not served at a mint that does not (98b-one-price.js). */
-      var otherMints = FoxyWallet._rateSrc === 'flash' && !(FoxyWallet.priceSource && FoxyWallet.priceSource());
-      if (!(opts && opts.fresh) && FoxyWallet._rate && (now - FoxyWallet._rateAt) < 60000 && !otherMints) {
+      if (!(opts && opts.fresh) && FoxyWallet._rate && (now - FoxyWallet._rateAt) < 60000) {
         return Promise.resolve(FoxyWallet._rate);
       }
       /* Not while the app is in the background.

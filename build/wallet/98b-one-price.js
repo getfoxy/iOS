@@ -34,6 +34,7 @@
     held: 75000,                 // a payment: the last round's Flash figure, used with no wait while this young (a round a minute)
     market: 2 * 60000,           // the walk's market figure counts as a check while this young (M2), and is the swap guard's (M3)
     launch: 20000,               // the first round waits for the balance, or this long at most (L1)
+    guardAge: 10 * 60000,        // the swap guard, while the market's price is shown: its figure at most this old (review 2, L1)
   };
 
   /** Where `url`'s price comes from ('flash'), or null for the market price. */
@@ -175,10 +176,12 @@
   /* The price to show given the market's `m` (a number, or null): Flash's where the phone's mint takes it and it may be
    * shown, the market's otherwise. Says which in `_rateSrc`. A mint with no entry: `m`, exactly as before. */
   FoxyWallet._headline = function (m) {
-    if (!mintPriceSource(priceMint())) { FoxyWallet._rateSrc = 'market'; return m; }
+    /* (review 2, M1) The source changes only with a figure to show: with none, the price shown stays as it was, and so
+     * does its label, so Flash's figure is never left in `_rate` under the market's name. */
+    if (!mintPriceSource(priceMint())) { if (m != null) FoxyWallet._rateSrc = 'market'; return m; }
     var f = flashToShow(Date.now());
     if (f != null) { FoxyWallet._rateSrc = 'flash'; return f; }
-    FoxyWallet._rateSrc = 'market';
+    if (m != null) FoxyWallet._rateSrc = 'market';
     return m;
   };
 
@@ -266,13 +269,16 @@
 
   /** (review M3) The market price a mint's swap rate is judged by, never Flash's. While the price shown is Flash's (every
    * mint takes it now), the walk's young market figure (`ONE_PRICE.market`), or null (no spread known, so an automatic
-   * conversion waits). While the price shown is the market's (Flash's not had yet, or off), the market's young figure or
-   * else the price shown, as every mint but Forge had it before Flash's price. */
+   * conversion waits). While the price shown is the market's (Flash's not had yet, or off), the market's figure up to
+   * `ONE_PRICE.guardAge` old (review 2, L1): the walk's own, else the price shown, which is the market's under that label
+   * (review 2, M1); older, a saved launch price included, none, and a conversion waits. */
   FoxyWallet.guardMarket = function () {
     var now = Date.now();
-    var m = marketFresh(now);
-    if (FoxyWallet._rateSrc === 'flash') return m;
-    return m != null ? m : (Number(FoxyWallet._rate) > 0 ? Number(FoxyWallet._rate) : null);
+    if (FoxyWallet._rateSrc === 'flash') return marketFresh(now);
+    var m = FoxyWallet._market;
+    if (m && saneUsd(m.n) && now - m.at < ONE_PRICE.guardAge) return m.n;
+    var r = Number(FoxyWallet._rate), at = Number(FoxyWallet._rateAt) || 0;
+    return saneUsd(r) && at > 0 && now - at < ONE_PRICE.guardAge && at - now < ONE_PRICE.ahead ? r : null;
   };
 
   /** The name of whose price is shown in place of the market's, for the warning line ('Flash'); '' at a mint the table
