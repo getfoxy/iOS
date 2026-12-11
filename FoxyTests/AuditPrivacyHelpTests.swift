@@ -54,19 +54,32 @@ final class AuditPrivacyHelpTests: XCTestCase {
         XCTAssertNil(o["team"])
     }
 
-    /// H7: a report the person sent is never refused, but waits for a beta batch to be two minutes behind it, and a batch
-    /// waits two minutes after it goes.
+    /// H7 (review R1): a report waits only for a batch that LEFT under two minutes ago; it is noted as it goes, so a batch
+    /// waits two minutes after it; a report the phone answers "not yet" is noted as nothing.
     func testAReportKeepsTwoMinutesFromABetaBatch() {
         let t0 = Date(timeIntervalSince1970: 2_000_000_000)
         let a = OnionSpacing()
         a.betaTried(t0)
-        XCTAssertEqual(a.reportClaim(t0.addingTimeInterval(30)), 90, accuracy: 0.001, "held until the batch is two minutes behind")
-        XCTAssertGreaterThan(a.betaWait(t0.addingTimeInterval(60)), 0, "no batch while it waits to go")
-        XCTAssertEqual(a.betaWait(t0.addingTimeInterval(120 + 60)), 60, accuracy: 0.001, "nor within two minutes after it went")
-        XCTAssertEqual(a.betaWait(t0.addingTimeInterval(240)), 0)
+        XCTAssertEqual(a.reportClaim(t0.addingTimeInterval(30)), 90, accuracy: 0.001, "a batch left 30 s ago: not yet, 90 s more")
+        XCTAssertEqual(a.betaWait(t0.addingTimeInterval(31)), 0, "a report told not yet is noted as nothing")
+        XCTAssertEqual(a.reportClaim(t0.addingTimeInterval(121)), 0, "two minutes on, it goes")
+        XCTAssertEqual(a.betaWait(t0.addingTimeInterval(122)), 119, accuracy: 0.001, "and a batch waits two minutes after it")
         let b = OnionSpacing()
-        XCTAssertEqual(b.reportClaim(t0), 0, "nothing near: it goes at once")
-        XCTAssertEqual(b.betaWait(t0.addingTimeInterval(1)), 119, accuracy: 0.001)
+        XCTAssertEqual(b.reportClaim(t0), 0, "no batch ever left: it goes at once")
+        XCTAssertEqual(ProblemReports.reportNotYet(89.2), "Not yet: 90 s", "the page's PROBLEM_NOT_YET")
+    }
+
+    /// Review R5: the never-list compiled once, and it finds what the patterns find.
+    func testTheNeverListIsCompiledOnce() {
+        XCTAssertEqual(ProblemReports.neverCompiled.count, ProblemReports.never.count)
+        XCTAssertTrue(ProblemReports.holdsNever("x " + token))
+        XCTAssertTrue(ProblemReports.holdsNever("NSEC1" + String(repeating: "q", count: 58)), "(?i) kept")
+        XCTAssertFalse(ProblemReports.holdsNever("cashu is nice and " + String(repeating: "ab", count: 32)))
+        var rows: [[String: Any]] = []
+        for i in 0..<2000 { rows.append(["k": "swap", "m": "https://mint.minibits.cash/Bitcoin", "i": i, "why": "row \(i)"]) }
+        let began = Date()
+        XCTAssertFalse(ProblemReports.neverIn(["rows": rows]))
+        print("MEASURE  the never-list over 8,000 strings in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
     }
 
     /// M4: the words for an answer that timed out before it went are not the "may have arrived" words the page keeps a

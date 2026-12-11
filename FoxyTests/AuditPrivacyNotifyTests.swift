@@ -24,8 +24,20 @@ final class AuditPrivacyNotifyTests: XCTestCase {
     func testARunWaitsForThePuttingAway() {
         XCTAssertEqual(R.start(putAwayWorking: false, waited: 0), .go)
         XCTAssertEqual(R.start(putAwayWorking: true, waited: 0), .wait)
+        // review R3: it waits for the whole putting-away while there is time to look, not 10 s
+        XCTAssertEqual(R.start(putAwayWorking: true, waited: 15), .wait)
+        XCTAssertEqual(R.start(putAwayWorking: false, waited: 15), .go, "the moment it is over, the run goes")
         XCTAssertEqual(R.start(putAwayWorking: true, waited: R.putAwayWaitMost), .skip)
-        XCTAssertLessThan(R.putAwayWaitMost + R.torWait, R.deadline, "a run that waited still fits Tor's wait in its 28 s")
+        XCTAssertEqual(R.putAwayWaitMost, R.workEnds - R.lookNeeds)
+    }
+
+    /// Review R2: the deadline parks Tor only in the background, with no money in flight and no newer putting-away.
+    func testTheDeadlineNeverParksUnderAPaymentOrANewerPuttingAway() {
+        XCTAssertTrue(R.deadlinePark(background: true, moneyOut: false, putAwayWorking: false, newerPutAway: false))
+        XCTAssertFalse(R.deadlinePark(background: false, moneyOut: false, putAwayWorking: false, newerPutAway: false))
+        XCTAssertFalse(R.deadlinePark(background: true, moneyOut: true, putAwayWorking: false, newerPutAway: false), "never under a payment")
+        XCTAssertFalse(R.deadlinePark(background: true, moneyOut: false, putAwayWorking: true, newerPutAway: false))
+        XCTAssertFalse(R.deadlinePark(background: true, moneyOut: false, putAwayWorking: false, newerPutAway: true), "a newer putting-away parks it")
     }
 
     /// H10: a look kept for one plan of the IDs goes when a listen of that day has another; a look from before (no plan) too.

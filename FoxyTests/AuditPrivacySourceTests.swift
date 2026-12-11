@@ -17,33 +17,46 @@ final class AuditPrivacySourceTests: XCTestCase {
         return String(s[a.lowerBound..<b.upperBound])
     }
 
-    /// H7: the run's beta batch asks the spacing and says it went; a report asks the spacing before it goes.
+    /// H7 (review R1): a batch is noted only as it leaves; the run's batch asks the spacing; a report is never held by the
+    /// phone, only answered "not yet", and never sent from the background.
     func testTheRunAndTheReportKeepTheSpacing() throws {
         let wake = try source("Foxy/Notify/SomethingNewWake.swift")
         let end = try block(wake, from: "func end(found:", to: "\n        }\n\n")
         XCTAssertTrue(end.contains("spacingWait: OnionSpacing.shared.betaWait()"))
-        let at = try XCTUnwrap(end.range(of: "OnionSpacing.shared.betaTried()")), flush = try XCTUnwrap(end.range(of: "flushInBackground"))
-        XCTAssertLessThan(at.lowerBound, flush.lowerBound, "noted before the batch goes")
+        XCTAssertFalse(end.contains("betaTried"), "noted as the batch leaves, not before")
+        let app = try source("Foxy/Debug/BetaReportsApp.swift")
+        XCTAssertFalse(app.contains("betaTried()"), "never on a try that may send nothing (review R1)")
+        let reports = try source("Foxy/Debug/BetaReports.swift")
+        let tried = try XCTUnwrap(reports.range(of: "spacing.betaTried(now)")), post = try XCTUnwrap(reports.range(of: "transport(url, p.body, circuit, timeout)"))
+        XCTAssertLessThan(tried.lowerBound, post.lowerBound)
         let bridge = try source("Foxy/Bridge/FoxyBridge+Problem.swift")
-        let send = try block(bridge, from: "case \"send\":", to: "case \"reply\":")
-        let claim = try XCTUnwrap(send.range(of: "OnionSpacing.shared.reportClaim()")), post = try XCTUnwrap(send.range(of: "OnionPost.send("))
-        XCTAssertLessThan(claim.lowerBound, post.lowerBound)
-        XCTAssertTrue(send.contains("asyncAfter(deadline: .now() + hold)"))
+        let send = try block(bridge, from: "private func sendReport(", to: "\n    }\n")
+        let away = try XCTUnwrap(send.range(of: "applicationState == .active")), claim = try XCTUnwrap(send.range(of: "OnionSpacing.shared.reportClaim()"))
+        let notYet = try XCTUnwrap(send.range(of: "ProblemReports.reportNotYet(wait)")), go = try XCTUnwrap(send.range(of: "OnionPost.send("))
+        XCTAssertLessThan(away.lowerBound, claim.lowerBound)
+        XCTAssertLessThan(notYet.lowerBound, go.lowerBound)
+        XCTAssertFalse(send.contains("asyncAfter"), "the phone holds nothing")
         let page = try source("build/wallet/08q-problem.js")
-        XCTAssertTrue(page.contains("{ op: 'send', body: body }, 215000)"), "the page waits for the two minutes and the post")
+        XCTAssertTrue(page.contains("var PROBLEM_SEND_WAIT_MS = 100000;"), "longer than the phone's 60 + 30 s: one outcome")
+        XCTAssertTrue(page.contains("var PROBLEM_NOT_YET = /^Not yet: ([0-9]{1,3}) s$/;"))
+        XCTAssertFalse(try source("Foxy/Debug/HelpTeam.swift").contains("options: .regularExpression) != nil { return \"secret\" }"),
+                       "review R5: the compiled list")
     }
 
     /// H9: the deadline parks Tor and shuts the door; the run waits for the putting-away; the hold leaves a run alone.
     func testTheRunAndThePuttingAwayDoNotCross() throws {
         let wake = try source("Foxy/Notify/SomethingNewWake.swift")
-        let deadline = try block(wake, from: "SomethingNewRules.deadline - 0.25", to: "finish(false)\n        }")
-        XCTAssertTrue(deadline.contains("Route.shutDoor()") && deadline.contains("TorService.backgrounded"), "the deadline parks Tor")
+        let ending = try block(wake, from: "func endNow(", to: "\n        }\n")
+        XCTAssertTrue(ending.contains("Route.shutDoor()") && ending.contains("TorService.backgrounded"), "the deadline parks Tor")
+        // review R2: never under money in flight nor a newer putting-away
+        XCTAssertTrue(ending.contains("SomethingNewRules.deadlinePark(") && ending.contains("newerPutAway: putAways != putAwaysAtStart"))
+        XCTAssertTrue(wake.contains("endNow(\"the run reached its deadline\")"))
         XCTAssertTrue(wake.contains("afterPutAway { bringUpTor("), "the run starts only after the putting-away")
         let web = try source("Foxy/FoxyWebView.swift")
         let hold = try block(web, from: "        func hold() {", to: "\n        }\n")
         let skip = try XCTUnwrap(hold.range(of: "if SomethingNew.isRunning")), shut = try XCTUnwrap(hold.range(of: "Route.shutDoor()"))
         XCTAssertLessThan(skip.lowerBound, shut.lowerBound, "the hold neither shuts the door nor parks Tor under a run")
-        XCTAssertTrue(web.contains("SomethingNew.putAwayWorking = true"))
+        XCTAssertTrue(web.contains("SomethingNew.putAwayWorking = true\n        SomethingNew.putAways += 1"))
         XCTAssertGreaterThanOrEqual(web.components(separatedBy: "SomethingNew.putAwayWorking = false").count - 1, 4,
                                     "cleared when the work ends, when it finishes, and on both returns")
     }
@@ -79,6 +92,9 @@ final class AuditPrivacySourceTests: XCTestCase {
         let app = try source("Foxy/FoxyApp.swift")
         XCTAssertFalse(app.contains("applicationState != .active"), "inactive is not the background")
         XCTAssertEqual(app.components(separatedBy: "guard application.applicationState == .background else").count - 1, 2)
-        XCTAssertTrue(app.contains("task.expirationHandler = { DispatchQueue.main.async { complete(false) } }"))
+        // review R4: and the run ends with iOS's time
+        XCTAssertTrue(app.contains("task.expirationHandler = { DispatchQueue.main.async { complete(false); SomethingNew.endRun?() } }"))
+        let wake = try source("Foxy/Notify/SomethingNewWake.swift")
+        XCTAssertTrue(wake.contains("endRun = { endNow(\"iOS's background time ran out\") }") && wake.contains("endRun = nil"))
     }
 }

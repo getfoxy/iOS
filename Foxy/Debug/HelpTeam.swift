@@ -107,7 +107,7 @@ enum HelpTeam {
         guard isOne(o["v"]), o["case"] as? String == caseCode,
               let req = o["req"] as? String, req.range(of: "^[a-z0-9]{4,16}$", options: .regularExpression) != nil,
               isBool(o["ok"]) else { return "shape" }
-        for pattern in ProblemReports.never where text.range(of: pattern, options: .regularExpression) != nil { return "secret" }
+        if ProblemReports.holdsNever(text) { return "secret" }
         // (Build 34 audit M1) and every string as it reads once decoded: a \u escape hides nothing
         if ProblemReports.neverIn(o) { return "secret" }
         return nil

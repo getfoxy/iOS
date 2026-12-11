@@ -65,22 +65,38 @@ enum ProblemReports {
         guard let from = o["from"] as? String, froms.contains(from) else { return "from" }
         guard let words = o["text"] as? String, words.count <= 600 else { return "text" }
         guard let rk = o["rk"] as? String, isKey(rk) else { return "rk" }
-        for pattern in never where text.range(of: pattern, options: .regularExpression) != nil { return "secret" }
+        if holdsNever(text) { return "secret" }
         // (Build 34 audit M1) and every key and string as it reads once decoded: a \u escape hides nothing
         if neverIn(o) { return "secret" }
         return nil
     }
 
+    /// (Build 34 audit review R5) `never`, compiled once: a report of 64 kB has thousands of strings, and compiling each
+    /// pattern again for each of them took about 50 ms on a Mac.
+    static let neverCompiled: [NSRegularExpression] = never.map { try! NSRegularExpression(pattern: $0) }
+
+    /// Whether a text holds one of `never`'s shapes.
+    static func holdsNever(_ s: String) -> Bool {
+        let range = NSRange(s.startIndex..., in: s)
+        return neverCompiled.contains { $0.firstMatch(in: s, options: [], range: range) != nil }
+    }
+
     /// (Build 34 audit M1) Whether any key or string anywhere in a decoded JSON value holds one of `never`'s shapes.
-    /// Deeper than 32 is taken as holding one: nothing the page makes nests so far.
-    static func neverIn(_ v: Any, depth: Int = 0) -> Bool {
-        if depth > 32 { return true }
-        if let s = v as? String { return never.contains { s.range(of: $0, options: .regularExpression) != nil } }
-        if let a = v as? [Any] { return a.contains { neverIn($0, depth: depth + 1) } }
-        if let o = v as? [String: Any] {
-            return o.contains { k, x in neverIn(k, depth: depth + 1) || neverIn(x, depth: depth + 1) }
+    /// Deeper than 32 is taken as holding one: nothing the page makes nests so far. (Review R5) Every key and string is
+    /// gathered first, one to a line, and the list read once: no pattern of `never` takes a line break, so none runs
+    /// across two of them.
+    static func neverIn(_ v: Any) -> Bool {
+        var parts: [String] = []
+        var tooDeep = false
+        func gather(_ v: Any, _ depth: Int) {
+            if tooDeep { return }
+            if depth > 32 { tooDeep = true; return }
+            if let s = v as? String { parts.append(s) }
+            else if let a = v as? [Any] { for x in a { gather(x, depth + 1) } }
+            else if let o = v as? [String: Any] { for (k, x) in o { parts.append(k); gather(x, depth + 1) } }
         }
-        return false
+        gather(v, 0)
+        return tooDeep || holdsNever(parts.joined(separator: "\n"))
     }
 
     // MARK: replies (the page's 08r-problem-reply.js)
@@ -141,6 +157,14 @@ enum ProblemReports {
     /// PROBLEM_REPLY_SPACING): asked again later, and the hour not used.
     static let replyNotNow = "Not now: asked again later."
 
+    /// (Build 34 audit review R1) The bridge's answer to a report while a beta batch left under `OnionSpacing.gap` ago:
+    /// "Not yet: <seconds> s", read by the page (08q-problem.js PROBLEM_NOT_YET), which waits that long, says so, and
+    /// sends again. Nothing went.
+    static func reportNotYet(_ wait: TimeInterval) -> String { "Not yet: \(max(1, Int(wait.rounded(.up)))) s" }
+
+    /// (Build 34 audit review R1) The bridge's answer to a report while Foxy is not in front: nothing went.
+    static let reportAway = "Foxy was put away before the report went. Nothing was sent."
+
     /// (Build 34) A collector that carries the team's signed messages answers every lookup with exactly this many bytes
     /// (docs/HELP-CHAT.md); one that does not yet, with `replyAnswerBytes`. Either is taken, nothing else.
     static let replyAnswerBytesSigned = 8192
@@ -191,18 +215,19 @@ final class OnionSpacing {
         return since < Self.gap ? Self.gap - since : 0
     }
 
-    /// (Build 34 audit H7) A report (/p) the person sent: never refused, as a lookup may be, but held back until a batch
-    /// that went is `gap` behind it. Answers the seconds to wait before it goes (0 at once) and notes it as going then, so
-    /// no batch goes within `gap` after it either (a planned one asks `betaWait` before its try).
+    /// (Build 34 audit H7, review R1) A report (/p) the person sent. 0, and the report noted as going now (so no batch goes
+    /// within `gap` after it: a planned one asks `betaWait` before its try), where no batch left within `gap` before now.
+    /// Else the seconds until it is `gap` behind, and nothing noted: the phone does not hold the report itself (the page
+    /// waits, saying so, and sends it again: 08q-problem.js). A batch is noted only as it leaves (BetaReports.attempt), so
+    /// on a build with no beta reports, or with them off, this is always 0.
     func reportClaim(_ now: Date = Date()) -> TimeInterval {
         lock.lock(); defer { lock.unlock() }
-        var wait: TimeInterval = 0
         if let b = betaAt {
             let since = now.timeIntervalSince(b)
-            if since >= 0, since < Self.gap { wait = Self.gap - since }
+            if since >= 0, since < Self.gap { return Self.gap - since }
         }
-        replyAt = now.addingTimeInterval(wait)
-        return wait
+        replyAt = now
+        return 0
     }
 
     /// True, and the lookup noted, when no batch went within `gap` before now and none is planned within `gap` after.

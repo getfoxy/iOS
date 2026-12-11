@@ -2320,6 +2320,7 @@ final class WebHostController: UIViewController {
         var task = UIBackgroundTaskIdentifier.invalid
         // (Build 34 audit H9) SOMETHING NEW's run waits while this still works (SomethingNewRules.start)
         SomethingNew.putAwayWorking = true
+        SomethingNew.putAways += 1
         let finish = { [weak self] in
             // the seed kept for this putting-away goes with it, whichever way it ends (iOS calling time included)
             if let self, run == self.parkRun { SeedVault.endLeaving(); SomethingNew.putAwayWorking = false }

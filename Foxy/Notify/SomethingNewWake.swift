@@ -29,6 +29,11 @@ extension SomethingNew {
     /// (Build 34 audit H9) True while Foxy's own putting-away still works: money, the change top-up or a request out, before
     /// Tor is held or parked (FoxyWebView `appEnteredBackground`). A run waits for it (`SomethingNewRules.start`).
     static var putAwayWorking = false
+    /// (Build 34 audit review R2) How many times Foxy has begun being put away (FoxyWebView): a run that sees it move has a
+    /// newer putting-away beside it, which parks Tor itself.
+    static var putAways = 0
+    /// (Build 34 audit review R4) Ends the run under way at once (iOS's background time ran out); nil with none.
+    static var endRun: (() -> Void)?
 
     /// The relays the Ecash ID's inbox listens on, one picked at random for the look.
     static var peekRelay: () -> URL? = { NostrInbox.listenRelays.randomElement().flatMap(URL.init(string:)) }
@@ -49,28 +54,37 @@ extension SomethingNew {
 
         // whatever happens below, iOS hears the run is over by the deadline (review L1)
         var over = false
+        let putAwaysAtStart = putAways
         func finish(_ shown: Bool) {
             guard !over else { return }
             over = true
+            endRun = nil
             running = false
             quietPage = false
             // the page hears the route as it is now: parked in the background, up if Foxy came to the front meanwhile
             WebHostController.current?.newPage?.bridge.routeToPageAfterRun()
             done(shown)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.deadline - 0.25) {
-            if !over {
-                print("[foxy] something new: the run reached its deadline; ended")
-                // (Build 34 audit H9) Tor off the network and the door shut on the way out, as `putAway` would have: the run
-                // opened both, and nothing else shuts them now
-                if UIApplication.shared.applicationState == .background {
-                    Route.shutDoor()
-                    #if canImport(Tor)
-                    TorService.backgrounded {}
-                    #endif
-                }
+        /* (Build 34 audit H9) Ended early (its deadline, or iOS's time running out): Tor off the network and the door shut on
+         * the way out, as `putAway` would have, since the run opened both; but (review R2) never under money in flight nor
+         * under a newer putting-away, which parks Tor itself when its work is over. */
+        func endNow(_ why: String) {
+            guard !over else { return }
+            print("[foxy] something new: \(why); ended")
+            let bridge = WebHostController.current?.newPage?.bridge
+            if SomethingNewRules.deadlinePark(background: UIApplication.shared.applicationState == .background,
+                                              moneyOut: !(bridge?.moneyInFlight.isEmpty ?? true),
+                                              putAwayWorking: putAwayWorking, newerPutAway: putAways != putAwaysAtStart) {
+                Route.shutDoor()
+                #if canImport(Tor)
+                TorService.backgrounded {}
+                #endif
             }
             finish(false)
+        }
+        endRun = { endNow("iOS's background time ran out") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.deadline - 0.25) {
+            endNow("the run reached its deadline")
         }
 
         // (Build 34 audit H9) never under Foxy's own putting-away while it still works: waited for, then done nothing
@@ -79,7 +93,7 @@ extension SomethingNew {
             case .go: go()
             case .wait: DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { if !over { afterPutAway(go) } }
             case .skip:
-                print("[foxy] something new: Foxy is still being put away; nothing looked at this time")
+                print("[foxy] something new: Foxy was still being put away with too little time left; nothing looked at this time")
                 finish(false)
             }
         }
@@ -149,7 +163,7 @@ extension SomethingNew {
             if SomethingNewRules.wakeSendsBeta(isBeta: BetaReports.isBetaBuild, timeLeft: wait(),
                                                wants: BetaReports.isBetaBuild && BetaReports.shared.wantsBackgroundSend(),
                                                spacingWait: OnionSpacing.shared.betaWait()) {
-                OnionSpacing.shared.betaTried()
+                // (noted by the spacing as it leaves: BetaReports.attempt, audit review R1)
                 BetaReports.shared.flushInBackground(timeout: max(2, wait() - 1)) { _ in
                     DispatchQueue.main.async { close() }
                 }

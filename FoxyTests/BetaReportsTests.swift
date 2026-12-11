@@ -150,6 +150,40 @@ final class BetaReportsTests: XCTestCase {
         XCTAssertTrue(posts.isEmpty)
     }
 
+    /// Build 34 audit review R1: the spacing hears of a batch only when one leaves: never on an App Store build, never with
+    /// beta reports off, so a report the person sends is held for nothing then.
+    func testOnlyABatchThatLeavesHoldsAReport() {
+        let store = reports(beta: false)
+        let s1 = OnionSpacing()
+        store.spacing = s1
+        store.markSeen()
+        store.record(good)
+        clock = clock.addingTimeInterval(8 * 3600)
+        store.flushIfDue()
+        XCTAssertTrue(posts.isEmpty)
+        XCTAssertEqual(s1.reportClaim(clock), 0, "an App Store build: nothing left, nothing held")
+        let off = reports()
+        let s2 = OnionSpacing()
+        off.spacing = s2
+        off.markSeen()
+        off.record(good)
+        off.setOn(false)
+        clock = clock.addingTimeInterval(8 * 3600)
+        off.flushIfDue()
+        XCTAssertTrue(posts.isEmpty)
+        XCTAssertEqual(s2.reportClaim(clock), 0, "beta reports off: nothing held")
+        let on = reports()
+        let s3 = OnionSpacing()
+        on.spacing = s3
+        on.setOn(true)
+        on.markSeen()
+        on.record(good)
+        clock = clock.addingTimeInterval(8 * 3600)
+        on.flushIfDue()
+        XCTAssertEqual(posts.count, 1)
+        XCTAssertEqual(s3.reportClaim(clock.addingTimeInterval(30)), 90, accuracy: 0.001, "a batch that left 30 s ago: 90 s more")
+    }
+
     func testWithTorDownNothingIsSentEvenWhenDue() {
         let r = reports()
         r.markSeen()

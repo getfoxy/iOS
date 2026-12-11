@@ -197,7 +197,7 @@ extension BetaReports {
             case .skip: return
             case .postpone: schedule(after: afterBusy, postponed: postponed + 1)
             case .send:
-                OnionSpacing.shared.betaTried()
+                // (audit review R1) noted by the spacing only if a batch leaves (BetaReports.attempt)
                 flushQueue.async { shared.flushIfDue() }
             }
         }
@@ -224,7 +224,7 @@ extension BetaReports {
         OnionSpacing.shared.betaPlanned(nil)
         // a reply's lookup went within two minutes: no put-away try this time; the batch waits for the next (M1)
         if OnionSpacing.shared.betaWait() > 0 { return }
-        OnionSpacing.shared.betaTried()
+        // (audit review R1) noted by the spacing only if a batch leaves (BetaReports.attempt)
         putAway.putAway()
     }
 

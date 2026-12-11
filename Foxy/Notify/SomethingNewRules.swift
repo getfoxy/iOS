@@ -130,16 +130,25 @@ enum SomethingNewRules {
         isBeta && timeLeft >= betaNeeds && wants && spacingWait <= 0
     }
 
-    /// (Build 34 audit H9) A run that comes while Foxy's own putting-away still works (a payment, the change top-up or a
-    /// request out, before Tor is held or parked): it waits, at most `putAwayWaitMost`, then does nothing this time. It
-    /// would open the door that putting-away is shutting, and park Tor under it.
-    static let putAwayWaitMost: TimeInterval = 10
+    /// (Build 34 audit H9, review R3) A run that comes while Foxy's own putting-away still works (a payment, the change
+    /// top-up or a request out, before Tor is held or parked) waits for it, and starts the moment it is over: it would
+    /// open the door that putting-away is shutting, and park Tor under it. It does nothing this time only once less than
+    /// `lookNeeds` of the work's time would be left (the putting-away waits 23 s at most, so most runs still look).
+    static let lookNeeds: TimeInterval = 4
+    static var putAwayWaitMost: TimeInterval { workEnds - lookNeeds }
 
     enum Start: Equatable { case go, wait, skip }
 
     static func start(putAwayWorking: Bool, waited: TimeInterval) -> Start {
         guard putAwayWorking else { return .go }
         return waited < putAwayWaitMost ? .wait : .skip
+    }
+
+    /// (Build 34 audit review R2) Whether the run, at its deadline, parks Tor and shuts the door itself: only in the
+    /// background, never under money in flight, and never where a putting-away newer than the run (Foxy brought to the
+    /// front and put away again meanwhile) now has Tor, or is still working: that one parks it when its work is over.
+    static func deadlinePark(background: Bool, moneyOut: Bool, putAwayWorking: Bool, newerPutAway: Bool) -> Bool {
+        background && !moneyOut && !putAwayWorking && !newerPutAway
     }
 
     /// The time a step started `elapsed` seconds into the run may wait (review L2): what is left of the work's time, less
