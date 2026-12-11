@@ -22,7 +22,9 @@ final class B4ConnSourceTests: XCTestCase {
         let bridge = try source("Foxy/Bridge/FoxyBridge+CashuID.swift")
         XCTAssertTrue(bridge.contains("let day = Self.cashuIdToday(body[\"today\"], now: now)"))
         XCTAssertTrue(bridge.contains("let short = pick.dropped || !day.agreed"))
-        XCTAssertTrue(bridge.contains("waiting?(!short && Self.cashuIdHeardAll("))
+        // (Build 34, SOMETHING NEW) the answer is worked out once, short listens included, and kept for the look
+        XCTAssertTrue(bridge.contains("let heardAll = !short && Self.cashuIdHeardAll("))
+        XCTAssertTrue(bridge.contains("waiting?(heardAll ? 1 : 0)"))
         let page = try source("build/wallet/08e-cashu-id.js")
         XCTAssertTrue(page.contains("{ days: plan.days, any: plan.any, ids: plan.ids, today: plan.today }"), "the page sends no day")
     }
