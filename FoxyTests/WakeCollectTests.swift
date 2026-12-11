@@ -118,6 +118,25 @@ final class WakeCollectTests: XCTestCase {
         var taken: Set<String>? = nil
         XCTAssertEqual(inbox.takeKept([b.json]) { taken = $0 }, 0)
         XCTAssertEqual(taken, [], "a closed inbox takes nothing, so nothing leaves the file")
+        XCTAssertTrue(inbox.isClosed)
+    }
+
+    /// Review L-c: a kept wrap handed to the inbox at `heldTriesMost` opens and never taken goes; one taken goes at once; the
+    /// count is not kept for wraps that are gone.
+    func testAWrapTheInboxNeverOpensGoesAfterAFewOpens() {
+        let a = R.heldEvent(object: wrapObject(id: String(format: "%064x", 7)))!
+        let b = R.heldEvent(object: wrapObject(id: String(format: "%064x", 8)))!
+        var k = R.hold(R.Kept(salt: hex(64, "0")), [a, b])
+        for open in 1..<R.heldTriesMost {
+            k = R.dropHeld(k, ids: [], tried: [a.id, b.id])
+            XCTAssertEqual(k.held?.count, 2, "still kept after \(open) open(s)")
+        }
+        k = R.dropHeld(k, ids: [], tried: [a.id])
+        XCTAssertEqual(k.held, [b.json], "a: handed \(R.heldTriesMost) times, never taken, gone")
+        XCTAssertEqual(k.heldTries, [b.id: R.heldTriesMost - 1])
+        k = R.dropHeld(k, ids: [b.id], tried: [b.id])
+        XCTAssertNil(k.held)
+        XCTAssertNil(k.heldTries)
     }
 
     func testTheRunsBetaStepSaysWhatItCollectedAndKept() {

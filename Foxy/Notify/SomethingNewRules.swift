@@ -202,6 +202,8 @@ enum SomethingNewRules {
         /// (`heldEvent`), for the inbox to open first at the next open (`takeHeld`). Never opened in the background: each is
         /// a NIP-59 gift wrap, its content encrypted to one of the day's keys, signed by a key made for it alone.
         var held: [String]?
+        /// (review L-c) How many opens each kept wrap was handed to the inbox and not taken, by wrap id: at `heldTriesMost` it goes.
+        var heldTries: [String: Int]?
     }
 
     static let wrapsMost = 2048
@@ -264,14 +266,24 @@ enum SomethingNewRules {
     /// The wraps kept, read and left in place: the inbox is handed them, and only those it took go (`dropHeld`, review L2).
     static func heldNow(_ k: Kept) -> [String] { k.held ?? [] }
 
-    /// `k` without the wraps of these ids, nor any the inbox has read since (`wraps`).
-    static func dropHeld(_ k: Kept, ids: Set<String>) -> Kept {
+    /// A kept wrap handed to the inbox at this many opens and never taken (a key the inbox no longer holds) goes (review L-c).
+    static let heldTriesMost = 3
+
+    /// `k` without the wraps of these ids, nor any the inbox has read since (`wraps`), nor any `tried` at `heldTriesMost` opens
+    /// without being taken.
+    static func dropHeld(_ k: Kept, ids: Set<String>, tried: Set<String> = []) -> Kept {
         var out = k
+        var tries = out.heldTries ?? [:]
         let left = (out.held ?? []).filter { json in
             guard let id = heldEvent(line: "[\"EVENT\",\"\",\(json)]")?.id else { return false }
-            return !ids.contains(id) && !out.wraps.contains(id)
+            if ids.contains(id) || out.wraps.contains(id) { return false }
+            if tried.contains(id) { tries[id, default: 0] += 1 }
+            return (tries[id] ?? 0) < heldTriesMost
         }
         out.held = left.isEmpty ? nil : left
+        let keep = Set(left.compactMap { heldEvent(line: "[\"EVENT\",\"\",\($0)]")?.id })
+        tries = tries.filter { keep.contains($0.key) }
+        out.heldTries = tries.isEmpty ? nil : tries
         return out
     }
 

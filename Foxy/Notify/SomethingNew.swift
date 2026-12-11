@@ -303,9 +303,10 @@ enum SomethingNew {
         withKept { SomethingNewRules.heldNow($0) } ?? []
     }
 
-    static func dropHeld(_ ids: Set<String>) {
-        guard !ids.isEmpty else { return }
-        withKept { $0 = SomethingNewRules.dropHeld($0, ids: ids) }
+    /// `tried`: every wrap handed to the inbox this open; one never taken at `heldTriesMost` opens goes (review L-c).
+    static func dropHeld(_ ids: Set<String>, tried: Set<String> = []) {
+        guard !ids.isEmpty || !tried.isEmpty else { return }
+        withKept { $0 = SomethingNewRules.dropHeld($0, ids: ids, tried: tried) }
     }
 
     /// The wraps read, or nil where the file cannot be read now.

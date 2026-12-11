@@ -289,6 +289,8 @@ final class NostrInbox {
     var eventBudget: Int?
     private(set) var eventsBy: [Int: Int] = [:]
     private var closed = false
+    /// Whether `close` has run (SomethingNew's kept wraps are counted as tried only by an inbox still open).
+    var isClosed: Bool { closed }
     /// Internal, not private, so that a test can hand `took` a relay's message: the first REQ's.
     var subscription: String { asks[0].subscription }
 

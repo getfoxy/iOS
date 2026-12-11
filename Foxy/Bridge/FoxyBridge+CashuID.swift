@@ -410,8 +410,10 @@ extension FoxyBridge {
         if !kept.isEmpty {
             let began = Date()
             // only the wraps this inbox took leave the file (review L2): one it could not open waits for the next open
+            let tried = Set(kept.compactMap { SomethingNewRules.heldEvent(line: "[\"EVENT\",\"\",\($0)]")?.id })
             inbox.takeKept(kept) { taken in
-                SomethingNew.dropHeld(taken)
+                // (a closed inbox tried nothing: `taken` is empty, and no wrap is counted as tried)
+                SomethingNew.dropHeld(taken, tried: inbox.isClosed ? [] : tried)
                 print("[foxy] ecash id inbox: \(kept.count) wrap(s) kept by the background look, \(taken.count) taken in "
                       + "\(Int(Date().timeIntervalSince(began) * 1000)) ms, before any relay")
             }
