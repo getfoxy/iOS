@@ -3678,6 +3678,9 @@
      * not landed yet, in `unit`, at one mint or (none named) the connected
      * one. Counted in the balance, not in `keptIn`; local and at once. The
      * audit sets it aside, with the entries it belongs to (`arriving`). */
+    /* Home's MONEY FOUND (Build 34): { sat, usd, unknown } this open will collect, at every mint, not yet landed
+     * (`moneyFound`, 07-request-delivery.js). Local and at once. */
+    moneyFound: function () { return moneyFound(); },
     arrivingIn: function (unit, mint) {
       var at = mint ? canonicalMint(String(mint)) : canonicalMint(String(mintUrl || ''));
       return arrivingIn(unit || 'sat', at);

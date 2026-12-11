@@ -982,6 +982,7 @@
 
       var claimed = [];
       var beside = /** @type {Array<Promise<any>>} */ ([]);
+      var foundHere = /** @type {Array<string>} */ ([]);
       var chain = Promise.resolve();
       pending.forEach(function (entry) {
         var step = function () {
@@ -1055,9 +1056,16 @@
             }
             // paid at the mint, and collected next: its row says paid until the claim's own row takes its place
             invoiceRowSay(entry.quote, 'paid');
+            /* And said on home as MONEY FOUND until its claim has finished (`foundHold`): not a till's (the keeper's
+             * money, never raised here), nor a swap's leg (its own screen says it). */
+            var foundId = (entry.lockPub || entry.swap) ? '' : 'quote:' + entry.quote;
+            if (foundId) foundHold(foundId, { amount: amountOfRecord(entry), unit: u });
             return FoxyWallet.claim(entry.quote, awayArg).then(function (got) {
+              // found until the walk ends and its RECEIVED is told to the page (`toldSwept`), not only until it is in the pile
+              if (foundId) foundHere.push(foundId);
               claimed.push(said(got));
             }, function (e) {
+              foundLetGo(foundId);
               // only a claim that failed is "paid, not collected" — not an offline check
               noteClaimTrouble(entry.quote, e);
               // and a refusal is said on its row (the money is still at the mint, and the record still holds its key)
@@ -1087,18 +1095,23 @@
           return step();
         });
       });
+      // (Build 34 merge) MONEY FOUND let go for what the walk took when it ends, and for what was settled beside it when that is
+      // told (`toldSwept`): an invoice the wake was claiming stays found until its own end, never left found for good
+      var foundDone = function () { foundHere.forEach(function (id) { foundLetGo(id, true); }); foundHere = []; };
       return chain.then(function () {
         // material made ready for the wake whose invoice is gone (claimed, expired and dropped): let go (08t-prepared-collect.js)
         if (!other) prepTidy();
         var now = claimed.slice();
+        foundDone();
         if (beside.length) {
           Promise.all(beside).then(function () {
             if (!other) prepTidy();
             toldSwept(claimed.slice(now.length).concat(prepToldTake()));
+            foundDone();
           });
         }
         return now;
-      });
+      }, function (e) { foundDone(); throw e; });
     },
 
     /* A paid invoice whose record this phone no longer has, claimed with the twelve words (Build 33).

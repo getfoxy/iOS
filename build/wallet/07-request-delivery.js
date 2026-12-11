@@ -1583,6 +1583,7 @@
     var one = id ? arrivingNow[id] : null;
     if (!one || one.landed) return;
     one.landed = true;
+    foundLandedN += 1;
     arrivingSay();
   }
 
@@ -1599,6 +1600,46 @@
     delete arrivingNow[id];
     if (!one.landed) console.log('[foxy] arriving: the swap did not land; ' + moneyWords(one.amount, one.unit) + ' is kept as before');
     arrivingSay();
+  }
+
+  /* ---- money found, not yet arriving (Build 34, home's MONEY FOUND) ----------
+   *
+   * An invoice the open's sweep found PAID at the mint, from that answer until its claim has finished, whichever way.
+   * Only said, never counted: nothing here is in a balance, an audit or a record, and a page killed meanwhile starts with
+   * nothing found (the sweep asks again). Home shows it as MONEY FOUND with its amount (`moneyFound`). `amount` 0 is a
+   * payment whose amount this phone does not know ("Money may be waiting."). */
+  var foundNow = /** @type {Object<string, any>} */ ({});
+  /* How many found or arriving payments have landed in this page's life (only counted up): home holds MONEY FOUND a moment
+   * after money lands, for its RECEIVED to come up over it, and not when what it showed came to nothing (a failed claim). */
+  var foundLandedN = 0;
+
+  function foundHold(id, what) {
+    if (!id) return;
+    var w = what || {};
+    foundNow[id] = { amount: Math.max(0, Math.round(satsOf(w.amount) || 0)), unit: unitOf(w.unit) || 'sat', at: Date.now() };
+    arrivingSay();
+  }
+
+  // `landed`: its claim brought the money in (counted for home's hold, `foundLandedN`); false or none, it came to nothing
+  function foundLetGo(id, landed) {
+    if (!id || !foundNow[id]) return;
+    delete foundNow[id];
+    if (landed === true) foundLandedN += 1;
+    arrivingSay();
+  }
+
+  /* What home's MONEY FOUND says: money this open will collect, at every mint, not yet landed. Arriving (taken, its swap
+   * under way: proved, counted in the balance) and found (an invoice the mint says is paid, being claimed). `unknown`:
+   * how many found with no amount known. */
+  function moneyFound() {
+    var out = { sat: arrivingIn('sat', ''), usd: arrivingIn('usd', ''), unknown: 0, landed: foundLandedN };
+    Object.keys(foundNow).forEach(function (id) {
+      var one = foundNow[id];
+      if (!one) return;
+      if (!(one.amount > 0)) { out.unknown += 1; return; }
+      if (one.unit === 'usd') out.usd += one.amount; else if (one.unit === 'sat') out.sat += one.amount;
+    });
+    return out;
   }
 
   // the row is struck off: nothing is left to say about where it is counted

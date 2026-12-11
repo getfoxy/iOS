@@ -140,6 +140,8 @@
       },
       priceCollapsed: !!s.priceCollapsed, priceExpanded: !s.priceCollapsed,
       ...this.renderHomeTwo(c),
+      // the price area while an opening connects, and MONEY FOUND (26zd-home-connecting.js)
+      ...this.renderHomeConnecting(c),
       /* The banner is the one thing on the home screen that says how Foxy
        * reaches the world, and it says it in a few words: one, "Tor", when
        * Tor is carrying everything. Tapping it says the rest.

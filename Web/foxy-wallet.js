@@ -14735,6 +14735,7 @@
     var one = id ? arrivingNow[id] : null;
     if (!one || one.landed) return;
     one.landed = true;
+    foundLandedN += 1;
     arrivingSay();
   }
 
@@ -14751,6 +14752,46 @@
     delete arrivingNow[id];
     if (!one.landed) console.log('[foxy] arriving: the swap did not land; ' + moneyWords(one.amount, one.unit) + ' is kept as before');
     arrivingSay();
+  }
+
+  /* ---- money found, not yet arriving (Build 34, home's MONEY FOUND) ----------
+   *
+   * An invoice the open's sweep found PAID at the mint, from that answer until its claim has finished, whichever way.
+   * Only said, never counted: nothing here is in a balance, an audit or a record, and a page killed meanwhile starts with
+   * nothing found (the sweep asks again). Home shows it as MONEY FOUND with its amount (`moneyFound`). `amount` 0 is a
+   * payment whose amount this phone does not know ("Money may be waiting."). */
+  var foundNow = /** @type {Object<string, any>} */ ({});
+  /* How many found or arriving payments have landed in this page's life (only counted up): home holds MONEY FOUND a moment
+   * after money lands, for its RECEIVED to come up over it, and not when what it showed came to nothing (a failed claim). */
+  var foundLandedN = 0;
+
+  function foundHold(id, what) {
+    if (!id) return;
+    var w = what || {};
+    foundNow[id] = { amount: Math.max(0, Math.round(satsOf(w.amount) || 0)), unit: unitOf(w.unit) || 'sat', at: Date.now() };
+    arrivingSay();
+  }
+
+  // `landed`: its claim brought the money in (counted for home's hold, `foundLandedN`); false or none, it came to nothing
+  function foundLetGo(id, landed) {
+    if (!id || !foundNow[id]) return;
+    delete foundNow[id];
+    if (landed === true) foundLandedN += 1;
+    arrivingSay();
+  }
+
+  /* What home's MONEY FOUND says: money this open will collect, at every mint, not yet landed. Arriving (taken, its swap
+   * under way: proved, counted in the balance) and found (an invoice the mint says is paid, being claimed). `unknown`:
+   * how many found with no amount known. */
+  function moneyFound() {
+    var out = { sat: arrivingIn('sat', ''), usd: arrivingIn('usd', ''), unknown: 0, landed: foundLandedN };
+    Object.keys(foundNow).forEach(function (id) {
+      var one = foundNow[id];
+      if (!one) return;
+      if (!(one.amount > 0)) { out.unknown += 1; return; }
+      if (one.unit === 'usd') out.usd += one.amount; else if (one.unit === 'sat') out.sat += one.amount;
+    });
+    return out;
   }
 
   // the row is struck off: nothing is left to say about where it is counted
@@ -42909,6 +42950,11 @@
           return { taken: true, r: r, name: name };
         }, function (e) {
           var why = String((e && e.message) || e);
+          /* Said as arriving and not landed now (whatever comes of it later): home's MONEY FOUND lets it go (26zd-home-connecting.js,
+           * review of b34/home-connecting L1). Through the same door, marked. */
+          if (!d.quiet && typeof FoxyWallet._onCashuIdArriving === 'function') {
+            try { FoxyWallet._onCashuIdArriving({ unit: unit, amount: 0, name: name, mint: mint, notLanded: true }); } catch (x) {}
+          }
           /* Never dropped on one answer (review 2026-11-20, M1): only the mint's NUT-07 saying every piece is spent drops
            * it. Any other refusal keeps it (`later`), for the next listen, until a day before its locktime, when its
            * payer may have it back (`cidInboxRows`, `cidOfferRows`); one the mint could not verify is asked again with
@@ -65697,6 +65743,7 @@
 
       var claimed = [];
       var beside = /** @type {Array<Promise<any>>} */ ([]);
+      var foundHere = /** @type {Array<string>} */ ([]);
       var chain = Promise.resolve();
       pending.forEach(function (entry) {
         var step = function () {
@@ -65770,9 +65817,16 @@
             }
             // paid at the mint, and collected next: its row says paid until the claim's own row takes its place
             invoiceRowSay(entry.quote, 'paid');
+            /* And said on home as MONEY FOUND until its claim has finished (`foundHold`): not a till's (the keeper's
+             * money, never raised here), nor a swap's leg (its own screen says it). */
+            var foundId = (entry.lockPub || entry.swap) ? '' : 'quote:' + entry.quote;
+            if (foundId) foundHold(foundId, { amount: amountOfRecord(entry), unit: u });
             return FoxyWallet.claim(entry.quote, awayArg).then(function (got) {
+              // found until the walk ends and its RECEIVED is told to the page (`toldSwept`), not only until it is in the pile
+              if (foundId) foundHere.push(foundId);
               claimed.push(said(got));
             }, function (e) {
+              foundLetGo(foundId);
               // only a claim that failed is "paid, not collected" — not an offline check
               noteClaimTrouble(entry.quote, e);
               // and a refusal is said on its row (the money is still at the mint, and the record still holds its key)
@@ -65802,18 +65856,23 @@
           return step();
         });
       });
+      // (Build 34 merge) MONEY FOUND let go for what the walk took when it ends, and for what was settled beside it when that is
+      // told (`toldSwept`): an invoice the wake was claiming stays found until its own end, never left found for good
+      var foundDone = function () { foundHere.forEach(function (id) { foundLetGo(id, true); }); foundHere = []; };
       return chain.then(function () {
         // material made ready for the wake whose invoice is gone (claimed, expired and dropped): let go (08t-prepared-collect.js)
         if (!other) prepTidy();
         var now = claimed.slice();
+        foundDone();
         if (beside.length) {
           Promise.all(beside).then(function () {
             if (!other) prepTidy();
             toldSwept(claimed.slice(now.length).concat(prepToldTake()));
+            foundDone();
           });
         }
         return now;
-      });
+      }, function (e) { foundDone(); throw e; });
     },
 
     /* A paid invoice whose record this phone no longer has, claimed with the twelve words (Build 33).
@@ -77221,6 +77280,9 @@
      * not landed yet, in `unit`, at one mint or (none named) the connected
      * one. Counted in the balance, not in `keptIn`; local and at once. The
      * audit sets it aside, with the entries it belongs to (`arriving`). */
+    /* Home's MONEY FOUND (Build 34): { sat, usd, unknown } this open will collect, at every mint, not yet landed
+     * (`moneyFound`, 07-request-delivery.js). Local and at once. */
+    moneyFound: function () { return moneyFound(); },
     arrivingIn: function (unit, mint) {
       var at = mint ? canonicalMint(String(mint)) : canonicalMint(String(mintUrl || ''));
       return arrivingIn(unit || 'sat', at);
@@ -84787,4 +84849,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '5ce2fc29aa61656cc984a78951953e80753c57c789f82ac5eba8ff078e2c9bd5';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '8ba58de3f0ab18bb289f11fef83e36f359288cdb901a80a3ae08a677df3eda37';

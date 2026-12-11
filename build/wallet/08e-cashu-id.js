@@ -1611,6 +1611,11 @@
           return { taken: true, r: r, name: name };
         }, function (e) {
           var why = String((e && e.message) || e);
+          /* Said as arriving and not landed now (whatever comes of it later): home's MONEY FOUND lets it go (26zd-home-connecting.js,
+           * review of b34/home-connecting L1). Through the same door, marked. */
+          if (!d.quiet && typeof FoxyWallet._onCashuIdArriving === 'function') {
+            try { FoxyWallet._onCashuIdArriving({ unit: unit, amount: 0, name: name, mint: mint, notLanded: true }); } catch (x) {}
+          }
           /* Never dropped on one answer (review 2026-11-20, M1): only the mint's NUT-07 saying every piece is spent drops
            * it. Any other refusal keeps it (`later`), for the next listen, until a day before its locktime, when its
            * payer may have it back (`cidInboxRows`, `cidOfferRows`); one the mint could not verify is asked again with
