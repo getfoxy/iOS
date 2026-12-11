@@ -152,16 +152,39 @@ enum PagePasteGuard {
               try { return Str((getData ? apply(getData, dt, [type]) : dt.getData(type)) || ''); } catch (x) {}
               try { return Str(dt.getData(type) || ''); } catch (x) { return ''; }
             }
-            // an entity at h[i] ('&'): [its text, its length], or null. Every numeric one (&#NN; &#xHH;), up to U+10FFFF and
-            // with any number of leading zeros (outside review of Build 31, M8: letters written as &#97; hid a phrase; of
-            // Build 32, M12: &#x1D41A; and &#0000000108; still did). A named one: those rich text uses for plain characters,
-            // the letter families (&lscr; &lfr; &lopf;, a letter once NFKC has read it), and the invisible ones (deleted); any
-            // other well-formed name is `unknown` (null: kept as it is written; '': deleted; both are looked at, M12)
+            // an entity at h[i] ('&'): [its text, its length], or null (the '&' is text), read as the HTML standard's tokenizer
+            // reads a character reference in text (b35/paste-guard: the Android port's review proved `&#108egal` and
+            // `leg&shyal` shown whole while the guard kept them as written).
+            // - Numeric (&#NN, &#xHH): any number of digits, the ';' optional; 0, a surrogate or past U+10FFFF is U+FFFD, and
+            //   0x80-0x9F is windows-1252's character, as the standard says (outside review of Build 31, M8: letters written as
+            //   &#97; hid a phrase; of Build 32, M12: &#x1D41A; and &#0000000108; still did).
+            // - Named, with its ';': those rich text uses for plain characters, the letter families (&lscr; &lfr; &lopf;, a
+            //   letter once NFKC has read it), and the invisible ones (deleted). Otherwise the longest of the standard's 106
+            //   names that may go without a ';' (&shy &nbsp &eacute ...) at its start is that character, the rest text; any
+            //   other name with a ';' is `unknown` (null: kept as it is written; '': deleted; both are looked at, M12)
             var NAMED = makeMap(null);
             NAMED.nbsp = ' '; NAMED.amp = '&'; NAMED.lt = '<'; NAMED.gt = '>'; NAMED.quot = '"'; NAMED.apos = "'"; NAMED.shy = fromCode(173);
             var HIDDEN = ['ZeroWidthSpace', 'NegativeVeryThinSpace', 'NegativeThinSpace', 'NegativeMediumSpace', 'NegativeThickSpace',
               'zwj', 'zwnj', 'lrm', 'rlm', 'NoBreak', 'InvisibleTimes', 'it', 'InvisibleComma', 'ic', 'ApplyFunction', 'af'];
             for (var hn = 0; hn < HIDDEN.length; hn++) NAMED[HIDDEN[hn]] = '';
+            // the standard's names that may go without a ';', each with its code point (all Latin-1)
+            var LEGACY = makeMap(null), LEGACY_LIST = ['AElig', 198, 'AMP', 38, 'Aacute', 193, 'Acirc', 194, 'Agrave', 192, 'Aring', 197,
+              'Atilde', 195, 'Auml', 196, 'COPY', 169, 'Ccedil', 199, 'ETH', 208, 'Eacute', 201, 'Ecirc', 202, 'Egrave', 200, 'Euml', 203,
+              'GT', 62, 'Iacute', 205, 'Icirc', 206, 'Igrave', 204, 'Iuml', 207, 'LT', 60, 'Ntilde', 209, 'Oacute', 211, 'Ocirc', 212,
+              'Ograve', 210, 'Oslash', 216, 'Otilde', 213, 'Ouml', 214, 'QUOT', 34, 'REG', 174, 'THORN', 222, 'Uacute', 218, 'Ucirc', 219,
+              'Ugrave', 217, 'Uuml', 220, 'Yacute', 221, 'aacute', 225, 'acirc', 226, 'acute', 180, 'aelig', 230, 'agrave', 224, 'amp', 38,
+              'aring', 229, 'atilde', 227, 'auml', 228, 'brvbar', 166, 'ccedil', 231, 'cedil', 184, 'cent', 162, 'copy', 169, 'curren', 164,
+              'deg', 176, 'divide', 247, 'eacute', 233, 'ecirc', 234, 'egrave', 232, 'eth', 240, 'euml', 235, 'frac12', 189, 'frac14', 188,
+              'frac34', 190, 'gt', 62, 'iacute', 237, 'icirc', 238, 'iexcl', 161, 'igrave', 236, 'iquest', 191, 'iuml', 239, 'laquo', 171,
+              'lt', 60, 'macr', 175, 'micro', 181, 'middot', 183, 'nbsp', 160, 'not', 172, 'ntilde', 241, 'oacute', 243, 'ocirc', 244,
+              'ograve', 242, 'ordf', 170, 'ordm', 186, 'oslash', 248, 'otilde', 245, 'ouml', 246, 'para', 182, 'plusmn', 177, 'pound', 163,
+              'quot', 34, 'raquo', 187, 'reg', 174, 'sect', 167, 'shy', 173, 'sup1', 185, 'sup2', 178, 'sup3', 179, 'szlig', 223,
+              'thorn', 254, 'times', 215, 'uacute', 250, 'ucirc', 251, 'ugrave', 249, 'uml', 168, 'uuml', 252, 'yacute', 253, 'yen', 165,
+              'yuml', 255];
+            for (var ln = 0; ln < LEGACY_LIST.length; ln += 2) LEGACY[LEGACY_LIST[ln]] = typeof NAMED[LEGACY_LIST[ln]] === 'string' ? NAMED[LEGACY_LIST[ln]] : fromCode(LEGACY_LIST[ln + 1]);
+            // 0x80-0x9F read as windows-1252 (the standard's table; 0x81 0x8D 0x8F 0x90 0x9D stay as they are)
+            var C1 = [0x20AC, 0x81, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x8D, 0x017D, 0x8F,
+              0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x9D, 0x017E, 0x0178];
             function letterOf(name) {
               var c = code(name, 0), tail = slice(name, 1);
               if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90))) return null;
@@ -175,72 +198,90 @@ enum PagePasteGuard {
             // set when a reading met an unknown named entity: only then is the text read again with them deleted
             var unknownSeen = false;
             function entity(h, i, unknown) {
-              var j = i + 1, num = j < h.length && code(h, j) === 35, hex = false, v = 0, name = '', digits = 0;
-              if (num) {
+              var j = i + 1;
+              if (j < h.length && code(h, j) === 35) {
                 j += 1;
-                if (j < h.length && (code(h, j) === 120 || code(h, j) === 88)) { hex = true; j += 1; }
-                if (j < h.length && code(h, j) === 59) return null;
-                while (j < h.length && code(h, j) === 48) j += 1;      // leading zeros, however many
-              }
-              var from = j;
-              while (j < h.length && j - from < 32) {
-                var c = code(h, j);
-                if (c === 59) break;
-                if (num) {
+                var hex = j < h.length && (code(h, j) === 120 || code(h, j) === 88), v = 0, from;
+                if (hex) j += 1;
+                from = j;
+                while (j < h.length) {
+                  var c = code(h, j);
                   var d = c >= 48 && c <= 57 ? c - 48 : (hex && c >= 97 && c <= 102 ? c - 87 : (hex && c >= 65 && c <= 70 ? c - 55 : -1));
                   if (d < 0) break;
-                  v = v * (hex ? 16 : 10) + d;
-                  digits += 1;
-                  if (digits > 8) return null;
-                } else {
-                  var letter = (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
-                  if (!letter && !(c >= 48 && c <= 57 && j > from)) return null;
-                  name += slice(h, j, j + 1);
+                  v = min(v * (hex ? 16 : 10) + d, 0x110000);
+                  j += 1;
                 }
+                if (j === from) return null;                       // no digits: '&#' (or '&#x') is text
+                if (j < h.length && code(h, j) === 59) j += 1;      // the ';' may be left out
+                if (v === 0 || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF)) return [fromCode(0xFFFD), j - i];
+                if (v >= 0x80 && v <= 0x9F) v = C1[v - 0x80];
+                return [fromPoint(v), j - i];
+              }
+              var start = j;
+              while (j < h.length && j - start < 32) {
+                var k = code(h, j);
+                if (!((k >= 97 && k <= 122) || (k >= 65 && k <= 90) || (k >= 48 && k <= 57))) break;
                 j += 1;
               }
-              if (num) {
-                if (j === from && code(h, j - 1) !== 48) return null;
-                var end = j < h.length && code(h, j) === 59 ? j + 1 : j;
-                return v > 0 && v <= 0x10FFFF && !(v >= 0xD800 && v <= 0xDFFF) ? [fromPoint(v), end - i] : null;
+              if (j === start) return null;
+              var name = slice(h, start, j), semi = j < h.length && code(h, j) === 59;
+              if (semi) {
+                var t = NAMED[name];
+                if (typeof t === 'string') return [t, j + 1 - i];
+                var l = letterOf(name);
+                if (l !== null) return [l, j + 1 - i];
               }
-              if (j >= h.length || code(h, j) !== 59) return null;
-              if (j === from) return null;
-              var t = NAMED[name];
-              if (typeof t === 'string') return [t, j + 1 - i];
-              var l = letterOf(name);
-              if (l !== null) return [l, j + 1 - i];
+              for (var n = min(name.length, 6); n >= 2; n--) {
+                var g = LEGACY[slice(name, 0, n)];
+                if (typeof g === 'string') return [g, n + 1 + (n === name.length && semi ? 1 : 0)];
+              }
+              if (!semi) return null;
               unknownSeen = true;
               return typeof unknown === 'string' ? [unknown, j + 1 - i] : null;
             }
             // rich text with the tags taken out and its entities read, as WebKit makes text of it in a field: each tag as `gap`
-            // (' ', as a block's end, or '', as an inline tag inside a word: both are looked at, M8). A comment is skipped
-            // whole, and a quoted attribute value is read past, so a '>' in either does not end the tag (M12). `unknown`:
-            // what an unknown named entity reads as (null: as it is written)
+            // (' ', as a block's end, or '', as an inline tag inside a word: both are looked at, M8). Markup is read as the HTML
+            // standard's tokenizer reads it, so the guard sees what WebKit shows (b35/paste-guard, found by the Android port):
+            // - a '<' starts a tag only before a letter, '!', '/' or '?'; any other '<' is text;
+            // - a comment `<!--` ends at once at `<!-->` or `<!--->`, else at the first `-->` or `--!>` (a `<!--` inside it
+            //   nests nothing); one not closed runs to the end, as WebKit reads it;
+            // - `<!x`, `<?x` and `</` before anything but a letter are bogus comments, ended by the first '>', quotes or not;
+            //   `</>` is nothing;
+            // - in a tag, a quoted attribute value is read past, so a '>' in it does not end the tag (M12).
+            // `unknown`: what an unknown named entity reads as (null: as it is written)
             function untag(h, gap, unknown) {
               var o = '', i = 0, shut = true;
               while (i < h.length) {
                 var c = code(h, i);
-                if (c === 60 && shut) {
-                  var j = i + 1;
+                if (c === 60 && shut && i + 1 < h.length) {
+                  var n = code(h, i + 1), alpha = (n >= 97 && n <= 122) || (n >= 65 && n <= 90), j = i + 1;
                   if (slice(h, i, i + 4) === '<!--') {
+                    if (slice(h, i + 4, i + 5) === '>') { o += gap; i += 5; continue; }
+                    if (slice(h, i + 4, i + 6) === '->') { o += gap; i += 6; continue; }
                     j = i + 4;
-                    while (j < h.length && slice(h, j, j + 3) !== '-->') j += 1;
-                    // a comment not closed runs to the end, as WebKit reads it
-                    o += gap; i = j + 3; continue;
+                    while (j < h.length && slice(h, j, j + 3) !== '-->' && slice(h, j, j + 4) !== '--!>') j += 1;
+                    o += gap; i = j + (slice(h, j, j + 4) === '--!>' ? 4 : 3); continue;
                   }
-                  var quote = 0, eq = false;
-                  while (j < h.length) {
-                    var k = code(h, j);
-                    if (quote) { if (k === quote) quote = 0; }
-                    else if (k === 62) break;
-                    else if ((k === 34 || k === 39) && eq) quote = k;
-                    if (!quote && k !== 32 && k !== 9 && k !== 10 && k !== 13 && k !== 12) eq = k === 61;
-                    j += 1;
+                  var end = n === 47 && i + 2 < h.length ? code(h, i + 2) : -1, endAlpha = (end >= 97 && end <= 122) || (end >= 65 && end <= 90);
+                  if (n === 33 || n === 63 || (n === 47 && end !== -1 && !endAlpha)) {
+                    // a bogus comment (`</>` among them): to the first '>', or to the end
+                    while (j < h.length && code(h, j) !== 62) j += 1;
+                    o += gap; i = j + 1; continue;
                   }
-                  // no '>' after it, and none after any later '<': kept as it is, as the old expression left it
-                  if (j >= h.length) { shut = false; o += '<'; i += 1; continue; }
-                  o += gap; i = j + 1; continue;
+                  if (alpha || (n === 47 && endAlpha)) {
+                    var quote = 0, eq = false;
+                    while (j < h.length) {
+                      var k = code(h, j);
+                      if (quote) { if (k === quote) quote = 0; }
+                      else if (k === 62) break;
+                      else if ((k === 34 || k === 39) && eq) quote = k;
+                      if (!quote && k !== 32 && k !== 9 && k !== 10 && k !== 13 && k !== 12) eq = k === 61;
+                      j += 1;
+                    }
+                    // no '>' after it, and none after any later '<': kept as it is, as the old expression left it
+                    if (j >= h.length) { shut = false; o += '<'; i += 1; continue; }
+                    o += gap; i = j + 1; continue;
+                  }
                 }
                 if (c === 38) { var en = entity(h, i, unknown); if (en) { o += en[0]; i += en[1]; continue; } }
                 o += slice(h, i, i + 1); i += 1;
