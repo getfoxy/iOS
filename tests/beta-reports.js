@@ -220,7 +220,8 @@ const SHIPPED = (() => {
       }
     }
     // the native measurements, the same way
-    const native = ['Foxy/Bridge/FoxyBridge.swift', 'Foxy/Tor/TorService.swift'].map(read).join('\n');
+    // (Build 34) and SOMETHING NEW's run (Foxy/Notify)
+    const native = ['Foxy/Bridge/FoxyBridge.swift', 'Foxy/Tor/TorService.swift', 'Foxy/Notify/SomethingNewWake.swift', 'Foxy/Notify/SomethingNewRules.swift'].map(read).join('\n');
     for (const c of native.matchAll(/BetaReports\.note\(\s*([^,]+),/g)) {
       const lits = [...c[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
       ok(lits.every((s) => STEPS.has(s)) && (lits.length > 0 || /BetaSchema\.mintStep\(/.test(c[1])),
@@ -228,7 +229,7 @@ const SHIPPED = (() => {
     }
     // (Build 32) every step on the phone's list is measured somewhere: none listed and never said (the four that never reported)
     const said = new Set(calls.map((c) => c.step));
-    for (const c of native.matchAll(/"((?:tor|app|mint|clock|price|card|tap|pay|receive|deliver|store)\.[a-z.]+)"/g)) said.add(c[1]);
+    for (const c of native.matchAll(/"((?:tor|app|mint|clock|price|card|tap|pay|receive|deliver|store|notify)\.[a-z.]+)"/g)) said.add(c[1]);
     // (Build 33) FIND LOST MONEY's and REPORT A PROBLEM's steps are said by the functions those screens call (betaFindLost, betaReportProblem)
     const unsaid = [...STEPS].filter((st) => !said.has(st) && !/^mint\./.test(st));
     ok(unsaid.length === 0, 'every listed step is measured somewhere (the mint.* steps by the phone, from the request\'s path)', unsaid.join(' '));

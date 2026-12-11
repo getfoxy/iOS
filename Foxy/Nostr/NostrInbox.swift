@@ -210,6 +210,9 @@ final class NostrInbox {
     /// Where an inbox of several IDs' keys says the wrap's id too (the Ecash ID's): the payment, the index of the ID whose
     /// key it opened with, and the wrap's id, in place of `onPaymentFrom`.
     var onPaymentWrap: ((_ body: String, _ index: Int, _ wrap: String) -> Void)?
+    /// (Build 34) Every wrap addressed to one of this inbox's real keys, by its id, as it is read: opened or not, handled
+    /// before or not (the Ecash ID's: SOMETHING NEW's look takes only wraps this never saw as new, SomethingNew.swift).
+    var onWrapRead: ((_ wrap: String) -> Void)?
     /// `seen` in the order it was filled, so a full one lets its oldest go rather than all at once: under a flood of
     /// wraps it was emptied, and every relay's copy of a payment was handed on again (review 2, round 2, C1).
     private var seenOrder: [String] = []
@@ -687,6 +690,21 @@ final class NostrInbox {
             asks[index].pubkeys = b.keys
         }
         return asks[index]
+    }
+
+    /// (Build 34) The REQs at `places` of an inbox made with `init(asks: wanted, stablePads: true, padSalt: salt)`, as that
+    /// inbox will send them: each one's `since` and its keys in the order sent, worked out by the same `build` the inbox
+    /// runs. SOMETHING NEW's look keeps the next day's this way, made while the seed is in hand (CashuIDPeek.swift, review
+    /// M1). nil if one cannot be made; the secrets made here are wiped, the caller wipes its own.
+    static func stableREQs(_ wanted: [Wanted], salt: [UInt8], places: [Int]) -> [(since: Int, keys: [[UInt8]])]? {
+        var out: [(since: Int, keys: [[UInt8]])] = []
+        for at in places {
+            guard wanted.indices.contains(at), wanted[at].secrets.count <= askKeys,
+                  var b = build(wanted[at], stablePads: true, salt: salt, at: at) else { return nil }
+            for k in Array(b.held.keys) { NUT13.wipe(&b.held[k]!) }
+            out.append((wanted[at].since, b.keys))
+        }
+        return out
     }
 
     /// A filler key for a REQ whose real keys' secrets are `material` (concatenated, in their keys' order): the `n`th,
@@ -1524,6 +1542,11 @@ final class NostrInbox {
                 p.fresh += 1
                 paging[pk] = p
             }
+        }
+
+        if let onWrapRead, !wrap.id.isEmpty,
+           let p = wrap.tags.first(where: { $0.count >= 2 && $0[0] == "p" })?[1].lowercased(), secrets[p] != nil {
+            onWrapRead(wrap.id)
         }
 
         // every relay sends the same wrap, and the payer sent it to all of them:

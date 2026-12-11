@@ -1080,6 +1080,9 @@ function representative(logic) {
   // SETTINGS with an Ecash ID in use: BLUETOOTH TAP and the rest, no reminder row (26o-remind.js); FACE ID LOCK and SET PIN are SECURITY's
   add('settings, an Ecash ID in use, no reminder row', at('home', { open0: true },
     { wallet: { remindView: () => ({ eligible: true, on: true }) } }));
+  // (Build 34) SETTINGS with SOMETHING NEW, off and on, its line under it (26x-something-new.js)
+  add('settings, SOMETHING NEW off', at('home', { open0: true, menuShut: { settings: false } }, { wallet: { newView: () => ({ on: false, phone: true }) } }));
+  add('settings, SOMETHING NEW on', at('home', { open0: true, menuShut: { settings: false } }, { wallet: { newView: () => ({ on: true, phone: true }) } }));
   add('settings, what it takes offline', at('home', { open0: true },
     { wallet: { tillCaps: () => ({ payerSats: 66000, holdSats: 396000, promptSats: 198000, payerSet: false, holdSet: true }) } }));
   add('SET AMOUNT, what one payer may hand you offline', at('amount', { flow: 'tillCap', tillCapWhich: 'payer', unit: 'USD', amount: '40' }));

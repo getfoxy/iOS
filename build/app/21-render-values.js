@@ -77,6 +77,8 @@
       // a building with columns under a roof: a mint (the menu's MINTS)
       mint: 'M3.5 9 12 4l8.5 5M5.5 9.5v7.5M9.8 9.5v7.5M14.2 9.5v7.5M18.5 9.5v7.5M3.5 20h17',
       // a speech bubble with a question mark in it: ASK FOXY, the help chat (26x-help-chat.js)
+      // a bell: SOMETHING NEW (26x-something-new.js)
+      bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2H4.4zM10 20.5a2 2 0 0 0 4 0',
       chat: 'M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8.5L6 21v-3.5H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM9.8 9.3a2.2 2.2 0 1 1 3 2c-.5.2-.8.6-.8 1.1v.4M12 15.2h.01',
       // a head over a pair of shoulders: a person's own profile (MY ECASH ID, and home's round button at the top left)
       profile: 'M12 12.2a4.1 4.1 0 1 0 0-8.2 4.1 4.1 0 0 0 0 8.2ZM4.5 20.5c0-3.9 3.4-6.4 7.5-6.4s7.5 2.5 7.5 6.4',
@@ -430,6 +432,8 @@
           this.tapAutoSet(btHeld ? true : !tapAuto);
           this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
         } }, sw(tapAuto))],
+      /* (Build 34) SOMETHING NEW: a switch, with what it costs on the line under it (26x-something-new.js). On a phone only. */
+      this.newRow ? this.newRow(MENU_ICON.bell, sw) : [],
       [
         { label: 'LANGUAGE', path: MENU_ICON.globe, value: this.langValue(), tap: shut(() => this.langOpen()) },
         /* Everything that happened, errors among them. Kept on the phone and copied out by hand: there is no reporting of

@@ -143,7 +143,8 @@ Steps: `app.launch.home`, `app.page.reload`, `tor.bootstrap`, `tor.return`, `min
 `mint.keysets`, `mint.swap`, `mint.checkstate`, `mint.restore`, `mint.quote.mint`, `mint.mint`, `mint.quote.melt`,
 `mint.melt`, `mint.other`, `clock.header`, `price.fetch`, `card.setup`, `card.load.write`, `card.pay.sign`,
 `card.read`, `tap.ble.deliver`, `pay.tap`, `receive.ln`, `card.pay`, `card.pickup`, `deliver.id`, `deliver.qr`,
-`mint.race`, `store.write`, `screen.view`, `pay.offline`, `restore.scan`, `help.find`, `help.report`, `pin.wrong`
+`mint.race`, `store.write`, `screen.view`, `pay.offline`, `restore.scan`, `help.find`, `help.report`, `pin.wrong`,
+`notify.check`
 
 Outcomes: `ok`, `refused`, `failed`, `cut`
 
@@ -154,7 +155,8 @@ Codes: `http.200`, `http.201`, `http.204`, `http.400`, `http.401`, `http.403`, `
 `connection_lost`, `offline`, `no_connection`, `no_such_host`, `tls`, `bad_answer`, `too_large`, `no_route`,
 `put_away`, `nfc.session_ended`, `nfc.lost`, `nfc.refused`, `ble.none`, `ble.lost`, `via.direct`, `via.bridge`,
 `via.orbot`, `race.first`, `race.twin`, `race.second`, `nav.back`, `nav.on`, `offline.locked`, `offline.trusted`,
-`restore.all`, `restore.part`, `restore.none`, `recovered`, `other`
+`restore.all`, `restore.part`, `restore.none`, `recovered`, `new.found`, `new.none`, `new.peek.found`,
+`new.peek.none`, `other`
 
 Mints: `forge`, `minibits`, `macadamia`, `other`
 
@@ -257,6 +259,10 @@ Every TestFlight user is a field tester; an App Store build still keeps and send
   began)`, called by those screens), `cut` where the person left before an answer. A long step.
 - `help.report`: REPORT A PROBLEM sent (`ok`), not sent (`failed`, with a code where one is known), or given up (`cut`)
   (`FoxyWallet.betaReportProblem(outcome, began, code)`). Nothing of the report.
+- `notify.check` (Build 34): one SOMETHING NEW background run (Foxy/Notify/SomethingNewWake.swift), from waking to done: `ms` its
+  whole time, `outcome` `ok` or `cut` (the time limit, or no Tor), `code` what it came to (`new.found`, `new.none`;
+  `new.peek.found` or `new.peek.none` where only the Ecash ID's inbox could be looked at), and `checks`, how many questions it asked.
+  Never a mint, an amount or what was found. The Tor start of the run is a `tor.return` step beside it.
 - `pin.wrong`: wrong app PINs in a row, as `tries`, said once the run ends: `ok` when the PIN then opened Foxy, `refused` when the wait
   for too many began. A right PIN first time says nothing. Never a digit.
 - On every step, from the phone: `heat`, `gen` (cellular only), `low`, and `since`, the seconds since the session began. `since` puts

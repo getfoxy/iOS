@@ -16,6 +16,10 @@
 
     /* Every change, from the native side; and the answer to the calls below. */
     _privacy: function (p) {
+      /* (Build 34) Not during SOMETHING NEW's background look (08s-something-new.js `newLooking`): the route it reports is
+       * not taken in, so nothing of the page's own starts behind the look (no sweep, claim, outbox, till, connect or warm
+       * circuit: review M4). The phone tells the route as it is once the run has ended. */
+      if (newLooking()) return FoxyWallet.privacy();
       var next = (p && typeof p === 'object') ? p : {};
       var wasUp = privacy.tor === 'up';
       var wasOpen = routeOpen();

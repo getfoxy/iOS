@@ -171,6 +171,7 @@
 "YOUR SEED PHRASE" = "내 시드 구문";
 "Yes" = "예";
 "You have not opened Foxy in 15 days. A payment may be waiting for you." = "15일 동안 Foxy를 열지 않으셨습니다. 수령 대기 중인 결제가 있을 수 있습니다.";
+"You have something new in Foxy" = "Foxy에 새 소식이 있습니다";
 "bitcoin" = "비트코인";
 "dollars" = "달러";
 "its allowance without a PIN" = "PIN 없이 결제 한도";

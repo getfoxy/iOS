@@ -112,7 +112,8 @@
     if (busy()) return Promise.resolve({ asked: 0, found: 0, skipped: 'busy' });
     var c = due[problemReplyPick(due.length)];
     save(PROBLEM_REPLY_ASKED, nowS);
-    var out = { asked: 1, found: 0, skipped: '' };
+    // (Build 34) the case and the reply's day go with a reply found, for SOMETHING NEW's key (08s-something-new.js); never its secret
+    var out = { asked: 1, found: 0, skipped: '', code: String(c.c || ''), day: 0 };
     problemReplyRunning = bridgeAsk('problemReport', { op: 'reply', key: c.k }, 90000).then(function (t) {
       var got = problemReplyRead(t);
       if (got && got.r && got.r !== c.r) {
@@ -120,6 +121,7 @@
         if (c.p) patch.p = null;
         problemCaseUpdate(c.c, patch);
         out.found = 1;
+        out.day = Number(got.d) || 0;
       }
       return out;
     }, function (e) {

@@ -1230,6 +1230,8 @@ extension FoxyBridge {
                     return self.endSeedChange(id: id, text: nil, error: "Nothing was erased.")
                 }
                 let reply = SeedActions.wipe(.live)
+                // (Build 34) SOMETHING NEW off with the wallet, and the relay told to forget the token (SomethingNew.walletDeleted)
+                if reply.error == nil { DispatchQueue.main.async { SomethingNew.walletDeleted() } }
                 self.endSeedChange(id: id, text: reply.text, error: reply.error)
             }
         }

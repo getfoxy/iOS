@@ -11,5 +11,8 @@
 	<array>
 		<string>FOXYSIM.io.getfoxi.foxy</string>
 	</array>
+	<!-- (Build 34) so a simulator build can ask for a push token; `xcrun simctl push` wakes it with or without one -->
+	<key>aps-environment</key>
+	<string>development</string>
 </dict>
 </plist>

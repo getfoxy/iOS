@@ -86,6 +86,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// The open being made, so a close while the seed is read ends it; and its answer.
     var cashuIdTicket: UUID?
     var cashuIdAnswer: ((Int) -> Void)?
+    /// (Build 34) The next day's REQs made for the listen of `ticket`, for SOMETHING NEW's look (FoxyBridge+CashuID.swift).
+    var cashuIdLookNext: (ticket: UUID, reqs: [SomethingNewRules.Req])?
     /// The ANY WALLET requests' keys, asked in REQs of their own at every relay, a random few seconds after the day keys.
     var cashuIdLasting: NostrInbox?
     /// The recovery key's inbox, read only after a restore, its open being made, and its answer.
@@ -155,6 +157,11 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         _ = Route.network
 #if canImport(Tor)
         TorService.onChange = { [weak self] in
+            // (Build 34) a registration or removal owed to SOMETHING NEW's relay goes once Tor is up (SomethingNew.settle)
+            SomethingNew.settle()
+            /* (Build 34) Not while SOMETHING NEW looks in the background (SomethingNewWake.swift): the page is not told the
+             * route is open, so it starts nothing of its own (review M4); it is told the route once the run ends. */
+            guard !SomethingNew.quietPage else { return }
             self?.pushPrivacy()
             /* Tor up: start publishing an address before anyone asks for one.
              * Half a minute of publishing done in advance is half a minute a
@@ -223,7 +230,13 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         (from?.traitCollection ?? UITraitCollection.current).sceneCaptureState == .active
     }
 
+    /// (Build 34) SOMETHING NEW's run has ended: the page told the route as it is now (SomethingNewWake.swift), parked in
+    /// the background, or up where Foxy came to the front during the run.
+    func routeToPageAfterRun() { pushPrivacy() }
+
     private func pushPrivacy() {
+        // (Build 34) not during SOMETHING NEW's background look, whatever reports the change (a network move as well as Tor)
+        guard !SomethingNew.quietPage else { return }
         evaluate("window.FoxyWallet && window.FoxyWallet._privacy && window.FoxyWallet._privacy("
                  + Route.snapshot() + ")")
     }
@@ -241,7 +254,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// then never again for that page. A page that has taken it is told every
     /// later change by `pushPrivacy`, as before.
     func tellPageTheRoute() {
-        guard !routeTold else { return }
+        // (Build 34) not during SOMETHING NEW's background look (review M4): the run's end tells it (`routeToPageAfterRun`)
+        guard !routeTold, !SomethingNew.quietPage else { return }
         let page = routePage
         let js = "!!(window.FoxyWallet && window.FoxyWallet._privacy && (window.FoxyWallet._privacy("
             + Route.snapshot() + "), true))"
@@ -553,6 +567,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "notify": FoxyBridge.notify,
         // the reminder after fifteen days away, made on the phone (Reminder.swift)
         "reminder": FoxyBridge.handleReminder,
+        // (Build 34) SOMETHING NEW: the switch and the first home screen's one ask (Foxy/Notify/SomethingNew.swift)
+        "somethingNew": FoxyBridge.handleSomethingNew,
         "share": FoxyBridge.handleShare,
         // a text kept outside Foxy as a file the person puts where they choose, never the pasteboard (TextExport.swift)
         "exportText": FoxyBridge.handleExportText,
@@ -1746,6 +1762,15 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             ask = asking
         }
         Reminder.turnOn(ask: ask) { answer in
+            DispatchQueue.main.async { self.resolve(id: id, text: answer, error: nil) }
+        }
+    }
+
+    /// SOMETHING NEW (SomethingNew.swift): `{ op: "first" | "on" | "off" | "status" }`; any other op is refused.
+    private func handleSomethingNew(id: String, body: [String: Any]) {
+        let op = body["op"] as? String ?? ""
+        guard ["first", "on", "off", "status"].contains(op) else { resolve(id: id, text: "", error: "unknown op"); return }
+        SomethingNew.handle(op: op) { answer in
             DispatchQueue.main.async { self.resolve(id: id, text: answer, error: nil) }
         }
     }

@@ -1,0 +1,271 @@
+import Foundation
+import CryptoKit
+
+/// SOMETHING NEW's rules, with nothing of the app in them (Foundation only): the relay's two requests, what is owed to
+/// it, which background run may do what in the time it has, and which findings are new since the last notification.
+/// SomethingNew.swift does the work; these are the decisions it asks, so the tests can ask them too
+/// (SomethingNewRulesTests, `swift test --package-path tools/nativetests`).
+///
+/// The design (the keeper, 2026-12-10, docs/NOTIFICATIONS.md): off by default. At 00, 06, 12 and 18 UTC the relay sends
+/// the same empty silent push to every phone that turned it on. The phone wakes, asks its own mints and inboxes over
+/// Tor, and shows "You have something new in Foxy" only if something came. The relay and Apple learn only that a phone
+/// turned it on.
+enum SomethingNewRules {
+
+    /// The relay's onion, `http://<56 characters>.onion`, with no path. Empty until the relay is deployed (FoxyOps
+    /// relay/RUNBOOK.md, "The onion address"): with it empty nothing is ever sent off the phone, the switch still works,
+    /// and the phone still checks when iOS gives it background time on its own (`BGAppRefreshTask`).
+    static let relayAddress = ""
+
+    /// The relay's URL for `path` ("/r" or "/u"), or nil while there is no relay address or it is not an onion.
+    static func relayURL(_ path: String, address: String = relayAddress) -> URL? {
+        guard path == "/r" || path == "/u" else { return nil }
+        guard let base = URL(string: address), base.scheme == "http", let host = base.host?.lowercased(),
+              host.hasSuffix(".onion"), host.count == 62, base.path.isEmpty || base.path == "/",
+              base.query == nil, base.user == nil else { return nil }
+        return URL(string: "http://\(host)\(path)")
+    }
+
+    /// A push token as the relay takes it: lowercase hex, 64 to 200 characters, even. Nil for anything else.
+    static func tokenHex(_ token: Data) -> String? {
+        guard token.count >= 32, token.count <= 100 else { return nil }
+        return token.map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func validHex(_ s: String) -> Bool {
+        s.count >= 64 && s.count <= 200 && s.count % 2 == 0 && s.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
+
+    /// POST /r: `{"v":1,"t":"<hex>","e":"p"|"s"}` (e: Apple's production push service, or the sandbox a Debug build uses).
+    /// Exactly these three keys, and nothing about the phone, its wallet or its person.
+    static func registerBody(token: String, sandbox: Bool) -> Data? {
+        guard validHex(token) else { return nil }
+        return Data("{\"v\":1,\"t\":\"\(token)\",\"e\":\"\(sandbox ? "s" : "p")\"}".utf8)
+    }
+
+    /// POST /u: `{"v":1,"t":"<hex>"}`.
+    static func unregisterBody(token: String) -> Data? {
+        guard validHex(token) else { return nil }
+        return Data("{\"v\":1,\"t\":\"\(token)\"}".utf8)
+    }
+
+    // MARK: What is owed to the relay
+
+    /// What the phone holds about the relay: the token it last told the relay (`told`, empty if none), and tokens whose
+    /// removal it still owes (`owedOff`: turned off, or the token changed, while the relay could not be reached).
+    struct Ledger: Equatable, Codable {
+        var told: String = ""
+        var toldSandbox = false
+        var owedOff: [String] = []
+    }
+
+    /// One request to make, in order: removals owed first, then the registration.
+    enum Call: Equatable {
+        case register(String)
+        case unregister(String)
+    }
+
+    /// What must be sent so the relay holds exactly what the person chose. `on`: the switch; `token`: iOS's current
+    /// token (nil until iOS gives one). Off: every token the relay may hold is removed. On: an old token is removed and
+    /// the current one registered unless it is the one already told (a re-registration when the token changes).
+    static func calls(on: Bool, token: String?, sandbox: Bool, ledger: Ledger) -> [Call] {
+        var out: [Call] = []
+        var gone = ledger.owedOff
+        if !ledger.told.isEmpty, !on || (token != nil && token != ledger.told) || (token == ledger.told && sandbox != ledger.toldSandbox) {
+            if !gone.contains(ledger.told), token != ledger.told { gone.append(ledger.told) }
+        }
+        for t in gone where t != (on ? token : nil) { out.append(.unregister(t)) }
+        if on, let token, validHex(token), token != ledger.told || sandbox != ledger.toldSandbox { out.append(.register(token)) }
+        return out
+    }
+
+    /// The ledger after `call` was answered 204 by the relay.
+    static func after(_ call: Call, sandbox: Bool, ledger: Ledger) -> Ledger {
+        var l = ledger
+        switch call {
+        case .register(let t): l.told = t; l.toldSandbox = sandbox; l.owedOff.removeAll { $0 == t }
+        case .unregister(let t):
+            l.owedOff.removeAll { $0 == t }
+            if l.told == t { l.told = "" }
+        }
+        return l
+    }
+
+    /// The ledger once the switch is turned off: whatever was told is owed off until the relay answers.
+    static func turnedOff(_ ledger: Ledger) -> Ledger {
+        var l = ledger
+        if !l.told.isEmpty, !l.owedOff.contains(l.told) { l.owedOff.append(l.told) }
+        l.told = ""
+        // at most a few: a removal owed for long is a token Apple has long dropped
+        if l.owedOff.count > 4 { l.owedOff = Array(l.owedOff.suffix(4)) }
+        return l
+    }
+
+    /// The next 00, 06, 12 or 18 UTC after `now` (the relay's slots).
+    static func nextSlot(after now: Date) -> Date {
+        let s = Int(floor(now.timeIntervalSince1970))
+        return Date(timeIntervalSince1970: TimeInterval((s / 21_600 + 1) * 21_600))
+    }
+
+    // MARK: The background run
+
+    /// iOS gives a silent push about 30 seconds. The whole run, Tor parked again included, ends by `deadline` (review L1);
+    /// the work (Tor's start, the page's look, the inbox's look, the beta batch) ends by `workEnds`, leaving `parkNeeds` for
+    /// putting Tor away (up to 4 s, TorService.backgrounded) and telling iOS it is done.
+    static let deadline: TimeInterval = 28
+    static let parkNeeds: TimeInterval = 5
+    static let workEnds: TimeInterval = deadline - parkNeeds
+    /// What a step's own wait keeps back from the time left, to hand its answer on.
+    static let margin: TimeInterval = 1
+    /// Tor is waited for at most this long; with no Tor by then nothing is asked and the run ends (cut).
+    static let torWait: TimeInterval = 15
+    /// The beta batch is tried only with this long left of the work's time.
+    static let betaNeeds: TimeInterval = 6
+
+    /// The time a step started `elapsed` seconds into the run may wait (review L2): what is left of the work's time, less
+    /// the margin; never below zero.
+    static func stepWait(elapsed: TimeInterval) -> TimeInterval { max(0, workEnds - elapsed - margin) }
+
+    /// What the run does. It only looks, ever (the keeper, 2026-12-10, review M4): nothing is collected in the background.
+    enum Plan: Equatable {
+        /// Only what the phone itself holds outside the store: the Ecash ID's inbox, looked at (NewPeek).
+        case peek
+        /// The page asks the mints and the collector what is waiting, and the ID's inbox is looked at.
+        case look
+    }
+
+    /// `storeOpen`: the wallet's store can be read (not while the phone is locked if iOS started Foxy afresh for the push).
+    /// `page`: the wallet's page is loaded and answering.
+    static func plan(storeOpen: Bool, page: Bool) -> Plan { storeOpen && page ? .look : .peek }
+
+    // MARK: New since the last notification
+
+    /// The findings already told, newest last, at most `toldMost`: each kept only as a salted hash (`toldHash`), never as the
+    /// key itself, which can be a quote id that alone collects a paid invoice (review M3).
+    static let toldMost = 512
+
+    /// SHA-256(salt ‖ key), hex: what the told list keeps of a finding.
+    static func toldHash(_ key: String, salt: String) -> String {
+        SHA256.hash(data: Data((salt + "\u{0}" + key).utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The findings not told before, as their hashes, in the order found, each once.
+    static func fresh(_ found: [String], told: [String], salt: String) -> [String] {
+        var seen = Set(told)
+        var out: [String] = []
+        for k in found where !k.isEmpty && k.count <= 200 {
+            let h = toldHash(k, salt: salt)
+            if seen.insert(h).inserted { out.append(h) }
+        }
+        return out
+    }
+
+    /// The told list once `fresh` (hashes) has been told.
+    static func remember(_ fresh: [String], told: [String]) -> [String] {
+        let all = told + fresh
+        return all.count > toldMost ? Array(all.suffix(toldMost)) : all
+    }
+
+    // MARK: What is kept for the look (a file kept out of backups, review M3)
+
+    /// One REQ of the Ecash ID's inbox as the inbox sends it: its `since` and its 48 keys, x-only hex, in the order sent.
+    struct Req: Codable, Equatable {
+        var since: Int
+        var keys: [String]
+    }
+
+    /// The inbox's REQs of today's group (`CashuID.listenAsks` group 0) from the last listen that heard every ID (`day`), as
+    /// they were sent, and the next day's as the inbox will send them (made with the seed at that listen): the look resends
+    /// only these (review M1).
+    struct Look: Codable, Equatable {
+        var day: Int
+        var today: [Req]
+        var tomorrow: [Req]
+    }
+
+    /// The REQs the look may send on UTC `day`: the inbox's own of that day, or none.
+    static func lookReqs(_ look: Look?, day: Int) -> [Req] {
+        guard let look else { return [] }
+        if day == look.day { return look.today }
+        if day == look.day + 1 { return look.tomorrow }
+        return []
+    }
+
+    /// What the phone keeps for SOMETHING NEW beside the switch, in one file out of backups (`KeptFile`): the salt of the
+    /// told hashes, the told hashes, the ids of wraps the inbox has read, and the look's REQs.
+    struct Kept: Codable, Equatable {
+        var salt: String = ""
+        var told: [String] = []
+        var wraps: [String] = []
+        var look: Look?
+    }
+
+    static let wrapsMost = 2048
+
+    /// The file it lives in: written whole, atomically, excluded from iCloud and computer backups, and readable once the
+    /// phone has been unlocked after it started (the background run needs it with the phone locked).
+    struct KeptFile {
+        let url: URL
+
+        /// nil where the file is there and cannot be read (the phone not unlocked since it started): nothing may be written
+        /// over it then. An empty `Kept` with a fresh salt where there is no file yet.
+        func load() -> Kept? {
+            let fm = FileManager.default
+            guard fm.fileExists(atPath: url.path) else { return Kept(salt: Self.newSalt()) }
+            // there and not readable (protected until the first unlock): nil, and nothing is written over it
+            guard let d = try? Data(contentsOf: url) else { return nil }
+            // read but not ours (broken): started again
+            guard var k = try? JSONDecoder().decode(Kept.self, from: d) else { return Kept(salt: Self.newSalt()) }
+            if k.salt.count != 64 { k.salt = Self.newSalt(); k.told = [] }
+            return k
+        }
+
+        func save(_ k: Kept) {
+            let fm = FileManager.default
+            let folder = url.deletingLastPathComponent()
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            guard let d = try? JSONEncoder().encode(k) else { return }
+            #if os(iOS)
+            try? d.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            #else
+            try? d.write(to: url, options: [.atomic])
+            #endif
+            var u = url
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? u.setResourceValues(values)
+        }
+
+        func remove() { try? FileManager.default.removeItem(at: url) }
+
+        static func newSalt() -> String {
+            var g = SystemRandomNumberGenerator()
+            return (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &g)) }.joined()
+        }
+    }
+
+    /// The lists an earlier Build 34 kept in UserDefaults (backed up), moved into the file once and then wiped (review M3):
+    /// the told keys hashed, the wraps read kept; the IDs' keys dropped (the look waits for the next full listen).
+    static func migrated(_ k: Kept, oldTold: [String], oldWraps: [String]) -> Kept {
+        var out = k
+        let fresh = Self.fresh(oldTold, told: out.told, salt: out.salt)
+        out.told = remember(fresh, told: out.told)
+        for w in oldWraps where w.count == 64 && !out.wraps.contains(w) { out.wraps.append(w) }
+        if out.wraps.count > wrapsMost { out.wraps = Array(out.wraps.suffix(wrapsMost)) }
+        return out
+    }
+
+    // MARK: The beta step
+
+    /// The one step a run records (BetaReports `notify.check`): counts only. `found` and `cut` as the code, the asks in
+    /// `checks`, the whole time in `ms`. Nothing names a mint, a payment or an amount.
+    static func betaStep(ms: Int, found: Bool, cut: Bool, checks: Int, plan: Plan)
+        -> (step: String, ms: Int, outcome: String, code: String, counts: [String: Int]) {
+        let code: String
+        switch plan {
+        case .peek: code = found ? "new.peek.found" : "new.peek.none"
+        case .look: code = found ? "new.found" : "new.none"
+        }
+        return ("notify.check", max(0, ms), cut ? "cut" : "ok", code, ["checks": max(0, checks)])
+    }
+}

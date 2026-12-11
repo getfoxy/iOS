@@ -658,6 +658,7 @@ check "contacts search" 1 node tests/contacts-search.js
 # a payout from a shop's payment engine: one delivery it made, taken as any Ecash ID payment; changed three ways, refused
 check "ecash id, engine shares" 1 node tests/engine-share.js
 check "reminder"       1 node tests/remind.js
+check "something new: the switch, the first ask, the background run" 1 node tests/something-new.js
 check "every field above the keyboard" 1 node tests/keyboard-lift.js
 check "amountless"     1 node tests/amountless-invoice.js
 check "render parity"  1 node tests/render-parity.js

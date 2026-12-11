@@ -596,7 +596,9 @@
 
   // ID k's last finished day: ID 0's is `foxy.cid.heard`, as it always was; every other's its row's `h`
   function cidIdsH(st, k) {
-    return k === 0 ? Math.floor(Number(load(CID_HEARD, 0)) || 0) : Math.floor(Number(cidRow(st, k).h)) || 0;
+    // (`st.h0`: ID 0's day as `cidIdsNext` supposes it, in a state of its own; never written)
+    if (k === 0) return Math.floor(Number(st && st.h0 != null ? st.h0 : load(CID_HEARD, 0)) || 0);
+    return Math.floor(Number(cidRow(st, k).h)) || 0;
   }
 
   // the oldest day ID k is asked for: the day after its last finished listen, never past the window; today at the latest
@@ -612,10 +614,10 @@
    * index) and ID 0 last, so the REQs sent last, which stay open, are the ones that matter most; at most
    * `CID_PAIRS_MOST` (index, day) pairs, the front left for the next listen. `all`: every known ID (CHECK NOW). */
   var CID_CLASS_ORDER = { dormant: 0, quiet: 1, all: 2, hot: 2, zero: 3 };
-  function cidIdsPlan(nowMs, all) {
+  function cidIdsPlan(nowMs, all, given) {
     var now = nowMs == null ? Date.now() : nowMs;
     var today = cidDay(now);
-    var st = cidIdsLoad();
+    var st = given || cidIdsLoad();
     var known = Math.max(1, st.next);
     var picked = [];
     for (var k = 0; k < known; k++) {
@@ -640,6 +642,27 @@
     }
     return { ids: keep.map(function (x) { return [x.k, x.oldest]; }), today: today, pairs: pairs, known: known,
              classes: keep.map(function (x) { return x.cls; }) };
+  }
+
+  /* (Build 34) The IDs the next day's listen will ask, [[index, oldest day], …], supposing this listen hears every ID in
+   * `ids` on `day` (as a "1" marks them, `cidIdsHeard`): the plan `cidIdsPlan` makes a day after `nowMs`, by the same rules
+   * (`cidIdsOldest`), from a copy of the state with those days marked; nothing is written. The phone keeps that day's REQs,
+   * made now while it holds the seed, for SOMETHING NEW's look with no seed (CashuIDPeek.swift): so the look sends only REQs
+   * the inbox sends itself, fillers and all (review M1). */
+  function cidIdsNext(nowMs, ids, day) {
+    var d = Math.floor(Number(day)) || 0;
+    var st = cidIdsLoad();
+    st.rows = Object.assign({}, st.rows);
+    st.h0 = cidIdsH(st, 0);
+    (ids || []).forEach(function (x) {
+      var k = cidIndexOf(x[0]);
+      if (String(k) !== String(x[0])) return;
+      if (k === 0) { st.h0 = Math.max(d, st.h0); return; }
+      if (k >= st.next) return;
+      var r = cidRow(st, k);
+      if ((Math.floor(Number(r.h)) || 0) < d) st.rows[k] = Object.assign({}, r, { h: d });
+    });
+    return cidIdsPlan(nowMs + 86400000, false, st).ids;
   }
 
   /* Each ID whose REQs a relay has ended, heard on `day` (from the bridge, `_cashuIdHeard`, or every one asked once the
@@ -2897,6 +2920,8 @@
      * clock does not share or an ID it could not ask (neon audit REL-CONN-33). Each worked the day out for itself, and a
      * clock stepping back across UTC midnight between the two marked IDs heard that the phone had not asked. */
     var asked = /** @type {any} */ ({ days: plan.days, any: plan.any, ids: plan.ids, today: plan.today });
+    // (Build 34) and the next day's, while SOMETHING NEW is on: the phone makes that day's REQs now for its look (`cidIdsNext`)
+    if (newLoad().on) { try { asked.next = cidIdsNext(Date.now(), plan.ids, plan.today); } catch (eNext) { /* the look waits for the next listen */ } }
     // `skip`: the wraps already taken, kept in memory (`cidWraps`): the phone does not open or hand them on again
     asked.skip = cidWraps.slice();
     var run = bridgeAsk('cashuIdInboxOpen', asked, CID_LISTEN_WAIT_MS).then(function (n) {

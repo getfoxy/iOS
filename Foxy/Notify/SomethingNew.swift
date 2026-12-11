@@ -1,0 +1,319 @@
+import Foundation
+import UIKit
+import UserNotifications
+import BackgroundTasks
+
+/// SOMETHING NEW (Build 34; docs/NOTIFICATIONS.md): off by default. Turned on, the phone registers its push token with
+/// Foxy's relay over Tor, the relay sends the same empty silent push to every such phone at 00, 06, 12 and 18 UTC, and
+/// the phone checks its own mints and inboxes then (SomethingNewWake.swift) and says "You have something new in Foxy"
+/// only if something came. The rules are SomethingNewRules.swift; this is the phone's side of them.
+///
+/// What leaves the phone for this, and nothing else: the token, to the relay's onion, on turning on and when iOS
+/// changes it (POST /r), and its removal on turning off, deleting the wallet or a token change (POST /u).
+enum SomethingNew {
+    static let onKey = "foxy.new.on"
+    static let ledgerKey = "foxy.new.ledger"
+    static let tokenKey = "foxy.new.token"
+    /// What an earlier Build 34 kept in UserDefaults, which iOS backs up: moved to `kept` and wiped (review M3).
+    static let oldKeys = (ids: "foxy.new.ids", wraps: "foxy.new.wraps", told: "foxy.new.told")
+    /// The BGAppRefreshTask's name (tools/app.plist BGTaskSchedulerPermittedIdentifiers): iOS's own background time, the
+    /// fallback for a push that does not come.
+    static let refreshTask = "foxy.new.check"
+    static let title = "Foxy"
+    static let body = "You have something new in Foxy"
+    static let identifier = "foxy.new"
+
+    static var store: UserDefaults = .standard
+    /// The told hashes, the wraps read and the look's REQs: a file out of backups (SomethingNewRules.KeptFile).
+    static var keptFile = SomethingNewRules.KeptFile(url: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("SomethingNew", isDirectory: true).appendingPathComponent("kept.json"))
+
+    /// A Debug build is signed for Apple's sandbox push service; TestFlight and the App Store for production.
+    static var sandbox: Bool {
+        #if DEBUG
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    static var enabled: Bool { store.bool(forKey: onKey) }
+
+    // MARK: What the tests stand in for
+
+    protocol Center {
+        func status(_ done: @escaping (UNAuthorizationStatus) -> Void)
+        func request(_ done: @escaping (Bool) -> Void)
+        func post(_ request: UNNotificationRequest)
+    }
+
+    struct System: Center {
+        func status(_ done: @escaping (UNAuthorizationStatus) -> Void) {
+            UNUserNotificationCenter.current().getNotificationSettings { done($0.authorizationStatus) }
+        }
+        func request(_ done: @escaping (Bool) -> Void) {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in done(granted) }
+        }
+        func post(_ request: UNNotificationRequest) { UNUserNotificationCenter.current().add(request) }
+    }
+
+    static var center: Center = System()
+    /// iOS's push registration (UIApplication), on the main queue.
+    static var registerPush: () -> Void = { UIApplication.shared.registerForRemoteNotifications() }
+    static var unregisterPush: () -> Void = { UIApplication.shared.unregisterForRemoteNotifications() }
+    /// One request to the relay: true only for its 204. Over Tor, to the onion, as every beta batch goes (OnionPost).
+    static var send: (_ url: URL, _ body: Data, _ done: @escaping (Bool) -> Void) -> Void = { url, body, done in
+        let circuit = "new-" + UUID().uuidString.lowercased()
+        OnionPost.send(url, body: body, circuit: circuit, timeout: 50, answerTimeout: 10, what: "registration") { result in
+            if case .success(let answer) = result { done(answer.status == 204) } else { done(false) }
+        }
+    }
+    /// Whether Tor can carry a request now.
+    static var torUp: () -> Bool = {
+        #if canImport(Tor)
+        return TorService.isRunning
+        #else
+        return false
+        #endif
+    }
+    static var relayAddress = SomethingNewRules.relayAddress
+
+    // MARK: The switch
+
+    /// The page's `somethingNew` action (FoxyBridge). `op`:
+    ///   - "first": the one ask by itself, on the first home screen (the keeper, 2026-12-10): iOS's sheet if it was never
+    ///     shown, and on with a yes; "ok" (on), "refused" (no, or refused before), "skip" (already allowed for the
+    ///     reminder: left off, nothing asked; the person turns it on in SETTINGS).
+    ///   - "on": the switch turned on: iOS's sheet if it was never shown; "ok" or "refused" (refused in Settings: the page
+    ///     says how to allow it there).
+    ///   - "off": the switch turned off: "ok"; the relay is told when it can be.
+    ///   - "status": "on" or "off", the phone's own word.
+    static func handle(op: String, done: @escaping (String) -> Void) {
+        switch op {
+        case "first": turnOn(first: true, done: done)
+        case "on": turnOn(first: false, done: done)
+        case "off": turnOff(); done("ok")
+        case "status": done(enabled ? "on" : "off")
+        default: done("")
+        }
+    }
+
+    static func turnOn(first: Bool, done: @escaping (String) -> Void) {
+        center.status { status in
+            DispatchQueue.main.async {
+                switch status {
+                case .authorized, .provisional, .ephemeral:
+                    if first { done("skip"); return }
+                    switchedOn()
+                    done("ok")
+                case .notDetermined:
+                    center.request { granted in
+                        DispatchQueue.main.async {
+                            if granted { switchedOn() }
+                            done(granted ? "ok" : "refused")
+                        }
+                    }
+                default:
+                    done("refused")
+                }
+            }
+        }
+    }
+
+    private static func switchedOn() {
+        store.set(true, forKey: onKey)
+        registerPush()
+        scheduleRefresh()
+        settle()
+    }
+
+    static func turnOff() {
+        store.set(false, forKey: onKey)
+        store.set(SomethingNewRules.turnedOff(ledger).encoded, forKey: ledgerKey)
+        // what the phone kept for the look goes with it: the look's REQs, the wraps read, what was told
+        keptLock.lock(); keptFile.remove(); keptLock.unlock()
+        wipeOld()
+        unregisterPush()
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: refreshTask)
+        settle()
+    }
+
+    /// DELETE ALL DATA: off, and the relay told. The ledger stays only while a removal is owed.
+    static func walletDeleted() {
+        guard enabled || !ledger.told.isEmpty || !ledger.owedOff.isEmpty else { return }
+        turnOff()
+    }
+
+    // MARK: The token and the relay
+
+    static var ledger: SomethingNewRules.Ledger {
+        guard let d = store.data(forKey: ledgerKey),
+              let l = try? JSONDecoder().decode(SomethingNewRules.Ledger.self, from: d) else { return .init() }
+        return l
+    }
+
+    /// iOS gave a token (AppDelegate). Kept, and the relay told if it is new.
+    static func tokenArrived(_ token: Data) {
+        guard let hex = SomethingNewRules.tokenHex(token) else { return }
+        store.set(hex, forKey: tokenKey)
+        settle()
+    }
+
+    private static var settling = false
+
+    /// Sends what is owed to the relay, one request at a time, removals first. Runs on every turn of the switch, every
+    /// token, Tor coming up, and each background run; does nothing with no relay address, no Tor, or nothing owed.
+    static func settle() {
+        DispatchQueue.main.async {
+            guard !settling, torUp() else { return }
+            let token = store.string(forKey: tokenKey)
+            let l = ledger
+            guard let call = SomethingNewRules.calls(on: enabled, token: token, sandbox: sandbox, ledger: l).first else { return }
+            let url: URL?, body: Data?
+            switch call {
+            case .register(let t): url = SomethingNewRules.relayURL("/r", address: relayAddress); body = SomethingNewRules.registerBody(token: t, sandbox: sandbox)
+            case .unregister(let t): url = SomethingNewRules.relayURL("/u", address: relayAddress); body = SomethingNewRules.unregisterBody(token: t)
+            }
+            guard let url, let body else { return }
+            settling = true
+            send(url, body) { ok in
+                DispatchQueue.main.async {
+                    settling = false
+                    print("[foxy] something new: the relay " + (ok ? "took" : "did not take") + " a "
+                          + ({ if case .register = call { return "registration" } else { return "removal" } }()))
+                    guard ok else { return }
+                    store.set(SomethingNewRules.after(call, sandbox: sandbox, ledger: ledger).encoded, forKey: ledgerKey)
+                    settle()
+                }
+            }
+        }
+    }
+
+    // MARK: iOS's own background time
+
+    /// Asks iOS for background time near the next slot: the fallback for a push that does not come. iOS decides when,
+    /// and may never; the relay's push is the reliable way.
+    static func scheduleRefresh(now: Date = Date()) {
+        guard enabled else { return }
+        let req = BGAppRefreshTaskRequest(identifier: refreshTask)
+        req.earliestBeginDate = nextSlot(after: now)
+        try? BGTaskScheduler.shared.submit(req)
+    }
+
+    static func nextSlot(after now: Date) -> Date { SomethingNewRules.nextSlot(after: now) }
+
+    // MARK: What is kept for the look (a file out of backups)
+
+    private static let keptLock = NSLock()
+
+    /// At launch: an earlier build's lists moved into the file while on (where it can be read now), wiped while off.
+    static func tidyOld() {
+        let had = store.object(forKey: oldKeys.ids) != nil || store.object(forKey: oldKeys.wraps) != nil || store.object(forKey: oldKeys.told) != nil
+        guard had else { return }
+        if enabled { withKept { _ in } } else { wipeOld() }
+    }
+
+    /// The earlier lists in UserDefaults, wiped.
+    static func wipeOld() {
+        store.removeObject(forKey: oldKeys.ids)
+        store.removeObject(forKey: oldKeys.wraps)
+        store.removeObject(forKey: oldKeys.told)
+    }
+
+    /// Reads the file (moving an earlier build's lists into it once), lets `change` alter it and writes it back if it did.
+    /// nil, and nothing written, where the file cannot be read now (the phone not unlocked since it started).
+    @discardableResult
+    static func withKept<T>(_ change: (inout SomethingNewRules.Kept) -> T) -> T? {
+        keptLock.lock(); defer { keptLock.unlock() }
+        guard var k = keptFile.load() else { return nil }
+        let before = k
+        let oldTold = store.stringArray(forKey: oldKeys.told) ?? []
+        let oldWraps = store.stringArray(forKey: oldKeys.wraps) ?? []
+        let hadOld = !oldTold.isEmpty || !oldWraps.isEmpty || store.object(forKey: oldKeys.ids) != nil
+        if hadOld { k = SomethingNewRules.migrated(k, oldTold: oldTold, oldWraps: oldWraps) }
+        let out = change(&k)
+        if k != before || hadOld { keptFile.save(k) }
+        if hadOld { wipeOld() }
+        return out
+    }
+
+    /// The listen that heard every ID: today's REQs of today's group as the inbox sent them, and the next day's as it will
+    /// send them (FoxyBridge+CashuID.swift). Kept only while SOMETHING NEW is on.
+    static func keepLook(_ look: SomethingNewRules.Look) {
+        guard enabled, !(look.today.isEmpty && look.tomorrow.isEmpty) else { return }
+        withKept { $0.look = look }
+    }
+
+    /// The REQs the look sends today: the inbox's own, or none.
+    static func lookAsks(day: Int) -> [CashuIDPeek.Ask] {
+        let reqs = withKept { SomethingNewRules.lookReqs($0.look, day: day) } ?? []
+        return reqs.compactMap { CashuIDPeek.ask(since: $0.since, keys: $0.keys) }
+    }
+
+    /// Wraps the inbox read, waiting to be written (one write for many: a listen reads them one after another).
+    private static var wrapsWaiting: [String] = []
+    private static var wrapsWriteSoon = false
+
+    /// A wrap to one of the ID's keys was read by the inbox: never news again.
+    static func wrapRead(_ id: String) {
+        guard enabled, id.count == 64 else { return }
+        keptLock.lock()
+        if !wrapsWaiting.contains(id) { wrapsWaiting.append(id) }
+        let schedule = !wrapsWriteSoon
+        wrapsWriteSoon = true
+        keptLock.unlock()
+        if schedule { DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { flushWraps() } }
+    }
+
+    /// The wraps waiting, written.
+    static func flushWraps() {
+        keptLock.lock()
+        let waiting = wrapsWaiting
+        wrapsWaiting = []
+        wrapsWriteSoon = false
+        keptLock.unlock()
+        guard !waiting.isEmpty, enabled else { return }
+        withKept { k in
+            for id in waiting where !k.wraps.contains(id) { k.wraps.append(id) }
+            if k.wraps.count > SomethingNewRules.wrapsMost { k.wraps = Array(k.wraps.suffix(SomethingNewRules.wrapsMost)) }
+        }
+    }
+
+    /// The wraps read, or nil where the file cannot be read now.
+    static var wrapsRead: Set<String>? {
+        flushWraps()
+        return withKept { Set($0.wraps) }
+    }
+
+    // MARK: The notification
+
+    static func request() -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = FoxyLang.t(title)
+        content.body = FoxyLang.t(body)
+        content.sound = .default
+        content.userInfo = ["foxy": true]
+        // one at a time: a new one replaces the last
+        return UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+    }
+
+    /// Findings (SomethingNewRules `fresh`): the notification once, only for what was not told before. True if shown.
+    @discardableResult
+    static func tell(_ found: [String]) -> Bool {
+        guard enabled, !found.isEmpty else { return false }
+        // only salted hashes are kept of what was told, in the file out of backups (review M3); none told where it cannot be read
+        let fresh = withKept { k -> Bool in
+            let fresh = SomethingNewRules.fresh(found, told: k.told, salt: k.salt)
+            guard !fresh.isEmpty else { return false }
+            k.told = SomethingNewRules.remember(fresh, told: k.told)
+            return true
+        } ?? false
+        guard fresh else { return false }
+        center.post(request())
+        return true
+    }
+}
+
+extension SomethingNewRules.Ledger {
+    var encoded: Data { (try? JSONEncoder().encode(self)) ?? Data() }
+}

@@ -1,0 +1,203 @@
+import Foundation
+import UIKit
+import WebKit
+
+/// SOMETHING NEW's background run: the relay's silent push, or iOS's own background time (BGAppRefreshTask), wakes Foxy
+/// and this runs. It ONLY LOOKS and notifies (the keeper, 2026-12-10): nothing is collected, claimed, swapped or sent in
+/// the background; all of that happens when Foxy is opened, as always. In order, the work ending by
+/// `SomethingNewRules.workEnds` and the whole run, Tor parked again included, by `deadline` (28 s, review L1):
+///
+///  1. Tor, started or brought back on the network (at most `torWait`). No Tor, nothing is asked: the run ends, cut.
+///  2. What is owed to the relay (SomethingNew.settle).
+///  3. The page, if Foxy has one loaded (`FoxyWallet.newBackground`, build/wallet/08s-something-new.js), in its background
+///     look: it asks each mint only about what is outstanding there (an invoice paid, a deposit) and the collector about a
+///     reply to a problem report. The page is never told the route is open (`quietPage`), and takes in no route change
+///     while it looks (`newLooking`): no sweep, claim, outbox, till, connect or warm circuit of its own starts (review M4).
+///  4. Beside it, the Ecash ID's inbox is looked at with no seed (NewPeek): the inbox's own REQs of the day, resent.
+///  5. The notification, once, only for what was not told before (SomethingNew.tell).
+///  6. A beta batch, if one is waiting and beta reports are on, with `betaNeeds` left.
+///  7. Tor off the network again and the door shut, as when Foxy is put away; then the page is told the route as it is.
+///
+/// Each step waits only for the time left (`stepWait`, review L2): a step cut by it ends nothing but the wait, and every
+/// step is a question (GET, a REQ, the collector's lookup), so nothing is left half done.
+extension SomethingNew {
+    /// True while a run is under way: the page is not told of the route (FoxyBridge's `pushPrivacy`).
+    static var quietPage = false
+    private static var running = false
+
+    /// The relays the Ecash ID's inbox listens on, one picked at random for the look.
+    static var peekRelay: () -> URL? = { NostrInbox.listenRelays.randomElement().flatMap(URL.init(string:)) }
+
+    /// One run. `done(found)` on the main queue, always, by `deadline` after it began.
+    static func wake(_ why: String, done: @escaping (Bool) -> Void) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        // never when off: nothing is asked, nothing is shown
+        guard enabled else { print("[foxy] something new: woke (\(why)) and it is off; nothing done"); done(false); return }
+        guard !running else { done(false); return }
+        running = true
+        quietPage = true
+        let began = Date()
+        func elapsed() -> TimeInterval { Date().timeIntervalSince(began) }
+        func wait() -> TimeInterval { SomethingNewRules.stepWait(elapsed: elapsed()) }
+        print("[foxy] something new: woke (\(why))")
+        scheduleRefresh()
+
+        // whatever happens below, iOS hears the run is over by the deadline (review L1)
+        var over = false
+        func finish(_ shown: Bool) {
+            guard !over else { return }
+            over = true
+            running = false
+            quietPage = false
+            // the page hears the route as it is now: parked in the background, up if Foxy came to the front meanwhile
+            WebHostController.current?.newPage?.bridge.routeToPageAfterRun()
+            done(shown)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.deadline - 0.25) {
+            if !over { print("[foxy] something new: the run reached its deadline; ended") }
+            finish(false)
+        }
+
+        var torMs = 0
+        bringUpTor(within: min(SomethingNewRules.torWait, wait())) { up in
+            torMs = Int(elapsed() * 1000)
+            BetaReports.note("tor.return", ms: torMs, outcome: up ? "ok" : "cut")
+            guard up, !over else { end(found: [], checks: 0, plan: .peek, cut: true); return }
+            Route.openDoor()
+            settle()
+            let host = WebHostController.current?.newPage
+            pageReady(host?.webView) { ready in
+                let plan = SomethingNewRules.plan(storeOpen: ready || UIApplication.shared.isProtectedDataAvailable, page: ready)
+                print("[foxy] something new: Tor in \(torMs) ms; " + (plan == .look ? "looking" : "the Ecash ID's inbox only (no page)"))
+                var found: [String] = []
+                var checks = 0
+                var cut = false
+                let group = DispatchGroup()
+                // the page: its background look
+                if plan == .look, let web = host?.webView, wait() >= 1.5 {
+                    group.enter()
+                    let ms = Int(wait() * 1000)
+                    let pageBegan = Date()
+                    runPage(web, ms: ms) { keys, asked, pageCut in
+                        found += keys; checks += asked; cut = cut || pageCut
+                        print("[foxy] something new: the page took \(Int(Date().timeIntervalSince(pageBegan) * 1000)) ms, \(asked) check(s), \(keys.count) finding(s)")
+                        group.leave()
+                    }
+                }
+                // the Ecash ID's inbox, looked at with no seed: the inbox's own REQs of the day, resent
+                let asks = lookAsks(day: Int(Date().timeIntervalSince1970) / 86_400)
+                if !asks.isEmpty, let read = wrapsRead, let relay = peekRelay(), wait() >= 1 {
+                    group.enter()
+                    let peek = NewPeek()
+                    let peekBegan = Date()
+                    peek.run(asks, relay: relay, read: read, within: wait()) { fresh, ended in
+                        withExtendedLifetime(peek) {}
+                        found += fresh.map { "w:" + $0 }; checks += 1; cut = cut || !ended
+                        print("[foxy] something new: the Ecash ID's inbox looked at in \(Int(Date().timeIntervalSince(peekBegan) * 1000)) ms, \(fresh.count) new")
+                        group.leave()
+                    }
+                }
+                group.notify(queue: .main) {
+                    end(found: found, checks: checks, plan: plan, cut: cut)
+                }
+            }
+        }
+
+        func end(found: [String], checks: Int, plan: SomethingNewRules.Plan, cut: Bool) {
+            guard !over else { return }
+            let shown = tell(found)
+            let close = {
+                let ms = Int(elapsed() * 1000)
+                let s = SomethingNewRules.betaStep(ms: ms, found: !found.isEmpty, cut: cut, checks: checks, plan: plan)
+                BetaReports.note("notify.check", ms: s.ms, outcome: s.outcome, code: s.code, counts: s.counts)
+                print("[foxy] something new: done in \(ms) ms; \(found.count) finding(s), " + (shown ? "told" : "nothing new to tell") + (cut ? "; cut short" : ""))
+                putAway { finish(shown) }
+            }
+            if BetaReports.isBetaBuild, wait() >= SomethingNewRules.betaNeeds, BetaReports.shared.wantsBackgroundSend() {
+                BetaReports.shared.flushInBackground(timeout: max(2, wait() - 1)) { _ in
+                    DispatchQueue.main.async { close() }
+                }
+            } else {
+                close()
+            }
+        }
+
+        /* Tor leaves the network again and the door shuts, as when Foxy is put away; not when Foxy came to the front
+         * meanwhile. Nothing of the run moves money; a money request of the app's own still out from before it was put
+         * away is waited for, but only until the work's time is up, so the park still fits before the deadline. */
+        func putAway(_ then: @escaping () -> Void) {
+            let bridge = WebHostController.current?.newPage?.bridge
+            func step() {
+                guard !over else { return }
+                if UIApplication.shared.applicationState != .background { then(); return }
+                if let bridge, !bridge.moneyInFlight.isEmpty, elapsed() < SomethingNewRules.workEnds {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { step() }
+                    return
+                }
+                Route.shutDoor()
+                #if canImport(Tor)
+                TorService.backgrounded { DispatchQueue.main.async { then() } }
+                #else
+                then()
+                #endif
+            }
+            step()
+        }
+    }
+
+    /// Tor up within `within` seconds: started if it never was (a Foxy woke with no screen), brought back on the network
+    /// if it was parked as Foxy was put away. Answers on the main queue.
+    static func bringUpTor(within: TimeInterval, _ done: @escaping (Bool) -> Void) {
+        #if canImport(Tor)
+        let until = Date().addingTimeInterval(max(0, within))
+        if TorService.isParked {
+            TorService.resumed(away: 3600, leftKnown: true)
+        } else if !TorService.isRunning {
+            /* A Foxy iOS started for the push: its page, if iOS connects one, starts Tor itself once Orbot has answered
+             * (FoxyBridge, OrbotLink.start), and a second start beside it made a second control link that never
+             * authenticated (seen on the simulator: 15 s with no Tor). So Tor is started here only where no page comes. */
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                if !TorService.isRunning, !TorService.isParked, WebHostController.current == nil { TorService.start() }
+            }
+        }
+        func look() {
+            if TorService.isRunning { done(true); return }
+            if Date() >= until || TorService.state == "stopped" { done(false); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { look() }
+        }
+        look()
+        #else
+        done(false)
+        #endif
+    }
+
+    /// Whether the page is loaded and has the run (`FoxyWallet.newBackground`), within two seconds.
+    static func pageReady(_ web: WKWebView?, _ done: @escaping (Bool) -> Void) {
+        guard let web else { done(false); return }
+        var answered = false
+        let once = { (ok: Bool) in if !answered { answered = true; done(ok) } }
+        web.evaluateJavaScript("!!(window.FoxyWallet && window.FoxyWallet.newBackground)") { v, _ in
+            DispatchQueue.main.async { once((v as? Bool) == true) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { once(false) }
+    }
+
+    /// The page's look: its findings, how many questions it asked, and whether it was cut short (by its own time, or not
+    /// answering within it: then what it found is not known here, and the run says cut).
+    static func runPage(_ web: WKWebView, ms: Int, _ done: @escaping (_ found: [String], _ checks: Int, _ cut: Bool) -> Void) {
+        var answered = false
+        let once = { (f: [String], c: Int, cut: Bool) in if !answered { answered = true; done(f, c, cut) } }
+        let js = "return JSON.stringify(await window.FoxyWallet.newBackground({ ms: ms }));"
+        web.callAsyncJavaScript(js, arguments: ["ms": ms], in: nil, in: .page) { result in
+            DispatchQueue.main.async {
+                guard case .success(let v) = result, let text = v as? String,
+                      let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+                    once([], 0, true); return
+                }
+                let found = (obj["found"] as? [String] ?? []).filter { $0.count <= 200 }
+                once(Array(found.prefix(64)), obj["checks"] as? Int ?? 0, obj["cut"] as? Bool ?? false)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms + 500)) { once([], 0, true) }
+    }
+}

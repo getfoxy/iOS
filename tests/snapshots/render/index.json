@@ -1609,9 +1609,19 @@
   "markup": "269e138f8dd3257de8ac605b846cba9086be410a80087a439b5095d78ecb1e04",
   "vals": "5b0d2eb73355f25cafde70e60a0febcbdb5d9cd970a9205a01d2a72e251b67e9"
  },
+ "settings, SOMETHING NEW off": {
+  "file": "862-settings-something-new-off.html",
+  "markup": "1c5ad0f90ca04ce41a9ce2d092c99f9bd9ce5cf423426c1666a119fe8e7346c2",
+  "vals": "53ce781071cdc1f0ef49a06ed61ba3ed6f9c6a519870e2726cbe7fced2c8487e"
+ },
+ "settings, SOMETHING NEW on": {
+  "file": "863-settings-something-new-on.html",
+  "markup": "b962bc203d8f090613d3234c21426fbad4de410f949934fa2b6d83c642c2b126",
+  "vals": "e8d6e04ec8c4919c194e626ac6014dfba6f332e9de19a7ee17a27146fa6ed610"
+ },
  "settings, what it takes offline": {
   "file": "503-settings-what-it-takes-offline.html",
-  "markup": "48349d8b8fd2b322ebad764b4a099da6e081e1cb229f6ee196d1833b53afec8f",
+  "markup": "6410c97d7e233bc2dd1e52a2292d81858032c2c32b15adeea7c0c55dfcc4fd14",
   "vals": "0314202281e26d1c73c141573cfc135b82e7a09c5ac59386cc5d5451b7735d80"
  },
  "SET AMOUNT, what one payer may hand you offline": {
@@ -3460,67 +3470,67 @@
   "vals": "bd0cf9de0a4928514a0b9e10da30a632bb39aa5e493f675223a2c22aceb594ca"
  },
  "ASK FOXY, the first questions, Report a problem and the red Money missing chip": {
-  "file": "875-ask-foxy-the-first-questions-report-a-problem-and-the-red-money-missing-chip.html",
+  "file": "864-ask-foxy-the-first-questions-report-a-problem-and-the-red-money-missing-chip.html",
   "markup": "ebd3528d2ae31e0446dab79f27b2d17981f5b80a72718350e16d4a021d5da317",
   "vals": "9d5cb4babde994dca1f435356f98713a94c2eae544b87c544f2b528bf0e839af"
  },
  "send all, the pick list, two of three ticked": {
-  "file": "863-send-all-the-pick-list-two-of-three-ticked.html",
+  "file": "865-send-all-the-pick-list-two-of-three-ticked.html",
   "markup": "c63abff4be6de9c1fbf7ee2dd7d90433a86c439ae30c9aee9b71e195f0bff075",
   "vals": "0faa34396bea06f8cb4abb1bd3b996e07d17d5833ebc3e2d4c91b3e332da5e3d"
  },
  "send all, the SEND screen as its destination": {
-  "file": "864-send-all-the-send-screen-as-its-destination.html",
+  "file": "866-send-all-the-send-screen-as-its-destination.html",
   "markup": "1038413feb8575b6d79bb1242e55b29b3fc445f626a91b9d3ab196adc33e6499",
   "vals": "e78a3662c4e8170d50a1994db9c9476af0b58be617d26b858fba28de144c733d"
  },
  "send all, the confirmation: an address, bitcoin and dollars": {
-  "file": "865-send-all-the-confirmation-an-address-bitcoin-and-dollars.html",
+  "file": "867-send-all-the-confirmation-an-address-bitcoin-and-dollars.html",
   "markup": "72c0cc69cf986e3529c38c09c2060064ba2529396bf8a3e9c7c93b3b46cdf62b",
   "vals": "b1f40ffa5e8ca760c9ae9879a37bd8dbf684b899cd7ea29a0f8ad66ee863e3d5"
  },
  "send all, an invoice larger than everything": {
-  "file": "866-send-all-an-invoice-larger-than-everything.html",
+  "file": "868-send-all-an-invoice-larger-than-everything.html",
   "markup": "25ade8068696bae5351dc86117225195ce17ca4631ee4926a6a03eac5f1cf9be",
   "vals": "6891af9b96e40655d937bef5c28ff423aeecbd241df6025c0fe1beef17c8ebff"
  },
  "send all, on chain to an address paid before": {
-  "file": "867-send-all-on-chain-to-an-address-paid-before.html",
+  "file": "869-send-all-on-chain-to-an-address-paid-before.html",
   "markup": "e4bf3cf7d28815fa1088356d5dc073048a439342ab2e5f4fe6e7cdf03f62ad24",
   "vals": "c1e31e691e22fb648aa651ffc4b2b2e37c026ba245b4a19ac2dfacc0d4207e04"
  },
  "send all, sent, with what stayed": {
-  "file": "868-send-all-sent-with-what-stayed.html",
+  "file": "870-send-all-sent-with-what-stayed.html",
   "markup": "1c6072b6ae50cbafd9675e55cd11d3c926884f7ebb378ceb2ea435089a17dc70",
   "vals": "81f7addf8821fe56ab802fc5b3231db9d7f197b89047699e670a23211342026c"
  },
  "send all, tokens made": {
-  "file": "869-send-all-tokens-made.html",
+  "file": "871-send-all-tokens-made.html",
   "markup": "7c6f110b49136ce41757026b3f7b8eedd073f7646ae89557930b859e2cc98f8f",
   "vals": "80f34001f9413e23a72c94a7b58b5d2ed8b8df5996bd05077a25ae3341f35790"
  },
  "send all, cut short by a kill": {
-  "file": "870-send-all-cut-short-by-a-kill.html",
+  "file": "872-send-all-cut-short-by-a-kill.html",
   "markup": "063ef8296493fce1cfe269af721a899a03dcd4fe126db2613b4ce8c0b3b851d2",
   "vals": "ed4345b7c3d637b5f226203c9b3c26019bfd8035f359a3214f79595e754a8321"
  },
  "send all, ecash, keep or gather": {
-  "file": "871-send-all-ecash-keep-or-gather.html",
+  "file": "873-send-all-ecash-keep-or-gather.html",
   "markup": "75129ff44e060c7a484df2c0b15a23db8f524343e39b9218563655ec03cd431d",
   "vals": "861b08bbe19f1dab22f867802c031a36fa17bab515ca8f6807d6778edd92019b"
  },
  "send all, ecash, gather at which mint": {
-  "file": "872-send-all-ecash-gather-at-which-mint.html",
+  "file": "874-send-all-ecash-gather-at-which-mint.html",
   "markup": "f5c2d3e3fcbad511e829b0a7f7b6001f43db38aea8fb5d23cf7667025b549829",
   "vals": "6c66fb270cabdc60eb8152cb22ec5202855889f12017469f39b138767d1ab429"
  },
  "send all, an invoice not for exactly everything": {
-  "file": "873-send-all-an-invoice-not-for-exactly-everything.html",
+  "file": "875-send-all-an-invoice-not-for-exactly-everything.html",
   "markup": "b8efb77c76331c1b4252fdec48e1ba200b3b6ff20987f07219b0a90ae0b8ef25",
   "vals": "ddaff043d6eb65961f60af7f25832c921e07ed0d5c0e97da179a0894ff79a2c9"
  },
  "send all, ecash made, the first of two codes": {
-  "file": "874-send-all-ecash-made-the-first-of-two-codes.html",
+  "file": "876-send-all-ecash-made-the-first-of-two-codes.html",
   "markup": "e4f57be8221272261555014c23ac9641bd560e483db909c93e0a720e7e5be3b4",
   "vals": "4c6c6f6bf8b1ed6bc4e8a2ecbb3459f6da9186e01344cbf3f4e9915b0d69cce2"
  }

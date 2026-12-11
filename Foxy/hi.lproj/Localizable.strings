@@ -171,6 +171,7 @@
 "YOUR SEED PHRASE" = "आपका सीड फ़्रेज़";
 "Yes" = "हाँ";
 "You have not opened Foxy in 15 days. A payment may be waiting for you." = "आपने 15 दिनों से Foxy नहीं खोला है। कोई भुगतान आपका इंतज़ार कर रहा हो सकता है।";
+"You have something new in Foxy" = "Foxy में आपके लिए कुछ नया है";
 "bitcoin" = "Bitcoin";
 "dollars" = "डॉलर";
 "its allowance without a PIN" = "बिना PIN की लिमिट";

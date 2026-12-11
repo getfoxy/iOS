@@ -171,6 +171,7 @@
 "YOUR SEED PHRASE" = "ชุดคำกู้คืนของคุณ";
 "Yes" = "ใช่";
 "You have not opened Foxy in 15 days. A payment may be waiting for you." = "คุณไม่ได้เปิด Foxy มา 15 วันแล้ว อาจมีการชำระเงินรอคุณอยู่";
+"You have something new in Foxy" = "คุณมีอะไรใหม่ใน Foxy";
 "bitcoin" = "Bitcoin";
 "dollars" = "ดอลลาร์";
 "its allowance without a PIN" = "วงเงินไม่ต้องใช้ PIN";

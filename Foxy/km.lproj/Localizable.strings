@@ -171,6 +171,7 @@
 "YOUR SEED PHRASE" = "ឃ្លាស្ដាររបស់អ្នក";
 "Yes" = "បាទ/ចាស";
 "You have not opened Foxy in 15 days. A payment may be waiting for you." = "អ្នកមិនបានបើក Foxy អស់រយៈពេល 15 ថ្ងៃហើយ។ អាចមានការទូទាត់កំពុងរង់ចាំអ្នក។";
+"You have something new in Foxy" = "អ្នកមានអ្វីថ្មីនៅក្នុង Foxy";
 "bitcoin" = "Bitcoin";
 "dollars" = "ដុល្លារ";
 "its allowance without a PIN" = "កម្រិតមិនបាច់ប្រើ PIN";
