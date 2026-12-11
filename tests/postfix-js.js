@@ -154,11 +154,14 @@ async function run() {
       function cidRecovering(){ return false; } function cidDrain(){ return Promise.resolve(); }
       // (Build 30: the wraps already taken, handed to the phone to skip, and the front-to-landed log line)
       var cidWraps = []; function cidLandedSaid(){}
+      // (Build 34, SOMETHING NEW: 08s-something-new.js) the switch, and the next day's REQs the listen hands the phone while it is on
+      var newOn = false; function newLoad(){ return { on: newOn }; } function cidIdsNext(){ return ['next-day']; }
       ${grab(F, 'function cidListenGone')}
       ${grab(F, 'function cidDayArm')}
       ${grab(F, 'function cidListenNow')}
-      return { cidListenGone, cidDayArm, cidListenNow, get openedAt(){ return cidOpenedAt; }, get dayTimer(){ return cidDayTimer; }, get run(){ return cidListenRun; } };`;
-    const bridgeAsk = (what) => { bridgeLog.push(what); return new Promise((res) => { if (what === 'cashuIdInboxOpen') pendingOpen = res; else pendingClose = res; }); };
+      return { cidListenGone, cidDayArm, cidListenNow, setNew(v){ newOn = v; }, get openedAt(){ return cidOpenedAt; }, get dayTimer(){ return cidDayTimer; }, get run(){ return cidListenRun; } };`;
+    let lastAsked = null;
+    const bridgeAsk = (what, body) => { bridgeLog.push(what); if (what === 'cashuIdInboxOpen') lastAsked = body; return new Promise((res) => { if (what === 'cashuIdInboxOpen') pendingOpen = res; else pendingClose = res; }); };
     const C = new Function('setTimeout', 'clearTimeout', 'bridgeAsk', 'console', src)(setT, clearT, bridgeAsk, { log() {}, warn() {} });
     const fire = () => { const t = timers.filter((x) => x.live).sort((a, b) => a.at - b.at)[0]; if (t) { t.live = false; now = t.at; t.f(); return true; } return false; };
     C.cidListenNow(); C.cidListenGone();
@@ -171,6 +174,13 @@ async function run() {
     ok(C.openedAt > 0 && C.dayTimer && C.dayTimer.live, 'cid: and that open is marked and its day armed');
     fire(); C.cidListenGone(); pendingClose('ok'); await tick(); await tick();
     ok(!timers.some((t) => t.live), 'cid: gone while a day\'s close was on its way: no reopen is armed');
+    // (Build 34) the listen names the next day's REQs to the phone only while SOMETHING NEW is on, and the run before stays as it was
+    ok(lastAsked && !('next' in lastAsked), 'cid: with SOMETHING NEW off, the listen names no next day', JSON.stringify(lastAsked));
+    C.setNew(true);
+    C.cidListenNow();
+    ok(lastAsked && Array.isArray(lastAsked.next) && lastAsked.next[0] === 'next-day', 'cid: with it on, the listen names the next day\'s REQs', JSON.stringify(lastAsked));
+    pendingOpen('1'); await tick(); await tick(); await tick();
+    C.cidListenGone();
   }
 
   // ---- overlay ----
