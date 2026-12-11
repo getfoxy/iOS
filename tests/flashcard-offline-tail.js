@@ -397,7 +397,7 @@ async function goOnline(R) {
     R.storage.setItem('foxy.flashcard.tails', JSON.stringify(read(R, 'foxy.flashcard.tails', []).map((x) => (x.id === t.id ? Object.assign({}, x, { state: 'owed', token: undefined }) : x))));
     const picked = {};
     let running = null;
-    R.W._onCardReseed = () => {
+    R.W._testCardReseedHold = () => {
       if (running) return null;
       const f = {};
       free().forEach((x) => { f[x] = true; });
@@ -407,7 +407,7 @@ async function goOnline(R) {
       return new Promise((r) => setTimeout(r, 200));
     };
     const re = await R.W._cardReseed('sat');
-    R.W._onCardReseed = null;
+    R.W._testCardReseedHold = null;
     await running;
     await settle();
     const t2 = tailOf(R, got.hash);

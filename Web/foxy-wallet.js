@@ -29151,29 +29151,32 @@
   /* The longest a plan waits for that (a reseed whose wallet stalls before it reserves): then it is set out as it was before, and
    * refused only if the reseed's counters do come inside it. */
   var CARD_RESEED_WAIT_MOST = 1500;
-  function cardSwapPlan(w, pieces, opts, waited) {
-    var run = cardReseedRunning;
-    if (run && !waited && cardSameEvents(run.w, w)) {
-      // (after the reseed, set out afresh: another reseed may have begun meanwhile, and is waited for the same way)
-      var timer = /** @type {any} */ (null);
-      var most = new Promise(function (res) { timer = setTimeout(function () { res(true); }, CARD_RESEED_WAIT_MOST); });
-      return Promise.race([run.done.then(function () { return false; }), most]).then(function (late) {
-        clearTimeout(timer);
-        if (late) console.warn('[foxy] card: the swap into the seed\u2019s own had not reserved its counters after ' + CARD_RESEED_WAIT_MOST + ' ms; this payment is set out now');
-        return cardSwapPlan(w, pieces, opts, late);
-      });
-    }
-    cardPlansOpen.push(w);
-    var closed = false;
-    var close = function () {
-      if (closed) return;
-      closed = true;
-      var at = cardPlansOpen.indexOf(w);
-      if (at >= 0) cardPlansOpen.splice(at, 1);
+  function cardSwapPlan(w, pieces, opts) {
+    var go = function (waited) {
+      var run = cardReseedRunning;
+      if (run && !waited && cardSameEvents(run.w, w)) {
+        // (after the reseed, set out afresh: another reseed may have begun meanwhile, and is waited for the same way)
+        var timer = /** @type {any} */ (null);
+        var most = new Promise(function (res) { timer = setTimeout(function () { res(true); }, CARD_RESEED_WAIT_MOST); });
+        return Promise.race([run.done.then(function () { return false; }), most]).then(function (late) {
+          clearTimeout(timer);
+          if (late) console.warn('[foxy] card: the swap into the seed\u2019s own had not reserved its counters after ' + CARD_RESEED_WAIT_MOST + ' ms; this payment is set out now');
+          return go(!!late);
+        });
+      }
+      cardPlansOpen.push(w);
+      var closed = false;
+      var close = function () {
+        if (closed) return;
+        closed = true;
+        var at = cardPlansOpen.indexOf(w);
+        if (at >= 0) cardPlansOpen.splice(at, 1);
+      };
+      var made;
+      try { made = cardSwapPlanNow(w, pieces, opts); } catch (eNow) { close(); throw eNow; }
+      return made.then(function (plan) { close(); return plan; }, function (e) { close(); throw e; });
     };
-    var made;
-    try { made = cardSwapPlanNow(w, pieces, opts); } catch (eNow) { close(); throw eNow; }
-    return made.then(function (plan) { close(); return plan; }, function (e) { close(); throw e; });
+    return go(false);
   }
   function cardSwapPlanNow(w, pieces, opts) {
     var CT = window.CashuTS;
@@ -29236,9 +29239,9 @@
     var reserving = /** @type {any} */ (o.keyset ? { onCountersReserved: saw, keysetId: String(o.keyset) } : { onCountersReserved: saw });
     // in the wallet's own unit, which is the card's (`cardWalletFor`): a dollar card's swap is set out on the dollar wallet
     var unit = recordUnit(w);
-    // (tests only: `_onCardPlan` runs while the plan watches the wallet's reservations, and a promise it answers is waited for first)
+    // (tests only: `_testCardPlanHold` runs while the plan watches the wallet's reservations, and a promise it answers is waited for first)
     var held = null;
-    if (typeof FoxyWallet._onCardPlan === 'function') { try { held = FoxyWallet._onCardPlan(); } catch (eHook) { held = null; } }
+    if (typeof FoxyWallet._testCardPlanHold === 'function') { try { held = FoxyWallet._testCardPlanHold(); } catch (eHook) { held = null; } }
     return (held && typeof held.then === 'function' ? Promise.resolve(held).then(null, function () { return null; }) : Promise.resolve()).then(function () {
       // a token gathers the pieces of one keyset together: read back from one, they are in the order the swap will have them
       var token = encodeToken(mintOf(w), bare, unit);
@@ -78899,7 +78902,7 @@
       /* A card payment's plan set out meanwhile on this wallet waits until this swap has reserved its counters (`cardSwapPlan`): it
        * watches the wallet's reservations from then on, so it sees only its own. That is before the swap goes to the mint, so the plan
        * never waits on the mint's answer. (Or until the swap ends, whichever is first: one refused before it reserved.) */
-      var running = { w: w, done: null, end: null };
+      var running = /** @type {any} */ ({ w: w, done: null, end: null });
       running.done = new Promise(function (res) { running.end = res; });
       cardReseedRunning = running;
       var unwatch = /** @type {any} */ (null);
@@ -78934,9 +78937,9 @@
         console.warn('[foxy] card: pieces taken with no route were not swapped into the seed yet:', (e && e.message) || e);
         return retryWithoutSpent(w, e).then(null, function () { return { skipped: 'refused' }; }).then(function () { return { skipped: 'refused' }; });
       }); };
-      // (tests only: `_onCardReseed` runs before this swap reserves its counters, and a promise it answers is waited for first)
+      // (tests only: `_testCardReseedHold` runs before this swap reserves its counters, and a promise it answers is waited for first)
       var held = null;
-      if (typeof FoxyWallet._onCardReseed === 'function') { try { held = FoxyWallet._onCardReseed(); } catch (eHook) { held = null; } }
+      if (typeof FoxyWallet._testCardReseedHold === 'function') { try { held = FoxyWallet._testCardReseedHold(); } catch (eHook) { held = null; } }
       var going;
       try {
         going = held && typeof held.then === 'function' ? Promise.resolve(held).then(null, function () { return null; }).then(go) : go();
@@ -87907,4 +87910,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9b1cad9032a1a70b6e135f9296935e57c4a1c4b9f5f8dcd78ccf09f081335ee0';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '3969c2eed7afb0ab21ad6e943a6dc4cdcf69c5f33f89b2f42e4a7b31420aa693';

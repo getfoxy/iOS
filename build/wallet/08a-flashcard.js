@@ -11165,29 +11165,32 @@
   /* The longest a plan waits for that (a reseed whose wallet stalls before it reserves): then it is set out as it was before, and
    * refused only if the reseed's counters do come inside it. */
   var CARD_RESEED_WAIT_MOST = 1500;
-  function cardSwapPlan(w, pieces, opts, waited) {
-    var run = cardReseedRunning;
-    if (run && !waited && cardSameEvents(run.w, w)) {
-      // (after the reseed, set out afresh: another reseed may have begun meanwhile, and is waited for the same way)
-      var timer = /** @type {any} */ (null);
-      var most = new Promise(function (res) { timer = setTimeout(function () { res(true); }, CARD_RESEED_WAIT_MOST); });
-      return Promise.race([run.done.then(function () { return false; }), most]).then(function (late) {
-        clearTimeout(timer);
-        if (late) console.warn('[foxy] card: the swap into the seed\u2019s own had not reserved its counters after ' + CARD_RESEED_WAIT_MOST + ' ms; this payment is set out now');
-        return cardSwapPlan(w, pieces, opts, late);
-      });
-    }
-    cardPlansOpen.push(w);
-    var closed = false;
-    var close = function () {
-      if (closed) return;
-      closed = true;
-      var at = cardPlansOpen.indexOf(w);
-      if (at >= 0) cardPlansOpen.splice(at, 1);
+  function cardSwapPlan(w, pieces, opts) {
+    var go = function (waited) {
+      var run = cardReseedRunning;
+      if (run && !waited && cardSameEvents(run.w, w)) {
+        // (after the reseed, set out afresh: another reseed may have begun meanwhile, and is waited for the same way)
+        var timer = /** @type {any} */ (null);
+        var most = new Promise(function (res) { timer = setTimeout(function () { res(true); }, CARD_RESEED_WAIT_MOST); });
+        return Promise.race([run.done.then(function () { return false; }), most]).then(function (late) {
+          clearTimeout(timer);
+          if (late) console.warn('[foxy] card: the swap into the seed\u2019s own had not reserved its counters after ' + CARD_RESEED_WAIT_MOST + ' ms; this payment is set out now');
+          return go(!!late);
+        });
+      }
+      cardPlansOpen.push(w);
+      var closed = false;
+      var close = function () {
+        if (closed) return;
+        closed = true;
+        var at = cardPlansOpen.indexOf(w);
+        if (at >= 0) cardPlansOpen.splice(at, 1);
+      };
+      var made;
+      try { made = cardSwapPlanNow(w, pieces, opts); } catch (eNow) { close(); throw eNow; }
+      return made.then(function (plan) { close(); return plan; }, function (e) { close(); throw e; });
     };
-    var made;
-    try { made = cardSwapPlanNow(w, pieces, opts); } catch (eNow) { close(); throw eNow; }
-    return made.then(function (plan) { close(); return plan; }, function (e) { close(); throw e; });
+    return go(false);
   }
   function cardSwapPlanNow(w, pieces, opts) {
     var CT = window.CashuTS;
@@ -11250,9 +11253,9 @@
     var reserving = /** @type {any} */ (o.keyset ? { onCountersReserved: saw, keysetId: String(o.keyset) } : { onCountersReserved: saw });
     // in the wallet's own unit, which is the card's (`cardWalletFor`): a dollar card's swap is set out on the dollar wallet
     var unit = recordUnit(w);
-    // (tests only: `_onCardPlan` runs while the plan watches the wallet's reservations, and a promise it answers is waited for first)
+    // (tests only: `_testCardPlanHold` runs while the plan watches the wallet's reservations, and a promise it answers is waited for first)
     var held = null;
-    if (typeof FoxyWallet._onCardPlan === 'function') { try { held = FoxyWallet._onCardPlan(); } catch (eHook) { held = null; } }
+    if (typeof FoxyWallet._testCardPlanHold === 'function') { try { held = FoxyWallet._testCardPlanHold(); } catch (eHook) { held = null; } }
     return (held && typeof held.then === 'function' ? Promise.resolve(held).then(null, function () { return null; }) : Promise.resolve()).then(function () {
       // a token gathers the pieces of one keyset together: read back from one, they are in the order the swap will have them
       var token = encodeToken(mintOf(w), bare, unit);

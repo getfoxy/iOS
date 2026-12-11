@@ -2900,7 +2900,7 @@
       /* A card payment's plan set out meanwhile on this wallet waits until this swap has reserved its counters (`cardSwapPlan`): it
        * watches the wallet's reservations from then on, so it sees only its own. That is before the swap goes to the mint, so the plan
        * never waits on the mint's answer. (Or until the swap ends, whichever is first: one refused before it reserved.) */
-      var running = { w: w, done: null, end: null };
+      var running = /** @type {any} */ ({ w: w, done: null, end: null });
       running.done = new Promise(function (res) { running.end = res; });
       cardReseedRunning = running;
       var unwatch = /** @type {any} */ (null);
@@ -2935,9 +2935,9 @@
         console.warn('[foxy] card: pieces taken with no route were not swapped into the seed yet:', (e && e.message) || e);
         return retryWithoutSpent(w, e).then(null, function () { return { skipped: 'refused' }; }).then(function () { return { skipped: 'refused' }; });
       }); };
-      // (tests only: `_onCardReseed` runs before this swap reserves its counters, and a promise it answers is waited for first)
+      // (tests only: `_testCardReseedHold` runs before this swap reserves its counters, and a promise it answers is waited for first)
       var held = null;
-      if (typeof FoxyWallet._onCardReseed === 'function') { try { held = FoxyWallet._onCardReseed(); } catch (eHook) { held = null; } }
+      if (typeof FoxyWallet._testCardReseedHold === 'function') { try { held = FoxyWallet._testCardReseedHold(); } catch (eHook) { held = null; } }
       var going;
       try {
         going = held && typeof held.then === 'function' ? Promise.resolve(held).then(null, function () { return null; }).then(go) : go();

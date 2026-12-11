@@ -429,7 +429,7 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     const said = [];
     const log0 = console.log;
     let paying = null, t0 = 0;
-    T.W._onCardReseed = () => {
+    T.W._testCardReseedHold = () => {
       if (paying) return null;
       t0 = Date.now();
       console.log = (...a) => { said.push(a.join(' ')); log0(...a); };
@@ -437,14 +437,14 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
       return new Promise((r) => setTimeout(r, 150));
     };
     // (and the payment's plan held open 300 ms, so the reseed's counters would be reserved inside it, were it not waited for)
-    T.W._onCardPlan = () => new Promise((r) => setTimeout(r, 300));
+    T.W._testCardPlanHold = () => new Promise((r) => setTimeout(r, 300));
     const reseed = T.W._cardReseed('sat');
     await new Promise((r) => setTimeout(r, 30));
     const paid = paying ? await paying : { refused: 'the reseed never began' };
     console.log = log0;
     const waited = Date.now() - t0;
-    T.W._onCardReseed = null;
-    T.W._onCardPlan = null;
+    T.W._testCardReseedHold = null;
+    T.W._testCardPlanHold = null;
     const setOut = Number((/card: signed in \d+ ms \(set out (\d+)/.exec(said.join('\n')) || [])[1]);
     const r = await reseed;
     T.hang = null;
@@ -459,10 +459,10 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     await landed();
     ok(off2.sats === 16 && free() > 0, 'a second payment with no route leaves pieces no seed makes again');
     let during = null;
-    const hook = T.W._onCardPlan;
-    T.W._onCardPlan = () => { if (during) return null; during = T.W._cardReseed('sat'); return during; };
+    const hook = T.W._testCardPlanHold;
+    T.W._testCardPlanHold = () => { if (during) return null; during = T.W._cardReseed('sat'); return during; };
     const paid2 = await pay(100);
-    T.W._onCardPlan = hook;
+    T.W._testCardPlanHold = hook;
     const r2 = await during;
     ok(!paid2.refused && paid2.sats === 100 && r2 && r2.skipped === 'busy', 'a reseed started while a payment is being set out steps aside, and the payment is paid', JSON.stringify({ paid: paid2.refused || paid2.sats, r2 }));
     const r3 = await T.W._cardReseed('sat');
@@ -474,7 +474,7 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     await landed();
     let paying3 = null;
     const said3 = [];
-    T.W._onCardReseed = () => {
+    T.W._testCardReseedHold = () => {
       if (paying3) return null;
       console.log = (...a) => { said3.push(a.join(' ')); log0(...a); };
       paying3 = pay(100);
@@ -484,7 +484,7 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     await new Promise((r) => setTimeout(r, 30));
     const got3 = paying3 ? await paying3 : { refused: 'the reseed never began' };
     console.log = log0;
-    T.W._onCardReseed = null;
+    T.W._testCardReseedHold = null;
     await reseed4;
     const setOut3 = Number((/card: signed in \d+ ms \(set out (\d+)/.exec(said3.join('\n')) || [])[1]);
     ok(off3.sats === 8 && !got3.refused && got3.sats === 100 && setOut3 >= 1400 && setOut3 < 2500,
