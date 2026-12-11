@@ -346,15 +346,15 @@
       var to = rq.to ? rq.to * 1000 : nowMs;
       var W = typeof FoxyWallet !== 'undefined' ? FoxyWallet : null;
       if (!W || typeof W.journalHelp !== 'function') return Promise.resolve(null);
-      return Promise.resolve().then(function () { return W.journalHelp({ from: from, to: to }); }).then(function (j) {
+      var J = W;
+      return Promise.resolve().then(function () { return J.journalHelp({ from: from, to: to }); }).then(function (j) {
         if (!j || !Array.isArray(j.entries)) return null;
         return { from: Math.floor(from / 1000), to: Math.floor(to / 1000), entries: j.entries.map(problemJournalEntry).filter(Boolean) };
       }, function () { return null; });
     }
     if (name === 'payment') {
       var rows = load(K.log, []);
-      var row = null;
-      (Array.isArray(rows) ? rows : []).forEach(function (r) { if (r && rq.pay && r.hash === rq.pay) row = r; });
+      var row = (Array.isArray(rows) ? rows : []).filter(function (r) { return !!r && !!rq.pay && r.hash === rq.pay; }).pop() || null;
       if (!row) return Promise.resolve(null);
       return problemJournalWindow(row.hash, Date.now()).then(function (win) {
         return { row: problemRow(row), journal: win ? win.entries.map(problemJournalEntry).filter(Boolean) : [] };

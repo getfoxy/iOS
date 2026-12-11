@@ -49439,7 +49439,8 @@ class Component extends DCLogic {
       hcReportText: _tx('Report a problem'),
       hcReportTap: () => this.hcReportProblem(),
       // (Build 34) the help threads kept on this phone, where they began, among this run's lines (26x-help-flows.js `hxLines`)
-      hcLines: this.hxLines ? this.hxLines(hc.lines, hc.busy) : hc.lines.map((l, i) => ({
+      // (read only while the sheet is up: a closed chat draws nothing, and reads no store)
+      hcLines: !hc.open ? [] : this.hxLines ? this.hxLines(hc.lines, hc.busy) : hc.lines.map((l, i) => ({
         text: l.text,
         style: l.who === 'you' ? bubbleYou : bubbleFoxy,
         standIn: !!l.standIn,

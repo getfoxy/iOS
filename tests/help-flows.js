@@ -342,6 +342,12 @@ const tapChip = (c, label) => {
       q: { id: 'rq01', kind: 'slow' } });
     const c = app(W);
     ok(c.rpUnseenCount() === 1 && c.rpUnseen().c === code, 'G an unseen message is counted for the menu and the banner');
+    let thrRead = 0;
+    const keepT = W.helpThreads;
+    W.helpThreads = () => { thrRead += 1; return keepT(); };
+    ok(view(c).hcLines.length === 0 && thrRead === 0, 'G a closed chat draws no line and reads no thread');
+    W.helpThreads = keepT;
+    c.hcSet({ open: true });
     let rows = view(c).hcLines;
     const team = rows.filter((r) => r.team)[0];
     ok(team && team.date === '2026-12-10' && team.safe === 'Foxy never asks for your words, keys or money.' && /connection times/.test(team.text),
@@ -382,6 +388,7 @@ const tapChip = (c, label) => {
     W.helpRules.teamTake('FX-000AAA', { v: 1, case: 'FX-000AAA', n: 1, d: '2026-12-10', st: 'closed', text: 'Fixed.' });
     W.helpThreadOpen('FX-000BBB', 'slow', [{ w: 'you', x: 'slow' }]);
     const c = app(W);
+    c.hcSet({ open: true });
     let rows = view(c).hcLines;
     const fold = rows.filter((r) => r.fold)[0];
     const day = new Date().toISOString().slice(0, 10);
