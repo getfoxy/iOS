@@ -47,7 +47,7 @@ const NAMES = ['mrEditToggle', 'mrBack', 'mrHeld', 'mrName', 'mrSame', 'mrRefusa
   'mrAskEmpty', 'mrRemoveNow', 'mrDrop', 'mrMoveStart', 'mrPickTo', 'mrQuoteShort', 'mrDust', 'mrLeftText', 'mrRemoveLeaving',
   'mrMoved', 'mrFinish', 'mrRemovedMints', 'mrConfirmLine',
   'trHeldAt', 'trPick', 'trPickTo', 'quoteTransfer', 'trMoveLess', 'runTransfer', 'trCancel', 'transferSpec', 'transferSpecUsd',
-  'trLook', 'mintOnPhone', 'mintGate', 'connectBack', 'homeAgain', 'moneyBusy', 'allMints', 'goSwitchMint', 'back', 'renderMints',
+  'trLook', 'mintOnPhone', 'mintGate', 'connectBack', 'homeAgain', 'moneyBusy', 'sendAllGoing', 'allMints', 'goSwitchMint', 'back', 'renderMints',
   'onMint', 'scanCandidate', 'mintTileTap', 'mrWhenFree', 'mrSentLine', 'mrAddTo', 'mrUndoAdd', 'mrQuoted', 'mrNextLeg', 'pfPiles', 'pfMint', 'otherUnitsLine',
   'shortMintName', 'mintKnownName'];
 const missing = NAMES.filter((n) => !method(n));
