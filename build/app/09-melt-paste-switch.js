@@ -976,6 +976,8 @@
      * into a value, so this settles whether or not a price was found. What the
      * launch waits for is the answer, not a number. */
     this._priced = Promise.all([known, W.rate().catch(e => e)]).then(([sats, rate]) => {
+      // (Build 34, review L1) the balance is in: a mint's own price (Forge: Flash's) is asked from now, not beside the launch
+      if (W.flashAfterBalance) W.flashAfterBalance();
       // A made-up price is worse than none: it shows a dollar figure that is
       // simply wrong, and there is no way to tell from the screen. So there is
       // no fallback number anywhere — if the price cannot be fetched, the
@@ -1063,7 +1065,10 @@
    * the market's and the market's is shown (98b-one-price.js `priceWarning`); '' otherwise. */
   priceWarnWords() {
     const W = window.FoxyWallet;
-    return W && W.priceWarning && W.priceWarning() === 'off' ? 'Forge\u2019s price is over 2% off, so this is the market price.' : '';
+    if (!(W && W.priceWarning && W.priceWarning() === 'off')) return '';
+    // (review L2) the mint named as the table names it (98b-one-price.js MINT_PRICES)
+    const name = W.priceMintName ? W.priceMintName() : '';
+    return !name ? '' : name + '\u2019s price is over 2% off, so this is the market price.';
   }
 
   priceAgo() {

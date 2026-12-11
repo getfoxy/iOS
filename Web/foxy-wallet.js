@@ -68764,7 +68764,10 @@
         // the rate the person gets, before the fee, kept as the mint's latest
         var usdPerBtc = FoxyWallet._swapNote(at, f, t, got);
         // (null with no market price yet: read as a number below, `!(market > 0)`)
-        var market = /** @type {number} */ (Number(FoxyWallet._rate) > 0 ? Number(FoxyWallet._rate) : null);
+        /* (Build 34, review M3) At a mint that shows its own price (98b-one-price.js, Forge: Flash's, the same operator as the
+         * mint), the guard is the market's young figure, never the price shown; with none, no spread is known and it is warned. */
+        var market = /** @type {number} */ (FoxyWallet.guardMarket ? FoxyWallet.guardMarket(at)
+          : (Number(FoxyWallet._rate) > 0 ? Number(FoxyWallet._rate) : null));
         // how far the mint's rate is from the market, against the person: buying bitcoin dear, or selling it cheap
         var spread = market && usdPerBtc > 0
           ? Math.round(((f === 'usd' ? usdPerBtc - market : market - usdPerBtc) / market) * 10000) / 10000
@@ -83038,30 +83041,46 @@
    *   MINT_PRICES     a mint (as `canonicalMint` writes it) to where its price comes from. A mint with no entry keeps the
    *                   market price exactly as before: none of this runs for it.
    *   the round       Flash's price and the two it is checked against (mempool's onion and Kraken), asked together beside
-   *                   the market walk (`rate`), never in front of it: at most once a minute, and only while Foxy is open.
+   *                   the market walk (`rate`), never in front of it: at most once a minute, only while Foxy is open, and
+   *                   from the moment a launch's balance is in (`flashAfterBalance`).
    *   the verdict     'ok': Flash is within 2% of the middle of the two (when they agree with each other within 2%) or of
-   *                   either (when they do not, or only one answered). 'off': further than that; the market price is shown
-   *                   with a warning line and a payment typed in dollars waits. 'unchecked': neither check answered; Flash's
-   *                   price is used for at most 10 minutes from its last check (or from the first unchecked round).
-   *   a payment       typed in dollars (`agreedRate`): Flash and one market source within 2% of each other, asked fresh.
+   *                   either (when they do not, or only one answered); with neither, of the walk's market figure under 2
+   *                   minutes old. 'off': further than that; the market price is shown with a warning line naming the mint
+   *                   and a payment typed in dollars waits. 'unchecked': nothing to check against; Flash's price is used for
+   *                   at most 10 minutes from its last 'ok' (after an 'off', not at all until an 'ok').
+   *   a payment       typed in dollars (`agreedRate`): never waits for Flash. The last round's figure, under 75 s old, and one
+   *                   market source asked fresh within 2% of it; no figure that young, the walk's two agreeing, as before.
+   *   the swap guard  at a mint with a price source, the market's young figure (`guardMarket`), never Flash's.
    *
    * Flash's answer is refused when it is not a sane figure (5,000 to 1,000,000 dollars a bitcoin, PriceRules natively and
    * `flashFigure` here) or its time is more than 10 minutes old, or 5 ahead, by this phone's clock.
    * docs/THREAT-MODEL.md §9, item 11. */
-  var MINT_PRICES = { 'https://forge.flashapp.me': 'flash' };
+  // each mint's price source, and the mint's name as the warning line says it (`priceWarning`)
+  var MINT_PRICES = { 'https://forge.flashapp.me': { source: 'flash', name: 'Forge' } };
   var ONE_PRICE = {
     spread: 0.02,                // the two-source rule's 2%
     unchecked: 10 * 60000,       // Flash's price with no check, at most this long from its last check
     stale: 10 * 60000,           // Flash's own time, at most this old
     ahead: 5 * 60000,            // and at most this far ahead of this phone's clock
     every: 55000,                // a round at most once a minute (the market's own cache is a minute)
-    grace: 2000,                 // a payment: Flash this long at most after two market sources agree (its 1.5-3.3 s over Tor)
+    held: 75000,                 // a payment: the last round's Flash figure, used with no wait while this young (a round a minute)
+    market: 2 * 60000,           // the walk's market figure counts as a check while this young (M2), and is the swap guard's (M3)
+    launch: 20000,               // the first round waits for the balance, or this long at most (L1)
   };
 
   /** Where `url`'s price comes from ('flash'), or null for the market price. */
   function mintPriceSource(url) {
+    var e = mintPriceEntry(url);
+    return e ? e.source : null;
+  }
+  function mintPriceEntry(url) {
     var c = canonicalMint(String(url || ''));
     return Object.prototype.hasOwnProperty.call(MINT_PRICES, c) ? MINT_PRICES[c] : null;
+  }
+  // the market's figure, while young enough to stand as a check (`ONE_PRICE.market`), or null
+  function marketFresh(now) {
+    var m = FoxyWallet._market;
+    return m && saneUsd(m.n) && now - m.at < ONE_PRICE.market ? m.n : null;
   }
   // the phone's mint: the one connected, or before the connection is made the one it will connect to
   function priceMint() { return mintUrl || load(K.mint, '') || ''; }
@@ -83104,8 +83123,9 @@
     return { usd: usd, at: atMs };
   }
   function flashText(text, now) {
+    // (review L3) plain decimals only: no hex, no exponent, no sign, no Infinity
     var parts = String(text == null ? '' : text).trim().split(/\s+/);
-    if (parts.length !== 2) return null;
+    if (parts.length !== 2 || !/^\d+(\.\d+)?$/.test(parts[0]) || !/^\d+$/.test(parts[1])) return null;
     var usd = Number(parts[0]), sec = Number(parts[1]);
     if (!isFinite(sec) || Math.floor(sec) !== sec) return null;
     return flashChecked(usd, sec * 1000, now);
@@ -83175,7 +83195,12 @@
     var f = FoxyWallet._flash;
     if (!f || !saneUsd(f.usd) || !(now - f.got < ONE_PRICE.unchecked) || !flashTimeOk(f.at, now)) return null;
     if (f.verdict === 'ok') return f.usd;
-    if (f.verdict === 'unchecked' && f.from > 0 && now - f.from < ONE_PRICE.unchecked) return f.usd;
+    if (f.verdict === 'unchecked' && f.from > 0 && now - f.from < ONE_PRICE.unchecked) {
+      /* (review M2) the walk's own figure, young, is a check too: Flash more than 2% from it is not shown, and the
+       * warning says so (`flashOffMarket`) */
+      var m = marketFresh(now);
+      return m != null && !near(f.usd, m) ? null : f.usd;
+    }
     return null;
   }
 
@@ -83214,9 +83239,11 @@
    * unchecked price may stand, 'off' ends them; an unchecked round keeps the last check's, or starts them. */
   function noteFlash(fig, verdict, now) {
     var before = FoxyWallet._flash;
+    /* (review M1) Only an 'ok' reopens the ten minutes. After 'off', an unchecked round keeps them shut; an unchecked round
+     * keeps the last check's; only a phone that has never judged Flash starts them at its first unchecked round. */
     var from = verdict === 'ok' ? now
       : verdict === 'off' ? 0
-      : (before && before.from > 0 && before.verdict !== 'off' ? before.from : now);
+      : (before ? (before.verdict === 'off' ? 0 : before.from) : now);
     FoxyWallet._flash = { usd: fig.usd, at: fig.at, got: now, verdict: verdict, from: from };
     if (verdict === 'off') console.warn('[foxy] price: Flash’s ' + Math.round(fig.usd) + ' is more than 2% from the market; the market’s is shown');
   }
@@ -83226,6 +83253,12 @@
   FoxyWallet._flashRound = function (opts) {
     if (!mintPriceSource(priceMint())) return Promise.resolve(null);
     if (FoxyWallet._flashRun) return FoxyWallet._flashRun;
+    /* (review L1) Not beside a launch's first mint requests: the first round waits until the balance is in
+     * (`flashAfterBalance`, the app's refreshBalance), or `ONE_PRICE.launch` at most. */
+    if (!FoxyWallet._flashOpen) {
+      if (!FoxyWallet._flashOpenT) FoxyWallet._flashOpenT = setTimeout(function () { FoxyWallet.flashAfterBalance(); }, ONE_PRICE.launch);
+      return Promise.resolve(FoxyWallet._flash);
+    }
     var now = Date.now();
     if (!(opts && opts.fresh) && now - FoxyWallet._flashRoundAt < ONE_PRICE.every) return Promise.resolve(FoxyWallet._flash);
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return Promise.resolve(FoxyWallet._flash);
@@ -83240,7 +83273,9 @@
       if (checks.length && !(FoxyWallet._market && at - FoxyWallet._market.at < 60000)) {
         FoxyWallet._market = { n: checks.length === 2 && near(checks[0], checks[1]) ? (checks[0] + checks[1]) / 2 : checks[0], at: at };
       }
-      noteFlash(fig, judgeFlash(fig.usd, [got[1], got[2]]), at);
+      // (review M2) with neither of its own checks, the walk's young market figure is the check
+      var against = checks.length ? [got[1], got[2]] : [marketFresh(at)];
+      noteFlash(fig, judgeFlash(fig.usd, against), at);
       settleHeadline();
       return FoxyWallet._flash;
     });
@@ -83250,77 +83285,100 @@
     return run;
   };
 
-  /** The warning line's case: 'off' while Flash's latest price is more than 2% from the market's at a mint that takes it,
-   * '' otherwise. */
+  /** The warning line's case: 'off' while Flash's latest price is more than 2% from the market's at a mint that takes it
+   * (its round's checks said so, or, unchecked, the walk's young figure does), '' otherwise. */
   FoxyWallet.priceWarning = function () {
     if (!mintPriceSource(priceMint())) return '';
-    var f = FoxyWallet._flash;
-    return f && f.verdict === 'off' && Date.now() - f.got < ONE_PRICE.unchecked ? 'off' : '';
+    var f = FoxyWallet._flash, now = Date.now();
+    if (!f || !(now - f.got < ONE_PRICE.unchecked)) return '';
+    if (f.verdict === 'off') return 'off';
+    var m = marketFresh(now);
+    return f.verdict === 'unchecked' && m != null && !near(f.usd, m) ? 'off' : '';
   };
 
-  /* A payment typed in dollars at a mint that takes Flash's price (`agreedRate`). Flash, mempool and Kraken asked fresh,
-   * together. Flash's price when one market source is within 2% of it; refused (the payment waits) when every market
-   * source answered and none is. Where Flash does not answer, or answers late (`grace` after mempool and Kraken agree
-   * with each other), what the walk agrees on, as before: never slower than today by more than `grace`. */
+  /** (review M3) The market price a mint's swap rate is judged by: at a mint with a price source of its own, the walk's
+   * young market figure (`ONE_PRICE.market`), or null (no spread known, so an automatic conversion waits); elsewhere the
+   * price shown, as before. */
+  FoxyWallet.guardMarket = function (url) {
+    if (!mintPriceSource(arguments.length ? url : priceMint())) return Number(FoxyWallet._rate) > 0 ? Number(FoxyWallet._rate) : null;
+    return marketFresh(Date.now());
+  };
+
+  /** The name of the mint whose own price is shown (the table's), for the warning line; '' at a mint with none. */
+  FoxyWallet.priceMintName = function () {
+    var e = mintPriceEntry(priceMint());
+    return e ? e.name : '';
+  };
+
+  /** (review L1) The balance is in: Flash's first round may go now (and from here on beside each market walk). */
+  FoxyWallet.flashAfterBalance = function () {
+    clearTimeout(FoxyWallet._flashOpenT);
+    FoxyWallet._flashOpenT = null;
+    if (FoxyWallet._flashOpen) return;
+    FoxyWallet._flashOpen = true;
+    FoxyWallet._flashRound();
+  };
+  FoxyWallet._flashOpen = false;
+  FoxyWallet._flashOpenT = null;
+
+  /* A payment typed in dollars at a mint that takes Flash's price (`agreedRate`), never waiting for Flash (review M4).
+   *
+   * The last round's Flash figure, while it is under `ONE_PRICE.held` old, checked against mempool and Kraken asked
+   * fresh: Flash's price as soon as one of them is within 2% of it; refused (the payment waits) when those that answered
+   * are all further. Neither answering: the walk's two agreeing sources, which Flash must be within 2% of.
+   * No figure that young: the two-market rule as before (the walk's agreed price), and a round beside it for next time.
+   * So a payment here waits for the first market source that agrees, where another mint waits for two. */
   FoxyWallet._agreedOnePrice = function () {
     try { assertRoute(); } catch (e) { return Promise.reject(e); }
+    var now = Date.now();
+    var f = FoxyWallet._flash;
+    var held = f && saneUsd(f.usd) && now - f.got < ONE_PRICE.held && flashTimeOk(f.at, now) ? { usd: f.usd, at: f.at } : null;
+    var walkAgreed = function () {
+      return FoxyWallet._rateFetch(true).then(function () { return FoxyWallet._market ? FoxyWallet._market.n : null; });
+    };
+    if (!held) {
+      console.log('[foxy] price: no Flash figure from the last minute; the market\u2019s two agreeing, as before');
+      if (FoxyWallet._flashOpen) FoxyWallet._flashRound();
+      return walkAgreed();
+    }
+    // held, from here on (a name the closures below keep as it is)
+    var hf = /** @type {{ usd: number, at: number }} */ (held);
+    var checked = function (verdict) {
+      var g = FoxyWallet._flash;
+      if (verdict === 'ok') {
+        if (g && g.usd === hf.usd) { g.verdict = 'ok'; g.from = Date.now(); } else noteFlash(hf, 'ok', Date.now());
+      } else noteFlash(hf, 'off', Date.now());
+      settleHeadline();
+    };
     return new Promise(function (ok, no) {
-      var done = false, flash, left = 2, graceT = null, walking = false;
-      /** @type {Array<number>} each market source's figure, 0 until it answers (or where it did not) */
-      var markets = [0, 0];
-      var finish = function (fn, v) { if (done) return; done = true; clearTimeout(graceT); fn(v); };
-      var walk = function () {
-        if (walking || done) return;
-        walking = true;
-        FoxyWallet._rateFetch(true).then(function () {
-          // the walk's own two, as it kept them (`_keepMarket`), not the price shown from them
-          var m = FoxyWallet._market ? FoxyWallet._market.n : null;
-          if (!flash) return finish(ok, m);
-          if (!near(flash.usd, m)) { noteFlash(flash, 'off', Date.now()); settleHeadline(); return finish(no, offError()); }
-          noteFlash(flash, 'ok', Date.now());
-          settleHeadline();
-          finish(ok, flash.usd);
-        }, function (e) { finish(no, e); });
-      };
-      var decide = function () {
-        if (done) return;
-        var now = Date.now();
-        var got = markets.filter(function (n) { return n > 0; });
-        if (flash) {
-          if (got.some(function (n) { return near(flash.usd, n); })) {
-            noteFlash(flash, 'ok', now);
-            FoxyWallet._market = { n: got[0], at: now };
-            settleHeadline();
-            console.log('[foxy] price: Flash’s and the market’s agree');
-            return finish(ok, flash.usd);
+      var done = false, left = 2;
+      /** @type {Array<number>} */
+      var seen = [];
+      var finish = function (fn, v) { if (!done) { done = true; fn(v); } };
+      ['mempool', 'kraken'].forEach(function (s) {
+        askPriceSource(s).then(function (n) {
+          left -= 1;
+          if (done) return;
+          var v = Number(n) || 0;
+          if (v > 0) seen.push(v);
+          if (v > 0 && near(hf.usd, v)) {
+            checked('ok');
+            console.log('[foxy] price: Flash\u2019s (' + Math.round((Date.now() - f.got) / 1000) + ' s old) and ' + s + '\u2019s agree');
+            return finish(ok, hf.usd);
           }
-          if (left === 0) {
-            if (got.length) { noteFlash(flash, 'off', now); settleHeadline(); return finish(no, offError()); }
-            return walk();       // no market source answered: Flash is one source; the walk finds the second, or none
-          }
-          return;
-        }
-        if (flash === null) return walk();          // Flash did not answer or was refused: as before
-        // Flash not in yet: mempool and Kraken agree with each other, Flash gets `grace`, then they decide as before
-        if (left === 0 && got.length === 2 && near(got[0], got[1]) && !graceT) {
-          graceT = setTimeout(function () {
-            if (done || flash) return;
-            console.log('[foxy] price: Flash’s did not come in time; the market’s two agree');
-            var m = (got[0] + got[1]) / 2;
-            try { FoxyWallet._keepMarket(m); } catch (e) {}
-            finish(ok, m);
-          }, ONE_PRICE.grace);
-        }
-        // otherwise (the two do not agree, or one is missing) Flash decides when it comes: until then nothing is agreed
-      };
-      askPriceSource('flash').then(function (f) { flash = f; decide(); });
-      ['mempool', 'kraken'].forEach(function (s, i) {
-        askPriceSource(s).then(function (n) { markets[i] = Number(n) || 0; left -= 1; decide(); });
+          if (left > 0) return;
+          if (seen.length) { checked('off'); return finish(no, offError()); }
+          walkAgreed().then(function (m) {
+            if (near(hf.usd, Number(m))) { checked('ok'); return finish(ok, hf.usd); }
+            checked('off');
+            finish(no, offError());
+          }, function (e) { finish(no, e); });
+        });
       });
     });
   };
   function offError() {
-    var e = /** @type {any} */ (new Error('Forge\u2019s price is over 2% from the market. Try again in a minute.'));
+    var e = /** @type {any} */ (new Error(FoxyWallet.priceMintName() + '\u2019s price is over 2% from the market. Try again in a minute.'));
     e.priceOff = true;
     return e;
   }
@@ -83865,4 +83923,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '2fe0b60ca720cf52f1f0c219e43a3758ad39f9ef52cde23d9962878914e79688';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'efd76cedeeadbd478b74f7bb2964c9426e56a64acaf0c7617ce197610fbd6bde';

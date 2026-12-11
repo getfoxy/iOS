@@ -1716,21 +1716,28 @@ Better to list these than to have them written up as discoveries.
     POST, no login, no cookie, no variables: the same request from every
     Foxy) is asked over the same route as the other sources, with no redirect
     followed, beside the market walk and never in front of it, at most once a
-    minute while Foxy is open. Its answer, cents a sat as base / 10^offset, is
-    refused unless it reads as a whole base and an offset from 0 to 20 in USD
-    giving 5,000 to 1,000,000 dollars a bitcoin (`PriceRules.flash`, and the
-    page again), with Flash's own time no more than 10 minutes old or 5 ahead.
-    It is checked in the same round against mempool's onion and Kraken, asked
-    separately: more than 2% from the middle of the two (when they are within
-    2% of each other) or from both (when they are not, or one answered), the
-    market price is shown with a warning line and a payment typed in dollars
-    waits. With neither check answering, Flash's price stands for at most 10
-    minutes from its last check, then the phone behaves as before. A payment
-    typed in dollars at Forge takes Flash's price once one market source is
-    within 2% of it, asked fresh; Flash missing, it is the walk's two agreeing
-    sources as before, and Flash late, the market's two once they agree plus
-    at most two seconds. What this trusts: Flash, within 2% of an independent
-    source, and for 10 minutes unchecked when both checks are unreachable.
+    minute while Foxy is open, and not until the launch's balance is in. Its
+    answer, cents a sat as base / 10^offset, is refused unless it reads as a
+    whole base and an offset from 0 to 20 in USD giving 5,000 to 1,000,000
+    dollars a bitcoin (`PriceRules.flash`, and the page again, which reads the
+    phone's hand-over as plain decimals only), with Flash's own time no more
+    than 10 minutes old or 5 ahead. It is checked in the same round against
+    mempool's onion and Kraken, asked separately: more than 2% from the middle
+    of the two (when they are within 2% of each other) or from both (when they
+    are not, or one answered), the market price is shown with a warning line
+    naming the mint and a payment typed in dollars waits. With neither check
+    answering, the walk's own market figure, when under 2 minutes old, is the
+    check; with none at all, Flash's price stands for at most 10 minutes from
+    its last passed check, and after an "off" only a passed check shows it
+    again; then the phone behaves as before. A payment typed in dollars at
+    Forge never waits for Flash: the last round's Flash figure, when under 75
+    seconds old, goes once one market source asked fresh is within 2% of it;
+    with no figure that young it is the walk's two agreeing sources as before.
+    The automatic conversion's 2% guard at Forge is measured against the
+    market's figure under 2 minutes old, never Flash's (Forge and Flash are
+    one operator); with none, the conversion waits. What this trusts: Flash,
+    within 2% of an independent source, and for 10 minutes unchecked when no
+    market figure can be had.
     Flash learns that a Foxy over Tor asked its price, once a minute, and
     nothing else. The chart stays Kraken's.
 12. **A relay directory ships in the app.** Tor cannot build a circuit until

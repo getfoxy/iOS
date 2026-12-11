@@ -1,8 +1,8 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 2,
-  "web.patterns": 0,
+  "web.exact": 0,
+  "web.patterns": 2,
   "web.units": 0,
   "ios.exact": 0,
   "ios.patterns": 0,
@@ -10,25 +10,33 @@
   "recheck": 2
  },
  "web": {
-  "exact": {
-   "Forge’s price is over 2% from the market. Try again in a minute.": {
-    "en": "Forge’s price is over 2% from the market. Try again in a minute.",
-    "note": "an error message shown on the screen.",
+  "exact": {},
+  "patterns": {
+   "g_0_s_price_is_over_2_from_06u": {
+    "en": "{0}’s price is over 2% from the market. Try again in a minute.",
+    "note": "an error message shown on the screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
     "from": [
-     "build/wallet/98b-one-price.js:290"
+     "build/wallet/98b-one-price.js:341"
     ],
+    "generated": true,
     "missing": "all"
    },
-   "Forge’s price is over 2% off, so this is the market price.": {
-    "en": "Forge’s price is over 2% off, so this is the market price.",
-    "note": "text on a screen.",
+   "g_0_s_price_is_over_2_off_acj": {
+    "en": "{0}’s price is over 2% off, so this is the market price.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a name (a person, a contact or a card)"
+    },
     "from": [
-     "build/app/09-melt-paste-switch.js:1066"
+     "build/app/09-melt-paste-switch.js:1071"
     ],
+    "generated": true,
     "missing": "all"
    }
   },
-  "patterns": {},
   "units": {}
  },
  "ios": {

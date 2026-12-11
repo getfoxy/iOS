@@ -12,7 +12,7 @@
  *
  * Runs: 98b-one-price.js MINT_PRICES, ONE_PRICE, mintPriceSource, priceMint, judgeFlash, saneUsd, flashTimeOk, flashFigure,
  * flashChecked, flashText, askPriceSource, flashToShow, settleHeadline, saveFlashState, noteFlash, _flashRound, _agreedOnePrice,
- * offError, priceWarning, _headline, flashBack; 12-reading-and-price.js rate, agreedRate, _keepMarket, _rateFetch; and the home line's
+ * offError, priceWarning, priceMintName, guardMarket, flashAfterBalance, marketFresh, mintPriceEntry, _headline, flashBack; 12-reading-and-price.js rate, agreedRate, _keepMarket, _rateFetch; and the home line's
  * homePriceWarn, homePriceWarnShown, homePriceWarnTop (renderHome, 23-render-home-and-amount.js) read from the source. */
 const { boot, sleep } = require('./gate-kit');
 
@@ -31,7 +31,11 @@ async function phone(mint, sources, more) {
   const t = boot({ store: { 'foxy.cashu.mint': JSON.stringify(mint) } });
   t.native.walkPrice = 46600;
   t.native.sources = sources;
-  Object.assign(t.native, more || {});
+  const m = Object.assign({}, more || {});
+  const shut = m.shut; delete m.shut;
+  Object.assign(t.native, m);
+  // the balance is in (review L1: the first round waits for it), unless the case is about that wait
+  if (!shut) t.W._flashOpen = true;
   await t.set({ tor: 'up', everUp: true, progress: 100 });
   return t;
 }
@@ -93,7 +97,8 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     ok(v.W._rateSrc === 'flash' && v.W.priceWarning() === '', '3  two that disagree, Flash near one: Flash’s');
     // the warning words on home (09-melt-paste-switch.js priceWarnWords), in the app's own copy of the source
     const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'app', '09-melt-paste-switch.js'), 'utf8');
-    ok(/priceWarning\(\) === 'off' \? 'Forge\\u2019s price is over 2% off, so this is the market price\.'/.test(src), '3  home says so in one line');
+    ok(/name \+ '\\u2019s price is over 2% off, so this is the market price\.'/.test(src) && /W\.priceMintName\(\)/.test(src), '3  home says so in one line, naming the mint as the table does (review L2)');
+    ok((t.W.priceMintName && t.W.priceMintName()) === 'Forge', '3  the table names Forge');
     const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'markup.html'), 'utf8');
     ok((app.match(/\{\{ homePriceWarn \}\}/g) || []).length === 2, '3  under the price, closed and open');
   }
@@ -159,30 +164,114 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     }
   }
 
-  /* ---- 7: dollar payments at Forge ---------------------------------------------------------------------------------- */
+  /* ---- 7: dollar payments at Forge, never waiting for Flash (review M4) ------------------------------------------- */
   {
-    // Flash down: the walk's two, as before
-    const t = await phone(FORGE, { mempool: { text: '46600' }, kraken: { text: '46700' } });
-    ok(await t.W.agreedRate() === 46600 && t.sent.some(m => m.action === 'price' && m.agree === true), '7  Flash not answering: the walk’s two agreeing sources, as before');
-    // Flash late: mempool and Kraken agree, Flash gets two seconds more, then their middle
-    const u = await phone(FORGE, { flash: Object.assign(flashSays(46671), { delay: 6000 }), mempool: { text: '46600' }, kraken: { text: '46700' } });
-    let began = Date.now();
-    const late = await u.W.agreedRate();
-    const lateMs = Date.now() - began;
-    ok(late === 46650 && lateMs < 2600, '7  Flash slow: the market’s two after 2 s, no longer', late + ' in ' + lateMs + ' ms');
-    // Flash with no check: the walk's two must be within 2% of it
-    const v = await phone(FORGE, { flash: flashSays(46671) });
-    ok(await v.W.agreedRate() === 46671, '7  Flash and the walk’s agreed price within 2%: Flash’s');
-    const x = await phone(FORGE, { flash: flashSays(50000) });
-    ok(/over 2%/.test(await why(x.W.agreedRate())), '7  further: it waits');
-    // Flash and no market source at all: nothing is agreed
-    const y = await phone(FORGE, { flash: flashSays(46671) }, { priceOk: false });
-    ok(/^refused/.test(await why(y.W.agreedRate())), '7  Flash alone: one source is not two, it waits');
-    // timing: Flash and one check is as fast as the slower of the two, never the walk's two
-    const z = await phone(FORGE, { flash: Object.assign(flashSays(46671), { delay: 300 }), mempool: { text: '46600', delay: 4000 }, kraken: { text: '46700', delay: 200 } }, { priceDelay: 3000 });
-    began = Date.now();
-    const fast = await z.W.agreedRate();
-    ok(fast === 46671 && Date.now() - began < 900, '7  Flash at 0.3 s and Kraken at 0.2 s: agreed at 0.3 s, mempool not waited for', fast + ' in ' + (Date.now() - began) + ' ms');
+    // a round a moment ago: its Flash figure, checked against the first fresh market source that agrees
+    const t = await phone(FORGE, GOOD);
+    await t.W.rate(); await t.W._flashRun;
+    const before = asked(t, 'flash');
+    ok(await t.W.agreedRate() === 46671 && asked(t, 'flash') === before, '7  Flash’s from the last round, Flash not asked again');
+    // no round in the last minute and a bit: the two-market rule as before, and a round beside it for next time
+    const u = await phone(FORGE, GOOD);
+    const p = await u.W.agreedRate();
+    ok(p === 46600 && u.sent.some(m => m.action === 'price' && m.agree === true), '7  no recent Flash figure: the walk’s two agreeing, as before', String(p));
+    await u.W._flashRun;
+    ok(u.W._flash && u.W._flash.verdict === 'ok', '7  and a round started beside it, for the next payment');
+    // the held figure too old (90 s): as before
+    u.W._flash.got = Date.now() - 90000;
+    ok(await u.W.agreedRate() === 46600, '7  a figure 90 s old is not used');
+    // held figure far from the fresh market: it waits
+    const x = await phone(FORGE, { flash: flashSays(50000), mempool: { text: '46600' }, kraken: { text: '46700' } });
+    await x.W.rate(); await x.W._flashRun;
+    ok(/over 2%/.test(await why(x.W.agreedRate())), '7  further than 2% from both fresh answers: it waits');
+    // held figure, neither market source answering: the walk's two must be within 2% of it, else it waits
+    const y = await phone(FORGE, GOOD);
+    await y.W.rate(); await y.W._flashRun;
+    y.native.sources = {};
+    ok(await y.W.agreedRate() === 46671, '7  checks quiet: Flash’s, within 2% of the walk’s agreed price');
+    y.native.priceOk = false;
+    ok(/^refused/.test(await why(y.W.agreedRate())), '7  and nothing agreeing at all: it waits (Flash alone is one source)');
+    // markets 10% apart, Flash matches one: Flash and one source (the brief's rule; reviewer's probe D)
+    const d = await phone(FORGE, { flash: flashSays(51000), mempool: { text: '46600' }, kraken: { text: '51000' } });
+    await d.W.rate(); await d.W._flashRun;
+    ok(await d.W.agreedRate() === 51000, '7  two markets apart, Flash with one of them: Flash’s (Flash and one source within 2%)');
+  }
+
+  /* ---- 7b: the reviewer's speed table: Forge no slower than another mint (speed.js, the same delays) -------------- */
+  {
+    const S = (fd, md, kd, mk) => ({ flash: { text: () => '46671 ' + nowS(), delay: fd }, mempool: { text: '46600', delay: md }, kraken: { text: mk || '46700', delay: kd } });
+    const rows = [];
+    for (const [name, fd, md, kd, wd, mk] of [['Flash 2.5 s', 2500, 900, 1500, 1800], ['Flash 3.3 s', 3300, 900, 1500, 1800], ['Flash 1.5 s', 1500, 900, 1500, 1800],
+                                               ['Kraken down', 3300, 900, 99999, 1800], ['markets 5% apart', 3300, 900, 1500, 1800, '49000']]) {
+      const got = {};
+      for (const mint of [FORGE, OTHER]) {
+        const src = S(fd, md, kd, mk); if (kd === 99999) delete src.kraken;
+        const t = await phone(mint, src, { priceDelay: wd });
+        const a = Date.now(); await t.W.rate(); const first = Date.now() - a;
+        // a minute's home screen: the round has landed before the person types a payment
+        if (t.W._flashRun) await t.W._flashRun;
+        const b = Date.now(); const r = await t.W.agreedRate().then(v => Math.round(v), () => 'waits'); const pay = Date.now() - b;
+        got[mint === FORGE ? 'forge' : 'other'] = { first, pay, r };
+      }
+      rows.push([name, got.forge, got.other]);
+      ok(got.forge.pay <= got.other.pay + 150 && got.forge.first <= got.other.first + 150, '7b ' + name + ': Forge no slower than another mint',
+        'first rate() ' + got.forge.first + ' vs ' + got.other.first + ' ms; dollar payment ' + got.forge.pay + ' ms (' + got.forge.r + ') vs ' + got.other.pay + ' ms (' + got.other.r + ')');
+    }
+    console.log('       speed (ms)            Forge first / pay      other first / pay');
+    for (const [n, f, o] of rows) console.log('       ' + n.padEnd(20) + String(f.first).padStart(6) + ' / ' + String(f.pay).padStart(5) + '        ' + String(o.first).padStart(6) + ' / ' + String(o.pay).padStart(5));
+  }
+
+  /* ---- 7c: the review's attacks (attack.js) ------------------------------------------------------------------------ */
+  {
+    // M1: off, then the checks go quiet: only an ok round reopens Flash's price
+    const a = await phone(FORGE, { flash: flashSays(50000), mempool: { text: '46600' }, kraken: { text: '46700' } });
+    await a.W.rate(); await a.W._flashRun;
+    a.native.sources = { flash: flashSays(50000) };
+    a.W._market.at = Date.now() - 3 * 60000;          // and no young market figure either, so only M1's rule stands between
+    a.W._flashRoundAt = 0;
+    await a.W._flashRound();
+    ok(a.W._rateSrc !== 'flash' && a.W._headline(46600) === 46600 && a.W._flash.from === 0, 'M1 off, then checks down: the market’s stays shown', a.W._rate + ' ' + a.W._rateSrc + ' from=' + a.W._flash.from);
+    a.W._flashRoundAt = 0;
+    await a.W._flashRound();
+    ok(a.W._headline(46600) === 46600, 'M1 and again on the next quiet round');
+    a.native.sources = { flash: flashSays(46671), mempool: { text: '46600' }, kraken: { text: '46700' } };
+    a.W._flashRoundAt = 0;
+    await a.W._flashRound();
+    ok(a.W._rate === 46671 && a.W._rateSrc === 'flash', 'M1 an ok round reopens it');
+    // M2: checks down from the start, the walk's own figure 46,600, Flash 60,000: off, market shown, warned
+    const b = await phone(FORGE, { flash: flashSays(60000) });
+    await b.W.rate(); await b.W._flashRun;
+    ok(b.W._rate === 46600 && b.W._rateSrc === 'market' && b.W.priceWarning() === 'off', 'M2 the walk’s young figure is a check: Flash 29% off is not shown, and warned', b.W._rate + ' ' + b.W._rateSrc + ' ' + b.W.priceWarning());
+    // M2 in flashToShow: an unchecked Flash held, then a young market figure far from it
+    const b2 = await phone(FORGE, { flash: flashSays(46671) }, { priceOk: false });
+    await b2.W.rate().catch(() => {}); await b2.W._flashRun;
+    ok(b2.W._rateSrc === 'flash', 'M2 (unchecked, no market figure: Flash’s, as the brief says)');
+    b2.W._market = { n: 52000, at: Date.now() };
+    ok(b2.W._headline(52000) === 52000 && b2.W.priceWarning() === 'off', 'M2 a young market figure 11% away: the market’s, warned');
+    // M3: the swap guard is the market's young figure, not Flash's (the same operator as the mint)
+    const c = await phone(FORGE, { flash: flashSays(47500), mempool: { text: '46600' }, kraken: { text: '46610' } });
+    await c.W.rate(); await c.W._flashRun;
+    ok(c.W._rate === 47500 && (c.W.guardMarket || (() => c.W._rate))(FORGE) === 46600, 'M3 Flash 47,500 shown, the guard is the market’s 46,600', c.W._rate + ' / ' + (c.W.guardMarket || (() => c.W._rate))(FORGE));
+    c.W._market.at = Date.now() - 3 * 60000;
+    ok((c.W.guardMarket || (() => c.W._rate))(FORGE) === null, 'M3 no young market figure: no guard figure, so the spread is warned and a conversion waits');
+    ok((c.W.guardMarket || (() => c.W._rate))(OTHER) === 47500, 'M3 at another mint, the price shown, as before');
+    const tb = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'wallet', '16b-two-balances.js'), 'utf8');
+    ok(/var market = \/\*\* @type \{number\} \*\/ \(FoxyWallet\.guardMarket \? FoxyWallet\.guardMarket\(at\)/.test(tb), 'M3 the swap quote’s market is guardMarket(at); spreadWarn holds with none (!(market > 0))');
+    // L1: the first round waits for the balance
+    const l = await phone(FORGE, GOOD, { shut: true });
+    await l.W.rate(); await sleep(30);
+    ok(asked(l, 'flash') === 0, 'L1 at launch, Flash is not asked beside the first mint requests');
+    if (l.W.flashAfterBalance) l.W.flashAfterBalance(); else l.W._flashRoundAt = 0;
+    await (l.W._flashRun || l.W._flashRound());
+    ok(asked(l, 'flash') === 1 && l.W._rate === 46671, 'L1 once the balance is in, Flash’s round goes');
+    const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'app', '09-melt-paste-switch.js'), 'utf8');
+    ok(/W\.rate\(\)\.catch\(e => e\)\]\)\.then\(\(\[sats, rate\]\) => \{[\s\S]{0,200}W\.flashAfterBalance\(\)/.test(app), 'L1 the app opens it when refreshBalance has the balance');
+    // L3: the phone's hand-over read as plain decimals only
+    const R = l.W._onePrice;
+    const bad = ['1e5 ' + nowS(), '0x1D4C0 ' + nowS(), 'Infinity ' + nowS(), '46671 1e9', '+46671 ' + nowS(), '46671 ' + nowS() + '.0', '46671. ' + nowS()];
+    const let_ = bad.filter(x => R.text(x) !== null);
+    ok(!let_.length, 'L3 hex, exponents, signs, Infinity and a decimal time refused', let_.join(' | ') || 'all refused');
+    ok(R.text('46670.96875 ' + nowS()) && R.text('47000.0 ' + nowS()), 'L3 and the phone’s own Double text read');
   }
 
   /* ---- 8: nothing new waited for: the price shown resolves when the walk does -------------------------------------- */

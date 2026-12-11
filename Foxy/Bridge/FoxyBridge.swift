@@ -922,7 +922,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
 #endif
         /* (Build 34) One source by name, for the one price at Forge (build/wallet/98b-one-price.js): Flash's, the price Forge
          * uses, and the two it is checked against, mempool's onion and Kraken, each asked on its own so the page can weigh them.
-         * The same route, timeouts and circuits as the walk below; nothing else is named. */
+         * The same route and timeouts as the walk below. Circuits: mempool's onion rides the price's own label as in the walk;
+         * Kraken and Flash go with no label, so each rides a circuit of its own destination (IsolateDestAddr), never the mint's.
+         * Nothing else is named. */
         if let one = body["source"] as? String {
             priceOne(id: id, source: one, bridged: bridged, sources: sources)
             return
