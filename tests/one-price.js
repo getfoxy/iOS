@@ -8,7 +8,8 @@
  * (`price` with `source`) answers as `native.sources` says. Forge gets Flash's price; another mint gets the market's exactly
  * as before; Flash more than 2% from the market shows the market's with a warning and a dollar payment waits; the check
  * sources down leave Flash's for 10 minutes and no longer; Flash's cents a sat are read at their offset; a hostile Flash
- * answer is refused; and nothing new is waited for.
+ * answer is refused; and nothing new is waited for. 9 (audit 2026-12-11 M9): the round's two checks disagreeing set no market
+ * figure, so one lying source never sets what a swap rate is judged by.
  *
  * Runs: 98b-one-price.js MINT_PRICES, ONE_PRICE, mintPriceSource, priceMint, judgeFlash, saneUsd, flashTimeOk, flashFigure,
  * flashChecked, flashText, askPriceSource, flashToShow, settleHeadline, saveFlashState, noteFlash, _flashRound, _agreedOnePrice,
@@ -295,6 +296,23 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     l.w.localStorage.setItem('foxy.cashu.mint', JSON.stringify(OTHER));
     ok(l.W.priceSource() === null, '8  (the phone now at Minibits)');
     ok(await l.W.rate() === 46600, '8  at another mint Flash’s held price is not served from the minute’s cache', String(l.W._rate));
+  }
+
+  // 9  (audit 2026-12-11 M9) the round's two checks disagree: one lying source never sets the figure a swap rate is judged by
+  {
+    const t = await phone(FORGE, { flash: { text: () => '46600 ' + nowS() }, mempool: { text: '60000' }, kraken: { text: '46600' } });
+    t.W._market = null;
+    await t.W._flashRound({ fresh: true });
+    const g = t.W.guardMarket();
+    ok(!(t.W._market && t.W._market.n === 60000) && g !== 60000, '9  only mempool lies (60,000; Kraken and Flash 46,600): the round keeps no market figure, the swap guard is not 60,000',
+      JSON.stringify({ market: t.W._market, guard: g }));
+    await t.W._rateFetch(true);
+    ok(t.W._market && t.W._market.n === 46600 && t.W.guardMarket() === 46600, '9  the walk\'s own two-agreeing figure decides it after', JSON.stringify({ market: t.W._market, guard: t.W.guardMarket() }));
+    // the two agreeing: kept as before
+    const a = await phone(FORGE, { flash: { text: () => '46600 ' + nowS() }, mempool: { text: '46500' }, kraken: { text: '46700' } });
+    a.W._market = null;
+    await a.W._flashRound({ fresh: true });
+    ok(a.W._market && a.W._market.n === 46600, '9  two checks that agree still set it, their mean', JSON.stringify(a.W._market));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall one-price checks pass');
