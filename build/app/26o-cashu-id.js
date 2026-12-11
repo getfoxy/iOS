@@ -594,19 +594,19 @@
     const s = this.state;
     const fig = { usd: this.centsTyped ? this.centsTyped() : 0, sat: this.wantedSats() };
     if (!(fig.usd > 0) && !(fig.sat > 0)) { this.toast('Type an amount first.', true); return; }
-    const go = (u) => this.setState(p => ({ screen: 'cidConfirm', stack: p.stack.concat([p.screen]), cidAmount: fig[u], cidUnit: u, cidBusy: false, cidErr: '' }));
+    const confirmIn = (u) => this.setState(p => ({ screen: 'cidConfirm', stack: p.stack.concat([p.screen]), cidAmount: fig[u], cidUnit: u, cidBusy: false, cidErr: '' }));
     const two = !!(this.twoUnitsOn && this.twoUnitsOn());
-    if (!two) { go('sat'); return; }
-    if (s.walletTapped && (s.wallet === 'usd' || s.wallet === 'sat')) { go(s.wallet); return; }
+    if (!two) { confirmIn('sat'); return; }
+    if (s.walletTapped && (s.wallet === 'usd' || s.wallet === 'sat')) { confirmIn(s.wallet); return; }
     const pills = this.homePills ? this.homePills() : ['usd', 'sat'];
     const can = ['usd', 'sat'].filter((u) => pills.indexOf(u) >= 0 && this.cidCovers(u, fig[u]));
-    if (can.length === 1) { go(can[0]); return; }
+    if (can.length === 1) { confirmIn(can[0]); return; }
     if (!can.length || !this.fcPickUnit) {
       // neither: the one the figure was typed in where it is held, so NOT ENOUGH speaks of it
-      go(s.unit === 'SATS' || !(this.unitBalance('usd') > 0) ? 'sat' : 'usd');
+      confirmIn(s.unit === 'SATS' || !(this.unitBalance('usd') > 0) ? 'sat' : 'usd');
       return;
     }
-    this.fcPickUnit({ question: 'What do you want to send?', foot: '' }, (u) => setTimeout(() => go(u === 'usd' ? 'usd' : 'sat'), 0));
+    this.fcPickUnit({ question: 'What do you want to send?', foot: '' }, (u) => setTimeout(() => confirmIn(u === 'usd' ? 'usd' : 'sat'), 0));
   }
 
   /* Does this phone's `unit` balance cover `amount` (cents or sats) to an Ecash ID, with this mint's fee, as the
