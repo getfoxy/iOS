@@ -297,6 +297,7 @@ async function made(c, sats) {
     let landed = 0;
     const poll = setInterval(() => { if (!landed && proofsSum(A) > before) landed = Date.now() - t0; }, 10);
     await A.W.sweepQuotes();
+    for (let i = 0; i < 500 && !landed; i++) await wait(20);
     clearInterval(poll);
     const gets = A.asked.filter((a) => a.method === 'GET' && /\/v1\/mint\/quote\/bolt11\//.test(a.path)).map((a) => a.path.split('/').pop());
     ok(gets[0] === first.hash && proofsSum(A) - before === 900, 'the open asks the paid one first and collects it', gets.slice(0, 3).join(','));
@@ -312,6 +313,7 @@ async function made(c, sats) {
     let zlanded = 0;
     const zpoll = setInterval(() => { if (!zlanded && proofsSum(Z) > zbefore) zlanded = Date.now() - z0; }, 10);
     await Z.W.sweepQuotes();
+    for (let i = 0; i < 500 && !zlanded; i++) await wait(20);
     clearInterval(zpoll);
     console.log('MEASURE  the open, 7 invoices, 300 ms a question: the paid one lands after ' + landed + ' ms with the wake\'s mark, '
       + zlanded + ' ms without');

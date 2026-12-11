@@ -255,19 +255,18 @@
       var sigs = res && Array.isArray(res.signatures) ? res.signatures : [];
       var proofs = [];
       try {
-        if (sigs.length !== outputs.length) throw new Error('the mint sent ' + sigs.length + ' signatures for ' + outputs.length + ' outputs');
+        // (never shown: the log says what was wrong, and the open restores them by the words)
+        if (sigs.length !== outputs.length) throw { why: 1, n: sigs.length };
         sigs.forEach(function (s, i) {
-          if (String(s.id) !== m.kid || satsOf(s.amount) !== m.outs[i].a) throw new Error('a signature is not for its output');
+          if (String(s.id) !== m.kid || satsOf(s.amount) !== m.outs[i].a) throw { why: 2, n: i };
           var p = outputs[i].toProof({ id: String(s.id), amount: window.CashuTS.Amount.from(m.outs[i].a), C_: String(s.C_), dleq: s.dleq || undefined },
             { id: m.kid, keys: m.keys });
           p.amount = m.outs[i].a;
           proofs.push(p);
         });
       } catch (eBad) {
-        console.warn('[foxy] something new: the mint’s signatures for a prepared invoice could not be used (' + ((eBad && eBad.message) || eBad) + '); the open restores them');
-        var bad = /** @type {any} */ (new Error('the mint’s signatures could not be used'));
-        bad.foxyBadAnswer = true;
-        throw bad;
+        console.warn('[foxy] something new: the mint’s signatures for a prepared invoice could not be used (' + (eBad && eBad.why === 1 ? 'a count of signatures not its outputs' : eBad && eBad.why === 2 ? 'a signature not for its output' : String((eBad && eBad.message) || eBad)) + '); the open restores them');
+        throw { foxyBadAnswer: true };
       }
       return prepLand(m, proofs);
     });
