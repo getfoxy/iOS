@@ -234,8 +234,8 @@ needed them.
 you added for testing. Debugger detached and Console.app streaming, as in the
 setup above, unless a step says otherwise.
 
-**Menu paths.** Since 2026-12-04 the menu opens with six buttons at the top (HISTORY, ASK FOXY, CONTACTS, ECASH ID,
-POINT OF SALE, SPLIT BILL), then the sections, each shut until tapped open: MINTS (SWITCH/ADD MINTS,
+**Menu paths.** Since 2026-12-04 the menu opens with six buttons at the top (HISTORY, ASK FOXY, CARD, ECASH ID,
+POINT OF SALE, SPLIT BILL; CARD took CONTACTS' place on 2026-12-11, and "MENU → CONTACTS" below means home's CONTACT), then the sections, each shut until tapped open: MINTS (SWITCH/ADD MINTS,
 TRANSFER MONEY), SECURITY (FACE ID LOCK, SET PIN, HIDE BALANCE, BACKUP, RESTORE, RESTORE LOST CARD) and SETTINGS (BLUETOOTH TAP,
 TEST LOGS, TERMS, PRIVACY POLICY). BACKUP ACCOUNT is at the very top while
 the wallet holds money and the words are not verified, above the buttons; BACKUP is always under
@@ -2673,13 +2673,17 @@ only.*
 
 #### 22r. Four set-up flows from the 2026-11-08 walkthrough
 
-1. **PASTE AN ECASH ID on an empty CONTACTS.** *A Foxy with no contacts; a second Foxy's MY ECASH ID copied with SHARE >
-   Copy.* MENU > CONTACTS. **Pass:** NO CONTACTS YET!, PASTE AN ECASH ID and SCAN AN ECASH ID, and no round search button at
-   the bottom left. Tap PASTE AN ECASH ID. **Pass:** iOS asks to allow the paste (Allow Paste); then NAME THIS CONTACT? at
+1. **PASTE on an empty CONTACTS.** *A Foxy with no contacts; a second Foxy's MY ECASH ID copied with SHARE >
+   Copy.* Home's CONTACT. **Pass:** NO CONTACTS YET!, `Scan or paste an Ecash ID or a Lightning address to add a contact.`,
+   PASTE and SCAN, and no round search button at the bottom left. Tap PASTE. **Pass:** iOS asks to allow the paste (Allow Paste); then NAME THIS CONTACT? at
    once, with no field to paste into. SAVE as Ana. **Pass:** Ana is on CONTACTS and the search button is back. With text
    on the clipboard that is not an Ecash ID (copy an invoice), delete Foxy's contacts again or use a fresh wallet: **Pass:**
    THAT WON’T WORK, `That is not an Ecash ID.`; with the paste refused at the iOS prompt, THAT WON’T WORK, `Nothing on the
    clipboard.`
+   With a Lightning address copied (name@domain): **Pass:** NAME THIS CONTACT? starting from the name before the @; SAVE:
+   on CONTACTS, and no payment started. (2026-12-11) On SEND, PASTE a new Ecash ID: **Pass:** NAME THIS CONTACT?, NEXT
+   with the name empty: SET AMOUNT for `Ecash ID`; PASTE a known one: SET AMOUNT for that contact at once. At a mint with
+   two balances, after the amount: CURRENCY where both can pay, nothing asked where one can.
 2. **SET A LOCK FIRST sets the lock.** *A Foxy with no PIN and FACE ID LOCK off.* MENU > POINT OF SALE. **Pass:** SET A
    LOCK FIRST with CREATE PIN, USE FACE ID and CANCEL. CANCEL: the menu again, nothing set. Again, CREATE PIN: CHOOSE A
    PIN, ENTER IT AGAIN, IF YOU FORGET THIS PIN, SET THE PIN. **Pass:** `PIN set`, then the till's opening (the mint list
