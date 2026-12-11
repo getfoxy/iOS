@@ -335,7 +335,7 @@
     var l = load(PREP_TOLD_KEY, []);
     if (!Array.isArray(l)) l = [];
     l = l.filter(function (x) { return x && x.quote !== quoteId; });
-    l.push({ quote: quoteId, unit: unit || 'sat', amount: Math.max(0, Math.round(Number(amount) || 0)), at: Date.now() });
+    l.push({ quote: quoteId, unit: unit || 'sat', n: Math.max(0, Math.round(+amount || 0)), at: Date.now() });
     save(PREP_TOLD_KEY, l.slice(-PREP_TOLD_MOST));
   }
   /* Taken: the one of `quoteId`, or every one; each as the sweep says a claim ({ quote, unit, amount, sats }). */
@@ -347,7 +347,7 @@
     var left = l.filter(function (x) { return out.indexOf(x) < 0; });
     if (left.length) save(PREP_TOLD_KEY, left); else { try { FoxyStore.removeItem(PREP_TOLD_KEY); } catch (e) {} }
     return out.map(function (x) {
-      var u = x.unit || 'sat', n = Number(x.amount) || 0;
+      var u = x.unit || 'sat', n = Math.max(0, Math.round(+x.n || 0));
       return { quote: x.quote, unit: u, amount: n, sats: u === 'sat' ? n : 0, background: true };
     });
   }
