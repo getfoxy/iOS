@@ -85,11 +85,14 @@ async function cutAt(sats, k, total, paidAt) {
   const before = card.balance();
   // (a Storage's own property is an item: the writes are counted on its prototype, as tests/page-store.js does)
   const store = R.window.localStorage, proto = R.window.Storage.prototype, set = proto.setItem;
-  let n = 0, dead = false, kept = null;
+  let n = 0, dead = false, kept = null, marked = false, paidWritten = false;
   proto.setItem = function (key, v) {
     if (dead) throw new Error('the page is gone');
     n += 1;
     set.call(this, key, v);
+    // the write that told the till PAID, seen in this run itself (the writes' order moves between runs: a write beside the
+    // payment, the journal's or a card's QR record, lands where it will)
+    if (key === 'foxy.cashu.log') { if (untoldIn(v)) marked = true; else if (marked) paidWritten = true; }
     if (n === k) { dead = true; kept = snap(store); }
   };
   // the card goes with the page: nothing is sent to it after the cut
@@ -97,11 +100,12 @@ async function cutAt(sats, k, total, paidAt) {
   link.send = (apdu) => (dead ? Promise.reject(new Error('gone')) : card.send(apdu));
   await within(R.W.cardPay(link, { sats, pin: '1234' }).then(() => null, () => null));
   { const late = lateWrite(R); if (late) late(); }
-  /* `told`: the cut fell at the payment's very last write, the one made as the till is answered PAID (its entry's `untold` mark let go,
+  /* `told`: the write made as the till is answered PAID (its entry's `untold` mark let go, seen in this run, at or before the cut),
    * 08a-flashcard.js `cardTake`). Then the till charging the same amount again is a new sale, and is paid again; never otherwise. (A page
    * cut part way runs on to its end with its writes refused, and answers PAID all the same: its answer says nothing of what reached the
    * screen before it died.) */
-  const told = k >= paidAt;
+  const told = paidWritten;
+  void paidAt;
   await new Promise((r) => setTimeout(r, 50));
   if (!kept) kept = snap(store);
   proto.setItem = set;
