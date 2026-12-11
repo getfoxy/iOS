@@ -72,15 +72,18 @@ extension SomethingNew {
                 var found: [String] = []
                 var checks = 0
                 var cut = false
+                var collected = 0, quotes = 0, wraps = 0
                 let group = DispatchGroup()
                 // the page: its background look
                 if plan == .look, let web = host?.webView, wait() >= 1.5 {
                     group.enter()
                     let ms = Int(wait() * 1000)
                     let pageBegan = Date()
-                    runPage(web, ms: ms) { keys, asked, pageCut in
+                    runPage(web, ms: ms) { keys, asked, pageCut, more in
                         found += keys; checks += asked; cut = cut || pageCut
-                        print("[foxy] something new: the page took \(Int(Date().timeIntervalSince(pageBegan) * 1000)) ms, \(asked) check(s), \(keys.count) finding(s)")
+                        collected += more.collected; quotes += more.quotes
+                        print("[foxy] something new: the page took \(Int(Date().timeIntervalSince(pageBegan) * 1000)) ms, \(asked) check(s), \(keys.count) finding(s)"
+                              + (more.collected > 0 ? ", \(more.collected) invoice(s) collected" : ""))
                         group.leave()
                     }
                 }
@@ -93,22 +96,25 @@ extension SomethingNew {
                     peek.run(asks, relay: relay, read: read, within: wait()) { fresh, ended in
                         withExtendedLifetime(peek) {}
                         found += fresh.map { "w:" + $0 }; checks += 1; cut = cut || !ended
+                        // kept sealed for the open, where the inbox opens them first (prefetch)
+                        wraps += keepHeld(peek.held)
                         print("[foxy] something new: the Ecash ID's inbox looked at in \(Int(Date().timeIntervalSince(peekBegan) * 1000)) ms, \(fresh.count) new")
                         group.leave()
                     }
                 }
                 group.notify(queue: .main) {
-                    end(found: found, checks: checks, plan: plan, cut: cut)
+                    end(found: found, checks: checks, plan: plan, cut: cut, collected: collected, wraps: wraps, quotes: quotes)
                 }
             }
         }
 
-        func end(found: [String], checks: Int, plan: SomethingNewRules.Plan, cut: Bool) {
+        func end(found: [String], checks: Int, plan: SomethingNewRules.Plan, cut: Bool, collected: Int = 0, wraps: Int = 0, quotes: Int = 0) {
             guard !over else { return }
             let shown = tell(found)
             let close = {
                 let ms = Int(elapsed() * 1000)
-                let s = SomethingNewRules.betaStep(ms: ms, found: !found.isEmpty, cut: cut, checks: checks, plan: plan)
+                let s = SomethingNewRules.betaStep(ms: ms, found: !found.isEmpty, cut: cut, checks: checks, plan: plan,
+                                                   collected: collected, wraps: wraps, quotes: quotes)
                 BetaReports.note("notify.check", ms: s.ms, outcome: s.outcome, code: s.code, counts: s.counts)
                 print("[foxy] something new: done in \(ms) ms; \(found.count) finding(s), " + (shown ? "told" : "nothing new to tell") + (cut ? "; cut short" : ""))
                 putAway { finish(shown) }
@@ -184,20 +190,24 @@ extension SomethingNew {
 
     /// The page's look: its findings, how many questions it asked, and whether it was cut short (by its own time, or not
     /// answering within it: then what it found is not known here, and the run says cut).
-    static func runPage(_ web: WKWebView, ms: Int, _ done: @escaping (_ found: [String], _ checks: Int, _ cut: Bool) -> Void) {
+    static func runPage(_ web: WKWebView, ms: Int,
+                        _ done: @escaping (_ found: [String], _ checks: Int, _ cut: Bool, _ more: (collected: Int, quotes: Int)) -> Void) {
         var answered = false
-        let once = { (f: [String], c: Int, cut: Bool) in if !answered { answered = true; done(f, c, cut) } }
+        let once = { (f: [String], c: Int, cut: Bool, more: (collected: Int, quotes: Int)) in
+            if !answered { answered = true; done(f, c, cut, more) }
+        }
         let js = "return JSON.stringify(await window.FoxyWallet.newBackground({ ms: ms }));"
         web.callAsyncJavaScript(js, arguments: ["ms": ms], in: nil, in: .page) { result in
             DispatchQueue.main.async {
                 guard case .success(let v) = result, let text = v as? String,
                       let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
-                    once([], 0, true); return
+                    once([], 0, true, (0, 0)); return
                 }
                 let found = (obj["found"] as? [String] ?? []).filter { $0.count <= 200 }
-                once(Array(found.prefix(64)), obj["checks"] as? Int ?? 0, obj["cut"] as? Bool ?? false)
+                let collected = max(0, min(64, obj["collected"] as? Int ?? 0)), quotes = max(0, min(64, obj["quotes"] as? Int ?? 0))
+                once(Array(found.prefix(64)), obj["checks"] as? Int ?? 0, obj["cut"] as? Bool ?? false, (collected, quotes))
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms + 500)) { once([], 0, true) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms + 500)) { once([], 0, true, (0, 0)) }
     }
 }

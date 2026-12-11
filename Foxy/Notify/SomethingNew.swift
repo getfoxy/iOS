@@ -279,6 +279,24 @@ enum SomethingNew {
         }
     }
 
+    /// (Build 34, wake-collect) Wraps the look was sent, kept sealed for the open (SomethingNewRules `hold`): how many
+    /// were new to the file. Nothing is kept while off, or where the file cannot be read.
+    @discardableResult
+    static func keepHeld(_ events: [(id: String, json: String)]) -> Int {
+        guard enabled, !events.isEmpty else { return 0 }
+        return withKept { k -> Int in
+            let before = k.held?.count ?? 0
+            k = SomethingNewRules.hold(k, events)
+            return max(0, (k.held?.count ?? 0) - before)
+        } ?? 0
+    }
+
+    /// The wraps kept for the open, taken (the file keeps none of them after): the Ecash ID's inbox opens them first,
+    /// before any relay answers (FoxyBridge+CashuID.swift). Empty where none, or the file cannot be read.
+    static func takeHeld() -> [String] {
+        withKept { SomethingNewRules.takeHeld(&$0) } ?? []
+    }
+
     /// The wraps read, or nil where the file cannot be read now.
     static var wrapsRead: Set<String>? {
         flushWraps()

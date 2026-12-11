@@ -1583,6 +1583,25 @@ final class NostrInbox {
         opened(NostrEvent.unwrap(wrap, to: secret), wrap: wrap, key: key, named: named)
     }
 
+    /// (Build 34, wake-collect) Wraps SOMETHING NEW's look was sent in the background and kept sealed (SomethingNew
+    /// `takeHeld`), opened now, before any relay is asked: each goes through `took` as a line of this inbox's first REQ, with
+    /// no relay and no page, so it is opened, checked and handed on exactly as a relay's would be, once (`seen`); one to a
+    /// key this inbox does not hold is passed over, and a relay sends it again later as always. Opened off the main queue
+    /// (`opening`, as a relay's are), one after another; `done` on main once every one is handed on or passed over.
+    /// How many were given to it.
+    @discardableResult
+    func takeKept(_ events: [String], done: (() -> Void)? = nil) -> Int {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard !closed, let sub = asks.first?.subscription else { done?(); return 0 }
+        let list = Array(events.prefix(64)).filter { $0.utf8.count <= Self.largestPayment }
+        func next(_ i: Int) {
+            guard i < list.count, !closed else { done?(); return }
+            took("[\"EVENT\",\"\(sub)\",\(list[i])]", then: { next(i + 1) })
+        }
+        next(0)
+        return list.count
+    }
+
     /// Where a relay's wraps are opened (`took`'s `then`): one queue for every inbox, one wrap after another.
     static let opening = DispatchQueue(label: "foxy.nostr.opening", qos: .userInitiated)
 

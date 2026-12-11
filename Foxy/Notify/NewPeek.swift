@@ -18,6 +18,9 @@ final class NewPeek {
     private var closedByUs = Set<String>()
     private var closedAt = Date.distantPast
     private var found: [String] = []
+    /// (Build 34, wake-collect) The new wraps whole, sealed as they came (SomethingNewRules `heldEvent`), for the inbox to open
+    /// first at the next open: never opened here.
+    private(set) var held: [(id: String, json: String)] = []
     private var done: (([String], Bool) -> Void)?
     private var timer: DispatchWorkItem?
 
@@ -60,7 +63,12 @@ final class NewPeek {
                 case .success(let line):
                     switch Self.line(line) {
                     case .event(let sub, let id) where self.open.contains(sub):
-                        if !known.contains(id), !self.found.contains(id), self.found.count < 64 { self.found.append(id) }
+                        if !known.contains(id), !self.found.contains(id), self.found.count < 64 {
+                            self.found.append(id)
+                            if let e = SomethingNewRules.heldEvent(line: line), e.id == id, self.held.count < SomethingNewRules.heldMost {
+                                self.held.append(e)
+                            }
+                        }
                     case .end(let sub) where self.open.contains(sub):
                         self.open.remove(sub)
                         if !self.waiting.isEmpty {

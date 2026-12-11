@@ -106,6 +106,8 @@ enum BetaSchema {
         // (Build 34) what SOMETHING NEW's run came to (it only looks): found something, nothing; or, with no page to ask, what the
         // look at the Ecash ID's inbox alone found
         "new.found", "new.none", "new.peek.found", "new.peek.none",
+        // (Build 34, wake-collect) an invoice collected from what was made ready with it; wraps or paid invoices kept for the open
+        "new.collected.prepared", "new.prefetch.wraps", "new.prefetch.quotes",
         "other",
     ]
 
@@ -129,7 +131,9 @@ enum BetaSchema {
                                           // (Build 32)
                                           "checks", "sheets", "relays", "writes", "nudges",
                                           // (Build 33) whole days an offline payment waited, past its hour
-                                          "days"]
+                                          "days",
+                                          // (Build 34, wake-collect) SOMETHING NEW's run: invoices collected, wraps and paid quotes kept
+                                          "collected", "wraps", "quotes"]
 
     /// The fields an event may be given. Nothing else.
     static let eventFields: Set<String> = ["step", "ms", "outcome", "code", "counts", "mint", "card", "saved",
