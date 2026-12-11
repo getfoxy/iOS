@@ -377,7 +377,12 @@
     var left = l.filter(function (x) { return out.indexOf(x) < 0; });
     if (left.length) save(PREP_TOLD_KEY, left); else { try { FoxyStore.removeItem(PREP_TOLD_KEY); } catch (e) {} }
     // told now (RECEIVED follows): home's MONEY FOUND lets each go as landed, once, with what it brought (`moneyFound`)
-    out.forEach(function (x) { foundLandedSay(x.unit || 'sat', x.n); });
+    /* One the walk holds found (its claim shared the wake's, 99-proof-lock-and-export.js, or it settles beside the walk) is let
+     * go here as landed, so the walk's own end lets go nothing and it is never counted twice (review of b34/hc-followup) */
+    out.forEach(function (x) {
+      if (foundNow['quote:' + x.quote]) foundLetGo('quote:' + x.quote, true);
+      else foundLandedSay(x.unit || 'sat', x.n);
+    });
     arrivingSay();
     var here = canonicalMint(String(mintUrl || ''));
     return out.map(function (x) {

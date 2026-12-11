@@ -596,6 +596,38 @@ async function made(c, sats) {
     ok(f2.sat === 0 && f2.landed === f1.landed, 'HC2 (' + ending + '): nothing found or let go again after', JSON.stringify([f1, f2]));
   }
 
+  // HC3: the walk asks first (PAID), the wake's claim starts before the walk's, and the walk's claim shares it: landed once, 1,000
+  {
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const inv = await made(A, 1000);
+    A.mint.payQuote(inv.hash);
+    let ask = null, post = null;
+    A.hold = (m, p) => {
+      if (!ask && m.method === 'GET' && p === '/v1/mint/quote/bolt11/' + inv.hash) { ask = { m, said: A.mint.handle(m) }; return true; }
+      if (p === '/v1/mint/bolt11' && !post) { post = { m, said: A.mint.handle(m) }; return true; }
+      return false;
+    };
+    const f0 = A.W.moneyFound();
+    const sweep = A.W.sweepQuotes();
+    for (let i = 0; i < 300 && !ask; i++) await wait(10);
+    lockSeed(A);
+    const run = A.W.newBackground({ ms: 20000 });
+    for (let i = 0; i < 300 && !post; i++) await wait(10);
+    unlockSeed(A);
+    A.W._scanResult(ask.m.id, ask.said, null);
+    await wait(300);
+    const during = A.W.moneyFound().sat;
+    A.W._scanResult(post.m.id, post.said, null);
+    await sweep; await run; await settle(400);
+    const f1 = A.W.moneyFound();
+    ok(!!ask && !!post && during === 1000 && proofsSum(A) - before === 1000 && f1.sat === 0
+      && f1.landed - f0.landed === 1 && f1.landedSat - f0.landedSat === 1000,
+      'HC3: the walk\'s claim shares the wake\'s: MONEY FOUND 1,000, then landed once, 1,000 (never 2,000 in the hold)',
+      during + ' ' + (proofsSum(A) - before) + ' ' + JSON.stringify([f0, f1]));
+  }
+
   /* ---- 9. third review (REVIEW-wake-collect-fix2.md) ---- */
   // M1: the open's sweep while a wake's claim is out: a second paid invoice after it lands at once, and the sweep is not held
   {

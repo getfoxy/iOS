@@ -1561,7 +1561,8 @@
   function cidTakeIn(d) {
     var proofs = d.proofs, mint = d.mint, unit = d.unit, at = d.at, got = d.got;
     // which delivery home's MONEY FOUND says, from arriving to paid or not landed (review of b34/home-connecting N1)
-    var cidShowKey = String(at || ('take-' + (++cidShowSeq)));
+    // one per call, never from the pieces (a payer could make two of his own deliveries share a fingerprint)
+    var cidShowKey = 'take-' + (++cidShowSeq);
     var held = cidHold(proofs);
     if (!held) return Promise.resolve({ seen: true, why: 'it is being taken already' });
     var free = held;
