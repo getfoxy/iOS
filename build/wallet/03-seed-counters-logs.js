@@ -597,6 +597,10 @@
       cidForget();
       // and every card viewing key read under it (08n-qr-taps.js): the next wallet reads no notes about its cards (H14)
       qrVHeld = {};
+      /* and the wake's prepared claims and its untold collections, made from the seed that went (08t-prepared-collect.js; audit
+       * 2026-12-11 H5): the new words could never restore what they would bring */
+      try { prepKeys().forEach(function (k) { FoxyStore.removeItem(k); }); } catch (e) {}
+      try { FoxyStore.removeItem(PREP_TOLD_KEY); } catch (e) {}
     }
     if (seedGone) nativeSeedKnown = false;
   }
@@ -1296,7 +1300,11 @@
      * seed's counters find what the mint signed (`recoverIssued`), in the invoice lists or a crossing's note alike (SPL-M4). */
     /* (Not one ISSUED whose outputs did not add up, kept and marked for the person (`markIssuedUnmatched`, T6): nothing more
      * is asked of it or found by these counters, so it is in flight no longer, and it held Replace for good. Build 33, H1.) */
-    var claimOut = function (r) { return !!r && !r.issuedUnmatched && Array.isArray(r.outputs) && r.outputs.length > 0; };
+    /* (Nor an invoice's ranges made ready for the wake and not sent by it (08t-prepared-collect.js `prepUnsent`): an unpaid
+     * invoice held Replace until its end with SOMETHING NEW on, and with it off held nothing. Audit 2026-12-11, H5.) */
+    var claimOut = function (r) {
+      return !!r && !r.issuedUnmatched && Array.isArray(r.outputs) && r.outputs.some(function (o) { return !prepUnsent(r, o); });
+    };
     var claims = [load(K.quotes, []), load(K.quotesOld, [])].some(function (l) { return Array.isArray(l) && l.some(claimOut); })
       || moveNotes().some(claimOut);
     /* Ecash a cashier sent, or an Ecash ID delivery, read and kept for later: locked to keys this seed derives, and taken
@@ -1306,7 +1314,10 @@
      * take a kept row while its mint was silent left such a record, and with it counted among the rest nothing was ever
      * offered on a phone that had a route meanwhile. */
     var takes = swaps.filter(tillTakeSwap);
-    var other = (Array.isArray(melting) && melting.length > 0) || swaps.length > takes.length || waiting > 0 || onchain || claims || cidInboxWaiting() > 0;
+    /* and a SEND ALL under way, between its legs too, where no leg's own record stands (08s-send-all.js `saRunning`; audit
+     * 2026-12-11 M7): its next leg would be paid from the new words' wallet */
+    var other = (Array.isArray(melting) && melting.length > 0) || swaps.length > takes.length || waiting > 0 || onchain || claims || cidInboxWaiting() > 0
+      || !!saRunning;
     /* Not a take of a code locked to other words than the phone's (08d-till.js `tillWordsKnown`), as not its row: these
      * words cannot finish it, and only those words back on this phone can (review 2 of b32/replace-override, P1). */
     var tillSwaps = takes.filter(writeOffTakeHolds).length;

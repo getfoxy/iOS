@@ -90,6 +90,31 @@
     try { FoxyStore.removeItem(prepKeyOf(quoteId)); } catch (e) {}
   }
 
+  /* The prepared ranges on an invoice's record that no claim has sent yet (audit 2026-12-11 H5), `prepRng` on the record: an
+   * unpaid invoice made ready holds nothing, as one not made ready holds nothing. `ranges` null takes the mark off, which the
+   * wake does before its claim leaves (`prepPost`); answers whether it is written (or was not there). */
+  function prepUnsentMark(quoteId, ranges) {
+    var good = true;
+    [K.quotes, K.quotesOld].forEach(function (key) {
+      var all = load(key, []);
+      var hit = false;
+      (Array.isArray(all) ? all : []).forEach(function (q) {
+        if (!q || q.quote !== quoteId) return;
+        if (ranges) { q.prepRng = ranges.map(copyRange); hit = true; }
+        else if (q.prepRng) { delete q.prepRng; hit = true; }
+      });
+      if (!hit) return;
+      try { mustSave(key, all, true); } catch (e) { good = false; }
+    });
+    return good;
+  }
+  /* Whether a record's range is one of its prepared ranges not sent yet. */
+  function prepUnsent(rec, r) {
+    return !!rec && Array.isArray(rec.prepRng) && !!r && rec.prepRng.some(function (p) {
+      return p && String(p.keysetId) === String(r.keysetId) && Number(p.start) === Number(r.start) && Number(p.count) === Number(r.count);
+    });
+  }
+
   /* The material of every quote whose record is gone, or kept past a week after its invoice's end: let go. One whose
    * record is still there is kept (a paid invoice can be collected after its end), until the sweep drops the record. */
   function prepTidy(nowMs) {
@@ -116,16 +141,21 @@
 
   /* After RECEIVE's invoice is written (`invoice`, 15-receiving.js): its claim made ready, off the screen's path. `w` the
    * unit's wallet the quote was asked by, `rec` its record. Never throws, never rejects; resolves true when kept. */
+  /* Invoices being made ready now (audit 2026-12-11 M13): counted with those kept, so several made at once never pass
+   * PREP_KEEP_MOST between the count and the keeping. */
+  var prepMaking = 0;
   function prepLater(w, rec) {
     if (!w || !rec || !invoiceRowWanted(rec) || typeof w.prepareMint !== 'function') return Promise.resolve(false);
     var nowS = Math.floor(Date.now() / 1000);
     var exp = Number(rec.expiry) || 0;
     if (exp && exp - nowS < PREP_LEAST_LEFT_S) return Promise.resolve(false);
-    if (prepKeys().length >= PREP_KEEP_MOST) return Promise.resolve(false);
+    if (prepKeys().length + prepMaking >= PREP_KEEP_MOST) return Promise.resolve(false);
     var mint = String(rec.mint || '');
     var unit = recordUnit(rec);
     var n = mintAmountOf(rec, satsOf(rec.amount) || 0);
     if (!(n > 0)) return Promise.resolve(false);
+    prepMaking += 1;
+    var made1 = function (kept) { prepMaking = Math.max(0, prepMaking - 1); return kept; };
     return prepSeedQuiet().then(function (quiet) {
       if (!quiet) { console.log('[foxy] invoice: not made ready for the wake (the seed would ask for Face ID)'); return false; }
       // room in the counters reserved and not signed: the outputs are at most one a bit of the amount, and a few more
@@ -135,6 +165,8 @@
       var off = watchReserved(w, function (r) { ranges.push(r); });
       var quote = /** @type {any} */ ({ quote: rec.quote });
       if (rec.pubkey) quote.pubkey = rec.pubkey;
+      // the seed this is made under (audit 2026-12-11 H5): one replaced meanwhile keeps nothing of it
+      var epoch = secretEpoch;
       var made;
       try { made = Promise.resolve(w.prepareMint('bolt11', n, quote, rec.privkey ? { privkey: rec.privkey } : undefined)); }
       catch (e) { made = Promise.reject(e); }
@@ -143,6 +175,7 @@
         prepSeedWarm = true;
         // (the counters are this invoice's, not the next request's: kept out of the journal's next step, `jTakeRanges`)
         ranges.forEach(function (r) { jDropRange(r.keysetId, r.start, r.count); });
+        if (epoch !== secretEpoch) { console.log('[foxy] invoice: not made ready for the wake (the seed changed meanwhile)'); return false; }
         return prepKeep(w, rec, prep, ranges, unit);
       }, function (e) {
         off(); runClaimEnd(room);
@@ -152,7 +185,7 @@
     }).then(null, function (e) {
       console.warn('[foxy] invoice: making it ready for the wake failed:', (e && e.message) || e);
       return false;
-    });
+    }).then(made1);
   }
 
   function prepKeep(w, rec, prep, ranges, unit) {
@@ -189,6 +222,9 @@
     // the ranges on the record first, where `recoverIssued` reads them; a write refused, nothing kept
     var refused = noteQuoteOutputs(rec.quote, (Array.isArray(found.entry.outputs) ? found.entry.outputs : []).concat(ranges), mintOf(w), false);
     if (refused) return false;
+    /* and named as not sent yet (audit 2026-12-11 H5): only a claim that left holds Replace Seed (`settlingHolds`). Not written,
+     * they count as sent, which holds it as before. */
+    prepUnsentMark(rec.quote, ranges);
     if (!save(prepKeyOf(rec.quote), m)) return false;
     console.log('[foxy] invoice: made ready for the wake (' + outs.length + ' output(s))');
     return true;
@@ -279,6 +315,8 @@
       if (sig) body.signature = sig;
       // (the journal's step names these ranges, `jTakeRanges`)
       (m.rng || []).forEach(function (r) { jNoteRange(r.keysetId, r.start, r.count); });
+      /* the ranges sent from here on (audit H5): they hold Replace Seed until the claim is settled; not written, not sent */
+      if (!prepUnsentMark(m.quote, null)) return Promise.reject(new Error('the prepared claim was not marked sent; nothing was sent'));
       var o = { endpoint: m.mint + '/v1/mint/bolt11', method: 'POST', requestBody: body, foxyCircuit: circuit, foxyKeepCircuit: true };
       return withTimeout(FoxyWallet.nativeRequest(o), Math.max(2000, Math.min(PREP_ASK_MS, left() - 500)), 'the claim');
     };

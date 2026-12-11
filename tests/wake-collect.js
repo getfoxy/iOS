@@ -25,6 +25,9 @@
  *      proof lock (L3)
  *  10  audit 2026-12-11 H1: at a mint that says NUT-12, the wake's claim answer with no DLEQ proof, or one that does not check,
  *      lands nothing and raises the mint's trouble flag; the open restores the money; a mint without NUT-12 is still collected
+ *  11  audit 2026-12-11 H5: an unpaid invoice made ready never holds Replace Seed, a claim the wake sent does; the old seed's
+ *      prepared claims and untold collections go with it, and one made ready across a Replace keeps nothing
+ *  12  audit 2026-12-11 M13: invoices made at once never pass PREP_KEEP_MOST together
  *   6  nothing else is collected: an invoice paid with no material is only found, marked for the open, and the open asks it first
  *      (measured: how much sooner it lands); a deposit seen paid is due first at the open
  *
@@ -796,6 +799,86 @@ async function made(c, sats) {
       ok(t.m && t.m.n12 === false && t.gained === 1000 && t.trouble.length === 0, 'audit H1: at a mint that does not say NUT-12, the wake still collects (n12 false)',
         JSON.stringify({ n12: t.m && t.m.n12, gained: t.gained }));
     }
+  }
+
+  /* ---- 11. audit 2026-12-11 H5: an unpaid invoice made ready never holds Replace Seed; a claim sent does; nothing of the old seed's is kept ---- */
+  {
+    const OTHER = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    const replace = async (P) => {
+      P.phone.hooks.enter = () => OTHER;
+      const other = await P.W.enterSeedNative();
+      const rows = await P.W.scanSeed({ candidate: other }, [MINT]);
+      P.W._privacy({ tor: 'up', everUp: true });
+      return P.W.adoptScan(rows, { candidate: other, overwrite: true }).then(() => 'ADOPTED', (e) => 'REFUSED: ' + (e && e.message));
+    };
+    const prepLeft = (P) => { const l = []; for (let i = 0; i < P.storage.length; i++) { const k = P.storage.key(i); if (/^foxy\.cashu\.prep\.|^foxy\.new\.collected$/.test(k)) l.push(k); } return l; };
+    {
+      const P = page();
+      await P.W.seedReady();
+      await P.W.connect(MINT, null, null, { remember: true });
+      const inv = await made(P, 500);
+      // something the wake collected and nobody was told of yet, from the seed that goes
+      P.storage.setItem('foxy.new.collected', JSON.stringify([{ quote: 'q-old', unit: 'sat', n: 21, mint: MINT, at: Date.now() }]));
+      const rec = quoteRec(P, inv.hash);
+      ok(!!P.W._prepLoad(inv.hash) && rec && rec.outputs.length === 1 && Array.isArray(rec.prepRng) && rec.prepRng.length === 1,
+        'audit H5: an unpaid invoice made ready: its ranges on the record, named as not sent', JSON.stringify(rec && { o: rec.outputs, p: rec.prepRng }));
+      const r = await replace(P);
+      ok(r === 'ADOPTED', 'audit H5: an unpaid invoice made ready does not hold Replace Seed (as with SOMETHING NEW off)', r);
+      ok(prepLeft(P).length === 0, 'audit H5: and the old seed\'s prepared claims and untold collections are gone with it', JSON.stringify(prepLeft(P)));
+    }
+    {
+      // the wake's claim sent and its answer lost (the mint signed): only these words find the pieces, so Replace waits
+      const P = page();
+      await P.W.seedReady();
+      await P.W.connect(MINT, null, null, { remember: true });
+      const inv = await made(P, 500);
+      P.mint.payQuote(inv.hash);
+      P.hold = (m, p) => { if (m.method === 'POST' && p === '/v1/mint/bolt11') { P.mint.handle(m); return true; } return false; };
+      lockSeed(P);
+      const o5 = await P.W.newBackground({ ms: 6000 });
+      unlockSeed(P);
+      P.hold = null;
+      const rec = quoteRec(P, inv.hash);
+      ok(rec && !rec.prepRng && claims(P) === 1, 'audit H5: the wake takes the mark off before its claim leaves', JSON.stringify({ p: rec && rec.prepRng, claims: claims(P), o5 }));
+      const r = await replace(P);
+      ok(/^REFUSED: A payment or swap is still settling/.test(r), 'audit H5: a claim the wake sent holds Replace Seed until it is settled', r);
+    }
+    {
+      // the seed replaced while an invoice is being made ready: what was made under the old seed is not kept
+      const P = page();
+      await P.W.seedReady();
+      await P.W.connect(MINT, null, null, { remember: true });
+      const proto = P.window.CashuTS.Wallet.prototype;
+      const real = proto.prepareMint;
+      let open = null;
+      const gate = new Promise((r) => { open = r; });
+      let asked = 0;
+      proto.prepareMint = function () { asked += 1; return Promise.resolve(real.apply(this, arguments)).then((x) => gate.then(() => x)); };
+      const inv = await P.W.invoice(500, 'mid');
+      for (let i = 0; i < 40 && !asked; i++) await settle(20);
+      const r = await replace(P);
+      open();
+      await settle(400);
+      proto.prepareMint = real;
+      ok(asked === 1 && r === 'ADOPTED' && !P.W._prepLoad(inv.hash) && prepLeft(P).length === 0,
+        'audit H5: an invoice made ready across a Replace Seed keeps nothing of the old seed\'s', JSON.stringify({ asked, r, left: prepLeft(P) }));
+    }
+  }
+
+  /* ---- 12. audit 2026-12-11 M13: invoices made at once never pass the cap on prepared invoices together ---- */
+  {
+    const B = page();
+    await B.W.connect(MINT, null, null, { remember: true });
+    for (let i = 0; i < 15; i++) { await B.W.invoice(100 + i, 'x'); await settle(300); }
+    const before = B.W._prepKeys().length;
+    await Promise.all([B.W.invoice(300, 'a'), B.W.invoice(301, 'b'), B.W.invoice(302, 'c')]);
+    for (let i = 0; i < 60; i++) await settle(20);
+    ok(before === 15 && B.W._prepKeys().length === 16, 'audit M13: 15 made ready, then three invoices at once: 16 kept, never past the cap', before + ' -> ' + B.W._prepKeys().length);
+    // the count of those being made goes down again: one let go, and the next is made ready
+    B.storage.removeItem(B.W._prepKeys()[0]);
+    const inv = await B.W.invoice(400, 'after');
+    for (let i = 0; i < 40 && !B.W._prepLoad(inv.hash); i++) await settle(20);
+    ok(!!B.W._prepLoad(inv.hash), 'audit M13: and once there is room again, the next invoice is made ready', String(B.W._prepKeys().length));
   }
 
   if (prepMs.length) {

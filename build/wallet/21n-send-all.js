@@ -10,6 +10,8 @@
     sendAllRun: function (plan, onStage) { return saRun(plan, onStage); },
     sendAllState: function () { return saRunning ? saStored(saRunning) : saRecover(); },
     sendAllRunning: function () { return !!saRunning; },
+    // (tests: what holds Replace Seed now, 03-seed-counters-logs.js `settlingHolds`)
+    _settlingHolds: function () { return settlingHolds(); },
     sendAllForget: function () {
       if (saRunning) return false;
       var r = saLoad();
