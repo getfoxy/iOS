@@ -90,6 +90,8 @@ function page(o) {
           return reply(w, m.id, null, 'The network connection was lost.');
         }
         ctx.asked.push(url);
+        // (`ctx.onSwap`: once, at the next swap, before the mint answers it: the pile changed outside the send meanwhile)
+        if (ctx.onSwap && /\/v1\/swap$/.test(url)) { const f = ctx.onSwap; ctx.onSwap = null; f(m); }
         return reply(w, m.id, mint.handle(m));
       }
       // the answer a payment posted to this phone's inbox gets (`_requestPaid`)
@@ -517,6 +519,34 @@ const booksClose = (c, from) => Object.values(booksMove(c, from)).every((n) => n
     ok(/needs the mint/.test(await why(() => a.W.sendToken(10, { unit: 'usd', lockTo: lockKey }))), 'a locked one with no route is refused in words');
     ok(/only send sats/.test(await why(() => a.W.sendToken(10, { unit: 'eur' }))), 'another unit is refused as it always was');
     ok(a.W.balanceOf('usd') === usdNow, 'neither moved anything');
+  }
+
+  // ---- 12b. a usd send that waits on the mint writes its pile back from the pile as it is then (backlog 573, `pileSince`) ----------
+  {
+    const a = await connected();
+    await fund(a, 512, 'usd');
+    await fund(a, 256, 'usd');
+    await fund(a, 128, 'usd');
+    require('./harness').noBooks(a, 'the pile changed by hand');
+    // one piece out of the pile before the send reads it: it comes in while the send waits (a landing)
+    const pile0 = pile(a, USD_PILE);
+    const late = pile0.slice().sort((x, y) => Number(x.amount) - Number(y.amount))[0];
+    a.storage.setItem(USD_PILE, JSON.stringify(pile0.filter((p) => p.secret !== late.secret)));
+    let apart = null;
+    a.onSwap = (m) => {
+      const ins = new Set((JSON.parse(m.body || '{}').inputs || []).map((p) => p.secret));
+      const now = pile(a, USD_PILE);
+      // one piece the send did not take, set apart meanwhile (a card payment's tail), and the late one in
+      apart = now.filter((p) => !ins.has(p.secret)).sort((x, y) => Number(y.amount) - Number(x.amount))[0] || null;
+      a.storage.setItem(USD_PILE, JSON.stringify(now.filter((p) => !apart || p.secret !== apart.secret).concat([late])));
+    };
+    const sent = await a.W.sendToken(300, { unit: 'usd' }).then((x) => x, (e) => ({ err: e && e.message }));
+    await settle();
+    const after = pile(a, USD_PILE);
+    const hasLate = after.some((p) => p.secret === late.secret), hasApart = !!apart && after.some((p) => p.secret === apart.secret);
+    ok(sent && sent.token && !!apart && hasLate && !hasApart,
+      'a usd send that waited on the mint keeps a piece that came in meanwhile, and does not put back one set apart meanwhile',
+      JSON.stringify({ sent: !!(sent && sent.token), err: sent && sent.err, apart: apart && apart.amount, late: late.amount, hasLate, hasApart }));
   }
 
   // ---- the swap -----------------------------------------------------------------

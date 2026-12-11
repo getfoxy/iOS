@@ -1599,7 +1599,8 @@
          * record and the entry's word for it change, to settled. Its walk would never come to it now, with its row
          * gone below, and it would say it waits for the mint for good. */
         var keptId = /^req-card-/.test(into) ? into.slice(4) : '';
-        if (keptId && (cardKeptRow(keptId) || (unclaimed()[keptId] || {}).cardKept)) cardKeptSettled(keptId, amount);
+        // (under the proof lock here, `_recoverSwapsOnce`: its tail is set aside at once)
+        if (keptId && (cardKeptRow(keptId) || (unclaimed()[keptId] || {}).cardKept)) cardKeptSettled(keptId, amount, undefined, true);
         else logTx(Object.assign(unit === 'sat'
           ? { dir: 'in', sats: amount, feeSats: fee, settled: true, state: 'success', mint: here,
               memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: name }

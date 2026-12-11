@@ -15157,7 +15157,9 @@
    * `claim`: found settled anywhere but the walk's own success block (an answer
    * found again, a restore, a tidy), which is where a wallet that holds dollars
    * otherwise claims what landed for the swap into dollars (20-helpers.js). */
-  function cardKeptSettled(id, got, claim) {
+  /* (`locked`: the caller holds the proof lock, as a swap's recovery does (15-receiving.js); every other road sets the tail aside in the
+   * lock's next turn, `cardTailSettledLocked`) */
+  function cardKeptSettled(id, got, claim, locked) {
     var rec = cardKeptRow(id);
     if (rec) {
       rec.state = 'settled';
@@ -15165,8 +15167,8 @@
       rec.endedAt = Date.now();
       cardKeptNote(rec);
     }
-    // (its tail, owed to the card: out of the pile at once, before anything else can spend it, `cardTailSettled`)
-    cardTailSettled(id);
+    // (its tail, owed to the card: out of the pile before anything else can spend it, `cardTailSettled`, under the proof lock)
+    if (locked) cardTailSettled(id); else cardTailSettledLocked(id);
     // (pieces landed from outputs made with no counter: swapped into the seed's own after the last of the walk lands, `cardReseedSoon`)
     if (rec && rec.swap && Array.isArray(rec.swap.free) && rec.swap.free.length) {
       // (with others of the walk still to land: once, after the last, `CARD_RESEED_BATCH_MS`)

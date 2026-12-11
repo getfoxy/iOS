@@ -378,6 +378,52 @@ async function goOnline(R) {
     ok(best && best.set[0] === 'wide', '14 equal change: the least tail wins, even over fewer pieces', JSON.stringify(best && best.set));
   }
 
+  /* ---- 15: a tail set aside while the swap into the seed's own is under way never takes a piece that swap spends (backlog 573) -------
+   * (the tail was set aside outside the proof lock: a reseed that had picked its pieces and not yet listed them on its swap's record lost
+   * one to the tail, spent it, and the re-lock put the spent piece back in the pile, the balance over by it. Now under the lock) */
+  {
+    const { R, card } = await world();
+    R.W._cardTailAuto(false);
+    R.W._cardReseedMs = 3600000;
+    const got = await payOffline(R, card, 513);
+    await goOnline(R);
+    const t = tailOf(R, got.hash);
+    const free = () => read(R, 'foxy.card.free', []);
+    ok(R.W.cardKept(got.hash.slice(4)).state === 'settled' && t.state === 'held' && free().length > 0,
+       '15 settled with a held tail, and pieces taken with no route wait to be swapped into the seed', JSON.stringify({ t: t.state, free: free().length }));
+    // as a page killed after settling and before the tail was set aside: the tail owed again, its pieces back in the pile
+    const heldBack = R.W.tokenInfo(t.token).proofs;
+    R.storage.setItem('foxy.cashu.proofs.' + MINT, JSON.stringify(pile(R).concat(heldBack)));
+    R.storage.setItem('foxy.flashcard.tails', JSON.stringify(read(R, 'foxy.flashcard.tails', []).map((x) => (x.id === t.id ? Object.assign({}, x, { state: 'owed', token: undefined }) : x))));
+    const picked = {};
+    let running = null;
+    R.W._onCardReseed = () => {
+      if (running) return null;
+      const f = {};
+      free().forEach((x) => { f[x] = true; });
+      pile(R).forEach((p) => { if (f[p.secret]) picked[p.secret] = true; });
+      // the tails' walk comes while the reseed holds its pieces, before its swap is on record
+      running = R.W.cardTailRun();
+      return new Promise((r) => setTimeout(r, 200));
+    };
+    const re = await R.W._cardReseed('sat');
+    R.W._onCardReseed = null;
+    await running;
+    await settle();
+    const t2 = tailOf(R, got.hash);
+    const tailSecrets = t2.token ? R.W.tokenInfo(t2.token).proofs.map((p) => p.secret) : [];
+    const lost = tailSecrets.filter((x) => picked[x]);
+    ok(re && re.reseeded > 0 && Object.keys(picked).length > 0, '15 the reseed swapped its pieces', JSON.stringify({ re, picked: Object.keys(picked).length }));
+    ok(lost.length === 0 && /^(held|pile)$/.test(t2.state),
+       '15 the tail set aside during it holds none of the pieces that swap spent', JSON.stringify({ t: t2.state, spentInTail: lost.length }));
+    // and once the re-lock runs, the pile holds no piece the reseed spent
+    R.W._cardTailAuto(true);
+    await R.W.cardTailRun();
+    await settle();
+    ok(!pile(R).some((p) => picked[p.secret]), '15 after the re-lock no spent piece is back in the pile', JSON.stringify(pile(R).filter((p) => picked[p.secret]).map((p) => p.amount)));
+    booksGood('15 tail and reseed together', R);
+  }
+
   console.log('\n' + (failed ? failed + ' flashcard-offline-tail check(s) failed' : 'all flashcard-offline-tail checks pass'));
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

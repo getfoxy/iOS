@@ -33143,7 +33143,9 @@
    * `claim`: found settled anywhere but the walk's own success block (an answer
    * found again, a restore, a tidy), which is where a wallet that holds dollars
    * otherwise claims what landed for the swap into dollars (20-helpers.js). */
-  function cardKeptSettled(id, got, claim) {
+  /* (`locked`: the caller holds the proof lock, as a swap's recovery does (15-receiving.js); every other road sets the tail aside in the
+   * lock's next turn, `cardTailSettledLocked`) */
+  function cardKeptSettled(id, got, claim, locked) {
     var rec = cardKeptRow(id);
     if (rec) {
       rec.state = 'settled';
@@ -33151,8 +33153,8 @@
       rec.endedAt = Date.now();
       cardKeptNote(rec);
     }
-    // (its tail, owed to the card: out of the pile at once, before anything else can spend it, `cardTailSettled`)
-    cardTailSettled(id);
+    // (its tail, owed to the card: out of the pile before anything else can spend it, `cardTailSettled`, under the proof lock)
+    if (locked) cardTailSettled(id); else cardTailSettledLocked(id);
     // (pieces landed from outputs made with no counter: swapped into the seed's own after the last of the walk lands, `cardReseedSoon`)
     if (rec && rec.swap && Array.isArray(rec.swap.free) && rec.swap.free.length) {
       // (with others of the walk still to land: once, after the last, `CARD_RESEED_BATCH_MS`)
@@ -36983,14 +36985,23 @@
   /* The swap of a kept payment has settled (`cardKeptSettled`, every road there): its tail's pieces out of the pile at once, onto its
    * row, before anything else can spend them; the entry said the price alone, and says so still. Where they cannot be told apart in the
    * pile, they stay there and the entry counts them until the re-lock (`pile`). Then the re-lock, soon. */
+  /* The same under the proof lock, which every caller not already holding it goes through (backlog 573): outside it, a swap that had
+   * picked its pieces and not yet listed them on its record (a reseed, `_cardReseed`) lost one to the tail, spent it at the mint, and the
+   * re-lock put the spent piece back in the pile, the balance over by it. Queued, never waited on by a holder of the lock, so it cannot
+   * wait on itself. Resolves when it has run. */
+  function cardTailSettledLocked(id) {
+    return withProofs('cardTailSettled', function () { cardTailSettled(id); }).then(null, function (e) {
+      console.warn('[foxy] card: a settled payment’s tail was not set aside yet:', (e && e.message) || e);
+    });
+  }
   function cardTailSettled(id) {
     var t = cardTailRow(String(id || ''));
     if (!t || t.state !== 'owed') return;
     var u = unitOf(t.unit) || 'sat', n = Math.round(Number(t.n) || 0);
     try {
       var pile = proofs(t.mint, u);
-      /* (not a piece a swap out now has taken: run outside the proof lock, this may come while a send waits on the mint, and that piece is
-       * spent once it answers; review of b30/card-money-fix3, the ledger race) */
+      /* (not a piece a swap out now has taken: under the proof lock now (`cardTailSettledLocked`), but a swap's record outlives its
+       * turn of the lock, and the piece is spent once the mint answers; review of b30/card-money-fix3, the ledger race) */
       var out = /** @type {Object<string, boolean>} */ ({});
       try { loadSwaps().forEach(function (r) { ((r && r.inputs) || []).forEach(function (p) { if (p && p.secret) out[p.secret] = true; }); }); } catch (eS) {}
       var pick = cardTailFind(pile.filter(function (p) { return !(p && out[p.secret]); }), n);
@@ -37070,7 +37081,7 @@
     var u = unitOf(t.unit) || 'sat';
     if (t.state === 'owed') {
       var rec = cardKeptRow(t.id);
-      if (rec && rec.state === 'settled') { cardTailSettled(t.id); return null; }
+      if (rec && rec.state === 'settled') return cardTailSettledLocked(t.id).then(function () { return null; });
       if (rec && cardKeptOver(rec)) { cardTailVoid(t.id, rec.state); return null; }
       /* (no record: the page went between the tail's row and the record. While the payment's TAKEN row is there, it is that row's to settle,
        * which makes the whole change for the card as any card payment's (`cardSettle`, `cardOweBack`); once it is not, nothing is owed here) */
@@ -68550,7 +68561,8 @@
          * record and the entry's word for it change, to settled. Its walk would never come to it now, with its row
          * gone below, and it would say it waits for the mint for good. */
         var keptId = /^req-card-/.test(into) ? into.slice(4) : '';
-        if (keptId && (cardKeptRow(keptId) || (unclaimed()[keptId] || {}).cardKept)) cardKeptSettled(keptId, amount);
+        // (under the proof lock here, `_recoverSwapsOnce`: its tail is set aside at once)
+        if (keptId && (cardKeptRow(keptId) || (unclaimed()[keptId] || {}).cardKept)) cardKeptSettled(keptId, amount, undefined, true);
         else logTx(Object.assign(unit === 'sat'
           ? { dir: 'in', sats: amount, feeSats: fee, settled: true, state: 'success', mint: here,
               memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: name }
@@ -71697,6 +71709,9 @@
       // with a route, the wallet on a circuit of its own; with none, the same wallet built from what is known here
       return (online ? walletIn(u) : unitWalletLocal(u)).then(function (w) {
         var have = proofs(at, u);
+        // (the pile as this send read it, for its write below: `pileSince`, as the sat send writes it, backlog 573)
+        var readPile = /** @type {Object<string, boolean>} */ ({});
+        have.forEach(function (p) { if (p && p.secret) readPile[p.secret] = true; });
         var stuck = lockedProofs(have);
         if (stuck.length) have = have.filter(function (p) { return stuck.indexOf(p) < 0; });
         var held = sumProofs(have);
@@ -71857,8 +71872,8 @@
           });
         }
         return made.then(function (split) {
-          // the rest of the pile first, then the token, then the record cleared (as `sendToken`)
-          setProofs((split.keep || []).concat(stuck), at, w, u);
+          // the rest of the pile first, then the token, then the record cleared (as `sendToken`): from the pile as it is now (`pileSince`)
+          setProofs(pileSince(at, readPile, have.concat(stuck), (split.keep || []).concat(stuck), u), at, w, u);
           // change set aside for an over-payment leaves with its pieces (`holdChange`)
           if (isChange && o.forHash) changeHoldOver(o.forHash);
           var over = Number(split.over) || 0;
@@ -87855,4 +87870,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '6f8829faed0a5b347cb60f648a432b285fd492eeb54814ea80f547d1f30484f9';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '1efe414d285f3d0ab88d97f7a4e0bfc3e2e3a031b2083636fd741e8f63a18715';

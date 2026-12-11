@@ -339,6 +339,9 @@
       // with a route, the wallet on a circuit of its own; with none, the same wallet built from what is known here
       return (online ? walletIn(u) : unitWalletLocal(u)).then(function (w) {
         var have = proofs(at, u);
+        // (the pile as this send read it, for its write below: `pileSince`, as the sat send writes it, backlog 573)
+        var readPile = /** @type {Object<string, boolean>} */ ({});
+        have.forEach(function (p) { if (p && p.secret) readPile[p.secret] = true; });
         var stuck = lockedProofs(have);
         if (stuck.length) have = have.filter(function (p) { return stuck.indexOf(p) < 0; });
         var held = sumProofs(have);
@@ -499,8 +502,8 @@
           });
         }
         return made.then(function (split) {
-          // the rest of the pile first, then the token, then the record cleared (as `sendToken`)
-          setProofs((split.keep || []).concat(stuck), at, w, u);
+          // the rest of the pile first, then the token, then the record cleared (as `sendToken`): from the pile as it is now (`pileSince`)
+          setProofs(pileSince(at, readPile, have.concat(stuck), (split.keep || []).concat(stuck), u), at, w, u);
           // change set aside for an over-payment leaves with its pieces (`holdChange`)
           if (isChange && o.forHash) changeHoldOver(o.forHash);
           var over = Number(split.over) || 0;
