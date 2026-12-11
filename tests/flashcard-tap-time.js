@@ -264,9 +264,10 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     online(T);
     await T.W.claimUnclaimed().catch(() => {});
     /* (coming online starts the swap of the pieces the offline payments landed into this phone's own seed (`_cardReseed`, a timer at
-     * 0 ms), and it reserves counters on the same wallet. A payment set out while it runs sees two reservations, and is refused with
-     * "could not set out the swap", the card not asked, nothing spent (found 2026-12-05: about 2 runs in 7). The payment waits for the
-     * swap to end, as the change is the subject here; the wait is bounded, and the check below says so if it did not end) */
+     * 0 ms), and it reserves counters on the same wallet. A payment set out while it runs saw two reservations, and was refused with
+     * "could not set out the swap", the card not asked, nothing spent (found 2026-12-05: about 2 runs in 7; fixed in Build 35, pinned in
+     * part 12). Here the swap is let land first all the same, as the change is the subject; the wait is bounded, and the check below
+     * says so if it did not end) */
     for (let i = 0; i < 400 && JSON.parse(T.storage.getItem('foxy.card.free') || '[]').length; i++) await new Promise((r) => setTimeout(r, 50));
     ok(JSON.parse(T.storage.getItem('foxy.card.free') || '[]').length === 0,
        'back online, the pieces taken with no route are swapped into this phone\u2019s seed before the next payment is set out', T.storage.getItem('foxy.card.free'));
@@ -396,6 +397,98 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     a.state = { screen: 'send', fc: null, till: null };
     a.syncHeaderWarm();
     ok(!a._headerWarmT, 'and it ends with the till');
+  }
+
+  /* ---- 12: a payment set out while the swap into the seed's own runs waits for it, and is not refused ---------------------------------
+   * (found 2026-12-05/06: a card payment prepared while `_cardReseed` was at the mint saw the reseed's counters reserved on the same
+   * wallet as well as its own, and was refused "could not set out the swap", nothing spent, fine on a retry. The plan now waits for the
+   * reseed it meets, and a reseed that meets a plan being set out steps aside and is tried again) */
+  {
+    const O = await funded({ realTapCosts: true }, 20000);
+    const T = await funded({ sharedMint: O.mint, words: OTHER_WORDS, realTapCosts: true }, 0);
+    const k = newCard(O);
+    await O.W.cardSetUp(k, { pin: '1234', recoverable: true });
+    await binaryLoad(O, k, 16383, { pin: '1234' });
+    const offline = (c) => c.W._privacy({ tor: 'connecting', progress: 0, everUp: true, unprotected: false, transport: 'direct' });
+    const online = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprotected: false, transport: 'direct' });
+    const pay = (sats, o) => { k.tap(); return T.W.cardPay(k, Object.assign({ sats, pin: '1234' }, o || {})).then((r) => r, (e) => ({ refused: (e && e.card) || (e && e.message) })); };
+    // (the swap into the seed's own held back, so this check starts it itself)
+    T.W._cardReseedMs = 3600000;
+    offline(T);
+    const off1 = await pay(64, { offline: true });
+    online(T);
+    const free = () => JSON.parse(T.storage.getItem('foxy.card.free') || '[]').length;
+    const landed = async () => { await T.W.claimUnclaimed().catch(() => {}); for (let i = 0; i < 200 && !free(); i++) await new Promise((r) => setTimeout(r, 25)); };
+    await landed();
+    ok(off1.sats === 64 && free() > 0, 'a payment taken with no route leaves pieces no seed makes', JSON.stringify({ paid: off1.refused || off1.sats, free: free() }));
+    // the reseed's swap takes 700 ms at the mint; nothing else is held
+    let swaps = 0;
+    T.hang = () => (++swaps === 1 ? { reach: true, answerAfter: 700 } : null);
+    /* the payment is started after the reseed has begun and before it has reserved its counters (held there 150 ms): the window the
+     * refusal was found in */
+    const said = [];
+    const log0 = console.log;
+    let paying = null, t0 = 0;
+    T.W._onCardReseed = () => {
+      if (paying) return null;
+      t0 = Date.now();
+      console.log = (...a) => { said.push(a.join(' ')); log0(...a); };
+      paying = pay(100);
+      return new Promise((r) => setTimeout(r, 150));
+    };
+    // (and the payment's plan held open 300 ms, so the reseed's counters would be reserved inside it, were it not waited for)
+    T.W._onCardPlan = () => new Promise((r) => setTimeout(r, 300));
+    const reseed = T.W._cardReseed('sat');
+    await new Promise((r) => setTimeout(r, 30));
+    const paid = paying ? await paying : { refused: 'the reseed never began' };
+    console.log = log0;
+    const waited = Date.now() - t0;
+    T.W._onCardReseed = null;
+    T.W._onCardPlan = null;
+    const setOut = Number((/card: signed in \d+ ms \(set out (\d+)/.exec(said.join('\n')) || [])[1]);
+    const r = await reseed;
+    T.hang = null;
+    ok(!paid.refused && paid.sats === 100, 'a card payment set out while the swap into the seed’s own is at the mint is paid, not refused', JSON.stringify({ paid: paid.refused || paid.sats }));
+    ok(r && r.reseeded > 0 && free() === 0, 'and that swap lands as well', JSON.stringify(r));
+    ok(setOut >= 0 && setOut < 900, 'and its swap is set out without waiting on the mint’s answer to that swap (700 ms), only for its counters to be reserved (held 150 ms here; the plan itself held 300 ms)', 'set out in ' + setOut + ' ms');
+    console.log('     (the payment met a reseed 700 ms long at the mint: set out in ' + setOut + ' ms, ' + waited + ' ms in all, the card let go at its signature)');
+    // and the other way round: a reseed that starts while a payment is being set out steps aside (busy), and goes after it
+    offline(T);
+    const off2 = await pay(16, { offline: true });
+    online(T);
+    await landed();
+    ok(off2.sats === 16 && free() > 0, 'a second payment with no route leaves pieces no seed makes again');
+    let during = null;
+    const hook = T.W._onCardPlan;
+    T.W._onCardPlan = () => { if (during) return null; during = T.W._cardReseed('sat'); return during; };
+    const paid2 = await pay(100);
+    T.W._onCardPlan = hook;
+    const r2 = await during;
+    ok(!paid2.refused && paid2.sats === 100 && r2 && r2.skipped === 'busy', 'a reseed started while a payment is being set out steps aside, and the payment is paid', JSON.stringify({ paid: paid2.refused || paid2.sats, r2 }));
+    const r3 = await T.W._cardReseed('sat');
+    ok(r3 && r3.reseeded > 0 && free() === 0, 'and the reseed after it lands', JSON.stringify(r3));
+    // a reseed that stalls before it reserves holds a payment 1.5 s at the most, never longer
+    offline(T);
+    const off3 = await pay(8, { offline: true });
+    online(T);
+    await landed();
+    let paying3 = null;
+    const said3 = [];
+    T.W._onCardReseed = () => {
+      if (paying3) return null;
+      console.log = (...a) => { said3.push(a.join(' ')); log0(...a); };
+      paying3 = pay(100);
+      return new Promise((r) => setTimeout(r, 4000));
+    };
+    const reseed4 = T.W._cardReseed('sat');
+    await new Promise((r) => setTimeout(r, 30));
+    const got3 = paying3 ? await paying3 : { refused: 'the reseed never began' };
+    console.log = log0;
+    T.W._onCardReseed = null;
+    await reseed4;
+    const setOut3 = Number((/card: signed in \d+ ms \(set out (\d+)/.exec(said3.join('\n')) || [])[1]);
+    ok(off3.sats === 8 && !got3.refused && got3.sats === 100 && setOut3 >= 1400 && setOut3 < 2500,
+       'a reseed that stalls before it reserves its counters holds a card payment\u2019s setting out 1.5 s at the most, and then it is paid', JSON.stringify({ paid: got3.refused || got3.sats, setOut: setOut3 }));
   }
 
   console.log('\n| tap | pieces written | estimated contact (230 ms a piece) | pieces on the card | whole sets (exact offline payments) |');

@@ -2866,6 +2866,8 @@
        * units running or owed, which takes the sats a payment landed as (`cardReseedBusy`). Asked again after a back-off, and as soon as
        * that ends (`cardReseedWake`). Pieces another job has spoken for are never taken. */
       if (cardReseedBusy()) return Promise.resolve({ skipped: 'busy' });
+      // (nor while a card payment's swap is being set out on this wallet: it would see this swap's counters as its own, `cardSwapPlan`)
+      if (cardPlanOpenOn(w)) return Promise.resolve({ skipped: 'busy' });
       var spoken = spokenForSecrets();
       var pieces = proofs(at, u).filter(function (p) { return p && free[p.secret] && !spoken[p.secret]; }).slice(0, CARD_SWAP_MOST);
       if (!pieces.length) { tidy(); return Promise.resolve({ skipped: 'none' }); }
@@ -2895,7 +2897,24 @@
       if (!room) return Promise.resolve({ skipped: 'no room' });
       var roomEnd = function () { runClaimEnd(room); room = null; };
       var guard = swapGuard(w, 'split', { inputs: pieces, unit: u, runKind: 'heal' });
-      return guard.run('reseed', function () {
+      /* A card payment's plan set out meanwhile on this wallet waits until this swap has reserved its counters (`cardSwapPlan`): it
+       * watches the wallet's reservations from then on, so it sees only its own. That is before the swap goes to the mint, so the plan
+       * never waits on the mint's answer. (Or until the swap ends, whichever is first: one refused before it reserved.) */
+      var running = { w: w, done: null, end: null };
+      running.done = new Promise(function (res) { running.end = res; });
+      cardReseedRunning = running;
+      var unwatch = /** @type {any} */ (null);
+      var ran = function (r) {
+        if (cardReseedRunning === running) cardReseedRunning = null;
+        if (typeof unwatch === 'function') { try { unwatch(); } catch (eOff) {} }
+        unwatch = null;
+        running.end();
+        return r;
+      };
+      try {
+        if (w.on && typeof w.on.countersReserved === 'function') unwatch = w.on.countersReserved(function () { ran(null); });
+      } catch (eOn) { unwatch = null; }
+      var go = function () { return guard.run('reseed', function () {
         return w.send(sum - fee, pieces, { includeFees: false }, {
           send: { type: 'deterministic', counter: 0 },
           keep: { type: 'deterministic', counter: 0 },
@@ -2915,7 +2934,15 @@
         roomEnd();
         console.warn('[foxy] card: pieces taken with no route were not swapped into the seed yet:', (e && e.message) || e);
         return retryWithoutSpent(w, e).then(null, function () { return { skipped: 'refused' }; }).then(function () { return { skipped: 'refused' }; });
-      });
+      }); };
+      // (tests only: `_onCardReseed` runs before this swap reserves its counters, and a promise it answers is waited for first)
+      var held = null;
+      if (typeof FoxyWallet._onCardReseed === 'function') { try { held = FoxyWallet._onCardReseed(); } catch (eHook) { held = null; } }
+      var going;
+      try {
+        going = held && typeof held.then === 'function' ? Promise.resolve(held).then(null, function () { return null; }).then(go) : go();
+      } catch (eRun) { going = Promise.reject(eRun); }
+      return going.then(ran, function (e) { ran(null); throw e; });
     },
 
     _requestHeal: function (unit) {
