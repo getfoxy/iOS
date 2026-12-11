@@ -63,9 +63,9 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26v-card-tap-log.js` | 75 | `fcTapLogBegin`, `fcTapLogEvent`, `fcTapLogStep`, `fcTapLogProgress`, `fcTapLogEnd` |
 | `26v-legal.js` | 14 | `legalShow` |
 | `26w-card-dropoff.js` | 144 | `fcDropShareCan`, `fcDropMenuRows`, `fcDropShareAsk`, `fcDropShareGo`, `fcDropDeleteAsk`, `dropIdPasted`, `dropIdOffer`, `dropToNext` |
-| `26x-help-chat.js` | 431 | `hcNow`, `hcSet`, `hcOpen`, `hcStop`, `hcCircuit`, `hcScroll`, `hcAdd`, `hcRefuse`, `hcWordsHeld`, `hcRefuseWithEarlier`, `hcAsk`, `hcLostMoney`, `hcLang`, `hcSend`, `hcPuzzle`, `hcSolve`, `helpChatVals`, `captiveNow`, `captiveCard`, `routePillVals` |
+| `26x-help-chat.js` | 444 | `hcNow`, `hcSet`, `hcOpen`, `hcStop`, `hcCircuit`, `hcScroll`, `hcAdd`, `hcRefuse`, `hcWordsHeld`, `hcRefuseWithEarlier`, `hcAsk`, `hcReport`, `hcLostMoney`, `hcLang`, `hcSend`, `hcPuzzle`, `hcSolve`, `helpChatVals`, `captiveNow`, `captiveCard`, `routePillVals` |
 | `26x-language.js` | 157 | `langMode`, `langValue`, `langOpen`, `langChoose` |
-| `26x-report-problem.js` | 264 | `rpRefused`, `rpNow`, `rpSet`, `openReportProblem`, `rpFromTx`, `rpPreview`, `rpSeeSent`, `rpOpenList`, `rpSend`, `rpBackStep`, `rpCaseList`, `rpAboutLine`, `rpMoney`, `rpSentText`, `rpNoteText`, `renderReportProblem`, `rpMenuRows` |
+| `26x-report-problem.js` | 265 | `rpRefused`, `rpNow`, `rpSet`, `openReportProblem`, `rpFromTx`, `rpPreview`, `rpSeeSent`, `rpOpenList`, `rpSend`, `rpBackStep`, `rpCaseList`, `rpAboutLine`, `rpMoney`, `rpSentText`, `rpNoteText`, `renderReportProblem`, `rpMenuRows` |
 | `26x-report-replies.js` | 175 | `rpReplyQuiet`, `rpReplyReady`, `rpReplyDelay`, `rpReplyKick`, `rpReplyStop`, `rpRepliesChanged`, `rpUnseen`, `rpUnseenCount`, `rpPayLine`, `rpOpenCase`, `renderReportReplies` |
 | `26y-dropoff-pickup.js` | 316 | `fcDpOffer`, `fcDpWhenFree`, `fcDpStep`, `fcDpStranger`, `fcDpNotice`, `fcDpNext`, `fcDpOwnerRun`, `fcDpLand`, `fcDpTileWarn`, `fcDpTileTap`, `fcDpShort`, `fcDpTake`, `fcDpAfterError`, `fcDpNeed` |
 | `26z-qr-claim.js` | 252 | `fcQrOffer`, `fcQrSums`, `fcQrNewUnit`, `fcQrRun`, `fcQrOwed`, `fcQrOwedSum`, `fcQrOwedOnly`, `fcQrNewUnitAsk`, `fcQrFinishWhenSwapped`, `fcQrTimer`, `fcQrPinLive`, `fcQrFinish`, `fcQrSignTap`, `fcQrAfterSetUpTap`, `fcQrAfterSendLoad`, `fcQrAfterSetUp`, `fcQrResetWarn`, `fcQrGivenAway` |

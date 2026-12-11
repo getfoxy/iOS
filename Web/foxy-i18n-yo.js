@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Yọ kúrò lára àwọn àyànfẹ́",
     "Renewing a card": "Sísọ káàdì dọ̀tun",
     "Rent, groceries, thanks…": "Owó ilé, oúnjẹ, ọpẹ́…",
+    "Report a problem": "Fi ìṣòro ránṣẹ́",
     "Request Copied": "A ṣe àdàkọ ìbéèrè",
     "Resetting a card": "Títún káàdì bẹ̀rẹ̀",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Dá gbólóhùn irúgbìn yẹn padà nínú Foxy, lórí fóònù yìí tàbí òmíràn, láti ṣe é.",

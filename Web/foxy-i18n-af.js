@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Verwyder uit gunstelinge",
     "Renewing a card": "Hernu 'n kaart",
     "Rent, groceries, thanks…": "Huur, kruideniersware, dankie…",
+    "Report a problem": "Rapporteer 'n probleem",
     "Request Copied": "Versoek gekopieer",
     "Resetting a card": "Herstel 'n kaart",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Herstel daardie saadfrase in Foxy, op hierdie foon of 'n ander, om dit te doen.",

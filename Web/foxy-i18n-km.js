@@ -1353,6 +1353,7 @@
     "Remove from favorites": "ដកចេញពីចំណូលចិត្ត",
     "Renewing a card": "ការបន្តសុពលភាពកាត",
     "Rent, groceries, thanks…": "ថ្លៃឈ្នួល ទិញឥវ៉ាន់ អរគុណ…",
+    "Report a problem": "រាយការណ៍បញ្ហា",
     "Request Copied": "បានចម្លងសំណើ",
     "Resetting a card": "ការកំណត់កាតឡើងវិញ",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "សូមស្ដារឃ្លាស្ដារនោះក្នុង Foxy លើទូរស័ព្ទនេះ ឬទូរស័ព្ទផ្សេង ដើម្បីធ្វើវា។",

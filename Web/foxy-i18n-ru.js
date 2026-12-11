@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Убрать из избранного",
     "Renewing a card": "Обновление карты",
     "Rent, groceries, thanks…": "Аренда, продукты, спасибо…",
+    "Report a problem": "Сообщить о проблеме",
     "Request Copied": "Запрос скопирован",
     "Resetting a card": "Сброс карты",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Для этого восстановите эту seed-фразу в Foxy, на этом телефоне или на другом.",

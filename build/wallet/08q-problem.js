@@ -44,7 +44,7 @@
   var PROBLEM_POW_BITS = 20;
   var PROBLEM_CODE_CHARS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   var PROBLEM_CODE_RE = /^FX-[0-9A-HJKMNP-TV-Z]{6}$/;
-  var PROBLEM_FROM = { menu: 1, payment: 1, findlost: 1 };
+  var PROBLEM_FROM = { menu: 1, payment: 1, findlost: 1, chat: 1 };  // chat: ASK FOXY's "Report a problem" chip
   var PROBLEM_TOP = ['answers', 'app', 'case', 'from', 'journal', 'notes', 'pasted', 'path', 'payment', 'pow', 'rk', 'text', 'v'];
   var PROBLEM_APP = ['build', 'ios', 'lang', 'page', 'phone'];
   var PROBLEM_ROW = ['amt', 'dir', 'fail', 'fee', 'fp', 'h', 'k', 'ks', 'm', 'ph', 'pre', 'q', 'qh', 'set', 'st', 't', 'u',

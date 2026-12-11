@@ -1353,6 +1353,7 @@
     "Remove from favorites": "إزالة من المفضلة",
     "Renewing a card": "تجديد بطاقة",
     "Rent, groceries, thanks…": "إيجار، بقالة، شكراً…",
+    "Report a problem": "الإبلاغ عن مشكلة",
     "Request Copied": "تم نسخ الطلب",
     "Resetting a card": "إعادة تعيين بطاقة",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "استعد عبارة الاسترداد تلك في Foxy، على هذا الهاتف أو على غيره، للقيام بذلك.",

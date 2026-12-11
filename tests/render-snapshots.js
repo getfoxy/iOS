@@ -247,7 +247,7 @@ function reportViews() {
   add('home, the menu with HELP open and a reply waiting', at('home', { open0: true, menuShut: { help: false } }, { wallet: RPW }));
   add('home, the menu with HELP shut and a reply waiting', at('home', { open0: true }, { wallet: RPW }));
   // ASK FOXY's first questions, with the keeper's red chip last (26x-help-chat.js, 2026-12-10)
-  add('ASK FOXY, the first questions and the red Money missing chip', at('home', { hc: { open: true, lines: [] } }));
+  add('ASK FOXY, the first questions, Report a problem and the red Money missing chip', at('home', { hc: { open: true, lines: [] } }));
   return v;
 }
 

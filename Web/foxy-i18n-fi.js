@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Poista suosikeista",
     "Renewing a card": "Kortin uusiminen",
     "Rent, groceries, thanks…": "Vuokra, ruokaostokset, kiitos…",
+    "Report a problem": "Ilmoita ongelmasta",
     "Request Copied": "Pyyntö kopioitu",
     "Resetting a card": "Kortin nollaaminen",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Palauta tämä palautuslause Foxyssa, tässä puhelimessa tai toisessa, tehdäksesi sen.",

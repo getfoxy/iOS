@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Wepụ na ndị kacha amasị",
     "Renewing a card": "Ịme kaadị ọhụrụ",
     "Rent, groceries, thanks…": "Ụgwọ ụlọ, nri, ekele…",
+    "Report a problem": "Zipụ akụkọ nsogbu",
     "Request Copied": "Edepụtara ọchịchọ",
     "Resetting a card": "Ịtọgharị kaadị",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Weghachi okwu mkpụrụ ahụ na Foxy, n'ekwentị a ma ọ bụ nke ọzọ, ka ime ya.",

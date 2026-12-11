@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Remover dos favoritos",
     "Renewing a card": "Renovar um cartão",
     "Rent, groceries, thanks…": "Renda, compras, obrigado…",
+    "Report a problem": "Reportar um problema",
     "Request Copied": "Pedido copiado",
     "Resetting a card": "Repor um cartão",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Restaure essa frase semente no Foxy, neste telemóvel ou noutro, para o fazer.",

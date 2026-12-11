@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Ondoa kwenye vipendwa",
     "Renewing a card": "Kuhuisha kadi",
     "Rent, groceries, thanks…": "Kodi, mahitaji, asante…",
+    "Report a problem": "Ripoti tatizo",
     "Request Copied": "Ombi Limenakiliwa",
     "Resetting a card": "Kuweka kadi upya",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Rejesha maneno hayo ya mbegu kwenye Foxy, kwenye simu hii au nyingine, ili kufanya hivyo.",

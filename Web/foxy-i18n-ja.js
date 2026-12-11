@@ -1353,6 +1353,7 @@
     "Remove from favorites": "お気に入りから削除",
     "Renewing a card": "カードの更新",
     "Rent, groceries, thanks…": "家賃、食料品、お礼…",
+    "Report a problem": "問題を報告",
     "Request Copied": "リクエストをコピーしました",
     "Resetting a card": "カードのリセット",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "そうするには、そのシードフレーズを、この端末または別の端末のFoxyで復元してください。",

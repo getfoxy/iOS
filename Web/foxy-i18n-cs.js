@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Odebrat z oblíbených",
     "Renewing a card": "Obnovení karty",
     "Rent, groceries, thanks…": "Nájem, nákup, díky…",
+    "Report a problem": "Nahlásit problém",
     "Request Copied": "Žádost zkopírována",
     "Resetting a card": "Resetování karty",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Obnovte tuto seed frázi ve Foxy, v tomto telefonu nebo jiném, a udělejte to.",

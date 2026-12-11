@@ -1353,6 +1353,7 @@
     "Remove from favorites": "حذف از برگزیده‌ها",
     "Renewing a card": "تمدید کارت",
     "Rent, groceries, thanks…": "اجاره، خرید روزانه، سپاس…",
+    "Report a problem": "گزارش یک مشکل",
     "Request Copied": "درخواست کپی شد",
     "Resetting a card": "بازنشانی کارت",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "برای این کار آن عبارت بازیابی را در Foxy، روی این گوشی یا گوشی دیگر، بازیابی کنید.",

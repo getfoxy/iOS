@@ -1353,6 +1353,7 @@
     "Remove from favorites": "移出常用联系人",
     "Renewing a card": "续期卡片",
     "Rent, groceries, thanks…": "房租、日用品、谢谢…",
+    "Report a problem": "报告问题",
     "Request Copied": "请求已复制",
     "Resetting a card": "重置卡片",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "要这样做，请在这部手机或另一部手机上的 Foxy 中恢复该助记词。",

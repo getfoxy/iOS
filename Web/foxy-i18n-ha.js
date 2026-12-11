@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Cire daga waɗanda aka fi so",
     "Renewing a card": "Sabunta kati",
     "Rent, groceries, thanks…": "Haya, kayan abinci, godiya…",
+    "Report a problem": "Kai rahoton matsala",
     "Request Copied": "An kwafi buƙata",
     "Resetting a card": "Sake saita kati",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Mayar da wannan jerin kalmomin seed a Foxy, a wannan wayar ko wata, don yin haka.",

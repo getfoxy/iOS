@@ -49258,6 +49258,13 @@ class Component extends DCLogic {
     });
   }
 
+  /* The orange chip's tap: the chat put away as its X puts it away, then REPORT A PROBLEM's step 1 ("What happened?"), with
+   * no payment attached and nothing from FIND LOST MONEY: only `from: 'chat'`. Nothing leaves the phone before its SEND. */
+  hcReport() {
+    this.hcClose();
+    if (typeof this.openReportProblem === 'function') this.openReportProblem({ from: 'chat' });
+  }
+
   /* The red chip's tap: the chat put away as its X puts it away (any question under way stopped), then FIND LOST MONEY,
    * as the menu's HELP row opens it. Nothing leaves the phone for it. */
   hcLostMoney() {
@@ -49411,6 +49418,12 @@ class Component extends DCLogic {
       /* The keeper, 2026-12-10: under the first questions, always last, one red-outlined chip, "Money missing? Tap here."
        * It asks nothing: no question is sent, none is counted, no model is called. It puts the chat away and opens FIND
        * LOST MONEY (26zb-find-lost.js `flOpen`), the one screen it can open: no link, no amount, no payment. */
+      /* The keeper, 2026-12-10, second chip: "Report a problem", just above the red one (so money missing stays last), outlined
+       * in the app's own orange (the FOXY accent, #E8622A: 6.2:1 on black, 3.4:1 on white). It asks nothing either: it puts
+       * the chat away and opens REPORT A PROBLEM with no payment attached, its report marked from: chat. */
+      hcReportShown: hc.lines.length === 0,
+      hcReportText: _tx('Report a problem'),
+      hcReportTap: () => this.hcReport(),
       hcLostShown: hc.lines.length === 0,
       hcLostText: _tx('Money missing? Tap here.'),
       hcLostTap: () => this.hcLostMoney(),
@@ -49668,7 +49681,7 @@ class Component extends DCLogic {
    *            NEW REPLY or REPLIED
    *   case     one case: its code and date, and the team's reply once there is one (26x-report-replies.js)
    *
-   * Opened from a payment's detail (REPORT A PROBLEM) and from FIND LOST MONEY through
+   * Opened from a payment's detail (REPORT A PROBLEM), from ASK FOXY's "Report a problem" chip and from FIND LOST MONEY through
    * `openReportProblem({ path, answers, pasted, historyRowId })`, the one call that screen makes. The person's words are
    * held to the help chat's own rule first (`hcRefuse`: recovery words, a token, a key or an invoice is never shown or
    * sent). Replies: 26x-report-replies.js. */
@@ -49691,7 +49704,8 @@ class Component extends DCLogic {
   openReportProblem(o) {
     const g = o && typeof o === 'object' ? o : {};
     const rowId = typeof g.historyRowId === 'string' ? g.historyRowId : '';
-    const from = g.from === 'payment' || g.from === 'menu' ? g.from : (Array.isArray(g.path) || g.answers || g.pasted) ? 'findlost' : rowId ? 'payment' : 'menu';
+    // ('chat': ASK FOXY's "Report a problem" chip, 26x-help-chat.js `hcReport`, no payment and no answers)
+    const from = g.from === 'payment' || g.from === 'menu' || g.from === 'chat' ? g.from : (Array.isArray(g.path) || g.answers || g.pasted) ? 'findlost' : rowId ? 'payment' : 'menu';
     this._rpGen = (this._rpGen || 0) + 1;
     // the case code's proof of work starts now, while the person writes (08q-problem.js `problemPrepare`)
     try { if (window.FoxyWallet && window.FoxyWallet.problemPrepare) window.FoxyWallet.problemPrepare(); } catch (e) { /* made at NEXT */ }

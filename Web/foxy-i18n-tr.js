@@ -1353,6 +1353,7 @@
     "Remove from favorites": "Favorilerden kaldır",
     "Renewing a card": "Kartı yenileme",
     "Rent, groceries, thanks…": "Kira, market, teşekkürler…",
+    "Report a problem": "Sorun bildir",
     "Request Copied": "İstek Kopyalandı",
     "Resetting a card": "Kartı sıfırlama",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "Bunu yapmak için o tohum ifadesini Foxy'de, bu telefonda ya da başka birinde geri yükleyin.",

@@ -37,7 +37,7 @@ enum ProblemReports {
     static let topFields: Set<String> = ["answers", "app", "case", "from", "journal", "notes", "pasted", "path", "payment",
                                          "pow", "rk", "text", "v"]
     /// Where it may come from.
-    static let froms: Set<String> = ["menu", "payment", "findlost"]
+    static let froms: Set<String> = ["menu", "payment", "findlost", "chat"]
     /// What never leaves, anywhere in a report: a token, a payment request, a Nostr secret, an extended private key, an
     /// invoice, an LNURL, an offer (the page's `PROBLEM_NEVER`).
     static let never: [String] = [

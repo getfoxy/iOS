@@ -1353,6 +1353,7 @@
     "Remove from favorites": "즐겨찾기에서 제거",
     "Renewing a card": "카드 갱신",
     "Rent, groceries, thanks…": "월세, 장보기, 감사 인사…",
+    "Report a problem": "문제 신고",
     "Request Copied": "요청 복사됨",
     "Resetting a card": "카드 초기화",
     "Restore that seed phrase in Foxy, on this phone or another, to do it.": "이를 하려면 이 휴대폰이나 다른 휴대폰의 Foxy에서 그 시드 구문을 복구하세요.",

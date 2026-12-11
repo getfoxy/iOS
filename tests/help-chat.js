@@ -26,6 +26,9 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      the app's red (`--bad`, which passes 3:1 against the chat's background in both themes) and otherwise as they are;
  *      gone once a question is asked; its tap puts the chat away and opens FIND LOST MONEY, and sends nothing, solves
  *      no puzzle and asks no model; a question under way is stopped by it; its words are in all 34 language packs
+ *  11 the orange chip (keeper 2026-12-10): "Report a problem" just above the red one, outlined in the FOXY orange (#E8622A,
+ *      3:1 or more on black and white); its tap puts the chat away and opens REPORT A PROBLEM with from: 'chat' and nothing
+ *      else, and sends nothing; its words are in all 34 packs
  *
  * The chat's own functions on a stand-in component; the real wallet (tests/harness.js `loadReal`) for 7. */
 process.env.TZ = 'UTC';
@@ -452,6 +455,58 @@ const lines = (c) => c.hcNow().lines;
       return !t || t === 'Money missing? Tap here.';
     });
     ok(codes.length === 34 && lacking.length === 0, '10 the words are in all 34 language packs', lacking.join(','));
+  }
+
+  // ---- 11 ----
+  {
+    const markup = fs.readFileSync(path.join(ROOT, 'build', 'markup.html'), 'utf8');
+    const iStart = markup.indexOf('list="{{ hcStarters }}"');
+    const iRep = markup.indexOf('{{ hcReportTap }}');
+    const iLost = markup.indexOf('{{ hcLostTap }}');
+    ok(iStart > 0 && iRep > iStart && iLost > iRep, '11 "Report a problem" sits after the first questions and just above the red chip');
+    const tagAt = (i) => markup.slice(markup.lastIndexOf('<div', i), markup.indexOf('>', i) + 1);
+    const styleOf = (t) => (/ style="([^"]*)"/.exec(t) || [])[1] || '';
+    const rs = styleOf(tagAt(iRep));
+    ok(/border:1\.5px solid #E8622A/.test(rs), '11 its outline is the FOXY orange', rs);
+    ok(rs.replace(/border:[^;]*;/, '') === styleOf(tagAt(markup.indexOf('{{ s.tap }}'))).replace(/border:[^;]*;/, ''), '11 and otherwise the first questions’ own style');
+    const lum = (hex) => {
+      const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+      return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    ok(ratio('#E8622A', '#000000') >= 4.5 && ratio('#E8622A', '#161616') >= 3 && ratio('#E8622A', '#FFFFFF') >= 3,
+      '11 the orange passes 3:1 in both themes', [ratio('#E8622A', '#000000'), ratio('#E8622A', '#FFFFFF')].map((x) => x.toFixed(2)).join(' / '));
+
+    window.FoxyI18n = { lang: () => 'de', tx: (t) => (t === 'Report a problem' ? 'Problem melden' : t) };
+    const sentR = [];
+    window.FoxyWallet = { wordsHeld, routeOpen: () => true, privacy: () => ({ tor: 'up' }),
+      nativeRequest: (r) => { sentR.push(r); return new Promise(() => {}); } };
+    const r = chat();
+    const calls = [];
+    r.openReportProblem = (o) => { calls.push(o); };
+    r.flOpen = () => { calls.push('findlost'); };
+    let v = r.helpChatVals({});
+    ok(v.hcReportShown === true && v.hcReportText === 'Problem melden', '11 shown with the first questions, in the app’s language');
+    v.hcReportTap();
+    ok(calls.length === 1 && JSON.stringify(calls[0]) === '{"from":"chat"}' && r.hcNow().open === false,
+      '11 its tap puts the chat away and opens REPORT A PROBLEM from the chat, with no payment', JSON.stringify(calls));
+    ok(sentR.length === 0 && r.hcNow().lines.length === 0 && r.hcNow().freeLeft === -1, '11 and sends nothing, uses no free question');
+    const n = chat();
+    n.hcSet({ lines: [{ who: 'you', text: 'Hi?' }] });
+    ok(n.helpChatVals({}).hcReportShown === false, '11 gone once a question is asked');
+    window.FoxyI18n = undefined;
+    window.FoxyWallet = { wordsHeld };
+
+    const vm = require('vm');
+    const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'i18n', 'catalog.json'), 'utf8'));
+    const codes = cat.languages.map((x) => x.code).filter((c) => c !== 'en');
+    const lacking = codes.filter((code) => {
+      let got = null;
+      vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'Web', 'foxy-i18n-' + code + '.js'), 'utf8'), { window: { FoxyI18n: { register(c, p) { got = p; } } } });
+      const t = got && got.exact && got.exact['Report a problem'];
+      return !t || t === 'Report a problem';
+    });
+    ok(codes.length === 34 && lacking.length === 0, '11 the words are in all 34 language packs', lacking.join(','));
   }
 
   console.log(failed ? failed + ' FAILED' : 'all passed');
