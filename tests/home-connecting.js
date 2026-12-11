@@ -150,6 +150,26 @@ async function walletFound() {
       '5b  claimed: nothing found any more, and the 1,000 sats are in the balance', JSON.stringify(after) + ' ' + p.W.balanceAt(HOME));
   }
   {
+    // two paid: the first is still found while the walk asks about the second, so MONEY FOUND does not drop to the price
+    // between them, nor before the walk's RECEIVED is told to the page
+    const p = phone();
+    await p.W.connect(HOME, null, null, { remember: true });
+    await wait(300);
+    const one = await p.W.invoice(1000, '');
+    const two = await p.W.invoice(500, '');
+    p.mints[HOME].payQuote(one.hash);
+    p.mints[HOME].payQuote(two.hash);
+    const seen = said(p.W);
+    let atTold = null;
+    p.W._onSwept = () => { atTold = JSON.stringify(p.W.moneyFound()); };
+    try { await p.W.sweepQuotes(); } catch (e) {}
+    await wait(50);
+    ok(seen.some((t) => JSON.parse(t).sat === 1500) && !seen.slice(0, -1).some((t) => JSON.parse(t).sat === 0),
+      '5e  two invoices paid: found together (1,500), and never nothing between them', seen.join(' '));
+    ok(atTold && JSON.parse(atTold).sat === 0 && p.W.moneyFound().sat === 0 && p.W.balanceAt(HOME) === 1500,
+      '5f  let go as the walk ends, before its RECEIVED is told; both in the balance', atTold + ' ' + p.W.balanceAt(HOME));
+  }
+  {
     const p = phone();
     await p.W.connect(HOME, null, null, { remember: true });
     await wait(300);

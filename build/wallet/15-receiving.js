@@ -954,6 +954,7 @@
       if (!pending.length) return Promise.resolve([]);
 
       var claimed = [];
+      var foundHere = /** @type {Array<string>} */ ([]);
       var chain = Promise.resolve();
       pending.forEach(function (entry) {
         chain = afterPause(chain).then(function () {
@@ -1032,7 +1033,8 @@
             var foundId = (entry.lockPub || entry.swap) ? '' : 'quote:' + entry.quote;
             if (foundId) foundHold(foundId, { amount: amountOfRecord(entry), unit: u });
             return FoxyWallet.claim(entry.quote, awayArg).then(function (got) {
-              foundLetGo(foundId);
+              // found until the walk ends and its RECEIVED is told to the page (`toldSwept`), not only until it is in the pile
+              if (foundId) foundHere.push(foundId);
               claimed.push(said(got));
             }, function (e) {
               foundLetGo(foundId);
@@ -1057,7 +1059,8 @@
           });
         });
       });
-      return chain.then(function () { return claimed; });
+      var foundDone = function () { foundHere.forEach(foundLetGo); foundHere = []; };
+      return chain.then(function () { foundDone(); return claimed; }, function (e) { foundDone(); throw e; });
     },
 
     /* A paid invoice whose record this phone no longer has, claimed with the twelve words (Build 33).
