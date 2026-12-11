@@ -162,12 +162,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   /* ---- 5: CLEAR HISTORY keeps the archive ---- */
   const rowsBefore = JSON.parse(A.storage.getItem('foxy.cashu.log')).length;
   check('history has rows to clear', rowsBefore > 3, String(rowsBefore));
-  const hashesBefore = JSON.parse(A.storage.getItem('foxy.cashu.log')).map((r) => r.hash);
+  const rowsAll = JSON.parse(A.storage.getItem('foxy.cashu.log'));
+  // (the merge) an invoice's own row (NOT PAID YET, EXPIRED: b33/receive-keys) is no money and is not archived
+  const invOwn = rowsAll.filter((r) => r.invoice && /^inv-/.test(String(r.hash || ''))).map((r) => r.hash);
+  const hashesBefore = rowsAll.map((r) => r.hash);
   W.clearHistory({});
   await settle();
   const arch = W.archiveRead();
   const left = JSON.parse(A.storage.getItem('foxy.cashu.log')).map((r) => r.hash);
-  const taken = hashesBefore.filter((h) => left.indexOf(h) < 0);
+  const taken = hashesBefore.filter((h) => left.indexOf(h) < 0 && invOwn.indexOf(h) < 0);
+  check('an invoice\u2019s own row CLEAR HISTORY took is not in the archive (' + invOwn.length + ')',
+    invOwn.every((h) => left.indexOf(h) >= 0 || W.archiveFind(h).length === 0), JSON.stringify(invOwn));
   check('every row CLEAR HISTORY took (' + taken.length + ' of ' + rowsBefore + '; sent tokens nobody claimed stay) is in the archive',
     taken.length > 3 && taken.every((h) => W.archiveFind(h).length === 1) && arch.every((r) => r.why === 'clear'), arch.length + ' archived, ' + taken.length + ' taken');
   check('the payment can still be found by its quote', W.archiveFind(meltStep.q).length === 1, JSON.stringify(W.archiveFind(meltStep.q)));
