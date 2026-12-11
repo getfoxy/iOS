@@ -748,6 +748,8 @@
               // (cents, where the far mint issued dollars: `unit`)
               sats: sats, feeSats: plan.feeSats, mint: plan.to, unit: landUnit,
               name: w && w.name, leftBehind: left, from: plan.from, melt: melt,
+              // the melt quote paid (a new one where the plan's had run out) and the far mint's invoice: their history rows
+              meltQuote: (paid && paid.hash) || '', mintQuote: quoteId,
             };
           });
         }).catch(function (e) {

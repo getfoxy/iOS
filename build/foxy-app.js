@@ -52444,7 +52444,9 @@ class Component extends DCLogic {
   saOwnsEv(ev) {
     const W = window.FoxyWallet;
     if (!ev || !W) return false;
-    const h = String(ev.hash || ev.tokenHash || '');
+    const h = String(ev.hash || '');
+    // a SEND ALL token claimed later, or a request paid, is never the run's own: it says SENT on its own screen (review M1)
+    if (/^(tokenclaim|request)-/.test(h)) return false;
     if (h && W.sendAllOwns && W.sendAllOwns(h)) return true;
     const live = !!(W.sendAllRunning && W.sendAllRunning()) || (!!this.state.saOn && this.state.screen === 'saDone');
     return live && ev.dir !== 'in';
@@ -52857,10 +52859,13 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     /* Before the run's record goes (it is how `sendAllOwns` knows its rows): its rows in the history read so far are marked
      * said, so a history pass after OK does not raise them over home. */
+    /* Every row the run made, by its hash, whether a history read has met it yet or not (a late crossing, a melt asked
+     * again, the last payment's row): review L2. */
     try {
-      const own = (W && W.sendAllOwns) ? ((this.state.history || []).concat(this.state.histAllFor || [])) : [];
-      own.forEach((t) => { if (t && t.hash && W.sendAllOwns(t.hash)) { this._seenTx = this._seenTx || {}; this._seenTx[t.hash] = true; } });
-      if (this._paidQueue && W && W.sendAllOwns) this._paidQueue = this._paidQueue.filter((q) => !(q && q.hash && W.sendAllOwns(q.hash)));
+      const ids = (W && W.sendAllOwnIds) ? (W.sendAllOwnIds() || []) : [];
+      this._seenTx = this._seenTx || {};
+      ids.forEach((h) => { this._seenTx[h] = true; });
+      if (this._paidQueue && ids.length) this._paidQueue = this._paidQueue.filter((q) => !(q && q.hash && ids.indexOf(String(q.hash)) >= 0));
     } catch (e) {}
     if (W && W.sendAllForget) W.sendAllForget();
     this.setState({ screen: 'home', stack: [], saOn: false, saRun: null, saPlan: null, tokenOut: '', saTaken: [] });

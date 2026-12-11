@@ -516,6 +516,10 @@
         stored.took = took;
         if (r) {
           if (r.hash) stored.h = r.hash;
+          // an on-chain payout's history row is 'onchain-' and its quote (16a-onchain.js), the run's own (`sendAllOwns`)
+          if (leg.op === 'onchain' && r.quote && !r.hash) stored.h = 'onchain-' + r.quote;
+          // a move's melt, where `moveRun` asked a new quote of its own: its row is the run's too (review L2)
+          if (leg.op === 'move' && r.meltQuote && r.meltQuote !== stored.qid) stored.qid2 = String(r.meltQuote);
           if (leg.op === 'move' && r.sats !== undefined) stored.get = Math.round(satsOf(r.sats) || 0);
           if (leg.op === 'token' && r.hash) run.tokens.push(r.hash);
           if (leg.op === 'cid' && r.sent !== undefined) stored.get = Math.round(satsOf(r.sent) || 0);
@@ -649,8 +653,14 @@
       if (d.kind === 'invoice') {
         /* The quote asked as the run began (`finalAsk`), side by side with the moves, while it is young and fits; else asked
          * now. A melt quote commits to nothing and spends nothing, so asking it early changes no money rule. */
+        /* Its `need` was worked out from the pile before the moves landed (review L1): worked out again here, from the
+         * pile as it is now, with no request (`meltNeed`); the quote itself (its id, amount and reserve) is kept. */
         var early = finalAsk ? finalAsk.then(function (q) {
-          return q && saNow() - finalAt < SA_QUOTE_KEEP_MS && q.need <= allowed ? q : null;
+          if (!q || !(saNow() - finalAt < SA_QUOTE_KEEP_MS)) return null;
+          var here = wallet && canonicalMint(mintOf(wallet)) === canonicalMint(tp.m) ? wallet : null;
+          var mn = meltNeed(here, proofs(canonicalMint(tp.m), 'sat'), (Number(q.amount) || 0) + (Number(q.feeReserve) || 0));
+          var now = Object.assign({}, q, { need: mn.need, have: mn.have, ok: !!mn.ok });
+          return now.need <= allowed ? now : null;
         }, function () { return null; }) : Promise.resolve(null);
         return early.then(function (q) { return q || FoxyWallet.quoteFeeAt(tp.m, d.to, 'sat'); }).then(function (q) {
           if (!(q.need <= allowed)) { leftAdd(tp.m, 'sat', 'too-big'); return null; }
@@ -810,6 +820,18 @@
       });
       return end('error');
     });
+  }
+
+  /* The history rows a run made: each leg's payment, a move's melt (and a new melt quote `moveRun` asked of its own) and
+   * its landing. A leg cut short by a kill (`unknown`) or still with the mint (`pending`) is not counted: its crossing,
+   * finished later by `finishMove`, is said RECEIVED once like any other (review L2). */
+  function saOwnIds(run) {
+    var ids = [];
+    ((run && run.legs) || []).forEach(function (l) {
+      if (!l || l.st === 'unknown' || l.st === 'pending') return;
+      [l.h, l.qid, l.qid2, l.land].forEach(function (x) { if (x && ids.indexOf(String(x)) < 0) ids.push(String(x)); });
+    });
+    return ids;
   }
 
   /* What a leg's answer says it took from the pile, in the pile's unit (0: it does not say). */

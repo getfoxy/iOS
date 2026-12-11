@@ -17,10 +17,13 @@
       if (!h) return false;
       var run = saRunning || saLoad();
       if (!run) return false;
-      return (run.legs || []).some(function (l) {
-        return [l.h, l.qid, l.land].some(function (x) { return !!x && (h === String(x) || h.indexOf(String(x)) >= 0); });
-      });
+      /* Exactly the rows the run made, never a row that names one (review M1): a SEND ALL token claimed later is a row
+       * 'tokenclaim-' + its hash, the payment of that token, and says SENT on its own screen. */
+      if (/^(tokenclaim|request)-/.test(h)) return false;
+      return saOwnIds(run).indexOf(h) >= 0;
     },
+    // every row the run (running, or the last kept) made, by its hash: what OK marks as already said (review L2)
+    sendAllOwnIds: function () { return saOwnIds(saRunning || saLoad()); },
     sendAllForget: function () {
       if (saRunning) return false;
       var r = saLoad();

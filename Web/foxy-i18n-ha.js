@@ -366,7 +366,7 @@
     "Cashier code": "Lambar mai karɓar kuɗi",
     "Cashu is digital cash for bitcoin. You send bitcoin into a Cashu mint over Lightning or on-chain. The mint holds your bitcoin and gives you signed vouchers (ecash). Your ecash has serial numbers that the mint did not see when it signed them. Therefore, the mint can't tie them to your initial deposit when you spend them.": "Cashu kuɗin hannu ne na dijital don bitcoin. Kana tura bitcoin zuwa mint na Cashu ta Lightning ko on-chain. Mint ɗin yana ajiye bitcoin ɗinka ya ba ka takardun shaidar kuɗi masu sa hannu (ecash). Ecash ɗinka yana da lambobin jeri waɗanda mint ɗin bai gani ba lokacin da ya sa musu hannu. Saboda haka, mint ɗin ba zai iya haɗa su da ajiyarka ta farko ba lokacin da ka kashe su.",
     "Change arrived but could not be saved.": "Canji ya iso amma ba a iya ajiye shi ba.",
-    "Change from moving it. The invoice was already made, so it stays here.": "Canji daga motsa shi. An riga an yi takardar biyan, don haka ya zauna nan.",
+    "Change from moving it. The invoice was already made, so it stays here.": "Ragowar kuɗi daga motsa shi. An riga an yi takardar biyan, don haka ya zauna nan.",
     "Change mint": "Canja mint",
     "Change not collected": "Ba a karɓi canji ba",
     "Change on its way: it can be added once the till that owes it is back online.": "Canji yana kan hanya: za a iya ƙara shi idan akwatin kuɗin da ke bin bashin ya dawo kan intanet.",

@@ -463,18 +463,69 @@ async function run() {
     ok(!P.W.sendAllOwns(melt), 'a forgotten run owns nothing', '');
   }
   {
-    console.log('   a quote asked early that no longer fits is asked again');
-    const P = page({ [A + ' sat']: 5000, [B + ' sat']: 3000 });
-    P.W.transferQuote = (from, sats, o) => Promise.resolve({ from, to: o.to, gross: sats + 30, net: sats });
-    P.W.moveRun = (plan) => { P.setPile(plan.from, 'sat', P.pileOf(plan.from, 'sat') - plan.gross); P.setPile(plan.to, 'sat', P.pileOf(plan.to, 'sat') + plan.net); return Promise.resolve({ sats: plan.net, mint: plan.to }); };
-    let asks = 0;
-    const quoteAt = P.W.quoteFeeAt;
-    // the first answer is for more than will be there (a reserve far over the guess): it is not used
-    P.W.quoteFeeAt = (m, pr, u) => quoteAt(m, pr, u).then((q) => { asks += 1; return asks === 1 ? Object.assign({}, q, { need: q.need + 100000 }) : q; });
-    const first = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake10x80' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
-    const plan = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake' + first.askMost + 'x81' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
-    const r = await P.W.sendAllRun(plan);
-    ok(asks === 2 && P.calls.pay.length === 1 && r.legs.some((l) => l.op === 'invoice' && l.st === 'paid'), 'asked again, then paid', JSON.stringify({ asks, pay: P.calls.pay.length }));
+    console.log('   the early quote’s need is worked out again from the pile once the moves have landed (review L1)');
+    const setUp = (bend) => {
+      const P = page({ [A + ' sat']: 5000, [B + ' sat']: 3000 });
+      P.W.transferQuote = (from, sats, o) => Promise.resolve({ from, to: o.to, gross: sats + 30, net: sats });
+      P.W.moveRun = (plan) => { P.setPile(plan.from, 'sat', P.pileOf(plan.from, 'sat') - plan.gross); P.setPile(plan.to, 'sat', P.pileOf(plan.to, 'sat') + plan.net); return Promise.resolve({ sats: plan.net, mint: plan.to }); };
+      P.asks = 0;
+      const quoteAt = P.W.quoteFeeAt;
+      P.W.quoteFeeAt = (m, pr, u) => quoteAt(m, pr, u).then((q) => { P.asks += 1; return P.asks === 1 ? bend(q) : q; });
+      return P;
+    };
+    const go = async (P) => {
+      const first = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake10x80' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+      const plan = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake' + first.askMost + 'x81' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+      P.asks = 0;
+      return P.W.sendAllRun(plan);
+    };
+    // asked before the move landed, its need was for a pile too small: worked out again here, it fits, and is paid with
+    const hi = setUp((q) => Object.assign({}, q, { need: q.need + 100000, ok: false }));
+    const r1 = await go(hi);
+    ok(hi.asks === 1 && hi.calls.pay.length === 1 && r1.legs.some((l) => l.op === 'invoice' && l.st === 'paid'), 'a need worked out on the pile before the move: worked out again, not asked again, then paid', JSON.stringify({ asks: hi.asks, pay: hi.calls.pay.length }));
+    const leg1 = r1.legs.filter((l) => l.op === 'invoice')[0];
+    ok(leg1 && leg1.amt < 100000, 'and the leg is sized from the pile as it is, not the stale figure', JSON.stringify(leg1));
+    // one whose stale need looked small but whose amount and reserve do not fit what landed: asked again
+    const lo = setUp((q) => Object.assign({}, q, { need: 1, feeReserve: q.feeReserve + 100000 }));
+    const r2 = await go(lo);
+    ok(lo.asks === 2 && lo.calls.pay.length === 1 && r2.legs.some((l) => l.op === 'invoice' && l.st === 'paid'), 'a stale need too small is not trusted: asked again, then paid', JSON.stringify({ asks: lo.asks, pay: lo.calls.pay.length }));
+  }
+  {
+    console.log('   only the rows the run made are its own (review M1, L2)');
+    const P = page({ [A + ' sat']: 1000 });
+    P.W.connect = () => Promise.resolve();
+    P.W.sendShortfall = (amt) => ({ short: 0, need: amt });
+    P.W.sendToken = (amt) => { P.setPile(A, 'sat', 0); return Promise.resolve({ hash: 'abcdef0123456789', token: 'cashuB…', sats: amt }); };
+    const plan = await P.W.sendAllPlan({ kind: 'token', gather: false }, [{ m: A, u: 'sat' }]);
+    await P.W.sendAllRun(plan);
+    ok(P.W.sendAllOwns('abcdef0123456789'), 'the token the run made is its own', '');
+    ok(!P.W.sendAllOwns('tokenclaim-abcdef0123456789') && !P.W.sendAllOwns('request-abcdef0123456789'), 'its claim later is not: that is the token paid, said SENT on its own screen', '');
+    ok(!P.W.sendAllOwns('xxabcdef0123456789yy'), 'never a row that merely names one', '');
+    // the page's own check, as built, with this wallet: a claim on the token's own screen is said
+    const fs = require('fs'), path = require('path');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'foxy-app.js'), 'utf8');
+    const at = src.indexOf('\n  saOwnsEv(ev) {');
+    let i = src.indexOf('{', at + 5), dd = 0;
+    for (; i < src.length; i++) { if (src[i] === '{') dd++; else if (src[i] === '}') { dd--; if (!dd) break; } }
+    const pg = new Function('return {' + src.slice(at + 3, i + 1) + '}')();
+    global.window = { FoxyWallet: P.W };
+    pg.state = { saOn: true, screen: 'tokenOut', stack: ['saDone'] };
+    ok(!pg.saOwnsEv({ dir: 'out', sats: 1000, hash: 'tokenclaim-abcdef0123456789', to: 'ecash', tokenHash: 'abcdef0123456789' }), 'the page raises SENT for a SEND ALL token claimed on TOKEN 1 OF N', '');
+    pg.state = { saOn: true, screen: 'saDone', stack: [] };
+    ok(!pg.saOwnsEv({ dir: 'out', hash: 'tokenclaim-abcdef0123456789', tokenHash: 'abcdef0123456789' }), 'and on the report too', '');
+    delete global.window;
+    // a move whose melt quote ran out asks its own: that melt row is the run's too; a crossing cut short by a kill is not
+    const Q = page({ [A + ' sat']: 5000, [B + ' sat']: 3000 });
+    Q.W.transferQuote = (from, sats, o) => Promise.resolve({ from, to: o.to, gross: sats + 30, net: sats, meltQuote: { quote: 'old-melt' }, mintQuote: { quote: 'land-q' } });
+    Q.W.moveRun = (pl) => { Q.setPile(pl.from, 'sat', Q.pileOf(pl.from, 'sat') - pl.gross); Q.setPile(pl.to, 'sat', Q.pileOf(pl.to, 'sat') + pl.net); return Promise.resolve({ sats: pl.net, mint: pl.to, meltQuote: 'new-melt', mintQuote: 'land-q' }); };
+    const f1 = await Q.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake10x82' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+    const p2 = await Q.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake' + f1.askMost + 'x83' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+    await Q.W.sendAllRun(p2);
+    const ids = Q.W.sendAllOwnIds();
+    ok(['old-melt', 'new-melt', 'land-q'].every((x) => ids.indexOf(x) >= 0) && Q.W.sendAllOwns('new-melt'), 'a melt asked again by the move, its landing and the old quote: all the run’s, for OK to mark', JSON.stringify(ids));
+    Q.R.storage.setItem('foxy.sendall', JSON.stringify({ v: 1, state: 'running', legs: [{ n: 1, op: 'move', m: B, u: 'sat', st: 'going', qid: 'k-melt', land: 'k-land' }] }));
+    Q.W.sendAllState();   // read after a kill: the leg in flight is marked unknown
+    ok(!Q.W.sendAllOwns('k-land') && Q.W.sendAllOwnIds().indexOf('k-land') < 0, 'a crossing cut short by a kill is not the run’s: finished later, it says RECEIVED once', JSON.stringify(Q.W.sendAllOwnIds()));
   }
 
   {

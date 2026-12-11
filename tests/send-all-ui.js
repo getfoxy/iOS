@@ -369,18 +369,22 @@ async function run() {
     const b = make({ wallet: { sendAllOwns: (h) => !!owned[h], sendAllRunning: () => true }, state: { saOn: true, screen: 'saDone', stack: [] } });
     ok(b.saOwnsEv({ dir: 'in', hash: 'q-land' }) && b.saOwnsEv({ dir: 'out', hash: 'q-melt' }) && b.saOwnsEv({ dir: 'out', hash: 'token-cid1' }), 'the landing, the melt and the Ecash ID payment are the run’s own', '');
     ok(!b.saOwnsEv({ dir: 'in', hash: 'someone-else' }), 'a payment in from someone else is not', '');
+    // a SEND ALL token claimed later says SENT, though the wallet were to match its hash (review M1)
+    const greedy = make({ wallet: { sendAllOwns: () => true, sendAllRunning: () => false }, state: { saOn: true, screen: 'tokenOut', stack: ['saDone'] } });
+    ok(!greedy.saOwnsEv({ dir: 'out', hash: 'tokenclaim-t1', tokenHash: 't1' }) && !greedy.saOwnsEv({ dir: 'out', hash: 'request-t1' }), 'a token claimed, or a request paid, is never the run’s own', '');
     ok(b.saOwnsEv({ dir: 'out', hash: 'unknown-out' }), 'while it goes, any payment out is the run’s (its hold keeps others waiting)', '');
     const c = make({ wallet: { sendAllOwns: () => false, sendAllRunning: () => false }, state: { saOn: false, screen: 'home', stack: [] } });
     ok(!c.saOwnsEv({ dir: 'out', hash: 'x' }), 'after SEND ALL, a payment out is said as always', '');
     const rc = member('announcePayment(ev) {');
     ok(/this\.saOwnsEv && this\.saOwnsEv\(ev\)/.test(rc) && rc.indexOf('saOwnsEv') < rc.indexOf('paidJoinable'), 'announcePayment asks saOwnsEv before it raises or joins anything', '');
     // OK marks the run's rows said, before its record goes
+    // (every row it made, whether history has read it yet or not: review L2)
     let forgot = false;
-    const d = make({ wallet: { sendAllOwns: (h) => !forgot && !!owned[h], sendAllForget: () => { forgot = true; return true; } },
-      state: { saOn: true, screen: 'saDone', stack: [], history: [{ hash: 'q-melt' }, { hash: 'other' }] } });
+    const d = make({ wallet: { sendAllOwns: (h) => !forgot && !!owned[h], sendAllOwnIds: () => (forgot ? [] : Object.keys(owned)), sendAllForget: () => { forgot = true; return true; } },
+      state: { saOn: true, screen: 'saDone', stack: [], history: [{ hash: 'other' }] } });
     d._paidQueue = [{ hash: 'q-land' }, { hash: 'other-in' }];
     d.saClose();
-    ok(d._seenTx && d._seenTx['q-melt'] && !d._seenTx.other, 'OK: the run’s rows marked said, no other', JSON.stringify(d._seenTx));
+    ok(d._seenTx && d._seenTx['q-melt'] && d._seenTx['q-land'] && d._seenTx['token-cid1'] && !d._seenTx.other, 'OK: every row the run made marked said, read yet or not, and no other', JSON.stringify(d._seenTx));
     ok(d._paidQueue.length === 1 && d._paidQueue[0].hash === 'other-in', 'and taken out of the queue of confirmations', JSON.stringify(d._paidQueue));
 
     // an Ecash ID each as it is, at a mint that charges nothing: FEES NONE, not a figure

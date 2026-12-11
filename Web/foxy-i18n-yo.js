@@ -366,7 +366,7 @@
     "Cashier code": "Kóòdù olùgbàwó",
     "Cashu is digital cash for bitcoin. You send bitcoin into a Cashu mint over Lightning or on-chain. The mint holds your bitcoin and gives you signed vouchers (ecash). Your ecash has serial numbers that the mint did not see when it signed them. Therefore, the mint can't tie them to your initial deposit when you spend them.": "Cashu jẹ́ owó ọwọ́ oní-nọ́ńbà fún bitcoin. O ń fi bitcoin ránṣẹ́ sí mint Cashu nípasẹ̀ Lightning tàbí on-chain. Mint náà ń tọ́jú bitcoin rẹ, ó sì ń fún ọ ní ìwé ẹ̀rí tí a fọwọ́ sí (ecash). Ecash rẹ ní àwọn nọ́ńbà ìtẹ̀léra tí mint kò rí nígbà tí ó fọwọ́ sí wọn. Nítorí náà, mint kò lè so wọ́n pọ̀ mọ́ owó tí o kọ́kọ́ fi sínú rẹ̀ nígbà tí o bá ná wọn.",
     "Change arrived but could not be saved.": "Ṣẹ́ńjì dé ṣùgbọ́n a kò lè fipamọ́.",
-    "Change from moving it. The invoice was already made, so it stays here.": "Ṣẹnji lati gbigbe rẹ. A ti ṣe iwe-owo naa tẹlẹ, nitorina o wa nibi.",
+    "Change from moving it. The invoice was already made, so it stays here.": "Owo ti o ku lati gbigbe rẹ. A ti ṣe iwe-owo naa tẹlẹ, nitorina o wa nibi.",
     "Change mint": "Yí mint padà",
     "Change not collected": "A kò gba ṣẹ́ńjì",
     "Change on its way: it can be added once the till that owes it is back online.": "Ṣẹ́ńjì ń bọ̀: a lè fi kún un nígbà tí àpótí owó tó jẹ ẹ́ bá padà wà lórí íńtánẹ́ẹ̀tì.",

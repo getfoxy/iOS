@@ -366,7 +366,7 @@
     "Cashier code": "Koodu onye na-anata ego",
     "Cashu is digital cash for bitcoin. You send bitcoin into a Cashu mint over Lightning or on-chain. The mint holds your bitcoin and gives you signed vouchers (ecash). Your ecash has serial numbers that the mint did not see when it signed them. Therefore, the mint can't tie them to your initial deposit when you spend them.": "Cashu bụ ego aka dijitalụ maka bitcoin. Ị na-eziga bitcoin n'ime mint Cashu site na Lightning ma ọ bụ on-chain. Mint ahụ na-ejide bitcoin gị ma nye gị akwụkwọ ego e bịanyere aka na ya (ecash). Ecash gị nwere nọmba usoro nke mint ahụ ahụghị mgbe ọ bịanyere ha aka. Ya mere, mint enweghị ike ijikọ ha na nkwụnye ego mbụ gị mgbe ị na-emefu ha.",
     "Change arrived but could not be saved.": "Ego fọdụrụ bịara mana enweghị ike idebe ya.",
-    "Change from moving it. The invoice was already made, so it stays here.": "Mgbanwe sitere n'ibugharị ya. E meelarị akwụkwọ ụgwọ ahụ, ya mere ọ na-anọ ebe a.",
+    "Change from moving it. The invoice was already made, so it stays here.": "Ego fọdụrụ n'ibugharị ya. E meelarị akwụkwọ ụgwọ ahụ, ya mere ọ na-anọ ebe a.",
     "Change mint": "Gbanwee mint",
     "Change not collected": "Anataghị ego fọdụrụ",
     "Change on its way: it can be added once the till that owes it is back online.": "Ego fọdụrụ na-abịa: enwere ike itinye ya mgbe igbe ego ji ya ụgwọ laghachiri n'ịntanetị.",
