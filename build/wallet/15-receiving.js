@@ -47,12 +47,20 @@
       /* An invoice of this phone's own (not a till's, which is the keeper's money) has a row in history from now on
        * (08c-units.js `invoiceRowWrite`): its record says so (`inv`), so a row a kill kept from being written is written later. */
       var extra = tillExtra || { inv: 1 };
+      var askedBy = null;
       return unitWalletOn(w, unit).then(function (via) {
+        askedBy = via;
         return makeQuote(via, amount, memo || '', unit, extra);
       }).then(function (made) {
         var q = made.q;
         // (`opts.replaces`: the quote of the code this one takes the place of on the same screen; its row goes, M2)
         if (invoiceRowWanted(made.record)) invoiceRowWrite(made.record, false, opts && typeof opts.replaces === 'string' ? opts.replaces : '');
+        /* (Build 34) its claim made ready for SOMETHING NEW's wake, after the invoice is on its way to the screen and never in its
+         * way (08t-prepared-collect.js); only where SOMETHING NEW is on */
+        if (invoiceRowWanted(made.record) && newLoad().on) {
+          var rec = made.record, by = made.w || askedBy;
+          setTimeout(function () { prepLater(by, rec); }, 0);
+        }
         var expiry = Number(q.expiry) || 0;
         return {
           bolt11: q.request,
@@ -547,7 +555,11 @@
              * adds only what is not already held. */
             var awayR = awayFor() && awayW ? awayW : null;
             FoxyWallet.recoverIssued(quoteId, awayR ? { w: awayR } : undefined).then(function (got) {
-              if (got > 0) tell(onPaid, paidSay(got, Object.assign({ recovered: true }, awaySay(!!awayR))));
+              if (got > 0) { prepToldTake(quoteId); tell(onPaid, paidSay(got, Object.assign({ recovered: true }, awaySay(!!awayR)))); return; }
+              /* (Build 34) collected by SOMETHING NEW's wake while this screen was up (08t-prepared-collect.js): said PAID
+               * here, once, as the claim's own would be (review M1) */
+              var bg = prepToldTake(quoteId)[0];
+              if (bg && bg.amount > 0) tell(onPaid, paidSay(bg.amount, awaySay(!!awayR)));
             }, function () {});
             return;
           }
@@ -634,6 +646,14 @@
        * find it" — about money that had just arrived. Everyone waiting on the
        * same id now shares the first answer. */
       var going = claiming[quoteId];
+      /* The wake's prepared claim (08t-prepared-collect.js) files its money under the proof lock this call holds: waited on
+       * here, neither would ever end. Handed out instead, and shared outside the lock (99-proof-lock-and-export.js). */
+      if (going && prepRuns[quoteId] === going) {
+        var wake = /** @type {any} */ (new Error('the wake is claiming this invoice'));
+        wake.foxyWakeClaim = going;
+        wake.noCounters = true;
+        return Promise.reject(wake);
+      }
       if (going) return going;
       var answer = FoxyWallet._claimOnce(quoteId, away, how);
       claiming[quoteId] = answer;
@@ -738,6 +758,8 @@
          * with its NUT-20 key — so a payment to it could never be claimed. */
         save(K.quotes, load(K.quotes, []).filter(function (p) { return p.quote !== quoteId; }));
         if (archived) save(K.quotesOld, load(K.quotesOld, []).filter(function (p) { return p.quote !== quoteId; }));
+        // what was made ready for the wake goes with it (08t-prepared-collect.js)
+        prepWipe(quoteId);
         // so a sweep or a reconcile arriving a moment later is not told the
         // money is missing (claimedMomentsAgo)
         noteClaimed(quoteId, sumProofs(fresh));
@@ -808,7 +830,8 @@
       /* What was claimed is told to the page (`onSwept`): a sweep the route
        * coming up ran has no connect or return to refresh the balance after
        * it, and a card about an invoice just claimed is no longer true. */
-      run = run.then(function (claimed) { toldSwept(claimed); return claimed; });
+      /* (Build 34) and what SOMETHING NEW's wake collected while Foxy was away, said once like any claim (review M1) */
+      run = run.then(function (claimed) { var all = (claimed || []).concat(prepToldTake()); toldSwept(all); return all; });
       mine.run = run;
       /* A route that came up while this walk was running had its push
        * share the walk, and the walk may have skipped an invoice to a route
@@ -951,12 +974,17 @@
           var heard = quoteSideAsked[e.quote] || 0;
           return !quoteSidelined(e) || !(heard > 0 && Date.now() - heard < QUOTE_SIDELINED_AGAIN_MS);
         });
+      /* (Build 34) An invoice SOMETHING NEW's look saw PAID (`paidSeen`, 08s-something-new.js) is asked first, so the money a
+       * notification spoke of lands first at the open; the rest keep their order. */
+      pending = pending.filter(function (e) { return Number(e.paidSeen) > 0; })
+        .concat(pending.filter(function (e) { return !(Number(e.paidSeen) > 0); }));
       if (!pending.length) return Promise.resolve([]);
 
       var claimed = [];
+      var beside = /** @type {Array<Promise<any>>} */ ([]);
       var chain = Promise.resolve();
       pending.forEach(function (entry) {
-        chain = afterPause(chain).then(function () {
+        var step = function () {
           /* A pause can outlast a trip to the background: its timer fires the
            * moment Foxy is back, before Tor is. Seen on a phone.
            * The rest wait for the next sweep, which the route coming up
@@ -1049,9 +1077,28 @@
             console.warn('[foxy] could not claim invoice', String(entry.quote).slice(0, 12) + '\u2026',
               '\u2014', kind + ':', FoxyWallet.reason(e));
           });
+        };
+        /* (Build 34) An invoice the wake is claiming right now (08t-prepared-collect.js) is settled beside the walk, not in it:
+         * its question waits for that claim (`recoverAfterClaim`, up to its own time), and in the walk every invoice after it,
+         * and everything after the sweep, waited too (review of b34/wake-collect fix 2, M1: 12.4 s). Not waited for at all:
+         * once it is settled, what it took (and the wake's note) is said on its own (`toldSwept`). */
+        chain = afterPause(chain).then(function () {
+          if (claiming[entry.quote]) { beside.push(Promise.resolve().then(step).then(null, function () {})); return; }
+          return step();
         });
       });
-      return chain.then(function () { return claimed; });
+      return chain.then(function () {
+        // material made ready for the wake whose invoice is gone (claimed, expired and dropped): let go (08t-prepared-collect.js)
+        if (!other) prepTidy();
+        var now = claimed.slice();
+        if (beside.length) {
+          Promise.all(beside).then(function () {
+            if (!other) prepTidy();
+            toldSwept(claimed.slice(now.length).concat(prepToldTake()));
+          });
+        }
+        return now;
+      });
     },
 
     /* A paid invoice whose record this phone no longer has, claimed with the twelve words (Build 33).
@@ -1203,6 +1250,9 @@
      * cannot reach the mint leaves the record for next time. Another mint's
      * record is left alone. Resolves the sats added. */
     recoverIssued: function (quoteId, away) {
+      /* A claim of this quote under way (the wake's prepared one, 08t-prepared-collect.js, or the screen's): it settles the
+       * quote, and restoring beside it counted the money twice when its answer came after (review H1). Asked again later. */
+      if (claiming[quoteId]) return Promise.resolve(0);
       // `away`: { w } — the quote's own mint, when the phone is at another (`finishMove`)
       var base = away && away.w ? away.w : wallet;
       var w = base && onCircuit(base, 'quote:' + quoteId);
@@ -1237,6 +1287,19 @@
         if ((!Array.isArray(entry.outputs) || !entry.outputs.length) && ever.length) {
           console.log('[foxy] invoice', short, 'is ISSUED with no claim outputs on record; every range its claims reserved is asked for');
           entry = Object.assign({}, entry, { outputs: ever });
+        } else if (ever.length) {
+          /* and every range a claim ever reserved besides: a claim that read the record before the wake's prepared ranges were
+           * written to it wrote its own list over them (review L1). Each once; the newest range that adds up is taken. */
+          var seenR = /** @type {Object<string, boolean>} */ ({});
+          var all = [];
+          ever.concat(entry.outputs).forEach(function (r) {
+            if (!r || !r.keysetId) return;
+            var k = r.keysetId + ':' + r.start + ':' + r.count;
+            if (seenR[k]) return;
+            seenR[k] = true;
+            all.push(r);
+          });
+          if (all.length > entry.outputs.length) entry = Object.assign({}, entry, { outputs: all });
         }
         if (!Array.isArray(entry.outputs) || !entry.outputs.length) {
           /* Kept, marked, never dropped (Build 33): the record is the only thing on this phone that says the invoice was
@@ -1289,6 +1352,8 @@
             if (live.length) addProofs(live, here, w, unit);
             var again = quoteRecord(quoteId);
             if (again) dropQuoteRecord(again);
+            // (ISSUED: what was made ready for the wake is no use now, 08t-prepared-collect.js)
+            prepWipe(quoteId);
             if (!live.length) return 0;
             var got = sumProofs(live);
             logTx(unitRow(unit, swapMarks(entry, {

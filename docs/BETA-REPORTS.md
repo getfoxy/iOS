@@ -156,7 +156,7 @@ Codes: `http.200`, `http.201`, `http.204`, `http.400`, `http.401`, `http.403`, `
 `put_away`, `nfc.session_ended`, `nfc.lost`, `nfc.refused`, `ble.none`, `ble.lost`, `via.direct`, `via.bridge`,
 `via.orbot`, `race.first`, `race.twin`, `race.second`, `nav.back`, `nav.on`, `offline.locked`, `offline.trusted`,
 `restore.all`, `restore.part`, `restore.none`, `recovered`, `new.found`, `new.none`, `new.peek.found`,
-`new.peek.none`, `other`
+`new.peek.none`, `new.collected.prepared`, `new.prefetch.wraps`, `new.prefetch.quotes`, `other`
 
 Mints: `forge`, `minibits`, `macadamia`, `other`
 
@@ -165,7 +165,7 @@ Cards: `3.3`, `3.2`, `3.1`, `3.0`, `2.3`, `2.2`, `2.1`, `2.0`, `1.x`, `other`
 Networks: `wifi`, `cellular`, `wired`, `other`, `none`, `unknown`
 
 Counts: `pieces`, `outputs`, `inputs`, `retries`, `tries`, `taps`, `checks`, `sheets`, `relays`, `writes`, `nudges`,
-`days`
+`days`, `collected`, `wraps`, `quotes`
 
 Screens: `home`, `amount`, `currency`, `confirm`, `paid`, `history`, `txDetail`, `contacts`, `change`, `walletPick`, `payFrom`,
 `sendHow`, `sendType`, `sendScan`, `sendConfirm`, `sendDone`, `sendFail`, `feeTooLow`, `tokenOut`, `reqOffer`, `depConfirm`,
@@ -262,6 +262,9 @@ Every TestFlight user is a field tester; an App Store build still keeps and send
 - `notify.check` (Build 34): one SOMETHING NEW background run (Foxy/Notify/SomethingNewWake.swift), from waking to done: `ms` its
   whole time, `outcome` `ok` or `cut` (the time limit, or no Tor), `code` what it came to (`new.found`, `new.none`;
   `new.peek.found` or `new.peek.none` where only the Ecash ID's inbox could be looked at), and `checks`, how many questions it asked.
+  (Build 34, wake-collect) A run that collected an invoice made ready with it says `new.collected.prepared`, with `collected`
+  (how many); else one that kept wraps for the open `new.prefetch.wraps` (`wraps`), else one that saw invoices or deposits paid
+  `new.prefetch.quotes` (`quotes`). Counts only, banded; nothing names a quote, a wrap or an amount.
   Never a mint, an amount or what was found. The Tor start of the run is a `tor.return` step beside it.
 - `pin.wrong`: wrong app PINs in a row, as `tries`, said once the run ends: `ok` when the PIN then opened Foxy, `refused` when the wait
   for too many began. A right PIN first time says nothing. Never a digit.

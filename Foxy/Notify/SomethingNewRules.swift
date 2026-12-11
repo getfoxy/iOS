@@ -198,9 +198,94 @@ enum SomethingNewRules {
         var told: [String] = []
         var wraps: [String] = []
         var look: Look?
+        /// (Build 34, wake-collect) Wraps the look was sent that the inbox never read, kept whole and sealed as they came
+        /// (`heldEvent`), for the inbox to open first at the next open (`takeHeld`). Never opened in the background: each is
+        /// a NIP-59 gift wrap, its content encrypted to one of the day's keys, signed by a key made for it alone.
+        var held: [String]?
+        /// (review L-c) How many opens each kept wrap was handed to the inbox and not taken, by wrap id: at `heldTriesMost` it goes.
+        var heldTries: [String: Int]?
     }
 
     static let wrapsMost = 2048
+
+    // MARK: Wraps kept for the open (prefetch)
+
+    /// At most this many wraps kept, this many bytes in all, and this many one: past them the oldest go (the inbox still
+    /// reads them from the relays at the open, as it always did; keeping them only spares the wait).
+    static let heldMost = 32
+    static let heldBytesMost = 256 * 1024
+    static let heldOneMost = 64 * 1024
+
+    /// The wrap in one relay line (`["EVENT", sub, {…}]`), as it is kept: a kind 1059 event's seven fields and nothing
+    /// else, written again with its keys sorted. nil for any other line, or a wrap too large to keep.
+    static func heldEvent(line: String) -> (id: String, json: String)? {
+        guard line.utf8.count <= 300_000, let data = line.data(using: .utf8),
+              let parts = try? JSONSerialization.jsonObject(with: data) as? [Any], parts.count >= 3,
+              (parts[0] as? String) == "EVENT", let ev = parts[2] as? [String: Any] else { return nil }
+        return heldEvent(object: ev)
+    }
+
+    static func heldEvent(object ev: [String: Any]) -> (id: String, json: String)? {
+        let hex64 = { (s: String) in s.count == 64 && s.allSatisfy { "0123456789abcdef".contains($0) } }
+        guard (ev["kind"] as? NSNumber)?.intValue == 1059,
+              let id = (ev["id"] as? String)?.lowercased(), hex64(id),
+              let pub = (ev["pubkey"] as? String)?.lowercased(), hex64(pub),
+              let sig = ev["sig"] as? String, sig.count == 128,
+              let at = (ev["created_at"] as? NSNumber)?.intValue,
+              let content = ev["content"] as? String,
+              let tags = ev["tags"] as? [[Any]], tags.allSatisfy({ $0.allSatisfy { $0 is String } }) else { return nil }
+        let kept: [String: Any] = ["id": id, "pubkey": pub, "sig": sig, "created_at": at, "kind": 1059, "content": content, "tags": tags]
+        guard let out = try? JSONSerialization.data(withJSONObject: kept, options: [.sortedKeys, .withoutEscapingSlashes]),
+              out.count <= heldOneMost, let json = String(data: out, encoding: .utf8) else { return nil }
+        return (id, json)
+    }
+
+    /// `k` with these wraps kept: none the inbox read (`wraps`), none twice, the newest kept past the caps.
+    static func hold(_ k: Kept, _ events: [(id: String, json: String)]) -> Kept {
+        var out = k
+        var list = out.held ?? []
+        let ids = { (json: String) -> String in heldEvent(line: "[\"EVENT\",\"\",\(json)]")?.id ?? "" }
+        var have = Set(list.map(ids))
+        for e in events where !have.contains(e.id) && !out.wraps.contains(e.id) {
+            list.append(e.json)
+            have.insert(e.id)
+        }
+        if list.count > heldMost { list = Array(list.suffix(heldMost)) }
+        while list.reduce(0, { $0 + $1.utf8.count }) > heldBytesMost, !list.isEmpty { list.removeFirst() }
+        out.held = list.isEmpty ? nil : list
+        return out
+    }
+
+    /// The wraps kept, taken: `k` without them. The inbox opens each at once (NostrInbox `takeKept`).
+    static func takeHeld(_ k: inout Kept) -> [String] {
+        let out = k.held ?? []
+        k.held = nil
+        return out
+    }
+
+    /// The wraps kept, read and left in place: the inbox is handed them, and only those it took go (`dropHeld`, review L2).
+    static func heldNow(_ k: Kept) -> [String] { k.held ?? [] }
+
+    /// A kept wrap handed to the inbox at this many opens and never taken (a key the inbox no longer holds) goes (review L-c).
+    static let heldTriesMost = 3
+
+    /// `k` without the wraps of these ids, nor any the inbox has read since (`wraps`), nor any `tried` at `heldTriesMost` opens
+    /// without being taken.
+    static func dropHeld(_ k: Kept, ids: Set<String>, tried: Set<String> = []) -> Kept {
+        var out = k
+        var tries = out.heldTries ?? [:]
+        let left = (out.held ?? []).filter { json in
+            guard let id = heldEvent(line: "[\"EVENT\",\"\",\(json)]")?.id else { return false }
+            if ids.contains(id) || out.wraps.contains(id) { return false }
+            if tried.contains(id) { tries[id, default: 0] += 1 }
+            return (tries[id] ?? 0) < heldTriesMost
+        }
+        out.held = left.isEmpty ? nil : left
+        let keep = Set(left.compactMap { heldEvent(line: "[\"EVENT\",\"\",\($0)]")?.id })
+        tries = tries.filter { keep.contains($0.key) }
+        out.heldTries = tries.isEmpty ? nil : tries
+        return out
+    }
 
     /// The file it lives in: written whole, atomically, excluded from iCloud and computer backups, and readable once the
     /// phone has been unlocked after it started (the background run needs it with the phone locked).
@@ -259,13 +344,26 @@ enum SomethingNewRules {
 
     /// The one step a run records (BetaReports `notify.check`): counts only. `found` and `cut` as the code, the asks in
     /// `checks`, the whole time in `ms`. Nothing names a mint, a payment or an amount.
-    static func betaStep(ms: Int, found: Bool, cut: Bool, checks: Int, plan: Plan)
+    /// (Build 34, wake-collect) What the run did beyond looking: invoices collected from what was made ready with them
+    /// (`collected`), and what it kept for the open: wraps (`wraps`), invoices and deposits seen paid (`quotes`). The code
+    /// says the most of it: `new.collected.prepared`, else `new.prefetch.wraps`, else `new.prefetch.quotes`, else as before.
+    static func betaStep(ms: Int, found: Bool, cut: Bool, checks: Int, plan: Plan,
+                         collected: Int = 0, wraps: Int = 0, quotes: Int = 0)
         -> (step: String, ms: Int, outcome: String, code: String, counts: [String: Int]) {
         let code: String
-        switch plan {
-        case .peek: code = found ? "new.peek.found" : "new.peek.none"
-        case .look: code = found ? "new.found" : "new.none"
+        if collected > 0 { code = "new.collected.prepared" }
+        else if wraps > 0 { code = "new.prefetch.wraps" }
+        else if quotes > 0 { code = "new.prefetch.quotes" }
+        else {
+            switch plan {
+            case .peek: code = found ? "new.peek.found" : "new.peek.none"
+            case .look: code = found ? "new.found" : "new.none"
+            }
         }
-        return ("notify.check", max(0, ms), cut ? "cut" : "ok", code, ["checks": max(0, checks)])
+        var counts = ["checks": max(0, checks)]
+        if collected > 0 { counts["collected"] = collected }
+        if wraps > 0 { counts["wraps"] = wraps }
+        if quotes > 0 { counts["quotes"] = quotes }
+        return ("notify.check", max(0, ms), cut ? "cut" : "ok", code, counts)
     }
 }

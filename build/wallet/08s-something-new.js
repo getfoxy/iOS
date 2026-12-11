@@ -25,6 +25,8 @@
   var NEW_ASK_MS = 12000;
   // at most this many questions to one mint in one run
   var NEW_ASKS_PER_MINT = 8;
+  // the prepared invoices' phase starts no question after this (08t-prepared-collect.js `prepCollectAll`, review M2)
+  var NEW_PREP_MS = 8000;
 
   function newLoad() {
     var s = load(NEW_KEY, null);
@@ -91,7 +93,7 @@
   /* What is outstanding at each mint, by mint: { mint: [{ kind, id, path }] }. Invoices of this phone's (not a till's, given up,
    * or past their expiry by an hour; one with no expiry for a week), and on-chain addresses due a question this pass
    * (`onchainDuePass`, which paces them by age). Nothing else is asked about. */
-  function newOutstanding(nowMs) {
+  function newOutstanding(nowMs, skip) {
     var now = nowMs || Date.now();
     var nowS = Math.floor(now / 1000);
     var by = /** @type {Object<string, Array<{ kind: string, id: string, path: string }>>} */ ({});
@@ -102,6 +104,8 @@
     };
     (load(K.quotes, []) || []).forEach(function (e) {
       if (!e || !e.mint || typeof e.quote !== 'string' || !e.quote || e.lockPub || e.issuedUnmatched) return;
+      // (asked already in this run, by the prepared collect: not again, and not taking another's place in the eight)
+      if (skip && skip[e.quote]) return;
       if (e.unclaimed && (e.unclaimed.gaveUp || e.unclaimed.badSignatures || e.unclaimed.refused >= 3)) return;
       var exp = Number(e.expiry) || 0;
       if (exp && exp + 3600 < nowS) return;
@@ -114,14 +118,20 @@
       if (!r || !r.mint || !r.quote) return;
       add(r.mint, { kind: 'o', id: r.quote, path: '/v1/mint/quote/onchain/' + encodeURIComponent(r.quote) });
     });
-    Object.keys(by).forEach(function (m) { by[m] = by[m].slice(0, NEW_ASKS_PER_MINT); });
+    /* An invoice with no prepared claim first (review M2): only the look can see it paid, where a prepared one is asked by the
+     * collect at the next run. The rest keep their order. */
+    Object.keys(by).forEach(function (m) {
+      var mine = by[m].filter(function (it) { return it.kind !== 'q' || !prepLoad(it.id); });
+      by[m] = mine.concat(by[m].filter(function (it) { return mine.indexOf(it) < 0; })).slice(0, NEW_ASKS_PER_MINT);
+    });
     return by;
   }
 
   /* The look: each mint's outstanding questions one after another, the mints side by side. Never a second try: a 429 or a
    * 5xx, or no answer, ends that mint's questions for this run. Adds to `out` and calls `found` for each finding. */
-  function newLook(left, out, found) {
-    var by = newOutstanding();
+  function newLook(left, out, found, asked0) {
+    // (not again: an invoice the collect asked already, `prepCollectAll`)
+    var by = newOutstanding(undefined, asked0);
     var mints = Object.keys(by);
     var asked = /** @type {string[]} */ ([]);
     var one = function (mint) {
@@ -133,10 +143,10 @@
           if (item.kind === 'o') asked.push(item.id);
           var o = { endpoint: mint + item.path, method: 'GET', foxyCircuit: circuitFor('quote:' + item.id), foxyKeepCircuit: true };
           return withTimeout(FoxyWallet.nativeRequest(o), Math.max(1000, Math.min(NEW_ASK_MS, left() - 500)), 'the mint').then(function (q) {
-            if (item.kind === 'q' && q && q.state === 'PAID') found('q:' + item.id);
+            if (item.kind === 'q' && q && q.state === 'PAID') { found('q:' + item.id); newSeenPaid(item.id); out.quotes += 1; }
             if (item.kind === 'o' && q) {
               var paid = satsOf(q.amount_paid) || 0, issued = satsOf(q.amount_issued) || 0;
-              if (paid > issued) found('o:' + item.id + ':' + paid);
+              if (paid > issued) { found('o:' + item.id + ':' + paid); newSeenDeposit(item.id, paid); out.quotes += 1; }
             }
             return false;
           }, function (e) {
@@ -176,11 +186,43 @@
     var began = Date.now();
     var budget = Math.max(0, Number(o && o.ms) || 0);
     var left = function () { return budget - (Date.now() - began); };
-    var out = /** @type {{ found: string[], checks: number, cut: boolean }} */ ({ found: [], checks: 0, cut: false });
+    var out = /** @type {{ found: string[], checks: number, cut: boolean, collected: number, quotes: number }} */ ({ found: [], checks: 0, cut: false, collected: 0, quotes: 0 });
     var found = function (k) { if (out.found.indexOf(k) < 0 && out.found.length < 64) out.found.push(k); };
     // (never called while the phone's switch is off: SomethingNewWake.swift `wake`, SomethingNewTests)
     newLookingUntil = began + budget + 5000;
-    var end = function () { newLookingUntil = 0; return out; };
+    // (the journal's lines waiting to be written go now: Foxy is put away again in a moment, 08p-journal.js `jFlush`)
+    var end = function () { newLookingUntil = 0; try { jFlush(); } catch (eJ) {} return out; };
     if (left() < 1500) { out.cut = true; return Promise.resolve(end()); }
-    return newLook(left, out, found).then(end, end);
+    /* First the invoices made ready to collect (08t-prepared-collect.js), the one thing the wake collects; then the look. */
+    var asked = /** @type {Object<string, boolean>} */ ({});
+    var seen = function (id) { asked[id] = true; };
+    /* That phase asks nothing new after NEW_PREP_MS (or half the run, whichever is less, review M2): the look always has
+     * its time. A claim already sent goes on beside the look, and the run waits for it within its own time. */
+    var phaseEnd = began + Math.min(NEW_PREP_MS, Math.floor(budget / 2));
+    var prep = prepCollectAll(left, out, found, seen, phaseEnd).then(null, function (e) {
+      console.warn('[foxy] something new: the collect:', (e && e.message) || e);
+    });
+    var phase = Promise.race([prep, new Promise(function (go) { setTimeout(go, Math.max(0, phaseEnd - Date.now())); })]);
+    return phase.then(function () { return Promise.all([prep, newLook(left, out, found, asked)]); }).then(end, end);
+  }
+
+  /* What the look found waiting, kept on its own record for the open (prefetch): a PAID invoice is asked first by the sweep
+   * (`paidSeen`, 15-receiving.js `_sweepQuotesOnce`), a deposit seen paid is due at the open's first on-chain pass
+   * (`seenPaid`). The record already holds the quote; nothing new about it is kept anywhere else. */
+  function newSeenPaid(quoteId) {
+    [K.quotes, K.quotesOld].forEach(function (key) {
+      var all = load(key, []);
+      var hit = false;
+      all.forEach(function (e) { if (e && e.quote === quoteId && !e.paidSeen) { e.paidSeen = Date.now(); hit = true; } });
+      if (hit) save(key, all);
+    });
+  }
+  function newSeenDeposit(quoteId, paid) {
+    var all = load(K.onchain, []);
+    var hit = false;
+    (Array.isArray(all) ? all : []).forEach(function (e) {
+      // (`paid` and `seenAt` as the open's own question writes them, 00-header-and-mint-errors.js `onchainOwed`; `seenPaid` makes it due at once)
+      if (e && e.quote === quoteId && Number(e.seenPaid) !== paid) { e.seenPaid = paid; e.paid = Math.max(Number(e.paid) || 0, paid); e.seenAt = Date.now(); hit = true; }
+    });
+    if (hit) save(K.onchain, all);
   }

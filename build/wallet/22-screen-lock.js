@@ -452,6 +452,8 @@
         /* Taking Face ID off reads the seed on the way, and putting it on
          * rewrites it: either way what the page holds is stale. */
         clearNativeSecrets(false, false);
+        // (and how the seed is kept, as 08t-prepared-collect.js `prepSeedQuiet` read it)
+        prepProtection = want;
         return want;
       });
     },

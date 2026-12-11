@@ -256,7 +256,11 @@
     });
     if (!fresh.length) return Promise.resolve([]);
     return statesOf(w, fresh).then(function (states) {
-      return fresh.filter(function (p, k) { return states[k] === 'UNSPENT'; });
+      /* Held again as the mint answered (review L-a): a claim of the same money that landed meanwhile (the wake's, 08t) holds
+       * these pieces now, and they are not counted a second time. */
+      var now = /** @type {Object<string, boolean>} */ ({});
+      everyHeldProof().forEach(function (p) { if (p && p.secret) now[p.secret] = true; });
+      return fresh.filter(function (p, k) { return states[k] === 'UNSPENT' && !now[p.secret]; });
     });
   }
 

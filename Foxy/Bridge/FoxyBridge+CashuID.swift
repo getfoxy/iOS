@@ -403,6 +403,21 @@ extension FoxyBridge {
         }
         cashuIdInbox = inbox
         cashuIdAnswer = { [weak self] count in self?.resolve(id: id, text: String(count), error: nil) }
+        /* (Build 34, wake-collect) The wraps SOMETHING NEW's look kept sealed in the background are opened first, before any
+         * relay is asked: a payment it saw is in the page within a second or two of the open (`takeKept`). Taken from the
+         * file whatever comes of them: a relay sends each again as it always did. */
+        let kept = SomethingNew.heldNow()
+        if !kept.isEmpty {
+            let began = Date()
+            // only the wraps this inbox took leave the file (review L2): one it could not open waits for the next open
+            let tried = Set(kept.compactMap { SomethingNewRules.heldEvent(line: "[\"EVENT\",\"\",\($0)]")?.id })
+            inbox.takeKept(kept) { taken in
+                // (a closed inbox tried nothing: `taken` is empty, and no wrap is counted as tried)
+                SomethingNew.dropHeld(taken, tried: inbox.isClosed ? [] : tried)
+                print("[foxy] ecash id inbox: \(kept.count) wrap(s) kept by the background look, \(taken.count) taken in "
+                      + "\(Int(Date().timeIntervalSince(began) * 1000)) ms, before any relay")
+            }
+        }
         print("[foxy] ecash id inbox: \(wanted.days.count) REQ(s) of the day's keys, for \(whose.count.count) ID(s)"
               + (lasting == nil ? "" : ", the ANY WALLET keys later"))
         inbox.open { [weak self, weak inbox] ok in

@@ -157,6 +157,30 @@
     };
   });
 
+  /* (Build 34) The wake's prepared claim (08t-prepared-collect.js) is shared, and waited for, outside the proof lock: it files
+   * its money under that lock, so a locked caller waiting on it would wait for itself (review of b34/wake-collect, M-new).
+   * One who shares it says the money by its own road, and the wake's note for the open goes (`prepToldTake`). */
+  (function () {
+    var lockedClaim = FoxyWallet.claim;
+    var share = function (quoteId, going) {
+      return going.then(function (got) { prepToldTake(quoteId); return got; });
+    };
+    FoxyWallet.claim = function (quoteId) {
+      var going = prepRuns[String(quoteId)];
+      if (going) return share(quoteId, going);
+      return lockedClaim.apply(this, arguments).then(null, function (e) {
+        if (e && e.foxyWakeClaim) return share(quoteId, e.foxyWakeClaim);
+        throw e;
+      });
+    };
+    var lockedRecover = FoxyWallet.recoverIssued;
+    var recover = function (quoteId, away) { return lockedRecover.call(FoxyWallet, quoteId, away); };
+    FoxyWallet.recoverIssued = function (quoteId, away) {
+      if (claiming[String(quoteId)]) return recoverAfterClaim(quoteId, away, recover);
+      return recover(quoteId, away);
+    };
+  })();
+
   /* Taking a token in, this wallet's own included, ends any watch on it
    * (dropTokenWatchesFor). */
   ['receiveToken', 'reclaimToken'].forEach(function (name) {

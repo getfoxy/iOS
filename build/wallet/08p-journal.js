@@ -279,6 +279,11 @@
     jRanges.push({ k: String(keysetId), s: Number(start) || 0, n: Number(count), at: Date.now() });
     if (jRanges.length > 64) jRanges = jRanges.slice(-64);
   }
+  // a range that is no request's (an invoice made ready for the wake, 08t-prepared-collect.js): not named on the next step
+  function jDropRange(keysetId, start, count) {
+    var k = String(keysetId), s0 = Number(start) || 0, n0 = Number(count);
+    jRanges = jRanges.filter(function (r) { return !(r.k === k && r.s === s0 && r.n === n0); });
+  }
   /* The ranges reserved in the last minute for the outputs' keysets, taken (each is a request's once). */
   function jTakeRanges(ks) {
     var now = Date.now(), out = [], keep = [];
