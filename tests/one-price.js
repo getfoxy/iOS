@@ -1,18 +1,18 @@
 'use strict';
-/* one-price.js — (Build 34) one price for everyone at Forge: Flash's, the price Forge uses.
+/* one-price.js — (Build 34) one price for every Foxy, at every mint: Flash's (first Forge's, the price Forge uses).
  *
  *     node tests/one-price.js
  *
  * build/wallet/98b-one-price.js, with the market walk it sits beside (12-reading-and-price.js `rate`, `agreedRate`), in one
  * jsdom page with a fake native side (tests/gate-kit.js): the walk answers `walkPrice`, and each source asked by name
- * (`price` with `source`) answers as `native.sources` says. Forge gets Flash's price; another mint gets the market's exactly
- * as before; Flash more than 2% from the market shows the market's with a warning and a dollar payment waits; the check
+ * (`price` with `source`) answers as `native.sources` says. Forge gets Flash's price, and so does every other mint (Minibits
+ * here), with the same checks; a mint the table gives the market price gets it exactly as before; Flash more than 2% from the market shows the market's with a warning and a dollar payment waits; the check
  * sources down leave Flash's for 10 minutes and no longer; Flash's cents a sat are read at their offset; a hostile Flash
  * answer is refused; and nothing new is waited for.
  *
  * Runs: 98b-one-price.js MINT_PRICES, ONE_PRICE, mintPriceSource, priceMint, judgeFlash, saneUsd, flashTimeOk, flashFigure,
  * flashChecked, flashText, askPriceSource, flashToShow, settleHeadline, saveFlashState, noteFlash, _flashRound, _agreedOnePrice,
- * offError, priceWarning, priceMintName, guardMarket, flashAfterBalance, marketFresh, mintPriceEntry, _headline, flashBack; 12-reading-and-price.js rate, agreedRate, _keepMarket, _rateFetch; and the home line's
+ * offError, priceWarning, priceMintName, EVERY_MINT, guardMarket, flashAfterBalance, marketFresh, mintPriceEntry, _headline, flashBack; 12-reading-and-price.js rate, agreedRate, _keepMarket, _rateFetch; and the home line's
  * homePriceWarn, homePriceWarnShown, homePriceWarnTop (renderHome, 23-render-home-and-amount.js) read from the source. */
 const { boot, sleep } = require('./gate-kit');
 
@@ -23,6 +23,9 @@ const ok = (good, name, detail) => {
 };
 const FORGE = 'https://forge.flashapp.me';
 const OTHER = 'https://mint.minibits.cash';
+// a mint the table gives the market price (none does today): the code before Flash's price, for "nothing else changes"
+const MARKET = 'https://market.example.com';
+const marketOnly = (t) => { t.W._priceSources[MARKET] = { source: null, name: '' }; };
 const nowS = () => Math.floor(Date.now() / 1000);
 // Flash's answer as the phone hands it over: "<dollars a bitcoin> <Flash's time, seconds>"
 const flashSays = (usd, ageS) => ({ text: () => usd + ' ' + (nowS() - (ageS || 0)) });
@@ -63,17 +66,40 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     ok(walks(t) === 1, '1  and it did not need the market walk’s agreement', String(walks(t)));
   }
 
-  /* ---- 2: another mint: the market price exactly as before --------------------------------------------------------- */
+  /* ---- 2: another mint (Minibits): Flash's price too, with the same checks (keeper 2026-12-11) --------------------- */
   {
-    const t = await phone(OTHER, GOOD);
-    ok(t.W.priceSource() === null, '2  Minibits has no entry', String(t.W.priceSource()));
-    ok(await t.W.rate() === 46600, '2  the walk’s price');
-    await sleep(60);
-    ok(t.W._rate === 46600 && asked(t, 'flash') === 0 && asked(t, 'mempool') === 0, '2  and nothing of Flash’s asked or shown', String(t.W._rate));
+    const t = await phone(OTHER, { flash: Object.assign(flashSays(46671), { delay: 60 }), mempool: { text: '46600', delay: 60 }, kraken: { text: '46700', delay: 60 } });
+    ok(t.W.priceSource() === 'flash', '2  Minibits’s price comes from Flash too', String(t.W.priceSource()));
+    ok(await t.W.rate() === 46600, '2  the first answer is the walk’s, as before (Flash’s round beside it)');
+    await t.W._flashRun;
+    ok(t.W._rate === 46671 && t.W._rateSrc === 'flash', '2  then Flash’s, checked against mempool and Kraken', t.W._rate + ' ' + t.W._rateSrc);
+    ok(asked(t, 'flash') === 1 && asked(t, 'mempool') === 1 && asked(t, 'kraken') === 1, '2  Flash and its two checks asked once, together');
+    ok(await t.W.rate() === 46671 && t.W.lastPrice().rate === 46671, '2  every screen’s price and dollar figure reads it (rate, lastPrice)');
     const kept = JSON.parse(t.w.localStorage.getItem('foxy.price.last'));
-    ok(Object.keys(kept).sort().join() === 'at,rate', '2  the last price written as before: { rate, at }', JSON.stringify(kept));
-    ok(await t.W.agreedRate() === 46600 && t.sent.some(m => m.action === 'price' && m.agree === true && !m.source), '2  a dollar payment: the walk’s two sources, as before');
+    ok(kept.rate === 46671 && kept.src === 'flash' && kept.flash && kept.flash.verdict === 'ok', '2  written down with its source', JSON.stringify(kept));
     ok(t.W.priceWarning() === '', '2  no warning');
+    // a dollar send at Minibits: the last round's Flash figure and one fresh market answer, not the walk's two
+    const walksBefore = walks(t), flashBefore = asked(t, 'flash');
+    ok(await t.W.agreedRate() === 46671, '2  a dollar payment at Minibits: Flash’s, one market source within 2%');
+    ok(walks(t) === walksBefore && asked(t, 'flash') === flashBefore && !t.sent.some(m => m.action === 'price' && m.agree === true),
+      '2  with no market walk’s agreement and Flash not asked again', (walks(t) - walksBefore) + ' walks');
+    // no mint yet: Flash's as well
+    const n = boot({});
+    ok(n.W.priceSource() === 'flash', '2  a phone with no mint yet: Flash’s too', String(n.W.priceSource()));
+  }
+
+  /* ---- 2b: a mint the table gives the market price: exactly as before (nothing else changes) -------------------- */
+  {
+    const t = await phone(MARKET, GOOD);
+    marketOnly(t);
+    ok(t.W.priceSource() === null, '2b a market-price entry: no Flash', String(t.W.priceSource()));
+    ok(await t.W.rate() === 46600, '2b the walk’s price');
+    await sleep(60);
+    ok(t.W._rate === 46600 && asked(t, 'flash') === 0 && asked(t, 'mempool') === 0, '2b and nothing of Flash’s asked or shown', String(t.W._rate));
+    const kept = JSON.parse(t.w.localStorage.getItem('foxy.price.last'));
+    ok(Object.keys(kept).sort().join() === 'at,rate', '2b the last price written as before: { rate, at }', JSON.stringify(kept));
+    ok(await t.W.agreedRate() === 46600 && t.sent.some(m => m.action === 'price' && m.agree === true && !m.source), '2b a dollar payment: the walk’s two sources, as before');
+    ok(t.W.priceWarning() === '' && t.W.priceMintName() === '', '2b no warning');
   }
 
   /* ---- 3: Flash more than 2% from the market: the market's, a warning, a dollar payment waits ----------------------- */
@@ -98,7 +124,15 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     // the warning words on home (09-melt-paste-switch.js priceWarnWords), in the app's own copy of the source
     const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'app', '09-melt-paste-switch.js'), 'utf8');
     ok(/name \+ '\\u2019s price is over 2% off, so this is the market price\.'/.test(src) && /W\.priceMintName\(\)/.test(src), '3  home says so in one line, naming the mint as the table does (review L2)');
-    ok((t.W.priceMintName && t.W.priceMintName()) === 'Forge', '3  the table names Forge');
+    ok((t.W.priceMintName && t.W.priceMintName()) === 'Flash', '3  the warning names Flash, not the mint', String(t.W.priceMintName && t.W.priceMintName()));
+    ok(/^refused: Flash’s price is over 2%/.test(paid), '3  and the payment’s refusal names Flash', paid);
+    // the same at Minibits: off by more than 2%, the market's, the warning naming Flash, a dollar payment waits
+    const mb = await phone(OTHER, { flash: flashSays(50000), mempool: { text: '46600' }, kraken: { text: '46700' } });
+    await mb.W.rate(); await mb.W._flashRun;
+    ok(mb.W._rate === 46600 && mb.W._rateSrc === 'market' && mb.W.priceWarning() === 'off' && mb.W.priceMintName() === 'Flash',
+      '3  at Minibits: Flash 7% off, the market’s shown, the warning naming Flash', mb.W._rate + ' ' + mb.W._rateSrc + ' ' + mb.W.priceWarning() + ' ' + mb.W.priceMintName());
+    const mbPaid = await why(mb.W.agreedRate());
+    ok(/^refused: Flash’s price is over 2%/.test(mbPaid), '3  at Minibits a payment typed in dollars waits', mbPaid);
     const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'markup.html'), 'utf8');
     ok((app.match(/\{\{ homePriceWarn \}\}/g) || []).length === 2, '3  under the price, closed and open');
   }
@@ -197,28 +231,31 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     ok(await d.W.agreedRate() === 51000, '7  two markets apart, Flash with one of them: Flash’s (Flash and one source within 2%)');
   }
 
-  /* ---- 7b: the reviewer's speed table: Forge no slower than another mint (speed.js, the same delays) -------------- */
+  /* ---- 7b: the reviewer's speed table: Flash's price (Forge, Minibits) no slower than the market's alone ---------- */
   {
     const S = (fd, md, kd, mk) => ({ flash: { text: () => '46671 ' + nowS(), delay: fd }, mempool: { text: '46600', delay: md }, kraken: { text: mk || '46700', delay: kd } });
     const rows = [];
     for (const [name, fd, md, kd, wd, mk] of [['Flash 2.5 s', 2500, 900, 1500, 1800], ['Flash 3.3 s', 3300, 900, 1500, 1800], ['Flash 1.5 s', 1500, 900, 1500, 1800],
                                                ['Kraken down', 3300, 900, 99999, 1800], ['markets 5% apart', 3300, 900, 1500, 1800, '49000']]) {
       const got = {};
-      for (const mint of [FORGE, OTHER]) {
+      for (const mint of [FORGE, OTHER, MARKET]) {
         const src = S(fd, md, kd, mk); if (kd === 99999) delete src.kraken;
         const t = await phone(mint, src, { priceDelay: wd });
+        if (mint === MARKET) marketOnly(t);
         const a = Date.now(); await t.W.rate(); const first = Date.now() - a;
         // a minute's home screen: the round has landed before the person types a payment
         if (t.W._flashRun) await t.W._flashRun;
         const b = Date.now(); const r = await t.W.agreedRate().then(v => Math.round(v), () => 'waits'); const pay = Date.now() - b;
-        got[mint === FORGE ? 'forge' : 'other'] = { first, pay, r };
+        got[mint === FORGE ? 'forge' : mint === OTHER ? 'other' : 'market'] = { first, pay, r };
       }
-      rows.push([name, got.forge, got.other]);
-      ok(got.forge.pay <= got.other.pay + 150 && got.forge.first <= got.other.first + 150, '7b ' + name + ': Forge no slower than another mint',
-        'first rate() ' + got.forge.first + ' vs ' + got.other.first + ' ms; dollar payment ' + got.forge.pay + ' ms (' + got.forge.r + ') vs ' + got.other.pay + ' ms (' + got.other.r + ')');
+      rows.push([name, got.forge, got.other, got.market]);
+      for (const k of ['forge', 'other']) {
+        ok(got[k].pay <= got.market.pay + 150 && got[k].first <= got.market.first + 150, '7b ' + name + ': Flash’s price at ' + (k === 'forge' ? 'Forge' : 'Minibits') + ' no slower than the market’s alone',
+          'first rate() ' + got[k].first + ' vs ' + got.market.first + ' ms; dollar payment ' + got[k].pay + ' ms (' + got[k].r + ') vs ' + got.market.pay + ' ms (' + got.market.r + ')');
+      }
     }
-    console.log('       speed (ms)            Forge first / pay      other first / pay');
-    for (const [n, f, o] of rows) console.log('       ' + n.padEnd(20) + String(f.first).padStart(6) + ' / ' + String(f.pay).padStart(5) + '        ' + String(o.first).padStart(6) + ' / ' + String(o.pay).padStart(5));
+    console.log('       speed (ms)            Forge first / pay   Minibits first / pay   market alone first / pay');
+    for (const [n, f, o, m] of rows) console.log('       ' + n.padEnd(20) + String(f.first).padStart(6) + ' / ' + String(f.pay).padStart(5) + '      ' + String(o.first).padStart(6) + ' / ' + String(o.pay).padStart(5) + '      ' + String(m.first).padStart(6) + ' / ' + String(m.pay).padStart(5));
   }
 
   /* ---- 7c: the review's attacks (attack.js) ------------------------------------------------------------------------ */
@@ -254,7 +291,10 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     ok(c.W._rate === 47500 && (c.W.guardMarket || (() => c.W._rate))(FORGE) === 46600, 'M3 Flash 47,500 shown, the guard is the market’s 46,600', c.W._rate + ' / ' + (c.W.guardMarket || (() => c.W._rate))(FORGE));
     c.W._market.at = Date.now() - 3 * 60000;
     ok((c.W.guardMarket || (() => c.W._rate))(FORGE) === null, 'M3 no young market figure: no guard figure, so the spread is warned and a conversion waits');
-    ok((c.W.guardMarket || (() => c.W._rate))(OTHER) === 47500, 'M3 at another mint, the price shown, as before');
+    c.W._market.at = Date.now();
+    ok((c.W.guardMarket || (() => c.W._rate))(OTHER) === 46600, 'M3 at Minibits too, the market’s, never Flash’s', String((c.W.guardMarket || (() => c.W._rate))(OTHER)));
+    marketOnly(c);
+    ok(c.W.guardMarket(MARKET) === 46600, 'L4 a market-price mint while Flash’s is shown: the market’s, never Flash’s', String(c.W.guardMarket(MARKET)));
     const tb = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'wallet', '16b-two-balances.js'), 'utf8');
     ok(/var market = \/\*\* @type \{number\} \*\/ \(FoxyWallet\.guardMarket \? FoxyWallet\.guardMarket\(at\)/.test(tb), 'M3 the swap quote’s market is guardMarket(at); spreadWarn holds with none (!(market > 0))');
     // L1: the first round waits for the balance
@@ -289,12 +329,16 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     const kept = { rate: 46671, at: Date.now() - 30000, src: 'flash', flash: { usd: 46671, at: Date.now() - 31000, got: Date.now() - 30000, verdict: 'ok', from: Date.now() - 30000 } };
     const l = boot({ store: { 'foxy.cashu.mint': JSON.stringify(FORGE), 'foxy.price.last': JSON.stringify(kept) } });
     ok(l.W.lastPrice().rate === 46671 && l.W._rateSrc === 'flash' && l.W._flash && l.W._flash.verdict === 'ok', '8  a launch draws the last price at once, Flash’s, before any route');
-    // switching to another mint: Flash's is not served there
+    // switching to Minibits: Flash's still, the one price, from the minute's cache
     l.native.walkPrice = 46600;
     await l.set({ tor: 'up', everUp: true, progress: 100 });
     l.w.localStorage.setItem('foxy.cashu.mint', JSON.stringify(OTHER));
-    ok(l.W.priceSource() === null, '8  (the phone now at Minibits)');
-    ok(await l.W.rate() === 46600, '8  at another mint Flash’s held price is not served from the minute’s cache', String(l.W._rate));
+    ok(l.W.priceSource() === 'flash', '8  (the phone now at Minibits: Flash’s too)');
+    ok(await l.W.rate() === 46671, '8  at Minibits the same price, Flash’s, served from the minute’s cache', String(l.W._rate));
+    // a mint the table gives the market price: Flash's is not served there
+    l.w.localStorage.setItem('foxy.cashu.mint', JSON.stringify(MARKET));
+    marketOnly(l);
+    ok(await l.W.rate() === 46600, '8  at a market-price mint Flash’s held price is not served from the minute’s cache', String(l.W._rate));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall one-price checks pass');

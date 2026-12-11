@@ -70071,8 +70071,8 @@
         // the rate the person gets, before the fee, kept as the mint's latest
         var usdPerBtc = FoxyWallet._swapNote(at, f, t, got);
         // (null with no market price yet: read as a number below, `!(market > 0)`)
-        /* (Build 34, review M3) At a mint that shows its own price (98b-one-price.js, Forge: Flash's, the same operator as the
-         * mint), the guard is the market's young figure, never the price shown; with none, no spread is known and it is warned. */
+        /* (Build 34, review M3) The price shown is Flash's (98b-one-price.js; at Forge the same operator as the mint), so the
+         * guard is the market's young figure, never the price shown; with none, no spread is known and it is warned. */
         var market = /** @type {number} */ (FoxyWallet.guardMarket ? FoxyWallet.guardMarket(at)
           : (Number(FoxyWallet._rate) > 0 ? Number(FoxyWallet._rate) : null));
         // how far the mint's rate is from the market, against the person: buying bitcoin dear, or selling it cheap
@@ -84368,31 +84368,33 @@
   FoxyWallet._writeOffReconcile = function () { return writeOffReconcile(); };
   // the gap between the yes's asks of a mint, for the suites (N3)
   FoxyWallet._writeOffAskGap = function (ms) { writeOffAskGapMs = Math.max(0, Number(ms) || 0); };
-
-  /* ---- one price at a mint (Build 34) ----------------------------------------
+  /* ---- one price for every Foxy (Build 34) -----------------------------------------------------------------------
    *
-   * Everyone at Forge sees the price Forge really uses, Flash's (the keeper's decision of 2026-12-11). Forge publishes none;
-   * Flash's public GraphQL answers with no login, over Tor like every other price source (FoxyBridge `price` with `source`).
+   * Every Foxy, at every mint, sees Flash's price, so all Foxy users have one bitcoin price (the keeper's decisions of
+   * 2026-12-11: first at Forge, the price Forge really uses, then everywhere). Flash's public GraphQL answers with no login,
+   * over Tor like every other price source (FoxyBridge `price` with `source`).
    *
-   *   MINT_PRICES     a mint (as `canonicalMint` writes it) to where its price comes from. A mint with no entry keeps the
-   *                   market price exactly as before: none of this runs for it.
+   *   MINT_PRICES     a mint (as `canonicalMint` writes it) whose price comes from somewhere else: none today. Every mint
+   *                   with no entry takes Flash's (`EVERY_MINT`); an entry with source null would keep the market price.
    *   the round       Flash's price and the two it is checked against (mempool's onion and Kraken), asked together beside
    *                   the market walk (`rate`), never in front of it: at most once a minute, only while Foxy is open, and
    *                   from the moment a launch's balance is in (`flashAfterBalance`).
    *   the verdict     'ok': Flash is within 2% of the middle of the two (when they agree with each other within 2%) or of
    *                   either (when they do not, or only one answered); with neither, of the walk's market figure under 2
-   *                   minutes old. 'off': further than that; the market price is shown with a warning line naming the mint
+   *                   minutes old. 'off': further than that; the market price is shown with a warning line naming Flash
    *                   and a payment typed in dollars waits. 'unchecked': nothing to check against; Flash's price is used for
    *                   at most 10 minutes from its last 'ok' (after an 'off', not at all until an 'ok').
    *   a payment       typed in dollars (`agreedRate`): never waits for Flash. The last round's figure, under 75 s old, and one
    *                   market source asked fresh within 2% of it; no figure that young, the walk's two agreeing, as before.
-   *   the swap guard  at a mint with a price source, the market's young figure (`guardMarket`), never Flash's.
+   *   the swap guard  the market's young figure (`guardMarket`), never Flash's.
    *
    * Flash's answer is refused when it is not a sane figure (5,000 to 1,000,000 dollars a bitcoin, PriceRules natively and
    * `flashFigure` here) or its time is more than 10 minutes old, or 5 ahead, by this phone's clock.
    * docs/THREAT-MODEL.md §9, item 11. */
-  // each mint's price source, and the mint's name as the warning line says it (`priceWarning`)
-  var MINT_PRICES = { 'https://forge.flashapp.me': { source: 'flash', name: 'Forge' } };
+  // a mint whose price comes from elsewhere, and the name the warning line gives it (`priceWarning`): none today
+  var MINT_PRICES = {};
+  // every other mint, and a phone with none yet: Flash's price, named Flash in the warning line
+  var EVERY_MINT = { source: 'flash', name: 'Flash' };
   var ONE_PRICE = {
     spread: 0.02,                // the two-source rule's 2%
     unchecked: 10 * 60000,       // Flash's price with no check, at most this long from its last check
@@ -84407,11 +84409,11 @@
   /** Where `url`'s price comes from ('flash'), or null for the market price. */
   function mintPriceSource(url) {
     var e = mintPriceEntry(url);
-    return e ? e.source : null;
+    return e && e.source ? e.source : null;
   }
   function mintPriceEntry(url) {
     var c = canonicalMint(String(url || ''));
-    return Object.prototype.hasOwnProperty.call(MINT_PRICES, c) ? MINT_PRICES[c] : null;
+    return Object.prototype.hasOwnProperty.call(MINT_PRICES, c) ? MINT_PRICES[c] : EVERY_MINT;
   }
   // the market's figure, while young enough to stand as a check (`ONE_PRICE.market`), or null
   function marketFresh(now) {
@@ -84632,15 +84634,18 @@
     return f.verdict === 'unchecked' && m != null && !near(f.usd, m) ? 'off' : '';
   };
 
-  /** (review M3) The market price a mint's swap rate is judged by: at a mint with a price source of its own, the walk's
-   * young market figure (`ONE_PRICE.market`), or null (no spread known, so an automatic conversion waits); elsewhere the
-   * price shown, as before. */
+  /** (review M3) The market price a mint's swap rate is judged by: at a mint that takes Flash's price (every mint now),
+   * the walk's young market figure (`ONE_PRICE.market`), or null (no spread known, so an automatic conversion waits);
+   * at a mint the table gives the market price, the price shown unless that is Flash's (review L4). Never Flash's. */
   FoxyWallet.guardMarket = function (url) {
-    if (!mintPriceSource(arguments.length ? url : priceMint())) return Number(FoxyWallet._rate) > 0 ? Number(FoxyWallet._rate) : null;
+    if (!mintPriceSource(arguments.length ? url : priceMint()) && FoxyWallet._rateSrc !== 'flash') {
+      return Number(FoxyWallet._rate) > 0 ? Number(FoxyWallet._rate) : null;
+    }
     return marketFresh(Date.now());
   };
 
-  /** The name of the mint whose own price is shown (the table's), for the warning line; '' at a mint with none. */
+  /** The name of whose price is shown in place of the market's, for the warning line ('Flash'); '' at a mint the table
+   * gives the market price. */
   FoxyWallet.priceMintName = function () {
     var e = mintPriceEntry(priceMint());
     return e ? e.name : '';
@@ -85283,4 +85288,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '850b187fc2db5d38e1f08cb34685bed162f785e7c261bf9ef05bda5cbc7784df';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'fbfb062bbf2934a06c5ed3798925e8569e55f8b8615ac52fe103f74069519e5f';
