@@ -196,7 +196,8 @@
 
   /* The wake's question and claim for one prepared invoice. Resolves 'collected' (with `got`), 'unpaid', 'issued', 'lost'
    * (no answer: kept), 'refused', or 'none'. `left()` the run's time left. Never rejects. */
-  function prepCollect(quoteId, left, seen) {
+  function prepCollect(quoteId, left, seen, askLeft) {
+    var asking = typeof askLeft === 'function' ? askLeft : left;
     var m = prepLoad(quoteId);
     var found = quoteRecord(quoteId);
     if (!m || !found || found.key === K.move || !prepFits(found.entry, m)) {
@@ -207,7 +208,7 @@
     var circuit = circuitFor('quote:' + quoteId);
     var ask = /** @type {any} */ ({ endpoint: m.mint + '/v1/mint/quote/bolt11/' + encodeURIComponent(quoteId), method: 'GET', foxyCircuit: circuit, foxyKeepCircuit: true });
     if (seen) seen(quoteId);
-    return withTimeout(FoxyWallet.nativeRequest(ask), Math.max(1000, Math.min(PREP_ASK_MS, left() - 500)), 'the invoice’s state').then(function (q) {
+    return withTimeout(FoxyWallet.nativeRequest(ask), Math.max(1000, Math.min(PREP_ASK_MS, asking() - 500)), 'the invoice’s state').then(function (q) {
       var state = String((q && q.state) || '').toUpperCase();
       if (state === 'ISSUED') { prepWipe(quoteId); return { state: 'issued' }; }
       if (state !== 'PAID') {
@@ -275,10 +276,21 @@
   /* The proofs into the pile, the record gone and the payment's row, in one run of script: one batch on disk. Written as
    * `_claimOnce` writes a claim (15-receiving.js), so a pile that cannot be written throws before the record goes, and the
    * open restores the ranges. Resolves the amount. */
-  function prepLand(m, fresh) {
+  function prepLand(m, signed) {
     var found = quoteRecord(m.quote);
     var entry = found ? found.entry : null;
     var unit = m.unit || 'sat';
+    /* Never counted twice (review H1): the open may have restored these very pieces while this answer was on its way
+     * (`recoverIssued`, which waits while this claim is under way but not for an answer that came after it gave up).
+     * Pieces already held go nowhere, and with the record gone or nothing left there is no payment to write. */
+    var held = /** @type {Object<string, boolean>} */ ({});
+    everyHeldProof().forEach(function (p) { if (p && p.secret) held[p.secret] = true; });
+    var fresh = (signed || []).filter(function (p) { return p && p.secret && !held[p.secret]; });
+    if (!found || found.key === K.move || !fresh.length) {
+      prepWipe(m.quote);
+      console.log('[foxy] something new: a prepared invoice\u2019s answer came after the open had taken it; nothing added');
+      return 0;
+    }
     var home = wallet && canonicalMint(mintOf(wallet)) === canonicalMint(m.mint) ? wallet : null;
     addProofs(fresh, m.mint, home, unit);
     save(K.quotes, load(K.quotes, []).filter(function (p) { return !(p && p.quote === m.quote); }));
@@ -299,6 +311,8 @@
       ys: rowYs(fresh),
     })), undefined, invoiceRowHash(m.quote));
     prepWipe(m.quote);
+    // to be told at the open, or by the receive screen still up for it (review M1): in this same batch
+    prepToldKeep(m.quote, unit, sumProofs(fresh));
     // the claim's journal line (done) in this same batch: the run may be put away before its two seconds pass (08p-journal.js)
     try { jFlush(); } catch (eJ) {}
     // the counters it signed are a landing (`counterOutLanded`): the ledger of counters reserved and not signed lets them go
@@ -312,23 +326,56 @@
     return sumProofs(fresh);
   }
 
-  /* The wake's first step: every prepared invoice asked about, newest first, one after another, and each one PAID
-   * collected. Adds to `out` (`checks`, `collected`) and calls `found` for each collected. `seen(id)` is told of each
-   * quote asked, so the look does not ask it again. */
-  function prepCollectAll(left, out, found, seen) {
+  /* What the wake collected and nobody has been told of yet (review M1): { quote, unit, amount } in the order collected,
+   * kept until the receive screen still up for it says PAID (`prepToldTake(quote)`) or the open's sweep announces it
+   * (`prepToldTake()`), at most PREP_TOLD_MOST. The quote is ISSUED by then: its id no longer collects anything. */
+  var PREP_TOLD_KEY = 'foxy.new.collected';
+  var PREP_TOLD_MOST = 16;
+  function prepToldKeep(quoteId, unit, amount) {
+    var l = load(PREP_TOLD_KEY, []);
+    if (!Array.isArray(l)) l = [];
+    l = l.filter(function (x) { return x && x.quote !== quoteId; });
+    l.push({ quote: quoteId, unit: unit || 'sat', amount: Math.max(0, Math.round(Number(amount) || 0)), at: Date.now() });
+    save(PREP_TOLD_KEY, l.slice(-PREP_TOLD_MOST));
+  }
+  /* Taken: the one of `quoteId`, or every one; each as the sweep says a claim ({ quote, unit, amount, sats }). */
+  function prepToldTake(quoteId) {
+    var l = load(PREP_TOLD_KEY, []);
+    if (!Array.isArray(l) || !l.length) return [];
+    var out = l.filter(function (x) { return x && x.quote && (quoteId === undefined || x.quote === quoteId); });
+    if (!out.length) return [];
+    var left = l.filter(function (x) { return out.indexOf(x) < 0; });
+    if (left.length) save(PREP_TOLD_KEY, left); else { try { FoxyStore.removeItem(PREP_TOLD_KEY); } catch (e) {} }
+    return out.map(function (x) {
+      var u = x.unit || 'sat', n = Number(x.amount) || 0;
+      return { quote: x.quote, unit: u, amount: n, sats: u === 'sat' ? n : 0, background: true };
+    });
+  }
+
+  /* The wake's first step: every prepared invoice asked about, newest first, each mint's one after another and the mints
+   * side by side (review M2, as the look asks), and each one PAID collected. No new question starts after `phaseEnd` (ms
+   * since the epoch): the look gets the rest of the run. Adds to `out` (`checks`, `collected`) and calls `found` for each
+   * collected. `seen(id)` is told of each quote asked, so the look does not ask it again. */
+  function prepCollectAll(left, out, found, seen, phaseEnd) {
     prepTidy();
-    var ids = prepKeys().map(function (k) { return prepGood(load(k, null)); }).filter(Boolean)
+    var end = Number(phaseEnd) || Infinity;
+    var askLeft = function () { return Math.min(left(), end - Date.now()); };
+    var by = /** @type {Object<string, string[]>} */ ({});
+    prepKeys().map(function (k) { return prepGood(load(k, null)); }).filter(Boolean)
       .sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); })
-      .map(function (m) { return m.quote; });
-    return ids.reduce(function (chain, id) {
-      return chain.then(function () {
-        if (left() < 4000) { if (ids.length) out.cut = true; return; }
-        out.checks += 1;
-        return prepCollect(id, left, seen).then(function (r) {
-          if (r.state === 'collected') { out.collected += 1; found('q:' + id); }
-          if (r.state === 'paid') found('q:' + id);
-          if (r.state === 'lost') out.cut = out.cut || left() < 1500;
+      .forEach(function (m) { var at = canonicalMint(m.mint); (by[at] = by[at] || []).push(m.quote); });
+    return Promise.all(Object.keys(by).map(function (mint) {
+      var ids = by[mint].slice(0, NEW_ASKS_PER_MINT);
+      return ids.reduce(function (chain, id) {
+        return chain.then(function () {
+          if (askLeft() < 2500) { out.cut = true; return; }
+          out.checks += 1;
+          return prepCollect(id, left, seen, askLeft).then(function (r) {
+            if (r.state === 'collected') { out.collected += 1; found('q:' + id); }
+            if (r.state === 'paid') found('q:' + id);
+            if (r.state === 'lost') out.cut = out.cut || left() < 1500;
+          });
         });
-      });
-    }, Promise.resolve());
+      }, Promise.resolve());
+    })).then(function () {});
   }

@@ -25,6 +25,8 @@
   var NEW_ASK_MS = 12000;
   // at most this many questions to one mint in one run
   var NEW_ASKS_PER_MINT = 8;
+  // the prepared invoices' phase starts no question after this (08t-prepared-collect.js `prepCollectAll`, review M2)
+  var NEW_PREP_MS = 8000;
 
   function newLoad() {
     var s = load(NEW_KEY, null);
@@ -91,7 +93,7 @@
   /* What is outstanding at each mint, by mint: { mint: [{ kind, id, path }] }. Invoices of this phone's (not a till's, given up,
    * or past their expiry by an hour; one with no expiry for a week), and on-chain addresses due a question this pass
    * (`onchainDuePass`, which paces them by age). Nothing else is asked about. */
-  function newOutstanding(nowMs) {
+  function newOutstanding(nowMs, skip) {
     var now = nowMs || Date.now();
     var nowS = Math.floor(now / 1000);
     var by = /** @type {Object<string, Array<{ kind: string, id: string, path: string }>>} */ ({});
@@ -102,6 +104,8 @@
     };
     (load(K.quotes, []) || []).forEach(function (e) {
       if (!e || !e.mint || typeof e.quote !== 'string' || !e.quote || e.lockPub || e.issuedUnmatched) return;
+      // (asked already in this run, by the prepared collect: not again, and not taking another's place in the eight)
+      if (skip && skip[e.quote]) return;
       if (e.unclaimed && (e.unclaimed.gaveUp || e.unclaimed.badSignatures || e.unclaimed.refused >= 3)) return;
       var exp = Number(e.expiry) || 0;
       if (exp && exp + 3600 < nowS) return;
@@ -114,16 +118,20 @@
       if (!r || !r.mint || !r.quote) return;
       add(r.mint, { kind: 'o', id: r.quote, path: '/v1/mint/quote/onchain/' + encodeURIComponent(r.quote) });
     });
-    Object.keys(by).forEach(function (m) { by[m] = by[m].slice(0, NEW_ASKS_PER_MINT); });
+    /* An invoice with no prepared claim first (review M2): only the look can see it paid, where a prepared one is asked by the
+     * collect at the next run. The rest keep their order. */
+    Object.keys(by).forEach(function (m) {
+      var mine = by[m].filter(function (it) { return it.kind !== 'q' || !prepLoad(it.id); });
+      by[m] = mine.concat(by[m].filter(function (it) { return mine.indexOf(it) < 0; })).slice(0, NEW_ASKS_PER_MINT);
+    });
     return by;
   }
 
   /* The look: each mint's outstanding questions one after another, the mints side by side. Never a second try: a 429 or a
    * 5xx, or no answer, ends that mint's questions for this run. Adds to `out` and calls `found` for each finding. */
   function newLook(left, out, found, asked0) {
-    var by = newOutstanding();
     // (not again: an invoice the collect asked already, `prepCollectAll`)
-    Object.keys(by).forEach(function (m) { by[m] = by[m].filter(function (it) { return !(it.kind === 'q' && asked0 && asked0[it.id]); }); if (!by[m].length) delete by[m]; });
+    var by = newOutstanding(undefined, asked0);
     var mints = Object.keys(by);
     var asked = /** @type {string[]} */ ([]);
     var one = function (mint) {
@@ -188,9 +196,14 @@
     /* First the invoices made ready to collect (08t-prepared-collect.js), the one thing the wake collects; then the look. */
     var asked = /** @type {Object<string, boolean>} */ ({});
     var seen = function (id) { asked[id] = true; };
-    return prepCollectAll(left, out, found, seen).then(null, function (e) {
+    /* That phase asks nothing new after NEW_PREP_MS (or half the run, whichever is less, review M2): the look always has
+     * its time. A claim already sent goes on beside the look, and the run waits for it within its own time. */
+    var phaseEnd = began + Math.min(NEW_PREP_MS, Math.floor(budget / 2));
+    var prep = prepCollectAll(left, out, found, seen, phaseEnd).then(null, function (e) {
       console.warn('[foxy] something new: the collect:', (e && e.message) || e);
-    }).then(function () { return newLook(left, out, found, asked); }).then(end, end);
+    });
+    var phase = Promise.race([prep, new Promise(function (go) { setTimeout(go, Math.max(0, phaseEnd - Date.now())); })]);
+    return phase.then(function () { return Promise.all([prep, newLook(left, out, found, asked)]); }).then(end, end);
   }
 
   /* What the look found waiting, kept on its own record for the open (prefetch): a PAID invoice is asked first by the sweep

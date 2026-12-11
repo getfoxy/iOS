@@ -79,6 +79,13 @@ needs; the Ecash ID's look runs beside it on its own circuit), then the look, th
   (the mint signed, the answer lost): the mint says ISSUED and the open's `recoverIssued` restores the ranges on the record
   from the words; the same outputs sent again are refused by the mint as signed. The pile, the record and the row are one
   batch, so nothing is counted twice (tests/wake-collect.js, case 4).
+- **Never counted twice.** While the wake's claim is out, the open's `recoverIssued` waits for it (the shared claim lock);
+  an answer that comes after the open took the money adds nothing (pieces already held are dropped, and with the record gone
+  no row is written).
+- **Said once.** The receive screen still up for it says PAID; otherwise the open's sweep says it, as any claim
+  (`foxy.new.collected`, at most 16, until told).
+- **Time.** The prepared invoices are asked side by side per mint, and none after 8 s (or half the run): the look always
+  has its time, invoices with no prepared claim first.
 - **Let go.** With the claim (here or at the open), on ISSUED, unpaid past its end, and by the sweep's tidy when its record is
   gone. Turning SOMETHING NEW off stops new ones being made; those kept are let go as their invoices end.
 - **Only where the page is loaded.** A Foxy iOS started afresh for the push has no page: only the Ecash ID look runs, and the

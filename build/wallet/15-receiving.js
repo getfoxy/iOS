@@ -555,7 +555,11 @@
              * adds only what is not already held. */
             var awayR = awayFor() && awayW ? awayW : null;
             FoxyWallet.recoverIssued(quoteId, awayR ? { w: awayR } : undefined).then(function (got) {
-              if (got > 0) tell(onPaid, paidSay(got, Object.assign({ recovered: true }, awaySay(!!awayR))));
+              if (got > 0) { prepToldTake(quoteId); tell(onPaid, paidSay(got, Object.assign({ recovered: true }, awaySay(!!awayR)))); return; }
+              /* (Build 34) collected by SOMETHING NEW's wake while this screen was up (08t-prepared-collect.js): said PAID
+               * here, once, as the claim's own would be (review M1) */
+              var bg = prepToldTake(quoteId)[0];
+              if (bg && bg.amount > 0) tell(onPaid, paidSay(bg.amount, awaySay(!!awayR)));
             }, function () {});
             return;
           }
@@ -818,7 +822,8 @@
       /* What was claimed is told to the page (`onSwept`): a sweep the route
        * coming up ran has no connect or return to refresh the balance after
        * it, and a card about an invoice just claimed is no longer true. */
-      run = run.then(function (claimed) { toldSwept(claimed); return claimed; });
+      /* (Build 34) and what SOMETHING NEW's wake collected while Foxy was away, said once like any claim (review M1) */
+      run = run.then(function (claimed) { var all = (claimed || []).concat(prepToldTake()); toldSwept(all); return all; });
       mine.run = run;
       /* A route that came up while this walk was running had its push
        * share the walk, and the walk may have skipped an invoice to a route
@@ -1221,6 +1226,9 @@
      * cannot reach the mint leaves the record for next time. Another mint's
      * record is left alone. Resolves the sats added. */
     recoverIssued: function (quoteId, away) {
+      /* A claim of this quote under way (the wake's prepared one, 08t-prepared-collect.js, or the screen's): it settles the
+       * quote, and restoring beside it counted the money twice when its answer came after (review H1). Asked again later. */
+      if (claiming[quoteId]) return Promise.resolve(0);
       // `away`: { w } — the quote's own mint, when the phone is at another (`finishMove`)
       var base = away && away.w ? away.w : wallet;
       var w = base && onCircuit(base, 'quote:' + quoteId);
@@ -1255,6 +1263,19 @@
         if ((!Array.isArray(entry.outputs) || !entry.outputs.length) && ever.length) {
           console.log('[foxy] invoice', short, 'is ISSUED with no claim outputs on record; every range its claims reserved is asked for');
           entry = Object.assign({}, entry, { outputs: ever });
+        } else if (ever.length) {
+          /* and every range a claim ever reserved besides: a claim that read the record before the wake's prepared ranges were
+           * written to it wrote its own list over them (review L1). Each once; the newest range that adds up is taken. */
+          var seenR = /** @type {Object<string, boolean>} */ ({});
+          var all = [];
+          ever.concat(entry.outputs).forEach(function (r) {
+            if (!r || !r.keysetId) return;
+            var k = r.keysetId + ':' + r.start + ':' + r.count;
+            if (seenR[k]) return;
+            seenR[k] = true;
+            all.push(r);
+          });
+          if (all.length > entry.outputs.length) entry = Object.assign({}, entry, { outputs: all });
         }
         if (!Array.isArray(entry.outputs) || !entry.outputs.length) {
           /* Kept, marked, never dropped (Build 33): the record is the only thing on this phone that says the invoice was

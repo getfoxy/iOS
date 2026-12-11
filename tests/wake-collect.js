@@ -16,13 +16,17 @@
  *   4  a cut at each step, recovered at the open with nothing doubled or lost: killed while asking the state; the claim sent and
  *      its answer lost (the mint signed); the answer lost and a second run; after the writes
  *   5  material let go: on ISSUED, on expiry unpaid, with its record gone (the tidy)
+ *   7  the review's fixes: a late wake answer after the open recovered is not counted again (H1); the screen still up, and
+ *      the open's sweep, say PAID once for what the wake collected (M1); the prepared phase is capped and side by side (M2);
+ *      the open restores from every range ever reserved (L1)
  *   6  nothing else is collected: an invoice paid with no material is only found, marked for the open, and the open asks it first
  *      (measured: how much sooner it lands); a deposit seen paid is due first at the open
  *
  * What it runs, by name: prepLater, prepSeedQuiet, prepSeedWarm, prepProtection, prepKeep, prepKeyOf, prepKeys, prepGood, prepLoad,
  * prepWipe, prepTidy, prepFits, prepOutputs, prepCollect, prepCollectAll, prepPost, prepLand and their constants PREP_KEY,
  * PREP_KEEP_MOST, PREP_RUN_MOST, PREP_LEAST_LEFT_S, PREP_ASK_MS, PREP_HEX64 (08t-prepared-collect.js); newBackground, newLook,
- * newSeenPaid, newSeenDeposit (08s-something-new.js); jDropRange and jFlush (08p-journal.js); _sweepQuotesOnce's paidSeen order
+ * newSeenPaid, newSeenDeposit, newOutstanding's order and skip, NEW_PREP_MS (08s-something-new.js); prepToldKeep, prepToldTake,
+ * PREP_TOLD_KEY, PREP_TOLD_MOST; recoverIssued's claim lock and outputsEver, the watch's ISSUED word (15-receiving.js); jDropRange and jFlush (08p-journal.js); _sweepQuotesOnce's paidSeen order
  * (15-receiving.js); _onchainDueOf's seenPaid (16a-onchain.js).
  *
  * The real page over a fake mint that wants NUT-20 signatures (tests/harness.js `fakeMint`), the phone's seed actions as
@@ -318,6 +322,127 @@ async function made(c, sats) {
     console.log('MEASURE  the open, 7 invoices, 300 ms a question: the paid one lands after ' + landed + ' ms with the wake\'s mark, '
       + zlanded + ' ms without');
     ok(landed > 0 && zlanded > 0 && landed < zlanded, 'the mark makes the money land sooner at the open', landed + ' vs ' + zlanded);
+  }
+
+  /* ---- 7. review fixes (REVIEW-wake-collect.md) ---- */
+  // H1: the wake's claim sent (the mint signs), the open's sweep comes while its answer is on the way, then the answer lands
+  {
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const inv = await made(A, 1000);
+    A.mint.payQuote(inv.hash);
+    let held = null;
+    A.hold = (m, p) => { if (p === '/v1/mint/bolt11' && !held) { held = { m, said: A.mint.handle(m) }; return true; } return false; };
+    lockSeed(A);
+    const run = A.W.newBackground({ ms: 20000 });
+    for (let i = 0; i < 300 && !held; i++) await wait(10);
+    unlockSeed(A);
+    await A.W.sweepQuotes();
+    await settle(200);
+    const mid = proofsSum(A) - before;
+    A.W._scanResult(held.m.id, held.said, null);
+    await run;
+    await settle(200);
+    await A.W.sweepQuotes();
+    await settle(100);
+    const rows = rowsOf(A, inv.hash).filter((r) => r.dir === 'in' && r.settled);
+    ok(proofsSum(A) - before === 1000 && rows.length === 1,
+      'H1: the open\'s sweep while the wake\'s claim is out, then its answer: 1,000 once, one row', 'mid ' + mid + ' end ' + (proofsSum(A) - before) + ' rows ' + rows.length);
+  }
+  // H1, the other order: the open recovers first (the wake's claim given up), then the wake's answer arrives late
+  {
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const inv = await made(A, 1000);
+    A.mint.payQuote(inv.hash);
+    let held = null;
+    A.hold = (m, p) => { if (p === '/v1/mint/bolt11' && !held) { held = { m, said: A.mint.handle(m) }; return true; } return false; };
+    lockSeed(A);
+    const out = await A.W.newBackground({ ms: 6000 });   // the claim's wait ends with no answer
+    unlockSeed(A);
+    await A.W.sweepQuotes();
+    await settle(200);
+    const mid = proofsSum(A) - before;
+    A.W._scanResult(held.m.id, held.said, null);   // the answer, long after
+    await settle(300);
+    const rows = rowsOf(A, inv.hash).filter((r) => r.dir === 'in' && r.settled);
+    ok(mid === 1000 && proofsSum(A) - before === 1000 && rows.length === 1,
+      'H1: the open recovered it, then the wake\'s answer came: nothing added, one row', 'mid ' + mid + ' end ' + (proofsSum(A) - before) + ' rows ' + rows.length + ' ' + JSON.stringify(out));
+  }
+  // M1: the receive screen's watch still up when the wake collects: it says PAID once; and the open's sweep says it once
+  {
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const inv = await made(A, 900);
+    const told = [];
+    const stop = A.W.watch(inv.hash, (r) => told.push(r), { early: true, onExpired: () => {} });
+    await wait(300);
+    A.mint.payQuote(inv.hash);
+    lockSeed(A);
+    const o = await A.W.newBackground({ ms: 20000 });
+    unlockSeed(A);
+    for (let i = 0; i < 100 && !told.length; i++) await wait(100);
+    if (typeof stop === 'function') stop();
+    ok(o.collected === 1 && told.length === 1 && Number(told[0].sats || told[0].amount) === 900,
+      'M1: the receive screen still up says PAID once for money the wake collected', JSON.stringify(told) + ' ' + JSON.stringify(o));
+    let swept = [];
+    A.W._onSwept = (l) => { swept = swept.concat(l); };
+    await A.W.sweepQuotes();
+    ok(swept.length === 0, 'and the open\'s sweep does not say it again', JSON.stringify(swept));
+    // no screen up: the open's sweep says it, once
+    const inv2 = await made(A, 700);
+    A.mint.payQuote(inv2.hash);
+    lockSeed(A);
+    await A.W.newBackground({ ms: 20000 });
+    unlockSeed(A);
+    swept = [];
+    await A.W.sweepQuotes();
+    await A.W.sweepQuotes();
+    ok(swept.length === 1 && swept[0].quote === inv2.hash && swept[0].amount === 700,
+      'M1: with no screen up, the open\'s sweep says the money the wake collected, once', JSON.stringify(swept));
+  }
+  // M2: sixteen prepared and unpaid, 1.5 s a question: the look still runs and finds an older paid invoice, within the run
+  {
+    const A = page({ storage: {} });
+    await A.W.connect(MINT, null, null, { remember: true });
+    const old = await A.W.invoice(1234, 'older');
+    await settle(100);
+    A.storage.setItem('foxy.new', NEW_ON);
+    for (let i = 0; i < 16; i++) await made(A, 100 + i);
+    A.mint.payQuote(old.hash);
+    A.lagMs = 1500;
+    const t0 = Date.now();
+    const o = await A.W.newBackground({ ms: 22000 });
+    const ms = Date.now() - t0;
+    console.log('MEASURE  16 prepared and unpaid at 1.5 s a question: the run took ' + ms + ' ms, ' + o.checks + ' questions');
+    ok(o.found.indexOf('q:' + old.hash) >= 0 && ms < 22000 + 1500,
+      'M2: the prepared phase is capped and side by side: the look still finds the older paid invoice in time', ms + ' ms ' + JSON.stringify({ found: o.found, cut: o.cut }));
+  }
+  // L1: a claim's list written over the prepared ranges; the wake's answer lost: the open still restores from every range ever reserved
+  {
+    const phone = nativePhone({ words: PHONE_WORDS });
+    const A = page({ phone });
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const inv = await made(A, 1000);
+    A.mint.payQuote(inv.hash);
+    // a claim that read the record before the prepared ranges were written puts its own list there (one range of no use)
+    const recs = read(A, 'foxy.cashu.quotes', []).map((r) => (r.quote === inv.hash
+      ? Object.assign({}, r, { outputs: [{ keysetId: r.outputs[0].keysetId, start: r.outputs[0].start + 500, count: 3 }] }) : r));
+    A.storage.setItem('foxy.cashu.quotes', JSON.stringify(recs));
+    let snap = null;
+    A.hold = (m, p) => { if (p === '/v1/mint/bolt11') { snap = snapshotOf(A); A.mint.handle(m); return true; } return false; };
+    lockSeed(A);
+    await A.W.newBackground({ ms: 6000 });
+    unlockSeed(A);
+    const B = page({ phone, mint: A.mint, storage: snap });
+    await B.W.connect(MINT, null, null, { remember: true });
+    await B.W.sweepQuotes();
+    await settle(100);
+    ok(proofsSum(B) - before === 1000 && rowsOf(B, inv.hash).length === 1, 'L1: the prepared ranges written over: the open restores 1,000 once from every range ever reserved',
+      String(proofsSum(B) - before));
   }
 
   /* ---- 6b. a deposit the look saw paid: due at once at the open, whatever its pacing ---- */

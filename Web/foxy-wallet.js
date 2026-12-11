@@ -58409,6 +58409,8 @@
   var NEW_ASK_MS = 12000;
   // at most this many questions to one mint in one run
   var NEW_ASKS_PER_MINT = 8;
+  // the prepared invoices' phase starts no question after this (08t-prepared-collect.js `prepCollectAll`, review M2)
+  var NEW_PREP_MS = 8000;
 
   function newLoad() {
     var s = load(NEW_KEY, null);
@@ -58475,7 +58477,7 @@
   /* What is outstanding at each mint, by mint: { mint: [{ kind, id, path }] }. Invoices of this phone's (not a till's, given up,
    * or past their expiry by an hour; one with no expiry for a week), and on-chain addresses due a question this pass
    * (`onchainDuePass`, which paces them by age). Nothing else is asked about. */
-  function newOutstanding(nowMs) {
+  function newOutstanding(nowMs, skip) {
     var now = nowMs || Date.now();
     var nowS = Math.floor(now / 1000);
     var by = /** @type {Object<string, Array<{ kind: string, id: string, path: string }>>} */ ({});
@@ -58486,6 +58488,8 @@
     };
     (load(K.quotes, []) || []).forEach(function (e) {
       if (!e || !e.mint || typeof e.quote !== 'string' || !e.quote || e.lockPub || e.issuedUnmatched) return;
+      // (asked already in this run, by the prepared collect: not again, and not taking another's place in the eight)
+      if (skip && skip[e.quote]) return;
       if (e.unclaimed && (e.unclaimed.gaveUp || e.unclaimed.badSignatures || e.unclaimed.refused >= 3)) return;
       var exp = Number(e.expiry) || 0;
       if (exp && exp + 3600 < nowS) return;
@@ -58498,16 +58502,20 @@
       if (!r || !r.mint || !r.quote) return;
       add(r.mint, { kind: 'o', id: r.quote, path: '/v1/mint/quote/onchain/' + encodeURIComponent(r.quote) });
     });
-    Object.keys(by).forEach(function (m) { by[m] = by[m].slice(0, NEW_ASKS_PER_MINT); });
+    /* An invoice with no prepared claim first (review M2): only the look can see it paid, where a prepared one is asked by the
+     * collect at the next run. The rest keep their order. */
+    Object.keys(by).forEach(function (m) {
+      var mine = by[m].filter(function (it) { return it.kind !== 'q' || !prepLoad(it.id); });
+      by[m] = mine.concat(by[m].filter(function (it) { return mine.indexOf(it) < 0; })).slice(0, NEW_ASKS_PER_MINT);
+    });
     return by;
   }
 
   /* The look: each mint's outstanding questions one after another, the mints side by side. Never a second try: a 429 or a
    * 5xx, or no answer, ends that mint's questions for this run. Adds to `out` and calls `found` for each finding. */
   function newLook(left, out, found, asked0) {
-    var by = newOutstanding();
     // (not again: an invoice the collect asked already, `prepCollectAll`)
-    Object.keys(by).forEach(function (m) { by[m] = by[m].filter(function (it) { return !(it.kind === 'q' && asked0 && asked0[it.id]); }); if (!by[m].length) delete by[m]; });
+    var by = newOutstanding(undefined, asked0);
     var mints = Object.keys(by);
     var asked = /** @type {string[]} */ ([]);
     var one = function (mint) {
@@ -58572,9 +58580,14 @@
     /* First the invoices made ready to collect (08t-prepared-collect.js), the one thing the wake collects; then the look. */
     var asked = /** @type {Object<string, boolean>} */ ({});
     var seen = function (id) { asked[id] = true; };
-    return prepCollectAll(left, out, found, seen).then(null, function (e) {
+    /* That phase asks nothing new after NEW_PREP_MS (or half the run, whichever is less, review M2): the look always has
+     * its time. A claim already sent goes on beside the look, and the run waits for it within its own time. */
+    var phaseEnd = began + Math.min(NEW_PREP_MS, Math.floor(budget / 2));
+    var prep = prepCollectAll(left, out, found, seen, phaseEnd).then(null, function (e) {
       console.warn('[foxy] something new: the collect:', (e && e.message) || e);
-    }).then(function () { return newLook(left, out, found, asked); }).then(end, end);
+    });
+    var phase = Promise.race([prep, new Promise(function (go) { setTimeout(go, Math.max(0, phaseEnd - Date.now())); })]);
+    return phase.then(function () { return Promise.all([prep, newLook(left, out, found, asked)]); }).then(end, end);
   }
 
   /* What the look found waiting, kept on its own record for the open (prefetch): a PAID invoice is asked first by the sweep
@@ -58795,7 +58808,8 @@
 
   /* The wake's question and claim for one prepared invoice. Resolves 'collected' (with `got`), 'unpaid', 'issued', 'lost'
    * (no answer: kept), 'refused', or 'none'. `left()` the run's time left. Never rejects. */
-  function prepCollect(quoteId, left, seen) {
+  function prepCollect(quoteId, left, seen, askLeft) {
+    var asking = typeof askLeft === 'function' ? askLeft : left;
     var m = prepLoad(quoteId);
     var found = quoteRecord(quoteId);
     if (!m || !found || found.key === K.move || !prepFits(found.entry, m)) {
@@ -58806,7 +58820,7 @@
     var circuit = circuitFor('quote:' + quoteId);
     var ask = /** @type {any} */ ({ endpoint: m.mint + '/v1/mint/quote/bolt11/' + encodeURIComponent(quoteId), method: 'GET', foxyCircuit: circuit, foxyKeepCircuit: true });
     if (seen) seen(quoteId);
-    return withTimeout(FoxyWallet.nativeRequest(ask), Math.max(1000, Math.min(PREP_ASK_MS, left() - 500)), 'the invoice’s state').then(function (q) {
+    return withTimeout(FoxyWallet.nativeRequest(ask), Math.max(1000, Math.min(PREP_ASK_MS, asking() - 500)), 'the invoice’s state').then(function (q) {
       var state = String((q && q.state) || '').toUpperCase();
       if (state === 'ISSUED') { prepWipe(quoteId); return { state: 'issued' }; }
       if (state !== 'PAID') {
@@ -58874,10 +58888,21 @@
   /* The proofs into the pile, the record gone and the payment's row, in one run of script: one batch on disk. Written as
    * `_claimOnce` writes a claim (15-receiving.js), so a pile that cannot be written throws before the record goes, and the
    * open restores the ranges. Resolves the amount. */
-  function prepLand(m, fresh) {
+  function prepLand(m, signed) {
     var found = quoteRecord(m.quote);
     var entry = found ? found.entry : null;
     var unit = m.unit || 'sat';
+    /* Never counted twice (review H1): the open may have restored these very pieces while this answer was on its way
+     * (`recoverIssued`, which waits while this claim is under way but not for an answer that came after it gave up).
+     * Pieces already held go nowhere, and with the record gone or nothing left there is no payment to write. */
+    var held = /** @type {Object<string, boolean>} */ ({});
+    everyHeldProof().forEach(function (p) { if (p && p.secret) held[p.secret] = true; });
+    var fresh = (signed || []).filter(function (p) { return p && p.secret && !held[p.secret]; });
+    if (!found || found.key === K.move || !fresh.length) {
+      prepWipe(m.quote);
+      console.log('[foxy] something new: a prepared invoice\u2019s answer came after the open had taken it; nothing added');
+      return 0;
+    }
     var home = wallet && canonicalMint(mintOf(wallet)) === canonicalMint(m.mint) ? wallet : null;
     addProofs(fresh, m.mint, home, unit);
     save(K.quotes, load(K.quotes, []).filter(function (p) { return !(p && p.quote === m.quote); }));
@@ -58898,6 +58923,8 @@
       ys: rowYs(fresh),
     })), undefined, invoiceRowHash(m.quote));
     prepWipe(m.quote);
+    // to be told at the open, or by the receive screen still up for it (review M1): in this same batch
+    prepToldKeep(m.quote, unit, sumProofs(fresh));
     // the claim's journal line (done) in this same batch: the run may be put away before its two seconds pass (08p-journal.js)
     try { jFlush(); } catch (eJ) {}
     // the counters it signed are a landing (`counterOutLanded`): the ledger of counters reserved and not signed lets them go
@@ -58911,25 +58938,58 @@
     return sumProofs(fresh);
   }
 
-  /* The wake's first step: every prepared invoice asked about, newest first, one after another, and each one PAID
-   * collected. Adds to `out` (`checks`, `collected`) and calls `found` for each collected. `seen(id)` is told of each
-   * quote asked, so the look does not ask it again. */
-  function prepCollectAll(left, out, found, seen) {
+  /* What the wake collected and nobody has been told of yet (review M1): { quote, unit, amount } in the order collected,
+   * kept until the receive screen still up for it says PAID (`prepToldTake(quote)`) or the open's sweep announces it
+   * (`prepToldTake()`), at most PREP_TOLD_MOST. The quote is ISSUED by then: its id no longer collects anything. */
+  var PREP_TOLD_KEY = 'foxy.new.collected';
+  var PREP_TOLD_MOST = 16;
+  function prepToldKeep(quoteId, unit, amount) {
+    var l = load(PREP_TOLD_KEY, []);
+    if (!Array.isArray(l)) l = [];
+    l = l.filter(function (x) { return x && x.quote !== quoteId; });
+    l.push({ quote: quoteId, unit: unit || 'sat', amount: Math.max(0, Math.round(Number(amount) || 0)), at: Date.now() });
+    save(PREP_TOLD_KEY, l.slice(-PREP_TOLD_MOST));
+  }
+  /* Taken: the one of `quoteId`, or every one; each as the sweep says a claim ({ quote, unit, amount, sats }). */
+  function prepToldTake(quoteId) {
+    var l = load(PREP_TOLD_KEY, []);
+    if (!Array.isArray(l) || !l.length) return [];
+    var out = l.filter(function (x) { return x && x.quote && (quoteId === undefined || x.quote === quoteId); });
+    if (!out.length) return [];
+    var left = l.filter(function (x) { return out.indexOf(x) < 0; });
+    if (left.length) save(PREP_TOLD_KEY, left); else { try { FoxyStore.removeItem(PREP_TOLD_KEY); } catch (e) {} }
+    return out.map(function (x) {
+      var u = x.unit || 'sat', n = Number(x.amount) || 0;
+      return { quote: x.quote, unit: u, amount: n, sats: u === 'sat' ? n : 0, background: true };
+    });
+  }
+
+  /* The wake's first step: every prepared invoice asked about, newest first, each mint's one after another and the mints
+   * side by side (review M2, as the look asks), and each one PAID collected. No new question starts after `phaseEnd` (ms
+   * since the epoch): the look gets the rest of the run. Adds to `out` (`checks`, `collected`) and calls `found` for each
+   * collected. `seen(id)` is told of each quote asked, so the look does not ask it again. */
+  function prepCollectAll(left, out, found, seen, phaseEnd) {
     prepTidy();
-    var ids = prepKeys().map(function (k) { return prepGood(load(k, null)); }).filter(Boolean)
+    var end = Number(phaseEnd) || Infinity;
+    var askLeft = function () { return Math.min(left(), end - Date.now()); };
+    var by = /** @type {Object<string, string[]>} */ ({});
+    prepKeys().map(function (k) { return prepGood(load(k, null)); }).filter(Boolean)
       .sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); })
-      .map(function (m) { return m.quote; });
-    return ids.reduce(function (chain, id) {
-      return chain.then(function () {
-        if (left() < 4000) { if (ids.length) out.cut = true; return; }
-        out.checks += 1;
-        return prepCollect(id, left, seen).then(function (r) {
-          if (r.state === 'collected') { out.collected += 1; found('q:' + id); }
-          if (r.state === 'paid') found('q:' + id);
-          if (r.state === 'lost') out.cut = out.cut || left() < 1500;
+      .forEach(function (m) { var at = canonicalMint(m.mint); (by[at] = by[at] || []).push(m.quote); });
+    return Promise.all(Object.keys(by).map(function (mint) {
+      var ids = by[mint].slice(0, NEW_ASKS_PER_MINT);
+      return ids.reduce(function (chain, id) {
+        return chain.then(function () {
+          if (askLeft() < 2500) { out.cut = true; return; }
+          out.checks += 1;
+          return prepCollect(id, left, seen, askLeft).then(function (r) {
+            if (r.state === 'collected') { out.collected += 1; found('q:' + id); }
+            if (r.state === 'paid') found('q:' + id);
+            if (r.state === 'lost') out.cut = out.cut || left() < 1500;
+          });
         });
-      });
-    }, Promise.resolve());
+      }, Promise.resolve());
+    })).then(function () {});
   }
   /* ---- money another version of Foxy left in the old store, brought in ----------------------------------
    *
@@ -63522,7 +63582,11 @@
              * adds only what is not already held. */
             var awayR = awayFor() && awayW ? awayW : null;
             FoxyWallet.recoverIssued(quoteId, awayR ? { w: awayR } : undefined).then(function (got) {
-              if (got > 0) tell(onPaid, paidSay(got, Object.assign({ recovered: true }, awaySay(!!awayR))));
+              if (got > 0) { prepToldTake(quoteId); tell(onPaid, paidSay(got, Object.assign({ recovered: true }, awaySay(!!awayR)))); return; }
+              /* (Build 34) collected by SOMETHING NEW's wake while this screen was up (08t-prepared-collect.js): said PAID
+               * here, once, as the claim's own would be (review M1) */
+              var bg = prepToldTake(quoteId)[0];
+              if (bg && bg.amount > 0) tell(onPaid, paidSay(bg.amount, awaySay(!!awayR)));
             }, function () {});
             return;
           }
@@ -63785,7 +63849,8 @@
       /* What was claimed is told to the page (`onSwept`): a sweep the route
        * coming up ran has no connect or return to refresh the balance after
        * it, and a card about an invoice just claimed is no longer true. */
-      run = run.then(function (claimed) { toldSwept(claimed); return claimed; });
+      /* (Build 34) and what SOMETHING NEW's wake collected while Foxy was away, said once like any claim (review M1) */
+      run = run.then(function (claimed) { var all = (claimed || []).concat(prepToldTake()); toldSwept(all); return all; });
       mine.run = run;
       /* A route that came up while this walk was running had its push
        * share the walk, and the walk may have skipped an invoice to a route
@@ -64188,6 +64253,9 @@
      * cannot reach the mint leaves the record for next time. Another mint's
      * record is left alone. Resolves the sats added. */
     recoverIssued: function (quoteId, away) {
+      /* A claim of this quote under way (the wake's prepared one, 08t-prepared-collect.js, or the screen's): it settles the
+       * quote, and restoring beside it counted the money twice when its answer came after (review H1). Asked again later. */
+      if (claiming[quoteId]) return Promise.resolve(0);
       // `away`: { w } — the quote's own mint, when the phone is at another (`finishMove`)
       var base = away && away.w ? away.w : wallet;
       var w = base && onCircuit(base, 'quote:' + quoteId);
@@ -64222,6 +64290,19 @@
         if ((!Array.isArray(entry.outputs) || !entry.outputs.length) && ever.length) {
           console.log('[foxy] invoice', short, 'is ISSUED with no claim outputs on record; every range its claims reserved is asked for');
           entry = Object.assign({}, entry, { outputs: ever });
+        } else if (ever.length) {
+          /* and every range a claim ever reserved besides: a claim that read the record before the wake's prepared ranges were
+           * written to it wrote its own list over them (review L1). Each once; the newest range that adds up is taken. */
+          var seenR = /** @type {Object<string, boolean>} */ ({});
+          var all = [];
+          ever.concat(entry.outputs).forEach(function (r) {
+            if (!r || !r.keysetId) return;
+            var k = r.keysetId + ':' + r.start + ':' + r.count;
+            if (seenR[k]) return;
+            seenR[k] = true;
+            all.push(r);
+          });
+          if (all.length > entry.outputs.length) entry = Object.assign({}, entry, { outputs: all });
         }
         if (!Array.isArray(entry.outputs) || !entry.outputs.length) {
           /* Kept, marked, never dropped (Build 33): the record is the only thing on this phone that says the invoice was
@@ -82892,4 +82973,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '6ac6784f466e26e78015db8819baad99d2d7bb177da8265061ff1858d3ecfd18';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'be32077f9f10d196757c6daf5cce96af32627fc0d30ce1fa97136a28b2287eb4';
