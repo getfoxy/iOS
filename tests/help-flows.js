@@ -138,7 +138,8 @@ const tapChip = (c, label) => {
     const iRep = markup.indexOf('{{ hcReportTap }}');
     const iLost = markup.indexOf('{{ hcLostTap }}');
     const tag = markup.slice(markup.lastIndexOf('<div', iRep), markup.indexOf('>', iRep) + 1);
-    ok(iRep > 0 && iLost > iRep && /border:1\.5px solid #FFA24D/.test(tag), 'B the orange "Report a problem" sits above the red chip');
+    // (the merge) one orange chip: the FOXY orange the keeper's Build 33 chip has (#E8622A; its contrast held in tests/help-chat.js 11)
+    ok(iRep > 0 && iLost > iRep && /border:1\.5px solid #E8622A/.test(tag), 'B the orange "Report a problem" sits above the red chip');
     const { W } = wallet();
     const c = app(W);
     const v = view(c);

@@ -169,7 +169,13 @@ function realWith(o) {
         if (r === 'hang') return;
         return setTimeout(() => said(r.status + '\n' + JSON.stringify(r.body || {})), r.wait || 0);
       }
-      if (m.action === 'problemReport') { asked.push({ action: m.action, op: m.op }); if (o.reply === 'hang') return; return said('', 'none'); }
+      if (m.action === 'problemReport') {
+        asked.push({ action: m.action, op: m.op });
+        if (o.reply === 'hang') return;
+        // (the merge) a stand-in for the phone's answer: what HelpTeam.swift hands the page (a checked team message as `team`)
+        if (typeof o.reply === 'function') return said(o.reply(m));
+        return said('', 'none');
+      }
       // every other message is the page's own business (the store, the log), not something that leaves the phone
       if (o.other) o.other(m, said);
     },
@@ -329,6 +335,25 @@ function newStub(o) {
       const took = Date.now() - t2;
       ok(r.asked.some((a) => a.action === 'problemReport') && took <= 8000 && out.found.indexOf('q:q-paid') >= 0 && out.cut === true,
         'a reply lookup left hanging: the run answers within its 8 s with the paid invoice still found, and says cut', took + ' ms ' + JSON.stringify(out));
+    }
+
+    // (the merge) a team message found in a case's thread (b34/chat-help) is told once by its number: a second message is a
+    // second finding, the same one again none
+    {
+      const nowS = Math.floor(Date.now() / 1000);
+      let n = 1;
+      const CODE = 'FX-7K3M9Q';
+      r = realWith({
+        phone: 'ok', state: on,
+        storage: { 'foxy.problems': JSON.stringify([{ c: CODE, t: nowS - 3600, k: 'ab'.repeat(32) }]) },
+        reply: () => JSON.stringify({ r: '', d: '', team: JSON.stringify({ v: 1, case: CODE, n, text: 'Hi, this is the Foxy team.' }) }),
+      });
+      const f1 = (await r.W.newBackground({ ms: 20000 })).found;
+      r.ctx.storage.removeItem('foxy.problems.asked');
+      n = 2;
+      const f2 = (await r.W.newBackground({ ms: 20000 })).found;
+      ok(JSON.stringify(f1) === JSON.stringify(['c:' + CODE + ':0:n1']) && JSON.stringify(f2) === JSON.stringify(['c:' + CODE + ':0:n2']),
+        'a team message is a finding by its number: the second message is told too', JSON.stringify([f1, f2]));
     }
 
     // one invoice is one finding, run after run (review L6): the same key each time, and no second kind of key for it

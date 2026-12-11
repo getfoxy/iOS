@@ -159,7 +159,7 @@
        * answered too late and lost every finding above. Cut, the run answers what it has; the lookup ends on its own. */
       return withTimeout(problemReplyCheck({}), Math.max(1000, left() - 1000), 'something new: the reply lookup').then(function (r) {
         if (r && r.asked) out.checks += 1;
-        if (r && r.found && r.code) found('c:' + r.code + ':' + (r.day || 0));
+        if (r && r.found && r.code) found('c:' + r.code + ':' + (r.day || 0) + (r.msg ? ':n' + r.msg : ''));
       }, function (e) {
         if (/did not answer within/.test(String(e && e.message))) { out.checks += 1; out.cut = true; }
       });

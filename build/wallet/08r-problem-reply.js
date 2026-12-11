@@ -122,7 +122,7 @@
     var c = due[problemReplyPick(due.length)];
     save(PROBLEM_REPLY_ASKED, nowS);
     // (Build 34) the case and the reply's day go with a reply found, for SOMETHING NEW's key (08s-something-new.js); never its secret
-    var out = { asked: 1, found: 0, skipped: '', code: String(c.c || ''), day: 0 };
+    var out = { asked: 1, found: 0, skipped: '', code: String(c.c || ''), day: 0, msg: 0 };
     // (Build 34) the case code goes with the secret to the phone, never further: the phone holds a signed message to it
     problemReplyRunning = bridgeAsk('problemReport', { op: 'reply', key: c.k, case: c.c }, 90000).then(function (t) {
       var got = problemReplyRead(t);
@@ -134,7 +134,7 @@
           if (c.p) problemCaseUpdate(c.c, { p: null });
           out.found = 1;
           // (the merge) SOMETHING NEW's key for it: the team's message by its number in the case, so each new one is told once
-          out.day = 'n' + Number(got.team.n);
+          out.msg = Number(got.team.n) || 0;
         }
       } else if (got && got.forged) {
         // (review M2) the phone said the signature did not hold: the words are dropped whole, never shown
