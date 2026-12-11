@@ -20,13 +20,15 @@
  *   R  the review's M2: the four cards shown are the four that matter most: money owed to the person first, then ecash it
  *      can take back, a card with no button last; one that ranks higher takes the place of the least as it comes, and at
  *      the scan's end
+ *   La, Lc  the re-review's L-a (a token picked up is remembered so and not asked again; the checks' time limit starts again
+ *      with each answer) and L-c (a card whose button was pressed keeps its place)
  *   T  the review's L3, L4, L5: an Ecash ID take back names what came back for that card alone; a take back tapped while
  *      the checks run keeps the wheel until it ends; a payment's detail opened another way does not go back to the chat;
  *      RECLAIM is not offered, nor run, while the chat's TAKE IT BACK runs on that payment
  *
  * What runs here (so tools/affected-suites.js knows): flScan flSentWaiting flTakeBackHow flPartsAtOnce flYsPerCall flYsStates
  * flRowCase flSentCase flRowCheck flCardLoad cidWatchAll, and in the app hxFindStart hxFindRank hxFindingTaking hxWaitShow
- * openTx reclaimFromTx fcReceiptOpen hxFinding hxTxOfFinding hxFindingWhere hxPayName hxOpenTx hxDetailBack
+ * openTx reclaimFromTx fcReceiptOpen hxWaitClock hxWaitAgain forgetClaimedToken hxFinding hxTxOfFinding hxFindingWhere hxPayName hxOpenTx hxDetailBack
  * hxTakeBack hxWaitOn hxWaitOff hxBuilding hxAdd hxCard hxMake hxSend hxRow hxBlank helpChatVals (hcWheel, hcWheelSay, openLabel)
  * flScanStart flWords flFixLabel flDo, and the limits FL_YS_PER_CALL FL_CALLS_AT_ONCE FL_TOKENS_AT_ONCE HX_OWED HX_SCAN_MS HX_MINT_MS HX_TAKE_MS HX_REPORT_MS.
  *
@@ -175,6 +177,8 @@ const hex = (b) => Buffer.from(Array.from(b)).toString('hex');
     const two = await c.W.findLostScan();
     eq(two.items.filter((v) => /^ecash-out-/.test(v.code)).map((v) => v.hash), ['tok-y'], 'S a token whose every piece is spent was picked up, and is not listed');
     // a mint that does not answer: its tokens are still listed from this phone's records, never read as picked up
+    // (tok-x, picked up, is remembered so now and not asked again: L-a; written back for this one)
+    w.localStorage.setItem('foxy.txmeta', JSON.stringify({ 'tok-x': { token: tk.text }, 'tok-y': JSON.parse(w.localStorage.getItem('foxy.txmeta'))['tok-y'] }));
     c.mint().handle = (m) => (new URL(m.url).pathname === '/v1/checkstate' ? '500\n{"detail":"down"}' : realHandle(m));
     const down = await c.W.findLostScan();
     // (L1) still listed, never read as picked up; and never said as waiting, with TAKE IT BACK, either
@@ -284,7 +288,8 @@ async function mParts(c, w, realHandle) {
   const part = await c.W.findLostScan();
   eq(part.items.filter((v) => /^tok-/.test(String(v.hash))).map((v) => [v.hash, v.code, v.fix && v.fix.op]),
     [['tok-a', 'mint-silent', 'again']], 'L1 a check that failed: that token is not checked (TRY AGAIN, no TAKE IT BACK); the picked-up one is left out');
-  // cut short: the mint answers for some of a token's pieces only
+  // cut short: the mint answers for some of a token's pieces only (tok-b, picked up above, written back: L-a forgot it)
+  w.localStorage.setItem('foxy.txmeta', JSON.stringify({ 'tok-a': { token: a.text }, 'tok-b': { token: b.text } }));
   c.mint().handle = (m) => {
     if (new URL(m.url).pathname !== '/v1/checkstate') return realHandle(m);
     const Ys = JSON.parse(m.body).Ys;
@@ -296,6 +301,26 @@ async function mParts(c, w, realHandle) {
   const sent2 = c.W.findLostSent(short);
   eq((sent2.items || []).filter((v) => /^tok-/.test(String(v.hash))).map((v) => [v.code, v.fix && v.fix.op]), [['mint-silent', 'again'], ['mint-silent', 'again']],
     'L1 I SENT MONEY says them so too');
+  // (re-review L-a) a token the scan finds picked up in every piece is remembered so, and not asked about again
+  const gone = tokenAt(w, MINT, [1, 2]), live = tokenAt(w, MINT, [4]);
+  const goneYs = ysOf(gone.proofs);
+  w.localStorage.setItem('foxy.txmeta', JSON.stringify({ 'tok-gone': { token: gone.text }, 'tok-live': { token: live.text } }));
+  c.mint().handle = (m) => {
+    if (new URL(m.url).pathname !== '/v1/checkstate') return realHandle(m);
+    const Ys = JSON.parse(m.body).Ys;
+    return '200\n' + JSON.stringify({ states: Ys.map((Y) => ({ Y, state: goneYs.indexOf(Y) >= 0 ? 'SPENT' : 'UNSPENT', witness: null })) });
+  };
+  let heard = 0;
+  const once = await c.W.findLostScan(null, () => { heard += 1; });
+  const note = JSON.parse(w.localStorage.getItem('foxy.txmeta'))['tok-gone'] || {};
+  ok(!once.items.some((v) => v.hash === 'tok-gone') && !note.token && note.kept === gone.text, 'L-a a token picked up in every piece: kept on its note to show, no longer as one not claimed',
+    JSON.stringify(Object.keys(note)));
+  ok(heard === 2, 'L-a each token’s answer is told as it comes, a finding or not (the chat’s time limit starts again)', String(heard));
+  c.asked.length = 0;
+  const twice = await c.W.findLostScan();
+  const askedNow = c.asked.filter((a) => a.path === '/v1/checkstate');
+  ok(askedNow.length === 1 && !askedNow[0].ys.some((y) => goneYs.indexOf(y) >= 0) && twice.items.some((v) => v.hash === 'tok-live'),
+    'L-a the next scan asks only about the one still out', JSON.stringify(askedNow.map((a) => a.n)));
   c.mint().handle = realHandle;
   w.localStorage.removeItem('foxy.txmeta');
 }
@@ -707,5 +732,41 @@ async function rankAndTakeParts(only) {
     c2.flDo(v.fix, v, { tx: row });
     await pause(5);
     ok(calls === 0, 'T3 L5 the chat’s TAKE IT BACK waits out a RECLAIM running on the same payment');
+  }
+
+  /* La (re-review L-a): the checks' time limit starts again with each answer, so "did not answer" is never said while answers
+   * still come; with nothing answering for that long, it is */
+  if (only !== 'R') {
+    let onA = null, onI = null, done = null;
+    const W = { routeOpen: () => true, privacy: () => ({ tor: 'up' }), tag: () => {}, reason: (e) => String(e),
+      findLostScan(onItem, onAnswer) { onI = onItem; onA = onAnswer; return new Promise((r) => { done = r; }); } };
+    const c = chatApp(W);
+    c.HX_SCAN_MS = 100;
+    c.hxFindStart();
+    await pause(5);
+    for (let i = 0; i < 5; i++) { await pause(60); if (i === 2) onI(waiting('h-' + i, 5)); else onA(); }
+    ok(!lines(c).some((l) => l.text === 'The mint did not answer.') && view(c).hcWheel === true, 'La answers still coming past the time limit: no "did not answer", the wheel up');
+    await pause(150);
+    ok(lines(c).some((l) => l.text === 'The mint did not answer.'), 'La nothing for the whole time limit: said, as before');
+    done({ items: [], offline: false });
+  }
+
+  /* Lc (re-review L-c): a card whose button was pressed keeps its place when a higher finding comes */
+  if (only !== 'T') {
+    const pend = (k) => ({ code: 'out-pending', mint: MB, amount: k, unit: 'sat', fix: { op: 'settle' } });
+    const W = mk([pend(1), pend(2), pend(3), pend(4), paid]);
+    W.sweepMelts = () => new Promise(() => {});
+    const c = chatApp(W);
+    c.hxFindStart();
+    await pause(5);
+    W.release(4);
+    await pause(5);
+    const last = cards(c)[3];
+    last.chips[0].tap();
+    await pause(5);
+    W.release();
+    await pause(5);
+    ok(cards(c).some((l) => l.id === last.id) && cards(c).some((l) => l.title === 'PAID, NOT COLLECTED') && cards(c).filter((l) => l.title === 'STILL WITH THE MINT').length === 3,
+      'Lc the card whose CHECK AGAIN runs stays; another of its rank makes room', JSON.stringify(cards(c).map((l) => l.title)));
   }
 }

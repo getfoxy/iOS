@@ -6,8 +6,8 @@
      * tests, and `findLostJournal` the one door to the money journal (08q-find-lost-journal.js). */
     // (Build 34) `onItem` told of each finding as it is known; `findLostSentWaiting` the sent tokens' part of it, each token
     // asked on its own circuit, four at once; `findLostTakeBackHow` whether this phone can take a sent token back
-    findLostScan: function (onItem) { return flScan(onItem); },
-    findLostSentWaiting: function (onItem) { return flSentWaiting(onItem); },
+    findLostScan: function (onItem, onAnswer) { return flScan(onItem, onAnswer); },
+    findLostSentWaiting: function (onItem, onAnswer) { return flSentWaiting(onItem, onAnswer); },
     findLostTakeBackHow: function (proofs, hash, token) { return flTakeBackHow(proofs, hash, token); },
     findLostRow: function (tx) { return flRowCheck(tx); },
     findLostPaste: function (text, opts) { return flPasteCheck(text, opts); },

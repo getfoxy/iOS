@@ -58066,8 +58066,10 @@
    * this phone's, or with no route, is listed from this phone's records. A check that failed or left a piece out is
    * MINT-SILENT for that token (TRY AGAIN), never read as picked up, nor said as waiting (L1). Otherwise
    * ECASH-OUT-WAITING with TAKE IT BACK, or ECASH-OUT-LOCKED where only the person it was sent to can take it
-   * (`flTakeBackHow`). Resolves { items, n }. */
-  function flSentWaiting(onItem) {
+   * (`flTakeBackHow`). A token the mint says was picked up in every piece is remembered so (`forgetClaimedToken`: its text
+   * kept on its note to show, no longer as a token not claimed), so the next scan does not ask about it again (the
+   * re-review's L-a). `onAnswer`: told each time a mint's answer comes in, a finding or not. Resolves { items, n }. */
+  function flSentWaiting(onItem, onAnswer) {
     var list = FoxyWallet._sentTokens() || [];
     var offline = !bridged() || !routeOpen();
     var items = [];
@@ -58114,7 +58116,10 @@
         var known = t.ys.every(function (y) { return !!states[y]; });
         if (!known) flSay(t.row, true);
         else if (!t.ys.every(function (y) { return states[y] === 'SPENT'; })) flSay(t.row);
-      }, function () { flSay(t.row, true); });
+        else { try { FoxyWallet.forgetClaimedToken(t.row.token); } catch (e) { /* asked again next time */ } }
+      }, function () { flSay(t.row, true); }).then(function () {
+        if (typeof onAnswer === 'function') { try { onAnswer(); } catch (e) { /* the scan goes on */ } }
+      });
     }).then(function () { return { items: items, n: items.length }; });
   }
 
@@ -58379,12 +58384,14 @@
   var FL_SCAN_INVOICES = 10;
   /* (Build 34) `onItem`: told of each finding the moment it is known, this phone's own records first, then each mint's
    * answer as it comes, so the chat says them while the rest are still being asked. */
-  function flScan(onItem) {
+  function flScan(onItem, onAnswer) {
     var items = [];
     var mints = {};
     var asked = 0;
     var offline = !bridged() || !routeOpen();
     var checks = /** @type {any} */ ({ held: true, steps: flJournal.available() ? true : 'none' });
+    // a mint's answer came in, a finding or not (`onAnswer`: the chat's wait starts its time limit again)
+    var flHeard = function () { if (typeof onAnswer === 'function') { try { onAnswer(); } catch (e) { /* the scan goes on */ } } };
     var flNote = function (v) {
       items.push(v);
       if (typeof onItem === 'function') { try { onItem(v); } catch (e) { /* the scan goes on */ } }
@@ -58427,7 +58434,7 @@
     /* ecash sent and not picked up: from this phone's own records, with or without a connection, each token asked on its
      * own circuit, four at once, and said as its answer comes (`flSentWaiting`) */
     asks.push(Promise.resolve().then(function () {
-      return FoxyWallet.findLostSentWaiting(function (v) { mints[canonicalMint(String(v.mint || ''))] = true; flNote(v); });
+      return FoxyWallet.findLostSentWaiting(function (v) { mints[canonicalMint(String(v.mint || ''))] = true; flNote(v); }, onAnswer);
     }).then(function (r) { checks.sent = (r && Number(r.n)) || 0; }, function () { checks.sent = 'failed'; }));
     if (!offline) {
       var now = Date.now();
@@ -58444,14 +58451,14 @@
           if (s === 'PAID') flNote(flVerdict('ln-in-paid', { mint: q.mint, amount: q.amount, unit: q.unit === 'usd' ? 'usd' : 'sat', fix: flFix('collect', q.quote) }));
           // issued: the mint signed and the answer was lost; the recovery door brings it back (`sweepQuotes` -> `recoverIssued`)
           else if (s === 'ISSUED') flNote(flVerdict('ln-in-issued', { mint: q.mint, amount: q.amount, unit: q.unit === 'usd' ? 'usd' : 'sat', fix: flFix('recover') }));
-        }, function () { flNote(flVerdict('mint-silent', { mint: q.mint, fix: flFix('again') })); }));
+        }, function () { flNote(flVerdict('mint-silent', { mint: q.mint, fix: flFix('again') })); }).then(flHeard));
       });
       melting.forEach(function (m) {
         asked += 1; mints[canonicalMint(m.mint || mintUrl)] = true;
         asks.push(flMeltQuoteState(m.mint || mintUrl, m.quote).then(function (s) {
           flNote(flVerdict(s === 'PAID' ? 'out-paid' : s === 'PENDING' ? 'out-pending' : 'out-back',
             { mint: m.mint, amount: m.amount, unit: m.unit === 'usd' ? 'usd' : 'sat', fix: flFix('settle') }));
-        }, function () { flNote(flVerdict('out-pending', { mint: m.mint, amount: m.amount, unit: m.unit === 'usd' ? 'usd' : 'sat', fix: flFix('settle') })); }));
+        }, function () { flNote(flVerdict('out-pending', { mint: m.mint, amount: m.amount, unit: m.unit === 'usd' ? 'usd' : 'sat', fix: flFix('settle') })); }).then(flHeard));
       });
     } else {
       checks.invoices = 'offline';
@@ -82473,8 +82480,8 @@
      * tests, and `findLostJournal` the one door to the money journal (08q-find-lost-journal.js). */
     // (Build 34) `onItem` told of each finding as it is known; `findLostSentWaiting` the sent tokens' part of it, each token
     // asked on its own circuit, four at once; `findLostTakeBackHow` whether this phone can take a sent token back
-    findLostScan: function (onItem) { return flScan(onItem); },
-    findLostSentWaiting: function (onItem) { return flSentWaiting(onItem); },
+    findLostScan: function (onItem, onAnswer) { return flScan(onItem, onAnswer); },
+    findLostSentWaiting: function (onItem, onAnswer) { return flSentWaiting(onItem, onAnswer); },
     findLostTakeBackHow: function (proofs, hash, token) { return flTakeBackHow(proofs, hash, token); },
     findLostRow: function (tx) { return flRowCheck(tx); },
     findLostPaste: function (text, opts) { return flPasteCheck(text, opts); },
@@ -85456,4 +85463,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b74d7a9f6b733be34dc48098d9eb579f20115020e1bfbfd14c8424864df38cb2';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '86ca61501b153784567f05f3c67a70c8f8d763540a415a3cfc0df5a2c08bf1b2';

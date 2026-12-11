@@ -52,18 +52,31 @@
     const id = this._hxWaitN;
     const all = this._hxWaits = this._hxWaits || {};
     if (!held) Object.keys(all).forEach((k) => { if (!all[k].held) { clearTimeout(all[k].t); delete all[k]; } });
-    const w = { id, kind: String(kind || ''), held: !!held, t: null };
-    if (Number(ms) > 0) {
-      w.t = setTimeout(() => {
-        if (!(this._hxWaits || {})[id]) return;
-        this.hxWaitOff(id);
-        if (typeof late === 'function') late();
-      }, Number(ms));
-    }
+    const w = { id, kind: String(kind || ''), held: !!held, t: null, ms: Number(ms) || 0, late };
     all[id] = w;
+    this.hxWaitClock(w);
     this.hxWaitShow();
     setTimeout(() => this.hcScroll(), 30);
     return id;
+  }
+
+  // a wait's time limit, from now
+  hxWaitClock(w) {
+    clearTimeout(w.t);
+    w.t = null;
+    if (!(w.ms > 0)) return;
+    w.t = setTimeout(() => {
+      if (!(this._hxWaits || {})[w.id]) return;
+      this.hxWaitOff(w.id);
+      if (typeof w.late === 'function') w.late();
+    }, w.ms);
+  }
+
+  /* (the re-review's L-a) an answer came for this wait, and more are still coming: its time limit starts again, so "did not
+   * answer" is said only when nothing has answered for that long */
+  hxWaitAgain(id) {
+    const w = (this._hxWaits || {})[id];
+    if (w) this.hxWaitClock(w);
   }
 
   /* the wheel gone: the wait with this `id`; with none, every wait that is not `held`; `every`, all of them (a new flow) */
@@ -135,7 +148,8 @@
       if (this._fl !== fl || !v || shown.some((x) => x.v === v)) return;
       if (shown.length >= 4) {
         let least = /** @type {any} */ (null);
-        for (const x of shown) { if (!this.hxFindingTaking(x.v) && (!least || rank(x.v) >= rank(least.v))) least = x; }
+        // (the re-review's L-c) a card whose button was pressed keeps its place, whatever its button does
+        for (const x of shown) { if (!this.hxFindingTaking(x.v) && !(this._hxPressed || {})[x.id] && (!least || rank(x.v) >= rank(least.v))) least = x; }
         if (!least || rank(v) >= rank(least.v)) return;
         shown.splice(shown.indexOf(least), 1);
         this.hcSet((h) => ({ lines: h.lines.filter((l) => l.id !== least.id) }));
@@ -144,7 +158,7 @@
       shown.push({ v, id: l.id });
     };
     const wait = this.hxWaitOn('scan', this.HX_SCAN_MS, () => { if (this._fl === fl) this.hxSay('The mint did not answer.'); }, true);
-    this.flScanStart(sayFinding).then((scan) => {
+    this.flScanStart((v) => { this.hxWaitAgain(wait); sayFinding(v); }, () => this.hxWaitAgain(wait)).then((scan) => {
       if (this._fl !== fl) return;
       // the whole answer, most important first: anything left out that ranks above a card shown takes its place
       ((scan && scan.items) || []).map((v, i) => ({ v, i })).sort((x, y) => (rank(x.v) - rank(y.v)) || (x.i - y.i)).forEach((x) => sayFinding(x.v));
@@ -189,6 +203,8 @@
     const tx = this.hxTxOfFinding(v);
     const ref = { id: 0 };
     const chips = fix ? [this.hxChip(this.flFixLabel(fix.op, v), () => {
+      this._hxPressed = this._hxPressed || {};
+      this._hxPressed[ref.id] = true;
       this.hxYou(this.flFixLabel(fix.op, v));
       this.flDo(fix, v, { again: () => this.flRescan(), line: ref.id, tx: tx || undefined });
     }, { go: true })] : [];

@@ -22,12 +22,12 @@
   /// The background checks, once a visit: their answer is kept for the questions and redrawn on the first one if it is up.
   /* (Build 34) `onItem`: each finding as the wallet knows it (this phone's records first, then each mint's answer), for the
    * chat to say while the rest are asked; a visit's later callers get the whole answer. */
-  flScanStart(onItem) {
+  flScanStart(onItem, onAnswer) {
     const W = window.FoxyWallet;
     const fl = this._fl;
     if (!fl || !W || !W.findLostScan) return Promise.resolve(null);
     if (fl.scanRun) return fl.scanRun;
-    fl.scanRun = Promise.resolve().then(() => W.findLostScan(onItem)).then((scan) => {
+    fl.scanRun = Promise.resolve().then(() => W.findLostScan(onItem, onAnswer)).then((scan) => {
       fl.scan = scan || { items: [] };
       if (this._fl === fl && fl.at === 'q1' && this._blockedKind === 'findLost') this.flQ1();
       return fl.scan;
