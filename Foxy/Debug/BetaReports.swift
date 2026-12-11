@@ -901,7 +901,8 @@ final class BetaReports {
     /// the fixed lists above. Never a tester's or pairing code, and nothing on a build that keeps none.
     func recent(_ most: Int = 200) -> [[String: Any]] {
         lock.lock(); defer { lock.unlock() }
-        guard env.beta else { return [] }
+        // (Build 34 audit M5) none while the person has beta reports off, as none on an App Store build
+        guard env.beta, !saved.off else { return [] }
         readQueue()
         return queue.suffix(max(0, min(most, Self.capacity))).map { e in
             var o: [String: Any] = ["step": e.step, "ms": e.ms, "outcome": e.outcome, "net": e.net, "hour": e.hour]

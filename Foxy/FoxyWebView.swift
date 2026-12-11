@@ -2168,6 +2168,7 @@ final class WebHostController: UIViewController {
         parkRun += 1
         // and the seed kept for the putting-away before it is not there for this visit
         SeedVault.endLeaving()
+        SomethingNew.putAwayWorking = false
         Route.openDoor()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             self?.bridge.tapWoke()
@@ -2317,9 +2318,11 @@ final class WebHostController: UIViewController {
         parkRun += 1
         let run = parkRun
         var task = UIBackgroundTaskIdentifier.invalid
+        // (Build 34 audit H9) SOMETHING NEW's run waits while this still works (SomethingNewRules.start)
+        SomethingNew.putAwayWorking = true
         let finish = { [weak self] in
             // the seed kept for this putting-away goes with it, whichever way it ends (iOS calling time included)
-            if let self, run == self.parkRun { SeedVault.endLeaving() }
+            if let self, run == self.parkRun { SeedVault.endLeaving(); SomethingNew.putAwayWorking = false }
             guard task != .invalid else { return }
             UIApplication.shared.endBackgroundTask(task)
             task = .invalid
@@ -2369,6 +2372,9 @@ final class WebHostController: UIViewController {
         var saidHold = false
         func hold() {
             guard stillAway() else { park(); return }
+            /* (Build 34 audit H9) SOMETHING NEW's run has the door open and parks Tor itself as it ends: neither is done
+             * under it here; looked at again in half a second */
+            if SomethingNew.isRunning { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { hold() }; return }
             let remaining = UIApplication.shared.backgroundTimeRemaining
             guard Route.holding(waited: Date().timeIntervalSince(began), remaining: remaining) else {
                 park()
@@ -2413,6 +2419,7 @@ final class WebHostController: UIViewController {
                 }
                 // the work of being put away is over, and the seed kept for it goes now
                 SeedVault.endLeaving()
+                SomethingNew.putAwayWorking = false
                 // nothing new from here; what the page starts now is told it was not sent
                 Route.shutDoor()
                 DispatchQueue.main.asyncAfter(deadline: .now() + after) { hold() }
@@ -2450,6 +2457,7 @@ final class WebHostController: UIViewController {
         parkRun += 1
         // and the seed kept for it is dropped: a visit reads its own, through Face ID
         SeedVault.endLeaving()
+        SomethingNew.putAwayWorking = false
         Route.openDoor()
         let wentAway = backgroundedAt != nil
         // on a clock that counts sleep and that setting the date cannot move; a wall clock gone backwards is a long trip (LOCK-C1)

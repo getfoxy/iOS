@@ -87,7 +87,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     var cashuIdTicket: UUID?
     var cashuIdAnswer: ((Int) -> Void)?
     /// (Build 34) The next day's REQs made for the listen of `ticket`, for SOMETHING NEW's look (FoxyBridge+CashuID.swift).
-    var cashuIdLookNext: (ticket: UUID, reqs: [SomethingNewRules.Req])?
+    var cashuIdLookNext: (ticket: UUID, reqs: [SomethingNewRules.Req], plan: String)?
     /// The ANY WALLET requests' keys, asked in REQs of their own at every relay, a random few seconds after the day keys.
     var cashuIdLasting: NostrInbox?
     /// The recovery key's inbox, read only after a restore, its open being made, and its answer.

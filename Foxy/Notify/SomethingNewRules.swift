@@ -122,6 +122,26 @@ enum SomethingNewRules {
     /// The beta batch is tried only with this long left of the work's time.
     static let betaNeeds: TimeInterval = 6
 
+    /// (Build 34 audit H7) Whether the run's beta batch may go: a beta build, `betaNeeds` left, a batch waiting, and no
+    /// reply lookup (the page's look asks the collector one) within `OnionSpacing.gap` before it (`spacingWait`, the
+    /// seconds `OnionSpacing.betaWait` answers): a collector that logs arrival times could otherwise pair the case with
+    /// the beta weekly tag. The batch then waits for the next time.
+    static func wakeSendsBeta(isBeta: Bool, timeLeft: TimeInterval, wants: Bool, spacingWait: TimeInterval) -> Bool {
+        isBeta && timeLeft >= betaNeeds && wants && spacingWait <= 0
+    }
+
+    /// (Build 34 audit H9) A run that comes while Foxy's own putting-away still works (a payment, the change top-up or a
+    /// request out, before Tor is held or parked): it waits, at most `putAwayWaitMost`, then does nothing this time. It
+    /// would open the door that putting-away is shutting, and park Tor under it.
+    static let putAwayWaitMost: TimeInterval = 10
+
+    enum Start: Equatable { case go, wait, skip }
+
+    static func start(putAwayWorking: Bool, waited: TimeInterval) -> Start {
+        guard putAwayWorking else { return .go }
+        return waited < putAwayWaitMost ? .wait : .skip
+    }
+
     /// The time a step started `elapsed` seconds into the run may wait (review L2): what is left of the work's time, less
     /// the margin; never below zero.
     static func stepWait(elapsed: TimeInterval) -> TimeInterval { max(0, workEnds - elapsed - margin) }
@@ -181,6 +201,26 @@ enum SomethingNewRules {
         var day: Int
         var today: [Req]
         var tomorrow: [Req]
+        /// (Build 34 audit H10) The hash of the IDs' plan of `day` the REQs were made for, and of the next day's
+        /// (`planHash`). A look with none (an earlier Build 34's) is taken as made for another plan.
+        var plan: String?
+        var next: String?
+    }
+
+    /// (Build 34 audit H10) The hash of an IDs' plan, as the listen writes it out (`text`: its today's group, each REQ's
+    /// since and its IDs' index and day, in order).
+    static func planHash(_ text: String) -> String {
+        SHA256.hash(data: Data(("foxy-look-plan-1\n" + text).utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// (Build 34 audit H10) Whether a listen on `day` with the plan hashed `plan` makes `look` stale: its REQs for that day
+    /// were made for another plan. The look would then send REQs the inbox no longer sends, and the two side by side, at a
+    /// relay, would show which keys are real (the fillers are made from the real keys). A look for a day the listen is not
+    /// on is left alone.
+    static func lookStale(_ look: Look, day: Int, plan: String) -> Bool {
+        if day == look.day { return look.plan != plan }
+        if day == look.day + 1 { return look.next != plan }
+        return false
     }
 
     /// The REQs the look may send on UTC `day`: the inbox's own of that day, or none.

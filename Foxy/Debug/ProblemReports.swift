@@ -59,14 +59,28 @@ enum ProblemReports {
         guard let text = String(data: body, encoding: .utf8) else { return "not text" }
         guard let any = try? JSONSerialization.jsonObject(with: body), let o = any as? [String: Any] else { return "not an object" }
         if let extra = o.keys.first(where: { !topFields.contains($0) }) { return "field \(extra)" }
-        guard (o["v"] as? NSNumber)?.intValue == 1 else { return "version" }
+        guard HelpTeam.isOne(o["v"]) else { return "version" }
         guard let code = o["case"] as? String, isCaseCode(code) else { return "case" }
         guard let pow = o["pow"] as? String, powHolds(code: code, pow: pow) else { return "pow" }
         guard let from = o["from"] as? String, froms.contains(from) else { return "from" }
         guard let words = o["text"] as? String, words.count <= 600 else { return "text" }
         guard let rk = o["rk"] as? String, isKey(rk) else { return "rk" }
         for pattern in never where text.range(of: pattern, options: .regularExpression) != nil { return "secret" }
+        // (Build 34 audit M1) and every key and string as it reads once decoded: a \u escape hides nothing
+        if neverIn(o) { return "secret" }
         return nil
+    }
+
+    /// (Build 34 audit M1) Whether any key or string anywhere in a decoded JSON value holds one of `never`'s shapes.
+    /// Deeper than 32 is taken as holding one: nothing the page makes nests so far.
+    static func neverIn(_ v: Any, depth: Int = 0) -> Bool {
+        if depth > 32 { return true }
+        if let s = v as? String { return never.contains { s.range(of: $0, options: .regularExpression) != nil } }
+        if let a = v as? [Any] { return a.contains { neverIn($0, depth: depth + 1) } }
+        if let o = v as? [String: Any] {
+            return o.contains { k, x in neverIn(k, depth: depth + 1) || neverIn(x, depth: depth + 1) }
+        }
+        return false
     }
 
     // MARK: replies (the page's 08r-problem-reply.js)
@@ -167,12 +181,28 @@ final class OnionSpacing {
 
     func betaTried(_ at: Date = Date()) { lock.lock(); betaAt = at; betaNext = nil; lock.unlock() }
 
-    /// Seconds a beta batch must still wait for the last lookup to be `gap` behind it; 0 when it may go.
+    /// Seconds a beta batch must still wait for the last lookup to be `gap` behind it; 0 when it may go. A report held
+    /// back to go later (`reportClaim`) counts from when it goes.
     func betaWait(_ now: Date = Date()) -> TimeInterval {
         lock.lock(); defer { lock.unlock() }
         guard let r = replyAt else { return 0 }
         let since = now.timeIntervalSince(r)
-        return since >= 0 && since < Self.gap ? Self.gap - since : 0
+        if since < 0 { return min(-since, 2 * Self.gap) + Self.gap }
+        return since < Self.gap ? Self.gap - since : 0
+    }
+
+    /// (Build 34 audit H7) A report (/p) the person sent: never refused, as a lookup may be, but held back until a batch
+    /// that went is `gap` behind it. Answers the seconds to wait before it goes (0 at once) and notes it as going then, so
+    /// no batch goes within `gap` after it either (a planned one asks `betaWait` before its try).
+    func reportClaim(_ now: Date = Date()) -> TimeInterval {
+        lock.lock(); defer { lock.unlock() }
+        var wait: TimeInterval = 0
+        if let b = betaAt {
+            let since = now.timeIntervalSince(b)
+            if since >= 0, since < Self.gap { wait = Self.gap - since }
+        }
+        replyAt = now.addingTimeInterval(wait)
+        return wait
     }
 
     /// True, and the lookup noted, when no batch went within `gap` before now and none is planned within `gap` after.

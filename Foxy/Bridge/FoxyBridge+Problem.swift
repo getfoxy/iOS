@@ -47,6 +47,14 @@ extension FoxyBridge {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// (Build 34 audit M4) An answer's failure as the page reads it (08s-help.js HELP_MAYBE_SENT): a time out before the
+    /// answer went says it could not be reached, so the person may send it again; only one that may have arrived (no answer
+    /// after it went, `answerLost`, or the connection broke after it) reads as maybe sent.
+    static func answerFailureText(_ failure: OnionPost.Failure) -> String {
+        if case .timedOut = failure { return HelpTeam.answerNotReached }
+        return failure.serviceText
+    }
+
     func handleProblemReport(id: String, body: [String: Any]) {
         switch body["op"] as? String {
         case "info":
@@ -74,10 +82,15 @@ extension FoxyBridge {
             var bytes = [UInt8](repeating: 0, count: 8)
             _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
             let circuit = "problem-" + BetaReports.hex(bytes)
-            OnionPost.send(url, body: report, circuit: circuit, timeout: 60, answerTimeout: 30, what: "problem report") { [weak self] result in
-                switch result {
-                case .success(let answer): self?.resolve(id: id, text: String(answer.status), error: nil)
-                case .failure(let failure): self?.resolve(id: id, text: nil, error: failure.serviceText)
+            // (Build 34 audit H7) never within two minutes of a beta batch, either side (OnionSpacing): held back until a
+            // batch that went is two minutes behind it (the page waits for it: 08q-problem.js), and any batch waits for it
+            let hold = OnionSpacing.shared.reportClaim()
+            DispatchQueue.main.asyncAfter(deadline: .now() + hold) {
+                OnionPost.send(url, body: report, circuit: circuit, timeout: 60, answerTimeout: 30, what: "problem report") { [weak self] result in
+                    switch result {
+                    case .success(let answer): self?.resolve(id: id, text: String(answer.status), error: nil)
+                    case .failure(let failure): self?.resolve(id: id, text: nil, error: failure.serviceText)
+                    }
                 }
             }
         case "reply":
@@ -163,7 +176,7 @@ extension FoxyBridge {
                 OnionPost.send(url, body: post, circuit: circuit, timeout: 60, answerTimeout: 30, what: "help answer") { [weak self] result in
                     switch result {
                     case .success(let answer): self?.resolve(id: id, text: String(answer.status), error: nil)
-                    case .failure(let failure): self?.resolve(id: id, text: nil, error: failure.serviceText)
+                    case .failure(let failure): self?.resolve(id: id, text: nil, error: Self.answerFailureText(failure))
                     }
                 }
             }
