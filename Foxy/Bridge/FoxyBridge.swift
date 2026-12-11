@@ -1537,7 +1537,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// transparent hole through the page would mean every ancestor of the pane
     /// going transparent too, which is fragile; covering the pane is not.
     /// The scanner's wording, from this list or the default.
-    private static let scannerPrompts: Set<String> = ["Scan an ecash token", "Scan the mint address", "Scan what they sent"]
+    private static let scannerPrompts: Set<String> = ["Scan an ecash token", "Scan the mint address", "Scan what they sent", "Scan an Ecash ID"]
 
     /// The page is gone (its process ended, or it is loading again): no camera
     /// preview of its stays over whatever comes next (I7).
