@@ -32,6 +32,7 @@
  *      claim, its answer lost, holds a second Replace, and the open restores the money
  *  14  review L-3: DELETE ALL DATA's wallet side refuses while the proof lock is held, and erases the store only after what
  *      took the lock under the phone's Delete alert has finished
+ *  15  review L-6: the erase waits for the proof lock no longer than its cap (30 s; 400 ms here)
  *   6  nothing else is collected: an invoice paid with no material is only found, marked for the open, and the open asks it first
  *      (measured: how much sooner it lands); a deposit seen paid is due first at the open
  *
@@ -958,6 +959,29 @@ async function made(c, sats) {
     ok(/^refused: Something else is moving money/.test(said) && asked === 0, 'review L-3: while the proof lock is held the wallet refuses before the alert', said + ' asked ' + asked);
     Q.W._scanResult(hq.id, Q.mint.handle(hq), null);
     await rr.then(null, () => {});
+  }
+
+  /* ---- 15. review of b34/audit-money L-6: the erase waits for the proof lock no longer than its cap ---- */
+  {
+    const P = page();
+    await P.W.connect(MINT, null, null, { remember: true });
+    const holder = await P.W.invoice(300, 'holds the lock');
+    await settle(200);
+    let heldQ = null;
+    // a holder that never lets go: its question at the mint is never answered
+    P.hold = (m, p) => { if (!heldQ && m.method === 'GET' && p === '/v1/mint/quote/bolt11/' + holder.hash) { heldQ = m; return true; } return false; };
+    P.W._wipeLockWaitMs = 400;
+    P.phone.hooks.wipe = () => { P.W.recoverIssued(holder.hash).then(null, () => {}); return true; };
+    const t0 = Date.now();
+    let wiped = null;
+    const going = P.W.wipeDevice().then((r) => { wiped = r; }, (e) => { wiped = { err: e.message }; });
+    for (let i = 0; i < 300 && wiped === null; i++) await wait(10);
+    const ms = Date.now() - t0;
+    const left = (() => { let n = 0; for (let i = 0; i < P.storage.length; i++) if (P.storage.key(i).indexOf('foxy.') === 0) n++; return n; })();
+    ok(!!heldQ && wiped && wiped.removed > 0 && ms >= 400 && ms < 2500,
+      'review L-6: a proof lock never let go holds the erase no longer than its cap, then the store is erased', JSON.stringify({ held: !!heldQ, wiped, ms, left }));
+    await going;
+    P.phone.hooks.wipe = null;
   }
 
   if (prepMs.length) {

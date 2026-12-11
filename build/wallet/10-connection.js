@@ -1,3 +1,7 @@
+  /* How long DELETE ALL DATA's store erase waits for the proof lock after the phone has erased the seed (review of
+   * b34/audit-money, L-6). `FoxyWallet._wipeLockWaitMs` stands in for it in tests. */
+  var WIPE_LOCK_WAIT_MS = 30000;
+
   var FoxyWallet = {
 
     /* ---- connection ---------------------------------------------------- */
@@ -73,7 +77,21 @@
         /* The seed is gone by now, so nothing can be refused here. What started under the phone's Delete alert and Face ID (a
          * sweep, a wake, a tidy) holds the proof lock: the store is erased under it, after that has written, never before it
          * writes the old wallet's records into the new one. */
-        return withProofs('wipeDevice', function () { return wipeStore(j); });
+        /* No longer than WIPE_LOCK_WAIT_MS (review of b34/audit-money, L-6): a holder that never lets go would leave the seed
+         * erased and the old wallet's store standing. Past it the store is erased anyway, and the log says so; the holder's
+         * own later write, if any, comes after. Erased once, whichever comes first. */
+        var erased = null;
+        var once = function () { if (!erased) erased = wipeStore(j); return erased; };
+        var cap = Number(FoxyWallet._wipeLockWaitMs) > 0 ? Number(FoxyWallet._wipeLockWaitMs) : WIPE_LOCK_WAIT_MS;
+        var timer = null;
+        var late = new Promise(function (go) {
+          timer = setTimeout(function () {
+            if (!erased) console.warn('[foxy] wipe: the proof lock was still held by ' + proofHolder + ' after ' + Math.round(cap / 1000) + ' s; the store is erased anyway');
+            go(once());
+          }, cap);
+        });
+        var locked = withProofs('wipeDevice', function () { return once(); });
+        return Promise.race([locked, late]).then(function (r) { clearTimeout(timer); return r; });
       });
       return run.then(function (result) {
         /* What the phone keeps outside the page's store, put in step with it (red team 2026-11-22 AUTH-M4): the reminder
