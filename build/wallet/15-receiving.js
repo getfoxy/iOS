@@ -983,6 +983,7 @@
       var claimed = [];
       var beside = /** @type {Array<Promise<any>>} */ ([]);
       var foundHere = /** @type {Array<string>} */ ([]);
+      var besideFound = /** @type {Array<string>} */ ([]);
       var chain = Promise.resolve();
       pending.forEach(function (entry) {
         var step = function () {
@@ -1091,7 +1092,17 @@
          * and everything after the sweep, waited too (review of b34/wake-collect fix 2, M1: 12.4 s). Not waited for at all:
          * once it is settled, what it took (and the wake's note) is said on its own (`toldSwept`). */
         chain = afterPause(chain).then(function () {
-          if (claiming[entry.quote]) { beside.push(Promise.resolve().then(step).then(null, function () {})); return; }
+          if (claiming[entry.quote]) {
+            /* MONEY FOUND for it while it settles beside the walk (home, 26zd-home-connecting.js): let go once, after what it
+             * took is told (below); its landing is counted when the wake's note is told (`prepToldTake`), or by the walk's
+             * own claim (`foundHere`) where the wake's claim came to nothing and the walk claimed it. */
+            if (!(entry.lockPub || entry.swap)) {
+              foundHold('quote:' + entry.quote, { amount: amountOfRecord(entry), unit: recordUnit(entry) });
+              besideFound.push('quote:' + entry.quote);
+            }
+            beside.push(Promise.resolve().then(step).then(null, function () {}));
+            return;
+          }
           return step();
         });
       });
@@ -1108,10 +1119,12 @@
             if (!other) prepTidy();
             toldSwept(claimed.slice(now.length).concat(prepToldTake()));
             foundDone();
+            besideFound.forEach(function (id) { foundLetGo(id, false); });
+            besideFound = [];
           });
         }
         return now;
-      }, function (e) { foundDone(); throw e; });
+      }, function (e) { foundDone(); besideFound.forEach(function (id) { foundLetGo(id, false); }); besideFound = []; throw e; });
     },
 
     /* A paid invoice whose record this phone no longer has, claimed with the twelve words (Build 33).

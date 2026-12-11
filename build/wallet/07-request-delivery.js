@@ -1583,7 +1583,7 @@
     var one = id ? arrivingNow[id] : null;
     if (!one || one.landed) return;
     one.landed = true;
-    foundLandedN += 1;
+    foundLandedSay(one.unit, one.amount);
     arrivingSay();
   }
 
@@ -1612,6 +1612,13 @@
   /* How many found or arriving payments have landed in this page's life (only counted up): home holds MONEY FOUND a moment
    * after money lands, for its RECEIVED to come up over it, and not when what it showed came to nothing (a failed claim). */
   var foundLandedN = 0;
+  // and what they brought, by unit: home's hold says only what landed, never an amount that came to nothing (review N2)
+  var foundLandedAmt = { sat: 0, usd: 0 };
+  function foundLandedSay(unit, amount) {
+    foundLandedN += 1;
+    var u = unitOf(unit) || 'sat', n = Math.max(0, Math.round(satsOf(amount) || 0));
+    if (u === 'sat' || u === 'usd') foundLandedAmt[u] += n;
+  }
 
   function foundHold(id, what) {
     if (!id) return;
@@ -1623,8 +1630,9 @@
   // `landed`: its claim brought the money in (counted for home's hold, `foundLandedN`); false or none, it came to nothing
   function foundLetGo(id, landed) {
     if (!id || !foundNow[id]) return;
+    var one = foundNow[id];
     delete foundNow[id];
-    if (landed === true) foundLandedN += 1;
+    if (landed === true) foundLandedSay(one.unit, one.amount);
     arrivingSay();
   }
 
@@ -1632,12 +1640,23 @@
    * under way: proved, counted in the balance) and found (an invoice the mint says is paid, being claimed). `unknown`:
    * how many found with no amount known. */
   function moneyFound() {
-    var out = { sat: arrivingIn('sat', ''), usd: arrivingIn('usd', ''), unknown: 0, landed: foundLandedN };
+    var out = { sat: arrivingIn('sat', ''), usd: arrivingIn('usd', ''), unknown: 0, landed: foundLandedN,
+      landedSat: foundLandedAmt.sat, landedUsd: foundLandedAmt.usd };
     Object.keys(foundNow).forEach(function (id) {
       var one = foundNow[id];
       if (!one) return;
       if (!(one.amount > 0)) { out.unknown += 1; return; }
       if (one.unit === 'usd') out.usd += one.amount; else if (one.unit === 'sat') out.sat += one.amount;
+    });
+    /* And what the 6-hour wake collected and nobody has been told of yet (08t-prepared-collect.js `foxy.new.collected`): in the
+     * pile already, said as MONEY FOUND until the open's sweep tells it (RECEIVED, `prepToldTake`). Not twice where the walk
+     * is finding the same invoice (`quote:` in `foundNow`). */
+    var told = load(PREP_TOLD_KEY, []);
+    (Array.isArray(told) ? told : []).forEach(function (x) {
+      if (!x || !x.quote || foundNow['quote:' + x.quote]) return;
+      var n = Math.max(0, Math.round(+x.n || 0));
+      if (!(n > 0)) { out.unknown += 1; return; }
+      if (x.unit === 'usd') out.usd += n; else out.sat += n;
     });
     return out;
   }

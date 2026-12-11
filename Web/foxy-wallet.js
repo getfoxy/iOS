@@ -14735,7 +14735,7 @@
     var one = id ? arrivingNow[id] : null;
     if (!one || one.landed) return;
     one.landed = true;
-    foundLandedN += 1;
+    foundLandedSay(one.unit, one.amount);
     arrivingSay();
   }
 
@@ -14764,6 +14764,13 @@
   /* How many found or arriving payments have landed in this page's life (only counted up): home holds MONEY FOUND a moment
    * after money lands, for its RECEIVED to come up over it, and not when what it showed came to nothing (a failed claim). */
   var foundLandedN = 0;
+  // and what they brought, by unit: home's hold says only what landed, never an amount that came to nothing (review N2)
+  var foundLandedAmt = { sat: 0, usd: 0 };
+  function foundLandedSay(unit, amount) {
+    foundLandedN += 1;
+    var u = unitOf(unit) || 'sat', n = Math.max(0, Math.round(satsOf(amount) || 0));
+    if (u === 'sat' || u === 'usd') foundLandedAmt[u] += n;
+  }
 
   function foundHold(id, what) {
     if (!id) return;
@@ -14775,8 +14782,9 @@
   // `landed`: its claim brought the money in (counted for home's hold, `foundLandedN`); false or none, it came to nothing
   function foundLetGo(id, landed) {
     if (!id || !foundNow[id]) return;
+    var one = foundNow[id];
     delete foundNow[id];
-    if (landed === true) foundLandedN += 1;
+    if (landed === true) foundLandedSay(one.unit, one.amount);
     arrivingSay();
   }
 
@@ -14784,12 +14792,23 @@
    * under way: proved, counted in the balance) and found (an invoice the mint says is paid, being claimed). `unknown`:
    * how many found with no amount known. */
   function moneyFound() {
-    var out = { sat: arrivingIn('sat', ''), usd: arrivingIn('usd', ''), unknown: 0, landed: foundLandedN };
+    var out = { sat: arrivingIn('sat', ''), usd: arrivingIn('usd', ''), unknown: 0, landed: foundLandedN,
+      landedSat: foundLandedAmt.sat, landedUsd: foundLandedAmt.usd };
     Object.keys(foundNow).forEach(function (id) {
       var one = foundNow[id];
       if (!one) return;
       if (!(one.amount > 0)) { out.unknown += 1; return; }
       if (one.unit === 'usd') out.usd += one.amount; else if (one.unit === 'sat') out.sat += one.amount;
+    });
+    /* And what the 6-hour wake collected and nobody has been told of yet (08t-prepared-collect.js `foxy.new.collected`): in the
+     * pile already, said as MONEY FOUND until the open's sweep tells it (RECEIVED, `prepToldTake`). Not twice where the walk
+     * is finding the same invoice (`quote:` in `foundNow`). */
+    var told = load(PREP_TOLD_KEY, []);
+    (Array.isArray(told) ? told : []).forEach(function (x) {
+      if (!x || !x.quote || foundNow['quote:' + x.quote]) return;
+      var n = Math.max(0, Math.round(+x.n || 0));
+      if (!(n > 0)) { out.unknown += 1; return; }
+      if (x.unit === 'usd') out.usd += n; else out.sat += n;
     });
     return out;
   }
@@ -42896,8 +42915,11 @@
    * the phone and swapped in at its mint (`receiveToken`, away from the mint the
    * phone is on where it is another). Resolves { taken, r, name }, or { later }
    * (it may be taken later: the words why), or { why, drop, seen } (never). */
+  var cidShowSeq = 0;
   function cidTakeIn(d) {
     var proofs = d.proofs, mint = d.mint, unit = d.unit, at = d.at, got = d.got;
+    // which delivery home's MONEY FOUND says, from arriving to paid or not landed (review of b34/home-connecting N1)
+    var cidShowKey = String(at || ('take-' + (++cidShowSeq)));
     var held = cidHold(proofs);
     if (!held) return Promise.resolve({ seen: true, why: 'it is being taken already' });
     var free = held;
@@ -42928,7 +42950,7 @@
           var coming = proofs.reduce(function (n, pr) { return n + satsOf(pr.amount); }, 0);
           console.log('[foxy] ecash id: a payment checked on this phone; the mint is swapping it');
           if (typeof FoxyWallet._onCashuIdArriving === 'function') {
-            try { FoxyWallet._onCashuIdArriving({ unit: unit, amount: coming, name: name, mint: mint }); } catch (x) {}
+            try { FoxyWallet._onCashuIdArriving({ unit: unit, amount: coming, name: name, mint: mint, key: cidShowKey }); } catch (x) {}
           }
         }
         /* On the circuit kept ready (`now`): somebody is waiting for this payment, and it is the first thing a return does.
@@ -42953,7 +42975,7 @@
           /* Said as arriving and not landed now (whatever comes of it later): home's MONEY FOUND lets it go (26zd-home-connecting.js,
            * review of b34/home-connecting L1). Through the same door, marked. */
           if (!d.quiet && typeof FoxyWallet._onCashuIdArriving === 'function') {
-            try { FoxyWallet._onCashuIdArriving({ unit: unit, amount: 0, name: name, mint: mint, notLanded: true }); } catch (x) {}
+            try { FoxyWallet._onCashuIdArriving({ unit: unit, amount: 0, name: name, mint: mint, notLanded: true, key: cidShowKey }); } catch (x) {}
           }
           /* Never dropped on one answer (review 2026-11-20, M1): only the mint's NUT-07 saying every piece is spent drops
            * it. Any other refusal keeps it (`later`), for the next listen, until a day before its locktime, when its
@@ -42986,7 +43008,7 @@
       free();
       // a payment being brought home is said once it is home (`cidCameHome`)
       if (r && r.taken && !d.quiet && typeof FoxyWallet._onCashuIdPaid === 'function') {
-        try { FoxyWallet._onCashuIdPaid({ unit: unit, amount: r.r && r.r.amount, sats: r.r && r.r.sats, hash: r.r && r.r.hash, name: r.name, mint: mint }); } catch (x) {}
+        try { FoxyWallet._onCashuIdPaid({ unit: unit, amount: r.r && r.r.amount, sats: r.r && r.r.sats, hash: r.r && r.r.hash, name: r.name, mint: mint, key: cidShowKey }); } catch (x) {}
       }
       return r;
     }, function (e) { free(); throw e; });
@@ -60675,6 +60697,9 @@
     if (!out.length) return [];
     var left = l.filter(function (x) { return out.indexOf(x) < 0; });
     if (left.length) save(PREP_TOLD_KEY, left); else { try { FoxyStore.removeItem(PREP_TOLD_KEY); } catch (e) {} }
+    // told now (RECEIVED follows): home's MONEY FOUND lets each go as landed, once, with what it brought (`moneyFound`)
+    out.forEach(function (x) { foundLandedSay(x.unit || 'sat', x.n); });
+    arrivingSay();
     var here = canonicalMint(String(mintUrl || ''));
     return out.map(function (x) {
       var u = x.unit || 'sat', n = Math.max(0, Math.round(+x.n || 0));
@@ -65744,6 +65769,7 @@
       var claimed = [];
       var beside = /** @type {Array<Promise<any>>} */ ([]);
       var foundHere = /** @type {Array<string>} */ ([]);
+      var besideFound = /** @type {Array<string>} */ ([]);
       var chain = Promise.resolve();
       pending.forEach(function (entry) {
         var step = function () {
@@ -65852,7 +65878,17 @@
          * and everything after the sweep, waited too (review of b34/wake-collect fix 2, M1: 12.4 s). Not waited for at all:
          * once it is settled, what it took (and the wake's note) is said on its own (`toldSwept`). */
         chain = afterPause(chain).then(function () {
-          if (claiming[entry.quote]) { beside.push(Promise.resolve().then(step).then(null, function () {})); return; }
+          if (claiming[entry.quote]) {
+            /* MONEY FOUND for it while it settles beside the walk (home, 26zd-home-connecting.js): let go once, after what it
+             * took is told (below); its landing is counted when the wake's note is told (`prepToldTake`), or by the walk's
+             * own claim (`foundHere`) where the wake's claim came to nothing and the walk claimed it. */
+            if (!(entry.lockPub || entry.swap)) {
+              foundHold('quote:' + entry.quote, { amount: amountOfRecord(entry), unit: recordUnit(entry) });
+              besideFound.push('quote:' + entry.quote);
+            }
+            beside.push(Promise.resolve().then(step).then(null, function () {}));
+            return;
+          }
           return step();
         });
       });
@@ -65869,10 +65905,12 @@
             if (!other) prepTidy();
             toldSwept(claimed.slice(now.length).concat(prepToldTake()));
             foundDone();
+            besideFound.forEach(function (id) { foundLetGo(id, false); });
+            besideFound = [];
           });
         }
         return now;
-      }, function (e) { foundDone(); throw e; });
+      }, function (e) { foundDone(); besideFound.forEach(function (id) { foundLetGo(id, false); }); besideFound = []; throw e; });
     },
 
     /* A paid invoice whose record this phone no longer has, claimed with the twelve words (Build 33).
@@ -84849,4 +84887,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '8ba58de3f0ab18bb289f11fef83e36f359288cdb901a80a3ae08a677df3eda37';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '019d631abf3ab404314eb2993e4ed991b72dacf4b03520b5527a1d055490053e';

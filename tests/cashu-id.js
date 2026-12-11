@@ -418,7 +418,8 @@ async function run() {
       A.W._onCashuIdArriving = arrivingWas;
       A.fate = null;
       // said as arriving, then that it did not land, so home's MONEY FOUND lets it go (review of b34/home-connecting L1)
-      ok(told.length === 2 && !told[0].notLanded && told[0].amount === 7 && told[1].notLanded === true,
+      ok(told.length === 2 && !told[0].notLanded && told[0].amount === 7 && told[1].notLanded === true
+        && !!told[0].key && told[0].key === told[1].key,
         'M1 ' + name + ': said as arriving, then as not landed', JSON.stringify(told));
       ok(got === 'kept' && A.store('foxy.cid.inbox', []).length === 1 && (await balance(A)) === before,
         'M1 ' + name + ': kept in the inbox, not dropped or marked taken', got + ', inbox ' + A.store('foxy.cid.inbox', []).length);
@@ -1100,6 +1101,8 @@ async function run() {
     Q.W._onCashuIdPaid = (v) => order.push({ said: 'paid', v });
     await Q.W.connect(MINT, { remember: true });
     ok(await until(async () => (await balance(Q)) === qBefore + 30, 8000), 'S3: and taken the moment the mint is connected for real', String((await balance(Q)) - qBefore));
+    ok(order.length === 2 && !!order[0].v.key && order[1].v && order[1].v.key === order[0].v.key,
+      'S4: arriving and paid name the same delivery (home\u2019s MONEY FOUND keeps one entry each, review N1)', JSON.stringify(order.map((x) => x.v && x.v.key)));
     ok(order.length === 2 && order[0].said === 'arriving' && order[1].said === 'paid', 'S4: said as arriving before it is said as paid',
       JSON.stringify(order.map((x) => x.said)));
     ok(order[0] && order[0].v.amount === 30 && order[0].v.unit === 'sat' && typeof order[0].v.name === 'string',

@@ -105,7 +105,7 @@ function standIn(net) {
     privacy: () => ({ tor: net.open ? 'up' : 'connecting', progress: net.open ? 100 : 40, everUp: true, unprotected: false,
       offline: !net.open, network: 'wifi', orbot: 'none', vpn: false, orbotKey: false }),
     lastToken: () => null,
-    moneyFound: () => Object.assign({ sat: 0, usd: 0, unknown: 0, landed: net.landed || 0 }, net.found || {}),
+    moneyFound: () => Object.assign({ sat: 0, usd: 0, unknown: 0, landed: net.landed || 0, landedSat: net.landedSat || 0, landedUsd: net.landedUsd || 0 }, net.found || {}),
   };
 }
 
@@ -233,12 +233,17 @@ async function walletFound() {
     ok(r.phase === 'found' && r.m.foundAt === T0 + 1400 && r.nextAt === T0 + 1400 + a.HC_FOUND_MAX_MS,
       '1f  connected, money found by the sweep a second later: MONEY FOUND, its longest turn set', JSON.stringify(r));
     m = r.m;
-    r = step(m, { now: T0 + 3000, open: true, waiting: false, landed: 1 });
+    r = step(m, { now: T0 + 3000, open: true, waiting: false, landed: 1, landedSat: 2500 });
     ok(r.phase === 'found' && r.m.landAt === T0 + 3000, '1g  it lands: MONEY FOUND held a moment for its RECEIVED to come up over it', JSON.stringify(r.m));
     const failed = step(m, { now: T0 + 3000, open: true, waiting: false, landed: 0 });
     ok(failed.phase === 'home' && failed.m.end, '1p  it came to nothing (a claim that failed): home at once, no hold (review M1)', JSON.stringify(failed.m));
-    const kept = step(Object.assign({}, m), { now: T0 + 1500, open: true, waiting: true, figures: { sat: 2500, usd: 0, unknown: 0 } });
-    ok(kept.m.shown && kept.m.shown.sat === 2500, '1q  the figure said while it waits is kept for the hold', JSON.stringify(kept.m));
+    // N2: 1,000 and 700 found; the 1,000 lands and the 700's claim fails: the hold says ₿ 1,000, never the 700
+    const both = step({ armedAt: T0, openAt: T0 + 200 }, { now: T0 + 900, open: true, waiting: true, landed: 4, landedSat: 9000 });
+    const half = step(both.m, { now: T0 + 1500, open: true, waiting: false, landed: 5, landedSat: 10000 });
+    ok(half.phase === 'found' && half.m.held && half.m.held.sat === 1000 && half.m.held.usd === 0,
+      '1q  the hold says only what landed since MONEY FOUND began (₿ 1,000 of 1,700), never an amount that failed (review N2)', JSON.stringify(half.m));
+    const none = step(both.m, { now: T0 + 1500, open: true, waiting: false, landed: 5, landedSat: 9000 });
+    ok(none.phase === 'home', '1s  landed with no amount known: home at once, no hold with nothing to say', none.phase);
     const conn = step({ armedAt: T0 }, { now: T0 + 400, coming: true });
     ok(conn.phase === 'connecting' && conn.nextAt === T0 + a.HC_ARM_MAX_MS + 1, '1r  connecting schedules its own end (review L2)', JSON.stringify(conn));
     r = step(r.m, { now: T0 + 3100, open: true, paidSeen: true });
@@ -338,7 +343,7 @@ async function walletFound() {
     await draw();
     ok(area().found, '3c  connected with money found: MONEY FOUND');
     // it lands, and its RECEIVED comes up as ever
-    net.found = null; net.landed = (net.landed || 0) + 1;
+    net.found = null; net.landed = (net.landed || 0) + 1; net.landedSat = (net.landedSat || 0) + 2500;
     await draw();
     s = area();
     ok(s.found && /₿ 2,500/.test(s.text) && !/may be waiting/i.test(s.text),
@@ -383,6 +388,23 @@ async function walletFound() {
     a.hcCidSaid('sat', 900);
     a.hcArm(Date.now() - 1000);
     ok(a.hcWaiting().sat === 0, '3m  and one said in the last opening is not carried into the next (hcArm)', JSON.stringify(a.hcWaiting()));
+
+    // N1: two Ecash ID deliveries at once are two entries: 3,000 in all; one failing leaves the other (review N1)
+    net.found = null;
+    a.hcArm(Date.now() - 1000);
+    a.cidArrivingSaid({ unit: 'sat', amount: 1500, name: '', key: 'wrap-a' });
+    a.cidArrivingSaid({ unit: 'sat', amount: 1500, name: '', key: 'wrap-b' });
+    await draw();
+    ok(/₿ 3,000/.test(area().text), '3p  two Ecash ID payments arriving at once: MONEY FOUND ₿ 3,000 (review N1)', area().text);
+    a.cidArrivingSaid({ unit: 'sat', amount: 0, notLanded: true, key: 'wrap-a' });
+    await draw();
+    s = area();
+    ok(s.found && /₿ 1,500/.test(s.text) && !/3,000/.test(s.text), '3q  one of them fails: the other is still said, ₿ 1,500', s.text);
+    // the other lands (paid, with its key): the hold says what landed, ₿ 1,500, never the one that failed (review N2)
+    a.hcCidLanded(true, 'wrap-b');
+    await draw();
+    s = area();
+    ok(s.found && /₿ 1,500/.test(s.text) && !/may be waiting/i.test(s.text), '3r  it lands: the hold says ₿ 1,500, what landed (review N2)', s.text);
 
     // the triangle ends by itself at HC_ARM_MAX_MS, with nothing else drawing the screen (review L2)
     const armWas = a.HC_ARM_MAX_MS;

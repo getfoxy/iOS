@@ -1557,8 +1557,11 @@
    * the phone and swapped in at its mint (`receiveToken`, away from the mint the
    * phone is on where it is another). Resolves { taken, r, name }, or { later }
    * (it may be taken later: the words why), or { why, drop, seen } (never). */
+  var cidShowSeq = 0;
   function cidTakeIn(d) {
     var proofs = d.proofs, mint = d.mint, unit = d.unit, at = d.at, got = d.got;
+    // which delivery home's MONEY FOUND says, from arriving to paid or not landed (review of b34/home-connecting N1)
+    var cidShowKey = String(at || ('take-' + (++cidShowSeq)));
     var held = cidHold(proofs);
     if (!held) return Promise.resolve({ seen: true, why: 'it is being taken already' });
     var free = held;
@@ -1589,7 +1592,7 @@
           var coming = proofs.reduce(function (n, pr) { return n + satsOf(pr.amount); }, 0);
           console.log('[foxy] ecash id: a payment checked on this phone; the mint is swapping it');
           if (typeof FoxyWallet._onCashuIdArriving === 'function') {
-            try { FoxyWallet._onCashuIdArriving({ unit: unit, amount: coming, name: name, mint: mint }); } catch (x) {}
+            try { FoxyWallet._onCashuIdArriving({ unit: unit, amount: coming, name: name, mint: mint, key: cidShowKey }); } catch (x) {}
           }
         }
         /* On the circuit kept ready (`now`): somebody is waiting for this payment, and it is the first thing a return does.
@@ -1614,7 +1617,7 @@
           /* Said as arriving and not landed now (whatever comes of it later): home's MONEY FOUND lets it go (26zd-home-connecting.js,
            * review of b34/home-connecting L1). Through the same door, marked. */
           if (!d.quiet && typeof FoxyWallet._onCashuIdArriving === 'function') {
-            try { FoxyWallet._onCashuIdArriving({ unit: unit, amount: 0, name: name, mint: mint, notLanded: true }); } catch (x) {}
+            try { FoxyWallet._onCashuIdArriving({ unit: unit, amount: 0, name: name, mint: mint, notLanded: true, key: cidShowKey }); } catch (x) {}
           }
           /* Never dropped on one answer (review 2026-11-20, M1): only the mint's NUT-07 saying every piece is spent drops
            * it. Any other refusal keeps it (`later`), for the next listen, until a day before its locktime, when its
@@ -1647,7 +1650,7 @@
       free();
       // a payment being brought home is said once it is home (`cidCameHome`)
       if (r && r.taken && !d.quiet && typeof FoxyWallet._onCashuIdPaid === 'function') {
-        try { FoxyWallet._onCashuIdPaid({ unit: unit, amount: r.r && r.r.amount, sats: r.r && r.r.sats, hash: r.r && r.r.hash, name: r.name, mint: mint }); } catch (x) {}
+        try { FoxyWallet._onCashuIdPaid({ unit: unit, amount: r.r && r.r.amount, sats: r.r && r.r.sats, hash: r.r && r.r.hash, name: r.name, mint: mint, key: cidShowKey }); } catch (x) {}
       }
       return r;
     }, function (e) { free(); throw e; });

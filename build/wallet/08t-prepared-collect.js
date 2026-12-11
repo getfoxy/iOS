@@ -376,6 +376,9 @@
     if (!out.length) return [];
     var left = l.filter(function (x) { return out.indexOf(x) < 0; });
     if (left.length) save(PREP_TOLD_KEY, left); else { try { FoxyStore.removeItem(PREP_TOLD_KEY); } catch (e) {} }
+    // told now (RECEIVED follows): home's MONEY FOUND lets each go as landed, once, with what it brought (`moneyFound`)
+    out.forEach(function (x) { foundLandedSay(x.unit || 'sat', x.n); });
+    arrivingSay();
     var here = canonicalMint(String(mintUrl || ''));
     return out.map(function (x) {
       var u = x.unit || 'sat', n = Math.max(0, Math.round(+x.n || 0));

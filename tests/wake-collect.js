@@ -546,6 +546,56 @@ async function made(c, sats) {
       'L-b: a wake collect at another mint is said at that mint; one at home as at home', JSON.stringify(swept));
   }
 
+  /* ---- home's MONEY FOUND for what the wake collected (b34/hc-followup) ---- */
+  // HC1: the wake's note is MONEY FOUND on the next opening, and let go as landed, once, when the sweep tells it (RECEIVED)
+  {
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    A.storage.setItem('foxy.new.collected', JSON.stringify([
+      { quote: 'q-away', unit: 'sat', n: 300, mint: 'https://other.test', at: Date.now() },
+      { quote: 'q-home', unit: 'sat', n: 200, mint: MINT, at: Date.now() }]));
+    const f0 = A.W.moneyFound();
+    ok(f0.sat === 500, 'HC1: what the wake collected is MONEY FOUND on the next opening (500)', JSON.stringify(f0));
+    let swept = [];
+    A.W._onSwept = (l) => { swept = swept.concat(l); };
+    await A.W.sweepQuotes();
+    const f1 = A.W.moneyFound();
+    ok(swept.length === 2 && f1.sat === 0 && f1.landed === f0.landed + 2 && f1.landedSat === f0.landedSat + 500,
+      'HC1: told by the sweep (RECEIVED as usual): let go as landed, once each, with what it brought', JSON.stringify([f0, f1, swept.length]));
+    await A.W.sweepQuotes();
+    ok(A.W.moneyFound().landed === f1.landed, 'HC1: and not again at the next sweep', JSON.stringify(A.W.moneyFound()));
+  }
+  // HC2: an invoice settled beside the walk while the wake's claim is out: MONEY FOUND while it settles, never twice, let go once
+  for (const ending of ['lands', 'fails']) {
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const inv = await made(A, 1000);
+    A.mint.payQuote(inv.hash);
+    let held = null;
+    A.hold = (m, p) => { if (p === '/v1/mint/bolt11' && !held) { held = { m, said: A.mint.handle(m) }; return true; } return false; };
+    lockSeed(A);
+    const run = A.W.newBackground({ ms: 20000 });
+    for (let i = 0; i < 300 && !held; i++) await wait(10);
+    unlockSeed(A);
+    const seen = [];
+    A.W._onArriving = () => seen.push(A.W.moneyFound().sat);
+    const f0 = A.W.moneyFound();
+    const sweep = A.W.sweepQuotes();
+    await wait(300);
+    const during = A.W.moneyFound().sat;
+    if (ending === 'lands') A.W._scanResult(held.m.id, held.said, null);
+    else A.W._scanResult(held.m.id, null, 'The request timed out.');
+    await sweep; await run; await settle(400);
+    const f1 = A.W.moneyFound();
+    ok(during === 1000 && Math.max(0, ...seen) <= 1000, 'HC2 (' + ending + '): settled beside the walk: MONEY FOUND 1,000 while it settles, never counted twice',
+      during + ' ' + JSON.stringify(seen));
+    ok(f1.sat === 0 && f1.usd === 0 && f1.unknown === 0, 'HC2 (' + ending + '): and let go once it is settled, never left found for good', JSON.stringify(f1));
+    if (ending === 'lands') ok(f1.landedSat - f0.landedSat === 1000, 'HC2 (lands): counted as landed once, 1,000 (home holds it for its RECEIVED)', JSON.stringify([f0, f1]));
+    await A.W.sweepQuotes(); await settle(200);
+    const f2 = A.W.moneyFound();
+    ok(f2.sat === 0 && f2.landed === f1.landed, 'HC2 (' + ending + '): nothing found or let go again after', JSON.stringify([f1, f2]));
+  }
+
   /* ---- 9. third review (REVIEW-wake-collect-fix2.md) ---- */
   // M1: the open's sweep while a wake's claim is out: a second paid invoice after it lands at once, and the sweep is not held
   {

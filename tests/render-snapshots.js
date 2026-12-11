@@ -1940,7 +1940,7 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
   // the replies from Foxy waiting, as read for the last view (26x-report-replies.js)
   '_rpUnseen', '_rpUnseenAt', '_rpUnseenN', '_rpUnseenNAt',
   // home's opening, as the last view armed it (26zd-home-connecting.js)
-  '_hc', '_hcCid', '_hcPaid'];
+  '_hc', '_hcCids', '_hcCidLanded', '_hcPaid'];
 
 (async () => {
   const { w, errors } = mount();
