@@ -51,6 +51,11 @@ final class AuditPrivacySourceTests: XCTestCase {
         // review R2: never under money in flight nor a newer putting-away
         XCTAssertTrue(ending.contains("SomethingNewRules.deadlinePark(") && ending.contains("newerPutAway: putAways != putAwaysAtStart"))
         XCTAssertTrue(wake.contains("endNow(\"the run reached its deadline\")"))
+        // review R2b: the run's normal end by the same rule, before it shuts the door
+        let close = try block(wake, from: "func putAway(_ then:", to: "\n            step()\n")
+        let rule = try XCTUnwrap(close.range(of: "SomethingNewRules.deadlinePark(")), closeShut = try XCTUnwrap(close.range(of: "Route.shutDoor()"))
+        XCTAssertLessThan(rule.lowerBound, closeShut.lowerBound)
+        XCTAssertTrue(close.contains("newerPutAway: putAways != putAwaysAtStart"))
         XCTAssertTrue(wake.contains("afterPutAway { bringUpTor("), "the run starts only after the putting-away")
         let web = try source("Foxy/FoxyWebView.swift")
         let hold = try block(web, from: "        func hold() {", to: "\n        }\n")

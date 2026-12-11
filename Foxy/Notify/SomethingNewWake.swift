@@ -184,6 +184,14 @@ extension SomethingNew {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { step() }
                     return
                 }
+                /* (Build 34 audit review R2b) the same rule as an early end: never parked under money still in flight past
+                 * the work's time, nor under a newer putting-away, which parks Tor itself when its work is over */
+                guard SomethingNewRules.deadlinePark(background: true, moneyOut: !(bridge?.moneyInFlight.isEmpty ?? true),
+                                                     putAwayWorking: putAwayWorking, newerPutAway: putAways != putAwaysAtStart) else {
+                    print("[foxy] something new: Tor left as it is (money in flight, or Foxy put away again meanwhile)")
+                    then()
+                    return
+                }
                 Route.shutDoor()
                 #if canImport(Tor)
                 TorService.backgrounded { DispatchQueue.main.async { then() } }
