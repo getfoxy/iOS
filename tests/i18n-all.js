@@ -677,7 +677,7 @@ for (const code of targetCodes) {
       const hcRtlMount = w.document.createElement('div');
       w.document.body.appendChild(hcRtlMount);
       w.ReactDOM.render(w.React.createElement('div', null, renderFn(Object.assign({}, rtlVals, {
-        showPriceSection: true, priceExpanded: true, priceLabel: 'BITCOIN PRICE', priceText: '$ 80,000',
+        showPriceSection: true, priceExpanded: true, hcPrice: true, priceLabel: 'BITCOIN PRICE', priceText: '$ 80,000',
         deltaShown: true, routeState: 'offline', deltaText: 'غير متصل \u00b7 \u2066$ 3.20\u2069 قيد الانتظار', deltaInk: '#E6D8A8', deltaTap: noop,
         isContacts: true, contactsAny: true, contactFavsShown: true, contactRestShown: false,
         contactFavs: [{ name: 'Alice', handle: 'alice@example.com', ini: 'A', tap: noop, starTap: noop, starLabel: 'Remove from favorites', starFill: 'var(--acc)', starInk: 'var(--acc)' }],

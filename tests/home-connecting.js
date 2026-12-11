@@ -18,6 +18,11 @@ require('./page-store').setMode(0);
  *   5  the wallet: an invoice the sweep finds PAID is said as found until its claim finishes, either way; a till's and a
  *      swap's leg are not; `moneyFound` adds what is arriving
  *
+ * What runs: the page's hcStep, hcArm, hcWaiting, hcCidSaid, hcCidLanded, hcLater, renderHomeConnecting (from renderHome: hcConnecting,
+ * hcFound, hcTitle, hcMaybe, hcTopPad, hcCircuitRef, hcSats, hcDollars) and the HC_*_MS times; the wallet's moneyFound,
+ * foundHold, foundLetGo and foundNow (07-request-delivery.js) from the sweep (15-receiving.js); the connecting screen's
+ * circuitLoop (Web/foxy-tor-gate.js). Where the block sits on the screen is FoxyTests/HomeConnectingPlacementTests.swift's.
+ *
  * Run `python3 tools/join-sources.py && python3 tools/pack-index.py` first: this reads build/foxy-app.js and Web/. */
 process.env.TZ = 'UTC';
 const { JSDOM, VirtualConsole } = require('jsdom');
@@ -244,7 +249,7 @@ async function walletFound() {
     net.coming = false; net.open = true; net.found = { sat: 2500 };
     await draw();
     s = area();
-    ok(s.found && /MONEY FOUND/.test(s.text) && /₿ 2,500/.test(s.text) && !!s.el.querySelector('[aria-label="Loading"]') && s.pills,
+    ok(s.found && /MONEY FOUND/.test(s.text) && /₿ 2,500/.test(s.text) && !!s.el.querySelector('[data-hc-wheel]') && s.pills,
       '2c  connected, 2,500 sats found: MONEY FOUND, ₿ 2,500 and the wheel; the balance still there', s.text);
     net.found = { usd: 160 };
     await draw();
@@ -262,6 +267,17 @@ async function walletFound() {
     await draw({ hidden: true });
     s = area();
     ok(s.found && !/2,500/.test(s.text) && /••••••/.test(s.text), '2g  HIDE BALANCE: MONEY FOUND with no figure', s.text);
+    // an Ecash ID payment said as arriving (26o-cashu-id.js `cidArrivingSaid` → `hcCidSaid`), until it is paid (`hcCidLanded`)
+    net.found = null;
+    a.hcArm(Date.now() - 1000);
+    a.hcCidSaid('sat', 2100);
+    await draw();
+    s = area();
+    ok(s.found && /₿ 2,100/.test(s.text), '2i  an Ecash ID payment said as arriving: MONEY FOUND, ₿ 2,100', s.text);
+    a.hcCidLanded();
+    ok(a.hcWaiting().sat === 0, '2j  and once it is paid, nothing waits for it', JSON.stringify(a.hcWaiting()));
+    net.found = { sat: 2500 };
+    a.hcArm(Date.now() - 1000);
     await draw({ priceCollapsed: true });
     s = area();
     ok(!s.found && !s.conn, '2h  the price folded away: left as it was (its pill says the state)', JSON.stringify(s));

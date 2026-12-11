@@ -52324,28 +52324,28 @@ class Component extends DCLogic {
   hcStep(m0, i) {
     const m = Object.assign({ armedAt: 0, openAt: 0, foundAt: 0, landAt: 0, end: false }, m0 || {});
     const now = i.now;
-    const home = (nextAt) => ({ phase: 'home', m, nextAt: nextAt || 0 });
-    if (!m.armedAt || m.end) return home();
+    const hcRest = (nextAt) => ({ phase: 'home', m, nextAt: nextAt || 0 });
+    if (!m.armedAt || m.end) return hcRest();
     // its RECEIVED came up: that screen says the rest, and DONE goes home
-    if (i.paidSeen && m.foundAt) { m.end = true; return home(); }
+    if (i.paidSeen && m.foundAt) { m.end = true; return hcRest(); }
     if (!i.open) {
-      if (now - m.armedAt > this.HC_ARM_MAX_MS) { m.end = true; return home(); }
+      if (now - m.armedAt > this.HC_ARM_MAX_MS) { m.end = true; return hcRest(); }
       // the route went again after it was up: this opening is over (the pill says the rest)
-      if (m.openAt) { m.end = true; return home(); }
-      if (!i.coming) return home();
-      if (now - m.armedAt < this.HC_FLASH_MS) return home(m.armedAt + this.HC_FLASH_MS);
+      if (m.openAt) { m.end = true; return hcRest(); }
+      if (!i.coming) return hcRest();
+      if (now - m.armedAt < this.HC_FLASH_MS) return hcRest(m.armedAt + this.HC_FLASH_MS);
       return { phase: 'connecting', m, nextAt: 0 };
     }
     if (!m.openAt) m.openAt = now;
     if (i.waiting) {
       m.landAt = 0;
       if (!m.foundAt) {
-        if (now - m.openAt > this.HC_LOOK_MS) { m.end = true; return home(); }
+        if (now - m.openAt > this.HC_LOOK_MS) { m.end = true; return hcRest(); }
         m.foundAt = now;
       }
       if (now - m.foundAt >= this.HC_FOUND_MAX_MS) {
         console.log('[foxy] home: money found has not landed in ' + Math.round(this.HC_FOUND_MAX_MS / 1000) + ' s; home again, its row says where it is');
-        m.end = true; return home();
+        m.end = true; return hcRest();
       }
       return { phase: 'found', m, nextAt: m.foundAt + this.HC_FOUND_MAX_MS };
     }
@@ -52353,10 +52353,10 @@ class Component extends DCLogic {
       // landed: a moment for its RECEIVED to come up over it, so home does not flash its chart between the two
       if (!m.landAt) m.landAt = now;
       if (now - m.landAt < this.HC_LAND_MS) return { phase: 'found', m, nextAt: m.landAt + this.HC_LAND_MS };
-      m.end = true; return home();
+      m.end = true; return hcRest();
     }
-    if (now - m.openAt > this.HC_LOOK_MS) { m.end = true; return home(); }
-    return home(m.openAt + this.HC_LOOK_MS + 1);
+    if (now - m.openAt > this.HC_LOOK_MS) { m.end = true; return hcRest(); }
+    return hcRest(m.openAt + this.HC_LOOK_MS + 1);
   }
 
   /* A new opening: launch (`componentDidMount`) or a return from the background (`watchWake`). */
@@ -52404,17 +52404,17 @@ class Component extends DCLogic {
     }
     const hidden = !!s.hidden;
     const px = this.px ? this.px() : 0;
-    const sats = (n) => '₿ ' + this.group(n);
-    const dollars = (cents) => '$ ' + this.usd(cents / 100);
+    const hcSats = (n) => '₿ ' + this.group(n);
+    const hcDollars = (cents) => '$ ' + this.usd(cents / 100);
     let big = '', sub = '';
     if (phase === 'found') {
-      if (waiting.sat > 0 && waiting.usd > 0) { big = sats(waiting.sat); sub = '+ ' + dollars(waiting.usd); }
+      if (waiting.sat > 0 && waiting.usd > 0) { big = hcSats(waiting.sat); sub = '+ ' + hcDollars(waiting.usd); }
       else if (waiting.usd > 0) {
-        big = dollars(waiting.usd);
+        big = hcDollars(waiting.usd);
         const su = this.satUsd ? this.satUsd() : 0;
-        sub = su ? sats(Math.round(waiting.usd / 100 / su)) : '';
+        sub = su ? hcSats(Math.round(waiting.usd / 100 / su)) : '';
       } else if (waiting.sat > 0) {
-        big = sats(waiting.sat);
+        big = hcSats(waiting.sat);
         sub = px ? '$ ' + this.usd((waiting.sat / 1e8) * px) : '';
       }
       if (hidden && big) { big = '••••••'; sub = ''; }
