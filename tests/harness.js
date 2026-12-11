@@ -488,7 +488,8 @@ function fakeMint(w, opts) {
    * on it are refused with NUT error 12002, as CDK and Nutshell refuse them. */
   const retired = [];
   const retiredOf = (kid) => retired.filter((r) => r.id === kid)[0] || null;
-  const onRetired = (outs) => (outs || []).some((x) => !!retiredOf(x && x.id));
+  // (`rotate({ keepActive: true })`: the old keyset stays active beside the new one, as a mint with two active keysets of a unit)
+  const onRetired = (outs) => (outs || []).some((x) => !!retiredOf(x && x.id) && !retiredOf(x && x.id).active);
   /* o.units: ['sat', 'usd'] for a mint that issues dollars as well, as Forge
    * does. A second keyset of its own (another key seed), listed beside the
    * sat one; mint and melt quotes in either unit at a fixed o.usdPerBtc
@@ -629,7 +630,7 @@ function fakeMint(w, opts) {
     return outs.map((out, i) => {
       const amount = amounts ? amounts[i] : Number(out.amount);
       // an output on the usd keyset is signed by the usd keys, and counted as usd
-      const kid = usdPair && out.id === usdId ? usdId : id;
+      const kid = usdPair && out.id === usdId ? usdId : (retiredOf(out.id) && retiredOf(out.id).active) ? out.id : id;
       const priv = privOf(kid)[String(amount)];
       if (!priv) throw new Error('fake mint: no key for ' + amount);
       const sig = { id: kid, amount, C_: C.createBlindSignature(C.pointFromHex(out.B_), priv, kid).C_.toHex(true) };
@@ -642,7 +643,7 @@ function fakeMint(w, opts) {
         sig.dleq = { e: hex(d.e), s: hex(d.s) };
       }
       signed.set(out.B_, { out: { id: kid, amount, B_: out.B_ }, sig });
-      if (kid === id) issued += amount;
+      if (kid === id || retiredOf(kid)) issued += amount;
       issuedBy[unitOfKeyset(kid)] += amount;
       return sig;
     });
@@ -782,15 +783,18 @@ function fakeMint(w, opts) {
       return ok(info);
     }
     if (p === '/v1/keysets') {
-      const list = retired.map((r) => ({ id: r.id, unit: 'sat', active: false, input_fee_ppk: Number(o.feePpk) || 0 }))
+      // (a retired keyset kept active is ending: it says when, so a wallet makes new outputs in the new one, as at a real mint's rotation)
+      const list = retired.map((r) => Object.assign({ id: r.id, unit: 'sat', active: !!r.active, input_fee_ppk: Number(o.feePpk) || 0 }, r.active ? { final_expiry: r.ends } : {}))
         .concat([{ id, unit: 'sat', active: true, input_fee_ppk: Number(o.feePpk) || 0 }]);
       if (usdId) list.push({ id: usdId, unit: 'usd', active: true, input_fee_ppk: Number(o.usdFeePpk) || 0 });
       return ok({ keysets: list });
     }
-    if (retiredOf(last) && p === '/v1/keys/' + last) return ok({ keysets: [Object.assign({ id: last, unit: 'sat', active: false, keys: retiredOf(last).pubs }, feeInKeys())] });
+    if (retiredOf(last) && p === '/v1/keys/' + last) return ok({ keysets: [Object.assign({ id: last, unit: 'sat', active: !!retiredOf(last).active, keys: retiredOf(last).pubs }, retiredOf(last).active ? { final_expiry: retiredOf(last).ends } : {}, feeInKeys())] });
     if (p === '/v1/keys' || p === '/v1/keys/' + id || (usdId && p === '/v1/keys/' + usdId)) {
       const list = [];
       if (p !== '/v1/keys/' + usdId) list.push(Object.assign({ id, unit: 'sat', active: true, keys: pubs }, feeInKeys()));
+      // (and a retired keyset kept active, in the whole list)
+      if (p === '/v1/keys') retired.filter((r) => r.active).forEach((r) => list.push(Object.assign({ id: r.id, unit: 'sat', active: true, keys: r.pubs, final_expiry: r.ends }, feeInKeys())));
       if (usdId && p !== '/v1/keys/' + id) list.push({ id: usdId, unit: 'usd', active: true, keys: usdPubs });
       return ok({ keysets: list });
     }
@@ -1083,8 +1087,8 @@ function fakeMint(w, opts) {
   return {
     id, pubs, posted, change, spentSecrets, handle,
     // the sat keyset retired and a new one made active; answers the new id (`keysetId()` reads the active one)
-    rotate: () => {
-      retired.push({ id, pair, pubs });
+    rotate: (ro) => {
+      retired.push({ id, pair, pubs, active: !!(ro && ro.keepActive), ends: now() + 30 * 86400 });
       pair = C.createNewMintKeys(16, new w.Uint8Array(64).fill(((o.fill || 7) + 50 + retired.length) % 256), satKeysOpts());
       id = pair.keysetId;
       pubs = {};

@@ -2036,10 +2036,14 @@
           if (lockTo && opts && Array.isArray(opts.denominations) && opts.denominations.length) {
             lockOut.denominations = opts.denominations.map(function (d) { return Math.round(Number(d)); });
           }
+          /* `opts.keyset`: a locked send's outputs in a keyset the caller names, one the mint still signs in (a card's change in the keyset
+           * of the piece it paid with, 08a-flashcard.js `cardPickedKeyset`, backlog 574); else the wallet's in use */
+          var sendCfg = /** @type {any} */ ({ includeFees: !(opts && opts.exactOut) });
+          if (lockTo && opts && typeof opts.keyset === 'string' && opts.keyset) sendCfg.keysetId = opts.keyset;
           return lockTo
             /* (a deposit to a card's printed code, `exactOut`: its pieces carry the claim's fee already, 08o-qr-pay.js `qrpTotal`) */
-            ? (oneIn ? w.send(want, [oneIn], { includeFees: !(opts && opts.exactOut) }, { send: lockOut, keep: keepShape })
-                     : w.send(want, have, { includeFees: !(opts && opts.exactOut) }, { send: lockOut }))
+            ? (oneIn ? w.send(want, [oneIn], sendCfg, { send: lockOut, keep: keepShape })
+                     : w.send(want, have, sendCfg, { send: lockOut }))
             : w.send(want, have, { includeFees: true });
         }).catch(function (e) {
           /* The mint never answered, but it had signed the locked outputs and

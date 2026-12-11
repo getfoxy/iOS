@@ -483,8 +483,11 @@
             if (Array.isArray(o.denominations) && o.denominations.length) {
               lockOut.denominations = o.denominations.map(function (d) { return Math.round(Number(d)); });
             }
+            // (`o.keyset`: a locked send's outputs in a keyset the caller names, as the sat send does, backlog 574)
+            var sendCfg = /** @type {any} */ ({ includeFees: !o.exactOut });
+            if (lockTo && typeof o.keyset === 'string' && o.keyset) sendCfg.keysetId = o.keyset;
             return lockTo
-              ? w.send(want, have, { includeFees: !o.exactOut }, { send: lockOut })
+              ? w.send(want, have, sendCfg, { send: lockOut })
               : w.send(want, have, { includeFees: true });
           }).catch(function (e) {
             /* The mint never answered and it had made the payment: rebuilt

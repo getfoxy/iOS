@@ -11246,6 +11246,8 @@
       if (!same) ranges.push({ keysetId: String(r.keysetId), start: Number(r.start) || 0, count: Number(r.count) });
     };
     var off = watchReserved(w, saw);
+    // (outputs in the keyset the caller named, the first piece's where the mint still signs in it, `cardPickedKeyset`, backlog 574)
+    var reserving = /** @type {any} */ (o.keyset ? { onCountersReserved: saw, keysetId: String(o.keyset) } : { onCountersReserved: saw });
     // in the wallet's own unit, which is the card's (`cardWalletFor`): a dollar card's swap is set out on the dollar wallet
     var unit = recordUnit(w);
     // (tests only: `_onCardPlan` runs while the plan watches the wallet's reservations, and a promise it answers is waited for first)
@@ -11302,13 +11304,13 @@
           var shapedAll = cardBinary(o.want, top).concat(shapedCut);
           if (shapedAll.length <= mintArrayCap(w)) {
             if (o.free) return cardFreePrepare(w, token, shapedAll);
-            return w.prepareSwapToReceive(token, { onCountersReserved: saw }, { type: 'deterministic', counter: 0, denominations: shapedAll });
+            return w.prepareSwapToReceive(token, reserving, { type: 'deterministic', counter: 0, denominations: shapedAll });
           }
         }
       }
       if (exact.length && exact.length + change.length <= mintArrayCap(w) && !((change.length || tailCut) && Number(o.record) > 0 && exact.length + change.length > Number(o.record))) {
         if (o.free) return cardFreePrepare(w, token, exact.concat(change));
-        return w.prepareSwapToReceive(token, { onCountersReserved: saw }, { type: 'deterministic', counter: 0, denominations: exact.concat(change) });
+        return w.prepareSwapToReceive(token, reserving, { type: 'deterministic', counter: 0, denominations: exact.concat(change) });
       }
       var outsMost = o.few ? CARD_OUTPUTS_FEW : CARD_OUTPUTS_MOST;
       // (a card of 3.x making its change: this phone's outputs and the card's 16 at the most, `cardRecordFit`)
@@ -11330,9 +11332,9 @@
       }
       if (o.free) return cardFreePrepare(w, token, every);
       if (!change.length) {
-        return w.prepareSwapToReceive(token, { onCountersReserved: saw }, shape.length ? { type: 'deterministic', counter: 0, denominations: shape } : { type: 'deterministic', counter: 0 });
+        return w.prepareSwapToReceive(token, reserving, shape.length ? { type: 'deterministic', counter: 0, denominations: shape } : { type: 'deterministic', counter: 0 });
       }
-      return w.prepareSwapToReceive(token, { onCountersReserved: saw }, { type: 'deterministic', counter: 0, denominations: every });
+      return w.prepareSwapToReceive(token, reserving, { type: 'deterministic', counter: 0, denominations: every });
     }).then(function (pre) {
       off();
       var all = cardOutsOf(pre.keepOutputs);
@@ -12758,6 +12760,20 @@
   var CARD_BEGIN_PRICE = 4, CARD_BEGIN_OFFLINE = 8;
   /* Whether the mint lists more than one keyset (in use or not) of the unit of this phone's keyset in use: where it lists one, every piece
    * a card may pick is in the keyset this phone's change is made in, and nothing need be read for it (`cardPriceStart`). */
+  /* The keyset of a card's piece (`id`, short or whole) as this phone's wallet `w` knows it, where the mint still signs new outputs in it
+   * and it is of the wallet's unit (`getOutputKeyset`: active, keys at hand, a hex id): its whole id, or '' (backlog 574). Only another
+   * keyset than the one in use is ever asked about. */
+  function cardPickedKeyset(w, id) {
+    try {
+      var want = cardShortId(id);
+      if (!want || !w || typeof w.getOutputKeyset !== 'function') return '';
+      var map = (w.keyChain && w.keyChain.keysets) || {};
+      var full = Object.keys(map).filter(function (k) { return cardShortId(k) === want; })[0] || '';
+      if (!full) return '';
+      var ks = w.getOutputKeyset(full);
+      return ks && ks.isActive && String(ks.id) === full ? full : '';
+    } catch (e) { return ''; }
+  }
   function cardManyKeysets(w) {
     try {
       var inUse = String(w.getOutputKeyset().id).toLowerCase();
@@ -12906,12 +12922,23 @@
      * phone sends no keyset with SPEND_ALL_OUTPUTS (D270, D272: it never names one, P1 = 1, so that no load is answered as if it went on).
      * The change is made in this phone's keyset of the unit: where the first piece is of another, the card makes its own change in this
      * payment instead, as before 3.3, and its change goes on by LOAD_CHANGE in the held tap, review H3) */
+    /* (backlog 574) Where the mint still signs in the first piece's keyset (a mint with two active keysets of the unit), this phone makes
+     * the change in that keyset instead (`shapedKeyset`), so the card takes it back under the PIN to pay in this tap, as D270 lets it,
+     * and nothing is owed to the next tap. SPEND_ALL_OUTPUTS still names no keyset (P1 = 0): the keyset is the one the card saw spent. */
+    var shapedKeyset = '';
     if (card && card.shaped33 && note && !note.own && !plain && !note.all && wantN > 0 && group && group.length
         && cardShortId(group[0].id) !== cardShortId(String((w && w.keysetId) || ''))) {
-      console.log('[foxy] card: its first piece is of keyset ' + cardShortId(group[0].id) + ', not this phone\u2019s ' + cardShortId(String((w && w.keysetId) || '')) + '; the card makes its own change in this payment');
-      card.shaped33 = false;
-      note.own = true;
+      shapedKeyset = cardPickedKeyset(w, group[0].id);
+      if (shapedKeyset) {
+        console.log('[foxy] card: its first piece is of keyset ' + cardShortId(group[0].id) + ', not this phone\u2019s ' + cardShortId(String((w && w.keysetId) || '')) + '; the mint still signs in it, so the change is made in it');
+      } else {
+        console.log('[foxy] card: its first piece is of keyset ' + cardShortId(group[0].id) + ', not this phone\u2019s ' + cardShortId(String((w && w.keysetId) || '')) + '; the card makes its own change in this payment');
+        card.shaped33 = false;
+        note.own = true;
+      }
     }
+    // (and the change locked to the card is made in it too, `cardOweBack`; '' for every other payment)
+    if (card) card.shapedKeyset = shapedKeyset;
     var split = (note && note.own && !plain && !note.all && wantN > 0)
       ? function (back) { return cardOfflineSplit(w, card, group, back); } : null;
     var exact = !!(note && note.exact && !note.all && wantN > 0);
@@ -12981,7 +13008,7 @@
                                                          (note && note.lift) ? { few: true } : {},
                                                          // (card 3.3 with the PIN, its change all made here: the outputs cut as the change will be, `shaped33`; a cashier's till's own
                                                          // `keeper` road is taken before it, and a `crossExact` crossing has no change for it to shape)
-                                                         (!split && !exact && card && card.shaped33 && cardFast33(card) && wantN > 0) ? { want: wantN, shaped: card } : {},
+                                                         (!split && !exact && card && card.shaped33 && cardFast33(card) && wantN > 0) ? Object.assign({ want: wantN, shaped: card }, shapedKeyset ? { keyset: shapedKeyset } : {}) : {},
                                                          // (a cashier's till: the price alone, locked to the keeper, `cardKeeperPrepare`)
                                                          keeper ? { keeper: keeper, want: wantN } : {},
                                                          // (a card crossing at a cashier's till: no change of this phone's, `crossExact`)
@@ -17586,6 +17613,9 @@
                                         cardVisit: !!cardAway || undefined,
                                         refundTo: dated ? refundKey : undefined, sigAll: sigAll,
                                         denominations: cardChangeCut(w, back, card, signedNonces, o.most),
+                                        // (card 3.3 with the PIN to pay, its first piece of another keyset the mint still signs in: the change in that
+                                        // keyset, which the card takes back under that PIN in this tap, D270, backlog 574)
+                                        keyset: (card && card.shaped33 && card.shapedKeyset) || undefined,
                                         purpose: 'change', forHash: row.id, owed: owed }))
       .then(function (made) {
         // what the send made, in its unit (`cardMade`): `settleChangeMade` reads the entry's own names

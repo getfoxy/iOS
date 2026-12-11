@@ -698,6 +698,35 @@ async function done(w, cond, what) {
     booksGood('16j a rotated keyset the card does not know', w.R, w.H);
   }
   {
+    /* 16l (backlog 574): a mint with two active sat keysets, the card's pieces in the one that is not the till's in use, and the card never
+     * taught the till's. The mint still signs in the card's keyset, so the till makes the change in it: on by LOAD_PROOF in the PIN tap
+     * under the PIN to pay (D270: the first spent piece's keyset), two sheets, nothing owed. SPEND_ALL_OUTPUTS names no keyset (P1 = 0). */
+    let c = null, cardKs = '';
+    const w = await world({ beforeTill: async (H) => {
+      c = await aCard({ H }, 4096, 0, '3.3');
+      cardKs = H.mint.keysetId().slice(0, 16);
+      H.mint.rotate({ keepActive: true });
+    } });
+    const fresh = w.H.mint.keysetId().slice(0, 16);
+    mintAfter(w, c, 40);
+    pay(w, c, 1);
+    await until('16l the pad', () => !!pad(w.till));
+    const at16l = c.sent.length;
+    pad(w.till).type('1234');
+    await done(w, () => c.balance() === 4095);
+    await wait(300); await settle();
+    const tap16l = c.sent.slice(at16l);
+    const beginAt = tap16l.findIndex((a) => /^b022/.test(a));
+    const loadsInTap = tap16l.filter((a) => /^b03001/.test(a)).length;
+    const outsNamed = tap16l.filter((a) => /^b02301/.test(a)).length;
+    const changeKs = [...new Set(c.state.slots.filter((x) => x && x.status === 1).map((x) => x.data.slice(0, 16)))];
+    ok(cardKs !== fresh && beginAt >= 0 && c.balance() === 4095 && owedTo(w, c).length === 0 && begins(w) === 2 && loadsInTap >= 1 && outsNamed === 0
+       && changeKs.join() === cardKs && !tap16l.some((a) => /^b026/.test(a)),
+       '16l two active sat keysets, the card\u2019s not the till\u2019s in use and the till\u2019s not taught: the till makes the change in the card\u2019s keyset, on by LOAD_PROOF in the PIN tap, two sheets, nothing owed, no keyset named',
+       JSON.stringify({ cardKs, fresh, card: c.balance(), owed: owedTo(w, c).length, sheets: begins(w), loadsInTap, outsNamed, changeKs }));
+    booksGood('16l two active keysets', w.R, w.H);
+  }
+  {
     /* 16i (b32 review MEDIUM-1): a dollar card 3.3 with the PIN, its pieces in the mint's usd keyset: the till's wallet for the payment is
      * the usd one, its keyset the first piece's, so the change is the till's own (LOAD_PROOF with proofs), never the fallback */
     const w = await world({ units: ['sat', 'usd'] });
