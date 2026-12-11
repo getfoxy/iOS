@@ -10,6 +10,8 @@
  *   3. CONTACTS and BANK ACCOUNT lead to the same destinations, the exchange named;
  *   4. the confirmation: what they get, the full destination, the fees; an invoice too large says the most to ask for, with COPY;
  *   5. SEND ALL asks Face ID first, and a no sends nothing;
+ *   5b. with a Foxy PIN or FACE ID LOCK on, the lock asks (`lockAsk`, audit 2026-12-11 H3): 'unavailable' never passes a PIN,
+ *      the pad is shown, and an answer that comes while Foxy is locked waits for it to be unlocked;
  *   6. the mode ends when its screens are left;
  *   7. the doors into it (acceptTarget, ctPayOne, bankAmount, the SEND screen) are where they should be;
  *   8. the review's fixes on screen: "no fees" only where every mint charges none (L4); an invoice made for the figure shown
@@ -38,7 +40,7 @@ function member(sig) {
 const A = 'https://a.test', B = 'https://b.test';
 const METHODS = ['SA_SCREENS = ', 'SA_WHY = ', 'SA_ST = ', 'saMode() {', 'syncSendAll() {', 'saKey(m, u) {', 'saOpen() {', 'saFig(n, u) {', 'saWhy(w) {',
   'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saStepTo(step, extra) {', 'saBack() {', 'saStepVals() {', 'saMoveFees(plan) {', 'saEcashOpen() {', 'saExactSpec() {', 'saClose() {', 'saTokDone() {', 'saTokTake() {', 'renderSendAll(c) {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saBank(ex, addr) {',
-  'saKeepFee() {', 'saHowAsk(kind, to, name) {', 'sendAllTokensWords() {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {'];
+  'saKeepFee() {', 'saHowAsk(kind, to, name) {', 'sendAllTokensWords() {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'lockAsk(go, why, cancelled) {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {'];
 
 function make(over) {
   const o = over || {};
@@ -215,6 +217,54 @@ async function run() {
     const yes = make({ state: { saPlan: plan, screen: 'saConfirm', stack: [] } });
     yes.saGo(); await tick(); await tick();
     ok(yes.calls.bio === 1 && yes.calls.run.length === 1 && yes.state.screen === 'saDone', 'a yes: the run, and its screen', JSON.stringify({ bio: yes.calls.bio, run: yes.calls.run.length, sc: yes.state.screen }));
+  }
+
+  console.log('\n5b. the lock asks, where there is one (audit H3)');
+  {
+    const plan = { dest: { kind: 'ln', to: 'x@y.test' }, legs: [], left: [] };
+    const locked = (o) => {
+      const a = make({ bio: o.bio, wallet: { pinIsSet: () => !!o.pin, faceLock: () => !!o.face }, state: { saPlan: plan, screen: 'saConfirm', stack: [] } });
+      a.pads = [];
+      let open = null;
+      a.unlockedP = o.lockedUntil ? new Promise((r) => { open = r; }) : Promise.resolve();
+      a.unlock = () => open && open();
+      Object.assign(a, { pinOverlay(p) { a.pads.push(p); }, pinTry: (pin) => ({ ok: pin === '1234', message: 'Wrong PIN.' }), pinDismiss() {}, pinUnlocked: () => a.unlockedP });
+      return a;
+    };
+    const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
+    for (const bio of ['unavailable', 'yes']) {
+      const a = locked({ pin: true, face: false, bio });
+      a.saGo(); await settle();
+      ok(a.calls.run.length === 0 && a.pads.length === 1 && a.calls.bio === 0, 'PIN set, FACE ID LOCK off, the phone saying ' + bio + ': the PIN pad, nothing sent',
+        JSON.stringify({ run: a.calls.run.length, pads: a.pads.length, bio: a.calls.bio }));
+      const warned = [];
+      a.pads[0].onSubmit('0000', (m) => warned.push(m)); await settle();
+      ok(a.calls.run.length === 0 && warned.length === 1, 'a wrong PIN sends nothing', JSON.stringify({ run: a.calls.run.length, warned }));
+      a.pads[0].onSubmit('1234', () => {}); await settle();
+      ok(a.calls.run.length === 1 && a.state.screen === 'saDone', 'the right PIN: the run, once', String(a.calls.run.length));
+    }
+    {
+      const a = locked({ pin: true, face: true, bio: 'unavailable' });
+      a.saGo(); await settle();
+      ok(a.calls.run.length === 0 && a.pads.length === 1, 'PIN and FACE ID LOCK, a phone with no passcode: \'unavailable\' falls to the PIN pad', JSON.stringify({ run: a.calls.run.length, pads: a.pads.length }));
+    }
+    {
+      const a = locked({ pin: true, face: true, bio: 'yes', lockedUntil: true });
+      a.saGo(); await settle();
+      ok(a.calls.run.length === 0, 'the face\'s yes while Foxy is locked waits for the unlock', String(a.calls.run.length));
+      a.unlock(); await settle();
+      ok(a.calls.run.length === 1 && a.pads.length === 0, 'and then runs, once', JSON.stringify({ run: a.calls.run.length, pads: a.pads.length }));
+    }
+    {
+      const a = locked({ pin: false, face: false, bio: 'unavailable' });
+      a.saGo(); await settle();
+      ok(a.calls.run.length === 1 && a.calls.bio === 1, 'no PIN and no FACE ID LOCK, a phone with no passcode: as before, the person chose none', JSON.stringify({ run: a.calls.run.length, bio: a.calls.bio }));
+    }
+    {
+      const a = locked({ pin: false, face: true, bio: 'yes' });
+      a.saGo(); a.saGo(); await settle();
+      ok(a.calls.run.length === 1, 'FACE ID LOCK with no PIN: a yes runs it, once for two taps', String(a.calls.run.length));
+    }
   }
 
   console.log('\n6. the mode ends with its screens');

@@ -52726,12 +52726,15 @@ class Component extends DCLogic {
     };
   }
 
-  // SEND ALL: Face ID (or the phone's passcode), then the run
+  /* SEND ALL: Face ID (or the phone's passcode), then the run. With a Foxy PIN or FACE ID LOCK on, the lock asks, as every
+   * locked step does (`lockAsk`, audit 2026-12-11 H3): the PIN pad where the face will not scan or the phone has no passcode
+   * ('unavailable' never passes a PIN), and an answer that comes while Foxy is locked waits for it to be unlocked. */
   saGo() {
     const W = window.FoxyWallet;
     const plan = this.state.saPlan;
     if (!W || !plan || this.state.saBusy) return;
-    const go = () => this.saRun(plan);
+    const go = () => { if (!this.state.saBusy) this.saRun(plan); };
+    if ((W.pinIsSet && W.pinIsSet()) || (W.faceLock && W.faceLock())) { this.lockAsk(go, 'Send everything', () => {}); return; }
     if (!W.biometric) { go(); return; }
     Promise.resolve(W.biometric('Send everything', true)).then((a) => {
       // a phone with no passcode and no Face ID has nothing to ask: the person chose none
