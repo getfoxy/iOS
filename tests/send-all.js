@@ -476,6 +476,38 @@ async function run() {
     const r = await P.W.sendAllRun(plan);
     ok(asks === 2 && P.calls.pay.length === 1 && r.legs.some((l) => l.op === 'invoice' && l.st === 'paid'), 'asked again, then paid', JSON.stringify({ asks, pay: P.calls.pay.length }));
   }
+
+  {
+    console.log('   the keeper’s run at his log’s latencies (one twentieth of the time): at most 12 s');
+    // latencies from 14's log, 2026-12-11 11:38:53–11:39:26 (ms): a visit's connect, the melt, the far mint's connect (warmed:
+    // its keys fetched while the melt runs), the claim, the far mint's invoice and the melt quote, and the last melt
+    const L = { visit: 2000, melt: 3500, connect: 2800, warmConnect: 300, claim: 2500, mintQuote: 6100, meltQuote: 1200, finalQuote: 4000, finalMelt: 1000 };
+    const S = 20;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms / S));
+    const P = page({ [A + ' sat']: 21469, [B + ' sat']: 10728 });
+    // (a move ends with the phone at the far mint, as `moveRun` connects there: no visit after it; the stand-in cannot move
+    // the wallet's own `mintUrl`, so it is told)
+    let landed = '';
+    P.W.connect = (m) => (m === landed ? Promise.resolve() : wait(L.visit));
+    P.W.transferQuote = (from, sats, o) => wait(L.mintQuote + L.meltQuote).then(() => ({ from, to: o.to, gross: sats + Math.max(2, Math.ceil(sats / 100)), net: sats, meltQuote: { quote: 'mm' }, mintQuote: { quote: 'll' } }));
+    P.W.moveRun = (plan, st, opts) => wait(L.melt + (opts && opts.warm ? L.warmConnect : L.connect) + L.claim).then(() => {
+      P.setPile(plan.from, 'sat', P.pileOf(plan.from, 'sat') - plan.gross + 98);
+      P.setPile(plan.to, 'sat', P.pileOf(plan.to, 'sat') + plan.net);
+      landed = plan.to;
+      return { sats: plan.net, mint: plan.to, melt: { amount: plan.net, fee: plan.gross - 98 - plan.net } };
+    });
+    const quoteAt = P.W.quoteFeeAt, payAt = P.W.pay;
+    P.W.quoteFeeAt = (m, pr, u) => wait(L.finalQuote).then(() => quoteAt(m, pr, u));
+    P.W.pay = (pr, stg, o) => wait(L.finalMelt).then(() => payAt(pr, stg, o));
+    const picks = [{ m: A, u: 'sat' }, { m: B, u: 'sat' }];
+    const first = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake10x90' }, picks);
+    const plan = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake' + first.askMost + 'x91' }, picks);
+    const t0 = Date.now();
+    const r = await P.W.sendAllRun(plan);
+    const secs = (Date.now() - t0) * S / 1000;
+    console.log('      the run: ' + secs.toFixed(1) + ' s at the log’s latencies (it took 33.3 s on the phone)');
+    ok(r.legs.some((l) => l.op === 'invoice' && l.st === 'paid') && secs <= 12, 'two mints to one invoice in 12 s or less', secs.toFixed(1) + ' s');
+  }
   {
     console.log('   a mint’s piece fee: each piece’s own keyset');
     const mintCache = {};
