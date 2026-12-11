@@ -105,7 +105,7 @@ function standIn(net) {
     privacy: () => ({ tor: net.open ? 'up' : 'connecting', progress: net.open ? 100 : 40, everUp: true, unprotected: false,
       offline: !net.open, network: 'wifi', orbot: 'none', vpn: false, orbotKey: false }),
     lastToken: () => null,
-    moneyFound: () => Object.assign({ sat: 0, usd: 0, unknown: 0 }, net.found || {}),
+    moneyFound: () => Object.assign({ sat: 0, usd: 0, unknown: 0, landed: net.landed || 0 }, net.found || {}),
   };
 }
 
@@ -142,8 +142,11 @@ async function walletFound() {
     const inv = await p.W.invoice(1000, '');
     p.mints[HOME].payQuote(inv.hash);
     const seen = said(p.W);
+    const landed0 = p.W.moneyFound().landed;
     try { await p.W.sweepQuotes(); } catch (e) {}
     await wait(50);
+    ok(p.W.moneyFound().landed === landed0 + 1, '5g  and counted as landed, once (home holds MONEY FOUND for its RECEIVED only then)',
+      landed0 + ' then ' + p.W.moneyFound().landed);
     ok(seen.some((t) => JSON.parse(t).sat === 1000), '5a  an invoice the sweep finds PAID: said as found, 1,000 sats, while it is claimed', seen.join(' '));
     const after = p.W.moneyFound();
     ok(after.sat === 0 && after.usd === 0 && after.unknown === 0 && p.W.balanceAt(HOME) === 1000,
@@ -176,11 +179,14 @@ async function walletFound() {
     const inv = await p.W.invoice(700, '');
     p.mints[HOME].payQuote(inv.hash);
     const seen = said(p.W);
+    const landedBefore = p.W.moneyFound().landed;
     const claimWas = p.W.claim;
     p.W.claim = () => Promise.reject(new Error('the mint is not answering'));
     try { await p.W.sweepQuotes(); } catch (e) {}
     p.W.claim = claimWas;
     await wait(50);
+    ok(p.W.moneyFound().landed === landedBefore, '5h  a claim that fails is not counted as landed (home goes to the price at once)',
+      landedBefore + ' then ' + p.W.moneyFound().landed);
     const after = p.W.moneyFound();
     ok(seen.some((t) => JSON.parse(t).sat === 700) && after.sat === 0 && after.unknown === 0,
       '5c  a claim that fails: found while it was tried, and let go after (home goes back to its price)', seen.join(' ') + ' then ' + JSON.stringify(after));
@@ -227,8 +233,14 @@ async function walletFound() {
     ok(r.phase === 'found' && r.m.foundAt === T0 + 1400 && r.nextAt === T0 + 1400 + a.HC_FOUND_MAX_MS,
       '1f  connected, money found by the sweep a second later: MONEY FOUND, its longest turn set', JSON.stringify(r));
     m = r.m;
-    r = step(m, { now: T0 + 3000, open: true, waiting: false });
+    r = step(m, { now: T0 + 3000, open: true, waiting: false, landed: 1 });
     ok(r.phase === 'found' && r.m.landAt === T0 + 3000, '1g  it lands: MONEY FOUND held a moment for its RECEIVED to come up over it', JSON.stringify(r.m));
+    const failed = step(m, { now: T0 + 3000, open: true, waiting: false, landed: 0 });
+    ok(failed.phase === 'home' && failed.m.end, '1p  it came to nothing (a claim that failed): home at once, no hold (review M1)', JSON.stringify(failed.m));
+    const kept = step(Object.assign({}, m), { now: T0 + 1500, open: true, waiting: true, figures: { sat: 2500, usd: 0, unknown: 0 } });
+    ok(kept.m.shown && kept.m.shown.sat === 2500, '1q  the figure said while it waits is kept for the hold', JSON.stringify(kept.m));
+    const conn = step({ armedAt: T0 }, { now: T0 + 400, coming: true });
+    ok(conn.phase === 'connecting' && conn.nextAt === T0 + a.HC_ARM_MAX_MS + 1, '1r  connecting schedules its own end (review L2)', JSON.stringify(conn));
     r = step(r.m, { now: T0 + 3100, open: true, paidSeen: true });
     ok(r.phase === 'home' && r.m.end, '1h  its RECEIVED came up: the opening is over, DONE goes to the price', JSON.stringify(r.m));
     r = step(Object.assign({}, m, { landAt: T0 + 3000 }), { now: T0 + 3000 + a.HC_LAND_MS + 1, open: true });
@@ -266,11 +278,18 @@ async function walletFound() {
     ok(s.conn && /SECURING YOUR CONNECTION…/.test(s.text) && !s.price && s.pills && s.recv,
       '2a  connecting: SECURING YOUR CONNECTION… where the price was; the balance, RECEIVE and SEND still there', JSON.stringify(s));
     ok(!!(s.el && s.el.querySelector('.ftg-loop polygon')), '2b  the connecting screen’s triangle, on its own loop (FoxyGate.circuitLoop)');
+    const circ = s.el && s.el.querySelector('[data-hc-circ]');
+    ok(!!circ && circ.getAttribute('aria-hidden') === 'true' && !circ.getAttribute('aria-label') && !s.el.querySelector('[aria-label]'),
+      '2k  the words are read once: the triangle is hidden from screen readers, with no label of its own (review L3)');
     net.coming = false; net.open = true; net.found = { sat: 2500 };
     await draw();
     s = area();
     ok(s.found && /MONEY FOUND/.test(s.text) && /₿ 2,500/.test(s.text) && !!s.el.querySelector('[data-hc-wheel]') && s.pills,
       '2c  connected, 2,500 sats found: MONEY FOUND, ₿ 2,500 and the wheel; the balance still there', s.text);
+    const live = s.el.querySelector('[role="status"]');
+    ok(!!live && live.getAttribute('aria-live') === 'polite' && /MONEY FOUND/.test(live.textContent) && /₿ 2,500/.test(live.textContent)
+      && s.el.querySelectorAll('[role="status"],[aria-live]').length === 1,
+      '2l  MONEY FOUND and its amount announced through one polite live region (review L3)');
     net.found = { usd: 160 };
     await draw();
     s = area();
@@ -319,9 +338,11 @@ async function walletFound() {
     await draw();
     ok(area().found, '3c  connected with money found: MONEY FOUND');
     // it lands, and its RECEIVED comes up as ever
-    net.found = null;
+    net.found = null; net.landed = (net.landed || 0) + 1;
     await draw();
-    ok(area().found, '3d  landed: MONEY FOUND held while its RECEIVED comes');
+    s = area();
+    ok(s.found && /₿ 2,500/.test(s.text) && !/may be waiting/i.test(s.text),
+      '3d  landed: MONEY FOUND held while its RECEIVED comes, still saying ₿ 2,500 (never "Money may be waiting.", review M1)', s.text);
     await draw({ screen: 'paid', stack: ['home'] });
     await draw({ screen: 'home', stack: [] });
     s = area();
@@ -338,6 +359,43 @@ async function walletFound() {
     s = area();
     ok(!s.found && s.price, '3g  after the longest turn: home by itself, never stuck on the wheel', JSON.stringify(s));
     a.HC_FOUND_MAX_MS = maxWas;
+
+    // a claim that came to nothing: home at once, never "Money may be waiting." for the hold (review M1)
+    net.found = { sat: 700 };
+    a.hcArm(Date.now() - 1000);
+    await draw();
+    ok(area().found, '3i  a found payment: MONEY FOUND');
+    net.found = null;
+    await draw();
+    s = area();
+    ok(!s.found && s.price, '3j  its claim failed (nothing landed): the price at once, no hold', JSON.stringify(s));
+
+    // an Ecash ID payment whose swap does not go through (review L1)
+    net.found = null;
+    a.hcArm(Date.now() - 1000);
+    a.cidArrivingSaid({ unit: 'sat', amount: 2100, name: '' });
+    await draw();
+    ok(/₿ 2,100/.test(area().text), '3k  an Ecash ID payment said as arriving: MONEY FOUND ₿ 2,100', area().text);
+    a.cidArrivingSaid({ unit: 'sat', amount: 0, notLanded: true });
+    await draw();
+    s = area();
+    ok(!s.found && s.price && a.hcWaiting().sat === 0, '3l  its swap did not land: let go at once, the price, no hold', JSON.stringify(s));
+    a.hcCidSaid('sat', 900);
+    a.hcArm(Date.now() - 1000);
+    ok(a.hcWaiting().sat === 0, '3m  and one said in the last opening is not carried into the next (hcArm)', JSON.stringify(a.hcWaiting()));
+
+    // the triangle ends by itself at HC_ARM_MAX_MS, with nothing else drawing the screen (review L2)
+    const armWas = a.HC_ARM_MAX_MS;
+    a.HC_ARM_MAX_MS = 700;
+    net.coming = true; net.open = false; net.found = null;
+    a.hcArm(Date.now() - 400);
+    await draw();
+    ok(area().conn, '3n  connecting');
+    await wait(500);
+    s = area();
+    ok(!s.conn && s.price, '3o  past HC_ARM_MAX_MS: the price by itself, the pill there again', JSON.stringify(s));
+    a.HC_ARM_MAX_MS = armWas;
+    net.coming = false; net.open = true;
 
     // connected at once
     net.found = null; net.open = true; net.coming = false;

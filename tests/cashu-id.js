@@ -408,8 +408,15 @@ async function run() {
       let left = 1;
       A.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) && left-- > 0 ? say : null);
       const body = relay[0].body;
+      const told = [];
+      const arrivingWas = A.W._onCashuIdArriving;
+      A.W._onCashuIdArriving = (v) => told.push(v);
       const got = await A.W._cashuIdArrived(body);
+      A.W._onCashuIdArriving = arrivingWas;
       A.fate = null;
+      // said as arriving, then that it did not land, so home's MONEY FOUND lets it go (review of b34/home-connecting L1)
+      ok(told.length === 2 && !told[0].notLanded && told[0].amount === 7 && told[1].notLanded === true,
+        'M1 ' + name + ': said as arriving, then as not landed', JSON.stringify(told));
       ok(got === 'kept' && A.store('foxy.cid.inbox', []).length === 1 && (await balance(A)) === before,
         'M1 ' + name + ': kept in the inbox, not dropped or marked taken', got + ', inbox ' + A.store('foxy.cid.inbox', []).length);
       // read again (the inbox's own row, as `cidDrain` reads it on the next listen)

@@ -256,7 +256,7 @@
       this._arrivingT = setTimeout(() => { if (this.refreshBalance) this.refreshBalance(); }, 0);
     };
     // a payment to this phone's Ecash ID taken in: read again, as any payment is (26o-cashu-id.js)
-    W._onCashuIdPaid = () => { if (this.hcCidLanded) this.hcCidLanded(); if (this.refreshBalance) this.refreshBalance(); if (this.loadHistory) this.loadHistory(); };
+    W._onCashuIdPaid = () => { if (this.hcCidLanded) this.hcCidLanded(true); if (this.refreshBalance) this.refreshBalance(); if (this.loadHistory) this.loadHistory(); };
     // and one checked here while the mint swaps it, said as arriving (26o-cashu-id.js)
     W._onCashuIdArriving = (v) => { if (this.cidArrivingSaid) this.cidArrivingSaid(v); };
     // one at a mint this phone does not use, waiting for its receiver's answer (26o-cashu-id.js)

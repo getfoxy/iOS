@@ -1891,27 +1891,27 @@
  },
  "home connecting: SECURING YOUR CONNECTION, one balance": {
   "file": "877-home-connecting-securing-your-connection-one-balance.html",
-  "markup": "e080d38b5d209192e3cc9776272cd5970ed897d22d040799856f979d018a38e7",
+  "markup": "dd7f4509847a5ad1e06085d233093a6a22e7b4e034284915071f446ee8ea89ac",
   "vals": "539349296dfb021448cc21fa954f600c41595fcf400180adb80d23f25ea75efa"
  },
  "home connecting: SECURING YOUR CONNECTION, two balances": {
   "file": "878-home-connecting-securing-your-connection-two-balances.html",
-  "markup": "0dfd54051612c0f9ba595e24ca844d443479ee9d951eb7dfee19c86088c5402d",
+  "markup": "130319c3bc481ccc9fd2898bfa677a411873aed0f68e15109e7671d69cdb86c5",
   "vals": "e51bb59b777ef1ba1a7221ec40cf0b3702ea4a54db713431ca9b76bb3e9e1b51"
  },
  "home connecting: MONEY FOUND, 2,500 sats, one balance": {
   "file": "879-home-connecting-money-found-2-500-sats-one-balance.html",
-  "markup": "98a86be271d17c22c2460f8bdf4aa9762134b9f872d6b1ec845bf13453d50411",
+  "markup": "8046f0fd8e1adaa5e67085db811884f68b8694881da9a473478f549d46cb940c",
   "vals": "295b423dacb39846ceef49ac5bf906394fc3dcf4ce687c20227c61ae6ac01d0f"
  },
  "home connecting: MONEY FOUND, dollars, two balances": {
   "file": "880-home-connecting-money-found-dollars-two-balances.html",
-  "markup": "c9485c6864e31ebbdbd9d96bfc78bfbf47c4d07b4201d66703743331b6f52cd4",
+  "markup": "40844a6311d0de80b6e570a0c4933a24b89bacdfa8feda0adb182923af72ed13",
   "vals": "e9326394d66d3504495ac5e5f83a090498d635e848ce86d1607edea5ebadfc58"
  },
  "home connecting: MONEY FOUND, the amount not known": {
   "file": "881-home-connecting-money-found-the-amount-not-known.html",
-  "markup": "8349413043f901b7a6f08ad486e84b32e536ce1adf0c03d72d1b011738d4e838",
+  "markup": "943f204beb58a860bff7544e8222904d8bf7ef236d2587ed9112ae08985b0bd6",
   "vals": "e896af25d3148a7863664973638b05c0ddc8ae862cde772f951c43acb649ca45"
  },
  "home shield: a long mint name, one balance": {

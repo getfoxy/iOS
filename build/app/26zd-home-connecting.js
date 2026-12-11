@@ -24,12 +24,15 @@
   HC_ARM_MAX_MS = 120000;   // an opening that never connects stops asking after this
 
   /* One opening's machine, from what it is told.
-   *   m: { armedAt, openAt, foundAt, landAt, end }   (kept between renders in `_hc`)
-   *   i: { now, coming, open, waiting, paidSeen }    (waiting: money not yet landed, true or false)
+   *   m: { armedAt, openAt, foundAt, landAt, landed0, shown, end }   (kept between renders in `_hc`)
+   *   i: { now, coming, open, waiting, paidSeen, landed, figures }
+   *      waiting: money not yet landed, true or false; landed: how many found payments have landed so far (only counts up);
+   *      figures: what MONEY FOUND says while it waits ({ sat, usd, unknown }), kept in `m.shown` for the moment after it lands
    * Returns { phase: 'connecting' | 'found' | 'home', m, nextAt } — `nextAt`, the next moment the answer can change by time
    * alone (0: none). Pure. */
   hcStep(m0, i) {
-    const m = Object.assign({ armedAt: 0, openAt: 0, foundAt: 0, landAt: 0, end: false }, m0 || {});
+    const m = Object.assign({ armedAt: 0, openAt: 0, foundAt: 0, landAt: 0, landed0: 0, shown: null, end: false }, m0 || {});
+    const landed = Math.max(0, Number(i.landed) || 0);
     const now = i.now;
     const hcRest = (nextAt) => ({ phase: 'home', m, nextAt: nextAt || 0 });
     if (!m.armedAt || m.end) return hcRest();
@@ -41,7 +44,8 @@
       if (m.openAt) { m.end = true; return hcRest(); }
       if (!i.coming) return hcRest();
       if (now - m.armedAt < this.HC_FLASH_MS) return hcRest(m.armedAt + this.HC_FLASH_MS);
-      return { phase: 'connecting', m, nextAt: 0 };
+      // and its own end, if nothing else draws the screen by then (a Tor that is stuck: review of b34/home-connecting L2)
+      return { phase: 'connecting', m, nextAt: m.armedAt + this.HC_ARM_MAX_MS + 1 };
     }
     if (!m.openAt) m.openAt = now;
     if (i.waiting) {
@@ -49,7 +53,9 @@
       if (!m.foundAt) {
         if (now - m.openAt > this.HC_LOOK_MS) { m.end = true; return hcRest(); }
         m.foundAt = now;
+        m.landed0 = landed;
       }
+      if (i.figures) m.shown = Object.assign({}, i.figures);
       if (now - m.foundAt >= this.HC_FOUND_MAX_MS) {
         console.log('[foxy] home: money found has not landed in ' + Math.round(this.HC_FOUND_MAX_MS / 1000) + ' s; home again, its row says where it is');
         m.end = true; return hcRest();
@@ -57,7 +63,10 @@
       return { phase: 'found', m, nextAt: m.foundAt + this.HC_FOUND_MAX_MS };
     }
     if (m.foundAt) {
-      // landed: a moment for its RECEIVED to come up over it, so home does not flash its chart between the two
+      /* Nothing landed (a claim that failed, an Ecash ID swap that did not go through): home at once, no hold. Landed: a
+       * moment for its RECEIVED to come up over it, so home does not flash its chart between the two, still saying the
+       * figure it said (`m.shown`; review of b34/home-connecting M1). */
+      if (!m.landAt && !(landed > m.landed0)) { m.end = true; return hcRest(); }
       if (!m.landAt) m.landAt = now;
       if (now - m.landAt < this.HC_LAND_MS) return { phase: 'found', m, nextAt: m.landAt + this.HC_LAND_MS };
       m.end = true; return hcRest();
@@ -68,25 +77,33 @@
 
   /* A new opening: launch (`componentDidMount`) or a return from the background (`watchWake`). */
   hcArm(at) {
-    this._hc = { armedAt: at || Date.now(), openAt: 0, foundAt: 0, landAt: 0, end: false };
+    this._hc = { armedAt: at || Date.now(), openAt: 0, foundAt: 0, landAt: 0, landed0: 0, shown: null, end: false };
     this._hcPaid = false;
+    // an Ecash ID payment said in the last opening is that opening's (review L1)
+    this._hcCid = null;
     clearTimeout(this._hcT); this._hcT = null; this._hcTAt = 0;
   }
 
-  /* An Ecash ID payment said as arriving (26o-cashu-id.js `cidArrivingSaid`), until it is paid (`hcCidLanded`). */
+  /* An Ecash ID payment said as arriving (26o-cashu-id.js `cidArrivingSaid`), until it is paid or its swap does not go
+   * through (`hcCidLanded(true / false)`). Those landed count with the wallet's (`_hcCidLandedN`, for the hold). */
   hcCidSaid(unit, amount) {
     this._hcCid = { unit: unit === 'usd' ? 'usd' : 'sat', amount: Math.max(0, Math.round(Number(amount) || 0)), at: Date.now() };
   }
-  hcCidLanded() { this._hcCid = null; }
+  hcCidLanded(landed) {
+    if (landed === true && this._hcCid) this._hcCidLandedN = (this._hcCidLandedN || 0) + 1;
+    this._hcCid = null;
+  }
 
-  /* Money this opening will collect, not yet landed: { sat, usd, unknown } (`W.moneyFound`, and an Ecash ID payment said). */
+  /* Money this opening will collect, not yet landed: { sat, usd, unknown, landed } (`W.moneyFound`, and an Ecash ID payment
+   * said; `landed`, how many have landed so far). */
   hcWaiting() {
     const W = window.FoxyWallet;
-    let w = { sat: 0, usd: 0, unknown: 0 };
+    let w = { sat: 0, usd: 0, unknown: 0, landed: 0 };
     try { if (W && W.moneyFound) w = Object.assign(w, W.moneyFound() || {}); } catch (e) {}
     const cid = this._hcCid;
     // (said, and never paid: let go after the longest MONEY FOUND turns)
     if (cid && Date.now() - cid.at < this.HC_FOUND_MAX_MS) { if (cid.unit === 'usd') w.usd += cid.amount; else w.sat += cid.amount; }
+    w.landed = (Number(w.landed) || 0) + (this._hcCidLandedN || 0);
     return w;
   }
 
@@ -97,14 +114,18 @@
     const W = window.FoxyWallet;
     const _tx = (t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t);
     let phase = 'home';
-    let waiting = { sat: 0, usd: 0, unknown: 0 };
+    let waiting = { sat: 0, usd: 0, unknown: 0, landed: 0 };
     if (sc === 'home' && !s.priceCollapsed && !s.priceRemoved && this._hc && !this._hc.end) {
       waiting = this.hcWaiting();
       const any = waiting.sat > 0 || waiting.usd > 0 || waiting.unknown > 0;
       const open = !!(W && (W.routeOpen ? W.routeOpen() : W.connected));
-      const st = this.hcStep(this._hc, { now: Date.now(), coming: !!this.connecting(), open, waiting: any, paidSeen: !!this._hcPaid });
+      const figures = { sat: waiting.sat, usd: waiting.usd, unknown: waiting.unknown };
+      const st = this.hcStep(this._hc, { now: Date.now(), coming: !!this.connecting(), open, waiting: any, paidSeen: !!this._hcPaid,
+        landed: waiting.landed, figures: any ? figures : null });
       this._hc = st.m;
       phase = st.phase;
+      // landed and held: what it said while it waited, never "Money may be waiting." in its place (review M1)
+      if (phase === 'found' && !any && st.m.shown) waiting = Object.assign({}, st.m.shown);
       this.hcLater(st.nextAt);
     } else if (sc === 'paid' && this._hc && this._hc.foundAt) {
       this._hcPaid = true;

@@ -1583,6 +1583,7 @@
     var one = id ? arrivingNow[id] : null;
     if (!one || one.landed) return;
     one.landed = true;
+    foundLandedN += 1;
     arrivingSay();
   }
 
@@ -1608,6 +1609,9 @@
    * nothing found (the sweep asks again). Home shows it as MONEY FOUND with its amount (`moneyFound`). `amount` 0 is a
    * payment whose amount this phone does not know ("Money may be waiting."). */
   var foundNow = /** @type {Object<string, any>} */ ({});
+  /* How many found or arriving payments have landed in this page's life (only counted up): home holds MONEY FOUND a moment
+   * after money lands, for its RECEIVED to come up over it, and not when what it showed came to nothing (a failed claim). */
+  var foundLandedN = 0;
 
   function foundHold(id, what) {
     if (!id) return;
@@ -1616,9 +1620,11 @@
     arrivingSay();
   }
 
-  function foundLetGo(id) {
+  // `landed`: its claim brought the money in (counted for home's hold, `foundLandedN`); false or none, it came to nothing
+  function foundLetGo(id, landed) {
     if (!id || !foundNow[id]) return;
     delete foundNow[id];
+    if (landed === true) foundLandedN += 1;
     arrivingSay();
   }
 
@@ -1626,7 +1632,7 @@
    * under way: proved, counted in the balance) and found (an invoice the mint says is paid, being claimed). `unknown`:
    * how many found with no amount known. */
   function moneyFound() {
-    var out = { sat: arrivingIn('sat', ''), usd: arrivingIn('usd', ''), unknown: 0 };
+    var out = { sat: arrivingIn('sat', ''), usd: arrivingIn('usd', ''), unknown: 0, landed: foundLandedN };
     Object.keys(foundNow).forEach(function (id) {
       var one = foundNow[id];
       if (!one) return;

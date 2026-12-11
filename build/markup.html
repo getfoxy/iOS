@@ -253,14 +253,14 @@ img[data-logo-lt]{display:none !important;}
 <sc-if value="{{ hcConnecting }}">
 <div data-home-conn="connecting" style="padding-top:{{ hcTopPad }}">
 <div data-home-conn-block="1">
-<div ref="{{ hcCircuitRef }}" data-hc-circ="1" role="img" aria-label="SECURING YOUR CONNECTION"></div>
+<div ref="{{ hcCircuitRef }}" data-hc-circ="1" aria-hidden="true"></div>
 <div data-hc-title="1">{{ hcTitle }}</div>
 </div>
 </div>
 </sc-if>
 <sc-if value="{{ hcFound }}">
 <div data-home-conn="found" style="padding-top:{{ hcTopPad }}">
-<div data-home-conn-block="1">
+<div data-home-conn-block="1" role="status" aria-live="polite">
 <div data-hc-label="1">MONEY FOUND</div>
 <sc-if value="{{ hcBig }}"><div data-hc-big="1">{{ hcBig }}</div></sc-if>
 <sc-if value="{{ hcMaybe }}"><div data-hc-maybe="1">{{ hcMaybe }}</div></sc-if>

@@ -767,6 +767,8 @@
   cidArrivingSaid(v) {
     /* Never in the till, the keeper's or a cashier's: "21 sats is arriving" over its QR reads as the sale coming in, and it is
      * this phone's own money by a way no till takes. Its PAYMENT RECEIVED waits there too (26m-till.js `tillHoldsPaid`, neon audit FOXY-HIGH-15). */
+    // its swap did not land (08e-cashu-id.js): home's MONEY FOUND lets it go, and nothing is said
+    if (v && v.notLanded) { if (this.hcCidLanded) this.hcCidLanded(false); return; }
     if (this.state && this.state.till) { console.log('[foxy] ecash id: a payment arriving, not said over the till'); return; }
     const unit = v && v.unit === 'usd' ? 'usd' : 'sat';
     const amount = Math.max(0, Math.round(Number(v && v.amount) || 0));
@@ -782,7 +784,7 @@
     const W = window.FoxyWallet;
     if (!W) return;
     // a payment taken in: the balance and the history read again, which raise PAYMENT RECEIVED as for any payment
-    W._onCashuIdPaid = () => { if (this.hcCidLanded) this.hcCidLanded(); this.refreshBalance(); this.loadHistory(); };
+    W._onCashuIdPaid = () => { if (this.hcCidLanded) this.hcCidLanded(true); this.refreshBalance(); this.loadHistory(); };
     // one checked on this phone and being swapped at the mint: said at once, as arriving (`cidArrivingSaid`)
     W._onCashuIdArriving = (v) => this.cidArrivingSaid(v);
     // a payment at a mint this phone does not use, waiting for an answer: the card, and its row in HISTORY

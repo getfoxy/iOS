@@ -1059,7 +1059,7 @@
           });
         });
       });
-      var foundDone = function () { foundHere.forEach(foundLetGo); foundHere = []; };
+      var foundDone = function () { foundHere.forEach(function (id) { foundLetGo(id, true); }); foundHere = []; };
       return chain.then(function () { foundDone(); return claimed; }, function (e) { foundDone(); throw e; });
     },
 
