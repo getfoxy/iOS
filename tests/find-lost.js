@@ -783,7 +783,7 @@ function patchedPage() {
     /* J8 the flows, each through its wallet call and onto its card or its fixing door: a paste, a row, money sent, a balance,
      * PROVE, and each button */
     const FLOW = ['flPasteGo(text, side, opts) {', 'flNothingLines(r) {', 'flChecking() {', 'flFromRow(tx, extra) {', 'flRowByHash(hash, extra) {', 'flSent(how) {',
-      'flNothing(r, how) {', 'flFound() {', 'flRescan() {', 'flScanStart(onItem) {', 'flDo(fix, v, ctx) {', 'flCloseCard() {', 'flTxOf(hash) {',
+      'flNothing(r, how) {', 'flFound() {', 'flRescan() {', 'flScanStart(onItem, onAnswer) {', 'flDo(fix, v, ctx) {', 'flCloseCard() {', 'flTxOf(hash) {',
       'flBalance(unit) {', 'flBalanceSay(r, mint, u) {', 'flBalanceLine(l, u) {', 'flProve(tx) {', 'flProveSay(tx, r) {', 'flProveWords(tx, r) {',
       'flProofWithCheck(tx, r) {', 'flPickFromHistory() {', 'flAskPaste(how, side) {', 'flAskWords(how, side) {', 'flChecksLine() {', 'flQ1() {', 'flQ2() {', 'flQ3(dir) {'];
     const calls = [];
