@@ -171,7 +171,7 @@
   }
   function saveFlashState() {
     try {
-      if (!(FoxyWallet._rate > 0) || !(FoxyWallet._rateAt > 0)) return;
+      if (!(Number(FoxyWallet._rate) > 0) || !(FoxyWallet._rateAt > 0)) return;
       // a mint with no entry, and nothing of Flash's held: as before
       if (!mintPriceSource(priceMint()) && !FoxyWallet._flash) { save(K.rate, { rate: FoxyWallet._rate, at: FoxyWallet._rateAt }); return; }
       save(K.rate, { rate: FoxyWallet._rate, at: FoxyWallet._rateAt, src: FoxyWallet._rateSrc, flash: FoxyWallet._flash || undefined });
@@ -234,7 +234,9 @@
   FoxyWallet._agreedOnePrice = function () {
     try { assertRoute(); } catch (e) { return Promise.reject(e); }
     return new Promise(function (ok, no) {
-      var done = false, flash, markets = [null, null], left = 2, graceT = null, walking = false;
+      var done = false, flash, left = 2, graceT = null, walking = false;
+      /** @type {Array<number>} each market source's figure, 0 until it answers (or where it did not) */
+      var markets = [0, 0];
       var finish = function (fn, v) { if (done) return; done = true; clearTimeout(graceT); fn(v); };
       var walk = function () {
         if (walking || done) return;
@@ -282,7 +284,7 @@
       };
       askPriceSource('flash').then(function (f) { flash = f; decide(); });
       ['mempool', 'kraken'].forEach(function (s, i) {
-        askPriceSource(s).then(function (n) { markets[i] = n; left -= 1; decide(); });
+        askPriceSource(s).then(function (n) { markets[i] = Number(n) || 0; left -= 1; decide(); });
       });
     });
   };

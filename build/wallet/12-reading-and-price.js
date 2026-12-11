@@ -208,7 +208,8 @@
       FoxyWallet._market = { n: n, at: now };
       var shown = FoxyWallet._headline ? FoxyWallet._headline(n) : n;
       FoxyWallet._rate = shown;
-      FoxyWallet._rateAt = FoxyWallet._rateSrc === 'flash' && FoxyWallet._flash ? FoxyWallet._flash.got : now;
+      // asked now: the minute's cache in `rate()` counts from here, whichever price is shown
+      FoxyWallet._rateAt = now;
       try {
         if (FoxyWallet._saveRate) FoxyWallet._saveRate();
         else save(K.rate, { rate: shown, at: FoxyWallet._rateAt });
