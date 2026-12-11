@@ -57983,24 +57983,24 @@
 
   /* `list` in parts of at most `size`, at most `most` of them asked at once; `each` told of every part's answer as it comes
    * (any order). Resolves the answers in the list's order; rejects with the first part that failed. */
-  function flPartsAtOnce(list, size, most, run, each) {
+  function flPartsAtOnce(list, size, most, ask, each) {
     var all = Array.isArray(list) ? list : [];
     var step = Math.max(1, Math.floor(Number(size)) || 1);
     var parts = [];
     for (var i = 0; i < all.length; i += step) parts.push(all.slice(i, i + step));
     var got = new Array(parts.length);
     var next = 0;
-    var lane = function () {
+    var flLane = function () {
       if (next >= parts.length) return Promise.resolve();
       var k = next++;
-      return Promise.resolve().then(function () { return run(parts[k], k); }).then(function (r) {
+      return Promise.resolve().then(function () { return ask(parts[k], k); }).then(function (r) {
         got[k] = r;
         if (each) { try { each(r, parts[k], k); } catch (e) { /* the answer stands */ } }
-        return lane();
+        return flLane();
       });
     };
     var lanes = [];
-    for (var j = 0; j < Math.min(Math.max(1, Math.floor(Number(most)) || 1), parts.length); j++) lanes.push(lane());
+    for (var j = 0; j < Math.min(Math.max(1, Math.floor(Number(most)) || 1), parts.length); j++) lanes.push(flLane());
     return Promise.all(lanes).then(function () { return got; });
   }
 
@@ -58048,7 +58048,7 @@
     var list = FoxyWallet._sentTokens() || [];
     var offline = !bridged() || !routeOpen();
     var items = [];
-    var emit = function (row) {
+    var flSay = function (row) {
       var how = flTakeBackHow(row.proofs, row.hash, row.token);
       var base = { hash: row.hash, mint: row.mint, unit: row.unit, amount: row.unit === 'usd' ? row.amount : (row.sats != null ? row.sats : row.amount) };
       var v = how.can ? flVerdict('ecash-out-waiting', Object.assign(base, { fix: flFix(how.refund ? 'refund' : 'takeBack', row.hash) }))
@@ -58065,7 +58065,7 @@
         proofs: info.proofs };
       var m = canonicalMint(String(info.mint || ''));
       var ys = info.proofs.map(function (p) { return String(lookupOf(p) || '').toLowerCase(); });
-      if (offline || !m || mintUrlProblem(m) || !flMintKnown(m) || ys.some(function (y) { return !y; })) { emit(row); return; }
+      if (offline || !m || mintUrlProblem(m) || !flMintKnown(m) || ys.some(function (y) { return !y; })) { flSay(row); return; }
       (byMint[m] = byMint[m] || []).push({ row: row, ys: ys });
     });
     var asks = Object.keys(byMint).map(function (m) {
@@ -58076,10 +58076,10 @@
       toks.forEach(function (t) { t.ys.forEach(function (y) { if (!seen[y]) { seen[y] = true; all.push(y); } }); });
       var left = toks.slice();
       // a token is said once every one of its pieces has an answer: picked up (all SPENT) is left out
-      var settle = function () {
+      var flMintAnswered = function () {
         left = left.filter(function (t) {
           if (!t.ys.every(function (y) { return !!states[y]; })) return true;
-          if (!t.ys.every(function (y) { return states[y] === 'SPENT'; })) emit(t.row);
+          if (!t.ys.every(function (y) { return states[y] === 'SPENT'; })) flSay(t.row);
           return false;
         });
       };
@@ -58094,7 +58094,7 @@
           // a piece the answer left out is not known to be picked up
           part.forEach(function (y) { if (!states[y]) states[y] = 'UNKNOWN'; });
         }, function () { part.forEach(function (y) { if (!states[y]) states[y] = 'UNKNOWN'; }); });
-      }, settle).then(function () { left.forEach(function (t) { emit(t.row); }); left = []; });
+      }, flMintAnswered).then(function () { left.forEach(function (t) { flSay(t.row); }); left = []; });
     });
     return Promise.all(asks).then(function () { return { items: items, n: items.length }; });
   }
@@ -58364,21 +58364,21 @@
     var asked = 0;
     var offline = !bridged() || !routeOpen();
     var checks = /** @type {any} */ ({ held: true, steps: flJournal.available() ? true : 'none' });
-    var push = function (v) {
+    var flNote = function (v) {
       items.push(v);
       if (typeof onItem === 'function') { try { onItem(v); } catch (e) { /* the scan goes on */ } }
     };
     try {
       (FoxyWallet.stuckInvoices() || []).forEach(function (q) {
-        push(flVerdict('ln-in-paid', { mint: q.mint, amount: q.amount, unit: q.unit === 'usd' ? 'usd' : 'sat', fix: flFix('collect', q.quote) }));
+        flNote(flVerdict('ln-in-paid', { mint: q.mint, amount: q.amount, unit: q.unit === 'usd' ? 'usd' : 'sat', fix: flFix('collect', q.quote) }));
       });
     } catch (e) {}
     // steps Foxy was stopped in the middle of (each launch's `killed`, with no recovery since), and those under way now
     var since30 = Date.now() - 30 * 86400000;
     var killed = flJournal.killed(since30);
-    if (killed.length) push(flVerdict('open-step', { count: killed.length, mint: killed[0].m || (killed[0].step && killed[0].step.m) || '', fix: flFix('recover') }));
+    if (killed.length) flNote(flVerdict('open-step', { count: killed.length, mint: killed[0].m || (killed[0].step && killed[0].step.m) || '', fix: flFix('recover') }));
     var running = flJournal.running();
-    if (running.length) push(flVerdict('step-running', { count: running.length, mint: (running[0] && running[0].m) || '', op: flStepOp(running[0]) }));
+    if (running.length) flNote(flVerdict('step-running', { count: running.length, mint: (running[0] && running[0].m) || '', op: flStepOp(running[0]) }));
     // pieces held while a mint answers about a swap, per mint
     var heldBy = {};
     try {
@@ -58391,14 +58391,14 @@
       });
     } catch (e) {}
     Object.keys(heldBy).forEach(function (k) {
-      if (heldBy[k] > 0) push(flVerdict('held', { mint: k.split('|')[0], unit: k.split('|')[1], amount: heldBy[k], fix: flFix('recover') }));
+      if (heldBy[k] > 0) flNote(flVerdict('held', { mint: k.split('|')[0], unit: k.split('|')[1], amount: heldBy[k], fix: flFix('recover') }));
     });
     flOnchainRecords().forEach(function (r) {
-      if (onchainOwed(r)) push(flVerdict('chain-in-claim', { mint: r.mint, amount: (Number(r.paid) || 0) - Math.max(Number(r.issued) || 0, Number(r.seenIssued) || 0), fix: flFix('collectChain', r.quote) }));
+      if (onchainOwed(r)) flNote(flVerdict('chain-in-claim', { mint: r.mint, amount: (Number(r.paid) || 0) - Math.max(Number(r.issued) || 0, Number(r.seenIssued) || 0), fix: flFix('collectChain', r.quote) }));
     });
     // invoices the mint issued that this phone could not account for (receive-keys' `issuedUnmatched`): kept for a report
     flQuoteRecords().forEach(function (q) {
-      if (q.issuedUnmatched) push(flVerdict('ln-in-unmatched', { mint: q.mint, amount: satsOf(q.amount) || 0, unit: q.unit === 'usd' ? 'usd' : 'sat', report: true }));
+      if (q.issuedUnmatched) flNote(flVerdict('ln-in-unmatched', { mint: q.mint, amount: satsOf(q.amount) || 0, unit: q.unit === 'usd' ? 'usd' : 'sat', report: true }));
     });
     var asks = [];
     var melting = (load(K.melting, []) || []).filter(function (m) { return m && m.quote; });
@@ -58406,7 +58406,7 @@
     /* ecash sent and not picked up: from this phone's own records, with or without a connection, each mint's pieces asked
      * together and each token said as its answer comes (`flSentWaiting`) */
     asks.push(Promise.resolve().then(function () {
-      return FoxyWallet.findLostSentWaiting(function (v) { mints[canonicalMint(String(v.mint || ''))] = true; push(v); });
+      return FoxyWallet.findLostSentWaiting(function (v) { mints[canonicalMint(String(v.mint || ''))] = true; flNote(v); });
     }).then(function (r) { checks.sent = (r && Number(r.n)) || 0; }, function () { checks.sent = 'failed'; }));
     if (!offline) {
       var now = Date.now();
@@ -58420,22 +58420,22 @@
       ask.forEach(function (q) {
         asked += 1; mints[canonicalMint(q.mint)] = true;
         asks.push(flMintQuoteState(q.mint, q.quote).then(function (s) {
-          if (s === 'PAID') push(flVerdict('ln-in-paid', { mint: q.mint, amount: q.amount, unit: q.unit === 'usd' ? 'usd' : 'sat', fix: flFix('collect', q.quote) }));
+          if (s === 'PAID') flNote(flVerdict('ln-in-paid', { mint: q.mint, amount: q.amount, unit: q.unit === 'usd' ? 'usd' : 'sat', fix: flFix('collect', q.quote) }));
           // issued: the mint signed and the answer was lost; the recovery door brings it back (`sweepQuotes` -> `recoverIssued`)
-          else if (s === 'ISSUED') push(flVerdict('ln-in-issued', { mint: q.mint, amount: q.amount, unit: q.unit === 'usd' ? 'usd' : 'sat', fix: flFix('recover') }));
-        }, function () { push(flVerdict('mint-silent', { mint: q.mint, fix: flFix('again') })); }));
+          else if (s === 'ISSUED') flNote(flVerdict('ln-in-issued', { mint: q.mint, amount: q.amount, unit: q.unit === 'usd' ? 'usd' : 'sat', fix: flFix('recover') }));
+        }, function () { flNote(flVerdict('mint-silent', { mint: q.mint, fix: flFix('again') })); }));
       });
       melting.forEach(function (m) {
         asked += 1; mints[canonicalMint(m.mint || mintUrl)] = true;
         asks.push(flMeltQuoteState(m.mint || mintUrl, m.quote).then(function (s) {
-          push(flVerdict(s === 'PAID' ? 'out-paid' : s === 'PENDING' ? 'out-pending' : 'out-back',
+          flNote(flVerdict(s === 'PAID' ? 'out-paid' : s === 'PENDING' ? 'out-pending' : 'out-back',
             { mint: m.mint, amount: m.amount, unit: m.unit === 'usd' ? 'usd' : 'sat', fix: flFix('settle') }));
-        }, function () { push(flVerdict('out-pending', { mint: m.mint, amount: m.amount, unit: m.unit === 'usd' ? 'usd' : 'sat', fix: flFix('settle') })); }));
+        }, function () { flNote(flVerdict('out-pending', { mint: m.mint, amount: m.amount, unit: m.unit === 'usd' ? 'usd' : 'sat', fix: flFix('settle') })); }));
       });
     } else {
       checks.invoices = 'offline';
       melting.forEach(function (m) {
-        push(flVerdict('out-pending', { mint: m.mint, amount: m.amount, unit: m.unit === 'usd' ? 'usd' : 'sat', fix: flFix('settle') }));
+        flNote(flVerdict('out-pending', { mint: m.mint, amount: m.amount, unit: m.unit === 'usd' ? 'usd' : 'sat', fix: flFix('settle') }));
       });
     }
     return Promise.all(asks).then(function () {
@@ -85435,4 +85435,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '8d0f9a4f2d3f2e58550cf281e78c4ad88601fd6f672dd6890d4fb8621e57be5e';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9d72e5e999fc1b1168d4530f213f8a342aace30faa088f5442fadf11537015e4';

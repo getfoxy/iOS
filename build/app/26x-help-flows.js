@@ -113,15 +113,15 @@
     /* (Build 34, the keeper's phone test) each finding said as it is known, the wheel under the last until the checks end;
      * four at most, as before */
     const shown = [];
-    const say = (v) => {
+    const sayFinding = (v) => {
       if (this._fl !== fl || !v || shown.indexOf(v) >= 0 || shown.length >= 4) return;
       shown.push(v);
       this.hxFinding(v);
     };
     const wait = this.hxWaitOn('scan', this.HX_SCAN_MS, () => { if (this._fl === fl) this.hxSay('The mint did not answer.'); });
-    this.flScanStart(say).then((scan) => {
+    this.flScanStart(sayFinding).then((scan) => {
       if (this._fl !== fl) return;
-      ((scan && scan.items) || []).forEach(say);
+      ((scan && scan.items) || []).forEach(sayFinding);
       this.hxWaitOff(wait);
       const items = shown.slice();
       if (!items.length) {
@@ -210,17 +210,17 @@
     if (!refund && !(tx && tx.token)) { this.flAnswer({ code: 'no-record', report: true }, c); return; }
     this._hxTaking[ref] = true;
     const wait = this.hxWaitOn('takeBack', this.HX_TAKE_MS, () => this.hxSay('The mint did not answer in 90 seconds.'));
-    const done = () => {
+    const cardDone = () => {
       if (!c.line) return;
       this.hcSet((h) => ({ lines: h.lines.map((x) => (x.id === c.line ? Object.assign({}, x, { chips: [], keep: false }) : x)) }));
     };
-    const run = refund ? Promise.resolve().then(() => (W.cashuIdWatch ? W.cashuIdWatch() : null))
+    const taking = refund ? Promise.resolve().then(() => (W.cashuIdWatch ? W.cashuIdWatch() : null))
       : Promise.resolve().then(() => (W.takeBackToken ? W.takeBackToken(tx.token) : W.reclaimToken(tx.token)));
-    run.then((r) => {
+    taking.then((r) => {
       delete this._hxTaking[ref];
       if (refund) {
-        if (r && r.back > 0) { done(); this.hxSay('Foxy took back ' + this.flMoney(v) + ' they had not spent.'); } else if (r && r.collected > 0) {
-          done();
+        if (r && r.back > 0) { cardDone(); this.hxSay('Foxy took back ' + this.flMoney(v) + ' they had not spent.'); } else if (r && r.collected > 0) {
+          cardDone();
           const w = this.flWords(Object.assign({}, v, { code: 'ecash-out-taken' }));
           this.hxSay(w.says, { title: w.title });
         } else this.hxSay('The mint did not answer.');
@@ -230,7 +230,7 @@
         const home = this.homeAgain ? this.homeAgain() : null;
         if (home && home.then) home.then(() => this.walletReady({ name: this.mintHost ? this.mintHost() : (r && r.host) }));
         else if (this.walletReady) this.walletReady({ name: r && r.host });
-        done();
+        cardDone();
         const unit = r && r.unit === 'usd' ? 'usd' : 'sat';
         const n = Math.round(Number(r && (r.amount != null ? r.amount : r.sats)) || 0);
         this.hxSay('Foxy took back ' + this.moneyIn(n, unit) + ' they had not spent.');
@@ -279,8 +279,10 @@
     this.flFromRow(t);
   }
 
-  // back out of HISTORY with nothing picked (01-ui-basics.js `back`)
+  /* back out of HISTORY with nothing picked (01-ui-basics.js `back`); and (Build 34) back off a payment's detail opened from a
+   * finding in the chat: the chat again (`hxDetailBack`) */
   hxPickBack() {
+    if (this.hxDetailBack) this.hxDetailBack();
     if (!this._hxPick || this.state.screen !== 'history') return false;
     this._hxPick = null;
     setTimeout(() => { this.hxShow(); this.hxSay('No payment picked. Tap YES to look again, or NO for the other questions.'); this.hxHistoryAsk(); }, 0);

@@ -17,8 +17,8 @@
  *
  * What runs here (so tools/affected-suites.js knows): flScan flSentWaiting flTakeBackHow flPartsAtOnce flYsPerCall flYsStates
  * flRowCase flSentCase, and in the app hxFindStart hxFinding hxTxOfFinding hxFindingWhere hxPayName hxOpenTx hxDetailBack
- * hxTakeBack hxWaitOn hxWaitOff hxBuilding hxAdd hxCard hxMake hxSend hxRow hxBlank helpChatVals (hcWheel, hcWheelSay)
- * flScanStart flWords flFixLabel flDo.
+ * hxTakeBack hxWaitOn hxWaitOff hxBuilding hxAdd hxCard hxMake hxSend hxRow hxBlank helpChatVals (hcWheel, hcWheelSay, openLabel)
+ * flScanStart flWords flFixLabel flDo, and the limits FL_YS_PER_CALL FL_CALLS_AT_ONCE HX_SCAN_MS HX_MINT_MS HX_TAKE_MS HX_REPORT_MS.
  *
  * Real timers; about thirty seconds. FOXY_WALLET_JS=<file> runs S and L against another build's wallet (the "before"). */
 process.env.TZ = 'UTC';
@@ -234,7 +234,7 @@ function chatApp(W) {
   c.openTx = (t) => { c.opened.push(t.hash); c.setState((p) => ({ screen: 'txDetail', stack: p.stack.concat([p.screen]), tx: t })); };
   c.walletReady = () => {};
   c.homeAgain = () => null;
-  c.back = function () { if (this.hxPickBack) this.hxPickBack(); if (this.hxDetailBack) this.hxDetailBack(); this.setState((p) => ({ screen: p.stack[p.stack.length - 1] || 'home', stack: p.stack.slice(0, -1) })); };
+  c.back = function () { if (this.hxPickBack) this.hxPickBack(); this.setState((p) => ({ screen: p.stack[p.stack.length - 1] || 'home', stack: p.stack.slice(0, -1) })); };
   return c;
 }
 const lines = (c) => c.hcNow().lines;
