@@ -10,7 +10,8 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      a field, NEXT keeps it under the name typed (or "Ecash ID" left empty) and opens SET AMOUNT for them; one already a contact
  *      goes straight to SET AMOUNT; CANCEL keeps and pays nothing; your own is said to be yours; a mistyped one is refused in
  *      words; from a card's SEND (which pays Lightning only) it is only added
- *  2b at a mint with two balances: the amount first, then CURRENCY where both can pay, then the confirmation in the one picked;
+ *      (26o-cashu-id.js `cidPayAsk`, `cidAddGo` with its then, `cidOwnCard`, `cidBadCard`)
+ *  2b at a mint with two balances (`cidNext`, `cidCovers`): the amount first, then CURRENCY where both can pay, then the confirmation in the one picked;
  *      where only one can, no question
  *   3  in CONTACTS an ID reads ECASH ID; tapped, from the menu's CONTACTS or SEND's, SET AMOUNT asks how much to send to them; NEXT, the confirmation names
  *      them, says once that the money comes back to this phone after thirty days, and PAY pays them by `cashuIdPay`
@@ -26,7 +27,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   8  no messages: no chat or INBOX screen, no unread counts, no NEW MESSAGES in CONTACTS
  *   9  empty CONTACTS: its words, PASTE (reading the clipboard, straight to the name; nothing it can add is THAT WON'T WORK)
  *      and SCAN, each where the wallet can do it, adding an Ecash ID or a Lightning address and paying nothing; no search
- *      button until there is a contact
+ *      button until there is a contact (`cidClipboardAdd`, `cidScanAsk`, `ctAddAsk`, `contactsEmptyText`)
  *  10  no FOXY CARD and no CHAT in the menu; CARD where CONTACTS was (home has CONTACT); MY ECASH ID with the profile drawing; a screen opened from the menu goes back
  *      to the menu when it is left (MY ECASH ID's X too), a payment that ends on PAID does not, nor one that comes in
  *      over home, nor a swap still going; a row that only says something (SWAP offline) leaves nothing armed

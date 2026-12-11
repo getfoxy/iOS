@@ -582,6 +582,25 @@ const STATES = [
          && c.style.boxShadow === menuBtn.style.boxShadow && idBtn.style.background === menuBtn.style.background)
        && [cardBtn, helpBtn].every((b) => b.querySelector('svg').getAttribute('stroke') === 'var(--ink)'),
       'the ? and the card button wear the menu and Ecash ID buttons’ dark chip, with the ink’s icon', chipOf(helpBtn) ? chipOf(helpBtn).getAttribute('style') : 'none');
+    /* A home button's word (`homeButtonPx`): 20px for SCAN and PASTE, and for CONTACT on a wide phone; smaller with the width where
+     * it would not fit a third of the row, so it is never cut, and the longest language's word smaller again. */
+    {
+      const at = (wide, label) => { Object.defineProperty(w, 'innerWidth', { value: wide, configurable: true }); return A.homeButtonPx(label); };
+      const was = w.innerWidth;
+      const px = (wide, label) => parseInt(at(wide, label), 10);
+      const fits = (wide, n, size) => 0.78 * n * size <= (wide - 64) / 3 - 8;
+      ok(at(375, 'SCAN') === '20px' && at(320, 'PASTE') === '20px' && px(402, 'CONTACT') >= 19 && px(375, 'CONTACT') < 20 && px(375, 'CONTACT') >= 16
+         && fits(375, 7, px(375, 'CONTACT')) && fits(320, 7, px(320, 'CONTACT')) && px(320, 'CONTACT') <= px(375, 'CONTACT'),
+        'home’s words: SCAN and PASTE 20px; CONTACT as large as fits a third of the row (402, 375 and 320 wide)',
+        JSON.stringify([at(402, 'CONTACT'), at(375, 'CONTACT'), at(320, 'CONTACT')]));
+      // (the words as a language says them, from a stand-in translator: only `tx` is read)
+      const realI18n = w.FoxyI18n;
+      w.FoxyI18n = { tx: (t) => (t === 'CONTACT' ? 'UMFOWUNELWA' : t === 'SCAN' ? 'ผู้ติดต่อ' : t) };
+      ok(px(375, 'CONTACT') < px(375, 'PASTE') && fits(375, 11, px(375, 'CONTACT')) && px(375, 'SCAN') === 20,
+        'a longer word (Xhosa’s UMFOWUNELWA) smaller again, and marks over letters (Thai) take no room', JSON.stringify([at(375, 'CONTACT'), at(375, 'SCAN')]));
+      w.FoxyI18n = realI18n;
+      Object.defineProperty(w, 'innerWidth', { value: was, configurable: true });
+    }
     cardBtn.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
     await settle();
     ok(went.length === 2 && went[1].length === 0 && !A.state.menuReturn, 'the card button opens the card’s screen as the menu’s CARD does, nothing armed', JSON.stringify(went));
