@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy 之前已换到另一个铸币厂，因此没有从 {0} 发送任何内容。",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy 没有手机为密钥集 {1} 的计数器 {0} 提供的密文，也不会用占位种子生成。未发送任何内容。",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy 没有手机为密钥集 {1} 的计数器 {0} 提供的密文",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy 还没有回到 {0}，因此没有执行任何操作。请稍后再试。",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy 现在没有使用 Tor，所以 {0} 会看到你的 IP 地址。",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy 目前在 {0}。请先转到另一个铸币厂。",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy 仍在连接 {0}。请稍后再试。",

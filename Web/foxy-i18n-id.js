@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy sudah pindah ke mint lain, jadi tidak ada yang dikirim dari {0}.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy tidak punya rahasia dari ponsel untuk penghitung {0} pada keyset {1}, dan tidak akan membuatnya dari seed pengganti. Tidak ada yang dikirim.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy tidak punya rahasia dari ponsel untuk penghitung {0} pada keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy belum kembali ke {0}, jadi tidak ada yang dilakukan. Coba lagi sebentar lagi.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy sedang tidak memakai Tor, jadi {0} akan melihat alamat IP Anda.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy ada di {0}. Pindah ke mint lain dulu.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy masih menyambung ke {0}. Coba lagi sebentar lagi.",

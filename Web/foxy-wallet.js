@@ -535,8 +535,65 @@
   var claimAway = null;
   var walkCalling = false;
   function homeFirst(run) {
+    // a way home still owed (`homeOwed`): refused, nothing done, rather than done at the mint the phone was left on
+    if (homeOwed) {
+      if (canonicalMint(String(mintUrl || '')) === homeOwed.home) homeOwedEnd();
+      else return Promise.reject(homeOwedRefusal());
+    }
     if (!claimAway) return run();
     return claimAway.then(function () { return homeFirst(run); });
+  }
+  /* A visit whose connect home did not come off (SEND ALL's, 08s-send-all.js): the phone is still at the last mint it
+   * visited. What a person starts then (a payment, a token, RECEIVE, an invoice, a quote, and what waited through the
+   * visit) is refused with the reason, nothing done, rather than done there from that mint's pile, which is how it was
+   * (review of SEND ALL, N1). It stays a visit (`claimAway`), so the other visits and the late-claim walk wait for home.
+   * The way home is tried again until it is made (`homeOwedTry`); a connect that lands home, or a person's own switch
+   * (a connect that keeps its mint), ends it (`connect`). */
+  var homeOwed = /** @type {any} */ (null);
+  var HOME_OWED_RETRY_MS = [2000, 4000, 8000, 15000, 30000];
+  function homeOwedBegin(home) {
+    if (homeOwed) homeOwedEnd();
+    var done = /** @type {any} */ (null);
+    var finished = new Promise(function (res) { done = res; });
+    var h = /** @type {any} */ ({ home: canonicalMint(String(home || '')), finished: finished, done: done, timer: null, tries: 0 });
+    homeOwed = h;
+    claimAway = finished;
+    homeOwedTry(h);
+    return h;
+  }
+  function homeOwedEnd() {
+    var h = homeOwed;
+    if (!h) return;
+    homeOwed = null;
+    if (h.timer) clearTimeout(h.timer);
+    if (claimAway === h.finished) claimAway = null;
+    h.done();
+  }
+  function homeOwedRefusal() {
+    var e = /** @type {any} */ (new Error('Foxy is not back on ' + hostOf(homeOwed ? homeOwed.home : '') + ' yet, so nothing was done. Try again in a moment.'));
+    e.unsent = true;
+    e.notHome = true;
+    return e;
+  }
+  function homeOwedTry(h) {
+    // (a test sets its own waits, `_homeOwedRetryMs`)
+    var waits = (Array.isArray(FoxyWallet._homeOwedRetryMs) && FoxyWallet._homeOwedRetryMs.length) ? FoxyWallet._homeOwedRetryMs : HOME_OWED_RETRY_MS;
+    var wait = Number(waits[Math.min(h.tries, waits.length - 1)]) || 2000;
+    h.timer = setTimeout(function () {
+      h.timer = null;
+      if (homeOwed !== h) return;
+      if (canonicalMint(String(mintUrl || '')) === h.home) { homeOwedEnd(); return; }
+      var c;
+      try { c = FoxyWallet.connect(h.home, null, null, { remember: false }); } catch (e0) { c = Promise.reject(e0); }
+      Promise.resolve(c).then(function () {
+        if (homeOwed === h && canonicalMint(String(mintUrl || '')) === h.home) { console.log('[foxy] back on ' + hostOf(h.home)); homeOwedEnd(); }
+      }, function (e) {
+        if (homeOwed !== h) return;
+        h.tries += 1;
+        console.warn('[foxy] still not back on ' + hostOf(h.home) + ' (' + ((e && e.message) || e) + '); trying again');
+        homeOwedTry(h);
+      });
+    }, wait);
   }
   /* The other visits take the same hold.
    *
@@ -8148,7 +8205,7 @@
     var key = canonicalMint(String(u || ''));
     if (!key) return 'no mint';
     // as `connect` waits for it: a visit away that is not only a late claim's walk (a card's)
-    if (claimAway && !(claimingLate && !cardAway)) return 'a visit to another mint is away, and the switch waits for it to come home';
+    if (claimAway && !homeOwed && !(claimingLate && !cardAway)) return 'a visit to another mint is away, and the switch waits for it to come home';
     if (!routeOpen()) return 'no route';
     if (mintCacheUnkept[key]) return 'its keysets could not be kept: the store is full';
     var keys = mintCacheFor(key);
@@ -59134,14 +59191,40 @@
       });
     };
     /* The visit is held for the whole run (review M2): taken once every other visit is home, given back at the end. */
+    var home = '';
     var body = visitTake('sendall').then(function (v) {
       hold = v;
       saHold = { id: run.id, v: v };
+      // home: where the phone belongs once the run is over (the page's `crossComeHome` names the same)
+      home = canonicalMint(String((FoxyWallet.homeMint && FoxyWallet.homeMint()) || mintUrl || ''));
       return saBody();
     });
 
+    /* Home again inside the hold, before it is let go (review N1): whatever waited through the run (a payment, a token,
+     * RECEIVE, a till's or a card's tap, a late claim) then runs at home, where it used to run at the last mint visited.
+     * A way home that does not come off leaves what is owed (`homeOwed`): what waited, and what is started after, is
+     * refused with the reason, nothing done, until the phone is home or the person switches mint. */
+    var saHomeAgain = function () {
+      if (!hold || !home || canonicalMint(String(mintUrl || '')) === home) return Promise.resolve(true);
+      var c;
+      try { c = FoxyWallet.connect(home, null, null, { remember: false }); } catch (e0) { c = Promise.reject(e0); }
+      return Promise.resolve(c).then(function () { return canonicalMint(String(mintUrl || '')) === home; }, function (e) {
+        console.warn('[foxy] SEND ALL: could not get back to ' + hostOf(home) + ' (' + ((e && e.message) || e) + ')');
+        return false;
+      });
+    };
+
     var end = function (stopped) {
-      if (hold) { if (saHold && saHold.v === hold) saHold = null; visitEnd(hold); hold = null; }
+      return saHomeAgain().then(function (back) { return endHere(stopped, back); });
+    };
+    var endHere = function (stopped, back) {
+      if (hold) {
+        if (saHold && saHold.v === hold) saHold = null;
+        // owed before the hold goes, so nothing that waited on it runs in between
+        if (!back) { run.notHome = home; homeOwedBegin(home); }
+        visitEnd(hold);
+        hold = null;
+      }
       run.state = stopped ? 'stopped' : 'done';
       if (stopped) run.stopped = stopped;
       run.ended = saNow();
@@ -60575,7 +60658,9 @@
        * money (`cardAway`). */
       var walkOnly = !!claimingLate && !cardAway;
       var pastWalk = !!(opts && ((opts.emptyNow && opts.lazy) || opts._pastWalk));
-      if (claimAway && !(opts && opts.remember === false) && !(pastWalk && walkOnly)) {
+      /* Nor a connect while SEND ALL's way home is owed (`homeOwed`): it is the trip home itself (the page's `crossComeHome`)
+       * or a person's own switch, and either ends what is owed once it lands, below. */
+      if (claimAway && !homeOwed && !(opts && opts.remember === false) && !(pastWalk && walkOnly)) {
         var self = this, args = arguments;
         return homeFirst(function () { return FoxyWallet.connect.apply(self, args); });
       }
@@ -60755,6 +60840,8 @@
         }
         wallet = w;
         mintUrl = u;
+        // home again, or a mint the person chose: SEND ALL's way home is no longer owed (00-header-and-mint-errors.js `homeOwed`)
+        if (homeOwed && (u === homeOwed.home || !(opts && opts.remember === false))) homeOwedEnd();
         // a switch still waiting on its mint hears that this connect has landed (`mintPendingReplaced`)
         mintPendingReplaced(w, u, !!cached);
         // the circuit kept ready was for the mint before this one
@@ -83171,4 +83258,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'a4437184d266de779f97553c86f9f2412a10aa73f2ed81cd28c13ce1e7e962c2';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0961db78a4d6f11b6fd339c6dbd0a9675154e1cdf107093a7df745ca9acf911f';

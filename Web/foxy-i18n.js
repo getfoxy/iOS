@@ -797,6 +797,7 @@
     ["g_the_mint_did_not_answer_for_0_b5j","The mint did not answer for {0} of it. Tap RESTORE LOST CARD again later.","t"],
     ["g_what_arrived_is_too_little_to_put_mkc","What arrived is too little to put on a card. It is in this phone, at {0}.","r"],
     ["g_foxy_could_not_reach_0_where_this_rk7","Foxy could not reach {0}, where this card’s money is. Nothing was taken.","r"],
+    ["g_foxy_is_not_back_on_0_yet_tik","Foxy is not back on {0} yet, so nothing was done. Try again in a moment.","r"],
     ["g_that_token_says_0_but_holds_another_42m","That token says {0} but holds another unit’s ecash, so it was not taken.","t"],
     ["g_that_token_says_0_but_holds_another_t6x","That token says {0} but holds another unit’s ecash, so it was not taken.{1}","tt"],
     ["g_0_is_the_only_mint_on_your_93q","{0} is the only mint on your list. Add another mint before removing it.","r"],

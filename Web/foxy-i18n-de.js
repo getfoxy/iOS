@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy war zu einem anderen Mint gewechselt, deshalb wurde von {0} nichts gesendet.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy hat kein Geheimnis vom Telefon für Zähler {0} auf Keyset {1} und macht keines aus dem Platzhalter-Seed. Nichts wurde gesendet.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy hat kein Geheimnis vom Telefon für Zähler {0} auf Keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy ist noch nicht wieder bei {0}, deshalb wurde nichts gemacht. Versuche es gleich noch einmal.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy nutzt gerade kein Tor, daher sieht {0} deine IP-Adresse.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy ist bei {0}. Wechsle zuerst zu einem anderen Mint.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy verbindet sich noch mit {0}. Versuche es gleich noch einmal.",

@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy hade flyttat till en annan mint, så inget skickades från {0}.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy har ingen hemlighet från telefonen för räknare {0} på keyset {1}, och gör ingen från platshållarens seed. Inget skickades.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy har ingen hemlighet från telefonen för räknare {0} på keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy är inte tillbaka på {0} än, så inget gjordes. Försök igen om en stund.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy använder inte Tor just nu, så {0} kommer att se din IP-adress.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy är på {0}. Flytta till en annan mint först.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy ansluter fortfarande till {0}. Försök igen om en stund.",

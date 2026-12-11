@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy បានប្ដូរទៅ Mint ផ្សេងហើយ ដូច្នេះគ្មានអ្វីត្រូវបានផ្ញើពី {0} ទេ។",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy គ្មានសម្ងាត់ពីទូរស័ព្ទសម្រាប់ឧបករណ៍រាប់ {0} លើ keyset {1} ហើយនឹងមិនបង្កើតពីគ្រាប់ពូជជំនួសទេ។ គ្មានអ្វីត្រូវបានផ្ញើទេ។",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy គ្មានសម្ងាត់ពីទូរស័ព្ទសម្រាប់ឧបករណ៍រាប់ {0} លើ keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy មិនទាន់ត្រឡប់មក {0} វិញទេ ដូច្នេះគ្មានអ្វីត្រូវបានធ្វើទេ។ សូមសាកល្បងម្ដងទៀតបន្តិចទៀត។",
     "g_foxy_is_not_using_tor_now_so_vlp": "ឥឡូវនេះ Foxy មិនប្រើ Tor ទេ ដូច្នេះ {0} នឹងឃើញអាសយដ្ឋាន IP របស់អ្នក។",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy នៅលើ {0}។ សូមផ្លាស់ទីទៅ Mint ផ្សេងសិន។",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy នៅតែកំពុងតភ្ជាប់ទៅ {0}។ សូមសាកល្បងម្ដងទៀតបន្តិចទៀត។",

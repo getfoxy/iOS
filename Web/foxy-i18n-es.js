@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy se había pasado a otro mint, así que no se envió nada desde {0}.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy no tiene un secreto del teléfono para el contador {0} del keyset {1}, y no lo creará desde la semilla provisional. No se envió nada.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy no tiene un secreto del teléfono para el contador {0} del keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy aún no ha vuelto a {0}, así que no se hizo nada. Inténtalo de nuevo en un momento.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy no usa Tor ahora, así que {0} verá tu dirección IP.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy está en {0}. Muévete primero a otro mint.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy aún se está conectando a {0}. Inténtalo de nuevo en un momento.",

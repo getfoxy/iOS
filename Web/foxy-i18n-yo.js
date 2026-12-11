@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy ti lọ sí mint mìíràn, nítorí náà a kò fi nǹkan ránṣẹ́ láti {0}.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy kò ní àṣírí láti inú fóònù fún kọ́ńtà {0} lórí keyset {1}, kò sì ní ṣe ọ̀kan láti irúgbìn àdèjẹ. A kò fi nǹkan ránṣẹ́.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy kò ní àṣírí láti inú fóònù fún kọ́ńtà {0} lórí keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy kò tíì padà sí {0}, nítorí náà a kò ṣe nǹkan kan. Gbìyànjú lẹ́ẹ̀kan sí i láìpẹ́.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy kò lo Tor báyìí, nítorí náà {0} yóò rí àdírẹ́sì IP rẹ.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy wà lórí {0}. Lọ sí mint mìíràn ná.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy ṣì ń sopọ̀ mọ́ {0}. Gbìyànjú lẹ́ẹ̀kan sí i láìpẹ́.",

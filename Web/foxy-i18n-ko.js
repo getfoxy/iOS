@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy가 다른 Mint로 옮겨 가 있었으므로 {0}에서는 아무것도 보내지 않았습니다.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy에는 키셋 {1}의 카운터 {0}에 대해 휴대폰이 준 비밀 값이 없으며 임시 시드로 만들지 않습니다. 아무것도 보내지 않았습니다.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy에는 키셋 {1}의 카운터 {0}에 대해 휴대폰이 준 비밀 값이 없습니다",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy가 아직 {0}(으)로 돌아오지 않아 아무것도 하지 않았습니다. 잠시 후 다시 시도하세요.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy가 지금 Tor를 쓰지 않으므로 {0}이(가) 당신의 IP 주소를 보게 됩니다.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy가 {0}에 있습니다. 먼저 다른 Mint로 옮기세요.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy가 아직 {0}에 연결하는 중입니다. 잠시 후 다시 시도하세요.",

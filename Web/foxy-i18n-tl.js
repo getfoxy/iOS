@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Lumipat na ang Foxy sa ibang mint, kaya walang naipadala mula sa {0}.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Walang sikreto ang Foxy mula sa phone para sa counter {0} sa keyset {1}, at hindi ito gagawa ng isa mula sa placeholder seed. Walang naipadala.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Walang sikreto ang Foxy mula sa phone para sa counter {0} sa keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Hindi pa nakakabalik ang Foxy sa {0}, kaya walang ginawa. Subukan ulit sa sandali.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Hindi gumagamit ng Tor ang Foxy ngayon, kaya makikita ng {0} ang IP address mo.",
     "g_foxy_is_on_0_move_to_another_gog": "Nasa {0} ang Foxy. Lumipat muna sa ibang mint.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Kumokonekta pa ang Foxy sa {0}. Subukan ulit sa sandali.",

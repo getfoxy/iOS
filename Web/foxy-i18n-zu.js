@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "I-Foxy ibisishintshele kwenye i-mint, ngakho akukho okuthunyelwe ku-{0}.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "I-Foxy ayinayo imfihlo evela efonini yesibali {0} ku-keyset {1}, futhi ngeke yenze eyodwa kusuka ku-seed yokuhlala. Akukho okuthunyelwe.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "I-Foxy ayinayo imfihlo evela efonini yesibali {0} ku-keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "I-Foxy ayikabuyeli ku-{0}, ngakho akukho okwenziwe. Zama futhi ngomzuzwana.",
     "g_foxy_is_not_using_tor_now_so_vlp": "UFoxy akasebenzisi i-Tor manje, ngakho i-{0} izobona ikheli lakho le-IP.",
     "g_foxy_is_on_0_move_to_another_gog": "I-Foxy iku-{0}. Qala uthuthele kwenye i-mint.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "I-Foxy isaxhuma ku-{0}. Zama futhi ngomzuzwana.",

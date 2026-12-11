@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy telah berpindah ke mint lain, jadi tiada apa dihantar daripada {0}.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy tiada rahsia daripada telefon untuk pembilang {0} pada set kunci {1}, dan tidak akan membuatnya daripada seed pemegang tempat. Tiada apa-apa dihantar.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy tiada rahsia daripada telefon untuk pembilang {0} pada set kunci {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy belum kembali ke {0}, jadi tiada apa dilakukan. Cuba lagi sebentar nanti.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy tidak menggunakan Tor sekarang, jadi {0} akan nampak alamat IP anda.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy berada di {0}. Berpindah ke mint lain dahulu.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy masih menyambung ke {0}. Cuba lagi sebentar nanti.",

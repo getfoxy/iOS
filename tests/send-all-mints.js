@@ -19,6 +19,10 @@
  *      is paid, what stays said as the fee reserve given back (L1); dollars at the gathering's own mint said with the true
  *      reason (L2).
  *
+ *   8. what a person starts during the run (a payment, a token) waits for it and runs at home after it, never at the mint
+ *      the run left the phone on; and with home not answering as the run ends, it is refused with the reason, nothing done,
+ *      until the phone is home again (review N1, 00-header-and-mint-errors.js `homeOwed`).
+ *
  * Sections 5 and 6 run the proof lock's mint check (99-proof-lock-and-export.js `atMintOf`, `notAtMint`) and SEND ALL's hold on
  * the visit (08s-send-all.js `saHold`). */
 const { page, MINT, MINT2 } = require('./flashcard-kit');
@@ -199,6 +203,76 @@ async function run() {
     ok(!atA || atA.why === 'reserve', 'what stays at A is said as the fee reserve given back, not "the invoice was for less"', JSON.stringify(r.left));
     ok(!r.left.some((l) => l.why === 'invoice-smaller'), 'nothing is said as left by a smaller invoice', JSON.stringify(r.left));
     ok(pile(R, MINT2) < 30, 'B emptied', String(pile(R, MINT2)));
+  }
+
+  console.log('\n8. what waited through the run runs at home after it, or is refused while home cannot be reached (review N1)');
+  {
+    // only B is ticked; B pays what it can, and the run's next ask of the address fails, so it ends on B with B's last sats
+    // there; a payment and a token the person starts during the run wait for it, and then run at home, A, never from B
+    const { R, W } = await setUp();
+    let armed = false, personPay = null, personTok = null, runOver = false, payAt = '', tokAt = '';
+    const settle = (p, mark) => p.then((r) => { mark(); return { ok: true, r }; }, (e) => { mark(); return { ok: false, e }; });
+    W.lookupLnurl = (addr, sats) => {
+      if (!armed) return Promise.resolve({ pr: invoiceOf(sats), addr, sats, at: Date.now() });
+      if (!personPay) {
+        personPay = settle(W.pay(invoiceOf(100), () => {}, {}), () => { payAt = runOver ? 'after' : 'during'; });
+        personTok = settle(W.sendToken(50), () => { tokAt = runOver ? 'after' : 'during'; });
+      }
+      return Promise.reject(new Error('address down'));
+    };
+    const plan = await W.sendAllPlan({ kind: 'ln', to: 'a@b.test' }, [{ m: MINT2, u: 'sat' }]);
+    armed = true;
+    const r = await W.sendAllRun(plan);
+    runOver = true;
+    const bRun = pile(R, MINT2);
+    ok(!!personPay && String(W.mintUrl).replace(/\/+$/, '') === MINT && !r.notHome, 'the run ends with the phone home, on A', W.mintUrl + ' ' + (r.notHome || ''));
+    const pp = await personPay, pt = await personTok;
+    ok(payAt === 'after' && tokAt === 'after', 'the payment and the token waited for the run', payAt + ' / ' + tokAt);
+    ok(pp.ok && pt.ok, 'and both went', (pp.e && pp.e.message) + ' / ' + (pt.e && pt.e.message));
+    ok(pile(R, MINT2) === bRun, 'B, where the run left off, paid neither', bRun + ' → ' + pile(R, MINT2));
+    ok(pile(R, MINT) <= 5000 - 150, 'A, home, paid both', String(pile(R, MINT)));
+  }
+  {
+    // the same, with home not answering as the run ends: what waited is refused with the reason, nothing done, and so is
+    // what is started after, until the phone is home again; then a payment goes from home
+    const { R, W } = await setUp();
+    let armed = false, homeDown = false, personPay = null, personTok = null;
+    const settle = (p) => p.then((r) => ({ ok: true, r }), (e) => ({ ok: false, e }));
+    const connect = W.connect;
+    W.connect = function (url) {
+      if (homeDown && String(url).replace(/\/+$/, '') === MINT) return Promise.reject(new Error('The Internet connection appears to be offline'));
+      return connect.apply(this, arguments);
+    };
+    W._homeOwedRetryMs = [100];
+    W.lookupLnurl = (addr, sats) => {
+      if (!armed) return Promise.resolve({ pr: invoiceOf(sats), addr, sats, at: Date.now() });
+      if (!personPay) {
+        homeDown = true;
+        personPay = settle(W.pay(invoiceOf(100), () => {}, {}));
+        personTok = settle(W.sendToken(50));
+      }
+      return Promise.reject(new Error('address down'));
+    };
+    const plan = await W.sendAllPlan({ kind: 'ln', to: 'a@b.test' }, [{ m: MINT2, u: 'sat' }]);
+    armed = true;
+    const r = await W.sendAllRun(plan);
+    const bRun = pile(R, MINT2);
+    const pp = await personPay, pt = await personTok;
+    ok(r.notHome === MINT && String(W.mintUrl).replace(/\/+$/, '') === MINT2, 'home did not answer: the run says so, the phone still on B', (r.notHome || '') + ' ' + W.mintUrl);
+    ok(!pp.ok && pp.e.notHome && pp.e.unsent && !pt.ok && pt.e.notHome, 'what waited is refused, nothing done',
+       (pp.ok ? 'paid' : pp.e.message) + ' / ' + (pt.ok ? 'made' : pt.e.message));
+    ok(/not back on m\.test yet/.test(pp.ok ? '' : pp.e.message), 'with the reason', pp.ok ? '' : pp.e.message);
+    let e3 = null, e4 = null;
+    try { await W.pay(invoiceOf(100), () => {}, {}); } catch (e) { e3 = e; }
+    try { await W.invoice(100, ''); } catch (e) { e4 = e; }
+    ok(e3 && e3.notHome && e4 && e4.notHome, 'and so is a payment or RECEIVE started after it', (e3 ? e3.message : 'paid') + ' / ' + (e4 ? e4.message : 'made'));
+    ok(pile(R, MINT2) === bRun && pile(R, MINT) === 5000, 'neither balance moved', pile(R, MINT) + ' / ' + bRun + ' → ' + pile(R, MINT2));
+    homeDown = false;
+    for (let i = 0; i < 100 && (W.awayClaiming() || String(W.mintUrl).replace(/\/+$/, '') !== MINT); i++) await new Promise((res) => setTimeout(res, 50));
+    ok(String(W.mintUrl).replace(/\/+$/, '') === MINT && !W.awayClaiming(), 'home answers again: the phone is home, nothing held', W.mintUrl);
+    const paid = await W.pay(invoiceOf(100), () => {}, {}).then((x) => x, (e) => ({ err: e.message }));
+    ok(paid && !paid.err && pile(R, MINT) < 5000 && pile(R, MINT2) === bRun, 'and a payment goes from home', JSON.stringify(paid));
+    W.connect = connect;
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

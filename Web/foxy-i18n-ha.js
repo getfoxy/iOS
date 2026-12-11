@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy ta koma wani mint, don haka ba a tura komai daga {0} ba.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy ba shi da sirri daga waya don counter {0} a keyset {1}, kuma ba zai yi ɗaya daga seed na wucin gadi ba. Ba a tura komai ba.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy ba shi da sirri daga waya don counter {0} a keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy bai dawo kan {0} ba tukuna, don haka ba a yi komai ba. Sake gwadawa nan da ɗan lokaci.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy ba ya amfani da Tor yanzu, don haka {0} zai ga adireshin IP ɗinka.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy yana a {0}. Koma wani mint tukuna.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy yana nan yana haɗawa da {0}. Sake gwadawa nan da ɗan lokaci.",

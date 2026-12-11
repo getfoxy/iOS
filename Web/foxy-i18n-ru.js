@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy перешёл на другой минт, поэтому из {0} ничего не отправлено.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "У Foxy нет секрета с телефона для счётчика {0} в keyset {1}, и он не будет создавать его из временного seed. Ничего не отправлено.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "У Foxy нет секрета с телефона для счётчика {0} в keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy ещё не вернулся на {0}, поэтому ничего не сделано. Повторите через минуту.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy сейчас не использует Tor, поэтому {0} увидит ваш IP-адрес.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy в {0}. Сначала перейдите в другой минт.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy ещё подключается к {0}. Повторите через минуту.",

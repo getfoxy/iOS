@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxyは別のMintに移っていたため、{0}からは何も送信していません。",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxyには、キーセット{1}のカウンター{0}用のスマートフォンからのシークレットがなく、仮のシードからは作成しません。何も送信していません。",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxyには、キーセット{1}のカウンター{0}用のスマートフォンからのシークレットがありません",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxyはまだ{0}に戻っていないため、何も行っていません。少し待ってからもう一度お試しください。",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxyは今Torを使っていないので、{0}にあなたのIPアドレスが見えます。",
     "g_foxy_is_on_0_move_to_another_gog": "Foxyは{0}にいます。先に別のMintに移ってください。",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxyはまだ{0}に接続中です。少し待ってからもう一度お試しください。",

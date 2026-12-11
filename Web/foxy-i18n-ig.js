@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy kwagara n'ọzọ mint, ya mere ezipụghị ihe ọ bụla site na {0}.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy enweghị ihe nzuzo site n'ekwentị maka ọnụ ọgụgụ {0} na keyset {1}, agaghịkwa eme otu site na mkpụrụ ebe ndebe. E zigaghị ihe ọ bụla.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy enweghị ihe nzuzo site n'ekwentị maka ọnụ ọgụgụ {0} na keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy alọghachibeghị na {0}, ya mere emeghị ihe ọ bụla. Nwaa ọzọ n'oge na-adịghị anya.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy anaghị eji Tor ugbu a, ya mere {0} ga-ahụ adreesị IP gị.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy nọ na {0}. Kwaga na mint ọzọ n'ọkwa mbụ.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy ka na-ejikọ na {0}. Nwaa ọzọ n'oge na-adịghị anya.",

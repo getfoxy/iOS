@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy başka bir mint'e geçmişti, bu yüzden {0} içinden hiçbir şey gönderilmedi.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy'nin, {1} keyset'indeki {0} sayacı için telefondan gizli bilgisi yok ve yer tutucu tohumdan bir tane yapmaz. Hiçbir şey gönderilmedi.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy'nin, {1} keyset'indeki {0} sayacı için telefondan gizli bilgisi yok",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy henüz {0} üzerine dönmedi, bu yüzden hiçbir şey yapılmadı. Biraz sonra tekrar deneyin.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy şu an Tor kullanmıyor, bu yüzden {0} IP adresini görecek.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy {0} üzerinde. Önce başka bir mint'e geçin.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy hâlâ {0} adresine bağlanıyor. Biraz sonra tekrar deneyin.",

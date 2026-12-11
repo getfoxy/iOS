@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy दूसरे mint पर चला गया था, इसलिए {0} से कुछ नहीं भेजा गया।",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy के पास keyset {1} पर काउंटर {0} के लिए फ़ोन से कोई सीक्रेट नहीं है, और वह प्लेसहोल्डर सीड से एक नहीं बनाएगा। कुछ नहीं भेजा गया।",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy के पास keyset {1} पर काउंटर {0} के लिए फ़ोन से कोई सीक्रेट नहीं है",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy अभी {0} पर वापस नहीं आया है, इसलिए कुछ नहीं किया गया। थोड़ी देर में दोबारा कोशिश करें।",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy अभी Tor का उपयोग नहीं कर रहा है, इसलिए {0} आपका IP पता देखेगा।",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy {0} पर है। पहले दूसरे mint पर जाएं।",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy अभी {0} से कनेक्ट हो रहा है। थोड़ी देर में दोबारा कोशिश करें।",

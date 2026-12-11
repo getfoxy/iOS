@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy przeszło na inny mint, więc nic nie wysłano z {0}.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy nie ma z telefonu sekretu dla licznika {0} w zestawie kluczy {1} i nie utworzy go z zastępczego seeda. Nic nie wysłano.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy nie ma z telefonu sekretu dla licznika {0} w zestawie kluczy {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy nie wróciło jeszcze do {0}, więc nic nie zrobiono. Spróbuj ponownie za chwilę.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy nie używa teraz Tora, więc {0} zobaczy twój adres IP.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy jest w {0}. Najpierw przejdź do innego mintu.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy wciąż łączy się z {0}. Spróbuj ponownie za chwilę.",

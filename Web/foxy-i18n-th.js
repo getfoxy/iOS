@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy ย้ายไป Mint อื่นแล้ว จึงไม่ได้ส่งอะไรออกจาก {0}",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy ไม่มีความลับจากโทรศัพท์สำหรับตัวนับ {0} บน keyset {1} และจะไม่สร้างจาก seed ชั่วคราว ไม่ได้ส่งอะไรออกไป",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy ไม่มีความลับจากโทรศัพท์สำหรับตัวนับ {0} บน keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy ยังไม่ได้กลับไปที่ {0} จึงยังไม่ได้ทำอะไร ลองอีกครั้งในอีกสักครู่",
     "g_foxy_is_not_using_tor_now_so_vlp": "ตอนนี้ Foxy ไม่ได้ใช้ Tor ดังนั้น {0} จะเห็นที่อยู่ IP ของคุณ",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy อยู่ที่ {0} ย้ายไป Mint อื่นก่อน",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy ยังเชื่อมต่อกับ {0} อยู่ ลองอีกครั้งในอีกสักครู่",

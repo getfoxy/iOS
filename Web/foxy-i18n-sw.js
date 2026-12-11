@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy ilikuwa imehamia mint nyingine, kwa hiyo hakuna kilichotumwa kutoka {0}.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy haina siri kutoka kwenye simu ya kaunta {0} kwenye keyset {1}, na haitatengeneza moja kutoka mbegu mbadala. Hakuna kilichotumwa.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy haina siri kutoka kwenye simu ya kaunta {0} kwenye keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy bado haijarudi kwenye {0}, kwa hiyo hakuna kilichofanyika. Jaribu tena baada ya muda mfupi.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy haitumii Tor sasa, kwa hivyo {0} itaona anwani yako ya IP.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy iko kwenye {0}. Hamia mint nyingine kwanza.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy bado inaunganisha na {0}. Jaribu tena baada ya muda mfupi.",

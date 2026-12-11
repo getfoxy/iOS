@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy دوسرے مینٹ پر چلا گیا تھا، اس لیے {0} سے کچھ نہیں بھیجا گیا۔",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy کے پاس keyset {1} پر کاؤنٹر {0} کے لیے فون سے کوئی راز نہیں، اور وہ پلیس ہولڈر seed سے نہیں بنائے گا۔ کچھ نہیں بھیجا گیا۔",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy کے پاس keyset {1} پر کاؤنٹر {0} کے لیے فون سے کوئی راز نہیں",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy ابھی {0} پر واپس نہیں آیا، اس لیے کچھ نہیں کیا گیا۔ کچھ دیر بعد دوبارہ کوشش کریں۔",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy ابھی Tor استعمال نہیں کر رہا، اس لیے {0} آپ کا IP پتہ دیکھے گا۔",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy {0} پر ہے۔ پہلے کسی اور مینٹ پر جائیں۔",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy ابھی {0} سے جڑ رہا ہے۔ کچھ دیر بعد دوبارہ کوشش کریں۔",

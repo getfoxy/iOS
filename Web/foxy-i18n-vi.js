@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy đã chuyển sang Mint khác, nên chưa gửi gì từ {0}.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy không có bí mật nào từ điện thoại cho bộ đếm {0} trên keyset {1}, và sẽ không tạo từ seed giữ chỗ. Chưa gửi gì cả.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy không có bí mật nào từ điện thoại cho bộ đếm {0} trên keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy chưa quay lại {0}, nên chưa làm gì cả. Hãy thử lại sau giây lát.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Hiện Foxy không dùng Tor, nên {0} sẽ thấy địa chỉ IP của bạn.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy đang ở {0}. Hãy chuyển sang Mint khác trước.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy vẫn đang kết nối với {0}. Hãy thử lại sau giây lát.",

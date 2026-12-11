@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "كان Foxy قد انتقل إلى مينت آخر، لذلك لم يُرسل شيء من {0}.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "ليس لدى Foxy سر من الهاتف للعدّاد {0} في مجموعة المفاتيح {1}، ولن يصنع واحداً من البذرة البديلة. لم يُرسل شيء.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "ليس لدى Foxy سر من الهاتف للعدّاد {0} في مجموعة المفاتيح {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "لم يعد Foxy إلى {0} بعد، لذلك لم يُفعل شيء. حاول مرة أخرى بعد لحظة.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy لا يستخدم Tor الآن، لذلك سيرى {0} عنوان IP الخاص بك.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy على {0}. انتقل إلى مينت آخر أولاً.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "ما زال Foxy يتصل بـ {0}. حاول مرة أخرى بعد لحظة.",

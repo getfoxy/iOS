@@ -3497,6 +3497,7 @@
     "g_foxy_had_moved_to_another_mint_so_1vm": "Foxy was naar een andere mint overgestapt, dus er is niets verstuurd van {0}.",
     "g_foxy_has_no_secret_from_the_phone_8vn": "Foxy heeft geen geheim van de telefoon voor teller {0} op keyset {1}, en maakt er geen uit de plaatsvervangende seed. Er is niets verstuurd.",
     "g_foxy_has_no_secret_from_the_phone_bzi": "Foxy heeft geen geheim van de telefoon voor teller {0} op keyset {1}",
+    "g_foxy_is_not_back_on_0_yet_tik": "Foxy is nog niet terug bij {0}, dus er is niets gedaan. Probeer het zo opnieuw.",
     "g_foxy_is_not_using_tor_now_so_vlp": "Foxy gebruikt nu geen Tor, dus {0} ziet je IP-adres.",
     "g_foxy_is_on_0_move_to_another_gog": "Foxy staat op {0}. Ga eerst naar een andere mint.",
     "g_foxy_is_still_connecting_to_0_try_ezi": "Foxy maakt nog verbinding met {0}. Probeer het zo opnieuw.",

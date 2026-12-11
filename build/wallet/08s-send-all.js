@@ -713,14 +713,40 @@
       });
     };
     /* The visit is held for the whole run (review M2): taken once every other visit is home, given back at the end. */
+    var home = '';
     var body = visitTake('sendall').then(function (v) {
       hold = v;
       saHold = { id: run.id, v: v };
+      // home: where the phone belongs once the run is over (the page's `crossComeHome` names the same)
+      home = canonicalMint(String((FoxyWallet.homeMint && FoxyWallet.homeMint()) || mintUrl || ''));
       return saBody();
     });
 
+    /* Home again inside the hold, before it is let go (review N1): whatever waited through the run (a payment, a token,
+     * RECEIVE, a till's or a card's tap, a late claim) then runs at home, where it used to run at the last mint visited.
+     * A way home that does not come off leaves what is owed (`homeOwed`): what waited, and what is started after, is
+     * refused with the reason, nothing done, until the phone is home or the person switches mint. */
+    var saHomeAgain = function () {
+      if (!hold || !home || canonicalMint(String(mintUrl || '')) === home) return Promise.resolve(true);
+      var c;
+      try { c = FoxyWallet.connect(home, null, null, { remember: false }); } catch (e0) { c = Promise.reject(e0); }
+      return Promise.resolve(c).then(function () { return canonicalMint(String(mintUrl || '')) === home; }, function (e) {
+        console.warn('[foxy] SEND ALL: could not get back to ' + hostOf(home) + ' (' + ((e && e.message) || e) + ')');
+        return false;
+      });
+    };
+
     var end = function (stopped) {
-      if (hold) { if (saHold && saHold.v === hold) saHold = null; visitEnd(hold); hold = null; }
+      return saHomeAgain().then(function (back) { return endHere(stopped, back); });
+    };
+    var endHere = function (stopped, back) {
+      if (hold) {
+        if (saHold && saHold.v === hold) saHold = null;
+        // owed before the hold goes, so nothing that waited on it runs in between
+        if (!back) { run.notHome = home; homeOwedBegin(home); }
+        visitEnd(hold);
+        hold = null;
+      }
       run.state = stopped ? 'stopped' : 'done';
       if (stopped) run.stopped = stopped;
       run.ended = saNow();
