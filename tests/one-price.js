@@ -8,7 +8,12 @@
  * (`price` with `source`) answers as `native.sources` says. Forge gets Flash's price; another mint gets the market's exactly
  * as before; Flash more than 2% from the market shows the market's with a warning and a dollar payment waits; the check
  * sources down leave Flash's for 10 minutes and no longer; Flash's cents a sat are read at their offset; a hostile Flash
- * answer is refused; and nothing new is waited for. */
+ * answer is refused; and nothing new is waited for.
+ *
+ * Runs: 98b-one-price.js MINT_PRICES, ONE_PRICE, mintPriceSource, priceMint, judgeFlash, saneUsd, flashTimeOk, flashFigure,
+ * flashChecked, flashText, askPriceSource, flashToShow, settleHeadline, saveFlashState, noteFlash, _flashRound, _agreedOnePrice,
+ * offError, priceWarning, _headline, flashBack; 12-reading-and-price.js rate, agreedRate, _keepMarket, _rateFetch; and the home line's
+ * homePriceWarn, homePriceWarnShown, homePriceWarnTop (renderHome, 23-render-home-and-amount.js) read from the source. */
 const { boot, sleep } = require('./gate-kit');
 
 let failed = 0;

@@ -297,7 +297,7 @@
 
   /* Flash's state back off the disk with the last price (99-proof-lock-and-export.js `lastPriceBack` restores the price
    * itself). A record that does not read as one is dropped. */
-  (function flashBack() {
+  function flashBack() {
     try {
       var kept = load(K.rate, null);
       var f = kept && kept.flash;
@@ -306,4 +306,5 @@
       FoxyWallet._flash = { usd: Number(f.usd), at: Number(f.at) || 0, got: Number(f.got) || 0, verdict: f.verdict, from: Number(f.from) || 0 };
       if (kept.src === 'flash') FoxyWallet._rateSrc = 'flash';
     } catch (e) {}
-  }());
+  }
+  flashBack();
