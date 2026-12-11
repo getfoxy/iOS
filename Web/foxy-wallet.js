@@ -515,6 +515,24 @@
       try { FoxyWallet._onSwept(fresh); } catch (x) {}
     }
   }
+  /* (Build 34, review M1 of b34/receive-speed) Whether a receive screen's watch is on `quoteId` now (`watch`'s
+   * `FoxyWallet._watches`): what the wake collected for it is left for that screen to say PAID, not told by the sweep first. */
+  function quoteWatched(quoteId) {
+    return !!(quoteId && FoxyWallet._watches && FoxyWallet._watches[quoteId]);
+  }
+  /* The invoices a watch has said PAID for from their own row (`settledInRow`), by quote: once a quote, whichever watch asks. */
+  var paidRowSaid = /** @type {!Object<string, boolean>} */ ({});
+  /* The settled row of money in for invoice `quoteId`, as { amount, unit }, or null. Its amount in its unit (sats, or cents). */
+  function settledInRow(quoteId) {
+    if (!quoteId) return null;
+    var row = load(K.log, []).filter(function (e) {
+      return e && e.hash === quoteId && e.dir === 'in' && e.settled && e.state === 'success';
+    })[0];
+    if (!row) return null;
+    var unit = row.unit && row.unit !== 'sat' ? String(row.unit) : 'sat';
+    var n = Math.round(Number(unit === 'sat' ? row.sats : row.amount) || 0);
+    return n > 0 ? { amount: n, unit: unit } : null;
+  }
   // the claim of payments that waited for a route, set when the route comes back in the same session (11-routing.js)
   var claimOnReturnT = /** @type {any} */ (null);
 
@@ -7077,33 +7095,65 @@
   }
 
   /* (Build 34) The invoice sweep's questions, side by side (`_sweepQuotesOnce`): the first leaves at once, and each after it a
-   * random SWEEP_APART after the one before, never waiting for an answer, at most SWEEP_SIDE_BY_SIDE out at once. On the keeper's
+   * random moment after the one before, never waiting for an answer, at most SWEEP_SIDE_BY_SIDE out at once. On the keeper's
    * phone (2026-12-11) a paid invoice found at a return waited 2.4 s for the pause before the walk's first question, and its
    * RECEIVED waited 9.2 s more for the walk's other questions, one after another with a pause before each. Each question still
-   * leaves on its own circuit, and never two in the same instant; a tenth to three tenths of a second apart, so that a paid
-   * invoice behind three unpaid ones is still asked within a second (MINT-PRIVACY.md N4, the keeper's Build 34 brief). The suites' `_sweepApart`, else their
-   * `_sweepPause`, else the phone's range; nothing without the phone. */
+   * leaves on its own circuit, and never two in the same instant: the first few (SWEEP_FIRST_FEW) 20 to 80 ms apart, so a paid
+   * invoice behind three unpaid ones is asked within a quarter of a second, the rest 0.1 to 0.3 s apart (MINT-PRIVACY.md N4, the
+   * keeper's decision of 2026-12-11). The suites' `_sweepApart` (and `_sweepApartFirst`), else their `_sweepPause`, else the
+   * phone's ranges; nothing without the phone. */
   var SWEEP_APART = [100, 300];
+  var SWEEP_APART_FIRST = [20, 80];
+  var SWEEP_FIRST_FEW = 4;
   var SWEEP_SIDE_BY_SIDE = 4;
-  function sweepApart() {
-    var range = FoxyWallet._sweepApart || FoxyWallet._sweepPause || (bridged() ? SWEEP_APART : [0, 0]);
+  function sweepApart(early) {
+    var range = (early && FoxyWallet._sweepApartFirst) || FoxyWallet._sweepApart || FoxyWallet._sweepPause
+      || (bridged() ? (early ? SWEEP_APART_FIRST : SWEEP_APART) : [0, 0]);
     var lo = Number(range[0]) || 0, hi = Math.max(lo, Number(range[1]) || 0);
     var ms = lo + Math.floor(Math.random() * (hi - lo + 1));
     return ms > 0 ? new Promise(function (r) { setTimeout(r, ms); }) : Promise.resolve();
   }
   /* `jobs` (functions, each one question and what follows it) run `SWEEP_SIDE_BY_SIDE` at a time, in their order, the first at once
-   * and each start `sweepApart` after the one before. Resolves when all are done; a job that fails fails the run, as a chain did. */
-  function sideBySide(jobs) {
-    var next = 0, starts = 0, gate = Promise.resolve();
-    var sweepTurn = function () {
-      var mine = starts++ === 0 ? gate : gate.then(sweepApart);
-      gate = mine;
-      return mine;
+   * and each start `sweepApart` after the one before. Resolves when all are done; a job that fails fails the run, as a chain did.
+   *
+   * `mint`, when given: while it says "too many" (a 429, `mintBusy`, review L2 of b34/receive-speed), no question starts beside
+   * another: each waits for the one before to be answered and then the old pause (`sweepPause`, 1.5 to 5 s), as the walk went
+   * before Build 34. Side by side again once the mint's minute of "too many" is over. */
+  function sideBySide(jobs, mint) {
+    var next = 0, starts = 0, gate = /** @type {!Promise<*>} */ (Promise.resolve()), busySaid = false;
+    var out = /** @type {!Array<!Promise<*>>} */ ([]);
+    var busyNow = function () { return !!mint && mintBusy(mint); };
+    var noop = function () {};
+    // every question out answered (or failed)
+    var idle = function () { return Promise.all(out.map(function (p) { return p.then(noop, noop); })); };
+    // while the mint says "too many": the questions out answered, then the old pause; looked at again after it
+    var easy = function () {
+      if (!busyNow()) return null;
+      if (!busySaid) {
+        busySaid = true;
+        console.log('[foxy] the mint says too many: the rest of its invoices are asked one at a time, a pause apart');
+      }
+      return idle().then(sweepPause);
     };
     var sweepLane = function () {
-      if (next >= jobs.length) return Promise.resolve();
-      var job = jobs[next++];
-      return sweepTurn().then(job).then(sweepLane);
+      var go = gate.then(function () {
+        if (next >= jobs.length) return false;
+        var n = starts++;
+        return Promise.resolve(n === 0 ? null : busyNow() ? null : sweepApart(n < SWEEP_FIRST_FEW))
+          .then(function () { return n === 0 ? null : easy(); })
+          .then(function () { return next < jobs.length; });
+      });
+      gate = go;
+      var run = go.then(function (ok) {
+        if (!ok) return false;
+        var job = jobs[next++];
+        var asked = Promise.resolve().then(job);
+        out.push(asked);
+        var gone = function () { var k = out.indexOf(asked); if (k >= 0) out.splice(k, 1); };
+        asked.then(gone, gone);
+        return asked.then(function () { return true; });
+      });
+      return run.then(function (more) { return more ? sweepLane() : null; });
     };
     var lanes = [];
     for (var i = 0; i < Math.min(SWEEP_SIDE_BY_SIDE, jobs.length); i++) lanes.push(sweepLane());
@@ -60730,11 +60780,15 @@
     l.push({ quote: quoteId, unit: unit || 'sat', n: Math.max(0, Math.round(+amount || 0)), mint: String(mint || ''), at: Date.now() });
     save(PREP_TOLD_KEY, l.slice(-PREP_TOLD_MOST));
   }
-  /* Taken: the one of `quoteId`, or every one; each as the sweep says a claim ({ quote, unit, amount, sats }). */
-  function prepToldTake(quoteId) {
+  /* Taken: the one of `quoteId`, or every one; each as the sweep says a claim ({ quote, unit, amount, sats }). `leave(quote)`, when
+   * given: true for one to leave where it is (Build 34, review M1 of b34/receive-speed: a quote a receive screen's watch is on,
+   * which that screen says PAID for). */
+  function prepToldTake(quoteId, leave) {
     var l = load(PREP_TOLD_KEY, []);
     if (!Array.isArray(l) || !l.length) return [];
-    var out = l.filter(function (x) { return x && x.quote && (quoteId === undefined || x.quote === quoteId); });
+    var out = l.filter(function (x) {
+      return x && x.quote && (quoteId === undefined || x.quote === quoteId) && !(typeof leave === 'function' && leave(x.quote));
+    });
     if (!out.length) return [];
     var left = l.filter(function (x) { return out.indexOf(x) < 0; });
     if (left.length) save(PREP_TOLD_KEY, left); else { try { FoxyStore.removeItem(PREP_TOLD_KEY); } catch (e) {} }
@@ -65282,6 +65336,8 @@
         var storeMark = betaLnSaid(quoteId) ? null : betaStoreMark();
         FoxyWallet.claim(quoteId, away ? { w: away } : undefined, { now: true }).then(function (got) {
           if (betaLnSay(quoteId, 'ok')) betaStoreTell(storeMark);
+          // (said: no watch says it again from its row, `paidRowSaid`)
+          paidRowSaid[quoteId] = true;
           tell(onPaid, paidSay(got, awaySay(!!away)));
         }, function (e) {
           if (onWord && quoteNotPaidYet(e)) {
@@ -65407,11 +65463,16 @@
              * adds only what is not already held. */
             var awayR = awayFor() && awayW ? awayW : null;
             FoxyWallet.recoverIssued(quoteId, awayR ? { w: awayR } : undefined).then(function (got) {
-              if (got > 0) { prepToldTake(quoteId); tell(onPaid, paidSay(got, Object.assign({ recovered: true }, awaySay(!!awayR)))); return; }
+              if (got > 0) { prepToldTake(quoteId); paidRowSaid[quoteId] = true; tell(onPaid, paidSay(got, Object.assign({ recovered: true }, awaySay(!!awayR)))); return; }
               /* (Build 34) collected by SOMETHING NEW's wake while this screen was up (08t-prepared-collect.js): said PAID
                * here, once, as the claim's own would be (review M1) */
               var bg = prepToldTake(quoteId)[0];
-              if (bg && bg.amount > 0) tell(onPaid, paidSay(bg.amount, awaySay(!!awayR)));
+              if (bg && bg.amount > 0) { paidRowSaid[quoteId] = true; tell(onPaid, paidSay(bg.amount, awaySay(!!awayR))); return; }
+              /* (Build 34, review M1 of b34/receive-speed) And where the note was taken already (a sweep told home first) or
+               * there never was one (the sweep's own claim landed between this watch's questions): PAID from the invoice's own
+               * settled row, once a quote, whoever asks (`paidRowSaid`). The page joins it with home's RECEIVED by its hash. */
+              var row = paidRowSaid[quoteId] ? null : settledInRow(quoteId);
+              if (row) { paidRowSaid[quoteId] = true; tell(onPaid, paidSay(row.amount, awaySay(!!awayR))); }
             }, function () {});
             return;
           }
@@ -65669,8 +65730,9 @@
       var here = String(mintUrl || '').replace(/\/+$/, '');
       if (quoteSweep && quoteSweep.mint === here) {
         console.log('[foxy] quote sweep already running \u2014 this call waits for it');
-        // (Build 34) and what the wake collected meanwhile is told now, not at that walk's end (taken once, `prepToldTake`)
-        toldSwept(prepToldTake());
+        // (Build 34) and what the wake collected meanwhile is told now, not at that walk's end (taken once, `prepToldTake`); not one
+        // a receive screen is watching, which that screen says (`quoteWatched`)
+        toldSwept(prepToldTake(undefined, quoteWatched));
         // a hold this call came to run is run when the walk ends (`done` below)
         if (quoteSweepHeld) quoteSweep.heldShared = true;
         return awayToo(quoteSweep.run);
@@ -65680,7 +65742,9 @@
       quoteSweep = mine;
       /* (Build 34) What SOMETHING NEW's wake collected while Foxy was away is in the pile already: told as the walk begins, not
        * after its questions. Taken once (`prepToldTake` removes what it returns); what lands during the walk is told at its end. */
-      var early = prepToldTake();
+      /* Not one a receive screen is watching (`quoteWatched`): its watch says PAID for it, from the note (review M1 of
+       * b34/receive-speed: taken here, the screen up across the wake never said PAID); the walk's end takes what is left. */
+      var early = prepToldTake(undefined, quoteWatched);
       toldSwept(early);
       var run;
       try { run = FoxyWallet._sweepQuotesOnce(); }
@@ -65978,7 +66042,7 @@
       });
       // (Build 34 merge) MONEY FOUND let go for what was settled beside the walk when that is told (`toldSwept`): an invoice the
       // wake was claiming stays found until its own end, never left found for good. What the walk took was let go as it landed.
-      return sideBySide(jobs).then(function () {
+      return sideBySide(jobs, hereQ).then(function () {
         // material made ready for the wake whose invoice is gone (claimed, expired and dropped): let go (08t-prepared-collect.js)
         if (!other) prepTidy();
         var n = claimed.length;
@@ -85341,4 +85405,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '699813be6784b893952beb82e2838007ec46d733b63a1ec5ea9eada66e10df8f';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '3500120d5569ea266482c19caf00dc24f287ec4842e8efaadd986aaaf94e93fe';

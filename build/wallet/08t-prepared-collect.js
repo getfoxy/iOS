@@ -368,11 +368,15 @@
     l.push({ quote: quoteId, unit: unit || 'sat', n: Math.max(0, Math.round(+amount || 0)), mint: String(mint || ''), at: Date.now() });
     save(PREP_TOLD_KEY, l.slice(-PREP_TOLD_MOST));
   }
-  /* Taken: the one of `quoteId`, or every one; each as the sweep says a claim ({ quote, unit, amount, sats }). */
-  function prepToldTake(quoteId) {
+  /* Taken: the one of `quoteId`, or every one; each as the sweep says a claim ({ quote, unit, amount, sats }). `leave(quote)`, when
+   * given: true for one to leave where it is (Build 34, review M1 of b34/receive-speed: a quote a receive screen's watch is on,
+   * which that screen says PAID for). */
+  function prepToldTake(quoteId, leave) {
     var l = load(PREP_TOLD_KEY, []);
     if (!Array.isArray(l) || !l.length) return [];
-    var out = l.filter(function (x) { return x && x.quote && (quoteId === undefined || x.quote === quoteId); });
+    var out = l.filter(function (x) {
+      return x && x.quote && (quoteId === undefined || x.quote === quoteId) && !(typeof leave === 'function' && leave(x.quote));
+    });
     if (!out.length) return [];
     var left = l.filter(function (x) { return out.indexOf(x) < 0; });
     if (left.length) save(PREP_TOLD_KEY, left); else { try { FoxyStore.removeItem(PREP_TOLD_KEY); } catch (e) {} }

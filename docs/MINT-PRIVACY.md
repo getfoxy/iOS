@@ -174,9 +174,11 @@ never inside the proof lock where a payment would wait too. The invoice sweep
 is narrower since Build 34 (the keeper's decision, 2026-12-11): a paid invoice found at a
 return waited for that pause and for every other invoice's answer before its
 RECEIVED, 9 to 15 seconds on a phone. Its first check now leaves at once, and
-each after it a random 0.1 to 0.3 seconds after the one before (`sweepApart`),
-at most four out at once, each on its own circuit; never two in the same
-instant, but several in the same second. Test: "a sweep checks the first
+each after it a random moment after the one before (`sweepApart`: the first
+few 20 to 80 ms apart, the rest 0.1 to 0.3 seconds), at most four out at once,
+each on its own circuit; never two in the same instant, but several in the
+same second. A mint that answers "too many" (429) mid-walk gets the rest one at
+a time, each after the last answer and the old 1.5 to 5 second pause. Test: "a sweep checks the first
 outstanding invoice at once and each after it a moment later, each on its own
 circuit" (tests/run.js) and tests/reopen-received.js. What a person does (pay,
 receive, open a token) still happens when they do it.

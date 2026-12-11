@@ -2307,33 +2307,65 @@
   }
 
   /* (Build 34) The invoice sweep's questions, side by side (`_sweepQuotesOnce`): the first leaves at once, and each after it a
-   * random SWEEP_APART after the one before, never waiting for an answer, at most SWEEP_SIDE_BY_SIDE out at once. On the keeper's
+   * random moment after the one before, never waiting for an answer, at most SWEEP_SIDE_BY_SIDE out at once. On the keeper's
    * phone (2026-12-11) a paid invoice found at a return waited 2.4 s for the pause before the walk's first question, and its
    * RECEIVED waited 9.2 s more for the walk's other questions, one after another with a pause before each. Each question still
-   * leaves on its own circuit, and never two in the same instant; a tenth to three tenths of a second apart, so that a paid
-   * invoice behind three unpaid ones is still asked within a second (MINT-PRIVACY.md N4, the keeper's Build 34 brief). The suites' `_sweepApart`, else their
-   * `_sweepPause`, else the phone's range; nothing without the phone. */
+   * leaves on its own circuit, and never two in the same instant: the first few (SWEEP_FIRST_FEW) 20 to 80 ms apart, so a paid
+   * invoice behind three unpaid ones is asked within a quarter of a second, the rest 0.1 to 0.3 s apart (MINT-PRIVACY.md N4, the
+   * keeper's decision of 2026-12-11). The suites' `_sweepApart` (and `_sweepApartFirst`), else their `_sweepPause`, else the
+   * phone's ranges; nothing without the phone. */
   var SWEEP_APART = [100, 300];
+  var SWEEP_APART_FIRST = [20, 80];
+  var SWEEP_FIRST_FEW = 4;
   var SWEEP_SIDE_BY_SIDE = 4;
-  function sweepApart() {
-    var range = FoxyWallet._sweepApart || FoxyWallet._sweepPause || (bridged() ? SWEEP_APART : [0, 0]);
+  function sweepApart(early) {
+    var range = (early && FoxyWallet._sweepApartFirst) || FoxyWallet._sweepApart || FoxyWallet._sweepPause
+      || (bridged() ? (early ? SWEEP_APART_FIRST : SWEEP_APART) : [0, 0]);
     var lo = Number(range[0]) || 0, hi = Math.max(lo, Number(range[1]) || 0);
     var ms = lo + Math.floor(Math.random() * (hi - lo + 1));
     return ms > 0 ? new Promise(function (r) { setTimeout(r, ms); }) : Promise.resolve();
   }
   /* `jobs` (functions, each one question and what follows it) run `SWEEP_SIDE_BY_SIDE` at a time, in their order, the first at once
-   * and each start `sweepApart` after the one before. Resolves when all are done; a job that fails fails the run, as a chain did. */
-  function sideBySide(jobs) {
-    var next = 0, starts = 0, gate = Promise.resolve();
-    var sweepTurn = function () {
-      var mine = starts++ === 0 ? gate : gate.then(sweepApart);
-      gate = mine;
-      return mine;
+   * and each start `sweepApart` after the one before. Resolves when all are done; a job that fails fails the run, as a chain did.
+   *
+   * `mint`, when given: while it says "too many" (a 429, `mintBusy`, review L2 of b34/receive-speed), no question starts beside
+   * another: each waits for the one before to be answered and then the old pause (`sweepPause`, 1.5 to 5 s), as the walk went
+   * before Build 34. Side by side again once the mint's minute of "too many" is over. */
+  function sideBySide(jobs, mint) {
+    var next = 0, starts = 0, gate = /** @type {!Promise<*>} */ (Promise.resolve()), busySaid = false;
+    var out = /** @type {!Array<!Promise<*>>} */ ([]);
+    var busyNow = function () { return !!mint && mintBusy(mint); };
+    var noop = function () {};
+    // every question out answered (or failed)
+    var idle = function () { return Promise.all(out.map(function (p) { return p.then(noop, noop); })); };
+    // while the mint says "too many": the questions out answered, then the old pause; looked at again after it
+    var easy = function () {
+      if (!busyNow()) return null;
+      if (!busySaid) {
+        busySaid = true;
+        console.log('[foxy] the mint says too many: the rest of its invoices are asked one at a time, a pause apart');
+      }
+      return idle().then(sweepPause);
     };
     var sweepLane = function () {
-      if (next >= jobs.length) return Promise.resolve();
-      var job = jobs[next++];
-      return sweepTurn().then(job).then(sweepLane);
+      var go = gate.then(function () {
+        if (next >= jobs.length) return false;
+        var n = starts++;
+        return Promise.resolve(n === 0 ? null : busyNow() ? null : sweepApart(n < SWEEP_FIRST_FEW))
+          .then(function () { return n === 0 ? null : easy(); })
+          .then(function () { return next < jobs.length; });
+      });
+      gate = go;
+      var run = go.then(function (ok) {
+        if (!ok) return false;
+        var job = jobs[next++];
+        var asked = Promise.resolve().then(job);
+        out.push(asked);
+        var gone = function () { var k = out.indexOf(asked); if (k >= 0) out.splice(k, 1); };
+        asked.then(gone, gone);
+        return asked.then(function () { return true; });
+      });
+      return run.then(function (more) { return more ? sweepLane() : null; });
     };
     var lanes = [];
     for (var i = 0; i < Math.min(SWEEP_SIDE_BY_SIDE, jobs.length); i++) lanes.push(sweepLane());

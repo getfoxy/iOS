@@ -430,6 +430,8 @@
         var storeMark = betaLnSaid(quoteId) ? null : betaStoreMark();
         FoxyWallet.claim(quoteId, away ? { w: away } : undefined, { now: true }).then(function (got) {
           if (betaLnSay(quoteId, 'ok')) betaStoreTell(storeMark);
+          // (said: no watch says it again from its row, `paidRowSaid`)
+          paidRowSaid[quoteId] = true;
           tell(onPaid, paidSay(got, awaySay(!!away)));
         }, function (e) {
           if (onWord && quoteNotPaidYet(e)) {
@@ -555,11 +557,16 @@
              * adds only what is not already held. */
             var awayR = awayFor() && awayW ? awayW : null;
             FoxyWallet.recoverIssued(quoteId, awayR ? { w: awayR } : undefined).then(function (got) {
-              if (got > 0) { prepToldTake(quoteId); tell(onPaid, paidSay(got, Object.assign({ recovered: true }, awaySay(!!awayR)))); return; }
+              if (got > 0) { prepToldTake(quoteId); paidRowSaid[quoteId] = true; tell(onPaid, paidSay(got, Object.assign({ recovered: true }, awaySay(!!awayR)))); return; }
               /* (Build 34) collected by SOMETHING NEW's wake while this screen was up (08t-prepared-collect.js): said PAID
                * here, once, as the claim's own would be (review M1) */
               var bg = prepToldTake(quoteId)[0];
-              if (bg && bg.amount > 0) tell(onPaid, paidSay(bg.amount, awaySay(!!awayR)));
+              if (bg && bg.amount > 0) { paidRowSaid[quoteId] = true; tell(onPaid, paidSay(bg.amount, awaySay(!!awayR))); return; }
+              /* (Build 34, review M1 of b34/receive-speed) And where the note was taken already (a sweep told home first) or
+               * there never was one (the sweep's own claim landed between this watch's questions): PAID from the invoice's own
+               * settled row, once a quote, whoever asks (`paidRowSaid`). The page joins it with home's RECEIVED by its hash. */
+              var row = paidRowSaid[quoteId] ? null : settledInRow(quoteId);
+              if (row) { paidRowSaid[quoteId] = true; tell(onPaid, paidSay(row.amount, awaySay(!!awayR))); }
             }, function () {});
             return;
           }
@@ -817,8 +824,9 @@
       var here = String(mintUrl || '').replace(/\/+$/, '');
       if (quoteSweep && quoteSweep.mint === here) {
         console.log('[foxy] quote sweep already running \u2014 this call waits for it');
-        // (Build 34) and what the wake collected meanwhile is told now, not at that walk's end (taken once, `prepToldTake`)
-        toldSwept(prepToldTake());
+        // (Build 34) and what the wake collected meanwhile is told now, not at that walk's end (taken once, `prepToldTake`); not one
+        // a receive screen is watching, which that screen says (`quoteWatched`)
+        toldSwept(prepToldTake(undefined, quoteWatched));
         // a hold this call came to run is run when the walk ends (`done` below)
         if (quoteSweepHeld) quoteSweep.heldShared = true;
         return awayToo(quoteSweep.run);
@@ -828,7 +836,9 @@
       quoteSweep = mine;
       /* (Build 34) What SOMETHING NEW's wake collected while Foxy was away is in the pile already: told as the walk begins, not
        * after its questions. Taken once (`prepToldTake` removes what it returns); what lands during the walk is told at its end. */
-      var early = prepToldTake();
+      /* Not one a receive screen is watching (`quoteWatched`): its watch says PAID for it, from the note (review M1 of
+       * b34/receive-speed: taken here, the screen up across the wake never said PAID); the walk's end takes what is left. */
+      var early = prepToldTake(undefined, quoteWatched);
       toldSwept(early);
       var run;
       try { run = FoxyWallet._sweepQuotesOnce(); }
@@ -1126,7 +1136,7 @@
       });
       // (Build 34 merge) MONEY FOUND let go for what was settled beside the walk when that is told (`toldSwept`): an invoice the
       // wake was claiming stays found until its own end, never left found for good. What the walk took was let go as it landed.
-      return sideBySide(jobs).then(function () {
+      return sideBySide(jobs, hereQ).then(function () {
         // material made ready for the wake whose invoice is gone (claimed, expired and dropped): let go (08t-prepared-collect.js)
         if (!other) prepTidy();
         var n = claimed.length;

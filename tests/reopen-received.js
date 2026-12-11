@@ -52,7 +52,7 @@ function page(o) {
         ctx.asked.push(rec);
         const ms = ctx.lag ? ctx.lag(m, p, q) : 0;
         return setTimeout(() => {
-          const said = ctx.mint.handle(m);
+          const said = (ctx.refuse && ctx.refuse(m, p, q)) || ctx.mint.handle(m);
           rec.done = Date.now();
           w.FoxyWallet._scanResult(m.id, said, null);
         }, ms || 0);
@@ -66,6 +66,7 @@ function page(o) {
   ctx.mint = mint;
   ctx.asked = [];
   ctx.lag = null;
+  ctx.refuse = null;
   ctx.W._nodeProbeDelay = [86400000, 86400000];
   return ctx;
 }
@@ -98,6 +99,7 @@ async function putAwayAndHold(c) {
     await putAwayAndHold(c);
     c.W._sweepPause = [1500, 5000];      // the phone's pause between background checks
     c.W._sweepApart = [100, 300];        // and the phone's spacing of the invoice walk's questions (SWEEP_APART)
+    c.W._sweepApartFirst = [20, 80];     // the first few (SWEEP_APART_FIRST)
     c.lag = (m, p, q) => (p === '/v1/keysets' ? 2100 : q === paid ? 1400 : q ? 2700 : p === '/v1/mint/bolt11' ? 500 : 0);
     const before = await balance(c);
     let told = null;
@@ -146,6 +148,29 @@ async function putAwayAndHold(c) {
     ok(apart.every((d) => d >= 15), '3: never two in the same instant: each a moment after the one before', JSON.stringify(apart));
     ok(ms < 6 * 300, '3: six questions of 300 ms took less than one after another would', ms + ' ms');
     ok(made.length === 6, '3: made six');
+  }
+
+  /* ---- 3b. a mint that says "too many" in the middle of the burst (review L2 of b34/receive-speed) ---- */
+  {
+    const c = page();
+    await c.W.connect(MINT, null, null, { remember: true });
+    const made = await invoices(c, 8, -1);
+    c.W._sweepApart = [20, 20];
+    c.W._sweepPause = [200, 200];         // the old pacing, as the phone's 1.5 to 5 s
+    c.lag = (m, p, q) => (q ? 150 : 0);
+    let refused = 0;
+    c.refuse = (m, p, q) => (q && refused++ === 1 ? '429\n{"detail":"Rate limit exceeded."}' : null);
+    const mark = c.asked.length;
+    await c.W.sweepQuotes();
+    const gets = c.asked.slice(mark).filter((a) => a.quote);
+    const after = gets.filter((g) => g.at >= (gets[1].done || 0));
+    let overlap = 0;
+    after.forEach((g, i) => { if (i > 0 && g.at < after[i - 1].done) overlap += 1; });
+    const gaps = after.slice(1).map((g, i) => g.at - after[i].done);
+    ok(refused >= 2 && new Set(gets.map((g) => g.quote)).size === 8, '3b: every invoice still asked, the refused one included', gets.length + ' question(s)');
+    ok(after.length >= 3 && overlap === 0 && gaps.every((d) => d >= 190),
+      '3b: after the mint says "too many", one question at a time, each the old pause after the last answer', JSON.stringify(gaps));
+    ok(made.length === 8, '3b: made eight');
   }
 
   /* ---- 4. said once, counted once ---- */
@@ -225,6 +250,7 @@ async function putAwayAndHold(c) {
     await putAwayAndHold(c);
     c.W._sweepPause = [1500, 5000];
     c.W._sweepApart = [100, 300];
+    c.W._sweepApartFirst = [20, 80];
     c.lag = (m, p, q) => (p === '/v1/keysets' ? 2100 : q === paid ? 1400 : q ? 2700 : p === '/v1/mint/bolt11' ? 500 : 0);
     let at = 0;
     c.W._onSwept = (l) => { if (!at && l.some((x) => x.quote === paid)) at = Date.now(); };
@@ -234,13 +260,13 @@ async function putAwayAndHold(c) {
     for (let i = 0; i < 2400 && !at; i++) await wait(25);   // (up to a minute: before Build 34 it was 15 s and more)
     const ms = at ? at - t0 : -1;
     console.log('MEASURE  reopen to RECEIVED, ' + label + ': ' + ms + ' ms');
-    // the target, 4 s, for the paid invoice first (the keeper's phone); behind three unpaid ones, the three spacings before it
-    // (SWEEP_APART, 0.3 s at most each) on top
+    // the target, 4 s, whether the paid invoice is first (the keeper's phone) or behind three unpaid ones (three spacings of
+    // SWEEP_APART_FIRST before it, 80 ms at most each)
     ok(ms > 0 && ms <= most, '5: reopen to RECEIVED within ' + (most / 1000) + ' s, ' + label, ms + ' ms');
     for (let i = 0; i < 400 && c.asked.filter((a) => a.quote && !a.done).length; i++) await wait(25);
   };
   for (let k = 0; k < 3; k++) await measure('the paid invoice first (run ' + (k + 1) + ')', 4, 3, 4000);
-  for (let k = 0; k < 3; k++) await measure('the paid invoice behind three unpaid (run ' + (k + 1) + ')', 4, 0, 4500);
+  for (let k = 0; k < 3; k++) await measure('the paid invoice behind three unpaid (run ' + (k + 1) + ')', 4, 0, 4000);
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

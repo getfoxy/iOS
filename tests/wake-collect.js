@@ -697,6 +697,73 @@ async function made(c, sats) {
       'L3: the wake\'s landing waits while a locked call holds the proof lock, then lands once', 'while held ' + whileHeld + ', after ' + (proofsSum(A) - before));
   }
 
+  /* ---- 10. b34/receive-speed's review M1: the open's sweep tells what the wake collected as it begins ---- */
+  // M1a: the receive screen up on the invoice across the wake, its question held until the open's sweep has begun: the
+  // sweep leaves the wake's note to that screen, which says PAID once (the reviewer's rv-screen-race)
+  {
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    await A.W.invoice(300, 'other');
+    const inv = await made(A, 900);
+    const told = [];
+    let block = true; const queued = [];
+    A.hold = (m, p) => {
+      if (block && m.method === 'GET' && p.indexOf('/v1/mint/quote/bolt11/') === 0) { queued.push(m); return true; }
+      return false;
+    };
+    A.mint.payQuote(inv.hash);
+    block = false;
+    lockSeed(A);
+    await A.W.newBackground({ ms: 20000 });
+    unlockSeed(A);
+    block = true; A.lagMs = 400;
+    const stop = A.W.watch(inv.hash, (r) => told.push(r), { early: true, onExpired: () => {} });
+    await wait(50);
+    let swept = [];
+    A.W._onSwept = (l) => { swept = swept.concat(l); };
+    const sw = A.W.sweepQuotes();
+    await wait(20);
+    block = false;
+    queued.splice(0).forEach((m) => { const mine = m.url.indexOf(inv.hash) >= 0; setTimeout(() => A.W._scanResult(m.id, A.mint.handle(m), null), mine ? 0 : 1400); });
+    await sw;
+    for (let i = 0; i < 60 && !told.length; i++) await wait(100);
+    await wait(300);
+    if (typeof stop === 'function') stop();
+    A.lagMs = 0;
+    const said = told.length + swept.filter((x) => x.quote === inv.hash).length;
+    ok(told.length === 1 && Number(told[0].amount) === 900 && said === 1 && proofsSum(A) - before === 900 && rowsOf(A, inv.hash).length === 1,
+      'M1a (b34/receive-speed): the screen up across the wake, the open\'s sweep first: the screen says PAID once, 900 once',
+      JSON.stringify({ told, swept: swept.map((x) => x.quote.slice(-4)), gained: proofsSum(A) - before }));
+  }
+  // M1b: the note already told by the sweep (no screen up then), the screen's watch afterwards sees ISSUED with nothing to add:
+  // PAID from the invoice's own row, once, and a second watch on it says nothing
+  {
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const inv = await made(A, 800);
+    A.mint.payQuote(inv.hash);
+    lockSeed(A);
+    await A.W.newBackground({ ms: 20000 });
+    unlockSeed(A);
+    let swept = [];
+    A.W._onSwept = (l) => { swept = swept.concat(l); };
+    await A.W.sweepQuotes();
+    const told = [], told2 = [];
+    const stop = A.W.watch(inv.hash, (r) => told.push(r), { early: true, onExpired: () => {} });
+    for (let i = 0; i < 60 && !told.length; i++) await wait(50);
+    await wait(200);
+    if (typeof stop === 'function') stop();
+    const stop2 = A.W.watch(inv.hash, (r) => told2.push(r), { early: true, onExpired: () => {} });
+    await wait(600);
+    if (typeof stop2 === 'function') stop2();
+    ok(swept.filter((x) => x.quote === inv.hash).length === 1 && told.length === 1 && Number(told[0].amount) === 800 && told2.length === 0
+      && proofsSum(A) - before === 800 && rowsOf(A, inv.hash).length === 1,
+      'M1b (b34/receive-speed): the note told already, the screen\'s watch sees ISSUED: PAID from its row once, never a second time, 800 once',
+      JSON.stringify({ told, told2, swept: swept.length, gained: proofsSum(A) - before }));
+  }
+
   /* ---- 6b. a deposit the look saw paid: due at once at the open, whatever its pacing ---- */
   {
     const J = page({ mintOpts: { onchain: true } });

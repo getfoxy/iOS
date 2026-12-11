@@ -514,6 +514,24 @@
       try { FoxyWallet._onSwept(fresh); } catch (x) {}
     }
   }
+  /* (Build 34, review M1 of b34/receive-speed) Whether a receive screen's watch is on `quoteId` now (`watch`'s
+   * `FoxyWallet._watches`): what the wake collected for it is left for that screen to say PAID, not told by the sweep first. */
+  function quoteWatched(quoteId) {
+    return !!(quoteId && FoxyWallet._watches && FoxyWallet._watches[quoteId]);
+  }
+  /* The invoices a watch has said PAID for from their own row (`settledInRow`), by quote: once a quote, whichever watch asks. */
+  var paidRowSaid = /** @type {!Object<string, boolean>} */ ({});
+  /* The settled row of money in for invoice `quoteId`, as { amount, unit }, or null. Its amount in its unit (sats, or cents). */
+  function settledInRow(quoteId) {
+    if (!quoteId) return null;
+    var row = load(K.log, []).filter(function (e) {
+      return e && e.hash === quoteId && e.dir === 'in' && e.settled && e.state === 'success';
+    })[0];
+    if (!row) return null;
+    var unit = row.unit && row.unit !== 'sat' ? String(row.unit) : 'sat';
+    var n = Math.round(Number(unit === 'sat' ? row.sats : row.amount) || 0);
+    return n > 0 ? { amount: n, unit: unit } : null;
+  }
   // the claim of payments that waited for a route, set when the route comes back in the same session (11-routing.js)
   var claimOnReturnT = /** @type {any} */ (null);
 
