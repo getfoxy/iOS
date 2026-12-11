@@ -12,7 +12,7 @@
  *
  *   1  the first question is not held: it leaves within moments of the route opening, the spare's warm-up out beside it
  *   2  RECEIVED (`onSwept`) for the paid invoice while the walk's other questions are still out, with the balance already up
- *   3  side by side: six unpaid invoices at 2.7 s a question are asked two to four at a time, never more than four
+ *   3  side by side: six unpaid invoices are asked two to four at a time, never more than four (SWEEP_SIDE_BY_SIDE)
  *   4  said once, counted once: a claim told as it landed is not told again at the walk's end; two walks at once; the wake's
  *      note told as the walk begins, once; the receive screen's watch and the walk on the same invoice: one claim, one row
  *   5  MEASURE at the log's latencies (route +1.4 s, the paid invoice's question 1.4 s, the claim 0.5 s, other questions

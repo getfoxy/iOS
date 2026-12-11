@@ -2325,18 +2325,18 @@
    * and each start `sweepApart` after the one before. Resolves when all are done; a job that fails fails the run, as a chain did. */
   function sideBySide(jobs) {
     var next = 0, starts = 0, gate = Promise.resolve();
-    var turn = function () {
+    var sweepTurn = function () {
       var mine = starts++ === 0 ? gate : gate.then(sweepApart);
       gate = mine;
       return mine;
     };
-    var lane = function () {
+    var sweepLane = function () {
       if (next >= jobs.length) return Promise.resolve();
       var job = jobs[next++];
-      return turn().then(job).then(lane);
+      return sweepTurn().then(job).then(sweepLane);
     };
     var lanes = [];
-    for (var i = 0; i < Math.min(SWEEP_SIDE_BY_SIDE, jobs.length); i++) lanes.push(lane());
+    for (var i = 0; i < Math.min(SWEEP_SIDE_BY_SIDE, jobs.length); i++) lanes.push(sweepLane());
     return Promise.all(lanes);
   }
 

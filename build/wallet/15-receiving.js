@@ -994,7 +994,7 @@
       /* (Build 34) A claim landed is told to the page at once (`toldSwept`: home's balance and RECEIVED), and its MONEY FOUND let
        * go as landed just after, not when the walk ends: the keeper's phone (2026-12-11) had the RECEIVED of a claim landed at
        * +5.8 s raised at +15 s, after the walk's other questions. Told once: the walk's end tells only what was not told. */
-      var landed = function (item, place, foundId) {
+      var walkLanded = function (item, place, foundId) {
         claimed.push(item);
         placeOf.push(place);
         toldSwept([item]);
@@ -1035,7 +1035,7 @@
             };
             if (q.state === 'ISSUED') {
               return FoxyWallet.recoverIssued(entry.quote, awayArg).then(function (got) {
-                if (got > 0) landed(said(got, { recovered: true }), place, '');
+                if (got > 0) walkLanded(said(got, { recovered: true }), place, '');
               });
             }
             if (q.state !== 'PAID') {
@@ -1079,7 +1079,7 @@
             if (foundId) foundHold(foundId, { amount: amountOfRecord(entry), unit: u });
             return FoxyWallet.claim(entry.quote, awayArg).then(function (got) {
               // found until its RECEIVED is told to the page (`toldSwept`), not only until it is in the pile: told now, then let go
-              landed(said(got), place, foundId);
+              walkLanded(said(got), place, foundId);
             }, function (e) {
               foundLetGo(foundId);
               // only a claim that failed is "paid, not collected" — not an offline check
@@ -1113,7 +1113,7 @@
           if (claiming[entry.quote]) {
             /* MONEY FOUND for it while it settles beside the walk (home, 26zd-home-connecting.js): let go once, after what it
              * took is told (below); its landing is counted when the wake's note is told (`prepToldTake`), or by the walk's
-             * own claim (`landed`) where the wake's claim came to nothing and the walk claimed it. */
+             * own claim (`walkLanded`) where the wake's claim came to nothing and the walk claimed it. */
             if (!(entry.lockPub || entry.swap)) {
               foundHold('quote:' + entry.quote, { amount: amountOfRecord(entry), unit: recordUnit(entry) });
               besideFound.push('quote:' + entry.quote);
