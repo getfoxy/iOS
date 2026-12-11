@@ -585,6 +585,9 @@
    * has to go. */
   function clearNativeSecrets(seedChanged, seedGone) {
     secretCache.clear();
+    // (and the seed is no longer taken to be in hand for this visit: 08t-prepared-collect.js `prepSeedQuiet`)
+    prepSeedWarm = false;
+    if (seedChanged) prepProtection = '';
     if (seedChanged) {
       secretEpoch++;
       dropLockPool();
@@ -950,6 +953,8 @@
         var got = readSecrets(j, id, at ? start : null, count, '');
         if (epoch !== secretEpoch) throw new Error('the seed changed while its secrets were on their way');
         keepSecrets(got.list, '', id, got.start, count);
+        // the seed answered with no one asked this visit (08t-prepared-collect.js `prepSeedQuiet`)
+        prepSeedWarm = true;
         // (Build 33) for the journal's step: which counters these outputs are (`jTakeRanges`)
         jNoteRange(keysetId, got.start, count);
         return { start: got.start, count: count };

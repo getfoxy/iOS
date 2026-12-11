@@ -406,7 +406,12 @@
 
     _onchainDueOf: function (list, when) {
       var now = when || Date.now();
-      var over = function (r) { return (now - (Number(r.checked) || 0)) - onchainEvery(r, now); };
+      /* (Build 34) A deposit SOMETHING NEW's look saw paid and not yet taken (`seenPaid`, 08s-something-new.js) is due at once
+       * and first, whatever its pacing says: the look marked it asked. */
+      var over = function (r) {
+        if (Number(r.seenPaid) > (Number(r.issued) || 0)) return Number.MAX_SAFE_INTEGER;
+        return (now - (Number(r.checked) || 0)) - onchainEvery(r, now);
+      };
       return list.filter(function (r) { return over(r) >= 0; })
         .sort(function (a, b) { return over(b) - over(a); })
         .slice(0, ONCHAIN_ASK_MAX);

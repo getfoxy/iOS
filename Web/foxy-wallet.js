@@ -5287,6 +5287,9 @@
    * has to go. */
   function clearNativeSecrets(seedChanged, seedGone) {
     secretCache.clear();
+    // (and the seed is no longer taken to be in hand for this visit: 08t-prepared-collect.js `prepSeedQuiet`)
+    prepSeedWarm = false;
+    if (seedChanged) prepProtection = '';
     if (seedChanged) {
       secretEpoch++;
       dropLockPool();
@@ -5652,6 +5655,8 @@
         var got = readSecrets(j, id, at ? start : null, count, '');
         if (epoch !== secretEpoch) throw new Error('the seed changed while its secrets were on their way');
         keepSecrets(got.list, '', id, got.start, count);
+        // the seed answered with no one asked this visit (08t-prepared-collect.js `prepSeedQuiet`)
+        prepSeedWarm = true;
         // (Build 33) for the journal's step: which counters these outputs are (`jTakeRanges`)
         jNoteRange(keysetId, got.start, count);
         return { start: got.start, count: count };
@@ -55515,6 +55520,11 @@
     jRanges.push({ k: String(keysetId), s: Number(start) || 0, n: Number(count), at: Date.now() });
     if (jRanges.length > 64) jRanges = jRanges.slice(-64);
   }
+  // a range that is no request's (an invoice made ready for the wake, 08t-prepared-collect.js): not named on the next step
+  function jDropRange(keysetId, start, count) {
+    var k = String(keysetId), s0 = Number(start) || 0, n0 = Number(count);
+    jRanges = jRanges.filter(function (r) { return !(r.k === k && r.s === s0 && r.n === n0); });
+  }
   /* The ranges reserved in the last minute for the outputs' keysets, taken (each is a request's once). */
   function jTakeRanges(ks) {
     var now = Date.now(), out = [], keep = [];
@@ -58494,8 +58504,10 @@
 
   /* The look: each mint's outstanding questions one after another, the mints side by side. Never a second try: a 429 or a
    * 5xx, or no answer, ends that mint's questions for this run. Adds to `out` and calls `found` for each finding. */
-  function newLook(left, out, found) {
+  function newLook(left, out, found, asked0) {
     var by = newOutstanding();
+    // (not again: an invoice the collect asked already, `prepCollectAll`)
+    Object.keys(by).forEach(function (m) { by[m] = by[m].filter(function (it) { return !(it.kind === 'q' && asked0 && asked0[it.id]); }); if (!by[m].length) delete by[m]; });
     var mints = Object.keys(by);
     var asked = /** @type {string[]} */ ([]);
     var one = function (mint) {
@@ -58507,10 +58519,10 @@
           if (item.kind === 'o') asked.push(item.id);
           var o = { endpoint: mint + item.path, method: 'GET', foxyCircuit: circuitFor('quote:' + item.id), foxyKeepCircuit: true };
           return withTimeout(FoxyWallet.nativeRequest(o), Math.max(1000, Math.min(NEW_ASK_MS, left() - 500)), 'the mint').then(function (q) {
-            if (item.kind === 'q' && q && q.state === 'PAID') found('q:' + item.id);
+            if (item.kind === 'q' && q && q.state === 'PAID') { found('q:' + item.id); newSeenPaid(item.id); out.quotes += 1; }
             if (item.kind === 'o' && q) {
               var paid = satsOf(q.amount_paid) || 0, issued = satsOf(q.amount_issued) || 0;
-              if (paid > issued) found('o:' + item.id + ':' + paid);
+              if (paid > issued) { found('o:' + item.id + ':' + paid); newSeenDeposit(item.id, paid); out.quotes += 1; }
             }
             return false;
           }, function (e) {
@@ -58550,13 +58562,376 @@
     var began = Date.now();
     var budget = Math.max(0, Number(o && o.ms) || 0);
     var left = function () { return budget - (Date.now() - began); };
-    var out = /** @type {{ found: string[], checks: number, cut: boolean }} */ ({ found: [], checks: 0, cut: false });
+    var out = /** @type {{ found: string[], checks: number, cut: boolean, collected: number, quotes: number }} */ ({ found: [], checks: 0, cut: false, collected: 0, quotes: 0 });
     var found = function (k) { if (out.found.indexOf(k) < 0 && out.found.length < 64) out.found.push(k); };
     // (never called while the phone's switch is off: SomethingNewWake.swift `wake`, SomethingNewTests)
     newLookingUntil = began + budget + 5000;
-    var end = function () { newLookingUntil = 0; return out; };
+    // (the journal's lines waiting to be written go now: Foxy is put away again in a moment, 08p-journal.js `jFlush`)
+    var end = function () { newLookingUntil = 0; try { jFlush(); } catch (eJ) {} return out; };
     if (left() < 1500) { out.cut = true; return Promise.resolve(end()); }
-    return newLook(left, out, found).then(end, end);
+    /* First the invoices made ready to collect (08t-prepared-collect.js), the one thing the wake collects; then the look. */
+    var asked = /** @type {Object<string, boolean>} */ ({});
+    var seen = function (id) { asked[id] = true; };
+    return prepCollectAll(left, out, found, seen).then(null, function (e) {
+      console.warn('[foxy] something new: the collect:', (e && e.message) || e);
+    }).then(function () { return newLook(left, out, found, asked); }).then(end, end);
+  }
+
+  /* What the look found waiting, kept on its own record for the open (prefetch): a PAID invoice is asked first by the sweep
+   * (`paidSeen`, 15-receiving.js `_sweepQuotesOnce`), a deposit seen paid is due at the open's first on-chain pass
+   * (`seenPaid`). The record already holds the quote; nothing new about it is kept anywhere else. */
+  function newSeenPaid(quoteId) {
+    [K.quotes, K.quotesOld].forEach(function (key) {
+      var all = load(key, []);
+      var hit = false;
+      all.forEach(function (e) { if (e && e.quote === quoteId && !e.paidSeen) { e.paidSeen = Date.now(); hit = true; } });
+      if (hit) save(key, all);
+    });
+  }
+  function newSeenDeposit(quoteId, paid) {
+    var all = load(K.onchain, []);
+    var hit = false;
+    (Array.isArray(all) ? all : []).forEach(function (e) {
+      if (e && e.quote === quoteId && Number(e.seenPaid) !== paid) { e.seenPaid = paid; e.seenAt = Date.now(); hit = true; }
+    });
+    if (hit) save(K.onchain, all);
+  }
+  /* ---- a paid invoice collected in SOMETHING NEW's wake, from what was made for it with the invoice (Build 34) ----------------
+   *
+   * The keeper (2026-12-10): the 6-hour wake also collects a paid Lightning invoice, with no seed and no Face ID in the
+   * background. So the claim is made ready when the invoice is made, while Foxy is open and the seed is in hand:
+   *
+   *   1. RECEIVE's invoice (`invoice`, an own one: `invoiceRowWanted`) is written as always; then, off the screen's path
+   *      (`prepLater`), the claim's counters are reserved and its outputs made (cashu-ts `prepareMint`), and the NUT-20
+   *      signature over the quote and those outputs is made with the quote's own key. The counter ranges go on the
+   *      invoice's record first (`noteQuoteOutputs`, the same place a claim writes them), so an answer lost later is
+   *      brought back by `recoverIssued` at the next open, from the words, as any claim's is. Then the material is kept
+   *      in the wallet's own store (`foxy.cashu.prep.<hash of the quote>`, excluded from backups like every row of it):
+   *      each output's amount, keyset, secret and blinding factor (64 hex each), the signature, and the keyset's public
+   *      keys for those amounts. It turns this one quote into proofs, on this phone, and nothing else: the mint signs a
+   *      quote once, and only for the outputs its signature covers.
+   *   2. The wake (`newBackground`, 08s) first asks the mint about each prepared invoice. PAID: the prepared outputs and
+   *      signature go to POST /v1/mint/bolt11, through the one door every request to a mint takes (`nativeRequest`, which
+   *      writes the journal's step before it leaves and marks it done when it is answered); the signatures are unblinded
+   *      with the kept keys (and their DLEQ checked where the mint gave one), and the proofs, the record's end and the
+   *      history row are written in one run of script, so one batch on disk (`prepLand`, as `_claimOnce` writes them).
+   *      ISSUED or expired unpaid: the material is let go. Anything else: kept for the next wake or the open.
+   *   3. A cut anywhere is the open's: before the request left, the invoice is PAID and claimed as always; after it left,
+   *      the mint says ISSUED and `recoverIssued` restores the ranges on the record; the same outputs sent again are refused
+   *      by the mint as signed. Nothing is counted twice: the pile, the record and the row go together or not at all.
+   *
+   * Only invoices made after this update have material; an older one is claimed at the open, as before. Not a till's, a
+   * swap's leg, a bill's or a card's. Not where making it would ask for Face ID (`prepSeedQuiet`): the material is made
+   * only where the seed is already in hand this visit, or kept with no Face ID. Not for an invoice with under ten minutes
+   * left (a dollar invoice at Forge lives one), and never past PREP_KEEP_MOST at once or where the counters reserved and
+   * not signed at that mint would pass PREP_RUN_MOST (07-request-delivery.js `runClaim`). */
+  var PREP_KEY = 'foxy.cashu.prep.';
+  // the most invoices with material at once: each holds counters reserved and not signed until it is paid or let go
+  var PREP_KEEP_MOST = 16;
+  // the run of counters reserved and not signed, at the mint and unit, past which nothing more is made ready
+  var PREP_RUN_MOST = 200;
+  // an invoice with less than this left (seconds) is not made ready: it is paid while Foxy is open or not at all
+  var PREP_LEAST_LEFT_S = 600;
+  // one question or claim in the wake, at most
+  var PREP_ASK_MS = 12000;
+
+  /* Whether the seed is in hand without asking the person: kept with no Face ID, or read already this visit (a counter
+   * reserved, a restore served, the visit's Face ID answered). Cleared with the page's secrets (`clearNativeSecrets`). */
+  var prepSeedWarm = false;
+  var prepProtection = '';
+  function prepSeedQuiet() {
+    if (!bridged()) return Promise.resolve(false);
+    if (prepSeedWarm) return Promise.resolve(true);
+    if (prepProtection) return Promise.resolve(prepProtection === 'none');
+    return FoxyWallet.seedProtection().then(function (p) {
+      prepProtection = p && p.mode === 'none' ? 'none' : 'device';
+      return prepProtection === 'none' || prepSeedWarm;
+    }, function () { return false; });
+  }
+
+  function prepKeyOf(quoteId) { return PREP_KEY + quoteRef(String(quoteId || '')); }
+
+  // the keys of every material kept
+  function prepKeys() {
+    var out = [];
+    try {
+      for (var i = 0; i < FoxyStore.length; i++) {
+        var k = String(FoxyStore.key(i) || '');
+        if (k.indexOf(PREP_KEY) === 0) out.push(k);
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  var PREP_HEX64 = /^[0-9a-f]{64}$/;
+  // material that reads as what it is, or null
+  function prepGood(m) {
+    if (!m || typeof m !== 'object' || m.v !== 1 || typeof m.quote !== 'string' || !m.quote) return null;
+    if (typeof m.mint !== 'string' || !/^https?:\/\//.test(m.mint) || typeof m.kid !== 'string' || !m.kid) return null;
+    if (!Array.isArray(m.outs) || !m.outs.length || m.outs.length > 64) return null;
+    var keys = m.keys && typeof m.keys === 'object' ? m.keys : null;
+    if (!keys) return null;
+    for (var i = 0; i < m.outs.length; i++) {
+      var o = m.outs[i];
+      if (!o || !(Number.isSafeInteger(o.a) && o.a > 0) || !PREP_HEX64.test(String(o.s)) || !PREP_HEX64.test(String(o.r))) return null;
+      if (!/^0[23][0-9a-f]{64}$/.test(String(keys[String(o.a)] || ''))) return null;
+    }
+    return m;
+  }
+
+  function prepLoad(quoteId) {
+    var m = prepGood(load(prepKeyOf(quoteId), null));
+    return m && m.quote === quoteId ? m : null;
+  }
+
+  function prepWipe(quoteId) {
+    try { FoxyStore.removeItem(prepKeyOf(quoteId)); } catch (e) {}
+  }
+
+  /* The material of every quote whose record is gone, or kept past a week after its invoice's end: let go. One whose
+   * record is still there is kept (a paid invoice can be collected after its end), until the sweep drops the record. */
+  function prepTidy(nowMs) {
+    var now = nowMs || Date.now();
+    prepKeys().forEach(function (k) {
+      var m = prepGood(load(k, null));
+      var rec = m ? quoteRecord(m.quote) : null;
+      var end = m ? (Number(m.exp) > 0 ? Number(m.exp) * 1000 : Number(m.at) || 0) : 0;
+      if (!m || !rec || rec.key === K.move || now - end > QUOTE_GONE_MS) {
+        try { FoxyStore.removeItem(k); } catch (e) {}
+      }
+    });
+  }
+
+  // whether this record and this material belong together, and the record is one the wake may collect
+  function prepFits(entry, m) {
+    if (!entry || !m || entry.quote !== m.quote || !invoiceRowWanted(entry)) return false;
+    if (entry.issuedUnmatched || (entry.unclaimed && (entry.unclaimed.gaveUp || entry.unclaimed.badSignatures))) return false;
+    if (canonicalMint(String(entry.mint || '')) !== canonicalMint(m.mint)) return false;
+    if (recordUnit(entry) !== (m.unit || 'sat')) return false;
+    var sum = m.outs.reduce(function (n, o) { return n + o.a; }, 0);
+    return sum === mintAmountOf(entry, satsOf(entry.amount) || 0);
+  }
+
+  /* After RECEIVE's invoice is written (`invoice`, 15-receiving.js): its claim made ready, off the screen's path. `w` the
+   * unit's wallet the quote was asked by, `rec` its record. Never throws, never rejects; resolves true when kept. */
+  function prepLater(w, rec) {
+    if (!w || !rec || !invoiceRowWanted(rec) || typeof w.prepareMint !== 'function') return Promise.resolve(false);
+    var nowS = Math.floor(Date.now() / 1000);
+    var exp = Number(rec.expiry) || 0;
+    if (exp && exp - nowS < PREP_LEAST_LEFT_S) return Promise.resolve(false);
+    if (prepKeys().length >= PREP_KEEP_MOST) return Promise.resolve(false);
+    var mint = String(rec.mint || '');
+    var unit = recordUnit(rec);
+    var n = mintAmountOf(rec, satsOf(rec.amount) || 0);
+    if (!(n > 0)) return Promise.resolve(false);
+    return prepSeedQuiet().then(function (quiet) {
+      if (!quiet) { console.log('[foxy] invoice: not made ready for the wake (the seed would ask for Face ID)'); return false; }
+      // room in the counters reserved and not signed: the outputs are at most one a bit of the amount, and a few more
+      var room = runClaim(mint, unit, 'ordinary', piecesFor(n) + 8, PREP_RUN_MOST, w);
+      if (!room) { console.log('[foxy] invoice: not made ready for the wake (counters waiting at the mint)'); return false; }
+      var ranges = /** @type {Array<any>} */ ([]);
+      var off = watchReserved(w, function (r) { ranges.push(r); });
+      var quote = /** @type {any} */ ({ quote: rec.quote });
+      if (rec.pubkey) quote.pubkey = rec.pubkey;
+      var made;
+      try { made = Promise.resolve(w.prepareMint('bolt11', n, quote, rec.privkey ? { privkey: rec.privkey } : undefined)); }
+      catch (e) { made = Promise.reject(e); }
+      return made.then(function (prep) {
+        off(); runClaimEnd(room);
+        prepSeedWarm = true;
+        // (the counters are this invoice's, not the next request's: kept out of the journal's next step, `jTakeRanges`)
+        ranges.forEach(function (r) { jDropRange(r.keysetId, r.start, r.count); });
+        return prepKeep(w, rec, prep, ranges, unit);
+      }, function (e) {
+        off(); runClaimEnd(room);
+        console.log('[foxy] invoice: not made ready for the wake (' + ((e && e.message) || e) + ')');
+        return false;
+      });
+    }).then(null, function (e) {
+      console.warn('[foxy] invoice: making it ready for the wake failed:', (e && e.message) || e);
+      return false;
+    });
+  }
+
+  function prepKeep(w, rec, prep, ranges, unit) {
+    var found = quoteRecord(rec.quote);
+    // collected meanwhile (the screen's watch), or claiming now: nothing to make ready, and nothing written
+    if (!found || found.key === K.move || claiming[rec.quote] || !ranges.length) return false;
+    var outs = [];
+    var keyset = null;
+    try { keyset = w.getKeyset(prep.keysetId); } catch (e) { keyset = null; }
+    var keys = {};
+    try {
+      prep.outputData.forEach(function (d) {
+        var a = satsOf(d.blindedMessage.amount);
+        var s = '';
+        for (var i = 0; i < d.secret.length; i++) s += String.fromCharCode(d.secret[i]);
+        outs.push({ a: a, s: s, r: d.blindingFactor.toString(16).padStart(64, '0') });
+        var pub = keyset && keyset.keys ? keyset.keys[String(a)] : '';
+        keys[String(a)] = typeof pub === 'string' ? pub : hexOf(pub);
+      });
+    } catch (e2) { return false; }
+    var m = prepGood({
+      v: 1, quote: rec.quote, mint: canonicalMint(String(rec.mint || '')), unit: unit || 'sat', kid: String(prep.keysetId),
+      exp: Number(rec.expiry) || 0, at: Date.now(), outs: outs, keys: keys, rng: ranges.map(copyRange),
+      sig: prep.payload && typeof prep.payload.signature === 'string' ? prep.payload.signature : '',
+      lsig: typeof prep.legacySignature === 'string' ? prep.legacySignature : '',
+    });
+    if (!m) return false;
+    // the ranges on the record first, where `recoverIssued` reads them; a write refused, nothing kept
+    var refused = noteQuoteOutputs(rec.quote, (Array.isArray(found.entry.outputs) ? found.entry.outputs : []).concat(ranges), mintOf(w), false);
+    if (refused) return false;
+    if (!save(prepKeyOf(rec.quote), m)) return false;
+    console.log('[foxy] invoice: made ready for the wake (' + outs.length + ' output(s))');
+    return true;
+  }
+
+  /* The prepared outputs, as the mint is sent them: rebuilt from their secrets (`outputFromSecret`), so what goes is exactly
+   * what the signature covers. */
+  function prepOutputs(m) {
+    return m.outs.map(function (o) { return outputFromSecret(o.a, m.kid, { s: o.s, r: o.r }); });
+  }
+
+  /* The wake's question and claim for one prepared invoice. Resolves 'collected' (with `got`), 'unpaid', 'issued', 'lost'
+   * (no answer: kept), 'refused', or 'none'. `left()` the run's time left. Never rejects. */
+  function prepCollect(quoteId, left, seen) {
+    var m = prepLoad(quoteId);
+    var found = quoteRecord(quoteId);
+    if (!m || !found || found.key === K.move || !prepFits(found.entry, m)) {
+      if (m && !found) prepWipe(quoteId);
+      return Promise.resolve({ state: 'none' });
+    }
+    if (claiming[quoteId]) return claiming[quoteId].then(function (got) { return { state: 'collected', got: got }; }, function () { return { state: 'lost' }; });
+    var circuit = circuitFor('quote:' + quoteId);
+    var ask = /** @type {any} */ ({ endpoint: m.mint + '/v1/mint/quote/bolt11/' + encodeURIComponent(quoteId), method: 'GET', foxyCircuit: circuit, foxyKeepCircuit: true });
+    if (seen) seen(quoteId);
+    return withTimeout(FoxyWallet.nativeRequest(ask), Math.max(1000, Math.min(PREP_ASK_MS, left() - 500)), 'the invoice’s state').then(function (q) {
+      var state = String((q && q.state) || '').toUpperCase();
+      if (state === 'ISSUED') { prepWipe(quoteId); return { state: 'issued' }; }
+      if (state !== 'PAID') {
+        var exp = Number((q && q.expiry) || m.exp) || 0;
+        if (exp && exp + 300 < Math.floor(Date.now() / 1000)) prepWipe(quoteId);
+        return { state: 'unpaid' };
+      }
+      if (left() < 3000) return { state: 'paid' };
+      if (claiming[quoteId]) return claiming[quoteId].then(function (got) { return { state: 'collected', got: got }; }, function () { return { state: 'lost' }; });
+      var run = prepPost(m, circuit, left);
+      claiming[quoteId] = run;
+      var done = function () { if (claiming[quoteId] === run) delete claiming[quoteId]; };
+      run.then(done, done);
+      return run.then(function (got) { return { state: 'collected', got: got }; }, function (e) {
+        var k = mintKind(e);
+        if (k === 'quote-issued' || alreadySigned(e)) { prepWipe(quoteId); return { state: 'issued' }; }
+        if (e && e.foxyBadAnswer) { prepWipe(quoteId); return { state: 'issued' }; }
+        if (quoteNotPaidYet(e)) return { state: 'unpaid' };
+        if (mintRefused(e)) { prepWipe(quoteId); return { state: 'refused' }; }
+        return { state: 'lost' };
+      });
+    }, function () { return { state: 'lost' }; });
+  }
+
+  /* The claim itself, with the prepared outputs and signature; then the proofs, the record and the row in one run of
+   * script (`prepLand`). Rejects with the mint's refusal, or `foxyBadAnswer` where its signatures are not for these
+   * outputs (the quote is then ISSUED, and `recoverIssued` at the open restores the ranges by the words). */
+  function prepPost(m, circuit, left) {
+    var outputs;
+    try { outputs = prepOutputs(m); } catch (e) { return Promise.reject(e); }
+    var blinded = outputs.map(function (d) { return d.blindedMessage; });
+    var send = function (sig) {
+      var body = /** @type {any} */ ({ quote: m.quote, outputs: blinded });
+      if (sig) body.signature = sig;
+      // (the journal's step names these ranges, `jTakeRanges`)
+      (m.rng || []).forEach(function (r) { jNoteRange(r.keysetId, r.start, r.count); });
+      var o = { endpoint: m.mint + '/v1/mint/bolt11', method: 'POST', requestBody: body, foxyCircuit: circuit, foxyKeepCircuit: true };
+      return withTimeout(FoxyWallet.nativeRequest(o), Math.max(2000, Math.min(PREP_ASK_MS, left() - 500)), 'the claim');
+    };
+    return send(m.sig).then(null, function (e) {
+      // a mint that wants the NUT-20 signature of before its amendment (cashu-ts `withLegacyQuoteSigFallback`, 20008)
+      if (m.sig && m.lsig && mintCodeOf(e) === 20008) return send(m.lsig);
+      throw e;
+    }).then(function (res) {
+      var sigs = res && Array.isArray(res.signatures) ? res.signatures : [];
+      var proofs = [];
+      try {
+        if (sigs.length !== outputs.length) throw new Error('the mint sent ' + sigs.length + ' signatures for ' + outputs.length + ' outputs');
+        sigs.forEach(function (s, i) {
+          if (String(s.id) !== m.kid || satsOf(s.amount) !== m.outs[i].a) throw new Error('a signature is not for its output');
+          var p = outputs[i].toProof({ id: String(s.id), amount: window.CashuTS.Amount.from(m.outs[i].a), C_: String(s.C_), dleq: s.dleq || undefined },
+            { id: m.kid, keys: m.keys });
+          p.amount = m.outs[i].a;
+          proofs.push(p);
+        });
+      } catch (eBad) {
+        console.warn('[foxy] something new: the mint’s signatures for a prepared invoice could not be used (' + ((eBad && eBad.message) || eBad) + '); the open restores them');
+        var bad = /** @type {any} */ (new Error('the mint’s signatures could not be used'));
+        bad.foxyBadAnswer = true;
+        throw bad;
+      }
+      return prepLand(m, proofs);
+    });
+  }
+
+  /* The proofs into the pile, the record gone and the payment's row, in one run of script: one batch on disk. Written as
+   * `_claimOnce` writes a claim (15-receiving.js), so a pile that cannot be written throws before the record goes, and the
+   * open restores the ranges. Resolves the amount. */
+  function prepLand(m, fresh) {
+    var found = quoteRecord(m.quote);
+    var entry = found ? found.entry : null;
+    var unit = m.unit || 'sat';
+    var home = wallet && canonicalMint(mintOf(wallet)) === canonicalMint(m.mint) ? wallet : null;
+    addProofs(fresh, m.mint, home, unit);
+    save(K.quotes, load(K.quotes, []).filter(function (p) { return !(p && p.quote === m.quote); }));
+    save(K.quotesOld, load(K.quotesOld, []).filter(function (p) { return !(p && p.quote === m.quote); }));
+    noteClaimed(m.quote, sumProofs(fresh));
+    logTx(unitRow(unit, swapMarks(entry || {}, {
+      dir: 'in',
+      sats: sumProofs(fresh),
+      feeSats: 0,
+      settled: true,
+      state: 'success',
+      memo: (entry && entry.memo) || '',
+      hash: m.quote,
+      payHash: (entry && entry.payHash) || undefined,
+      mint: m.mint,
+      quote: m.quote,
+      qk: entry && entry.qk !== undefined ? entry.qk : undefined,
+      ys: rowYs(fresh),
+      // (collected in the background, from what was made with the invoice)
+      bg: 1,
+    })), undefined, invoiceRowHash(m.quote));
+    prepWipe(m.quote);
+    // the claim's journal line (done) in this same batch: the run may be put away before its two seconds pass (08p-journal.js)
+    try { jFlush(); } catch (eJ) {}
+    // the counters it signed are a landing (`counterOutLanded`): the ledger of counters reserved and not signed lets them go
+    var top = /** @type {Object<string, number>} */ ({});
+    (m.rng || []).forEach(function (r) {
+      var k = String(r.keysetId || '').toLowerCase(), end = Number(r.start) + Number(r.count) - 1;
+      if (k && end >= 0 && (top[k] === undefined || end > top[k])) top[k] = end;
+    });
+    if (Object.keys(top).length) { try { counterOutLanded(top, m.mint); } catch (e) {} }
+    console.log('[foxy] something new: a paid invoice was collected in the background, from what was made with it');
+    return sumProofs(fresh);
+  }
+
+  /* The wake's first step: every prepared invoice asked about, newest first, one after another, and each one PAID
+   * collected. Adds to `out` (`checks`, `collected`) and calls `found` for each collected. `seen(id)` is told of each
+   * quote asked, so the look does not ask it again. */
+  function prepCollectAll(left, out, found, seen) {
+    prepTidy();
+    var ids = prepKeys().map(function (k) { return prepGood(load(k, null)); }).filter(Boolean)
+      .sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); })
+      .map(function (m) { return m.quote; });
+    return ids.reduce(function (chain, id) {
+      return chain.then(function () {
+        if (left() < 4000) { if (ids.length) out.cut = true; return; }
+        out.checks += 1;
+        return prepCollect(id, left, seen).then(function (r) {
+          if (r.state === 'collected') { out.collected += 1; found('q:' + id); }
+          if (r.state === 'paid') found('q:' + id);
+          if (r.state === 'lost') out.cut = out.cut || left() < 1500;
+        });
+      });
+    }, Promise.resolve());
   }
   /* ---- money another version of Foxy left in the old store, brought in ----------------------------------
    *
@@ -62641,12 +63016,20 @@
       /* An invoice of this phone's own (not a till's, which is the keeper's money) has a row in history from now on
        * (08c-units.js `invoiceRowWrite`): its record says so (`inv`), so a row a kill kept from being written is written later. */
       var extra = tillExtra || { inv: 1 };
+      var askedBy = null;
       return unitWalletOn(w, unit).then(function (via) {
+        askedBy = via;
         return makeQuote(via, amount, memo || '', unit, extra);
       }).then(function (made) {
         var q = made.q;
         // (`opts.replaces`: the quote of the code this one takes the place of on the same screen; its row goes, M2)
         if (invoiceRowWanted(made.record)) invoiceRowWrite(made.record, false, opts && typeof opts.replaces === 'string' ? opts.replaces : '');
+        /* (Build 34) its claim made ready for SOMETHING NEW's wake, after the invoice is on its way to the screen and never in its
+         * way (08t-prepared-collect.js); only where SOMETHING NEW is on */
+        if (invoiceRowWanted(made.record) && newLoad().on) {
+          var rec = made.record, by = made.w || askedBy;
+          setTimeout(function () { prepLater(by, rec); }, 0);
+        }
         var expiry = Number(q.expiry) || 0;
         return {
           bolt11: q.request,
@@ -63332,6 +63715,8 @@
          * with its NUT-20 key — so a payment to it could never be claimed. */
         save(K.quotes, load(K.quotes, []).filter(function (p) { return p.quote !== quoteId; }));
         if (archived) save(K.quotesOld, load(K.quotesOld, []).filter(function (p) { return p.quote !== quoteId; }));
+        // what was made ready for the wake goes with it (08t-prepared-collect.js)
+        prepWipe(quoteId);
         // so a sweep or a reconcile arriving a moment later is not told the
         // money is missing (claimedMomentsAgo)
         noteClaimed(quoteId, sumProofs(fresh));
@@ -63545,6 +63930,10 @@
           var heard = quoteSideAsked[e.quote] || 0;
           return !quoteSidelined(e) || !(heard > 0 && Date.now() - heard < QUOTE_SIDELINED_AGAIN_MS);
         });
+      /* (Build 34) An invoice SOMETHING NEW's look saw PAID (`paidSeen`, 08s-something-new.js) is asked first, so the money a
+       * notification spoke of lands first at the open; the rest keep their order. */
+      pending = pending.filter(function (e) { return Number(e.paidSeen) > 0; })
+        .concat(pending.filter(function (e) { return !(Number(e.paidSeen) > 0); }));
       if (!pending.length) return Promise.resolve([]);
 
       var claimed = [];
@@ -63645,7 +64034,11 @@
           });
         });
       });
-      return chain.then(function () { return claimed; });
+      return chain.then(function () {
+        // material made ready for the wake whose invoice is gone (claimed, expired and dropped): let go (08t-prepared-collect.js)
+        if (!other) prepTidy();
+        return claimed;
+      });
     },
 
     /* A paid invoice whose record this phone no longer has, claimed with the twelve words (Build 33).
@@ -63883,6 +64276,8 @@
             if (live.length) addProofs(live, here, w, unit);
             var again = quoteRecord(quoteId);
             if (again) dropQuoteRecord(again);
+            // (ISSUED: what was made ready for the wake is no use now, 08t-prepared-collect.js)
+            prepWipe(quoteId);
             if (!live.length) return 0;
             var got = sumProofs(live);
             logTx(unitRow(unit, swapMarks(entry, {
@@ -66044,7 +66439,12 @@
 
     _onchainDueOf: function (list, when) {
       var now = when || Date.now();
-      var over = function (r) { return (now - (Number(r.checked) || 0)) - onchainEvery(r, now); };
+      /* (Build 34) A deposit SOMETHING NEW's look saw paid and not yet taken (`seenPaid`, 08s-something-new.js) is due at once
+       * and first, whatever its pacing says: the look marked it asked. */
+      var over = function (r) {
+        if (Number(r.seenPaid) > (Number(r.issued) || 0)) return Number.MAX_SAFE_INTEGER;
+        return (now - (Number(r.checked) || 0)) - onchainEvery(r, now);
+      };
       return list.filter(function (r) { return over(r) >= 0; })
         .sort(function (a, b) { return over(b) - over(a); })
         .slice(0, ONCHAIN_ASK_MAX);
@@ -80039,6 +80439,11 @@
     _newLooking: function () { return newLooking(); },
     _cidIdsNext: function (nowMs, ids, day) { return cidIdsNext(nowMs, ids, day); },
 
+    // (the suites: tests/wake-collect.js) what was made ready for the wake, by quote, and the tidy
+    _prepLoad: function (quoteId) { return prepLoad(quoteId); },
+    _prepKeys: function () { return prepKeys(); },
+    _prepTidy: function (nowMs) { return prepTidy(nowMs); },
+    _prepLater: function (w, rec) { return prepLater(w, rec); },
     /* ---- the screen lock ---------------------------------------------
      *
      * A PIN in front of the app. The PIN itself is never stored: what is kept
@@ -80493,6 +80898,8 @@
         /* Taking Face ID off reads the seed on the way, and putting it on
          * rewrites it: either way what the page holds is stale. */
         clearNativeSecrets(false, false);
+        // (and how the seed is kept, as 08t-prepared-collect.js `prepSeedQuiet` read it)
+        prepProtection = want;
         return want;
       });
     },
@@ -82487,4 +82894,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'aab6222d37d3bff906d65f07fe50d22feb8e82687c7c20af9692af31f52a8b9a';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '3af3aa2b1ec8e91e2407f801c2809c29d3c3fe2234787d8943d12b4577447452';

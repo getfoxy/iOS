@@ -14,3 +14,8 @@
     _newLooking: function () { return newLooking(); },
     _cidIdsNext: function (nowMs, ids, day) { return cidIdsNext(nowMs, ids, day); },
 
+    // (the suites: tests/wake-collect.js) what was made ready for the wake, by quote, and the tidy
+    _prepLoad: function (quoteId) { return prepLoad(quoteId); },
+    _prepKeys: function () { return prepKeys(); },
+    _prepTidy: function (nowMs) { return prepTidy(nowMs); },
+    _prepLater: function (w, rec) { return prepLater(w, rec); },

@@ -1,0 +1,313 @@
+'use strict';
+/* wake-collect.js — a paid invoice collected in SOMETHING NEW's background run, from what was made with it (Build 34).
+ *
+ *     node tests/wake-collect.js
+ *
+ * The keeper (2026-12-10): the 6-hour wake collects a PAID Lightning invoice made after this update, with what was made ready
+ * when the invoice was made (build/wallet/08t-prepared-collect.js), and nothing else; and it prefetches what the open needs
+ * first (a PAID invoice asked first, a deposit due at once). Cases:
+ *
+ *   1  made ready: RECEIVE's invoice gets its outputs, signature and keys kept under a hash of its quote, its counter ranges on
+ *      its record; not with SOMETHING NEW off, not where the seed would ask for Face ID, not for an invoice with little left
+ *   2  collected once: paid, the background run collects it with the seed locked (Face ID on: every seed action refused),
+ *      one claim at the mint, one row, the balance up by it, the record and the material gone; run again, and the open's
+ *      sweep, collect nothing more; the books add up; the journal has the claim's step done, and no secret
+ *   3  the run and a claim at once (the receive screen's watch waking with it): one claim at the mint
+ *   4  a cut at each step, recovered at the open with nothing doubled or lost: killed while asking the state; the claim sent and
+ *      its answer lost (the mint signed); the answer lost and a second run; after the writes
+ *   5  material let go: on ISSUED, on expiry unpaid, with its record gone (the tidy)
+ *   6  nothing else is collected: an invoice paid with no material is only found, marked for the open, and the open asks it first
+ *      (measured: how much sooner it lands); a deposit seen paid is due first at the open
+ *
+ * The real page over a fake mint that wants NUT-20 signatures (tests/harness.js `fakeMint`), the phone's seed actions as
+ * `nativePhone` answers them. No real mint, no real money. Fails on 605a4710 (before this change): nothing is made ready
+ * and nothing is collected in the background. */
+const crypto = require('crypto');
+const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
+
+const MINT = 'https://m.test';
+let failed = 0, passed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (good) passed += 1; else failed += 1;
+};
+setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 240000).unref();
+const settle = async (n) => { for (let i = 0; i < (n || 200); i++) await new Promise((r) => setTimeout(r, 0)); };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const read = (c, key, dflt) => { try { const v = JSON.parse(c.storage.getItem(key)); return v === null ? dflt : v; } catch (e) { return dflt; } };
+const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'foxy.cashu.quotes.old', [])).filter((e) => e && e.quote === id)[0] || null;
+const rowsOf = (c, id) => read(c, 'foxy.cashu.log', []).filter((e) => e && e.hash === id);
+const snapshotOf = (c) => { const o = {}; for (let i = 0; i < c.storage.length; i++) { const k = c.storage.key(i); o[k] = c.storage.getItem(k); } return o; };
+const NEW_ON = JSON.stringify({ on: true, asked: true });
+
+/* A page on the shared mint and a phone (`o.phone`, the same one across a relaunch, as its counters are). `o.protection`:
+ * how the seed is kept ('none' default, 'device' for Face ID). `o.storage`: a relaunch's store. `o.hold(m, path)`: true to
+ * take a mint request away from the page (answered by the test, or never). */
+function page(o) {
+  const opts = o || {};
+  const phone = opts.phone || nativePhone({ words: PHONE_WORDS });
+  const reply = (w, id, text, err) => setTimeout(() => w.FoxyWallet._scanResult(id, text, err), opts.lag || 0);
+  let ctx = null;
+  let mint = opts.mint || null;
+  ctx = loadReal({
+    storage: opts.storage || { 'foxy.new': NEW_ON },
+    bridge: (w, m) => {
+      if (m.action === 'mintRequest') {
+        const p = new URL(m.url).pathname;
+        ctx.asked.push({ method: m.method, path: p, at: Date.now() });
+        if (ctx.hold && ctx.hold(m, p)) return;
+        const said = ctx.mint.handle(m);
+        return ctx.lagMs ? setTimeout(() => w.FoxyWallet._scanResult(m.id, said, null), ctx.lagMs) : reply(w, m.id, said);
+      }
+      if (m.action === 'seedProtection') return reply(w, m.id, JSON.stringify({ mode: ctx.protection, passcode: true }));
+      const got = phone.answer(w, m);
+      if (!got) return reply(w, m.id, null, 'not in this test');
+      return Promise.resolve(got).then((r) => reply(w, m.id, r[0], r[1]));
+    },
+    before: (w) => {
+      phone.attach(w);
+      if (!mint) mint = fakeMint(w, Object.assign({ nut20: true, quotesUnpaid: true }, opts.mintOpts || {}));
+    },
+  });
+  ctx.mint = mint;
+  ctx.phone = phone;
+  ctx.asked = [];
+  ctx.hold = opts.hold || null;
+  ctx.lagMs = 0;
+  ctx.protection = opts.protection || 'none';
+  ctx.W._nodeProbeDelay = [86400000, 86400000];
+  return ctx;
+}
+// the seed locked, as with Face ID in the background: every seed action refused
+const lockSeed = (c) => { c.phone.hooks.unlock = () => false; };
+const unlockSeed = (c) => { c.phone.hooks.unlock = null; };
+const claims = (c) => c.asked.filter((a) => a.method === 'POST' && a.path === '/v1/mint/bolt11').length;
+const proofsSum = (c) => { let n = 0; for (let i = 0; i < c.storage.length; i++) { const k = c.storage.key(i); if (k.indexOf('foxy.cashu.proofs') === 0) n += (read(c, k, []) || []).reduce((s, p) => s + Number(p.amount || 0), 0); } return n; };
+async function made(c, sats) {
+  const inv = await c.W.invoice(sats, 'lunch');
+  for (let i = 0; i < 40 && !c.W._prepLoad(inv.hash); i++) await settle(20);
+  return inv;
+}
+
+(async () => {
+  /* ---- 1. made ready ---- */
+  {
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const inv = await made(A, 1000);
+    const m = A.W._prepLoad(inv.hash);
+    const rec = quoteRec(A, inv.hash);
+    ok(!!m && m.quote === inv.hash && m.outs.reduce((n, x) => n + x.a, 0) === 1000 && /^[0-9a-f]{64,}$/.test(m.sig || '') && m.mint === MINT,
+      'RECEIVE\'s invoice is made ready: its outputs (1,000 in all), its NUT-20 signature, its mint', JSON.stringify(m && { n: m.outs.length, sig: !!m.sig, mint: m.mint }));
+    const key = A.W._prepKeys()[0] || '';
+    ok(A.W._prepKeys().length === 1 && key.indexOf('foxy.cashu.prep.') === 0 && key.indexOf(inv.hash) < 0,
+      'kept in the wallet\'s own store under a hash of the quote, never its id', key);
+    ok(!!rec && Array.isArray(rec.outputs) && rec.outputs.length === 1 && rec.outputs[0].count === m.outs.length
+      && JSON.stringify(rec.outputs[0]) === JSON.stringify(m.rng[0]),
+      'its counter ranges are on the invoice\'s record, where recoverIssued reads them', JSON.stringify(rec && rec.outputs));
+    ok(Object.keys(m.keys).every((a) => A.mint.pubs[a] === m.keys[a]), 'with the keyset\'s public keys for its amounts');
+
+    // SOMETHING NEW off: nothing made ready
+    const B = page({ storage: {} });
+    await B.W.connect(MINT, null, null, { remember: true });
+    const invB = await B.W.invoice(500, '');
+    await settle(200);
+    ok(B.W._prepKeys().length === 0, 'with SOMETHING NEW off, nothing is made ready');
+
+    // Face ID on and the seed not in hand this visit: nothing made ready, and nothing asked of the person
+    const C = page({ protection: 'device' });
+    await C.W.connect(MINT, null, null, { remember: true });
+    C.W._resumed(10);   // a trip away: the secrets of before are gone
+    let asked = 0;
+    // (only what making it ready would ask: the invoice's own quote key pool is the phone's as before)
+    C.phone.hooks.unlock = (action) => { if (action === 'counterReserve' || action === 'counterReserveAt') asked += 1; return true; };
+    const invC = await C.W.invoice(700, '');
+    await settle(200);
+    ok(C.W._prepKeys().length === 0 && asked === 0, 'Face ID on and the seed not read this visit: nothing made ready, and no Face ID asked',
+      'kept ' + C.W._prepKeys().length + ', asked ' + asked);
+    // the seed read this visit (a claim reserved counters): the next invoice is made ready
+    C.phone.hooks.unlock = null;
+    C.mint.payQuote(invC.hash);
+    await C.W.sweepQuotes();
+    const invC2 = await made(C, 750);
+    ok(!!C.W._prepLoad(invC2.hash), 'Face ID on, the seed read this visit already: made ready');
+
+    // little time left: not made ready
+    const recShort = Object.assign({}, quoteRec(A, inv.hash), { quote: 'short-one', expiry: Math.floor(Date.now() / 1000) + 300 });
+    ok(await A.W._prepLater({ prepareMint: () => { throw new Error('should not be asked'); } }, recShort) === false,
+      'an invoice with under ten minutes left is not made ready');
+    void invB;
+  }
+
+  /* ---- 2. collected once, with the seed locked ---- */
+  {
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const inv = await made(A, 1000);
+    A.mint.payQuote(inv.hash);
+    lockSeed(A);
+    const issued0 = A.mint.issuedSats();
+    const out = await A.W.newBackground({ ms: 20000 });
+    ok(out.collected === 1 && out.found.indexOf('q:' + inv.hash) >= 0, 'paid, the background run collects it, with the seed locked (Face ID on)', JSON.stringify(out));
+    ok(claims(A) === 1 && A.mint.issuedSats() - issued0 === 1000, 'one claim at the mint, for 1,000', 'claims ' + claims(A));
+    ok(proofsSum(A) - before === 1000, 'the balance is up by 1,000', String(proofsSum(A) - before));
+    const rows = rowsOf(A, inv.hash);
+    ok(rows.length === 1 && rows[0].settled === true && rows[0].sats === 1000 && rows[0].dir === 'in', 'one row, the payment', JSON.stringify(rows));
+    ok(!quoteRec(A, inv.hash) && !A.W._prepLoad(inv.hash) && A.W._prepKeys().length === 0, 'the record and the material are gone');
+    const out2 = await A.W.newBackground({ ms: 20000 });
+    ok(out2.collected === 0 && claims(A) === 1, 'run again: nothing more is claimed', JSON.stringify(out2));
+    unlockSeed(A);
+    await A.W.sweepQuotes();
+    ok(claims(A) === 1 && proofsSum(A) - before === 1000 && rowsOf(A, inv.hash).length === 1, 'the open\'s sweep: nothing doubled');
+    // the journal: the claim's step, done, and none of the material in it
+    let jtext = '';
+    for (let i = 0; i < A.storage.length; i++) { const k = A.storage.key(i); if (k.indexOf('foxy.journal') === 0) jtext += A.storage.getItem(k); }
+    const steps = [...jtext.matchAll(/"k":"step"[^}]*"op":"mint"/g)].length;
+    if (process.env.FOXY_DEBUG_J) console.log(jtext.slice(-3000));
+    ok(steps >= 1 && /"k":"done"[^}]*"ok":true[^}]*"sigs":\d/.test(jtext), 'the journal has the claim\'s step before it left, and done after', 'steps ' + steps);
+    ok(jtext.indexOf(inv.hash) < 0, 'the journal never names the quote (a hash instead)');
+  }
+
+  /* ---- 3. the run and a claim at once ---- */
+  {
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const inv = await made(A, 800);
+    A.mint.payQuote(inv.hash);
+    A.lagMs = 30;
+    const [o1, got2] = await Promise.all([A.W.newBackground({ ms: 20000 }), wait(40).then(() => A.W.claim(inv.hash).catch((e) => 'refused: ' + e.message))]);
+    await settle(100);
+    ok(claims(A) === 1 && proofsSum(A) - before === 800 && rowsOf(A, inv.hash).length === 1,
+      'the run and the screen\'s claim at once: one claim at the mint, 800 once', 'claims ' + claims(A) + ' got ' + got2 + ' ' + JSON.stringify(o1));
+  }
+
+  /* ---- 4. a cut at each step ---- */
+  const cut = async (name, holdWhen, after) => {
+    const phone = nativePhone({ words: PHONE_WORDS });
+    const A = page({ phone });
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const inv = await made(A, 1000);
+    A.mint.payQuote(inv.hash);
+    const issued0 = A.mint.issuedSats();
+    let snap = null;
+    A.hold = (m, p) => {
+      const hit = holdWhen(m, p);
+      if (!hit) return false;
+      // the page is killed here: the store is as it is on disk (every gated request waits for what came before it)
+      snap = snapshotOf(A);
+      if (hit === 'mint-acts') A.mint.handle(m);   // the mint signs, the answer never comes back
+      return true;
+    };
+    lockSeed(A);
+    const out = await A.W.newBackground({ ms: 6000 });
+    if (after === 'done') snap = snapshotOf(A);
+    ok(!!snap, name + ': the cut happened', JSON.stringify(out));
+    // the open: a page from what is on disk, the same phone and mint, the seed in hand
+    unlockSeed(A);
+    const B = page({ phone, mint: A.mint, storage: snap });
+    await B.W.connect(MINT, null, null, { remember: true });
+    await B.W.sweepQuotes();
+    await settle(100);
+    if (after === 'second') {
+      // a second run on the same page first: the mint says ISSUED, the material goes, nothing is sent
+      const C = page({ phone, mint: A.mint, storage: snap });
+      await C.W.connect(MINT, null, null, { remember: true });
+      lockSeed(C);
+      const o2 = await C.W.newBackground({ ms: 10000 });
+      ok(claims(C) === 0 && !C.W._prepLoad(inv.hash), name + ': a second run sends nothing and lets the material go', JSON.stringify(o2));
+    }
+    const gained = proofsSum(B) - before;
+    const got = A.mint.issuedSats() - issued0;
+    ok(gained === 1000 && got === 1000 && rowsOf(B, inv.hash).length === 1 && !quoteRec(B, inv.hash),
+      name + ': recovered at the open, 1,000 once, one row, nothing doubled or lost',
+      'gained ' + gained + ', mint issued ' + got + ', rows ' + rowsOf(B, inv.hash).length + ', record ' + !!quoteRec(B, inv.hash));
+    // and asked again: nothing more
+    await B.W.sweepQuotes();
+    ok(proofsSum(B) - before === 1000, name + ': a second open adds nothing');
+  };
+  await cut('killed while asking the state', (m, p) => /\/v1\/mint\/quote\/bolt11\//.test(p));
+  await cut('the claim sent, the mint signed, its answer lost', (m, p) => p === '/v1/mint/bolt11' && 'mint-acts');
+  await cut('the claim sent and lost, then a second run', (m, p) => p === '/v1/mint/bolt11' && 'mint-acts', 'second');
+  await cut('killed after the writes', () => false, 'done');
+
+  /* ---- 5. material let go ---- */
+  {
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    // ISSUED by the open (claimed while Foxy was in front): the record goes with the claim, and the material with it
+    const inv = await made(A, 300);
+    A.mint.payQuote(inv.hash);
+    await A.W.sweepQuotes();
+    ok(!quoteRec(A, inv.hash) && !A.W._prepLoad(inv.hash), 'claimed at the open: the material goes with the record');
+    // expired and unpaid: the run lets it go
+    const inv2 = await made(A, 400);
+    const key = A.W._prepKeys()[0];
+    const m = JSON.parse(A.storage.getItem(key));
+    m.exp = Math.floor(Date.now() / 1000) - 600;
+    A.storage.setItem(key, JSON.stringify(m));
+    A.mint.quotes[inv2.hash].expiry = m.exp;
+    await A.W.newBackground({ ms: 10000 });
+    ok(!A.W._prepLoad(inv2.hash) && claims(A) === 1, 'expired unpaid: the run lets the material go, and claims nothing');
+    // its record gone some other way: the tidy lets it go
+    const inv3 = await made(A, 500);
+    A.storage.setItem('foxy.cashu.quotes', JSON.stringify(read(A, 'foxy.cashu.quotes', []).filter((e) => e.quote !== inv3.hash)));
+    A.W._prepTidy();
+    ok(!A.W._prepLoad(inv3.hash), 'with its record gone, the tidy lets it go');
+    // ISSUED seen by the run (another phone, or the open, took it): let go, nothing sent
+    const inv4 = await made(A, 600);
+    A.mint.payQuote(inv4.hash);
+    A.mint.quotes[inv4.hash].state = 'ISSUED';
+    const n0 = claims(A);
+    await A.W.newBackground({ ms: 10000 });
+    ok(!A.W._prepLoad(inv4.hash) && claims(A) === n0 && !!quoteRec(A, inv4.hash), 'ISSUED: let go, nothing sent, the record left for the open\'s recoverIssued');
+  }
+
+  /* ---- 6. nothing else is collected; the open asks what the look saw first ---- */
+  {
+    const A = page({ storage: {} });   // SOMETHING NEW off while the invoices are made: none is made ready
+    await A.W.connect(MINT, null, null, { remember: true });
+    const first = await A.W.invoice(900, 'old one');
+    const others = [];
+    for (let i = 0; i < 6; i++) others.push(await A.W.invoice(100 + i, ''));
+    await settle(100);
+    A.storage.setItem('foxy.new', NEW_ON);
+    A.mint.payQuote(first.hash);
+    const before = proofsSum(A);
+    const out = await A.W.newBackground({ ms: 20000 });
+    ok(out.collected === 0 && claims(A) === 0 && out.found.indexOf('q:' + first.hash) >= 0 && proofsSum(A) === before,
+      'an invoice paid with nothing made ready is found, never collected in the background', JSON.stringify(out));
+    ok(Number((quoteRec(A, first.hash) || {}).paidSeen) > 0, 'and marked for the open');
+    // the open: each question takes 300 ms, as over Tor; the paid one is asked first
+    A.asked = [];
+    A.lagMs = 300;
+    const t0 = Date.now();
+    let landed = 0;
+    const poll = setInterval(() => { if (!landed && proofsSum(A) > before) landed = Date.now() - t0; }, 10);
+    await A.W.sweepQuotes();
+    clearInterval(poll);
+    const gets = A.asked.filter((a) => a.method === 'GET' && /\/v1\/mint\/quote\/bolt11\//.test(a.path)).map((a) => a.path.split('/').pop());
+    ok(gets[0] === first.hash && proofsSum(A) - before === 900, 'the open asks the paid one first and collects it', gets.slice(0, 3).join(','));
+    // the same open without the mark, for the measure
+    const Z = page({ storage: {} });
+    await Z.W.connect(MINT, null, null, { remember: true });
+    const zfirst = await Z.W.invoice(900, 'old one');
+    for (let i = 0; i < 6; i++) await Z.W.invoice(100 + i, '');
+    Z.mint.payQuote(zfirst.hash);
+    const zbefore = proofsSum(Z);
+    Z.lagMs = 300;
+    const z0 = Date.now();
+    let zlanded = 0;
+    const zpoll = setInterval(() => { if (!zlanded && proofsSum(Z) > zbefore) zlanded = Date.now() - z0; }, 10);
+    await Z.W.sweepQuotes();
+    clearInterval(zpoll);
+    console.log('MEASURE  the open, 7 invoices, 300 ms a question: the paid one lands after ' + landed + ' ms with the wake\'s mark, '
+      + zlanded + ' ms without');
+    ok(landed > 0 && zlanded > 0 && landed < zlanded, 'the mark makes the money land sooner at the open', landed + ' vs ' + zlanded);
+  }
+
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('FAIL  the suite threw: ' + (e && e.stack)); process.exit(1); });

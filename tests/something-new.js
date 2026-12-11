@@ -251,7 +251,9 @@ function newStub(o) {
     const urls = r.asked.filter((a) => a.action === 'mintRequest').map((a) => a.url);
     ok(out.found.indexOf('q:q-paid') >= 0 && out.found.length === 1, 'an invoice paid and not collected is found, and only it', JSON.stringify(out));
     ok(urls.length === 2 && urls.every((u) => u.indexOf(MINT_A + '/v1/mint/quote/bolt11/') === 0 && r.asked.find((a) => a.url === u).method === 'GET'), 'only what is outstanding is asked: no expired invoice, no till\'s', JSON.stringify(urls));
-    ok(out.collected === undefined && Object.keys(out).sort().join() === 'checks,cut,found', 'it answers what it found and nothing of collecting', JSON.stringify(out));
+    // (Build 34, wake-collect: the one thing it collects is an invoice made ready with it; none here, so none collected)
+    ok(out.collected === 0 && out.quotes === 1 && Object.keys(out).sort().join() === 'checks,collected,cut,found,quotes',
+      'it answers what it found, the paid invoices it saw, and nothing collected with nothing made ready', JSON.stringify(out));
 
     // a mint that answers 429: not asked again in the run; the other mint still is
     r = realWith({
@@ -292,8 +294,8 @@ function newStub(o) {
     r.W.claimUnclaimed = () => { steps.push('kept payments'); return Promise.resolve([]); };
     r.W.cashuIdListen = () => { steps.push('ecash id'); return Promise.resolve(0); };
     out = await r.W.newBackground({ ms: 20000, collect: true });
-    ok(steps.length === 0 && out.collected === undefined && !r.asked.some((a) => a.action === 'cashuIdInboxOpen'),
-      'it only looks: nothing is collected, claimed or swept, even asked to (review M4)', steps.join(',') + ' ' + JSON.stringify(out));
+    ok(steps.length === 0 && out.collected === 0 && !r.asked.some((a) => a.action === 'cashuIdInboxOpen'),
+      'nothing else is collected, claimed or swept, even asked to (review M4; only an invoice made ready is, tests/wake-collect.js)', steps.join(',') + ' ' + JSON.stringify(out));
     ok(r.asked.filter((a) => a.action === 'mintRequest').every((a) => a.method === 'GET'), 'every question to a mint is a GET');
 
     // the background look: a route change the phone reports is not taken in while it runs, and is after (review M4)

@@ -47,12 +47,20 @@
       /* An invoice of this phone's own (not a till's, which is the keeper's money) has a row in history from now on
        * (08c-units.js `invoiceRowWrite`): its record says so (`inv`), so a row a kill kept from being written is written later. */
       var extra = tillExtra || { inv: 1 };
+      var askedBy = null;
       return unitWalletOn(w, unit).then(function (via) {
+        askedBy = via;
         return makeQuote(via, amount, memo || '', unit, extra);
       }).then(function (made) {
         var q = made.q;
         // (`opts.replaces`: the quote of the code this one takes the place of on the same screen; its row goes, M2)
         if (invoiceRowWanted(made.record)) invoiceRowWrite(made.record, false, opts && typeof opts.replaces === 'string' ? opts.replaces : '');
+        /* (Build 34) its claim made ready for SOMETHING NEW's wake, after the invoice is on its way to the screen and never in its
+         * way (08t-prepared-collect.js); only where SOMETHING NEW is on */
+        if (invoiceRowWanted(made.record) && newLoad().on) {
+          var rec = made.record, by = made.w || askedBy;
+          setTimeout(function () { prepLater(by, rec); }, 0);
+        }
         var expiry = Number(q.expiry) || 0;
         return {
           bolt11: q.request,
@@ -738,6 +746,8 @@
          * with its NUT-20 key — so a payment to it could never be claimed. */
         save(K.quotes, load(K.quotes, []).filter(function (p) { return p.quote !== quoteId; }));
         if (archived) save(K.quotesOld, load(K.quotesOld, []).filter(function (p) { return p.quote !== quoteId; }));
+        // what was made ready for the wake goes with it (08t-prepared-collect.js)
+        prepWipe(quoteId);
         // so a sweep or a reconcile arriving a moment later is not told the
         // money is missing (claimedMomentsAgo)
         noteClaimed(quoteId, sumProofs(fresh));
@@ -951,6 +961,10 @@
           var heard = quoteSideAsked[e.quote] || 0;
           return !quoteSidelined(e) || !(heard > 0 && Date.now() - heard < QUOTE_SIDELINED_AGAIN_MS);
         });
+      /* (Build 34) An invoice SOMETHING NEW's look saw PAID (`paidSeen`, 08s-something-new.js) is asked first, so the money a
+       * notification spoke of lands first at the open; the rest keep their order. */
+      pending = pending.filter(function (e) { return Number(e.paidSeen) > 0; })
+        .concat(pending.filter(function (e) { return !(Number(e.paidSeen) > 0); }));
       if (!pending.length) return Promise.resolve([]);
 
       var claimed = [];
@@ -1051,7 +1065,11 @@
           });
         });
       });
-      return chain.then(function () { return claimed; });
+      return chain.then(function () {
+        // material made ready for the wake whose invoice is gone (claimed, expired and dropped): let go (08t-prepared-collect.js)
+        if (!other) prepTidy();
+        return claimed;
+      });
     },
 
     /* A paid invoice whose record this phone no longer has, claimed with the twelve words (Build 33).
@@ -1289,6 +1307,8 @@
             if (live.length) addProofs(live, here, w, unit);
             var again = quoteRecord(quoteId);
             if (again) dropQuoteRecord(again);
+            // (ISSUED: what was made ready for the wake is no use now, 08t-prepared-collect.js)
+            prepWipe(quoteId);
             if (!live.length) return 0;
             var got = sumProofs(live);
             logTx(unitRow(unit, swapMarks(entry, {
