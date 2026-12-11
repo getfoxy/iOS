@@ -3446,7 +3446,7 @@
     var key = canonicalMint(String(u || ''));
     if (!key) return 'no mint';
     // as `connect` waits for it: a visit away that is not only a late claim's walk (a card's)
-    if (claimAway && !homeOwed && !(claimingLate && !cardAway)) return 'a visit to another mint is away, and the switch waits for it to come home';
+    if (claimAway && !(claimingLate && !cardAway)) return 'a visit to another mint is away, and the switch waits for it to come home';
     if (!routeOpen()) return 'no route';
     if (mintCacheUnkept[key]) return 'its keysets could not be kept: the store is full';
     var keys = mintCacheFor(key);

@@ -21,7 +21,8 @@
  *
  *   8. what a person starts during the run (a payment, a token) waits for it and runs at home after it, never at the mint
  *      the run left the phone on; and with home not answering as the run ends, it is refused with the reason, nothing done,
- *      until the phone is home again (review N1, 00-header-and-mint-errors.js `homeOwed`).
+ *      until the phone is home again (review N1, 00-header-and-mint-errors.js `homeOwedBegin`, `homeOwedTry`, `homeOwedRefusal`,
+ *      `homeOwedEnd`, `HOME_OWED_RETRY_MS`).
  *
  * Sections 5 and 6 run the proof lock's mint check (99-proof-lock-and-export.js `atMintOf`, `notAtMint`) and SEND ALL's hold on
  * the visit (08s-send-all.js `saHold`). */
