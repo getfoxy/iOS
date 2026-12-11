@@ -52,18 +52,35 @@ async function world() {
   return { H, R, card };
 }
 
-/* The payment once with nothing cut, counting the page's writes from the tap on. */
+/* The payment once with nothing cut, counting the page's writes from the tap on, and which of them tells the till PAID
+ * (`paidAt`: the history write that lets the entry's `untold` mark go, 08a-flashcard.js `cardTake`). Not the last write by
+ * rule: a write the page makes beside the payment (a card's QR record, `foxy.card.qr`) can land after it (the Build 33 merge).
+ * `FOXY_KILL_LATE_WRITE=1` makes such a write after PAID, every time, to show the rule holds. */
+const untoldIn = (v) => { try { return (JSON.parse(v) || []).some((e) => e && e.untold === true); } catch (e) { return false; } };
+function lateWrite(R) {
+  if (!process.env.FOXY_KILL_LATE_WRITE) return null;
+  return () => { try { R.window.localStorage.setItem('foxy.card.qr', JSON.stringify({ v: 1, late: Date.now() })); } catch (e) { /* the page is gone */ } };
+}
 async function writesOf(sats) {
   const { R, card } = await world();
   const proto = R.window.Storage.prototype, set = proto.setItem;
-  let n = 0;
-  proto.setItem = function (k, v) { n += 1; return set.call(this, k, v); };
+  let n = 0, marked = false, paidAt = 0;
+  proto.setItem = function (k, v) {
+    n += 1;
+    if (k === 'foxy.cashu.log') {
+      const u = untoldIn(v);
+      if (u) marked = true; else if (marked && !paidAt) paidAt = n;
+    }
+    return set.call(this, k, v);
+  };
   await R.W.cardPay(card, { sats, pin: '1234' });
+  const late = lateWrite(R);
+  if (late) late();
   proto.setItem = set;
-  return n;
+  return { n, paidAt: paidAt || n };
 }
 
-async function cutAt(sats, k, total) {
+async function cutAt(sats, k, total, paidAt) {
   const { R, card } = await world();
   const before = card.balance();
   // (a Storage's own property is an item: the writes are counted on its prototype, as tests/page-store.js does)
@@ -79,11 +96,12 @@ async function cutAt(sats, k, total) {
   const link = Object.create(card);
   link.send = (apdu) => (dead ? Promise.reject(new Error('gone')) : card.send(apdu));
   await within(R.W.cardPay(link, { sats, pin: '1234' }).then(() => null, () => null));
+  { const late = lateWrite(R); if (late) late(); }
   /* `told`: the cut fell at the payment's very last write, the one made as the till is answered PAID (its entry's `untold` mark let go,
    * 08a-flashcard.js `cardTake`). Then the till charging the same amount again is a new sale, and is paid again; never otherwise. (A page
    * cut part way runs on to its end with its writes refused, and answers PAID all the same: its answer says nothing of what reached the
    * screen before it died.) */
-  const told = k === total;
+  const told = k >= paidAt;
   await new Promise((r) => setTimeout(r, 50));
   if (!kept) kept = snap(store);
   proto.setItem = set;
@@ -118,14 +136,14 @@ async function cutAt(sats, k, total) {
 (async () => {
   console.log('a card of software ' + V);
   for (const [sats, what] of [[1024, 'an exact piece'], [1000, 'with the card’s own change']]) {
-    const n = await writesOf(sats);
+    const { n, paidAt } = await writesOf(sats);
     ok(n > 3, 'a payment of ' + what + ' makes ' + n + ' writes');
     const bad = [], hung = [], books = [], rows = [];
     const every = Math.max(1, Number(process.env.FOXY_KILL_EVERY) || 1);
     for (let k = 1; k <= n; k++) {
       if (k % every !== 0 && k < n - 6) continue;
       if (process.env.FOXY_KILL_TRACE) console.error('cut ' + what + ' at ' + k + ' of ' + n);
-      const r = await within(cutAt(sats, k, n), 90000);
+      const r = await within(cutAt(sats, k, n, paidAt), 90000);
       if (r === 'timed out') { hung.push(k); continue; }
       // once, or not at all; and the card's price taken exactly when the receiver has it (twice where the till was told PAID: a new sale)
       const once = r.told ? (r.got === 2 * sats && r.taken === 2 * sats) : ((r.got === sats && r.taken === sats) || (r.got === 0 && r.taken === 0));
