@@ -134,8 +134,8 @@
     const sayFinding = (v) => {
       if (this._fl !== fl || !v || shown.some((x) => x.v === v)) return;
       if (shown.length >= 4) {
-        let least = null;
-        shown.forEach((x) => { if (!this.hxFindingTaking(x.v) && (!least || rank(x.v) >= rank(least.v))) least = x; });
+        let least = /** @type {any} */ (null);
+        for (const x of shown) { if (!this.hxFindingTaking(x.v) && (!least || rank(x.v) >= rank(least.v))) least = x; }
         if (!least || rank(v) >= rank(least.v)) return;
         shown.splice(shown.indexOf(least), 1);
         this.hcSet((h) => ({ lines: h.lines.filter((l) => l.id !== least.id) }));

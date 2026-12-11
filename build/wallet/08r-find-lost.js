@@ -589,7 +589,7 @@
     };
     var toAsk = [];
     list.forEach(function (e) {
-      if (!e || e.card) return;
+      if (!e || /** @type {any} */ (e).card) return;
       var info = null;
       try { info = FoxyWallet.tokenInfo(e.token); } catch (x) { info = null; }
       if (!info || !info.proofs || !info.proofs.length) return;
