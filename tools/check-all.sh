@@ -752,6 +752,15 @@ native_tests() {
   swift test --package-path tools/nativetests > "$NATIVE_LOG" 2>&1
   code=$?
   grep -E "error:|Executed [0-9]+ tests" "$NATIVE_LOG" | tail -20
+  # a failed run keeps its whole log (Local/ is kept out of git), and says where, last, so the failure's lines show it
+  if [ "$code" -ne 0 ]; then
+    kept="Local/reports/check-all/native-$(date -u +%Y%m%dT%H%M%SZ).log"
+    if mkdir -p "Local/reports/check-all" && cp "$NATIVE_LOG" "$kept"; then
+      printf 'native Swift log kept: %s\n' "$(pwd)/$kept"
+    else
+      printf 'native Swift log could not be kept at %s\n' "$(pwd)/$kept"
+    fi
+  fi
   return $code
 }
 if [ "${FOXY_NATIVE_TESTS:-}" = "skip" ]; then
