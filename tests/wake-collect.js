@@ -19,6 +19,12 @@
  *   6  nothing else is collected: an invoice paid with no material is only found, marked for the open, and the open asks it first
  *      (measured: how much sooner it lands); a deposit seen paid is due first at the open
  *
+ * What it runs, by name: prepLater, prepSeedQuiet, prepSeedWarm, prepProtection, prepKeep, prepKeyOf, prepKeys, prepGood, prepLoad,
+ * prepWipe, prepTidy, prepFits, prepOutputs, prepCollect, prepCollectAll, prepPost, prepLand and their constants PREP_KEY,
+ * PREP_KEEP_MOST, PREP_RUN_MOST, PREP_LEAST_LEFT_S, PREP_ASK_MS, PREP_HEX64 (08t-prepared-collect.js); newBackground, newLook,
+ * newSeenPaid, newSeenDeposit (08s-something-new.js); jDropRange and jFlush (08p-journal.js); _sweepQuotesOnce's paidSeen order
+ * (15-receiving.js); _onchainDueOf's seenPaid (16a-onchain.js).
+ *
  * The real page over a fake mint that wants NUT-20 signatures (tests/harness.js `fakeMint`), the phone's seed actions as
  * `nativePhone` answers them. No real mint, no real money. Fails on 605a4710 (before this change): nothing is made ready
  * and nothing is collected in the background. */
@@ -306,6 +312,30 @@ async function made(c, sats) {
     console.log('MEASURE  the open, 7 invoices, 300 ms a question: the paid one lands after ' + landed + ' ms with the wake\'s mark, '
       + zlanded + ' ms without');
     ok(landed > 0 && zlanded > 0 && landed < zlanded, 'the mark makes the money land sooner at the open', landed + ' vs ' + zlanded);
+  }
+
+  /* ---- 6b. a deposit the look saw paid: due at once at the open, whatever its pacing ---- */
+  {
+    const J = page({ mintOpts: { onchain: true } });
+    await J.W.connect(MINT, null, null, { remember: true });
+    await J.W.primeQuoteKeys();
+    const addr = await J.W.onchainAddress();
+    // made two hours ago: asked every quarter hour; asked a moment ago, it is not due
+    const aged = (checked) => J.storage.setItem('foxy.cashu.onchain', JSON.stringify(read(J, 'foxy.cashu.onchain', []).map((r) => (r.quote === addr.quote
+      ? Object.assign({}, r, { at: Date.now() - 7200000, shown: Date.now() - 7200000, checked }) : r))));
+    aged(Date.now());
+    ok(J.W.onchainDuePass().here.length === 0, 'an address asked a moment ago is not due by its pacing');
+    // last asked twenty minutes ago: the look asks it
+    aged(Date.now() - 1200000);
+    J.mint.onchainCredit(addr.quote, 20000);
+    const out = await J.W.newBackground({ ms: 20000 });
+    const oc = read(J, 'foxy.cashu.onchain', []).filter((r) => r.quote === addr.quote)[0] || {};
+    ok(out.found.some((k) => k.indexOf('o:' + addr.quote) === 0) && oc.seenPaid === 20000 && claims(J) === 0,
+      'the look finds the deposit, marks it seen paid, and takes nothing', JSON.stringify(out) + ' ' + oc.seenPaid);
+    const due = J.W.onchainDuePass().here.map((r) => r.quote);
+    ok(due[0] === addr.quote, 'the open\'s first on-chain pass asks it at once, though the look marked it asked', JSON.stringify(due));
+    const took = await J.W.onchainClaim(addr.quote);
+    ok(took && took.sats === 20000, 'and claims it at the open', JSON.stringify(took));
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

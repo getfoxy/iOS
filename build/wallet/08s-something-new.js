@@ -208,7 +208,8 @@
     var all = load(K.onchain, []);
     var hit = false;
     (Array.isArray(all) ? all : []).forEach(function (e) {
-      if (e && e.quote === quoteId && Number(e.seenPaid) !== paid) { e.seenPaid = paid; e.seenAt = Date.now(); hit = true; }
+      // (`paid` and `seenAt` as the open's own question writes them, 00-header-and-mint-errors.js `onchainOwed`; `seenPaid` makes it due at once)
+      if (e && e.quote === quoteId && Number(e.seenPaid) !== paid) { e.seenPaid = paid; e.paid = Math.max(Number(e.paid) || 0, paid); e.seenAt = Date.now(); hit = true; }
     });
     if (hit) save(K.onchain, all);
   }
