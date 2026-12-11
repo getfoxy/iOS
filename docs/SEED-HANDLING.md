@@ -307,6 +307,19 @@ or the seed.
   cannot drift. It is a weaker guard than the restore window and it is meant to
   be: a NUT-13 secret is money on its own, and a lock private key opens only
   proofs somebody has already locked to its public half.
+
+  **The window is not a boundary against the page itself** (outside audit
+  2026-12-11, H2; kept so on purpose). The served end is one number per path, so
+  one `p2pkPubkeys` of a single key near the top (lock index 19,999, or quote index
+  2^31−2) lets `p2pkKey` answer every index below it; and nothing paces the walk,
+  so walking every range reaches the same keys in about 67 calls. Keeping exactly
+  the ranges served would only add calls, and pacing the walk would slow the
+  restores and the open's search for a token's key. Neither buys anything: a
+  script running in the page already holds every bearer proof and every locked
+  token the phone has, which is more than these keys open. The window keeps a
+  page that is working as written from asking for keys it has no token for; it
+  does not keep a compromised page out. What stays native-only is the seed, the
+  parent chain codes, and NUT-13 secrets past the restore window.
 - **The Ecash ID's keys** (`cashuIdPublic`, `cashuIdSign`, `cashuIdTag`, `cashuIdEphemeral`, `cashuIdSignUnblinded`,
   `cashuIdCopiesOpen`, `Foxy/Keychain/CashuID.swift`; the design is `ECASH-ID.md`). An Ecash ID is a
   name the person gives out, so unlike every request's key it is meant to last,
