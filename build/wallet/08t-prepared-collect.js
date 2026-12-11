@@ -242,12 +242,13 @@
       }
       if (left() < 3000) return { state: 'paid' };
       if (claiming[quoteId]) return claiming[quoteId].then(function (got) { return { state: 'collected', got: got }; }, function () { return { state: 'lost' }; });
-      var run = prepPost(m, circuit, left);
-      claiming[quoteId] = run;
-      prepRuns[quoteId] = run;
-      var done = function () { if (claiming[quoteId] === run) delete claiming[quoteId]; if (prepRuns[quoteId] === run) delete prepRuns[quoteId]; };
-      run.then(done, done);
-      return run.then(function (got) { return { state: 'collected', got: got }; }, function (e) {
+      // (the merge's type check: the sats `prepLand` landed, as `claiming` and `prepRuns` hold them)
+      var claimRun = /** @type {Promise<number>} */ (/** @type {any} */ (prepPost(m, circuit, left)));
+      claiming[quoteId] = claimRun;
+      prepRuns[quoteId] = claimRun;
+      var done = function () { if (claiming[quoteId] === claimRun) delete claiming[quoteId]; if (prepRuns[quoteId] === claimRun) delete prepRuns[quoteId]; };
+      claimRun.then(done, done);
+      return claimRun.then(function (got) { return { state: 'collected', got: got }; }, function (e) {
         var k = mintKind(e);
         if (k === 'quote-issued' || alreadySigned(e)) { prepWipe(quoteId); return { state: 'issued' }; }
         if (e && e.foxyBadAnswer) { prepWipe(quoteId); return { state: 'issued' }; }
@@ -260,7 +261,9 @@
 
   /* The claim itself, with the prepared outputs and signature; then the proofs, the record and the row in one run of
    * script (`prepLand`). Rejects with the mint's refusal, or `foxyBadAnswer` where its signatures are not for these
-   * outputs (the quote is then ISSUED, and `recoverIssued` at the open restores the ranges by the words). */
+   * outputs (the quote is then ISSUED, and `recoverIssued` at the open restores the ranges by the words). Answers the sats
+   * landed (`prepLand`'s sum).
+   * @returns {Promise<number>} */
   function prepPost(m, circuit, left) {
     var outputs;
     try { outputs = prepOutputs(m); } catch (e) { return Promise.reject(e); }
