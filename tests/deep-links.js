@@ -309,10 +309,12 @@ function link(hash, opts) {
   const base = fs.readFileSync(path.join(ROOT, 'tools', 'app.plist'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
   const keys = (base.match(/<key>([^<]*)<\/key>/g) || []).map((k) => k.replace(/<\/?key>/g, ''));
   ok(/^\s*INFOPLIST_FILE: tools\/app\.plist$/m.test(yml) && !/CFBundleURL|LSApplicationQueriesSchemes|CFBundleDocumentTypes/.test(base)
-     && keys.length === 2
+     // (Build 34, SOMETHING NEW) and the background wake it asks for: background modes and the task name, neither a scheme
+     && keys.length === 4
      && keys.includes('com.apple.developer.nfc.readersession.iso7816.select-identifiers')
-     && keys.includes('ITSAppUsesNonExemptEncryption'),
-    'and the plist Release does use registers no scheme: the card applet name and the compliance answer, neither a scheme');
+     && keys.includes('ITSAppUsesNonExemptEncryption')
+     && keys.includes('UIBackgroundModes') && keys.includes('BGTaskSchedulerPermittedIdentifiers'),
+    'and the plist Release does use registers no scheme: the card applet name, the compliance answer and the background wake, none a scheme');
   ok(/<string>foxy<\/string>/.test(plist) && /CFBundleURLSchemes/.test(plist),
     'and that plist is what registers foxy://');
 }
