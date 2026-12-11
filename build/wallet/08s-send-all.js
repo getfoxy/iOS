@@ -658,7 +658,7 @@
         var early = finalAsk ? finalAsk.then(function (q) {
           if (!q || !(saNow() - finalAt < SA_QUOTE_KEEP_MS)) return null;
           var here = wallet && canonicalMint(mintOf(wallet)) === canonicalMint(tp.m) ? wallet : null;
-          var mn = meltNeed(here, proofs(canonicalMint(tp.m), 'sat'), (Number(q.amount) || 0) + (Number(q.feeReserve) || 0));
+          var mn = meltNeed(here, proofs(canonicalMint(tp.m), 'sat'), (satsOf(q.amount) || 0) + (satsOf(q.feeReserve) || 0));
           var now = Object.assign({}, q, { need: mn.need, have: mn.have, ok: !!mn.ok });
           return now.need <= allowed ? now : null;
         }, function () { return null; }) : Promise.resolve(null);
