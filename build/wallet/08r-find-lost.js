@@ -21,6 +21,10 @@
    * before the first answer showed. */
   var FL_YS_PER_CALL = 100;
   var FL_CALLS_AT_ONCE = 3;
+  /* (Build 34, the review's M3, the keeper's privacy default) Sent tokens are never asked about together: each token's
+   * pieces go in a check of their own, on that token's own circuit (`token:<hash>`, as the token screen asks), so a mint
+   * is never told which tokens came from one wallet. FL_TOKENS_AT_ONCE tokens are asked at once, every mint together. */
+  var FL_TOKENS_AT_ONCE = 4;
 
   /* ---------- reading what the person pasted ---------- */
 
@@ -154,6 +158,9 @@
     if (x.unmatched) return v('ln-in-unmatched', { report: true });
     if (t.spentElsewhere) return v('spent-elsewhere');
     if (out && (t.didNotGo || t.failed)) return v('out-back');
+    /* (Build 34, the review's M1) a load put onto the person's own card: it was never handed to anyone, so it is neither
+     * waiting for someone nor theirs to take back; its pieces are not asked about */
+    if (out && x.card) return v('done');
     if (x.offline && (t.pending || t.atRisk || (out && t.token))) return v('offline', { fix: flFix('again') });
     if (net === 'ln' && !out) {
       if (x.stuck) return v('ln-in-paid', { fix: flFix('collect', x.stuck.quote) });
@@ -330,6 +337,8 @@
       if (!u) return;
       // (Build 34) ecash locked to the person it was sent to keeps its words, and no TAKE IT BACK (`flTakeBackHow`)
       if (u.code === 'ecash-out-locked') { items.push(flVerdict('ecash-out-locked', { hash: u.hash, mint: u.mint, amount: u.amount, unit: u.unit, until: Number(u.until) || 0 })); return; }
+      // (the review's L1) a check that failed or was cut short: not known to be picked up, nor known not to be
+      if (u.code === 'mint-silent') { items.push(flVerdict('mint-silent', { hash: u.hash, mint: u.mint, amount: u.amount, unit: u.unit, sent: true, fix: flFix('again') })); return; }
       items.push(flVerdict('ecash-out-waiting', { hash: u.hash, mint: u.mint, amount: u.amount, unit: u.unit,
         fix: flFix(u.fix && u.fix.op === 'refund' ? 'refund' : 'takeBack', u.hash) }));
     });
@@ -547,65 +556,70 @@
     return mine ? { can: true } : { can: false };
   }
 
+  /// Whether a history row is a load put onto the person's own card (its note's `to: 'card'`, 20-helpers.js `_sentTokens`).
+  function flCardLoad(hash) {
+    if (!hash) return false;
+    try { var m = (load('foxy.txmeta', {}) || {})[hash]; return !!(m && m.to === 'card'); } catch (e) { return false; }
+  }
+
   /* Ecash this phone sent that nobody has picked up yet (the token on its history row, `_sentTokens`), each said as soon as
-   * its mint answers (`onItem`): every Y of one mint in as few checks as it allows, three checks at most at once, every mint
-   * at once (FL_YS_PER_CALL, FL_CALLS_AT_ONCE). A token at a mint Foxy would not contact, or not one of this phone's, or
-   * with no route, is listed from this phone's records, as a check its mint did not answer is: never read as picked up.
-   * Each is ECASH-OUT-WAITING with TAKE IT BACK, or ECASH-OUT-LOCKED where only the person it was sent to can take it
+   * its mint answers (`onItem`). Each token is asked about on its own: its pieces in a check of their own (more than a mint
+   * takes in one check: one after another), on that token's own circuit, FL_TOKENS_AT_ONCE tokens at once, every mint
+   * together. A mint is never told which tokens came from one wallet (the review's M3). A load put onto the person's own
+   * card is not a sent token: never listed, never asked about (M1). A token at a mint Foxy would not contact, or not one of
+   * this phone's, or with no route, is listed from this phone's records. A check that failed or left a piece out is
+   * MINT-SILENT for that token (TRY AGAIN), never read as picked up, nor said as waiting (L1). Otherwise
+   * ECASH-OUT-WAITING with TAKE IT BACK, or ECASH-OUT-LOCKED where only the person it was sent to can take it
    * (`flTakeBackHow`). Resolves { items, n }. */
   function flSentWaiting(onItem) {
     var list = FoxyWallet._sentTokens() || [];
     var offline = !bridged() || !routeOpen();
     var items = [];
-    var flSay = function (row) {
-      var how = flTakeBackHow(row.proofs, row.hash, row.token);
+    var flSay = function (row, silent) {
       var base = { hash: row.hash, mint: row.mint, unit: row.unit, amount: row.unit === 'usd' ? row.amount : (row.sats != null ? row.sats : row.amount) };
-      var v = how.can ? flVerdict('ecash-out-waiting', Object.assign(base, { fix: flFix(how.refund ? 'refund' : 'takeBack', row.hash) }))
-        : flVerdict('ecash-out-locked', Object.assign(base, { until: Number(how.until) || 0 }));
+      var v;
+      if (silent) v = flVerdict('mint-silent', Object.assign(base, { sent: true, fix: flFix('again') }));
+      else {
+        var how = flTakeBackHow(row.proofs, row.hash, row.token);
+        v = how.can ? flVerdict('ecash-out-waiting', Object.assign(base, { fix: flFix(how.refund ? 'refund' : 'takeBack', row.hash) }))
+          : flVerdict('ecash-out-locked', Object.assign(base, { until: Number(how.until) || 0 }));
+      }
       items.push(v);
       if (onItem) { try { onItem(v); } catch (e) { /* the list stands */ } }
     };
-    var byMint = {};
+    var toAsk = [];
     list.forEach(function (e) {
+      if (!e || e.card) return;
       var info = null;
       try { info = FoxyWallet.tokenInfo(e.token); } catch (x) { info = null; }
       if (!info || !info.proofs || !info.proofs.length) return;
       var row = { hash: e.hash, token: e.token, mint: info.mint, unit: unitOf(info.unit) || 'sat', amount: satsOf(info.amount) || 0, sats: info.sats,
         proofs: info.proofs };
       var m = canonicalMint(String(info.mint || ''));
-      var ys = info.proofs.map(function (p) { return String(lookupOf(p) || '').toLowerCase(); });
+      var ys = [];
+      info.proofs.forEach(function (p) { var y = String(lookupOf(p) || '').toLowerCase(); if (ys.indexOf(y) < 0) ys.push(y); });
       if (offline || !m || mintUrlProblem(m) || !flMintKnown(m) || ys.some(function (y) { return !y; })) { flSay(row); return; }
-      (byMint[m] = byMint[m] || []).push({ row: row, ys: ys });
+      toAsk.push({ row: row, ys: ys, m: m, key: 'token:' + (e.hash || ys[0].slice(2, 18)) });
     });
-    var asks = Object.keys(byMint).map(function (m) {
-      var toks = byMint[m];
+    return flPartsAtOnce(toAsk, 1, FL_TOKENS_AT_ONCE, function (one) {
+      var t = one[0];
       var states = {};
-      var all = [];
-      var seen = {};
-      toks.forEach(function (t) { t.ys.forEach(function (y) { if (!seen[y]) { seen[y] = true; all.push(y); } }); });
-      var left = toks.slice();
-      // a token is said once every one of its pieces has an answer: picked up (all SPENT) is left out
-      var flMintAnswered = function () {
-        left = left.filter(function (t) {
-          if (!t.ys.every(function (y) { return !!states[y]; })) return true;
-          if (!t.ys.every(function (y) { return states[y] === 'SPENT'; })) flSay(t.row);
-          return false;
-        });
-      };
-      return flPartsAtOnce(all, flYsPerCall(m), FL_CALLS_AT_ONCE, function (part) {
-        return flAsk(m, '/v1/checkstate', 'POST', { Ys: part }, 'find-lost:sent:' + m).then(function (j) {
+      // this token's pieces alone, on its own circuit: a part that fails leaves its pieces unknown, never spent
+      return flPartsAtOnce(t.ys, flYsPerCall(t.m), 1, function (part) {
+        return flAsk(t.m, '/v1/checkstate', 'POST', { Ys: part }, t.key).then(function (j) {
           var got = (j && Array.isArray(j.states)) ? j.states : [];
           got.forEach(function (st, i) {
             var y = String((st && st.Y) || part[i] || '').toLowerCase();
             var w = String((st && st.state) || '').toUpperCase();
-            if (seen[y] && (w === 'SPENT' || w === 'UNSPENT' || w === 'PENDING')) states[y] = w;
+            if (part.indexOf(y) >= 0 && (w === 'SPENT' || w === 'UNSPENT' || w === 'PENDING')) states[y] = w;
           });
-          // a piece the answer left out is not known to be picked up
-          part.forEach(function (y) { if (!states[y]) states[y] = 'UNKNOWN'; });
-        }, function () { part.forEach(function (y) { if (!states[y]) states[y] = 'UNKNOWN'; }); });
-      }, flMintAnswered).then(function () { left.forEach(function (t) { flSay(t.row); }); left = []; });
-    });
-    return Promise.all(asks).then(function () { return { items: items, n: items.length }; });
+        }, function () { /* left unknown */ });
+      }).then(function () {
+        var known = t.ys.every(function (y) { return !!states[y]; });
+        if (!known) flSay(t.row, true);
+        else if (!t.ys.every(function (y) { return states[y] === 'SPENT'; })) flSay(t.row);
+      }, function () { flSay(t.row, true); });
+    }).then(function () { return { items: items, n: items.length }; });
   }
 
   /// An invoice's state at the mint that made it (the quote id goes to that mint and no other): 'PAID', 'UNPAID', 'ISSUED'.
@@ -717,7 +731,9 @@
           function () { f.chainSilent = true; }));
       }
     }
-    if (!offline && out && t.token && !melt) {
+    // (the review's M1) a load put onto the person's own card: never asked about as a sent token (`flRowCase` `card`)
+    if (out && t.token && flCardLoad(t.hash)) f.card = true;
+    else if (!offline && out && t.token && !melt) {
       var tys = [];
       try { piecesOfText(t.token).slice(0, FL_YS_MOST).forEach(function (p) { var y = lookupOf(p); if (y) tys.push(y); }); } catch (e) { tys = []; }
       var tm = '';
@@ -912,8 +928,8 @@
     var asks = [];
     var melting = (load(K.melting, []) || []).filter(function (m) { return m && m.quote; });
     checks.melts = melting.length;
-    /* ecash sent and not picked up: from this phone's own records, with or without a connection, each mint's pieces asked
-     * together and each token said as its answer comes (`flSentWaiting`) */
+    /* ecash sent and not picked up: from this phone's own records, with or without a connection, each token asked on its
+     * own circuit, four at once, and said as its answer comes (`flSentWaiting`) */
     asks.push(Promise.resolve().then(function () {
       return FoxyWallet.findLostSentWaiting(function (v) { mints[canonicalMint(String(v.mint || ''))] = true; flNote(v); });
     }).then(function (r) { checks.sent = (r && Number(r.n)) || 0; }, function () { checks.sent = 'failed'; }));
@@ -1047,7 +1063,7 @@
       running: pick('step-running').length ? flJournal.running() : [],
       melts: pick('out-pending').concat(pick('out-paid'), pick('out-back')),
       held: pick('held'),
-      unclaimed: pick('ecash-out-waiting').concat(pick('ecash-out-locked')),
+      unclaimed: pick('ecash-out-waiting').concat(pick('ecash-out-locked'), s.items.filter(function (v) { return v.code === 'mint-silent' && v.sent; })),
       drops: drops, dng: dng, fall: fall, journal: s.journal, since: s.since,
       checks: Object.assign({}, s.checks || {}, { failed: !!s.failed, journalFrom: s.journal ? since : 0 }),
     });

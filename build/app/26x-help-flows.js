@@ -39,36 +39,51 @@
    * While the chat waits (FIND LOST MONEY's checks, a mint's answer, a take back, a report being made or sent; the chat
    * server's answer is `hc.busy`), a wheel is FOXY's next bubble, under the last line (`helpChatVals` `hcWheel`), and goes
    * when the answer comes. Never stuck: past `ms` with no answer, the wheel goes and `late` says the existing words for no
-   * answer. One wait at a time: a new one takes the place of the one before. */
+   * answer. A wait stands for one answer: a new one takes the place of the one before, and FOXY's next line ends it, except a
+   * `held` one (the checks of FIND LOST MONEY, a take back), which only its own end takes away, so a take back tapped while the
+   * checks still run keeps the wheel until it is done, and the checks' end leaves the take back's (the review's L4). */
   HX_SCAN_MS = 60000;
   HX_MINT_MS = 30000;
   HX_TAKE_MS = 90000;
   HX_REPORT_MS = 60000;
 
-  hxWaitOn(kind, ms, late) {
+  hxWaitOn(kind, ms, late, held) {
     this._hxWaitN = (this._hxWaitN || 0) + 1;
     const id = this._hxWaitN;
-    clearTimeout(this._hxWaitT);
-    this.hcSet({ wait: { id, kind: String(kind || '') } });
-    setTimeout(() => this.hcScroll(), 30);
+    const all = this._hxWaits = this._hxWaits || {};
+    if (!held) Object.keys(all).forEach((k) => { if (!all[k].held) { clearTimeout(all[k].t); delete all[k]; } });
+    const w = { id, kind: String(kind || ''), held: !!held, t: null };
     if (Number(ms) > 0) {
-      this._hxWaitT = setTimeout(() => {
-        const w = this.hcNow().wait;
-        if (!w || w.id !== id) return;
+      w.t = setTimeout(() => {
+        if (!(this._hxWaits || {})[id]) return;
         this.hxWaitOff(id);
         if (typeof late === 'function') late();
       }, Number(ms));
     }
+    all[id] = w;
+    this.hxWaitShow();
+    setTimeout(() => this.hcScroll(), 30);
     return id;
   }
 
-  // the wheel gone: the one with this `id`, or whichever is up
-  hxWaitOff(id) {
-    const w = this.hcNow().wait;
-    if (!w || (id && w.id !== id)) return;
-    clearTimeout(this._hxWaitT);
-    this._hxWaitT = null;
-    this.hcSet({ wait: null });
+  /* the wheel gone: the wait with this `id`; with none, every wait that is not `held`; `every`, all of them (a new flow) */
+  hxWaitOff(id, every) {
+    const all = this._hxWaits || {};
+    Object.keys(all).forEach((k) => {
+      const w = all[k];
+      if (id ? w.id === id : (every || !w.held)) { clearTimeout(w.t); delete all[k]; }
+    });
+    this.hxWaitShow();
+  }
+
+  // `hc.wait`: the newest wait still standing, or none (what `helpChatVals` draws the wheel from)
+  hxWaitShow() {
+    const ids = Object.keys(this._hxWaits || {}).map(Number).sort((x, y) => x - y);
+    const top = ids.length ? this._hxWaits[ids[ids.length - 1]] : null;
+    const was = this.hcNow().wait;
+    if (!top && !was) return;
+    if (top && was && was.id === top.id) return;
+    this.hcSet({ wait: top ? { id: top.id, kind: top.kind } : null });
   }
 
   // a team request's answer being made on this phone (`hxBuild`): the chat waits on that too
@@ -93,7 +108,7 @@
     this._hxFlow = (this._hxFlow || 0) + 1;
     this._hx = null;
     // (a wait of the flow before is not this one's: its wheel goes with it)
-    this.hxWaitOff();
+    this.hxWaitOff(0, true);
     this.hcSet({ await: null });
     return this._hxFlow;
   }
@@ -111,19 +126,30 @@
     const fl = this._fl;
     this.hxSay('Let’s find it. I’m checking your mints now…');
     /* (Build 34, the keeper's phone test) each finding said as it is known, the wheel under the last until the checks end;
-     * four at most, as before */
+     * four at most, as before. (The review's M2) the four that matter most: one that comes after four are up takes the place
+     * of the least of them when it ranks higher (`hxFindRank`), so money owed to the person is never pushed out by sent
+     * ecash that came first; a card being taken back keeps its place. */
     const shown = [];
+    const rank = (v) => this.hxFindRank(v);
     const sayFinding = (v) => {
-      if (this._fl !== fl || !v || shown.indexOf(v) >= 0 || shown.length >= 4) return;
-      shown.push(v);
-      this.hxFinding(v);
+      if (this._fl !== fl || !v || shown.some((x) => x.v === v)) return;
+      if (shown.length >= 4) {
+        let least = null;
+        shown.forEach((x) => { if (!this.hxFindingTaking(x.v) && (!least || rank(x.v) >= rank(least.v))) least = x; });
+        if (!least || rank(v) >= rank(least.v)) return;
+        shown.splice(shown.indexOf(least), 1);
+        this.hcSet((h) => ({ lines: h.lines.filter((l) => l.id !== least.id) }));
+      }
+      const l = this.hxFinding(v);
+      shown.push({ v, id: l.id });
     };
-    const wait = this.hxWaitOn('scan', this.HX_SCAN_MS, () => { if (this._fl === fl) this.hxSay('The mint did not answer.'); });
+    const wait = this.hxWaitOn('scan', this.HX_SCAN_MS, () => { if (this._fl === fl) this.hxSay('The mint did not answer.'); }, true);
     this.flScanStart(sayFinding).then((scan) => {
       if (this._fl !== fl) return;
-      ((scan && scan.items) || []).forEach(sayFinding);
+      // the whole answer, most important first: anything left out that ranks above a card shown takes its place
+      ((scan && scan.items) || []).map((v, i) => ({ v, i })).sort((x, y) => (rank(x.v) - rank(y.v)) || (x.i - y.i)).forEach((x) => sayFinding(x.v));
       this.hxWaitOff(wait);
-      const items = shown.slice();
+      const items = shown.map((x, i) => ({ v: x.v, i })).sort((x, y) => (rank(x.v) - rank(y.v)) || (x.i - y.i)).map((x) => x.v);
       if (!items.length) {
         this.hxSay(scan && scan.offline ? 'No connection: this phone’s own records show nothing stuck.'
           : 'I checked your mints and found nothing waiting or stuck.');
@@ -135,6 +161,24 @@
         this.hxChip('NO, SOMETHING ELSE', () => { this.hxYou('NO, SOMETHING ELSE'); this.hxHistoryAsk(); }),
       ] });
     });
+  }
+
+  /* (The review's M2) How much a finding matters to the person, lowest first: 0 money owed to them that a button brings in
+   * (a paid invoice or a confirmed deposit to collect, money held for a mint, a step to finish), 1 ecash they sent that they
+   * can take back, 2 everything else, 3 a finding with no button (ecash locked to the person it was sent to among them). */
+  HX_OWED = ['ln-in-paid', 'chain-in-claim', 'ln-in-issued', 'held', 'open-step'];
+  hxFindRank(v) {
+    const code = v && v.code;
+    if (this.HX_OWED.indexOf(code) >= 0) return 0;
+    if (code === 'ecash-out-waiting' && v.fix && v.fix.op) return 1;
+    if (code === 'ecash-out-locked' || !(v && v.fix && v.fix.op)) return 3;
+    return 2;
+  }
+
+  // a finding whose TAKE IT BACK is running now (`hxTakeBack`)
+  hxFindingTaking(v) {
+    const ref = String((v && v.fix && v.fix.ref) || (v && v.hash) || '');
+    return !!(ref && this._hxTaking && this._hxTaking[ref]);
   }
 
   /* One finding as a card: its words, the payment it is about named as HISTORY names it (`hxPayName`), a tap on it opening
@@ -181,9 +225,10 @@
   /// A finding's payment, opened from the chat: HISTORY's detail, and back to the chat after (`hxDetailBack`).
   hxOpenTx(t) {
     if (!t) return;
-    this._hxDetail = { hash: String(t.hash || '') };
     this.hcSet({ open: false });
+    // (the review's L5) every other way into a payment's detail clears the marker (03-send.js `openTx`): this one sets it after
     this.openTx(t);
+    this._hxDetail = { hash: String(t.hash || '') };
   }
 
   // back off that detail (01-ui-basics.js `back`): the chat again, where it was
@@ -206,10 +251,14 @@
     const ref = String((fix && fix.ref) || (v && v.hash) || '');
     this._hxTaking = this._hxTaking || {};
     if (!W || this._hxTaking[ref]) return;
+    // (the review's L5) not while the payment's own RECLAIM runs on it
+    const st = this.state || {};
+    if (st.txReclaiming && st.tx && ref && String(st.tx.hash || '') === ref) return;
     const tx = c.tx && c.tx.token ? c.tx : this.flTxOf(ref);
     if (!refund && !(tx && tx.token)) { this.flAnswer({ code: 'no-record', report: true }, c); return; }
     this._hxTaking[ref] = true;
-    const wait = this.hxWaitOn('takeBack', this.HX_TAKE_MS, () => this.hxSay('The mint did not answer in 90 seconds.'));
+    // held: the checks' end, or any line said meanwhile, leaves it up until the take back itself ends (the review's L4)
+    const wait = this.hxWaitOn('takeBack', this.HX_TAKE_MS, () => this.hxSay('The mint did not answer in 90 seconds.'), true);
     const cardDone = () => {
       if (!c.line) return;
       this.hcSet((h) => ({ lines: h.lines.map((x) => (x.id === c.line ? Object.assign({}, x, { chips: [], keep: false }) : x)) }));
@@ -218,8 +267,16 @@
       : Promise.resolve().then(() => (W.takeBackToken ? W.takeBackToken(tx.token) : W.reclaimToken(tx.token)));
     taking.then((r) => {
       delete this._hxTaking[ref];
+      this.hxWaitOff(wait);
       if (refund) {
-        if (r && r.back > 0) { cardDone(); this.hxSay('Foxy took back ' + this.flMoney(v) + ' they had not spent.'); } else if (r && r.collected > 0) {
+        /* (the review's L3) what the watch did with this card's own payment, by its row: the watch walks every payment that is
+         * due, and another one coming back is not this one's */
+        const tok = tx && tx.token ? tx.token : '';
+        const mine = ((r && r.rows) || []).filter((x) => x && ((ref && x.hash === ref) || (tok && x.token === tok)))[0] || null;
+        if (mine && mine.how === 'back') {
+          cardDone();
+          this.hxSay('Foxy took back ' + this.moneyIn(Math.round(Number(mine.amount) || 0), mine.unit === 'usd' ? 'usd' : 'sat') + ' they had not spent.');
+        } else if (mine && mine.how === 'collected') {
           cardDone();
           const w = this.flWords(Object.assign({}, v, { code: 'ecash-out-taken' }));
           this.hxSay(w.says, { title: w.title });

@@ -3049,6 +3049,8 @@
   reclaimFromTx(token, hash) {
     const W = window.FoxyWallet;
     if (!token || this.state.txReclaiming) return;
+    // (Build 34, the review's L5) not while ASK FOXY's TAKE IT BACK runs on this payment (26x-help-flows.js `hxTakeBack`)
+    if (hash && this._hxTaking && this._hxTaking[hash]) return;
     this.setState({ txReclaiming: true });
     // the same animation a receive shows: a swap at the mint over Tor takes seconds
     this.showMelt('Taking back your sats\u2026');
@@ -3056,6 +3058,8 @@
     (W.takeBackToken ? W.takeBackToken(token) : W.reclaimToken(token)).then(r => {
       this.hideMelt();
       this.setState({ txReclaiming: false, screen: 'home', stack: [] });
+      // left the detail for home: its back is not the chat's any more (26x-help-flows.js `hxDetailBack`)
+      this._hxDetail = null;
       // taken back at another mint as a visit: home again, the session never left on it (`homeAgain`)
       const home = this.homeAgain ? this.homeAgain() : null;
       if (home) home.then(() => this.walletReady({ name: this.mintHost ? this.mintHost() : r.host }));

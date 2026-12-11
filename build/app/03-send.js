@@ -15,6 +15,8 @@
 
   // a scanned invoice with no amount drops you into the same keypad as receive
   openTx(t) {
+    // (Build 34, the review's L5) a detail opened any way but from ASK FOXY's finding goes back where it came from, not to the chat
+    this._hxDetail = null;
     this.setState(p => ({ screen: 'txDetail', stack: p.stack.concat([p.screen]), tx: t }));
     this.receiptCheck(t);
   }

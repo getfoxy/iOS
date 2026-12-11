@@ -4,9 +4,12 @@
  *
  *     node tests/find-lost-keeper.js
  *
- *   S  speed: sixteen sent tokens at a mint answering each check in 1.5 s (the 17 Pro's log: one check a token, one after
- *      another, 13 s before the first answer). Every Y of a mint goes in as few checks as it allows (100 a check), three
- *      checks at most at once, mints side by side, and each token is said as its answer comes: the first in under 3 s
+ *   S  speed and privacy: sixteen sent tokens at a mint answering each check in 1.5 s (the 17 Pro's log: one check a token,
+ *      one after another, 13 s before the first answer). The review's M3 (the keeper's privacy default): each token's pieces
+ *      in a check of their own, on that token's own circuit, never two tokens' pieces in one check; four tokens at once,
+ *      every mint together; each token said as its answer comes: the first in under 3 s
+ *   M  the review's M1 and L1: a load put onto the person's own card is never listed as sent ecash, nor asked about; a check
+ *      that failed or was cut short is MINT-SILENT for that token (TRY AGAIN), never "nobody has taken it" with TAKE IT BACK
  *   L  locked to another key: never TAKE IT BACK; plain ecash, ecash already signed for by this phone and an Ecash ID
  *      payment past its time lock are; one before its time lock says when it comes back
  *   C  the chat: each finding a card naming its payment as HISTORY does, tapped to open that payment's detail and back to the
@@ -14,11 +17,18 @@
  *   W  the wheel: up while ASK FOXY waits on anything (the checks, a mint, a take back, a report made and sent, the chat
  *      server), under the last card while findings come in, gone with the answer, never left behind on an error, and gone
  *      with the existing words when nothing answers in time; one polite "Checking…" for a screen reader
+ *   R  the review's M2: the four cards shown are the four that matter most: money owed to the person first, then ecash it
+ *      can take back, a card with no button last; one that ranks higher takes the place of the least as it comes, and at
+ *      the scan's end
+ *   T  the review's L3, L4, L5: an Ecash ID take back names what came back for that card alone; a take back tapped while
+ *      the checks run keeps the wheel until it ends; a payment's detail opened another way does not go back to the chat;
+ *      RECLAIM is not offered, nor run, while the chat's TAKE IT BACK runs on that payment
  *
  * What runs here (so tools/affected-suites.js knows): flScan flSentWaiting flTakeBackHow flPartsAtOnce flYsPerCall flYsStates
- * flRowCase flSentCase, and in the app hxFindStart hxFinding hxTxOfFinding hxFindingWhere hxPayName hxOpenTx hxDetailBack
+ * flRowCase flSentCase flRowCheck flCardLoad cidWatchAll, and in the app hxFindStart hxFindRank hxFindingTaking hxWaitShow
+ * openTx reclaimFromTx fcReceiptOpen hxFinding hxTxOfFinding hxFindingWhere hxPayName hxOpenTx hxDetailBack
  * hxTakeBack hxWaitOn hxWaitOff hxBuilding hxAdd hxCard hxMake hxSend hxRow hxBlank helpChatVals (hcWheel, hcWheelSay, openLabel)
- * flScanStart flWords flFixLabel flDo, and the limits FL_YS_PER_CALL FL_CALLS_AT_ONCE HX_SCAN_MS HX_MINT_MS HX_TAKE_MS HX_REPORT_MS.
+ * flScanStart flWords flFixLabel flDo, and the limits FL_YS_PER_CALL FL_CALLS_AT_ONCE FL_TOKENS_AT_ONCE HX_OWED HX_SCAN_MS HX_MINT_MS HX_TAKE_MS HX_REPORT_MS.
  *
  * Real timers; about thirty seconds. FOXY_WALLET_JS=<file> runs S and L against another build's wallet (the "before"). */
 process.env.TZ = 'UTC';
@@ -52,8 +62,8 @@ function page() {
     bridge: (w, m) => {
       if (m.action === 'mintRequest') {
         const p = new URL(m.url).pathname;
-        const rec = { path: p, n: 0, at: Date.now() - ctx.t0, done: -1 };
-        try { rec.n = (JSON.parse(m.body || '{}').Ys || []).length; } catch (e) { rec.n = 0; }
+        const rec = { path: p, n: 0, ys: [], circuit: m.circuit, at: Date.now() - ctx.t0, done: -1 };
+        try { rec.ys = JSON.parse(m.body || '{}').Ys || []; rec.n = rec.ys.length; } catch (e) { rec.n = 0; }
         ctx.asked.push(rec);
         const wait = ctx.delay ? ctx.delay(p) : 0;
         return setTimeout(() => { rec.done = Date.now() - ctx.t0; reply(w, m.id, mint.handle(m)); }, Number(wait) || 0);
@@ -81,6 +91,7 @@ function tokenAt(w, mint, amounts, secretOf) {
 const hex = (b) => Buffer.from(Array.from(b)).toString('hex');
 
 (async () => {
+  await pause(0);   // (the chat's class below is made first)
   /* ---------------- S: speed ---------------- */
   if (!ONLY || ONLY === 'S') {
     const c = page();
@@ -88,10 +99,14 @@ const hex = (b) => Buffer.from(Array.from(b)).toString('hex');
     await pause(20);
     const w = c.window;
     const meta = {};
-    for (let i = 0; i < 16; i++) meta['tok-' + i] = { token: tokenAt(w, MINT, [8, 4, 2, 1, 16, 32, 64, 1]).text, to: '' };
+    const made = {};
+    for (let i = 0; i < 16; i++) { made['tok-' + i] = tokenAt(w, MINT, [8, 4, 2, 1, 16, 32, 64, 1]); meta['tok-' + i] = { token: made['tok-' + i].text, to: '' }; }
     w.localStorage.setItem('foxy.txmeta', JSON.stringify(meta));
     c.delay = (p) => (p === '/v1/checkstate' ? 1500 : 0);
     c.asked.length = 0;
+    const ysOf = (tok) => tok.proofs.map((p) => String(w.CashuTS.hashToCurve(new TextEncoder().encode(p.secret)).toHex(true)));
+    const toks = {};
+    for (const h of Object.keys(made)) toks[h] = ysOf(made[h]);
     const t0 = Date.now();
     let first = -1;
     const seen = [];
@@ -104,16 +119,29 @@ const hex = (b) => Buffer.from(Array.from(b)).toString('hex');
     const sent = scan.items.filter((v) => /^ecash-out-/.test(v.code));
     if (first < 0) first = total;   // a wallet that says nothing until the end: its first answer is its last
     const checks = c.asked.filter((a) => a.path === '/v1/checkstate');
-    let most = 0;
-    checks.forEach((a) => { const at = checks.filter((b) => b.at <= a.at && (b.done < 0 || b.done > a.at)).length; if (at > most) most = at; });
+    const mostAt = (list) => { let most = 0; list.forEach((a) => { const at = list.filter((b) => b.at <= a.at && (b.done < 0 || b.done > a.at)).length; if (at > most) most = at; }); return most; };
+    const most = mostAt(checks);
     console.log('      S timing at 1.5 s a check: first result ' + first + ' ms, all ' + total + ' ms, ' + checks.length + ' checks ('
-      + checks.map((a) => a.n).join('+') + ' Ys), at most ' + most + ' at once');
+      + checks.map((a) => a.n).join('+') + ' Ys), at most ' + most + ' at once, ' + new Set(checks.map((a) => a.circuit)).size + ' circuits');
     ok(sent.length === 16, 'S every one of the sixteen tokens nobody picked up is found', String(sent.length));
     ok(first < 3000, 'S the first result shows in under 3 s (target), not after every token was asked', first + ' ms');
-    ok(checks.length === 2 && checks.every((a) => a.n <= 100), 'S 128 Ys in two checks of 100 at most', JSON.stringify(checks.map((a) => a.n)));
-    ok(most <= 3 && most >= 2, 'S the checks run side by side, three at most at once', String(most));
-    ok(total < 4000, 'S and all of it in about one check’s time', total + ' ms');
-    // more than a mint takes in three checks: four of 100, never more than three out at once
+    // M3: one token's pieces to a check, never two tokens' together
+    const tokenOfCheck = (a) => Object.keys(toks).filter((h) => a.ys.every((y) => toks[h].indexOf(y) >= 0));
+    ok(checks.length === 16 && checks.every((a) => a.n === 8 && tokenOfCheck(a).length === 1),
+      'S M3 each token’s pieces go in a check of their own: never two tokens’ pieces in one', JSON.stringify(checks.map((a) => a.n)));
+    ok(new Set(checks.map((a) => a.circuit)).size === 16 && checks.every((a) => !!a.circuit), 'S M3 each token on a circuit of its own',
+      String(new Set(checks.map((a) => a.circuit)).size));
+    ok(most === 4, 'S M3 four tokens asked at once, no more', String(most));
+    ok(total < 7000, 'S and all sixteen in about four checks’ time', total + ' ms');
+    // a token's own circuit is the one the token screen asks on (`token:<hash>`): asked again, the same circuit
+    const circ1 = {};
+    checks.forEach((a) => { circ1[tokenOfCheck(a)[0]] = a.circuit; });
+    c.delay = null;
+    c.asked.length = 0;
+    await c.W.findLostScan();
+    const again = c.asked.filter((a) => a.path === '/v1/checkstate');
+    ok(again.length === 16 && again.every((a) => circ1[tokenOfCheck(a)[0]] === a.circuit), 'S M3 a token is asked on its own circuit each time');
+    // many tokens: one check each, never more than four out at once
     const many = {};
     for (let i = 0; i < 50; i++) many['m-' + i] = { token: tokenAt(w, MINT, [8, 4, 2, 1, 16, 32, 64, 1]).text };
     w.localStorage.setItem('foxy.txmeta', JSON.stringify(many));
@@ -121,10 +149,18 @@ const hex = (b) => Buffer.from(Array.from(b)).toString('hex');
     c.asked.length = 0;
     const big = await c.W.findLostScan();
     const bigChecks = c.asked.filter((a) => a.path === '/v1/checkstate');
-    let bigMost = 0;
-    bigChecks.forEach((a) => { const at = bigChecks.filter((b) => b.at <= a.at && b.done > a.at).length; if (at > bigMost) bigMost = at; });
-    ok(big.items.filter((v) => /^ecash-out-/.test(v.code)).length === 50 && bigChecks.length === 4 && bigMost === 3,
-      'S 400 Ys: four checks of 100, three at most at once, every token found', JSON.stringify({ n: bigChecks.map((a) => a.n), most: bigMost }));
+    const bigMost = mostAt(bigChecks.filter((a) => a.done >= 0));
+    ok(big.items.filter((v) => /^ecash-out-/.test(v.code)).length === 50 && bigChecks.length === 50 && bigMost === 4,
+      'S fifty tokens: fifty checks of one token each, four at most at once, every token found', JSON.stringify({ n: bigChecks.length, most: bigMost }));
+    // a token of more pieces than a mint takes in one check: its own checks one after another, on its own circuit
+    const wide = tokenAt(w, MINT, Array.from({ length: 130 }, () => 1));
+    w.localStorage.setItem('foxy.txmeta', JSON.stringify({ wide: { token: wide.text } }));
+    c.asked.length = 0;
+    const wideScan = await c.W.findLostScan();
+    const wideChecks = c.asked.filter((a) => a.path === '/v1/checkstate');
+    ok(wideChecks.length === 2 && wideChecks[0].n === 100 && wideChecks[1].n === 30 && wideChecks[0].circuit === wideChecks[1].circuit
+      && wideChecks[1].at >= wideChecks[0].done && wideScan.items.some((v) => v.hash === 'wide' && v.code === 'ecash-out-waiting'),
+    'S a token of 130 pieces: 100 then 30, one after the other, on its own circuit', JSON.stringify(wideChecks.map((a) => [a.n, a.at, a.done])));
     // a picked-up token is left out, by its pieces' own states
     c.delay = null;
     const tk = tokenAt(w, MINT, [2, 1]);
@@ -141,8 +177,11 @@ const hex = (b) => Buffer.from(Array.from(b)).toString('hex');
     // a mint that does not answer: its tokens are still listed from this phone's records, never read as picked up
     c.mint().handle = (m) => (new URL(m.url).pathname === '/v1/checkstate' ? '500\n{"detail":"down"}' : realHandle(m));
     const down = await c.W.findLostScan();
-    eq(down.items.filter((v) => /^ecash-out-/.test(v.code)).map((v) => v.hash).sort(), ['tok-x', 'tok-y'], 'S a mint that did not answer: both still listed');
+    // (L1) still listed, never read as picked up; and never said as waiting, with TAKE IT BACK, either
+    eq(down.items.filter((v) => v.hash === 'tok-x' || v.hash === 'tok-y').map((v) => [v.hash, v.code, v.fix && v.fix.op, !!v.sent]).sort(),
+      [['tok-x', 'mint-silent', 'again', true], ['tok-y', 'mint-silent', 'again', true]], 'S L1 a mint that did not answer: both still listed, as not checked, with TRY AGAIN');
     c.mint().handle = realHandle;
+    await mParts(c, w, realHandle);
     c.window.close();
   }
 
@@ -200,10 +239,66 @@ const hex = (b) => Buffer.from(Array.from(b)).toString('hex');
   }
 
   if (!ONLY || ONLY === 'C' || ONLY === 'W') await chatParts();
+  if (!ONLY || ONLY === 'R' || ONLY === 'T') await rankAndTakeParts(ONLY);
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('FAIL  threw: ' + (e && e.stack || e)); process.exit(1); });
+
+/* ---------------- M: card loads (M1) and checks that failed or were cut short (L1) ---------------- */
+async function mParts(c, w, realHandle) {
+  const ysOf = (proofs) => proofs.map((p) => String(w.CashuTS.hashToCurve(new TextEncoder().encode(p.secret)).toHex(true)));
+  c.delay = null;
+  c.mint().handle = realHandle;
+  // M1: a load put onto the person's own card, locked to the card's key with a refund key and a locktime already past
+  const lt = Math.floor(Date.now() / 1000) - 100;
+  const cardKey = '02' + 'cd'.repeat(32), refundKey = '03' + 'ef'.repeat(32);
+  const card = tokenAt(w, MINT, [8, 2], () => JSON.stringify(['P2PK', { nonce: rnd(), data: cardKey,
+    tags: [['locktime', String(lt)], ['refund', refundKey], ['sigflag', 'SIG_ALL']] }]));
+  const plain = tokenAt(w, MINT, [4]);
+  w.localStorage.setItem('foxy.txmeta', JSON.stringify({ cardload: { token: card.text, to: 'card' }, 'tok-p': { token: plain.text } }));
+  c.asked.length = 0;
+  const scan = await c.W.findLostScan();
+  const cardYs = ysOf(card.proofs);
+  const askedYs = [].concat(...c.asked.filter((a) => a.path === '/v1/checkstate').map((a) => a.ys));
+  ok(!scan.items.some((v) => v.hash === 'cardload') && scan.items.some((v) => v.hash === 'tok-p' && v.code === 'ecash-out-waiting'),
+    'M1 a load put onto the person’s own card is not listed as ecash sent to someone', JSON.stringify(scan.items.map((v) => [v.hash, v.code])));
+  ok(!askedYs.some((y) => cardYs.indexOf(y) >= 0) && askedYs.length === 1, 'M1 and its pieces are never sent to the mint', JSON.stringify(askedYs.length));
+  const sentCase = c.W.findLostSent(scan);
+  ok(!(sentCase.items || []).some((v) => v.hash === 'cardload'), 'M1 I SENT MONEY does not list it either');
+  c.asked.length = 0;
+  const row = await c.W.findLostRow({ hash: 'cardload', dir: 'out', token: card.text, net: 'cashu', sats: 10, unit: 'sat', mint: MINT });
+  ok(row.code === 'done' && !row.fix && !c.asked.some((a) => a.path === '/v1/checkstate'),
+    'M1 its history row checked: complete, nothing asked of the mint, never "locked to the person you sent it to"', JSON.stringify([row.code, row.fix, c.asked.length]));
+
+  // L1: one token's check failed, another's came back all spent: the first is not checked, the second picked up
+  const a = tokenAt(w, MINT, [1, 2]), b = tokenAt(w, MINT, [4, 8]);
+  const aYs = ysOf(a.proofs);
+  w.localStorage.setItem('foxy.txmeta', JSON.stringify({ 'tok-a': { token: a.text }, 'tok-b': { token: b.text } }));
+  c.mint().handle = (m) => {
+    if (new URL(m.url).pathname !== '/v1/checkstate') return realHandle(m);
+    const Ys = JSON.parse(m.body).Ys;
+    if (Ys.some((y) => aYs.indexOf(y) >= 0)) return '500\n{"detail":"busy"}';
+    return '200\n' + JSON.stringify({ states: Ys.map((Y) => ({ Y, state: 'SPENT', witness: null })) });
+  };
+  const part = await c.W.findLostScan();
+  eq(part.items.filter((v) => /^tok-/.test(String(v.hash))).map((v) => [v.hash, v.code, v.fix && v.fix.op]),
+    [['tok-a', 'mint-silent', 'again']], 'L1 a check that failed: that token is not checked (TRY AGAIN, no TAKE IT BACK); the picked-up one is left out');
+  // cut short: the mint answers for some of a token's pieces only
+  c.mint().handle = (m) => {
+    if (new URL(m.url).pathname !== '/v1/checkstate') return realHandle(m);
+    const Ys = JSON.parse(m.body).Ys;
+    return '200\n' + JSON.stringify({ states: Ys.slice(0, 1).map((Y) => ({ Y, state: 'UNSPENT', witness: null })) });
+  };
+  const short = await c.W.findLostScan();
+  eq(short.items.filter((v) => /^tok-/.test(String(v.hash))).map((v) => [v.hash, v.code]).sort(), [['tok-a', 'mint-silent'], ['tok-b', 'mint-silent']],
+    'L1 an answer cut short: not checked, never "nobody has taken it"');
+  const sent2 = c.W.findLostSent(short);
+  eq((sent2.items || []).filter((v) => /^tok-/.test(String(v.hash))).map((v) => [v.code, v.fix && v.fix.op]), [['mint-silent', 'again'], ['mint-silent', 'again']],
+    'L1 I SENT MONEY says them so too');
+  c.mint().handle = realHandle;
+  w.localStorage.removeItem('foxy.txmeta');
+}
 
 /* ---------------- C and W: the chat ---------------- */
 const FILES = ['26x-help-chat.js', '26x-help-flows.js', '26zb-find-lost.js', '26x-report-problem.js', '26x-report-replies.js'];
@@ -408,5 +503,209 @@ async function chatParts() {
       'W6 one polite live region, outside the wheel, so it is said once per wait');
     ok(/data-hc-wait aria-hidden="true"[^>]*>[^]*?animation:spinLoop/.test(markup.slice(iWheel, iWheel + 900)), 'W6 the wheel is the app’s own spinner, hidden from screen readers');
     ok(/sc-camel-on-click="\{\{ l\.open \}\}"/.test(markup) && /\{\{ l\.sub \}\}/.test(markup), 'C2 a chat card can carry its payment line and be tapped');
+  }
+}
+
+/* ---------------- R and T: which four cards, and the take back's edges ---------------- */
+async function rankAndTakeParts(only) {
+  const MB = 'https://mint.minibits.cash/Bitcoin';
+  const OWN = new Function('return class O {' + ['03-send.js', '07-history-tokens-mints.js'].map((f) => fs.readFileSync(path.join(ROOT, 'build', 'app', f), 'utf8')).join('\n') + '}')();
+  // a stand-in wallet whose scan says what `steps` give, one per `release`, and ends with `last` (the whole answer)
+  const mk = (steps, last) => {
+    let rel = [];
+    const W = {
+      routeOpen: () => true, privacy: () => ({ tor: 'up' }), tag: () => {}, reason: (e) => String((e && e.message) || e),
+      findLostScan(onItem) {
+        return new Promise((done) => {
+          const items = [];
+          rel = steps.map((v) => () => { items.push(v); if (onItem) onItem(v); }).concat([() => done({ items: items.concat(last || []), offline: false })]);
+        });
+      },
+    };
+    W.release = (n) => { for (let i = 0; i < (n || 1); i++) { const f = rel.shift(); if (f) f(); } };
+    return W;
+  };
+  const waiting = (h, amount) => ({ code: 'ecash-out-waiting', hash: h, mint: MB, amount, unit: 'sat', fix: { op: 'takeBack', ref: h } });
+  const locked = { code: 'ecash-out-locked', hash: 'h-l', mint: MB, amount: 700, unit: 'sat', until: 0 };
+  const paid = { code: 'ln-in-paid', mint: MB, amount: 5000, unit: 'sat', fix: { op: 'collect', ref: 'q-paid' } };
+  const cards = (c) => lines(c).filter((l) => l.keep && l.title);
+
+  /* R1: a locked card and four sent tokens first, then the paid invoice: the invoice is shown the moment it comes */
+  if (only !== 'T') {
+    const W = mk([locked, waiting('h-1', 1), waiting('h-2', 2), waiting('h-3', 3), waiting('h-4', 4), paid]);
+    const c = chatApp(W);
+    c.hxFindStart();
+    await pause(5);
+    W.release(4);
+    await pause(5);
+    ok(cards(c).length === 4 && cards(c).some((l) => /locked to the person/.test(l.text)), 'R1 the first four that come are shown as they come');
+    W.release();
+    await pause(5);
+    ok(cards(c).length === 4 && !cards(c).some((l) => /locked to the person/.test(l.text)), 'R1 a token TAKE IT BACK can bring back takes the place of a card with no button');
+    W.release();
+    await pause(5);
+    const now = cards(c);
+    ok(now.length === 4 && now.some((l) => l.title === 'PAID, NOT COLLECTED' && (l.chips || []).some((x) => x.label === 'COLLECT IT')),
+      'R1 the paid invoice that came last is shown, with COLLECT IT, four cards still', JSON.stringify(now.map((l) => l.title)));
+    ok(view(c).hcWheel === true, 'R1 the wheel stays while the checks run');
+    W.release();
+    await pause(5);
+    const ask = lines(c).filter((l) => l.text === 'Is your missing money one of these?')[0];
+    ok(!!ask && view(c).hcWheel === false, 'R1 then the question, the wheel gone');
+    ask.chips[0].tap();
+    await pause(5);
+    const which = lines(c).filter((l) => l.text === 'Which one?')[0];
+    ok(!!which && which.chips.length === 4 && which.chips[0].label === 'PAID, NOT COLLECTED', 'R1 WHICH ONE? lists the four, the money owed to the person first',
+      which && JSON.stringify(which.chips.map((x) => x.label)));
+  }
+
+  /* R2: a finding the scan gives only in its whole answer still takes the place of a lesser card at the end */
+  if (only !== 'T') {
+    const W = mk([locked, waiting('h-1', 1), waiting('h-2', 2), waiting('h-3', 3)], [paid]);
+    const c = chatApp(W);
+    c.hxFindStart();
+    await pause(5);
+    W.release(4);
+    await pause(5);
+    ok(cards(c).length === 4 && !cards(c).some((l) => l.title === 'PAID, NOT COLLECTED'), 'R2 four up, the invoice not said yet');
+    W.release();
+    await pause(5);
+    ok(cards(c).length === 4 && cards(c).some((l) => l.title === 'PAID, NOT COLLECTED') && !cards(c).some((l) => /locked to the person/.test(l.text)),
+      'R2 at the scan’s end the paid invoice is shown in place of the card with no button', JSON.stringify(cards(c).map((l) => l.title)));
+    eq(['ln-in-paid', 'ecash-out-waiting', 'ecash-out-locked', 'out-pending', 'mint-silent', 'held', 'step-running'].map((code) => c.hxFindRank(
+      { code, fix: code === 'ecash-out-locked' || code === 'step-running' ? null : { op: 'x' } })), [0, 1, 3, 2, 2, 0, 3], 'R the ranks');
+  }
+
+  /* T1 (L4): TAKE IT BACK tapped while the checks run: the wheel stays until the take back ends, past the checks' end */
+  if (only !== 'R') {
+    const W = mk([waiting('h-plain', 2100), waiting('h-2', 9)]);
+    const c = chatApp(W);
+    c.rows = [{ hash: 'h-plain', dir: 'out', sats: 2100, unit: 'sat', token: 'cashuBplain', atMs: Date.now() },
+      { hash: 'h-2', dir: 'out', sats: 9, unit: 'sat', token: 'cashuBtwo', atMs: Date.now() }];
+    c.hxFindStart();
+    await pause(5);
+    W.release();
+    await pause(5);
+    let finish = null;
+    W.takeBackToken = () => new Promise((r) => { finish = r; });
+    lines(c).filter((l) => l.title === 'NOT PICKED UP YET')[0].chips[0].tap();
+    await pause(5);
+    W.release(2);
+    await pause(5);
+    ok(lines(c).some((l) => l.text === 'Is your missing money one of these?') && view(c).hcWheel === true, 'T1 L4 the checks end while the take back runs: the wheel stays');
+    finish({ sats: 2100, unit: 'sat', amount: 2100 });
+    await pause(5);
+    ok(view(c).hcWheel === false && lines(c).some((l) => l.text === 'Foxy took back 2,100 sats they had not spent.'), 'T1 L4 the take back ends: its answer, the wheel gone');
+    // the other way round: a take back that ends while the checks still run leaves the checks' wheel up
+    const W2 = mk([waiting('h-plain', 2100), waiting('h-2', 9)]);
+    const c2 = chatApp(W2);
+    c2.rows = c.rows;
+    c2.hxFindStart();
+    await pause(5);
+    W2.release();
+    await pause(5);
+    W2.takeBackToken = () => Promise.resolve({ sats: 2100, unit: 'sat', amount: 2100 });
+    lines(c2).filter((l) => l.title === 'NOT PICKED UP YET')[0].chips[0].tap();
+    await pause(5);
+    ok(lines(c2).some((l) => /Foxy took back 2,100/.test(l.text)) && view(c2).hcWheel === true, 'T1 L4 a take back done before the checks: the checks’ wheel stays');
+    W2.release(2);
+    await pause(5);
+    ok(view(c2).hcWheel === false, 'T1 L4 and goes when they end');
+    // the checks' own time limit is still kept while a take back runs
+    const W3 = mk([waiting('h-plain', 2100)]);
+    const c3 = chatApp(W3);
+    c3.rows = c.rows;
+    c3.HX_SCAN_MS = 60;
+    c3.hxFindStart();
+    await pause(5);
+    W3.release();
+    await pause(5);
+    let fin3 = null;
+    W3.takeBackToken = () => new Promise((r) => { fin3 = r; });
+    lines(c3).filter((l) => l.title === 'NOT PICKED UP YET')[0].chips[0].tap();
+    await pause(120);
+    ok(lines(c3).some((l) => l.text === 'The mint did not answer.') && view(c3).hcWheel === true, 'T1 L4 the checks time out: said so, and the take back’s wheel stays');
+    fin3({ sats: 2100, unit: 'sat', amount: 2100 });
+    await pause(5);
+    ok(view(c3).hcWheel === false, 'T1 L4 gone once the take back ends');
+  }
+
+  /* T2 (L3): an Ecash ID take back names what came back for this card alone */
+  if (only !== 'R') {
+    const W = mk([]);
+    const c = chatApp(W);
+    c.hxShow();
+    c._fl = { chat: true, answers: {}, trail: [] };
+    const v = { code: 'ecash-out-waiting', hash: 'h-id', mint: MB, amount: 500, unit: 'sat', fix: { op: 'refund', ref: 'h-id' } };
+    const card = c.hxFinding(v);
+    W.cashuIdWatch = () => Promise.resolve({ back: 1, collected: 0, rows: [{ id: 'r2', hash: 'h-other', how: 'back', amount: 300, unit: 'sat' }] });
+    c.flDo(v.fix, v, { line: card.id });
+    await pause(5);
+    ok(lines(c)[lines(c).length - 1].text === 'The mint did not answer.' && (lines(c).filter((l) => l.id === card.id)[0].chips || []).length === 1,
+      'T2 L3 another payment came back, not this one: not said as this one’s; its button stays', lines(c)[lines(c).length - 1].text);
+    W.cashuIdWatch = () => Promise.resolve({ back: 1, collected: 0, rows: [{ id: 'r1', hash: 'h-id', how: 'back', amount: 480, unit: 'sat' }] });
+    c.flDo(v.fix, v, { line: card.id });
+    await pause(5);
+    ok(lines(c)[lines(c).length - 1].text === 'Foxy took back 480 sats they had not spent.' && (lines(c).filter((l) => l.id === card.id)[0].chips || []).length === 0,
+      'T2 L3 this one came back: the amount that came back for it, and its button gone', lines(c)[lines(c).length - 1].text);
+    const card2 = c.hxFinding(Object.assign({}, v, { hash: 'h-id2', fix: { op: 'refund', ref: 'h-id2' } }));
+    W.cashuIdWatch = () => Promise.resolve({ back: 0, collected: 1, rows: [{ id: 'r3', hash: 'h-id2', how: 'collected', amount: 0 }] });
+    c.flDo({ op: 'refund', ref: 'h-id2' }, Object.assign({}, v, { hash: 'h-id2' }), { line: card2.id });
+    await pause(5);
+    ok(lines(c)[lines(c).length - 1].title === 'PICKED UP', 'T2 L3 this one was collected by them: said so');
+  }
+
+  /* T3 (L5): the detail's way back, and RECLAIM while the chat's TAKE IT BACK runs */
+  if (only !== 'R') {
+    const W = mk([]);
+    const c = chatApp(W);
+    delete c.openTx;
+    c.openTx = OWN.prototype.openTx;
+    c.reclaimFromTx = OWN.prototype.reclaimFromTx;
+    c.receiptCheck = () => {};
+    c.showMelt = () => {}; c.hideMelt = () => {}; c.group = (n) => String(n);
+    const row = { hash: 'h-plain', dir: 'out', sats: 2100, unit: 'sat', token: 'cashuBplain', atMs: Date.now() };
+    c.rows = [row];
+    c.hxShow();
+    c.hxOpenTx(row);
+    ok(c.state.screen === 'txDetail' && !!c._hxDetail, 'T3 L5 a finding’s payment opened from the chat');
+    // left by HOME, then the same payment opened from HISTORY: back goes back to HISTORY's way, not the chat
+    c.setState({ screen: 'home', stack: [] });
+    c.go = (sc) => c.setState((p) => ({ screen: sc, stack: p.stack.concat([p.screen]) }));
+    c.go('history');
+    c.openTx(row);
+    c.back();
+    await pause(5);
+    ok(c.hcNow().open === false && c.state.screen === 'history', 'T3 L5 opened again from HISTORY: back is HISTORY, not the chat');
+    // RECLAIM from the chat's detail goes home: the marker goes with it
+    c.hxShow();
+    c.hxOpenTx(row);
+    W.takeBackToken = () => Promise.resolve({ sats: 2100, unit: 'sat', host: 'm' });
+    c.reclaimFromTx(row.token, row.hash);
+    await pause(5);
+    ok(c.state.screen === 'home' && !c._hxDetail, 'T3 L5 RECLAIM from that detail: home, and its back is the chat’s no more');
+    // while the chat's TAKE IT BACK runs on it: RECLAIM is not offered on its detail, and not run
+    let calls = 0;
+    W.takeBackToken = () => { calls += 1; return new Promise(() => {}); };
+    c._fl = { chat: true, answers: {}, trail: [] };
+    const v = waiting('h-plain', 2100);
+    const card = c.hxFinding(v);
+    c.flDo(v.fix, v, { line: card.id, tx: row });
+    await pause(5);
+    c.setState({ screen: 'txDetail', tx: row, txReclaiming: false });
+    c.reclaimFromTx(row.token, row.hash);
+    ok(calls === 1 && !c.state.txReclaiming, 'T3 L5 RECLAIM on that detail while the take back runs: nothing is run twice');
+    const hist = fs.readFileSync(path.join(ROOT, 'build', 'app', '26-render-history-and-contacts.js'), 'utf8');
+    ok(/txCanReclaim: [^\n]*!\(this\._hxTaking && tx\.hash && this\._hxTaking\[tx\.hash\]\)/.test(hist), 'T3 L5 and the detail does not offer RECLAIM meanwhile');
+    // and the chat's TAKE IT BACK does not start while RECLAIM runs on that payment
+    const c2 = chatApp(W);
+    c2.rows = [row];
+    c2._fl = { chat: true, answers: {}, trail: [] };
+    c2.hxShow();
+    c2.setState({ screen: 'txDetail', tx: row, txReclaiming: true });
+    calls = 0;
+    c2.flDo(v.fix, v, { tx: row });
+    await pause(5);
+    ok(calls === 0, 'T3 L5 the chat’s TAKE IT BACK waits out a RECLAIM running on the same payment');
   }
 }
