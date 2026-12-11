@@ -616,6 +616,8 @@ const teamMsg = (code, n, over) => Object.assign({ v: 1, case: code, rk: '00', n
     const plain = thread(store, code).l.filter((l) => l.w === 'team' && !l.sg).map((l) => l.x);
     ok(plain.length === 2 && plain[0] === A && plain[1] === B, 'AU H6 the same plain words again add no line (A, B, A is two)', JSON.stringify(plain));
     ok(outs[2].found === 0, 'AU H6 and are not told as new', JSON.stringify(outs[2]));
+    const kept = JSON.parse(store.getItem('foxy.problems')).filter((x) => x.c === code)[0];
+    ok(kept.r === A && kept.rd === '2026-12-12', 'AU review R6 the case keeps the latest words, not marked new again', JSON.stringify({ r: kept.r, rd: kept.rd, n: kept.n }));
     ok(outs[0].day === 20261210 && outs[1].day === 20261211, 'AU L2 a plain reply’s day is its number, so SOMETHING NEW tells each day’s', JSON.stringify(outs.map((o) => o.day)));
   }
   {

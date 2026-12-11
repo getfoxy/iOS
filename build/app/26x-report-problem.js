@@ -101,7 +101,9 @@
     const W = window.FoxyWallet;
     const gen = this._rpGen = (this._rpGen || 0) + 1;
     this.rpSet({ busy: true });
-    Promise.resolve(W.problemSend(r.body)).then((got) => {
+    // (Build 34 audit review R1) a beta report just went: the wait is said, never a silent hold
+    const waiting = () => { if (gen === this._rpGen) this.toast('Waiting a moment so your report goes on its own…'); };
+    Promise.resolve(W.problemSend(r.body, { waiting })).then((got) => {
       if (gen !== this._rpGen) return;
       this.rpSet({ view: 'sent', code: (got && got.code) || r.code, body: '', busy: false });
     }, (e) => {

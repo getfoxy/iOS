@@ -144,7 +144,8 @@
         // that strips the signature could otherwise speak in the team's place, banner and all. Dropped whole, never told.
         // words already in the thread as an earlier plain reply (A, B, A) are not new: nothing marked, nothing told
         var added = helpPlainReply(c.c, got.r, got.d);
-        var patch = added ? { r: got.r, rd: got.d, n: true } : {};
+        // (audit review R6) the case keeps the latest words either way, for MY SUPPORT REPORTS: marked new only when they are
+        var patch = added ? { r: got.r, rd: got.d, n: true } : { r: got.r, rd: got.d };
         if (c.p) patch.p = null;
         if (Object.keys(patch).length) problemCaseUpdate(c.c, patch);
         if (added) {

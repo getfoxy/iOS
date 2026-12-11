@@ -704,15 +704,23 @@
   // (review of b33/ux1, L3) the send that is out: a second SEND of the same report while it is out is that same send,
   // never a second post
   var problemSending = null;
-  function problemSend(body) {
+  /* (Build 34 audit review R1) The phone's "not yet": a beta batch left under two minutes ago (beta builds with reports on,
+   * only), and a report going now could be paired with it by its time. Nothing went; this page waits the seconds it says
+   * (`opts.waiting(seconds)` first, so the screen can say why), then sends the same text once more, as the same send: a
+   * second SEND meanwhile is this one. */
+  var PROBLEM_NOT_YET = /^Not yet: ([0-9]{1,3}) s$/;
+  // the phone's own bounds are 60 s to reach the collector and send, and 30 s for its answer: this page waits longer, so
+  // the phone's answer is always the one outcome
+  var PROBLEM_SEND_WAIT_MS = 100000;
+  function problemSend(body, opts) {
     if (problemSending && problemSending.body === body) return problemSending.p;
-    var p = problemSendOnce(body);
+    var p = problemSendOnce(body, opts);
     var mine = problemSending = { body: body, p: p };
     var done = function () { if (problemSending === mine) problemSending = null; };
     p.then(done, done);
     return p;
   }
-  function problemSendOnce(body) {
+  function problemSendOnce(body, opts) {
     if (!problemLast || body !== problemLast.body) return Promise.reject(new Error('That is not the report shown. Open WHAT\'S SENT again.'));
     var why = problemCheck(body);
     if (why) return Promise.reject(new Error('This report could not be sent (' + why + ').'));
@@ -725,8 +733,17 @@
     // (Build 33) the beta report of the send (08j-beta.js `betaReportProblem`): how it ended, from SEND, and the collector's
     // status where it said no; nothing of the report
     var began = Date.now();
-    // (Build 34 audit H7) up to two minutes more: the phone holds a report back until a beta batch is two minutes behind it
-    return bridgeAsk('problemReport', { op: 'send', body: body }, 215000).then(function (t) {
+    var waiting = opts && typeof opts.waiting === 'function' ? opts.waiting : null;
+    var ask = function (again) {
+      return bridgeAsk('problemReport', { op: 'send', body: body }, PROBLEM_SEND_WAIT_MS).then(null, function (e) {
+        var m = PROBLEM_NOT_YET.exec(String((e && e.message) || e));
+        if (!m || again) throw e;
+        var s = Math.min(125, Number(m[1]) + 1);
+        if (waiting) { try { waiting(s); } catch (x) { /* the screen's own */ } }
+        return new Promise(function (r) { setTimeout(r, s * 1000); }).then(function () { return ask(true); });
+      });
+    };
+    return ask(false).then(function (t) {
       var status = parseInt(String(t), 10);
       if (!(status >= 200 && status <= 204)) {
         problemBeta('failed', began, PROBLEM_BETA_HTTP.indexOf(status) >= 0 ? 'http.' + status : 'http.other');

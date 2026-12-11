@@ -49885,7 +49885,9 @@ class Component extends DCLogic {
     // (Build 34 audit L3) the flow this report belongs to, taken before the send: a new report begun while it is out keeps
     // its own lines and its own draft
     const flow = this._hxFlow;
-    Promise.resolve(W.problemSend(r.body)).then((got) => {
+    // (Build 34 audit review R1) a beta report just went: the wait is said on screen, never a silent hold
+    const waiting = () => { wait.text = this.hxT('Waiting a moment so your report goes on its own…'); this.hcSet(h => ({ lines: h.lines.slice() })); };
+    Promise.resolve(W.problemSend(r.body, { waiting })).then((got) => {
       r.sending = false;
       const code = (got && got.code) || r.code;
       const day = new Date().toISOString().slice(0, 10);
@@ -50392,7 +50394,9 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const gen = this._rpGen = (this._rpGen || 0) + 1;
     this.rpSet({ busy: true });
-    Promise.resolve(W.problemSend(r.body)).then((got) => {
+    // (Build 34 audit review R1) a beta report just went: the wait is said, never a silent hold
+    const waiting = () => { if (gen === this._rpGen) this.toast('Waiting a moment so your report goes on its own…'); };
+    Promise.resolve(W.problemSend(r.body, { waiting })).then((got) => {
       if (gen !== this._rpGen) return;
       this.rpSet({ view: 'sent', code: (got && got.code) || r.code, body: '', busy: false });
     }, (e) => {
