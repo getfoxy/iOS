@@ -157,8 +157,10 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     const all = JSON.stringify(msgs);
     const lookups = msgs.filter((m) => m.action === 'problemReport' && m.op === 'reply');
     // beside the store's own envelope (foxy-store.js `post`: w, wg, dl, numbers only)
-    ok(lookups.length >= 2 && lookups.every((m) => Object.keys(m).filter((x) => !['w', 'wg', 'dl'].includes(x) || typeof m[x] !== 'number').sort().join() === 'action,id,key,op'),
-      'a lookup holds its case\'s secret and nothing else', JSON.stringify(lookups.map((m) => Object.keys(m))));
+    // (Build 34) and its case code, for the phone to hold a signed message of the team's to that case (never sent: HelpTeam.swift)
+    ok(lookups.length >= 2 && lookups.every((m) => Object.keys(m).filter((x) => !['w', 'wg', 'dl'].includes(x) || typeof m[x] !== 'number').sort().join() === 'action,case,id,key,op'
+      && /^FX-[0-9A-HJKMNP-TV-Z]{6}$/.test(m.case)),
+      'a lookup holds its case\'s secret and code, and nothing else', JSON.stringify(lookups.map((m) => Object.keys(m))));
     const where = (k) => msgs.filter((m) => JSON.stringify(m).indexOf(k) >= 0);
     ok(where(k1).length >= 1 && where(k1).every((m) => m.op === 'reply' && m.key === k1), 'the first secret went to its own lookup only', all.length);
     ok(where(k2).length >= 1 && where(k2).every((m) => m.op === 'reply' && m.key === k2), 'the second too');
@@ -460,9 +462,17 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
   ok(!!banner && /FOXY REPLIED/.test(banner.textContent) && /FX-7K3Q9M/.test(banner.textContent), 'drawn on the home screen', banner ? banner.textContent : 'none');
   // (the keeper's layout, 2026-12-10) a dot on the menu button while a reply waits
   ok(V().menuReplyDot === true && !!w.document.querySelector('[data-menu-reply-dot]'), 'a reply waiting: a dot on the menu button');
+  // (Build 34) the banner opens ASK FOXY at that message (26x-help-flows.js `hxOpenAt`, tests/help-flows.js); Build 33's case
+  // screen, still in the code, is opened here directly
+  let at = null;
+  const keepAt = A.hxOpenAt;
+  A.hxOpenAt = (code) => { at = code; };
   V().rpReplyBannerTap();
+  ok(at === 'FX-7K3Q9M', 'the banner opens ASK FOXY at that case', at);
+  A.hxOpenAt = keepAt;
+  A.rpOpenCase('FX-7K3Q9M', false);
   await settle();
-  ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'case' && V().rpTitle === 'YOUR REPORT', 'the banner opens the case');
+  ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'case' && V().rpTitle === 'YOUR REPORT', 'the case screen');
   ok(V().rpCaseCode === 'FX-7K3Q9M' && V().rpCaseDate === '2025-12-10' && V().rpReplyShown && V().rpReplyHead === 'FOXY REPLIED' && V().rpReplyDate === '2026-12-09',
     'with its code, its date, FOXY REPLIED and the reply\'s day');
   const shown = w.document.querySelector('[data-rp-reply]');
@@ -498,11 +508,13 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
   await openMenuSection(A, 'HELP');
   const helpRows = () => { const at = V().menuItems.findIndex((m) => m.section && m.label === 'HELP'); const out = [];
     for (let i = at + 1; i < V().menuItems.length && !V().menuItems[i].section; i++) out.push(V().menuItems[i]); return out; };
-  ok(JSON.stringify(helpRows().map((m) => m.label)) === '["FIND LOST MONEY","MY SUPPORT REPORTS"]',
-    'HELP holds FIND LOST MONEY and MY SUPPORT REPORTS; REPORT A PROBLEM is not in the menu', helpRows().map((m) => m.label).join(', '));
-  const myRow = V().menuItems.find((m) => m.label === 'MY SUPPORT REPORTS');
-  ok(myRow.badge === '', 'no reply waiting: no count on the row');
-  myRow.tap();
+  // (Build 34) HELP holds FIND LOST MONEY and REPORT A PROBLEM, both into ASK FOXY; the count is on ASK FOXY's button
+  ok(JSON.stringify(helpRows().map((m) => m.label)) === '["FIND LOST MONEY","REPORT A PROBLEM"]' && helpRows().every((m) => m.badge === ''),
+    'HELP holds FIND LOST MONEY and REPORT A PROBLEM; MY SUPPORT REPORTS left the menu', helpRows().map((m) => m.label).join(', '));
+  const askTile = () => (V().menuTiles || []).find((t) => t.label === 'ASK FOXY') || {};
+  ok(askTile().badge === '', 'no reply waiting: no count on ASK FOXY');
+  // Build 33's list, still in the code, opened directly
+  A.rpOpenList();
   await settle();
   ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'list' && V().rpTitle === 'MY SUPPORT REPORTS' && !V().rpWriting && !!w.document.querySelector('[data-rp-list]'),
     'MY SUPPORT REPORTS opens the list on its own screen, with no report being written', A.rpNow().view);
@@ -512,19 +524,10 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
   A.rpRepliesChanged();
   await settle();
   ok(V().rpCases[0].mark === 'NEW REPLY', 'and which are new');
-  ok((V().menuItems.find((m) => m.label === 'MY SUPPORT REPORTS') || {}).badge === '1', 'a reply waiting: its count on MY SUPPORT REPORTS');
-  const helpHead = () => V().menuItems.find((m) => m.section && m.label === 'HELP');
-  helpHead().tap();
-  await settle();
-  ok(helpHead().chevRot === 'rotate(0deg)' && helpHead().badge === '1' && !V().menuItems.some((m) => m.label === 'MY SUPPORT REPORTS'),
-    'HELP shut: the count is on its heading', JSON.stringify(helpHead()));
-  await openMenuSection(A, 'HELP');
-  ok(helpHead().badge === '' && (V().menuItems.find((m) => m.label === 'MY SUPPORT REPORTS') || {}).badge === '1', 'opened: on the row again, not the heading');
-  const badgeEl = [...w.document.querySelectorAll('[data-menu-badge]')];
-  ok(badgeEl.length === 0 || badgeEl.some((b) => b.textContent === '1'), 'drawn as the menu\'s count, where the menu is drawn');
+  ok(askTile().badge === '1' && A.rpUnseenCount() === 1, 'a reply waiting: its count on ASK FOXY\'s button');
   V().rpCases[0].open();
   await settle();
-  ok((V().menuItems.find((m) => m.label === 'MY SUPPORT REPORTS') || {}).badge === '' && A.rpUnseenCount() === 0, 'the case opened: the count clears');
+  ok(askTile().badge === '' && A.rpUnseenCount() === 0, 'the case opened: the count clears');
   V().rpBack();
   await settle();
   ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'list', 'back from that case: the list again', A.state.screen + ' ' + JSON.stringify(A.rpNow()));

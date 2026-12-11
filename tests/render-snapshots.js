@@ -248,6 +248,28 @@ function reportViews() {
   add('home, the menu with HELP shut and a reply waiting', at('home', { open0: true }, { wallet: RPW }));
   // ASK FOXY's first questions, with the keeper's red chip last (26x-help-chat.js, 2026-12-10)
   add('ASK FOXY, the first questions, Report a problem and the red Money missing chip', at('home', { hc: { open: true, lines: [] } }));
+  // (Build 34) help inside ASK FOXY (26x-help-flows.js): a closed case folded, an open one with the team's message and its
+  // request, and a FIND LOST MONEY flow under way with its chips
+  const TH = [
+    { c: 'FX-000AAA', t: 1796600000, k: 'contacts', st: 'closed', cd: 1796700000, a: 1796700000, l: [{ t: 1796600000, w: 'you', x: 'My contacts are gone' }] },
+    { c: 'FX-7K3Q9P', t: 1796800000, k: 'slow', st: 'open', a: 1796900000, l: [
+      { t: 1796800000, w: 'you', x: 'Foxy takes a minute to connect' },
+      { t: 1796800001, w: 'sys', x: 'REPORT FX-7K3Q9P SENT \u00b7 2026-12-10' },
+      { t: 1796900000, w: 'team', x: 'Hi, this is Sam from the Foxy team. Could you send us your connection times?', d: '2026-12-11', sg: true, u: true, n: 1,
+        q: { id: 'rq01', kind: 'slow', f: ['basics', 'network', 'connection'], s: 'asked' } }] },
+  ];
+  const HW = Object.assign({}, RPW, { helpThreads: () => JSON.parse(JSON.stringify(TH)), helpUnseen: () => [{ c: 'FX-7K3Q9P', i: 2, t: 1796900000 }],
+    helpSeen: () => false, helpAnswerBuild: () => new Promise(() => {}), helpAnswerSend: () => new Promise(() => {}) });
+  add('ASK FOXY, help threads: a closed case folded, the team\u2019s request', at('home', { hc: { open: true, lines: [] } }, { wallet: HW }));
+  const noop = () => {};
+  add('ASK FOXY, FIND LOST MONEY under way', at('home', { hc: { open: true, lines: [
+    { who: 'you', text: 'MONEY', t: 1796950000, id: 1 },
+    { who: 'foxy', text: 'Let\u2019s find it. I\u2019m checking your mints now\u2026', t: 1796950001, id: 2 },
+    { who: 'foxy', title: 'PAID, NOT COLLECTED', text: '5,000 sats was paid to your invoice at Minibits. The mint is holding it for you.', keep: true, t: 1796950002, id: 3,
+      chips: [{ label: 'COLLECT IT', go: true, tap: noop }] },
+    { who: 'foxy', text: 'Is your missing money one of these?', t: 1796950003, id: 4,
+      chips: [{ label: 'YES, THAT\u2019S IT', tap: noop }, { label: 'NO, SOMETHING ELSE', tap: noop }] },
+  ] } }, { wallet: HW }));
   return v;
 }
 

@@ -37,6 +37,8 @@
   }
 
   flCard(over) {
+    // (Build 34) in ASK FOXY, each card is said as a chat line with its buttons as chips (26x-help-flows.js `hxCard`)
+    if (this._fl && this._fl.chat && this.hxCard) { this.hxCard(over); return; }
     this.blockedCard('findLost', Object.assign({ tone: 'ask' }, over || {}));
   }
 
@@ -59,6 +61,8 @@
 
   /// What the background checks said, one line, for the questions' cards.
   flChecksLine() {
+    // (in ASK FOXY the checks' findings are said first, one line each: not again under each question)
+    if (this._fl && this._fl.chat) return '';
     const s = this._fl && this._fl.scan;
     if (!s) return 'Checking with your mints…';
     if (s.failed) return 'The checks could not run. The questions below still find your money.';
@@ -99,6 +103,7 @@
   /* YES: HISTORY's own search (16-history-lists.js `histFindSet`), which finds a payment by its QUICK CODE, a receipt or an
    * amount; the payment picked opens its detail, where FIND THIS MONEY runs its check. */
   flPickFromHistory() {
+    if (this._fl && this._fl.chat && this.hxPickHistory) { this.hxPickHistory(); return; }
     const fl = this._fl;
     if (fl) { fl.answers.history = 'yes'; fl.at = 'history'; fl.path = 'history'; }
     this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histSearch: true, histFindText: '', histFind: null,
@@ -404,6 +409,8 @@
       if (tx) this.flProve(tx);
       return;
     }
+    // (Build 34) a door to another screen, from ASK FOXY: the chat is put away first, its lines kept, so the screen is seen
+    if (this._fl && this._fl.chat && (op === 'receive' || op === 'takeBack') && this.hcSet) this.hcSet({ open: false });
     if (op === 'receive') { if (c.text) this.takeTokenFromPaste(c.text); return; }
     // a token from a mint this phone does not use: asked about now that the person said so
     if (op === 'askMint') { if (c.text) this.flPasteGo(c.text, c.side, { askNew: true }); return; }

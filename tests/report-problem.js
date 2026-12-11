@@ -477,9 +477,13 @@ const NEVER = (token) => [
     screen: 'home', stack: [], open0: true, till: null, history: [] }));
   await settle();
   await openMenuSection(A, 'HELP');
-  // (the keeper's layout, 2026-12-10) REPORT A PROBLEM is on a payment's detail and FIND LOST MONEY, not in the menu
-  ok(!V().menuItems.some((m) => m.label === 'REPORT A PROBLEM') && V().menuItems.some((m) => m.label === 'MY SUPPORT REPORTS'),
-    'MENU\'s HELP has MY SUPPORT REPORTS, and no REPORT A PROBLEM', V().menuItems.map((m) => m.label).join(', '));
+  // (Build 34, PLAN chat-help-2026-12-10) HELP holds FIND LOST MONEY and REPORT A PROBLEM, both into ASK FOXY; MY SUPPORT
+  // REPORTS left the menu (the chat keeps the reports: tests/help-flows.js)
+  ok(V().menuItems.some((m) => m.label === 'REPORT A PROBLEM') && !V().menuItems.some((m) => m.label === 'MY SUPPORT REPORTS'),
+    'MENU\'s HELP has REPORT A PROBLEM, and no MY SUPPORT REPORTS', V().menuItems.map((m) => m.label).join(', '));
+  /* (Build 34) Reports are made in ASK FOXY now (26x-help-flows.js `hxReportStart`, tests/help-flows.js). Build 33's own screen,
+   * still in the code (where the chat is not), is driven here directly: the chat's door taken away on this instance. */
+  A.hxReportStart = null;
   A.openReportProblem({ from: 'menu' });
   await settle();
   ok(A.state.screen === 'reportProblem' && V().rpTitle === 'REPORT A PROBLEM' && V().rpWriting, 'it opens REPORT A PROBLEM');

@@ -892,6 +892,21 @@ final class BetaReports {
 
     // MARK: Keeping
 
+    /// (Build 34) The newest `most` steps still held (not yet sent), as an answer to a help request may carry them
+    /// (08s-help.js `helpBetaEvents`): the step's name, its time, outcome, code, mint name, network kind and hour, all from
+    /// the fixed lists above. Never a tester's or pairing code, and nothing on a build that keeps none.
+    func recent(_ most: Int = 200) -> [[String: Any]] {
+        lock.lock(); defer { lock.unlock() }
+        guard env.beta else { return [] }
+        readQueue()
+        return queue.suffix(max(0, min(most, Self.capacity))).map { e in
+            var o: [String: Any] = ["step": e.step, "ms": e.ms, "outcome": e.outcome, "net": e.net, "hour": e.hour]
+            if let c = e.code { o["code"] = c }
+            if let m = e.mint { o["mint"] = m }
+            return o
+        }
+    }
+
     /// Keep one step from the page's message, or refuse it. True when kept.
     @discardableResult
     func record(_ given: [String: Any]) -> Bool {

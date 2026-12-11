@@ -72,7 +72,15 @@
     try { o = JSON.parse(String(text)); } catch (e) { return null; }
     if (!o || typeof o !== 'object' || Array.isArray(o) || typeof o.r !== 'string' || typeof o.d !== 'string') return null;
     var r = problemReplyCut(problemReplyPlain(o.r), PROBLEM_REPLY_MAX);
-    return { r: r, d: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(o.d) ? o.d : '' };
+    var out = { r: r, d: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(o.d) ? o.d : '' };
+    /* (Build 34) `team`: a message of the team's whose signature the phone checked against the keys pinned in the app
+     * (HelpTeam.swift `readAnswer`, which makes this answer afresh: nothing the collector sent under that name reaches the
+     * page). `forged`: the collector sent a signed message that did not hold, dropped. */
+    if (typeof o.team === 'string' && o.team.length <= 8192) {
+      try { var m = JSON.parse(o.team); if (m && typeof m === 'object' && !Array.isArray(m)) out.team = m; } catch (e) { /* none */ }
+    }
+    if (o.forged === true) out.forged = true;
+    return out;
   }
 
   // one case's record changed, read again from the store first so nothing written meanwhile is lost
@@ -107,22 +115,39 @@
     var nowS = Math.floor(Date.now() / 1000);
     var last = Number(load(PROBLEM_REPLY_ASKED, 0)) || 0;
     if (last > 0 && nowS - last < PROBLEM_REPLY_EVERY_S && last <= nowS) return Promise.resolve({ asked: 0, found: 0, skipped: 'hour' });
-    var due = problemPendingTidy().filter(function (c) { return problemReplyDue(c, nowS); });
+    // (Build 34) a case the team closed is asked about at most once a day, for 30 days after it closed (08s-help.js)
+    var due = problemPendingTidy().filter(function (c) { return problemReplyDue(c, nowS) && helpAskable(c.c, nowS); });
     if (!due.length) return Promise.resolve({ asked: 0, found: 0, skipped: 'none' });
     if (busy()) return Promise.resolve({ asked: 0, found: 0, skipped: 'busy' });
     var c = due[problemReplyPick(due.length)];
     save(PROBLEM_REPLY_ASKED, nowS);
     // (Build 34) the case and the reply's day go with a reply found, for SOMETHING NEW's key (08s-something-new.js); never its secret
     var out = { asked: 1, found: 0, skipped: '', code: String(c.c || ''), day: 0 };
-    problemReplyRunning = bridgeAsk('problemReport', { op: 'reply', key: c.k }, 90000).then(function (t) {
+    // (Build 34) the case code goes with the secret to the phone, never further: the phone holds a signed message to it
+    problemReplyRunning = bridgeAsk('problemReport', { op: 'reply', key: c.k, case: c.c }, 90000).then(function (t) {
       var got = problemReplyRead(t);
-      if (got && got.r && got.r !== c.r) {
+      helpAsked(c.c, nowS);
+      // (Build 34) a signed message of the team's: into the case's thread in ASK FOXY (08s-help.js), once, by its number;
+      // the plain words beside it are never taken as well
+      if (got && got.team) {
+        if (helpTeamTake(c.c, got.team)) {
+          if (c.p) problemCaseUpdate(c.c, { p: null });
+          out.found = 1;
+          // (the merge) SOMETHING NEW's key for it: the team's message by its number in the case, so each new one is told once
+          out.day = 'n' + Number(got.team.n);
+        }
+      } else if (got && got.forged) {
+        // (review M2) the phone said the signature did not hold: the words are dropped whole, never shown
+        if (c.p) problemCaseUpdate(c.c, { p: null });
+      } else if (got && got.r && got.r !== c.r) {
         var patch = { r: got.r, rd: got.d, n: true };
         if (c.p) patch.p = null;
         problemCaseUpdate(c.c, patch);
+        helpPlainReply(c.c, got.r, got.d);
         out.found = 1;
         out.day = Number(got.d) || 0;
       }
+      if (got && got.forged) out.forged = 1;
       return out;
     }, function (e) {
       if (e && String(e.message || e) === PROBLEM_REPLY_SPACING) {

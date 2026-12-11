@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import Security
+import os
 
 /// REPORT A PROBLEM (Build 33, docs/PROBLEM-REPORTS.md). `problemReport` with `op`:
 ///   - `info`: `{build, ios, phone}` for the report's app line (the build number, iOS's major version, the model, as beta
@@ -13,6 +14,38 @@ import Security
 /// Only when the person presses SEND (and for `reply`, a case they sent), on a beta build, and on an App Store build while
 /// `ProblemReports.allowOnAppStore`. Tor only: with no Tor, nothing goes, and the page says so.
 extension FoxyBridge {
+
+    /// (Build 34) What `facts` answers: the screen (size in points, scale, Display Zoom, text size), the device (free memory and
+    /// battery, Low Power Mode, heat), the network's kind and generation, Low Data Mode, and the beta steps still held.
+    static func helpFacts() -> String {
+        let screen = UIScreen.main
+        let size = screen.bounds.size
+        var facts: [String: Any] = [
+            "build": BetaSchema.buildField(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""),
+            "ios": BetaSchema.iosField(String(UIDevice.current.systemVersion.split(separator: ".").first ?? "")),
+            "phone": BetaReports.modelIdentifier(),
+            "screenW": Int(size.width.rounded()), "screenH": Int(size.height.rounded()),
+            "scale": Double(screen.scale), "zoomed": screen.nativeScale > screen.scale + 0.01,
+            "textSize": UIApplication.shared.preferredContentSizeCategory.rawValue
+                .replacingOccurrences(of: "UICTContentSizeCategory", with: ""),
+            "lowPower": ProcessInfo.processInfo.isLowPowerModeEnabled,
+            "heat": BetaReports.heatWord(ProcessInfo.processInfo.thermalState),
+            "net": Route.network, "lowData": Route.lowData,
+            "beta": BetaReports.shared.recent(200),
+        ]
+        if Route.network == "cellular" { facts["gen"] = BetaReports.generation() }
+        facts["memMB"] = Int(os_proc_available_memory() / 1_048_576)
+        // (free storage is not read: Apple lists disk space among the required-reason APIs, and none of its reasons covers
+        // sending it to the team; tools/smoke.py holds the privacy manifest to that)
+        // (review L6) battery monitoring on only for this one reading, then back as it was
+        let wasMonitoring = UIDevice.current.isBatteryMonitoringEnabled
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let level = UIDevice.current.batteryLevel
+        if !wasMonitoring { UIDevice.current.isBatteryMonitoringEnabled = false }
+        if level >= 0 { facts["battery"] = Int((level * 100).rounded()) }
+        let data = (try? JSONSerialization.data(withJSONObject: facts, options: [.sortedKeys])) ?? Data("{}".utf8)
+        return String(decoding: data, as: UTF8.self)
+    }
 
     func handleProblemReport(id: String, body: [String: Any]) {
         switch body["op"] as? String {
@@ -60,6 +93,8 @@ extension FoxyBridge {
                 resolve(id: id, text: nil, error: "That is not a case's key.")
                 return
             }
+            // (Build 34) the case it is, to hold a signed message of the team's to it (HelpTeam.readAnswer); never sent
+            let caseCode = body["case"] as? String ?? ""
             guard let url = ProblemReports.replyURL() else {
                 resolve(id: id, text: nil, error: "Reports cannot be sent from this build.")
                 return
@@ -80,7 +115,8 @@ extension FoxyBridge {
                 OnionPost.send(url, body: lookup, circuit: circuit, timeout: 60, answerTimeout: 30, what: "reply lookup") { [weak self] result in
                     switch result {
                     case .success(let answer):
-                        if let text = ProblemReports.replyAnswer(status: answer.status, body: answer.body) {
+                        if let raw = ProblemReports.replyAnswer(status: answer.status, body: answer.body),
+                           let text = HelpTeam.readAnswer(raw, key: key, caseCode: caseCode) {
                             self?.resolve(id: id, text: text, error: nil)
                         } else {
                             self?.resolve(id: id, text: nil, error: "Our server did not answer.")
@@ -89,6 +125,52 @@ extension FoxyBridge {
                     }
                 }
             }
+        case "answer":
+            // (Build 34) the person's APPROVE or DENY of a team's request (08s-help.js `helpAnswerSend`): sealed to the team's
+            // inbox keys and posted with the case's secret, to the same onion, path /a (HelpTeam.answerPost)
+            let isBeta = BetaReports.isBetaBuild
+            guard ProblemReports.maySend(isBeta: isBeta) else {
+                resolve(id: id, text: nil, error: "Reports cannot be sent from this build.")
+                return
+            }
+            let key = body["key"] as? String ?? ""
+            let caseCode = body["case"] as? String ?? ""
+            let text = Data((body["body"] as? String ?? "").utf8)
+            guard ProblemReports.isKey(key), ProblemReports.isCaseCode(caseCode) else {
+                resolve(id: id, text: nil, error: "That is not a case's key.")
+                return
+            }
+            if let why = HelpTeam.answerCheck(text, caseCode: caseCode) {
+                resolve(id: id, text: nil, error: "This answer could not be sent (\(why)).")
+                return
+            }
+            guard !HelpTeam.inboxKeys.isEmpty, let url = HelpTeam.answerURL() else {
+                resolve(id: id, text: nil, error: "Answers to the team cannot be sent from this build yet.")
+                return
+            }
+            guard OnionSpacing.shared.replyClaim() else {
+                resolve(id: id, text: nil, error: ProblemReports.replyNotNow)
+                return
+            }
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                guard let post = HelpTeam.answerPost(key: key, caseCode: caseCode, body: text) else {
+                    self?.resolve(id: id, text: nil, error: "Answers to the team cannot be sent from this build yet.")
+                    return
+                }
+                var bytes = [UInt8](repeating: 0, count: 8)
+                _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+                let circuit = "answer-" + BetaReports.hex(bytes)
+                OnionPost.send(url, body: post, circuit: circuit, timeout: 60, answerTimeout: 30, what: "help answer") { [weak self] result in
+                    switch result {
+                    case .success(let answer): self?.resolve(id: id, text: String(answer.status), error: nil)
+                    case .failure(let failure): self?.resolve(id: id, text: nil, error: failure.serviceText)
+                    }
+                }
+            }
+        case "facts":
+            // (Build 34) the phone's facts a help request may ask for (08s-help.js `helpField`), each from a fixed list, rounded:
+            // no name, no carrier, no network name, no address
+            resolve(id: id, text: Self.helpFacts(), error: nil)
         default:
             resolve(id: id, text: nil, error: "Unknown problemReport step.")
         }

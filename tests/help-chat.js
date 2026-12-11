@@ -24,11 +24,12 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      is added to the request
  *  10 the red chip (keeper 2026-12-10): "Money missing? Tap here." is drawn last, after the five first questions, outlined in
  *      the app's red (`--bad`, which passes 3:1 against the chat's background in both themes) and otherwise as they are;
- *      gone once a question is asked; its tap puts the chat away and opens FIND LOST MONEY, and sends nothing, solves
- *      no puzzle and asks no model; a question under way is stopped by it; its words are in all 34 language packs
+ *      gone once a question is asked; its tap starts FIND LOST MONEY in the chat (Build 34: tests/help-flows.js), and
+ *      sends nothing, solves no puzzle and asks no model; a question under way is stopped by it; its words are in all 34
+ *      language packs
  *  11 the orange chip (keeper 2026-12-10): "Report a problem" just above the red one, outlined in the FOXY orange (#E8622A,
- *      3:1 or more on black and white); its tap puts the chat away and opens REPORT A PROBLEM with from: 'chat' and nothing
- *      else, and sends nothing; its words are in all 34 packs
+ *      3:1 or more on black and white); its tap starts REPORT A PROBLEM in the chat (Build 34), its report from: 'chat',
+ *      and sends nothing; its words are in all 34 packs
  *
  * The chat's own functions on a stand-in component; the real wallet (tests/harness.js `loadReal`) for 7. */
 process.env.TZ = 'UTC';
@@ -388,7 +389,8 @@ const lines = (c) => c.hcNow().lines;
     const iStart = markup.indexOf('list="{{ hcStarters }}"');
     const iLost = markup.indexOf('{{ hcLostTap }}');
     const iLines = markup.indexOf('list="{{ hcLines }}"');
-    ok(iStart > 0 && iLost > iStart && iLines > iLost, '10 the chip is drawn after the five first questions and before the conversation');
+    // (Build 34) the help threads kept on the phone come first, then the greeting, its questions and the two chips
+    ok(iLines > 0 && iStart > iLines && iLost > iStart, '10 the chip is drawn after the five first questions, under the threads kept');
     const chipTag = (markup.slice(markup.lastIndexOf('<div', iLost), markup.indexOf('>', iLost) + 1));
     const starterTag = (markup.slice(markup.lastIndexOf('<div', markup.indexOf('{{ s.tap }}')), markup.indexOf('>', markup.indexOf('{{ s.tap }}')) + 1));
     const styleOf = (t) => (/ style="([^"]*)"/.exec(t) || [])[1] || '';
@@ -416,30 +418,31 @@ const lines = (c) => c.hcNow().lines;
       nativeRequest: (r) => { sentL.push(r); return new Promise(() => {}); } };
     const l = chat();
     let opened = 0;
-    l.flOpen = () => { opened += 1; };
+    l.hxFindStart = () => { opened += 1; };
     let v = l.helpChatVals({});
     ok(v.hcLostShown === true && v.hcLostText === '¿Te falta dinero? Toca aquí.' && v.hcStarters.length === 5,
       '10 shown with the five first questions, in the app’s language', JSON.stringify([v.hcLostShown, v.hcLostText]));
     v.hcLostTap();
-    ok(opened === 1 && l.hcNow().open === false, '10 its tap puts the chat away and opens FIND LOST MONEY');
+    // (Build 34) FIND LOST MONEY in the chat itself (26x-help-flows.js `hxFindStart`; tests/help-flows.js)
+    ok(opened === 1, '10 its tap starts FIND LOST MONEY in the chat');
     ok(sentL.length === 0 && l.hcNow().lines.length === 0 && l.hcNow().freeLeft === -1 && !l.hcNow().busy,
       '10 and sends nothing: no question, no puzzle, no free question used', JSON.stringify(sentL));
     // a question under way when it is tapped: stopped, as the X stops it
     const m = chat();
-    m.flOpen = () => {};
+    m.hxFindStart = () => {};
     m.hcAsk('Who is Foxy for?', 'starter');
     await wait(10);
     ok(m.hcNow().busy === true, '10 (a question is under way)');
     const genBefore = m._hcGen;
     m.helpChatVals({}).hcLostTap();
-    ok(m._hcGen > genBefore && m.hcNow().busy === false && m.hcNow().open === false, '10 a question under way is stopped by it');
+    ok(m._hcGen > genBefore && m.hcNow().busy === false, '10 a question under way is stopped by it');
     // gone once the conversation has begun, as the first questions go
     const n = chat();
     n.hcSet({ lines: [{ who: 'you', text: 'Hi?' }] });
     ok(n.helpChatVals({}).hcLostShown === false, '10 gone once a question is asked, as the first questions go');
     // the tap opens one screen only, by name: no link, no hash, no amount
     const tapSrc = /hcLostMoney\(\) \{([\s\S]*?)\n  \}/.exec(src[0]);
-    ok(tapSrc && !/location|hash|href|amount|setState|nativeRequest/.test(tapSrc[1]) && /this\.flOpen\(\)/.test(tapSrc[1]),
+    ok(tapSrc && !/location|hash|href|amount|setState|nativeRequest/.test(tapSrc[1]) && /this\.hxFindStart\(\)/.test(tapSrc[1]),
       '10 it opens FIND LOST MONEY by name and nothing else', tapSrc && tapSrc[1]);
     window.FoxyI18n = undefined;
     window.FoxyWallet = { wordsHeld };
@@ -479,17 +482,19 @@ const lines = (c) => c.hcNow().lines;
 
     window.FoxyI18n = { lang: () => 'de', tx: (t) => (t === 'Report a problem' ? 'Problem melden' : t) };
     const sentR = [];
-    window.FoxyWallet = { wordsHeld, routeOpen: () => true, privacy: () => ({ tor: 'up' }),
+    // (Build 34) shown where the wallet can build a report (problemBuild), and REPORT A PROBLEM runs in the chat (26x-help-flows.js)
+    window.FoxyWallet = { wordsHeld, routeOpen: () => true, privacy: () => ({ tor: 'up' }), problemBuild: () => new Promise(() => {}),
       nativeRequest: (r) => { sentR.push(r); return new Promise(() => {}); } };
     const r = chat();
     const calls = [];
-    r.openReportProblem = (o) => { calls.push(o); };
+    r.openReportProblem = (o) => { calls.push(['screen', o]); };
+    r.hxReportStart = (o) => { calls.push(o); };
     r.flOpen = () => { calls.push('findlost'); };
     let v = r.helpChatVals({});
     ok(v.hcReportShown === true && v.hcReportText === 'Problem melden', '11 shown with the first questions, in the app’s language');
     v.hcReportTap();
-    ok(calls.length === 1 && JSON.stringify(calls[0]) === '{"from":"chat"}' && r.hcNow().open === false,
-      '11 its tap puts the chat away and opens REPORT A PROBLEM from the chat, with no payment', JSON.stringify(calls));
+    ok(calls.length === 1 && JSON.stringify(calls[0]) === '{"from":"chat"}',
+      '11 its tap starts REPORT A PROBLEM in the chat, from the chat, with no payment', JSON.stringify(calls));
     ok(sentR.length === 0 && r.hcNow().lines.length === 0 && r.hcNow().freeLeft === -1, '11 and sends nothing, uses no free question');
     const n = chat();
     n.hcSet({ lines: [{ who: 'you', text: 'Hi?' }] });

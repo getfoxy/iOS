@@ -89,8 +89,10 @@
   rpUnseen() {
     if (this._rpUnseen !== undefined && this._rpUnseen !== null && this._rpUnseenAt === this.state.rpReplies) return this._rpUnseen || null;
     const W = window.FoxyWallet;
+    // (Build 34) the team's newest line not yet seen in ASK FOXY's threads (08s-help.js `helpUnseen`)
+    const un = (W && W.helpUnseen) ? (W.helpUnseen() || []) : null;
     const list = (W && W.problemCases) ? (W.problemCases() || []) : [];
-    const hit = list.slice().reverse().find((c) => c && c.r && c.n) || null;
+    const hit = un ? (un.length ? { c: un[un.length - 1].c } : null) : (list.slice().reverse().find((c) => c && c.r && c.n) || null);
     this._rpUnseen = hit || false;
     this._rpUnseenAt = this.state.rpReplies;
     return hit;
@@ -102,7 +104,10 @@
     if (this._rpUnseenN !== undefined && this._rpUnseenNAt === this.state.rpReplies) return this._rpUnseenN;
     const W = window.FoxyWallet;
     let n = 0;
-    try { n = ((W && W.problemCases && W.problemCases()) || []).filter((c) => c && c.r && c.n).length; } catch (e) { n = 0; }
+    try {
+      n = (W && W.helpUnseen) ? (W.helpUnseen() || []).length
+        : ((W && W.problemCases && W.problemCases()) || []).filter((c) => c && c.r && c.n).length;
+    } catch (e) { n = 0; }
     this._rpUnseenN = n;
     this._rpUnseenNAt = this.state.rpReplies;
     return n;
@@ -168,7 +173,8 @@
       rpReplyBannerShown: !!unseen,
       rpReplyBanner: 'FOXY REPLIED',
       rpReplyBannerCode: unseen ? String(unseen.c) : '',
-      rpReplyBannerTap: () => { if (unseen) this.rpOpenCase(String(unseen.c), false); },
+      // (Build 34) the chat, at that message (26x-help-flows.js `hxOpenAt`)
+      rpReplyBannerTap: () => { if (unseen) { if (this.hxOpenAt) this.hxOpenAt(String(unseen.c)); else this.rpOpenCase(String(unseen.c), false); } },
       // the menu button's dot while a reply from Foxy waits unopened
       menuReplyDot: (sc === 'home' || sc === 'flashcard') && this.rpUnseenCount() > 0,
     };

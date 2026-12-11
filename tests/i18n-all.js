@@ -684,8 +684,8 @@ for (const code of targetCodes) {
         hcShown: true, hcGreeting: true, hcFox: 'data:image/png;base64,', hcClose: noop, helpOpen: noop, helpInk: '#FFA24D',
         hcStarters: [{ q: 'ما هو Cashu؟', tap: noop }],
         hcLines: [
-          { text: 'ما هو Cashu؟', style: 'background:var(--acc);color:#fff;align-self:flex-end;border-radius:22px 22px 6px 22px', standIn: false, standInText: '', next: [] },
-          { text: 'Cashu نقد رقمي.', style: 'background:rgba(var(--ink-rgb),.08);color:var(--ink);align-self:flex-start;border-radius:22px 22px 22px 6px', standIn: false, standInText: '', next: [] },
+          { bubble: true, text: 'ما هو Cashu؟', style: 'background:var(--acc);color:#fff;align-self:flex-end;border-radius:22px 22px 6px 22px', standIn: false, standInText: '', next: [] },
+          { bubble: true, text: 'Cashu نقد رقمي.', style: 'background:rgba(var(--ink-rgb),.08);color:var(--ink);align-self:flex-start;border-radius:22px 22px 22px 6px', standIn: false, standInText: '', next: [] },
         ],
         hcStatus: '', hcDraft: '', hcType: noop, hcKey: noop, hcSend: noop, hcSendBg: '#333', hcSendInk: '#fff', hcListRef: noop,
       }))), hcRtlMount);
