@@ -44,6 +44,8 @@
       // PAYING FROM at the foot: the pill names the balance that pays, and opens the choice where there is one
       cfFromShown: !!from,
       cfFromWord: from ? String(from.word || '') : '',
+      // the line over the pill: PAYING FROM, or a spec's own (SEND ALL's PASTE AN INVOICE: THE AMOUNT)
+      cfFromLabel: (from && from.label) || 'PAYING FROM',
       cfFromMany: !!(from && from.go),
       cfFromGo: (from && from.go) || (() => {}),
       cfFromCursor: (from && from.go) ? 'pointer' : 'default',

@@ -419,6 +419,48 @@ function histMintViews() {
   return v;
 }
 
+/* SEND ALL (26zc-send-all.js): the pick list with NOT INCLUDED, the SEND screen as its destination, its confirmations (an
+ * address paid from two mints and dollars; an invoice larger than everything; on chain to an address paid before), and its
+ * report (sent with what stayed; tokens; a run cut short by a kill). Last, so that the views before keep their numbers. */
+function sendAllViews() {
+  const v = [];
+  const add = (label, view) => v.push([label, view]);
+  const src = { piles: [{ m: MINT, u: 'sat', amt: 52000 }, { m: MINT, u: 'usd', amt: 1250 }, { m: OTHER, u: 'sat', amt: 2100 }],
+    out: [{ m: OTHER, u: 'sat', amt: 300, why: 'locked' }] };
+  const W = { wallet: { sendAllSources: () => src, sendAllState: () => null, sendAllRunning: () => false } };
+  const ticks = [MINT + '|sat', MINT + '|usd'];
+  add('send all, the pick list, two of three ticked', at('switchMint', { tillList: 'sendall', saOn: true, saTick: ticks, stack: ['home'] }, W));
+  add('send all, the SEND screen as its destination', at('sendHow', { saOn: true, saTick: ticks, flow: 'send', stack: ['home', 'switchMint'] }, W));
+  const ln = { id: 'sa-1', dest: { kind: 'ln', to: 'bob@walletofsatoshi.com' }, piles: [], left: [{ m: OTHER, u: 'sat', amt: 300, why: 'locked' }],
+    legs: [{ op: 'ln', m: MINT, u: 'sat', get: 51400, amt: 51920, fee: 520 }, { op: 'ln', m: MINT, u: 'usd', get: 12100, pay: 1210, amt: 1235, fee: 25 }],
+    sum: { sat: { out: 51920, fee: 520 }, usd: { out: 1235, fee: 25 } }, get: { sat: 63500 } };
+  const stack = ['home', 'switchMint', 'sendHow'];
+  add('send all, the confirmation: an address, bitcoin and dollars', at('saConfirm', { saOn: true, saPlan: ln, stack }, W));
+  add('send all, an invoice larger than everything', at('saConfirm', { saOn: true, saPlan: { dest: { kind: 'invoice', to: 'lnbc1stub' }, refuse: 'too-big',
+    askMost: 51300, legs: [], left: [], sum: {}, get: {} }, stack }, W));
+  add('send all, on chain to an address paid before', at('saConfirm', { saOn: true, saPlan: { dest: { kind: 'onchain', to: 'bc1qexampleexampleexampleexample0' },
+    target: MINT, paidBefore: true, left: [], legs: [{ op: 'move', m: OTHER, u: 'sat', to: MINT, get: 2000, amt: 2090, fee: 90 },
+      { op: 'onchain', m: MINT, u: 'sat', get: 54000, amt: 54000, fee: 0, est: true, last: true }],
+    sum: { sat: { out: 54090, fee: 90 } }, get: { sat: 54000 } }, stack }, W));
+  const legs = [{ n: 1, op: 'ln', m: MINT, u: 'sat', get: 51400, amt: 51920, fee: 2, st: 'paid' }, { n: 2, op: 'ln', m: MINT, u: 'usd', get: 12100, amt: 1235, fee: 3, st: 'paid' }];
+  add('send all, sent, with what stayed', at('saDone', { saOn: true, saRun: { state: 'done', legs, left: [{ m: MINT, u: 'sat', amt: 2, why: 'fees' }],
+    sent: { sat: 51402, usd: 1213 }, fees: { sat: 2, usd: 3 }, got: { sat: 63500 } } }, W));
+  add('send all, tokens made', at('saDone', { saOn: true, saRun: { state: 'done', legs: [{ n: 1, op: 'token', m: MINT, u: 'sat', get: 52000, amt: 52000, fee: 0, st: 'paid', h: 'tok-1' },
+    { n: 2, op: 'token', m: MINT, u: 'usd', get: 1250, amt: 1250, fee: 0, st: 'paid', h: 'tok-2' }], left: [], tokens: ['tok-1', 'tok-2'],
+    sent: { sat: 52000, usd: 1250 }, fees: {}, got: { sat: 52000, usd: 1250 } } }, W));
+  add('send all, cut short by a kill', at('saDone', { saOn: true, saRun: { state: 'stopped', stopped: 'killed',
+    legs: [legs[0], { n: 2, op: 'ln', m: MINT, u: 'usd', get: 12100, amt: 1235, fee: 25, st: 'unknown' }], left: [], sent: { sat: 51402 }, fees: { sat: 2 }, got: { sat: 51400 } } }, W));
+  // the keeper's final shape of 10 Dec: MAKE ECASH's keep or gather on the list's rows, PASTE AN INVOICE, the ecash shown at the end
+  const step = (label, st, extra) => add(label, at('switchMint', Object.assign({ tillList: 'sendall', saOn: true, saTick: ticks, saStep: st, saSteps: [], stack: ['home', 'switchMint', 'sendHow'] }, extra || {}), W));
+  step('send all, ecash, keep or gather', 'ecash', { saGatherFee: { sat: 90, usd: 25 } });
+  step('send all, ecash, gather at which mint', 'gatherAt', { saSteps: ['ecash'] });
+  add('send all, an invoice not for exactly everything', at('saExact', { saOn: true, stack,
+    saPlan: { dest: { kind: 'invoice', to: 'lnbc1stub' }, refuse: 'too-big', asked: 90000, askMost: 63200, legs: [{ op: 'move', m: OTHER, u: 'sat', to: MINT, get: 2000, amt: 2090, fee: 90 }], left: [], sum: {}, get: {} } }, W));
+  add('send all, ecash made, the first of two codes', at('tokenOut', { saOn: true, saTokIx: 0, tokenOut: 'cashuBstubtoken', tokenOutSats: 52000, tokenOutHash: 'tok-1',
+    saRun: { state: 'done', legs: [], left: [], tokens: ['tok-1', 'tok-2'], got: { sat: 52000 } }, stack: ['saDone'] }, W));
+  return v;
+}
+
 function representative(logic) {
   const v = [];
   const add = (label, view) => v.push([label, view]);
@@ -1875,7 +1917,7 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
   const views = [['home (first render)', {}]]
     .concat(screens.map((s) => ['screen ' + s, { state: { screen: s, stack: [] } }]))
     .concat(popups.map((p) => ['popup ' + p, { state: { screen: 'home', stack: [], [p]: true } }]))
-    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews(), cardRcptViews(), pinBeforeChangeViews(), holdThroughViews(), reportViews());
+    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews(), cardRcptViews(), pinBeforeChangeViews(), holdThroughViews(), reportViews(), sendAllViews());
 
   const recorded = fs.existsSync(path.join(DIR, 'index.json'))
     ? JSON.parse(fs.readFileSync(path.join(DIR, 'index.json'), 'utf8')) : {};

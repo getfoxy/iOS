@@ -127,7 +127,7 @@
    * memory and rides with the next of those, or goes on its own within 2 s (`jFlushSoon`): written apart, each was a batch of
    * its own, an fsync on the phone, and the store-kill suite's batches doubled. A kill can lose what waits, so a step answered
    * just before a kill may read as open at the next launch, said as killed: never the other way round. */
-  var J_NOW = { step: 1 };
+  var J_NOW = { step: 1, sall: 1 };   // (`sall`: a SEND ALL leg said going is on disk before it goes, 08s-send-all.js)
   var J_WAIT_MS = 2000;
   var jPend = /** @type {Array<any>} */ ([]);
   var jPendT = /** @type {any} */ (null);

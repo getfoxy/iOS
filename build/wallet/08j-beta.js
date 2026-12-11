@@ -26,7 +26,9 @@
     'spAmount', 'spWays', 'spShares', 'spPayer', 'spAssign', 'spWaiting', 'spAllPaid', 'tillTips',
     'flashcard', 'fcWelcome', 'fcName', 'fcLimits', 'fcLimitConfirm', 'fcMoveConfirm', 'fcOuConfirm', 'fcXlConfirm',
     'fcXmConfirm', 'fcRestore', 'fcSpeed', '1a', '1b', '1d', '1e', '1f',
-    'findLost', 'proofPay', 'reportProblem', 'betaCode', 'other'];
+    'findLost', 'proofPay', 'reportProblem', 'betaCode',
+    // (Build 34) the SEND ALL confirmation, PASTE AN INVOICE and the SEND ALL report
+    'saConfirm', 'saExact', 'saDone', 'other'];
   function betaScreenName(name) {
     var n = String(name == null ? '' : name);
     return BETA_SCREENS.indexOf(n) >= 0 ? n : 'other';

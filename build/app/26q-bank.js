@@ -183,6 +183,8 @@
 
   /* SET AMOUNT for the address chosen, dollars first, as a Lightning address any other way is paid (`acceptTarget`). */
   bankAmount(ex, addr, short) {
+    // SEND ALL: the exchange's address is the destination, split to its cap (26zc-send-all.js)
+    if (this.state.saOn && this.saBank) { this.saBank(ex, addr); return; }
     this.setState(p => ({
       screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'send',
       asset: 'BITCOIN', network: 'LIGHTNING', recipientKind: 'email', recipient: String(addr),

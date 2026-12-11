@@ -204,6 +204,8 @@
       tillAdd: L ? L.add.tap : () => {},
       tillPastShown: !!(L && L.past.length),
       tillPastRows: L ? L.past : [],
+      // the heading over them: PAST, or SEND ALL's NOT INCLUDED
+      tillPastLabel: (L && L.pastLabel) || 'PAST',
       tillNextBg: tillOn ? 'var(--acc)' : 'rgba(var(--ink-rgb),.14)',
       tillNextFur: tillOn ? FUR : 'none,none,none',
       tillNextInk: tillOn ? '#fff' : 'rgba(var(--ink-rgb),.4)',

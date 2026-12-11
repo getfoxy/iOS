@@ -47,42 +47,42 @@ the service that holds ecash and pays Lightning for it (a brand-like word: many 
 
 digital cash a mint signs; a brand word, kept as "ecash" in most packs.
 
-| Language | "ECASH ID" | "SEND ECASH" |
+| Language | "ECASH ID" | "MAKE ECASH" |
 |---|---|---|
-| Spanish (es) | ECASH ID | ENVIAR ECASH |
-| Portuguese (Brazil) (pt-BR) | ECASH ID | ENVIAR ECASH |
-| Portuguese (Portugal) (pt-PT) | ECASH ID | ENVIAR ECASH |
-| French (fr) | ECASH ID | ENVOYER ECASH |
-| Italian (it) | ECASH ID | INVIA ECASH |
-| German (de) | ECASH ID | ECASH SENDEN |
-| Dutch (nl) | ECASH ID | ECASH VERSTUREN |
-| Russian (ru) | ECASH ID | ОТПРАВИТЬ ECASH |
-| Ukrainian (uk) | ECASH ID | НАДІСЛАТИ ECASH |
-| Polish (pl) | ECASH ID | WYŚLIJ ECASH |
-| Czech (cs) | ECASH ID | POSLAT ECASH |
-| Swedish (sv) | ECASH ID | SKICKA ECASH |
-| Finnish (fi) | ECASH ID | LÄHETÄ ECASHIA |
-| Hausa (ha) | ECASH ID | TURA ECASH |
-| Yoruba (yo) | ECASH ID | FI ECASH RÁNṢẸ́ |
-| Igbo (ig) | ECASH ID | ZIGA ECASH |
-| Afrikaans (af) | ECASH ID | STUUR ECASH |
-| Zulu (zu) | ECASH ID | THUMELA I-ECASH |
-| Xhosa (xh) | ECASH ID | THUMELA I-ECASH |
-| Swahili (sw) | ECASH ID | TUMA ECASH |
-| Japanese (ja) | ECASH ID | ECASHを送金 |
-| Korean (ko) | ECASH ID | ECASH 보내기 |
-| Mandarin Chinese (Simplified) (zh-Hans) | ECASH ID | 发送 ECASH |
-| Vietnamese (vi) | ECASH ID | GỬI ECASH |
-| Thai (th) | ECASH ID | ส่ง ECASH |
-| Khmer (km) | ECASH ID | ផ្ញើ ECASH |
-| Hindi (hi) | ECASH ID | ECASH भेजें |
-| Indonesian (id) | ECASH ID | KIRIM ECASH |
-| Malay (ms) | ECASH ID | HANTAR ECASH |
-| Tagalog (tl) | ECASH ID | MAGPADALA NG ECASH |
-| Turkish (tr) | ECASH ID | ECASH GÖNDER |
-| Arabic (ar) | Ecash ID | إرسال ecash |
-| Farsi (Persian) (fa) | Ecash ID | ارسال ecash |
-| Urdu (ur) | Ecash ID | ecash بھیجیں |
+| Spanish (es) | ECASH ID | CREAR ECASH |
+| Portuguese (Brazil) (pt-BR) | ECASH ID | CRIAR ECASH |
+| Portuguese (Portugal) (pt-PT) | ECASH ID | CRIAR ECASH |
+| French (fr) | ECASH ID | CRÉER DE L'ECASH |
+| Italian (it) | ECASH ID | CREA ECASH |
+| German (de) | ECASH ID | ECASH ERSTELLEN |
+| Dutch (nl) | ECASH ID | ECASH MAKEN |
+| Russian (ru) | ECASH ID | СОЗДАТЬ ECASH |
+| Ukrainian (uk) | ECASH ID | СТВОРИТИ ECASH |
+| Polish (pl) | ECASH ID | UTWÓRZ ECASH |
+| Czech (cs) | ECASH ID | VYTVOŘIT ECASH |
+| Swedish (sv) | ECASH ID | GÖR ECASH |
+| Finnish (fi) | ECASH ID | LUO ECASHIA |
+| Hausa (ha) | ECASH ID | YI ECASH |
+| Yoruba (yo) | ECASH ID | ṢE ECASH |
+| Igbo (ig) | ECASH ID | MEE ECASH |
+| Afrikaans (af) | ECASH ID | MAAK ECASH |
+| Zulu (zu) | ECASH ID | KHA I-ECASH |
+| Xhosa (xh) | ECASH ID | YENZA I-ECASH |
+| Swahili (sw) | ECASH ID | TENGENEZA ECASH |
+| Japanese (ja) | ECASH ID | ECASHを作成 |
+| Korean (ko) | ECASH ID | ECASH 만들기 |
+| Mandarin Chinese (Simplified) (zh-Hans) | ECASH ID | 生成 ECASH |
+| Vietnamese (vi) | ECASH ID | TẠO ECASH |
+| Thai (th) | ECASH ID | สร้าง ECASH |
+| Khmer (km) | ECASH ID | បង្កើត ECASH |
+| Hindi (hi) | ECASH ID | ECASH बनाएं |
+| Indonesian (id) | ECASH ID | BUAT ECASH |
+| Malay (ms) | ECASH ID | BUAT ECASH |
+| Tagalog (tl) | ECASH ID | GUMAWA NG ECASH |
+| Turkish (tr) | ECASH ID | ECASH OLUŞTUR |
+| Arabic (ar) | Ecash ID | إنشاء ecash |
+| Farsi (Persian) (fa) | Ecash ID | ساخت ecash |
+| Urdu (ur) | Ecash ID | ecash بنائیں |
 
 ## sats
 

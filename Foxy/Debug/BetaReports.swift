@@ -144,6 +144,8 @@ enum BetaSchema {
         "findLost", "proofPay", "reportProblem",
         // (Build 33, review M2) TESTER CODE's and PAIR CODE's own screen
         "betaCode",
+        // (Build 34) SEND ALL's confirmation, its PASTE AN INVOICE and its report
+        "saConfirm", "saExact", "saDone",
         "other",
     ]
     /// (Build 33) FIND LOST MONEY's path: a payment in the history; sent, or supposed to be received, by Lightning, ecash, on chain or

@@ -3864,6 +3864,8 @@
     var want = Math.round(Number(amount) || 0);
     if (!(want > 0)) return Promise.reject(new Error('Ask for an amount above zero.'));
     if (!routeOpen()) return Promise.reject(new Error('Paying an Ecash ID needs a connection. Nothing was sent.'));
+    // from the mint named (`o.atMint`: SEND ALL's leg), or not at all; its send checks again as the money leaves
+    if (o.atMint) { var away = notAtMint(o.atMint); if (away) return Promise.reject(away); }
     // as a till checks before it makes a code (08d-till.js): a mint that does not honour a lock would let anyone spend it
     if (!tillMintLocks(mintUrl)) {
       return Promise.reject(new Error((mintUrl ? hostOf(canonicalMint(mintUrl)) : fallbackWord('This mint')) + ' does not say it honours a lock (NUT-11), so a contact cannot be paid from it. Nothing was sent.'));
@@ -3931,7 +3933,8 @@
             j0 += 1;
             return bytesOfHex(e);
           };
-          var sending = FoxyWallet.sendToken(want, { unit: unit, lockTo: read.id, lockUntil: lockUntil, refundTo: refundPub, blindKeys: true, hash: sendHash });
+          var sending = FoxyWallet.sendToken(want, Object.assign({ unit: unit, lockTo: read.id, lockUntil: lockUntil, refundTo: refundPub, blindKeys: true, hash: sendHash },
+            o.atMint ? { atMint: String(o.atMint), sendAll: o.sendAll || undefined } : {}));
           return sending.then(function (made) {
             delete p2bkSources[read.id];
             cidMakingNow = '';

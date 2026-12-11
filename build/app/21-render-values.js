@@ -353,7 +353,11 @@
       { label: 'CURRENCIES', path: MENU_ICON.dollars,
         tap: shut(() => this.setState(p => ({ screen: 'holdChoice', stack: p.stack.concat([p.screen]),
           holdPick: this.walletChoiceNow().hold, holdReturn: '' }))) },
-    ]).concat(this.cidChoiceRows ? this.cidChoiceRows(MENU_ICON.switch, shut) : []);
+    ]).concat(this.saOpen && mintsWithMoney > 0 ? [
+      // SEND ALL: every mint and currency ticked, emptied to one place (26zc-send-all.js); after SWAP and CURRENCIES, which stay
+      // under TRANSFER MONEY
+      { label: 'SEND ALL', path: MENU_ICON.transfer, tap: shut(() => this.saOpen()) },
+    ] : []).concat(this.cidChoiceRows ? this.cidChoiceRows(MENU_ICON.switch, shut) : []);
     /* What stands in front of the wallet (10-pin.js). Pressing it answers `device`, which locks the screen and keeps the seed
      * where it already was; turning it off is never one tap (confirmNoProtection). One row, two things, and that is
      * deliberate: this answer guards the seed AND locks the screen. Nobody having answered reads as off. */
@@ -561,6 +565,7 @@
     const c = this.renderContext();
     return {
       ...this.renderShell(c),
+      ...(this.renderSendAll ? this.renderSendAll(c) : {}),
       ...this.renderNote(c),
       ...this.renderHome(c),
       ...this.renderAmount(c),

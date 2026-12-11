@@ -534,8 +534,65 @@
   var claimAway = null;
   var walkCalling = false;
   function homeFirst(run) {
+    // a way home still owed (`homeOwed`): refused, nothing done, rather than done at the mint the phone was left on
+    if (homeOwed) {
+      if (canonicalMint(String(mintUrl || '')) === homeOwed.home) homeOwedEnd();
+      else return Promise.reject(homeOwedRefusal());
+    }
     if (!claimAway) return run();
     return claimAway.then(function () { return homeFirst(run); });
+  }
+  /* A visit whose connect home did not come off (SEND ALL's, 08s-send-all.js): the phone is still at the last mint it
+   * visited. What a person starts then (a payment, a token, RECEIVE, an invoice, a quote, and what waited through the
+   * visit) is refused with the reason, nothing done, rather than done there from that mint's pile, which is how it was
+   * (review of SEND ALL, N1). It stays a visit (`claimAway`), so the other visits and the late-claim walk wait for home.
+   * The way home is tried again until it is made (`homeOwedTry`); a connect that lands home, or a person's own switch
+   * (a connect that keeps its mint), ends it (`connect`). */
+  var homeOwed = /** @type {any} */ (null);
+  var HOME_OWED_RETRY_MS = [2000, 4000, 8000, 15000, 30000];
+  function homeOwedBegin(home) {
+    if (homeOwed) homeOwedEnd();
+    var done = /** @type {any} */ (null);
+    var finished = new Promise(function (res) { done = res; });
+    var h = /** @type {any} */ ({ home: canonicalMint(String(home || '')), finished: finished, done: done, timer: null, tries: 0 });
+    homeOwed = h;
+    claimAway = finished;
+    homeOwedTry(h);
+    return h;
+  }
+  function homeOwedEnd() {
+    var h = homeOwed;
+    if (!h) return;
+    homeOwed = null;
+    if (h.timer) clearTimeout(h.timer);
+    if (claimAway === h.finished) claimAway = null;
+    h.done();
+  }
+  function homeOwedRefusal() {
+    var e = /** @type {any} */ (new Error('Foxy is not back on ' + hostOf(homeOwed ? homeOwed.home : '') + ' yet, so nothing was done. Try again in a moment.'));
+    e.unsent = true;
+    e.notHome = true;
+    return e;
+  }
+  function homeOwedTry(h) {
+    // (a test sets its own waits, `_homeOwedRetryMs`)
+    var waits = (Array.isArray(FoxyWallet._homeOwedRetryMs) && FoxyWallet._homeOwedRetryMs.length) ? FoxyWallet._homeOwedRetryMs : HOME_OWED_RETRY_MS;
+    var wait = Number(waits[Math.min(h.tries, waits.length - 1)]) || 2000;
+    h.timer = setTimeout(function () {
+      h.timer = null;
+      if (homeOwed !== h) return;
+      if (canonicalMint(String(mintUrl || '')) === h.home) { homeOwedEnd(); return; }
+      var c;
+      try { c = FoxyWallet.connect(h.home, null, null, { remember: false }); } catch (e0) { c = Promise.reject(e0); }
+      Promise.resolve(c).then(function () {
+        if (homeOwed === h && canonicalMint(String(mintUrl || '')) === h.home) { console.log('[foxy] back on ' + hostOf(h.home)); homeOwedEnd(); }
+      }, function (e) {
+        if (homeOwed !== h) return;
+        h.tries += 1;
+        console.warn('[foxy] still not back on ' + hostOf(h.home) + ' (' + ((e && e.message) || e) + '); trying again');
+        homeOwedTry(h);
+      });
+    }, wait);
   }
   /* The other visits take the same hold.
    *

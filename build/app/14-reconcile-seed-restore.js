@@ -157,6 +157,19 @@
   /* DELETE ALL DATA, in SETTINGS under PRIVACY POLICY (the keeper, 2026-11-27; it was held on the phone's seed screen):
    * three prompts, then the wipe, which asks iOS for Face ID or the passcode. `overlay` is removed once it is done. */
   DELETE_ALL_PAUSE_MS = 600;
+  /* SEND ALL's tokens still on this phone (MAKE ECASH, their notes marked `sendAll`): a token nobody has claimed is money in a
+   * string, and TAKE IT BACK for it goes with the wipe. Said on DELETE ALL DATA's first prompt (the keeper's design, 9 Dec;
+   * review L6); '' when there are none. Read from this phone's notes, with no request. */
+  sendAllTokensWords() {
+    const W = window.FoxyWallet;
+    let list = [];
+    try { list = W && W._sentTokens ? W._sentTokens() : []; } catch (e) { list = []; }
+    const any = list.some((e) => {
+      try { return !!(e && e.hash && !e.card && W.tagsFor && W.tagsFor(e.hash).sendAll); } catch (x) { return false; }
+    });
+    return any ? ' You made tokens with SEND ALL. One not claimed yet cannot be taken back after this.' : '';
+  }
+
   askDeleteAll(overlay) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const el = (style, text) => {
@@ -235,7 +248,8 @@
     ask('DELETE ALL DATA',
         'Every mint balance on this phone is erased and a new seed phrase is '
         + 'generated. Only this wallet’s twelve words can bring it back.'
-        + (atRisk > 0 ? ' Your on-chain addresses work only on this phone. Money sent to them after this is lost.' : ''),
+        + (atRisk > 0 ? ' Your on-chain addresses work only on this phone. Money sent to them after this is lost.' : '')
+        + this.sendAllTokensWords(),
         () => ask('ARE YOU SURE?',
           'Are you sure you want to delete the keys and all data on this device?',
           () => ask('ARE YOU TRIPLE SURE?',

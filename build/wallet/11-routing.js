@@ -330,7 +330,9 @@
        * money (`cardAway`). */
       var walkOnly = !!claimingLate && !cardAway;
       var pastWalk = !!(opts && ((opts.emptyNow && opts.lazy) || opts._pastWalk));
-      if (claimAway && !(opts && opts.remember === false) && !(pastWalk && walkOnly)) {
+      /* Nor a connect while SEND ALL's way home is owed (`homeOwed`): it is the trip home itself (the page's `crossComeHome`)
+       * or a person's own switch, and either ends what is owed once it lands, below. */
+      if (claimAway && !homeOwed && !(opts && opts.remember === false) && !(pastWalk && walkOnly)) {
         var self = this, args = arguments;
         return homeFirst(function () { return FoxyWallet.connect.apply(self, args); });
       }
@@ -510,6 +512,8 @@
         }
         wallet = w;
         mintUrl = u;
+        // home again, or a mint the person chose: SEND ALL's way home is no longer owed (00-header-and-mint-errors.js `homeOwed`)
+        if (homeOwed && (u === homeOwed.home || !(opts && opts.remember === false))) homeOwedEnd();
         // a switch still waiting on its mint hears that this connect has landed (`mintPendingReplaced`)
         mintPendingReplaced(w, u, !!cached);
         // the circuit kept ready was for the mint before this one

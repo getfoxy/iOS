@@ -1,0 +1,342 @@
+'use strict';
+/* send-all-ui.js — SEND ALL's screens (build/app/26zc-send-all.js), lifted out of build/foxy-app.js and run against a stand-in
+ * wallet.
+ *
+ *     node tests/send-all-ui.js
+ *
+ *   1. the pick list: every pile ticked at first, a tap unticks and ticks, NEXT only with one ticked, NOT INCLUDED with why;
+ *   2. what the SEND screen reads in SEND ALL's mode becomes a destination, never an amount: an address, an invoice, an
+ *      Ecash ID (asked EACH AS IT IS or GATHER FIRST), a bitcoin address; anything else is said no to;
+ *   3. CONTACTS and BANK ACCOUNT lead to the same destinations, the exchange named;
+ *   4. the confirmation: what they get, the full destination, the fees; an invoice too large says the most to ask for, with COPY;
+ *   5. SEND ALL asks Face ID first, and a no sends nothing;
+ *   6. the mode ends when its screens are left;
+ *   7. the doors into it (acceptTarget, ctPayOne, bankAmount, the SEND screen) are where they should be;
+ *   8. the review's fixes on screen: "no fees" only where every mint charges none (L4); an invoice made for the figure shown
+ *      goes on though the quotes moved a sat (M3); the too-large screen's words match the flow (L3); the new reasons said
+ *      (M2, L1, L2, L5); DELETE ALL DATA warns while a SEND ALL token may be unclaimed (L6). */
+const fs = require('fs');
+const path = require('path');
+
+let failed = 0, passed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (good) passed += 1; else failed += 1;
+};
+const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'foxy-app.js'), 'utf8');
+function member(sig) {
+  const at = src.indexOf('\n  ' + sig);
+  if (at < 0) throw new Error('missing ' + sig);
+  if (/ = $/.test(sig)) {   // a class field: up to its closing `};` or `];`
+    const end = src.indexOf(';\n', at);
+    return sig.replace(/ = $/, ': ') + src.slice(at + 3 + sig.length, end);
+  }
+  let i = src.indexOf('{', at + 3 + sig.length - 1), depth = 0;
+  for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}') { depth--; if (depth === 0) break; } }
+  return src.slice(at + 3, i + 1);
+}
+const A = 'https://a.test', B = 'https://b.test';
+const METHODS = ['SA_SCREENS = ', 'SA_WHY = ', 'SA_ST = ', 'saMode() {', 'syncSendAll() {', 'saKey(m, u) {', 'saOpen() {', 'saFig(n, u) {', 'saWhy(w) {',
+  'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saStepTo(step, extra) {', 'saBack() {', 'saStepVals() {', 'saMoveFees(plan) {', 'saEcashOpen() {', 'saExactSpec() {', 'saClose() {', 'saTokDone() {', 'saTokTake() {', 'renderSendAll(c) {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saBank(ex, addr) {',
+  'saKeepFee() {', 'saHowAsk(kind, to, name) {', 'sendAllTokensWords() {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {'];
+
+function make(over) {
+  const o = over || {};
+  const calls = { plan: [], run: [], bio: 0, toasts: [], cards: [], copied: [] };
+  global.window = { FoxyWallet: Object.assign({
+    mintUrl: A, homeMint: () => A,
+    sendAllSources: () => ({ piles: [{ m: A, u: 'sat', amt: 5000 }, { m: A, u: 'usd', amt: 900 }, { m: B, u: 'sat', amt: 700 }],
+      out: [{ m: B, u: 'sat', amt: 64, why: 'locked' }] }),
+    sendAllState: () => null, sendAllRunning: () => false,
+    sendAllPlan: (d, picks) => { calls.plan.push({ d, picks }); return Promise.resolve(o.plan || { dest: d, legs: [{ op: 'move', m: B, u: 'sat', to: A, get: 650, amt: 700, fee: 50 }, { op: 'ln', m: A, u: 'sat', get: 4900, amt: 4950, fee: 50 }], left: [], sum: { sat: { out: 4950, fee: 50 } }, get: { sat: 4900 } }); },
+    sendAllRun: (p) => { calls.run.push(p); return Promise.resolve({ state: 'done', legs: [], left: [], sent: {}, fees: {}, got: {} }); },
+    classify: (t) => (/^lnbc/.test(t) ? 'invoice' : /^ecashid1/.test(t) ? 'cashuid' : /^bc1/.test(t) ? 'address' : /@/.test(t) ? 'lnurl' : /^cashuB/.test(t) ? 'token' : null),
+    biometric: () => { calls.bio += 1; return Promise.resolve(o.bio || 'yes'); },
+    reason: (e) => String((e && e.message) || e),
+  }, o.wallet || {}) };
+  const a = new Function('return {' + METHODS.map(member).join(',\n') + '}')();
+  Object.assign(a, {
+    calls,
+    state: Object.assign({ screen: 'home', stack: [] }, o.state || {}),
+    setState(x) { Object.assign(this.state, typeof x === 'function' ? x(this.state) : x); },
+    toast(m) { calls.toasts.push(m); },
+    blockedCard(kind, spec) { calls.cards.push({ kind, spec }); },
+    goSwitchMint(extra) { this.setState(Object.assign({ screen: 'switchMint', stack: this.state.stack.concat([this.state.screen]) }, extra)); },
+    offlineNow: () => false, offlineNo: () => {},
+    showMelt: () => {}, hideMelt: () => {},
+    mintNameOf: (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\.test$/, ''),
+    unitWord: (u) => (u === 'usd' ? 'DOLLARS' : 'BITCOIN'),
+    unitFigure: (n, u) => (u === 'usd' ? '$ ' + (n / 100).toFixed(2) : '₿ ' + n),
+    cfRow: (label, value) => ({ label, value }),
+    px: () => 100000, copyText: (t) => { calls.copied.push(t); return true; },
+    back() { const s = this.state; this.setState({ screen: s.stack[s.stack.length - 1] || 'home', stack: s.stack.slice(0, -1) }); },
+  });
+  return a;
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+global.CTA_INK = () => '#000';
+
+async function run() {
+  console.log('1. the pick list');
+  {
+    const a = make();
+    a.saOpen();
+    ok(a.state.screen === 'switchMint' && a.state.tillList === 'sendall' && a.state.saOn, 'SEND ALL opens the mint list as its pick list', JSON.stringify({ sc: a.state.screen, l: a.state.tillList }));
+    ok(a.state.saTick.length === 3, 'every pile ticked at first', JSON.stringify(a.state.saTick));
+    let L = a.saListVals();
+    ok(L.rows.length === 3 && L.rows.every((r) => r.here) && L.rows[1].name === 'a · DOLLARS' && L.rows[1].host === '$ 9.00', 'a row for each mint and currency, its balance, ticked', JSON.stringify(L.rows.map((r) => [r.name, r.host, r.here])));
+    ok(L.past.length === 1 && L.pastLabel === 'NOT INCLUDED' && /Locked/.test(L.past[0].host), 'NOT INCLUDED, with why', JSON.stringify(L.past));
+    L.rows[2].tap();
+    L = a.saListVals();
+    ok(!L.rows[2].here && a.state.saTick.length === 2, 'a tap unticks', JSON.stringify(a.state.saTick));
+    a.state.hidden = true;
+    ok(a.saListVals().rows.every((r) => r.host === '••••'), 'balances hidden under HIDE BALANCE', '');
+    a.state.hidden = false;
+    a.state.saTick = [];
+    ok(!a.saListVals().next.on, 'NEXT is off with nothing ticked', '');
+    a.saNext();
+    ok(a.state.screen === 'switchMint', 'and does nothing', a.state.screen);
+    a.state.saTick = [A + '|sat'];
+    a.saListVals().next.tap();
+    ok(a.state.screen === 'sendHow' && a.state.saOn && !a.state.saKind, 'NEXT: the SEND screen, in SEND ALL’s mode (no choice screen first)', a.state.screen);
+  }
+
+  console.log('\n1b. MAKE ECASH, and an invoice not for exactly everything');
+  {
+    const b = make({ state: { saOn: true, saTick: [A + '|sat', B + '|sat'], screen: 'sendHow', stack: ['home', 'switchMint'] } });
+    b.saEcashOpen();
+    const ec = b.saListVals();
+    ok(b.state.screen === 'switchMint' && ec.title === 'MAKE ECASH' && ec.rows.map((r) => r.name).join() === 'KEEP THEM AT EACH MINT,GATHER THEM AT ONE MINT',
+       'MAKE ECASH: keep at each mint, or gather', JSON.stringify(ec.rows.map((r) => r.name)));
+    ok(/Working out the fee/.test(ec.rows[1].host), 'the gathering’s fee is worked out at once', ec.rows[1].host);
+    await tick();
+    ok(/Fee about ₿ 50/.test(b.saListVals().rows[1].host), 'and said beside it', b.saListVals().rows[1].host);
+    b.saListVals().rows[1].tap();
+    const at = b.saListVals();
+    ok(at.title === 'GATHER AT WHICH MINT?' && at.rows.length === 2, 'GATHER THEM AT ONE MINT: which mint', JSON.stringify(at.rows.map((r) => r.name)));
+    ok(b.saBack() && b.state.saStep === 'ecash' && !b.saBack(), 'back is a step at a time, then off the list (the SEND screen)', b.state.saStep);
+    b.saListVals().rows[1].tap();
+    b.saListVals().rows[1].tap(); await tick();
+    ok(b.state.saGatherAt === B && b.calls.plan[1].d.kind === 'token' && b.calls.plan[1].d.gather === true, 'MAKE ECASH gathered at the mint picked', JSON.stringify(b.calls.plan[1].d));
+    const k = make({ state: { saOn: true, saTick: [A + '|sat'], screen: 'sendHow', stack: ['home', 'switchMint'] } });
+    k.saEcashOpen(); k.saListVals().rows[0].tap(); await tick();
+    ok(k.calls.plan[1].d.kind === 'token' && k.calls.plan[1].d.gather === false, 'KEEP THEM AT EACH MINT: a token a mint', JSON.stringify(k.calls.plan[1].d));
+    // an invoice: for exactly everything it goes on; for anything else, PASTE AN INVOICE FOR EXACTLY
+    const mk = (asked, refuse) => make({ plan: { dest: { kind: 'invoice', to: 'lnbc1x' }, refuse, asked, askMost: 4321,
+      legs: [{ op: 'move', m: B, u: 'sat', fee: 12 }, { op: 'invoice', m: A, u: 'sat', get: asked, amt: asked, fee: 0 }], left: [], sum: {}, get: {} },
+      state: { saOn: true, saTick: [A + '|sat', B + '|sat'], screen: 'sendHow', stack: ['home', 'switchMint'] } });
+    for (const [asked, refuse, said] of [[0, 'no-amount', 'none'], [9000, 'too-big', 'too much'], [1000, undefined, 'too little']]) {
+      const a = mk(asked, refuse);
+      a.saAccept('lnbc1x', 'invoice'); await tick();
+      ok(a.state.screen === 'saExact', 'an invoice for ' + said + ': PASTE AN INVOICE', a.state.screen);
+      const sp = a.saExactSpec();
+      const big = sp.stack[sp.stack.length - 1];
+      ok(big.label === 'ASK FOR EXACTLY' && big.value === '₿ 4321' && sp.stack[0].value === '₿ 12' && sp.cta === 'PASTE' && sp.secondary.label === 'SCAN',
+         '  ASK FOR EXACTLY ₿ 4321, the gathering’s fee, PASTE and SCAN at the foot', JSON.stringify(sp.stack));
+      sp.from.go();
+      ok(a.calls.copied.pop() === '4321', '  COPY AMOUNT', '');
+    }
+    const right = mk(4321, undefined);
+    right.saAccept('lnbc1x', 'invoice'); await tick();
+    ok(right.state.screen === 'saConfirm', 'an invoice for exactly everything goes straight on', right.state.screen);
+  }
+
+  console.log('\n2. what is read is a destination');
+  {
+    const a = make({ state: { saOn: true, saTick: [A + '|sat', B + '|sat'], screen: 'sendHow', stack: ['home', 'switchMint'] } });
+    a.saAccept('bob@pay.test', 'lnurl');
+    await tick();
+    ok(a.calls.plan.length === 1 && a.calls.plan[0].d.kind === 'ln' && a.calls.plan[0].d.to === 'bob@pay.test', 'an address: a plan to it', JSON.stringify(a.calls.plan[0] && a.calls.plan[0].d));
+    ok(JSON.stringify(a.calls.plan[0].picks) === JSON.stringify([{ m: A, u: 'sat' }, { m: B, u: 'sat' }]), 'of what is ticked, and only that', JSON.stringify(a.calls.plan[0].picks));
+    ok(a.state.screen === 'saConfirm' && !!a.state.saPlan, 'then the confirmation', a.state.screen);
+    a.state.screen = 'sendHow';
+    a.saAccept('lnbc1x', 'invoice'); await tick();
+    ok(a.calls.plan[1].d.kind === 'invoice', 'an invoice', JSON.stringify(a.calls.plan[1].d));
+    a.state.screen = 'sendHow';
+    a.saAccept('bc1qxyz', 'address'); await tick();
+    ok(a.calls.plan[2].d.kind === 'onchain', 'a bitcoin address: on chain', JSON.stringify(a.calls.plan[2].d));
+    a.saAccept('ecashid1abc', 'cashuid');
+    const card = a.calls.cards.pop();
+    ok(card && card.kind === 'saHow' && card.spec.retry === 'EACH AS IT IS' && card.spec.shut.label === 'GATHER FIRST', 'an Ecash ID asks EACH AS IT IS or GATHER FIRST', JSON.stringify(card && card.spec.title));
+    card.spec.shut.tap(); await tick();
+    ok(a.calls.plan[3].d.kind === 'cid' && a.calls.plan[3].d.gather === true && a.calls.plan[3].d.to === 'ecashid1abc', 'GATHER FIRST', JSON.stringify(a.calls.plan[3].d));
+    const n = a.calls.plan.length;
+    ok(a.saAccept('cashuBxyz', 'token') === false && a.calls.plan.length === n && /SEND ALL pays/.test(a.calls.toasts.pop()), 'a token is said no to, nothing planned', '');
+  }
+
+  console.log('\n3. CONTACTS and BANK ACCOUNT');
+  {
+    const a = make({ state: { saOn: true, saTick: [A + '|sat'], screen: 'contacts', stack: ['home'] } });
+    a.saContact({ handle: 'carol@x.test', name: 'Carol' }); await tick();
+    ok(a.calls.plan[0].d.kind === 'ln' && a.calls.plan[0].d.to === 'carol@x.test', 'a contact’s address', JSON.stringify(a.calls.plan[0].d));
+    a.saContact({ handle: 'ecashid1zz', name: 'Dan', cid: { id: '02' } });
+    const card = a.calls.cards.pop();
+    card.spec.go(); await tick();
+    ok(a.calls.plan[1].d.kind === 'cid' && a.calls.plan[1].d.gather === false && a.calls.plan[1].d.name === 'Dan', 'a contact’s Ecash ID, each balance as it is', JSON.stringify(a.calls.plan[1].d));
+    a.state.screen = 'bankAsk';
+    a.saBank('strike', 'me@strike.me'); await tick();
+    ok(a.calls.plan[2].d.kind === 'ln' && a.calls.plan[2].d.ex === 'strike' && a.calls.plan[2].d.to === 'me@strike.me', 'an exchange’s address, the exchange named', JSON.stringify(a.calls.plan[2].d));
+    a.state.screen = 'sendHow';
+    a.state.bank = { ex: 'strike', to: 'me@strike.me' };
+    a.saAccept('me@strike.me', 'lnurl'); await tick();
+    ok(a.calls.plan[3].d.ex === 'strike', 'and read again, still that exchange', JSON.stringify(a.calls.plan[3].d));
+  }
+
+  console.log('\n4. the confirmation');
+  {
+    const a = make({ state: { saOn: true, screen: 'saConfirm', stack: ['home', 'switchMint', 'sendHow'],
+      saPlan: { dest: { kind: 'ln', to: 'bob@pay.test' }, legs: [{ op: 'ln', m: A, u: 'sat', get: 4900, amt: 4950, fee: 50 }, { op: 'ln', m: A, u: 'usd', get: 8000, pay: 820, amt: 840, fee: 20 }],
+        left: [{ m: B, u: 'sat', amt: 64, why: 'locked' }], sum: { sat: { out: 4950, fee: 50 }, usd: { out: 840, fee: 20 } }, get: { sat: 12900 } } } });
+    const sp = a.saSpec();
+    const row = (l) => (sp.stack.filter((r) => r.label === l)[0] || {}).value;
+    const last = sp.stack[sp.stack.length - 1];
+    ok(last.big && last.value === '₿ 12900' && last.label === 'THEY GET', 'what they get, large, last of the stack', JSON.stringify(last));
+    ok(row('TO') === 'bob@pay.test', 'the full destination', row('TO'));
+    ok(row('TOTAL') === '₿ 4950 + $ 8.40' && row('NETWORK FEES') === '₿ 50 + $ 0.20', 'what leaves and the fees, each in its unit', row('TOTAL') + ' / ' + row('NETWORK FEES'));
+    ok(row('CONVERSION FEE') === '$ 0.20', 'the conversion fee of the dollars: $8.20 for 8,000 sats at $100,000', row('CONVERSION FEE'));
+    ok(sp.details.some((r) => /Locked/.test(r.value)) && sp.details.some((r) => /^A · BITCOIN$/.test(r.label)), 'each mint\u2019s part and what stays, with why, under MORE DETAILS', JSON.stringify(sp.details));
+    ok(!!sp.go && !!sp.secondary, 'the main button at the foot, CANCEL beside it (the confirmation shell)', '');
+    ok(sp.cta === 'SEND ALL', 'SEND ALL', sp.cta);
+    a.state.saPlan = { dest: { kind: 'invoice', to: 'lnbc1big' }, refuse: 'too-big', askMost: 4900, legs: [], left: [], sum: {}, get: {} };
+    const big = a.saSpec();
+    const bl = big.stack[big.stack.length - 1];
+    ok(bl.label === 'ASK FOR EXACTLY' && bl.value === '₿ 4900' && big.cta === 'COPY AMOUNT', 'an invoice too large: the figure to ask for', JSON.stringify(bl));
+    ok(!/smaller invoice is paid/i.test(big.subtitle) && /exactly this amount/.test(big.subtitle), 'and its words say what the flow does: an invoice for exactly this (review L3)', big.subtitle);
+    big.go();
+    ok(a.calls.copied[0] === '4900', 'copied', JSON.stringify(a.calls.copied));
+  }
+
+  console.log('\n5. Face ID first');
+  {
+    const plan = { dest: { kind: 'ln', to: 'x@y.test' }, legs: [], left: [] };
+    const no = make({ bio: 'no', state: { saPlan: plan, screen: 'saConfirm', stack: [] } });
+    no.saGo(); await tick(); await tick();
+    ok(no.calls.bio === 1 && no.calls.run.length === 0, 'a no sends nothing', JSON.stringify({ bio: no.calls.bio, run: no.calls.run.length }));
+    const yes = make({ state: { saPlan: plan, screen: 'saConfirm', stack: [] } });
+    yes.saGo(); await tick(); await tick();
+    ok(yes.calls.bio === 1 && yes.calls.run.length === 1 && yes.state.screen === 'saDone', 'a yes: the run, and its screen', JSON.stringify({ bio: yes.calls.bio, run: yes.calls.run.length, sc: yes.state.screen }));
+  }
+
+  console.log('\n6. the mode ends with its screens');
+  {
+    const a = make({ state: { saOn: true, screen: 'sendHow', saPlan: {} } });
+    a.syncSendAll();
+    ok(a.state.saOn, 'on the SEND screen it stays', '');
+    a.state.screen = 'home';
+    a.syncSendAll();
+    ok(!a.state.saOn && !a.state.saPlan, 'at home it is gone', '');
+    const b = make({ state: { saOn: true, screen: 'switchMint', tillList: false, bankPick: false } });
+    b.syncSendAll();
+    ok(b.state.tillList === 'sendall', 'back from BANK ACCOUNT’s list: the pick list again, not switching', String(b.state.tillList));
+  }
+
+  console.log('\n6b. tokens: shown one by one, and DONE asks whether they were saved');
+  {
+    const a = make({ wallet: { tagsFor: (h) => ({ token: 'cashuBtok-' + h }) },
+      state: { saOn: true, screen: 'saDone', stack: [], saRun: { state: 'done', legs: [{ op: 'token', u: 'sat', get: 500, h: 't1', st: 'paid' }], left: [], tokens: ['t1'], got: { sat: 500 }, fees: {} } } });
+    const sp = a.saDoneSpec();
+    ok(sp.cta === 'SHOW TOKEN 1 OF 1', 'SHOW TOKEN 1 OF 1', sp.cta);
+    sp.go();
+    ok(a.state.screen === 'tokenOut' && a.state.tokenOut === 'cashuBtok-t1' && a.state.tokenOutSats === 500, 'the token screen, with that token', JSON.stringify({ sc: a.state.screen, t: a.state.tokenOut }));
+    // three tokens, paged on the token screen
+    const p3 = make({ wallet: { tagsFor: (h) => ({ token: 'cashuBtok-' + h }), takeBackToken: (t) => { p3.calls.taken = t; return Promise.resolve({ sats: 1 }); } },
+      state: { saOn: true, screen: 'saDone', stack: [], saRun: { state: 'done', left: [], tokens: ['a', 'b', 'c'], got: {}, fees: {},
+        legs: ['a', 'b', 'c'].map((h) => ({ op: 'token', u: 'sat', get: 100, h, st: 'paid' })) } } });
+    p3.saShowToken(0);
+    let v = p3.renderSendAll({ s: p3.state, sc: p3.state.screen });
+    ok(v.saTokShown && v.saTokPage === 'TOKEN 1 OF 3' && v.saTokCta === 'NEXT TOKEN' && v.saTokTakeLabel === 'TAKE IT BACK', 'TOKEN 1 OF 3, TAKE IT BACK, NEXT TOKEN at the foot', JSON.stringify(v));
+    v.saTokTake(); await tick(); await tick();
+    v = p3.renderSendAll({ s: p3.state, sc: p3.state.screen });
+    ok(p3.calls.taken === 'cashuBtok-a' && v.saTokTakeLabel === 'TAKEN BACK', 'TAKE IT BACK takes that token back', v.saTokTakeLabel);
+    v.saTokGo(); v = p3.renderSendAll({ s: p3.state, sc: p3.state.screen });
+    ok(p3.state.tokenOut === 'cashuBtok-b' && v.saTokPage === 'TOKEN 2 OF 3' && v.saTokTakeLabel === 'TAKE IT BACK', 'NEXT TOKEN: the second', v.saTokPage);
+    v.saTokGo(); v = p3.renderSendAll({ s: p3.state, sc: p3.state.screen });
+    ok(v.saTokCta === 'DONE', 'DONE on the last', v.saTokCta);
+    v.saTokGo();
+    const ask = p3.calls.cards.pop();
+    ok(ask && ask.kind === 'saSaved', 'DONE asks whether every one was saved', JSON.stringify(ask && ask.kind));
+    ask.spec.go();
+    ok(p3.state.screen === 'home' && !p3.state.saOn, 'and then home', p3.state.screen);
+    let closed = false;
+    a.saSavedAsk(() => { closed = true; });
+    const card = a.calls.cards.pop();
+    ok(card.kind === 'saSaved' && card.spec.retry === 'YES, SAVED', 'DID YOU SAVE EVERY TOKEN?', card.spec.title);
+    card.spec.shut.tap();
+    ok(!closed, 'NOT YET keeps it open', '');
+    card.spec.go();
+    ok(closed, 'YES, SAVED closes', '');
+  }
+
+  console.log('\n7. the doors into it');
+  {
+    const at = (sig) => member(sig);
+    ok(/this\.state\.saOn && this\.saAccept/.test(at('acceptTarget(text) {')), 'acceptTarget hands SEND ALL’s reads to saAccept', '');
+    ok(/this\.state\.saOn && this\.saContact/.test(at('ctPayOne(c, typed) {')), 'ctPayOne to saContact', '');
+    ok(/this\.state\.saOn && this\.saBank/.test(at('bankAmount(ex, addr, short) {')), 'bankAmount to saBank', '');
+    const send = at('renderSend(c) {');
+    ok(/clCardOn: !cardOut && !sa/.test(send) && /clEcashOn: !cardOut,/.test(send) && /clBankOn: !cardOut,/.test(send)
+       && /clContactsOn: true/.test(send) && /sa \? this\.saEcashOpen\(\)/.test(send) && /emailOk && sa\) \{ this\.saAccept/.test(send),
+       'the SEND screen in SEND ALL\u2019s mode: everything but FOXY CARD; MAKE ECASH asks keep or gather; TYPE reads a destination', '');
+    ok(/sendHowTitle: sa \? 'SEND ALL TO'/.test(send) && /sendHowLine: sa \?/.test(send), 'the SEND screen\u2019s title and line say SEND ALL TO in its mode (sendHowTitle, sendHowLine)', '');
+    ok(/mode === 'sendall'\) return this\.saListVals/.test(at('tillListVals(row0) {')), 'tillListVals hands the pick list to saListVals', '');
+    ok(/tillPastLabel: \(L && L\.pastLabel\) \|\| 'PAST'/.test(at('renderMints(c) {')), 'the list\u2019s second heading is its own (tillPastLabel: NOT INCLUDED)', '');
+    ok(/label: 'SEND ALL'/.test(src), 'the menu row is in', '');
+    ok(/this\.state\.saOn && this\.saTokDone/.test(at('renderTokenBase(c) {')), 'the token screen\u2019s X (tokenOutDone, in renderTokenBase) is NEXT TOKEN or DONE in SEND ALL', '');
+    ok(/cfFromLabel: \(from && from\.label\) \|\| 'PAYING FROM'/.test(at('renderConfirmShell(c) {')), 'the pill\u2019s line is the spec\u2019s own (cfFromLabel: THE AMOUNT)', '');
+    const v = make({ state: { saOn: true, saTokIx: 0, saTaken: [true], saRun: { tokens: ['a'] } } }).renderSendAll({ s: { saOn: true, saTokIx: 0, saTaken: [true], saRun: { tokens: ['a'] } }, sc: 'tokenOut' });
+    ok(v.saTokInk === '#000' && v.saTokTakeDim === '0.45', 'the foot\u2019s button ink (saTokInk) and a token taken back dimmed (saTokTakeDim)', JSON.stringify(v));
+  }
+
+  console.log('\n8. the review’s fixes on screen');
+  {
+    const fees = { [A]: { sat: 3, usd: 0, known: true }, [B]: { sat: 0, usd: 0, known: true } };
+    const keepFee = (picks) => picks.reduce((o, p) => {
+      const f = fees[p.m] || { sat: 0, usd: 0, known: false };
+      return { sat: o.sat + f.sat, usd: o.usd + f.usd, known: o.known && f.known };
+    }, { sat: 0, usd: 0, known: true });
+    const at = (ticks) => {
+      const a = make({ wallet: { sendAllKeepFee: keepFee }, state: { saOn: true, saTick: ticks, screen: 'sendHow', stack: ['home', 'switchMint'] } });
+      a.saEcashOpen();
+      return a;
+    };
+    const free = at([B + '|sat']).saListVals().rows[0].host;
+    ok(/No fees/.test(free), 'every mint ticked charges nothing: "No fees"', free);
+    const paid = at([A + '|sat', B + '|sat']).saListVals().rows[0].host;
+    ok(!/No fees/.test(paid) && /Fee about ₿ 3/.test(paid), 'a mint that charges for its pieces: its fee, never "No fees" (review L4)', paid);
+    const unk = at(['https://c.test|sat']).saListVals().rows[0].host;
+    ok(!/No fees/.test(unk) && /less any fee/.test(unk), 'a mint whose fee is not on file: no promise', unk);
+    const h1 = at([A + '|sat']); h1.saHowAsk('cid', 'ecashid1x');
+    const h2 = at([B + '|sat']); h2.saHowAsk('cid', 'ecashid1x');
+    ok(!/no fees/.test(h1.calls.cards[0].spec.reason) && /no fees/.test(h2.calls.cards[0].spec.reason), 'EACH AS IT IS says "no fees" only where none is charged', h1.calls.cards[0].spec.reason);
+    const t1 = at([A + '|sat']); t1.saHowAsk('token', '');
+    ok(!/no fees/.test(t1.calls.cards[0].spec.reason), 'and MAKE ECASH’s the same', t1.calls.cards[0].spec.reason);
+
+    // an invoice made for the figure PASTE AN INVOICE showed goes on, though the gathering's quotes moved a sat since (M3)
+    let n = 0;
+    const plans = [{ dest: { kind: 'invoice', to: 'lnbc1a' }, refuse: undefined, asked: 10, askMost: 7890, legs: [], left: [], sum: {}, get: {} },
+      { dest: { kind: 'invoice', to: 'lnbc1b' }, asked: 7890, askMost: 7891, legs: [], left: [], sum: {}, get: {} }];
+    const e = make({ wallet: { sendAllPlan: () => Promise.resolve(plans[n++]) }, state: { saOn: true, saTick: [A + '|sat', B + '|sat'], screen: 'sendHow', stack: ['home'] } });
+    e.saAccept('lnbc1a', 'invoice'); await tick();
+    ok(e.state.screen === 'saExact' && e.state.saAsk === 7890, 'a small invoice: PASTE AN INVOICE, ASK FOR EXACTLY ₿ 7890', e.state.screen + ' ' + e.state.saAsk);
+    e.saAccept('lnbc1b', 'invoice'); await tick();
+    ok(e.state.screen === 'saConfirm', 'the invoice for ₿ 7890 goes on to the confirmation, the new figure a sat more', e.state.screen);
+
+    const why = make();
+    ok(['elsewhere', 'reserve', 'usd-here', 'onchain-no'].every((w) => why.saWhy(w) !== 'Not sent.'), 'each new reason has its words', '');
+    ok(!/invoice was for less/.test(why.saWhy('reserve')), 'the fee reserve is never said as "the invoice was for less" (L1)', why.saWhy('reserve'));
+    why.state.saPlan = { dest: { kind: 'onchain', to: 'bitcoin:bc1q?amount=1' }, refuse: 'onchain-amount', legs: [], left: [], sum: {}, get: {} };
+    ok(/set amount/.test(why.saSpec().warn || ''), 'an on-chain address with an amount is refused, said (L5)', why.saSpec().warn);
+
+    // DELETE ALL DATA's first prompt, while a token SEND ALL made may be unclaimed (L6)
+    const tags = { h1: { token: 'cashuBx', sendAll: 'sa-1' }, h2: { token: 'cashuBy' } };
+    const d1 = make({ wallet: { _sentTokens: () => [{ hash: 'h1', token: 'cashuBx' }, { hash: 'h2', token: 'cashuBy' }], tagsFor: (h) => tags[h] || {} } });
+    ok(/SEND ALL/.test(d1.sendAllTokensWords()), 'a SEND ALL token on this phone: said on DELETE ALL DATA', d1.sendAllTokensWords());
+    const d2 = make({ wallet: { _sentTokens: () => [{ hash: 'h2', token: 'cashuBy' }], tagsFor: (h) => tags[h] || {} } });
+    ok(d2.sendAllTokensWords() === '', 'none: nothing added', d2.sendAllTokensWords());
+    ok(/\+ this\.sendAllTokensWords\(\)/.test(member('askDeleteAll(overlay) {')), 'the first prompt says it', '');
+  }
+
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  if (failed) process.exitCode = 1;
+}
+run().catch((e) => { console.error(e); process.exitCode = 1; });

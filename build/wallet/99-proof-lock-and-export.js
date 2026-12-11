@@ -24,6 +24,22 @@
     }
     return null;
   }
+  /* The options a call was given that name the mint it must pay from (`atMint`), if any. */
+  function atMintOf(args) {
+    for (var i = 0; i < args.length; i++) {
+      var a = args[i];
+      if (a && typeof a === 'object' && typeof a.atMint === 'string' && a.atMint) return a;
+    }
+    return null;
+  }
+  /* The refusal when the phone is not on mint `m` (null when it is): nothing has left. */
+  function notAtMint(m) {
+    if (canonicalMint(String(mintUrl || '')) === canonicalMint(String(m || ''))) return null;
+    var e = /** @type {any} */ (new Error('Foxy had moved to another mint, so nothing was sent from ' + hostOf(canonicalMint(String(m || ''))) + '.'));
+    e.unsent = true;
+    e.elsewhere = true;
+    return e;
+  }
   ['claimQuote', 'claim', 'pay', 'reconcile', 'reclaimToken',
    'receiveToken', 'sendToken', 'importProofs', 'adoptScan',
    /* Settles held payments and puts proofs back: it ran outside the lock, and
@@ -81,6 +97,12 @@
           if (ao && typeof ao === 'object' && ao.cardVisit === true) { own = true; break; }
         }
       }
+      /* Paid from one mint, or not at all (`opts.atMint`: SEND ALL's legs, PAY FROM's payment): checked inside the lock, as
+       * the money leaves, so a walk that brought the wallet home (or anything else that moved it) meanwhile makes the call
+       * refuse, nothing sent, rather than pay from the mint the phone is on now (review of SEND ALL, M2). SEND ALL holds the
+       * visit for its whole run (`saHold`), and its own calls, named by its run (`opts.sendAll`), do not wait for it. */
+      var at = atMintOf(args);
+      if (!own && at && at.sendAll && saHold && at.sendAll === saHold.id) own = true;
       /* A payment that found some of its ecash spent elsewhere has taken it out
        * of the pile and says so with foxyAgain (retryWithoutSpent): it is made
        * again from what is left, inside the same turn of the lock. At most
@@ -96,7 +118,10 @@
         });
       };
       var turn = function () {
-        return withProofs(name, function () { return attempt(3); }).catch(function (e) {
+        return withProofs(name, function () {
+          if (at) { var no = notAtMint(at.atMint); if (no) return Promise.reject(no); }
+          return attempt(3);
+        }).catch(function (e) {
           // invalid signatures, from whichever operation met them
           /* Against the mint the call was made at: a claim at another mint (the away walk, TRY AGAIN, an on-chain
            * deposit claimed from home) carries that mint's wallet, and naming the connected mint told the person to

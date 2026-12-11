@@ -17,7 +17,8 @@
  *   3  one source: no screen, and the confirmation is that mint's; every pile at
  *      this mint: nothing here at all (CURRENCY and WALLET as before)
  *   4  paying from another mint is a visit, home again after it went, and after
- *      it was refused
+ *      it was refused; the payment names that mint (`atMint`), so the wallet refuses it, nothing sent, if the
+ *      phone is anywhere else as it pays (review of SEND ALL, M2; tests/send-all-mints.js 6 runs the wallet's side)
  *   5  a Cashu request: its own mint first with no fee, another by the crossing
  *      at that crossing's fee; chosen, the crossing runs with no second question
  *   6  a request's NOT ENOUGH judged at the mint it is paid from
@@ -138,7 +139,7 @@ function phone(o) {
       return Promise.resolve({ id: q.id, state: 'done', from: { unit: q.from, amount: q.total }, to: { unit: q.to, amount: q.get } });
     },
     connect: (u, a, b, x) => { log.connects.push({ u, remember: !(x && x.remember === false) }); W.mintUrl = u; return Promise.resolve(); },
-    pay: (to, onStage, x) => { log.pays.push({ at: W.mintUrl, to, unit: x && x.unit, quote: x && x.quote });
+    pay: (to, onStage, x) => { log.pays.push({ at: W.mintUrl, to, unit: x && x.unit, quote: x && x.quote, atMint: x && x.atMint });
       return opts.payFails ? Promise.reject(new Error('no route found')) : Promise.resolve({ hash: 'h1', feeSats: 2, amount: 2000, fee: 2 }); },
     payRequest: (req) => { log.payRequests.push({ at: W.mintUrl, sats: req.sats, unit: req.unit, amount: req.amount,
       held: (opts.piles || []).filter((p) => p.mint === W.mintUrl).map((p) => p.unit + ' ' + p.amount).join(', ') });
@@ -293,6 +294,7 @@ async function run() {
     ok((fails ? 'refused: ' : 'paid: ') + 'the other mint is visited, not remembered', visit.u === AWAY && visit.remember === false, JSON.stringify(a.log.connects));
     ok((fails ? 'refused: ' : 'paid: ') + 'paid there, in sats, with the quote shown and not its wallet',
       a.log.pays.length === 1 && a.log.pays[0].at === AWAY && a.log.pays[0].unit === 'sat' && a.log.pays[0].quote && !a.log.pays[0].quote.w, JSON.stringify(a.log.pays));
+    ok((fails ? 'refused: ' : 'paid: ') + 'the payment names the mint it must be paid from (atMint)', a.log.pays.length === 1 && a.log.pays[0].atMint === AWAY, JSON.stringify(a.log.pays));
     ok((fails ? 'refused: ' : 'paid: ') + 'and home again', a.W.mintUrl === HOME && a.log.connects.slice(-1)[0].u === HOME && !a._crossCameFrom, JSON.stringify(a.log.connects));
     if (fails) ok('refused: the card says so', a.log.cards.length === 1 && a.log.cards[0].kind === 'lnNoRoute', JSON.stringify(a.log.cards.map((x) => x.kind)));
   }
