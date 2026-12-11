@@ -164,6 +164,8 @@
     const W = window.FoxyWallet;
     let list = [];
     try { list = W && W._sentTokens ? W._sentTokens() : []; } catch (e) { list = []; }
+    // (the merge) a wallet that answers nothing (a stand-in, a page before its wallet): no tokens, and DELETE ALL DATA still asks
+    if (!Array.isArray(list)) list = [];
     const any = list.some((e) => {
       try { return !!(e && e.hash && !e.card && W.tagsFor && W.tagsFor(e.hash).sendAll); } catch (x) { return false; }
     });

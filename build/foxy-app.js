@@ -13030,6 +13030,8 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     let list = [];
     try { list = W && W._sentTokens ? W._sentTokens() : []; } catch (e) { list = []; }
+    // (the merge) a wallet that answers nothing (a stand-in, a page before its wallet): no tokens, and DELETE ALL DATA still asks
+    if (!Array.isArray(list)) list = [];
     const any = list.some((e) => {
       try { return !!(e && e.hash && !e.card && W.tagsFor && W.tagsFor(e.hash).sendAll); } catch (x) { return false; }
     });
@@ -50172,7 +50174,8 @@ class Component extends DCLogic {
   newRow(icon, sw) {
     const W = window.FoxyWallet;
     if (!W || !W.newView) return [];
-    const v = W.newView();
+    // (the merge: a wallet that answers nothing, a stand-in or a page before its wallet, shows no row)
+    const v = W.newView() || {};
     if (!v.phone) return [];
     return [Object.assign({
       label: 'SOMETHING NEW', path: icon,
@@ -50187,7 +50190,7 @@ class Component extends DCLogic {
   newToggle() {
     const W = window.FoxyWallet;
     if (!W || !W.newView || this._newBusy) return;
-    if (W.newView().on) {
+    if ((W.newView() || {}).on) {
       Promise.resolve(W.newTurnOff()).catch(() => {}).then(() => this.newPaint());
       this.newPaint();
       return;
@@ -50216,7 +50219,7 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     if (this._newAsked || !W || !W.newFirstAsk || !W.newView) return;
     if (!this.newAskFree()) return;
-    if (!W.newView().phone) return;
+    if (!(W.newView() || {}).phone) return;
     this._newAsked = true;
     // a turn-off owed to the phone first, and the page's switch made the phone's; then the ask, if it was never made, and only
     // if the screen is still free right before iOS's sheet (review L3): a tap or money step begun meanwhile waits it out

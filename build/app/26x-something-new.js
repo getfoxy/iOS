@@ -9,7 +9,8 @@
   newRow(icon, sw) {
     const W = window.FoxyWallet;
     if (!W || !W.newView) return [];
-    const v = W.newView();
+    // (the merge: a wallet that answers nothing, a stand-in or a page before its wallet, shows no row)
+    const v = W.newView() || {};
     if (!v.phone) return [];
     return [Object.assign({
       label: 'SOMETHING NEW', path: icon,
@@ -24,7 +25,7 @@
   newToggle() {
     const W = window.FoxyWallet;
     if (!W || !W.newView || this._newBusy) return;
-    if (W.newView().on) {
+    if ((W.newView() || {}).on) {
       Promise.resolve(W.newTurnOff()).catch(() => {}).then(() => this.newPaint());
       this.newPaint();
       return;
@@ -53,7 +54,7 @@
     const W = window.FoxyWallet;
     if (this._newAsked || !W || !W.newFirstAsk || !W.newView) return;
     if (!this.newAskFree()) return;
-    if (!W.newView().phone) return;
+    if (!(W.newView() || {}).phone) return;
     this._newAsked = true;
     // a turn-off owed to the phone first, and the page's switch made the phone's; then the ask, if it was never made, and only
     // if the screen is still free right before iOS's sheet (review L3): a tap or money step begun meanwhile waits it out
