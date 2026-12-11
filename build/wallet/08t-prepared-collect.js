@@ -298,8 +298,6 @@
       quote: m.quote,
       qk: entry && entry.qk !== undefined ? entry.qk : undefined,
       ys: rowYs(fresh),
-      // (collected in the background, from what was made with the invoice)
-      bg: 1,
     })), undefined, invoiceRowHash(m.quote));
     prepWipe(m.quote);
     // the claim's journal line (done) in this same batch: the run may be put away before its two seconds pass (08p-journal.js)
