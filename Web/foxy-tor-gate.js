@@ -352,6 +352,76 @@
     return wrap;
   }
 
+  /* The same circuit, for home's price area while Foxy connects (build/app/26zd-home-connecting.js, Build 34): there is no
+   * percentage to draw there, so it runs on its own three-second loop, as the connecting screen's design first did — the
+   * legs draw and the relays light one after another, the triangle floods, the eye shuts, the phone goes green — and
+   * starts again. It fills whatever holds it (the price area sizes it to the space it has), so every length in it is a
+   * share of its size, not a pixel. Held still, drawn whole, for someone who asked the phone for less motion. */
+  var LOOP_CSS = [
+    '@keyframes ftg-l-s1{0%,5%{stroke-dashoffset:233}30%,100%{stroke-dashoffset:0}}',
+    '@keyframes ftg-l-s2{0%,30%{stroke-dashoffset:288}55%,100%{stroke-dashoffset:0}}',
+    '@keyframes ftg-l-s3{0%,55%{stroke-dashoffset:233}75%,100%{stroke-dashoffset:0}}',
+    '@keyframes ftg-l-n1{0%{opacity:0;transform:scale(.3)}8%,100%{opacity:1;transform:scale(1)}}',
+    '@keyframes ftg-l-n2{0%,28%{opacity:0;transform:scale(.3)}36%,100%{opacity:1;transform:scale(1)}}',
+    '@keyframes ftg-l-n3{0%,53%{opacity:0;transform:scale(.3)}61%,100%{opacity:1;transform:scale(1)}}',
+    '@keyframes ftg-l-fill{0%,58%{clip-path:inset(100% 0 0 0)}84%,100%{clip-path:inset(0 0 0 0)}}',
+    '@keyframes ftg-l-eo{0%,76%{opacity:1}80%,100%{opacity:0}}',
+    '@keyframes ftg-l-es{0%,76%{opacity:0}80%,100%{opacity:1}}',
+    '@keyframes ftg-l-done{0%,88%{opacity:0}94%,100%{opacity:1}}',
+    '@keyframes ftg-l-ring{from{transform:translate(-50%,-50%) rotate(0)}to{transform:translate(-50%,-50%) rotate(360deg)}}',
+    '.ftg-loop .ftg-seg:nth-child(1){animation:ftg-l-s1 3s linear infinite}',
+    '.ftg-loop .ftg-seg:nth-child(2){animation:ftg-l-s2 3s linear infinite}',
+    '.ftg-loop .ftg-seg:nth-child(3){animation:ftg-l-s3 3s linear infinite}',
+    '.ftg-loop .ftg-n1{animation:ftg-l-n1 3s ease-out infinite}',
+    '.ftg-loop .ftg-n2{animation:ftg-l-n2 3s ease-out infinite}',
+    '.ftg-loop .ftg-n3{animation:ftg-l-n3 3s ease-out infinite}',
+    '.ftg-loop .ftg-fill{animation:ftg-l-fill 3s ease-out infinite}',
+    '.ftg-loop .ftg-eye-open{animation:ftg-l-eo 3s linear infinite}',
+    '.ftg-loop .ftg-eye-shut{animation:ftg-l-es 3s linear infinite}',
+    '.ftg-loop .ftg-done{animation:ftg-l-done 3s ease-out infinite}',
+    '.ftg-loop .ftg-ring{opacity:1 !important;animation:ftg-l-ring 18s linear infinite}',
+    '@media (prefers-reduced-motion: reduce){.ftg-loop *{animation:none !important}' +
+      '.ftg-loop .ftg-seg{stroke-dashoffset:0 !important}.ftg-loop .ftg-node{opacity:1 !important;transform:none !important}}',
+  ].join('\n');
+
+  function circuitLoop() {
+    if (typeof document === 'undefined') return null;
+    if (!document.getElementById('ftg-loop-css')) {
+      var st = document.createElement('style');
+      st.id = 'ftg-loop-css';
+      st.textContent = LOOP_CSS;
+      (document.head || document.body).appendChild(st);
+    }
+    var wrap = circuit();
+    wrap.className = 'ftg-loop';
+    wrap.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+    var nodesIn = wrap.querySelectorAll('.ftg-node');
+    for (var i = 0; i < nodesIn.length; i++) nodesIn[i].setAttribute('class', 'ftg-node ftg-n' + (i + 1));
+    var shells = wrap.querySelectorAll('.ftg-shell');
+    for (var k = 0; k < shells.length; k++) shells[k].style.display = 'none';
+    // the phone and what is on it, as shares of the circuit (the design: 16.67% wide, 50.26% high, on the incenter)
+    var phone = wrap.querySelector('.ftg-phone');
+    if (phone) {
+      phone.style.width = '16.67%';
+      phone.style.height = '50.26%';
+      phone.style.borderRadius = '26% / 13.3%';
+      var spans = phone.children;
+      for (var j = 0; j < spans.length; j++) {
+        var sp = /** @type {HTMLElement} */ (spans[j]);
+        if (sp.className === 'ftg-done') { sp.style.left = '6%'; sp.style.right = '6%'; sp.style.top = '3%'; sp.style.bottom = '3%'; sp.style.borderRadius = '20% / 10%'; continue; }
+        if (sp.style.top === '6px' || sp.style.bottom === '6px') { sp.style.display = 'none'; continue; }
+        sp.style.width = '48%'; sp.style.height = 'auto'; sp.style.aspectRatio = '1';
+      }
+      var svgs = phone.querySelectorAll('svg');
+      for (var q = 0; q < svgs.length; q++) {
+        var sv = /** @type {any} */ (svgs[q]);
+        if (sv.getAttribute('class') === 'ftg-eye-open' || sv.getAttribute('class') === 'ftg-eye-shut') { sv.style.width = '100%'; sv.style.height = '100%'; }
+        else { sv.style.width = '60%'; sv.style.height = '60%'; }
+      }
+    }
+    return wrap;
+  }
+
   // 0 below `from`, 1 above `to`, and the way between
   function ramp(p, from, to) {
     if (p <= from) return 0;
@@ -1392,6 +1462,8 @@
      * (`homeFirst`): the app boots from what is on file then, and does not
      * wait for the mint or a price before showing it. */
     isHomeFirst: function () { return homeFirst(); },
+    // the circuit on its own loop, for home's price area while Foxy connects (`circuitLoop`)
+    circuitLoop: function () { return circuitLoop(); },
 
     /* Nothing of this file's is going up, and what the page is showing is
      * what should be seen: the phone's cover over a return can come off.

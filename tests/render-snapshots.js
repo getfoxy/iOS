@@ -1214,6 +1214,22 @@ function representative(logic) {
     add('home shield: ' + name + ', two balances', at('home', Object.assign({ series: SERIES, range: '1D' }, TWO_LIVE),
       { wallet: TWO(route) }));
   }
+  /* Home while an opening connects, and MONEY FOUND (26zd-home-connecting.js, Build 34): the price area's two new looks, at a
+   * mint with one balance and at one with two. Armed a second before the view, past the no-flash 300 ms. */
+  const ARMED = { before: (a) => { a._hc = { armedAt: Date.now() - 1000 }; } };
+  const COMING_HOME = Object.assign(ROUTE({ tor: 'connecting', progress: 40 }), { routeComing: () => true, routeOpen: () => false });
+  const FOUND = (f) => Object.assign(ROUTE(), { routeComing: () => false, routeOpen: () => true,
+    moneyFound: () => Object.assign({ sat: 0, usd: 0, unknown: 0 }, f) });
+  add('home connecting: SECURING YOUR CONNECTION, one balance', at('home', { series: SERIES, range: '1D' },
+    Object.assign({ wallet: COMING_HOME }, ARMED)));
+  add('home connecting: SECURING YOUR CONNECTION, two balances', at('home', Object.assign({ series: SERIES, range: '1D' }, TWO_LIVE),
+    Object.assign({ wallet: TWO(COMING_HOME) }, ARMED)));
+  add('home connecting: MONEY FOUND, 2,500 sats, one balance', at('home', { series: SERIES, range: '1D' },
+    Object.assign({ wallet: FOUND({ sat: 2500 }) }, ARMED)));
+  add('home connecting: MONEY FOUND, dollars, two balances', at('home', Object.assign({ series: SERIES, range: '1D' }, TWO_LIVE),
+    Object.assign({ wallet: TWO(FOUND({ usd: 160 })) }, ARMED)));
+  add('home connecting: MONEY FOUND, the amount not known', at('home', { series: SERIES, range: '1D' },
+    Object.assign({ wallet: FOUND({ unknown: 1 }) }, ARMED)));
   // a mint name too long for the heading runs to an ellipsis short of the shield, at one balance and two
   const LONG = { mintHost: () => 'cashu-mint-of-the-northern-valley.example/Bitcoin' };
   add('home shield: a long mint name, one balance', at('home', { series: SERIES, range: '1D' }, { wallet: Object.assign(ROUTE(), LONG) }));
@@ -1900,7 +1916,9 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
   // the card tap animation a view began (26h-tap-anim.js)
   '_fcAnim',
   // the replies from Foxy waiting, as read for the last view (26x-report-replies.js)
-  '_rpUnseen', '_rpUnseenAt', '_rpUnseenN', '_rpUnseenNAt'];
+  '_rpUnseen', '_rpUnseenAt', '_rpUnseenN', '_rpUnseenNAt',
+  // home's opening, as the last view armed it (26zd-home-connecting.js)
+  '_hc', '_hcCid', '_hcPaid'];
 
 (async () => {
   const { w, errors } = mount();

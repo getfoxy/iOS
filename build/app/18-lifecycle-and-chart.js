@@ -1,6 +1,8 @@
 
 
   componentDidMount() {
+    // the price area says what an opening is doing while it connects (26zd-home-connecting.js); not in a static frame
+    if (!this.props.startStatic) this.hcArm();
     this.watchStore();
     this.bootWallet();
     this._onDeepLink = () => this.applyDeepLink();

@@ -256,7 +256,7 @@
       this._arrivingT = setTimeout(() => { if (this.refreshBalance) this.refreshBalance(); }, 0);
     };
     // a payment to this phone's Ecash ID taken in: read again, as any payment is (26o-cashu-id.js)
-    W._onCashuIdPaid = () => { if (this.refreshBalance) this.refreshBalance(); if (this.loadHistory) this.loadHistory(); };
+    W._onCashuIdPaid = () => { if (this.hcCidLanded) this.hcCidLanded(); if (this.refreshBalance) this.refreshBalance(); if (this.loadHistory) this.loadHistory(); };
     // and one checked here while the mint swaps it, said as arriving (26o-cashu-id.js)
     W._onCashuIdArriving = (v) => { if (this.cidArrivingSaid) this.cidArrivingSaid(v); };
     // one at a mint this phone does not use, waiting for its receiver's answer (26o-cashu-id.js)
@@ -487,6 +487,8 @@
          * coming back with no time away: the screen behind the sheet can stop telling a person to remove a card that is long gone. */
         if (away < 1) { this.fcSheetGone(); return; }
         console.log('[foxy] wake:', away + 's in the background');
+        // a new opening for the price area's SECURING YOUR CONNECTION and MONEY FOUND (26zd-home-connecting.js)
+        if (this.hcArm) this.hcArm();
         // A phone handed over while Foxy was in the background: lock first.
         this.pinLock();
         /* The lock is the page's own cover, and the phone's comes off it now.

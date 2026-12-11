@@ -1027,9 +1027,15 @@
             }
             // paid at the mint, and collected next: its row says paid until the claim's own row takes its place
             invoiceRowSay(entry.quote, 'paid');
+            /* And said on home as MONEY FOUND until its claim has finished (`foundHold`): not a till's (the keeper's
+             * money, never raised here), nor a swap's leg (its own screen says it). */
+            var foundId = (entry.lockPub || entry.swap) ? '' : 'quote:' + entry.quote;
+            if (foundId) foundHold(foundId, { amount: amountOfRecord(entry), unit: u });
             return FoxyWallet.claim(entry.quote, awayArg).then(function (got) {
+              foundLetGo(foundId);
               claimed.push(said(got));
             }, function (e) {
+              foundLetGo(foundId);
               // only a claim that failed is "paid, not collected" — not an offline check
               noteClaimTrouble(entry.quote, e);
               // and a refusal is said on its row (the money is still at the mint, and the record still holds its key)

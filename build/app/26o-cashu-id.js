@@ -771,6 +771,8 @@
     const unit = v && v.unit === 'usd' ? 'usd' : 'sat';
     const amount = Math.max(0, Math.round(Number(v && v.amount) || 0));
     if (!amount) return;
+    // and home's MONEY FOUND says it until it is paid (26zd-home-connecting.js)
+    if (this.hcCidSaid) this.hcCidSaid(unit, amount);
     const who = String((v && v.name) || '').trim();
     this.toast(this.stageMoney(amount, unit) + (who ? ' from ' + who : '') + ' is arriving');
   }
@@ -780,7 +782,7 @@
     const W = window.FoxyWallet;
     if (!W) return;
     // a payment taken in: the balance and the history read again, which raise PAYMENT RECEIVED as for any payment
-    W._onCashuIdPaid = () => { this.refreshBalance(); this.loadHistory(); };
+    W._onCashuIdPaid = () => { if (this.hcCidLanded) this.hcCidLanded(); this.refreshBalance(); this.loadHistory(); };
     // one checked on this phone and being swapped at the mint: said at once, as arriving (`cidArrivingSaid`)
     W._onCashuIdArriving = (v) => this.cidArrivingSaid(v);
     // a payment at a mint this phone does not use, waiting for an answer: the card, and its row in HISTORY

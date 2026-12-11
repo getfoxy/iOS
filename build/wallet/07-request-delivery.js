@@ -1601,6 +1601,41 @@
     arrivingSay();
   }
 
+  /* ---- money found, not yet arriving (Build 34, home's MONEY FOUND) ----------
+   *
+   * An invoice the open's sweep found PAID at the mint, from that answer until its claim has finished, whichever way.
+   * Only said, never counted: nothing here is in a balance, an audit or a record, and a page killed meanwhile starts with
+   * nothing found (the sweep asks again). Home shows it as MONEY FOUND with its amount (`moneyFound`). `amount` 0 is a
+   * payment whose amount this phone does not know ("Money may be waiting."). */
+  var foundNow = /** @type {Object<string, any>} */ ({});
+
+  function foundHold(id, what) {
+    if (!id) return;
+    var w = what || {};
+    foundNow[id] = { amount: Math.max(0, Math.round(satsOf(w.amount) || 0)), unit: unitOf(w.unit) || 'sat', at: Date.now() };
+    arrivingSay();
+  }
+
+  function foundLetGo(id) {
+    if (!id || !foundNow[id]) return;
+    delete foundNow[id];
+    arrivingSay();
+  }
+
+  /* What home's MONEY FOUND says: money this open will collect, at every mint, not yet landed. Arriving (taken, its swap
+   * under way: proved, counted in the balance) and found (an invoice the mint says is paid, being claimed). `unknown`:
+   * how many found with no amount known. */
+  function moneyFound() {
+    var out = { sat: arrivingIn('sat', ''), usd: arrivingIn('usd', ''), unknown: 0 };
+    Object.keys(foundNow).forEach(function (id) {
+      var one = foundNow[id];
+      if (!one) return;
+      if (!(one.amount > 0)) { out.unknown += 1; return; }
+      if (one.unit === 'usd') out.usd += one.amount; else if (one.unit === 'sat') out.sat += one.amount;
+    });
+    return out;
+  }
+
   // the row is struck off: nothing is left to say about where it is counted
   function arrivingRowGone(id) {
     var one = id ? arrivingNow[id] : null;
