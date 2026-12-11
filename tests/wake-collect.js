@@ -23,6 +23,8 @@
  *      recover under way when the wake lands counts once; L-b a collect at another mint is said there
  *   9  the third review: the open's sweep never waits in line behind a wake's claim (measured); the wake lands under the
  *      proof lock (L3)
+ *  10  audit 2026-12-11 H1: at a mint that says NUT-12, the wake's claim answer with no DLEQ proof, or one that does not check,
+ *      lands nothing and raises the mint's trouble flag; the open restores the money; a mint without NUT-12 is still collected
  *   6  nothing else is collected: an invoice paid with no material is only found, marked for the open, and the open asks it first
  *      (measured: how much sooner it lands); a deposit seen paid is due first at the open
  *
@@ -719,6 +721,81 @@ async function made(c, sats) {
     ok(due[0] === addr.quote, 'the open\'s first on-chain pass asks it at once, though the look marked it asked', JSON.stringify(due));
     const took = await J.W.onchainClaim(addr.quote);
     ok(took && took.sats === 20000, 'and claims it at the open', JSON.stringify(took));
+  }
+
+  /* ---- 10. audit 2026-12-11 H1: a NUT-12 mint's signatures with no DLEQ proof are refused by the wake, as the open refuses them ---- */
+  {
+    // the mint answers the wake's claim with signatures `how` changes: 'rogue' signs with a key of its own and sends no proof;
+    // 'strip' keeps its own signatures and drops the proof; 'badproof' signs with its own key and sends a proof that does not check
+    const tampered = async (name, how, o) => {
+      const phone = nativePhone({ words: PHONE_WORDS });
+      const A = page(Object.assign({ phone }, (o && o.page) || {}));
+      await A.W.connect(MINT, null, null, { remember: true });
+      const before = proofsSum(A);
+      const inv = await made(A, 1000);
+      if (o && o.oldMaterial) {
+        // material kept by a build before this one: no `n12` on it
+        const k = A.W._prepKeys()[0];
+        const m0 = read(A, k, null); delete m0.n12; A.storage.setItem(k, JSON.stringify(m0));
+      }
+      const m = A.W._prepLoad(inv.hash);
+      A.mint.payQuote(inv.hash);
+      const real = A.mint.handle;
+      const trouble = [];
+      A.W._onMintTrouble = (t) => trouble.push(t);
+      A.mint.handle = (q) => {
+        const said = real(q);
+        if (!(q.method === 'POST' && /\/v1\/mint\/bolt11$/.test(q.url)) || how === 'none') return said;
+        const outs = (q.requestBody || JSON.parse(q.body || '{}')).outputs || [];
+        const nl = said.indexOf('\n'); const body = JSON.parse(said.slice(nl + 1));
+        if (!Array.isArray(body.signatures)) return said;
+        const CT = A.window.CashuTS;
+        const rogue = CT.createNewMintKeys(16, new A.window.Uint8Array(64).fill(99), { versionByte: 0 }).privKeys;
+        body.signatures = body.signatures.map((s, i) => {
+          if (how === 'strip') { const c = Object.assign({}, s); delete c.dleq; return c; }
+          const C_ = CT.createBlindSignature(CT.pointFromHex(outs[i].B_), rogue[String(s.amount)], s.id).C_.toHex(true);
+          return how === 'badproof' ? Object.assign({}, s, { C_ }) : { id: s.id, amount: s.amount, C_ };
+        });
+        return said.slice(0, nl) + '\n' + JSON.stringify(body);
+      };
+      lockSeed(A);
+      const out = await A.W.newBackground({ ms: 20000 });
+      A.mint.handle = real;
+      const gained = proofsSum(A) - before;
+      return { A, phone, inv, m, out, gained, trouble, before };
+    };
+    {
+      const t = await tampered('rogue', 'rogue');
+      ok(t.m && t.m.n12 === true, 'audit H1: made ready at a mint that says NUT-12, the material says so (n12)', JSON.stringify(t.m && t.m.n12));
+      ok(t.gained === 0 && t.out.collected === 0 && !t.A.W._prepLoad(t.inv.hash),
+        'audit H1: a NUT-12 mint\'s claim answer signed by another key with no DLEQ proof lands nothing; the material goes', 'gained ' + t.gained + ' ' + JSON.stringify(t.out));
+      ok(t.trouble.some((x) => x && x.badSignatures && x.where === 'claim'), 'audit H1: and the mint\'s trouble flag is raised (bad signatures, at a claim)', JSON.stringify(t.trouble));
+      // the open restores the mint's own signatures by the words: the money is not lost
+      unlockSeed(t.A);
+      const B = page({ phone: t.phone, mint: t.A.mint, storage: snapshotOf(t.A) });
+      await B.W.connect(MINT, null, null, { remember: true });
+      await B.W.sweepQuotes();
+      await settle(100);
+      ok(proofsSum(B) - t.before === 1000 && rowsOf(B, t.inv.hash).length === 1, 'audit H1: the open then restores the 1,000 once, with their proofs', String(proofsSum(B) - t.before));
+    }
+    {
+      const t = await tampered('strip', 'strip');
+      ok(t.gained === 0 && t.trouble.some((x) => x && x.badSignatures), 'audit H1: the mint\'s own signatures with the proof dropped: refused too', 'gained ' + t.gained);
+    }
+    {
+      const t = await tampered('old', 'strip', { oldMaterial: true });
+      ok(t.gained === 0, 'audit H1: material kept before this build (no n12) is held to the proof as well', 'gained ' + t.gained);
+    }
+    {
+      const t = await tampered('badproof', 'badproof');
+      ok(t.gained === 0 && t.trouble.some((x) => x && x.badSignatures), 'audit H1: a proof that does not check: refused, the trouble flag raised', 'gained ' + t.gained + ' ' + JSON.stringify(t.trouble));
+    }
+    {
+      // a mint that does not say NUT-12: its signatures carry no proof, and the wake still collects them
+      const t = await tampered('no nut 12', 'none', { page: { mintOpts: { dleq: false } } });
+      ok(t.m && t.m.n12 === false && t.gained === 1000 && t.trouble.length === 0, 'audit H1: at a mint that does not say NUT-12, the wake still collects (n12 false)',
+        JSON.stringify({ n12: t.m && t.m.n12, gained: t.gained }));
+    }
   }
 
   if (prepMs.length) {
