@@ -73,6 +73,8 @@ public enum FoxySeal {
     }
 
     public static func keyId(_ publicKey: Data) -> Data {
+        // (audit M20) a key ID is only ever of a 32-byte X25519 public key (open() leaves out any other sender key)
+        precondition(publicKey.count == 32, "keyId: a public key is 32 bytes")
         var h = SHA256()
         h.update(data: Data("foxy-seal-v1/key-id".utf8))
         h.update(data: publicKey)
@@ -100,6 +102,8 @@ public enum FoxySeal {
         hmac(salt.isEmpty ? [UInt8](repeating: 0, count: 32) : salt, ikm)
     }
     static func expand(_ prk: [UInt8], _ info: [UInt8], _ length: Int) -> [UInt8] {
+        // (audit M20) RFC 5869: at most 255 blocks of 32 bytes (the one-byte counter would overflow past that)
+        precondition(length >= 0 && length <= 255 * 32, "HKDF-Expand: at most 8160 bytes")
         var out: [UInt8] = [], t: [UInt8] = [], i: UInt8 = 1
         while out.count < length { t = hmac(prk, t + info + [i]); out += t; i += 1 }
         return Array(out.prefix(length))
@@ -238,6 +242,13 @@ public enum FoxySeal {
         guard c.count <= contextMax else { throw FoxySealError("bad context") }
         return [UInt8](c)
     }
+    /// (audit M20) the same answer, in the same time, wherever the first difference is
+    static func constantTimeEqual(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+        guard a.count == b.count else { return false }
+        var d: UInt8 = 0
+        for i in 0..<a.count { d |= a[i] ^ b[i] }
+        return d == 0
+    }
     /// The content key's commitment (SPEC 3)
     static func commit(_ cek: [UInt8]) -> [UInt8] { hmac(cek, Array("foxy-seal-v1/commit".utf8)) }
 
@@ -333,7 +344,7 @@ public enum FoxySeal {
         var pkS: Data?
         if let senders {
             guard h.mode == modeAuth else { throw FoxySealError("not signed") }
-            guard let s = senders.first(where: { keyId($0) == h.sender }) else { throw FoxySealError("unknown sender") }
+            guard let s = senders.first(where: { $0.count == 32 && keyId($0) == h.sender }) else { throw FoxySealError("unknown sender") }
             pkS = s
         } else if h.mode != modeBase { throw FoxySealError("wrong mode") }
         let myId = keyId(try publicKey(of: privateKey))
@@ -343,7 +354,7 @@ public enum FoxySeal {
                                              pkS: pkS.map { [UInt8]($0) }).ctx,
                   let cek = try? ctx.open(0, aad: [UInt8](r.id), ct: [UInt8](r.wrapped))
             else { continue }
-            guard commit(cek) == h.commit else { throw FoxySealError("not opened") }
+            guard constantTimeEqual(commit(cek), h.commit) else { throw FoxySealError("not opened") }
             return Data(try unpad(try aeadOpen(cek, zeroNonce, h.header + ctxBytes, h.body)))
         }
         throw FoxySealError("not for this key")
