@@ -168,12 +168,18 @@ users (and other iOS wallets) into a group; it does not tell one from another.
 **N4. Timing — fixed where Foxy chooses the moment.** Jobs that start in the
 same second can be matched whatever their circuits. On a connect or return the
 sweeps asked about each outstanding invoice, each held melt and each lost-swap
-record straight after one another. Each invoice check (and each split row's)
-now waits a random 1.5 to 5 seconds, and the melt and swap sweeps wait between
-them (`sweepPause`), never inside the proof lock where a payment would wait too.
-Test: "a sweep checks each outstanding invoice after a pause, each on its own
-circuit". What a person does (pay, receive, open a token) still happens when
-they do it.
+record straight after one another. Each split row's check now waits a random
+1.5 to 5 seconds, and the melt and swap sweeps wait between them (`sweepPause`),
+never inside the proof lock where a payment would wait too. The invoice sweep
+is narrower since Build 34 (the keeper's brief): a paid invoice found at a
+return waited for that pause and for every other invoice's answer before its
+RECEIVED, 9 to 15 seconds on a phone. Its first check now leaves at once, and
+each after it a random 0.1 to 0.3 seconds after the one before (`sweepApart`),
+at most four out at once, each on its own circuit; never two in the same
+instant, but several in the same second. Test: "a sweep checks the first
+outstanding invoice at once and each after it a moment later, each on its own
+circuit" (tests/run.js) and tests/reopen-received.js. What a person does (pay,
+receive, open a token) still happens when they do it.
 
 ### What the requests carry
 

@@ -503,10 +503,16 @@
     var exp = Number(e.expiry) || 0;
     return !(exp > 0) || exp + 300 >= Math.floor(Date.now() / 1000);
   }
-  /* Claimed invoices told to the page (`onSwept`), when there are any. */
+  /* Claimed invoices told to the page (`onSwept`), when there are any. Each once: a claim told as it landed (Build 34,
+   * `_sweepQuotesOnce`) is not told again when its walk ends, marked on the claim itself (`foxyTold`, not enumerable, so
+   * nothing the page reads or keeps changes). */
   function toldSwept(claimed) {
-    if (claimed && claimed.length && typeof FoxyWallet._onSwept === 'function') {
-      try { FoxyWallet._onSwept(claimed); } catch (x) {}
+    var fresh = (claimed || []).filter(function (c) { return c && !c.foxyTold; });
+    fresh.forEach(function (c) {
+      try { Object.defineProperty(c, 'foxyTold', { value: true, enumerable: false }); } catch (x) {}
+    });
+    if (fresh.length && typeof FoxyWallet._onSwept === 'function') {
+      try { FoxyWallet._onSwept(fresh); } catch (x) {}
     }
   }
   // the claim of payments that waited for a route, set when the route comes back in the same session (11-routing.js)
@@ -7068,6 +7074,40 @@
   function afterPause(chain) {
     var range = FoxyWallet._sweepPause || (bridged() ? [1500, 5000] : [0, 0]);
     return (Number(range[1]) || 0) > 0 ? chain.then(sweepPause) : chain;
+  }
+
+  /* (Build 34) The invoice sweep's questions, side by side (`_sweepQuotesOnce`): the first leaves at once, and each after it a
+   * random SWEEP_APART after the one before, never waiting for an answer, at most SWEEP_SIDE_BY_SIDE out at once. On the keeper's
+   * phone (2026-12-11) a paid invoice found at a return waited 2.4 s for the pause before the walk's first question, and its
+   * RECEIVED waited 9.2 s more for the walk's other questions, one after another with a pause before each. Each question still
+   * leaves on its own circuit, and never two in the same instant; a tenth to three tenths of a second apart, so that a paid
+   * invoice behind three unpaid ones is still asked within a second (MINT-PRIVACY.md N4, the keeper's Build 34 brief). The suites' `_sweepApart`, else their
+   * `_sweepPause`, else the phone's range; nothing without the phone. */
+  var SWEEP_APART = [100, 300];
+  var SWEEP_SIDE_BY_SIDE = 4;
+  function sweepApart() {
+    var range = FoxyWallet._sweepApart || FoxyWallet._sweepPause || (bridged() ? SWEEP_APART : [0, 0]);
+    var lo = Number(range[0]) || 0, hi = Math.max(lo, Number(range[1]) || 0);
+    var ms = lo + Math.floor(Math.random() * (hi - lo + 1));
+    return ms > 0 ? new Promise(function (r) { setTimeout(r, ms); }) : Promise.resolve();
+  }
+  /* `jobs` (functions, each one question and what follows it) run `SWEEP_SIDE_BY_SIDE` at a time, in their order, the first at once
+   * and each start `sweepApart` after the one before. Resolves when all are done; a job that fails fails the run, as a chain did. */
+  function sideBySide(jobs) {
+    var next = 0, starts = 0, gate = Promise.resolve();
+    var turn = function () {
+      var mine = starts++ === 0 ? gate : gate.then(sweepApart);
+      gate = mine;
+      return mine;
+    };
+    var lane = function () {
+      if (next >= jobs.length) return Promise.resolve();
+      var job = jobs[next++];
+      return turn().then(job).then(lane);
+    };
+    var lanes = [];
+    for (var i = 0; i < Math.min(SWEEP_SIDE_BY_SIDE, jobs.length); i++) lanes.push(lane());
+    return Promise.all(lanes);
   }
 
   /* Are the keys this wallet was given the ones everyone gets?
@@ -65629,6 +65669,8 @@
       var here = String(mintUrl || '').replace(/\/+$/, '');
       if (quoteSweep && quoteSweep.mint === here) {
         console.log('[foxy] quote sweep already running \u2014 this call waits for it');
+        // (Build 34) and what the wake collected meanwhile is told now, not at that walk's end (taken once, `prepToldTake`)
+        toldSwept(prepToldTake());
         // a hold this call came to run is run when the walk ends (`done` below)
         if (quoteSweepHeld) quoteSweep.heldShared = true;
         return awayToo(quoteSweep.run);
@@ -65636,6 +65678,10 @@
       quoteSweepHeld = false;
       var mine = { mint: here, heldShared: false, run: /** @type {?Promise<Array<any>>} */ (null) };
       quoteSweep = mine;
+      /* (Build 34) What SOMETHING NEW's wake collected while Foxy was away is in the pile already: told as the walk begins, not
+       * after its questions. Taken once (`prepToldTake` removes what it returns); what lands during the walk is told at its end. */
+      var early = prepToldTake();
+      toldSwept(early);
       var run;
       try { run = FoxyWallet._sweepQuotesOnce(); }
       catch (e) { run = Promise.reject(e); }
@@ -65643,7 +65689,7 @@
        * coming up ran has no connect or return to refresh the balance after
        * it, and a card about an invoice just claimed is no longer true. */
       /* (Build 34) and what SOMETHING NEW's wake collected while Foxy was away, said once like any claim (review M1) */
-      run = run.then(function (claimed) { var all = (claimed || []).concat(prepToldTake()); toldSwept(all); return all; });
+      run = run.then(function (claimed) { var all = (claimed || []).concat(early, prepToldTake()); toldSwept(all); return all; });
       mine.run = run;
       /* A route that came up while this walk was running had its push
        * share the walk, and the walk may have skipped an invoice to a route
@@ -65793,11 +65839,21 @@
       if (!pending.length) return Promise.resolve([]);
 
       var claimed = [];
+      // each claim's place in the list, so the walk's answer keeps the list's order whichever question came back first
+      var placeOf = /** @type {Array<number>} */ ([]);
       var beside = /** @type {Array<Promise<any>>} */ ([]);
-      var foundHere = /** @type {Array<string>} */ ([]);
       var besideFound = /** @type {Array<string>} */ ([]);
-      var chain = Promise.resolve();
-      pending.forEach(function (entry) {
+      /* (Build 34) A claim landed is told to the page at once (`toldSwept`: home's balance and RECEIVED), and its MONEY FOUND let
+       * go as landed just after, not when the walk ends: the keeper's phone (2026-12-11) had the RECEIVED of a claim landed at
+       * +5.8 s raised at +15 s, after the walk's other questions. Told once: the walk's end tells only what was not told. */
+      var landed = function (item, place, foundId) {
+        claimed.push(item);
+        placeOf.push(place);
+        toldSwept([item]);
+        if (foundId) foundLetGo(foundId, true);
+      };
+      var jobs = /** @type {Array<function(): *>} */ ([]);
+      pending.forEach(function (entry, place) {
         var step = function () {
           /* A pause can outlast a trip to the background: its timer fires the
            * moment Foxy is back, before Tor is. Seen on a phone.
@@ -65831,7 +65887,7 @@
             };
             if (q.state === 'ISSUED') {
               return FoxyWallet.recoverIssued(entry.quote, awayArg).then(function (got) {
-                if (got > 0) claimed.push(said(got, { recovered: true }));
+                if (got > 0) landed(said(got, { recovered: true }), place, '');
               });
             }
             if (q.state !== 'PAID') {
@@ -65874,9 +65930,8 @@
             var foundId = (entry.lockPub || entry.swap) ? '' : 'quote:' + entry.quote;
             if (foundId) foundHold(foundId, { amount: amountOfRecord(entry), unit: u });
             return FoxyWallet.claim(entry.quote, awayArg).then(function (got) {
-              // found until the walk ends and its RECEIVED is told to the page (`toldSwept`), not only until it is in the pile
-              if (foundId) foundHere.push(foundId);
-              claimed.push(said(got));
+              // found until its RECEIVED is told to the page (`toldSwept`), not only until it is in the pile: told now, then let go
+              landed(said(got), place, foundId);
             }, function (e) {
               foundLetGo(foundId);
               // only a claim that failed is "paid, not collected" — not an offline check
@@ -65903,11 +65958,14 @@
          * its question waits for that claim (`recoverAfterClaim`, up to its own time), and in the walk every invoice after it,
          * and everything after the sweep, waited too (review of b34/wake-collect fix 2, M1: 12.4 s). Not waited for at all:
          * once it is settled, what it took (and the wake's note) is said on its own (`toldSwept`). */
-        chain = afterPause(chain).then(function () {
+        /* (Build 34) Side by side (`sideBySide`, 03-seed-counters-logs.js): the first question at once, the rest a moment apart,
+         * at most four out, each claim told as it lands. One after another with a pause before each, a paid invoice behind
+         * three unpaid ones waited for their answers and four pauses before it was asked. */
+        jobs.push(function () {
           if (claiming[entry.quote]) {
             /* MONEY FOUND for it while it settles beside the walk (home, 26zd-home-connecting.js): let go once, after what it
              * took is told (below); its landing is counted when the wake's note is told (`prepToldTake`), or by the walk's
-             * own claim (`foundHere`) where the wake's claim came to nothing and the walk claimed it. */
+             * own claim (`landed`) where the wake's claim came to nothing and the walk claimed it. */
             if (!(entry.lockPub || entry.swap)) {
               foundHold('quote:' + entry.quote, { amount: amountOfRecord(entry), unit: recordUnit(entry) });
               besideFound.push('quote:' + entry.quote);
@@ -65918,25 +65976,25 @@
           return step();
         });
       });
-      // (Build 34 merge) MONEY FOUND let go for what the walk took when it ends, and for what was settled beside it when that is
-      // told (`toldSwept`): an invoice the wake was claiming stays found until its own end, never left found for good
-      var foundDone = function () { foundHere.forEach(function (id) { foundLetGo(id, true); }); foundHere = []; };
-      return chain.then(function () {
+      // (Build 34 merge) MONEY FOUND let go for what was settled beside the walk when that is told (`toldSwept`): an invoice the
+      // wake was claiming stays found until its own end, never left found for good. What the walk took was let go as it landed.
+      return sideBySide(jobs).then(function () {
         // material made ready for the wake whose invoice is gone (claimed, expired and dropped): let go (08t-prepared-collect.js)
         if (!other) prepTidy();
-        var now = claimed.slice();
-        foundDone();
+        var n = claimed.length;
+        // in the list's order, as one after another gave it
+        var now = claimed.map(function (c, i) { return { c: c, at: placeOf[i] }; })
+          .sort(function (x, y) { return x.at - y.at; }).map(function (x) { return x.c; });
         if (beside.length) {
           Promise.all(beside).then(function () {
             if (!other) prepTidy();
-            toldSwept(claimed.slice(now.length).concat(prepToldTake()));
-            foundDone();
+            toldSwept(claimed.slice(n).concat(prepToldTake()));
             besideFound.forEach(function (id) { foundLetGo(id, false); });
             besideFound = [];
           });
         }
         return now;
-      }, function (e) { foundDone(); besideFound.forEach(function (id) { foundLetGo(id, false); }); besideFound = []; throw e; });
+      }, function (e) { besideFound.forEach(function (id) { foundLetGo(id, false); }); besideFound = []; throw e; });
     },
 
     /* A paid invoice whose record this phone no longer has, claimed with the twelve words (Build 33).
@@ -85283,4 +85341,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '850b187fc2db5d38e1f08cb34685bed162f785e7c261bf9ef05bda5cbc7784df';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '3ca07bd6f876f2f1331b18f9d51e2e475a9900857638edf758ced3c263147972';

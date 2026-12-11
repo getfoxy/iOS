@@ -502,10 +502,16 @@
     var exp = Number(e.expiry) || 0;
     return !(exp > 0) || exp + 300 >= Math.floor(Date.now() / 1000);
   }
-  /* Claimed invoices told to the page (`onSwept`), when there are any. */
+  /* Claimed invoices told to the page (`onSwept`), when there are any. Each once: a claim told as it landed (Build 34,
+   * `_sweepQuotesOnce`) is not told again when its walk ends, marked on the claim itself (`foxyTold`, not enumerable, so
+   * nothing the page reads or keeps changes). */
   function toldSwept(claimed) {
-    if (claimed && claimed.length && typeof FoxyWallet._onSwept === 'function') {
-      try { FoxyWallet._onSwept(claimed); } catch (x) {}
+    var fresh = (claimed || []).filter(function (c) { return c && !c.foxyTold; });
+    fresh.forEach(function (c) {
+      try { Object.defineProperty(c, 'foxyTold', { value: true, enumerable: false }); } catch (x) {}
+    });
+    if (fresh.length && typeof FoxyWallet._onSwept === 'function') {
+      try { FoxyWallet._onSwept(fresh); } catch (x) {}
     }
   }
   // the claim of payments that waited for a route, set when the route comes back in the same session (11-routing.js)

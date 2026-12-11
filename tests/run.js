@@ -4447,7 +4447,9 @@ const eq = (got, want, what) =>
       return third && third !== second ? null : 'connecting kept the circuit that was ready before: ' + JSON.stringify(third);
     });
 
-    await test('a sweep checks each outstanding invoice after a pause, each on its own circuit', async () => {
+    /* (Build 34) The first at once, each after it a moment after the one before (`sweepApart`, the suite's `_sweepPause` here):
+     * a paid invoice found at a return waited 2.4 s for a pause before the walk's first question on the keeper's phone. */
+    await test('a sweep checks the first outstanding invoice at once and each after it a moment later, each on its own circuit', async () => {
       const log = onMintLog();
       const P = nsPage({ onMint: log.onMint });
       const W = P.W;
@@ -4461,7 +4463,7 @@ const eq = (got, want, what) =>
       if (got.length !== 2) return 'claimed ' + got.length + ' of 2';
       const checks = log.seen.slice(mark).filter(x => /^\/v1\/mint\/quote\/bolt11\//.test(x.path));
       if (checks.length !== 2) return checks.length + ' invoice checks, wanted 2';
-      if (checks[0].at - started < 50) return 'the first check went out ' + (checks[0].at - started) + ' ms after the sweep began';
+      if (checks[0].at - started >= 50) return 'the first check went out ' + (checks[0].at - started) + ' ms after the sweep began, not at once';
       if (checks[1].at - checks[0].at < 50) return 'the checks went out ' + (checks[1].at - checks[0].at) + ' ms apart';
       if (checks[0].circuit === checks[1].circuit) return 'two invoices were checked on one circuit';
       if (!a.hash || !b.hash) return 'no invoices';

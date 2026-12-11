@@ -346,6 +346,9 @@ async function run() {
     await c.W.connect(MINT, null, null, { remember: true });
     const inv = await c.W.invoice(2100, '');
     const q = inv.hash;
+    /* (Build 34) the walk's first question leaves at once: an unpaid invoice, newer, is that one, and the paid one waits its
+     * turn a moment after (`sweepApart`, this suite's 120 ms), where the route goes */
+    await c.W.invoice(500, '');
     await sleep(600);                       // the connect's own pauses, done
     route(c, 'coming');
     c.mint.payQuote(q);
@@ -366,9 +369,12 @@ async function run() {
     await sleep(40);
     route(c, 'dark');
     await sleep(400);
-    ok(claims(c) === 0 && asks(c, q) === 0 && liveSince(c, mark2).length === 0,
-       'a re-armed sweep whose route goes again stops at its pause: nothing asked, no timer left',
-       claims(c) + ' claim(s), ' + asks(c, q) + ' question(s), ' + liveSince(c, mark2).length + ' timer(s)');
+    /* (the first question went: its request's own clock, 65 s, which only says "did not answer" to a promise long settled and
+     * never repeats, is the bridge's and not the sweep's) */
+    const sweepTimers = (n) => liveSince(c, n).filter((t) => t.ms !== 65000);
+    ok(claims(c) === 0 && asks(c, q) === 0 && sweepTimers(mark2).length === 0,
+       'a re-armed sweep whose route goes again stops before its next question: the paid invoice not asked, no timer left',
+       claims(c) + ' claim(s), ' + asks(c, q) + ' question(s), ' + JSON.stringify(sweepTimers(mark2)));
     // and is held again, so the next route claims it
     const start = await c.W.balanceSats();
     route(c, 'up');
@@ -386,30 +392,34 @@ async function run() {
     const c = page({ sweepPause: [300, 300] });
     await c.W.connect(MINT, null, null, { remember: true });
     await sleep(600);                       // the connect's own pauses, done
-    const unpaid = (await c.W.invoice(500, '')).hash;
+    /* (Build 34) the walk's first question leaves at once and each after it 300 ms after the one before (`sweepApart`): the
+     * newest, unpaid, at once; the paid one at 300 ms, where the route is gone; the oldest, unpaid, at 600 ms, the walk still
+     * running when the route comes back */
+    const last = (await c.W.invoice(400, '')).hash;
     const paid = (await c.W.invoice(2100, '')).hash;
+    const unpaid = (await c.W.invoice(500, '')).hash;
     const order = JSON.parse(c.storage.getItem('foxy.cashu.quotes')).map((e) => e.quote);
-    const first = order.indexOf(paid) < order.indexOf(unpaid) ? paid : unpaid;
-    ok(first === paid, 'the paid invoice is the one the walk reaches first', order.join(', '));
+    ok(order.indexOf(unpaid) === 0 && order.indexOf(paid) === 1 && order.indexOf(last) === 2,
+      'the walk reaches the unpaid invoice first, the paid one second, another unpaid one last', order.join(', '));
     c.mint.payQuote(paid);
     route(c, 'coming');
     await c.W.sweepQuotes();
     ok(saidHeld(c), 'held, with the gate closed');
     const start = await c.W.balanceSats();
     const mark = c.timers.seq;
-    route(c, 'up');                         // the hold re-arms: a walk starts, its first pause running
+    route(c, 'up');                         // the hold re-arms: a walk starts, its first question at once
     await sleep(20);
-    route(c, 'coming');                     // gone before that pause ends
+    route(c, 'coming');                     // gone before the paid invoice's turn
     await sleep(400);
-    ok(asks(c, paid) === 0 && claims(c) === 0, 'the walk skips the paid invoice at its pause: the route is gone',
+    ok(asks(c, paid) === 0 && claims(c) === 0, 'the walk skips the paid invoice at its turn: the route is gone',
        asks(c, paid) + ' question(s), ' + claims(c) + ' claim(s)');
-    route(c, 'up');                         // back while the walk waits on its second pause
+    route(c, 'up');                         // back while the walk waits for its last question's turn
     await sleep(0);
     ok(c.said.some((l) => /quote sweep already running/.test(l)), 'the route coming back shares the walk still running');
     const landed = await until(async () => (await c.W.balanceSats()) === start + 2100, 3000);
     ok(landed && claims(c) === 1 && asks(c, paid) === 1, 'with no further push, the walk ending runs the hold again and the paid invoice is claimed once',
        asks(c, paid) + ' question(s), ' + claims(c) + ' claim(s), ' + (await c.W.balanceSats() - start) + ' landed');
-    await until(() => asks(c, unpaid) >= 2, 1500);
+    await until(() => asks(c, last) >= 2, 1500);   // the rerun walk's last question
     await sleep(50);
     const asked = c.hits.length;
     await sleep(700);

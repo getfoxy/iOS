@@ -2306,6 +2306,40 @@
     return (Number(range[1]) || 0) > 0 ? chain.then(sweepPause) : chain;
   }
 
+  /* (Build 34) The invoice sweep's questions, side by side (`_sweepQuotesOnce`): the first leaves at once, and each after it a
+   * random SWEEP_APART after the one before, never waiting for an answer, at most SWEEP_SIDE_BY_SIDE out at once. On the keeper's
+   * phone (2026-12-11) a paid invoice found at a return waited 2.4 s for the pause before the walk's first question, and its
+   * RECEIVED waited 9.2 s more for the walk's other questions, one after another with a pause before each. Each question still
+   * leaves on its own circuit, and never two in the same instant; a tenth to three tenths of a second apart, so that a paid
+   * invoice behind three unpaid ones is still asked within a second (MINT-PRIVACY.md N4, the keeper's Build 34 brief). The suites' `_sweepApart`, else their
+   * `_sweepPause`, else the phone's range; nothing without the phone. */
+  var SWEEP_APART = [100, 300];
+  var SWEEP_SIDE_BY_SIDE = 4;
+  function sweepApart() {
+    var range = FoxyWallet._sweepApart || FoxyWallet._sweepPause || (bridged() ? SWEEP_APART : [0, 0]);
+    var lo = Number(range[0]) || 0, hi = Math.max(lo, Number(range[1]) || 0);
+    var ms = lo + Math.floor(Math.random() * (hi - lo + 1));
+    return ms > 0 ? new Promise(function (r) { setTimeout(r, ms); }) : Promise.resolve();
+  }
+  /* `jobs` (functions, each one question and what follows it) run `SWEEP_SIDE_BY_SIDE` at a time, in their order, the first at once
+   * and each start `sweepApart` after the one before. Resolves when all are done; a job that fails fails the run, as a chain did. */
+  function sideBySide(jobs) {
+    var next = 0, starts = 0, gate = Promise.resolve();
+    var turn = function () {
+      var mine = starts++ === 0 ? gate : gate.then(sweepApart);
+      gate = mine;
+      return mine;
+    };
+    var lane = function () {
+      if (next >= jobs.length) return Promise.resolve();
+      var job = jobs[next++];
+      return turn().then(job).then(lane);
+    };
+    var lanes = [];
+    for (var i = 0; i < Math.min(SWEEP_SIDE_BY_SIDE, jobs.length); i++) lanes.push(lane());
+    return Promise.all(lanes);
+  }
+
   /* Are the keys this wallet was given the ones everyone gets?
    *
    * A mint could publish a keyset to one visitor only and then recognise that
