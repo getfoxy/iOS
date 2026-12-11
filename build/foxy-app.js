@@ -49885,7 +49885,9 @@ class Component extends DCLogic {
       const day = new Date().toISOString().slice(0, 10);
       const flow = this._hxFlow;
       const lines = this.hcNow().lines.filter((l) => l !== wait && l.flow === flow && l.who !== 'sys' && !l.mono);
-      const kept = lines.map((l) => ({ t: l.t, w: l.who, x: String(l.text || ''), h: l.title || '', wr: !!l.warn }))
+      /* a payment's line is kept as PAYMENT, never its three words: the quick code is a title on screen only, never stored with
+       * the case (tests/quick-code-cases.js, the merge's review) */
+      const kept = lines.map((l) => ({ t: l.t, w: l.who, x: String(l.text || ''), h: l.who === 'pay' ? 'PAYMENT' : (l.title || ''), wr: !!l.warn }))
         .concat([{ t: this.hxNowS(), w: 'sys', x: 'REPORT ' + code + ' SENT · ' + day },
           { t: this.hxNowS(), w: 'foxy', x: this.hxT('Sent. The team’s answer will show here, in this chat.') }]);
       if (W.helpThreadOpen) W.helpThreadOpen(code, r.kind, kept);

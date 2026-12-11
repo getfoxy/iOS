@@ -497,6 +497,32 @@ const tapChip = (c, label) => {
     ok(th && th.l.some((l) => l.x === 'this payment never came') && !th.l.some((l) => /earlier unsent report|SLOW/.test(l.x)),
       'J L7 a payment’s report keeps only its own lines', JSON.stringify(th && th.l.map((l) => l.x)));
   }
+  // (Build 34 merge, quick-code readers) the payment's three words are a title on screen only: never in what the chat posts,
+  // the report sent, or the help thread kept
+  {
+    const { W, msgs, store } = wallet();
+    const c = app(W);
+    const posted = [];
+    const ask = W.nativeRequest;
+    W.nativeRequest = (r) => { posted.push(JSON.stringify(r)); return ask(r); };
+    const WORDS = 'quiet amber moth';
+    c.rows = [{ hash: 'h9', dir: 'in', sats: 3000, at: 1796900000, quick: WORDS }];
+    c.state.tx = c.rows[0];
+    c.rpFromTx();
+    ok(lines(c)[0].title === WORDS, 'Q the words are the payment line’s title on screen');
+    c.hcSet({ draft: 'this payment never came' });
+    view(c).hcSend();
+    await until(() => chipOf(lastLine(c), 'SEND REPORT'));
+    tapChip(c, 'SEND REPORT');
+    await until(() => W.helpThreads().length === 1);
+    c.hcSet({ await: null });
+    c.hcAsk('Where did it go?', 'typed');
+    await wait(20);
+    const sent = msgs.filter((m) => m.op === 'send').map((m) => String(m.body)).join('\n');
+    ok(posted.length > 0 && !posted.some((p) => p.indexOf(WORDS) >= 0), 'Q never in what the chat posts', posted.join(' | ').slice(0, 300));
+    ok(sent.length > 0 && sent.indexOf(WORDS) < 0, 'Q never in the report sent');
+    ok(String(store.getItem('foxy.help') || '').length > 0 && String(store.getItem('foxy.help')).indexOf(WORDS) < 0, 'Q never in the help thread kept');
+  }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

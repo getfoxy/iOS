@@ -333,7 +333,10 @@ async function k() {
       });
     }
   }
-  const allowed = /^build\/wallet\/(09a-payment-words|20-helpers)\.js:|^build\/app\/(16-history-lists|26-render-history-and-contacts|26m-till)\.js:/;
+  /* (Build 34) and ASK FOXY's help (26x-help-flows.js), which shows a picked payment's code as the title of its own line in
+   * the chat, as HISTORY does: never kept with the case (its line is kept as PAYMENT), never in what the chat asks the server
+   * (26x-help-chat.js sends the question alone), never compared or looked up (tests/help-flows.js Q) */
+  const allowed = /^build\/wallet\/(09a-payment-words|20-helpers)\.js:|^build\/app\/(16-history-lists|26-render-history-and-contacts|26m-till|26x-help-flows)\.js:/;
   const others = readers.filter((r) => !allowed.test(r));
   ok(readers.length > 0 && others.length === 0, 'the words are read only where they are made and where HISTORY shows them', JSON.stringify(others));
   const shown = readers.filter((r) => /^build\/app\//.test(r)).map((r) => {

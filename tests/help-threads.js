@@ -542,6 +542,35 @@ const teamMsg = (code, n, over) => Object.assign({ v: 1, case: code, rk: '00', n
     ok(W.helpRules.requestRead({ id: 'rq70', kind: 'money', s: 'sent' }).why === 'field', '6 L7 a request with a field not in the spec is refused');
   }
 
+  // ---- Q (the merge, quick-code readers): a payment's three words never leave in a team answer, for every preset and single item,
+  // even from a thread kept before its payment line was stored as PAYMENT ----
+  {
+    const code = 'FX-7K3Q9P';
+    const facts = { build: '34', ios: '26', phone: 'iPhone17,1', net: 'wifi' };
+    const { W, store } = pageWith({ facts });
+    caseKept(store, code, '78'.repeat(32));
+    const row = { hash: 'pay-q-00001', at: nowS() - 600, dir: 'out', sats: 2100, feeSats: 0, settled: true, state: 'success', memo: 'ecash',
+      mint: 'https://mint.minibits.cash/Bitcoin', fp: 'qwertyuiopasdf' };
+    store.setItem('foxy.cashu.log', JSON.stringify([row]));
+    const QW = (W.paymentWords && W.paymentWords(row, {})) || '';
+    ok(QW.split(' ').length === 3, 'Q the payment has its three words', QW);
+    // a thread as an earlier build kept it: the payment's line titled with its words
+    W.helpThreadOpen(code, 'money', [{ w: 'pay', x: '2,100 sats · out', h: QW, t: nowS() - 60 }, { w: 'you', x: 'it never came', t: nowS() - 50 }]);
+    const asks = [['screen', null], ['frozen', null], ['slow', null], ['contacts', null], ['money', null], ['other', null],
+      [null, ['journal']], [null, ['payment']], [null, ['beta']], [null, ['connection']], [null, ['settings']]];
+    const leaked = [];
+    for (let i = 0; i < asks.length; i++) {
+      const [kind, items] = asks[i];
+      const id = 'rq9' + String(i).padStart(2, '0');
+      const q = Object.assign({ id }, kind ? { kind } : { kind: 'other', items }, (items && items[0] === 'payment') || kind === 'money' ? { pay: row.hash } : {});
+      W.helpRules.teamTake(code, teamMsg(code, i + 1, { q }));
+      let a = null;
+      try { a = await W.helpAnswerBuild(code, id, { lang: 'en', settings: { lang: 'en', currency: 'USD' } }); } catch (e) { a = { body: '', err: e.message }; }
+      if (!a.body || a.body.indexOf(QW) >= 0) leaked.push((kind || items.join()) + (a.err ? ' (' + a.err + ')' : ''));
+    }
+    ok(QW && leaked.length === 0, 'Q no team answer, preset or single item, carries the payment’s three words', leaked.join(', '));
+  }
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('FAIL  ' + (e && e.stack || e)); process.exit(1); });
