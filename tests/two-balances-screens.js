@@ -294,7 +294,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.setState({ satUsd: PRICE / 1e8, livePrice: PRICE });
     eq([v.homePillRows[1].big, v.homePillRows[1].small], ['50,000', '$40.00 USD'], 'the fur pill: the sats, their dollar worth under');
     ok(v.homePillRows[0].ink === '#10161B' && v.homePillRows[1].ink === '#FFFFFF', 'frost has dark ink, fur white');
-    eq(v.homeButtonsTwo.map((b) => b.label), ['SCAN', 'PASTE', 'CARD'], 'two pills: SCAN / PASTE / CARD, no SWAP on home');
+    eq(v.homeButtonsTwo.map((b) => b.label), ['SCAN', 'PASTE', 'CONTACT'], 'two pills: SCAN / PASTE / CONTACT, no SWAP on home');
     {
       await openMenuSection(A, 'MINTS');
       const l = V().menuItems.map((m) => m.label);
@@ -302,7 +302,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
         'two pills: SWAP is a row of MINTS, under TRANSFER MONEY (or SWITCH/ADD MINTS where there is none)', l.join(', '));
     }
     const t = textOf(w);
-    ok(t.indexOf(v.homeMintName) >= 0 && !/\bMINT\b/.test(t) && /42\.05/.test(t) && /50,000/.test(t) && /CARD/.test(t), 'the page draws the heading (the mint’s name alone, no MINT under it), both pills and CARD');
+    ok(t.indexOf(v.homeMintName) >= 0 && !/\bMINT\b/.test(t) && /42\.05/.test(t) && /50,000/.test(t) && /CONTACT/.test(t), 'the page draws the heading (the mint’s name alone, no MINT under it), both pills and CONTACT');
     ok(!/YOUR MONEY/.test(t), 'YOUR MONEY is gone at a mint with two balances');
     eq(v.priceTopPad, 8, 'BITCOIN PRICE level with the round buttons');
     // hidden
@@ -319,7 +319,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     await fresh(W, { balSats: 0 });
     const d = V();
     eq(d.homePillRows.map((p) => p.sym), ['$'], 'Dollars: one frost pill');
-    eq(d.homeButtonsTwo.map((b) => b.label), ['SCAN', 'PASTE', 'CARD'], 'one pill: SCAN / PASTE / CARD');
+    eq(d.homeButtonsTwo.map((b) => b.label), ['SCAN', 'PASTE', 'CONTACT'], 'one pill: SCAN / PASTE / CONTACT');
     await openMenuSection(A, 'MINTS');
     ok(V().menuItems.some((m) => m.label === 'SWAP'), 'one pill: SWAP is a row in the menu');
     // money held is never hidden
@@ -1061,7 +1061,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(A.walletNow('receive') === 'sat' && A.walletNow('send') === 'sat', 'Bitcoin: its flows use bitcoin');
     const v = V();
     eq(v.homePillRows.map((p) => p.sym), ['₿'], 'Bitcoin, nothing in dollars: one fur pill');
-    eq(v.homeButtonsTwo.map((b) => b.label), ['SCAN', 'PASTE', 'CARD'], 'and SCAN / PASTE / CARD, no SWAP');
+    eq(v.homeButtonsTwo.map((b) => b.label), ['SCAN', 'PASTE', 'CONTACT'], 'and SCAN / PASTE / CONTACT, no SWAP');
     await openMenuSection(A, 'MINTS');
     ok(V().menuItems.some((m) => m.label === 'SWAP') && V().menuItems.some((m) => m.label === 'CURRENCIES'), 'SWAP and CURRENCIES are menu rows');
     V().goReceive(); await settle();
