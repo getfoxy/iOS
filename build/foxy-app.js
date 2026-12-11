@@ -897,7 +897,8 @@ class Component extends DCLogic {
   syncWalletAsk() {
     const s = this.state;
     const receiving = s.flow === 'receive' && s.screen === 'amount';
-    const sending = s.flow === 'send' && (s.screen === 'amount'
+    /* (an Ecash ID's payment asks after its amount, the keeper 2026-12-11: 26o-cashu-id.js `cidNext`) */
+    const sending = s.flow === 'send' && ((s.screen === 'amount' && s.recipientKind !== 'cashuid')
       || (s.screen === 'sendConfirm' && (s.recipientKind === 'invoice' || s.recipientKind === 'email')));
     if (!receiving && !sending) return;
     // (a payment from a card is bitcoin only, and is not asked about)
@@ -12326,8 +12327,12 @@ class Component extends DCLogic {
     if (kind === 'till') return this.tillJoinAsk ? this.tillJoinAsk(t) : false;
     // a Drop Off ID another Foxy's card owner shared: saved under a name, then SEND TO (26w-card-dropoff.js)
     if (/^foxydrop1[A-Za-z0-9_-]+$/.test(t) && this.dropIdPasted) return this.dropIdPasted(t);
-    // another Foxy's Ecash ID: NAME THIS CONTACT? (26o-cashu-id.js)
-    if (kind === 'cashuid') return this.cidAddAsk ? this.cidAddAsk(t) : false;
+    /* another Foxy's Ecash ID: paying that person (the keeper, 2026-12-11; 26o-cashu-id.js `cidPayAsk`), a new one named first.
+     * From a card's SEND, which pays Lightning only, it is added as a contact and nothing is paid. */
+    if (kind === 'cashuid') {
+      if (this.fcOutMode && this.fcOutMode()) return this.cidAddAsk ? this.cidAddAsk(t) : false;
+      return this.cidPayAsk ? this.cidPayAsk(t) : false;
+    }
     /* Paying from a card (SEND on the card's screen, 26f-flashcard.js): a card pays Lightning, an invoice or an address,
      * and a bitcoin address on chain where the mint pays on chain (`fcOutAddress`, which asks it first). A Cashu payment
      * request is said no to here, before anything moves, and the person is left where they were. */
@@ -18684,7 +18689,7 @@ class Component extends DCLogic {
     this._renderPass = {};
     const v = /** @type {ReturnType<Component["renderValsBase"]> & {
       clearHistory: () => void, clearContacts: () => void, open0: boolean, rot0: string,
-      toggleMenu: () => void, cidHomeGo: () => void, homeButtons: object[], menuItems: object[], menuTiles: object[], menuAlert: string,
+      toggleMenu: () => void, cidHomeGo: () => void, homeCardGo: () => void, homeCardLabel: string, homeButtons: object[], menuItems: object[], menuTiles: object[], menuAlert: string,
       mintHostLabel: string, qrSrc: string, tapDiscW: string, tapDiscBoxW: string, pageHash: string, storeLine: string, homeButtonsTwo: object[],
       menuRingInk: string, menuRingInk2: string, menuRing: string,
       histRingInk: string, histRingInk2: string, histRing: string,
@@ -18774,6 +18779,10 @@ class Component extends DCLogic {
     /* Home's round button at the top left, the menu button's twin: MY ECASH ID (26o-cashu-id.js, `cidShow`), the same
      * screen as the menu's row. Opened from home, not the menu, so nothing is armed: DONE goes back to home. */
     v.cidHomeGo = () => this.cidShow();
+    /* The round card button on the money card's right, across from the ? on its left (the keeper, 2026-12-11): what the menu's CARD opens
+     * (`cardButton`: MY CARDS where this phone owns a card, else the card's screen). From home, so nothing is armed. */
+    v.homeCardGo = () => this.cardButton();
+    v.homeCardLabel = 'Card';
     /* SCAN and PASTE are the two ways money arrives at a phone, so they are on
      * home rather than a screen in. PASTE reads the clipboard through the
      * phone, which asks iOS's "Allow Paste" each time (`pickPaste`).
@@ -18788,15 +18797,15 @@ class Component extends DCLogic {
      * the person holding the phone and has nothing to arm, so a button here
      * would do nothing but take up a third of the row. Holding this phone
      * against a merchant's still works; it just never needed asking for. */
-    /* And CARD, third: MY CARDS where this phone owns a card (26u-my-cards.js, `cardButton`), else the card's screen, which asks for the card
-     * to be tapped (26f-flashcard.js, `goFlashcard`); with no card yet, the same tap shows a new card's set-up. It was SWAP's place at a mint with two balances; SWAP is the
-     * menu's now, under MINTS. */
+    /* And CONTACT, third (the keeper, 2026-12-11): CONTACTS, as the menu's button opened it. It was CARD's place, and CARD is the
+     * menu's now, where CONTACTS was (`menuTiles`). Before that it was SWAP's place at a mint with two balances; SWAP is the
+     * menu's, under MINTS. */
     v.homeButtons = [
       // the fur turned around on SCAN; its icon and label are turned back
       { label: 'SCAN', path: MENU_ICON.scan, tap: v.goScan, spin: 'rotate(180deg)' },
       { label: 'PASTE', path: MENU_ICON.paste, tap: v.pickPaste },
-      { label: 'CARD', path: MENU_ICON.card, tap: () => this.cardButton() },
-    ].map(b => Object.assign({ spin: 'none' }, b));
+      { label: 'CONTACT', path: MENU_ICON.contacts, tap: () => v.goContacts() },
+    ].map(b => Object.assign({ spin: 'none', labelPx: this.homeButtonPx(b.label) }, b));
     // the same row at a mint with two balances, one pill or two
     const twoHere = this.twoUnitsOn();
     v.homeButtonsTwo = !twoHere ? [] : v.homeButtons.map(b => Object.assign({ dim: '1' }, b));
@@ -18911,7 +18920,8 @@ class Component extends DCLogic {
      *   BACKUP ACCOUNT, at the very top and only while the wallet holds a balance and its words have not been checked
      *     (`unbacked`), with the backup's red ring
      *   six buttons, two by three (the keeper, 2026-12-04; `menuTiles`, drawn before the first row after BACKUP ACCOUNT,
-     *     `tilesBefore`):  HISTORY | ASK FOXY,  CONTACTS | ECASH ID,  POINT OF SALE | SPLIT BILL
+     *     `tilesBefore`):  HISTORY | ASK FOXY,  CARD | ECASH ID,  POINT OF SALE | SPLIT BILL (CARD where CONTACTS was, the keeper
+     *     2026-12-11: CONTACTS is home's CONTACT button now)
      *   MINTS:    SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · and, at a mint with two balances, SWAP
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · HIDE BALANCE · BACKUP · RESTORE · RESTORE LOST CARD
@@ -18928,9 +18938,11 @@ class Component extends DCLogic {
      *
      * Every section is shut until it is tapped open (keeper, 2026-11-15; `menuShut` remembers each one's state while Foxy is open,
      * `false` for one tapped open, and a section it does not name is shut). Each
-     * heading after the first has the gap over it that the eye sees under MENU (`headTop`). The card is home's CARD button
-     * (`homeButtons`), not a row here; SWAP is a row here, not home's. ECASH ID opens what home's round button at the top
-     * left (`cidHomeGo`) opens, and CONTACTS is the full list, a contact opening its payment. YOUR CHANGE is not a row any
+     * heading after the first has the gap over it that the eye sees under MENU (`headTop`). CONTACTS is home's CONTACT button
+     * (`homeButtons`), the full list, a contact opening its payment; SWAP is a row here, not home's. ECASH ID opens what home's
+     * round button at the top left (`cidHomeGo`) opens, and CARD what home's CARD button opened: MY CARDS where this phone owns
+     * a card (26u-my-cards.js, `cardButton`), else the card's screen, which asks for the card to be tapped (26f-flashcard.js,
+     * `goFlashcard`); with no card yet, the same tap shows a new card's set-up. YOUR CHANGE is not a row any
      * more: the change screen (`goChange`) stays. BLUETOOTH TAP is a switch in SETTINGS (26d-tap.js, `tapAutoArms`).
      * A screen opened from a row goes back to the menu when it is left (01-ui-basics.js, `menuReturnArm`).
      * Rows inside a section are indented; a switch shows its state, so its label never has to. No balance is kept for a
@@ -19000,7 +19012,7 @@ class Component extends DCLogic {
       // (Build 34) with the count of the team's messages not yet seen, which the chat shows (26x-help-flows.js)
       tile('R', { label: 'ASK FOXY', path: MENU_ICON.chat, tap: shutOnly(() => this.hcOpen()),
         badge: (() => { const n = this.rpUnseenCount ? this.rpUnseenCount() : 0; return n > 0 ? String(n) : ''; })() }),
-      tile('L', { label: 'CONTACTS', path: MENU_ICON.contacts, tap: shut(v.goContacts) }),
+      tile('L', { label: 'CARD', path: MENU_ICON.card, tap: shut(() => this.cardButton()) }),
       tile('R', { label: 'ECASH ID', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) }),
       tile('L', { label: 'POINT OF SALE', path: MENU_ICON.till,
         tap: shut(() => this.tillGate(() => this.tillOpen(), 'To open the till.')) }),
@@ -19229,6 +19241,19 @@ class Component extends DCLogic {
     });
     this._renderPass = null;
     return v;
+  }
+
+  /* The size of a home button's word (SCAN, PASTE, CONTACT): 20px, as they always were, unless the word as this language says it
+   * is too long for a third of the row on this phone (CONTACT, the keeper 2026-12-11, and longer words in other languages): then
+   * smaller with the screen's width (read at each render), so it is never cut. A button is a third of the width less 64px of margins and gaps, with 8px
+   * kept clear; a capital of Sora at 700 is about 0.78 of its size wide, with room (a CJK character about one and a half capitals). */
+  homeButtonPx(label) {
+    const said = String((typeof window !== 'undefined' && window.FoxyI18n) ? (window.FoxyI18n.tx(label) || label) : label);
+    // (marks that sit on a letter, as Thai, Hindi and Yoruba write them, take no room of their own)
+    const n = Array.from(said.replace(/\p{M}/gu, '')).reduce((t, ch) => t + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/.test(ch) ? 1.5 : 1), 0);
+    if (n <= 5) return '20px';
+    const wide = (typeof window !== 'undefined' && window.innerWidth > 0) ? window.innerWidth : 390;
+    return Math.max(10, Math.min(20, Math.floor(((wide - 64) / 3 - 8) / (0.78 * n)))) + 'px';
   }
 
   /* Every binding the markup reads, one screen at a time. A key belongs to the
@@ -20279,9 +20304,8 @@ class Component extends DCLogic {
          * which is the same wall the split screen's minimum was. */
         if (sendOver) return;
         if (val <= 0) { this.toast('Type an amount first.', true); return; }
-        // a contact's Ecash ID: its own confirmation (26o-cashu-id.js)
+        // a contact's Ecash ID: which balance pays, asked after the amount, then its own confirmation (26o-cashu-id.js)
         if (this.state.flow === 'send' && this.state.recipientKind === 'cashuid') {
-          if (this.keypadWallet) this.keypadWallet();
           this.cidNext();
           return;
         }
@@ -23242,8 +23266,9 @@ class Component extends DCLogic {
       contactLetter: (rest[0] || {}).ini || '',
       contactRecents: rest.slice(0, 3),
       contactRestShown: rest.length > 0,
-      // PASTE AN ECASH ID and SCAN AN ECASH ID, on the empty CONTACTS (26o-cashu-id.js); not offered where the wallet
-      // cannot read an ID, nor SCAN where it cannot scan. PASTE reads the clipboard.
+      // PASTE and SCAN, on the empty CONTACTS (the keeper, 2026-12-11): an Ecash ID or a Lightning address / LNURL added as a
+      // contact, nothing paid (26o-cashu-id.js `ctAddAsk`); not offered where the wallet cannot read an ID, nor SCAN where it
+      // cannot scan. PASTE reads the clipboard.
       ctAddShown: !!(window.FoxyWallet && window.FoxyWallet.cashuIdCheck),
       ctAddGo: () => this.cidClipboardAdd(),
       ctScanShown: !!(window.FoxyWallet && window.FoxyWallet.cashuIdCheck && window.FoxyWallet.scan),
@@ -23271,7 +23296,7 @@ class Component extends DCLogic {
       ctPasteInk: CTA_INK(s),
       ctFocusRef: this._refCt || (this._refCt = (el) => this.autoFocus('ct', el)),
       ctEmpty: (s.ctQuery || '').trim().toLowerCase().length === 0,
-      contactsEmptyText: 'Ask another Foxy user to share their Ecash ID with you to add them as a contact.',
+      contactsEmptyText: 'Scan or paste an Ecash ID or a Lightning address to add a contact.',
       contactsEmpty: s.walletLive ? rows.length === 0 : !!s.fresh,
       contactsAny: s.walletLive ? rows.length > 0 : !s.fresh,
       ctResults: (function (qq) {
@@ -29708,8 +29733,8 @@ class Component extends DCLogic {
     this.cardTapAct(route);
   }
 
-  /* What a card's address does when it opens Foxy: a drawer that is open closes, and the tap begins (as home's CARD
-   * button's tap does, 21-render-values.js `homeButtons`). With a rotating tag's route (`cardTapRouteOf`): one of this
+  /* What a card's address does when it opens Foxy: a drawer that is open closes, and the tap begins (as the menu's CARD
+   * button's tap does, 21-render-values.js `menuTiles`). With a rotating tag's route (`cardTapRouteOf`): one of this
    * phone's cards opens as MY CARDS opens it, where it is on MY CARDS and the card's screen is not already up; somebody
    * else's opens SET AMOUNT. Anything else, and a card this phone does not list or has no record of (as after a restore from
    * the words), is the tap as it always was. */
@@ -45475,10 +45500,14 @@ class Component extends DCLogic {
    *                                was made and what it received (`cidListOpen`). Tapped, HISTORY with only that ID's
    *                                receives (`cidIdHistory`), its name at the top, ALL PAYMENTS back to the whole list, and
    *                                a row that shows its code again to share or rename (`cidShowKept`).
-   *   a pasted or scanned ID ..... NAME THIS CONTACT?, a card with a field (`blockedCard` `field`); your own is said to be
-   *                                yours, a mistyped one is refused ("That is not an Ecash ID.").
-   *   paying one ................. CONTACTS (from SEND or the menu) → SET AMOUNT → the confirmation, which says once that the money
-   *                                comes back after thirty days if it is not collected → sent over Nostr.
+   *   a pasted or scanned ID ..... paid (the keeper, 2026-12-11, `cidPayAsk`): a contact already → SET AMOUNT for them; a new
+   *                                one → NAME THIS CONTACT? (the name may be left empty: "Ecash ID"), kept, then SET AMOUNT.
+   *                                Your own is said to be yours, a mistyped one is refused ("That is not an Ecash ID.").
+   *   added only ................. the empty CONTACTS' PASTE and SCAN (`ctAddAsk`): an Ecash ID or a Lightning address /
+   *                                LNURL, named and kept, and nothing paid.
+   *   paying one ................. CONTACTS (from SEND or the menu) → SET AMOUNT → CURRENCY where both balances can pay
+   *                                (`cidNext`) → the confirmation, which says once that the money comes back after thirty
+   *                                days if it is not collected → sent over Nostr.
    *   money at another mint ...... PAID AT ANOTHER MINT, a card with three answers (`cidOfferCard`): BRING IT HOME (its fee
    *                                under it, or why it cannot be done), KEEP IT THERE, and SEND IT BACK where the payer proved
    *                                who it is; a tick remembers the answer for that mint. Not answered, it is a row in HISTORY
@@ -45487,7 +45516,7 @@ class Component extends DCLogic {
    *   paid to the ID key itself .. PAID TO YOUR ID KEY (`cidBareCard`): LEAVE IT, the default, or TAKE IT ANYWAY, which has
    *                                the ID key itself sign for that one delivery.
    *
-   * The payment is made at the mint this phone is on, from the balance the keypad is in (dollars first, as a send is). */
+   * The payment is made at the mint this phone is on, from the balance chosen after the amount (`cidNext`). */
 
   /* MY ECASH ID: the code, once the phone has given its two keys. Opening it is what makes this phone listen for payments
    * to it (`cashuIdShown`): an ID nobody was shown has nothing to listen for. The screen is up at once with the loading
@@ -45889,13 +45918,12 @@ class Component extends DCLogic {
     });
   }
 
-  /* PASTE AN ECASH ID and SCAN AN ECASH ID, on the empty CONTACTS: the ID is read as a pasted or scanned one
-   * is (`cidAddAsk`), which goes on to NAME THIS CONTACT?. */
-  cidPasteAsk() { this.cidPasteCard('cidPaste', (text) => this.cidAddAsk(text)); }
+  /* The paste card's NEXT, on the empty CONTACTS when the phone has no clipboard to read: added as PASTE adds it (`ctAddAsk`). */
+  cidPasteAsk() { this.cidPasteCard('cidPaste', (text) => this.ctAddAsk(text)); }
 
-  /* PASTE AN ECASH ID, tapped: the clipboard read through the bridge, as home's PASTE reads it (iOS asks its paste
-   * question there), and the first ecashid1 (or old foxyid1) string on it straight to NAME THIS CONTACT?. A clipboard with none is
-   * THAT WON'T WORK; a page with no clipboard to read gets the card with a field. */
+  /* PASTE, on the empty CONTACTS: the clipboard read through the bridge, as home's PASTE reads it (iOS asks its paste
+   * question there), and what is on it added as a contact (`ctAddAsk`). A clipboard with nothing to add is THAT WON'T
+   * WORK; a page with no clipboard to read gets the card with a field. */
   cidClipboardAdd() {
     const W = window.FoxyWallet;
     if (!W || !W.clipboard) { this.cidPasteAsk(); return; }
@@ -45904,46 +45932,106 @@ class Component extends DCLogic {
     if (!ticket) return;
     Promise.resolve(W.clipboard()).then((text) => {
       if (!this.pasteDone(ticket)) return;
-      const m = /(?:ecash|foxy)id1[A-Za-z0-9_-]+/.exec(String(text || ''));
-      if (!m) {
-        this.blockedCard('cidBad', {
-          tone: 'warn', title: 'THAT WON\u2019T WORK',
-          reason: String(text || '').trim() ? 'That is not an Ecash ID.' : 'Nothing on the clipboard.',
-          chip: 'Ask them to share it again.',
-        });
-        return;
-      }
-      this.cidAddAsk(m[0]);
+      this.ctAddAsk(text);
     }, () => { if (this.pasteDone(ticket)) this.toast('Could not read the clipboard.', true); });
   }
 
+  /* SCAN, on the empty CONTACTS: the camera, and what it read added as a contact (`ctAddAsk`). */
   cidScanAsk() {
     const W = window.FoxyWallet;
     if (!W || !W.scan) return;
-    Promise.resolve(W.scan('Scan an Ecash ID')).then((text) => { if (String(text || '').trim()) this.cidAddAsk(text); }).catch(() => {});
+    Promise.resolve(W.scan('Scan an Ecash ID')).then((text) => { if (String(text || '').trim()) this.ctAddAsk(text); }).catch(() => {});
   }
 
-  /* An Ecash ID scanned or pasted (`acceptTarget`): NAME THIS CONTACT?, or why not. */
+  /* A contact added from the empty CONTACTS (the keeper, 2026-12-11), and nothing paid: the first ecashid1 (or old foxyid1)
+   * string in the text to NAME THIS CONTACT? (`cidAddAsk`); else a Lightning address or LNURL, named (its name before the @
+   * to start from) and kept in the book as paying one keeps it (`remember`); anything else THAT WON'T WORK, in the words
+   * the paste of an ID has always had. */
+  ctAddAsk(text) {
+    const W = window.FoxyWallet;
+    const raw = String(text || '').trim();
+    const m = /(?:ecash|foxy)id1[A-Za-z0-9_-]+/.exec(raw);
+    if (m) return this.cidAddAsk(m[0]);
+    const t = raw.replace(/^lightning:/i, '');
+    let kind = '';
+    try { kind = (W && W.classify && t) ? W.classify(t) : ''; } catch (e) { kind = ''; }
+    if (kind === 'lnurl' && W.remember) {
+      const known = ((W.book && W.book()) || []).filter((c) => c && !c.cid && String(c.handle).toLowerCase() === t.toLowerCase())[0];
+      this.blockedCard('ctName', {
+        tone: 'ask', title: 'NAME THIS CONTACT?',
+        reason: known ? 'A new name replaces ' + this.legacyName(known.name) + '.' : 'A Lightning address. Give it a name to find it in your contacts.',
+        field: { value: known ? String(known.name || '') : (t.indexOf('@') > 0 ? t.split('@')[0] : ''), placeholder: 'Name', max: 40 },
+        retry: 'SAVE',
+        go: (name) => {
+          const clean = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+          let list = null;
+          try { list = W.remember(t, clean || undefined); } catch (e) { list = null; }
+          if (!list) { this.toast('That contact could not be changed.', true); return; }
+          const kept = (list || []).filter((c) => c && String(c.handle).toLowerCase() === t.toLowerCase())[0];
+          this.setState({ contacts: (W.book && W.book()) || list, book: (W.book && W.book()) || list });
+          this.toast(((kept && kept.name) || clean || t) + ' is in your contacts');
+        },
+        shut: { label: 'CANCEL' },
+      });
+      return true;
+    }
+    this.blockedCard('cidBad', {
+      tone: 'warn', title: 'THAT WON\u2019T WORK',
+      reason: raw ? 'That is not an Ecash ID.' : 'Nothing on the clipboard.',
+      chip: 'Ask them to share it again.',
+    });
+    return false;
+  }
+
+  /* An Ecash ID pasted or scanned to SEND or home's SCAN (`acceptTarget`): paying that person (the keeper, 2026-12-11).
+   * A contact already: SET AMOUNT for them, under the name they have. A new one: NAME THIS CONTACT? first, kept under the
+   * name typed (or "Ecash ID", left empty), then SET AMOUNT. CANCEL keeps nothing and pays nothing. Your own, and one that
+   * is not an ID, are said as an add says them (`cidAddAsk`). */
+  cidPayAsk(text) {
+    const W = window.FoxyWallet;
+    if (!W || !W.cashuIdCheck) return false;
+    const t = String(text || '').trim();
+    Promise.resolve(W.cashuIdCheck(t)).then((r) => {
+      if (r.own) { this.cidOwnCard(); return; }
+      const known = ((W.book && W.book()) || []).filter((c) => c && c.cid && c.cid.id === r.id)[0];
+      if (known) { this.cidPayStart(known); return; }
+      this.blockedCard('cidName', {
+        tone: 'ask', title: 'NAME THIS CONTACT?',
+        reason: 'An Ecash ID from another Foxy. Give it a name to find it in your contacts.',
+        field: { value: '', placeholder: 'Name', max: 40 },
+        retry: 'NEXT',
+        go: (name) => this.cidAddGo(t, String(name || '').trim() || 'Ecash ID', (c) => this.cidPayStart(c)),
+        shut: { label: 'CANCEL' },
+      });
+    }).catch((e) => this.cidBadCard(e));
+    return true;
+  }
+
+  cidOwnCard() {
+    this.blockedCard('cidOwn', {
+      tone: 'warn', title: 'THIS IS YOUR ECASH ID',
+      reason: 'Share it with someone else so they can add you and pay you.',
+    });
+  }
+
+  cidBadCard(e) {
+    const W = window.FoxyWallet;
+    this.blockedCard('cidBad', {
+      tone: 'warn', title: 'THAT WON’T WORK',
+      reason: ((W && W.reason) ? W.reason(e) : String((e && e.message) || e)) || 'That is not an Ecash ID.',
+      chip: 'Ask them to share it again.',
+    });
+  }
+
+  /* An Ecash ID to add only (the empty CONTACTS' PASTE and SCAN, `ctAddAsk`; a card's SEND): NAME THIS CONTACT?, or why not. */
   cidAddAsk(text) {
     const W = window.FoxyWallet;
     if (!W || !W.cashuIdCheck) return false;
     const t = String(text || '').trim();
     Promise.resolve(W.cashuIdCheck(t)).then((r) => {
-      if (r.own) {
-        this.blockedCard('cidOwn', {
-          tone: 'warn', title: 'THIS IS YOUR ECASH ID',
-          reason: 'Share it with someone else so they can add you and pay you.',
-        });
-        return;
-      }
+      if (r.own) { this.cidOwnCard(); return; }
       this.cidNameAsk(t, r.name || '');
-    }).catch((e) => {
-      this.blockedCard('cidBad', {
-        tone: 'warn', title: 'THAT WON’T WORK',
-        reason: (W.reason ? W.reason(e) : String((e && e.message) || e)) || 'That is not an Ecash ID.',
-        chip: 'Ask them to share it again.',
-      });
-    });
+    }).catch((e) => this.cidBadCard(e));
     return true;
   }
 
@@ -45960,17 +46048,19 @@ class Component extends DCLogic {
     });
   }
 
-  cidAddGo(text, name) {
+  /* Kept under `name`; `then(contact)` after, where the add goes on to pay them (`cidPayAsk`). */
+  cidAddGo(text, name, then) {
     const W = window.FoxyWallet;
     const clean = String(name || '').trim();
     if (!clean) { this.toast('Give it a name first.', true); this.cidNameAsk(text, ''); return; }
     Promise.resolve(W.cashuIdAdd(text, clean)).then((c) => {
       this.setState({ contacts: (W.book && W.book()) || this.state.contacts });
       this.toast((c && c.name ? c.name : clean) + ' is in your contacts');
+      if (typeof then === 'function') then(Object.assign({ handle: text, name: clean }, c || {}));
     }).catch((e) => this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true));
   }
 
-  /* A contact that is an Ecash ID, tapped: SET AMOUNT for it, dollars first. */
+  /* A contact that is an Ecash ID, tapped: SET AMOUNT for it, typed in dollars first; which balance pays is asked after it (`cidNext`). */
   cidPayStart(c) {
     if (this.offlineNow && this.offlineNow()) { this.offlineNo('Paying a contact'); return; }
     this.setState(p => ({
@@ -45984,12 +46074,38 @@ class Component extends DCLogic {
   // what the keypad says above the amount for a contact being paid
   cidAmountQuestion() { return 'How much to send to ' + (this.state.recipientName || 'them') + '?'; }
 
-  /* NEXT on SET AMOUNT: in the balance the keypad is in (cents for dollars), and on to the confirmation. */
+  /* NEXT on SET AMOUNT (the keeper, 2026-12-11: the amount first, then the currency): the figure typed, in each balance
+   * (`fcAddWhich` works it out the same way: dollars typed are exact cents, sats typed exact sats, and the other at this
+   * phone's price). At a mint with two balances, CURRENCY asks which pays where both can (the card's question screen,
+   * `fcPickUnit`, back to SET AMOUNT); one that alone can pays with nothing asked; neither, the confirmation says NOT ENOUGH.
+   * A balance picked by hand on SET AMOUNT is kept. */
   cidNext() {
-    const usd = !!(this.usdKeypad && this.usdKeypad());
-    const amount = usd ? this.centsTyped() : this.wantedSats();
-    if (!(amount > 0)) { this.toast('Type an amount first.', true); return; }
-    this.setState(p => ({ screen: 'cidConfirm', stack: p.stack.concat([p.screen]), cidAmount: amount, cidUnit: usd ? 'usd' : 'sat', cidBusy: false, cidErr: '' }));
+    const s = this.state;
+    const fig = { usd: this.centsTyped ? this.centsTyped() : 0, sat: this.wantedSats() };
+    if (!(fig.usd > 0) && !(fig.sat > 0)) { this.toast('Type an amount first.', true); return; }
+    const go = (u) => this.setState(p => ({ screen: 'cidConfirm', stack: p.stack.concat([p.screen]), cidAmount: fig[u], cidUnit: u, cidBusy: false, cidErr: '' }));
+    const two = !!(this.twoUnitsOn && this.twoUnitsOn());
+    if (!two) { go('sat'); return; }
+    if (s.walletTapped && (s.wallet === 'usd' || s.wallet === 'sat')) { go(s.wallet); return; }
+    const pills = this.homePills ? this.homePills() : ['usd', 'sat'];
+    const can = ['usd', 'sat'].filter((u) => pills.indexOf(u) >= 0 && this.cidCovers(u, fig[u]));
+    if (can.length === 1) { go(can[0]); return; }
+    if (!can.length || !this.fcPickUnit) {
+      // neither: the one the figure was typed in where it is held, so NOT ENOUGH speaks of it
+      go(s.unit === 'SATS' || !(this.unitBalance('usd') > 0) ? 'sat' : 'usd');
+      return;
+    }
+    this.fcPickUnit({ question: 'What do you want to send?', foot: '' }, (u) => setTimeout(() => go(u === 'usd' ? 'usd' : 'sat'), 0));
+  }
+
+  /* Does this phone's `unit` balance cover `amount` (cents or sats) to an Ecash ID, with this mint's fee, as the
+   * confirmation counts it (`sendShortfall`, locked)? */
+  cidCovers(unit, amount) {
+    if (!(amount > 0) || !(this.unitBalance(unit) > 0)) return false;
+    const W = window.FoxyWallet;
+    if (!W || !W.sendShortfall) return amount <= this.unitBalance(unit);
+    try { const lack = W.sendShortfall(amount, { unit: unit, locked: true }); return !(lack && lack.short); }
+    catch (e) { return amount <= this.unitBalance(unit); }
   }
 
   // the days a payment waits for its contact, from the wallet
@@ -49503,9 +49619,9 @@ class Component extends DCLogic {
     const last = hc.lines.length - 1;
     return {
       hcShown: !!hc.open,
-      /* The ? is always the menu's section-heading orange (21-render-values.js SECTION_INK, OFFLINE LIMITS' words): it
-       * says nothing about the connection, which the price pill says now (`routePillVals`). */
-      helpInk: '#FFA24D',
+      /* The ? is in the menu button's and the Ecash ID button's dark chip with the ink's icon (the keeper, 2026-12-11; it was the
+       * section headings' orange, build/markup.html `data-help-button`): it says nothing about the connection, which the price
+       * pill says (`routePillVals`). It is on the money card's left; across from it, on the right, home's card button (21-render-values.js `homeCardGo`). */
       hcFox: this.HC_FOX,
       helpOpen: () => this.hcOpen(),
       hcClose: () => this.hcClose(),

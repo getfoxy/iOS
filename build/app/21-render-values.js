@@ -19,7 +19,7 @@
     this._renderPass = {};
     const v = /** @type {ReturnType<Component["renderValsBase"]> & {
       clearHistory: () => void, clearContacts: () => void, open0: boolean, rot0: string,
-      toggleMenu: () => void, cidHomeGo: () => void, homeButtons: object[], menuItems: object[], menuTiles: object[], menuAlert: string,
+      toggleMenu: () => void, cidHomeGo: () => void, homeCardGo: () => void, homeCardLabel: string, homeButtons: object[], menuItems: object[], menuTiles: object[], menuAlert: string,
       mintHostLabel: string, qrSrc: string, tapDiscW: string, tapDiscBoxW: string, pageHash: string, storeLine: string, homeButtonsTwo: object[],
       menuRingInk: string, menuRingInk2: string, menuRing: string,
       histRingInk: string, histRingInk2: string, histRing: string,
@@ -109,6 +109,10 @@
     /* Home's round button at the top left, the menu button's twin: MY ECASH ID (26o-cashu-id.js, `cidShow`), the same
      * screen as the menu's row. Opened from home, not the menu, so nothing is armed: DONE goes back to home. */
     v.cidHomeGo = () => this.cidShow();
+    /* The round card button on the money card's right, across from the ? on its left (the keeper, 2026-12-11): what the menu's CARD opens
+     * (`cardButton`: MY CARDS where this phone owns a card, else the card's screen). From home, so nothing is armed. */
+    v.homeCardGo = () => this.cardButton();
+    v.homeCardLabel = 'Card';
     /* SCAN and PASTE are the two ways money arrives at a phone, so they are on
      * home rather than a screen in. PASTE reads the clipboard through the
      * phone, which asks iOS's "Allow Paste" each time (`pickPaste`).
@@ -123,15 +127,15 @@
      * the person holding the phone and has nothing to arm, so a button here
      * would do nothing but take up a third of the row. Holding this phone
      * against a merchant's still works; it just never needed asking for. */
-    /* And CARD, third: MY CARDS where this phone owns a card (26u-my-cards.js, `cardButton`), else the card's screen, which asks for the card
-     * to be tapped (26f-flashcard.js, `goFlashcard`); with no card yet, the same tap shows a new card's set-up. It was SWAP's place at a mint with two balances; SWAP is the
-     * menu's now, under MINTS. */
+    /* And CONTACT, third (the keeper, 2026-12-11): CONTACTS, as the menu's button opened it. It was CARD's place, and CARD is the
+     * menu's now, where CONTACTS was (`menuTiles`). Before that it was SWAP's place at a mint with two balances; SWAP is the
+     * menu's, under MINTS. */
     v.homeButtons = [
       // the fur turned around on SCAN; its icon and label are turned back
       { label: 'SCAN', path: MENU_ICON.scan, tap: v.goScan, spin: 'rotate(180deg)' },
       { label: 'PASTE', path: MENU_ICON.paste, tap: v.pickPaste },
-      { label: 'CARD', path: MENU_ICON.card, tap: () => this.cardButton() },
-    ].map(b => Object.assign({ spin: 'none' }, b));
+      { label: 'CONTACT', path: MENU_ICON.contacts, tap: () => v.goContacts() },
+    ].map(b => Object.assign({ spin: 'none', labelPx: this.homeButtonPx(b.label) }, b));
     // the same row at a mint with two balances, one pill or two
     const twoHere = this.twoUnitsOn();
     v.homeButtonsTwo = !twoHere ? [] : v.homeButtons.map(b => Object.assign({ dim: '1' }, b));
@@ -246,7 +250,8 @@
      *   BACKUP ACCOUNT, at the very top and only while the wallet holds a balance and its words have not been checked
      *     (`unbacked`), with the backup's red ring
      *   six buttons, two by three (the keeper, 2026-12-04; `menuTiles`, drawn before the first row after BACKUP ACCOUNT,
-     *     `tilesBefore`):  HISTORY | ASK FOXY,  CONTACTS | ECASH ID,  POINT OF SALE | SPLIT BILL
+     *     `tilesBefore`):  HISTORY | ASK FOXY,  CARD | ECASH ID,  POINT OF SALE | SPLIT BILL (CARD where CONTACTS was, the keeper
+     *     2026-12-11: CONTACTS is home's CONTACT button now)
      *   MINTS:    SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · and, at a mint with two balances, SWAP
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · HIDE BALANCE · BACKUP · RESTORE · RESTORE LOST CARD
@@ -263,9 +268,11 @@
      *
      * Every section is shut until it is tapped open (keeper, 2026-11-15; `menuShut` remembers each one's state while Foxy is open,
      * `false` for one tapped open, and a section it does not name is shut). Each
-     * heading after the first has the gap over it that the eye sees under MENU (`headTop`). The card is home's CARD button
-     * (`homeButtons`), not a row here; SWAP is a row here, not home's. ECASH ID opens what home's round button at the top
-     * left (`cidHomeGo`) opens, and CONTACTS is the full list, a contact opening its payment. YOUR CHANGE is not a row any
+     * heading after the first has the gap over it that the eye sees under MENU (`headTop`). CONTACTS is home's CONTACT button
+     * (`homeButtons`), the full list, a contact opening its payment; SWAP is a row here, not home's. ECASH ID opens what home's
+     * round button at the top left (`cidHomeGo`) opens, and CARD what home's CARD button opened: MY CARDS where this phone owns
+     * a card (26u-my-cards.js, `cardButton`), else the card's screen, which asks for the card to be tapped (26f-flashcard.js,
+     * `goFlashcard`); with no card yet, the same tap shows a new card's set-up. YOUR CHANGE is not a row any
      * more: the change screen (`goChange`) stays. BLUETOOTH TAP is a switch in SETTINGS (26d-tap.js, `tapAutoArms`).
      * A screen opened from a row goes back to the menu when it is left (01-ui-basics.js, `menuReturnArm`).
      * Rows inside a section are indented; a switch shows its state, so its label never has to. No balance is kept for a
@@ -335,7 +342,7 @@
       // (Build 34) with the count of the team's messages not yet seen, which the chat shows (26x-help-flows.js)
       tile('R', { label: 'ASK FOXY', path: MENU_ICON.chat, tap: shutOnly(() => this.hcOpen()),
         badge: (() => { const n = this.rpUnseenCount ? this.rpUnseenCount() : 0; return n > 0 ? String(n) : ''; })() }),
-      tile('L', { label: 'CONTACTS', path: MENU_ICON.contacts, tap: shut(v.goContacts) }),
+      tile('L', { label: 'CARD', path: MENU_ICON.card, tap: shut(() => this.cardButton()) }),
       tile('R', { label: 'ECASH ID', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) }),
       tile('L', { label: 'POINT OF SALE', path: MENU_ICON.till,
         tap: shut(() => this.tillGate(() => this.tillOpen(), 'To open the till.')) }),
@@ -564,6 +571,19 @@
     });
     this._renderPass = null;
     return v;
+  }
+
+  /* The size of a home button's word (SCAN, PASTE, CONTACT): 20px, as they always were, unless the word as this language says it
+   * is too long for a third of the row on this phone (CONTACT, the keeper 2026-12-11, and longer words in other languages): then
+   * smaller with the screen's width (read at each render), so it is never cut. A button is a third of the width less 64px of margins and gaps, with 8px
+   * kept clear; a capital of Sora at 700 is about 0.78 of its size wide, with room (a CJK character about one and a half capitals). */
+  homeButtonPx(label) {
+    const said = String((typeof window !== 'undefined' && window.FoxyI18n) ? (window.FoxyI18n.tx(label) || label) : label);
+    // (marks that sit on a letter, as Thai, Hindi and Yoruba write them, take no room of their own)
+    const n = Array.from(said.replace(/\p{M}/gu, '')).reduce((t, ch) => t + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/.test(ch) ? 1.5 : 1), 0);
+    if (n <= 5) return '20px';
+    const wide = (typeof window !== 'undefined' && window.innerWidth > 0) ? window.innerWidth : 390;
+    return Math.max(10, Math.min(20, Math.floor(((wide - 64) / 3 - 8) / (0.78 * n)))) + 'px';
   }
 
   /* Every binding the markup reads, one screen at a time. A key belongs to the

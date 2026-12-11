@@ -895,7 +895,8 @@ class Component extends DCLogic {
   syncWalletAsk() {
     const s = this.state;
     const receiving = s.flow === 'receive' && s.screen === 'amount';
-    const sending = s.flow === 'send' && (s.screen === 'amount'
+    /* (an Ecash ID's payment asks after its amount, the keeper 2026-12-11: 26o-cashu-id.js `cidNext`) */
+    const sending = s.flow === 'send' && ((s.screen === 'amount' && s.recipientKind !== 'cashuid')
       || (s.screen === 'sendConfirm' && (s.recipientKind === 'invoice' || s.recipientKind === 'email')));
     if (!receiving && !sending) return;
     // (a payment from a card is bitcoin only, and is not asked about)

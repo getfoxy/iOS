@@ -1270,7 +1270,7 @@
     ["g_0_came_back_as_change_qhj","{0} came back as change.","t"],
     ["g_0_is_back_on_the_card_6p5","{0} is back on the card.","t"],
     ["g_0_not_sent_to_1_kept_k5q","{0} · not sent to {1}, kept","tt"],
-    ["g_a_new_name_replaces_0_cr5","A new name replaces {0}.","t"],
+    ["g_a_new_name_replaces_0_cr5","A new name replaces {0}.","r"],
     ["g_as_of_0_at_this_phone_wig","As of {0}, at this phone","t"],
     ["g_as_of_0_from_a_pickup_0ds","As of {0}, from a pickup","t"],
     ["g_at_0_its_fee_included_8nx","at {0}, its fee included","t"],

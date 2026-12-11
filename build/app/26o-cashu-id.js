@@ -11,10 +11,14 @@
    *                                was made and what it received (`cidListOpen`). Tapped, HISTORY with only that ID's
    *                                receives (`cidIdHistory`), its name at the top, ALL PAYMENTS back to the whole list, and
    *                                a row that shows its code again to share or rename (`cidShowKept`).
-   *   a pasted or scanned ID ..... NAME THIS CONTACT?, a card with a field (`blockedCard` `field`); your own is said to be
-   *                                yours, a mistyped one is refused ("That is not an Ecash ID.").
-   *   paying one ................. CONTACTS (from SEND or the menu) → SET AMOUNT → the confirmation, which says once that the money
-   *                                comes back after thirty days if it is not collected → sent over Nostr.
+   *   a pasted or scanned ID ..... paid (the keeper, 2026-12-11, `cidPayAsk`): a contact already → SET AMOUNT for them; a new
+   *                                one → NAME THIS CONTACT? (the name may be left empty: "Ecash ID"), kept, then SET AMOUNT.
+   *                                Your own is said to be yours, a mistyped one is refused ("That is not an Ecash ID.").
+   *   added only ................. the empty CONTACTS' PASTE and SCAN (`ctAddAsk`): an Ecash ID or a Lightning address /
+   *                                LNURL, named and kept, and nothing paid.
+   *   paying one ................. CONTACTS (from SEND or the menu) → SET AMOUNT → CURRENCY where both balances can pay
+   *                                (`cidNext`) → the confirmation, which says once that the money comes back after thirty
+   *                                days if it is not collected → sent over Nostr.
    *   money at another mint ...... PAID AT ANOTHER MINT, a card with three answers (`cidOfferCard`): BRING IT HOME (its fee
    *                                under it, or why it cannot be done), KEEP IT THERE, and SEND IT BACK where the payer proved
    *                                who it is; a tick remembers the answer for that mint. Not answered, it is a row in HISTORY
@@ -23,7 +27,7 @@
    *   paid to the ID key itself .. PAID TO YOUR ID KEY (`cidBareCard`): LEAVE IT, the default, or TAKE IT ANYWAY, which has
    *                                the ID key itself sign for that one delivery.
    *
-   * The payment is made at the mint this phone is on, from the balance the keypad is in (dollars first, as a send is). */
+   * The payment is made at the mint this phone is on, from the balance chosen after the amount (`cidNext`). */
 
   /* MY ECASH ID: the code, once the phone has given its two keys. Opening it is what makes this phone listen for payments
    * to it (`cashuIdShown`): an ID nobody was shown has nothing to listen for. The screen is up at once with the loading
@@ -425,13 +429,12 @@
     });
   }
 
-  /* PASTE AN ECASH ID and SCAN AN ECASH ID, on the empty CONTACTS: the ID is read as a pasted or scanned one
-   * is (`cidAddAsk`), which goes on to NAME THIS CONTACT?. */
-  cidPasteAsk() { this.cidPasteCard('cidPaste', (text) => this.cidAddAsk(text)); }
+  /* The paste card's NEXT, on the empty CONTACTS when the phone has no clipboard to read: added as PASTE adds it (`ctAddAsk`). */
+  cidPasteAsk() { this.cidPasteCard('cidPaste', (text) => this.ctAddAsk(text)); }
 
-  /* PASTE AN ECASH ID, tapped: the clipboard read through the bridge, as home's PASTE reads it (iOS asks its paste
-   * question there), and the first ecashid1 (or old foxyid1) string on it straight to NAME THIS CONTACT?. A clipboard with none is
-   * THAT WON'T WORK; a page with no clipboard to read gets the card with a field. */
+  /* PASTE, on the empty CONTACTS: the clipboard read through the bridge, as home's PASTE reads it (iOS asks its paste
+   * question there), and what is on it added as a contact (`ctAddAsk`). A clipboard with nothing to add is THAT WON'T
+   * WORK; a page with no clipboard to read gets the card with a field. */
   cidClipboardAdd() {
     const W = window.FoxyWallet;
     if (!W || !W.clipboard) { this.cidPasteAsk(); return; }
@@ -440,46 +443,106 @@
     if (!ticket) return;
     Promise.resolve(W.clipboard()).then((text) => {
       if (!this.pasteDone(ticket)) return;
-      const m = /(?:ecash|foxy)id1[A-Za-z0-9_-]+/.exec(String(text || ''));
-      if (!m) {
-        this.blockedCard('cidBad', {
-          tone: 'warn', title: 'THAT WON\u2019T WORK',
-          reason: String(text || '').trim() ? 'That is not an Ecash ID.' : 'Nothing on the clipboard.',
-          chip: 'Ask them to share it again.',
-        });
-        return;
-      }
-      this.cidAddAsk(m[0]);
+      this.ctAddAsk(text);
     }, () => { if (this.pasteDone(ticket)) this.toast('Could not read the clipboard.', true); });
   }
 
+  /* SCAN, on the empty CONTACTS: the camera, and what it read added as a contact (`ctAddAsk`). */
   cidScanAsk() {
     const W = window.FoxyWallet;
     if (!W || !W.scan) return;
-    Promise.resolve(W.scan('Scan an Ecash ID')).then((text) => { if (String(text || '').trim()) this.cidAddAsk(text); }).catch(() => {});
+    Promise.resolve(W.scan('Scan an Ecash ID')).then((text) => { if (String(text || '').trim()) this.ctAddAsk(text); }).catch(() => {});
   }
 
-  /* An Ecash ID scanned or pasted (`acceptTarget`): NAME THIS CONTACT?, or why not. */
+  /* A contact added from the empty CONTACTS (the keeper, 2026-12-11), and nothing paid: the first ecashid1 (or old foxyid1)
+   * string in the text to NAME THIS CONTACT? (`cidAddAsk`); else a Lightning address or LNURL, named (its name before the @
+   * to start from) and kept in the book as paying one keeps it (`remember`); anything else THAT WON'T WORK, in the words
+   * the paste of an ID has always had. */
+  ctAddAsk(text) {
+    const W = window.FoxyWallet;
+    const raw = String(text || '').trim();
+    const m = /(?:ecash|foxy)id1[A-Za-z0-9_-]+/.exec(raw);
+    if (m) return this.cidAddAsk(m[0]);
+    const t = raw.replace(/^lightning:/i, '');
+    let kind = '';
+    try { kind = (W && W.classify && t) ? W.classify(t) : ''; } catch (e) { kind = ''; }
+    if (kind === 'lnurl' && W.remember) {
+      const known = ((W.book && W.book()) || []).filter((c) => c && !c.cid && String(c.handle).toLowerCase() === t.toLowerCase())[0];
+      this.blockedCard('ctName', {
+        tone: 'ask', title: 'NAME THIS CONTACT?',
+        reason: known ? 'A new name replaces ' + this.legacyName(known.name) + '.' : 'A Lightning address. Give it a name to find it in your contacts.',
+        field: { value: known ? String(known.name || '') : (t.indexOf('@') > 0 ? t.split('@')[0] : ''), placeholder: 'Name', max: 40 },
+        retry: 'SAVE',
+        go: (name) => {
+          const clean = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+          let list = null;
+          try { list = W.remember(t, clean || undefined); } catch (e) { list = null; }
+          if (!list) { this.toast('That contact could not be changed.', true); return; }
+          const kept = (list || []).filter((c) => c && String(c.handle).toLowerCase() === t.toLowerCase())[0];
+          this.setState({ contacts: (W.book && W.book()) || list, book: (W.book && W.book()) || list });
+          this.toast(((kept && kept.name) || clean || t) + ' is in your contacts');
+        },
+        shut: { label: 'CANCEL' },
+      });
+      return true;
+    }
+    this.blockedCard('cidBad', {
+      tone: 'warn', title: 'THAT WON\u2019T WORK',
+      reason: raw ? 'That is not an Ecash ID.' : 'Nothing on the clipboard.',
+      chip: 'Ask them to share it again.',
+    });
+    return false;
+  }
+
+  /* An Ecash ID pasted or scanned to SEND or home's SCAN (`acceptTarget`): paying that person (the keeper, 2026-12-11).
+   * A contact already: SET AMOUNT for them, under the name they have. A new one: NAME THIS CONTACT? first, kept under the
+   * name typed (or "Ecash ID", left empty), then SET AMOUNT. CANCEL keeps nothing and pays nothing. Your own, and one that
+   * is not an ID, are said as an add says them (`cidAddAsk`). */
+  cidPayAsk(text) {
+    const W = window.FoxyWallet;
+    if (!W || !W.cashuIdCheck) return false;
+    const t = String(text || '').trim();
+    Promise.resolve(W.cashuIdCheck(t)).then((r) => {
+      if (r.own) { this.cidOwnCard(); return; }
+      const known = ((W.book && W.book()) || []).filter((c) => c && c.cid && c.cid.id === r.id)[0];
+      if (known) { this.cidPayStart(known); return; }
+      this.blockedCard('cidName', {
+        tone: 'ask', title: 'NAME THIS CONTACT?',
+        reason: 'An Ecash ID from another Foxy. Give it a name to find it in your contacts.',
+        field: { value: '', placeholder: 'Name', max: 40 },
+        retry: 'NEXT',
+        go: (name) => this.cidAddGo(t, String(name || '').trim() || 'Ecash ID', (c) => this.cidPayStart(c)),
+        shut: { label: 'CANCEL' },
+      });
+    }).catch((e) => this.cidBadCard(e));
+    return true;
+  }
+
+  cidOwnCard() {
+    this.blockedCard('cidOwn', {
+      tone: 'warn', title: 'THIS IS YOUR ECASH ID',
+      reason: 'Share it with someone else so they can add you and pay you.',
+    });
+  }
+
+  cidBadCard(e) {
+    const W = window.FoxyWallet;
+    this.blockedCard('cidBad', {
+      tone: 'warn', title: 'THAT WON’T WORK',
+      reason: ((W && W.reason) ? W.reason(e) : String((e && e.message) || e)) || 'That is not an Ecash ID.',
+      chip: 'Ask them to share it again.',
+    });
+  }
+
+  /* An Ecash ID to add only (the empty CONTACTS' PASTE and SCAN, `ctAddAsk`; a card's SEND): NAME THIS CONTACT?, or why not. */
   cidAddAsk(text) {
     const W = window.FoxyWallet;
     if (!W || !W.cashuIdCheck) return false;
     const t = String(text || '').trim();
     Promise.resolve(W.cashuIdCheck(t)).then((r) => {
-      if (r.own) {
-        this.blockedCard('cidOwn', {
-          tone: 'warn', title: 'THIS IS YOUR ECASH ID',
-          reason: 'Share it with someone else so they can add you and pay you.',
-        });
-        return;
-      }
+      if (r.own) { this.cidOwnCard(); return; }
       this.cidNameAsk(t, r.name || '');
-    }).catch((e) => {
-      this.blockedCard('cidBad', {
-        tone: 'warn', title: 'THAT WON’T WORK',
-        reason: (W.reason ? W.reason(e) : String((e && e.message) || e)) || 'That is not an Ecash ID.',
-        chip: 'Ask them to share it again.',
-      });
-    });
+    }).catch((e) => this.cidBadCard(e));
     return true;
   }
 
@@ -496,17 +559,19 @@
     });
   }
 
-  cidAddGo(text, name) {
+  /* Kept under `name`; `then(contact)` after, where the add goes on to pay them (`cidPayAsk`). */
+  cidAddGo(text, name, then) {
     const W = window.FoxyWallet;
     const clean = String(name || '').trim();
     if (!clean) { this.toast('Give it a name first.', true); this.cidNameAsk(text, ''); return; }
     Promise.resolve(W.cashuIdAdd(text, clean)).then((c) => {
       this.setState({ contacts: (W.book && W.book()) || this.state.contacts });
       this.toast((c && c.name ? c.name : clean) + ' is in your contacts');
+      if (typeof then === 'function') then(Object.assign({ handle: text, name: clean }, c || {}));
     }).catch((e) => this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true));
   }
 
-  /* A contact that is an Ecash ID, tapped: SET AMOUNT for it, dollars first. */
+  /* A contact that is an Ecash ID, tapped: SET AMOUNT for it, typed in dollars first; which balance pays is asked after it (`cidNext`). */
   cidPayStart(c) {
     if (this.offlineNow && this.offlineNow()) { this.offlineNo('Paying a contact'); return; }
     this.setState(p => ({
@@ -520,12 +585,38 @@
   // what the keypad says above the amount for a contact being paid
   cidAmountQuestion() { return 'How much to send to ' + (this.state.recipientName || 'them') + '?'; }
 
-  /* NEXT on SET AMOUNT: in the balance the keypad is in (cents for dollars), and on to the confirmation. */
+  /* NEXT on SET AMOUNT (the keeper, 2026-12-11: the amount first, then the currency): the figure typed, in each balance
+   * (`fcAddWhich` works it out the same way: dollars typed are exact cents, sats typed exact sats, and the other at this
+   * phone's price). At a mint with two balances, CURRENCY asks which pays where both can (the card's question screen,
+   * `fcPickUnit`, back to SET AMOUNT); one that alone can pays with nothing asked; neither, the confirmation says NOT ENOUGH.
+   * A balance picked by hand on SET AMOUNT is kept. */
   cidNext() {
-    const usd = !!(this.usdKeypad && this.usdKeypad());
-    const amount = usd ? this.centsTyped() : this.wantedSats();
-    if (!(amount > 0)) { this.toast('Type an amount first.', true); return; }
-    this.setState(p => ({ screen: 'cidConfirm', stack: p.stack.concat([p.screen]), cidAmount: amount, cidUnit: usd ? 'usd' : 'sat', cidBusy: false, cidErr: '' }));
+    const s = this.state;
+    const fig = { usd: this.centsTyped ? this.centsTyped() : 0, sat: this.wantedSats() };
+    if (!(fig.usd > 0) && !(fig.sat > 0)) { this.toast('Type an amount first.', true); return; }
+    const go = (u) => this.setState(p => ({ screen: 'cidConfirm', stack: p.stack.concat([p.screen]), cidAmount: fig[u], cidUnit: u, cidBusy: false, cidErr: '' }));
+    const two = !!(this.twoUnitsOn && this.twoUnitsOn());
+    if (!two) { go('sat'); return; }
+    if (s.walletTapped && (s.wallet === 'usd' || s.wallet === 'sat')) { go(s.wallet); return; }
+    const pills = this.homePills ? this.homePills() : ['usd', 'sat'];
+    const can = ['usd', 'sat'].filter((u) => pills.indexOf(u) >= 0 && this.cidCovers(u, fig[u]));
+    if (can.length === 1) { go(can[0]); return; }
+    if (!can.length || !this.fcPickUnit) {
+      // neither: the one the figure was typed in where it is held, so NOT ENOUGH speaks of it
+      go(s.unit === 'SATS' || !(this.unitBalance('usd') > 0) ? 'sat' : 'usd');
+      return;
+    }
+    this.fcPickUnit({ question: 'What do you want to send?', foot: '' }, (u) => setTimeout(() => go(u === 'usd' ? 'usd' : 'sat'), 0));
+  }
+
+  /* Does this phone's `unit` balance cover `amount` (cents or sats) to an Ecash ID, with this mint's fee, as the
+   * confirmation counts it (`sendShortfall`, locked)? */
+  cidCovers(unit, amount) {
+    if (!(amount > 0) || !(this.unitBalance(unit) > 0)) return false;
+    const W = window.FoxyWallet;
+    if (!W || !W.sendShortfall) return amount <= this.unitBalance(unit);
+    try { const lack = W.sendShortfall(amount, { unit: unit, locked: true }); return !(lack && lack.short); }
+    catch (e) { return amount <= this.unitBalance(unit); }
   }
 
   // the days a payment waits for its contact, from the wallet
