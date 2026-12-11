@@ -412,6 +412,9 @@ async function run() {
       const arrivingWas = A.W._onCashuIdArriving;
       A.W._onCashuIdArriving = (v) => told.push(v);
       const got = await A.W._cashuIdArrived(body);
+      /* (the merge) the hook is told through the store's door (98z-store-doors.js: after what was written before it is on
+       * disk), which may come a turn after the call's own answer: up to 200 ms for it, then the hook is put back */
+      for (let i = 0; i < 20 && told.length < 2; i++) await new Promise((res) => setTimeout(res, 10));
       A.W._onCashuIdArriving = arrivingWas;
       A.fate = null;
       // said as arriving, then that it did not land, so home's MONEY FOUND lets it go (review of b34/home-connecting L1)
