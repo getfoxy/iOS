@@ -45,6 +45,9 @@ final class HelpTeamTests: XCTestCase {
         let pinned = [keys["main"]!, keys["spare"]!]
         let secret = v["secret"] as! String, code = v["case"] as! String
         XCTAssertEqual(HelpTeam.replyId(secret), v["rk"] as? String, "the reply id is the report's rk")
+        // (team review L1) the largest message is the one that fits the collector's 8,192-byte answer, the same on every side
+        XCTAssertEqual(v["max"] as? Int, HelpTeam.messageMax)
+        XCTAssertEqual(HelpTeam.messageMax, 6042)
         for t in v["take"] as! [[String: String]] {
             let body = collector(["m": t["m"]!, "s": t["s"]!])
             XCTAssertNotNil(ProblemReports.replyAnswer(status: 200, body: body), "8,192 bytes is an answer")
@@ -108,6 +111,17 @@ final class HelpTeamTests: XCTestCase {
         XCTAssertEqual(HelpTeam.answerCheck(token, caseCode: "FX-7K3Q9P"), "secret")
         XCTAssertNil(HelpTeam.answerPost(key: secret, caseCode: "FX-7K3Q9P", body: token, inboxKeys: inbox))
         XCTAssertNil(HelpTeam.answerPost(key: "nope", caseCode: "FX-7K3Q9P", body: body, inboxKeys: inbox))
+        // (team review) the work's search starts from a random number: two answers in one hour carry different work, and
+        // each holds
+        let works = try (0..<3).map { _ -> String in
+            let p = try XCTUnwrap(HelpTeam.answerPost(key: secret, caseCode: "FX-7K3Q9P", body: body, inboxKeys: inbox, hour: 490_000))
+            return try XCTUnwrap(try JSONSerialization.jsonObject(with: p) as? [String: String])["w"]!
+        }
+        XCTAssertEqual(Set(works).count, 3, "no two answers share their work")
+        for w in works { XCTAssertTrue(ProblemReports.lookupWorkHolds(key: secret, hour: 490_000, work: w, bits: HelpTeam.answerPowBits, label: "foxy-a-1")) }
+        let from = try XCTUnwrap(HelpTeam.answerPost(key: secret, caseCode: "FX-7K3Q9P", body: body, inboxKeys: inbox, hour: 490_000, start: 0xfffffffffff00000))
+        let fw = try XCTUnwrap(try JSONSerialization.jsonObject(with: from) as? [String: String])["w"]!
+        XCTAssertTrue(fw >= "fffffffffff00000" || fw < "0000000001000000", "counted up from the start given (wrapping past the top): " + fw)
         XCTAssertEqual(HelpTeam.inboxKeys.count, HelpTeam.inboxKeys.compactMap(HelpTeam.hexData).count, "every pinned inbox key reads")
         XCTAssertEqual(HelpTeam.messageKeys.count, HelpTeam.messageKeys.compactMap(HelpTeam.hexData).count, "every pinned message key reads")
     }

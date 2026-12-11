@@ -94,12 +94,14 @@ enum ProblemReports {
     static func lookupHour(_ now: Date = Date()) -> Int { Int((now.timeIntervalSince1970 / 3600).rounded(.down)) }
 
     /// The work for one lookup: the first `w` (16 hex, counted up from 0) whose hash holds. One buffer, rewritten in place.
-    static func lookupWork(key: String, hour: Int, bits: Int = lookupPowBits, label: String = "foxy-q-1") -> String {
+    /// `start`: the number the search counts up from (the lookup's from 0; an answer's, Build 34, from a random one, so two
+    /// answers in one hour never carry the same work: HelpTeam.answerPost).
+    static func lookupWork(key: String, hour: Int, bits: Int = lookupPowBits, label: String = "foxy-q-1", start: UInt64 = 0) -> String {
         var buf = Array("\(label):\(key):\(hour):".utf8)
         let at = buf.count
         buf.append(contentsOf: [UInt8](repeating: 48, count: 16))
         let digits = Array("0123456789abcdef".utf8)
-        var n: UInt64 = 0
+        var n: UInt64 = start
         while true {
             var v = n
             for i in stride(from: 15, through: 0, by: -1) { buf[at + i] = digits[Int(v & 15)]; v >>= 4 }

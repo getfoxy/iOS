@@ -26,8 +26,10 @@ enum HelpTeam {
     static let inboxKeys: [String] = []
 
     static let label = "foxy-team-1\n"
-    /// The largest signed message, in bytes.
-    static let messageMax = 6144
+    /// The largest signed message, in bytes: the most that fits the collector's answer of exactly 8,192 bytes,
+    /// {"d":"YYYY-MM-DD","m":"<base64>","p":"","r":"","s":"<88>"} is 134 bytes and the base64, so the base64 is at most
+    /// 8,058 characters, 4 for every 3 bytes: 2,014 groups, 6,042 bytes (team review L1: 6,144 did not fit).
+    static let messageMax = 6042
     /// The largest answer, in bytes, before it is sealed (the page's HELP_ANSWER_MAX).
     static let answerMax = 65_536
     /// The proof of work on an answer's post: SHA-256 of "foxy-a-1:<secret>:<hour>:<w>" starts with this many zero bits.
@@ -108,15 +110,16 @@ enum HelpTeam {
     }
 
     /// The post's body: {"k":<secret>,"s":<the sealed answer, base64>,"w":<work>}. Nil where it may not go (no inbox key
-    /// pinned, not a case's secret, an answer that fails `answerCheck`).
+    /// pinned, not a case's secret, an answer that fails `answerCheck`). The work's search starts from a random number
+    /// (team review), so no two answers share it.
     static func answerPost(key: String, caseCode: String, body: Data, inboxKeys: [String] = inboxKeys,
-                           hour: Int = ProblemReports.lookupHour()) -> Data? {
+                           hour: Int = ProblemReports.lookupHour(), start: UInt64 = UInt64.random(in: .min ... .max)) -> Data? {
         guard ProblemReports.isKey(key), ProblemReports.isCaseCode(caseCode), answerCheck(body, caseCode: caseCode) == nil else { return nil }
         let recipients = inboxKeys.compactMap(hexData)
         guard !recipients.isEmpty, recipients.count == inboxKeys.count,
               let sealed = try? FoxySeal.seal(kind: "problem", body: body, recipients: recipients,
                                               context: Data("foxy-answer-1:\(caseCode)".utf8)) else { return nil }
-        let w = ProblemReports.lookupWork(key: key, hour: hour, bits: answerPowBits, label: answerPowLabel)
+        let w = ProblemReports.lookupWork(key: key, hour: hour, bits: answerPowBits, label: answerPowLabel, start: start)
         let out: [String: String] = ["k": key, "s": sealed.base64EncodedString(), "w": w]
         return try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
     }
