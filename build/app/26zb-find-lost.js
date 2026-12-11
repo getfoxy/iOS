@@ -20,12 +20,14 @@
   }
 
   /// The background checks, once a visit: their answer is kept for the questions and redrawn on the first one if it is up.
-  flScanStart() {
+  /* (Build 34) `onItem`: each finding as the wallet knows it (this phone's records first, then each mint's answer), for the
+   * chat to say while the rest are asked; a visit's later callers get the whole answer. */
+  flScanStart(onItem) {
     const W = window.FoxyWallet;
     const fl = this._fl;
     if (!fl || !W || !W.findLostScan) return Promise.resolve(null);
     if (fl.scanRun) return fl.scanRun;
-    fl.scanRun = Promise.resolve().then(() => W.findLostScan()).then((scan) => {
+    fl.scanRun = Promise.resolve().then(() => W.findLostScan(onItem)).then((scan) => {
       fl.scan = scan || { items: [] };
       if (this._fl === fl && fl.at === 'q1' && this._blockedKind === 'findLost') this.flQ1();
       return fl.scan;
@@ -271,6 +273,10 @@
       case 'out-paid': return { title: 'PAID', says: host + ' says this payment went through. Its proof shows whoever was paid.' };
       case 'out-back': return { title: 'DID NOT GO', says: 'This payment did not go through. The money stays yours.' };
       case 'ecash-out-waiting': return { title: 'NOT PICKED UP YET', says: 'Nobody has taken this ecash yet. You can take it back.' };
+      // (Build 34) locked to the person it was sent to: only they can take it, and it is not offered back
+      case 'ecash-out-locked': return { title: 'NOT PICKED UP YET', says: Number(v.until) > Date.now()
+        ? 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them. If they don’t take it by ' + this.histDayName(new Date(Number(v.until)), new Date()) + ', it comes back to you by itself.'
+        : 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them, and it can’t be taken back.' };
       case 'ecash-out-taken': return { title: 'PICKED UP', says: host + ' says this ecash was taken. Whoever holds it now was paid.' };
       case 'ecash-out-mine': return { title: 'NOT PICKED UP YET', says: 'Nobody has taken this ecash yet. RECEIVE IT takes it back into your balance.' };
       case 'ecash-out-back': return { title: 'ALREADY BACK', says: 'This phone took this ecash back. It is in your balance.' };
@@ -311,7 +317,7 @@
   /// The button that fixes it, by the rule's `fix.op`.
   flFixLabel(op, v) {
     if (op === 'collect' || op === 'collectChain') return 'COLLECT IT';
-    if (op === 'takeBack') return 'TAKE IT BACK';
+    if (op === 'takeBack' || op === 'refund') return 'TAKE IT BACK';
     if (op === 'receive') return 'RECEIVE IT';
     if (op === 'recover') return (v && (v.code === 'open-step' || v.code === 'ln-in-issued')) ? 'ASK THE MINT' : 'CHECK AGAIN';
     if (op === 'askMint' || op === 'fromWords') return 'ASK THE MINT';
@@ -409,8 +415,11 @@
       if (tx) this.flProve(tx);
       return;
     }
-    // (Build 34) a door to another screen, from ASK FOXY: the chat is put away first, its lines kept, so the screen is seen
-    if (this._fl && this._fl.chat && (op === 'receive' || op === 'takeBack') && this.hcSet) this.hcSet({ open: false });
+    /* (Build 34, the keeper's phone test) TAKE IT BACK in ASK FOXY acts on its own card, in the chat: no new search, no
+     * other screen (26x-help-flows.js `hxTakeBack`) */
+    if ((op === 'takeBack' || op === 'refund') && this._fl && this._fl.chat && this.hxTakeBack) { this.hxTakeBack(fix, v, c); return; }
+    // a door to another screen, from ASK FOXY: the chat is put away first, its lines kept, so the screen is seen
+    if (this._fl && this._fl.chat && op === 'receive' && this.hcSet) this.hcSet({ open: false });
     if (op === 'receive') { if (c.text) this.takeTokenFromPaste(c.text); return; }
     // a token from a mint this phone does not use: asked about now that the person said so
     if (op === 'askMint') { if (c.text) this.flPasteGo(c.text, c.side, { askNew: true }); return; }
@@ -432,6 +441,16 @@
       const tx = c.tx && c.tx.token ? c.tx : this.flTxOf(fix.ref);
       if (tx && tx.token) this.reclaimFromTx(tx.token, tx.hash);
       else this.flAnswer({ code: 'no-record', report: true }, c);
+      return;
+    }
+    // an Ecash ID payment past its time lock: back by this phone's refund key (the wallet's watch, `cashuIdWatch`)
+    if (op === 'refund') {
+      this.flChecking();
+      Promise.resolve().then(() => W.cashuIdWatch && W.cashuIdWatch()).then(() => {
+        this.refreshBalance();
+        this.loadHistory();
+        if (c.again) c.again(); else this.flRescan();
+      }, () => this.flAnswer({ code: 'mint-silent', fix: { op: 'again' } }, c));
       return;
     }
     if (op === 'collect') {

@@ -352,7 +352,7 @@ function patchedPage() {
     /* M2: a step under way now is "still going"; one Foxy was stopped in (the next launch's `killed`) is "interrupted",
      * until the same request is sent again and answered */
     W2._privacy({ tor: 'up', progress: 100, everUp: true, network: 'none' });
-    W2.tokensNotClaimed = () => Promise.resolve([]);
+    W2.findLostSentWaiting = () => Promise.resolve({ items: [], n: 0 });
     const stepId = W2._journal('step', { op: 'melt', m: MB, q: 'mq-run', amt: 700, g: 'g-run', ys: [], yn: 0 });
     let sc = await W2.findLostScan();
     eq(sc.items.map((v) => [v.code, v.op || null, v.fix ? v.fix.op : null]), [['step-running', 'melt', null]], 'F7 M2: a step under way right now: STILL GOING, a payment, no button');
@@ -577,7 +577,7 @@ function patchedPage() {
     // the background checks ask about each open invoice of this phone at its own mint
     asked.length = 0;
     answer = (o) => (/mint\/quote/.test(o.endpoint) ? { state: 'PAID' } : {});
-    W.tokensNotClaimed = () => Promise.resolve([]);
+    W.findLostSentWaiting = () => Promise.resolve({ items: [], n: 0 });
     const scan = await W.findLostScan();
     eq(scan.items.map((x) => [x.code, x.fix && x.fix.ref]), [['ln-in-paid', 'quote-secret-1']], 'G7 the background checks find an invoice paid and not collected');
     ok(asked.every((a) => a.endpoint.indexOf(FORGE + '/') === 0), 'G7 and asked only its own mint', JSON.stringify(asked.map((a) => a.endpoint)));
@@ -609,13 +609,13 @@ function patchedPage() {
     W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
     // L2: offline, sent ecash not picked up is still listed from this phone's own records
     W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'none' });
-    W.tokensNotClaimed = () => Promise.resolve([{ hash: 'tok-1', mint: MB, sats: 21, unit: 'sat' }]);
+    W.findLostSentWaiting = (on) => { const v = { code: 'ecash-out-waiting', hash: 'tok-1', mint: MB, amount: 21, unit: 'sat', fix: { op: 'takeBack', ref: 'tok-1' } }; on(v); return Promise.resolve({ items: [v], n: 1 }); };
     const off = await W.findLostScan();
     ok(off.items.some((x) => x.code === 'ecash-out-waiting' && x.hash === 'tok-1') && off.checks.invoices === 'offline' && off.checks.sent === 1,
       'G12 L2: offline, ecash sent and not picked up is still listed, and the invoices are said as not asked', JSON.stringify(off.checks));
-    W.tokensNotClaimed = () => Promise.reject(new Error('records'));
+    W.findLostSentWaiting = () => Promise.reject(new Error('records'));
     eq((await W.findLostScan()).checks.sent, 'failed', 'G12 L2: a read that failed is said as not checked');
-    W.tokensNotClaimed = () => Promise.resolve([]);
+    W.findLostSentWaiting = () => Promise.resolve({ items: [], n: 0 });
     W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
   }
 
@@ -783,7 +783,7 @@ function patchedPage() {
     /* J8 the flows, each through its wallet call and onto its card or its fixing door: a paste, a row, money sent, a balance,
      * PROVE, and each button */
     const FLOW = ['flPasteGo(text, side, opts) {', 'flNothingLines(r) {', 'flChecking() {', 'flFromRow(tx, extra) {', 'flRowByHash(hash, extra) {', 'flSent(how) {',
-      'flNothing(r, how) {', 'flFound() {', 'flRescan() {', 'flScanStart() {', 'flDo(fix, v, ctx) {', 'flCloseCard() {', 'flTxOf(hash) {',
+      'flNothing(r, how) {', 'flFound() {', 'flRescan() {', 'flScanStart(onItem) {', 'flDo(fix, v, ctx) {', 'flCloseCard() {', 'flTxOf(hash) {',
       'flBalance(unit) {', 'flBalanceSay(r, mint, u) {', 'flBalanceLine(l, u) {', 'flProve(tx) {', 'flProveSay(tx, r) {', 'flProveWords(tx, r) {',
       'flProofWithCheck(tx, r) {', 'flPickFromHistory() {', 'flAskPaste(how, side) {', 'flAskWords(how, side) {', 'flChecksLine() {', 'flQ1() {', 'flQ2() {', 'flQ3(dir) {'];
     const calls = [];

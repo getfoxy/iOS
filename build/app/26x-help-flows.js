@@ -24,12 +24,57 @@
 
   hxNowS() { return Math.floor(Date.now() / 1000); }
 
-  // one line into the chat (memory), in this flow when one runs
+  /* one line into the chat (memory), in this flow when one runs. FOXY's line is the answer the wheel stood for, and takes
+   * its place (`hxWaitOff`), unless it is one of several still coming (`holdWait`: FIND LOST MONEY's findings as they come) */
   hxAdd(line) {
     this._hxN = (this._hxN || 0) + 1;
     const l = Object.assign({ t: this.hxNowS(), id: this._hxN, flow: this._hxFlow || 0 }, line);
+    if (l.who === 'foxy' && !l.holdWait) this.hxWaitOff();
     this.hcAdd(l);
     return l;
+  }
+
+  /* ---- the wheel: ASK FOXY waiting on something (the keeper, 2026-12-11) ----
+   *
+   * While the chat waits (FIND LOST MONEY's checks, a mint's answer, a take back, a report being made or sent; the chat
+   * server's answer is `hc.busy`), a wheel is FOXY's next bubble, under the last line (`helpChatVals` `hcWheel`), and goes
+   * when the answer comes. Never stuck: past `ms` with no answer, the wheel goes and `late` says the existing words for no
+   * answer. One wait at a time: a new one takes the place of the one before. */
+  HX_SCAN_MS = 60000;
+  HX_MINT_MS = 30000;
+  HX_TAKE_MS = 90000;
+  HX_REPORT_MS = 60000;
+
+  hxWaitOn(kind, ms, late) {
+    this._hxWaitN = (this._hxWaitN || 0) + 1;
+    const id = this._hxWaitN;
+    clearTimeout(this._hxWaitT);
+    this.hcSet({ wait: { id, kind: String(kind || '') } });
+    setTimeout(() => this.hcScroll(), 30);
+    if (Number(ms) > 0) {
+      this._hxWaitT = setTimeout(() => {
+        const w = this.hcNow().wait;
+        if (!w || w.id !== id) return;
+        this.hxWaitOff(id);
+        if (typeof late === 'function') late();
+      }, Number(ms));
+    }
+    return id;
+  }
+
+  // the wheel gone: the one with this `id`, or whichever is up
+  hxWaitOff(id) {
+    const w = this.hcNow().wait;
+    if (!w || (id && w.id !== id)) return;
+    clearTimeout(this._hxWaitT);
+    this._hxWaitT = null;
+    this.hcSet({ wait: null });
+  }
+
+  // a team request's answer being made on this phone (`hxBuild`): the chat waits on that too
+  hxBuilding() {
+    const b = this._hxBuilt || {};
+    return Object.keys(b).some((k) => b[k] && b[k].busy);
   }
 
   hxSay(text, more) { return this.hxAdd(Object.assign({ who: 'foxy', text: this.hxT(text) }, more || {})); }
@@ -47,6 +92,8 @@
     if (this._fl && this._fl.chat && this.flEnd) this.flEnd('left');
     this._hxFlow = (this._hxFlow || 0) + 1;
     this._hx = null;
+    // (a wait of the flow before is not this one's: its wheel goes with it)
+    this.hxWaitOff();
     this.hcSet({ await: null });
     return this._hxFlow;
   }
@@ -63,25 +110,137 @@
       report: !!opt.report };
     const fl = this._fl;
     this.hxSay('Let’s find it. I’m checking your mints now…');
-    this.flScanStart().then((scan) => {
+    /* (Build 34, the keeper's phone test) each finding said as it is known, the wheel under the last until the checks end;
+     * four at most, as before */
+    const shown = [];
+    const say = (v) => {
+      if (this._fl !== fl || !v || shown.indexOf(v) >= 0 || shown.length >= 4) return;
+      shown.push(v);
+      this.hxFinding(v);
+    };
+    const wait = this.hxWaitOn('scan', this.HX_SCAN_MS, () => { if (this._fl === fl) this.hxSay('The mint did not answer.'); });
+    this.flScanStart(say).then((scan) => {
       if (this._fl !== fl) return;
-      const items = ((scan && scan.items) || []).slice(0, 4);
+      ((scan && scan.items) || []).forEach(say);
+      this.hxWaitOff(wait);
+      const items = shown.slice();
       if (!items.length) {
         this.hxSay(scan && scan.offline ? 'No connection: this phone’s own records show nothing stuck.'
           : 'I checked your mints and found nothing waiting or stuck.');
         this.hxHistoryAsk();
         return;
       }
-      items.forEach((v) => {
-        const w = this.flWords(v);
-        const fix = v.fix && v.fix.op ? v.fix : null;
-        this.hxSay(w.says, { title: w.title, keep: true, chips: fix
-          ? [this.hxChip(this.flFixLabel(fix.op, v), () => { this.hxYou(this.flFixLabel(fix.op, v)); this.flDo(fix, v, { again: () => this.flRescan() }); }, { go: true })] : [] });
-      });
       this.hxSay('Is your missing money one of these?', { chips: [
         this.hxChip('YES, THAT’S IT', () => { this.hxYou('YES, THAT’S IT'); this.hxWhich(items); }),
         this.hxChip('NO, SOMETHING ELSE', () => { this.hxYou('NO, SOMETHING ELSE'); this.hxHistoryAsk(); }),
       ] });
+    });
+  }
+
+  /* One finding as a card: its words, the payment it is about named as HISTORY names it (`hxPayName`), a tap on it opening
+   * that payment's detail (`hxOpenTx`), and the button that fixes it, which acts on this card alone. */
+  hxFinding(v) {
+    const w = this.flWords(v);
+    const fix = v.fix && v.fix.op ? v.fix : null;
+    const tx = this.hxTxOfFinding(v);
+    const ref = { id: 0 };
+    const chips = fix ? [this.hxChip(this.flFixLabel(fix.op, v), () => {
+      this.hxYou(this.flFixLabel(fix.op, v));
+      this.flDo(fix, v, { again: () => this.flRescan(), line: ref.id, tx: tx || undefined });
+    }, { go: true })] : [];
+    const l = this.hxSay(w.says, { title: w.title, keep: true, holdWait: true, chips,
+      sub: tx ? this.hxPayName(tx) : this.hxFindingWhere(v), open: tx ? () => this.hxOpenTx(tx) : null });
+    ref.id = l.id;
+    return l;
+  }
+
+  /// The HISTORY row a finding is about: by its payment's hash, or the quote its button names.
+  hxTxOfFinding(v) {
+    if (!v || !this.flTxOf) return null;
+    return this.flTxOf(v.hash) || (v.fix && v.fix.ref ? this.flTxOf(v.fix.ref) : null) || null;
+  }
+
+  /// A finding with no row of its own: its amount and mint, or its mint.
+  hxFindingWhere(v) {
+    if (!v) return '';
+    const host = v.mint ? this.flHost(v.mint) : '';
+    return Number(v.amount) > 0 ? [this.flMoney(v), host].filter(Boolean).join(' · ') : host;
+  }
+
+  /// A payment named as its HISTORY card names it: its title (`rowTitle`), its amount signed by its direction, its date and time.
+  hxPayName(t) {
+    if (!t) return '';
+    const title = this.rowTitle ? String(this.rowTitle(t) || '') : '';
+    const unit = typeof t.unit === 'string' && t.unit ? t.unit : 'sat';
+    const amt = Math.abs(Math.round(Number(unit === 'sat' ? t.sats : (t.amount != null ? t.amount : t.sats)) || 0));
+    const when = this.histWhen ? this.histWhen(t) : { day: '', clock: '' };
+    const date = [when.day ? this.hxT(when.day) : '', when.clock].filter(Boolean).join(' ');
+    return [title, this.rpMoney(amt, unit, t.dir === 'in' ? 'in' : 'out'), date].filter(Boolean).join(' · ');
+  }
+
+  /// A finding's payment, opened from the chat: HISTORY's detail, and back to the chat after (`hxDetailBack`).
+  hxOpenTx(t) {
+    if (!t) return;
+    this._hxDetail = { hash: String(t.hash || '') };
+    this.hcSet({ open: false });
+    this.openTx(t);
+  }
+
+  // back off that detail (01-ui-basics.js `back`): the chat again, where it was
+  hxDetailBack() {
+    const d = this._hxDetail;
+    const st = this.state || {};
+    if (!d || st.screen !== 'txDetail' || !st.tx || String(st.tx.hash || '') !== d.hash) return false;
+    this._hxDetail = null;
+    setTimeout(() => this.hxShow(), 0);
+    return false;
+  }
+
+  /* TAKE IT BACK on a card in the chat (26zb-find-lost.js `flDo`): that token taken back here, the wheel while the mint
+   * answers, the answer said under it, and the card's button gone once it is done. Never a new search, never another
+   * screen. `refund`: an Ecash ID payment past its time lock, back by this phone's refund key (`cashuIdWatch`). */
+  hxTakeBack(fix, v, ctx) {
+    const W = window.FoxyWallet;
+    const c = ctx || {};
+    const refund = fix && fix.op === 'refund';
+    const ref = String((fix && fix.ref) || (v && v.hash) || '');
+    this._hxTaking = this._hxTaking || {};
+    if (!W || this._hxTaking[ref]) return;
+    const tx = c.tx && c.tx.token ? c.tx : this.flTxOf(ref);
+    if (!refund && !(tx && tx.token)) { this.flAnswer({ code: 'no-record', report: true }, c); return; }
+    this._hxTaking[ref] = true;
+    const wait = this.hxWaitOn('takeBack', this.HX_TAKE_MS, () => this.hxSay('The mint did not answer in 90 seconds.'));
+    const done = () => {
+      if (!c.line) return;
+      this.hcSet((h) => ({ lines: h.lines.map((x) => (x.id === c.line ? Object.assign({}, x, { chips: [], keep: false }) : x)) }));
+    };
+    const run = refund ? Promise.resolve().then(() => (W.cashuIdWatch ? W.cashuIdWatch() : null))
+      : Promise.resolve().then(() => (W.takeBackToken ? W.takeBackToken(tx.token) : W.reclaimToken(tx.token)));
+    run.then((r) => {
+      delete this._hxTaking[ref];
+      if (refund) {
+        if (r && r.back > 0) { done(); this.hxSay('Foxy took back ' + this.flMoney(v) + ' they had not spent.'); } else if (r && r.collected > 0) {
+          done();
+          const w = this.flWords(Object.assign({}, v, { code: 'ecash-out-taken' }));
+          this.hxSay(w.says, { title: w.title });
+        } else this.hxSay('The mint did not answer.');
+      } else {
+        // its payment never went: marked so, as RECLAIM marks it (07-history-tokens-mints.js `reclaimFromTx`)
+        if (tx.hash && W.tag) W.tag(tx.hash, { takenBack: true });
+        const home = this.homeAgain ? this.homeAgain() : null;
+        if (home && home.then) home.then(() => this.walletReady({ name: this.mintHost ? this.mintHost() : (r && r.host) }));
+        else if (this.walletReady) this.walletReady({ name: r && r.host });
+        done();
+        const unit = r && r.unit === 'usd' ? 'usd' : 'sat';
+        const n = Math.round(Number(r && (r.amount != null ? r.amount : r.sats)) || 0);
+        this.hxSay('Foxy took back ' + this.moneyIn(n, unit) + ' they had not spent.');
+      }
+      this.refreshBalance();
+      this.loadHistory();
+    }, (e) => {
+      delete this._hxTaking[ref];
+      this.hxWaitOff(wait);
+      this.hxSay(W.reason ? W.reason(e) : String((e && e.message) || e));
     });
   }
 
@@ -143,7 +302,8 @@
    * STILL MISSING? as the last chip. CLOSE and DONE are the chat's X. */
   hxCard(o) {
     const c = o || {};
-    if (c.title === 'CHECKING') { this.hxSay(c.reason || 'Asking the mint…'); return; }
+    // (the keeper, 2026-12-11) a check under way is the wheel, which the answer's card takes the place of
+    if (c.title === 'CHECKING') { this.hxWaitOn('mint', this.HX_MINT_MS, () => this.hxSay('The mint did not answer.')); return; }
     const text = [c.reason, c.chip].filter(Boolean).map((t) => this.hxT(t)).join('\n\n');
     const chips = [];
     (c.pills || []).forEach((p) => {
@@ -227,6 +387,7 @@
     if (!r || !W || !W.problemBuild) { this.hxSay('This build cannot send reports.'); return; }
     const answers = Object.assign({}, r.answers || {}, { about: r.kind });
     const gen = this._rpGen = (this._rpGen || 0) + 1;
+    this.hxWaitOn('report', this.HX_REPORT_MS, () => { if (gen === this._rpGen) this.hxSay('The report did not send.', { chips: [this.hxChip('TRY AGAIN', () => this.hxMake())] }); });
     Promise.resolve(W.problemBuild({ basic: true, text: r.text, from: r.from, path: r.path, answers, pasted: r.pasted,
       historyRowId: r.historyRowId })).then((b) => {
       if (gen !== this._rpGen || this._hx !== r) return;
@@ -268,13 +429,15 @@
     if (!r || !r.body || r.sending || !W || !W.problemSend) return;
     r.sending = true;
     this.hxYou('SEND REPORT');
-    const wait = this.hxAdd({ who: 'sys', text: this.hxT('Sending the report…') });
+    // (the keeper, 2026-12-11) the wheel while it goes, where "Sending the report…" was
+    const wait = { id: this.hxWaitOn('send', this.HX_REPORT_MS, () => this.hxSay('The report did not send.')) };
     Promise.resolve(W.problemSend(r.body)).then((got) => {
       r.sending = false;
+      this.hxWaitOff(wait.id);
       const code = (got && got.code) || r.code;
       const day = new Date().toISOString().slice(0, 10);
       const flow = this._hxFlow;
-      const lines = this.hcNow().lines.filter((l) => l !== wait && l.flow === flow && l.who !== 'sys' && !l.mono);
+      const lines = this.hcNow().lines.filter((l) => l.flow === flow && l.who !== 'sys' && !l.mono);
       /* a payment's line is kept as PAYMENT, never its three words: the quick code is a title on screen only, never stored with
        * the case (tests/quick-code-cases.js, the merge's review) */
       const kept = lines.map((l) => ({ t: l.t, w: l.who, x: String(l.text || ''), h: l.who === 'pay' ? 'PAYMENT' : (l.title || ''), wr: !!l.warn }))
@@ -282,14 +445,14 @@
           { t: this.hxNowS(), w: 'foxy', x: this.hxT('Sent. The team’s answer will show here, in this chat.') }]);
       if (W.helpThreadOpen) W.helpThreadOpen(code, r.kind, kept);
       // the flow's lines are the thread now: drawn from it, not twice
-      this.hcSet(h => ({ lines: h.lines.filter((l) => l !== wait && l.flow !== flow), await: null }));
+      this.hcSet(h => ({ lines: h.lines.filter((l) => l.flow !== flow), await: null }));
       this._hx = null;
       if (this._fl && this._fl.chat) this._fl = null;
       this.setState(p => ({ rpReplies: (p.rpReplies || 0) + 1 }));
       setTimeout(() => this.hcScroll(), 30);
     }, (e) => {
       r.sending = false;
-      this.hcSet(h => ({ lines: h.lines.filter((l) => l !== wait) }));
+      this.hxWaitOff(wait.id);
       this.hxSay(this.hxT('The report did not send.') + ' ' + (W.reason ? W.reason(e) : String((e && e.message) || e)),
         { chips: [this.hxChip('TRY AGAIN', () => this.hxSend(), { go: true })] });
     });
@@ -450,7 +613,8 @@
   hxBlank(over) {
     return Object.assign({ key: '', at: '', sys: false, sysText: '', fold: false, foldText: '', foldTap: () => {}, foldRot: 'rotate(0deg)',
       bubble: false, team: false, teamWord: 'FOXY TEAM', reqHead: 'THE TEAM ASKS FOR', reqBodyHead: "WHAT'S SENT", date: '', safe: '', text: '', style: '', textStyle: '', title: '', hasTitle: false, titleInk: 'var(--ink)',
-      standIn: false, standInText: '', next: [], chips: [], hasChips: false }, this.hxReqVals(null, null), over);
+      standIn: false, standInText: '', next: [], chips: [], hasChips: false, sub: '', hasSub: false, opens: false, open: () => {},
+      openLabel: '' }, this.hxReqVals(null, null), over);
   }
 
   hxRow(l, o) {
@@ -481,6 +645,9 @@
       standIn: !!l.standIn, standInText: l.why || this.hxT('STORED ANSWER · THE CHAT WAS NOT REACHED'),
       next: (o.last && l.next) ? l.next.map((q, k) => ({ q, tap: () => this.hcAsk(q, 'choice', (l.nextKeys || [])[k]) })) : [],
       chips, hasChips: chips.length > 0,
+      // (Build 34) a finding's payment, named as HISTORY names it; the card's tap opens that payment's detail (`hxFinding`)
+      sub: String(l.sub || ''), hasSub: !!l.sub, opens: typeof l.open === 'function',
+      open: typeof l.open === 'function' ? l.open : () => {}, openLabel: typeof l.open === 'function' ? this.hxT('SEE THE PAYMENT') : '',
     }, req));
   }
 

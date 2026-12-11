@@ -204,6 +204,8 @@ class Component extends DCLogic {
   back() {
     // (Build 34) out of HISTORY with no payment picked for ASK FOXY: the chat says so (26x-help-flows.js `hxPickBack`)
     if (this.hxPickBack) this.hxPickBack();
+    // (Build 34) back off a payment's detail opened from a finding in ASK FOXY: the chat again (26x-help-flows.js `hxDetailBack`)
+    if (this.hxDetailBack) this.hxDetailBack();
     /* the till being opened: back off DEFAULT MINT is its set list again; off the set list, the opening stops (26m-till.js,
      * `tillOpenBack`) */
     if (this.tillOpenBack && this.tillOpenBack()) return;

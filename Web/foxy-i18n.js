@@ -535,6 +535,7 @@
     ["g_this_phone_is_offline_so_it_cannot_7ts","This phone is offline, so it cannot give change, and this card does not hold pieces that make exactly {0}. Pay an amount it can make, or pay when this phone is online.","t"],
     ["g_the_mint_refused_it_and_the_card_1ty","The mint refused it, and the card had already signed for it, so {0} can’t go back onto the card. It comes back to this phone after its date, with RESTORE LOST CARD.","t"],
     ["g_this_cards_money_was_put_on_it_rfp","This card’s money was put on it at two different times, and one payment can use only one of them. The most it can pay at once is {0}: take the payment in two parts.","t"],
+    ["g_this_ecash_is_locked_to_the_person_gp2","This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them. If they don’t take it by {0}, it comes back to you by itself.","r"],
     ["g_the_mint_changed_its_keys_or_its_180","The mint changed its keys or its fee after a card paid you {0} while you were offline, and it will not take the card’s signature now. It is not in your balance.{1}","tt"],
     ["g_your_balance_is_0_the_payments_below_7zd","Your balance is {0}. The payments below account for {1}. {2} more is here than they explain. A restore from your words, or a swap whose record was lost, can do this.","ttt"],
     ["g_your_balance_is_0_the_payments_below_ru5","Your balance is {0}. The payments below account for {1}. {2} less is here than they explain. A restore from your words, or a swap whose record was lost, can do this.","ttt"],
