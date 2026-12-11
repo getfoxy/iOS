@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} رُفض",
     "g_0_removed_nc8": "أُزيل {0}",
     "g_0_s_drop_off_id_is_deleted_u96": "تم حذف معرّف الإيداع الخاص بـ {0}.",
+    "g_0_s_price_is_over_2_from_06u": "سعر {0} يختلف عن السوق بأكثر من 2%. حاول مرة أخرى بعد دقيقة.",
+    "g_0_s_price_is_over_2_off_acj": "سعر {0} يختلف بأكثر من 2%، لذا هذا سعر السوق.",
     "g_0_s_rate_zy6": "سعر {0}",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sats صارت لك مرة أخرى. لم تُدفع.",
     "g_0_sats_have_no_record_of_their_pov": "{0} sats لا سجل لمينتها، لذلك تبقى مُجنَّبة.",

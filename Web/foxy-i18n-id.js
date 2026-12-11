@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} ditolak",
     "g_0_removed_nc8": "{0} DIHAPUS",
     "g_0_s_drop_off_id_is_deleted_u96": "Drop Off ID {0} dihapus.",
+    "g_0_s_price_is_over_2_from_06u": "Harga {0} berbeda lebih dari 2% dari pasar. Coba lagi dalam satu menit.",
+    "g_0_s_price_is_over_2_off_acj": "Harga {0} meleset lebih dari 2%, jadi ini harga pasar.",
     "g_0_s_rate_zy6": "Kurs {0}",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sat kembali menjadi milik Anda. Tidak dibayar.",
     "g_0_sats_have_no_record_of_their_pov": "{0} sat tidak punya catatan mint-nya, jadi tetap disisihkan.",

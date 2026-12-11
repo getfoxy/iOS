@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} رد شد",
     "g_0_removed_nc8": "{0} حذف شد",
     "g_0_s_drop_off_id_is_deleted_u96": "Drop Off ID مربوط به {0} حذف شد.",
+    "g_0_s_price_is_over_2_from_06u": "قیمت {0} بیش از ۲٪ با بازار فرق دارد. یک دقیقه دیگر دوباره امتحان کنید.",
+    "g_0_s_price_is_over_2_off_acj": "قیمت {0} بیش از ۲٪ اختلاف دارد، پس این قیمت بازار است.",
     "g_0_s_rate_zy6": "نرخ {0}",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sats دوباره مال شماست. پرداخت نشدند.",
     "g_0_sats_have_no_record_of_their_pov": "{0} sats سابقه مینتشان را ندارند، پس کنار گذاشته می‌مانند.",

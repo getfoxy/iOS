@@ -15,6 +15,39 @@ enum PriceRules {
         price.isFinite && price >= lowest && price <= highest
     }
 
+    /// (Build 34) Flash's price, the one Forge uses (docs/THREAT-MODEL.md §9, item 11). Asked of Flash's public GraphQL with no login,
+    /// no cookie and no variables: the same request from every Foxy, so it names nothing about the phone.
+    static let flashURL = "https://api.flashapp.me/graphql"
+    static let flashQuery = #"{"query":"query{realtimePrice{btcSatPrice{base offset} denominatorCurrency timestamp}}"}"#
+
+    /// Flash's answer read as dollars for one bitcoin and Flash's own time for it (seconds since 1970), or nil.
+    ///
+    /// btcSatPrice is US cents for one sat, written base / 10^offset: base 46670968750 at offset 12 is 0.0467 cents a sat,
+    /// $46,671 a bitcoin (cents a sat x 10^8 sats / 100 cents = x 10^6). Refused: an `errors` answer, a currency that is not
+    /// USD, a base or offset that is not a whole number (a JSON true is not one), an offset outside 0 to 20, no time, and a
+    /// figure outside `usable`. How old the time may be is the page's question (it has the clock the rest of the price uses).
+    static func flash(_ json: Any) -> (usd: Double, at: Double)? {
+        guard let top = json as? [String: Any], top["errors"] == nil,
+              let data = top["data"] as? [String: Any],
+              let rp = data["realtimePrice"] as? [String: Any],
+              let sat = rp["btcSatPrice"] as? [String: Any],
+              (rp["denominatorCurrency"] as? String) == "USD",
+              let base = whole(sat["base"]), let offset = whole(sat["offset"]),
+              offset >= 0, offset <= 20, base > 0,
+              let at = whole(rp["timestamp"]), at > 0 else { return nil }
+        let usd = base / pow(10, offset) * 1_000_000
+        guard usable(usd) else { return nil }
+        return (usd, at)
+    }
+
+    /// A JSON number that is a whole, finite number, and not a JSON true or false (which Foundation also hands over as an NSNumber).
+    private static func whole(_ v: Any?) -> Double? {
+        guard let n = v as? NSNumber, String(cString: n.objCType) != "c" else { return nil }
+        let d = n.doubleValue
+        guard d.isFinite, d == d.rounded(), abs(d) < 1e18 else { return nil }
+        return d
+    }
+
     /// One candle for the chart, time and close, or nil when either is not a finite number or the close is not above nought.
     static func candle(time: Double?, close: Double?) -> [Double]? {
         guard let time, let close, time.isFinite, close.isFinite, close > 0 else { return nil }

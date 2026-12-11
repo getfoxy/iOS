@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} 被拒绝",
     "g_0_removed_nc8": "{0} 已移除",
     "g_0_s_drop_off_id_is_deleted_u96": "{0} 的收款 ID 已删除。",
+    "g_0_s_price_is_over_2_from_06u": "{0} 的价格与市场相差超过 2%。请一分钟后再试。",
+    "g_0_s_price_is_over_2_off_acj": "{0} 的价格偏差超过 2%，所以这里显示的是市场价格。",
     "g_0_s_rate_zy6": "{0} 的汇率",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sats 又归你了。它们没有被支付。",
     "g_0_sats_have_no_record_of_their_pov": "{0} sats 没有其铸币厂的记录，因此保持预留。",

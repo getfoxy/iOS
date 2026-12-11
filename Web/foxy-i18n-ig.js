@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} jụrụ",
     "g_0_removed_nc8": "EWEPỤRỤ {0}",
     "g_0_s_drop_off_id_is_deleted_u96": "Ehichapụrụ Drop Off ID nke {0}.",
+    "g_0_s_price_is_over_2_from_06u": "Ọnụahịa {0} dị iche na nke ahịa karịa 2%. Nwaa ọzọ n’otu nkeji.",
+    "g_0_s_price_is_over_2_off_acj": "Ọnụahịa {0} dị iche karịa 2%, ya mere nke a bụ ọnụahịa ahịa.",
     "g_0_s_rate_zy6": "Ọnụ ọgụgụ {0}",
     "g_0_sats_are_yours_again_they_were_ejn": "sats {0} alọghachiwo n'aka gị. A kwụghị ha.",
     "g_0_sats_have_no_record_of_their_pov": "sats {0} enweghị ndekọ mint ha, ya mere ha na-anọ n'akụkụ.",

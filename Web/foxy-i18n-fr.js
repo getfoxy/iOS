@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} refusé",
     "g_0_removed_nc8": "{0} RETIRÉ",
     "g_0_s_drop_off_id_is_deleted_u96": "Le Drop Off ID de {0} est supprimé.",
+    "g_0_s_price_is_over_2_from_06u": "Le prix de {0} s’écarte de plus de 2 % du marché. Réessayez dans une minute.",
+    "g_0_s_price_is_over_2_off_acj": "Le prix de {0} s’écarte de plus de 2 %, voici donc le prix du marché.",
     "g_0_s_rate_zy6": "Taux de {0}",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sats sont de nouveau à vous. Ils n'ont pas été payés.",
     "g_0_sats_have_no_record_of_their_pov": "{0} sats n'ont aucune trace de leur mint, ils restent donc mis de côté.",

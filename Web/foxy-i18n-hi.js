@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} मना किया गया",
     "g_0_removed_nc8": "{0} हटाया गया",
     "g_0_s_drop_off_id_is_deleted_u96": "{0} की Drop Off ID डिलीट हो गई।",
+    "g_0_s_price_is_over_2_from_06u": "{0} की कीमत बाज़ार से 2% से ज़्यादा अलग है। एक मिनट बाद फिर कोशिश करें।",
+    "g_0_s_price_is_over_2_off_acj": "{0} की कीमत 2% से ज़्यादा अलग है, इसलिए यह बाज़ार की कीमत है।",
     "g_0_s_rate_zy6": "{0} का रेट",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sats फिर आपके हैं। वे चुकाए नहीं गए थे।",
     "g_0_sats_have_no_record_of_their_pov": "{0} sats के mint का कोई रिकॉर्ड नहीं है, इसलिए वे अलग रखे रहते हैं।",

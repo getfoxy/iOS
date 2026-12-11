@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} kwenqatshwe",
     "g_0_removed_nc8": "{0} KUSUSIWE",
     "g_0_s_drop_off_id_is_deleted_u96": "I-Drop Off ID ka-{0} isusiwe.",
+    "g_0_s_price_is_over_2_from_06u": "Intengo ye-{0} ihluke kweyemakethe ngaphezu kuka-2%. Zama futhi emizuzwini eyodwa.",
+    "g_0_s_price_is_over_2_off_acj": "Intengo ye-{0} ihluke ngaphezu kuka-2%, ngakho le yintengo yemakethe.",
     "g_0_s_rate_zy6": "Izinga lika-{0}",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} ama-sats aphinde aba ngawakho. Awakhokhwanga.",
     "g_0_sats_have_no_record_of_their_pov": "{0} ama-sats awanalo irekhodi le-mint yawo, ngakho ahlala ebekelwe eceleni.",

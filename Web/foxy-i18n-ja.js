@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0}を拒否",
     "g_0_removed_nc8": "{0}を削除しました",
     "g_0_s_drop_off_id_is_deleted_u96": "{0}の預け入れIDを削除しました。",
+    "g_0_s_price_is_over_2_from_06u": "{0}の価格が市場と2%以上ずれています。1分後にもう一度お試しください。",
+    "g_0_s_price_is_over_2_off_acj": "{0}の価格が2%以上ずれているため、これは市場価格です。",
     "g_0_s_rate_zy6": "{0}のレート",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} satsはあなたのものに戻りました。支払われていません。",
     "g_0_sats_have_no_record_of_their_pov": "{0} satsはMintの記録がないため、別に確保したままです。",

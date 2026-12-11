@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} 거절됨",
     "g_0_removed_nc8": "{0} 제거됨",
     "g_0_s_drop_off_id_is_deleted_u96": "{0}의 수령용 ID가 삭제되었습니다.",
+    "g_0_s_price_is_over_2_from_06u": "{0} 가격이 시장과 2% 넘게 차이 납니다. 1분 뒤에 다시 시도하세요.",
+    "g_0_s_price_is_over_2_off_acj": "{0} 가격이 2% 넘게 차이 나서 시장 가격을 보여 줍니다.",
     "g_0_s_rate_zy6": "{0}의 환율",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sats가 다시 내 것입니다. 결제되지 않았습니다.",
     "g_0_sats_have_no_record_of_their_pov": "{0} sats는 Mint 기록이 없어 따로 둔 채로 유지됩니다.",

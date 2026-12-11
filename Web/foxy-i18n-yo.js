@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} ni a kọ̀",
     "g_0_removed_nc8": "A YỌ {0} KÚRÒ",
     "g_0_s_drop_off_id_is_deleted_u96": "A pa Drop Off ID {0} rẹ́.",
+    "g_0_s_price_is_over_2_from_06u": "Iye {0} yàtọ̀ sí ti ọjà ju 2% lọ. Gbìyànjú lẹ́ẹ̀kan sí i lẹ́yìn ìṣẹ́jú kan.",
+    "g_0_s_price_is_over_2_off_acj": "Iye {0} yàtọ̀ ju 2% lọ, nítorí náà iye ọjà nìyí.",
     "g_0_s_rate_zy6": "Iye owó {0}",
     "g_0_sats_are_yours_again_they_were_ejn": "Àwọn sats {0} jẹ́ tìrẹ lẹ́ẹ̀kan sí i. A kò san wọ́n.",
     "g_0_sats_have_no_record_of_their_pov": "Àwọn sats {0} kò ní àkọsílẹ̀ mint wọn, nítorí náà wọ́n wà ní ẹ̀gbẹ́.",

@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} ditolak",
     "g_0_removed_nc8": "{0} DIBUANG",
     "g_0_s_drop_off_id_is_deleted_u96": "Drop Off ID {0} dipadam.",
+    "g_0_s_price_is_over_2_from_06u": "Harga {0} berbeza lebih daripada 2% daripada pasaran. Cuba lagi dalam seminit.",
+    "g_0_s_price_is_over_2_off_acj": "Harga {0} lari lebih daripada 2%, jadi ini harga pasaran.",
     "g_0_s_rate_zy6": "Kadar {0}",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sat kembali kepada anda. Ia tidak dibayar.",
     "g_0_sats_have_no_record_of_their_pov": "{0} sat tiada rekod mintnya, jadi ia kekal diasingkan.",

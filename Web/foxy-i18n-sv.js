@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} avvisad",
     "g_0_removed_nc8": "{0} BORTTAGEN",
     "g_0_s_drop_off_id_is_deleted_u96": "{0}s Insättnings-ID är raderat.",
+    "g_0_s_price_is_over_2_from_06u": "Priset från {0} avviker mer än 2 % från marknaden. Försök igen om en minut.",
+    "g_0_s_price_is_over_2_off_acj": "Priset från {0} avviker med mer än 2 %, så det här är marknadspriset.",
     "g_0_s_rate_zy6": "{0}s kurs",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sats är dina igen. De betalades inte.",
     "g_0_sats_have_no_record_of_their_pov": "{0} sats har ingen post över sin mint, så de ligger kvar undanlagda.",

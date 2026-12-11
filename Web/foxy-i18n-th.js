@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} ปฏิเสธ",
     "g_0_removed_nc8": "ลบ {0} แล้ว",
     "g_0_s_drop_off_id_is_deleted_u96": "ลบ Drop Off ID ของ {0} แล้ว",
+    "g_0_s_price_is_over_2_from_06u": "ราคาของ {0} ต่างจากตลาดเกิน 2% ลองอีกครั้งในอีกหนึ่งนาที",
+    "g_0_s_price_is_over_2_off_acj": "ราคาของ {0} คลาดเคลื่อนเกิน 2% จึงแสดงราคาตลาดแทน",
     "g_0_s_rate_zy6": "อัตราของ {0}",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sats กลับเป็นของคุณอีกครั้ง ไม่ได้จ่ายไป",
     "g_0_sats_have_no_record_of_their_pov": "{0} sats ไม่มีบันทึกว่ามาจาก Mint ใด จึงกันไว้",

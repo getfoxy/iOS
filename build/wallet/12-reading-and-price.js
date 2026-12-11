@@ -124,7 +124,9 @@
     rate: function (opts) {
       var now = Date.now();
       // fresh: a real request, for the confirming check, not the minute-old copy
-      if (!(opts && opts.fresh) && FoxyWallet._rate && (now - FoxyWallet._rateAt) < 60000) {
+      /* (Build 34) Flash's price, held from a mint that takes it, is not served at a mint that does not (98b-one-price.js). */
+      var otherMints = FoxyWallet._rateSrc === 'flash' && !(FoxyWallet.priceSource && FoxyWallet.priceSource());
+      if (!(opts && opts.fresh) && FoxyWallet._rate && (now - FoxyWallet._rateAt) < 60000 && !otherMints) {
         return Promise.resolve(FoxyWallet._rate);
       }
       /* Not while the app is in the background.
@@ -164,6 +166,9 @@
       }
       // the routine one-a-minute ask is not said; its answer already is
       if (opts && opts.fresh) console.log('[foxy] price: asking (fresh)');
+      /* (Build 34) At a mint that takes Flash's price, its round beside this walk, never in front of it: this resolves when
+       * the walk does, as before, and the round puts Flash's price in when it lands (98b-one-price.js `_flashRound`). */
+      if (FoxyWallet._flashRound) FoxyWallet._flashRound();
       var run = FoxyWallet._rateFetch();
       FoxyWallet._rateInFlight = run;
       var clear = function () { if (FoxyWallet._rateInFlight === run) FoxyWallet._rateInFlight = null; };
@@ -177,8 +182,39 @@
      * payment typed in dollars, where the price decides how many sats go: the
      * first source to answer could be wrong, or lying, and nothing compared it
      * with another. Refuses when no two agree. */
+    /* (Build 34) At a mint that takes Flash's price: Flash's and one market source's within 2% (98b-one-price.js
+     * `_agreedOnePrice`). Every other mint: exactly as before. */
     agreedRate: function () {
+      if (FoxyWallet.priceSource && FoxyWallet.priceSource()) return FoxyWallet._agreedOnePrice();
       return FoxyWallet._rateFetch(true);
+    },
+
+    /* The market's price, as a source gave it: kept as the market's (`_market`), and the price shown made from it
+     * (`_headline`: the market's own, except at a mint that takes Flash's while Flash's may be shown). Written down, not
+     * just held.
+     *
+     * It lived in two variables and nowhere else, so killing the app
+     * threw it away: a phone relaunched in airplane mode came up with no
+     * price at all and the keypad fell back to sats, twenty-two seconds
+     * after it had been told 84,746.
+     *
+     * Offline that is exactly when it is needed, because there is no way to
+     * fetch another. Kept with its timestamp, always shown with its age, and
+     * never treated as current — `rate()` only serves it for a minute
+     * before asking again, which this does not change. */
+    _keepMarket: function (n) {
+      if (!isFinite(n) || n < 5000 || n > 1000000) throw new Error('no usable price');
+      var now = Date.now();
+      FoxyWallet._market = { n: n, at: now };
+      var shown = FoxyWallet._headline ? FoxyWallet._headline(n) : n;
+      FoxyWallet._rate = shown;
+      // asked now: the minute's cache in `rate()` counts from here, whichever price is shown
+      FoxyWallet._rateAt = now;
+      try {
+        if (FoxyWallet._saveRate) FoxyWallet._saveRate();
+        else save(K.rate, { rate: shown, at: FoxyWallet._rateAt });
+      } catch (e) {}
+      return shown;
     },
 
     /* The price request in flight, or null: for a caller that will not wait
@@ -190,24 +226,8 @@
     _rateFetch: function (agree) {
       try { assertRoute(); } catch (e) { return Promise.reject(e); }
 
-      function keep(n) {
-        if (!isFinite(n) || n < 5000 || n > 1000000) throw new Error('no usable price');
-        FoxyWallet._rate = n;
-        FoxyWallet._rateAt = Date.now();
-        /* Written down, not just held.
-         *
-         * It lived in these two variables and nowhere else, so killing the app
-         * threw it away: a phone relaunched in airplane mode came up with no
-         * price at all and the keypad fell back to sats, twenty-two seconds
-         * after it had been told 84,746.
-         *
-         * Offline that is exactly when it is needed, because there is no way to
-         * fetch another. Kept with its timestamp, always shown with its age, and
-         * never treated as current — `rate()` only serves it for a minute
-         * before asking again, which this does not change. */
-        try { save(K.rate, { rate: n, at: FoxyWallet._rateAt }); } catch (e) {}
-        return n;
-      }
+      // the market's figure kept, and the price shown made from it (`_keepMarket`)
+      function keep(n) { return FoxyWallet._keepMarket(n); }
 
       // Native first: a file-loaded page cannot call these APIs cross-origin,
       // and Coinbase turns Tor exits away — so the price quietly stopped

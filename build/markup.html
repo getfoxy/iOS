@@ -248,6 +248,7 @@ img[data-logo-lt]{display:none !important;}
 <div style="width:22px;height:22px;border-radius:50%;background:rgba(var(--ink-rgb),.9);display:flex;align-items:center;justify-content:center;flex:none;transition:transform .25s ease;transform:{{ chevronRot }}"><svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="var(--bg)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"></path></svg></div>
 </div>
 </div>
+<sc-if value="{{ homePriceWarnShown }}"><div data-price-warn="1" style="margin-top:{{ homePriceWarnTop }}px;padding:0 22px;font-size:13px;font-weight:700;color:var(--bad);text-align:center;line-height:1.3">{{ homePriceWarn }}</div></sc-if>
 </sc-if>
 <sc-if value="{{ priceExpanded }}" hint-placeholder-val="{{ true }}">
 <sc-if value="{{ hcConnecting }}">
@@ -272,6 +273,7 @@ img[data-logo-lt]{display:none !important;}
 <sc-if value="{{ hcPrice }}" hint-placeholder-val="{{ true }}">
 <div style="align-self:stretch;margin-top:15px;display:flex;align-items:center;justify-content:center;height:26px;font-size:19px;font-weight:800;letter-spacing:0;color:var(--ink);text-align:center;line-height:1.3;white-space:nowrap">{{ priceLabel }}</div>
 <div style="font-size:48px;font-weight:800;letter-spacing:-0.02em;line-height:1.1;color:var(--ink);margin-top:2px">{{ priceText }}</div>
+<sc-if value="{{ homePriceWarnShown }}"><div data-price-warn="1" style="margin-top:{{ homePriceWarnTop }}px;padding:0 22px;font-size:13px;font-weight:700;color:var(--bad);text-align:center;line-height:1.3">{{ homePriceWarn }}</div></sc-if>
 <div style="position:relative;display:flex;flex-direction:column;align-items:center;margin-top:8px;z-index:6">
 <sc-if value="{{ deltaShown }}"><div data-foxy-delta-pill data-route="{{ routeState }}" sc-camel-on-click="{{ deltaTap }}" style="display:flex;align-items:center;gap:8px;height:40px;padding:0 18px;border-radius:999px;background:var(--frost-chip);border:1px solid var(--frost-chip-edge);cursor:pointer" style-active="opacity:0.6"><div style="font-family:Figtree,system-ui,sans-serif;font-size:17px;font-weight:500;color:{{ deltaInk }};white-space:nowrap">{{ deltaText }}</div></div></sc-if>
 </div>

@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} hylätty",
     "g_0_removed_nc8": "{0} POISTETTU",
     "g_0_s_drop_off_id_is_deleted_u96": "Kohteen {0} Drop Off ID on poistettu.",
+    "g_0_s_price_is_over_2_from_06u": "Hinta, jonka {0} antaa, poikkeaa markkinoista yli 2 %. Yritä uudelleen minuutin päästä.",
+    "g_0_s_price_is_over_2_off_acj": "Hinta, jonka {0} antaa, poikkeaa yli 2 %, joten tämä on markkinahinta.",
     "g_0_s_rate_zy6": "Kohteen {0} kurssi",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} satsia on taas sinun. Niitä ei maksettu.",
     "g_0_sats_have_no_record_of_their_pov": "{0} satsilla ei ole tietoa mintistään, joten ne pysyvät syrjässä.",

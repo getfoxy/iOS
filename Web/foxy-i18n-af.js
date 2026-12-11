@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} geweier",
     "g_0_removed_nc8": "{0} VERWYDER",
     "g_0_s_drop_off_id_is_deleted_u96": "{0} se Drop Off ID is uitgevee.",
+    "g_0_s_price_is_over_2_from_06u": "Die prys van {0} wyk meer as 2% van die mark af. Probeer oor ’n minuut weer.",
+    "g_0_s_price_is_over_2_off_acj": "Die prys van {0} wyk meer as 2% af, so dit is die markprys.",
     "g_0_s_rate_zy6": "{0} se koers",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sats is weer joune. Hulle is nie betaal nie.",
     "g_0_sats_have_no_record_of_their_pov": "{0} sats het geen rekord van hul mint nie, so hulle bly eenkant.",

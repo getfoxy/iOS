@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} reddetti",
     "g_0_removed_nc8": "{0} KALDIRILDI",
     "g_0_s_drop_off_id_is_deleted_u96": "{0} için Drop Off ID silindi.",
+    "g_0_s_price_is_over_2_from_06u": "{0} fiyatı piyasadan %2’den fazla sapıyor. Bir dakika sonra yeniden deneyin.",
+    "g_0_s_price_is_over_2_off_acj": "{0} fiyatı %2’den fazla sapıyor, bu yüzden bu piyasa fiyatı.",
     "g_0_s_rate_zy6": "{0} kuru",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sat yeniden sizin. Ödenmediler.",
     "g_0_sats_have_no_record_of_their_pov": "{0} sat'ın mint kaydı yok, bu yüzden kenarda kalırlar.",

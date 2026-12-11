@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} an ƙi",
     "g_0_removed_nc8": "AN CIRE {0}",
     "g_0_s_drop_off_id_is_deleted_u96": "An goge Drop Off ID na {0}.",
+    "g_0_s_price_is_over_2_from_06u": "Farashin {0} ya bambanta da na kasuwa da fiye da 2%. Sake gwadawa bayan minti ɗaya.",
+    "g_0_s_price_is_over_2_off_acj": "Farashin {0} ya bambanta da fiye da 2%, don haka wannan farashin kasuwa ne.",
     "g_0_s_rate_zy6": "ƙimar {0}",
     "g_0_sats_are_yours_again_they_were_ejn": "Sats {0} naka ne kuma. Ba a biya su ba.",
     "g_0_sats_have_no_record_of_their_pov": "Sats {0} ba su da rikodin mint ɗinsu, don haka suna nan a tanade.",

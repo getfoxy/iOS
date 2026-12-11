@@ -920,6 +920,15 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
 #else
         let bridged = false
 #endif
+        /* (Build 34) One source by name, for the one price at Forge (build/wallet/98b-one-price.js): Flash's, the price Forge
+         * uses, and the two it is checked against, mempool's onion and Kraken, each asked on its own so the page can weigh them.
+         * The same route and timeouts as the walk below. Circuits: mempool's onion rides the price's own label as in the walk;
+         * Kraken and Flash go with no label, so each rides a circuit of its own destination (IsolateDestAddr), never the mint's.
+         * Nothing else is named. */
+        if let one = body["source"] as? String {
+            priceOne(id: id, source: one, bridged: bridged, sources: sources)
+            return
+        }
         // agree: for a payment typed in dollars, whose sats this price decides.
         // Two sources must be within 2% of each other; one alone could be wrong.
         let agree = (body["agree"] as? Bool) ?? false
@@ -928,6 +937,49 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                   agree: agree) { price, error in
             self.resolve(id: id, text: price.map { String($0) } ?? "", error: price == nil ? error : nil)
         }.start(limit: agree ? (bridged ? 45 : 25) : (bridged ? 30 : 12))
+    }
+
+    /// (Build 34) One price source: "flash" (Flash's public GraphQL, POST, its answer read by PriceRules.flash and handed to the
+    /// page as "<dollars a bitcoin> <Flash's time in seconds>"), or "mempool" or "kraken" (the walk's first two, one at a time,
+    /// its figure as the walk gives it). Anything else is refused. No redirect is followed: Flash's answer comes from the host
+    /// asked, and a POST is never turned into a GET.
+    private func priceOne(id: String, source: String, bridged: Bool, sources: [(String, (Any) -> Double?)]) {
+        switch source {
+        case "mempool", "kraken":
+            let one = sources[source == "mempool" ? 0 : 1]
+            PriceWalk(sources: [one], together: 1, perSource: bridged ? 20 : 8,
+                      onion: bridged ? 25 : 10, circuit: Self.priceCircuit) { price, error in
+                self.resolve(id: id, text: price.map { String($0) } ?? "", error: price == nil ? error : nil)
+            }.start(limit: bridged ? 26 : 11)
+        case "flash":
+            var req = URLRequest(url: URL(string: PriceRules.flashURL)!)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = Data(PriceRules.flashQuery.utf8)
+            req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            req.timeoutInterval = bridged ? 25 : 10
+            let began = Date()
+            let task = Route.start(req, redirects: false) { data, response, error in
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if let error {
+                    print("[foxy] price source failed: flash", error.localizedDescription)
+                    self.resolve(id: id, text: "", error: "Flash's price did not answer.")
+                    return
+                }
+                guard status == 200, let data,
+                      let json = try? JSONSerialization.jsonObject(with: data),
+                      let got = PriceRules.flash(json) else {
+                    print("[foxy] price source failed: flash answered \(status), not a usable price")
+                    self.resolve(id: id, text: "", error: "Flash's price was not usable.")
+                    return
+                }
+                print("[foxy] price", got.usd, "from flash", String(format: "in %.1fs", Date().timeIntervalSince(began)))
+                self.resolve(id: id, text: "\(got.usd) \(Int64(got.at))", error: nil)
+            }
+            if task == nil { resolve(id: id, text: "", error: Route.refusal) }
+        default:
+            resolve(id: id, text: "", error: "No such price source.")
+        }
     }
 
     /// Chart history, fetched natively for the same two reasons as the price:

@@ -3537,6 +3537,8 @@
       "g_0_refused_1vc": "{0} refused",
       "g_0_removed_nc8": "{0} REMOVED",
       "g_0_s_drop_off_id_is_deleted_u96": "{0}’s Drop Off ID is deleted.",
+      "g_0_s_price_is_over_2_from_06u": "{0}’s price is over 2% from the market. Try again in a minute.",
+      "g_0_s_price_is_over_2_off_acj": "{0}’s price is over 2% off, so this is the market price.",
       "g_0_s_rate_zy6": "{0}’s rate",
       "g_0_sats_are_yours_again_they_were_ejn": "{0} sats are yours again. They were not paid.",
       "g_0_sats_have_no_record_of_their_pov": "{0} sats have no record of their mint, so they stay set aside.",

@@ -54,8 +54,17 @@ function boot(opts = {}) {
       case 'orbotRefresh': return reply(m, 'none', null);
       // the phone has a seed; the counters and secrets are not these scenarios' business
       case 'seedStatus': return reply(m, '{"exists":true}', null);
-      case 'price': return setTimeout(() => ((native.tor === 'up' || native.unprotected) && native.priceOk !== false)
-        ? w.FoxyWallet._scanResult(m.id, '77000', null)
+      /* (Build 34) one source by name (`source`: flash, mempool, kraken; FoxyBridge `priceOne`): `native.sources[name]` is
+       * { text, err, delay }, or none for a source that does not answer. The walk's own figure is `native.walkPrice`. */
+      case 'price': if (m.source) {
+        const src = (native.sources || {})[m.source];
+        if (!src) return reply(m, null, 'no price source answered');
+        return setTimeout(() => (native.tor === 'up' || native.unprotected) && !src.err
+          ? w.FoxyWallet._scanResult(m.id, typeof src.text === 'function' ? src.text() : src.text, null)
+          : w.FoxyWallet._scanResult(m.id, null, src.err || 'refused'), src.delay || 5);
+      }
+      return setTimeout(() => ((native.tor === 'up' || native.unprotected) && native.priceOk !== false)
+        ? w.FoxyWallet._scanResult(m.id, String(native.walkPrice || 77000), null)
         : w.FoxyWallet._scanResult(m.id, null, 'no price source answered'), native.priceDelay || 5);
       /* `betaPhone`: a beta build's BetaReports (BetaReportsApp.swift `pageState`), its switch and whether the notice
        * is seen; `refuse` answers every ask with an error, as a lost or failed "seen" would come back. Without it the

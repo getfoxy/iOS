@@ -193,7 +193,8 @@ check('the markup draws it',
  * relaunch in airplane mode came up with no price at all twenty-two seconds
  * after being told one. */
 check('a price that arrives is written down, not just held',
-  /save\(K\.rate, \{ rate: n, at: FoxyWallet\._rateAt \}\)/.test(wallet));
+  // (Build 34) written where the price shown is settled: `_keepMarket`, and 98b-one-price.js `saveFlashState` beside Flash's state
+  /save\(K\.rate, \{ rate: (?:n|shown|FoxyWallet\._rate), at: FoxyWallet\._rateAt[ ,}]/.test(wallet));
 check('and read back at load',
   /lastPriceBack[\s\S]{0,600}?FoxyWallet\._rateAt = at;/.test(wallet));
 check('a stored price outside the sane band is ignored',

@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} imekataliwa",
     "g_0_removed_nc8": "{0} AMEONDOLEWA",
     "g_0_s_drop_off_id_is_deleted_u96": "Drop Off ID ya {0} imefutwa.",
+    "g_0_s_price_is_over_2_from_06u": "Bei ya {0} imetofautiana na ya soko kwa zaidi ya 2%. Jaribu tena baada ya dakika moja.",
+    "g_0_s_price_is_over_2_off_acj": "Bei ya {0} imetofautiana kwa zaidi ya 2%, kwa hivyo hii ni bei ya soko.",
     "g_0_s_rate_zy6": "kiwango cha {0}",
     "g_0_sats_are_yours_again_they_were_ejn": "sats {0} ni zako tena. Hazikulipwa.",
     "g_0_sats_have_no_record_of_their_pov": "sats {0} hazina rekodi ya mint yao, kwa hiyo zinabaki kando.",

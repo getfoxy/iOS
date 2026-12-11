@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} odmítnuto",
     "g_0_removed_nc8": "{0} ODSTRANĚNO",
     "g_0_s_drop_off_id_is_deleted_u96": "ID pro dobití: {0} je smazáno.",
+    "g_0_s_price_is_over_2_from_06u": "Cena {0} se od trhu liší o víc než 2 %. Zkuste to znovu za minutu.",
+    "g_0_s_price_is_over_2_off_acj": "Cena {0} se liší o víc než 2 %, takže tohle je tržní cena.",
     "g_0_s_rate_zy6": "Kurz {0}",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sats je zase vaše. Nebyly zaplaceny.",
     "g_0_sats_have_no_record_of_their_pov": "{0} sats nemá záznam o svém mintu, proto zůstává odloženo.",

@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "Tinanggihan ang {0}",
     "g_0_removed_nc8": "INALIS ANG {0}",
     "g_0_s_drop_off_id_is_deleted_u96": "Nabura ang Drop Off ID ni {0}.",
+    "g_0_s_price_is_over_2_from_06u": "Lihis nang higit 2% sa merkado ang presyo ng {0}. Subukan ulit pagkalipas ng isang minuto.",
+    "g_0_s_price_is_over_2_off_acj": "Lihis nang higit 2% ang presyo ng {0}, kaya ito ang presyo sa merkado.",
     "g_0_s_rate_zy6": "Rate ni {0}",
     "g_0_sats_are_yours_again_they_were_ejn": "Sa iyo ulit ang {0} sats. Hindi sila nabayaran.",
     "g_0_sats_have_no_record_of_their_pov": "Walang talaan ng mint ang {0} sats, kaya nananatili silang nakatabi.",

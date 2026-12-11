@@ -3328,6 +3328,8 @@
     "g_0_refused_1vc": "{0} rifiutato",
     "g_0_removed_nc8": "{0} RIMOSSO",
     "g_0_s_drop_off_id_is_deleted_u96": "L'ID di deposito di {0} è eliminato.",
+    "g_0_s_price_is_over_2_from_06u": "Il prezzo di {0} si discosta di oltre il 2% dal mercato. Riprova tra un minuto.",
+    "g_0_s_price_is_over_2_off_acj": "Il prezzo di {0} si discosta di oltre il 2%, quindi questo è il prezzo di mercato.",
     "g_0_s_rate_zy6": "Tasso di {0}",
     "g_0_sats_are_yours_again_they_were_ejn": "{0} sats sono di nuovo tuoi. Non sono stati pagati.",
     "g_0_sats_have_no_record_of_their_pov": "{0} sats non hanno traccia del loro mint, quindi restano messi da parte.",
