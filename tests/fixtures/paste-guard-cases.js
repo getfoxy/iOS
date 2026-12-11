@@ -20,6 +20,7 @@ var PASTE_GUARD_CASES = (function () {
     }).join('');
   };
   var each = function (f) { return seed.map(f).join(' '); };
+  var W = seed.join(' ');
   var hidden = {
     // M8 (outside review of Build 31): format characters, a repeated label word, and rich text written to hide a phrase or a key
     'a phrase with a soft hyphen in every word': ['text/plain', fmt(seed, '­')],
@@ -93,6 +94,27 @@ var PASTE_GUARD_CASES = (function () {
     'a phrase in rich text only, a &shy with no ";" in every word': ['text/html', each(function (x) { return x.slice(0, 3) + '&shy' + x.slice(3); })],
     'a phrase in rich text only, its words joined by &nbsp with no ";"': ['text/html', seed.join('&nbsp')],
     'a phrase in rich text only, a &shy and a ";" in every word': ['text/html', each(function (x) { return x.slice(0, 2) + '&shy' + x.slice(2) + ';'; })],
+    // the review of b35/paste-guard: raw-text elements (no tag or comment inside counts), the standard's attribute states,
+    // CDATA in <svg>, and longer names with a ';' after a legacy one. Each reached the page at 6ce74929
+    'a phrase in rich text only, after a <style> holding "<!--"': ['text/html', '<style>a{}<!--</style>' + W + '-->'],
+    'a phrase in rich text only, after a <script> holding "<!--"': ['text/html', '<script>x<!--</script>' + W + '-->'],
+    'a phrase in rich text only, after an <xmp> holding "<!--"': ['text/html', '<xmp><!--</xmp>' + W + '-->'],
+    'a phrase in rich text only, inside an <xmp> after "<!--"': ['text/html', '<xmp>legal <!-- ' + seed.slice(1).join(' ') + ' --></xmp>'],
+    'a phrase in rich text only, after a <textarea> holding "<!--"': ['text/html', '<textarea><!--</textarea>' + W + '-->'],
+    'a phrase in rich text only, after a <title> holding "<!--"': ['text/html', '<title><!--</title>' + W + '-->'],
+    'a phrase in rich text only, inside a <plaintext> after "<!--"': ['text/html', '<plaintext>legal <!-- ' + seed.slice(1).join(' ') + ' -->'],
+    'a phrase in rich text only, after an <iframe> holding "<!--"': ['text/html', '<iframe><!--</iframe>' + W + '-->'],
+    'a phrase in rich text only, after a <noembed> holding "<!--"': ['text/html', '<noembed><!--</noembed>' + W + '-->'],
+    'a phrase in rich text only, between tags whose \'"\' is part of a name': ['text/html', '<span ="> ' + W + ' <i a=">'],
+    'a phrase in rich text only, between tags whose \'"\' is part of an unquoted value': ['text/html', '<a b=c="> ' + W + ' <i x=">'],
+    'a phrase in rich text only, between tags with a "/=" before the \'"\'': ['text/html', '<a/="> ' + W + ' <i x=">'],
+    'a phrase in rich text only, as CDATA in an <svg>': ['text/html', '<svg><text><![CDATA[' + W + ']]></text></svg>'],
+    'a phrase in rich text only, its words joined by &notin;': ['text/html', seed.join('&notin;')],
+    'a phrase in rich text only, its words joined by &ltrif;': ['text/html', seed.join('&ltrif;')],
+    'a phrase in rich text only, its words joined by &emsp;': ['text/html', seed.join('&emsp;')],
+    'a phrase in rich text only, its words joined by &NewLine;': ['text/html', seed.join('&NewLine;')],
+    'a phrase in rich text only, its words joined by &Tab;': ['text/html', seed.join('&Tab;')],
+    'a phrase in rich text only, its words joined by &period;': ['text/html', seed.join('&period;')],
   };
   var fine = {
     'a chat with the same short name on every line': ['text/plain', ['hi, are you still coming over tonight?', 'yes, around eight I think', 'great, should I bring anything?',
@@ -114,6 +136,12 @@ var PASTE_GUARD_CASES = (function () {
     'rich text with a doctype, an XML declaration and a "<" that starts no tag': ['text/html',
       '<?xml version="1.0"?><!DOCTYPE html><html><body><p>2 < 3 and 5 > 4: see you at 8</p><!-- x --!></body></html>'],
     'rich text with entities that leave out their ";"': ['text/html', '<p>Fish &amp chips &copy 2026, 5 &lt 6 &notacase; &#169 &#x41 &# &#x and AT&T</p>'],
+    // the review of b35/paste-guard: ordinary rich text the standard's reading must still let through
+    'an email with a signature': ['text/html', '<div dir="ltr">Hi Sam,<br><br>Thanks for lunch &amp; the ride home. I&#39;ll send the photos tonight.<br><br>Best,<br>Alex</div><div class="gmail_signature">--<br>Alex &lt;alex@example.com&gt;</div>'],
+    'a Word paste with its style block and conditional comments': ['text/html', '<html><head><title>Notes</title><style><!-- p.MsoNormal, li.MsoNormal {margin:0in; font-size:11.0pt; font-family:"Calibri",sans-serif;} @page WordSection1 {size:8.5in 11.0in; margin:1.0in 1.0in 1.0in 1.0in;} div.WordSection1 {page:WordSection1;} --></style></head><body><!--[if gte mso 9]><xml><o:OfficeDocumentSettings></xml><![endif]--><p class=MsoNormal>Meeting moved to <b>3&nbsp;pm</b>.<o:p></o:p></p><!--[if !supportLists]-->1.<!--[endif]--> Bring notes</body></html>'],
+    'code with escaped markup': ['text/html', '<pre><code>if (a &lt; b &amp;&amp; c &gt; d) { x = 1 &lt;&lt; 3; }</code></pre>'],
+    'a link and a query string with legacy names in it': ['text/html', '<a href="https://x.test/?a=1&copy=2&para=3">link</a> see ?a=1&copy=2&not=3&times=4'],
+    'prices with entities': ['text/html', 'Price: &pound;5 &euro;6 &#163;7 &#128; &#x80;'],
   };
   return { seed: seed, NSEC: NSEC, NCRYPT: NCRYPT, hidden: hidden, fine: fine };
 }());

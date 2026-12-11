@@ -253,8 +253,8 @@ final class PagePasteGuardTests: XCTestCase {
               if (!paste(C.fine[k][0], C.fine[k][1]) || heard !== before + 1) wrong.push('stopped: ' + k); });
             return { wrong: wrong, hidden: counts[0], fine: counts[1] };
             """, ["src": src]) as? [String: Any] ?? [:]
-        XCTAssertEqual(r["hidden"] as? Int, 58, "\(r)")
-        XCTAssertEqual(r["fine"] as? Int, 14, "\(r)")
+        XCTAssertEqual(r["hidden"] as? Int, 77, "\(r)")
+        XCTAssertEqual(r["fine"] as? Int, 19, "\(r)")
         XCTAssertEqual(r["wrong"] as? [String], [], "\(r)")
     }
 
@@ -430,11 +430,14 @@ final class PagePasteGuardTests: XCTestCase {
 }
 
 #if !SWIFT_PACKAGE
-/// Found by the Android port (b35/paste-guard): the guard's reading of rich text skipped a comment to the next `-->`, but by
-/// the HTML standard a comment opened `<!--` ends at once at `<!-->` or `<!--->` (and at `--!>`), so rich text with `<!-->`
-/// after every word showed every word while the guard read every other one. Here a real system paste (UIKit's paste: to the
-/// first responder) of a clipboard holding rich text only, in a plain WKWebView on screen with the guard injected as the app
-/// injects it: WebKit makes text of the rich text in an <input> (the control), so a phrase hidden that way reached the field.
+/// What WebKit does with a real system paste of rich text (b35/paste-guard). This documents WebKit; it does not prove the
+/// guard's fix, which testEverySharedCaseInAWKWebView and tests/paste-prompt.js do (each of their new cases fails at 9c904b80).
+/// A real paste (UIKit's paste: to the first responder) of a clipboard holding rich text only, into a plain WKWebView on screen:
+/// - WebKit makes text of the rich text in an <input>, reading markup by the HTML standard (`<!-->`, `--!>`, `&#108egal`, `&shy`
+///   with no ';' and the rest all show every word: the control, with no guard);
+/// - and the paste event it fires carries that text as text/plain beside the text/html, so the guard's reading of the plain
+///   text stops each of them. The guard at 9c904b80 stopped all of these too: a real paste on iOS was not exposed. The gap
+///   was a transfer with rich text and no plain text (one a script builds).
 /// Foxy's own web view refuses every system paste besides (NoSystemPaste, NativePasteTests); this is the guard on its own.
 extension PagePasteGuardTests {
     private func onScreen(guarded: Bool) throws -> WKWebView {
@@ -497,7 +500,7 @@ extension PagePasteGuardTests {
         return ((r.first as? String) ?? "", (r.count > 1 ? r[1] as? Int : nil) ?? -1)
     }
 
-    func testWebKitMakesTextOfRichTextInAFieldAndAPhraseHiddenByEarlyClosedCommentsIsStopped() throws {
+    func testARealPasteOfRichTextCarriesWebKitsOwnPlainTextAndIsStopped() throws {
         defer { UIPasteboard.general.items = [] }
         let words = "legal winner thank year wave sausage worth useful legal winner thank yellow".split(separator: " ").map(String.init)
         let phrase = words.joined(separator: " ")
@@ -525,7 +528,7 @@ extension PagePasteGuardTests {
             if let shows { XCTAssertEqual(r.value, shows, "WebKit reads \(what) as the standard does and shows every word") }
             else { XCTAssertTrue(r.value.count >= phrase.count, "WebKit shows every word of \(what): \(r.value)") }
         }
-        // the guard: each is stopped before the page or the field has it
+        // with the guard: each is stopped before the page or the field has it (by the plain text WebKit adds, as at 9c904b80)
         let guarded = try onScreen(guarded: true)
         defer { guarded.removeFromSuperview() }
         for (what, html, _) in forms {

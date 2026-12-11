@@ -442,8 +442,8 @@ async function run() {
         // the cases (tests/fixtures/paste-guard-cases.js), shared with FoxyTests/PagePasteGuardTests.swift's real WKWebView
         const CASES = require(path.join(ROOT, 'tests', 'fixtures', 'paste-guard-cases.js'));
         const hidden = CASES.hidden, stillFine = CASES.fine;
-        ok(Object.keys(hidden).length === 58 && Object.keys(stillFine).length === 14 && CASES.seed.join(' ') === seed.join(' ') && CASES.NSEC === NSEC && CASES.NCRYPT === NCRYPT,
-          'the shared cases: 43 from Build 32 and 15 for b35/paste-guard to be stopped, 11 and 3 to go through', JSON.stringify([Object.keys(hidden).length, Object.keys(stillFine).length]));
+        ok(Object.keys(hidden).length === 77 && Object.keys(stillFine).length === 19 && CASES.seed.join(' ') === seed.join(' ') && CASES.NSEC === NSEC && CASES.NCRYPT === NCRYPT,
+          'the shared cases: 43 from Build 32 and 34 for b35/paste-guard to be stopped, 11 and 8 to go through', JSON.stringify([Object.keys(hidden).length, Object.keys(stillFine).length]));
         for (const [what, [type, text]] of Object.entries(hidden)) {
           const wh = pageWith(list);
           const rh = send(wh, ev(wh, 'paste', { clipboardData: dt({ [type]: text }) }));
@@ -486,6 +486,18 @@ async function run() {
       const wd = pageWith(list);
       const rd = send(wd, ev(wd, 'drop', { dataTransfer: dt({ 'text/plain': 'x'.repeat(cap + 1) }) }));
       ok(rd.heard === 0 && !rd.went, 'and a drop that long', JSON.stringify(rd));
+      // the review of b35/paste-guard: rich text at the cap built against each part of the reading (tags, comments, raw-text
+      // elements, CDATA, attributes, references) is read in one pass, as fast as before
+      const fill = (u) => u.repeat(Math.floor((cap - 10) / u.length));
+      const slow = [];
+      for (const u of ['<a ', '<!--', '<!x', '&notAName;', '&notin;', '&', '&#1', '<a b=">', '<!-- a --', '<b>x</b>', '<xmp>', '<style>a</style>',
+        '<![CDATA[', '<svg><![CDATA[x]]>', '<a/=', '<a b=c', '</>', '&shy']) {
+        const wf = pageWith(list), t1 = Date.now();
+        send(wf, ev(wf, 'paste', { clipboardData: dt({ 'text/html': fill(u) }) }));
+        const took = Date.now() - t1;
+        if (took > 1500) slow.push(u + ': ' + took + ' ms');
+      }
+      ok(!slow.length, 'rich text at the cap made of any one piece of markup is read in under 1.5 s', slow.join(', '));
     }
     const none = paste(pageWith([]), 'alice@strike.me');
     ok(none.heard === 0, 'with no list, no paste reaches the page (as the phone hands it nothing)');
