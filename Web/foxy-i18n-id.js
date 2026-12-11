@@ -569,6 +569,8 @@
     "Follow phone language": "Ikuti bahasa ponsel",
     "For now, scan the code on their screen.": "Untuk saat ini, pindai kode di layar mereka.",
     "For now, they can scan the code on this screen.": "Untuk saat ini, mereka bisa memindai kode di layar ini.",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Harga Forge berbeda lebih dari 2% dari pasar. Coba lagi dalam satu menit.",
+    "Forge’s price is over 2% off, so this is the market price.": "Harga Forge meleset lebih dari 2%, jadi ini harga pasar.",
     "Four digits or more. It opens Foxy when Face ID does not.": "Empat digit atau lebih. Membuka Foxy saat Face ID tidak digunakan.",
     "Four digits or more. You will enter this every time you open Foxy.": "Empat digit atau lebih. Anda akan memasukkannya setiap kali membuka Foxy.",
     "Four to eight digits.": "Empat sampai delapan digit.",

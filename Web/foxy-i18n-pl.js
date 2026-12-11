@@ -569,6 +569,8 @@
     "Follow phone language": "Język telefonu",
     "For now, scan the code on their screen.": "Na razie zeskanuj kod na ich ekranie.",
     "For now, they can scan the code on this screen.": "Na razie mogą zeskanować kod na tym ekranie.",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Cena Forge odbiega od rynku o ponad 2%. Spróbuj ponownie za minutę.",
+    "Forge’s price is over 2% off, so this is the market price.": "Cena Forge odbiega o ponad 2%, więc to jest cena rynkowa.",
     "Four digits or more. It opens Foxy when Face ID does not.": "Co najmniej cztery cyfry. Otwiera Foxy, gdy Face ID nie zadziała.",
     "Four digits or more. You will enter this every time you open Foxy.": "Co najmniej cztery cyfry. Będziesz go wpisywać przy każdym otwarciu Foxy.",
     "Four to eight digits.": "Od czterech do ośmiu cyfr.",

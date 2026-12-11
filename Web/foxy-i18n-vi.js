@@ -569,6 +569,8 @@
     "Follow phone language": "Theo ngôn ngữ điện thoại",
     "For now, scan the code on their screen.": "Hiện giờ, hãy quét mã trên màn hình của họ.",
     "For now, they can scan the code on this screen.": "Hiện giờ, họ có thể quét mã trên màn hình này.",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Giá của Forge lệch hơn 2% so với thị trường. Hãy thử lại sau một phút.",
+    "Forge’s price is over 2% off, so this is the market price.": "Giá của Forge lệch hơn 2%, nên đây là giá thị trường.",
     "Four digits or more. It opens Foxy when Face ID does not.": "Bốn chữ số trở lên. Dùng để mở Foxy khi không dùng Face ID.",
     "Four digits or more. You will enter this every time you open Foxy.": "Bốn chữ số trở lên. Bạn sẽ nhập mã này mỗi khi mở Foxy.",
     "Four to eight digits.": "Bốn đến tám chữ số.",

@@ -569,6 +569,8 @@
     "Follow phone language": "Landela ulimi lwefoni",
     "For now, scan the code on their screen.": "Okwamanje, skena ikhodi esikrinini sabo.",
     "For now, they can scan the code on this screen.": "Okwamanje, bangaskena ikhodi kuleli sikrini.",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Intengo ye-Forge ihluke kweyemakethe ngaphezu kuka-2%. Zama futhi emizuzwini eyodwa.",
+    "Forge’s price is over 2% off, so this is the market price.": "Intengo ye-Forge ihluke ngaphezu kuka-2%, ngakho le yintengo yemakethe.",
     "Four digits or more. It opens Foxy when Face ID does not.": "Izinombolo ezine noma ngaphezulu. Ivula i-Foxy uma i-Face ID ingavuli.",
     "Four digits or more. You will enter this every time you open Foxy.": "Izinombolo ezine noma ngaphezulu. Uzoyifaka njalo uma uvula i-Foxy.",
     "Four to eight digits.": "Izinombolo ezine kuya kweziyisishiyagalombili.",

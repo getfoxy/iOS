@@ -569,6 +569,8 @@
     "Follow phone language": "Följ telefonens språk",
     "For now, scan the code on their screen.": "Skanna koden på deras skärm tills vidare.",
     "For now, they can scan the code on this screen.": "Tills vidare kan de skanna koden på den här skärmen.",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Forges pris avviker mer än 2 % från marknaden. Försök igen om en minut.",
+    "Forge’s price is over 2% off, so this is the market price.": "Forges pris avviker med mer än 2 %, så det här är marknadspriset.",
     "Four digits or more. It opens Foxy when Face ID does not.": "Fyra siffror eller fler. Öppnar Foxy när Face ID inte gör det.",
     "Four digits or more. You will enter this every time you open Foxy.": "Fyra siffror eller fler. Du anger den varje gång du öppnar Foxy.",
     "Four to eight digits.": "Fyra till åtta siffror.",

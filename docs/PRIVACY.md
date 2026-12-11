@@ -49,7 +49,10 @@ User-Agent and no cookies.
 - **Price and chart sources.** A mempool.space onion service, Kraken,
   Bitstamp, blockchain.info, Gemini and Coinbase, for the bitcoin price in
   dollars, and Kraken for the chart. These are public price requests, the same
-  for everyone who asks.
+  for everyone who asks. When your mint is Forge, Foxy also asks Flash
+  (api.flashapp.me) for the price Forge uses, at most once a minute while Foxy
+  is open, and checks it with mempool.space's onion and Kraken. The request
+  carries no login and nothing about you.
 - **Block explorers.** The mempool.space and Blockstream onion services, then
   mempool.space and blockstream.info, for the newest Bitcoin block header.
   Foxy uses it as the clock for the Foxy Card. It asks when Tor connects,

@@ -57,4 +57,40 @@ final class ParsersTests: XCTestCase {
         XCTAssertNoThrow(try JSONSerialization.data(withJSONObject: rows))
         XCTAssertEqual(PriceRules.candle(time: 3, close: 71_000), [3, 71_000])
     }
+
+    // MARK: Flash's price (Build 34, one price at Forge)
+
+    private func read(_ text: String) -> (usd: Double, at: Double)? {
+        PriceRules.flash(try! JSONSerialization.jsonObject(with: Data(text.utf8)))
+    }
+
+    func testFlashsAnswerIsCentsASatAtItsOffset() {
+        let got = read(#"{"data":{"realtimePrice":{"btcSatPrice":{"base":46670968750,"offset":12},"denominatorCurrency":"USD","timestamp":1796962646}}}"#)
+        XCTAssertNotNil(got)
+        XCTAssertEqual(got!.usd, 46_670.96875, accuracy: 0.0001)
+        XCTAssertEqual(got!.at, 1_796_962_646)
+        // the same price written at another offset
+        XCTAssertEqual(read(#"{"data":{"realtimePrice":{"btcSatPrice":{"base":4667097,"offset":8},"denominatorCurrency":"USD","timestamp":1}}}"#)!.usd, 46_670.97, accuracy: 0.001)
+    }
+
+    func testAHostileFlashAnswerIsRefused() {
+        func answer(_ base: String, _ offset: String, cur: String = #""USD""#, ts: String = "1796962646") -> String {
+            #"{"data":{"realtimePrice":{"btcSatPrice":{"base":"# + base + #","offset":"# + offset + #"},"denominatorCurrency":"# + cur + #","timestamp":"# + ts + "}}}"
+        }
+        XCTAssertNil(read(answer("46670968750000", "12")), "huge: $46.7 billion a bitcoin")
+        XCTAssertNil(read(answer("0", "12")), "zero")
+        XCTAssertNil(read(answer("-46670968750", "12")), "negative")
+        XCTAssertNil(read(answer("46670968750", "-12")), "a negative offset")
+        XCTAssertNil(read(answer("46670968750", "40")), "an offset past 20")
+        XCTAssertNil(read(answer("46670968750.5", "12")), "a base that is not whole")
+        XCTAssertNil(read(answer(#""46670968750""#, "12")), "a base as a string")
+        XCTAssertNil(read(answer("true", "12")), "a base that is true")
+        XCTAssertNil(read(answer("46670968750", "true")), "an offset that is true")
+        XCTAssertNil(read(answer("46670968750", "12", cur: #""EUR""#)), "another currency")
+        XCTAssertNil(read(answer("46670968750", "12", ts: "0")), "no time")
+        XCTAssertNil(read(answer("46670968750", "12", ts: #""soon""#)), "a time that is not a number")
+        XCTAssertNil(read(#"{"errors":[{"message":"no"}],"data":{"realtimePrice":{"btcSatPrice":{"base":46670968750,"offset":12},"denominatorCurrency":"USD","timestamp":1}}}"#), "an errors answer")
+        XCTAssertNil(read(#"{"data":null}"#), "no data")
+        XCTAssertNil(read(#"[1,2,3]"#), "not an object")
+    }
 }

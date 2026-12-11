@@ -569,6 +569,8 @@
     "Follow phone language": "Bi harshen waya",
     "For now, scan the code on their screen.": "A yanzu, skena lambar da ke allonsu.",
     "For now, they can scan the code on this screen.": "A yanzu, za su iya skena lambar da ke wannan allon.",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Farashin Forge ya bambanta da na kasuwa da fiye da 2%. Sake gwadawa bayan minti ɗaya.",
+    "Forge’s price is over 2% off, so this is the market price.": "Farashin Forge ya bambanta da fiye da 2%, don haka wannan farashin kasuwa ne.",
     "Four digits or more. It opens Foxy when Face ID does not.": "Lambobi huɗu ko fiye. Yana buɗe Foxy idan Face ID bai buɗe ba.",
     "Four digits or more. You will enter this every time you open Foxy.": "Lambobi huɗu ko fiye. Za ka riƙa shigar da wannan duk lokacin da ka buɗe Foxy.",
     "Four to eight digits.": "Lambobi huɗu zuwa takwas.",

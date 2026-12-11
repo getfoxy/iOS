@@ -1,7 +1,7 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 0,
+  "web.exact": 2,
   "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
@@ -10,7 +10,24 @@
   "recheck": 2
  },
  "web": {
-  "exact": {},
+  "exact": {
+   "Forge’s price is over 2% from the market. Try again in a minute.": {
+    "en": "Forge’s price is over 2% from the market. Try again in a minute.",
+    "note": "an error message shown on the screen.",
+    "from": [
+     "build/wallet/98b-one-price.js:290"
+    ],
+    "missing": "all"
+   },
+   "Forge’s price is over 2% off, so this is the market price.": {
+    "en": "Forge’s price is over 2% off, so this is the market price.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/09-melt-paste-switch.js:1066"
+    ],
+    "missing": "all"
+   }
+  },
   "patterns": {},
   "units": {}
  },

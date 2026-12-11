@@ -569,6 +569,8 @@
     "Follow phone language": "Soro asụsụ ekwentị",
     "For now, scan the code on their screen.": "Ugbu a, skan koodu dị na ihuenyo ha.",
     "For now, they can scan the code on this screen.": "Ugbu a, ha nwere ike skan koodu dị na ihuenyo a.",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Ọnụahịa Forge dị iche na nke ahịa karịa 2%. Nwaa ọzọ n’otu nkeji.",
+    "Forge’s price is over 2% off, so this is the market price.": "Ọnụahịa Forge dị iche karịa 2%, ya mere nke a bụ ọnụahịa ahịa.",
     "Four digits or more. It opens Foxy when Face ID does not.": "Ọnụọgụ anọ ma ọ bụ karịa. Ọ na-emeghe Foxy mgbe Face ID emeghị.",
     "Four digits or more. You will enter this every time you open Foxy.": "Ọnụọgụ anọ ma ọ bụ karịa. Ị ga-etinye nke a mgbe ọ bụla ị meghere Foxy.",
     "Four to eight digits.": "Ọnụọgụ anọ ruo asatọ.",

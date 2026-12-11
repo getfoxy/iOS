@@ -569,6 +569,8 @@
     "Follow phone language": "Tẹ̀lé èdè fóònù",
     "For now, scan the code on their screen.": "Fún ìsinsìnyí, ṣàyẹ̀wò kóòdù lórí ojú ìwé wọn.",
     "For now, they can scan the code on this screen.": "Fún ìsinsìnyí, wọ́n lè ṣàyẹ̀wò kóòdù lórí ojú ìwé yìí.",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Iye Forge yàtọ̀ sí ti ọjà ju 2% lọ. Gbìyànjú lẹ́ẹ̀kan sí i lẹ́yìn ìṣẹ́jú kan.",
+    "Forge’s price is over 2% off, so this is the market price.": "Iye Forge yàtọ̀ ju 2% lọ, nítorí náà iye ọjà nìyí.",
     "Four digits or more. It opens Foxy when Face ID does not.": "Nọ́ńbà mẹ́rin tàbí jù bẹ́ẹ̀ lọ. Ó ń ṣí Foxy nígbà tí Face ID kò bá ṣí i.",
     "Four digits or more. You will enter this every time you open Foxy.": "Nọ́ńbà mẹ́rin tàbí jù bẹ́ẹ̀ lọ. O máa ń tẹ èyí ní gbogbo ìgbà tí o bá ṣí Foxy.",
     "Four to eight digits.": "Ọ̀kan mẹ́rin sí mẹ́jọ.",

@@ -569,6 +569,8 @@
     "Follow phone language": "Sundin ang wika ng telepono",
     "For now, scan the code on their screen.": "Sa ngayon, i-scan ang code sa screen nila.",
     "For now, they can scan the code on this screen.": "Sa ngayon, maaari nilang i-scan ang code sa screen na ito.",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Lihis nang higit 2% sa merkado ang presyo ng Forge. Subukan ulit pagkalipas ng isang minuto.",
+    "Forge’s price is over 2% off, so this is the market price.": "Lihis nang higit 2% ang presyo ng Forge, kaya ito ang presyo sa merkado.",
     "Four digits or more. It opens Foxy when Face ID does not.": "Apat na numero o higit pa. Ito ang magbubukas ng Foxy kapag hindi gumana ang Face ID.",
     "Four digits or more. You will enter this every time you open Foxy.": "Apat na numero o higit pa. Ilalagay mo ito tuwing bubuksan ang Foxy.",
     "Four to eight digits.": "Apat hanggang walong numero.",

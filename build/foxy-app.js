@@ -8164,6 +8164,13 @@ class Component extends DCLogic {
    * Coarse on purpose: a person wants to know whether this is minutes or hours
    * old, and a number that ticks every second on a figure that is not moving
    * reads as though something is happening. */
+  /* (Build 34) The warning line under the price at a mint whose own price is Flash's, while Flash's is more than 2% from
+   * the market's and the market's is shown (98b-one-price.js `priceWarning`); '' otherwise. */
+  priceWarnWords() {
+    const W = window.FoxyWallet;
+    return W && W.priceWarning && W.priceWarning() === 'off' ? 'Forge\u2019s price is over 2% off, so this is the market price.' : '';
+  }
+
   priceAgo() {
     const W = window.FoxyWallet;
     const at = (W && Number(W._rateAt)) || 0;
@@ -19581,6 +19588,11 @@ class Component extends DCLogic {
        * collapsed pill and the open chart share. Under three minutes it says
        * nothing, because that is the window the app already treats as current. */
       priceLabel: 'BITCOIN PRICE',
+      /* (Build 34) At Forge the price is Flash's, the one Forge uses. Further than 2% from the market's, the market's is
+       * shown instead and this line says so (98b-one-price.js `priceWarning`); a payment typed in dollars waits meanwhile. */
+      homePriceWarn: this.priceWarnWords(),
+      homePriceWarnShown: !!this.priceWarnWords(),
+      homePriceWarnTop: s.priceCollapsed ? 8 : 4,
       /* The age beside the label in the collapsed pill, in red (as part of the title it read as the title). Opened, the chart
        * has no line of its own for it: the age is in the pill under the price that otherwise says the day's change (`deltaText`). */
       priceAge: this.priceAgeWords(),

@@ -569,6 +569,8 @@
     "Follow phone language": "端末の言語に合わせる",
     "For now, scan the code on their screen.": "今のところは、相手の画面のコードをスキャンしてください。",
     "For now, they can scan the code on this screen.": "今のところは、相手にこの画面のコードをスキャンしてもらってください。",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Forgeの価格が市場と2%以上ずれています。1分後にもう一度お試しください。",
+    "Forge’s price is over 2% off, so this is the market price.": "Forgeの価格が2%以上ずれているため、これは市場価格です。",
     "Four digits or more. It opens Foxy when Face ID does not.": "4桁以上。Face IDが使えないときにFoxyを開きます。",
     "Four digits or more. You will enter this every time you open Foxy.": "4桁以上。Foxyを開くたびに入力します。",
     "Four to eight digits.": "4〜8桁です。",

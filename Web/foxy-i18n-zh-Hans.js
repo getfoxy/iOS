@@ -569,6 +569,8 @@
     "Follow phone language": "跟随手机系统语言",
     "For now, scan the code on their screen.": "目前请扫描对方屏幕上的码。",
     "For now, they can scan the code on this screen.": "目前对方可以扫描这个屏幕上的码。",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Forge 的价格与市场相差超过 2%。请一分钟后再试。",
+    "Forge’s price is over 2% off, so this is the market price.": "Forge 的价格偏差超过 2%，所以这里显示的是市场价格。",
     "Four digits or more. It opens Foxy when Face ID does not.": "四位及以上数字。当 Face ID 不可用时用于打开 Foxy。",
     "Four digits or more. You will enter this every time you open Foxy.": "四位及以上数字。每次打开 Foxy 时都需要输入。",
     "Four to eight digits.": "四到八位数字。",

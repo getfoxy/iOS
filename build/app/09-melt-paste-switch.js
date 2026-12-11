@@ -1059,6 +1059,13 @@
    * Coarse on purpose: a person wants to know whether this is minutes or hours
    * old, and a number that ticks every second on a figure that is not moving
    * reads as though something is happening. */
+  /* (Build 34) The warning line under the price at a mint whose own price is Flash's, while Flash's is more than 2% from
+   * the market's and the market's is shown (98b-one-price.js `priceWarning`); '' otherwise. */
+  priceWarnWords() {
+    const W = window.FoxyWallet;
+    return W && W.priceWarning && W.priceWarning() === 'off' ? 'Forge\u2019s price is over 2% off, so this is the market price.' : '';
+  }
+
   priceAgo() {
     const W = window.FoxyWallet;
     const at = (W && Number(W._rateAt)) || 0;

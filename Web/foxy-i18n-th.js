@@ -569,6 +569,8 @@
     "Follow phone language": "ใช้ภาษาของเครื่อง",
     "For now, scan the code on their screen.": "ตอนนี้ ให้สแกนรหัสบนหน้าจอของเขา",
     "For now, they can scan the code on this screen.": "ตอนนี้ เขาสแกนรหัสบนหน้าจอนี้ได้",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "ราคาของ Forge ต่างจากตลาดเกิน 2% ลองอีกครั้งในอีกหนึ่งนาที",
+    "Forge’s price is over 2% off, so this is the market price.": "ราคาของ Forge คลาดเคลื่อนเกิน 2% จึงแสดงราคาตลาดแทน",
     "Four digits or more. It opens Foxy when Face ID does not.": "4 หลักขึ้นไป ใช้เปิด Foxy เมื่อใช้ Face ID ไม่ได้",
     "Four digits or more. You will enter this every time you open Foxy.": "4 หลักขึ้นไป คุณจะต้องกรอกรหัสนี้ทุกครั้งที่เปิด Foxy",
     "Four to eight digits.": "สี่ถึงแปดหลัก",

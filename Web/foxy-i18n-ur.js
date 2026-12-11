@@ -569,6 +569,8 @@
     "Follow phone language": "فون کی زبان کے مطابق",
     "For now, scan the code on their screen.": "ابھی کے لیے، ان کی اسکرین کا کوڈ اسکین کریں۔",
     "For now, they can scan the code on this screen.": "ابھی کے لیے، وہ اس اسکرین کا کوڈ اسکین کر سکتے ہیں۔",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Forge کی قیمت مارکیٹ سے 2% سے زیادہ مختلف ہے۔ ایک منٹ بعد دوبارہ کوشش کریں۔",
+    "Forge’s price is over 2% off, so this is the market price.": "Forge کی قیمت 2% سے زیادہ مختلف ہے، اس لیے یہ مارکیٹ کی قیمت ہے۔",
     "Four digits or more. It opens Foxy when Face ID does not.": "چار یا زیادہ ہندسے۔ جب Face ID کام نہ کرے تو یہ Foxy کھولتا ہے۔",
     "Four digits or more. You will enter this every time you open Foxy.": "چار یا زیادہ ہندسے۔ ہر بار Foxy کھولتے وقت آپ کو یہ درج کرنا ہو گا۔",
     "Four to eight digits.": "چار سے آٹھ ہندسے۔",

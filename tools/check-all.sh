@@ -413,6 +413,7 @@ check "merge, store full" 1 node tests/pile-merge-store-full.js
 check "kept token"     1 node tests/kept-token.js
 check "price terms"    1 node tests/price-terms.js
 check "price age"      1 node tests/price-age.js
+check "one price (Forge: Flash)" 1 node tests/one-price.js
 check "convert on return" 1 node tests/convert-on-return.js
 check "sats for dollars" 1 node tests/sats-for-dollars-tap.js
 check "hand-over rules" 1 node tests/handover-rules.js

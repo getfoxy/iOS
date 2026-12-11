@@ -569,6 +569,8 @@
     "Follow phone language": "Podle jazyka telefonu",
     "For now, scan the code on their screen.": "Zatím naskenujte kód na jejich obrazovce.",
     "For now, they can scan the code on this screen.": "Zatím mohou naskenovat kód na této obrazovce.",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Cena Forge se od trhu liší o víc než 2 %. Zkuste to znovu za minutu.",
+    "Forge’s price is over 2% off, so this is the market price.": "Cena Forge se liší o víc než 2 %, takže tohle je tržní cena.",
     "Four digits or more. It opens Foxy when Face ID does not.": "Alespoň čtyři číslice. Otevře Foxy, když Face ID nezabere.",
     "Four digits or more. You will enter this every time you open Foxy.": "Alespoň čtyři číslice. Budete ho zadávat při každém otevření Foxy.",
     "Four to eight digits.": "Čtyři až osm číslic.",

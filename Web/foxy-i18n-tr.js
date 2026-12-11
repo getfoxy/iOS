@@ -569,6 +569,8 @@
     "Follow phone language": "Telefon dilini izle",
     "For now, scan the code on their screen.": "Şimdilik onların ekranındaki kodu tarayın.",
     "For now, they can scan the code on this screen.": "Şimdilik onlar bu ekrandaki kodu tarayabilir.",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Forge’un fiyatı piyasadan %2’den fazla sapıyor. Bir dakika sonra yeniden deneyin.",
+    "Forge’s price is over 2% off, so this is the market price.": "Forge’un fiyatı %2’den fazla sapıyor, bu yüzden bu piyasa fiyatı.",
     "Four digits or more. It opens Foxy when Face ID does not.": "Dört veya daha fazla rakam. Face ID kullanılmadığında Foxy'yi açar.",
     "Four digits or more. You will enter this every time you open Foxy.": "Dört veya daha fazla rakam. Foxy'yi her açtığınızda bunu gireceksiniz.",
     "Four to eight digits.": "Dört ila sekiz rakam.",

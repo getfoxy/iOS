@@ -569,6 +569,8 @@
     "Follow phone language": "Fuata lugha ya simu",
     "For now, scan the code on their screen.": "Kwa sasa, changanua msimbo ulio kwenye skrini yao.",
     "For now, they can scan the code on this screen.": "Kwa sasa, wanaweza kuchanganua msimbo ulio kwenye skrini hii.",
+    "Forge’s price is over 2% from the market. Try again in a minute.": "Bei ya Forge imetofautiana na ya soko kwa zaidi ya 2%. Jaribu tena baada ya dakika moja.",
+    "Forge’s price is over 2% off, so this is the market price.": "Bei ya Forge imetofautiana kwa zaidi ya 2%, kwa hivyo hii ni bei ya soko.",
     "Four digits or more. It opens Foxy when Face ID does not.": "Tarakimu nne au zaidi. Inafungua Foxy pale Face ID isipofungua.",
     "Four digits or more. You will enter this every time you open Foxy.": "Tarakimu nne au zaidi. Utaiweka kila unapofungua Foxy.",
     "Four to eight digits.": "Tarakimu nne hadi nane.",
