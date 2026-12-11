@@ -172,7 +172,19 @@
     return any ? ' You made tokens with SEND ALL. One not claimed yet cannot be taken back after this.' : '';
   }
 
+  /* DELETE ALL DATA is refused while money is moving (audit 2026-12-11 H4): a SEND ALL between its legs, a payment, a swap or
+   * anything holding the proof lock would write its record or row into the new wallet, or strand what it carries. Asked at
+   * the first prompt and again at the wipe. Answers true when refused (and said). Money in flight only (`moneyMoving`, a request
+   * being paid, the phone on its way home), not a receive screen still watching its invoice, which would refuse it for an hour. */
+  deleteAllRefused() {
+    const moving = (this.moneyMoving && this.moneyMoving()) || this._homeGoing || this.state.reqBusy || this.state.reqSwapping;
+    if (!moving) return false;
+    this.toast('Something else is moving money right now. Try again in a moment.', true);
+    return true;
+  }
+
   askDeleteAll(overlay) {
+    if (this.deleteAllRefused()) return;
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const el = (style, text) => {
       const d = document.createElement('div');
@@ -277,6 +289,7 @@
   /* Wipe, then act as if the app had just been installed. */
   wipeAndRestart(overlay) {
     const W = window.FoxyWallet;
+    if (this.deleteAllRefused()) return Promise.resolve();
     // the seed's delete waits on an iOS alert; a Cancel there erases nothing
     return Promise.resolve().then(() => W.wipeDevice()).then(res => this.wipedAndRestarting(overlay, res),
       e => this.toast(W.reason(e), true));

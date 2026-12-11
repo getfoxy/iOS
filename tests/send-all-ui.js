@@ -16,7 +16,9 @@
  *   7. the doors into it (acceptTarget, ctPayOne, bankAmount, the SEND screen) are where they should be;
  *   8. the review's fixes on screen: "no fees" only where every mint charges none (L4); an invoice made for the figure shown
  *      goes on though the quotes moved a sat (M3); the too-large screen's words match the flow (L3); the new reasons said
- *      (M2, L1, L2, L5); DELETE ALL DATA warns while a SEND ALL token may be unclaimed (L6). */
+ *      (M2, L1, L2, L5); DELETE ALL DATA warns while a SEND ALL token may be unclaimed (L6);
+ *   9. audit 2026-12-11 H4: a SEND ALL between its legs is money moving (`moneyBusy`, `moneyMoving`), and DELETE ALL DATA is
+ *      refused while it runs, at the first prompt and at the wipe. */
 const fs = require('fs');
 const path = require('path');
 
@@ -265,6 +267,30 @@ async function run() {
       a.saGo(); a.saGo(); await settle();
       ok(a.calls.run.length === 1, 'FACE ID LOCK with no PIN: a yes runs it, once for two taps', String(a.calls.run.length));
     }
+  }
+
+  console.log('\n9. DELETE ALL DATA while SEND ALL runs (audit H4)');
+  {
+    const lifted = new Function('return {' + ['moneyBusy() {', 'moneyMoving() {', 'sendAllGoing() {', 'deleteAllRefused() {', 'askDeleteAll(overlay) {', 'wipeAndRestart(overlay) {'].map(member).join(',\n') + '}')();
+    const mk = (screenRun, walletRun) => {
+      const a = make({ wallet: { proofLockDepth: () => 0, sendAllRunning: () => walletRun, wipeDevice: () => { a.wiped += 1; return Promise.resolve({}); } },
+        state: { saBusy: screenRun } });
+      Object.assign(a, lifted, { wiped: 0, wipedAndRestarting() { a.restarted = true; } });
+      return a;
+    };
+    for (const [screenRun, walletRun, name] of [[true, false, 'its screen\'s run'], [false, true, 'the wallet\'s run (resumed at the open)']]) {
+      const a = mk(screenRun, walletRun);
+      ok(a.moneyBusy() && a.moneyMoving(), 'SEND ALL between legs, ' + name + ': money is moving (moneyBusy and moneyMoving)', JSON.stringify([a.moneyBusy(), a.moneyMoving()]));
+      let threw = null;
+      try { a.askDeleteAll(null); } catch (e) { threw = e; }
+      ok(!threw && a.calls.toasts.length === 1 && /moving money/.test(a.calls.toasts[0]), 'DELETE ALL DATA is refused at its first prompt, with words', JSON.stringify({ threw: threw && threw.message, toasts: a.calls.toasts }));
+      await a.wipeAndRestart(null);
+      ok(a.wiped === 0 && !a.restarted, 'and at the wipe itself: nothing erased', String(a.wiped));
+    }
+    const idle = mk(false, false);
+    ok(!idle.moneyBusy() && !idle.moneyMoving(), 'nothing running: not busy', '');
+    await idle.wipeAndRestart(null);
+    ok(idle.wiped === 1 && idle.restarted, 'nothing running: the wipe goes on', String(idle.wiped));
   }
 
   console.log('\n6. the mode ends with its screens');
