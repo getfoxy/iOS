@@ -19,7 +19,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   5  docs/PROBLEM-REPORTS.md lists exactly the page's fields, and the phone's lists agree
  *
  * What runs here, through the public calls and the screen (so tools/affected-suites.js knows): the wallet's
- * problemJournalWindow (PROBLEM_JOURNAL_AROUND_MS), problemRow, problemKind, problemJournalEntry (PROBLEM_JOURNAL_SNAP),
+ * problemSend, problemSendOnce (Build 34 audit H7: its wait), problemForbidden (audit H8: K.onchain), problemJournalWindow (PROBLEM_JOURNAL_AROUND_MS), problemRow, problemKind, problemJournalEntry (PROBLEM_JOURNAL_SNAP),
  * problemPasted, problemPath, problemAnswers, problemApp, problemCode (PROBLEM_CODE_CHARS, PROBLEM_CODE_RE), problemPow,
  * problemPowHolds, problemZeroBits (PROBLEM_POW_BITS), problemCanon, problemCheck (PROBLEM_FROM, PROBLEM_KINDS,
  * PROBLEM_PASTE_KINDS, PROBLEM_NOTES, PROBLEM_NEVER, PROBLEM_TEXT_MAX, PROBLEM_MAX_BYTES), problemQuoteRef, problemForbidden,

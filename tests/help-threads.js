@@ -23,7 +23,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      put back after its reading; L7 a closed case asked about once a day for 30 days and opened again by a signed
  *      message, a request with a field off the spec refused
  *
- * What runs here (so tools/affected-suites.js knows): helpLine, helpThreadOk, helpThreadClean, helpRead, helpTidy, helpWrite,
+ * What runs here (so tools/affected-suites.js knows): helpSigned (audit H6), helpLine, helpThreadOk, helpThreadClean, helpRead, helpTidy, helpWrite,
  * helpThreads, helpThreadChange, helpThreadOpen, helpThreadAdd, helpUnseen, helpSeen, helpRequestRead, helpTeamTake,
  * helpPlainReply, helpRound, helpFacts, helpBetaEvents, helpPick, helpField, helpAnswerCheck, helpAnswerBuild, helpRequestState,
  * helpAnswerSend, helpClear, helpText, helpNowS, helpCaseClean, helpCasesRead, helpCasesWith, helpCaseOf, helpAskable, helpAsked,
