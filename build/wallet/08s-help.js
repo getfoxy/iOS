@@ -338,11 +338,12 @@
     if (m.q != null) {
       var got = helpRequestRead(m.q);
       // (review L3) a request id is used once in a case: a second request under it is refused
-      var had = got.rq && th.l.filter(function (l) { return l.w === 'team' && l.q && l.q.id === got.rq.id; })[0];
+      var rqId = got.rq ? got.rq.id : '';
+      var had = rqId && th.l.filter(function (l) { return l.w === 'team' && l.q && l.q.id === rqId; })[0];
       // (team review L2) the Mac carries an unanswered request forward, the same id and the same asks, into its next
       // message, in case the earlier message was replaced before this phone looked: where this phone already holds it,
       // the earlier card stands (asked, sent or declined) and this message adds none
-      var carried = had && helpRequestSame(had.q, got.rq);
+      var carried = !!(had && got.rq && helpRequestSame(had.q, got.rq));
       if (!carried) line.q = got.rq && !had ? Object.assign(got.rq, { s: 'asked' }) : { s: 'refused' };
     }
     if (!line.x && !line.q) return null;
