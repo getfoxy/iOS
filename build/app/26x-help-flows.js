@@ -177,7 +177,9 @@
     const g = o && typeof o === 'object' ? o : {};
     this.hxShow();
     const known = g.from === 'findlost' || !!g.historyRowId;
-    if (!known) this.hxBegin();
+    // (review L7) only FIND LOST MONEY's own end goes on in its flow: a payment's report starts a clean one, so no earlier
+    // unsent flow's lines join its thread
+    if (g.from !== 'findlost') this.hxBegin();
     if (g.historyRowId) {
       const t = this.flTxOf ? this.flTxOf(g.historyRowId) : null;
       if (t) this.hxAdd({ who: 'pay', title: t.quick || 'PAYMENT', text: this.hxPayLine(t) });
@@ -380,21 +382,28 @@
         reqState: this.hxT('This request asked for something Foxy never sends. Nothing was shown or sent.') });
     }
     const rows = q.f.map((f, i) => ({ key: 'rq' + i, text: this.hxT(this.hxFieldWords(f, q)) })).filter((r) => r.text);
+    const sending = this._hxSending === code + ':' + q.id;
     if (q.s === 'sent' || q.s === 'declined') {
       return Object.assign(none, { req: true, reqRows: rows, reqStateShown: true,
         reqState: this.hxT(q.s === 'sent' ? 'You sent this to the Foxy team.' : 'You said no. Nothing was sent.') });
     }
+    // (review L1) a send that may have arrived, or was cut off when the app closed: never made again
+    if (q.s === 'sending' && !sending) {
+      return Object.assign(none, { req: true, reqRows: rows, reqStateShown: true,
+        reqState: this.hxT('This may have reached the team already, so it is not sent again. The team can ask again.') });
+    }
     const built = this.hxBuild(code, q) || {};
-    const sending = this._hxSending === code + ':' + q.id;
     const notYet = (built.none || []).map((f) => this.hxT(this.hxFieldWords(f, q))).filter(Boolean);
+    // (review M1) a money journal too large for one answer: its oldest entries left out, and how many
+    const cutWords = Number(built.cut) > 0 ? this.hxT('Oldest money journal entries left out to fit: ' + Number(built.cut)) : '';
     return Object.assign(none, {
       req: true, reqRows: rows,
       reqNever: this.hxT('Never sent: your recovery words, keys, ecash, balance or contacts.'),
       reqNoneShown: notYet.length > 0,
       reqNone: notYet.length ? this.hxT('Not in this build, so not sent:') + ' ' + notYet.join('; ') : '',
       reqBodyShown: !!built.body, reqBody: built.body || '',
-      reqStateShown: !!built.failed || !!built.busy,
-      reqState: built.failed ? String(built.failed) : built.busy ? this.hxT('Making it…') : '',
+      reqStateShown: !!built.failed || !!built.busy || !!cutWords,
+      reqState: built.failed ? String(built.failed) : built.busy ? this.hxT('Making it…') : cutWords,
       reqChips: built.body ? [
         { label: sending ? 'SENDING...' : 'APPROVE', go: true, tap: () => this.hxAnswer(code, q, true) },
         { label: 'DENY', tap: () => this.hxAnswer(code, q, false) },
@@ -454,13 +463,18 @@
     const chips = showChips ? l.chips.map((c) => ({ label: c.label, sub: c.sub || '', tap: c.tap,
       edge: c.red ? 'var(--bad)' : c.orange ? '#FFA24D' : c.go ? 'var(--acc)' : 'rgba(var(--ink-rgb),.28)',
       bg: c.go ? 'rgba(var(--acc-rgb,232,98,42),.16)' : 'transparent' })) : [];
-    const req = who === 'team' && l.q ? this.hxReqVals(o.code, l.q) : this.hxReqVals(null, null);
+    /* (review M2) FOXY TEAM, its badge and its safety line only for a message whose team signature the phone checked; a
+     * plain reply is drawn as plain words under "Reply (not verified)", and can carry no request */
+    const signed = who === 'team' && l.sg === true;
+    const plain = who === 'team' && !signed;
+    const req = signed && l.q ? this.hxReqVals(o.code, l.q) : this.hxReqVals(null, null);
+    const title = plain ? this.hxT('Reply (not verified)') : (l.title || '');
     return this.hxBlank(Object.assign({
-      key: o.key, at: o.at || '', bubble: true, team: who === 'team', date: who === 'team' ? String(l.date || '') : '',
-      safe: who === 'team' ? this.hxT('Foxy never asks for your words, keys or money.') : '',
-      text: String(l.text || ''), style: (styles[who] || styles.foxy) + (l.mono ? ';max-width:100%' : ''),
+      key: o.key, at: o.at || '', bubble: true, team: signed, date: signed ? String(l.date || '') : '',
+      safe: signed ? this.hxT('Foxy never asks for your words, keys or money.') : '',
+      text: String(l.text || ''), style: (plain ? styles.foxy : (styles[who] || styles.foxy)) + (l.mono ? ';max-width:100%' : ''),
       textStyle: l.mono ? 'font-family:DM Mono,ui-monospace,monospace;font-size:12px;line-height:1.4;word-break:break-all;max-height:320px;overflow-y:auto' : '',
-      title: l.title || '', hasTitle: !!l.title, titleInk: who === 'pay' ? 'var(--ink)' : l.warn ? '#F7A94A' : 'var(--frost-ink,#BFE3EC)',
+      title, hasTitle: !!title, titleInk: who === 'pay' || plain ? 'var(--ink)' : l.warn ? '#F7A94A' : 'var(--frost-ink,#BFE3EC)',
       standIn: !!l.standIn, standInText: l.why || this.hxT('STORED ANSWER · THE CHAT WAS NOT REACHED'),
       next: (o.last && l.next) ? l.next.map((q, k) => ({ q, tap: () => this.hcAsk(q, 'choice', (l.nextKeys || [])[k]) })) : [],
       chips, hasChips: chips.length > 0,

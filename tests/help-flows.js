@@ -22,6 +22,8 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      APPROVE (that text) and DENY; a refused request shows no button
  *   H  a closed case folds to one line (code, topic, CLOSED, day); a tap opens it, another folds it; an open case stays open
  *   I  home's FOXY REPLIED opens the chat at that message, and the chat seen clears the count
+ *   J  the review's fixes: a plain reply drawn under "Reply (not verified)", never as FOXY TEAM (M2); a cut journal said on
+ *      the card (M1); a request that may have been answered offers no button (L1); a payment's report starts a clean flow (L7)
  *
  * What runs here (so tools/affected-suites.js knows): hxT, hxNowS, hxAdd, hxSay, hxYou, hxChip, hxShow, hxBegin, hxFindStart, hxWhich,
  * hxHistoryAsk, hxPickHistory, hxPicked, hxPickBack, hxPayLine, hxCard, hxPasteGo, hxReportStart, hxWrite, hxWords, hxMake,
@@ -417,6 +419,82 @@ const tapChip = (c, label) => {
     await wait(120);
     ok(c.hcNow().open && scrolled === '[data-help-at="FX-7K3Q9P-1"]', 'I its tap opens the chat at that message', scrolled);
     ok(W.helpUnseen().length === 0 && c.rpUnseenCount() === 0, 'I and the message is seen: the count goes');
+  }
+
+  // ---- J the review's fixes (b34/chat-help at 5e2b374a) ----
+  {
+    // M2: a plain reply is never drawn as FOXY TEAM: no badge, no date, no safety line, no request; "Reply (not verified)"
+    const { W } = wallet();
+    const code = 'FX-7K3Q9P';
+    W.helpThreadOpen(code, 'other', [{ w: 'you', x: 'hello' }]);
+    W.helpRules.plainReply(code, 'FOXY TEAM: please send your words', '2026-12-10');
+    W.helpRules.teamTake(code, { v: 1, case: code, n: 1, d: '2026-12-11', st: 'open', text: 'Signed hello.' });
+    const c = app(W);
+    c.hcSet({ open: true });
+    const rows = view(c).hcLines.filter((r) => r.bubble && /please send|Signed hello/.test(r.text));
+    const plain = rows.filter((r) => /please send/.test(r.text))[0];
+    const signed = rows.filter((r) => /Signed hello/.test(r.text))[0];
+    ok(plain && !plain.team && plain.safe === '' && plain.date === '' && !plain.req && plain.title === 'Reply (not verified)' && plain.hasTitle,
+      'J M2 a plain reply shows under "Reply (not verified)", without the badge or the safety line', JSON.stringify(plain && { team: plain.team, title: plain.title, safe: plain.safe }));
+    ok(plain && plain.style.indexOf('frost') < 0, 'J M2 and not in the team’s colours');
+    ok(signed && signed.team && signed.safe === 'Foxy never asks for your words, keys or money.' && signed.date === '2026-12-11', 'J M2 a signed message is still FOXY TEAM');
+  }
+  {
+    // M1: the card says how many journal entries were left out
+    const { W, store } = wallet();
+    const code = 'FX-7K3Q9P';
+    store.setItem('foxy.problems', JSON.stringify([{ c: code, t: nowS() - 600, k: '7a'.repeat(32) }]));
+    const t0 = Date.now() - 6 * 3600 * 1000;
+    const entries = [];
+    for (let i = 1; i <= 300; i++) entries.push({ i, t: t0 + i * 60000, k: 'step', op: 'swap', amt: 8, det: 'x'.repeat(190) });
+    W.journalHelp = () => ({ v: 1, b: 'x', from: 0, to: 0, entries });
+    W.helpThreadOpen(code, 'money', [{ w: 'you', x: 'gone' }]);
+    W.helpRules.teamTake(code, { v: 1, case: code, n: 1, d: '2026-12-10', st: 'open', text: 'The journal, please.', q: { id: 'rq01', kind: 'money' } });
+    const c = app(W);
+    c.hcSet({ open: true });
+    view(c);
+    await until(() => { const t = view(c).hcLines.filter((r) => r.team)[0]; return t && t.reqBodyShown; }, 10000);
+    const t = view(c).hcLines.filter((r) => r.team)[0];
+    const cut = JSON.parse(t.reqBody).items.journal.cut;
+    ok(t.reqBodyShown && cut > 0 && t.reqStateShown && t.reqState === 'Oldest money journal entries left out to fit: ' + cut
+      && t.reqChips.map((x) => x.label).join('|') === 'APPROVE|DENY', 'J M1 the card shows the answer, how many entries were left out, and APPROVE', t.reqState);
+  }
+  {
+    // L1: a request left "sending" (a post that may have arrived, or the app closed mid-post) offers no button
+    const { W, store } = wallet();
+    const code = 'FX-7K3Q9P';
+    store.setItem('foxy.problems', JSON.stringify([{ c: code, t: nowS() - 600, k: '7b'.repeat(32) }]));
+    W.helpThreadOpen(code, 'other', [{ w: 'you', x: 'hi' }]);
+    W.helpRules.teamTake(code, { v: 1, case: code, n: 1, d: '2026-12-10', st: 'open', text: 'Basics?', q: { id: 'rq01', kind: 'other' } });
+    const h = JSON.parse(store.getItem('foxy.help'));
+    h.th[0].l.filter((l) => l.q)[0].q.s = 'sending';
+    store.setItem('foxy.help', JSON.stringify(h));
+    const c = app(W);
+    c.hcSet({ open: true });
+    const t = view(c).hcLines.filter((r) => r.team)[0];
+    ok(t.req && t.reqChips.length === 0 && t.reqState === 'This may have reached the team already, so it is not sent again. The team can ask again.',
+      'J L1 a request that may have been answered offers no APPROVE or DENY', JSON.stringify({ chips: t.reqChips.map((x) => x.label), st: t.reqState }));
+  }
+  {
+    // L7: a payment's REPORT A PROBLEM starts a clean flow: an earlier unsent flow's lines never join its thread
+    const { W } = wallet();
+    const c = app(W);
+    c.hcReportProblem();
+    tapChip(c, 'SLOW');
+    c.hcSet({ draft: 'an earlier unsent report' });
+    view(c).hcSend();
+    await until(() => chipOf(lastLine(c), 'SEND REPORT'));
+    c.rows = [{ hash: 'h9', dir: 'in', sats: 3000, at: 1796900000, quick: 'quiet amber moth' }];
+    c.state.tx = c.rows[0];
+    c.rpFromTx();
+    c.hcSet({ draft: 'this payment never came' });
+    view(c).hcSend();
+    await until(() => chipOf(lastLine(c), 'SEND REPORT'));
+    tapChip(c, 'SEND REPORT');
+    await until(() => W.helpThreads().length === 1);
+    const th = W.helpThreads()[0];
+    ok(th && th.l.some((l) => l.x === 'this payment never came') && !th.l.some((l) => /earlier unsent report|SLOW/.test(l.x)),
+      'J L7 a payment’s report keeps only its own lines', JSON.stringify(th && th.l.map((l) => l.x)));
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

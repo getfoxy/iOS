@@ -28,10 +28,17 @@ still made and sent as `docs/PROBLEM-REPORTS.md` says.
   FIND LOST MONEY's path and answers when it came from there. No money journal: the team asks for it, and the person
   says yes or no.
 - **The team's messages** show in the case's thread as FOXY TEAM, with the day and, under every one, "Foxy never asks for
-  your words, keys or money."
+  your words, keys or money." Only a message whose team signature the phone checked is drawn so. A plain reply (Build 33's,
+  not signed; on a build with no team key pinned, every reply) is drawn as plain words under "Reply (not verified)", with
+  no badge, no date and no safety line, and can never close a case or ask for anything. A reply the phone found forged is
+  dropped whole: its words are never kept or shown.
 - **A request** shows as a card: what it asks for, in words; what is never sent; the exact text that would go, once made;
   APPROVE and DENY. After: "You sent this to the Foxy team." or "You said no. Nothing was sent." A request for anything
-  off the lists below shows as refused, with nothing listed and no button.
+  off the lists below, or under an id already used in the case, shows as refused, with nothing listed and no button. A
+  money journal too large for one answer loses its oldest entries until it fits, and the card says how many ("Oldest
+  money journal entries left out to fit: N"). A send that may have arrived (no answer in time, the connection broke, or
+  the app closed mid-send) is never made again: "This may have reached the team already, so it is not sent again. The team
+  can ask again."
 - **A closed case** folds to one line: its code, what it was about, CLOSED, and the day. A tap opens it, another folds it.
   Open cases stay open.
 
@@ -41,7 +48,9 @@ still made and sent as `docs/PROBLEM-REPORTS.md` says.
 with its case code, what it is about, open or closed, and its lines (the person's words, Foxy's fixed answers, the team's
 messages, a request and what became of it). At most **50 threads of 60 lines**, each line at most 1,000 characters. A
 thread goes **a year after it was closed**, or a year after its last line if it never was; past 50, the oldest closed
-thread goes first. The case's reply secret stays in `foxy.problems`, never in a thread. General questions to the AI are
+thread goes first. Beside the threads, one small record per case (`cs`, at most 200): the highest team message number
+taken, when it closed and when it was last asked about, numbers only, so a dropped thread never takes an old message as
+new again. The case's reply secret stays in `foxy.problems`, never in a thread. General questions to the AI are
 kept in memory only, as before. DELETE ALL DATA takes it all.
 
 ## The team's message (what the collector serves, what the phone checks)
@@ -71,8 +80,10 @@ The message is one canonical JSON object (keys sorted, no spaces), at most 6,144
 `foxy-team-1\n` followed by the message's bytes. The phone (`HelpTeam.readAnswer`) checks the signature, `v`, `case` and
 `rk`, then makes the page's answer afresh: `{"d","r"}` and `team` (the message) or `forged`; nothing else the collector
 sent reaches the page. The page (`helpTeamTake`) checks the case and the number again and reads the request against the
-lists. A plain `r` (Build 33's reply, not signed) is shown as the team's words and can neither close a case nor ask for
-anything. Vectors: `tests/fixtures/help-team-vectors.json` (made by `tests/fixtures/make-help-team-vectors.js`, keys from
+lists. A plain `r` (Build 33's reply, not signed) is shown under "Reply (not verified)", never as the team's, and can
+neither close a case nor ask for anything; beside a signed message it is never taken; with `forged` it is dropped. A
+signed message may close the case or open it again: a closed case is still asked about at most once a day, for 30 days
+after it closed. Vectors: `tests/fixtures/help-team-vectors.json` (made by `tests/fixtures/make-help-team-vectors.js`, keys from
 labels, none real).
 
 ## A request
@@ -82,7 +93,8 @@ labels, none real).
 ```
 
 `kind` and/or `items`; `from`/`to` a window for the journal of at most 7 days within the last 90; `pay` one payment of this
-phone's history. Any other field, kind or item, or too many items (more than 8), and the whole request is refused.
+phone's history. Any other field, kind or item, too many items (more than 8), or an `id` already used in the case, and
+the whole request is refused.
 
 | kind | fields |
 |---|---|
@@ -109,7 +121,13 @@ secret's shape or recovery words, or if it passes 65,536 bytes. The phone checks
 ## The answer (APPROVE or DENY)
 
 The body, canonical JSON: `{"case","items":{<field>:…},"none":[<fields not in this build>],"ok":true,"req","v":1}`, or for
-DENY `{"case","ok":false,"req","v":1}`. APPROVE sends exactly the text the card showed; a request is answered once.
+DENY `{"case","ok":false,"req","v":1}`. APPROVE sends exactly the text the card showed. Past 65,536 bytes, the journal's
+oldest entries are left out until it fits (the request's journal first, then a payment's, then the oldest beta steps),
+and the journal says how many: `items.journal.cut` (or `items.payment.cut`), a whole number, only when some were.
+
+A request is answered once, ever: one send at a time, the request written `sending` before the post. The collector's
+refusal, or the phone's before it posted, puts it back to waiting; a post that may have arrived, or an app closed
+mid-post, leaves it `sending`, never answered again (the team asks again under a new id).
 
 The phone seals it (Foxy seal v1, `Foxy/Debug/FoxySeal.swift`, the copy of FoxyOps `seal/swift` at 7d936ba), kind
 `problem`, context `foxy-answer-1:<case>`, to the team's inbox keys pinned in the app (`HelpTeam.inboxKeys`, main and

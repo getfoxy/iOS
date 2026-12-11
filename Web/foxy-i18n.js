@@ -995,6 +995,7 @@
     ["g_0_has_no_dollars_so_the_money_not","{0} has no dollars, so the money becomes bitcoin.","r"],
     ["g_0_tap_the_card_again_to_receive_zgy","{0}Tap the card again to receive its {1} of change. {2}","ttt"],
     ["g_0_wasnt_picked_up_it_comes_back_zrp","{0} wasn’t picked up. It comes back to you after {1}","tt"],
+    ["g_oldest_money_journal_entries_left_out_to_so5","Oldest money journal entries left out to fit: {0}","t"],
     ["g_the_0_they_did_not_take_is_bmu","The {0} they did not take is back in your wallet.","t"],
     ["g_the_card_holds_0_and_this_needs_oc4","The card holds {0}, and this needs {1} with its fee.","tt"],
     ["g_the_keys_of_a_keyset_of_0_pst","the keys of a keyset of {0} it is in did not come","r"],

@@ -37,8 +37,11 @@ extension FoxyBridge {
         facts["memMB"] = Int(os_proc_available_memory() / 1_048_576)
         // (free storage is not read: Apple lists disk space among the required-reason APIs, and none of its reasons covers
         // sending it to the team; tools/smoke.py holds the privacy manifest to that)
+        // (review L6) battery monitoring on only for this one reading, then back as it was
+        let wasMonitoring = UIDevice.current.isBatteryMonitoringEnabled
         UIDevice.current.isBatteryMonitoringEnabled = true
         let level = UIDevice.current.batteryLevel
+        if !wasMonitoring { UIDevice.current.isBatteryMonitoringEnabled = false }
         if level >= 0 { facts["battery"] = Int((level * 100).rounded()) }
         let data = (try? JSONSerialization.data(withJSONObject: facts, options: [.sortedKeys])) ?? Data("{}".utf8)
         return String(decoding: data, as: UTF8.self)

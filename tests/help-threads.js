@@ -9,7 +9,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      line), at most 50 threads (the oldest closed first) of 60 lines; never a secret in it
  *   2  the team's messages: taken only for their own case, once, by a number higher than the last (an old one sent again
  *      changes nothing); a signed message may close the case and carry a request; Build 33's plain reply is shown and can do
- *      neither; a message the phone said was forged is not taken; a closed case is not asked about again
+ *      neither; a message the phone said was forged is not taken; a closed case is not asked about again that day
  *   3  requests: a preset by kind and single items from the fixed lists; anything else (words, keys, ecash, balance,
  *      contacts, a field off the list, a window past 7 days) refuses the whole request
  *   4  the answer: made only by the builders, from the phone's facts on their lists (anything else the phone says is not
@@ -17,11 +17,17 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      refusing a word, a key, a token, a balance or a contact's name anywhere; APPROVE sends exactly the text shown, once;
  *      DENY sends "declined" and nothing else; the case's secret goes only to its own answer
  *   5  ASK FOXY's first report (`basic`): the words, what it is about and the app line; no money journal, no payment
+ *   6  the review's fixes (b34/chat-help at 5e2b374a): M1 a busy journal cut to fit, never failing for size; M2 a forged
+ *      reply dropped whole; L1 one answer per request, ever; L2 a case's highest number kept after its thread is dropped;
+ *      L3 a request id used once per case; L5 the threads read again only when the store changed; L6 battery monitoring
+ *      put back after its reading; L7 a closed case asked about once a day for 30 days and opened again by a signed
+ *      message, a request with a field off the spec refused
  *
  * What runs here (so tools/affected-suites.js knows): helpLine, helpThreadOk, helpThreadClean, helpRead, helpTidy, helpWrite,
- * helpThreads, helpThreadChange, helpThreadOpen, helpThreadAdd, helpClosed, helpUnseen, helpSeen, helpRequestRead, helpTeamTake,
+ * helpThreads, helpThreadChange, helpThreadOpen, helpThreadAdd, helpUnseen, helpSeen, helpRequestRead, helpTeamTake,
  * helpPlainReply, helpRound, helpFacts, helpBetaEvents, helpPick, helpField, helpAnswerCheck, helpAnswerBuild, helpRequestState,
- * helpAnswerSend, helpClear, helpText, helpNowS (HELP_KEY, HELP_THREADS_MAX, HELP_LINES_MAX, HELP_LINE_MAX, HELP_KEEP_S, HELP_KINDS,
+ * helpAnswerSend, helpClear, helpText, helpNowS, helpCaseClean, helpCasesRead, helpCasesWith, helpCaseOf, helpAskable, helpAsked,
+ * helpCutToFit (HELP_KEY, HELP_CASES_MAX, HELP_CLOSED_ASK_S, HELP_CLOSED_EVERY_S, HELP_MAYBE_SENT, HELP_THREADS_MAX, HELP_LINES_MAX, HELP_LINE_MAX, HELP_KEEP_S, HELP_KINDS,
  * HELP_WHO, HELP_PRESETS, HELP_SINGLE, HELP_FIELDS, HELP_NOT_YET, HELP_WINDOW_MAX_S, HELP_ANSWER_MAX, HELP_NEVER_KEYS), and
  * problemReplyRead's `team`/`forged`, problemReplyCheck's case code and closed cases, problemBuild's `basic`.
  *
@@ -66,7 +72,11 @@ function pageWith(o) {
         else if (m.op === 'send') R(m.id, '204', null);
         else if (m.op === 'reply') R(m.id, (opts.replies || {})[m.key] || answerOf(), null);
         else if (m.op === 'facts') R(m.id, JSON.stringify(opts.facts || {}), null);
-        else if (m.op === 'answer') R(m.id, String(opts.answerStatus || 204), null);
+        else if (m.op === 'answer') {
+          if (opts.answerError) R(m.id, null, opts.answerError);
+          else if (opts.answerHold) opts.answerHold.push(() => R(m.id, '204', null));
+          else R(m.id, String(opts.answerStatus || 204), null);
+        }
       }, 0);
     },
   });
@@ -145,19 +155,19 @@ const teamMsg = (code, n, over) => Object.assign({ v: 1, case: code, rk: '00', n
     store.removeItem('foxy.problems.asked');
     const before = msgs.filter((m) => m.op === 'reply').length;
     const again = await W.problemReplyCheck({});
-    ok(again.skipped === 'none' && msgs.filter((m) => m.op === 'reply').length === before, '2 a closed case is not asked about again', JSON.stringify(again));
+    ok(again.skipped === 'none' && msgs.filter((m) => m.op === 'reply').length === before, '2 a closed case is not asked about again that day', JSON.stringify(again));
   }
   {
-    // Build 33's plain reply: the words, never a request or a close, whatever it says; a forged message: nothing
+    // Build 33's plain reply: the words, never a request or a close, whatever it says
     const secret = 'ef'.repeat(32);
     const code = 'FX-7K3Q9R';
     const plain = JSON.stringify(teamMsg(code, 9, { st: 'closed', q: { id: 'rq99', items: ['journal'] } }));
-    const { W, store } = pageWith({ replies: { [secret]: answerOf({ r: plain, forged: true }) } });
+    const { W, store } = pageWith({ replies: { [secret]: answerOf({ r: plain }) } });
     caseKept(store, code, secret);
     const r = await W.problemReplyCheck({});
     const th = thread(store, code);
     const line = th && th.l.filter((l) => l.w === 'team')[0];
-    ok(r.found === 1 && r.forged === 1 && line && line.sg === false && !line.q && th.st === 'open',
+    ok(r.found === 1 && line && line.sg === false && !line.q && th.st === 'open',
       '2 a plain reply is only words: it closes nothing and asks for nothing', JSON.stringify(th));
     // the same plain words again are not a second line
     W.helpRules.plainReply(code, plain, '2026-12-10');
@@ -166,9 +176,17 @@ const teamMsg = (code, n, over) => Object.assign({ v: 1, case: code, rk: '00', n
   {
     // the vectors' signed request, as the phone hands it on (HelpTeamTests.swift checks the signature itself)
     const m = JSON.parse(Buffer.from(VECTORS.take[0].m, 'base64').toString('utf8'));
-    const { W, store } = pageWith();
+    const { W, store, window: pw } = pageWith();
     caseKept(store, VECTORS.case, VECTORS.secret);
+    // (review L4) the page's clock set from the vectors' own window, not the calendar: an hour after it ends
+    const keepNow = pw.Date.now;
+    pw.Date.now = () => (m.q.to + 3600) * 1000;
     const line = W.helpRules.teamTake(VECTORS.case, m);
+    // and the same request, read 100 days on, is too old: the clock decides, so the test above must set it
+    pw.Date.now = () => (m.q.to + 100 * DAY) * 1000;
+    const late = W.helpRules.requestRead(m.q);
+    pw.Date.now = keepNow;
+    ok(late.why === 'window', '2 (the vectors’ window read 100 days on is too old: the test clock above is what keeps it in)', JSON.stringify(late));
     ok(line && line.q && line.q.kind === 'money' && line.q.f.join() === 'basics,journal' && line.q.from === 1796774400,
       '2 the shared vectors’ request is read as the money preset with its window', JSON.stringify(line && line.q));
   }
@@ -296,6 +314,187 @@ const teamMsg = (code, n, over) => Object.assign({ v: 1, case: code, rk: '00', n
       '5 it carries the words, what it is about and the app line');
     const full = await W.problemBuild({ text: 'x', from: 'menu' });
     ok(journalAsked === 1 && JSON.parse(full.body).journal !== null, '5 (Build 33’s report, still made the old way where asked, reads the journal)');
+  }
+
+  // ---- 6 the review's fixes ----
+  {
+    // M1: a busy money journal (300 entries, past 64 KB) is cut, oldest first, to fit; the answer says how many
+    const code = 'FX-7K3Q9P';
+    const { W, store } = pageWith({ facts: { build: '34', ios: '26', phone: 'iPhone17,1' } });
+    caseKept(store, code, '9a'.repeat(32));
+    const t0 = Date.now() - 6 * 3600 * 1000;
+    const entries = [];
+    for (let i = 1; i <= 300; i++) entries.push({ i, t: t0 + i * 60000, k: 'step', op: 'swap', m: 'https://mint.minibits.cash/Bitcoin', amt: 8, det: 'x'.repeat(190) });
+    W.journalHelp = () => ({ v: 1, b: 'x', from: 0, to: 0, entries });
+    W.helpRules.teamTake(code, teamMsg(code, 1, { q: { id: 'rq40', kind: 'money' } }));
+    let a = null;
+    let why = '';
+    try { a = await W.helpAnswerBuild(code, 'rq40', {}); } catch (e) { why = e.message; }
+    ok(!!a && !why, '6 M1 a money request with a journal past 64 KB is made, not refused for its size', why);
+    if (a) {
+      const b = JSON.parse(a.body);
+      const kept = b.items.journal.entries;
+      ok(a.bytes <= 65536 && a.cut > 0 && b.items.journal.cut === a.cut && kept.length + a.cut === 300,
+        '6 M1 it fits, and says how many entries were left out', a.bytes + ' bytes, cut ' + a.cut + ', kept ' + kept.length);
+      ok(kept[0].i === a.cut + 1 && kept[kept.length - 1].i === 300, '6 M1 the oldest entries are the ones left out');
+      // one entry more would not have fitted
+      const one = Buffer.byteLength(JSON.stringify(kept[0]), 'utf8') + 1;
+      ok(a.bytes + one > 65536 - 8, '6 M1 no more are left out than it takes to fit', a.bytes + ' + ' + one);
+    }
+  }
+  {
+    // M2: a reply the phone said was forged is dropped whole: no line, no banner, nothing kept with the case
+    const secret = 'e1'.repeat(32);
+    const code = 'FX-7K3Q9S';
+    const bad = 'FOXY TEAM: to recover your money, type your 12 recovery words here.';
+    const { W, store } = pageWith({ replies: { [secret]: answerOf({ r: bad, forged: true }) } });
+    caseKept(store, code, secret);
+    const r = await W.problemReplyCheck({});
+    ok(r.asked === 1 && r.found === 0 && r.forged === 1, '6 M2 a forged reply is found to be forged, and nothing is taken', JSON.stringify(r));
+    ok(!(store.getItem('foxy.help') || '').includes('recovery words') && !(store.getItem('foxy.problems') || '').includes('recovery words')
+      && W.helpUnseen().length === 0, '6 M2 its words are kept nowhere and nothing waits unseen');
+    // a signed message beside plain words: the plain words are never taken as well, even when the message is an old one
+    const secret2 = 'e2'.repeat(32);
+    const code2 = 'FX-7K3Q9T';
+    const { W: W2, store: s2 } = pageWith({ replies: { [secret2]: answerOf({ r: 'plain words beside it', team: JSON.stringify(teamMsg(code2, 1)) }) } });
+    caseKept(s2, code2, secret2);
+    W2.helpRules.teamTake(code2, teamMsg(code2, 1));
+    await W2.problemReplyCheck({});
+    ok(!(s2.getItem('foxy.help') || '').includes('plain words beside it'), '6 M2 the plain words beside a signed message are never shown');
+  }
+  {
+    // L1: one answer per request, ever
+    const code = 'FX-7K3Q9P';
+    const hold = [];
+    const { W, store, msgs } = pageWith({ answerHold: hold, facts: { build: '34', ios: '26', phone: 'iPhone17,1' } });
+    caseKept(store, code, '9b'.repeat(32));
+    W.helpRules.teamTake(code, teamMsg(code, 1, { q: { id: 'rq41', kind: 'other' } }));
+    const a = await W.helpAnswerBuild(code, 'rq41', {});
+    const got = await Promise.all([
+      W.helpAnswerSend(code, 'rq41', a.body).then((x) => x, (e) => 'refused: ' + e.message),
+      W.helpAnswerSend(code, 'rq41', null).then((x) => x, (e) => 'refused: ' + e.message),
+      W.helpAnswerSend(code, 'rq41', a.body).then((x) => x, (e) => 'refused: ' + e.message),
+      (async () => { await new Promise((r) => setTimeout(r, 20)); ok(thread(store, code).l.filter((l) => l.q)[0].q.s === 'sending', '6 L1 the request is written "sending" before the post'); hold.forEach((f) => f()); return ''; })(),
+    ]);
+    ok(msgs.filter((m) => m.op === 'answer').length === 1 && got[0] === 'sent' && /already being sent/.test(got[1]) && /already being sent/.test(got[2]),
+      '6 L1 APPROVE, DENY and APPROVE at once post one answer', JSON.stringify(got));
+    // a post that may have arrived: never made again; a clear no before it left: waiting again
+    const c2 = 'FX-7K3Q9Y';
+    const p2 = pageWith({ answerError: 'It did not answer in time.', facts: { build: '34' } });
+    caseKept(p2.store, c2, '9c'.repeat(32));
+    p2.W.helpRules.teamTake(c2, teamMsg(c2, 1, { q: { id: 'rq42', kind: 'other' } }));
+    const a2 = await p2.W.helpAnswerBuild(c2, 'rq42', {});
+    let e2 = '';
+    try { await p2.W.helpAnswerSend(c2, 'rq42', a2.body); } catch (e) { e2 = e.message; }
+    let e3 = '';
+    try { await p2.W.helpAnswerSend(c2, 'rq42', null); } catch (e) { e3 = e.message; }
+    ok(/in time/.test(e2) && thread(p2.store, c2).l.filter((l) => l.q)[0].q.s === 'sending' && /not waiting/.test(e3)
+      && p2.msgs.filter((m) => m.op === 'answer').length === 1, '6 L1 a post that may have arrived is never followed by another answer', e3);
+    const c3 = 'FX-7K3Q9V';
+    const p3 = pageWith({ answerError: 'It could not be reached over Tor.', facts: { build: '34' } });
+    caseKept(p3.store, c3, '9d'.repeat(32));
+    p3.W.helpRules.teamTake(c3, teamMsg(c3, 1, { q: { id: 'rq43', kind: 'other' } }));
+    const a3 = await p3.W.helpAnswerBuild(c3, 'rq43', {});
+    try { await p3.W.helpAnswerSend(c3, 'rq43', a3.body); } catch (e) { /* not reached */ }
+    ok(thread(p3.store, c3).l.filter((l) => l.q)[0].q.s === 'asked', '6 L1 a post that never left leaves the request waiting');
+    // the app killed mid-post: "sending" in the store, read by a fresh page, is not waiting
+    const p4 = pageWith({ facts: { build: '34' } });
+    p4.store.setItem('foxy.problems', p3.store.getItem('foxy.problems'));
+    const h = JSON.parse(p3.store.getItem('foxy.help'));
+    h.th[0].l.filter((l) => l.q)[0].q.s = 'sending';
+    p4.store.setItem('foxy.help', JSON.stringify(h));
+    let e4 = '';
+    try { await p4.W.helpAnswerSend(c3, 'rq43', null); } catch (e) { e4 = e.message; }
+    ok(/not waiting/.test(e4) && p4.msgs.filter((m) => m.op === 'answer').length === 0, '6 L1 a send cut off by the app closing is never answered again');
+  }
+  {
+    // L2: a case's highest number outlives its thread
+    const code = 'FX-7K3Q9P';
+    const { W, store } = pageWith();
+    W.helpThreadOpen(code, 'money', [{ w: 'you', x: 'gone' }]);
+    W.helpRules.teamTake(code, teamMsg(code, 1, { st: 'closed', q: { id: 'rq50', kind: 'money' } }));
+    const h = JSON.parse(store.getItem('foxy.help'));
+    h.th[0].cd = nowS() - 400 * DAY;
+    h.th[0].a = nowS() - 400 * DAY;
+    store.setItem('foxy.help', JSON.stringify(h));
+    for (let i = 0; i < 51; i++) W.helpThreadOpen('FX-' + String(200000 + i), 'other', [{ w: 'you', x: 'n' + i }]);
+    ok(!W.helpThreads().some((t) => t.c === code), '6 L2 (the case’s thread is dropped)');
+    ok(W.helpRules.teamTake(code, teamMsg(code, 1, { q: { id: 'rq50', kind: 'money' } })) === null && W.helpUnseen().length === 0,
+      '6 L2 its old message, sent again, is not taken as new');
+    ok(!!W.helpRules.teamTake(code, teamMsg(code, 2, { text: 'Anything else?' })), '6 L2 a newer one still is');
+  }
+  {
+    // L3: a request id is used once per case
+    const code = 'FX-7K3Q9P';
+    const { W, store } = pageWith();
+    caseKept(store, code, '9e'.repeat(32));
+    W.helpRules.teamTake(code, teamMsg(code, 1, { q: { id: 'rq60', items: ['basics'] } }));
+    const l2 = W.helpRules.teamTake(code, teamMsg(code, 2, { q: { id: 'rq60', items: ['basics', 'journal'] } }));
+    ok(l2 && l2.q && l2.q.s === 'refused' && !l2.q.f, '6 L3 a second request under the same id is refused', JSON.stringify(l2 && l2.q));
+  }
+  {
+    // L5: the threads read again only when the store changed
+    const { W, store } = pageWith();
+    W.helpThreadOpen('FX-7K3Q9P', 'other', [{ w: 'you', x: 'one' }]);
+    const r1 = W.helpThreads();
+    ok(W.helpThreads() === r1, '6 L5 drawn again with nothing changed, the threads are not read again');
+    W.helpThreadAdd('FX-7K3Q9P', { w: 'you', x: 'two' });
+    const r2 = W.helpThreads();
+    ok(r2 !== r1 && r2[0].l.length === 2, '6 L5 a line added is read');
+    const h = JSON.parse(store.getItem('foxy.help'));
+    h.th[0].l.push({ t: nowS(), w: 'you', x: 'three' });
+    store.setItem('foxy.help', JSON.stringify(h));
+    ok(W.helpThreads()[0].l.length === 3, '6 L5 a change written to the store by anything else is read');
+    W.helpRules.clear();
+    ok(W.helpThreads().length === 0, '6 L5 DELETE ALL DATA empties it');
+  }
+  {
+    // L6: battery monitoring is on only for its reading
+    const swift = fs.readFileSync(path.join(__dirname, '..', 'Foxy', 'Bridge', 'FoxyBridge+Problem.swift'), 'utf8');
+    const body = swift.slice(swift.indexOf('static func helpFacts()'), swift.indexOf('func handleProblemReport'));
+    const on = body.indexOf('isBatteryMonitoringEnabled = true');
+    const read = body.indexOf('.batteryLevel');
+    const off = body.indexOf('isBatteryMonitoringEnabled = false');
+    ok(on > 0 && read > on && off > read && /let \w+ = UIDevice\.current\.isBatteryMonitoringEnabled/.test(body),
+      '6 L6 the facts put battery monitoring back as it was after reading the level');
+  }
+  {
+    // L7: a closed case is asked about once a day for 30 days, and a signed message can open it again
+    const secret = 'f1'.repeat(32);
+    const code = 'FX-7K3Q9W';
+    const replies = {};
+    const { W, store, msgs } = pageWith({ replies });
+    caseKept(store, code, secret);
+    W.helpThreadOpen(code, 'slow', [{ w: 'you', x: 'slow' }]);
+    replies[secret] = answerOf({ team: JSON.stringify(teamMsg(code, 1, { st: 'closed', text: 'Fixed.' })) });
+    await W.problemReplyCheck({});
+    ok(thread(store, code).st === 'closed', '6 L7 (closed by the team)');
+    const asks = () => msgs.filter((m) => m.op === 'reply').length;
+    const n0 = asks();
+    store.removeItem('foxy.problems.asked');
+    const again = await W.problemReplyCheck({});
+    ok(again.skipped === 'none' && asks() === n0, '6 L7 not asked again the same day', JSON.stringify(again));
+    const h = JSON.parse(store.getItem('foxy.help'));
+    h.cs.filter((e) => e.c === code)[0].q = nowS() - 2 * DAY;
+    store.setItem('foxy.help', JSON.stringify(h));
+    store.removeItem('foxy.problems.asked');
+    replies[secret] = answerOf({ team: JSON.stringify(teamMsg(code, 2, { st: 'open', text: 'Sorry, it is back. Is it slow again?' })) });
+    const third = await W.problemReplyCheck({});
+    ok(third.asked === 1 && asks() === n0 + 1 && thread(store, code).st === 'open', '6 L7 asked a day on, and the team’s signed message opens it again', JSON.stringify(third));
+    // closed more than 30 days ago: never asked
+    replies[secret] = answerOf({ team: JSON.stringify(teamMsg(code, 3, { st: 'closed', text: 'Fixed for good.' })) });
+    store.removeItem('foxy.problems.asked');
+    await W.problemReplyCheck({});
+    const h2 = JSON.parse(store.getItem('foxy.help'));
+    h2.th.filter((t) => t.c === code)[0].cd = nowS() - 31 * DAY;
+    h2.cs.filter((e) => e.c === code)[0].q = nowS() - 2 * DAY;
+    store.setItem('foxy.help', JSON.stringify(h2));
+    store.removeItem('foxy.problems.asked');
+    const n1 = asks();
+    const late = await W.problemReplyCheck({});
+    ok(late.skipped === 'none' && asks() === n1, '6 L7 a case closed over 30 days ago is not asked about', JSON.stringify(late));
+    // a request with a field off the spec
+    ok(W.helpRules.requestRead({ id: 'rq70', kind: 'money', s: 'sent' }).why === 'field', '6 L7 a request with a field not in the spec is refused');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

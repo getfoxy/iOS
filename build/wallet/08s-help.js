@@ -10,12 +10,18 @@
    *             dropped a year after it was closed, or a year after its last line if it never was (HELP_KEEP_S), and past
    *             the cap the oldest closed thread goes first. DELETE ALL DATA takes it all.
    *
+   *   cases     beside the threads, one small record per case that outlives its thread (`cs`, at most HELP_CASES_MAX):
+   *             the highest team message number taken, when the case was closed and when it was last asked about, and
+   *             nothing else. A thread dropped by the cap or by age so never takes an old message as new again.
+   *
    *   team      a message from the Foxy team, read from a reply's lookup (08r-problem-reply.js). The phone checks its
    *             signature against the team keys pinned in the app (Foxy/Debug/HelpTeam.swift) and hands the page the
    *             message only when it holds; the page takes it only for its own case, only when its number is higher
    *             than the last one taken (`helpTeamTake`), so an old message sent again changes nothing. A signed
-   *             message may close the case and may carry one REQUEST. A plain reply (Build 33's, not signed) is shown
-   *             as the team's words and nothing more: it can neither close a case nor ask for anything.
+   *             message may close the case, open it again, and may carry one REQUEST. A closed case is still asked
+   *             about, at most once a day, for 30 days after it closed (`helpAskable`). A plain reply (Build 33's, not
+   *             signed) is shown under "Reply (not verified)", never as the team's: it can neither close a case nor
+   *             ask for anything. A reply the phone said was forged is dropped whole, words and all.
    *
    *   request   what the team asks this phone for: a preset by the kind of problem (HELP_PRESETS) and/or single items
    *             from one fixed list (HELP_SINGLE). A request naming anything else is refused whole and shown as refused.
@@ -23,7 +29,10 @@
    *             (`problemScrub` against this phone's secrets and the shapes of tokens, keys and invoices) and then to
    *             `helpAnswerCheck`, which refuses to send at all if a word, key, token, balance or contact's name is in it.
    *             The person sees that exact text, and APPROVE sends that text and nothing else (`helpAnswerSend`): the
-   *             phone seals it to the team's pinned inbox keys before it leaves. DENY sends only "declined".
+   *             phone seals it to the team's pinned inbox keys before it leaves. DENY sends only "declined". One
+   *             answer per request, ever: one send at a time, marked "sending" before it leaves, and a send that may
+   *             have arrived is never made again. A money journal too large for one answer loses its oldest entries
+   *             until it fits, and the answer says how many (`cut`).
    *
    * Never in any answer, whatever a request says: the recovery words, any key, spendable ecash, the balance, contacts'
    * names or keys, Ecash IDs, addresses, message text. */
@@ -32,6 +41,10 @@
   var HELP_LINES_MAX = 60;
   var HELP_LINE_MAX = 1000;
   var HELP_KEEP_S = 365 * 86400;
+  var HELP_CASES_MAX = 200;
+  // a closed case: asked about at most once a day, for 30 days after it closed
+  var HELP_CLOSED_ASK_S = 30 * 86400;
+  var HELP_CLOSED_EVERY_S = 86400;
   var HELP_KINDS = { screen: 1, frozen: 1, slow: 1, contacts: 1, money: 1, other: 1 };
   var HELP_WHO = { you: 1, foxy: 1, team: 1, pay: 1, sys: 1 };
   // the fields of one preset, by the kind of problem (PLAN.md's table); `basics` is in every answer
@@ -55,6 +68,10 @@
   // the keys an answer may never hold, at any depth (a builder that went wrong is refused, not trusted)
   var HELP_NEVER_KEYS = /^(words?|mnemonic|seed|phrase|secrets?|priv|privkey|private|keys|nsec|xprv|proofs?|tokens?|ecash|balance|bal|rate|contacts?|names?|npub|pubkey|address(es)?|messages?|memo|notes?|invoice|bolt11|preimage)$/i;
   var helpAnswers = {};
+  // the answers out now, by case and request: one at a time (`helpAnswerSend`)
+  var helpSending = {};
+  // `helpThreads()` as last read, with the stored text it was read from (the chat draws it on every render)
+  var helpCache = null;
 
   function helpNowS() { return Math.floor(Date.now() / 1000); }
 
@@ -86,7 +103,7 @@
     if (q.s === 'refused') return { s: 'refused' };
     if (typeof q.id !== 'string' || !/^[a-z0-9]{4,16}$/.test(q.id) || !Array.isArray(q.f) || !q.f.length || q.f.length > 16
       || !q.f.every(function (f) { return problemListed(HELP_FIELDS, f); })) return null;
-    var o = { id: q.id, f: q.f.slice(), s: problemListed({ asked: 1, sent: 1, declined: 1 }, q.s) ? q.s : 'asked' };
+    var o = { id: q.id, f: q.f.slice(), s: problemListed({ asked: 1, sending: 1, sent: 1, declined: 1 }, q.s) ? q.s : 'asked' };
     if (problemListed(HELP_PRESETS, q.kind)) o.kind = q.kind;
     if (Number.isSafeInteger(q.from) && Number.isSafeInteger(q.to)) { o.from = q.from; o.to = q.to; }
     if (typeof q.pay === 'string' && /^[0-9A-Za-z_:.-]{8,120}$/.test(q.pay)) o.pay = q.pay;
@@ -112,6 +129,42 @@
     return list.filter(helpThreadOk).map(helpThreadClean);
   }
 
+  // one case's record, held to its fields: { c, n, cd?, q? } (numbers only besides the code), or null
+  function helpCaseClean(e) {
+    if (!e || typeof e !== 'object' || !PROBLEM_CODE_RE.test(e.c)) return null;
+    var o = { c: e.c, n: Number.isSafeInteger(e.n) && e.n > 0 ? e.n : 0 };
+    if (Number.isSafeInteger(e.cd) && e.cd > 0) o.cd = e.cd;
+    if (Number.isSafeInteger(e.q) && e.q > 0) o.q = e.q;
+    return o;
+  }
+
+  function helpCasesRead() {
+    var v = load(HELP_KEY, null);
+    var list = v && typeof v === 'object' && Array.isArray(v.cs) ? v.cs : [];
+    return list.map(helpCaseClean).filter(Boolean);
+  }
+
+  /* The case records as the threads now say: a thread's number and closed state go into its case's record (the number
+   * never goes down); a case with no thread keeps its record. At most HELP_CASES_MAX, the least recent dropped first. */
+  function helpCasesWith(cases, threads) {
+    var by = {};
+    cases.forEach(function (e) { by[e.c] = e; });
+    threads.forEach(function (th) {
+      var e = by[th.c] || (by[th.c] = { c: th.c, n: 0 });
+      if (Number(th.n || 0) > e.n) e.n = th.n;
+      if (th.st === 'closed') e.cd = th.cd || e.cd || helpNowS(); else delete e.cd;
+    });
+    var out = Object.keys(by).map(function (c) { return by[c]; }).filter(function (e) { return e.n > 0 || e.cd || e.q; });
+    var when = function (e) { return Math.max(e.cd || 0, e.q || 0); };
+    out.sort(function (a, b) { return when(a) - when(b); });
+    return out.slice(-HELP_CASES_MAX);
+  }
+
+  function helpCaseOf(code) {
+    var th = helpRead().filter(function (x) { return x.c === code; })[0];
+    return helpCasesWith(helpCasesRead(), th ? [th] : []).filter(function (e) { return e.c === code; })[0] || null;
+  }
+
   /* Kept by the retention rules: gone a year after closing (or after its last line, never closed); past the cap, the oldest
    * closed first, then the oldest. */
   function helpTidy(list, nowS) {
@@ -129,14 +182,26 @@
     return kept;
   }
 
-  function helpWrite(list) {
-    return save(HELP_KEY, { v: 1, th: helpTidy(list.map(helpThreadClean)) });
+  // the threads written, and their cases' records with them (`cases`: records changed beside the threads)
+  function helpWrite(list, cases) {
+    var th = helpTidy(list.map(helpThreadClean));
+    var cs = helpCasesWith((cases || helpCasesRead()).map(helpCaseClean).filter(Boolean), list.map(helpThreadClean));
+    helpCache = null;
+    return save(HELP_KEY, { v: 1, th: th, cs: cs });
   }
 
+  // (review L5) read again only when the stored text changed: the chat draws the threads on every render
   function helpThreads() {
+    var raw = null;
+    try { raw = FoxyStore.getItem(HELP_KEY); } catch (e) { raw = null; }
+    if (helpCache && helpCache.raw === raw && helpNowS() - helpCache.at < 3600) return helpCache.list;
     var list = helpRead();
     var kept = helpTidy(list);
-    if (kept.length !== list.length) helpWrite(kept);
+    if (kept.length !== list.length) {
+      helpWrite(kept);
+      try { raw = FoxyStore.getItem(HELP_KEY); } catch (e) { raw = null; }
+    }
+    helpCache = { raw: raw, at: helpNowS(), list: kept };
     return kept;
   }
 
@@ -160,8 +225,22 @@
     return helpRead().filter(function (x) { return x.c === code; })[0] || null;
   }
 
-  function helpClosed(code) {
-    return helpRead().some(function (th) { return th.c === code && th.st === 'closed'; });
+  /* Is this case asked about now (08r-problem-reply.js): an open case, yes; a closed one at most once a day, for 30 days
+   * after it closed, so a message that opens it again is still heard (review L7). */
+  function helpAskable(code, nowS) {
+    var e = helpCaseOf(code);
+    if (!e || !e.cd) return true;
+    if (nowS - e.cd >= HELP_CLOSED_ASK_S) return false;
+    return !(e.q && nowS - e.q < HELP_CLOSED_EVERY_S && e.q <= nowS);
+  }
+
+  // this case was just asked about
+  function helpAsked(code, nowS) {
+    var cases = helpCasesRead();
+    var e = cases.filter(function (x) { return x.c === code; })[0];
+    if (!e) { e = { c: code, n: 0 }; cases.push(e); }
+    e.q = nowS;
+    helpWrite(helpRead(), cases);
   }
 
   function helpThreadAdd(code, line) {
@@ -197,7 +276,8 @@
    * `pay` names one payment of this phone's history by its hash. */
   function helpRequestRead(q) {
     if (!q || typeof q !== 'object' || Array.isArray(q)) return { why: 'shape' };
-    var allowed = { id: 1, kind: 1, items: 1, from: 1, to: 1, pay: 1, s: 1 };
+    // (review L7) the fields of HELP-CHAT.md's request, and no other
+    var allowed = { id: 1, kind: 1, items: 1, from: 1, to: 1, pay: 1 };
     for (var k in q) if (problemOwn(q, k) && !allowed[k]) return { why: 'field' };
     if (typeof q.id !== 'string' || !/^[a-z0-9]{4,16}$/.test(q.id)) return { why: 'id' };
     var fields = ['basics'];
@@ -242,13 +322,17 @@
       th = { c: code, t: helpNowS(), k: 'other', st: 'open', l: [] };
       list.push(th);
     }
-    if (Number(th.n || 0) >= m.n) return null;
+    // (review L2) the highest number taken for this case, even when its thread was dropped since
+    var rec = helpCasesRead().filter(function (x) { return x.c === code; })[0];
+    if (Math.max(Number(th.n || 0), rec ? rec.n : 0) >= m.n) return null;
     th.n = m.n;
     var line = { t: helpNowS(), w: 'team', x: helpText(m.text), sg: true, u: true, n: m.n,
       d: typeof m.d === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(m.d) ? m.d : '' };
     if (m.q != null) {
       var got = helpRequestRead(m.q);
-      line.q = got.rq ? Object.assign(got.rq, { s: 'asked' }) : { s: 'refused' };
+      // (review L3) a request id is used once in a case: a second request under it is refused
+      var used = got.rq && th.l.some(function (l) { return l.w === 'team' && l.q && l.q.id === got.rq.id; });
+      line.q = got.rq && !used ? Object.assign(got.rq, { s: 'asked' }) : { s: 'refused' };
     }
     if (!line.x && !line.q) return null;
     th.l.push(line);
@@ -257,7 +341,8 @@
     return line;
   }
 
-  /* Build 33's plain reply (not signed): its words in the thread, once each, and nothing else. */
+  /* Build 33's plain reply (not signed): its words in the thread, once each, and nothing else; drawn under "Reply (not
+   * verified)", never as the team's (26x-help-flows.js `hxRow`). */
   function helpPlainReply(code, text, day) {
     var x = helpText(text);
     if (!x) return null;
@@ -397,8 +482,44 @@
     return bad;
   }
 
-  /* The answer to one request of one case: { body, fields, none, bytes }. `body` is the exact text APPROVE sends; built once
-   * per request (a second call gives the same text) until it is sent or the request is declined. */
+  /* (review M1) Too large for one answer: the money journal's oldest entries go first (the request's journal, then a
+   * payment's), then the oldest beta steps, until it fits, as Build 33's report cuts its journal (08q-problem.js
+   * `problemBuild`). Each journal cut says how many entries were left out (`cut`). Resolves how many journal entries
+   * were left out in all. */
+  function helpCutToFit(b) {
+    var size = function () { return new TextEncoder().encode(problemCanon(b)).length; };
+    if (size() <= HELP_ANSWER_MAX) return 0;
+    var it = b.items || {};
+    var lists = [];
+    var byAge = function (x, y) { return ((x && x.t) || 0) - ((y && y.t) || 0) || ((x && x.i) || 0) - ((y && y.i) || 0); };
+    if (it.journal && Array.isArray(it.journal.entries)) lists.push({ o: it.journal, k: 'entries', j: true });
+    if (it.payment && Array.isArray(it.payment.journal)) lists.push({ o: it.payment, k: 'journal', j: true });
+    [['startup', 'steps'], ['beta', 'events'], ['connection', 'tor'], ['connection', 'mints'], ['connection', 'failed']].forEach(function (p) {
+      if (it[p[0]] && Array.isArray(it[p[0]][p[1]])) lists.push({ o: it[p[0]], k: p[1], j: false });
+    });
+    var cut = 0;
+    for (var n = 0; n < lists.length && size() > HELP_ANSWER_MAX; n++) {
+      var L = lists[n];
+      var all = L.o[L.k].slice().sort(byAge);
+      // the fewest of the oldest to leave out, found by halves
+      var lo = 1, hi = all.length;
+      var at = function (k) { L.o[L.k] = all.slice(k); if (L.j && k) L.o.cut = k; else if (L.j) delete L.o.cut; };
+      at(hi);
+      if (size() > HELP_ANSWER_MAX) { if (L.j) cut += hi; continue; }
+      while (lo < hi) {
+        var mid = Math.floor((lo + hi) / 2);
+        at(mid);
+        if (size() <= HELP_ANSWER_MAX) hi = mid; else lo = mid + 1;
+      }
+      at(lo);
+      if (L.j) cut += lo;
+    }
+    return cut;
+  }
+
+  /* The answer to one request of one case: { body, fields, none, bytes, cut }. `body` is the exact text APPROVE sends;
+   * built once per request (a second call gives the same text) until it is sent or the request is declined. `cut`: how
+   * many of the money journal's oldest entries were left out so it fits. */
   function helpAnswerBuild(code, id, ctx) {
     var key = code + ':' + id;
     if (helpAnswers[key]) return Promise.resolve(helpAnswers[key]);
@@ -416,10 +537,11 @@
         var said = {};
         var forbidden = problemForbidden();
         var b = problemClean(problemScrub({ v: 1, case: code, req: id, ok: true, items: items, none: none.sort() }, forbidden, said), false);
+        var cut = helpCutToFit(b);
         var body = problemCanon(b);
         var why = helpAnswerCheck(body, forbidden);
         if (why) throw new Error('This answer could not be made safely (' + why + '). Nothing was sent.');
-        var out = { body: body, fields: Object.keys(items).sort(), none: none.sort(), bytes: new TextEncoder().encode(body).length };
+        var out = { body: body, fields: Object.keys(items).sort(), none: none.sort(), bytes: new TextEncoder().encode(body).length, cut: cut };
         helpAnswers[key] = out;
         return out;
       });
@@ -432,15 +554,24 @@
     });
   }
 
+  // the phone's words for a post that may have reached the collector (OnionPost's timedOut, answerLost, broken)
+  var HELP_MAYBE_SENT = /did not answer in time|connection broke/i;
+
   /* APPROVE (`body`, the exact text shown) or DENY (`body` null): sealed by the phone to the team's inbox keys and posted
-   * with the case's secret (FoxyBridge+Problem.swift op `answer`). Resolves the request's new state. */
+   * with the case's secret (FoxyBridge+Problem.swift op `answer`). Resolves the request's new state.
+   *
+   * (review L1) One answer per request, ever: one send at a time per request, and the request is written "sending" before
+   * the post. A clear no (the collector's refusal, or the phone's before it posted) puts it back to waiting; a post that
+   * may have arrived (no answer in time, the connection broke), or an app killed mid-post, leaves it "sending": never
+   * answered again (the team can ask again under a new id). */
   function helpAnswerSend(code, id, body) {
     var key = code + ':' + id;
+    if (helpSending[key]) return Promise.reject(new Error('That answer is already being sent.'));
     var c = problemCases().filter(function (x) { return x.c === code && !x.p; })[0];
     if (!c || !problemHex(c.k, 64)) return Promise.reject(new Error('This case is not on this phone.'));
     var th = helpRead().filter(function (x) { return x.c === code; })[0];
     var line = th && th.l.filter(function (l) { return l.w === 'team' && l.q && l.q.id === id; })[0];
-    if (!line || !line.q.f || line.q.s === 'sent' || line.q.s === 'declined') return Promise.reject(new Error('That request is not waiting.'));
+    if (!line || !line.q.f || line.q.s !== 'asked') return Promise.reject(new Error('That request is not waiting.'));
     var deny = body == null;
     if (!deny && (!helpAnswers[key] || helpAnswers[key].body !== body)) return Promise.reject(new Error('That is not the answer on screen.'));
     var text = deny ? problemCanon({ v: 1, case: code, req: id, ok: false }) : body;
@@ -448,13 +579,23 @@
       var why = helpAnswerCheck(text, problemForbidden());
       if (why) return Promise.reject(new Error('This answer could not be sent safely (' + why + '). Nothing was sent.'));
     }
+    helpSending[key] = true;
+    helpRequestState(code, id, 'sending');
     return bridgeAsk('problemReport', { op: 'answer', key: c.k, case: code, body: text }, 90000).then(function (t) {
+      delete helpSending[key];
       var status = parseInt(String(t), 10);
-      if (!(status >= 200 && status <= 204)) throw new Error('It did not go through. Try again later.');
+      if (!(status >= 200 && status <= 204)) {
+        helpRequestState(code, id, 'asked');
+        throw new Error('It did not go through. Try again later.');
+      }
       delete helpAnswers[key];
       helpRequestState(code, id, deny ? 'declined' : 'sent');
       return deny ? 'declined' : 'sent';
+    }, function (e) {
+      delete helpSending[key];
+      if (!HELP_MAYBE_SENT.test(String((e && e.message) || e))) helpRequestState(code, id, 'asked');
+      throw e;
     });
   }
 
-  function helpClear() { helpAnswers = {}; save(HELP_KEY, { v: 1, th: [] }); }
+  function helpClear() { helpAnswers = {}; helpCache = null; save(HELP_KEY, { v: 1, th: [], cs: [] }); }

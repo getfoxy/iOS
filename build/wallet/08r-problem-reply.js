@@ -115,8 +115,8 @@
     var nowS = Math.floor(Date.now() / 1000);
     var last = Number(load(PROBLEM_REPLY_ASKED, 0)) || 0;
     if (last > 0 && nowS - last < PROBLEM_REPLY_EVERY_S && last <= nowS) return Promise.resolve({ asked: 0, found: 0, skipped: 'hour' });
-    // (Build 34) a case the team closed is not asked about again (08s-help.js)
-    var due = problemPendingTidy().filter(function (c) { return problemReplyDue(c, nowS) && !helpClosed(c.c); });
+    // (Build 34) a case the team closed is asked about at most once a day, for 30 days after it closed (08s-help.js)
+    var due = problemPendingTidy().filter(function (c) { return problemReplyDue(c, nowS) && helpAskable(c.c, nowS); });
     if (!due.length) return Promise.resolve({ asked: 0, found: 0, skipped: 'none' });
     if (busy()) return Promise.resolve({ asked: 0, found: 0, skipped: 'busy' });
     var c = due[problemReplyPick(due.length)];
@@ -125,10 +125,17 @@
     // (Build 34) the case code goes with the secret to the phone, never further: the phone holds a signed message to it
     problemReplyRunning = bridgeAsk('problemReport', { op: 'reply', key: c.k, case: c.c }, 90000).then(function (t) {
       var got = problemReplyRead(t);
-      // (Build 34) a signed message of the team's: into the case's thread in ASK FOXY (08s-help.js), once, by its number
-      if (got && got.team && helpTeamTake(c.c, got.team)) {
+      helpAsked(c.c, nowS);
+      // (Build 34) a signed message of the team's: into the case's thread in ASK FOXY (08s-help.js), once, by its number;
+      // the plain words beside it are never taken as well
+      if (got && got.team) {
+        if (helpTeamTake(c.c, got.team)) {
+          if (c.p) problemCaseUpdate(c.c, { p: null });
+          out.found = 1;
+        }
+      } else if (got && got.forged) {
+        // (review M2) the phone said the signature did not hold: the words are dropped whole, never shown
         if (c.p) problemCaseUpdate(c.c, { p: null });
-        out.found = 1;
       } else if (got && got.r && got.r !== c.r) {
         var patch = { r: got.r, rd: got.d, n: true };
         if (c.p) patch.p = null;
