@@ -362,7 +362,8 @@
   /* What holds the store, by what it is, in bytes as WebKit counts (`webkitBytes`), and what would really free room,
    * worked out the way it would be freed (`storageReport`):
    *   clearable  what clearing history frees: the store now, less what `clearHistory` would leave of the log, the audit
-   *              trail and the notes (`_historyAfterClear`, the very sum it writes);
+   *              trail and the notes (`_historyAfterClear`, the very sum it writes), and less what it adds to the archive
+   *              (Build 33: the rows it takes are kept there, `archiveGrowth`);
    *   trimmable  what the trim at its tightest frees (`trimPlan`, what `trimStore` writes);
    *   sent       the text of tokens this phone sent that nobody is known to have claimed (kept by clearing history: it
    *              can be the only copy of money), and `sentTokens` the texts;
@@ -406,8 +407,12 @@
       var before = size(K.log, now[K.log]) + size(K.audit, now[K.audit]) + size('foxy.txmeta', now['foxy.txmeta']);
       var after = FoxyWallet._historyAfterClear ? FoxyWallet._historyAfterClear() : null;
       if (after) {
+        /* (Build 33) less what the clear writes into the archive (08p-journal.js `archiveGrowth`, `clearArchived`): the
+         * rows it takes are kept there, so that room is not freed */
+        var archived = 0;
+        try { archived = archiveGrowth(clearArchived(load(K.log, []), after), 'clear', auditYs()); } catch (eA) { archived = 0; }
         out.clearable = Math.max(0, before - (size(K.log, JSON.stringify(after.log)) + size(K.audit, '[]')
-          + size('foxy.txmeta', JSON.stringify(after.notes))));
+          + size('foxy.txmeta', JSON.stringify(after.notes))) - archived);
       }
       var plan = trimPlan(true);
       var left = (plan.meta ? size('foxy.txmeta', JSON.stringify(plan.meta)) : size('foxy.txmeta', now['foxy.txmeta']))

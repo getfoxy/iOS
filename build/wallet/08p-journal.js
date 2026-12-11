@@ -662,6 +662,45 @@
       return n;
     } catch (e) { return 0; }
   }
+  /* The rows CLEAR HISTORY takes into the archive: those of `log` that `after` (`_historyAfterClear`) does not keep,
+   * less an invoice's own row (NOT PAID YET, EXPIRED: `invoiceOwnRow`), which is no money (review of the merge). */
+  function clearArchived(log, after) {
+    var stays = /** @type {Object<string, boolean>} */ ({});
+    ((after && after.log) || []).forEach(function (e) { if (e && e.hash) stays[e.hash] = true; });
+    return (Array.isArray(log) ? log : []).filter(function (e) { return e && e.hash && !stays[e.hash] && !invoiceOwnRow(e); });
+  }
+  /* What `archiveAdd(rows, why, ysOf)` would add to the store, in the store's own bytes (`webkitBytes` of each key and
+   * value it would write, less what those keys hold now and less the oldest chunks it would let go), worked out the same
+   * way and written nowhere: the storage card's figure for what CLEAR HISTORY frees takes it off (`storageReport`), so
+   * the card does not promise the room the archive takes back. */
+  function archiveGrowth(rows, why, ysOf) {
+    if (storageNewer || !Array.isArray(rows) || !rows.length) return 0;
+    try {
+      var h0 = aLoadHead();
+      var h = { v: h0.v, n: h0.n, first: h0.first, count: h0.count };
+      var cur = aCur.slice(), chars = aCurChars, n = 0;
+      var writes = /** @type {Object<string, string>} */ ({}), gone = /** @type {Object<string, boolean>} */ ({});
+      rows.forEach(function (e) {
+        if (!e || typeof e !== 'object' || !e.hash) return;
+        var text = JSON.stringify(archiveRow(e, why, ysOf));
+        if (cur.length && chars + text.length + 1 > A_CHUNK_CHARS) {
+          writes[A_CHUNK + h.n] = JSON.stringify(cur);
+          h.n += 1; cur = []; chars = 2;
+          while (h.n - h.first + 1 > aChunksMost()) { gone[A_CHUNK + h.first] = true; h.first += 1; }
+        }
+        cur.push(JSON.parse(text)); chars += text.length + 1; n += 1;
+      });
+      if (!n) return 0;
+      h.count = (Number(h.count) || 0) + n;
+      writes[A_CHUNK + h.n] = JSON.stringify(cur);
+      writes[A_HEAD] = JSON.stringify(h);
+      var held = function (k) { var v = null; try { v = FoxyStore.getItem(k); } catch (x) { v = null; } return v == null ? 0 : webkitBytes(k) + webkitBytes(String(v)); };
+      var grow = 0;
+      Object.keys(gone).forEach(function (k) { if (!writes[k]) grow -= held(k); });
+      Object.keys(writes).forEach(function (k) { grow += webkitBytes(k) + webkitBytes(writes[k]) - held(k); });
+      return grow;
+    } catch (e) { return 0; }
+  }
   /* The Ys the audit trail holds for each payment, by hash: what CLEAR HISTORY and the cap would lose. */
   function auditYs() {
     var out = /** @type {Object<string, Array<string>>} */ ({});

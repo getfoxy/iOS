@@ -908,6 +908,33 @@ async function judge(c, name, how) {
     ok(Math.abs(r2.clearable - cleared) <= 256, 'and its figure for what clearing history frees is what clearing frees', r2.clearable + ' said, ' + cleared + ' freed');
     ok(r.sentCount >= 1 && r.cardLoadCount === 1 && r.sent > 0 && r.cardLoads > 0, 'sent tokens and card loads are counted apart', r.sentCount + ' sent, ' + r.cardLoadCount + ' card loads');
   }
+  /* (Build 33 merge) CLEAR HISTORY keeps what it takes in the archive (08p-journal.js `archiveAdd`): the card's figure takes
+   * that room off (`archiveGrowth`), so with forty payments taken it still says what clearing frees; and an invoice's own row
+   * (NOT PAID YET) is no money, and does not go into the archive. */
+  {
+    const c = await world();
+    fillHistory(c, Math.round(3 * 1024 * 1024));
+    const log = get(c, 'foxy.cashu.log', []);
+    const now = Math.floor(Date.now() / 1000);
+    const MINT = (log.find((x) => x && x.mint) || {}).mint || 'https://m.test';
+    for (let i = 0; i < 40; i++) {
+      log.push({ at: now - 3600 - i, mint: MINT, dir: 'out', sats: 100 + i, feeSats: 1, settled: true, state: 'success', memo: 'ecash',
+        hash: 'old-pay-' + i, fp: 'abcdefghij' + String(1000 + i), ys: [0, 1, 2, 3].map((k) => '02' + String(i * 4 + k).padStart(64, '0')) });
+    }
+    log.unshift({ at: now - 10, mint: MINT, dir: 'in', sats: 0, amount: 0, asked: 500, feeSats: 0, settled: false, state: 'pending',
+      invoice: 'waiting', hash: 'inv-' + 'ab'.repeat(16), payHash: 'cd'.repeat(32) });
+    c.storage.setItem('foxy.cashu.log', JSON.stringify(log));
+    const r = c.W.storageReport();
+    const mid = bytesOf(c.storage, true);
+    c.W.clearHistory();
+    const cleared = mid - bytesOf(c.storage, true);
+    noBooks(c, 'history written behind the wallet\u2019s back');
+    ok(Math.abs(r.clearable - cleared) <= 256, 'forty payments cleared into the archive: the card\u2019s figure is still what clearing frees', r.clearable + ' said, ' + cleared + ' freed');
+    const arch = c.W.archiveRead ? c.W.archiveRead({}) : null;
+    const rows = Array.isArray(arch) ? arch : (arch && Array.isArray(arch.rows) ? arch.rows : []);
+    ok(rows.length >= 40 && !rows.some((x) => /^inv-/.test(String(x.h || '')) || x.ph === 'cd'.repeat(32)),
+      'the payments are in the archive, the invoice\u2019s own row is not', rows.length + ' rows');
+  }
   // card loads kept for a lost card's take-back are listed apart from tokens sent
   {
     const c = await world();
