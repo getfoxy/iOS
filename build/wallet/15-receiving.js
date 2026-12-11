@@ -646,6 +646,14 @@
        * find it" — about money that had just arrived. Everyone waiting on the
        * same id now shares the first answer. */
       var going = claiming[quoteId];
+      /* The wake's prepared claim (08t-prepared-collect.js) files its money under the proof lock this call holds: waited on
+       * here, neither would ever end. Handed out instead, and shared outside the lock (99-proof-lock-and-export.js). */
+      if (going && prepRuns[quoteId] === going) {
+        var wake = /** @type {any} */ (new Error('the wake is claiming this invoice'));
+        wake.foxyWakeClaim = going;
+        wake.noCounters = true;
+        return Promise.reject(wake);
+      }
       if (going) return going;
       var answer = FoxyWallet._claimOnce(quoteId, away, how);
       claiming[quoteId] = answer;

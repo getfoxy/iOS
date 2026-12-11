@@ -9044,7 +9044,11 @@
     });
     if (!fresh.length) return Promise.resolve([]);
     return statesOf(w, fresh).then(function (states) {
-      return fresh.filter(function (p, k) { return states[k] === 'UNSPENT'; });
+      /* Held again as the mint answered (review L-a): a claim of the same money that landed meanwhile (the wake's, 08t) holds
+       * these pieces now, and they are not counted a second time. */
+      var now = /** @type {Object<string, boolean>} */ ({});
+      everyHeldProof().forEach(function (p) { if (p && p.secret) now[p.secret] = true; });
+      return fresh.filter(function (p, k) { return states[k] === 'UNSPENT' && !now[p.secret]; });
     });
   }
 
@@ -58806,6 +58810,30 @@
     return m.outs.map(function (o) { return outputFromSecret(o.a, m.kid, { s: o.s, r: o.r }); });
   }
 
+  /* `recoverIssued` while a claim of the same quote is out (review M-new): it waits for that claim, no longer than the claim
+   * itself can take (its question, the claim, and the claim again on a legacy signature), and does not restore beside it.
+   * Landed: nothing to restore (0; the money was filed by the claim, and its note says it). Failed, or given up: restored
+   * now, as if the claim had never been. Still out after the wait: 0, and the next pass asks again; it never loops here,
+   * as the claim it waited on is gone or the wait has ended. */
+  var RECOVER_WAIT_MS = 2 * PREP_ASK_MS + 4000;
+  /* The wake's claims under way, by quote (the same promise as `claiming`'s): told apart from a screen's or a sweep's, which
+   * run under the proof lock, where this one only files its money under it (`prepLand`). */
+  var prepRuns = /** @type {Object<string, Promise<number>>} */ ({});
+  /* `locked`: the proof lock's `recoverIssued` (99-proof-lock-and-export.js). Called outside the lock: the wait never holds
+   * it, so the claim waited on can file its money (the reviewer's one-line wait held it, and the next sweep hung). */
+  function recoverAfterClaim(quoteId, away, locked) {
+    var again = function () { return locked(quoteId, away); };
+    var going = claiming[quoteId];
+    if (!going) return again();
+    var timer = null;
+    var slow = new Promise(function (go) { timer = setTimeout(function () { go('slow'); }, RECOVER_WAIT_MS); });
+    return Promise.race([going.then(function () { return 'landed'; }, function () { return 'failed'; }), slow]).then(function (how) {
+      if (timer) clearTimeout(timer);
+      if (how === 'landed' || claiming[quoteId]) return 0;
+      return again();
+    });
+  }
+
   /* The wake's question and claim for one prepared invoice. Resolves 'collected' (with `got`), 'unpaid', 'issued', 'lost'
    * (no answer: kept), 'refused', or 'none'. `left()` the run's time left. Never rejects. */
   function prepCollect(quoteId, left, seen, askLeft) {
@@ -58832,7 +58860,8 @@
       if (claiming[quoteId]) return claiming[quoteId].then(function (got) { return { state: 'collected', got: got }; }, function () { return { state: 'lost' }; });
       var run = prepPost(m, circuit, left);
       claiming[quoteId] = run;
-      var done = function () { if (claiming[quoteId] === run) delete claiming[quoteId]; };
+      prepRuns[quoteId] = run;
+      var done = function () { if (claiming[quoteId] === run) delete claiming[quoteId]; if (prepRuns[quoteId] === run) delete prepRuns[quoteId]; };
       run.then(done, done);
       return run.then(function (got) { return { state: 'collected', got: got }; }, function (e) {
         var k = mintKind(e);
@@ -58881,7 +58910,9 @@
         console.warn('[foxy] something new: the mint’s signatures for a prepared invoice could not be used (' + (eBad && eBad.why === 1 ? 'a count of signatures not its outputs' : eBad && eBad.why === 2 ? 'a signature not for its output' : String((eBad && eBad.message) || eBad)) + '); the open restores them');
         throw { foxyBadAnswer: true };
       }
-      return prepLand(m, proofs);
+      /* under the proof lock (02-dleq `withProofs`), as every write of the pile that may meet another: a payment that read
+       * the pile before this landed and wrote its copy after would have erased these pieces */
+      return withProofs('prepLand', function () { return prepLand(m, proofs); });
     });
   }
 
@@ -58924,7 +58955,7 @@
     })), undefined, invoiceRowHash(m.quote));
     prepWipe(m.quote);
     // to be told at the open, or by the receive screen still up for it (review M1): in this same batch
-    prepToldKeep(m.quote, unit, sumProofs(fresh));
+    prepToldKeep(m.quote, unit, sumProofs(fresh), m.mint);
     // the claim's journal line (done) in this same batch: the run may be put away before its two seconds pass (08p-journal.js)
     try { jFlush(); } catch (eJ) {}
     // the counters it signed are a landing (`counterOutLanded`): the ledger of counters reserved and not signed lets them go
@@ -58943,11 +58974,11 @@
    * (`prepToldTake()`), at most PREP_TOLD_MOST. The quote is ISSUED by then: its id no longer collects anything. */
   var PREP_TOLD_KEY = 'foxy.new.collected';
   var PREP_TOLD_MOST = 16;
-  function prepToldKeep(quoteId, unit, amount) {
+  function prepToldKeep(quoteId, unit, amount, mint) {
     var l = load(PREP_TOLD_KEY, []);
     if (!Array.isArray(l)) l = [];
     l = l.filter(function (x) { return x && x.quote !== quoteId; });
-    l.push({ quote: quoteId, unit: unit || 'sat', n: Math.max(0, Math.round(+amount || 0)), at: Date.now() });
+    l.push({ quote: quoteId, unit: unit || 'sat', n: Math.max(0, Math.round(+amount || 0)), mint: String(mint || ''), at: Date.now() });
     save(PREP_TOLD_KEY, l.slice(-PREP_TOLD_MOST));
   }
   /* Taken: the one of `quoteId`, or every one; each as the sweep says a claim ({ quote, unit, amount, sats }). */
@@ -58958,9 +58989,15 @@
     if (!out.length) return [];
     var left = l.filter(function (x) { return out.indexOf(x) < 0; });
     if (left.length) save(PREP_TOLD_KEY, left); else { try { FoxyStore.removeItem(PREP_TOLD_KEY); } catch (e) {} }
+    var here = canonicalMint(String(mintUrl || ''));
     return out.map(function (x) {
       var u = x.unit || 'sat', n = Math.max(0, Math.round(+x.n || 0));
-      return { quote: x.quote, unit: u, amount: n, sats: u === 'sat' ? n : 0, background: true };
+      var said = /** @type {any} */ ({ quote: x.quote, unit: u, amount: n, sats: u === 'sat' ? n : 0, background: true });
+      /* At another mint than the phone is on: said as the sweep says a claim there (`said`, 15-receiving.js), so the page
+       * raises it at that mint and never as money at home (review L-b) */
+      var at = x.mint ? canonicalMint(String(x.mint)) : '';
+      if (at && at !== here) { said.mint = at; said.away = true; said.awayAt = at; said.dir = 'in'; said.hash = x.quote; }
+      return said;
     });
   }
 
@@ -63673,6 +63710,14 @@
        * find it" — about money that had just arrived. Everyone waiting on the
        * same id now shares the first answer. */
       var going = claiming[quoteId];
+      /* The wake's prepared claim (08t-prepared-collect.js) files its money under the proof lock this call holds: waited on
+       * here, neither would ever end. Handed out instead, and shared outside the lock (99-proof-lock-and-export.js). */
+      if (going && prepRuns[quoteId] === going) {
+        var wake = /** @type {any} */ (new Error('the wake is claiming this invoice'));
+        wake.foxyWakeClaim = going;
+        wake.noCounters = true;
+        return Promise.reject(wake);
+      }
       if (going) return going;
       var answer = FoxyWallet._claimOnce(quoteId, away, how);
       claiming[quoteId] = answer;
@@ -82757,6 +82802,30 @@
     };
   });
 
+  /* (Build 34) The wake's prepared claim (08t-prepared-collect.js) is shared, and waited for, outside the proof lock: it files
+   * its money under that lock, so a locked caller waiting on it would wait for itself (review of b34/wake-collect, M-new).
+   * One who shares it says the money by its own road, and the wake's note for the open goes (`prepToldTake`). */
+  (function () {
+    var lockedClaim = FoxyWallet.claim;
+    var share = function (quoteId, going) {
+      return going.then(function (got) { prepToldTake(quoteId); return got; });
+    };
+    FoxyWallet.claim = function (quoteId) {
+      var going = prepRuns[String(quoteId)];
+      if (going) return share(quoteId, going);
+      return lockedClaim.apply(this, arguments).then(null, function (e) {
+        if (e && e.foxyWakeClaim) return share(quoteId, e.foxyWakeClaim);
+        throw e;
+      });
+    };
+    var lockedRecover = FoxyWallet.recoverIssued;
+    var recover = function (quoteId, away) { return lockedRecover.call(FoxyWallet, quoteId, away); };
+    FoxyWallet.recoverIssued = function (quoteId, away) {
+      if (claiming[String(quoteId)]) return recoverAfterClaim(quoteId, away, recover);
+      return recover(quoteId, away);
+    };
+  })();
+
   /* Taking a token in, this wallet's own included, ends any watch on it
    * (dropTokenWatchesFor). */
   ['receiveToken', 'reclaimToken'].forEach(function (name) {
@@ -82973,4 +83042,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '49d3297e8a1cffee98c361ff61ba02d1f921de7f5f5a8cc9abba2df81770367e';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '92d549f376c34f123b45a77d51347e7e56fb75838193ef3da7c40ece25e6234f';
