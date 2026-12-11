@@ -264,14 +264,15 @@
     return f.verdict === 'unchecked' && m != null && !near(f.usd, m) ? 'off' : '';
   };
 
-  /** (review M3) The market price a mint's swap rate is judged by: at a mint that takes Flash's price (every mint now),
-   * the walk's young market figure (`ONE_PRICE.market`), or null (no spread known, so an automatic conversion waits);
-   * at a mint the table gives the market price, the price shown unless that is Flash's (review L4). Never Flash's. */
-  FoxyWallet.guardMarket = function (url) {
-    if (!mintPriceSource(arguments.length ? url : priceMint()) && FoxyWallet._rateSrc !== 'flash') {
-      return Number(FoxyWallet._rate) > 0 ? Number(FoxyWallet._rate) : null;
-    }
-    return marketFresh(Date.now());
+  /** (review M3) The market price a mint's swap rate is judged by, never Flash's. While the price shown is Flash's (every
+   * mint takes it now), the walk's young market figure (`ONE_PRICE.market`), or null (no spread known, so an automatic
+   * conversion waits). While the price shown is the market's (Flash's not had yet, or off), the market's young figure or
+   * else the price shown, as every mint but Forge had it before Flash's price. */
+  FoxyWallet.guardMarket = function () {
+    var now = Date.now();
+    var m = marketFresh(now);
+    if (FoxyWallet._rateSrc === 'flash') return m;
+    return m != null ? m : (Number(FoxyWallet._rate) > 0 ? Number(FoxyWallet._rate) : null);
   };
 
   /** The name of whose price is shown in place of the market's, for the warning line ('Flash'); '' at a mint the table

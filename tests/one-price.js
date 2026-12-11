@@ -295,6 +295,11 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     ok((c.W.guardMarket || (() => c.W._rate))(OTHER) === 46600, 'M3 at Minibits too, the market’s, never Flash’s', String((c.W.guardMarket || (() => c.W._rate))(OTHER)));
     marketOnly(c);
     ok(c.W.guardMarket(MARKET) === 46600, 'L4 a market-price mint while Flash’s is shown: the market’s, never Flash’s', String(c.W.guardMarket(MARKET)));
+    // the market's shown (no Flash figure yet): the guard is the price shown at any age, as every mint but Forge had it before
+    const g = await phone(OTHER, {});
+    await g.W.rate();
+    g.W._market.at = Date.now() - 30 * 60000;
+    ok(g.W._rateSrc === 'market' && g.W.guardMarket(OTHER) === 46600, 'M3 the market’s shown, its figure old: the guard is the price shown, as before', g.W._rateSrc + ' ' + g.W.guardMarket(OTHER));
     const tb = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'wallet', '16b-two-balances.js'), 'utf8');
     ok(/var market = \/\*\* @type \{number\} \*\/ \(FoxyWallet\.guardMarket \? FoxyWallet\.guardMarket\(at\)/.test(tb), 'M3 the swap quote’s market is guardMarket(at); spreadWarn holds with none (!(market > 0))');
     // L1: the first round waits for the balance

@@ -1734,9 +1734,10 @@ Better to list these than to have them written up as discoveries.
     any mint never waits for Flash: the last round's Flash figure, when under 75
     seconds old, goes once one market source asked fresh is within 2% of it;
     with no figure that young it is the walk's two agreeing sources as before.
-    The automatic conversion's 2% guard is measured against the market's
-    figure under 2 minutes old, never Flash's (at Forge, Flash is the mint's
-    own operator); with none, the conversion waits. What this trusts: Flash,
+    The automatic conversion's 2% guard is measured against the market,
+    never Flash's (at Forge, Flash is the mint's own operator): while Flash's
+    price is shown, against the market's figure under 2 minutes old, and with
+    none the conversion waits; while the market's is shown, against it. What this trusts: Flash,
     within 2% of an independent source, and for 10 minutes unchecked when no
     market figure can be had.
     Every Foxy now asks Flash's public price over Tor, once a minute while
