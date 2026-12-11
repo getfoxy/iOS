@@ -601,6 +601,9 @@
        * 2026-12-11 H5): the new words could never restore what they would bring */
       try { prepKeys().forEach(function (k) { FoxyStore.removeItem(k); }); } catch (e) {}
       try { FoxyStore.removeItem(PREP_TOLD_KEY); } catch (e) {}
+      /* and the prepared ranges still on the records, never sent (review of b34/audit-money, M-1): the old seed's, they would
+       * match the new seed's first claim of the same invoice range for range, and hide it from Replace Seed */
+      prepUnsentDrop();
     }
     if (seedGone) nativeSeedKnown = false;
   }

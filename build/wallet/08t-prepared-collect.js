@@ -108,6 +108,24 @@
     });
     return good;
   }
+  /* At a seed change: every record's unsent prepared ranges taken off its `outputs` and `outputsEver`, and the mark with them
+   * (review of b34/audit-money, M-1). They were the old seed's and never left; left on, the new seed's own claim of the same
+   * invoice reserves the very same ranges and would be read as not sent. */
+  function prepUnsentDrop() {
+    [K.quotes, K.quotesOld].forEach(function (key) {
+      var all = load(key, []);
+      var hit = false;
+      (Array.isArray(all) ? all : []).forEach(function (q) {
+        if (!q || !Array.isArray(q.prepRng)) return;
+        var unsent = function (r) { return prepUnsent(q, r); };
+        if (Array.isArray(q.outputs)) q.outputs = q.outputs.filter(function (r) { return !unsent(r); });
+        if (Array.isArray(q.outputsEver)) q.outputsEver = q.outputsEver.filter(function (r) { return !unsent(r); });
+        delete q.prepRng;
+        hit = true;
+      });
+      if (hit) { try { mustSave(key, all, true); } catch (e) { console.warn('[foxy] seed change: the prepared ranges could not be taken off'); } }
+    });
+  }
   /* Whether a record's range is one of its prepared ranges not sent yet. */
   function prepUnsent(rec, r) {
     return !!rec && Array.isArray(rec.prepRng) && !!r && rec.prepRng.some(function (p) {

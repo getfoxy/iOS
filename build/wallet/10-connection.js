@@ -44,8 +44,10 @@
        * ("Nothing was erased.") rejects with everything as it was. Storage used
        * to be erased first, and the seed deleted after with no approval. No
        * words come back: the new seed's are shown on the phone. */
-      return nativeJson('seedWipe', {}, PERSON_MS).then(function (j) {
-        if (j.wiped !== true) throw new Error('the phone did not say it erased the seed');
+      /* Not while money moves (review of b34/audit-money, L-3): the screen asked first, and this asks again here, where every
+       * caller passes. SEND ALL between its legs, or anything holding the proof lock. */
+      if (saRunning || proofDepth > 0) return Promise.reject(new Error('Something else is moving money right now. Try again in a moment.'));
+      var wipeStore = function (j) {
         var gone = [];
         try {
           for (var i = 0; i < FoxyStore.length; i++) {
@@ -64,7 +66,16 @@
         seedReplaced = null;
         seedError = null;
         console.log('[foxy] wiped', gone.length, 'keys; the phone made a new seed');
-        var result = { removed: gone.length, created: j.created === true };
+        return { removed: gone.length, created: j.created === true };
+      };
+      var run = nativeJson('seedWipe', {}, PERSON_MS).then(function (j) {
+        if (j.wiped !== true) throw new Error('the phone did not say it erased the seed');
+        /* The seed is gone by now, so nothing can be refused here. What started under the phone's Delete alert and Face ID (a
+         * sweep, a wake, a tidy) holds the proof lock: the store is erased under it, after that has written, never before it
+         * writes the old wallet's records into the new one. */
+        return withProofs('wipeDevice', function () { return wipeStore(j); });
+      });
+      return run.then(function (result) {
         /* What the phone keeps outside the page's store, put in step with it (red team 2026-11-22 AUTH-M4): the reminder
          * after fifteen days, which went on reminding about a wallet that was erased, is cancelled; and the seed's
          * protection, which stays as it was on the phone (the new seed is behind Face ID if the old one was), is written
