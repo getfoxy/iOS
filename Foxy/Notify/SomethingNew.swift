@@ -297,6 +297,17 @@ enum SomethingNew {
         withKept { SomethingNewRules.takeHeld(&$0) } ?? []
     }
 
+    /// The wraps kept for the open, left in the file (review L2): the inbox is handed them, and `dropHeld` lets go of
+    /// those it took.
+    static func heldNow() -> [String] {
+        withKept { SomethingNewRules.heldNow($0) } ?? []
+    }
+
+    static func dropHeld(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        withKept { $0 = SomethingNewRules.dropHeld($0, ids: ids) }
+    }
+
     /// The wraps read, or nil where the file cannot be read now.
     static var wrapsRead: Set<String>? {
         flushWraps()

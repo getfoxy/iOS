@@ -90,14 +90,34 @@ final class WakeCollectTests: XCTestCase {
         let held = [paid, stranger, paid].map { R.heldEvent(line: "[\"EVENT\",\"s\"," + NostrEvent.json($0) + "]")!.json }
         let began = Date()
         let opened = expectation(description: "opened")
-        XCTAssertEqual(inbox.takeKept(held) { opened.fulfill() }, 3)
+        var taken = Set<String>()
+        XCTAssertEqual(inbox.takeKept(held) { taken = $0; opened.fulfill() }, 3)
         wait(for: [opened], timeout: 5)
+        XCTAssertEqual(taken, [paid.id], "only the wrap it opened is taken; the stranger's stays for another open (review L2)")
         let ms = Int(Date().timeIntervalSince(began) * 1000)
         print("MEASURE  three kept wraps opened by the inbox in \(ms) ms, before any relay")
         XCTAssertEqual(got, [#"{"n":1}"#], "the payment handed on once, the stranger's passed over")
         // the relay's copy of the same wrap later is not handed on again
         inbox.took("[\"EVENT\",\"\(inbox.asks[0].subscription)\"," + NostrEvent.json(paid) + "]")
         XCTAssertEqual(got.count, 1)
+    }
+
+    /// Review L2: the file lets go only of what the inbox took, and of any wrap the inbox has read since; a closed inbox takes none.
+    func testOnlyWhatTheInboxTookLeavesTheFile() throws {
+        let a = R.heldEvent(object: wrapObject(id: String(format: "%064x", 1)))!
+        let b = R.heldEvent(object: wrapObject(id: String(format: "%064x", 2)))!
+        let c = R.heldEvent(object: wrapObject(id: String(format: "%064x", 3)))!
+        var k = R.hold(R.Kept(salt: hex(64, "0")), [a, b, c])
+        XCTAssertEqual(R.heldNow(k).count, 3, "read, not taken")
+        k.wraps.append(c.id)
+        k = R.dropHeld(k, ids: [a.id])
+        XCTAssertEqual(k.held, [b.json])
+        let inbox = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: 1_700_000_000)],
+                                             label: "test inbox", onPayment: { _ in }))
+        inbox.close()
+        var taken: Set<String>? = nil
+        XCTAssertEqual(inbox.takeKept([b.json]) { taken = $0 }, 0)
+        XCTAssertEqual(taken, [], "a closed inbox takes nothing, so nothing leaves the file")
     }
 
     func testTheRunsBetaStepSaysWhatItCollectedAndKept() {

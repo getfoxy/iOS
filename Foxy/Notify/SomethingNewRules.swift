@@ -261,6 +261,20 @@ enum SomethingNewRules {
         return out
     }
 
+    /// The wraps kept, read and left in place: the inbox is handed them, and only those it took go (`dropHeld`, review L2).
+    static func heldNow(_ k: Kept) -> [String] { k.held ?? [] }
+
+    /// `k` without the wraps of these ids, nor any the inbox has read since (`wraps`).
+    static func dropHeld(_ k: Kept, ids: Set<String>) -> Kept {
+        var out = k
+        let left = (out.held ?? []).filter { json in
+            guard let id = heldEvent(line: "[\"EVENT\",\"\",\(json)]")?.id else { return false }
+            return !ids.contains(id) && !out.wraps.contains(id)
+        }
+        out.held = left.isEmpty ? nil : left
+        return out
+    }
+
     /// The file it lives in: written whole, atomically, excluded from iCloud and computer backups, and readable once the
     /// phone has been unlocked after it started (the background run needs it with the phone locked).
     struct KeptFile {

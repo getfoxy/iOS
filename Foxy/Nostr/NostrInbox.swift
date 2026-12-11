@@ -1589,14 +1589,23 @@ final class NostrInbox {
     /// key this inbox does not hold is passed over, and a relay sends it again later as always. Opened off the main queue
     /// (`opening`, as a relay's are), one after another; `done` on main once every one is handed on or passed over.
     /// How many were given to it.
+    /// `done(taken)`: the ids of the wraps this inbox opened or holds the key of (handed on now, or before); only those may
+    /// be let go of by the caller (review L2). None where the inbox is closed.
     @discardableResult
-    func takeKept(_ events: [String], done: (() -> Void)? = nil) -> Int {
+    func takeKept(_ events: [String], done: ((_ taken: Set<String>) -> Void)? = nil) -> Int {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard !closed, let sub = asks.first?.subscription else { done?(); return 0 }
+        guard !closed, let sub = asks.first?.subscription else { done?([]); return 0 }
         let list = Array(events.prefix(64)).filter { $0.utf8.count <= Self.largestPayment }
+        var taken = Set<String>()
         func next(_ i: Int) {
-            guard i < list.count, !closed else { done?(); return }
-            took("[\"EVENT\",\"\(sub)\",\(list[i])]", then: { next(i + 1) })
+            guard i < list.count, !closed else { done?(taken); return }
+            let line = "[\"EVENT\",\"\(sub)\",\(list[i])]"
+            let wrap = (try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [Any]).flatMap { $0.count >= 3 ? $0[2] as? [String: Any] : nil }
+                .flatMap { NostrEvent.parse(object: $0) }
+            took(line, then: {
+                if let wrap, self.seen.contains(wrap.id) || self.skipWraps.contains(wrap.id) { taken.insert(wrap.id) }
+                next(i + 1)
+            })
         }
         next(0)
         return list.count

@@ -406,11 +406,13 @@ extension FoxyBridge {
         /* (Build 34, wake-collect) The wraps SOMETHING NEW's look kept sealed in the background are opened first, before any
          * relay is asked: a payment it saw is in the page within a second or two of the open (`takeKept`). Taken from the
          * file whatever comes of them: a relay sends each again as it always did. */
-        let kept = SomethingNew.takeHeld()
+        let kept = SomethingNew.heldNow()
         if !kept.isEmpty {
             let began = Date()
-            inbox.takeKept(kept) {
-                print("[foxy] ecash id inbox: \(kept.count) wrap(s) kept by the background look, opened in "
+            // only the wraps this inbox took leave the file (review L2): one it could not open waits for the next open
+            inbox.takeKept(kept) { taken in
+                SomethingNew.dropHeld(taken)
+                print("[foxy] ecash id inbox: \(kept.count) wrap(s) kept by the background look, \(taken.count) taken in "
                       + "\(Int(Date().timeIntervalSince(began) * 1000)) ms, before any relay")
             }
         }
