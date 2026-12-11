@@ -491,6 +491,20 @@ async function run() {
     ok(lo.asks === 2 && lo.calls.pay.length === 1 && r2.legs.some((l) => l.op === 'invoice' && l.st === 'paid'), 'a stale need too small is not trusted: asked again, then paid', JSON.stringify({ asks: lo.asks, pay: lo.calls.pay.length }));
   }
   {
+    console.log('   the early quote’s need at a mint with a piece fee, with the phone on another mint (review N1)');
+    const mintCache = {};
+    mintCache[A] = { info: { nuts: {} }, keys: { keysets: [{ id: '00b4cd27d8861a44', unit: 'sat', active: true, input_fee_ppk: 1000 }] } };
+    const P = page({ [A + ' sat']: 5000, [B + ' sat']: 2000 }, { storage: { 'foxy.cashu.mint.cache': JSON.stringify(mintCache) } });
+    P.W.transferQuote = (from, sats, o) => Promise.resolve({ from, to: o.to, gross: sats + 10, net: sats });
+    P.W.moveRun = () => { throw new Error('nothing should move'); };
+    const plan = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake3000x90' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+    ok(plan.noMoves, 'paid by A alone, nothing moves', JSON.stringify(plan.legs.map((l) => l.op)));
+    const r = await P.W.sendAllRun(plan);
+    const leg = r.legs.filter((l) => l.op === 'invoice')[0] || {};
+    // the quote: 3,000 and a reserve of 30; A's one piece costs 1 sat to spend
+    ok(leg.st === 'paid' && leg.amt === 3031, 'its need counts the paying mint’s piece fee, though the phone was elsewhere', JSON.stringify(leg));
+  }
+  {
     console.log('   only the rows the run made are its own (review M1, L2)');
     const P = page({ [A + ' sat']: 1000 });
     P.W.connect = () => Promise.resolve();

@@ -419,6 +419,30 @@
     return { fee: Math.ceil(sum / 1000), known: true };
   }
 
+  /* A stand-in wallet that prices pieces at mint `m` from its keysets on file, for `meltNeed` with the phone elsewhere:
+   * `getFeesForProofs` only (NUT-02: each piece its keyset's `input_fee_ppk`, summed, rounded up; a keyset not on file
+   * charged the largest). No request. */
+  function saFeeWallet(m, u) {
+    var c = canonicalMint(String(m || ''));
+    var unit = unitOf(u) || 'sat';
+    var top = 0, byId = {};
+    try {
+      var got = mintCacheFor(c);
+      ((got && got.keys && got.keys.keysets) || []).forEach(function (k) {
+        if (!k || String(k.unit || 'sat').toLowerCase() !== unit) return;
+        var f = k.input_fee_ppk === undefined || k.input_fee_ppk === null ? 0 : parseInt(String(k.input_fee_ppk), 10);
+        if (!isFinite(f)) f = 0;
+        if (k.id) byId[k.id] = f;
+        if (f > top) top = f;
+      });
+    } catch (e) { byId = {}; }
+    return { getFeesForProofs: function (list) {
+      var sum = 0;
+      (list || []).forEach(function (p) { sum += Object.prototype.hasOwnProperty.call(byId, p && p.id) ? byId[p.id] : top; });
+      return Math.ceil(sum / 1000);
+    } };
+  }
+
   /* The plan's sums, by unit: what leaves the piles (`out`), the fees in that (`fee`), and what arrives (`get`, sats for a
    * Lightning or on-chain payment, the unit for ecash). */
   function saSum(plan) {
@@ -657,8 +681,11 @@
          * pile as it is now, with no request (`meltNeed`); the quote itself (its id, amount and reserve) is kept. */
         var early = finalAsk ? finalAsk.then(function (q) {
           if (!q || !(saNow() - finalAt < SA_QUOTE_KEEP_MS)) return null;
+          /* With the phone on another mint (review N1) there is no wallet of the paying mint here to price its pieces: a
+           * stand-in from its keysets on file charges each piece its keyset's fee (`saFeeWallet`): the amount, the reserve
+           * and the fee for spending the whole pile, never less than the melt can take. */
           var here = wallet && canonicalMint(mintOf(wallet)) === canonicalMint(tp.m) ? wallet : null;
-          var mn = meltNeed(here, proofs(canonicalMint(tp.m), 'sat'), (satsOf(q.amount) || 0) + (satsOf(q.feeReserve) || 0));
+          var mn = meltNeed(here || saFeeWallet(tp.m, 'sat'), proofs(canonicalMint(tp.m), 'sat'), (satsOf(q.amount) || 0) + (satsOf(q.feeReserve) || 0));
           var now = Object.assign({}, q, { need: mn.need, have: mn.have, ok: !!mn.ok });
           return now.need <= allowed ? now : null;
         }, function () { return null; }) : Promise.resolve(null);
