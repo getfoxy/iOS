@@ -606,6 +606,32 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertEqual(vault.windowClosedBy, ["seedMigrate answered"])
     }
 
+    /// Outside audit 2026-12-11, M8: a migration that writes the words tells seedChanged with their seed, as seedCreate and
+    /// seedAdopt do, so the store's seed tag is the new seed's at once; a compare, a refusal or a no tells nothing.
+    func testMigrateThatWritesTellsSeedChanged() throws {
+        var told: [NUT13.Seed?] = []
+        SeedEnvironment.seedChanged = { s in told.append(s) }
+        defer { SeedEnvironment.seedChanged = nil }
+        // a saved seed: compared, nothing told
+        XCTAssertEqual(run(SeedActions.migrate(saved, env: env) { true }).text, #"{"migrated":false,"same":true}"#)
+        XCTAssertTrue(told.isEmpty)
+        // no seed, the window open, the person says no: nothing written, nothing told
+        vault.words = nil
+        vault.windowOpen = true
+        XCTAssertEqual(run(SeedActions.migrate(saved, env: env) { false }).error, "Nothing was changed.")
+        XCTAssertTrue(told.isEmpty)
+        // a write refused: nothing told
+        vault.writeProblem = "The keychain did not answer (status -25308), so nothing was written."
+        XCTAssertNotNil(run(SeedActions.migrate(saved, env: env) { true }).error)
+        XCTAssertTrue(told.isEmpty)
+        vault.writeProblem = nil
+        // written: told once, with the words' seed
+        XCTAssertEqual(run(SeedActions.migrate(saved, env: env) { true }).text, #"{"migrated":true}"#)
+        XCTAssertEqual(told.count, 1)
+        let want = try NUT13.seed(mnemonic: saved)
+        XCTAssertEqual(told.first??.sameBytes(as: want), true, "told with the words' own seed")
+    }
+
     /// Words are written only after the alert and Face ID or the passcode,
     /// and asking is for a write alone: a compare asks nothing.
     func testMigrateAsksBeforeItWritesAndOnlyThen() {
