@@ -427,6 +427,28 @@ final class CounterStoreTests: XCTestCase {
         XCTAssertEqual(try store().p2pkQuoteNext(), 3 + 64_000)
     }
 
+    /// Outside audit #3 (Android M3 parity): a `"quote"` that is there and cannot be read hands out no quote key (the page makes a
+    /// random one), and a lock key written after keeps it as it was; it never falls back to the lock keys' `next`, which is
+    /// below quote keys already used.
+    func testAnUnreadableQuoteIndexHandsOutNoQuoteKey() throws {
+        let s = store()
+        XCTAssertEqual(try s.p2pkReserve(count: 2), 0)
+        _ = try s.p2pkQuoteReserve(count: 64)
+        let url = folder.appendingPathComponent("foxy-p2pk.json")
+        for bad in ["\"corrupt\"", "-1", "true", "1.5"] {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            let made = text.replacingOccurrences(of: #""quote"\s*:\s*[^,}]+"#, with: "\"quote\":\(bad)", options: .regularExpression)
+            XCTAssertNotEqual(made, text, "the file has its quote: \(text)")
+            try made.write(to: url, atomically: true, encoding: .utf8)
+            let fresh = store()
+            XCTAssertThrowsError(try fresh.p2pkQuoteReserve(count: 1), "an unreadable quote (\(bad)) hands out no quote key")
+            if (try? fresh.p2pkReserve(count: 1)) != nil {
+                XCTAssertThrowsError(try store().p2pkQuoteReserve(count: 1), "and a lock key written after keeps it unreadable (\(bad))")
+            }
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
     /// The last normal child: refused (the page then makes a random key), never past it, never a lock key.
     func testTheQuoteIndexStopsAtTheLastNormalChild() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

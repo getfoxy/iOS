@@ -153,6 +153,9 @@ final class CounterStore {
     /// Its `"quote"` as last read or written (nil: not in the file, so the lock keys' `next`). Read with `p2pkStored`,
     /// and cleared wherever that is.
     private var p2pkQuoteStored: UInt64?
+    /// (outside audit #3, Android M3 parity) The file's `"quote"` as it was written, where it is there and cannot be read: no quote
+    /// key is handed out (`loadQuoteNext`), and the lock keys' writes keep it as it is, so it never falls back to their `next`.
+    private var p2pkQuoteUnreadable: Any?
     /// The end of the furthest range p2pkPubkeys served this process. Memory only,
     /// like `served`, and for the same reason: it widens what may be asked for
     /// only while the app that did the asking is still running.
@@ -1095,6 +1098,10 @@ final class CounterStore {
     /// Lock held. The next index a mint quote's NUT-20 key is derived from: the file's `"quote"`, else the lock keys' `next`.
     private func loadQuoteNext() throws -> UInt64 {
         let next = try loadP2PK()
+        if p2pkQuoteUnreadable != nil {
+            print("[foxy] quote keys: the index could not be read; no quote key is handed out")
+            throw Failure.unreadable
+        }
         return p2pkQuoteStored ?? next
     }
 
@@ -1192,7 +1199,7 @@ final class CounterStore {
         guard hasCounters || hasIndex else {
             if only == nil {
                 counters = [:]
-                p2pkStored = 0; p2pkQuoteStored = nil
+                p2pkStored = 0; p2pkQuoteStored = nil; p2pkQuoteUnreadable = nil
             }
             return nil
         }
@@ -1221,7 +1228,7 @@ final class CounterStore {
             let target = Self.replacedP2PKURL(directory, stamp, tags.index)
             do {
                 try moveFile(p2pkURL, target)
-                p2pkStored = 0; p2pkQuoteStored = nil
+                p2pkStored = 0; p2pkQuoteStored = nil; p2pkQuoteUnreadable = nil
                 print("[foxy] lock keys: the index set aside as \(target.lastPathComponent)")
             } catch {
                 /* An index that will not move (review 2026-11-20 round 2, L1). Left to count on under the new seed,
@@ -1241,15 +1248,15 @@ final class CounterStore {
                         try write(["next": NSNumber(value: 0)], to: p2pkURL)
                     } catch {
                         print("[foxy] lock keys: the index file could be neither deleted nor reset (\(error))")
-                        p2pkStored = nil; p2pkQuoteStored = nil
+                        p2pkStored = nil; p2pkQuoteStored = nil; p2pkQuoteUnreadable = nil
                         throw Failure.unwritable
                     }
                 }
-                p2pkStored = 0; p2pkQuoteStored = nil
+                p2pkStored = 0; p2pkQuoteStored = nil; p2pkQuoteUnreadable = nil
             }
             step(Self.stepIndexMoved)
         } else if only == nil {
-            p2pkStored = 0; p2pkQuoteStored = nil
+            p2pkStored = 0; p2pkQuoteStored = nil; p2pkQuoteUnreadable = nil
         }
         return moved
     }
@@ -1260,7 +1267,7 @@ final class CounterStore {
         let value = try loadP2PK()
         var object: [String: Any] = ["next": NSNumber(value: value)]
         // and the quote keys' index with it, so the seed that comes back takes that back too (`bringBackLocked`)
-        if let quote = p2pkQuoteStored { object["quote"] = NSNumber(value: quote) }
+        if let quote = p2pkQuoteStored { object["quote"] = NSNumber(value: quote) } else if let kept = p2pkQuoteUnreadable { object["quote"] = kept }
         do {
             try write(object, to: target)
         } catch {
@@ -1290,7 +1297,7 @@ final class CounterStore {
             }
             let gone = only.allSatisfy { !fm.fileExists(atPath: directory.appendingPathComponent($0).path) }
             if only.contains(Self.fileName) { counters = nil }
-            if only.contains(Self.p2pkFileName) { p2pkStored = nil; p2pkQuoteStored = nil }
+            if only.contains(Self.p2pkFileName) { p2pkStored = nil; p2pkQuoteStored = nil; p2pkQuoteUnreadable = nil }
             return gone
         }
         for url in [fileURL, p2pkURL] where fm.fileExists(atPath: url.path) {
@@ -1306,7 +1313,7 @@ final class CounterStore {
         let reachGone = dropReach(parkedOf: tag)
         let gone = !fm.fileExists(atPath: fileURL.path) && !fm.fileExists(atPath: p2pkURL.path)
         counters = gone ? [:] : nil
-        p2pkStored = gone ? 0 : nil; p2pkQuoteStored = nil
+        p2pkStored = gone ? 0 : nil; p2pkQuoteStored = nil; p2pkQuoteUnreadable = nil
         return gone && reachGone
     }
 
@@ -1395,7 +1402,7 @@ final class CounterStore {
     private func loadP2PK() throws -> UInt64 {
         if let p2pkStored { return p2pkStored }
         guard FileManager.default.fileExists(atPath: p2pkURL.path) else {
-            p2pkStored = 0; p2pkQuoteStored = nil
+            p2pkStored = 0; p2pkQuoteStored = nil; p2pkQuoteUnreadable = nil
             return 0
         }
         guard let data = try? Data(contentsOf: p2pkURL), let parsed = Self.parseP2PK(data) else {
@@ -1404,6 +1411,7 @@ final class CounterStore {
         }
         p2pkStored = parsed
         p2pkQuoteStored = Self.parseP2PKQuote(data)
+        p2pkQuoteUnreadable = p2pkQuoteStored == nil ? Self.unreadableP2PKQuote(data) : nil
         return parsed
     }
 
@@ -1420,7 +1428,7 @@ final class CounterStore {
     /// Lock held. `{"next": n}`, and `"quote"` where there is one.
     private func saveP2PKFile(next: UInt64, quote: UInt64?) throws {
         var object: [String: Any] = ["next": NSNumber(value: next)]
-        if let quote { object["quote"] = NSNumber(value: quote) }
+        if let quote { object["quote"] = NSNumber(value: quote) } else if let kept = p2pkQuoteUnreadable { object["quote"] = kept }
         do {
             try write(object, to: p2pkURL,
                       beforeRename: { try self.precedeRecordLocked(Self.p2pkFileName, $0) })
@@ -1430,6 +1438,7 @@ final class CounterStore {
         }
         p2pkStored = next
         p2pkQuoteStored = quote
+        if quote != nil { p2pkQuoteUnreadable = nil }
     }
 
     /// The file's `"quote"` (the quote keys' `next`), or nil when it has none, or one that is not a whole number an index
@@ -1441,6 +1450,13 @@ final class CounterStore {
         guard double.isFinite, double >= 0, double.rounded(.towardZero) == double,
               double <= Double(P2PK.largestNext) else { return nil }
         return UInt64(double)
+    }
+
+    /// (outside audit #3, Android M3 parity) The file's `"quote"` where it is there and is not one `parseP2PKQuote` reads; nil
+    /// where it is missing (the lock keys' `next` then stands for it, as before) or readable.
+    static func unreadableP2PKQuote(_ data: Data) -> Any? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let raw = object["quote"] else { return nil }
+        return parseP2PKQuote(data) == nil ? raw : nil
     }
 
     /// `{"next": n}`, or nil when `next` is missing or is not a whole number an
