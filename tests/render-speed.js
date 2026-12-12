@@ -65,8 +65,38 @@ function codes() {
   ok(W.qr('') === '', 'nothing to draw is still nothing');
   // a wipe lets every kept code go too (10-connection.js wipeDevice, after the phone erased the seed)
   const src = fs.readFileSync(path.join(ROOT, 'build', 'wallet', '10-connection.js'), 'utf8');
-  const wipe = src.slice(src.indexOf('wipeDevice: function'), src.indexOf('wipeDevice: function') + 3000);
-  ok(/wiped !== true[\s\S]*qrMemo\.clear\(\)/.test(wipe), 'a wipe lets every kept code go, once the phone has erased the seed');
+  /* The codes go in `wipeStore` (the store's erase), and `wipeStore` runs only once the phone has said the seed is erased:
+   * every call of it comes after the `j.wiped !== true` refusal, which is the first thing the phone's answer meets. */
+  const wipeGuard = (text) => {
+    const at = text.indexOf('wipeDevice: function');
+    const end = text.indexOf('return run.then(', at);
+    if (at < 0 || end < 0) return 'wipeDevice not found';
+    const fn = text.slice(at, end);
+    const def = fn.indexOf('var wipeStore = function');
+    const runAt = fn.indexOf('var run = nativeJson(');
+    if (def < 0 || runAt < def) return 'wipeStore not found before the phone is asked';
+    if (!/qrMemo\.clear\(\)/.test(fn.slice(def, runAt))) return 'wipeStore does not let the kept codes go';
+    const answer = fn.slice(runAt);
+    const guard = /\.then\(function \(j\) \{\s*if \(j\.wiped !== true\) throw /.exec(answer);
+    if (!guard) return 'the phone\'s answer does not meet the wiped check first';
+    const calls = [];
+    const re = /wipeStore\(/g;
+    let m;
+    while ((m = re.exec(fn))) if (m.index !== def + 'var '.length) calls.push(m.index);
+    if (!calls.length) return 'wipeStore is never called';
+    const guardAt = runAt + guard.index;
+    if (calls.some((i) => i < guardAt)) return 'wipeStore is called before the phone says the seed is erased';
+    return '';
+  };
+  const why = wipeGuard(src);
+  ok(why === '', 'a wipe lets every kept code go (qrMemo.clear() in wipeStore), only once the phone has said the seed is erased', why);
+  // and the check itself catches a wallet whose wipeStore clears without that guard, or keeps the codes
+  const unguarded = src.replace('var run = nativeJson(', 'wipeStore({}); var run = nativeJson(');
+  const guardGone = src.replace('if (j.wiped !== true) throw new Error(\'the phone did not say it erased the seed\');', '');
+  const kept = src.replace(/(var wipeStore = function[\s\S]*?)qrMemo\.clear\(\);/, '$1');
+  ok(unguarded !== src && wipeGuard(unguarded) !== '' && guardGone !== src && wipeGuard(guardGone) !== '' && kept !== src && wipeGuard(kept) !== '',
+    'the wipe check refuses a wallet that erases before the phone says so, one with no wiped check, and one that keeps the codes',
+    JSON.stringify([wipeGuard(unguarded), wipeGuard(guardGone), wipeGuard(kept)]));
 }
 
 /* ---- the app's renders (as render-snapshots.js mounts it) ---- */
