@@ -87,7 +87,7 @@
        * collapsed pill and the open chart share. Under three minutes it says
        * nothing, because that is the window the app already treats as current. */
       priceLabel: 'BITCOIN PRICE',
-      /* (Build 34) At Forge the price is Flash's, the one Forge uses. Further than 2% from the market's, the market's is
+      /* (Build 34) At every mint the price is Flash's, one price for every Foxy. Further than 2% from the market's, the market's is
        * shown instead and this line says so (98b-one-price.js `priceWarning`); a payment typed in dollars waits meanwhile. */
       homePriceWarn: this.priceWarnWords(),
       homePriceWarnShown: !!this.priceWarnWords(),

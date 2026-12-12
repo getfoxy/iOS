@@ -15,7 +15,7 @@ enum PriceRules {
         price.isFinite && price >= lowest && price <= highest
     }
 
-    /// (Build 34) Flash's price, the one Forge uses (docs/THREAT-MODEL.md §9, item 11). Asked of Flash's public GraphQL with no login,
+    /// (Build 34) Flash's price, the one Forge uses and every mint's in Foxy (docs/THREAT-MODEL.md §9, item 11). Asked of Flash's public GraphQL with no login,
     /// no cookie and no variables: the same request from every Foxy, so it names nothing about the phone.
     static let flashURL = "https://api.flashapp.me/graphql"
     static let flashQuery = #"{"query":"query{realtimePrice{btcSatPrice{base offset} denominatorCurrency timestamp}}"}"#

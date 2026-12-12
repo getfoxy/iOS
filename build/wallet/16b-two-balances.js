@@ -984,8 +984,8 @@
         // the rate the person gets, before the fee, kept as the mint's latest
         var usdPerBtc = FoxyWallet._swapNote(at, f, t, got);
         // (null with no market price yet: read as a number below, `!(market > 0)`)
-        /* (Build 34, review M3) At a mint that shows its own price (98b-one-price.js, Forge: Flash's, the same operator as the
-         * mint), the guard is the market's young figure, never the price shown; with none, no spread is known and it is warned. */
+        /* (Build 34, review M3) The price shown is Flash's (98b-one-price.js; at Forge the same operator as the mint), so the
+         * guard is the market's young figure, never the price shown; with none, no spread is known and it is warned. */
         var market = /** @type {number} */ (FoxyWallet.guardMarket ? FoxyWallet.guardMarket(at)
           : (Number(FoxyWallet._rate) > 0 ? Number(FoxyWallet._rate) : null));
         // how far the mint's rate is from the market, against the person: buying bitcoin dear, or selling it cheap
@@ -1244,8 +1244,9 @@
        * market: judged by it, a fair rate could cost a try and a poor one
        * could pass. Nothing is tried or written; the app asks for a price
        * and comes back (`convertOnReturn`). */
-      var market = FoxyWallet.lastPrice();
-      if (!market.rate || FoxyWallet.priceTooOld(market.at) || market.ageMs > CONVERT_PRICE_MS) {
+      /* (Build 34, re-review M2) Nor while the swap guard has no market figure (`convertWantsPrice`): a launch's saved price
+       * may be current enough to show and still no guard, and the quote would be refused on its rate, costing a try. */
+      if (FoxyWallet.convertWantsPrice()) {
         console.log('[foxy] ' + what + ': waiting for a current bitcoin price before swapping');
         return Promise.resolve(null);
       }
@@ -1385,10 +1386,13 @@
     _convertDue: function (p) { return convertDue(p); },
 
     /* Whether the swap into dollars waits on a bitcoin price: none, or one
-     * older than `convertOne` judges a rate by. The app asks for one then. */
+     * older than `convertOne` judges a rate by. The app asks for one then.
+     * (Build 34, re-review M2) Also while the swap guard has no market figure (98b-one-price.js `guardMarket`): a launch's
+     * saved price is current enough to show but no guard, and a quote judged with none would spend a try. */
     convertWantsPrice: function () {
       var p = FoxyWallet.lastPrice();
-      return !p.rate || FoxyWallet.priceTooOld(p.at) || p.ageMs > CONVERT_PRICE_MS;
+      return !p.rate || FoxyWallet.priceTooOld(p.at) || p.ageMs > CONVERT_PRICE_MS
+        || (typeof FoxyWallet.guardHolds === 'function' && !FoxyWallet.guardHolds());
     },
 
     /* The payments still to be swapped into dollars (owed, in the pile, or

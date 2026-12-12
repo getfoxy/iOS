@@ -893,6 +893,33 @@ async function run() {
     await booksShut(t.rx, '17', from);
   }
 
+  // ---- 17b. a launch whose price is current but no swap guard (Build 34 one price, re-review M2) ---------------
+  for (const [label, src, ageMin] of [['Flash’s saved 5 minutes ago', 'flash', 5], ['the market’s saved 20 minutes ago', 'market', 20]]) {
+    const t = await pair({});
+    const from = books(t.rx);
+    const app = appOn(t.rx);
+    goOffline(t.rx);
+    await t.rx.W.connect(MINT, null, null, { remember: true });
+    const p = await pay(t, 6000);
+    // as a launch finds it: the last price off the disk, no market figure of this launch's own yet
+    t.rx.W._rate = 76900; t.rx.W._rateAt = Date.now() - ageMin * 60000; t.rx.W._rateSrc = src; t.rx.W._market = null;
+    if (src === 'flash') t.rx.W._flash = { usd: 76900, at: t.rx.W._rateAt, got: t.rx.W._rateAt, verdict: 'ok', from: t.rx.W._rateAt };
+    await comeBack(t.rx);
+    await until(() => (recOf(t.rx, p.id) || {}).state === 'claimed');
+    await wait(100);
+    let rec = recOf(t.rx, p.id) || {};
+    ok(rec.state === 'claimed' && !rec.tries && !rec.why && swapRows(t.rx).length === 0,
+      '17b ' + label + ', no market figure to guard the rate by: it waits for one, and no try is spent', JSON.stringify(rec));
+    ok(t.rx.W.convertWantsPrice() === true, '17b and it asks for a price first (convertWantsPrice)');
+    // the price arrives (the walk's answer)
+    t.rx.W._keepMarket(76900);
+    ok(t.rx.W.convertWantsPrice() === false, '17b once the market’s answer is in, no more asking');
+    await app.convertOnReturn();
+    rec = recOf(t.rx, p.id) || {};
+    ok(rec.state === 'done' && rec.tries === 1, '17b then it is swapped, on its first try', JSON.stringify(rec));
+    await booksShut(t.rx, '17b', from);
+  }
+
   // ---- 18. records that do not add up ------------------------------------------------------
   {
     const t = await pair({ rxSat: 9000 });

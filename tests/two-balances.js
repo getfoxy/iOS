@@ -586,8 +586,8 @@ const booksClose = (c, from) => Object.values(booksMove(c, from)).every((n) => n
     ok(/^That is more than your bitcoin: you hold ₿ [\d,]+\.$/.test(moreSat), 'more than the bitcoin too', moreSat);
     const tiny = await why(() => W.swapQuote('usd', 'sat', 2));
     ok(tiny === 'That is too little to swap after the mint’s fee.', 'too little after the fee', tiny);
-    // a spread past two percent
-    W._rate = 70000;
+    // a spread past two percent (the price as the market's, asked now: the guard takes no figure over 10 minutes old)
+    W._rate = 70000; W._rateAt = Date.now();
     const wide = await W.swapQuote('usd', 'sat', 300);
     ok(wide.market === 70000 && wide.spread > 0.02 && wide.spreadWarn === true, 'a rate more than 2 % against the person is flagged', JSON.stringify({ spread: wide.spread }));
     W._rate = 76900;
