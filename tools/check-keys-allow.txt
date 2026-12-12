@@ -41,6 +41,6 @@ tests/help-chat.js:5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ | the tex
 tests/report-problem.js:KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn | the compressed WIF of private key 1, a public test vector that a problem report must never carry; not a key anyone holds money with
 tests/fixtures/help-team-vectors.json:24fa366634c588c41246e4764f757eeb8e3d2b74442e3f251924785ceb3c55e6 | (Build 34) a case secret for the help-team vectors, SHA-256 of the label "foxy-help-vectors/case-secret" (tests/fixtures/make-help-team-vectors.js); no case holds it
 # 2026-12-12: the log redaction test (FoxyTests/AuditR3AppTests.swift, outside audit #3) feeds it published test vectors; no wallet holds them.
-^FoxyTests/AuditR3AppTests.swift:tprv8ZgxMBicQKsPd9TeAdPA | BIP-32 test vector 1's master key in testnet form, a public test input the log must not keep; not a wallet's key
+FoxyTests/AuditR3AppTests.swift:tprv8ZgxMBicQKsPd9TeAdPA | BIP-32 test vector 1's master key in testnet form, a public test input the log must not keep; not a wallet's key
 FoxyTests/AuditR3AppTests.swift:KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn | the WIF of private key 1 (compressed), a public textbook value the log must not keep; not a key anyone holds money with
 FoxyTests/AuditR3AppTests.swift:5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ | the textbook WIF example (Bitcoin wiki, "Wallet import format"), a public test vector the log must not keep; not a key anyone holds money with
