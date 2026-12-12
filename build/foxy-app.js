@@ -46211,14 +46211,16 @@ class Component extends DCLogic {
     const s = this.state;
     const fig = { usd: this.centsTyped ? this.centsTyped() : 0, sat: this.wantedSats() };
     if (!(fig.usd > 0) && !(fig.sat > 0)) { this.toast('Type an amount first.', true); return; }
-    /* (outside audit 2, M3a) Dollars typed and sats paying: the sats come from the price a Lightning payment typed in dollars
-     * is held to (`agreedRate`, as `checkSendPrice`), not the price shown, and PAY waits for it (`cidCheckPrice`). Sats typed,
-     * or dollars paying exact cents, need no price. */
+    /* (outside audit 2, M3a; review F1) Typed in one unit and paid from the other balance (dollars typed and sats paying, or
+     * sats typed and dollars paying): what leaves comes from the price a Lightning payment typed in dollars is held to
+     * (`agreedRate`, as `checkSendPrice`), never the price shown, and PAY waits for it (`cidCheckPrice`). Typed in the unit
+     * that pays, it is exact and needs no price. What was typed is kept (`cidTyped`) for the confirmation's headline. */
     const typedUsd = s.unit !== 'SATS';
+    const typed = typedUsd ? { unit: 'usd', amount: Math.round((parseFloat(s.amount) || 0) * 100) } : { unit: 'sat', amount: fig.sat };
     const confirmIn = (u) => {
-      const check = u === 'sat' && typedUsd;
+      const check = (u === 'sat') === typedUsd;
       this.setState(p => ({ screen: 'cidConfirm', stack: p.stack.concat([p.screen]), cidAmount: check ? 0 : fig[u], cidUnit: u,
-        cidPrice: check ? 'checking' : null, cidBusy: false, cidErr: '' }));
+        cidPrice: check ? 'checking' : null, cidTyped: check ? typed : null, cidPx: 0, cidBusy: false, cidErr: '' }));
       if (check) this.cidCheckPrice();
     };
     const two = !!(this.twoUnitsOn && this.twoUnitsOn());
@@ -46241,14 +46243,16 @@ class Component extends DCLogic {
    * offers TRY AGAIN. */
   cidCheckPrice() {
     const W = window.FoxyWallet;
-    const val = parseFloat(this.state.amount) || 0;
+    const t = this.state.cidTyped || { unit: 'usd', amount: Math.round((parseFloat(this.state.amount) || 0) * 100) };
+    const toUsd = this.state.cidUnit === 'usd';
     const run = this._cidPriceRun = (this._cidPriceRun || 0) + 1;
     this.setState({ cidAmount: 0, cidPrice: 'checking' });
     if (!W || !W.agreedRate) { this.setState({ cidPrice: 'failed' }); return; }
     Promise.resolve(W.agreedRate()).then(px => {
       if (run !== this._cidPriceRun || this.state.screen !== 'cidConfirm') return;
-      const sats = Math.round(val / px * 1e8);
-      this.setState(sats > 0 ? { cidAmount: sats, cidPrice: 'agreed' } : { cidPrice: 'failed' });
+      // sats typed, dollars paying: cents at the agreed price (review F1); dollars typed, sats paying: sats at it
+      const out = !(px > 0) ? 0 : toUsd ? Math.round(t.amount / 1e8 * px * 100) : Math.round(t.amount / 100 / px * 1e8);
+      this.setState(out > 0 ? { cidAmount: out, cidPrice: 'agreed', cidPx: px } : { cidPrice: 'failed' });
     }, e => {
       if (run !== this._cidPriceRun || this.state.screen !== 'cidConfirm') return;
       console.warn('[foxy] ecash id price:', e && e.message);
@@ -46256,10 +46260,16 @@ class Component extends DCLogic {
     });
   }
 
-  // the sats are not settled yet: dollars typed, paid in sats, and the agreed price not in (`cidCheckPrice`)
+  // what leaves is not settled yet: typed in the other unit, and the agreed price not in (`cidCheckPrice`)
   cidPriceWaits() {
     const s = this.state;
-    return s.cidUnit !== 'usd' && !!s.cidPrice && s.cidPrice !== 'agreed';
+    return !!s.cidPrice && s.cidPrice !== 'agreed';
+  }
+
+  // (review F2) an amount in the unit it was typed in: "$ 20.00", or "₿ 25,000"
+  cidTypedText(t) {
+    const n = Math.round(Number(t && t.amount) || 0);
+    return t && t.unit === 'usd' ? '$ ' + this.usd(n / 100) : '\u20bf ' + this.group(n);
   }
 
   /* Does this phone's `unit` balance cover `amount` (cents or sats) to an Ecash ID, with this mint's fee, as the
@@ -46284,7 +46294,12 @@ class Component extends DCLogic {
     const s = this.state;
     const unit = s.cidUnit === 'usd' ? 'usd' : 'sat';
     const amount = Math.round(Number(s.cidAmount) || 0);
-    const figure = unit === 'usd' ? { main: this.unitFigure(amount, 'usd'), sub: '' } : this.money(amount);
+    /* (review F2) Typed in the other unit: the headline is what was typed, what leaves under it, so $20 typed reads "$ 20.00"
+     * with the sats of the agreed price under it, not those sats at the price shown. */
+    const typed = s.cidTyped && s.cidPrice ? s.cidTyped : null;
+    const paidText = unit === 'usd' ? this.unitFigure(amount, 'usd') : '\u20bf ' + this.group(amount);
+    const figure = typed ? { main: this.cidTypedText(typed), sub: s.cidPrice === 'agreed' ? paidText : '' }
+      : unit === 'usd' ? { main: this.unitFigure(amount, 'usd'), sub: '' } : this.money(amount);
     const name = String(s.recipientName || 'them');
     const W = window.FoxyWallet;
     const at = (this.mintNameOf && W ? this.mintNameOf(W.mintUrl) : '') || 'THIS MINT';
@@ -46309,23 +46324,28 @@ class Component extends DCLogic {
       fee = lack ? Math.max(0, Math.round(Number(lack.fee) || 0)) : 0;
     } catch (e) { fee = 0; lack = null; }
     const fig = (n) => (unit === 'usd' ? this.unitFigure(n, 'usd') : this.money(n).main);
+    /* PAY in the unit typed (review F2): what was typed, and the fee put into that unit at the agreed price */
+    const px = Number(s.cidPx) || 0;
+    const payText = (typed && s.cidPrice === 'agreed' && px > 0)
+      ? this.cidTypedText({ unit: typed.unit, amount: typed.amount + (!fee ? 0 : typed.unit === 'usd' ? Math.round(fee / 1e8 * px * 100) : Math.round(fee / 100 / px * 1e8)) })
+      : fig(amount + fee);
     const look = (sp) => (!this.cfPayLook ? sp : this.cfPayLook(Object.assign(sp, { close: back.go }), {
       gets: figure.main, fee: fig(fee), paying: fig(amount + fee), receiver: name.toUpperCase(), receiverSub: print,
       word: String(at).toUpperCase() + ' · ' + this.unitWord(unit), go: null,
     }));
-    // (outside audit 2, M3a) dollars typed, sats paying: nothing until the agreed price is in, the button grey
+    // (outside audit 2, M3a; review F1) typed in the other unit: nothing until the agreed price is in, the button grey
     if (this.cidPriceWaits()) {
       const failed = s.cidPrice === 'failed';
-      const val = parseFloat(s.amount) || 0;
+      const typedText = typed ? this.cidTypedText(typed) : '$ ' + this.usd(parseFloat(s.amount) || 0);
       const sp = {
-        title: 'CONFIRMATION', amountLabel: 'SENDING', amount: '$ ' + this.usd(val),
+        title: 'CONFIRMATION', amountLabel: 'SENDING', amount: typedText,
         amountSub: failed ? '' : 'Checking the price with two sources…', rows: rows, secondary: back,
         warn: failed ? 'Two price sources did not agree on the price of bitcoin, so Foxy cannot work out the sats. Nothing was sent.' : '',
         cta: failed ? 'TRY AGAIN' : 'CHECKING THE PRICE…', ctaTone: failed ? 'warn' : 'go', ctaBusy: !failed,
         go: failed ? () => this.cidCheckPrice() : () => {},
       };
       return !this.cfPayLook ? sp : this.cfPayLook(Object.assign(sp, { close: back.go }), {
-        gets: '$ ' + this.usd(val), fee: 'CHECKING…', paying: 'CHECKING…', receiver: name.toUpperCase(), receiverSub: print,
+        gets: typedText, fee: 'CHECKING…', paying: 'CHECKING…', receiver: name.toUpperCase(), receiverSub: print,
         word: String(at).toUpperCase() + ' \u00b7 ' + this.unitWord(unit), go: null,
       });
     }
@@ -46348,7 +46368,7 @@ class Component extends DCLogic {
       subtitle: 'If ' + name + ' has not collected it in ' + days + ' days it comes back to you, here or wherever your words are restored.',
       rows: rows, secondary: back,
       // PAY, as every confirmation's button says (the keeper, 2026-11-06)
-      cta: s.cidBusy ? 'SENDING…' : 'PAY ' + fig(amount + fee), ctaTone: 'go', ctaBusy: !!s.cidBusy,
+      cta: s.cidBusy ? 'SENDING…' : 'PAY ' + payText, ctaTone: 'go', ctaBusy: !!s.cidBusy,
       go: () => { if (!this.state.cidBusy) this.cidSend(); },
     });
   }

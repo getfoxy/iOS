@@ -1178,6 +1178,11 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     spec = A.confirmSpec();
     ok(A.state.cidPrice === 'agreed' && A.state.cidAmount === want && /^PAY /.test(spec.cta) && !spec.ctaBusy,
       'M3a then the sats are $20 at the agreed price (' + want + '), not at the price shown (' + Math.round(20 / PRICE * 1e8) + ')', JSON.stringify({ a: A.state.cidAmount, cta: spec.cta }));
+    {
+      const sp2 = A.confirmSpec();
+      ok(sp2.amount === '$ 20.00' && /23,364/.test(sp2.amountSub || '') && sp2.cta === 'PAY $ 20.00',
+        'F2 the agreed price in: the headline and PAY are the $20.00 typed, the sats under it', JSON.stringify({ a: sp2.amount, sub: sp2.amountSub, cta: sp2.cta }));
+    }
     spec.go(); await settle();
     ok(W.calls.pays.length === 1 && W.calls.pays[0].amount === want && W.calls.pays[0].opts.unit === 'sat', 'M3a and PAY pays those sats', JSON.stringify(W.calls.pays.map((p) => [p.amount, p.opts.unit])));
     // the price cannot be agreed: TRY AGAIN, nothing paid
@@ -1192,6 +1197,32 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(A.state.cidPrice === 'failed' && spec.cta === 'TRY AGAIN' && /did not agree/.test(spec.warn || ''), 'M3a no agreed price: TRY AGAIN, and why', JSON.stringify({ cta: spec.cta, warn: spec.warn }));
     A.cidSend(); await settle();
     ok(Wf.calls.pays.length === 0, 'M3a and nothing paid');
+    // (review F1) sats typed, paid from the DOLLAR balance: the cents from the agreed price too, PAY grey until then
+    {
+      const Wd = stubWallet();
+      let agreedD = 0, releaseD = null;
+      Wd.agreedRate = () => { agreedD += 1; return new Promise((ok2) => { releaseD = () => ok2(PRICE * 1.07); }); };
+      Wd.twoUnits = () => true; Wd.mintUnits = () => ['sat', 'usd']; Wd.walletChoice = () => ({ hold: 'both' });
+      Wd.balanceOf = (u) => (u === 'usd' ? 20000 : 50000);
+      Wd.sendShortfall = () => ({ short: false, fee: 0 });
+      await Wd.cashuIdAdd(ID_ALICE, 'Alice');
+      await fresh(Wd, { screen: 'contacts', stack: ['home'], balUsdCents: 20000 });
+      V().contactAll.find((r) => r.name === 'Alice').tap(); await settle();
+      A.setState({ amount: '25000', unit: 'SATS', wallet: 'usd', walletTapped: true }); await settle();
+      V().next(); await settle();
+      let sd = A.confirmSpec();
+      ok(A.state.screen === 'cidConfirm' && A.state.cidUnit === 'usd' && agreedD === 1 && sd.ctaBusy === true && /CHECKING THE PRICE/.test(sd.cta) && sd.amount === '₿ 25,000',
+        'F1 25,000 sats typed, dollars paying: the agreed price is asked, PAY grey, the sats typed said', JSON.stringify({ u: A.state.cidUnit, agreedD, cta: sd.cta, a: sd.amount }));
+      A.cidSend(); await settle();
+      ok(Wd.calls.pays.length === 0, 'F1 nothing paid while it is checked');
+      releaseD(); await settle();
+      const cents = Math.round(25000 / 1e8 * PRICE * 1.07 * 100);
+      sd = A.confirmSpec();
+      ok(A.state.cidAmount === cents && sd.amount === '₿ 25,000' && /21\.40/.test(sd.amountSub || '') && sd.cta === 'PAY ₿ 25,000',
+        'F1 then the cents are 25,000 sats at the agreed price ($21.40, not $20.00), the sats typed the headline', JSON.stringify({ c: A.state.cidAmount, a: sd.amount, sub: sd.amountSub, cta: sd.cta }));
+      sd.go(); await settle();
+      ok(Wd.calls.pays.length === 1 && Wd.calls.pays[0].amount === cents && Wd.calls.pays[0].opts.unit === 'usd', 'F1 and PAY pays those cents', JSON.stringify(Wd.calls.pays.map((p) => [p.amount, p.opts.unit])));
+    }
     // typed in sats: no price needed, nothing asked
     const Ws = stubWallet();
     let agreedS = 0;
