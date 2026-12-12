@@ -10,6 +10,11 @@ must accept. The collector is built and running: the app's address for it (`Beta
 - **Beta builds only.** A TestFlight or Xcode install (its receipt is `sandboxReceipt`). An App Store install
   (`receipt`) keeps nothing, deletes anything an earlier beta kept, sends nothing and shows no switch. The receipt's
   name is the only gate: the code also checks a `FOXY_APP_STORE` compilation condition, but no build sets it.
+  **Accepted (outside audit #2, OPEN-H11):** an install from App Review, or any other sandbox install outside TestFlight
+  and Xcode, has a `sandboxReceipt` too and counts as beta: it shows the notice first, and with the switch on sends what a
+  TestFlight build sends. No App Store archive configuration exists yet; when one does, it sets `FOXY_APP_STORE`. Anything
+  else (`receipt`, no receipt, an empty name) is not beta. An App Store build adds none of the reports' observers, so
+  it plans no batch and never holds a reply's lookup back (outside audit #2, NEW-H1).
 - **Told first.** On a beta build, the screen the first launch opens on (`showWarning`, `Web/foxy-tor-gate.js`) says
   what is sent (Build 33, the keeper's words of 2026-12-09: how long things take, what failed and which screens were used; never
   amounts, balance, addresses, contacts or words; over Tor, with nothing that identifies the person; how to turn it off).
