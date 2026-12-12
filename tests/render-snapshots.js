@@ -1560,8 +1560,11 @@ function cards() {
   add('stage: MY ECASH ID, a long name', (a) => a.cidShowCode(CID_TEXT, { index: 9, name: 'The Saturday market stall by the bridge', fresh: false }), { wallet: CID_W });
   // MY IDS is a full screen now (SWITCH MINT's tiles in `cidList` mode), no card
   v.push(['screen: MY IDS', { wallet: CID_W, state: Object.assign({ screen: 'switchMint', stack: ['home'], cidList: true }, LIVE) }]);
-  add('card: NAME THIS CONTACT?', (a) => a.cidNameAsk(CID_TEXT, ''));
-  add('card: NAME THIS CONTACT?, a contact already', (a) => a.cidNameAsk(CID_TEXT, 'Alice'));
+  // (outside audit 2, M1) the fingerprint is the wallet's (`cashuIdPrint`): a fixed one here, as it is drawn
+  const CID_PRINTS = { wallet: { cashuIdPrint: (t) => (String(t).indexOf('02') === 0 ? 'Zq7v Lm0p 9aB2' : 'k3Xq 9aB2 Lm0p') } };
+  add('card: NAME THIS CONTACT?', (a) => a.cidNameAsk(CID_TEXT, ''), CID_PRINTS);
+  add('card: NAME THIS CONTACT?, a contact already', (a) => a.cidNameAsk(CID_TEXT, 'Alice'), CID_PRINTS);
+  add('card: SAME NAME', (a) => a.cidSameNameCard(CID_TEXT, 'Alice', { name: 'Alice', handle: 'x', cid: { id: '02' + 'a'.repeat(64) } }), CID_PRINTS);
   add('card: your own Ecash ID', (a) => a.cidAddAsk(CID_TEXT), { wallet: { cashuIdCheck: () => Promise.resolve({ own: true, name: '' }) } });
   // a version 1 string, with no signature of the ID's own: not an Ecash ID
   add('card: a version 1 Ecash ID', (a) => a.cidAddAsk(CID_TEXT), { wallet: { cashuIdCheck: () => Promise.reject(new Error('That is not an Ecash ID.')) } });

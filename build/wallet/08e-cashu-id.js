@@ -193,6 +193,40 @@
     return CID_PREFIX + cidB64(body.concat(sha256(body).slice(0, 4)));
   }
 
+  /* (outside audit 2, M1) An Ecash ID's fingerprint, as a person compares two: 12 base64url characters (72 bits) of
+   * SHA-256 over a tag and the ID key, said in three groups of four ("k3Xq 9aB2 Lm0p"). It was the string's last six
+   * characters, of which 34 bits could be chosen: a forged ID with the same six took minutes on rented hardware. 72 bits
+   * of a hash cannot be ground. From the ID key, not the whole string, so a contact's fingerprint stays the same when its
+   * delivery key is signed anew. `textOrId`: an ID string (checksum read, its signature not: that is `cidRead`'s), or
+   * the ID key's hex. '' for neither. */
+  var CID_PRINT_TAG = 'foxy-ecash-id-print-v1';
+  var cidPrintCache = /** @type {Object<string, string>} */ ({});
+  var cidPrintCount = 0;
+  function cidPrintOf(textOrId) {
+    var t = String(textOrId || '').replace(/\s+/g, '');
+    if (Object.prototype.hasOwnProperty.call(cidPrintCache, t)) return cidPrintCache[t];
+    var id = '';
+    if (CID_HEX33.test(t.toLowerCase())) id = t.toLowerCase();
+    else if (CID_TEXT.test(t)) {
+      try {
+        var bytes = cidUnB64(t.slice(t.indexOf('1') + 1));
+        if (bytes.length === CID_BYTES_V2) {
+          var body = bytes.slice(0, bytes.length - 4);
+          var sum = sha256(body).slice(0, 4);
+          var same = true;
+          for (var i = 0; i < 4; i++) if (sum[i] !== bytes[bytes.length - 4 + i]) same = false;
+          if (same) id = hexOf(body.slice(1, 34));
+        }
+      } catch (e) { id = ''; }
+    }
+    if (!CID_HEX33.test(id)) return '';
+    var p = cidB64(sha256(cidUtf8(CID_PRINT_TAG).concat(cidHexBytes(id))).slice(0, 9));
+    var shown = p.slice(0, 4) + ' ' + p.slice(4, 8) + ' ' + p.slice(8, 12);
+    // a contacts list is drawn often: each worked out once a page load (at most a few hundred)
+    if (cidPrintCount < 500) { cidPrintCache[t] = shown; cidPrintCount += 1; }
+    return shown;
+  }
+
   /* Whether `text` is shaped like an ID string at all, before its checksum is
    * read: what `classify` calls 'cashuid', so a mistyped one is refused as an
    * ID and not as "not a payment". */
@@ -851,8 +885,14 @@
     return out;
   }
 
+  /* (outside audit 2, M2) A name as typed, made plain: compatibility forms folded (NFKC), control characters turned to
+   * spaces, and the invisible format characters (\p{Cf}: zero-width spaces and joiners, the right-to-left and other
+   * direction marks and overrides, the byte-order mark) taken out, so "Ecash ID" with a zero-width space after it is
+   * "Ecash ID", and no name can turn the words around it backwards. */
   function cidCleanName(name) {
-    return String(name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CID_NAME_MAX);
+    var t = String(name || '');
+    try { t = t.normalize('NFKC'); } catch (e) {}
+    return t.replace(/\p{Cf}/gu, '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CID_NAME_MAX);
   }
 
   /* The contact for an ID string, written: a contact with the same ID is

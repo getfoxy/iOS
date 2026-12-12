@@ -602,6 +602,7 @@
     ["g_0_foxy_keeps_a_copy_here_for_g7p","{0}Foxy keeps a copy here for that. Erasing Foxy or deleting the app deletes it. Write your current words down first.","t"],
     ["g_that_is_not_the_card_on_the_78i","That is not the card on the screen. Nothing was put on it. {0} waits for the card on the screen. Tap it to put it on.","t"],
     ["g_the_payment_you_accepted_at_risk_has_0cn","The payment you accepted at risk has been claimed.<br><strong>{0}</strong> is now yours and nobody else can spend it.","t"],
+    ["g_you_already_have_a_contact_called_0_usq","You already have a contact called {0}, with a different Ecash ID. Check the two before you pay. The new one is first.","r"],
     ["g_0_are_in_your_wallet_again_at_0qp","{0} are in your wallet again, at risk until Foxy has swapped them for new pieces. Foxy will keep trying. They said: {1}","tt"],
     ["g_that_token_holds_0_ecash_which_foxy_1vi","That token holds {0} ecash, which Foxy never sends, so there is nothing to take back. Receive it as a token instead.","t"],
     ["g_0_is_in_your_wallet_again_at_7d3","{0} is in your wallet again, at risk until Foxy has swapped them for new pieces. Foxy will keep trying. They said: {1}","tt"],

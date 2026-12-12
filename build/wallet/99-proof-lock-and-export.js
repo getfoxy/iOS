@@ -247,6 +247,8 @@
       if (!isFinite(at) || at <= 0 || at > Date.now() + 86400000) return;
       FoxyWallet._rate = n;
       FoxyWallet._rateAt = at;
+      // `rate()`'s minute, as it stood before the relaunch
+      FoxyWallet._askedAt = at;
       console.log('[foxy] the last price this phone was told: '
         + Math.round(n) + ', ' + Math.round((Date.now() - at) / 1000) + 's ago');
     } catch (e) {}

@@ -63,7 +63,18 @@ not an Ecash ID." A version above 2 is "from a newer Foxy"; both keys must be
 points on the curve. Version 1 (70 bytes, no signature, 101 characters), which
 early test builds showed, is refused the same way, pasted or scanned: nothing in
 it says the delivery key is the ID's own. So a contact's address changes only by
-a string the ID key signed. For example, the ID of the words `abandon … abandon
+a string the ID key signed. The binding carries no version or date, so any
+string the ID key ever signed is as good as the newest: pasting an older one of
+a contact's makes the payer keep that delivery key again. This does not matter
+while each ID's delivery key comes from the words and never changes. If delivery
+keys ever rotate, the binding needs a counter or a date, and the payer must keep
+the newest (outside audit 2, review F3).
+
+A contact's fingerprint, shown on NAME THIS CONTACT?, the confirmation, SAME NAME
+and in CONTACTS, is 12 base64url characters (72 bits) of
+SHA-256(`"foxy-ecash-id-print-v1"` ‖ ID key), in groups of four. It comes from the
+ID key alone, so it stays the same when a contact's delivery key is signed again,
+and it cannot be matched by grinding as the string's last characters could. For example, the ID of the words `abandon … abandon
 about` (the tests' phone), whose keys are
 `ID = 0365233b8ef683341a31e9cd29dcbc2612c5f4e07bb5dbad2d2e7d64fefc0bd896` and
 `nostr = 666dc8e5c853e51553d257ee7af3626b26c9e11d3db11ae8048d14f778f20dba`:

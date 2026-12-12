@@ -32,6 +32,9 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *  10  no FOXY CARD and no CHAT in the menu; CARD where CONTACTS was (home has CONTACT); MY ECASH ID with the profile drawing; a screen opened from the menu goes back
  *      to the menu when it is left (MY ECASH ID's X too), a payment that ends on PAID does not, nor one that comes in
  *      over home, nor a swap still going; a row that only says something (SWAP offline) leaves nothing armed
+ *  12  (outside audit 2) cidNext, cidCheckPrice, cidPriceWaits, cidSpec, cidSend (M3a); cidAddGo, cidSameName, cidSameNameCard,
+ *      cidPrint, cidRowName, and the wallet's cidPrintOf with CID_PRINT_TAG, cidPrintCache, cidPrintCount (M1); cidCleanName (M2);
+ *      cidPayAsk, saAccept, saContact, saCidCheck (lows)
  *  11  the whole menu in the keeper's order (21-render-values.js): MINTS, SECURITY, SETTINGS, OFFLINE LIMITS, every
  *      section open and each shutting in place, the gap above each heading the gap under MENU; BACKUP ACCOUNT at the very
  *      top only with money and the words not checked; TRANSFER MONEY keeps its rule; no PUSH NOTIFICATIONS and no
@@ -153,6 +156,10 @@ function stubWallet() {
     cashuIdListen() { calls.listens += 1; return Promise.resolve(1); },
     cashuIdDeliver: () => Promise.resolve(0),
     cashuIdLockSeconds: () => 30 * 86400,
+    // the fingerprint and the name rule are the real wallet's (08e-cashu-id.js `cidPrintOf`, `cidCleanName`)
+    cashuIdPrint: (t) => REAL.cashuIdPrint(t),
+    cashuIdCleanName: (n) => REAL.cashuIdCleanName(n),
+    cashuIdDecode: (t) => REAL.cashuIdDecode(t),
     cashuIdCheck(text) {
       const r = REAL.cashuIdDecode(text);
       if (!r) return Promise.reject(new Error(REAL.cashuIdProblem(text)));
@@ -260,10 +267,12 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(/NAME THIS CONTACT\?/.test(card()) && /An Ecash ID from another Foxy\./.test(card()), 'a new one, pasted: NAME THIS CONTACT? first', card());
     const field = A._blockedEl && A._blockedEl.querySelector('input');
     ok(!!field && field.value === '' && /NEXT/.test(card()) && /CANCEL/.test(card()), 'with an empty field, NEXT and CANCEL');
-    // the ID's last characters on the card (review LOW-1), so a pasted ID that is not the one expected shows
-    const printOf = (id) => '\u2026' + id.slice(-6);
+    // the ID's fingerprint on the card (review LOW-1; outside audit 2, M1: 12 characters of SHA-256 of its ID key, not its tail)
+    const printOf = (id) => REAL.cashuIdPrint(id);
+    ok(/^[A-Za-z0-9_-]{4} [A-Za-z0-9_-]{4} [A-Za-z0-9_-]{4}$/.test(printOf(ID_ALICE)) && printOf(ID_ALICE).indexOf(ID_ALICE.slice(-6)) < 0
+      && printOf(ID_ALICE) === printOf(REAL.cashuIdDecode(ID_ALICE).id), 'the fingerprint: 12 characters in three fours, from the ID key, not the string’s tail', printOf(ID_ALICE));
     const detail = () => (A._blockedEl && A._blockedEl.querySelector('[data-card-detail]') ? A._blockedEl.querySelector('[data-card-detail]').textContent : '');
-    ok(detail() === 'Ecash ID ' + printOf(ID_ALICE), 'and the ID’s last six characters under the words: Ecash ID …' + ID_ALICE.slice(-6), detail());
+    ok(detail() === 'Ecash ID ' + printOf(ID_ALICE), 'and the ID’s fingerprint under the words: Ecash ID ' + printOf(ID_ALICE), detail());
     // CANCEL: nothing kept, nothing paid, the person still on SEND
     press(A._blockedEl, 'CANCEL');
     await settle();
@@ -286,7 +295,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     const recv = (cspec.stack || []).find((x) => x.label === 'RECEIVER');
     ok(A.state.screen === 'cidConfirm' && !!recv && recv.value === 'ALICE' && recv.sub === printOf(ID_ALICE)
       && cspec.rows.some((r) => r.label === 'TO' && r.sub === printOf(ID_ALICE)),
-      'the confirmation: RECEIVER ALICE, with …' + ID_ALICE.slice(-6) + ' under it', JSON.stringify(recv));
+      'the confirmation: RECEIVER ALICE, with ' + printOf(ID_ALICE) + ' under it', JSON.stringify(recv));
     ok(V().cfStack.some((x) => x.label === 'RECEIVER' && x.sub === printOf(ID_ALICE) && x.subShown), 'drawn under the name', JSON.stringify(V().cfStack.map((x) => [x.label, x.sub])));
     // a known one: straight to the amount, nothing asked and nothing added
     await fresh(W, { screen: 'sendScan', stack: ['home'], flow: 'send' });
@@ -788,12 +797,12 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     W6.remember('carol@getalby.com', 'Carol');
     await fresh(W6, { screen: 'contacts', stack: ['home'] });
     const names = V().contactAll.concat(V().contactFavs).map((r) => r.name).sort();
-    const pa = 'Ecash ID \u2026' + ID_ALICE.slice(-6), pb = 'Ecash ID \u2026' + ID_BOB.slice(-6);
-    ok(pa !== pb && names.indexOf(pa) >= 0 && names.indexOf(pb) >= 0 && names.indexOf('Carol') >= 0 && /…/.test(text()),
+    const pa = 'Ecash ID ' + REAL.cashuIdPrint(ID_ALICE), pb = 'Ecash ID ' + REAL.cashuIdPrint(ID_BOB);
+    ok(pa !== pb && names.indexOf(pa) >= 0 && names.indexOf(pb) >= 0 && names.indexOf('Carol') >= 0 && text().indexOf(pa) >= 0,
       'two unnamed IDs: ' + pa + ' and ' + pb + ', told apart; Carol as named', JSON.stringify(names));
     A.setState({ ctSearch: true, ctQuery: 'ecash' }); await settle();
     const found = V().ctResults.map((r) => r.name).sort();
-    ok(found.length === 2 && found[0] !== found[1] && found.every((n) => /^Ecash ID \u2026/.test(n)), 'and in the search', JSON.stringify(found));
+    ok(found.length === 2 && found[0] !== found[1] && found.every((n) => /^Ecash ID [A-Za-z0-9_-]{4} /.test(n)), 'and in the search', JSON.stringify(found));
     A.setState({ ctSearch: false, ctQuery: '' }); await settle();
   }
 
@@ -1134,12 +1143,199 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     A.setState({ contacts: [{ name: 'Cashu ID', handle: 'foxyid1x', cid: { id: '02' + '1'.repeat(64), nostr: '1'.repeat(64) } }, { name: 'Dana', handle: 'dana@x.test' }] });
     const rows = A.contactRows();
     // (with its ID's last characters, as every contact still called Ecash ID is: `cidRowName`)
-    ok(rows.map((r) => r.name).sort().join('|') === 'Dana|Ecash ID \u2026xyid1x', 'contacts: a contact saved as Cashu ID is listed as Ecash ID, with its last characters', rows.map((r) => r.name).join('|'));
+    ok(rows.map((r) => r.name).sort().join('|') === 'Dana|Ecash ID ' + REAL.cashuIdPrint('02' + '1'.repeat(64)), 'contacts: a contact saved as Cashu ID is listed as Ecash ID, with its last characters', rows.map((r) => r.name).join('|'));
     ok(A.txWho({ memo: 'From a Cashu ID', dir: 'in' }) === 'From an Ecash ID', 'history: a stored memo From a Cashu ID is shown as From an Ecash ID', A.txWho({ memo: 'From a Cashu ID', dir: 'in' }));
     ok(A.state.contacts[0].name === 'Cashu ID', 'and the stored contact is as it was');
     WL.cashuIdWaiting = () => [{ key: 'k1', mint: MINT, unit: 'sat', amount: 5, at: Date.now(), name: 'a Foxy ID' }];
     const wrows = A.cidWaitingRows();
     ok(wrows.length === 1 && wrows[0].party === 'From an Ecash ID', 'waiting at another mint: a payer stored as a Foxy ID is shown as an Ecash ID', JSON.stringify(wrows.map((r) => r.party)));
+  }
+
+  /* 12 (outside audit 2) the Ecash ID's money and names:
+   *   M3a  dollars typed and paid in sats: the sats from `agreedRate` (as a Lightning payment typed in dollars), PAY grey until it
+   *        lands, TRY AGAIN when it cannot be agreed, never paid at the price shown
+   *   M1   a new ID given a name another Ecash ID has: SAME NAME, both fingerprints, KEEP BOTH or CANCEL; the two told apart in CONTACTS
+   *   M2   names cleaned of invisible and direction characters (and NFKC): "Ecash ID" + U+200B is the default name, with its fingerprint
+   *   low  cidPayAsk: nothing opens after a lock or a screen change during the check; a known ID with another signed delivery key is
+   *        kept before paying; SEND ALL reads an ID whole before HOW SHOULD IT GO? */
+  {
+    // M3a
+    const W = stubWallet();
+    let agreed = 0, release = null;
+    W.agreedRate = () => { agreed += 1; return new Promise((ok2) => { release = () => ok2(PRICE * 1.07); }); };
+    await W.cashuIdAdd(ID_ALICE, 'Alice');
+    await fresh(W, { screen: 'contacts', stack: ['home'] });
+    V().contactAll.find((r) => r.name === 'Alice').tap(); await settle();
+    A.setState({ amount: '20', livePrice: PRICE, satUsd: PRICE / 1e8 }); await settle();
+    V().next(); await settle();
+    let spec = A.confirmSpec();
+    ok(A.state.screen === 'cidConfirm' && agreed === 1 && A.state.cidPrice === 'checking' && spec.ctaBusy === true && /CHECKING THE PRICE/.test(spec.cta),
+      'M3a $20 to an Ecash ID in sats: the agreed price is asked, PAY grey until it lands', JSON.stringify({ s: A.state.screen, agreed, p: A.state.cidPrice, cta: spec.cta, busy: spec.ctaBusy }));
+    spec.go(); A.cidSend(); await settle();
+    ok(W.calls.pays.length === 0, 'M3a nothing paid while the price is checked');
+    release(); await settle();
+    const want = Math.round(20 / (PRICE * 1.07) * 1e8);
+    spec = A.confirmSpec();
+    ok(A.state.cidPrice === 'agreed' && A.state.cidAmount === want && /^PAY /.test(spec.cta) && !spec.ctaBusy,
+      'M3a then the sats are $20 at the agreed price (' + want + '), not at the price shown (' + Math.round(20 / PRICE * 1e8) + ')', JSON.stringify({ a: A.state.cidAmount, cta: spec.cta }));
+    {
+      const sp2 = A.confirmSpec();
+      ok(sp2.amount === '$ 20.00' && /23,364/.test(sp2.amountSub || '') && sp2.cta === 'PAY $ 20.00',
+        'F2 the agreed price in: the headline and PAY are the $20.00 typed, the sats under it', JSON.stringify({ a: sp2.amount, sub: sp2.amountSub, cta: sp2.cta }));
+    }
+    spec.go(); await settle();
+    ok(W.calls.pays.length === 1 && W.calls.pays[0].amount === want && W.calls.pays[0].opts.unit === 'sat', 'M3a and PAY pays those sats', JSON.stringify(W.calls.pays.map((p) => [p.amount, p.opts.unit])));
+    // (review re-check) PAYING, FEE and PAY agree: all in the unit typed, at the agreed price, the fee included
+    {
+      const Wq = stubWallet();
+      Wq.agreedRate = () => Promise.resolve(PRICE * 1.07);
+      Wq.sendShortfall = () => ({ short: false, fee: 20 });
+      await Wq.cashuIdAdd(ID_ALICE, 'Alice');
+      await fresh(Wq, { screen: 'contacts', stack: ['home'] });
+      V().contactAll.find((r) => r.name === 'Alice').tap(); await settle();
+      A.setState({ amount: '20' }); await settle();
+      V().next(); await settle();
+      const sq = A.confirmSpec();
+      const val = (l) => ((sq.stack || []).find((x) => x.label === l) || {}).value;
+      ok(val('RECEIVER GETS') === '$ 20.00' && val('FEE') === '$ 0.02' && val('PAYING') === '$ 20.02' && sq.cta === 'PAY $ 20.02',
+        'the agreed price in: RECEIVER GETS $ 20.00, FEE $ 0.02, PAYING $ 20.02 and PAY $ 20.02 all agree',
+        JSON.stringify({ gets: val('RECEIVER GETS'), fee: val('FEE'), paying: val('PAYING'), cta: sq.cta }));
+    }
+    // the price cannot be agreed: TRY AGAIN, nothing paid
+    const Wf = stubWallet();
+    Wf.agreedRate = () => Promise.reject(Object.assign(new Error('Flash’s price is over 2% from the market. Try again in a minute.'), { priceOff: true }));
+    await Wf.cashuIdAdd(ID_ALICE, 'Alice');
+    await fresh(Wf, { screen: 'contacts', stack: ['home'] });
+    V().contactAll.find((r) => r.name === 'Alice').tap(); await settle();
+    A.setState({ amount: '20' }); await settle();
+    V().next(); await settle();
+    spec = A.confirmSpec();
+    ok(A.state.cidPrice === 'failed' && spec.cta === 'TRY AGAIN' && /did not agree/.test(spec.warn || ''), 'M3a no agreed price: TRY AGAIN, and why', JSON.stringify({ cta: spec.cta, warn: spec.warn }));
+    A.cidSend(); await settle();
+    ok(Wf.calls.pays.length === 0, 'M3a and nothing paid');
+    // (review F1) sats typed, paid from the DOLLAR balance: the cents from the agreed price too, PAY grey until then
+    {
+      const Wd = stubWallet();
+      let agreedD = 0, releaseD = null;
+      Wd.agreedRate = () => { agreedD += 1; return new Promise((ok2) => { releaseD = () => ok2(PRICE * 1.07); }); };
+      Wd.twoUnits = () => true; Wd.mintUnits = () => ['sat', 'usd']; Wd.walletChoice = () => ({ hold: 'both' });
+      Wd.balanceOf = (u) => (u === 'usd' ? 20000 : 50000);
+      Wd.sendShortfall = () => ({ short: false, fee: 0 });
+      await Wd.cashuIdAdd(ID_ALICE, 'Alice');
+      await fresh(Wd, { screen: 'contacts', stack: ['home'], balUsdCents: 20000 });
+      V().contactAll.find((r) => r.name === 'Alice').tap(); await settle();
+      A.setState({ amount: '25000', unit: 'SATS', wallet: 'usd', walletTapped: true }); await settle();
+      V().next(); await settle();
+      let sd = A.confirmSpec();
+      ok(A.state.screen === 'cidConfirm' && A.state.cidUnit === 'usd' && agreedD === 1 && sd.ctaBusy === true && /CHECKING THE PRICE/.test(sd.cta) && sd.amount === '₿ 25,000',
+        'F1 25,000 sats typed, dollars paying: the agreed price is asked, PAY grey, the sats typed said', JSON.stringify({ u: A.state.cidUnit, agreedD, cta: sd.cta, a: sd.amount }));
+      A.cidSend(); await settle();
+      ok(Wd.calls.pays.length === 0, 'F1 nothing paid while it is checked');
+      releaseD(); await settle();
+      const cents = Math.round(25000 / 1e8 * PRICE * 1.07 * 100);
+      sd = A.confirmSpec();
+      ok(A.state.cidAmount === cents && sd.amount === '₿ 25,000' && /21\.40/.test(sd.amountSub || '') && sd.cta === 'PAY ₿ 25,000',
+        'F1 then the cents are 25,000 sats at the agreed price ($21.40, not $20.00), the sats typed the headline', JSON.stringify({ c: A.state.cidAmount, a: sd.amount, sub: sd.amountSub, cta: sd.cta }));
+      sd.go(); await settle();
+      ok(Wd.calls.pays.length === 1 && Wd.calls.pays[0].amount === cents && Wd.calls.pays[0].opts.unit === 'usd', 'F1 and PAY pays those cents', JSON.stringify(Wd.calls.pays.map((p) => [p.amount, p.opts.unit])));
+    }
+    // typed in sats: no price needed, nothing asked
+    const Ws = stubWallet();
+    let agreedS = 0;
+    Ws.agreedRate = () => { agreedS += 1; return Promise.resolve(PRICE); };
+    await Ws.cashuIdAdd(ID_ALICE, 'Alice');
+    await fresh(Ws, { screen: 'contacts', stack: ['home'] });
+    V().contactAll.find((r) => r.name === 'Alice').tap(); await settle();
+    A.setState({ amount: '1500', unit: 'SATS' }); await settle();
+    V().next(); await settle();
+    ok(agreedS === 0 && A.state.cidAmount === 1500 && !A.cidPriceWaits(), 'M3a typed in sats: those sats, no price asked', JSON.stringify({ agreedS, a: A.state.cidAmount }));
+  }
+  {
+    // M1: SAME NAME
+    const W = stubWallet();
+    await W.cashuIdAdd(ID_ALICE, 'Alice');
+    await fresh(W, { screen: 'sendHow', stack: ['home'], flow: 'send' });
+    A.acceptTarget(ID_BOB); await settle();
+    A._blockedEl.querySelector('input').value = 'alice ';
+    press(A._blockedEl, 'NEXT'); await settle();
+    const detail = () => (A._blockedEl && A._blockedEl.querySelector('[data-card-detail]') ? A._blockedEl.querySelector('[data-card-detail]').textContent : '');
+    const pBob = REAL.cashuIdPrint(ID_BOB), pAlice = REAL.cashuIdPrint(ID_ALICE);
+    ok(/SAME NAME/.test(card()) && /already have a contact called alice/.test(card()) && W.calls.adds.length === 1,
+      'M1 a new ID named as Alice is: SAME NAME, nothing kept yet', card());
+    ok(detail().indexOf(pBob) >= 0 && detail().indexOf(pAlice) >= 0 && detail().indexOf(pBob) < detail().indexOf(pAlice),
+      'M1 with both fingerprints, the new one first', JSON.stringify(detail()));
+    press(A._blockedEl, 'CANCEL'); await settle();
+    ok(!card() && W.calls.adds.length === 1 && A.state.screen === 'sendHow', 'M1 CANCEL keeps nothing and pays nothing');
+    A.acceptTarget(ID_BOB); await settle();
+    A._blockedEl.querySelector('input').value = 'Alice';
+    press(A._blockedEl, 'NEXT'); await settle();
+    press(A._blockedEl, 'KEEP BOTH'); await settle();
+    ok(W.calls.adds.length === 2 && W.calls.adds[1][0] === ID_BOB && A.state.screen === 'amount' && A.state.recipient === ID_BOB,
+      'M1 KEEP BOTH keeps it and goes on to SET AMOUNT for the new one', JSON.stringify([W.calls.adds.length, A.state.screen]));
+    await fresh(W, { screen: 'contacts', stack: ['home'] });
+    const names = V().contactAll.concat(V().contactFavs).map((r) => r.name).sort();
+    ok(names.indexOf('Alice · ' + pAlice) >= 0 && names.indexOf('Alice · ' + pBob) >= 0, 'M1 in CONTACTS the two Alices are told apart by their fingerprints', JSON.stringify(names));
+    // renaming the same ID to its own name: no SAME NAME
+    const Wone = stubWallet();
+    await Wone.cashuIdAdd(ID_ALICE, 'Alice');
+    await fresh(Wone, { screen: 'contacts', stack: ['home'] });
+    A.cidAddGo(ID_ALICE, 'Alice'); await settle();
+    ok(!/SAME NAME/.test(card()), 'M1 the same ID under its own name: nothing asked');
+    shutCard();
+  }
+  {
+    // M2: names
+    const c = (n) => REAL.cashuIdCleanName(n);
+    ok(c('Ecash ID​') === 'Ecash ID' && c('Alice ‮gnp.exe') === 'Alice gnp.exe' && c('⁦Bob⁩﻿') === 'Bob' && c('Ａlice') === 'Alice' && c('Al­ice') === 'Alice',
+      'M2 zero-width, direction marks and overrides, the byte-order mark and soft hyphen gone; full-width letters folded (NFKC)',
+      JSON.stringify([c('Ecash ID​'), c('Alice ‮gnp.exe'), c('⁦Bob⁩﻿'), c('Ａlice')]));
+    const W = stubWallet();
+    await fresh(W, { screen: 'home' });
+    const row = A.cidRowName({ handle: ID_ALICE, name: 'Ecash ID​', cid: { id: REAL.cashuIdDecode(ID_ALICE).id } });
+    ok(row === 'Ecash ID ' + REAL.cashuIdPrint(ID_ALICE), 'M2 a contact called "Ecash ID" + U+200B still shows its fingerprint', JSON.stringify(row));
+    const fr = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'foxy-render.js'), 'utf8');
+    ok(/'cfRows:r\.sub', 'cfStack:x\.sub'/.test(fr), 'M2 the confirmation rows’ line under them is kept left to right (cfRows:r.sub, cfStack:x.sub)');
+  }
+  {
+    // low: cidPayAsk after the check
+    const W = stubWallet();
+    let hold = null;
+    const realCheck = W.cashuIdCheck.bind(W);
+    W.cashuIdCheck = (t) => new Promise((ok2, no2) => { hold = () => realCheck(t).then(ok2, no2); });
+    await fresh(W, { screen: 'sendHow', stack: ['home'], flow: 'send' });
+    A.cidPayAsk(ID_BOB);
+    A._pinLocked = true;
+    hold(); await settle();
+    ok(!card() && A.state.screen === 'sendHow', 'low the phone locked while the ID was read: nothing opens', card());
+    A._pinLocked = false;
+    A.cidPayAsk(ID_BOB);
+    A.setState({ screen: 'home' });
+    hold(); await settle();
+    ok(!card() && A.state.screen === 'home', 'low the screen changed while it was read: nothing opens', card());
+    // a known ID whose delivery key is now another (signed): kept before paying
+    const W2 = stubWallet();
+    await W2.cashuIdAdd(ID_ALICE, 'Alice');
+    const row = W2.book()[0];
+    row.cid = Object.assign({}, row.cid, { nostr: 'ab'.repeat(32) });
+    row.handle = 'ecashid1old';
+    await fresh(W2, { screen: 'sendHow', stack: ['home'], flow: 'send' });
+    A.cidPayAsk(ID_ALICE); await settle();
+    ok(W2.calls.adds.length === 2 && W2.calls.adds[1][0] === ID_ALICE && W2.calls.adds[1][1] === 'Alice' && A.state.screen === 'amount' && A.state.recipient === ID_ALICE,
+      'low a contact’s new signed delivery key is kept, and the payment goes to it', JSON.stringify([W2.calls.adds.length, A.state.screen, String(A.state.recipient).slice(0, 14)]));
+    // SEND ALL: a corrupt ID refused before HOW SHOULD IT GO?
+    const W3 = stubWallet();
+    await fresh(W3, { screen: 'sendHow', stack: ['home'], flow: 'send' });
+    const bad = ID_ALICE.slice(0, -3) + (ID_ALICE.slice(-3) === 'AAA' ? 'BAA' : 'AAA');
+    ok(REAL.classify(bad) === 'cashuid' && !REAL.cashuIdDecode(bad), '(a shape-valid ID with a bad checksum)');
+    A.saAccept(bad, 'cashuid'); await settle();
+    ok(/THAT WON’T WORK/.test(card()) && !/HOW SHOULD IT GO/.test(card()), 'low SEND ALL: a corrupt ID is refused before HOW SHOULD IT GO?, so no move is paid for it', card());
+    shutCard();
+    A.saAccept(ID_ALICE, 'cashuid'); await settle();
+    ok(/HOW SHOULD IT GO/.test(card()), 'low and a whole one is asked about as before', card());
+    shutCard();
+    A.saContact({ handle: bad, name: 'Mallory', cid: { id: 'x' } }); await settle();
+    ok(/THAT WON’T WORK/.test(card()), 'low a contact’s corrupt ID too', card());
+    shutCard();
   }
 
   if (errors.length) console.log('      page errors: ' + errors.slice(0, 3).join(' | '));

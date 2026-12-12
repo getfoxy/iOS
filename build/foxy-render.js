@@ -95,6 +95,8 @@
     'mintRows:m.host', 'rsRows:r.host', 'tillPastRows:q.host',
     'contactFavs:c.handle', 'contactRecents:c.handle', 'contactAll:c.handle', 'ctResults:c.handle',
     'fcChangeRows:r.text', 'flRows:r.time',
+    // (outside audit 2, M2) a row's line under it: an Ecash ID's fingerprint, an amount or a host, kept left to right
+    'cfRows:r.sub', 'cfStack:x.sub',
   ]);
   const RTL_CHAR_RE = /[\u0590-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
   const LTR_AMOUNT_RE = /^[+\-\u2212~\u2248]?\s*(?:(?:\$|₿|USD|BTC)\s*[\d,.]+(?:\s*(?:sats?|USD|BTC))?|[\d,.]+\s*(?:sats?|USD|BTC|%))$/i;

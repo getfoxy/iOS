@@ -9596,7 +9596,7 @@ class Component extends DCLogic {
     /* `spec.detail`: a short line under the words, in the grey of a button's note (`retryNote`), never translated: what the card
      * is about as the phone read it (an Ecash ID's last characters, 26o-cashu-id.js `cidPrint`). */
     if (spec.detail) {
-      const detail = el('margin-top:8px;font-size:15px;font-weight:600;line-height:1.35;text-align:center;color:rgba(245,241,236,.6)');
+      const detail = el('margin-top:8px;font-size:15px;font-weight:600;line-height:1.35;white-space:pre-line;text-align:center;color:rgba(245,241,236,.6)');
       detail.setAttribute('data-card-detail', '1');
       detail.textContent = String(spec.detail);
       card.appendChild(detail);
@@ -46089,9 +46089,22 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     if (!W || !W.cashuIdCheck) return false;
     const t = String(text || '').trim();
+    const from = this.state.screen;
     Promise.resolve(W.cashuIdCheck(t)).then((r) => {
+      /* (outside audit 2, low) The check is a wait: the phone may have locked, or the person moved on, while it ran. Then
+       * nothing opens. */
+      if (this._pinLocked || this.state.screen !== from) { console.log('[foxy] ecash id: read after the screen changed; nothing opened'); return; }
       if (r.own) { this.cidOwnCard(); return; }
       const known = ((W.book && W.book()) || []).filter((c) => c && c.cid && c.cid.id === r.id)[0];
+      /* (outside audit 2, low) A contact already, its ID now carrying another delivery key (signed by its own ID key, or
+       * `cashuIdCheck` would have refused it): kept first, so the payment goes to the key they use now. */
+      if (known && r.nostr && known.cid.nostr && known.cid.nostr !== r.nostr && W.cashuIdAdd) {
+        Promise.resolve(W.cashuIdAdd(t, known.name || 'Ecash ID')).then((c) => {
+          this.setState({ contacts: (W.book && W.book()) || this.state.contacts });
+          this.cidPayStart(Object.assign({}, known, c || {}, { handle: (c && c.handle) || t }));
+        }).catch((e) => this.cidBadCard(e));
+        return;
+      }
       if (known) { this.cidPayStart(known); return; }
       this.blockedCard('cidName', {
         tone: 'ask', title: 'NAME THIS CONTACT?',
@@ -46149,15 +46162,44 @@ class Component extends DCLogic {
   }
 
   /* Kept under `name`; `then(contact)` after, where the add goes on to pay them (`cidPayAsk`). */
-  cidAddGo(text, name, then) {
+  cidAddGo(text, name, then, sure) {
     const W = window.FoxyWallet;
     const clean = String(name || '').trim();
     if (!clean) { this.toast('Give it a name first.', true); this.cidNameAsk(text, ''); return; }
+    // (outside audit 2, M1) another Ecash ID already has this name: both fingerprints, and the person decides
+    const same = sure ? null : this.cidSameName(text, clean);
+    if (same) { this.cidSameNameCard(text, clean, same, then); return; }
     Promise.resolve(W.cashuIdAdd(text, clean)).then((c) => {
       this.setState({ contacts: (W.book && W.book()) || this.state.contacts });
       this.toast((c && c.name ? c.name : clean) + ' is in your contacts');
       if (typeof then === 'function') then(Object.assign({ handle: text, name: clean }, c || {}));
     }).catch((e) => this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true));
+  }
+
+  /* (outside audit 2, M1) The contact that is another Ecash ID under the same name as `name` (as the contacts keep names,
+   * any case), or null. "Ecash ID", the name left empty, is told apart by its fingerprint in CONTACTS already. */
+  cidSameName(text, name) {
+    const W = window.FoxyWallet;
+    const clean = (n) => String(W && W.cashuIdCleanName ? W.cashuIdCleanName(n) : String(n || '').trim()).toLowerCase();
+    const want = clean(name);
+    if (!want || want === 'ecash id') return null;
+    const r = W && W.cashuIdDecode ? W.cashuIdDecode(text) : null;
+    if (!r || !r.id) return null;
+    return ((W.book && W.book()) || []).filter((c) => c && c.cid && c.cid.id && c.cid.id !== r.id && clean(this.legacyName(c.name)) === want)[0] || null;
+  }
+
+  /* SAME NAME: the new ID's fingerprint and the saved one's, in the grey line under the words; KEEP BOTH saves it (and goes
+   * on to pay where the add was to pay), CANCEL keeps nothing. */
+  cidSameNameCard(text, name, other, then) {
+    const mine = this.cidPrint(text), theirs = this.cidPrint((other.cid && other.cid.id) || other.handle);
+    this.blockedCard('cidSameName', {
+      tone: 'warn', title: 'SAME NAME',
+      reason: 'You already have a contact called ' + name + ', with a different Ecash ID. Check the two before you pay. The new one is first.',
+      detail: (mine ? 'Ecash ID ' + mine : '') + '\n' + name + ': Ecash ID ' + theirs,
+      retry: 'KEEP BOTH',
+      go: () => this.cidAddGo(text, name, then, true),
+      shut: { label: 'CANCEL' },
+    });
   }
 
   /* A contact that is an Ecash ID, tapped: SET AMOUNT for it, typed in dollars first; which balance pays is asked after it (`cidNext`). */
@@ -46171,22 +46213,34 @@ class Component extends DCLogic {
     }));
   }
 
-  /* An Ecash ID's fingerprint (the review of 2026-12-11, LOW-1 and LOW-2): its last six characters, "…k3Xq9a", from the ID string
-   * itself (the one a contact keeps as its handle, as `cashuIdCheck` writes it), so nothing more is stored. Said on NAME THIS
-   * CONTACT?, under RECEIVER on the confirmation, and beside a contact still called "Ecash ID" in CONTACTS, so a pasted ID that is
-   * not the one expected, or two left unnamed, can be told apart. */
+  /* An Ecash ID's fingerprint (the review of 2026-12-11, LOW-1 and LOW-2; outside audit 2, M1): 12 characters from SHA-256 of
+   * its ID key, "k3Xq 9aB2 Lm0p" (the wallet's `cashuIdPrint`), from the ID string or the ID key a contact keeps, so nothing
+   * more is stored. It was the string's last six characters, which a forger could match. Said on NAME THIS CONTACT?, under
+   * RECEIVER on the confirmation, beside a contact still called "Ecash ID" in CONTACTS, and on SAME NAME, so a pasted ID that
+   * is not the one expected, or two left unnamed, can be told apart. */
   cidPrint(text) {
-    const t = String(text || '').replace(/\s+/g, '');
-    return t.length > 6 ? '\u2026' + t.slice(-6) : '';
+    const W = window.FoxyWallet;
+    try { return W && W.cashuIdPrint ? String(W.cashuIdPrint(text) || '') : ''; } catch (e) { return ''; }
   }
 
-  // the line on NAME THIS CONTACT?: "Ecash ID …k3Xq9a" (the brand words, as every language keeps them)
+  // the line on NAME THIS CONTACT?: "Ecash ID k3Xq 9aB2 Lm0p" (the brand words, as every language keeps them)
   cidPrintLine(text) { const p = this.cidPrint(text); return p ? 'Ecash ID ' + p : ''; }
 
-  // a contact's name in CONTACTS: its own, or "Ecash ID …k3Xq9a" for one still called by the default name
+  /* A contact's name in CONTACTS: its own, or "Ecash ID k3Xq 9aB2 Lm0p" for one still called by the default name (compared as
+   * the contacts clean names, so one with an invisible character after it is the default name too: outside audit 2, M2); and
+   * where two Ecash IDs share a name (kept after SAME NAME), each with its fingerprint after it. */
   cidRowName(c) {
+    const W = window.FoxyWallet;
     const n = this.legacyName(c && (c.name || c.handle));
-    return (c && c.cid && n === 'Ecash ID') ? this.cidPrintLine(c.handle) || n : n;
+    if (!(c && c.cid)) return n;
+    const clean = (v) => String(W && W.cashuIdCleanName ? W.cashuIdCleanName(v) : String(v || '').trim());
+    const plain = clean(n);
+    const key = (c.cid && c.cid.id) || c.handle;
+    if (plain === 'Ecash ID') return this.cidPrintLine(key) || n;
+    const book = (W && W.book && W.book()) || this.state.contacts || [];
+    const twin = book.some((o) => o && o.cid && o.cid.id && o.cid.id !== c.cid.id && clean(this.legacyName(o.name)).toLowerCase() === plain.toLowerCase());
+    const p = twin ? this.cidPrint(key) : '';
+    return p ? plain + ' \u00b7 ' + p : plain;
   }
 
   // what the keypad says above the amount for a contact being paid
@@ -46201,7 +46255,18 @@ class Component extends DCLogic {
     const s = this.state;
     const fig = { usd: this.centsTyped ? this.centsTyped() : 0, sat: this.wantedSats() };
     if (!(fig.usd > 0) && !(fig.sat > 0)) { this.toast('Type an amount first.', true); return; }
-    const confirmIn = (u) => this.setState(p => ({ screen: 'cidConfirm', stack: p.stack.concat([p.screen]), cidAmount: fig[u], cidUnit: u, cidBusy: false, cidErr: '' }));
+    /* (outside audit 2, M3a; review F1) Typed in one unit and paid from the other balance (dollars typed and sats paying, or
+     * sats typed and dollars paying): what leaves comes from the price a Lightning payment typed in dollars is held to
+     * (`agreedRate`, as `checkSendPrice`), never the price shown, and PAY waits for it (`cidCheckPrice`). Typed in the unit
+     * that pays, it is exact and needs no price. What was typed is kept (`cidTyped`) for the confirmation's headline. */
+    const typedUsd = s.unit !== 'SATS';
+    const typed = typedUsd ? { unit: 'usd', amount: Math.round((parseFloat(s.amount) || 0) * 100) } : { unit: 'sat', amount: fig.sat };
+    const confirmIn = (u) => {
+      const check = (u === 'sat') === typedUsd;
+      this.setState(p => ({ screen: 'cidConfirm', stack: p.stack.concat([p.screen]), cidAmount: check ? 0 : fig[u], cidUnit: u,
+        cidPrice: check ? 'checking' : null, cidTyped: check ? typed : null, cidPx: 0, cidBusy: false, cidErr: '' }));
+      if (check) this.cidCheckPrice();
+    };
     const two = !!(this.twoUnitsOn && this.twoUnitsOn());
     if (!two) { confirmIn('sat'); return; }
     if (s.walletTapped && (s.wallet === 'usd' || s.wallet === 'sat')) { confirmIn(s.wallet); return; }
@@ -46214,6 +46279,41 @@ class Component extends DCLogic {
       return;
     }
     this.fcPickUnit({ question: 'What do you want to send?', foot: '' }, (u) => setTimeout(() => confirmIn(u === 'usd' ? 'usd' : 'sat'), 0));
+  }
+
+  /* (outside audit 2, M3a) The sats for a dollar amount paid from the bitcoin balance: the price two sources agree on
+   * (`agreedRate`; at a mint taking Flash's, Flash's and one market source within 2%), asked as the confirmation opens, as
+   * `checkSendPrice` asks it for Lightning. Until it lands PAY is grey; if it cannot be agreed, the confirmation says so and
+   * offers TRY AGAIN. */
+  cidCheckPrice() {
+    const W = window.FoxyWallet;
+    const t = this.state.cidTyped || { unit: 'usd', amount: Math.round((parseFloat(this.state.amount) || 0) * 100) };
+    const toUsd = this.state.cidUnit === 'usd';
+    const run = this._cidPriceRun = (this._cidPriceRun || 0) + 1;
+    this.setState({ cidAmount: 0, cidPrice: 'checking' });
+    if (!W || !W.agreedRate) { this.setState({ cidPrice: 'failed' }); return; }
+    Promise.resolve(W.agreedRate()).then(px => {
+      if (run !== this._cidPriceRun || this.state.screen !== 'cidConfirm') return;
+      // sats typed, dollars paying: cents at the agreed price (review F1); dollars typed, sats paying: sats at it
+      const out = !(px > 0) ? 0 : toUsd ? Math.round(t.amount / 1e8 * px * 100) : Math.round(t.amount / 100 / px * 1e8);
+      this.setState(out > 0 ? { cidAmount: out, cidPrice: 'agreed', cidPx: px } : { cidPrice: 'failed' });
+    }, e => {
+      if (run !== this._cidPriceRun || this.state.screen !== 'cidConfirm') return;
+      console.warn('[foxy] ecash id price:', e && e.message);
+      this.setState({ cidPrice: 'failed' });
+    });
+  }
+
+  // what leaves is not settled yet: typed in the other unit, and the agreed price not in (`cidCheckPrice`)
+  cidPriceWaits() {
+    const s = this.state;
+    return !!s.cidPrice && s.cidPrice !== 'agreed';
+  }
+
+  // (review F2) an amount in the unit it was typed in: "$ 20.00", or "₿ 25,000"
+  cidTypedText(t) {
+    const n = Math.round(Number(t && t.amount) || 0);
+    return t && t.unit === 'usd' ? '$ ' + this.usd(n / 100) : '\u20bf ' + this.group(n);
   }
 
   /* Does this phone's `unit` balance cover `amount` (cents or sats) to an Ecash ID, with this mint's fee, as the
@@ -46238,7 +46338,12 @@ class Component extends DCLogic {
     const s = this.state;
     const unit = s.cidUnit === 'usd' ? 'usd' : 'sat';
     const amount = Math.round(Number(s.cidAmount) || 0);
-    const figure = unit === 'usd' ? { main: this.unitFigure(amount, 'usd'), sub: '' } : this.money(amount);
+    /* (review F2) Typed in the other unit: the headline is what was typed, what leaves under it, so $20 typed reads "$ 20.00"
+     * with the sats of the agreed price under it, not those sats at the price shown. */
+    const typed = s.cidTyped && s.cidPrice ? s.cidTyped : null;
+    const paidText = unit === 'usd' ? this.unitFigure(amount, 'usd') : '\u20bf ' + this.group(amount);
+    const figure = typed ? { main: this.cidTypedText(typed), sub: s.cidPrice === 'agreed' ? paidText : '' }
+      : unit === 'usd' ? { main: this.unitFigure(amount, 'usd'), sub: '' } : this.money(amount);
     const name = String(s.recipientName || 'them');
     const W = window.FoxyWallet;
     const at = (this.mintNameOf && W ? this.mintNameOf(W.mintUrl) : '') || 'THIS MINT';
@@ -46263,10 +46368,34 @@ class Component extends DCLogic {
       fee = lack ? Math.max(0, Math.round(Number(lack.fee) || 0)) : 0;
     } catch (e) { fee = 0; lack = null; }
     const fig = (n) => (unit === 'usd' ? this.unitFigure(n, 'usd') : this.money(n).main);
+    /* PAY in the unit typed (review F2): what was typed, and the fee put into that unit at the agreed price */
+    const px = Number(s.cidPx) || 0;
+    const agreedTyped = !!(typed && s.cidPrice === 'agreed' && px > 0);
+    // the fee in the unit typed, at the agreed price (what leaves is in the paying unit, under the headline)
+    const feeTyped = !agreedTyped || !fee ? 0 : typed.unit === 'usd' ? Math.round(fee / 1e8 * px * 100) : Math.round(fee / 100 / px * 1e8);
+    const payText = agreedTyped ? this.cidTypedText({ unit: typed.unit, amount: typed.amount + feeTyped }) : fig(amount + fee);
+    const feeText = agreedTyped ? this.cidTypedText({ unit: typed.unit, amount: feeTyped }) : fig(fee);
     const look = (sp) => (!this.cfPayLook ? sp : this.cfPayLook(Object.assign(sp, { close: back.go }), {
-      gets: figure.main, fee: fig(fee), paying: fig(amount + fee), receiver: name.toUpperCase(), receiverSub: print,
+      // (review re-check) FEE, PAYING and PAY in one unit: the one typed, at the agreed price, once it is in
+      gets: figure.main, fee: feeText, paying: payText, receiver: name.toUpperCase(), receiverSub: print,
       word: String(at).toUpperCase() + ' · ' + this.unitWord(unit), go: null,
     }));
+    // (outside audit 2, M3a; review F1) typed in the other unit: nothing until the agreed price is in, the button grey
+    if (this.cidPriceWaits()) {
+      const failed = s.cidPrice === 'failed';
+      const typedText = typed ? this.cidTypedText(typed) : '$ ' + this.usd(parseFloat(s.amount) || 0);
+      const sp = {
+        title: 'CONFIRMATION', amountLabel: 'SENDING', amount: typedText,
+        amountSub: failed ? '' : 'Checking the price with two sources…', rows: rows, secondary: back,
+        warn: failed ? 'Two price sources did not agree on the price of bitcoin, so Foxy cannot work out the sats. Nothing was sent.' : '',
+        cta: failed ? 'TRY AGAIN' : 'CHECKING THE PRICE…', ctaTone: failed ? 'warn' : 'go', ctaBusy: !failed,
+        go: failed ? () => this.cidCheckPrice() : () => {},
+      };
+      return !this.cfPayLook ? sp : this.cfPayLook(Object.assign(sp, { close: back.go }), {
+        gets: typedText, fee: 'CHECKING…', paying: 'CHECKING…', receiver: name.toUpperCase(), receiverSub: print,
+        word: String(at).toUpperCase() + ' \u00b7 ' + this.unitWord(unit), go: null,
+      });
+    }
     if (s.cidErr) {
       return look({
         title: 'CONFIRMATION', amountLabel: 'SENDING', amount: figure.main, amountSub: figure.sub, amountInk: '#FF5C5C', rows: rows,
@@ -46286,7 +46415,7 @@ class Component extends DCLogic {
       subtitle: 'If ' + name + ' has not collected it in ' + days + ' days it comes back to you, here or wherever your words are restored.',
       rows: rows, secondary: back,
       // PAY, as every confirmation's button says (the keeper, 2026-11-06)
-      cta: s.cidBusy ? 'SENDING…' : 'PAY ' + fig(amount + fee), ctaTone: 'go', ctaBusy: !!s.cidBusy,
+      cta: s.cidBusy ? 'SENDING…' : 'PAY ' + payText, ctaTone: 'go', ctaBusy: !!s.cidBusy,
       go: () => { if (!this.state.cidBusy) this.cidSend(); },
     });
   }
@@ -46297,6 +46426,8 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const s = this.state;
     if (!W || !W.cashuIdPay || s.cidBusy) return;
+    // (outside audit 2, M3a) never at a price not agreed: the sats of a dollar amount wait for `cidCheckPrice`
+    if (this.cidPriceWaits()) { console.warn('[foxy] ecash id: not paid, the price is not agreed yet'); return; }
     const name = String(s.recipientName || 'them');
     const unit = s.cidUnit === 'usd' ? 'usd' : 'sat';
     const amount = Math.round(Number(s.cidAmount) || 0);
@@ -53145,7 +53276,8 @@ class Component extends DCLogic {
     const k = kind || (W && W.classify ? W.classify(t) : null);
     if (k === 'lnurl') { this.saDest({ kind: 'ln', to: t, ex: this.saBankOf(t) }); return true; }
     if (k === 'invoice') { this.saDest({ kind: 'invoice', to: t }); return true; }
-    if (k === 'cashuid') { this.saHowAsk('cid', t); return true; }
+    // (outside audit 2, low) read whole first: a corrupt ID is refused before any balance is gathered for it
+    if (k === 'cashuid') { this.saCidCheck(t, '', () => this.saHowAsk('cid', t)); return true; }
     if (k === 'address') { this.saDest({ kind: 'onchain', to: t }); return true; }
     this.toast('SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.', true);
     return false;
@@ -53173,6 +53305,20 @@ class Component extends DCLogic {
     };
   }
 
+  /* (outside audit 2, low) An Ecash ID for SEND ALL, read whole (`cashuIdCheck`: checksum, keys, signature, not this phone's
+   * own) before HOW SHOULD IT GO?: one that will not be paid is said so here, and GATHER FIRST never spends a move's fees on
+   * it. Nothing opens if the phone locked, or the screen changed, while it was read. */
+  saCidCheck(t, name, go) {
+    const W = window.FoxyWallet;
+    if (!W || !W.cashuIdCheck) { go(); return; }
+    const from = this.state.screen;
+    Promise.resolve(W.cashuIdCheck(String(t || '').trim())).then((r) => {
+      if (this._pinLocked || this.state.screen !== from) return;
+      if (r && r.own) { this.cidOwnCard(); return; }
+      go();
+    }).catch((e) => { if (!this._pinLocked && this.state.screen === from) this.cidBadCard(e); });
+  }
+
   // the exchange BANK ACCOUNT chose, while this is its address
   saBankOf(to) {
     const b = this.state.bank;
@@ -53182,7 +53328,7 @@ class Component extends DCLogic {
   // a contact picked on CONTACTS in SEND ALL's mode
   // a contact picked on CONTACTS in SEND ALL's mode: an Ecash ID asks EACH AS IT IS or GATHER FIRST; an address is Lightning
   saContact(c, typed) {
-    if (c && c.cid) { this.saHowAsk('cid', c.handle, c.name); return; }
+    if (c && c.cid) { this.saCidCheck(c.handle, c.name, () => this.saHowAsk('cid', c.handle, c.name)); return; }
     const to = c ? c.handle : String(typed || '');
     if (to) this.saDest({ kind: 'ln', to });
   }

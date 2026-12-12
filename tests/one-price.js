@@ -13,7 +13,8 @@
  *
  * Runs: 98b-one-price.js MINT_PRICES, ONE_PRICE, mintPriceSource, priceMint, judgeFlash, saneUsd, flashTimeOk, flashFigure,
  * flashChecked, flashText, askPriceSource, flashToShow, settleHeadline, saveFlashState, noteFlash, _flashRound, _agreedOnePrice,
- * offError, priceWarning, priceMintName, EVERY_MINT, guardMarket, flashAfterBalance, marketFresh, mintPriceEntry, _headline, flashBack; 12-reading-and-price.js rate, agreedRate, _keepMarket, _rateFetch; and the home line's
+ * offError, priceWarning, priceMintName, EVERY_MINT, guardMarket, flashAfterBalance, marketFresh, mintPriceEntry, _headline, flashBack,
+ * young, flashResting, roundWalk, guardAt, guardHolds, ONE_PRICE.walkReuse and .rest; 99-proof-lock-and-export.js lastPriceBack (_askedAt); 12-reading-and-price.js rate, agreedRate, _keepMarket, _rateFetch; and the home line's
  * homePriceWarn, homePriceWarnShown, homePriceWarnTop (renderHome, 23-render-home-and-amount.js) read from the source. */
 const { boot, sleep } = require('./gate-kit');
 
@@ -59,7 +60,7 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     await t.W._flashRun;
     ok(t.W._rate === 46671 && t.W._rateSrc === 'flash', '1  then Flash’s, checked against mempool and Kraken', t.W._rate + ' ' + t.W._rateSrc);
     ok(await t.W.rate() === 46671 && t.W.lastPrice().rate === 46671, '1  every screen’s price and dollar figure reads it (rate, lastPrice)');
-    ok(asked(t, 'flash') === 1 && asked(t, 'mempool') === 1 && asked(t, 'kraken') === 1, '1  Flash and its two checks asked once, together');
+    ok(asked(t, 'flash') === 1 && asked(t, 'mempool') === 0 && asked(t, 'kraken') === 0 && walks(t) === 1, '1  Flash asked once beside the walk, judged by the walk’s answer: mempool and Kraken not asked twice (outside audit 2)');
     ok(t.W.priceWarning() === '', '1  no warning');
     const kept = JSON.parse(t.w.localStorage.getItem('foxy.price.last'));
     ok(kept.rate === 46671 && kept.src === 'flash' && kept.flash && kept.flash.verdict === 'ok', '1  written down with its source, for the next launch', JSON.stringify(kept));
@@ -74,7 +75,7 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     ok(await t.W.rate() === 46600, '2  the first answer is the walk’s, as before (Flash’s round beside it)');
     await t.W._flashRun;
     ok(t.W._rate === 46671 && t.W._rateSrc === 'flash', '2  then Flash’s, checked against mempool and Kraken', t.W._rate + ' ' + t.W._rateSrc);
-    ok(asked(t, 'flash') === 1 && asked(t, 'mempool') === 1 && asked(t, 'kraken') === 1, '2  Flash and its two checks asked once, together');
+    ok(asked(t, 'flash') === 1 && asked(t, 'mempool') === 0 && asked(t, 'kraken') === 0 && walks(t) === 1, '2  Flash asked once beside the walk, judged by the walk’s answer');
     ok(await t.W.rate() === 46671 && t.W.lastPrice().rate === 46671, '2  every screen’s price and dollar figure reads it (rate, lastPrice)');
     const kept = JSON.parse(t.w.localStorage.getItem('foxy.price.last'));
     ok(kept.rate === 46671 && kept.src === 'flash' && kept.flash && kept.flash.verdict === 'ok', '2  written down with its source', JSON.stringify(kept));
@@ -111,17 +112,17 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     ok(t.W.priceWarning() === 'off', '3  with the warning line’s case');
     const paid = await why(t.W.agreedRate());
     ok(/^refused: .*over 2%/.test(paid), '3  a payment typed in dollars waits', paid);
-    // the two within 2% of each other: their middle decides, not either one (Flash 1.3% from Kraken, 2.3% from their middle)
-    const u = await phone(FORGE, { flash: flashSays(47500), mempool: { text: '46000' }, kraken: { text: '46900' } });
+    // the walk's answer is the round's check (outside audit 2): Flash 2.3% from it is off, 1.8% is not
+    const u = await phone(FORGE, { flash: flashSays(47500) }, { walkPrice: 46450 });
     await u.W.rate(); await u.W._flashRun;
-    ok(u.W._rateSrc === 'market' && u.W.priceWarning() === 'off', '3  two that agree: Flash more than 2% from their middle is off, near one of them or not', u.W._rate + ' ' + u.W._rateSrc);
-    const u2 = await phone(FORGE, { flash: flashSays(47300), mempool: { text: '46000' }, kraken: { text: '46900' } });
+    ok(u.W._rateSrc === 'market' && u.W.priceWarning() === 'off', '3  Flash 2.3% from the walk’s answer: off', u.W._rate + ' ' + u.W._rateSrc);
+    const u2 = await phone(FORGE, { flash: flashSays(47300) }, { walkPrice: 46450 });
     await u2.W.rate(); await u2.W._flashRun;
     ok(u2.W._rateSrc === 'flash', '3  and within 2% of it: Flash’s', u2.W._rate + ' ' + u2.W._rateSrc);
-    // the two far apart: Flash within 2% of either is enough
-    const v = await phone(FORGE, { flash: flashSays(46671), mempool: { text: '46600' }, kraken: { text: '52000' } });
-    await v.W.rate(); await v.W._flashRun;
-    ok(v.W._rateSrc === 'flash' && v.W.priceWarning() === '', '3  two that disagree, Flash near one: Flash’s');
+    // the rule itself, with two checks (a payment's, `judge`): two that agree, their middle; two apart, either one
+    const J = t.W._onePrice.judge;
+    ok(J(47500, [46000, 46900]) === 'off' && J(47300, [46000, 46900]) === 'ok' && J(46671, [46600, 52000]) === 'ok',
+      '3  the rule: two that agree, their middle decides; two that disagree, Flash near one is enough');
     // the warning words on home (09-melt-paste-switch.js priceWarnWords), in the app's own copy of the source
     const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'app', '09-melt-paste-switch.js'), 'utf8');
     ok(/name \+ '\\u2019s price is over 2% off, so this is the market price\.'/.test(src) && /W\.priceMintName\(\)/.test(src), '3  home says so in one line, naming the mint as the table does (review L2)');
@@ -419,6 +420,109 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     a.W._market = null;
     await a.W._flashRound({ fresh: true });
     ok(a.W._market && a.W._market.n === 46600, '9  two checks that agree still set it, their mean', JSON.stringify(a.W._market));
+  }
+
+  // 10 (outside audit 2, NEW-H5) a stale 'ok': Flash goes quiet and the market moves 7% inside the ten minutes
+  {
+    const t = await phone(OTHER, GOOD);
+    await t.W.rate(); await t.W._flashRun;
+    ok(t.W._rate === 46671 && t.W._flash.verdict === 'ok', '10 (a round: Flash’s 46,671, ok)');
+    // a walk a minute later, Flash's figure 30 s old and still agreeing: shown, its time the round's, not the walk's
+    t.W._flash.got -= 30000; t.W._askedAt -= 61000;
+    const flashGot = t.W._flash.got;
+    t.native.sources = {};
+    await t.W.rate();
+    ok(t.W._rateSrc === 'flash' && t.W._rateAt === flashGot && t.W.lastPrice().ageMs >= 29000, '10 a walk does not restamp Flash’s figure: lastPrice says its own age', (Date.now() - t.W._rateAt) + ' ms');
+    // five minutes on, Flash silent, the market at 50,050
+    const back = 5 * 60000;
+    t.W._flash.got -= back; t.W._flash.from -= back; t.W._flash.at -= back; t.W._flashRoundAt = 0;
+    t.W._rateAt -= back; t.W._askedAt -= back; if (t.W._market) t.W._market.at -= back;
+    const oldGot = t.W._flash.got;
+    t.native.sources = { mempool: { text: '50000' }, kraken: { text: '50100' } };
+    t.native.walkPrice = 50050;
+    const r = await t.W.rate({ fresh: true }); await t.W._flashRun;
+    ok(r === 50050 && t.W._rate === 50050 && t.W._rateSrc === 'market', '10 Flash quiet, the market 7% away: the market’s shown', r + ' ' + t.W._rate + ' ' + t.W._rateSrc);
+    ok(t.W.priceWarning() === 'off' && t.W._flash.verdict === 'off', '10 and the warning line up: the last Flash figure judged by this round’s check is off', t.W.priceWarning() + ' ' + t.W._flash.verdict);
+    ok(t.W._flash.got === oldGot && t.W.lastPrice().rate === 50050, '10 the Flash figure keeps its own time (no payment takes it as this minute’s)');
+    ok(await t.W.agreedRate() === 50050, '10 a dollar payment: the market’s, not the stale Flash figure');
+    // flashToShow and the warning for an 'ok': a young market figure more than 2% away hides it at once
+    const u = await phone(OTHER, GOOD);
+    await u.W.rate(); await u.W._flashRun;
+    u.W._market = { n: 52000, at: Date.now() };
+    ok(u.W._headline(52000) === 52000 && u.W.priceWarning() === 'off', '10 an ok Flash figure, a young market figure 11% from it: the market’s, warned', u.W._headline(52000) + ' ' + u.W.priceWarning());
+    // within 2%, the same 'ok' figure stands
+    u.W._market = { n: 46700, at: Date.now() };
+    ok(u.W._headline(46700) === 46671 && u.W.priceWarning() === '', '10 and within 2%: Flash’s, no warning');
+  }
+
+  // 11 (outside audit 2, M3d) the clock set back: no age read as young because it is negative
+  {
+    const t = await phone(OTHER, GOOD);
+    await t.W.rate(); await t.W._flashRun;
+    const real = t.w.Date.now.bind(t.w.Date);
+    t.w.Date.now = () => real() - 30 * 60000;
+    // Flash's own time by the phone's clock, so its answer stands (`flashTimeOk` is not what this case is about)
+    t.native.sources = Object.assign({}, GOOD, { flash: { text: () => '46671 ' + Math.floor(t.w.Date.now() / 1000) } });
+    ok(t.W.guardMarket() === null, '11 the walk’s figure from "30 minutes ahead": no swap guard', String(t.W.guardMarket()));
+    ok(t.W.priceWarning() === '' && t.W._headline(null) === null, '11 Flash’s figure from "the future": not shown as young');
+    const w0 = walks(t);
+    await t.W.rate(); await t.W._flashRun;
+    ok(walks(t) === w0 + 1, '11 rate()’s minute: an ask "in the future" is no reason not to ask', (walks(t) - w0) + ' walks');
+    const f0 = asked(t, 'flash');
+    t.W._flashRoundAt = real();
+    t.W._flash.got = real();
+    await t.W._flashRound();
+    ok(asked(t, 'flash') === f0 + 1, '11 a round stamped "in the future" does not hold the next one back');
+    t.W._flash = Object.assign({}, t.W._flash, { got: real(), at: t.w.Date.now(), verdict: 'ok' });
+    t.W._market = { n: 46600, at: real() };
+    const a0 = t.sent.filter(m => m.action === 'price' && m.agree === true).length;
+    await t.W.agreedRate().catch(() => {});
+    ok(t.sent.filter(m => m.action === 'price' && m.agree === true).length === a0 + 1, '11 a dollar payment: a held Flash figure "from the future" is not used, the walk’s two agreeing are');
+    t.w.Date.now = real;
+  }
+
+  // 12 (outside audit 2, low) the round's footprint: Flash and the walk, no second mempool and Kraken; Flash failing rests
+  {
+    for (const mode of ['tor', 'unprotected']) {
+      const t = boot({ store: { 'foxy.cashu.mint': JSON.stringify(OTHER) } });
+      t.native.walkPrice = 46600;
+      t.native.sources = GOOD;
+      t.W._flashOpen = true;
+      if (mode === 'tor') await t.set({ tor: 'up', everUp: true, progress: 100 });
+      else { t.native.unprotected = true; await t.set({ tor: 'off', everUp: false, progress: 0, unprotected: true }); }
+      const b = t.sent.length;
+      await t.W.rate(); await t.W._flashRun;
+      const kinds = t.sent.slice(b).filter(m => m.action === 'price').map(m => m.source || 'walk').sort().join();
+      ok(kinds === 'flash,walk' && t.W._rate === 46671, '12 ' + mode + ': a minute’s round is the walk and Flash, nothing else' + (mode === 'unprotected' ? ' (Flash asked directly, the keeper’s rule)' : ''), kinds);
+      if (mode !== 'tor') continue;
+      // Flash failing: rounds a minute apart; asked again after 1, then 2, then 5 minutes
+      t.native.sources = {};
+      const minute = async (ms) => {
+        t.W._flashRoundAt -= ms; t.W._askedAt -= ms; t.W._flashFailAt -= ms; if (t.W._market) t.W._market.at -= ms;
+        const f0 = asked(t, 'flash');
+        await t.W.rate(); await t.W._flashRun;
+        return asked(t, 'flash') - f0;
+      };
+      const seen = [];
+      seen.push(await minute(61000));   // fails: 1
+      seen.push(await minute(30000));   // 30 s after: rests
+      seen.push(await minute(30000));   // a minute after: asked, fails: 2
+      seen.push(await minute(61000));   // a minute after: rests
+      seen.push(await minute(61000));   // two minutes after: asked, fails: 3
+      seen.push(await minute(121000));  // two after: rests
+      seen.push(await minute(181000));  // five after: asked
+      ok(seen.join() === '1,0,1,0,1,0,1' && t.W._flashFails === 4, '12 Flash failing is asked again after 1, then 2, then 5 minutes', seen.join() + ' fails ' + t.W._flashFails);
+      t.native.sources = GOOD;
+      await minute(301000);
+      ok(t.W._flashFails === 0 && t.W._rate === 46671, '12 and once it answers, every minute again');
+    }
+  }
+
+  // 13 (outside audit 2, low) the walk's https sources follow no redirect, as Flash's ask does not
+  {
+    const sw = require('fs').readFileSync(require('path').join(__dirname, '..', 'Foxy', 'Bridge', 'FoxyBridge.swift'), 'utf8');
+    const walk = sw.slice(sw.indexOf('private final class PriceWalk'), sw.indexOf('private func ask(onion', sw.indexOf('private final class PriceWalk')));
+    ok(/Route\.start\(req, redirects: false,/.test(walk), '13 PriceWalk asks each https source with redirects: false');
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall one-price checks pass');

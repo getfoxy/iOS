@@ -94,6 +94,10 @@
      * not in a sentence, '' for a good one. Never throws. */
     legacyName: legacyName,
     cashuIdDecode: function (text) { var r = cidRead(text); return r.id ? { id: r.id, nostr: r.nostr } : null; },
+    /* (outside audit 2, M1) An ID's fingerprint to show, from an ID string or its ID key: "k3Xq 9aB2 Lm0p", or ''. */
+    cashuIdPrint: function (textOrId) { return cidPrintOf(textOrId); },
+    /* A name as the contacts keep it (`cidCleanName`): to compare a name typed with the names already there. */
+    cashuIdCleanName: function (name) { return cidCleanName(name); },
     cashuIdProblem: function (text) { var r = cidRead(text); return r.id ? '' : String(r.why || 'That is not an Ecash ID.'); },
 
     /* An ID string before it is kept: { id, nostr, text, own, name } (`name`
