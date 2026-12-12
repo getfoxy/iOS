@@ -72,9 +72,10 @@
   saWhy(w) { return this.SA_WHY[w] || 'Not sent.'; }
 
   /* A payment row that is SEND ALL's own (a crossing's landing, a move's melt, a leg's payment): its screen reports it, so
-   * no RECEIVED or SENT is raised for it (12-receive.js `announcePayment`). While the run goes or its report is up, every
-   * payment out is the run's (its hold on the visit keeps any other waiting); a payment in is the run's only when the
-   * wallet says so (`sendAllOwns`), so money from someone else is still said. */
+   * no RECEIVED or SENT is raised for it (12-receive.js `announcePayment`). While the run goes, every payment out is the
+   * run's (its hold on the visit keeps any other waiting); a payment in, and anything once the run has ended (its report
+   * up), is the run's only when the wallet says so (`sendAllOwns`), so another payment out is said (outside audit #2,
+   * low: with the report up, every payment out was taken for the run's). */
   saOwnsEv(ev) {
     const W = window.FoxyWallet;
     if (!ev || !W) return false;
@@ -82,8 +83,7 @@
     // a SEND ALL token claimed later, or a request paid, is never the run's own: it says SENT on its own screen (review M1)
     if (/^(tokenclaim|request)-/.test(h)) return false;
     if (h && W.sendAllOwns && W.sendAllOwns(h)) return true;
-    const live = !!(W.sendAllRunning && W.sendAllRunning()) || (!!this.state.saOn && this.state.screen === 'saDone');
-    return live && ev.dir !== 'in';
+    return !!(W.sendAllRunning && W.sendAllRunning()) && ev.dir !== 'in';
   }
 
   // the pick list: the mint list's rows
@@ -420,7 +420,12 @@
     Promise.resolve(W.sendAllRun(plan, saStage)).then((run) => {
       this.setState({ saBusy: false, saRun: run });
       // ecash made: its codes on screen at once, one a mint, the report behind them
-      if (run && (run.tokens || []).length && this.state.screen === 'saDone') this.saShowToken(0);
+      /* And a run that ended with the person elsewhere (outside audit #2 M7): a card says the tokens are made and opens
+       * them, so a token is never left to be found in the history alone. */
+      if (run && (run.tokens || []).length) {
+        if (this.state.screen === 'saDone') this.saShowToken(0);
+        else this.saTokensCard(run);
+      }
     }, (e) => {
       this.setState({ saBusy: false, saRun: W.sendAllState() });
       this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true);
@@ -489,6 +494,27 @@
     this.setState(p => ({ screen: 'tokenOut', stack: p.screen === 'tokenOut' ? p.stack : p.stack.concat([p.screen]), saTokIx: i, tokenOut: tag.token, tokenOutHash: h, tokenCopied: false,
       tokenOutSats: leg.u === 'usd' ? 0 : (leg.get || 0), tokenOutUnit: leg.u === 'usd' ? 'usd' : '', tokenOutAmount: leg.get || 0,
       tokenOutFee: 0, tokenForPayee: false }));
+  }
+
+  /* The tokens of a run that ended off its report: TOKENS MADE, in the report's own words, and SHOW TOKEN 1 OF n opens the
+   * report with the first token over it. */
+  saTokensCard(run) {
+    const toks = ((run && run.tokens) || []).length;
+    if (!toks) return;
+    this.blockedCard('saTokens', {
+      tone: 'ask', title: 'TOKENS MADE',
+      reason: 'Each token is money until someone claims it. Until then it is in your history, with TAKE IT BACK.',
+      retry: 'SHOW TOKEN 1 OF ' + toks,
+      go: () => this.setState(p => ({ screen: 'saDone', stack: p.screen === 'saDone' ? p.stack : p.stack.concat([p.screen]), saRun: run, saOn: true }),
+        () => this.saShowToken(0)),
+      shut: { label: 'NOT YET', pill: true, tap: () => {} },
+    });
+  }
+
+  /* While SEND ALL runs its report stays up (outside audit #2 M7): BACK and the edge swipe leave it alone. The run would
+   * go on, but its tokens were then shown nowhere and its own payments were raised as SENT one by one. */
+  saHoldsScreen() {
+    return this.state.screen === 'saDone' && this.sendAllGoing();
   }
 
   // the end of SEND ALL: its record let go, home

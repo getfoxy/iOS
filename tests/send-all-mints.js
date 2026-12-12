@@ -276,6 +276,126 @@ async function run() {
     W.connect = connect;
   }
 
+  console.log('\n9. outside audit #2 NEW-H6 part 3: an invoice paid from a mint the phone is not on, at a mint that charges for its pieces');
+  {
+    const pieces = (R, url) => (JSON.parse(R.storage.getItem('foxy.cashu.proofs.' + url) || '[]') || []).length;
+    // A holds one 1,024-sat piece at 1,000 ppk with the melt's input fee on; the phone is on B as the run begins
+    const feeRun = async (X, arrive) => {
+      const R = page({ second: true, feePpk: 1000, mintOpts: { meltInputFee: true } });
+      const W = R.W;
+      await W.connect(MINT2, null, null, { remember: true });
+      await W.claim((await W.invoice(3000, '')).hash);
+      await W.connect(MINT, null, null, { remember: true });
+      await W.claim((await W.invoice(1024, '')).hash);
+      const start = pile(R, MINT), np = pieces(R, MINT);
+      const plan = await W.sendAllPlan({ kind: 'invoice', to: invoiceOf(X) }, [{ m: MINT, u: 'sat' }]);
+      if (arrive) await W.claim((await W.invoice(arrive, '')).hash);
+      await W.connect(MINT2, null, null, { remember: true });
+      const r = await W.sendAllRun(plan);
+      const leg = r.legs.filter((l) => l.op === 'invoice')[0] || null;
+      return { R, W, plan, r, leg, start, np, end: pile(R, MINT), arrive };
+    };
+    const a = await feeRun(1013, 512);
+    ok(a.start === 1024 && a.np === 1, 'set up: one 1,024-sat piece at A', a.start + ' in ' + a.np);
+    const dropA = a.start + a.arrive - a.end;
+    ok(dropA <= a.start, 'money arriving after the plan: no more than was ticked leaves A (the fee is never taken from it)', 'took ' + dropA + ' of ' + a.start + ' ticked; leg ' + JSON.stringify(a.leg) + ' left ' + JSON.stringify(a.r.left));
+    ok(!a.leg || a.leg.st !== 'pending', 'and no leg is left waiting for a payment that never went', JSON.stringify(a.leg));
+    const b = await feeRun(1013, 0);
+    ok(b.end === 1024, 'too little at A for the invoice and its fees: nothing leaves', String(b.end));
+    ok(!(b.r.sent && b.r.sent.sat > 0), 'and the report says nothing was sent', JSON.stringify(b.r.sent));
+    ok(!b.leg || b.leg.st === 'failed', 'no leg reads WAITING', JSON.stringify(b.leg));
+    ok(b.r.left.some((l) => l.m === MINT && l.amt === 1024 && l.why === 'too-big'), 'what stayed is said: not enough for that invoice', JSON.stringify(b.r.left));
+    // a five-piece pile at the same mint still pays, within what was ticked
+    const R5 = page({ second: true, feePpk: 1000, mintOpts: { meltInputFee: true } });
+    await R5.W.connect(MINT2, null, null, { remember: true });
+    await R5.W.claim((await R5.W.invoice(3000, '')).hash);
+    await R5.W.connect(MINT, null, null, { remember: true });
+    await R5.W.claim((await R5.W.invoice(5000, '')).hash);
+    const p5 = await R5.W.sendAllPlan({ kind: 'invoice', to: invoiceOf(4950) }, [{ m: MINT, u: 'sat' }]);
+    await R5.W.claim((await R5.W.invoice(1000, '')).hash);
+    await R5.W.connect(MINT2, null, null, { remember: true });
+    const r5 = await R5.W.sendAllRun(p5);
+    const l5 = r5.legs.filter((l) => l.op === 'invoice')[0] || {};
+    ok(l5.st === 'paid' && 6000 - pile(R5, MINT) <= 5000, 'a pile of several pieces still pays, within what was ticked', JSON.stringify([l5.st, l5.took, pile(R5, MINT)]));
+  }
+
+  console.log('\n10. a payment refused before anything moves says so (`unsent`), and `most` caps what a payment may take');
+  {
+    const R = page({ second: true, feePpk: 1000, mintOpts: { meltInputFee: true } });
+    const W = R.W;
+    await W.connect(MINT, null, null, { remember: true });
+    await W.claim((await W.invoice(1024, '')).hash);
+    let e1 = null;
+    try { await W.pay(invoiceOf(1020), () => {}, {}); } catch (e) { e1 = e; }
+    ok(e1 && e1.unsent && /isn't enough to cover/.test(e1.message) && pile(R, MINT) === 1024, 'not enough: refused unsent, nothing moved', e1 ? e1.message + ' unsent=' + !!e1.unsent : 'paid');
+    let e2 = null;
+    try { await W.pay(invoiceOf(500), () => {}, { most: 300 }); } catch (e) { e2 = e; }
+    ok(e2 && e2.unsent && e2.overMost && pile(R, MINT) === 1024, 'more than `most`: refused unsent, nothing moved', e2 ? e2.message : 'paid');
+    const okPay = await W.pay(invoiceOf(500), () => {}, { most: 1024 }).then((x) => x, (e) => ({ err: e.message }));
+    ok(okPay && !okPay.err && pile(R, MINT) >= 1024 - 1024 && pile(R, MINT) < 1024, 'within `most`: paid', JSON.stringify(okPay));
+  }
+
+  console.log('\n11. outside audit #2 NEW-H6 part 2 and NEW-H7: SEND ALL and DELETE ALL DATA while a trip home is owed');
+  {
+    const bare = (u) => String(u || '').replace(/\/+$/, '');
+    const owed = async () => {
+      const R = page({ second: true });
+      const W = R.W;
+      await W.connect(MINT2, null, null, { remember: true });
+      await W.claim((await W.invoice(3000, '')).hash);
+      await W.connect(MINT, null, null, { remember: true });
+      await W.claim((await W.invoice(5000, '')).hash);
+      const home = { down: false };
+      let armed = false;
+      const connect = W.connect;
+      W.connect = function (url) {
+        if (home.down && bare(url) === MINT) return Promise.reject(new Error('The Internet connection appears to be offline'));
+        return connect.apply(this, arguments);
+      };
+      W._homeOwedRetryMs = [200];
+      W.lnurlLimits = () => Promise.resolve({ min: 1, max: 0 });
+      W.lookupLnurl = (addr, sats) => {
+        if (!armed) return Promise.resolve({ pr: invoiceOf(sats), addr, sats, at: Date.now() });
+        home.down = true;
+        return Promise.reject(new Error('address down'));
+      };
+      const plan = await W.sendAllPlan({ kind: 'ln', to: 'a@b.test' }, [{ m: MINT2, u: 'sat' }]);
+      armed = true;
+      const r = await W.sendAllRun(plan);
+      W.lookupLnurl = (addr, sats) => Promise.resolve({ pr: invoiceOf(sats), addr, sats, at: Date.now() });
+      return { R, W, r, home };
+    };
+    {
+      const { R, W, r, home } = await owed();
+      ok(r.notHome === MINT && W.homeOwedTo && W.homeOwedTo() === MINT, 'set up: the first run ended with home not answering', (r.notHome || '') + ' / ' + (W.homeOwedTo ? W.homeOwedTo() : 'no homeOwedTo'));
+      const plan = await W.sendAllPlan({ kind: 'ln', to: 'bob@pay.test' }, [{ m: MINT, u: 'sat' }]);
+      const t0 = Date.now();
+      let res = null;
+      await Promise.race([W.sendAllRun(plan).then((x) => { res = { ok: x }; }, (e) => { res = { e }; }), new Promise((go) => setTimeout(go, 1500))]);
+      ok(res && res.e && res.e.notHome && /not back on m\.test yet/.test(res.e.message), 'a second SEND ALL is refused at once, with the reason', res ? (res.e ? res.e.message : res.ok.state) : 'still waiting after ' + (Date.now() - t0) + ' ms');
+      ok(!W.sendAllRunning() && pile(R, MINT) === 5000, 'nothing runs, nothing moved', W.sendAllRunning() + ' ' + pile(R, MINT));
+      home.down = false;
+      for (let i = 0; i < 60 && W.homeOwedTo(); i++) await new Promise((go) => setTimeout(go, 50));
+    }
+    {
+      const { R, W, home } = await owed();
+      const res = await W.wipeDevice();
+      ok(res && res.created, 'DELETE ALL DATA at the wallet (the page refuses it first, send-all-ui.js 11)', JSON.stringify(res));
+      ok(!W.awayClaiming() && !W.homeOwedTo(), 'the old wallet’s trip home ends with it', W.awayClaiming() + ' ' + W.homeOwedTo());
+      home.down = false;   // the old home answers now
+      await new Promise((go) => setTimeout(go, 800));
+      ok(bare(W.mintUrl) !== MINT && !/m\.test/.test(R.storage.getItem('foxy.cashu.mints') || ''), 'the erased wallet’s mint never comes back into the new one', bare(W.mintUrl) + ' ' + R.storage.getItem('foxy.cashu.mints'));
+    }
+  }
+
+  console.log('\n12. outside audit #2 NEW-H6 part 1: an on-chain quote is asked only at the mint it is paid from');
+  {
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'wallet', '08s-send-all.js'), 'utf8');
+    const quotes = src.split('FoxyWallet.onchainQuote(').length - 1;
+    const guarded = (src.match(/notAtMint\([^)]*\);\s*\n?\s*return \(?away \? Promise\.reject\(away\) : FoxyWallet\.onchainQuote\(/g) || []).length;
+    ok(quotes === 2 && guarded === 2, 'both of SEND ALL’s on-chain quotes check the mint first (`notAtMint`)', quotes + ' quotes, ' + guarded + ' checked');
+  }
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   // (the pages' own timers would keep node up)
   process.exit(failed ? 1 : 0);

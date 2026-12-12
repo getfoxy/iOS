@@ -230,7 +230,18 @@
          * differ; the reserve can still move between that quote and this
          * one, which is when this is the one that says it. */
         var mn = heldId ? { ok: true } : meltNeed(w, have, owed);
-        if (!mn.ok) throw new Error(notEnoughWords(mn, unit));
+        /* Refused before anything is cut or melted: nothing has left (`unsent`), so SEND ALL counts the leg failed, not
+         * pending with a figure sent that never went (outside audit #2 NEW-H6). */
+        if (!mn.ok) { var shortOf = unsent(notEnoughWords(mn, unit)); shortOf.short = true; throw shortOf; }
+        /* The most this payment may take (`opts.most`, SEND ALL's ticked figure for the pile): over it, refused before
+         * anything moves, so money that arrived after the plan is never spent as the fee (outside audit #2 NEW-H6). */
+        var most = opts && Number(opts.most) > 0 ? Math.floor(Number(opts.most)) : 0;
+        if (most > 0 && !heldId && mn.need > most) {
+          var over = unsent(notEnoughWords({ need: mn.need, have: most }, unit));
+          over.short = true;
+          over.overMost = true;
+          throw over;
+        }
 
         /* A swap between units pays its melt with pieces of the pile as they
          * are, when it can (`meltAsIs`): exact pieces, or the pieces the split

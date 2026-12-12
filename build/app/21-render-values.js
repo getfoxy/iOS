@@ -284,6 +284,14 @@
         return list.filter(m => W22.balanceAt && W22.balanceAt(String((m && m.id) || m)) > 0).length;
       } catch (e) { return 0; }
     })();
+    /* SEND ALL's row counts dollars too (outside audit #2, low): a phone holding only dollars had no SEND ALL, while SEND ALL
+     * itself lists the dollar balance. TRANSFER MONEY still counts the sats it moves. */
+    const anyMoney = mintsWithMoney > 0 || (() => {
+      try {
+        const list = (W22 && W22.mints ? W22.mints() : []) || [];
+        return list.some(m => W22.balanceIn && W22.balanceIn(String((m && m.id) || m), 'usd') > 0);
+      } catch (e) { return false; }
+    })();
     // (a section is shut unless tapped open: `menuShut[key] === false`)
     const shutMap = this.state.menuShut || {};
     const shutNow = new Proxy(shutMap, { get: (o, k) => o[k] !== false });
@@ -364,7 +372,7 @@
       { label: 'CURRENCIES', path: MENU_ICON.dollars,
         tap: shut(() => this.setState(p => ({ screen: 'holdChoice', stack: p.stack.concat([p.screen]),
           holdPick: this.walletChoiceNow().hold, holdReturn: '' }))) },
-    ]).concat(this.saOpen && mintsWithMoney > 0 ? [
+    ]).concat(this.saOpen && anyMoney ? [
       // SEND ALL: every mint and currency ticked, emptied to one place (26zc-send-all.js); after SWAP and CURRENCIES, which stay
       // under TRANSFER MONEY
       { label: 'SEND ALL', path: MENU_ICON.transfer, tap: shut(() => this.saOpen()) },

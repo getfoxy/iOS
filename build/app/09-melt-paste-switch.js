@@ -420,6 +420,7 @@
     if (this._chasingChange) why.push('change is being chased');
     if (this.state.nmBusy) why.push('a new mint is being set up');
     if (this.state.reqBusy) why.push('a request is being paid');
+    if (this.state.reqSwapping) why.push('a request is being swapped to its unit');
     if (this._swapRun) why.push('a swap between balances is running');
     if (this._homeGoing) why.push('the phone is on its way home');
     if (this._trQuoteGoing) why.push('a transfer is being quoted at its mint');
@@ -438,8 +439,9 @@
     // what a person starts holds it under these names (99-proof-lock-and-export.js): not a sweep
     const own = ['pay', 'sendToken', 'receiveToken', 'reclaimToken', 'onchainPay', 'importProofs', 'adoptScan'];
     if (own.indexOf(String(held.what)) >= 0) return false;
+    // (and SEND ALL, or a request's swap, which a wait of five seconds never outlasts: outside audit #2 medium #6)
     return !(this._sendRun || this._chasingChange || this.state.nmBusy || this.state.reqBusy || this._swapRun || this._homeGoing
-      || this._trQuoteGoing);
+      || this._trQuoteGoing || this.state.reqSwapping || this.sendAllGoing());
   }
 
   /* Waits up to five seconds for such a sweep, the row showing it was tapped, then goes on (`go`), which refuses as

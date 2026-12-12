@@ -46,7 +46,7 @@ function member(sig) {
 const A = 'https://a.test', B = 'https://b.test';
 const METHODS = ['SA_SCREENS = ', 'SA_WHY = ', 'SA_ST = ', 'saMode() {', 'syncSendAll() {', 'saKey(m, u) {', 'saOpen() {', 'saFig(n, u) {', 'saWhy(w) {',
   'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saStepTo(step, extra) {', 'saBack() {', 'saStepVals() {', 'saMoveFees(plan) {', 'saEcashOpen() {', 'saExactSpec() {', 'saClose() {', 'saTokDone() {', 'saTokTake() {', 'renderSendAll(c) {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saBank(ex, addr) {',
-  'saKeepFee() {', 'saHowAsk(kind, to, name) {', 'sendAllTokensWords() {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'lockAsk(go, why, cancelled) {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {', 'saGotSoFar(r) {', 'saOwnsEv(ev) {'];
+  'saKeepFee() {', 'saHowAsk(kind, to, name) {', 'sendAllTokensWords() {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'lockAsk(go, why, cancelled) {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {', 'saGotSoFar(r) {', 'saOwnsEv(ev) {', 'saTokensCard(run) {', 'saHoldsScreen() {', 'sendAllGoing() {'];
 
 function make(over) {
   const o = over || {};
@@ -66,7 +66,7 @@ function make(over) {
   Object.assign(a, {
     calls,
     state: Object.assign({ screen: 'home', stack: [] }, o.state || {}),
-    setState(x) { Object.assign(this.state, typeof x === 'function' ? x(this.state) : x); },
+    setState(x, cb) { Object.assign(this.state, typeof x === 'function' ? x(this.state) : x); if (typeof cb === 'function') cb(); },
     toast(m) { calls.toasts.push(m); },
     blockedCard(kind, spec) { calls.cards.push({ kind, spec }); },
     goSwitchMint(extra) { this.setState(Object.assign({ screen: 'switchMint', stack: this.state.stack.concat([this.state.screen]) }, extra)); },
@@ -472,6 +472,62 @@ async function run() {
     ok(ff.length === 1 && ff[0].value === '₿ 2', 'one that charges for its pieces: its fee', JSON.stringify(ff));
     const ln = a.saSpec().stack.filter((r) => /FEES/.test(r.label));
     ok(ln.length === 1 && ln[0].label === 'NETWORK FEES', 'Lightning: NETWORK FEES as before', JSON.stringify(ln));
+  }
+
+  console.log('\n11. outside audit #2 (2026-12-12): M7, medium #6, NEW-H7, the lows');
+  {
+    // M7: BACK and the edge swipe leave SEND ALL's report alone while it runs
+    const realBack = new Function('return {' + member('back() {') + '}')().back;
+    const a = make({ wallet: { sendAllRunning: () => true }, state: { saOn: true, screen: 'saDone', stack: ['home'], saBusy: true } });
+    realBack.call(a);
+    ok(a.state.screen === 'saDone', 'BACK on the report while SEND ALL runs: the report stays', a.state.screen);
+    a.state.saBusy = false; a.calls.toasts.length = 0;
+    window.FoxyWallet.sendAllRunning = () => false;
+    realBack.call(a);
+    ok(a.state.screen === 'home', 'once it has ended, BACK leaves it', a.state.screen);
+    const swipe = member('watchEdgeSwipe() {');
+    ok(/saHoldsScreen\(\)\) return;\s*if \(this\.state\.screen === 'home'\) return;/.test(swipe) && swipe.indexOf('saHoldsScreen') < swipe.indexOf('this.back()'),
+       'the edge swipe asks the same before it goes back', '');
+    // M7: a run that made tokens and ended with the person elsewhere: TOKENS MADE, and SHOW TOKEN 1 OF n opens them
+    const tokRun = { state: 'done', legs: [{ op: 'token', m: A, u: 'sat', st: 'paid', h: 't1', get: 900 }], left: [], sent: { sat: 900 }, fees: {}, got: { sat: 900 }, tokens: ['t1'] };
+    const b = make({ wallet: { sendAllRun: () => Promise.resolve(tokRun), sendAllState: () => tokRun, tagsFor: (h) => (h === 't1' ? { token: 'cashuBxyz' } : {}) } });
+    b.saRun({ dest: { kind: 'token' }, legs: [] });
+    b.state.screen = 'history';   // the person went elsewhere while it ran
+    await tick(); await tick();
+    const card = b.calls.cards.filter((c) => c.kind === 'saTokens')[0];
+    ok(card && card.spec.title === 'TOKENS MADE' && card.spec.retry === 'SHOW TOKEN 1 OF 1', 'ended off its report: a card says the tokens are made', JSON.stringify(b.calls.cards.map((c) => c.kind)));
+    if (card) card.spec.go();
+    ok(b.state.screen === 'tokenOut' && b.state.tokenOut === 'cashuBxyz' && b.state.stack.indexOf('saDone') >= 0, 'and its button shows the first token, the report behind it', b.state.screen + ' ' + JSON.stringify(b.state.stack));
+    const c2 = make({ wallet: { sendAllRun: () => Promise.resolve(tokRun), sendAllState: () => tokRun, tagsFor: () => ({ token: 'cashuBxyz' }) } });
+    c2.saRun({ dest: { kind: 'token' }, legs: [] });
+    await tick(); await tick();
+    ok(c2.state.screen === 'tokenOut' && !c2.calls.cards.some((c) => c.kind === 'saTokens'), 'on its report, the token is shown at once as before, no card', c2.state.screen);
+    // low: with the report up after the run, another payment out is said; while it runs, every payment out is the run's
+    const d = make({ wallet: { sendAllOwns: () => false, sendAllRunning: () => false }, state: { saOn: true, screen: 'saDone', stack: [] } });
+    ok(!d.saOwnsEv({ dir: 'out', hash: 'pay-xyz' }), 'the report up, the run over: someone else’s payment out is not the run’s', '');
+    const e = make({ wallet: { sendAllOwns: (h) => h === 'mine', sendAllRunning: () => false }, state: { saOn: true, screen: 'saDone', stack: [] } });
+    ok(e.saOwnsEv({ dir: 'out', hash: 'mine' }), 'the run’s own row still is', '');
+    // medium #6: SEND ALL and a request's swap are not a background sweep; busyWhy names a request's swap
+    const lifted = new Function('return {' + ['moneyBusy() {', 'busyWhy() {', 'sweepHoldsLock() {', 'deleteAllRefused() {'].map(member).join(',\n') + '}')();
+    const f = Object.assign(make({ wallet: { proofLockDepth: () => 1, proofLockHolder: () => ({ what: 'claimQuote', ms: 1200 }), sendAllRunning: () => true } , state: { saBusy: true } }), lifted);
+    ok(f.sweepHoldsLock() === false, 'SEND ALL running with a claim holding the lock: not a sweep to wait out', '');
+    const g = Object.assign(make({ wallet: { proofLockDepth: () => 1, proofLockHolder: () => ({ what: '_sweepMeltsOnce', ms: 500 }), sendAllRunning: () => false }, state: { reqSwapping: true } }), lifted);
+    ok(g.sweepHoldsLock() === false, 'a request being swapped, a sweep holding the lock: not a sweep to wait out', '');
+    const h = Object.assign(make({ wallet: { proofLockDepth: () => 0, proofLockHolder: () => null, sendAllRunning: () => false }, state: { reqSwapping: true } }), lifted);
+    ok(h.moneyBusy() && /swapped/.test(h.busyWhy()), 'only a request’s swap: busy, and busyWhy names it', h.busyWhy());
+    const i = Object.assign(make({ wallet: { proofLockDepth: () => 1, proofLockHolder: () => ({ what: '_sweepMeltsOnce', ms: 500 }), sendAllRunning: () => false } }), lifted);
+    ok(i.sweepHoldsLock() === true, 'a sweep alone is still waited out', '');
+    // NEW-H7: DELETE ALL DATA is refused while a trip home is owed
+    const j = Object.assign(make({ wallet: { proofLockDepth: () => 0, sendAllRunning: () => false, homeOwedTo: () => 'https://m.test' } }), lifted, { moneyMoving: () => false });
+    ok(j.deleteAllRefused() === true && /moving money/.test(j.calls.toasts[0] || ''), 'DELETE ALL DATA with a trip home owed: refused, with words', JSON.stringify(j.calls.toasts));
+    const k = Object.assign(make({ wallet: { proofLockDepth: () => 0, sendAllRunning: () => false, homeOwedTo: () => '' } }), lifted, { moneyMoving: () => false });
+    ok(k.deleteAllRefused() === false, 'none owed: it goes on', '');
+    // NEW-H6 part 1: the trip home waits for SEND ALL
+    const hw = new Function('return {' + member('homeWaitsFor() {') + '}')().homeWaitsFor;
+    const l = make({ wallet: { sendAllRunning: () => true, canonicalMint: (u) => u }, state: { saBusy: false } });
+    ok(/SEND ALL/.test(hw.call(l) || ''), 'the trip home waits while SEND ALL runs', String(hw.call(l)));
+    const m = make({ wallet: { sendAllRunning: () => false, canonicalMint: (u) => u } });
+    ok(!hw.call(m), 'and not once it has ended', String(hw.call(m)));
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

@@ -907,13 +907,17 @@
     var bits = function (v) { return String(Math.max(0, v).toString(2)).split('1').length - 1; };
     var held = sumProofs(pile || []);
     var whole = swapFeeFor(w, pile || []);
-    /* A wallet that cannot be asked what it would pick is given the plain
-     * sum: the amount and the fee for swapping the whole pile. */
-    if (!w || typeof w.selectProofsToSend !== 'function') {
-      return { ok: held >= n + whole, need: n + whole, have: held, fee: whole };
-    }
     // the melt's own fee on the pieces cut for it: one per set bit, and four to spare
-    var out = n + feeForInputs(w, bits(n) + 4);
+    var cutFee = w ? feeForInputs(w, bits(n) + 4) : 0;
+    /* A wallet that cannot be asked what it would pick is given the plain
+     * sum: the amount, the fee for swapping the whole pile, and the melt's
+     * fee on the pieces cut for it (a stand-in pricing a mint the phone is not
+     * on, 08s-send-all.js `saFeeWallet`, left it out: 1,028 sats left a pile
+     * planned at 1,017, outside audit #2 NEW-H6). */
+    if (!w || typeof w.selectProofsToSend !== 'function') {
+      return { ok: held >= n + whole + cutFee, need: n + whole + cutFee, have: held, fee: whole + cutFee };
+    }
+    var out = n + cutFee;
     var can = false, spend = whole, asked = true;
     try {
       var sel = w.selectProofsToSend(pile || [], out, true);
@@ -921,7 +925,7 @@
       can = picked.length > 0 && sumProofs(picked) - swapFeeFor(w, picked) >= out;
       if (can) spend = swapFeeFor(w, picked);
     } catch (e) { asked = false; }
-    if (!asked) return { ok: held >= n + whole, need: n + whole, have: held, fee: whole };
+    if (!asked) return { ok: held >= n + whole + cutFee, need: n + whole + cutFee, have: held, fee: whole + cutFee };
     var need = can ? out + spend : Math.max(out + spend, held + 1);
     return { ok: can, need: need, have: held, fee: need - n };
   }
