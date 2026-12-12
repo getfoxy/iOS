@@ -960,6 +960,10 @@
     if (this.fcPinsForget) this.fcPinsForget();
     // and a return's inbox waits, which a return decides again after the lock is up (12-receive.js `inboxWakeArm`, M1)
     if (this.inboxWakeStop) this.inboxWakeStop();
+    /* and a screen's quick reply lookups: the watch ends with the lock, its lookup in flight stopped and its circuit closed at
+     * once, not at its next step (26x-report-replies.js `rpWatchStop`; outside audit #2, NEW-H3). Unlocked, the screen starts a
+     * new one. */
+    if (this.rpWatchStop) this.rpWatchStop();
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;

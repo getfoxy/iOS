@@ -125,6 +125,27 @@
       var chain = load(K.onchain, []);
       (Array.isArray(chain) ? chain : []).forEach(function (a) { if (a && typeof a === 'object') add(a.quote); });
     })();
+    /* (outside audit #2, H8) and, for defence in depth, the stores that hold a payment's material outside the piles: an
+     * invoice made ready ahead (`foxy.cashu.prep.*`: its outputs' secrets and blinding factors, the quote and its
+     * signature), the till's and the Ecash ID's outboxes, inboxes and offers, a bill being collected and a swap between the
+     * two units. Their secrets, signatures, quote ids, tokens, and any 64 hex or token they hold; never a mint's address. */
+    var problemDeep = function (v, depth) {
+      if (!v || depth > 8) return;
+      if (typeof v === 'string') { if (/^[0-9a-fA-F]{64}$/.test(v) || /^cashu[AB]/.test(v)) { add(v); add(v.toLowerCase()); } return; }
+      if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) problemDeep(v[i], depth + 1); return; }
+      if (typeof v !== 'object') return;
+      ['secret', 'C', 'r', 'quote', 'id', 'request', 'sig', 'lsig', 'token', 'witness'].forEach(function (f) { add(v[f]); });
+      for (var k in v) if (problemOwn(v, k) && v[k]) problemDeep(v[k], depth + 1);
+    };
+    [K.tillOutbox, K.tillInbox, K.cidOutbox, K.cidInbox, K.cidOffers, K.split, K.unitSwap].forEach(function (key) {
+      try { problemDeep(load(key, null), 0); } catch (e) {}
+    });
+    try {
+      for (var pi = 0; pi < FoxyStore.length; pi++) {
+        var pk = FoxyStore.key(pi);
+        if (pk && pk.indexOf('foxy.cashu.prep.') === 0) problemDeep(load(pk, null), 0);
+      }
+    } catch (e) { /* a store that cannot be listed: the other layers still hold */ }
     // every report's reply secret (08r-problem-reply.js): never in a report, its own or another's
     problemCases().forEach(function (c) { add(c.k); });
     if (problemLast) add(problemLast.k);

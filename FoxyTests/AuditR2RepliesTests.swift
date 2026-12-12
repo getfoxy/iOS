@@ -214,4 +214,19 @@ final class AuditR2RepliesTests: XCTestCase {
         XCTAssertLessThan(mayPost.lowerBound, claim.lowerBound, "claimed after the last check")
         XCTAssertLessThan(claim.lowerBound, post.lowerBound)
     }
+
+    /// M1-M3: the phone's never-check reads a text as a person sees it, as the page's `hcRefuse` does: fullwidth letters are
+    /// letters, and a zero-width space or a soft hyphen hides nothing.
+    func testTheNeverCheckReadsTextAsAPersonSeesIt() {
+        let token = "cashuBo2FteCJodHRwczovL21pbnQuZXhhbXBsZS5vcmdhdWNzYXRhdIGiYWlIAJofKTJT5B5hcIOkYWEBYXN4QDQwN2"
+        let nsec = "nsec1" + String(repeating: "q", count: 58)
+        XCTAssertTrue(ProblemReports.holdsNever(token))
+        let fullwidth = String(String.UnicodeScalarView(token.unicodeScalars.prefix(5).map { Unicode.Scalar($0.value + 0xFEE0)! }))
+            + token.dropFirst(5)
+        XCTAssertTrue(ProblemReports.holdsNever("see " + fullwidth), "fullwidth CASHU")
+        XCTAssertTrue(ProblemReports.holdsNever(String(nsec.prefix(9)) + "\u{200B}" + nsec.dropFirst(9)), "a zero-width space")
+        XCTAssertTrue(ProblemReports.holdsNever(String(token.prefix(12)) + "\u{00AD}" + token.dropFirst(12)), "a soft hyphen")
+        XCTAssertTrue(ProblemReports.neverIn(["x": ["y": "\u{FEFF}" + String(nsec.prefix(20)) + "\u{2060}" + nsec.dropFirst(20)]]))
+        XCTAssertFalse(ProblemReports.holdsNever("The SEND button is cut off \u{200B} on my phone"))
+    }
 }

@@ -75,10 +75,22 @@ enum ProblemReports {
     /// pattern again for each of them took about 50 ms on a Mac.
     static let neverCompiled: [NSRegularExpression] = never.map { try! NSRegularExpression(pattern: $0) }
 
-    /// Whether a text holds one of `never`'s shapes.
+    /// (Outside audit #2, M1-M3) The characters a person does not see, taken out before `never` is read: the page's own list
+    /// (26x-help-chat.js `hcRefuse`).
+    static let invisible = try! NSRegularExpression(pattern:
+        "[\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0]")
+
+    /// Whether a text holds one of `never`'s shapes: as it is, and (outside audit #2, M1-M3) as a person reads it, NFKC
+    /// (fullwidth letters are letters) with invisible characters taken out, as the page's `hcRefuse` reads it.
     static func holdsNever(_ s: String) -> Bool {
-        let range = NSRange(s.startIndex..., in: s)
-        return neverCompiled.contains { $0.firstMatch(in: s, options: [], range: range) != nil }
+        func holds(_ t: String) -> Bool {
+            let range = NSRange(t.startIndex..., in: t)
+            return neverCompiled.contains { $0.firstMatch(in: t, options: [], range: range) != nil }
+        }
+        if holds(s) { return true }
+        let n = s.precomposedStringWithCompatibilityMapping
+        let seen = invisible.stringByReplacingMatches(in: n, options: [], range: NSRange(n.startIndex..., in: n), withTemplate: "")
+        return seen != s && holds(seen)
     }
 
     /// (Build 34 audit M1) Whether any key or string anywhere in a decoded JSON value holds one of `never`'s shapes.
