@@ -163,14 +163,17 @@ async function walletFound() {
     p.mints[HOME].payQuote(one.hash);
     p.mints[HOME].payQuote(two.hash);
     const seen = said(p.W);
-    let atTold = null;
-    p.W._onSwept = () => { atTold = JSON.stringify(p.W.moneyFound()); };
+    /* (Build 34) each claim is told the moment it lands (`walkLanded`), and its MONEY FOUND let go just after: at each telling
+     * what it brought is still found, so home never drops it before its RECEIVED */
+    const tells = [];
+    p.W._onSwept = (l) => { tells.push({ n: l.reduce((t, x) => t + Number(x.amount || 0), 0), found: p.W.moneyFound().sat }); };
     try { await p.W.sweepQuotes(); } catch (e) {}
     await wait(50);
     ok(seen.some((t) => JSON.parse(t).sat === 1500) && !seen.slice(0, -1).some((t) => JSON.parse(t).sat === 0),
       '5e  two invoices paid: found together (1,500), and never nothing between them', seen.join(' '));
-    ok(atTold && JSON.parse(atTold).sat === 0 && p.W.moneyFound().sat === 0 && p.W.balanceAt(HOME) === 1500,
-      '5f  let go as the walk ends, before its RECEIVED is told; both in the balance', atTold + ' ' + p.W.balanceAt(HOME));
+    ok(tells.length === 2 && tells.every((t) => t.found >= t.n) && tells.reduce((t, x) => t + x.n, 0) === 1500
+      && p.W.moneyFound().sat === 0 && p.W.balanceAt(HOME) === 1500,
+      '5f  each told as it lands, while it is still found, and let go just after; both in the balance', JSON.stringify(tells) + ' ' + p.W.balanceAt(HOME));
   }
   {
     const p = phone();
