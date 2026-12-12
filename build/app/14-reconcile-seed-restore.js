@@ -177,7 +177,11 @@
    * the first prompt and again at the wipe. Answers true when refused (and said). Money in flight only (`moneyMoving`, a request
    * being paid, the phone on its way home), not a receive screen still watching its invoice, which would refuse it for an hour. */
   deleteAllRefused() {
-    const moving = (this.moneyMoving && this.moneyMoving()) || this._homeGoing || this.state.reqBusy || this.state.reqSwapping;
+    const W = window.FoxyWallet;
+    /* And a trip home SEND ALL still owes (the wallet's `homeOwed`, outside audit #2 NEW-H7): landing after the erase made
+     * the old wallet's mint the new wallet's. */
+    const owed = !!(W && W.homeOwedTo && W.homeOwedTo());
+    const moving = (this.moneyMoving && this.moneyMoving()) || this._homeGoing || this.state.reqBusy || this.state.reqSwapping || owed;
     if (!moving) return false;
     this.toast('Something else is moving money right now. Try again in a moment.', true);
     return true;
@@ -299,6 +303,11 @@
     const W = window.FoxyWallet;
     if (overlay) overlay.remove();
     clearInterval(this._refreshT);
+    /* nor is a trip home owed by the old wallet (NOT BACK HOME YET's `_homeOwed`, a crossing's `_crossCameFrom`) made in the
+     * new one: the next route took it to the erased wallet's mint (outside audit #2, review R1) */
+    this._homeOwed = null;
+    this._crossCameFrom = null;
+    this._homeWaiting = false;
     // nothing waits to keep a choice in a wallet that is gone (10-pin.js, `holdSwapWatchStop`)
     if (this.holdSwapWatchStop) this.holdSwapWatchStop();
     // nor watches the invoices of a bill that was in it
@@ -357,6 +366,8 @@
       if (this.state.open0) { this.setState({ open0: false }); return; }
       // and never leave a payment mid-flight
       if (this.state.sendPhase === 'in' || this.state.sendPhase === 'onchain') return;
+      // nor SEND ALL's report while it runs (26zc-send-all.js `saHoldsScreen`)
+      if (this.saHoldsScreen && this.saHoldsScreen()) return;
       if (this.state.screen === 'home') return;
       // nor off the till's SET AMOUNT, whose way out is its X and the lock behind it (26m-till.js)
       if (this.tillIdle && this.tillIdle()) return;

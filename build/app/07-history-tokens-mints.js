@@ -2241,6 +2241,9 @@
     // and while its quote is being asked: the plan that comes back names this mint
     if (s.screen === 'ocConfirm' && s.ocQuoting) return 'an on-chain payout is being quoted at this mint';
     if (this._sendRun) return 'a send is running';
+    /* SEND ALL, which holds its own visit and comes home itself at the end (outside audit #2 NEW-H6): a trip home under
+     * it would move the phone off the mint its next leg pays from. */
+    if (this.sendAllGoing && this.sendAllGoing()) return 'SEND ALL is running';
     /* A crossing in hand by any route: the crossing screen's, PAY FROM's (`crossBusy` in `makeTokenForRequest`), and
      * every move for the life of it (`_crossRun`, 26d-tap.js `crossMove`). PAY FROM's ran with neither, and a trip
      * home owed was made in the middle of its move. */

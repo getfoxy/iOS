@@ -8787,13 +8787,16 @@
 
   /* Whether the pool on disk is this seed's, asked of the phone once a launch, as the lock pool is (`lockPoolOfThisSeed`):
    * its first row's public key is asked again at its index. Another seed's goes. */
+  /* Checked only once a key has been compared (outside audit #2, M10): an answer with no key to compare, or none, leaves the
+   * pool unchecked, so nothing is taken from it this time (an invoice gets a random key, as before) and the next priming
+   * asks again. It was marked checked first, and a malformed answer handed out the pool on file whatever seed it was. */
   function quoteKeyPoolOfThisSeed(pool) {
     if (quoteKeyPoolChecked || !pool.length) { quoteKeyPoolChecked = true; return Promise.resolve(true); }
     var first = pool[0];
     return nativeJson('p2pkPubkeys', { start: first.i, count: 1, use: 'quote' }, 60000).then(function (j) {
-      quoteKeyPoolChecked = true;
       var theirs = String(((j && j.pubkeys) || [])[0] || '').toLowerCase();
       if (!j || j.use !== 'quote' || !/^0[23][0-9a-f]{64}$/.test(theirs)) return true;
+      quoteKeyPoolChecked = true;
       if (theirs === first.pub) return true;
       console.warn('[foxy] the quote keys made ahead are another seed’s; they go, and this seed’s are made');
       save(QUOTE_KEY_POOL, []);
@@ -9872,13 +9875,17 @@
     var bits = function (v) { return String(Math.max(0, v).toString(2)).split('1').length - 1; };
     var held = sumProofs(pile || []);
     var whole = swapFeeFor(w, pile || []);
-    /* A wallet that cannot be asked what it would pick is given the plain
-     * sum: the amount and the fee for swapping the whole pile. */
-    if (!w || typeof w.selectProofsToSend !== 'function') {
-      return { ok: held >= n + whole, need: n + whole, have: held, fee: whole };
-    }
     // the melt's own fee on the pieces cut for it: one per set bit, and four to spare
-    var out = n + feeForInputs(w, bits(n) + 4);
+    var cutFee = w ? feeForInputs(w, bits(n) + 4) : 0;
+    /* A wallet that cannot be asked what it would pick is given the plain
+     * sum: the amount, the fee for swapping the whole pile, and the melt's
+     * fee on the pieces cut for it (a stand-in pricing a mint the phone is not
+     * on, 08s-send-all.js `saFeeWallet`, left it out: 1,028 sats left a pile
+     * planned at 1,017, outside audit #2 NEW-H6). */
+    if (!w || typeof w.selectProofsToSend !== 'function') {
+      return { ok: held >= n + whole + cutFee, need: n + whole + cutFee, have: held, fee: whole + cutFee };
+    }
+    var out = n + cutFee;
     var can = false, spend = whole, asked = true;
     try {
       var sel = w.selectProofsToSend(pile || [], out, true);
@@ -9886,7 +9893,7 @@
       can = picked.length > 0 && sumProofs(picked) - swapFeeFor(w, picked) >= out;
       if (can) spend = swapFeeFor(w, picked);
     } catch (e) { asked = false; }
-    if (!asked) return { ok: held >= n + whole, need: n + whole, have: held, fee: whole };
+    if (!asked) return { ok: held >= n + whole + cutFee, need: n + whole + cutFee, have: held, fee: whole + cutFee };
     var need = can ? out + spend : Math.max(out + spend, held + 1);
     return { ok: can, need: need, have: held, fee: need - n };
   }
@@ -59866,9 +59873,18 @@
 
   /* A first guess at what a pile can send by Lightning, in sats: its value less 1% (at least 2 sats) for the route's
    * reserve and the mint's fee. The quote then says how far off it is, and the guess is cut by that. */
-  function saLnGuess(allowed, spc) {
+  /* With `m`, the mint that pays (an invoice's ASK FOR EXACTLY): less its fee for spending the pile there and for the pieces
+   * the melt is cut into (`meltNeed`'s, priced from its keysets on file, `saFeeWallet`), so the figure offered is one that mint
+   * can pay (outside audit #2, review R2: 1,013 was offered from one 1,024-sat piece at 1,000 ppk, and refused). */
+  function saLnGuess(allowed, spc, m) {
     var sats = Math.floor(allowed * spc);
-    return sats - Math.max(2, Math.ceil(sats / 100));
+    var guess = sats - Math.max(2, Math.ceil(sats / 100));
+    var fw = m ? saFeeWallet(m, 'sat') : null;
+    if (fw && guess > 0) {
+      var bits = String(guess.toString(2)).split('1').length - 1;
+      guess -= swapFeeFor(fw, proofs(canonicalMint(m), 'sat')) + feeForInputs(fw, bits + 4);
+    }
+    return guess;
   }
 
   /* One Lightning leg from a pile to an address: the largest amount (to the address's cap) whose cost fits in `allowed`
@@ -60024,7 +60040,7 @@
       if (d.kind !== 'invoice') return false;
       var asked = Number(FoxyWallet.amountOf(d.to)) || 0;
       var tp = piles.filter(function (p) { return p.m === target && p.u === 'sat'; })[0];
-      return asked > 0 && !!tp && saLnGuess(tp.start, 1) >= asked;
+      return asked > 0 && !!tp && saLnGuess(tp.start, 1, target) >= asked;
     }
     function saGather() { return saEach(function (p) {
       if (p.m === target && p.u === 'sat') { landing += p.start; return null; }
@@ -60043,7 +60059,7 @@
         plan.asked = asked;
         /* What the whole gathering can pay at most, less a route reserve guess: the figure the person may ask for (ASK FOR
          * EXACTLY). Always from everything ticked, whatever invoice was pasted first (review M3). */
-        plan.askMost = Math.max(0, saLnGuess(landing, 1));
+        plan.askMost = Math.max(0, saLnGuess(landing, 1, target));
         if (!(asked > 0)) plan.refuse = 'no-amount';
         else if (asked > plan.askMost) plan.refuse = 'too-big';
         else if (asked < plan.askMost && payAlone()) {
@@ -60141,11 +60157,13 @@
 
   /* A stand-in wallet that prices pieces at mint `m` from its keysets on file, for `meltNeed` with the phone elsewhere:
    * `getFeesForProofs` only (NUT-02: each piece its keyset's `input_fee_ppk`, summed, rounded up; a keyset not on file
-   * charged the largest). No request. */
+   * charged the largest). No request. And `getFeesForKeyset`, the largest fee, for the pieces the melt is cut into
+   * (`meltNeed`'s fee on them, which a stand-in with only the first left out: outside audit #2 NEW-H6). With no keysets of
+   * that unit on file it is null, and the mint itself is asked (`quoteFeeAt`): nothing known is never no fee. */
   function saFeeWallet(m, u) {
     var c = canonicalMint(String(m || ''));
     var unit = unitOf(u) || 'sat';
-    var top = 0, byId = {};
+    var top = 0, byId = {}, known = 0;
     try {
       var got = mintCacheFor(c);
       ((got && got.keys && got.keys.keysets) || []).forEach(function (k) {
@@ -60154,13 +60172,18 @@
         if (!isFinite(f)) f = 0;
         if (k.id) byId[k.id] = f;
         if (f > top) top = f;
+        known += 1;
       });
-    } catch (e) { byId = {}; }
-    return { getFeesForProofs: function (list) {
-      var sum = 0;
-      (list || []).forEach(function (p) { sum += Object.prototype.hasOwnProperty.call(byId, p && p.id) ? byId[p.id] : top; });
-      return Math.ceil(sum / 1000);
-    } };
+    } catch (e) { byId = {}; known = 0; }
+    if (!known) return null;
+    return {
+      getFeesForProofs: function (list) {
+        var sum = 0;
+        (list || []).forEach(function (p) { sum += Object.prototype.hasOwnProperty.call(byId, p && p.id) ? byId[p.id] : top; });
+        return Math.ceil(sum / 1000);
+      },
+      getFeesForKeyset: function (count) { return Math.ceil((Math.max(0, Number(count) || 0) * top) / 1000); },
+    };
   }
 
   /* The plan's sums, by unit: what leaves the piles (`out`), the fees in that (`fee`), and what arrives (`get`, sats for a
@@ -60206,6 +60229,10 @@
     var prior = saLoad();
     if (prior && prior.state === 'running') saRecover();
     if (!plan || plan.refuse || !Array.isArray(plan.legs)) return Promise.reject(new Error('There is nothing to send.'));
+    /* A trip home still owed (`homeOwed`, an earlier run's that did not come off): refused before anything is held, with
+     * the reason. It sat on SENDING with switching and DELETE ALL DATA refused until that mint answered (outside audit #2
+     * NEW-H6). */
+    if (homeOwed && canonicalMint(String(mintUrl || '')) !== homeOwed.home) return Promise.reject(homeOwedRefusal());
     var d = plan.dest;
     var run = /** @type {any} */ ({ v: 1, id: plan.id, dest: { kind: d.kind, to: d.kind === 'token' ? '' : String(d.to || ''), ex: d.ex || '', gather: !!d.gather },
       state: 'running', began: saNow(), piles: plan.piles.map(function (p) { return { m: p.m, u: p.u, start: p.start, out: 0 }; }),
@@ -60276,7 +60303,7 @@
             : stored.get;
           if (st === 'paid') stored.fee = Math.max(0, took - bought);
         }
-        if (err) { stored.err = reasonOf(err).slice(0, 200); if (err.unsent) stored.unsent = true; if (err.elsewhere) stored.elsewhere = true; }
+        if (err) { stored.err = reasonOf(err).slice(0, 200); if (err.unsent) stored.unsent = true; if (err.elsewhere) stored.elsewhere = true; if (err.short) stored.short = true; }
         saSaveSoft(run);
         saJournal(run, stored, st, { fee: stored.fee || 0, took: took });
         return stored;
@@ -60316,8 +60343,10 @@
         return saFresh.then(function (leg) {
           if (leg.left) { leftAdd(p.m, p.u, leg.left); return null; }
           return legGo(leg, function () {
-            return FoxyWallet.pay(leg.pr, function () {}, Object.assign({ quote: leg.q.quote, unit: leg.u, payee: String(d.to || '').toLowerCase(), confirmed: true }, at(leg.m)));
-          }).then(function (s) { if (s.st === 'paid') return saRound(); leftAdd(p.m, p.u, s.elsewhere ? 'elsewhere' : s.st === 'failed' ? 'mint' : 'waiting'); return null; });
+            /* `most`: never more than is left of what was ticked here, so money that arrived after the plan is not spent as
+             * the fee (outside audit #2 NEW-H6); over it, refused before anything moves. */
+            return FoxyWallet.pay(leg.pr, function () {}, Object.assign({ quote: leg.q.quote, unit: leg.u, payee: String(d.to || '').toLowerCase(), confirmed: true, most: allowed }, at(leg.m)));
+          }).then(function (s) { if (s.st === 'paid') return saRound(); leftAdd(p.m, p.u, s.elsewhere ? 'elsewhere' : s.short ? 'fees' : s.st === 'failed' ? 'mint' : 'waiting'); return null; });
         }, function (e) {
           leftAdd(p.m, p.u, 'mint');
           if (!run.firstErr) run.firstErr = reasonOf(e);
@@ -60405,7 +60434,9 @@
            * stand-in from its keysets on file charges each piece its keyset's fee (`saFeeWallet`): the amount, the reserve
            * and the fee for spending the whole pile, never less than the melt can take. */
           var here = wallet && canonicalMint(mintOf(wallet)) === canonicalMint(tp.m) ? wallet : null;
-          var mn = meltNeed(here || saFeeWallet(tp.m, 'sat'), proofs(canonicalMint(tp.m), 'sat'), (satsOf(q.amount) || 0) + (satsOf(q.feeReserve) || 0));
+          var by = here || saFeeWallet(tp.m, 'sat');
+          if (!by) return null;   // the mint's fees not on file: the quote is asked again there, and it prices the pieces
+          var mn = meltNeed(by, proofs(canonicalMint(tp.m), 'sat'), (satsOf(q.amount) || 0) + (satsOf(q.feeReserve) || 0));
           var now = Object.assign({}, q, { need: mn.need, have: mn.have, ok: !!mn.ok });
           return now.need <= allowed ? now : null;
         }, function () { return null; }) : Promise.resolve(null);
@@ -60413,11 +60444,12 @@
           if (!(q.need <= allowed)) { leftAdd(tp.m, 'sat', 'too-big'); return null; }
           var asked = Number(FoxyWallet.amountOf(d.to)) || q.amount;
           var leg = { op: 'invoice', m: tp.m, u: 'sat', amt: q.need, get: asked, fee: q.need - asked, q: q };
-          return legGo(leg, function () { return FoxyWallet.pay(d.to, function () {}, Object.assign({ quote: q.quote, unit: 'sat', confirmed: true }, at(tp.m))); })
+          return legGo(leg, function () { return FoxyWallet.pay(d.to, function () {}, Object.assign({ quote: q.quote, unit: 'sat', confirmed: true, most: allowed }, at(tp.m))); })
             .then(function (s) {
               /* Paid: what stays is the route's fee reserve the mint gave back (the invoice took only its amount, and nothing
-               * more can be sent to it), or, for an invoice smaller than everything, that too (review L1). */
-              var why = s.elsewhere ? 'elsewhere' : s.st === 'failed' ? 'mint' : s.st === 'pending' ? 'waiting'
+               * more can be sent to it), or, for an invoice smaller than everything, that too (review L1). Refused as more
+               * than was ticked (`most`), or more than the pile holds: not enough for that invoice, nothing sent. */
+              var why = s.elsewhere ? 'elsewhere' : s.short ? 'too-big' : s.st === 'failed' ? 'mint' : s.st === 'pending' ? 'waiting'
                 : asked >= (Number(plan.askMost) || 0) - Math.max(2, Math.ceil((Number(plan.askMost) || 0) / 100)) ? 'reserve' : 'invoice-smaller';
               leftAdd(tp.m, 'sat', why);
               return null;
@@ -60432,7 +60464,8 @@
             if (plan.onchainMin && A < plan.onchainMin) { leftAdd(tp.m, 'sat', 'below-onchain-min'); return null; }
             if (!(A > 0)) { leftAdd(tp.m, 'sat', 'fees'); return null; }
             pass += 1;
-            return FoxyWallet.onchainQuote(d.to, A).then(function (oq) {
+            // asked only at the mint it is paid from (`atMint`, outside audit #2 NEW-H6): elsewhere, refused, nothing asked
+            return FoxyWallet.onchainQuote(d.to, A, at(tp.m)).then(function (oq) {
               // the cheapest fee the mint offers: one transaction, no hurry asked for
               var opt = ((oq && oq.options) || []).slice().sort(function (a, b) { return a.fee - b.fee; })[0];
               // none offered: nothing is paid, and what was gathered stays, said (review L5)
@@ -60451,8 +60484,8 @@
                 return null;
               });
             }, function (e) {
-              // the mint would not quote it after all: nothing paid, what was gathered stays, said
-              leftAdd(tp.m, 'sat', 'onchain-no');
+              // the mint would not quote it after all (or the phone was not on it): nothing paid, what was gathered stays, said
+              leftAdd(tp.m, 'sat', e && e.elsewhere ? 'elsewhere' : 'onchain-no');
               if (!run.firstErr) run.firstErr = reasonOf(e);
               return null;
             });
@@ -60472,11 +60505,11 @@
       var probe = Math.max(Number(plan.onchainMin) || 0, land - Math.max(2, Math.ceil(land / 100)));
       var refused = function (e) {
         if (e && !run.firstErr) run.firstErr = reasonOf(e);
-        run.piles.forEach(function (p) { leftAdd(p.m, p.u, 'onchain-no'); });
+        run.piles.forEach(function (p) { leftAdd(p.m, p.u, e && e.elsewhere ? 'elsewhere' : 'onchain-no'); });
         return false;
       };
       if (!(probe > 0)) return Promise.resolve(refused(null));
-      return saVisit(run.target).then(function () { return FoxyWallet.onchainQuote(d.to, probe); }).then(function (oq) {
+      return saVisit(run.target).then(function () { return FoxyWallet.onchainQuote(d.to, probe, at(run.target)); }).then(function (oq) {
         return ((oq && oq.options) || []).length ? true : refused(null);
       }, refused);
     };
@@ -62072,6 +62105,8 @@
      * promise for when it is home (`claimAway`). For the screens: a balance
      * read in between is the other mint's. */
     awayClaiming: function () { return !!claimAway; },
+    /* The mint a trip home is still owed to (`homeOwed`), or '': for DELETE ALL DATA's own refusal on the page. */
+    homeOwedTo: function () { return homeOwed ? String(homeOwed.home || '') : ''; },
     whenHome: function () { return homeFirst(function () { return Promise.resolve(); }); },
 
     /* Where a fresh install points itself. Nothing asks; boot just connects. Forge, which issues dollars as well as bitcoin. */
@@ -62122,6 +62157,16 @@
         } catch (e) {}
         wallet = null;
         mintUrl = '';
+        /* And the old wallet's ways home (outside audit #2 NEW-H7): a trip home SEND ALL still owed (`homeOwed`) went on
+         * trying the erased wallet's mint, and landing there made it the new wallet's mint. Ended, with any visit, and
+         * nothing the new wallet starts waits for them. */
+        homeOwedEnd();
+        if (visitAway) visitEnd(visitAway);
+        claimAway = null;
+        /* and a switch still waiting on its mint's answer (`mintPending`): let go, and its late landing is a switch overtaken
+         * (`mintPendingGen`), never the new wallet's mint (outside audit #2, review R1) */
+        if (mintPending) mintPendingSettle(mintPending, false, 'erased', { superseded: true });
+        mintPendingGen += 1;
         // and every code drawn and kept: a token's code is the token (FoxyWallet.qr, PERF-APP-08)
         qrMemo.clear();
         clearNativeSecrets(true, true);   // the secrets held were the erased seed's
@@ -67947,7 +67992,18 @@
          * differ; the reserve can still move between that quote and this
          * one, which is when this is the one that says it. */
         var mn = heldId ? { ok: true } : meltNeed(w, have, owed);
-        if (!mn.ok) throw new Error(notEnoughWords(mn, unit));
+        /* Refused before anything is cut or melted: nothing has left (`unsent`), so SEND ALL counts the leg failed, not
+         * pending with a figure sent that never went (outside audit #2 NEW-H6). */
+        if (!mn.ok) { var shortOf = unsent(notEnoughWords(mn, unit)); shortOf.short = true; throw shortOf; }
+        /* The most this payment may take (`opts.most`, SEND ALL's ticked figure for the pile): over it, refused before
+         * anything moves, so money that arrived after the plan is never spent as the fee (outside audit #2 NEW-H6). */
+        var most = opts && Number(opts.most) > 0 ? Math.floor(Number(opts.most)) : 0;
+        if (most > 0 && !heldId && mn.need > most) {
+          var over = unsent(notEnoughWords({ need: mn.need, have: most }, unit));
+          over.short = true;
+          over.overMost = true;
+          throw over;
+        }
 
         /* A swap between units pays its melt with pieces of the pile as they
          * are, when it can (`meltAsIs`): exact pieces, or the pieces the split
@@ -69034,7 +69090,10 @@
      * offers — each one a reserve and a rough wait in blocks. Nothing is spent
      * by asking, and the mint refuses an address it cannot pay, so this is also
      * where a mistyped address is caught. */
-    onchainQuote: function (address, sats) {
+    /* `opts.atMint`: asked only of that mint (SEND ALL's leg, outside audit #2 NEW-H6); the phone elsewhere, refused with
+     * nothing asked (`notAtMint`). */
+    onchainQuote: function (address, sats, opts) {
+      if (opts && opts.atMint) { var away = notAtMint(opts.atMint); if (away) return Promise.reject(away); }
       assertRoute();
       var w;
       try { w = need(); } catch (e) { return Promise.reject(e); }
@@ -85997,4 +86056,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '2608915ef5e9d4f2cca3a9486aad0f8dc57eefc0dfb5c5cd1b929232df6931cf';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '88c7b0334ad0c09c5a89ff8b7c1c066776c61e12ea447bd667059434f0d6e880';

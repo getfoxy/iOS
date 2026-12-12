@@ -47,7 +47,11 @@ const key = (m, u) => 'foxy.cashu.proofs.' + m + (u && u !== 'sat' ? '@' + u : '
 const USD = 100000;   // dollars a bitcoin: 1,000 sats a dollar, 10 sats a cent
 
 function page(piles, o) {
-  const storage = Object.assign({ 'foxy.cashu.mints': JSON.stringify([A, B, C]) }, (o && o.storage) || {});
+  /* Each mint's keysets on file, as a phone that holds money there has them (`mintCacheFor`): with none, SEND ALL asks the
+   * paying mint its quote again rather than price its pieces as free (`saFeeWallet`, outside audit #2 NEW-H6). */
+  const cache = {};
+  [A, B, C].forEach((m) => { cache[m] = { info: { nuts: {} }, keys: { keysets: [{ id: '00ad268c4d1f5826', unit: 'sat', active: true, input_fee_ppk: 0 }] } }; });
+  const storage = Object.assign({ 'foxy.cashu.mints': JSON.stringify([A, B, C]), 'foxy.cashu.mint.cache': JSON.stringify(cache) }, (o && o.storage) || {});
   for (const [k, amt] of Object.entries(piles || {})) {
     const [m, u] = k.split(' ');
     storage[key(m, u)] = JSON.stringify(amt > 0 ? [proof(amt)] : []);
@@ -526,8 +530,9 @@ async function run() {
     ok(plan.noMoves, 'paid by A alone, nothing moves', JSON.stringify(plan.legs.map((l) => l.op)));
     const r = await P.W.sendAllRun(plan);
     const leg = r.legs.filter((l) => l.op === 'invoice')[0] || {};
-    // the quote: 3,000 and a reserve of 30; A's one piece costs 1 sat to spend
-    ok(leg.st === 'paid' && leg.amt === 3031, 'its need counts the paying mint’s piece fee, though the phone was elsewhere', JSON.stringify(leg));
+    /* the quote: 3,000 and a reserve of 30; A's one piece costs 1 sat to spend, and the 8 pieces 3,030 is cut into and 4 to
+     * spare cost 12 more when the melt spends them (outside audit #2 NEW-H6: the stand-in left those out) */
+    ok(leg.st === 'paid' && leg.amt === 3043, 'its need counts the paying mint’s piece fee, and the melt’s fee on the pieces cut for it, though the phone was elsewhere', JSON.stringify(leg));
   }
   {
     console.log('   only the rows the run made are its own (review M1, L2)');

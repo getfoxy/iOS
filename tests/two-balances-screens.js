@@ -1634,6 +1634,38 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(A.state.hidden === false, 'L12: after DELETE ALL DATA the balance is shown, as the next launch would', String(A.state.hidden));
   }
 
+  // ---- 13. outside audit #2 (low): a phone holding only dollars has SEND ALL in its menu --------------------------
+  {
+    const W = twoWallet({ choice: { hold: 'both' }, sat: 0, usd: 2000 });
+    W.balanceAt = () => 0;
+    W.balanceIn = (m, u) => (u === 'usd' ? 2000 : 0);
+    await fresh(W);
+    await openMenuSection(A, 'MINTS');
+    const l = V().menuItems.map((m) => m.label);
+    ok(l.indexOf('SEND ALL') >= 0, 'dollars only: SEND ALL is in the menu (it lists the dollar balance)', l.join(', '));
+    ok(l.indexOf('TRANSFER MONEY') < 0, 'and TRANSFER MONEY is not, as before (one mint)', l.join(', '));
+    W.balanceIn = () => 0;
+    await fresh(W);
+    await openMenuSection(A, 'MINTS');
+    const l2 = V().menuItems.map((m) => m.label);
+    ok(l2.indexOf('SEND ALL') < 0, 'no money at all: no SEND ALL', l2.join(', '));
+  }
+
+  // ---- 14. outside audit #2, review R1: DELETE ALL DATA leaves no trip home of the old wallet's owed ------------------------
+  {
+    const W = twoWallet({ choice: { hold: 'both' } });
+    await fresh(W);
+    A._homeOwed = 'https://old.example';
+    A._crossCameFrom = 'https://old.example';
+    A._homeWaiting = true;
+    const keepRetry = A.retryConnect;
+    A.retryConnect = () => {};
+    A.wipedAndRestarting(null, { removed: 1 }); await settle();
+    A.retryConnect = keepRetry;
+    ok(!A._homeOwed && !A._crossCameFrom && !A._homeWaiting, 'R1: after DELETE ALL DATA no trip home of the old wallet is owed or waiting',
+       JSON.stringify([A._homeOwed, A._crossCameFrom, A._homeWaiting]));
+  }
+
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
   ok(!errs.length, 'no errors on the page', errs.slice(0, 3).join(' | '));
   console.log('');

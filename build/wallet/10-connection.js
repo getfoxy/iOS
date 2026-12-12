@@ -12,6 +12,8 @@
      * promise for when it is home (`claimAway`). For the screens: a balance
      * read in between is the other mint's. */
     awayClaiming: function () { return !!claimAway; },
+    /* The mint a trip home is still owed to (`homeOwed`), or '': for DELETE ALL DATA's own refusal on the page. */
+    homeOwedTo: function () { return homeOwed ? String(homeOwed.home || '') : ''; },
     whenHome: function () { return homeFirst(function () { return Promise.resolve(); }); },
 
     /* Where a fresh install points itself. Nothing asks; boot just connects. Forge, which issues dollars as well as bitcoin. */
@@ -62,6 +64,16 @@
         } catch (e) {}
         wallet = null;
         mintUrl = '';
+        /* And the old wallet's ways home (outside audit #2 NEW-H7): a trip home SEND ALL still owed (`homeOwed`) went on
+         * trying the erased wallet's mint, and landing there made it the new wallet's mint. Ended, with any visit, and
+         * nothing the new wallet starts waits for them. */
+        homeOwedEnd();
+        if (visitAway) visitEnd(visitAway);
+        claimAway = null;
+        /* and a switch still waiting on its mint's answer (`mintPending`): let go, and its late landing is a switch overtaken
+         * (`mintPendingGen`), never the new wallet's mint (outside audit #2, review R1) */
+        if (mintPending) mintPendingSettle(mintPending, false, 'erased', { superseded: true });
+        mintPendingGen += 1;
         // and every code drawn and kept: a token's code is the token (FoxyWallet.qr, PERF-APP-08)
         qrMemo.clear();
         clearNativeSecrets(true, true);   // the secrets held were the erased seed's

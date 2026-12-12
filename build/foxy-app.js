@@ -206,6 +206,8 @@ class Component extends DCLogic {
   back() {
     // (Build 34) out of HISTORY with no payment picked for ASK FOXY: the chat says so (26x-help-flows.js `hxPickBack`)
     if (this.hxPickBack) this.hxPickBack();
+    // SEND ALL's report while it runs: not left (26zc-send-all.js `saHoldsScreen`)
+    if (this.saHoldsScreen && this.saHoldsScreen()) return;
     /* the till being opened: back off DEFAULT MINT is its set list again; off the set list, the opening stops (26m-till.js,
      * `tillOpenBack`) */
     if (this.tillOpenBack && this.tillOpenBack()) return;
@@ -5800,6 +5802,9 @@ class Component extends DCLogic {
     // and while its quote is being asked: the plan that comes back names this mint
     if (s.screen === 'ocConfirm' && s.ocQuoting) return 'an on-chain payout is being quoted at this mint';
     if (this._sendRun) return 'a send is running';
+    /* SEND ALL, which holds its own visit and comes home itself at the end (outside audit #2 NEW-H6): a trip home under
+     * it would move the phone off the mint its next leg pays from. */
+    if (this.sendAllGoing && this.sendAllGoing()) return 'SEND ALL is running';
     /* A crossing in hand by any route: the crossing screen's, PAY FROM's (`crossBusy` in `makeTokenForRequest`), and
      * every move for the life of it (`_crossRun`, 26d-tap.js `crossMove`). PAY FROM's ran with neither, and a trip
      * home owed was made in the middle of its move. */
@@ -7534,6 +7539,7 @@ class Component extends DCLogic {
     if (this._chasingChange) why.push('change is being chased');
     if (this.state.nmBusy) why.push('a new mint is being set up');
     if (this.state.reqBusy) why.push('a request is being paid');
+    if (this.state.reqSwapping) why.push('a request is being swapped to its unit');
     if (this._swapRun) why.push('a swap between balances is running');
     if (this._homeGoing) why.push('the phone is on its way home');
     if (this._trQuoteGoing) why.push('a transfer is being quoted at its mint');
@@ -7552,8 +7558,9 @@ class Component extends DCLogic {
     // what a person starts holds it under these names (99-proof-lock-and-export.js): not a sweep
     const own = ['pay', 'sendToken', 'receiveToken', 'reclaimToken', 'onchainPay', 'importProofs', 'adoptScan'];
     if (own.indexOf(String(held.what)) >= 0) return false;
+    // (and SEND ALL, or a request's swap, which a wait of five seconds never outlasts: outside audit #2 medium #6)
     return !(this._sendRun || this._chasingChange || this.state.nmBusy || this.state.reqBusy || this._swapRun || this._homeGoing
-      || this._trQuoteGoing);
+      || this._trQuoteGoing || this.state.reqSwapping || this.sendAllGoing());
   }
 
   /* Waits up to five seconds for such a sweep, the row showing it was tapped, then goes on (`go`), which refuses as
@@ -13099,7 +13106,11 @@ class Component extends DCLogic {
    * the first prompt and again at the wipe. Answers true when refused (and said). Money in flight only (`moneyMoving`, a request
    * being paid, the phone on its way home), not a receive screen still watching its invoice, which would refuse it for an hour. */
   deleteAllRefused() {
-    const moving = (this.moneyMoving && this.moneyMoving()) || this._homeGoing || this.state.reqBusy || this.state.reqSwapping;
+    const W = window.FoxyWallet;
+    /* And a trip home SEND ALL still owes (the wallet's `homeOwed`, outside audit #2 NEW-H7): landing after the erase made
+     * the old wallet's mint the new wallet's. */
+    const owed = !!(W && W.homeOwedTo && W.homeOwedTo());
+    const moving = (this.moneyMoving && this.moneyMoving()) || this._homeGoing || this.state.reqBusy || this.state.reqSwapping || owed;
     if (!moving) return false;
     this.toast('Something else is moving money right now. Try again in a moment.', true);
     return true;
@@ -13221,6 +13232,11 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     if (overlay) overlay.remove();
     clearInterval(this._refreshT);
+    /* nor is a trip home owed by the old wallet (NOT BACK HOME YET's `_homeOwed`, a crossing's `_crossCameFrom`) made in the
+     * new one: the next route took it to the erased wallet's mint (outside audit #2, review R1) */
+    this._homeOwed = null;
+    this._crossCameFrom = null;
+    this._homeWaiting = false;
     // nothing waits to keep a choice in a wallet that is gone (10-pin.js, `holdSwapWatchStop`)
     if (this.holdSwapWatchStop) this.holdSwapWatchStop();
     // nor watches the invoices of a bill that was in it
@@ -13279,6 +13295,8 @@ class Component extends DCLogic {
       if (this.state.open0) { this.setState({ open0: false }); return; }
       // and never leave a payment mid-flight
       if (this.state.sendPhase === 'in' || this.state.sendPhase === 'onchain') return;
+      // nor SEND ALL's report while it runs (26zc-send-all.js `saHoldsScreen`)
+      if (this.saHoldsScreen && this.saHoldsScreen()) return;
       if (this.state.screen === 'home') return;
       // nor off the till's SET AMOUNT, whose way out is its X and the lock behind it (26m-till.js)
       if (this.tillIdle && this.tillIdle()) return;
@@ -19010,6 +19028,14 @@ class Component extends DCLogic {
         return list.filter(m => W22.balanceAt && W22.balanceAt(String((m && m.id) || m)) > 0).length;
       } catch (e) { return 0; }
     })();
+    /* SEND ALL's row counts dollars too (outside audit #2, low): a phone holding only dollars had no SEND ALL, while SEND ALL
+     * itself lists the dollar balance. TRANSFER MONEY still counts the sats it moves. */
+    const anyMoney = mintsWithMoney > 0 || (() => {
+      try {
+        const list = (W22 && W22.mints ? W22.mints() : []) || [];
+        return list.some(m => W22.balanceIn && W22.balanceIn(String((m && m.id) || m), 'usd') > 0);
+      } catch (e) { return false; }
+    })();
     // (a section is shut unless tapped open: `menuShut[key] === false`)
     const shutMap = this.state.menuShut || {};
     const shutNow = new Proxy(shutMap, { get: (o, k) => o[k] !== false });
@@ -19090,7 +19116,7 @@ class Component extends DCLogic {
       { label: 'CURRENCIES', path: MENU_ICON.dollars,
         tap: shut(() => this.setState(p => ({ screen: 'holdChoice', stack: p.stack.concat([p.screen]),
           holdPick: this.walletChoiceNow().hold, holdReturn: '' }))) },
-    ]).concat(this.saOpen && mintsWithMoney > 0 ? [
+    ]).concat(this.saOpen && anyMoney ? [
       // SEND ALL: every mint and currency ticked, emptied to one place (26zc-send-all.js); after SWAP and CURRENCIES, which stay
       // under TRANSFER MONEY
       { label: 'SEND ALL', path: MENU_ICON.transfer, tap: shut(() => this.saOpen()) },
@@ -52969,9 +52995,10 @@ class Component extends DCLogic {
   saWhy(w) { return this.SA_WHY[w] || 'Not sent.'; }
 
   /* A payment row that is SEND ALL's own (a crossing's landing, a move's melt, a leg's payment): its screen reports it, so
-   * no RECEIVED or SENT is raised for it (12-receive.js `announcePayment`). While the run goes or its report is up, every
-   * payment out is the run's (its hold on the visit keeps any other waiting); a payment in is the run's only when the
-   * wallet says so (`sendAllOwns`), so money from someone else is still said. */
+   * no RECEIVED or SENT is raised for it (12-receive.js `announcePayment`). While the run goes, every payment out is the
+   * run's (its hold on the visit keeps any other waiting); a payment in, and anything once the run has ended (its report
+   * up), is the run's only when the wallet says so (`sendAllOwns`), so another payment out is said (outside audit #2,
+   * low: with the report up, every payment out was taken for the run's). */
   saOwnsEv(ev) {
     const W = window.FoxyWallet;
     if (!ev || !W) return false;
@@ -52979,8 +53006,7 @@ class Component extends DCLogic {
     // a SEND ALL token claimed later, or a request paid, is never the run's own: it says SENT on its own screen (review M1)
     if (/^(tokenclaim|request)-/.test(h)) return false;
     if (h && W.sendAllOwns && W.sendAllOwns(h)) return true;
-    const live = !!(W.sendAllRunning && W.sendAllRunning()) || (!!this.state.saOn && this.state.screen === 'saDone');
-    return live && ev.dir !== 'in';
+    return !!(W.sendAllRunning && W.sendAllRunning()) && ev.dir !== 'in';
   }
 
   // the pick list: the mint list's rows
@@ -53317,7 +53343,12 @@ class Component extends DCLogic {
     Promise.resolve(W.sendAllRun(plan, saStage)).then((run) => {
       this.setState({ saBusy: false, saRun: run });
       // ecash made: its codes on screen at once, one a mint, the report behind them
-      if (run && (run.tokens || []).length && this.state.screen === 'saDone') this.saShowToken(0);
+      /* And a run that ended with the person elsewhere (outside audit #2 M7): a card says the tokens are made and opens
+       * them, so a token is never left to be found in the history alone. */
+      if (run && (run.tokens || []).length) {
+        if (this.state.screen === 'saDone') this.saShowToken(0);
+        else this.saTokensCard(run);
+      }
     }, (e) => {
       this.setState({ saBusy: false, saRun: W.sendAllState() });
       this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true);
@@ -53386,6 +53417,27 @@ class Component extends DCLogic {
     this.setState(p => ({ screen: 'tokenOut', stack: p.screen === 'tokenOut' ? p.stack : p.stack.concat([p.screen]), saTokIx: i, tokenOut: tag.token, tokenOutHash: h, tokenCopied: false,
       tokenOutSats: leg.u === 'usd' ? 0 : (leg.get || 0), tokenOutUnit: leg.u === 'usd' ? 'usd' : '', tokenOutAmount: leg.get || 0,
       tokenOutFee: 0, tokenForPayee: false }));
+  }
+
+  /* The tokens of a run that ended off its report: TOKENS MADE, in the report's own words, and SHOW TOKEN 1 OF n opens the
+   * report with the first token over it. */
+  saTokensCard(run) {
+    const toks = ((run && run.tokens) || []).length;
+    if (!toks) return;
+    this.blockedCard('saTokens', {
+      tone: 'ask', title: 'TOKENS MADE',
+      reason: 'Each token is money until someone claims it. Until then it is in your history, with TAKE IT BACK.',
+      retry: 'SHOW TOKEN 1 OF ' + toks,
+      go: () => this.setState(p => ({ screen: 'saDone', stack: p.screen === 'saDone' ? p.stack : p.stack.concat([p.screen]), saRun: run, saOn: true }),
+        () => this.saShowToken(0)),
+      shut: { label: 'NOT YET', pill: true, tap: () => {} },
+    });
+  }
+
+  /* While SEND ALL runs its report stays up (outside audit #2 M7): BACK and the edge swipe leave it alone. The run would
+   * go on, but its tokens were then shown nowhere and its own payments were raised as SENT one by one. */
+  saHoldsScreen() {
+    return this.state.screen === 'saDone' && this.sendAllGoing();
   }
 
   // the end of SEND ALL: its record let go, home
