@@ -66,7 +66,7 @@ final class ProblemReportsTests: XCTestCase {
     /// at /q; only an answer of the collector's one size is taken.
     func testTheReplyLookupCarriesTheSecretAndItsWorkAloneToQ() {
         let key = String(repeating: "ab", count: 32)
-        let lookup = ProblemReports.replyLookup(key, hour: 493_000, isBeta: true)
+        let lookup = ProblemReports.replyLookup(key, hour: 493_000, isBeta: true, start: 0)
         // the shared vector: FoxyBeta server/test/reply.test.js holds the same work for the same secret and hour
         XCTAssertEqual(lookup.map { String(decoding: $0, as: UTF8.self) }, "{\"k\":\"\(key)\",\"w\":\"000000000004bd3b\"}")
         XCTAssertEqual(lookup?.count, 95)
@@ -122,6 +122,23 @@ final class ProblemReportsTests: XCTestCase {
     }
 
     /// Review L3: a lookup follows the App Store switch as sending does: switched off, an App Store build asks nothing.
+    /// (Build 34, the keeper's ask: a screen showing a case asks every ~10 s) The collector refuses work it has seen (and
+    /// answers "no reply"): two lookups of one case in one hour must carry different work, each holding, so the second is
+    /// not taken as a replay and the reply is not hidden until the hour turns.
+    func testTwoLookupsOfOneCaseInOneHourCarryDifferentWork() {
+        let key = String(repeating: "ab", count: 32)
+        let works: [String] = (0..<4).compactMap { _ in
+            guard let d = ProblemReports.replyLookup(key, hour: 493_000, isBeta: true),
+                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: String] else { return nil }
+            XCTAssertEqual(d.count, 95, "the same one size")
+            XCTAssertEqual(Set(o.keys), ["k", "w"], "the secret and its work, nothing else")
+            return o["w"]
+        }
+        XCTAssertEqual(works.count, 4)
+        XCTAssertEqual(Set(works).count, 4, "each lookup its own work: \(works)")
+        for w in works { XCTAssertTrue(ProblemReports.lookupWorkHolds(key: key, hour: 493_000, work: w)) }
+    }
+
     func testTheReplyLookupFollowsTheAppStoreSwitch() {
         let key = String(repeating: "cd", count: 32)
         XCTAssertNil(ProblemReports.replyLookup(key, hour: 1, isBeta: false, allowOnAppStore: false))

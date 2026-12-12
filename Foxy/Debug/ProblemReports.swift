@@ -147,10 +147,14 @@ enum ProblemReports {
 
     /// The lookup's body, the secret and its work and nothing else: {"k":"<64 hex>","w":"<16 hex>"} (95 bytes). Nil for
     /// anything not a secret's shape, and on a build that may not send a report (review L3: lookups follow `maySend`).
+    /// (Build 34) `start`: where the work's search begins, a random number (as an answer's: HelpTeam.answerPost), so a
+    /// screen that asks about one case every few seconds never sends the same work twice in an hour: the collector
+    /// refuses work it has seen, and would answer "no reply" until the hour turned. The same cost on average.
     static func replyLookup(_ key: String, hour: Int = lookupHour(), isBeta: Bool,
-                            allowOnAppStore: Bool = ProblemReports.allowOnAppStore) -> Data? {
+                            allowOnAppStore: Bool = ProblemReports.allowOnAppStore,
+                            start: UInt64 = UInt64.random(in: .min ... .max)) -> Data? {
         guard maySend(isBeta: isBeta, allowOnAppStore: allowOnAppStore), isKey(key) else { return nil }
-        return Data("{\"k\":\"\(key)\",\"w\":\"\(lookupWork(key: key, hour: hour))\"}".utf8)
+        return Data("{\"k\":\"\(key)\",\"w\":\"\(lookupWork(key: key, hour: hour, start: start))\"}".utf8)
     }
 
     /// The bridge's answer when a lookup would come within `OnionSpacing.gap` of a beta batch (the page's
