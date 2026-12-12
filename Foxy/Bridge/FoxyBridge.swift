@@ -370,7 +370,13 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             self.seedChanging = false
             /* a seed replaced or wiped: the owner keys noted for the old one's cards are not this phone's any more, so a claim
              * carrying one is not taken as ours (red team 2026-11-24; B3-H7) */
-            if error == nil { self.forgetCardOwnerKeys() }
+            if error == nil {
+                self.forgetCardOwnerKeys()
+                /* (outside audit #3, Android M2 parity) and the keeper's card yeses and what the card said, given under the
+                 * old words: a yes for one wallet is not the next one's */
+                self.cardApprovals.removeAll()
+                self.cardSeen = CardOwner.Seen()
+            }
             self.resolve(id: id, text: text, error: error)
         }
     }
@@ -1455,6 +1461,11 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     private func presentScanner(id: String, prompt: String) {
         // nothing of NAME CARD's field of the phone's own under a native screen (review 2026-11-23)
         closeNameField(tellPage: true)
+        // (outside audit #3, Android M8 parity) never asked from the background: it would come up over FOXY IS LOCKED
+        guard UIApplication.shared.applicationState != .background else {
+            resolve(id: id, text: nil, error: "Foxy is not in front.")
+            return
+        }
         guard let presenter else {
             resolve(id: id, text: nil, error: "Nothing to present the scanner from.")
             return
@@ -1571,6 +1582,11 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             print("[scan] the camera pane was refused: \(why)")
             resolve(id: id, text: "", error: why)
             evaluate("window.FoxyWallet && window.FoxyWallet._previewRefused(\(Self.literalStatic(why)))")
+        }
+        // (outside audit #3, Android M8 parity) never asked from the background: it would come up over FOXY IS LOCKED
+        guard UIApplication.shared.applicationState != .background else {
+            refuse("Foxy is not in front.")
+            return
         }
         guard let presenter, let webView else {
             refuse("Nothing to show the camera in.")
