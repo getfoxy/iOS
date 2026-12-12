@@ -174,6 +174,14 @@ enum SomethingNewRules {
     /// `page`: the wallet's page is loaded and answering.
     static func plan(storeOpen: Bool, page: Bool) -> Plan { storeOpen && page ? .look : .peek }
 
+    /// (outside audit #3 IOS-M2) The page's background look (`FoxyWallet.newBackground`) starts only while the page is still
+    /// kept quiet and Foxy still away, with time for it: once Foxy came to the front (`cameToFrontDuringRun`) the page was
+    /// told the route and its look's flag let go, and a look begun then set the flag again, so the page took in no route
+    /// for the run's time (about 20 s offline on screen).
+    static func pageLooks(plan: Plan, quiet: Bool, background: Bool, wait: TimeInterval) -> Bool {
+        plan == .look && quiet && background && wait >= 1.5
+    }
+
     // MARK: New since the last notification
 
     /// The findings already told, newest last, at most `toldMost`: each kept only as a salted hash (`toldHash`), never as the

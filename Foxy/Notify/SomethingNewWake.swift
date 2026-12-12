@@ -138,7 +138,10 @@ extension SomethingNew {
                 var collected = 0, quotes = 0, wraps = 0
                 let group = DispatchGroup()
                 // the page: its background look
-                if plan == .look, let web = host?.webView, wait() >= 1.5 {
+                /* (outside audit #3 IOS-M2) not once Foxy came to the front meanwhile (`cameToFrontDuringRun`): the page was told
+                 * the route, and a look begun now would make it deaf to the route again for the run's time */
+                if SomethingNewRules.pageLooks(plan: plan, quiet: quietPage, background: UIApplication.shared.applicationState == .background, wait: wait()),
+                   let web = host?.webView {
                     group.enter()
                     let ms = Int(wait() * 1000)
                     let pageBegan = Date()
