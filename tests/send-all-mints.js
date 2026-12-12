@@ -400,8 +400,14 @@ async function run() {
   {
     const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'wallet', '08s-send-all.js'), 'utf8');
     const quotes = src.split('FoxyWallet.onchainQuote(').length - 1;
-    const guarded = (src.match(/notAtMint\([^)]*\);\s*\n?\s*return \(?away \? Promise\.reject\(away\) : FoxyWallet\.onchainQuote\(/g) || []).length;
-    ok(quotes === 2 && guarded === 2, 'both of SEND ALL’s on-chain quotes check the mint first (`notAtMint`)', quotes + ' quotes, ' + guarded + ' checked');
+    const guarded = (src.match(/FoxyWallet\.onchainQuote\([^()]*, at\([^()]*\)\)/g) || []).length;
+    ok(quotes === 2 && guarded === 2, 'both of SEND ALL’s on-chain quotes name the mint they are asked at (`atMint`)', quotes + ' quotes, ' + guarded + ' named');
+    // and `onchainQuote` refuses, nothing asked, when the phone is not on it
+    const R = page({ second: true });
+    await R.W.connect(MINT, null, null, { remember: true });
+    let e12 = null;
+    try { await R.W.onchainQuote('bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq', 30000, { atMint: MINT2 }); } catch (e) { e12 = e; }
+    ok(e12 && e12.elsewhere && e12.unsent, 'onchainQuote with the phone on another mint: refused, nothing asked', e12 ? e12.message : 'quoted');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

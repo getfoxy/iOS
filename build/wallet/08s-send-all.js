@@ -728,9 +728,8 @@
             if (plan.onchainMin && A < plan.onchainMin) { leftAdd(tp.m, 'sat', 'below-onchain-min'); return null; }
             if (!(A > 0)) { leftAdd(tp.m, 'sat', 'fees'); return null; }
             pass += 1;
-            // asked only at the mint it is paid from (outside audit #2 NEW-H6): elsewhere, refused, nothing asked
-            var away = notAtMint(tp.m);
-            return (away ? Promise.reject(away) : FoxyWallet.onchainQuote(d.to, A)).then(function (oq) {
+            // asked only at the mint it is paid from (`atMint`, outside audit #2 NEW-H6): elsewhere, refused, nothing asked
+            return FoxyWallet.onchainQuote(d.to, A, at(tp.m)).then(function (oq) {
               // the cheapest fee the mint offers: one transaction, no hurry asked for
               var opt = ((oq && oq.options) || []).slice().sort(function (a, b) { return a.fee - b.fee; })[0];
               // none offered: nothing is paid, and what was gathered stays, said (review L5)
@@ -774,10 +773,7 @@
         return false;
       };
       if (!(probe > 0)) return Promise.resolve(refused(null));
-      return saVisit(run.target).then(function () {
-        var away = notAtMint(run.target);
-        return away ? Promise.reject(away) : FoxyWallet.onchainQuote(d.to, probe);
-      }).then(function (oq) {
+      return saVisit(run.target).then(function () { return FoxyWallet.onchainQuote(d.to, probe, at(run.target)); }).then(function (oq) {
         return ((oq && oq.options) || []).length ? true : refused(null);
       }, refused);
     };

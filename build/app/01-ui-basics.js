@@ -202,10 +202,10 @@ class Component extends DCLogic {
     }, extra || {}));
   }
   back() {
-    // SEND ALL's report while it runs: not left (26zc-send-all.js `saHoldsScreen`)
-    if (this.saHoldsScreen && this.saHoldsScreen()) return;
     // (Build 34) out of HISTORY with no payment picked for ASK FOXY: the chat says so (26x-help-flows.js `hxPickBack`)
     if (this.hxPickBack) this.hxPickBack();
+    // SEND ALL's report while it runs: not left (26zc-send-all.js `saHoldsScreen`)
+    if (this.saHoldsScreen && this.saHoldsScreen()) return;
     /* the till being opened: back off DEFAULT MINT is its set list again; off the set list, the opening stops (26m-till.js,
      * `tillOpenBack`) */
     if (this.tillOpenBack && this.tillOpenBack()) return;

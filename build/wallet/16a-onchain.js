@@ -433,7 +433,10 @@
      * offers — each one a reserve and a rough wait in blocks. Nothing is spent
      * by asking, and the mint refuses an address it cannot pay, so this is also
      * where a mistyped address is caught. */
-    onchainQuote: function (address, sats) {
+    /* `opts.atMint`: asked only of that mint (SEND ALL's leg, outside audit #2 NEW-H6); the phone elsewhere, refused with
+     * nothing asked (`notAtMint`). */
+    onchainQuote: function (address, sats, opts) {
+      if (opts && opts.atMint) { var away = notAtMint(opts.atMint); if (away) return Promise.reject(away); }
       assertRoute();
       var w;
       try { w = need(); } catch (e) { return Promise.reject(e); }
