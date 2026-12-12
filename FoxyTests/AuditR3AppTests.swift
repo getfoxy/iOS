@@ -4,6 +4,7 @@ import XCTest
 @testable import FoxyBetaReports
 @testable import FoxyNostr
 @testable import FoxyNetDiary
+@testable import FoxyOnion
 #else
 @testable import Foxy
 #endif
@@ -95,7 +96,7 @@ final class AuditR3AppTests: XCTestCase {
         let answer = try block(p, from: "case \"answer\":", to: "case \"facts\":")
         let pow = try XCTUnwrap(answer.range(of: "HelpTeam.answerPost(key: key, caseCode: caseCode, body: text)"))
         let main = try XCTUnwrap(answer.range(of: "DispatchQueue.main.async", range: pow.upperBound..<answer.endIndex))
-        let claim = try XCTUnwrap(answer.range(of: "OnionSpacing.shared.replyClaim()"))
+        let claim = try XCTUnwrap(answer.range(of: "OnionSpacing.shared.replyClaim(claimedAt)"))
         let post = try XCTUnwrap(answer.range(of: "OnionPost.send("))
         XCTAssertTrue(main.lowerBound < claim.lowerBound && claim.lowerBound < post.lowerBound, "claimed and posted on the main queue, after the proof of work")
         let front = try XCTUnwrap(answer.range(of: "guard UIApplication.shared.applicationState == .active else {"), "the answer goes only with Foxy in front")
@@ -170,5 +171,56 @@ final class AuditR3AppTests: XCTestCase {
         XCTAssertNotNil(HelpTeam.answerCheck(Data((answer + ",\"x\":{\"a\":1,\"a\":\"\(esc)\"}}").utf8), caseCode: code), "twice, nested")
         XCTAssertNil(HelpTeam.answerCheck(Data((answer + ",\"x\":[{\"b\":1},{\"b\":2}],\"y\":\"a\\\"b\"}").utf8), caseCode: code),
                      "the same key in two objects is no repeat")
+    }
+
+    /// (Android M11 parity) The report's and the answer's `never` read text with every format character (\p{Cf}) taken out,
+    /// not only the listed invisible ones: a token broken by U+FFFB or a tag character is refused.
+    func testNeverReadsPastEveryFormatCharacter() {
+        let token = "cashuBo2FteCJodHRwczovL21pbnQuZXhhbXBsZS5vcmdhdWNzYXRhdIGiYWlIAJofKTJT5B5hcIOkYWEBYXN4QDQwN2"
+        for mark in ["\u{FFFB}", "\u{E0041}", "\u{110BD}"] {
+            let broken = String(token.prefix(10)) + mark + String(token.dropFirst(10))
+            XCTAssertTrue(ProblemReports.holdsNever("see " + broken), "broken by U+\(String(mark.unicodeScalars.first!.value, radix: 16))")
+        }
+        XCTAssertFalse(ProblemReports.holdsNever("The SEND button is cut off \u{FFFB} on my phone"))
+    }
+
+    /// The working session's second list, read as source (each needs the app): a seed change lets go of the keeper's card
+    /// yeses and what the card said; the camera pane and the scanner are refused with Foxy in the background; the seed's
+    /// protection is recorded as Face ID only once the copy behind it is in; and a claim of the onion spacing is given back
+    /// when Tor did not take the post.
+    func testTheSecondListIsInPlace() throws {
+        let bridge = try source("Foxy/Bridge/FoxyBridge.swift")
+        let end = try block(bridge, from: "func endSeedChange(id: String, text: String?, error: String?) {", to: "\n    }\n")
+        XCTAssertTrue(end.contains("self.cardApprovals.removeAll()") && end.contains("self.cardSeen = CardOwner.Seen()"), end)
+        let preview = try block(bridge, from: "private func startPreview(id: String, body: [String: Any]) {", to: "let rect = CGRect(")
+        XCTAssertTrue(preview.contains("guard UIApplication.shared.applicationState != .background else {"), "the camera pane")
+        let scanner = try block(bridge, from: "private func presentScanner(id: String, prompt: String) {", to: "presenter.present(scanner")
+        XCTAssertTrue(scanner.contains("guard UIApplication.shared.applicationState != .background else {"), "the scanner")
+        let vault = try source("Foxy/Keychain/SeedStore.swift")
+        let device = try block(vault, from: "        case .device:", to: "        case .none:")
+        let protect = try XCTUnwrap(device.range(of: "if let problem = protect(words, ctx) {"))
+        let recorded = try XCTUnwrap(device.range(of: "protection = .device"))
+        XCTAssertLessThan(protect.lowerBound, recorded.lowerBound, "recorded only once the copy behind Face ID is in")
+        let p = try source("Foxy/Bridge/FoxyBridge+Problem.swift")
+        XCTAssertGreaterThanOrEqual(p.components(separatedBy: "OnionSpacing.shared.giveBack(").count - 1, 3, "report, lookup and answer give their claim back")
+    }
+
+    /// The spacing claim given back when Tor did not take the post: a beta batch then need not wait for a lookup that never
+    /// went; one that may have arrived (timed out, broken) keeps its claim; a later claim is never undone by an earlier one's.
+    func testASpacingClaimIsGivenBackWhenNothingWent() {
+        let t0 = Date(timeIntervalSince1970: 2_000_000_000)
+        let s = OnionSpacing()
+        XCTAssertTrue(s.replyClaim(t0))
+        XCTAssertEqual(s.betaWait(t0.addingTimeInterval(10)), 110, accuracy: 0.001)
+        s.giveBack(t0)
+        XCTAssertEqual(s.betaWait(t0.addingTimeInterval(10)), 0, "nothing went: no batch waits for it")
+        XCTAssertEqual(s.reportClaim(t0.addingTimeInterval(20)), 0)
+        XCTAssertTrue(s.replyClaim(t0.addingTimeInterval(30)))
+        s.giveBack(t0.addingTimeInterval(20))
+        XCTAssertEqual(s.betaWait(t0.addingTimeInterval(40)), 110, accuracy: 0.001, "an earlier claim's give-back leaves the later one")
+        s.giveBack(t0.addingTimeInterval(30))
+        XCTAssertEqual(s.betaWait(t0.addingTimeInterval(40)), 100, accuracy: 0.001, "and the later one's leaves the one before it")
+        for f: OnionPost.Failure in [.notOnion, .noTor, .unreachable(4), .refusedBySocks, .lostBeforeSending] { XCTAssertTrue(f.nothingReached, "\(f)") }
+        for f: OnionPost.Failure in [.timedOut, .broken, .answerLost] { XCTAssertFalse(f.nothingReached, "\(f)") }
     }
 }

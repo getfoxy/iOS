@@ -44,6 +44,14 @@ enum OnionPost {
             case .answerLost: return OnionPost.answerLostText
             }
         }
+        /// (outside audit #3) Nothing of the post reached the onion: no address, no Tor, Tor refused it or could not reach
+        /// the address, or the link broke before the body went. A timed-out or broken post may have arrived.
+        var nothingReached: Bool {
+            switch self {
+            case .notOnion, .noTor, .unreachable, .refusedBySocks, .lostBeforeSending: return true
+            case .timedOut, .broken, .answerLost: return false
+            }
+        }
         /// The same for an onion that is a service, not a phone (a block explorer's).
         var serviceText: String {
             switch self {

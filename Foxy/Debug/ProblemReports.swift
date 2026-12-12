@@ -162,7 +162,11 @@ enum ProblemReports {
         }
         if holds(s) { return true }
         let n = s.precomposedStringWithCompatibilityMapping
-        let seen = invisible.stringByReplacingMatches(in: n, options: [], range: NSRange(n.startIndex..., in: n), withTemplate: "")
+        var seen = invisible.stringByReplacingMatches(in: n, options: [], range: NSRange(n.startIndex..., in: n), withTemplate: "")
+        // (outside audit #3, Android M11 parity) and every other format character (\p{Cf}: tag characters, annotation marks)
+        if seen.unicodeScalars.contains(where: { $0.properties.generalCategory == .format }) {
+            seen = String(String.UnicodeScalarView(seen.unicodeScalars.filter { $0.properties.generalCategory != .format }))
+        }
         return seen != s && holds(seen)
     }
 
@@ -294,6 +298,8 @@ final class OnionSpacing {
     private var betaAt: Date?
     private var betaNext: Date?
     private var replyAt: Date?
+    /// (outside audit #3, Android M11 parity) What `replyAt` was before the last claim, for `giveBack`.
+    private var replyBefore: Date?
 
     func betaPlanned(_ at: Date?) { lock.lock(); betaNext = at; lock.unlock() }
 
@@ -335,6 +341,7 @@ final class OnionSpacing {
              * whole two minutes, as `replyClaim` holds them: it waited for nothing and went beside the batch */
             if abs(since) < Self.gap { return Self.gap - max(0, since) }
         }
+        replyBefore = replyAt
         replyAt = now
         return 0
     }
@@ -344,8 +351,19 @@ final class OnionSpacing {
         lock.lock(); defer { lock.unlock() }
         if let b = betaAt, abs(now.timeIntervalSince(b)) < Self.gap { return false }
         if let n = betaNext, n.timeIntervalSince(now) > -Self.gap, n.timeIntervalSince(now) < Self.gap { return false }
+        replyBefore = replyAt
         replyAt = now
         return true
+    }
+
+    /// (outside audit #3, Android M11 parity) The claim made at `at` (`reportClaim`, `replyClaim`) given back: the post it was
+    /// for never reached the onion (Tor did not take it, `OnionPost.Failure.nothingReached`), so no beta batch waits for it.
+    /// Only the last claim, and only while it is the one noted.
+    func giveBack(_ at: Date) {
+        lock.lock(); defer { lock.unlock() }
+        guard replyAt == at else { return }
+        replyAt = replyBefore
+        replyBefore = nil
     }
 }
 

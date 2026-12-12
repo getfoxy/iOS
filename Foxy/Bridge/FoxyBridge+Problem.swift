@@ -120,7 +120,8 @@ extension FoxyBridge {
         /* (Build 34 audit H7) never within two minutes of a beta batch, either side (OnionSpacing): a batch that LEFT
          * under two minutes ago (on a beta build with reports on, and only then) makes the page wait, saying so, and
          * send again (08q-problem.js); the phone holds nothing. Noted as it goes, so any batch waits for it. */
-        let wait = OnionSpacing.shared.reportClaim()
+        let claimedAt = Date()
+        let wait = OnionSpacing.shared.reportClaim(claimedAt)
         guard wait <= 0 else {
             resolve(id: id, text: nil, error: ProblemReports.reportNotYet(wait))
             return
@@ -128,7 +129,10 @@ extension FoxyBridge {
         OnionPost.send(url, body: report, circuit: circuit, timeout: 60, answerTimeout: 30, what: "problem report") { [weak self] result in
             switch result {
             case .success(let answer): self?.resolve(id: id, text: String(answer.status), error: nil)
-            case .failure(let failure): self?.resolve(id: id, text: nil, error: failure.serviceText)
+            case .failure(let failure):
+                // (outside audit #3) Tor did not take it: nothing went, and no batch waits for it
+                if failure.nothingReached { OnionSpacing.shared.giveBack(claimedAt) }
+                self?.resolve(id: id, text: nil, error: failure.serviceText)
             }
         }
     }
@@ -209,13 +213,16 @@ extension FoxyBridge {
                     }
                     /* (outside audit #2, Medium #5b) the spacing is claimed only now, right before the post: a lookup refused
                      * above, or one whose proof of work found no key, notes nothing and holds no beta batch back */
-                    guard OnionSpacing.shared.replyClaim() else {
+                    let claimedAt = Date()
+                    guard OnionSpacing.shared.replyClaim(claimedAt) else {
                         self.resolve(id: id, text: nil, error: ProblemReports.replyNotNow)
                         return
                     }
                     var kept = false, finished = false
                     let handle = OnionPost.send(url, body: lookup, circuit: circuit, timeout: 60, answerTimeout: 30, what: "reply lookup") { [weak self] result in
                         finished = true
+                        // (outside audit #3) Tor did not take it: nothing went, and no batch waits for it
+                        if case .failure(let failure) = result, failure.nothingReached { OnionSpacing.shared.giveBack(claimedAt) }
                         // (Medium #5a) its own entry only; one already taken by `replyEnd` was told the page as ended
                         if kept, Self.replyInFlight.removeValue(forKey: id) == nil { return }
                         self?.replyAnswered(id: id, key: key, caseCode: caseCode, result: result)
@@ -268,7 +275,8 @@ extension FoxyBridge {
                         self.resolve(id: id, text: nil, error: ProblemReports.replyNotNow)
                         return
                     }
-                    guard OnionSpacing.shared.replyClaim() else {
+                    let claimedAt = Date()
+                    guard OnionSpacing.shared.replyClaim(claimedAt) else {
                         self.resolve(id: id, text: nil, error: ProblemReports.replyNotNow)
                         return
                     }
@@ -278,7 +286,10 @@ extension FoxyBridge {
                     OnionPost.send(url, body: post, circuit: circuit, timeout: 60, answerTimeout: 30, what: "help answer") { [weak self] result in
                         switch result {
                         case .success(let answer): self?.resolve(id: id, text: String(answer.status), error: nil)
-                        case .failure(let failure): self?.resolve(id: id, text: nil, error: Self.answerFailureText(failure))
+                        case .failure(let failure):
+                            // (outside audit #3) Tor did not take it: nothing went, and no batch waits for it
+                            if failure.nothingReached { OnionSpacing.shared.giveBack(claimedAt) }
+                            self?.resolve(id: id, text: nil, error: Self.answerFailureText(failure))
                         }
                     }
                 }

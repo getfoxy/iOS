@@ -34,7 +34,7 @@ final class AuditPrivacySourceTests: XCTestCase {
         XCTAssertLessThan(tried.lowerBound, post.lowerBound)
         let bridge = try source("Foxy/Bridge/FoxyBridge+Problem.swift")
         let send = try block(bridge, from: "private func sendReport(", to: "\n    }\n")
-        let away = try XCTUnwrap(send.range(of: "applicationState == .active")), claim = try XCTUnwrap(send.range(of: "OnionSpacing.shared.reportClaim()"))
+        let away = try XCTUnwrap(send.range(of: "applicationState == .active")), claim = try XCTUnwrap(send.range(of: "OnionSpacing.shared.reportClaim(claimedAt)"))
         let notYet = try XCTUnwrap(send.range(of: "ProblemReports.reportNotYet(wait)")), go = try XCTUnwrap(send.range(of: "OnionPost.send("))
         XCTAssertLessThan(away.lowerBound, claim.lowerBound)
         XCTAssertLessThan(notYet.lowerBound, go.lowerBound)

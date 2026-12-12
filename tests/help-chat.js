@@ -108,6 +108,9 @@ const lines = (c) => c.hcNow().lines;
       'a token with a zero-width space in it': tok.slice(0, 10) + '\u200b' + tok.slice(10),
       'a token starting with fullwidth cashuB': '\uff43\uff41\uff53\uff48\uff55\uff22' + tok.slice(6),
       'an invoice glued to a word': 'pay_lnbc10u1p' + 'q'.repeat(60),
+      // (outside audit #3, Android M11 parity) any format character (\p{Cf}), not only the listed ones
+      'a token with an interlinear annotation mark in it': tok.slice(0, 10) + '\ufffb' + tok.slice(10),
+      'an nsec with a tag character in it': nsec.slice(0, 8) + '\u{E0041}' + nsec.slice(8),
     };
     for (const [k, t] of Object.entries(m3)) ok(c1.hcRefuse(t) === true, '1 audit M3 refused: ' + k);
     ok(c1.hcRefuse('the hash is ' + '7f'.repeat(32)) === false, '1 audit M3 a 64-hex hash still goes');

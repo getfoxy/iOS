@@ -49507,7 +49507,9 @@ class Component extends DCLogic {
     /* (Build 34 audit M3) read as a person sees it: NFKC (fullwidth letters are letters) with invisible characters taken
      * out, and with no word boundary in front, so `my_cashuB…`, `xnsec1…` or a token broken by a zero-width space is
      * refused as the bare one is */
-    const t = String(text || '').normalize('NFKC').replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g, '');
+    const t = String(text || '').normalize('NFKC').replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g, '')
+      // (outside audit #3, Android M11 parity) and every other format character (\p{Cf}: tag characters, annotation marks)
+      .replace(/\p{Cf}/gu, '');
     if (/cashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9_\-+/=]{20,}/.test(t)
       || /nsec1[02-9ac-hj-np-z]{20,}/i.test(t) || /ncryptsec1[02-9ac-hj-np-z]{20,}/i.test(t)
       || /[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i.test(t)

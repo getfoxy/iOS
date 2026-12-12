@@ -215,7 +215,7 @@ final class AuditR2RepliesTests: XCTestCase {
         XCTAssertFalse(p.contains("Self.replyInFlight[watch]"))
         let lookup = try XCTUnwrap(p.range(of: "case \"reply\":"))
         let mayPost = try XCTUnwrap(p.range(of: "Self.replyWatches.mayPost(", range: lookup.upperBound..<p.endIndex))
-        let claim = try XCTUnwrap(p.range(of: "OnionSpacing.shared.replyClaim()", range: lookup.upperBound..<p.endIndex))
+        let claim = try XCTUnwrap(p.range(of: "OnionSpacing.shared.replyClaim(claimedAt)", range: lookup.upperBound..<p.endIndex))
         let post = try XCTUnwrap(p.range(of: "OnionPost.send(url, body: lookup", range: lookup.upperBound..<p.endIndex))
         XCTAssertLessThan(mayPost.lowerBound, claim.lowerBound, "claimed after the last check")
         XCTAssertLessThan(claim.lowerBound, post.lowerBound)
