@@ -125,9 +125,18 @@ final class NativePasteTests: XCTestCase {
                 unsafeBitCast(cv.method(for: sel), to: F.self)(cv, sel, { done.fulfill() })
                 wait(for: [done], timeout: 10)
             }),
-            ("_accessibilityPaste (VoiceOver's Paste) on the content view", { _ = cv?.perform(NSSelectorFromString("_accessibilityPaste")) }),
+            // VoiceOver's two, sent only where the content view has them: UIKit's accessibility bundle adds them when iOS
+            // loads it, and on iOS 26.2 it was not loaded in a run of all FoxyTests (an unrecognized selector, so nothing
+            // to send them to); testEveryPasteMethodOfTheContentViewIsRefusedOrInert proves they are refused once there
+            ("_accessibilityPaste (VoiceOver's Paste) on the content view", {
+                let sel = NSSelectorFromString("_accessibilityPaste")
+                guard let cv, cv.responds(to: sel) else { return print("NATIVE PASTE: no _accessibilityPaste on this content view") }
+                _ = cv.perform(sel)
+            }),
             ("_accessibilityAuthenticatedPasteWithValue: on the content view", {
-                _ = cv?.perform(NSSelectorFromString("_accessibilityAuthenticatedPasteWithValue:"), with: Data(Self.marker.utf8) as NSData)
+                let sel = NSSelectorFromString("_accessibilityAuthenticatedPasteWithValue:")
+                guard let cv, cv.responds(to: sel) else { return print("NATIVE PASTE: no _accessibilityAuthenticatedPasteWithValue: on this content view") }
+                _ = cv.perform(sel, with: Data(Self.marker.utf8) as NSData)
             }),
             ("paste: to the web view", { _ = view.perform(Self.pasteSel, with: nil) }),
         ]
@@ -160,10 +169,23 @@ final class NativePasteTests: XCTestCase {
             "_handleDOMPasteRequestWithResult:",
         ]
         let refused = Set(NoSystemPaste.pasteActions(of: cls).map(NSStringFromSelector) + ["pasteWithCompletionHandler:"])
-        for must in ["paste:", "pasteAndMatchStyle:", "_pasteAndMatchStyle:", "pasteItemProviders:", "_accessibilityPaste",
-                     "_accessibilityAuthenticatedPasteWithValue:", "_pasteAsQuotation:", "pasteForWebView:"] {
+        for must in ["paste:", "pasteAndMatchStyle:", "_pasteAndMatchStyle:", "pasteItemProviders:", "_pasteAsQuotation:", "pasteForWebView:"] {
             XCTAssertTrue(refused.contains(must), "\(must) is refused for Foxy's page")
         }
+        // VoiceOver's two pastes come with UIKit's accessibility bundle, which iOS loads into the app when it chooses: on
+        // iOS 26.2 a run of two test classes had them and a run of all FoxyTests did not (the content view had no
+        // _accessibilityPaste at all, so nothing could send it). Where the class has one, it is refused; either way the
+        // list that refuses them names both, read off a stand-in class that has them in WebKit's shapes, and a paste
+        // method loaded late is refused when accessibility turns on (testAPasteMethodLoadedLateIsRefusedAfterAccessibilityTurnsOn)
+        let voiceOver = ["_accessibilityPaste", "_accessibilityAuthenticatedPasteWithValue:"]
+        for name in voiceOver where class_getInstanceMethod(cls, NSSelectorFromString(name)) != nil {
+            XCTAssertTrue(refused.contains(name), "\(name) is refused for Foxy's page")
+        }
+        let standIn: [String] = NoSystemPaste.pasteActions(of: Self.voiceOverPasteStandIn).map(NSStringFromSelector)
+        for name in voiceOver {
+            XCTAssertTrue(standIn.contains(name), "\(name) is refused wherever a class has it (\(standIn))")
+        }
+        print("NATIVE PASTE: VoiceOver's pastes on this content view:", voiceOver.map { "\($0) \(class_getInstanceMethod(cls, NSSelectorFromString($0)) != nil)" })
         var all: [String] = []
         var c: AnyClass? = cls
         while let k = c {
@@ -188,6 +210,19 @@ final class NativePasteTests: XCTestCase {
         }
         view.removeFromSuperview()
     }
+
+    /// A class with VoiceOver's two paste methods in the shapes WebKit's content view has them (v@: and B@:@), made once.
+    private static let voiceOverPasteStandIn: AnyClass = {
+        let name = "FoxyTestsVoiceOverPasteStandIn"
+        if let made = objc_lookUpClass(name) { return made }
+        guard let cls = objc_allocateClassPair(NSObject.self, name, 0) else { fatalError("no stand-in class") }
+        let paste: @convention(block) (AnyObject) -> Void = { _ in }
+        let authenticated: @convention(block) (AnyObject, AnyObject?) -> Bool = { _, _ in false }
+        class_addMethod(cls, NSSelectorFromString("_accessibilityPaste"), imp_implementationWithBlock(paste), "v@:")
+        class_addMethod(cls, NSSelectorFromString("_accessibilityAuthenticatedPasteWithValue:"), imp_implementationWithBlock(authenticated), "B@:@")
+        objc_registerClassPair(cls)
+        return cls
+    }()
 
     /// The fallback (the review of 2026-12-03, M2): Foxy's web view with WebKit's DOMPasteAccessRequestsEnabled left on,
     /// as a WebKit that renamed or dropped the key would give. readText then shows WebKit's own callout (the menu is
