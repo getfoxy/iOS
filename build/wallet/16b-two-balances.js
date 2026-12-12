@@ -1392,7 +1392,7 @@
     convertWantsPrice: function () {
       var p = FoxyWallet.lastPrice();
       return !p.rate || FoxyWallet.priceTooOld(p.at) || p.ageMs > CONVERT_PRICE_MS
-        || (typeof FoxyWallet.guardMarket === 'function' && FoxyWallet.guardMarket() == null);
+        || (typeof FoxyWallet.guardHolds === 'function' && !FoxyWallet.guardHolds());
     },
 
     /* The payments still to be swapped into dollars (owed, in the pile, or

@@ -35,6 +35,8 @@
     market: 2 * 60000,           // the walk's market figure counts as a check while this young (M2), and is the swap guard's (M3)
     launch: 20000,               // the first round waits for the balance, or this long at most (L1)
     guardAge: 10 * 60000,        // the swap guard, while the market's price is shown: its figure at most this old (review 2, L1)
+    guardMargin: 30000,          // a conversion asks a fresh price when the guard runs out within this (Flash's shown; L5)
+    guardMarginMarket: 60000,    // and within this while the market's is shown
   };
 
   /** Where `url`'s price comes from ('flash'), or null for the market price. */
@@ -272,13 +274,22 @@
    * conversion waits). While the price shown is the market's (Flash's not had yet, or off), the market's figure up to
    * `ONE_PRICE.guardAge` old (review 2, L1): the price shown, which is the market's under that label (review 2, M1), else
    * the walk's own figure; older, a saved launch price included, none, and a conversion waits. */
-  FoxyWallet.guardMarket = function () {
-    var now = Date.now();
-    if (FoxyWallet._rateSrc === 'flash') return marketFresh(now);
+  FoxyWallet.guardMarket = function () { return guardAt(Date.now(), 0); };
+  /* The guard as it will stand `margin` ms from `now`: a figure that runs out within that margin is none. */
+  function guardAt(now, margin) {
+    var later = now + margin;
+    if (FoxyWallet._rateSrc === 'flash') return marketFresh(later);
     var r = Number(FoxyWallet._rate), at = Number(FoxyWallet._rateAt) || 0;
-    if (saneUsd(r) && at > 0 && now - at < ONE_PRICE.guardAge && at - now < ONE_PRICE.ahead) return r;
+    if (saneUsd(r) && at > 0 && later - at < ONE_PRICE.guardAge && at - now < ONE_PRICE.ahead) return r;
     var m = FoxyWallet._market;
-    return m && saneUsd(m.n) && now - m.at < ONE_PRICE.guardAge ? m.n : null;
+    return m && saneUsd(m.n) && later - m.at < ONE_PRICE.guardAge ? m.n : null;
+  }
+  /** (third look, L5) Whether the guard will still stand once a quote is back: a conversion asks a fresh price first when
+   * its guard figure would run out within `ONE_PRICE.guardMargin` (Flash's shown: over 90 s old of its 2 minutes; the
+   * market's shown: over 9 of its 10 minutes), so the guard read at the quote is not gone and no try is spent on it. */
+  FoxyWallet.guardHolds = function () {
+    var margin = FoxyWallet._rateSrc === 'flash' ? ONE_PRICE.guardMargin : ONE_PRICE.guardMarginMarket;
+    return guardAt(Date.now(), margin) != null;
   };
 
   /** The name of whose price is shown in place of the market's, for the warning line ('Flash'); '' at a mint the table

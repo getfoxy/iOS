@@ -318,6 +318,23 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
       const ok5 = boot({ store: { 'foxy.cashu.mint': JSON.stringify(mint), 'foxy.price.last': JSON.stringify({ rate: 47000, at: Date.now() - 5 * 60000, src: 'market' }) } });
       ok(ok5.W.guardMarket() === 47000 && ok5.W.convertWantsPrice() === false, 'M2 ' + label + ' launch, the market’s 5 minutes old: a guard, nothing asked');
     }
+    // (third look, L5, probe4) Flash's shown, the walk's figure 1 min 58.5 s old: the guard stands now but not at the quote,
+    // so the conversion asks a fresh price first; the same near the market's 10 minutes
+    {
+      const e = await phone(OTHER, GOOD);
+      await e.W.rate(); await e.W._flashRun;
+      e.W._market.at = Date.now() - 118500;
+      ok(e.W._rateSrc === 'flash' && e.W.guardMarket() === 46600 && e.W.convertWantsPrice() === true, 'L5 Flash’s shown, the guard 1:58 old: a fresh price is asked before the quote',
+        e.W._rateSrc + ' ' + e.W.guardMarket() + ' ' + e.W.convertWantsPrice());
+      e.W._market.at = Date.now() - 60000;
+      ok(e.W.convertWantsPrice() === false, 'L5 the guard a minute old: nothing asked');
+      const em = await phone(OTHER, {});
+      await em.W.rate();
+      em.W._market.at = em.W._rateAt = Date.now() - 9.5 * 60000;
+      ok(em.W._rateSrc === 'market' && em.W.guardMarket() === 46600 && em.W.convertWantsPrice() === true, 'L5 the market’s shown, 9.5 minutes old: a fresh price is asked');
+      em.W._market.at = em.W._rateAt = Date.now() - 5 * 60000;
+      ok(em.W.convertWantsPrice() === false, 'L5 5 minutes old: nothing asked');
+    }
     // (re-review R3) a saved record labelled Flash whose Flash part does not read: no guard
     const r3 = boot({ store: { 'foxy.cashu.mint': JSON.stringify(OTHER), 'foxy.price.last': JSON.stringify({ rate: 60000, at: Date.now() - 60000, src: 'flash', flash: { usd: 'x', verdict: 'ok' } }) } });
     ok(r3.W.guardMarket() === null, 'R3 a saved Flash price with an unreadable Flash part is no guard', r3.W._rateSrc + ' ' + r3.W.guardMarket());
