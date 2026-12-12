@@ -2380,7 +2380,9 @@ private final class PriceWalk {
             req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
             req.timeoutInterval = perSource
             // Tor's port as it is now, not as it was when the first source was tried
-            guard let task = Route.start(req, { data, _, error in
+            /* (outside audit 2, low) No redirect is followed, as Flash's ask follows none: a price comes from the host asked,
+             * and an answer that is a redirect is no price (`PriceRules.usable` never sees one). */
+            guard let task = Route.start(req, redirects: false, { data, _, error in
                 DispatchQueue.main.async { self.answered(i, data, error) }
             }) else {
                 end(nil, Route.refusal)

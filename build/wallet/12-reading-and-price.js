@@ -127,7 +127,10 @@
       /* (Build 34) Flash's price, held from a mint that takes it, is not served at a mint the table gives the market price
        * (98b-one-price.js MINT_PRICES; none today). */
       var otherMints = FoxyWallet._rateSrc === 'flash' && !(FoxyWallet.priceSource && FoxyWallet.priceSource());
-      if (!(opts && opts.fresh) && FoxyWallet._rate && (now - FoxyWallet._rateAt) < 60000 && !otherMints) {
+      /* (outside audit 2) The minute counts from the last ask (`_askedAt`), not from the price's own time, which is Flash's
+       * round's when Flash's is shown; and an ask "in the future" (the clock set back) is no reason not to ask. */
+      var askedAge = now - (Number(FoxyWallet._askedAt) || 0);
+      if (!(opts && opts.fresh) && FoxyWallet._rate && askedAge >= 0 && askedAge < 60000 && !otherMints) {
         return Promise.resolve(FoxyWallet._rate);
       }
       /* Not while the app is in the background.
@@ -169,11 +172,12 @@
       if (opts && opts.fresh) console.log('[foxy] price: asking (fresh)');
       /* (Build 34) At a mint that takes Flash's price, its round beside this walk, never in front of it: this resolves when
        * the walk does, as before, and the round puts Flash's price in when it lands (98b-one-price.js `_flashRound`). */
-      if (FoxyWallet._flashRound) FoxyWallet._flashRound();
       var run = FoxyWallet._rateFetch();
       FoxyWallet._rateInFlight = run;
       var clear = function () { if (FoxyWallet._rateInFlight === run) FoxyWallet._rateInFlight = null; };
       run.then(clear, clear);
+      // (outside audit 2, low) judged against this walk's answer, so mempool and Kraken are not asked a second time
+      if (FoxyWallet._flashRound) FoxyWallet._flashRound({ walk: run });
       return run;
     },
 
@@ -210,7 +214,10 @@
       var shown = FoxyWallet._headline ? FoxyWallet._headline(n) : n;
       FoxyWallet._rate = shown;
       // asked now: the minute's cache in `rate()` counts from here, whichever price is shown
-      FoxyWallet._rateAt = now;
+      FoxyWallet._askedAt = now;
+      /* (outside audit 2, NEW-H5) the price's own time: the market's now, but Flash's as old as the round that had it, so a
+       * walk never makes a five-minute-old Flash figure read "just now" */
+      FoxyWallet._rateAt = FoxyWallet._rateSrc === 'flash' && FoxyWallet._flash ? FoxyWallet._flash.got : now;
       try {
         if (FoxyWallet._saveRate) FoxyWallet._saveRate();
         else save(K.rate, { rate: shown, at: FoxyWallet._rateAt });
@@ -428,6 +435,8 @@
     /** @type {?number} */
     _rate: null,
     _rateAt: 0,
+    // when a price was last asked for and had (`rate()`'s minute), whatever its own time
+    _askedAt: 0,
 
     /* What is known about the price right now: { rate, at, ageMs } with rate
      * null when this phone has never been told one. Local and synchronous. */
