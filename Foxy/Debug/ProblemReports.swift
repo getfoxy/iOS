@@ -212,7 +212,20 @@ final class OnionSpacing {
 
     func betaPlanned(_ at: Date?) { lock.lock(); betaNext = at; lock.unlock() }
 
-    func betaTried(_ at: Date = Date()) { lock.lock(); betaAt = at; betaNext = nil; lock.unlock() }
+    /// (Build 34 outside audit #2, NEW-H1) The try planned for `at` is over and sent nothing (skipped, nothing due, beta
+    /// reports off): the plan goes, so lookups are not refused for it. A later plan is left as it is.
+    func betaUnplanned(_ at: Date) { lock.lock(); if betaNext == at { betaNext = nil }; lock.unlock() }
+
+    /// A batch leaves now: noted, and true. (Build 34 outside audit #2, H7) False, and nothing noted, where a lookup or a
+    /// report went within `gap` before it (one that claimed between the try's `betaWait` and this): the batch stays.
+    @discardableResult
+    func betaTried(_ at: Date = Date()) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if let r = replyAt, abs(at.timeIntervalSince(r)) < Self.gap { return false }
+        betaAt = at
+        betaNext = nil
+        return true
+    }
 
     /// Seconds a beta batch must still wait for the last lookup to be `gap` behind it; 0 when it may go. A report held
     /// back to go later (`reportClaim`) counts from when it goes.

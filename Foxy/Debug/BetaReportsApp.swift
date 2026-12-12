@@ -157,6 +157,10 @@ extension BetaReports {
         /* (Build 33, review L1) The queue's file read on the reports' own queue, not here: a full queue (2,000 steps) took 14 to 18 ms
          * on a Mac, and this is didFinishLaunching, before the first frame. Making `shared` reads only the small state file. */
         flushQueue.async { shared.warm() }
+        /* (Build 34 outside audit #2, NEW-H1) An App Store build keeps and sends nothing: no tries to plan, so no observers. A
+         * planned try holds a reply's lookups back for two minutes either side (OnionSpacing), and every return to Foxy
+         * planned one, so a reply was looked up only 140 s after Foxy came back. */
+        guard isBetaBuild else { return }
         /* Off the main thread (PERF-APP-04, FOXY-MED-66). A batch carries a proof of work (`powBits`, about 65,000
          * hashes) made under the queue's lock, and these observers are added before the page's: on the main thread it
          * ran ahead of the app-switcher cover, while iOS took the switcher's picture. */
@@ -187,6 +191,7 @@ extension BetaReports {
             guard UIApplication.shared.applicationState == .active, !busy() else { return }
             flushQueue.async { shared.prepare() }
         }
+        let planned = Date().addingTimeInterval(after)
         let work = DispatchWorkItem {
             wakeTry = nil
             // a reply's lookup went within two minutes: this try waits until it is two minutes behind (OnionSpacing, M1)
@@ -194,16 +199,23 @@ extension BetaReports {
             if apart > 0 { schedule(after: apart, postponed: postponed); return }
             switch BetaPutAway.frontStep(active: UIApplication.shared.applicationState == .active, busy: busy(),
                                          postponed: postponed) {
-            case .skip: return
+            case .skip: BetaPutAway.frontEnded(at: planned, spacing: OnionSpacing.shared)
             case .postpone: schedule(after: afterBusy, postponed: postponed + 1)
             case .send:
-                // (audit review R1) noted by the spacing only if a batch leaves (BetaReports.attempt)
-                flushQueue.async { shared.flushIfDue() }
+                // (audit review R1) noted by the spacing only if a batch leaves (BetaReports.attempt); (outside audit #2,
+                // NEW-H1) a try that sent nothing takes its plan away
+                flushQueue.async {
+                    shared.flushIfDue { _ in
+                        DispatchQueue.main.async { BetaPutAway.frontEnded(at: planned, spacing: OnionSpacing.shared) }
+                    }
+                }
             }
         }
         prepareTry = ready
         wakeTry = work
-        OnionSpacing.shared.betaPlanned(Date().addingTimeInterval(after))
+        // (outside audit #2, NEW-H1) the try that was planned before this one is gone; this one is planned only if it could send
+        OnionSpacing.shared.betaPlanned(nil)
+        frontPlan.planFront(at: planned, spacing: OnionSpacing.shared, still: { wakeTry === work })
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, after - prepareAhead), execute: ready)
         DispatchQueue.main.asyncAfter(deadline: .now() + after, execute: work)
     }
@@ -227,6 +239,9 @@ extension BetaReports {
         // (audit review R1) noted by the spacing only if a batch leaves (BetaReports.attempt)
         putAway.putAway()
     }
+
+    /// The front's plan (BetaPutAway.planFront), with the same hooks as the put-away's.
+    private static var frontPlan: BetaPutAway { putAway }
 
     private static let putAway = BetaPutAway(reports: shared, reserve: Route.holdReserve, hooks: BetaPutAway.Hooks(
         beginTask: { expired in

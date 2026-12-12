@@ -1070,6 +1070,16 @@ final class BetaReports {
         attempt(timeout: Self.frontTimeout) { done?($0 == .took) }
     }
 
+    /// (Build 34 outside audit #2, NEW-H1) Whether a try from the front would do anything now: a beta build, the notice seen,
+    /// the switch on, Tor up, the spacing kept, and something to send. Only such a try is planned (OnionSpacing.betaPlanned),
+    /// so a reply's lookup is not refused for a try that would send nothing. Run on the reports' own queue (it may read the
+    /// queue's file).
+    func frontTryWanted() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let now = env.now()
+        return mayTry(now) != nil && somethingToSend(now)
+    }
+
     /// (Build 32) As Foxy is put away: whether a try would do anything, so the app asks iOS for time only then. True too
     /// while a batch from the front is still out, which the put-away waits for.
     func wantsBackgroundSend() -> Bool {
@@ -1100,6 +1110,11 @@ final class BetaReports {
         lock.lock()
         let now = env.now()
         guard let url = mayTry(now), var p = preparedStillGood(now) else { lock.unlock(); done(nil); return }
+        /* (Build 34 audit review R1) the spacing hears of a batch only here, as one leaves: never on a build that keeps none,
+         * with beta reports off or with nothing due, so a report the person sends is held for nothing then. (Outside audit #2,
+         * H7) And asked once more, as it leaves: a report or a lookup that went since the try's `betaWait` keeps the batch
+         * back (nothing noted, nothing changed: the same batch at the next try). */
+        guard spacing.betaTried(now) else { lock.unlock(); done(nil); return }
         let ids = Set(p.ids)
         let mayBeKeptBefore = p.mayBeKept
         // set as it goes, so a second try cannot start while this one is out, nor after the app is killed mid-post; and the
@@ -1113,9 +1128,6 @@ final class BetaReports {
         sending = true
         let myStretch = stretch
         lock.unlock()
-        /* (Build 34 audit review R1) the spacing hears of a batch only here, as one leaves: never on a build that keeps none,
-         * with beta reports off or with nothing due, so a report the person sends is held for nothing then */
-        spacing.betaTried(now)
         // a circuit of its own: Tor keeps each login on circuits of its own (IsolateSOCKSAuth)
         let circuit = "beta-" + Self.hex(env.random(8))
         transport(url, p.body, circuit, timeout) { [weak self] outcome in
@@ -1418,6 +1430,25 @@ final class BetaPutAway {
             }
         }
     }
+
+    /* (Build 34 outside audit #2, NEW-H1) The front's try as the spacing hears of it. A reply's lookup is refused while a try
+     * is planned within two minutes (OnionSpacing.replyClaim), so only a try that could send something is planned: never on
+     * an App Store build, with beta reports off, with Tor down or with nothing due (asked on the reports' own queue, then
+     * noted on the main one if the try is still the current one). A planned try that ends sending nothing (skipped, or
+     * nothing left by the time it ran) takes its plan away (`frontEnded`). Before this, every return to Foxy and every
+     * opening of Tor's route held lookups back for 140 s whether or not a batch could go. */
+    func planFront(at: Date, spacing: OnionSpacing, still: @escaping () -> Bool) {
+        guard reports.isBeta else { return }
+        let reports = self.reports, hooks = self.hooks
+        hooks.onQueue {
+            let wanted = reports.frontTryWanted()
+            hooks.onMain { if wanted, still() { spacing.betaPlanned(at) } }
+        }
+    }
+
+    /// The front's try planned for `at` is over: a batch that left was noted as it left (`betaTried`); anything else sent
+    /// nothing, and its plan goes.
+    static func frontEnded(at: Date, spacing: OnionSpacing) { spacing.betaUnplanned(at) }
 
     /// The front's try, as it comes due: skipped where Foxy is no longer in front; moved on where Foxy is busy (money out
     /// over Tor, the card sheet up), `mostPostponed` times at most; otherwise tried.
