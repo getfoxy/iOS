@@ -74,6 +74,11 @@ enum LogRedaction {
             (re("\\b(?:bc|tb|bcrt)1[02-9ac-hj-np-z]{20,}"), "bitcoin address"),
             (re("\\b[13][1-9A-HJ-NP-Za-km-z]{25,34}\\b"), "bitcoin address"),
             (re("\\blno1[02-9ac-hj-np-z]{20,}"), "bolt12 offer"),
+            // (outside audit #3, Android M11 parity) a NIP-49 encrypted key, an extended private key (xprv, tprv and the
+            // y/z/u/v forms), and a WIF private key: keys, never in a line
+            (re("\\bncryptsec1[02-9ac-hj-np-z]{20,}"), "nostr key"),
+            (re("\\b[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{100,112}\\b"), "extended private key"),
+            (re("\\b[59KLc][1-9A-HJ-NP-Za-km-z]{50,51}\\b"), "private key"),
             (re("\\b[0-9a-f]{64,}\\b"), "hex"),
         ].compactMap { pair in pair.0.map { ($0, pair.1) } }
     }()
@@ -191,8 +196,17 @@ enum LogRedaction {
         return out
     }
 
+    /// (outside audit #3, Android M11 parity) A line as it reads: compatibility letters as their plain ones (NFKC: a fullwidth
+    /// ｌｅｇａｌ is legal) and no invisible format characters (\p{Cf}: a zero-width space inside each word), so a phrase or a
+    /// key written to slip past the shapes below is read as it shows.
+    static func plainForm(_ line: String) -> String {
+        let folded = line.precomposedStringWithCompatibilityMapping
+        guard folded.unicodeScalars.contains(where: { $0.properties.generalCategory == .format }) else { return folded }
+        return String(String.UnicodeScalarView(folded.unicodeScalars.filter { $0.properties.generalCategory != .format }))
+    }
+
     static func redact(_ line: String) -> String {
-        var out = redactDenseLine(redactPhrases(line))
+        var out = redactDenseLine(redactPhrases(plainForm(line)))
         for (pattern, what) in secrets {
             let full = NSRange(out.startIndex..., in: out)
             // back to front, so an earlier replacement cannot move a later range
