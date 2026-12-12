@@ -158,6 +158,10 @@ enum SomethingNewRules {
     /// the margin; never below zero.
     static func stepWait(elapsed: TimeInterval) -> TimeInterval { max(0, workEnds - elapsed - margin) }
 
+    /// (outside audit #2 OPEN-H9 d) How long a run ended early waits for Tor to leave the network before iOS hears it is over:
+    /// what is left of the whole run's time; never below zero.
+    static func parkWait(elapsed: TimeInterval) -> TimeInterval { max(0, deadline - elapsed) }
+
     /// What the run does. It only looks, ever (the keeper, 2026-12-10, review M4): nothing is collected in the background.
     enum Plan: Equatable {
         /// Only what the phone itself holds outside the store: the Ecash ID's inbox, looked at (NewPeek).
@@ -256,6 +260,47 @@ enum SomethingNewRules {
         var held: [String]?
         /// (review L-c) How many opens each kept wrap was handed to the inbox and not taken, by wrap id: at `heldTriesMost` it goes.
         var heldTries: [String: Int]?
+        /// (outside audit #2 OPEN-H5) The tag of the seed all this was kept under (StoreSeedTag): another seed, and it goes.
+        var seed: String?
+    }
+
+    /// (outside audit #2 OPEN-H5) What is kept, for the seed whose tag is `tag` now: as it is when it was kept under that
+    /// seed; under another seed (Replace Seed, a restore, a new wallet), only the salt is kept and the rest goes: the old
+    /// seed's look (its IDs' REQs), the wraps read and kept, and the told hashes. With the seed not known now (`tag` nil),
+    /// as it is: the look then sends nothing (`lookReqs(for:)`).
+    static func underSeed(_ k: Kept, tag: String?) -> Kept {
+        guard let tag, k.seed != tag else { return k }
+        // nothing kept but the salt: nothing to let go, and nothing written for it
+        if k.look == nil, k.told.isEmpty, k.wraps.isEmpty, k.held == nil, k.heldTries == nil { return k }
+        /* (review R2) Kept by an earlier Build 34, which noted no seed: taken as kept under the seed known now, with only its look
+         * dropped (the next full listen makes it again). The wraps read and the told hashes stay: dropped, the first wake after
+         * the update would take every wrap of the last days as new and say "something new" for nothing. */
+        if k.seed == nil {
+            var out = k
+            out.look = nil
+            out.seed = tag
+            return out
+        }
+        var out = Kept(salt: k.salt)
+        out.seed = tag
+        return out
+    }
+
+    /// The REQs the look may send on UTC `day` under the seed tagged `tag`: none where the seed is not known, or is not the
+    /// one they were kept under.
+    static func lookReqs(_ k: Kept, day: Int, tag: String?) -> [Req] {
+        guard let tag, k.seed == tag else { return [] }
+        return lookReqs(k.look, day: day)
+    }
+
+    /// (outside audit #2 H10) The look as a new Ecash ID is shown: the next day's REQs go, made for the IDs before it.
+    static func lookNextDropped(_ k: Kept) -> Kept {
+        guard var look = k.look, !(look.tomorrow.isEmpty && look.next == nil) else { return k }
+        var out = k
+        look.tomorrow = []
+        look.next = nil
+        out.look = look
+        return out
     }
 
     static let wrapsMost = 2048
@@ -378,6 +423,60 @@ enum SomethingNewRules {
         static func newSalt() -> String {
             var g = SystemRandomNumberGenerator()
             return (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &g)) }.joined()
+        }
+    }
+
+    /// (outside audit #2 M12) iOS's push token and what the relay was told (`Ledger`), in a file of their own out of backups
+    /// (`PushFile`), never in UserDefaults, which iOS backs up. Kept apart from `Kept`, which goes when the switch is turned
+    /// off: a removal owed to the relay must outlive that.
+    struct Push: Codable, Equatable {
+        var token: String?
+        var ledger = Ledger()
+    }
+
+    /// An earlier build's token and ledger (UserDefaults), moved into `p` once: never over what the file already holds, but
+    /// every removal owed in the old copy kept (`owedOff`, review R3).
+    static func pushMoved(_ p: Push, oldToken: String?, oldLedger: Data?) -> Push {
+        var out = p
+        if out.token == nil, let t = oldToken, validHex(t) { out.token = t }
+        guard let d = oldLedger, let l = try? JSONDecoder().decode(Ledger.self, from: d) else { return out }
+        if out.ledger == Ledger() { out.ledger = l; return out }
+        // (review R3) the file has a ledger already: a removal owed in the old copy is still owed, once each
+        for t in l.owedOff where !out.ledger.owedOff.contains(t) { out.ledger.owedOff.append(t) }
+        return out
+    }
+
+    /// The file `Push` lives in: written whole, atomically, excluded from backups, readable once the phone has been unlocked
+    /// after it started (as `KeptFile`).
+    struct PushFile {
+        let url: URL
+
+        /// nil where the file is there and cannot be read (the phone not unlocked since it started): nothing may be written
+        /// over it then. An empty `Push` where there is no file yet, or it is not ours.
+        func load() -> Push? {
+            guard FileManager.default.fileExists(atPath: url.path) else { return Push() }
+            guard let d = try? Data(contentsOf: url) else { return nil }
+            return (try? JSONDecoder().decode(Push.self, from: d)) ?? Push()
+        }
+
+        /// True once written and marked out of backups.
+        @discardableResult
+        func save(_ p: Push) -> Bool {
+            let fm = FileManager.default
+            try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            guard let d = try? JSONEncoder().encode(p) else { return false }
+            do {
+                #if os(iOS)
+                try d.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                #else
+                try d.write(to: url, options: [.atomic])
+                #endif
+                var u = url
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try u.setResourceValues(values)
+                return true
+            } catch { return false }
         }
     }
 

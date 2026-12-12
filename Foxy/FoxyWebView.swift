@@ -759,7 +759,8 @@ final class WebHostController: UIViewController {
         StoreSeedTag.install(erased: { DispatchQueue.main.async { StoreLaunch.current?.erased() } })
         StoreSeedLink.against = { StoreSeedTag.against(fileTag: $0) }
         StoreSeedLink.known = { StoreSeedTag.current() }
-        StoreSeedTag.sink = { StoreSeedLink.sink?($0) }
+        // (outside audit #2 OPEN-H5) and SOMETHING NEW's kept look, wraps and told hashes, made under the seed before
+        StoreSeedTag.sink = { StoreSeedLink.sink?($0); SomethingNew.seedIs($0) }
         StoreSeedTag.fill = { StoreSeedLink.fill?($0) }
         StoreSeedTag.truth = { StoreSeedLink.truthTag }
         StoreLangLink.onChange = { FoxyLang.setOverride($0) }

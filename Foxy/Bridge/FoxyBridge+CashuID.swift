@@ -134,9 +134,10 @@ extension FoxyBridge {
     }
 
     /// (Build 34 audit H10) The hash of a plan's today's group (group 0, what the look sends): each REQ's since and its
-    /// IDs' index and day, in order (SomethingNewRules.planHash).
-    static func cashuIdPlanHash(_ plan: [CashuID.ListenAsk]) -> String {
-        let text = plan.filter { $0.group == 0 }.map { ask in
+    /// IDs' index and day, in order (SomethingNewRules.planHash); (outside audit #2 OPEN-H5) and the seed's tag, so another
+    /// seed with IDs at the same indexes is another plan.
+    static func cashuIdPlanHash(_ plan: [CashuID.ListenAsk], seed: String? = StoreSeedTag.current()) -> String {
+        let text = "seed:\(seed ?? "")\n" + plan.filter { $0.group == 0 }.map { ask in
             "\(ask.since):" + ask.pairs.map { "\($0.index).\($0.day)" }.joined(separator: ",")
         }.joined(separator: "\n")
         return SomethingNewRules.planHash(text)

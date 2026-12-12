@@ -12,6 +12,8 @@ final class NewPeek {
     }
     private var socket: NostrRelaySocket?
     private var open = Set<String>()
+    /// (outside audit #2 M11) Each open REQ's keys (hex): a wrap counts only when it is p-tagged to one of them.
+    private var keysOf: [String: Set<String>] = [:]
     private var waiting: [CashuIDPeek.Ask] = []
     /// The REQs this look closed itself, and when it last sent a CLOSE: a relay's CLOSED for one of them, or a NOTICE just
     /// after, is the relay answering the CLOSE, not refusing (as NostrInbox reads them).
@@ -48,6 +50,7 @@ final class NewPeek {
         let ask = waiting.removeFirst()
         let sub = NostrEvent.hex((0..<8).map { _ in UInt8.random(in: 0...255) })
         open.insert(sub)
+        keysOf[sub] = Set(ask.keys.map { NostrEvent.hex($0) })
         let line = NostrInbox.ask(subscription: sub, pubkeys: ask.keys, since: ask.since, until: nil, limit: 500)
         socket.sendText(line) { [weak self] error in
             if error != nil { DispatchQueue.main.async { self?.finish(false) } }
@@ -63,7 +66,10 @@ final class NewPeek {
                 case .success(let line):
                     switch Self.line(line) {
                     case .event(let sub, let id) where self.open.contains(sub):
-                        if !known.contains(id), !self.found.contains(id), self.found.count < 64 {
+                        /* (outside audit #2 M11) only a wrap to one of the REQ's keys whose id and signature are its own: a
+                         * relay's junk never says "You have something new", nor fills what is kept for the open */
+                        if !known.contains(id), !self.found.contains(id), self.found.count < 64,
+                           Self.wrapAsked(line, id: id, keys: self.keysOf[sub] ?? []) {
                             self.found.append(id)
                             if let e = SomethingNewRules.heldEvent(line: line), e.id == id, self.held.count < SomethingNewRules.heldMost {
                                 self.held.append(e)
@@ -71,6 +77,7 @@ final class NewPeek {
                         }
                     case .end(let sub) where self.open.contains(sub):
                         self.open.remove(sub)
+                        self.keysOf[sub] = nil
                         if !self.waiting.isEmpty {
                             // closed for the next, as the inbox does while REQs wait
                             self.closedByUs.insert(sub)
@@ -103,6 +110,14 @@ final class NewPeek {
         }
         socket = nil
         done(found, ended)
+    }
+
+    /// (outside audit #2 M11) Whether the EVENT line `text` holds a wrap with id `id` for one of `keys` (NostrEvent `wrapFor`).
+    static func wrapAsked(_ text: String, id: String, keys: Set<String>) -> Bool {
+        guard let data = text.data(using: .utf8), let parts = try? JSONSerialization.jsonObject(with: data) as? [Any],
+              parts.count >= 3, let ev = parts[2] as? [String: Any],
+              let wrap = NostrEvent.wrapFor(object: ev, keys: keys) else { return false }
+        return wrap.id.lowercased() == id
     }
 
     enum Line: Equatable { case event(String, String), end(String), closed(String), notice, other }

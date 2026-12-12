@@ -27,6 +27,13 @@ enum SomethingNew {
     /// The told hashes, the wraps read and the look's REQs: a file out of backups (SomethingNewRules.KeptFile).
     static var keptFile = SomethingNewRules.KeptFile(url: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("SomethingNew", isDirectory: true).appendingPathComponent("kept.json"))
+    /// (outside audit #2 M12) iOS's push token and what the relay was told: a file out of backups, beside the kept one, that
+    /// outlives the switch turned off while a removal is owed (SomethingNewRules.PushFile).
+    static var pushFile = SomethingNewRules.PushFile(url: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("SomethingNew", isDirectory: true).appendingPathComponent("push.json"))
+    /// (outside audit #2 OPEN-H5) The tag of the seed on the phone now, when known without asking the person (StoreSeedTag);
+    /// a test's stand-in.
+    static var seedTag: () -> String? = { StoreSeedTag.current() }
 
     /// A Debug build is signed for Apple's sandbox push service; TestFlight and the App Store for production.
     static var sandbox: Bool {
@@ -94,6 +101,8 @@ enum SomethingNew {
         case "on": turnOn(first: false, done: done)
         case "off": turnOff(); done("ok")
         case "status": done(enabled ? "on" : "off")
+        // (outside audit #2 H10) a new Ecash ID shown: the next day's REQs, made for the IDs before it, go
+        case "lookDrop": withKept { $0 = SomethingNewRules.lookNextDropped($0) }; done("ok")
         default: done("")
         }
     }
@@ -129,13 +138,15 @@ enum SomethingNew {
 
     static func turnOff() {
         store.set(false, forKey: onKey)
-        store.set(SomethingNewRules.turnedOff(ledger).encoded, forKey: ledgerKey)
+        withPush { $0.ledger = SomethingNewRules.turnedOff($0.ledger) }
         // what the phone kept for the look goes with it: the look's REQs, the wraps read, what was told
         keptLock.lock(); keptFile.remove(); keptLock.unlock()
         wipeOld()
         unregisterPush()
-        // (Build 34 audit M12) iOS's token goes too: it sits in UserDefaults, which iOS backs up. Turned on again, iOS
-        // hands it back (`tokenArrived`); a removal still owed is in the ledger, which needs no token of its own
+        // (Build 34 audit M12) iOS's token goes too. Turned on again, iOS hands it back (`tokenArrived`); a removal still owed
+        // is in the ledger, which needs no token of its own. (outside audit #2 M12) Both are in the push file, out of backups;
+        // an earlier build's copy in UserDefaults goes as well
+        withPush { $0.token = nil }
         store.removeObject(forKey: tokenKey)
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: refreshTask)
         settle()
@@ -143,6 +154,7 @@ enum SomethingNew {
 
     /// DELETE ALL DATA: off, and the relay told. The ledger stays only while a removal is owed; the token never (audit M12).
     static func walletDeleted() {
+        withPush { $0.token = nil }
         store.removeObject(forKey: tokenKey)
         guard enabled || !ledger.told.isEmpty || !ledger.owedOff.isEmpty else { return }
         turnOff()
@@ -150,16 +162,32 @@ enum SomethingNew {
 
     // MARK: The token and the relay
 
-    static var ledger: SomethingNewRules.Ledger {
-        guard let d = store.data(forKey: ledgerKey),
-              let l = try? JSONDecoder().decode(SomethingNewRules.Ledger.self, from: d) else { return .init() }
-        return l
+    static var ledger: SomethingNewRules.Ledger { withPush { $0.ledger } ?? .init() }
+
+    private static let pushLock = NSLock()
+
+    /// (outside audit #2 M12) Reads the push file (moving an earlier build's token and ledger out of UserDefaults into it
+    /// once), lets `change` alter it and writes it back if it did. nil, and nothing written, where it cannot be read now.
+    @discardableResult
+    static func withPush<T>(_ change: (inout SomethingNewRules.Push) -> T) -> T? {
+        pushLock.lock(); defer { pushLock.unlock() }
+        guard var p = pushFile.load() else { return nil }
+        let before = p
+        let oldToken = store.string(forKey: tokenKey), oldLedger = store.data(forKey: ledgerKey)
+        let hadOld = oldToken != nil || oldLedger != nil
+        if hadOld { p = SomethingNewRules.pushMoved(p, oldToken: oldToken, oldLedger: oldLedger) }
+        let out = change(&p)
+        if p != before || hadOld {
+            // the old copies go only once the file holds what they held
+            if pushFile.save(p), hadOld { store.removeObject(forKey: tokenKey); store.removeObject(forKey: ledgerKey) }
+        }
+        return out
     }
 
     /// iOS gave a token (AppDelegate). Kept, and the relay told if it is new.
     static func tokenArrived(_ token: Data) {
         guard let hex = SomethingNewRules.tokenHex(token) else { return }
-        store.set(hex, forKey: tokenKey)
+        withPush { $0.token = hex }
         settle()
     }
 
@@ -170,8 +198,9 @@ enum SomethingNew {
     static func settle() {
         DispatchQueue.main.async {
             guard !settling, torUp() else { return }
-            let token = store.string(forKey: tokenKey)
-            let l = ledger
+            // (audit M12) nothing where the push file cannot be read now
+            guard let push = withPush({ $0 }) else { return }
+            let token = push.token, l = push.ledger
             guard let call = SomethingNewRules.calls(on: enabled, token: token, sandbox: sandbox, ledger: l).first else { return }
             let url: URL?, body: Data?
             switch call {
@@ -186,7 +215,7 @@ enum SomethingNew {
                     print("[foxy] something new: the relay " + (ok ? "took" : "did not take") + " a "
                           + ({ if case .register = call { return "registration" } else { return "removal" } }()))
                     guard ok else { return }
-                    store.set(SomethingNewRules.after(call, sandbox: sandbox, ledger: ledger).encoded, forKey: ledgerKey)
+                    withPush { $0.ledger = SomethingNewRules.after(call, sandbox: sandbox, ledger: $0.ledger) }
                     settle()
                 }
             }
@@ -245,7 +274,20 @@ enum SomethingNew {
     /// send them (FoxyBridge+CashuID.swift). Kept only while SOMETHING NEW is on.
     static func keepLook(_ look: SomethingNewRules.Look) {
         guard enabled, !(look.today.isEmpty && look.tomorrow.isEmpty) else { return }
-        withKept { $0.look = look }
+        // (outside audit #2 OPEN-H5) under the seed it was made with: another seed's look, wraps and told hashes go first
+        let tag = seedTag()
+        withKept { k in
+            k = SomethingNewRules.underSeed(k, tag: tag)
+            k.look = look
+            if k.seed == nil { k.seed = tag }
+        }
+    }
+
+    /// (outside audit #2 OPEN-H5) The seed changed (made, replaced or restored: StoreSeedTag's sink, FoxyWebView): what was
+    /// kept under another seed goes now, its salt kept. Deleted (nil) is `walletDeleted`'s.
+    static func seedIs(_ tag: String?) {
+        guard enabled, tag != nil else { return }
+        withKept { $0 = SomethingNewRules.underSeed($0, tag: tag) }
     }
 
     /// (Build 34 audit H10) A listen begins on `day` with the IDs' plan whose hash is `plan`: a look kept for another plan
@@ -259,7 +301,12 @@ enum SomethingNew {
 
     /// The REQs the look sends today: the inbox's own, or none.
     static func lookAsks(day: Int) -> [CashuIDPeek.Ask] {
-        let reqs = withKept { SomethingNewRules.lookReqs($0.look, day: day) } ?? []
+        // (outside audit #2 OPEN-H5) never another seed's: a look kept under it goes
+        let tag = seedTag()
+        let reqs = withKept { k -> [SomethingNewRules.Req] in
+            k = SomethingNewRules.underSeed(k, tag: tag)
+            return SomethingNewRules.lookReqs(k.look, day: day)
+        } ?? []
         return reqs.compactMap { CashuIDPeek.ask(since: $0.since, keys: $0.keys) }
     }
 

@@ -96,6 +96,10 @@ extension SomethingNew {
                 #if canImport(Tor)
                 TorService.backgrounded { DispatchQueue.main.async { end() } }
                 DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.parkWaitMost) { end() }
+                /* (outside audit #2 OPEN-H9 d; the merge of r2-money and r2-wake) and never past the run's own deadline: iOS
+                 * hears the run is over once Tor is off the network, `parkWaitMost` on, or at the deadline, whichever is first
+                 * (`parkWait`) */
+                DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.parkWait(elapsed: elapsed())) { end() }
                 return
                 #endif
             }
@@ -222,6 +226,16 @@ extension SomethingNew {
         }
     }
 
+    /// (outside audit #2 OPEN-H9 b) Foxy came to the front while a run is under way (FoxyBridge `torResumed`): the page is
+    /// told the route now, and takes it in (`_newLookEnd`), so the person does not wait out the run's time before Foxy
+    /// connects, sweeps or pays. The run's own work finishes as before; its end tells the page the route once more.
+    static func cameToFrontDuringRun(_ bridge: FoxyBridge) {
+        guard running, quietPage else { return }
+        quietPage = false
+        bridge.evaluate("window.FoxyWallet && window.FoxyWallet._newLookEnd && window.FoxyWallet._newLookEnd()")
+        bridge.routeToPageAfterRun()
+    }
+
     /// Tor up within `within` seconds: started if it never was (a Foxy woke with no screen), brought back on the network
     /// if it was parked as Foxy was put away. Answers on the main queue.
     static func bringUpTor(within: TimeInterval, _ done: @escaping (Bool) -> Void) {
@@ -234,7 +248,12 @@ extension SomethingNew {
              * (FoxyBridge, OrbotLink.start), and a second start beside it made a second control link that never
              * authenticated (seen on the simulator: 15 s with no Tor). So Tor is started here only where no page comes. */
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                if !TorService.isRunning, !TorService.isParked, WebHostController.current == nil { TorService.start() }
+                guard !TorService.isRunning, !TorService.isParked, WebHostController.current == nil else { return }
+                /* (outside audit #2 OPEN-H9 c) as the page starts it (FoxyBridge `startTor`): after Orbot's first answer, so
+                 * with Orbot on Tor goes past Orbot's tunnel and not into it (Tor over Tor is refused) */
+                OrbotLink.start {
+                    if !TorService.isRunning, !TorService.isParked, WebHostController.current == nil { TorService.start() }
+                }
             }
         }
         func look() {

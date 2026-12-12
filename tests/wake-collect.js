@@ -33,6 +33,11 @@
  *  14  review L-3: DELETE ALL DATA's wallet side refuses while the proof lock is held, and erases the store only after what
  *      took the lock under the phone's Delete alert has finished
  *  15  review L-6: the erase waits for the proof lock no longer than its cap (30 s; 400 ms here)
+ *  16  outside audit #2 NEW-H4: what the wake collected for an invoice a receive screen watches is said PAID by that screen
+ *      only, at the walk's end and beside it
+ *  17  outside audit #2 OPEN-H9 (b): Foxy to the front mid-wake takes the route in at once (`_newLookEnd`)
+ *  18  outside audit #2 M13: room asked before the wake's claim; a claim refused before it left is marked unsent again
+ *  19  outside audit #2 H10: a new Ecash ID shown drops the look's next-day REQs on the phone (`lookDrop`), only while on
  *   6  nothing else is collected: an invoice paid with no material is only found, marked for the open, and the open asks it first
  *      (measured: how much sooner it lands); a deposit seen paid is due first at the open
  *
@@ -41,6 +46,7 @@
  * PREP_KEEP_MOST, PREP_RUN_MOST, PREP_LEAST_LEFT_S, PREP_ASK_MS, PREP_HEX64 (08t-prepared-collect.js); newBackground, newLook,
  * newSeenPaid, newSeenDeposit, newOutstanding's order and skip, NEW_PREP_MS (08s-something-new.js); prepToldKeep, prepToldTake,
  * PREP_TOLD_KEY, PREP_TOLD_MOST, prepRuns, recoverAfterClaim, RECOVER_WAIT_MS; liveUnheld's second look (04-lost-answers.js);
+ * newLookDrop (08s-something-new.js) as cidVisit and cidShownAgain call it (08e-cashu-id.js), _newLookEnd (21n-something-new.js);
  * the proof lock's claim and recoverIssued sharing a wake's claim, lockedClaim and lockedRecover (99-proof-lock-and-export.js);
  * _sweepQuotesOnce's beside walk for an invoice the wake is claiming (15-receiving.js); recoverIssued's claim lock and outputsEver, the watch's ISSUED word (15-receiving.js); jDropRange and jFlush (08p-journal.js); _sweepQuotesOnce's paidSeen order
  * (15-receiving.js); _onchainDueOf's seenPaid (16a-onchain.js).
@@ -1049,6 +1055,176 @@ async function made(c, sats) {
       'review L-6: a proof lock never let go holds the erase no longer than its cap, then the store is erased', JSON.stringify({ held: !!heldQ, wiped, ms, left }));
     await going;
     P.phone.hooks.wipe = null;
+  }
+
+  /* ---- 16. outside audit #2 NEW-H4: the open's sweep leaves to a receive screen's watch what the wake collected for it,
+   * at the walk's end (15-receiving.js `_sweepQuotesOnce`) and beside the walk: PAID said once, never also by the sweep ---- */
+  {
+    // the walk's end: the screen's own question answered 1.4 s late, the sweep's at once (M1a turned around)
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    await A.W.invoice(300, 'other');
+    const inv = await made(A, 900);
+    const told = [];
+    let block = true; const queued = [];
+    A.hold = (m, p) => {
+      if (block && m.method === 'GET' && p.indexOf('/v1/mint/quote/bolt11/') === 0) { queued.push(m); return true; }
+      return false;
+    };
+    A.mint.payQuote(inv.hash);
+    block = false;
+    lockSeed(A);
+    await A.W.newBackground({ ms: 20000 });
+    unlockSeed(A);
+    block = true; A.lagMs = 400;
+    const stop = A.W.watch(inv.hash, (r) => told.push(r), { early: true, onExpired: () => {} });
+    await wait(50);
+    let swept = [];
+    A.W._onSwept = (l) => { swept = swept.concat(l); };
+    const sw = A.W.sweepQuotes();
+    await wait(20);
+    block = false;
+    queued.splice(0).forEach((m) => { const mine = m.url.indexOf(inv.hash) >= 0; setTimeout(() => A.W._scanResult(m.id, A.mint.handle(m), null), mine ? 1400 : 0); });
+    await sw;
+    for (let i = 0; i < 60 && !told.length; i++) await wait(100);
+    await wait(500);
+    if (typeof stop === 'function') stop();
+    A.lagMs = 0;
+    const sweptMine = swept.filter((x) => x.quote === inv.hash);
+    ok(told.length === 1 && Number(told[0].amount) === 900 && sweptMine.length === 0 && proofsSum(A) - before === 900 && rowsOf(A, inv.hash).length === 1,
+      'audit #2 NEW-H4: the screen up across the wake, its question slower than the sweep\'s: the screen says PAID once, the sweep says nothing, 900 once',
+      JSON.stringify({ told: told.map((x) => x.amount), swept: sweptMine.map((x) => x.amount), gained: proofsSum(A) - before }));
+  }
+  {
+    // beside the walk: the wake's claim out while the sweep runs, the screen's questions slow (2.5 s each)
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const inv = await made(A, 1000);
+    A.mint.payQuote(inv.hash);
+    let held = null;
+    A.hold = (m, p) => { if (p === '/v1/mint/bolt11' && !held) { held = { m, said: A.mint.handle(m) }; return true; } return false; };
+    lockSeed(A);
+    const run = A.W.newBackground({ ms: 20000 });
+    for (let i = 0; i < 300 && !held; i++) await wait(10);
+    unlockSeed(A);
+    const told = [];
+    const prevHold = A.hold;
+    A.hold = (m, p) => {
+      if (m.method === 'GET' && p.indexOf('/v1/mint/quote/bolt11/' + inv.hash) === 0) {
+        setTimeout(() => A.W._scanResult(m.id, A.mint.handle(m), null), 2500); return true;
+      }
+      return prevHold(m, p);
+    };
+    const stop = A.W.watch(inv.hash, (r) => told.push(r), { early: true, onExpired: () => {} });
+    await wait(30);
+    A.hold = prevHold;
+    let swept = [];
+    A.W._onSwept = (l) => { swept = swept.concat(l); };
+    const sweep = A.W.sweepQuotes();
+    await wait(300);
+    A.W._scanResult(held.m.id, held.said, null);
+    await sweep; await run; await settle(300);
+    for (let i = 0; i < 80 && !told.length; i++) await wait(100);
+    await wait(500);
+    if (typeof stop === 'function') stop();
+    const sweptMine = swept.filter((x) => x.quote === inv.hash);
+    ok(told.length === 1 && Number(told[0].amount) === 1000 && sweptMine.length === 0 && proofsSum(A) - before === 1000 && rowsOf(A, inv.hash).length === 1,
+      'audit #2 NEW-H4: settled beside the walk with the screen up: the screen says PAID once, the sweep says nothing, 1,000 once',
+      JSON.stringify({ told: told.map((x) => x.amount), swept: sweptMine.map((x) => x.amount), gained: proofsSum(A) - before }));
+  }
+
+  /* ---- 17. outside audit #2 OPEN-H9 (b): Foxy brought to the front in the middle of a wake: the phone ends the look's
+   * quiet (`_newLookEnd`) and pushes the route, which the page takes in at once; the look's work still finishes ---- */
+  {
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const inv = await made(A, 700);
+    A.W._privacy({ tor: 'connecting', progress: 0, everUp: true });   // put away, Tor parked
+    A.mint.payQuote(inv.hash);
+    A.lagMs = 3000;                                                      // a slow mint in the wake
+    lockSeed(A);
+    const run = A.W.newBackground({ ms: 20000 });
+    await wait(300);
+    A.W._privacy({ tor: 'up', progress: 100, everUp: true });            // before the front: still held back
+    const heldBefore = !A.W.routeOpen();
+    A.W._newLookEnd();
+    A.W._privacy({ tor: 'up', progress: 100, everUp: true });
+    const openMid = A.W.routeOpen() && !A.W._newLooking();
+    const r = await run;
+    unlockSeed(A);
+    A.lagMs = 0;
+    await settle(300);
+    ok(heldBefore && openMid && r && r.collected === 1 && proofsSum(A) - before === 700 && rowsOf(A, inv.hash).length === 1,
+      'audit #2 OPEN-H9 (b): Foxy to the front mid-wake opens the route at once; the wake still collects 700 once',
+      JSON.stringify({ heldBefore, openMid, r, gained: proofsSum(A) - before }));
+  }
+
+  /* ---- 18. outside audit #2 M13: the wake asks for room before its claim, and a claim refused before it left marks its
+   * ranges unsent again ---- */
+  {
+    // a store with no room: no claim leaves, the invoice and its mark wait for the open, which lands 600 once
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const inv = await made(A, 600);
+    A.mint.payQuote(inv.hash);
+    A.W._storeCap = 1;
+    lockSeed(A);
+    const r = await A.W.newBackground({ ms: 15000 });
+    unlockSeed(A);
+    A.W._storeCap = 0;
+    const posts = claims(A);
+    const rec = quoteRec(A, inv.hash);
+    const markKept = !!(rec && Array.isArray(rec.prepRng) && rec.prepRng.length);
+    let swept = [];
+    A.W._onSwept = (l) => { swept = swept.concat(l); };
+    await A.W.sweepQuotes(); await settle(300); await wait(300);
+    ok(posts === 0 && r.collected === 0 && markKept && proofsSum(A) - before === 600 && rowsOf(A, inv.hash).length === 1,
+      'audit #2 M13: no room in the store: the wake sends no claim, its mark stays; the open lands 600 once',
+      JSON.stringify({ posts, r, markKept, gained: proofsSum(A) - before, rows: rowsOf(A, inv.hash).length }));
+  }
+  {
+    // the claim refused before it left (Tor not up): its ranges marked unsent again, so Replace Seed is not held
+    const OTHER = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    const P = page();
+    await P.W.seedReady();
+    await P.W.connect(MINT, null, null, { remember: true });
+    const inv = await made(P, 500);
+    P.mint.payQuote(inv.hash);
+    P.hold = (m, p) => { if (m.method === 'POST' && p === '/v1/mint/bolt11') { setTimeout(() => P.W._scanResult(m.id, null, 'Foxy is still connecting to Tor.'), 0); return true; } return false; };
+    lockSeed(P);
+    await P.W.newBackground({ ms: 6000 });
+    unlockSeed(P);
+    P.hold = null;
+    const rec = quoteRec(P, inv.hash);
+    const marked = !!(rec && Array.isArray(rec.prepRng) && rec.prepRng.length);
+    P.phone.hooks.enter = () => OTHER;
+    const other = await P.W.enterSeedNative();
+    const rows = await P.W.scanSeed({ candidate: other }, [MINT]);
+    P.W._privacy({ tor: 'up', everUp: true });
+    const said = await P.W.adoptScan(rows, { candidate: other, overwrite: true }).then(() => 'ADOPTED', (e) => 'REFUSED: ' + (e && e.message));
+    ok(marked && said === 'ADOPTED', 'audit #2 M13: a wake claim refused before it left marks its ranges unsent again; Replace Seed is not held',
+      JSON.stringify({ marked, said }));
+  }
+
+  /* ---- 19. outside audit #2 H10: a new Ecash ID shown tells the phone to let go of the look's next-day REQs (`lookDrop`),
+   * only while SOMETHING NEW is on ---- */
+  for (const on of [true, false]) {
+    const P = page(on ? {} : { storage: { 'foxy.new': JSON.stringify({ on: false, asked: true }) } });
+    await P.W.seedReady();
+    const h = P.window.webkit.messageHandlers.foxy;
+    const post = h.postMessage;
+    const drops = [];
+    h.postMessage = (m) => { if (m && m.action === 'somethingNew' && m.op === 'lookDrop') drops.push(m); return post(m); };
+    await P.W.cashuIdNext().then(null, () => {});
+    await settle(100);
+    h.postMessage = post;
+    ok(on ? drops.length >= 1 : drops.length === 0,
+      'audit #2 H10: a new Ecash ID shown ' + (on ? 'tells the phone to drop the look\'s next-day REQs' : 'tells the phone nothing while SOMETHING NEW is off'),
+      JSON.stringify({ drops: drops.length }));
   }
 
   if (prepMs.length) {

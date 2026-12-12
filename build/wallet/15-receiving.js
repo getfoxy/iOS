@@ -847,7 +847,8 @@
        * coming up ran has no connect or return to refresh the balance after
        * it, and a card about an invoice just claimed is no longer true. */
       /* (Build 34) and what SOMETHING NEW's wake collected while Foxy was away, said once like any claim (review M1) */
-      run = run.then(function (claimed) { var all = (claimed || []).concat(early, prepToldTake()); toldSwept(all); return all; });
+      /* not one a receive screen is watching: its watch says PAID for it (review NEW-H4, as at the walk's start) */
+      run = run.then(function (claimed) { var all = (claimed || []).concat(early, prepToldTake(undefined, quoteWatched)); toldSwept(all); return all; });
       mine.run = run;
       /* A route that came up while this walk was running had its push
        * share the walk, and the walk may have skipped an invoice to a route
@@ -1146,7 +1147,7 @@
         if (beside.length) {
           Promise.all(beside).then(function () {
             if (!other) prepTidy();
-            toldSwept(claimed.slice(n).concat(prepToldTake()));
+            toldSwept(claimed.slice(n).concat(prepToldTake(undefined, quoteWatched)));
             besideFound.forEach(function (id) { foundLetGo(id, false); });
             besideFound = [];
           });

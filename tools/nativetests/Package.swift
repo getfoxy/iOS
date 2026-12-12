@@ -242,6 +242,7 @@ let package = Package(
                 "AuditPrivacyNotifyTests.swift",
                 "AuditPrivacySourceTests.swift",
                 "AuditR2RepliesTests.swift",
+                "AuditR2WakeTests.swift",
                 "RetiredKeysTests.swift",
                 "CardSecretsTests.swift",
                 "SeedStoreDeleteAllTests.swift",

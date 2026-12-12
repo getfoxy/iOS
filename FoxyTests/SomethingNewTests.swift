@@ -23,6 +23,7 @@ final class SomethingNewTests: XCTestCase {
     private var pushOn = 0, pushOff = 0
     private var kept: (SomethingNew.Center, UserDefaults, (URL, Data, @escaping (Bool) -> Void) -> Void, () -> Bool, String, () -> Void, () -> Void,
                        SomethingNewRules.KeptFile)!
+    private var keptPush: (SomethingNewRules.PushFile, () -> String?)!
     private var folder: URL!
     private let tok = Data(repeating: 0xab, count: 32)
     private let onion = "http://" + String(repeating: "b", count: 56) + ".onion"
@@ -32,7 +33,11 @@ final class SomethingNewTests: XCTestCase {
                 SomethingNew.registerPush, SomethingNew.unregisterPush, SomethingNew.keptFile)
         UserDefaults().removePersistentDomain(forName: suite)
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("foxy-new-tests-\(UUID().uuidString)")
+        keptPush = (SomethingNew.pushFile, SomethingNew.seedTag)
         SomethingNew.keptFile = SomethingNewRules.KeptFile(url: folder.appendingPathComponent("kept.json"))
+        // (outside audit #2) the push file in the test's folder, and a seed tag of the test's own: never the Keychain
+        SomethingNew.pushFile = SomethingNewRules.PushFile(url: folder.appendingPathComponent("push.json"))
+        SomethingNew.seedTag = { "test-seed" }
         center = Center()
         sent = []
         pushOn = 0; pushOff = 0
@@ -52,6 +57,7 @@ final class SomethingNewTests: XCTestCase {
         SomethingNew.center = kept.0; SomethingNew.store = kept.1; SomethingNew.send = kept.2; SomethingNew.torUp = kept.3
         SomethingNew.relayAddress = kept.4; SomethingNew.registerPush = kept.5; SomethingNew.unregisterPush = kept.6
         SomethingNew.keptFile = kept.7
+        SomethingNew.pushFile = keptPush.0; SomethingNew.seedTag = keptPush.1
         try? FileManager.default.removeItem(at: folder)
         UserDefaults().removePersistentDomain(forName: suite)
     }
@@ -133,6 +139,59 @@ final class SomethingNewTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: SomethingNew.keptFile.url.path))
     }
 
+    func testAnotherSeedsLookIsNeverSent() throws {
+        // outside audit #2 OPEN-H5: Replace Seed, and the old seed's look, wraps and told hashes go; the salt stays
+        _ = answer("on")
+        SomethingNew.keepLook(look)
+        XCTAssertTrue(SomethingNew.tell(["q:1"]))
+        let salt = try XCTUnwrap(SomethingNew.keptFile.load()).salt
+        XCTAssertEqual(SomethingNew.lookAsks(day: look.day).count, 1)
+        SomethingNew.seedTag = { "another-seed" }
+        SomethingNew.seedIs("another-seed")
+        XCTAssertTrue(SomethingNew.lookAsks(day: look.day).isEmpty, "never the old seed's REQs")
+        let k = try XCTUnwrap(SomethingNew.keptFile.load())
+        XCTAssertEqual(k.salt, salt)
+        XCTAssertTrue(k.told.isEmpty && k.look == nil)
+        // and a wake with the seed known only then (no sink heard): the same
+        SomethingNew.seedTag = { "test-seed" }
+        SomethingNew.keepLook(look)
+        SomethingNew.seedTag = { "third-seed" }
+        XCTAssertTrue(SomethingNew.lookAsks(day: look.day).isEmpty)
+    }
+
+    func testAnEarlierBuildsFileKeepsWhatWasReadAndTold() throws {
+        // review R2: a kept.json of an earlier Build 34 (no seed noted) keeps its wraps read and told hashes at the first listen
+        _ = answer("on")
+        XCTAssertTrue(SomethingNew.tell(["q:1"]))
+        SomethingNew.wrapRead(String(repeating: "e", count: 64))
+        SomethingNew.flushWraps()
+        var k = try XCTUnwrap(SomethingNew.keptFile.load())
+        k.seed = nil
+        k.look = look
+        SomethingNew.keptFile.save(k)
+        SomethingNew.keepLook(look)
+        let after = try XCTUnwrap(SomethingNew.keptFile.load())
+        XCTAssertEqual(after.seed, "test-seed")
+        XCTAssertEqual(after.wraps, [String(repeating: "e", count: 64)])
+        XCTAssertEqual(after.told, k.told)
+        XCTAssertFalse(SomethingNew.tell(["q:1"]), "nothing told again")
+        XCTAssertEqual(SomethingNew.lookAsks(day: look.day).count, 1)
+    }
+
+    func testTheTokenAndLedgerLeaveUserDefaults() throws {
+        // outside audit #2 M12: an earlier build's copies move into the push file, out of backups, and leave UserDefaults
+        let hex = String(repeating: "ab", count: 32)
+        SomethingNew.store.set(hex, forKey: SomethingNew.tokenKey)
+        SomethingNew.store.set(try JSONEncoder().encode(SomethingNewRules.Ledger(told: hex, toldSandbox: true, owedOff: [])), forKey: SomethingNew.ledgerKey)
+        XCTAssertEqual(SomethingNew.ledger.told, hex)
+        XCTAssertNil(SomethingNew.store.object(forKey: SomethingNew.tokenKey))
+        XCTAssertNil(SomethingNew.store.object(forKey: SomethingNew.ledgerKey))
+        XCTAssertEqual(SomethingNew.pushFile.load()?.token, hex)
+        XCTAssertEqual(try SomethingNew.pushFile.url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        SomethingNew.tokenArrived(Data(repeating: 0xcd, count: 32))
+        XCTAssertNil(SomethingNew.store.object(forKey: SomethingNew.tokenKey), "a new token never goes to UserDefaults")
+    }
+
     func testNothingOfTheLookOrWhatWasToldIsInBackedUpStorage() throws {
         // review M3: UserDefaults goes into iCloud and computer backups; a quote id there could collect a paid invoice
         _ = answer("on")
@@ -141,8 +200,8 @@ final class SomethingNewTests: XCTestCase {
         SomethingNew.wrapRead(String(repeating: "e", count: 64))
         SomethingNew.flushWraps()
         let all = SomethingNew.store.dictionaryRepresentation().filter { $0.key.hasPrefix("foxy.new") }
-        XCTAssertTrue(Set(all.keys).isSubset(of: [SomethingNew.onKey, SomethingNew.ledgerKey, SomethingNew.tokenKey]),
-                      "only the switch, the token and what the relay was told: \(all.keys.sorted())")
+        // (outside audit #2 M12) the token and what the relay was told are in the push file now, out of backups
+        XCTAssertTrue(Set(all.keys).isSubset(of: [SomethingNew.onKey]), "only the switch: \(all.keys.sorted())")
         let text = try String(contentsOf: SomethingNew.keptFile.url, encoding: .utf8)
         XCTAssertFalse(text.contains("the-quote-id"), "only a salted hash of what was told")
         XCTAssertEqual(try SomethingNew.keptFile.url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)

@@ -130,6 +130,15 @@ enum NostrEvent {
                      tags: tags, content: content, sig: o["sig"] as? String ?? "")
     }
 
+    /// (outside audit #2 M11) A gift wrap a relay sent for a REQ on `keys` (lower-case hex public keys): kind 1059, p-tagged to
+    /// one of them, its id its own and signed by its own key (`verified`). nil for anything else, which a relay may send.
+    static func wrapFor(object o: [String: Any], keys: Set<String>) -> Event? {
+        guard let ev = parse(object: o), ev.kind == 1059,
+              ev.tags.contains(where: { $0.count >= 2 && $0[0] == "p" && keys.contains($0[1].lowercased()) }),
+              verified(ev) else { return nil }
+        return ev
+    }
+
     /// The event with its id filled in: sha256 of the canonical array.
     static func withID(_ event: Event) -> Event {
         var out = event

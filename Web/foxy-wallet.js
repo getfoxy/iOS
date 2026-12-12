@@ -41874,6 +41874,7 @@
     }
     // shown: in use from now on (listened for, and named to the contacts it pays)
     cidMarkInUse();
+    newLookDrop();
     console.log('[foxy] ecash id: Ecash ID ' + k + ' shown, a new one');
     return { index: k, fresh: true };
   }
@@ -41889,6 +41890,8 @@
       st.rows[k] = r;
       save(CID_IDS, st);
     } catch (e) {}
+    // (outside audit #2 H10) SOMETHING NEW's look lets go of the next day's REQs, made for the IDs before this showing
+    newLookDrop();
   }
 
   // the ID key of a shown ID, noted beside its row (`cashuIdCheck` knows a pasted one as this phone's own)
@@ -60722,6 +60725,13 @@
     }, function () { return 'off'; });
   }
 
+  /* (outside audit #2 H10) A new Ecash ID shown (`cidVisit`, `cidShownAgain`): the phone lets go of the next day's REQs its look
+   * kept, made for the IDs before it; the next listen makes them again. Nothing while off or with no phone; never waited for. */
+  function newLookDrop() {
+    if (!bridged() || !newLoad().on) return;
+    bridgeAsk('somethingNew', { op: 'lookDrop' }, 20000).then(null, function () {});
+  }
+
   /* At each home screen: a turn-off the phone did not hear is sent again, and the page's switch follows the phone's word
    * (the phone's is the one the wake reads). Resolves the switch, true or false. */
   function newSettle() {
@@ -61207,10 +61217,18 @@
       if (sig) body.signature = sig;
       // (the journal's step names these ranges, `jTakeRanges`)
       (m.rng || []).forEach(function (r) { jNoteRange(r.keysetId, r.start, r.count); });
+      /* (outside audit #2 M13) room for what the claim lands, asked before anything is marked or sent, as the open's claim
+       * asks it (15-receiving.js): with none, the invoice is left to the open, its mark and ranges as they were */
+      try { roomFor('mint', true); } catch (eRoom) { return Promise.reject(eRoom); }
       /* the ranges sent from here on (audit H5): they hold Replace Seed until the claim is settled; not written, not sent */
       if (!prepUnsentMark(m.quote, null)) return Promise.reject(new Error('the prepared claim was not marked sent; nothing was sent'));
       var o = { endpoint: m.mint + '/v1/mint/bolt11', method: 'POST', requestBody: body, foxyCircuit: circuit, foxyKeepCircuit: true };
-      return withTimeout(FoxyWallet.nativeRequest(o), Math.max(2000, Math.min(PREP_ASK_MS, left() - 500)), 'the claim');
+      return withTimeout(FoxyWallet.nativeRequest(o), Math.max(2000, Math.min(PREP_ASK_MS, left() - 500)), 'the claim').then(null, function (e) {
+        /* (outside audit #2 M13) refused before it left (no Tor, the store's own refusal): its ranges are unsent again, so
+         * Replace Seed is not held for a claim that never was */
+        if (neverSent(e) && m.rng && m.rng.length) prepUnsentMark(m.quote, m.rng);
+        throw e;
+      });
     };
     return send(m.sig).then(null, function (e) {
       // a mint that wants the NUT-20 signature of before its amendment (cashu-ts `withLegacyQuoteSigFallback`, 20008)
@@ -66328,7 +66346,8 @@
        * coming up ran has no connect or return to refresh the balance after
        * it, and a card about an invoice just claimed is no longer true. */
       /* (Build 34) and what SOMETHING NEW's wake collected while Foxy was away, said once like any claim (review M1) */
-      run = run.then(function (claimed) { var all = (claimed || []).concat(early, prepToldTake()); toldSwept(all); return all; });
+      /* not one a receive screen is watching: its watch says PAID for it (review NEW-H4, as at the walk's start) */
+      run = run.then(function (claimed) { var all = (claimed || []).concat(early, prepToldTake(undefined, quoteWatched)); toldSwept(all); return all; });
       mine.run = run;
       /* A route that came up while this walk was running had its push
        * share the walk, and the walk may have skipped an invoice to a route
@@ -66627,7 +66646,7 @@
         if (beside.length) {
           Promise.all(beside).then(function () {
             if (!other) prepTidy();
-            toldSwept(claimed.slice(n).concat(prepToldTake()));
+            toldSwept(claimed.slice(n).concat(prepToldTake(undefined, quoteWatched)));
             besideFound.forEach(function (id) { foundLetGo(id, false); });
             besideFound = [];
           });
@@ -83154,6 +83173,9 @@
     _newOutstanding: function (nowMs) { return newOutstanding(nowMs); },
     // (the suites) whether the background look holds route changes back now, and the next day's listen as the page will ask it
     _newLooking: function () { return newLooking(); },
+    /* (outside audit #2 OPEN-H9 b) Foxy came to the front during the wake (SomethingNewWake.swift `cameToFrontDuringRun`): the
+     * route is taken in again at once, so the person does not wait out the run's time; the look's own work goes on. */
+    _newLookEnd: function () { newLookingUntil = 0; return true; },
     _cidIdsNext: function (nowMs, ids, day) { return cidIdsNext(nowMs, ids, day); },
 
     // (the suites: tests/wake-collect.js) what was made ready for the wake, by quote, and the tidy
@@ -86056,4 +86078,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '88c7b0334ad0c09c5a89ff8b7c1c066776c61e12ea447bd667059434f0d6e880';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '4d23e336513d3973530be96cd9d1c80301424d9434ba051fefe637e38268bdad';

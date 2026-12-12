@@ -104,7 +104,10 @@ not been unlocked since it started, nothing is readable and nothing runs.
   and for an invoice made ready and found PAID, its claim (POST /v1/mint/bolt11), on the circuit its questions take.
 
 ## What is kept on the phone (while on)
-- In UserDefaults (which iOS backs up): the switch, the push token and what the relay was told. Nothing else.
+- In UserDefaults (which iOS backs up): the switch. Nothing else.
+- In a file out of backups (`Application Support/SomethingNew/push.json`, readable after the first unlock): the push token and
+  what the relay was told. It outlives turning off while a removal is still owed to the relay. An earlier build's copies in
+  UserDefaults move into it and are wiped.
 - In one file out of iCloud and computer backups (`Application Support/SomethingNew/kept.json`, readable after the first unlock):
   salted hashes of the findings already told (512 at most; never a quote id, which alone can collect a paid invoice), a random
   salt for them, the ids of wraps the inbox has read (2,048 at most), the Ecash ID inbox's REQs for today and tomorrow
@@ -112,7 +115,9 @@ not been unlocked since it started, nothing is readable and nothing runs.
   sent and the inbox has not read, sealed as they came (32 at most): no key and nothing opened.
 - In the wallet's own store: the material of each invoice made ready, and the `paidSeen` / `seenPaid` marks on records.
 - An earlier Build 34's lists in UserDefaults are moved into the file at launch (the told keys hashed) and wiped.
-Turning off removes the file.
+Turning off removes the file (kept.json). It is also kept under the seed it was made with: after Replace Seed, a restore or a
+new wallet, everything in it but the salt goes, so the look never sends the old seed's REQs. A new Ecash ID shown drops the
+next day's REQs, which were made for the IDs before it.
 
 ## What the relay could learn by colluding
 Alone, the relay learns only that a token turned SOMETHING NEW on (and Apple, which account the token belongs to). Each token

@@ -82,6 +82,13 @@ final class SomethingNewRulesTests: XCTestCase {
         XCTAssertEqual(R.stepWait(elapsed: 40), 0)
     }
 
+    func testAnEarlyEndWaitsForThePark() {
+        // outside audit #2 OPEN-H9 (d): a run ended early tells iOS once Tor is off the network, or by the deadline
+        XCTAssertEqual(R.parkWait(elapsed: 27.75), 0.25, accuracy: 0.001)
+        XCTAssertEqual(R.parkWait(elapsed: 10), R.deadline - 10)
+        XCTAssertEqual(R.parkWait(elapsed: 40), 0)
+    }
+
     func testAFindingIsToldOnceAndKeptOnlyAsASaltedHash() {
         let salt = String(repeating: "5a", count: 32)
         var told: [String] = []

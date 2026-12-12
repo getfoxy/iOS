@@ -1085,6 +1085,9 @@
       this._stopWatch = W.watch(inv.hash, paid => {
         if (mine !== this._invoiceRun) return;
         this._watching = false;
+        /* (outside audit #2 NEW-H4) Already said PAID for this invoice (the history pass found its row first, as after a
+         * wake collected it): marked seen, the balance asked again, and no second haptic or push onto the stack. */
+        if (this.paidAlreadyUp(inv.hash)) return;
         // what arrived, in its own unit: the paid screen reads it first
         this.setState({ paidUnit: (paid && paid.unit) || 'sat', paidAmount: paid && paid.amount != null ? paid.amount : (paid && paid.sats),
           /* Claimed at the mint that made it, with the phone on another (the watch's away claim): the sats are in
@@ -1097,7 +1100,8 @@
         this.haptic && this.haptic('success');
         this.setState(p => ({
           screen: 'paid',
-          stack: p.stack.concat([p.screen]),
+          // never paid over itself (`announcePayment`)
+          stack: p.screen === 'paid' ? p.stack : p.stack.concat([p.screen]),
           recvResolved: true,
           recv: Object.assign({}, p.recv, { live: 'in' }),
           // (its history row, for a till's tip: 26p-till-tips.js)
@@ -1228,6 +1232,8 @@
       if (mine !== this._invoiceRun) return;
       // the code on screen, or the one it replaced a moment ago: either is this receive
       this._watching = false;
+      // said PAID already (outside audit #2 NEW-H4, `paidAlreadyUp`)
+      if (this.paidAlreadyUp(hash)) { clearInterval(this._recvClockT); this._recvClockT = null; return; }
       clearInterval(this._recvClockT);
       this._recvClockT = null;
       this._tapPaidNote = 0;
@@ -1235,7 +1241,7 @@
       this.haptic && this.haptic('success');
       const unit = (paid && paid.unit) || 'usd';
       this.setState(p => ({
-        screen: 'paid', stack: p.stack.concat([p.screen]), recvResolved: true,
+        screen: 'paid', stack: p.screen === 'paid' ? p.stack : p.stack.concat([p.screen]), recvResolved: true,
         paidUnit: unit, paidAmount: paid && paid.amount != null ? paid.amount : p.recvAmount, paidHash: String(hash || ''),
         // claimed at the mint that made it, with the phone on another: NOW AT that mint (`openReceiveNow`)
         paidPlace: paid && paid.away && paid.mint
@@ -1556,6 +1562,24 @@
      * privacy argument that did not hold, since the mint sees both sides either way, and it left the payer holding a
      * token the other phone had to scan). Offline, with no route, the token is still the only way (above). */
     overLightning();
+    return true;
+  }
+
+  /* (outside audit #2 NEW-H4) Whether the PAID screen is up for invoice `hash` already (the history pass said it first): a
+   * receive's watch then only marks it seen and asks the balance again. Not `_seenTx` alone: a row still unsettled marks its
+   * hash seen without saying anything (16-history-lists.js), and the watch must still say PAID for it. */
+  paidAlreadyUp(hash) {
+    if (!hash || this.state.screen !== 'paid') return false;
+    const h = String(hash);
+    // (review R1b) or one of a bulk RECEIVED's receives, the screen's own hash another's
+    const inBulk = Array.isArray(this.state.paidBulk) && this.state.paidBulk.some((r) => r && String(r.hash || '') === h);
+    if (String(this.state.paidHash || '') !== h && !inBulk) return false;
+    this._seenTx = this._seenTx || {};
+    this._seenTx[hash] = true;
+    // (review R1) what a receive marks (everReceived, the backup prompt): the history pass's RECEIVED does not
+    this.noteReceived();
+    if (this._preSettle == null) this._preSettle = this.balNow();
+    this.refreshBalance();
     return true;
   }
 

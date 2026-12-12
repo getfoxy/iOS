@@ -76,6 +76,13 @@
     }, function () { return 'off'; });
   }
 
+  /* (outside audit #2 H10) A new Ecash ID shown (`cidVisit`, `cidShownAgain`): the phone lets go of the next day's REQs its look
+   * kept, made for the IDs before it; the next listen makes them again. Nothing while off or with no phone; never waited for. */
+  function newLookDrop() {
+    if (!bridged() || !newLoad().on) return;
+    bridgeAsk('somethingNew', { op: 'lookDrop' }, 20000).then(null, function () {});
+  }
+
   /* At each home screen: a turn-off the phone did not hear is sent again, and the page's switch follows the phone's word
    * (the phone's is the one the wake reads). Resolves the switch, true or false. */
   function newSettle() {
