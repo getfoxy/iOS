@@ -180,4 +180,38 @@ final class AuditR2RepliesTests: XCTestCase {
             XCTAssertEqual(mine, kit.withUnsafeBytes { [UInt8]($0) }, "length \(n)")
         }
     }
+
+    /// NEW-H3: the page gone ends every watch: each circuit named once, to close, and no lookup posted on any of them again.
+    func testThePageGoneEndsEveryWatch() {
+        let w = ReplyWatches()
+        let a = "0123456789abcdef", b = "fedcba9876543210"
+        XCTAssertNotNil(w.circuit(a, caseCode: "FX-7K3Q9P"))
+        XCTAssertNotNil(w.circuit(b, caseCode: "FX-5N8R2W"))
+        XCTAssertEqual(Set(w.endAll()), [ReplyWatches.circuitName(a), ReplyWatches.circuitName(b)])
+        XCTAssertFalse(w.mayPost(a, moneyOut: false, cardUp: false))
+        XCTAssertNil(w.circuit(b, caseCode: "FX-5N8R2W"), "an ended watch is never asked on again")
+        XCTAssertEqual(w.endAll(), [], "nothing left to close")
+    }
+
+    /// NEW-H3 and Medium #5a/#5b in the bridge (read as source: it needs the app): the page gone stops every lookup in flight
+    /// and closes its circuits; lookups in flight are kept by request, each clearing only its own; the spacing is claimed
+    /// after the last check, right before the post.
+    func testTheBridgeEndsWatchesWithThePageAndKeepsEachLookupApart() throws {
+        let root = repoRoot()
+        let bridge = try String(contentsOf: root.appendingPathComponent("Foxy/Bridge/FoxyBridge.swift"), encoding: .utf8)
+        let gone = try XCTUnwrap(bridge.range(of: "func pageGone() {"))
+        let end = try XCTUnwrap(bridge.range(of: "\n    }\n", range: gone.upperBound..<bridge.endIndex))
+        XCTAssertTrue(bridge[gone.lowerBound..<end.upperBound].contains("endReplyWatch(nil, tellPage: false)"))
+        let p = try String(contentsOf: root.appendingPathComponent("Foxy/Bridge/FoxyBridge+Problem.swift"), encoding: .utf8)
+        XCTAssertTrue(p.contains("static var replyInFlight: [String: (watch: String, handle: OnionPost.Handle)]"))
+        XCTAssertTrue(p.contains("Self.replyInFlight[id] = (watch, handle)"))
+        XCTAssertTrue(p.contains("if kept, Self.replyInFlight.removeValue(forKey: id) == nil { return }"))
+        XCTAssertFalse(p.contains("Self.replyInFlight[watch]"))
+        let lookup = try XCTUnwrap(p.range(of: "case \"reply\":"))
+        let mayPost = try XCTUnwrap(p.range(of: "Self.replyWatches.mayPost(", range: lookup.upperBound..<p.endIndex))
+        let claim = try XCTUnwrap(p.range(of: "OnionSpacing.shared.replyClaim()", range: lookup.upperBound..<p.endIndex))
+        let post = try XCTUnwrap(p.range(of: "OnionPost.send(url, body: lookup", range: lookup.upperBound..<p.endIndex))
+        XCTAssertLessThan(mayPost.lowerBound, claim.lowerBound, "claimed after the last check")
+        XCTAssertLessThan(claim.lowerBound, post.lowerBound)
+    }
 }

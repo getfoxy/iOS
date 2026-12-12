@@ -307,6 +307,19 @@ final class ReplyWatches {
         return !moneyOut && !cardUp && bound[label] != nil && !ended.contains(label)
     }
 
+    /// (Outside audit #2, NEW-H3) The page went (a reload, its process ended): every watch ends. The circuit names to close.
+    func endAll() -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        let labels = Array(bound.keys)
+        for label in labels {
+            bound[label] = nil
+            ended.insert(label)
+            if ended.count > Self.most / 2 { ended.remove(ended.first!) }
+        }
+        order.removeAll()
+        return labels.map(Self.circuitName)
+    }
+
     /// The screen went: the watch ends (never asked on again). The circuit name to close, or nil for a watch never begun.
     @discardableResult
     func end(_ label: String) -> String? {

@@ -1543,6 +1543,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         retiringNostrInboxes.forEach { $0.close() }
         retiringNostrInboxes.removeAll()
         closeTillInboxes()
+        // (outside audit #2, NEW-H3) and no reply lookup of a screen's watch, nor its circuit, for a page that is gone
+        endReplyWatch(nil, tellPage: false)
         // and no mint's quote socket for a page that is gone (instant pay): the next page's watches open their own
         MintPushes.shared.endAllSilently()
         // and nothing held for it at the store's gate is ever run: it is unsent to the records that named it

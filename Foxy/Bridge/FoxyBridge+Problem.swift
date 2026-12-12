@@ -60,7 +60,28 @@ extension FoxyBridge {
     /// (Build 34 review of reply-fast) The screens' watches (ProblemReports.swift `ReplyWatches`), and each watch's lookup in
     /// flight (its page id and its post), stopped when its screen goes (`replyEnd`). Main queue.
     static let replyWatches = ReplyWatches()
-    static var replyInFlight: [String: (String, OnionPost.Handle)] = [:]
+    /// (Outside audit #2, Medium #5a) Keyed by the page's request id, each with its watch: two lookups of one watch in flight
+    /// at once (the page's 90 s wait ended before the phone's) are both stopped when the screen goes, and the first one's
+    /// answer clears only its own entry.
+    static var replyInFlight: [String: (watch: String, handle: OnionPost.Handle)] = [:]
+
+    /// The screen of a watch went (`watch`), or the page itself (nil: every watch): its lookups in flight stopped (told the page
+    /// as ended where it is still there), nothing more posted on its name, and its circuits closed, so a payment that starts
+    /// now shares Tor with nothing of it. (Outside audit #2, NEW-H3) The page gone (`pageGone`) ends them all: a lookup no
+    /// longer ran out its 90 s into nothing, and its circuit no longer stayed open after a reload.
+    func endReplyWatch(_ watch: String?, tellPage: Bool) {
+        for (pending, entry) in Self.replyInFlight where watch == nil || entry.watch == watch {
+            Self.replyInFlight[pending] = nil
+            entry.handle.stop()
+            if tellPage { resolve(id: pending, text: nil, error: ProblemReports.replyWatchEnded) }
+        }
+        let logins = watch.map { w in Self.replyWatches.end(w).map { [$0] } ?? [] } ?? Self.replyWatches.endAll()
+        #if canImport(Tor)
+        for login in logins { TorService.closeCircuits(login: login) }
+        #else
+        _ = logins
+        #endif
+    }
 
     /// A lookup's answer, as the page reads it: the collector's reply (checked: HelpTeam.readAnswer), or why not.
     fileprivate func replyAnswered(id: String, key: String, caseCode: String,
@@ -167,10 +188,6 @@ extension FoxyBridge {
                 _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
                 circuit = "reply-" + BetaReports.hex(bytes)
             }
-            guard OnionSpacing.shared.replyClaim() else {
-                resolve(id: id, text: nil, error: ProblemReports.replyNotNow)
-                return
-            }
             // the lookup's proof of work (M2), off the main thread: a fraction of a second
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 guard let lookup = ProblemReports.replyLookup(key, isBeta: isBeta) else {
@@ -185,11 +202,20 @@ extension FoxyBridge {
                         self.resolve(id: id, text: nil, error: ProblemReports.replyWatchEnded)
                         return
                     }
+                    /* (outside audit #2, Medium #5b) the spacing is claimed only now, right before the post: a lookup refused
+                     * above, or one whose proof of work found no key, notes nothing and holds no beta batch back */
+                    guard OnionSpacing.shared.replyClaim() else {
+                        self.resolve(id: id, text: nil, error: ProblemReports.replyNotNow)
+                        return
+                    }
+                    var kept = false, finished = false
                     let handle = OnionPost.send(url, body: lookup, circuit: circuit, timeout: 60, answerTimeout: 30, what: "reply lookup") { [weak self] result in
-                        if !watch.isEmpty { Self.replyInFlight[watch] = nil }
+                        finished = true
+                        // (Medium #5a) its own entry only; one already taken by `replyEnd` was told the page as ended
+                        if kept, Self.replyInFlight.removeValue(forKey: id) == nil { return }
                         self?.replyAnswered(id: id, key: key, caseCode: caseCode, result: result)
                     }
-                    if !watch.isEmpty, let handle { Self.replyInFlight[watch] = (id, handle) }
+                    if !watch.isEmpty, let handle, !finished { Self.replyInFlight[id] = (watch, handle); kept = true }
                 }
             }
         case "replyEnd":
@@ -197,16 +223,7 @@ extension FoxyBridge {
              * ended, nothing more sent), nothing more posted on its name, and its circuits closed, so a payment that starts
              * now shares Tor with nothing of it */
             let watch = body["watch"] as? String ?? ""
-            if let (pending, handle) = Self.replyInFlight[watch] {
-                Self.replyInFlight[watch] = nil
-                handle.stop()
-                resolve(id: pending, text: nil, error: ProblemReports.replyWatchEnded)
-            }
-            if let login = Self.replyWatches.end(watch) {
-                #if canImport(Tor)
-                TorService.closeCircuits(login: login)
-                #endif
-            }
+            endReplyWatch(watch, tellPage: true)
             resolve(id: id, text: "ok", error: nil)
         case "answer":
             // (Build 34) the person's APPROVE or DENY of a team's request (08s-help.js `helpAnswerSend`): sealed to the team's
