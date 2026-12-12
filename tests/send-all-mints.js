@@ -297,14 +297,19 @@ async function run() {
       await W.claim((await W.invoice(1024, '')).hash);
       const start = pile(R, MINT), np = pieces(R, MINT);
       const plan = await W.sendAllPlan({ kind: 'invoice', to: invoiceOf(X) }, [{ m: MINT, u: 'sat' }]);
+      const planRefused = plan.refuse || '';
+      /* The plan now offers no more than this mint can pay (9b), so 1,013 is refused there; the run is made anyway, standing
+       * for a mint whose fee rose after the plan: the run's own checks are what is tested here. */
+      if (plan.refuse === 'too-big') delete plan.refuse;
       if (arrive) await W.claim((await W.invoice(arrive, '')).hash);
       await W.connect(MINT2, null, null, { remember: true });
       const r = await W.sendAllRun(plan);
       const leg = r.legs.filter((l) => l.op === 'invoice')[0] || null;
-      return { R, W, plan, r, leg, start, np, end: pile(R, MINT), arrive };
+      return { R, W, plan, r, leg, start, np, end: pile(R, MINT), arrive, planRefused };
     };
     const a = await feeRun(1013, 512);
     ok(a.start === 1024 && a.np === 1, 'set up: one 1,024-sat piece at A', a.start + ' in ' + a.np);
+    ok(a.planRefused === 'too-big', 'the plan itself refuses an invoice of 1,013 there (review R2)', a.planRefused);
     const dropA = a.start + a.arrive - a.end;
     ok(dropA <= a.start, 'money arriving after the plan: no more than was ticked leaves A (the fee is never taken from it)', 'took ' + dropA + ' of ' + a.start + ' ticked; leg ' + JSON.stringify(a.leg) + ' left ' + JSON.stringify(a.r.left));
     ok(!a.leg || a.leg.st !== 'pending', 'and no leg is left waiting for a payment that never went', JSON.stringify(a.leg));
@@ -319,12 +324,50 @@ async function run() {
     await R5.W.claim((await R5.W.invoice(3000, '')).hash);
     await R5.W.connect(MINT, null, null, { remember: true });
     await R5.W.claim((await R5.W.invoice(5000, '')).hash);
-    const p5 = await R5.W.sendAllPlan({ kind: 'invoice', to: invoiceOf(4950) }, [{ m: MINT, u: 'sat' }]);
+    const ask5 = (await R5.W.sendAllPlan({ kind: 'invoice', to: invoiceOf(100) }, [{ m: MINT, u: 'sat' }])).askMost;
+    const p5 = await R5.W.sendAllPlan({ kind: 'invoice', to: invoiceOf(ask5) }, [{ m: MINT, u: 'sat' }]);
     await R5.W.claim((await R5.W.invoice(1000, '')).hash);
     await R5.W.connect(MINT2, null, null, { remember: true });
     const r5 = await R5.W.sendAllRun(p5);
     const l5 = r5.legs.filter((l) => l.op === 'invoice')[0] || {};
     ok(l5.st === 'paid' && 6000 - pile(R5, MINT) <= 5000, 'a pile of several pieces still pays, within what was ticked', JSON.stringify([l5.st, l5.took, pile(R5, MINT)]));
+  }
+
+  console.log('\n9b. (review R2) ASK FOR EXACTLY offers only a figure the gathering mint can pay, at a mint that charges for its pieces');
+  {
+    const R = page({ second: true, feePpk: 1000, mintOpts: { meltInputFee: true, satFeeReserve: 2 } });
+    const W = R.W;
+    await W.connect(MINT2, null, null, { remember: true });
+    await W.claim((await W.invoice(3000, '')).hash);
+    await W.connect(MINT, null, null, { remember: true });
+    await W.claim((await W.invoice(1024, '')).hash);
+    const first = await W.sendAllPlan({ kind: 'invoice', to: invoiceOf(500) }, [{ m: MINT, u: 'sat' }]);
+    const most = first.askMost;
+    const plan = await W.sendAllPlan({ kind: 'invoice', to: invoiceOf(most) }, [{ m: MINT, u: 'sat' }]);
+    await W.connect(MINT2, null, null, { remember: true });
+    const r = await W.sendAllRun(plan);
+    const leg = r.legs.filter((l) => l.op === 'invoice')[0] || {};
+    ok(!plan.refuse && leg.st === 'paid' && 1024 - pile(R, MINT) <= 1024, 'the figure offered (' + most + ') is paid from one 1,024-sat piece at 1,000 ppk, within what was ticked',
+       JSON.stringify({ most, refuse: plan.refuse, leg: [leg.st, leg.took], left: r.left }));
+  }
+
+  console.log('\n9c. (review R1) a switch still waiting on its mint when DELETE ALL DATA erases: its late answer is not the new wallet\'s mint');
+  {
+    const R = page({ second: true });
+    const W = R.W;
+    await W.connect(MINT2, null, null, { remember: true });
+    await W.connect(MINT, null, null, { remember: true });
+    const held = [];
+    R.hold = (m, at, reply) => { if (/n\.test/.test(String(m.url || ''))) { held.push(() => reply(at.handle(m))); return true; } return false; };
+    await W.connect(MINT2, null, null, { remember: true, lazy: true });
+    await new Promise((go) => setTimeout(go, 50));
+    await W.wipeDevice();
+    R.hold = null;
+    await W.connect(MINT, null, null, { remember: true });
+    held.forEach((f) => f());
+    await new Promise((go) => setTimeout(go, 500));
+    ok(String(W.mintUrl).replace(/\/+$/, '') === MINT && !/n\.test/.test(R.storage.getItem('foxy.cashu.mints') || ''), 'the new wallet stays on its own mint, and the old switch is in no list',
+       W.mintUrl + ' ' + R.storage.getItem('foxy.cashu.mints'));
   }
 
   console.log('\n10. a payment refused before anything moves says so (`unsent`), and `most` caps what a payment may take');

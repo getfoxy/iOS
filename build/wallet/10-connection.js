@@ -70,6 +70,10 @@
         homeOwedEnd();
         if (visitAway) visitEnd(visitAway);
         claimAway = null;
+        /* and a switch still waiting on its mint's answer (`mintPending`): let go, and its late landing is a switch overtaken
+         * (`mintPendingGen`), never the new wallet's mint (outside audit #2, review R1) */
+        if (mintPending) mintPendingSettle(mintPending, false, 'erased', { superseded: true });
+        mintPendingGen += 1;
         // and every code drawn and kept: a token's code is the token (FoxyWallet.qr, PERF-APP-08)
         qrMemo.clear();
         clearNativeSecrets(true, true);   // the secrets held were the erased seed's

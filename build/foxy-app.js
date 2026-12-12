@@ -13228,6 +13228,11 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     if (overlay) overlay.remove();
     clearInterval(this._refreshT);
+    /* nor is a trip home owed by the old wallet (NOT BACK HOME YET's `_homeOwed`, a crossing's `_crossCameFrom`) made in the
+     * new one: the next route took it to the erased wallet's mint (outside audit #2, review R1) */
+    this._homeOwed = null;
+    this._crossCameFrom = null;
+    this._homeWaiting = false;
     // nothing waits to keep a choice in a wallet that is gone (10-pin.js, `holdSwapWatchStop`)
     if (this.holdSwapWatchStop) this.holdSwapWatchStop();
     // nor watches the invoices of a bill that was in it

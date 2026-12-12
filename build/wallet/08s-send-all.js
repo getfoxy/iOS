@@ -146,9 +146,18 @@
 
   /* A first guess at what a pile can send by Lightning, in sats: its value less 1% (at least 2 sats) for the route's
    * reserve and the mint's fee. The quote then says how far off it is, and the guess is cut by that. */
-  function saLnGuess(allowed, spc) {
+  /* With `m`, the mint that pays (an invoice's ASK FOR EXACTLY): less its fee for spending the pile there and for the pieces
+   * the melt is cut into (`meltNeed`'s, priced from its keysets on file, `saFeeWallet`), so the figure offered is one that mint
+   * can pay (outside audit #2, review R2: 1,013 was offered from one 1,024-sat piece at 1,000 ppk, and refused). */
+  function saLnGuess(allowed, spc, m) {
     var sats = Math.floor(allowed * spc);
-    return sats - Math.max(2, Math.ceil(sats / 100));
+    var guess = sats - Math.max(2, Math.ceil(sats / 100));
+    var fw = m ? saFeeWallet(m, 'sat') : null;
+    if (fw && guess > 0) {
+      var bits = String(guess.toString(2)).split('1').length - 1;
+      guess -= swapFeeFor(fw, proofs(canonicalMint(m), 'sat')) + feeForInputs(fw, bits + 4);
+    }
+    return guess;
   }
 
   /* One Lightning leg from a pile to an address: the largest amount (to the address's cap) whose cost fits in `allowed`
@@ -304,7 +313,7 @@
       if (d.kind !== 'invoice') return false;
       var asked = Number(FoxyWallet.amountOf(d.to)) || 0;
       var tp = piles.filter(function (p) { return p.m === target && p.u === 'sat'; })[0];
-      return asked > 0 && !!tp && saLnGuess(tp.start, 1) >= asked;
+      return asked > 0 && !!tp && saLnGuess(tp.start, 1, target) >= asked;
     }
     function saGather() { return saEach(function (p) {
       if (p.m === target && p.u === 'sat') { landing += p.start; return null; }
@@ -323,7 +332,7 @@
         plan.asked = asked;
         /* What the whole gathering can pay at most, less a route reserve guess: the figure the person may ask for (ASK FOR
          * EXACTLY). Always from everything ticked, whatever invoice was pasted first (review M3). */
-        plan.askMost = Math.max(0, saLnGuess(landing, 1));
+        plan.askMost = Math.max(0, saLnGuess(landing, 1, target));
         if (!(asked > 0)) plan.refuse = 'no-amount';
         else if (asked > plan.askMost) plan.refuse = 'too-big';
         else if (asked < plan.askMost && payAlone()) {

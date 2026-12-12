@@ -1651,6 +1651,21 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(l2.indexOf('SEND ALL') < 0, 'no money at all: no SEND ALL', l2.join(', '));
   }
 
+  // ---- 14. outside audit #2, review R1: DELETE ALL DATA leaves no trip home of the old wallet's owed ------------------------
+  {
+    const W = twoWallet({ choice: { hold: 'both' } });
+    await fresh(W);
+    A._homeOwed = 'https://old.example';
+    A._crossCameFrom = 'https://old.example';
+    A._homeWaiting = true;
+    const keepRetry = A.retryConnect;
+    A.retryConnect = () => {};
+    A.wipedAndRestarting(null, { removed: 1 }); await settle();
+    A.retryConnect = keepRetry;
+    ok(!A._homeOwed && !A._crossCameFrom && !A._homeWaiting, 'R1: after DELETE ALL DATA no trip home of the old wallet is owed or waiting',
+       JSON.stringify([A._homeOwed, A._crossCameFrom, A._homeWaiting]));
+  }
+
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
   ok(!errs.length, 'no errors on the page', errs.slice(0, 3).join(' | '));
   console.log('');
