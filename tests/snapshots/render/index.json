@@ -2451,12 +2451,17 @@
  },
  "card: NAME THIS CONTACT?": {
   "file": "606-card-name-this-contact.html",
-  "markup": "e2ed812e1e2f03155e6e4cc706f2db6ad16b935e5a435b39880fc6ce5708a01a",
+  "markup": "942573192cbd2a7bdff0ce2a20643956ecc711e8966cbb8019e39d8e4ff3feda",
   "vals": "f18ed0be0b68d8e469348d8844805af6ff4f72d7c3bac352effa7b3b28253e2d"
  },
  "card: NAME THIS CONTACT?, a contact already": {
   "file": "607-card-name-this-contact-a-contact-already.html",
-  "markup": "efaa7632b931bb496539daf5150478ece22060f9d4172a1be61ac922e5cee406",
+  "markup": "302831adf3f5afd33a3969d107a4fc2bf71a1f1c9af62a2873ce6ae58dc614f4",
+  "vals": "f18ed0be0b68d8e469348d8844805af6ff4f72d7c3bac352effa7b3b28253e2d"
+ },
+ "card: SAME NAME": {
+  "file": "885-card-same-name.html",
+  "markup": "65b58b5837b2ace4608fd6aa850bc9679172df43c78927e170154a10a2cb153e",
   "vals": "f18ed0be0b68d8e469348d8844805af6ff4f72d7c3bac352effa7b3b28253e2d"
  },
  "card: your own Ecash ID": {

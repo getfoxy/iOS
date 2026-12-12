@@ -45,7 +45,7 @@ function member(sig) {
 }
 const A = 'https://a.test', B = 'https://b.test';
 const METHODS = ['SA_SCREENS = ', 'SA_WHY = ', 'SA_ST = ', 'saMode() {', 'syncSendAll() {', 'saKey(m, u) {', 'saOpen() {', 'saFig(n, u) {', 'saWhy(w) {',
-  'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saStepTo(step, extra) {', 'saBack() {', 'saStepVals() {', 'saMoveFees(plan) {', 'saEcashOpen() {', 'saExactSpec() {', 'saClose() {', 'saTokDone() {', 'saTokTake() {', 'renderSendAll(c) {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saBank(ex, addr) {',
+  'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saStepTo(step, extra) {', 'saBack() {', 'saStepVals() {', 'saMoveFees(plan) {', 'saEcashOpen() {', 'saExactSpec() {', 'saClose() {', 'saTokDone() {', 'saTokTake() {', 'renderSendAll(c) {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saCidCheck(t, name, go) {', 'saBank(ex, addr) {',
   'saKeepFee() {', 'saHowAsk(kind, to, name) {', 'sendAllTokensWords() {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'lockAsk(go, why, cancelled) {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {', 'saGotSoFar(r) {', 'saOwnsEv(ev) {'];
 
 function make(over) {
@@ -71,6 +71,8 @@ function make(over) {
     blockedCard(kind, spec) { calls.cards.push({ kind, spec }); },
     goSwitchMint(extra) { this.setState(Object.assign({ screen: 'switchMint', stack: this.state.stack.concat([this.state.screen]) }, extra)); },
     offlineNow: () => false, offlineNo: () => {},
+    cidBadCard(e) { calls.cards.push({ kind: 'cidBad', spec: { reason: String((e && e.message) || e) } }); },
+    cidOwnCard() { calls.cards.push({ kind: 'cidOwn', spec: {} }); },
     showMelt: () => {}, hideMelt: () => {},
     mintNameOf: (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\.test$/, ''),
     unitWord: (u) => (u === 'usd' ? 'DOLLARS' : 'BITCOIN'),
@@ -170,6 +172,23 @@ async function run() {
     ok(a.calls.plan[3].d.kind === 'cid' && a.calls.plan[3].d.gather === true && a.calls.plan[3].d.to === 'ecashid1abc', 'GATHER FIRST', JSON.stringify(a.calls.plan[3].d));
     const n = a.calls.plan.length;
     ok(a.saAccept('cashuBxyz', 'token') === false && a.calls.plan.length === n && /SEND ALL pays/.test(a.calls.toasts.pop()), 'a token is said no to, nothing planned', '');
+  }
+
+  // (outside audit 2, low) an ID read whole before HOW SHOULD IT GO? (`saCidCheck`): a corrupt one never reaches GATHER FIRST
+  {
+    const a = make({ state: { saOn: true, saTick: [A + '|sat', B + '|sat'], screen: 'sendHow', stack: ['home'] },
+      wallet: { cashuIdCheck: (t) => (t === 'ecashid1good' ? Promise.resolve({ id: '02', own: false }) : Promise.reject(new Error('That is not an Ecash ID.'))) } });
+    a.saAccept('ecashid1bad', 'cashuid'); await tick();
+    let c = a.calls.cards.pop();
+    ok(c && c.kind === 'cidBad' && !a.calls.cards.some((x) => x.kind === 'saHow') && a.calls.plan.length === 0, 'a corrupt Ecash ID: refused before HOW SHOULD IT GO?, nothing planned', JSON.stringify(c));
+    a.saContact({ handle: 'ecashid1bad', name: 'Mal', cid: { id: '03' } }); await tick();
+    c = a.calls.cards.pop();
+    ok(c && c.kind === 'cidBad', 'a contact’s corrupt Ecash ID too', JSON.stringify(c));
+    a.saAccept('ecashid1good', 'cashuid'); await tick();
+    c = a.calls.cards.pop();
+    ok(c && c.kind === 'saHow', 'a whole one: HOW SHOULD IT GO? as before', JSON.stringify(c && c.kind));
+    a.saAccept('ecashid1good', 'cashuid'); a.state.screen = 'home'; await tick();
+    ok(!a.calls.cards.length, 'the screen moved on while it was read: nothing opens');
   }
 
   console.log('\n3. CONTACTS and BANK ACCOUNT');

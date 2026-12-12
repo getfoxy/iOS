@@ -198,7 +198,8 @@
     const k = kind || (W && W.classify ? W.classify(t) : null);
     if (k === 'lnurl') { this.saDest({ kind: 'ln', to: t, ex: this.saBankOf(t) }); return true; }
     if (k === 'invoice') { this.saDest({ kind: 'invoice', to: t }); return true; }
-    if (k === 'cashuid') { this.saHowAsk('cid', t); return true; }
+    // (outside audit 2, low) read whole first: a corrupt ID is refused before any balance is gathered for it
+    if (k === 'cashuid') { this.saCidCheck(t, '', () => this.saHowAsk('cid', t)); return true; }
     if (k === 'address') { this.saDest({ kind: 'onchain', to: t }); return true; }
     this.toast('SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.', true);
     return false;
@@ -226,6 +227,20 @@
     };
   }
 
+  /* (outside audit 2, low) An Ecash ID for SEND ALL, read whole (`cashuIdCheck`: checksum, keys, signature, not this phone's
+   * own) before HOW SHOULD IT GO?: one that will not be paid is said so here, and GATHER FIRST never spends a move's fees on
+   * it. Nothing opens if the phone locked, or the screen changed, while it was read. */
+  saCidCheck(t, name, go) {
+    const W = window.FoxyWallet;
+    if (!W || !W.cashuIdCheck) { go(); return; }
+    const from = this.state.screen;
+    Promise.resolve(W.cashuIdCheck(String(t || '').trim())).then((r) => {
+      if (this._pinLocked || this.state.screen !== from) return;
+      if (r && r.own) { this.cidOwnCard(); return; }
+      go();
+    }).catch((e) => { if (!this._pinLocked && this.state.screen === from) this.cidBadCard(e); });
+  }
+
   // the exchange BANK ACCOUNT chose, while this is its address
   saBankOf(to) {
     const b = this.state.bank;
@@ -235,7 +250,7 @@
   // a contact picked on CONTACTS in SEND ALL's mode
   // a contact picked on CONTACTS in SEND ALL's mode: an Ecash ID asks EACH AS IT IS or GATHER FIRST; an address is Lightning
   saContact(c, typed) {
-    if (c && c.cid) { this.saHowAsk('cid', c.handle, c.name); return; }
+    if (c && c.cid) { this.saCidCheck(c.handle, c.name, () => this.saHowAsk('cid', c.handle, c.name)); return; }
     const to = c ? c.handle : String(typed || '');
     if (to) this.saDest({ kind: 'ln', to });
   }
