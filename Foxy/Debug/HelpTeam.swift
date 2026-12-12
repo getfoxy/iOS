@@ -20,10 +20,10 @@ import CryptoKit
  * says so. Foundation and CryptoKit only, so tools/nativetests builds it in the FoxyBetaReports module. */
 enum HelpTeam {
     /// The team's message keys: Ed25519, raw 32 bytes as 64 lowercase hex. Empty until the keeper pins them.
-    static let messageKeys: [String] = []
+    static let messageKeys: [String] = ["d0019ee2e7bfe3551aa5cef80415ebcad9c4e70a2ff78f377a9856047b285fef"]
     /// The team's inbox keys (main and spare): X25519, raw 32 bytes as 64 lowercase hex (sealed-and-spare PLAN.md section 3).
     /// Empty until the keeper pins them.
-    static let inboxKeys: [String] = []
+    static let inboxKeys: [String] = ["1b602f1f4eb1a80b29be5794c571f0c584cb18fe5aaba3b56bdd85abb207523a", "d28c6c4378ebcca3ce3c615cd26a58163f6e1638aa2f8c2b37f2f16d65f44d0a"]
 
     static let label = "foxy-team-1\n"
     /// The largest signed message, in bytes: the most that fits the collector's answer of exactly 8,192 bytes,
