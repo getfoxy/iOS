@@ -200,6 +200,11 @@ final class RouteTests: XCTestCase {
         XCTAssertNotNil(Route.redirectProblem(from: from, to: url("http://mint.example.com/")))
         XCTAssertNotNil(Route.redirectProblem(from: from, to: url("https://192.168.1.1/")))
         XCTAssertNotNil(Route.redirectProblem(from: nil, to: url("https://mint.example.com/")))
+        // (outside audit #3, Android M11 parity) the same host on another port, or with a name and password in it: not followed
+        XCTAssertNotNil(Route.redirectProblem(from: from, to: url("https://mint.example.com:8443/v1/keys")), "another port")
+        XCTAssertNil(Route.redirectProblem(from: from, to: url("https://mint.example.com:443/v1/keys")), "the same port, said")
+        XCTAssertNotNil(Route.redirectProblem(from: from, to: url("https://user:pw@mint.example.com/v1/keys")), "a name and password")
+        XCTAssertNotNil(Route.redirectProblem(from: from, to: url("https://user@mint.example.com/v1/keys")), "a name")
     }
 
     // MARK: Host approvals

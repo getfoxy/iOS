@@ -588,6 +588,17 @@ enum Route {
         guard !host(original).isEmpty, host(original) == host(target) else {
             return "A redirect to another host is not followed."
         }
+        /* (outside audit #3, Android M11 parity) and on the same scheme and port, with no name or password in it: an https
+         * onion sent to http, the same name on another port (another service on that machine), or a name and password the
+         * server chose to have sent, are not where the request was asked to go */
+        let port = { (u: URL?) -> Int in
+            if let p = u?.port { return p }
+            return (u?.scheme ?? "").lowercased() == "http" ? 80 : 443
+        }
+        guard (original?.scheme ?? "").lowercased() == (target.scheme ?? "").lowercased(), port(original) == port(target),
+              target.user == nil, target.password == nil else {
+            return "A redirect to another host is not followed."
+        }
         return nil
     }
 
