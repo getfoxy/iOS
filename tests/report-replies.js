@@ -473,8 +473,8 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
   A.rpOpenCase('FX-7K3Q9M', false);
   await settle();
   ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'case' && V().rpTitle === 'YOUR REPORT', 'the case screen');
-  ok(V().rpCaseCode === 'FX-7K3Q9M' && V().rpCaseDate === '2025-12-10' && V().rpReplyShown && V().rpReplyHead === 'FOXY REPLIED' && V().rpReplyDate === '2026-12-09',
-    'with its code, its date, FOXY REPLIED and the reply\'s day');
+  ok(V().rpCaseCode === 'FX-7K3Q9M' && V().rpCaseDate === '2025-12-10' && V().rpReplyShown && V().rpReplyHead === 'Reply (not verified)' && V().rpReplyDate === '2026-12-09',
+    'with its code, its date, "Reply (not verified)" (audit H6) and the reply\'s day');
   const shown = w.document.querySelector('[data-rp-reply]');
   ok(shown && shown.textContent === HOSTILE, 'the reply is shown as the team wrote it, every character', shown ? JSON.stringify(shown.textContent) : 'none');
   // L2: a fixed line under every reply, whatever it says

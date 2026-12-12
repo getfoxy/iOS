@@ -65,17 +65,19 @@ enum HelpTeam {
         }
         guard holds,
               let any = try? JSONSerialization.jsonObject(with: mb), let o = any as? [String: Any],
-              (o["v"] as? NSNumber)?.intValue == 1, o["case"] as? String == caseCode,
+              isOne(o["v"]), o["case"] as? String == caseCode,
               let rk = o["rk"] as? String, rk == replyId(key) else { return nil }
         return mb
     }
 
     /// The page's answer to a lookup, made afresh from the collector's (already of its size: ProblemReports.replyAnswer):
     /// {"d","r"} and `team` or `forged`. Nil where the collector's is not one.
+    /// (Build 34 audit H6) Once the team's keys are pinned, a plain reply (Build 33's, not signed) is dropped here, words
+    /// and all: a collector that strips a message's signature could otherwise speak in the team's place.
     static func readAnswer(_ body: String, key: String, caseCode: String, keys: [String] = messageKeys) -> String? {
         guard let any = try? JSONSerialization.jsonObject(with: Data(body.utf8)), let o = any as? [String: Any],
               let d = o["d"] as? String, let r = o["r"] as? String else { return nil }
-        var out: [String: Any] = ["d": d, "r": r]
+        var out: [String: Any] = ["d": d, "r": keys.isEmpty ? r : ""]
         let m = o["m"] as? String ?? ""
         let s = o["s"] as? String ?? ""
         if !m.isEmpty || !s.isEmpty {
@@ -102,12 +104,31 @@ enum HelpTeam {
         guard !body.isEmpty, body.count <= answerMax else { return "size" }
         guard let text = String(data: body, encoding: .utf8) else { return "not text" }
         guard let any = try? JSONSerialization.jsonObject(with: body), let o = any as? [String: Any] else { return "not an object" }
-        guard (o["v"] as? NSNumber)?.intValue == 1, o["case"] as? String == caseCode,
+        guard isOne(o["v"]), o["case"] as? String == caseCode,
               let req = o["req"] as? String, req.range(of: "^[a-z0-9]{4,16}$", options: .regularExpression) != nil,
-              o["ok"] is Bool else { return "shape" }
-        for pattern in ProblemReports.never where text.range(of: pattern, options: .regularExpression) != nil { return "secret" }
+              isBool(o["ok"]) else { return "shape" }
+        if ProblemReports.holdsNever(text) { return "secret" }
+        // (Build 34 audit M1) and every string as it reads once decoded: a \u escape hides nothing
+        if ProblemReports.neverIn(o) { return "secret" }
         return nil
     }
+
+    /// (Build 34 audit M1) The number 1 as JSON writes it: not true, not 1.9, not "1".
+    static func isOne(_ v: Any?) -> Bool {
+        guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), !CFNumberIsFloatType(n) else { return false }
+        return n.int64Value == 1
+    }
+
+    /// (Build 34 audit M1) true or false as JSON writes them: not 0 or 1.
+    static func isBool(_ v: Any?) -> Bool {
+        guard let n = v as? NSNumber else { return false }
+        return CFGetTypeID(n) == CFBooleanGetTypeID()
+    }
+
+    /// (Build 34 audit M4) What the page is told when an answer's post timed out before it went: not the words of one that
+    /// may have arrived (08s-help.js HELP_MAYBE_SENT), so the person may send it again.
+    static let answerNotReached = "It could not be reached in time. Nothing was sent."
+
 
     /// The post's body: {"k":<secret>,"s":<the sealed answer, base64>,"w":<work>}. Nil where it may not go (no inbox key
     /// pinned, not a case's secret, an answer that fails `answerCheck`). The work's search starts from a random number

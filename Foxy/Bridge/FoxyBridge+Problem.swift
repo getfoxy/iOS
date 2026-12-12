@@ -47,6 +47,49 @@ extension FoxyBridge {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// (Build 34 audit M4) An answer's failure as the page reads it (08s-help.js HELP_MAYBE_SENT): a time out before the
+    /// answer went says it could not be reached, so the person may send it again; only one that may have arrived (no answer
+    /// after it went, `answerLost`, or the connection broke after it) reads as maybe sent.
+    static func answerFailureText(_ failure: OnionPost.Failure) -> String {
+        if case .timedOut = failure { return HelpTeam.answerNotReached }
+        return failure.serviceText
+    }
+
+    /// `send`, once the report was checked (`why`, nil where it may go), on the main queue.
+    private func sendReport(id: String, report: Data, why: String?) {
+        if let why {
+            resolve(id: id, text: nil, error: "This report could not be sent (\(why)).")
+            return
+        }
+        guard let url = ProblemReports.destinationURL() else {
+            resolve(id: id, text: nil, error: "Reports cannot be sent from this build.")
+            return
+        }
+        var bytes = [UInt8](repeating: 0, count: 8)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let circuit = "problem-" + BetaReports.hex(bytes)
+        /* (Build 34 audit review R1) only while Foxy is in front: never from the background, Tor parked or the door shut
+         * (a page timer that fires there is told nothing went) */
+        guard UIApplication.shared.applicationState == .active else {
+            resolve(id: id, text: nil, error: ProblemReports.reportAway)
+            return
+        }
+        /* (Build 34 audit H7) never within two minutes of a beta batch, either side (OnionSpacing): a batch that LEFT
+         * under two minutes ago (on a beta build with reports on, and only then) makes the page wait, saying so, and
+         * send again (08q-problem.js); the phone holds nothing. Noted as it goes, so any batch waits for it. */
+        let wait = OnionSpacing.shared.reportClaim()
+        guard wait <= 0 else {
+            resolve(id: id, text: nil, error: ProblemReports.reportNotYet(wait))
+            return
+        }
+        OnionPost.send(url, body: report, circuit: circuit, timeout: 60, answerTimeout: 30, what: "problem report") { [weak self] result in
+            switch result {
+            case .success(let answer): self?.resolve(id: id, text: String(answer.status), error: nil)
+            case .failure(let failure): self?.resolve(id: id, text: nil, error: failure.serviceText)
+            }
+        }
+    }
+
     func handleProblemReport(id: String, body: [String: Any]) {
         switch body["op"] as? String {
         case "info":
@@ -63,22 +106,10 @@ extension FoxyBridge {
                 return
             }
             let report = Data((body["body"] as? String ?? "").utf8)
-            if let why = ProblemReports.check(report) {
-                resolve(id: id, text: nil, error: "This report could not be sent (\(why)).")
-                return
-            }
-            guard let url = ProblemReports.destinationURL() else {
-                resolve(id: id, text: nil, error: "Reports cannot be sent from this build.")
-                return
-            }
-            var bytes = [UInt8](repeating: 0, count: 8)
-            _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-            let circuit = "problem-" + BetaReports.hex(bytes)
-            OnionPost.send(url, body: report, circuit: circuit, timeout: 60, answerTimeout: 30, what: "problem report") { [weak self] result in
-                switch result {
-                case .success(let answer): self?.resolve(id: id, text: String(answer.status), error: nil)
-                case .failure(let failure): self?.resolve(id: id, text: nil, error: failure.serviceText)
-                }
+            // (Build 34 audit review R5) the check off the main queue: tens of milliseconds on a large report
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let why = ProblemReports.check(report)
+                DispatchQueue.main.async { self?.sendReport(id: id, report: report, why: why) }
             }
         case "reply":
             // the case's secret, to its own lookup and nowhere else; never logged. Only where a report may be sent (L3), and
@@ -163,7 +194,7 @@ extension FoxyBridge {
                 OnionPost.send(url, body: post, circuit: circuit, timeout: 60, answerTimeout: 30, what: "help answer") { [weak self] result in
                     switch result {
                     case .success(let answer): self?.resolve(id: id, text: String(answer.status), error: nil)
-                    case .failure(let failure): self?.resolve(id: id, text: nil, error: failure.serviceText)
+                    case .failure(let failure): self?.resolve(id: id, text: nil, error: Self.answerFailureText(failure))
                     }
                 }
             }

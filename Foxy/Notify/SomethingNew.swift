@@ -134,12 +134,16 @@ enum SomethingNew {
         keptLock.lock(); keptFile.remove(); keptLock.unlock()
         wipeOld()
         unregisterPush()
+        // (Build 34 audit M12) iOS's token goes too: it sits in UserDefaults, which iOS backs up. Turned on again, iOS
+        // hands it back (`tokenArrived`); a removal still owed is in the ledger, which needs no token of its own
+        store.removeObject(forKey: tokenKey)
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: refreshTask)
         settle()
     }
 
-    /// DELETE ALL DATA: off, and the relay told. The ledger stays only while a removal is owed.
+    /// DELETE ALL DATA: off, and the relay told. The ledger stays only while a removal is owed; the token never (audit M12).
     static func walletDeleted() {
+        store.removeObject(forKey: tokenKey)
         guard enabled || !ledger.told.isEmpty || !ledger.owedOff.isEmpty else { return }
         turnOff()
     }
@@ -242,6 +246,15 @@ enum SomethingNew {
     static func keepLook(_ look: SomethingNewRules.Look) {
         guard enabled, !(look.today.isEmpty && look.tomorrow.isEmpty) else { return }
         withKept { $0.look = look }
+    }
+
+    /// (Build 34 audit H10) A listen begins on `day` with the IDs' plan whose hash is `plan`: a look kept for another plan
+    /// of that day goes, so the look never sends REQs the inbox itself no longer sends (their fillers would show the real keys).
+    static func planSeen(day: Int, plan: String) {
+        guard enabled else { return }
+        withKept { k in
+            if let look = k.look, SomethingNewRules.lookStale(look, day: day, plan: plan) { k.look = nil }
+        }
     }
 
     /// The REQs the look sends today: the inbox's own, or none.

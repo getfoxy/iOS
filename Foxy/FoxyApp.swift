@@ -52,11 +52,21 @@ final class FoxyAppDelegate: NSObject, UIApplicationDelegate {
         RetiredKeys.remove()
         /* (Build 34) SOMETHING NEW (Foxy/Notify): iOS's own background time, the fallback for a push that does not come, and the
          * push token asked for at every launch while it is on, as Apple asks (a token can change; the relay is told when it does). */
+        /* (Build 34 audit L4) `over` is set and read on the main queue only, and the task is completed once: iOS calls its
+         * expiration on a queue of its own. The run ends itself by its deadline (28 s), and only in the background. */
         BGTaskScheduler.shared.register(forTaskWithIdentifier: SomethingNew.refreshTask, using: nil) { task in
             var over = false
-            task.expirationHandler = { over = true; task.setTaskCompleted(success: false) }
+            let complete = { (ok: Bool) in
+                dispatchPrecondition(condition: .onQueue(.main))
+                guard !over else { return }
+                over = true
+                task.setTaskCompleted(success: ok)
+            }
+            // (audit review R4) and the run ends with it, Tor parked as at its deadline
+            task.expirationHandler = { DispatchQueue.main.async { complete(false); SomethingNew.endRun?() } }
             DispatchQueue.main.async {
-                SomethingNew.wake("background time") { _ in if !over { task.setTaskCompleted(success: true) } }
+                guard UIApplication.shared.applicationState == .background else { complete(true); return }
+                SomethingNew.wake("background time") { _ in complete(true) }
             }
         }
         // an earlier Build 34's lists in UserDefaults (backed up): moved to the file out of backups, or wiped (review M3)
@@ -79,8 +89,9 @@ final class FoxyAppDelegate: NSObject, UIApplicationDelegate {
     /// iOS's background fetch, which is how the simulator hands a silent push to a scene app (UIFetchContentInBackgroundAction),
     /// and which iOS may also give on its own (the `fetch` background mode): the same run (SomethingNewWake.swift).
     func application(_ application: UIApplication, performFetchWithCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
-        print("[foxy] something new: background fetch, Foxy \(application.applicationState == .active ? "in front" : "in the background")")
-        guard application.applicationState != .active else { completionHandler(.noData); return }
+        print("[foxy] something new: background fetch, Foxy \(application.applicationState == .background ? "in the background" : "in front")")
+        // (Build 34 audit L4) only in the background: not while Foxy is merely inactive (Control Center, a call's banner)
+        guard application.applicationState == .background else { completionHandler(.noData); return }
         SomethingNew.wake("fetch") { found in completionHandler(found ? .newData : .noData) }
     }
 
@@ -88,8 +99,9 @@ final class FoxyAppDelegate: NSObject, UIApplicationDelegate {
     /// doing all of it; in the background, the run (SomethingNewWake.swift).
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
-        print("[foxy] something new: a silent push, Foxy \(application.applicationState == .active ? "in front" : "in the background")")
-        guard application.applicationState != .active else { completionHandler(.noData); return }
+        print("[foxy] something new: a silent push, Foxy \(application.applicationState == .background ? "in the background" : "in front")")
+        // (Build 34 audit L4) only in the background: not while Foxy is merely inactive (Control Center, a call's banner)
+        guard application.applicationState == .background else { completionHandler(.noData); return }
         SomethingNew.wake("push") { found in completionHandler(found ? .newData : .noData) }
     }
 

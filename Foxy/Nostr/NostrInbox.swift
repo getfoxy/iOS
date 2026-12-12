@@ -1546,8 +1546,13 @@ final class NostrInbox {
             }
         }
 
+        /* (Build 34 audit M11) Only a wrap that is the event its id names: a relay could send a made-up event under a genuine
+         * wrap's id, p-tagged to one of these keys, and the genuine one would then never be told as new. The id is the hash
+         * of the event's own fields, so checking it (one SHA-256, no signature) is enough: whoever sends an event with this
+         * id sends the genuine wrap. */
         if let onWrapRead, !wrap.id.isEmpty,
-           let p = wrap.tags.first(where: { $0.count >= 2 && $0[0] == "p" })?[1].lowercased(), secrets[p] != nil {
+           let p = wrap.tags.first(where: { $0.count >= 2 && $0[0] == "p" })?[1].lowercased(), secrets[p] != nil,
+           NostrEvent.withID(wrap).id == wrap.id {
             onWrapRead(wrap.id)
         }
 

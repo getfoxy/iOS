@@ -49262,12 +49262,15 @@ class Component extends DCLogic {
    * 64-character hex string (a payment hash, a transaction id) and not a BOLT12 offer (lno1), which are public. Recovery
    * words by the wallet's one detector (`hcWordsHeld`), the same the report's bundle is held to. */
   hcRefuse(text) {
-    const t = String(text || '');
-    if (/\bcashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /\b(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9_\-+/=]{20,}/.test(t)
-      || /\bnsec1[02-9ac-hj-np-z]{20,}/i.test(t) || /\bncryptsec1[02-9ac-hj-np-z]{20,}/i.test(t)
-      || /\b[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i.test(t)
+    /* (Build 34 audit M3) read as a person sees it: NFKC (fullwidth letters are letters) with invisible characters taken
+     * out, and with no word boundary in front, so `my_cashuB…`, `xnsec1…` or a token broken by a zero-width space is
+     * refused as the bare one is */
+    const t = String(text || '').normalize('NFKC').replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g, '');
+    if (/cashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9_\-+/=]{20,}/.test(t)
+      || /nsec1[02-9ac-hj-np-z]{20,}/i.test(t) || /ncryptsec1[02-9ac-hj-np-z]{20,}/i.test(t)
+      || /[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i.test(t)
       || /(^|[^1-9A-HJ-NP-Za-km-z])(?:5[HJK][1-9A-HJ-NP-Za-km-z]{49}|[KLc][1-9A-HJ-NP-Za-km-z]{51}|9[1-9A-HJ-NP-Za-km-z]{50})(?![1-9A-HJ-NP-Za-km-z])/.test(t)
-      || /\bln(bc|tb|bcrt)[0-9a-z]{30,}/i.test(t) || /\blnurl1[02-9ac-hj-np-z]{20,}/i.test(t)) return true;
+      || /ln(bc|tb|bcrt)[0-9a-z]{30,}/i.test(t) || /lnurl1[02-9ac-hj-np-z]{20,}/i.test(t)) return true;
     return this.hcWordsHeld(t);
   }
 
@@ -49901,11 +49904,16 @@ class Component extends DCLogic {
     r.sending = true;
     this.hxYou('SEND REPORT');
     const wait = this.hxAdd({ who: 'sys', text: this.hxT('Sending the report…') });
-    Promise.resolve(W.problemSend(r.body)).then((got) => {
+    // (Build 34 audit L3) the flow this report belongs to, taken before the send: a new report begun while it is out keeps
+    // its own lines and its own draft
+    const flow = this._hxFlow;
+    // (Build 34 audit review R1) a beta report just went: the wait is said on screen, never a silent hold
+    const waiting = () => { wait.text = this.hxT('Waiting a moment so your report goes on its own…'); this.hcSet(h => ({ lines: h.lines.slice() })); };
+    Promise.resolve(W.problemSend(r.body, { waiting })).then((got) => {
       r.sending = false;
       const code = (got && got.code) || r.code;
       const day = new Date().toISOString().slice(0, 10);
-      const flow = this._hxFlow;
+      const still = this._hx === r;
       const lines = this.hcNow().lines.filter((l) => l !== wait && l.flow === flow && l.who !== 'sys' && !l.mono);
       /* a payment's line is kept as PAYMENT, never its three words: the quick code is a title on screen only, never stored with
        * the case (tests/quick-code-cases.js, the merge's review) */
@@ -49914,9 +49922,11 @@ class Component extends DCLogic {
           { t: this.hxNowS(), w: 'foxy', x: this.hxT('Sent. The team’s answer will show here, in this chat.') }]);
       if (W.helpThreadOpen) W.helpThreadOpen(code, r.kind, kept);
       // the flow's lines are the thread now: drawn from it, not twice
-      this.hcSet(h => ({ lines: h.lines.filter((l) => l !== wait && l.flow !== flow), await: null }));
-      this._hx = null;
-      if (this._fl && this._fl.chat) this._fl = null;
+      this.hcSet(h => Object.assign({ lines: h.lines.filter((l) => l !== wait && l.flow !== flow) }, still ? { await: null } : {}));
+      if (still) {
+        this._hx = null;
+        if (this._fl && this._fl.chat) this._fl = null;
+      }
       this.setState(p => ({ rpReplies: (p.rpReplies || 0) + 1 }));
       setTimeout(() => this.hcScroll(), 30);
     }, (e) => {
@@ -50406,7 +50416,9 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const gen = this._rpGen = (this._rpGen || 0) + 1;
     this.rpSet({ busy: true });
-    Promise.resolve(W.problemSend(r.body)).then((got) => {
+    // (Build 34 audit review R1) a beta report just went: the wait is said, never a silent hold
+    const waiting = () => { if (gen === this._rpGen) this.toast('Waiting a moment so your report goes on its own…'); };
+    Promise.resolve(W.problemSend(r.body, { waiting })).then((got) => {
       if (gen !== this._rpGen) return;
       this.rpSet({ view: 'sent', code: (got && got.code) || r.code, body: '', busy: false });
     }, (e) => {
@@ -50736,7 +50748,8 @@ class Component extends DCLogic {
       rpSentNone: 'No note.',
       rpSentNoneShown: !!cs && !(typeof cs.w === 'string' && cs.w),
       rpReplyShown: !!(cs && cs.r),
-      rpReplyHead: 'FOXY REPLIED',
+      // (Build 34 audit H6) a case's own reply is Build 33's plain one, never signed: said so, as in the chat (26x-help-flows.js)
+      rpReplyHead: 'Reply (not verified)',
       rpReplyDate: cs && cs.r ? String(cs.rd || '') : '',
       // as the team wrote it: drawn as text, never as markup, and not run through the translator (foxy-render.js RAW_BINDINGS)
       rpReplyText: cs && cs.r ? String(cs.r) : '',

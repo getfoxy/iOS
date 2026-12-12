@@ -19,7 +19,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   5  docs/PROBLEM-REPORTS.md lists exactly the page's fields, and the phone's lists agree
  *
  * What runs here, through the public calls and the screen (so tools/affected-suites.js knows): the wallet's
- * problemJournalWindow (PROBLEM_JOURNAL_AROUND_MS), problemRow, problemKind, problemJournalEntry (PROBLEM_JOURNAL_SNAP),
+ * problemSend, problemSendOnce (Build 34 audit H7: its wait), problemForbidden (audit H8: K.onchain), problemJournalWindow (PROBLEM_JOURNAL_AROUND_MS), problemRow, problemKind, problemJournalEntry (PROBLEM_JOURNAL_SNAP),
  * problemPasted, problemPath, problemAnswers, problemApp, problemCode (PROBLEM_CODE_CHARS, PROBLEM_CODE_RE), problemPow,
  * problemPowHolds, problemZeroBits (PROBLEM_POW_BITS), problemCanon, problemCheck (PROBLEM_FROM, PROBLEM_KINDS,
  * PROBLEM_PASTE_KINDS, PROBLEM_NOTES, PROBLEM_NEVER, PROBLEM_TEXT_MAX, PROBLEM_MAX_BYTES), problemQuoteRef, problemForbidden,
@@ -672,6 +672,29 @@ const NEVER = (token) => [
     // and the beta part says what Build 33's beta reports carry (b33/beta), the tester code's exact minute among them
     ok(/which screens you open/.test(priv) && /wrong PIN tries in a row, never the digits/.test(priv) && /low data mode/.test(priv)
       && /TESTER CODE or PAIR CODE/.test(priv) && /exact minute/.test(priv), 'the beta part says what Build 33\'s beta reports carry');
+  }
+
+  // ---- (Build 34 outside audit H8) an on-chain receive's NUT-30 quote id never leaves, settled or not ----
+  {
+    const ctx = loadReal({ bridge: (w, m) => {
+      if (m.action !== 'problemReport') return;
+      setTimeout(() => { if (m.op === 'info') w.FoxyWallet._scanResult(m.id, JSON.stringify({ build: '34', ios: '26', phone: 'iPhone17,1' }), null); }, 0);
+    } });
+    noBooks(ctx, 'none');
+    const W = ctx.W;
+    const QID = 'onchainQuote_9f8e7d6c5b4a39281706f5e4d3c2b1a0';
+    const hash = 'onchain-' + QID + '-0';
+    ctx.storage.setItem('foxy.cashu.log', JSON.stringify([{ dir: 'in', sats: 50000, feeSats: 0, settled: true, state: 'success', hash, quote: QID,
+      to: 'on chain', network: 'ON-CHAIN', mint: MINT, at: Date.now() - 60000 }]));
+    ctx.storage.setItem('foxy.cashu.onchain', JSON.stringify([{ quote: QID, address: 'bc1qexampleexampleexampleexampleexampl0', at: Date.now() - 86400000,
+      mint: MINT, privkey: '11'.repeat(32), issued: 50000 }]));
+    const b = await W.problemBuild({ text: 'deposit took long', from: 'payment', historyRowId: hash });
+    const o = JSON.parse(b.body);
+    ok(b.body.indexOf(QID) < 0, 'audit H8 the report never carries an on-chain quote id', JSON.stringify(o.payment).slice(0, 220));
+    ok(o.payment && o.payment.k === 'onchain' && !('h' in o.payment) && !('q' in o.payment) && /^[0-9a-f]{16}$/.test(o.payment.qh),
+      'audit H8 the on-chain row is filed by its reference alone', JSON.stringify(o.payment));
+    const b2 = await W.problemBuild({ text: 'my deposit ' + QID + ' is late', from: 'menu' });
+    ok(b2.body.indexOf(QID) < 0, 'audit H8 its quote id is on the never-list: not even in the person’s own words');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

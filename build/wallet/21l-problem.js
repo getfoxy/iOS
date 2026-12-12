@@ -8,7 +8,7 @@
     problemBuild: function (opts) {
       return problemInfo().then(function (info) { return problemBuild(opts, info); });
     },
-    problemSend: function (body) { return problemSend(body); },
+    problemSend: function (body, opts) { return problemSend(body, opts); },
     // the case code and its proof of work, started as REPORT A PROBLEM opens (nothing is read or sent)
     problemPrepare: function () { problemPrepare(); },
     // each with its reply once there is one (08r-problem-reply.js), never its secret; a case still pending (sent, no yes

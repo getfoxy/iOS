@@ -99,6 +99,19 @@ const lines = (c) => c.hcNow().lines;
     'plain English': 'How do I back up my wallet and what happens if I lose my phone on a trip abroad with friends?',
   };
   for (const [k, t] of Object.entries(no)) ok(c1.hcRefuse(t) === false, '1 not refused: ' + k);
+  // (Build 34 audit M3) no word boundary in front, NFKC, invisible characters out: these all went before
+  {
+    const tok = 'cashuBo2FteCJodHRwczovL21pbnQuZXhhbXBsZS5vcmdhdWNzYXRhdIGiYWlIAJofKTJT5B5hcIOkYWEBYXN4QDQwN2';
+    const nsec = 'nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5';
+    const m3 = {
+      'my_ before a token': 'my_' + tok, 'x before a token': 'x' + tok, 'my_ before an nsec': 'my_' + nsec,
+      'a token with a zero-width space in it': tok.slice(0, 10) + '\u200b' + tok.slice(10),
+      'a token starting with fullwidth cashuB': '\uff43\uff41\uff53\uff48\uff55\uff22' + tok.slice(6),
+      'an invoice glued to a word': 'pay_lnbc10u1p' + 'q'.repeat(60),
+    };
+    for (const [k, t] of Object.entries(m3)) ok(c1.hcRefuse(t) === true, '1 audit M3 refused: ' + k);
+    ok(c1.hcRefuse('the hash is ' + '7f'.repeat(32)) === false, '1 audit M3 a 64-hex hash still goes');
+  }
   c1.hcAsk('help ' + words);
   ok(lines(c1).length === 2 && lines(c1)[0].text.indexOf('legal') < 0 && /hidden/.test(lines(c1)[0].text),
     '1 a refused question is drawn as a placeholder, never as itself', JSON.stringify(lines(c1)));

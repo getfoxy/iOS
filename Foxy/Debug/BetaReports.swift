@@ -692,6 +692,8 @@ final class BetaReports {
     private let lock = NSLock()
     private let dir: URL
     private let env: Env
+    /// (Build 34 audit review R1) Told when a batch leaves (`attempt`): the reply lookups and reports keep two minutes from it.
+    var spacing = OnionSpacing.shared
     private let destination: String
     private let transport: Transport
     private var queue: [BetaEvent] = []
@@ -901,7 +903,8 @@ final class BetaReports {
     /// the fixed lists above. Never a tester's or pairing code, and nothing on a build that keeps none.
     func recent(_ most: Int = 200) -> [[String: Any]] {
         lock.lock(); defer { lock.unlock() }
-        guard env.beta else { return [] }
+        // (Build 34 audit M5) none while the person has beta reports off, as none on an App Store build
+        guard env.beta, !saved.off else { return [] }
         readQueue()
         return queue.suffix(max(0, min(most, Self.capacity))).map { e in
             var o: [String: Any] = ["step": e.step, "ms": e.ms, "outcome": e.outcome, "net": e.net, "hour": e.hour]
@@ -1110,6 +1113,9 @@ final class BetaReports {
         sending = true
         let myStretch = stretch
         lock.unlock()
+        /* (Build 34 audit review R1) the spacing hears of a batch only here, as one leaves: never on a build that keeps none,
+         * with beta reports off or with nothing due, so a report the person sends is held for nothing then */
+        spacing.betaTried(now)
         // a circuit of its own: Tor keeps each login on circuits of its own (IsolateSOCKSAuth)
         let circuit = "beta-" + Self.hex(env.random(8))
         transport(url, p.body, circuit, timeout) { [weak self] outcome in

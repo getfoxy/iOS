@@ -82,12 +82,15 @@
    * 64-character hex string (a payment hash, a transaction id) and not a BOLT12 offer (lno1), which are public. Recovery
    * words by the wallet's one detector (`hcWordsHeld`), the same the report's bundle is held to. */
   hcRefuse(text) {
-    const t = String(text || '');
-    if (/\bcashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /\b(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9_\-+/=]{20,}/.test(t)
-      || /\bnsec1[02-9ac-hj-np-z]{20,}/i.test(t) || /\bncryptsec1[02-9ac-hj-np-z]{20,}/i.test(t)
-      || /\b[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i.test(t)
+    /* (Build 34 audit M3) read as a person sees it: NFKC (fullwidth letters are letters) with invisible characters taken
+     * out, and with no word boundary in front, so `my_cashuB…`, `xnsec1…` or a token broken by a zero-width space is
+     * refused as the bare one is */
+    const t = String(text || '').normalize('NFKC').replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g, '');
+    if (/cashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9_\-+/=]{20,}/.test(t)
+      || /nsec1[02-9ac-hj-np-z]{20,}/i.test(t) || /ncryptsec1[02-9ac-hj-np-z]{20,}/i.test(t)
+      || /[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i.test(t)
       || /(^|[^1-9A-HJ-NP-Za-km-z])(?:5[HJK][1-9A-HJ-NP-Za-km-z]{49}|[KLc][1-9A-HJ-NP-Za-km-z]{51}|9[1-9A-HJ-NP-Za-km-z]{50})(?![1-9A-HJ-NP-Za-km-z])/.test(t)
-      || /\bln(bc|tb|bcrt)[0-9a-z]{30,}/i.test(t) || /\blnurl1[02-9ac-hj-np-z]{20,}/i.test(t)) return true;
+      || /ln(bc|tb|bcrt)[0-9a-z]{30,}/i.test(t) || /lnurl1[02-9ac-hj-np-z]{20,}/i.test(t)) return true;
     return this.hcWordsHeld(t);
   }
 

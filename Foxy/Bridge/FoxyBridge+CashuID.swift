@@ -133,6 +133,15 @@ extension FoxyBridge {
         return made.map { SomethingNewRules.Req(since: $0.since, keys: $0.keys.map { NUT13.hex($0) }) }
     }
 
+    /// (Build 34 audit H10) The hash of a plan's today's group (group 0, what the look sends): each REQ's since and its
+    /// IDs' index and day, in order (SomethingNewRules.planHash).
+    static func cashuIdPlanHash(_ plan: [CashuID.ListenAsk]) -> String {
+        let text = plan.filter { $0.group == 0 }.map { ask in
+            "\(ask.since):" + ask.pairs.map { "\($0.index).\($0.day)" }.joined(separator: ",")
+        }.joined(separator: "\n")
+        return SomethingNewRules.planHash(text)
+    }
+
     /// (Build 34) Today's group's REQs as this listen's inbox sent them (`asks`, in the plan's order), for SOMETHING NEW's look.
     static func cashuIdSentToday(_ plan: [CashuID.ListenAsk], _ asks: [NostrInbox.Ask]) -> [SomethingNewRules.Req] {
         guard asks.count == plan.count else { return [] }
@@ -266,6 +275,8 @@ extension FoxyBridge {
         let short = pick.dropped || !day.agreed
         if short { print("[foxy] ecash id inbox: the listen asks less than the page named; its answer will not mark them heard") }
         let plan = CashuID.listenAsks(ids: pick.ids, today: today)
+        // (Build 34 audit H10) a look kept for another plan of today goes now: the look never sends REQs this listen will not
+        SomethingNew.planSeen(day: today, plan: Self.cashuIdPlanHash(plan))
         /* (Build 34) The next day's listen as the page will ask it (`next`, `cidIdsNext`), while SOMETHING NEW is on: its REQs
          * of today's group are made below with the seed in hand, for the look with no seed (CashuIDPeek.swift, review M1). */
         let nextPlan = Self.cashuIdNextPlan(body["next"], today: today, on: SomethingNew.enabled)
@@ -322,7 +333,8 @@ extension FoxyBridge {
             let next = Self.cashuIdLookREQs(nextPlan, keys: nextKeys, at: nextAt, salt: nextSalt)
             for i in nextKeys.indices { NUT13.wipe(&nextKeys[i]) }
             NUT13.wipe(&nextSalt)
-            DispatchQueue.main.async { if self.cashuIdTicket == ticket { self.cashuIdLookNext = (ticket, next) } }
+            let nextHash = Self.cashuIdPlanHash(nextPlan)
+            DispatchQueue.main.async { if self.cashuIdTicket == ticket { self.cashuIdLookNext = (ticket, next, nextHash) } }
         }
     }
 
@@ -446,7 +458,10 @@ extension FoxyBridge {
             if heardAll, SomethingNew.enabled {
                 // the next day's, if they were made for this listen (made on the seed's queue as it went: ready long before its end)
                 let tomorrow = self.cashuIdLookNext?.ticket == ticket ? self.cashuIdLookNext?.reqs ?? [] : []
-                SomethingNew.keepLook(SomethingNewRules.Look(day: today, today: Self.cashuIdSentToday(plan, inbox.asks), tomorrow: tomorrow))
+                // (audit H10) with the plans they were made for, so a later plan of either day drops them (`planSeen`)
+                let nextPlan = self.cashuIdLookNext?.ticket == ticket ? self.cashuIdLookNext?.plan ?? "" : ""
+                SomethingNew.keepLook(SomethingNewRules.Look(day: today, today: Self.cashuIdSentToday(plan, inbox.asks), tomorrow: tomorrow,
+                                                             plan: Self.cashuIdPlanHash(plan), next: nextPlan))
             }
             waiting?(heardAll ? 1 : 0)
         }
