@@ -113,6 +113,9 @@ enum SomethingNewRules {
     /// the work (Tor's start, the page's look, the inbox's look, the beta batch) ends by `workEnds`, leaving `parkNeeds` for
     /// putting Tor away (up to 4 s, TorService.backgrounded) and telling iOS it is done.
     static let deadline: TimeInterval = 28
+    /// (Outside audit #2, L BGAppRefreshTask) An early end waits this long at most for Tor to park before iOS hears the run
+    /// is over (the deadline's 27.75 s and this stay inside iOS's 30).
+    static let parkWaitMost: TimeInterval = 1.5
     static let parkNeeds: TimeInterval = 5
     static let workEnds: TimeInterval = deadline - parkNeeds
     /// What a step's own wait keeps back from the time left, to hand its answer on.

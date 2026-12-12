@@ -63,7 +63,13 @@ final class FoxyAppDelegate: NSObject, UIApplicationDelegate {
                 task.setTaskCompleted(success: ok)
             }
             // (audit review R4) and the run ends with it, Tor parked as at its deadline
-            task.expirationHandler = { DispatchQueue.main.async { complete(false); SomethingNew.endRun?() } }
+            /* (outside audit #2, L BGAppRefreshTask) completed once the run has parked Tor (at most SomethingNewRules.parkWaitMost),
+             * not before it: iOS may suspend Foxy the moment the task is completed */
+            task.expirationHandler = {
+                DispatchQueue.main.async {
+                    if let end = SomethingNew.endRun { end { complete(false) } } else { complete(false) }
+                }
+            }
             DispatchQueue.main.async {
                 guard UIApplication.shared.applicationState == .background else { complete(true); return }
                 SomethingNew.wake("background time") { _ in complete(true) }

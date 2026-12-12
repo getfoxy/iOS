@@ -32,8 +32,10 @@ extension SomethingNew {
     /// (Build 34 audit review R2) How many times Foxy has begun being put away (FoxyWebView): a run that sees it move has a
     /// newer putting-away beside it, which parks Tor itself.
     static var putAways = 0
-    /// (Build 34 audit review R4) Ends the run under way at once (iOS's background time ran out); nil with none.
-    static var endRun: (() -> Void)?
+    /// (Build 34 audit review R4) Ends the run under way at once (iOS's background time ran out); nil with none. (Outside
+    /// audit #2, L BGAppRefreshTask) `then` runs once Tor has parked (or `parkWaitMost` on), so iOS hears the task is over
+    /// only after the park, never before it.
+    static var endRun: ((_ then: @escaping () -> Void) -> Void)?
 
     /// The relays the Ecash ID's inbox listens on, one picked at random for the look.
     static var peekRelay: () -> URL? = { NostrInbox.listenRelays.randomElement().flatMap(URL.init(string:)) }
@@ -68,21 +70,38 @@ extension SomethingNew {
         /* (Build 34 audit H9) Ended early (its deadline, or iOS's time running out): Tor off the network and the door shut on
          * the way out, as `putAway` would have, since the run opened both; but (review R2) never under money in flight nor
          * under a newer putting-away, which parks Tor itself when its work is over. */
-        func endNow(_ why: String) {
-            guard !over else { return }
+        var ending = false
+        var endThens: [() -> Void] = []
+        func endNow(_ why: String, then: (() -> Void)? = nil) {
+            guard !over else { then?(); return }
+            if let then { endThens.append(then) }
+            // already ending (waiting for the park): told when it is over
+            guard !ending else { return }
+            ending = true
             print("[foxy] something new: \(why); ended")
             let bridge = WebHostController.current?.newPage?.bridge
+            /* (outside audit #2, L BGAppRefreshTask) the run, and with it iOS's task, ends once Tor has parked: before, the task
+             * was completed first and iOS could suspend Foxy with Tor still on the network. At most `parkWaitMost`, so the
+             * end still falls inside iOS's time. */
+            let end = {
+                finish(false)
+                let thens = endThens
+                endThens = []
+                thens.forEach { $0() }
+            }
             if SomethingNewRules.deadlinePark(background: UIApplication.shared.applicationState == .background,
                                               moneyOut: !(bridge?.moneyInFlight.isEmpty ?? true),
                                               putAwayWorking: putAwayWorking, newerPutAway: putAways != putAwaysAtStart) {
                 Route.shutDoor()
                 #if canImport(Tor)
-                TorService.backgrounded {}
+                TorService.backgrounded { DispatchQueue.main.async { end() } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.parkWaitMost) { end() }
+                return
                 #endif
             }
-            finish(false)
+            end()
         }
-        endRun = { endNow("iOS's background time ran out") }
+        endRun = { then in endNow("iOS's background time ran out", then: then) }
         DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.deadline - 0.25) {
             endNow("the run reached its deadline")
         }
