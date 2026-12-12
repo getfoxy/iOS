@@ -3681,7 +3681,9 @@
   /* Every row still out that a relay took, or whose locktime has passed whether
    * or not one did, asked of its mint (with a route): all spent is collected;
    * past its locktime with pieces unspent, those come back with this phone's
-   * refund key (`cidTakeBack`). Resolves { collected, back }. */
+   * refund key (`cidTakeBack`). Resolves { collected, back, rows }: `rows` names each row this watch found collected or
+   * took back ({ id, hash, token, how: 'collected' | 'back', amount }), so a caller says only what happened to its own
+   * (FIND LOST MONEY's TAKE IT BACK, 26x-help-flows.js `hxTakeBack`). */
   /* (Build 32) The beta reports' `deliver.id`: from the first relay taking the payment (`sentAt`) to the receiver taking it ('ok') or
    * it coming back ('cut'), with how many relays took it. A wait past an hour is said as the hour (the longest a step may be). */
   function cidBetaDone(r, how) {
@@ -3694,7 +3696,7 @@
 
   function cidWatchAll() {
     if (cidWatching) return cidWatching;
-    var out = { collected: 0, back: 0 };
+    var out = { collected: 0, back: 0, rows: /** @type {Array<any>} */ ([]) };
     var now = Date.now();
     var rows = cidOutboxRows().filter(function (r) { return cidWatched(r, now); });
     if (!rows.length || !wallet || !routeOpen()) return Promise.resolve(out);
@@ -3715,11 +3717,14 @@
               if (r.hash) { try { amendTx(r.hash, { cidCollected: true }); FoxyWallet.settleTx(r.hash); FoxyWallet.forgetClaimedToken(r.token); } catch (x) {} }
               console.log('[foxy] ecash id: a payment to a contact was collected');
               out.collected += 1;
+              out.rows.push({ id: r.id, hash: r.hash || '', token: r.token, how: 'collected', amount: 0 });
               cidHistoryChanged();
               return null;
             }
             if (!due) return null;
-            return cidTakeBack(r, info, states).then(function (n) { if (n) { out.back += 1; cidBetaDone(r, 'cut'); } });
+            return cidTakeBack(r, info, states).then(function (n) {
+              if (n) { out.back += 1; out.rows.push({ id: r.id, hash: r.hash || '', token: r.token, how: 'back', amount: n, unit: unitOf(info.unit) || 'sat' }); cidBetaDone(r, 'cut'); }
+            });
           });
         }).then(null, function (e) {
           console.warn('[foxy] ecash id: a payment out could not be looked at yet:', (e && e.message) || e);

@@ -483,6 +483,22 @@ function sendAllViews() {
   return v;
 }
 
+/* (Build 34, the keeper's phone test 2026-12-11) FIND LOST MONEY's findings in ASK FOXY as they come: a card naming its payment as
+ * HISTORY does, with SEE THE PAYMENT; one locked to the person it was sent to, with no button; the wheel under the last while the
+ * checks run. Last, so that the views before keep their numbers. */
+function findLostKeeperViews() {
+  const v = [];
+  const noop = () => {};
+  v.push(['ASK FOXY, FIND LOST MONEY findings as they come, a locked one, and the wheel', at('home', { hc: { open: true, wait: { id: 1, kind: 'scan' }, lines: [
+    { who: 'foxy', text: 'Let\u2019s find it. I\u2019m checking your mints now\u2026', t: 1796950001, id: 2 },
+    { who: 'foxy', title: 'NOT PICKED UP YET', text: 'Nobody has taken this ecash yet. You can take it back.', keep: true, t: 1796950002, id: 3,
+      sub: 'ROBIN LAKE TIDE \u00b7 \u22122,100 sats \u00b7 TODAY 10:41', open: noop, chips: [{ label: 'TAKE IT BACK', go: true, tap: noop }] },
+    { who: 'foxy', title: 'NOT PICKED UP YET', text: 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them, and it can\u2019t be taken back.',
+      keep: true, t: 1796950003, id: 4, sub: 'Coffee for Ana \u00b7 \u2212500 sats \u00b7 TODAY 10:12', open: noop, chips: [] },
+  ] } })]);
+  return v;
+}
+
 function representative(logic) {
   const v = [];
   const add = (label, view) => v.push([label, view]);
@@ -1960,7 +1976,7 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
   const views = [['home (first render)', {}]]
     .concat(screens.map((s) => ['screen ' + s, { state: { screen: s, stack: [] } }]))
     .concat(popups.map((p) => ['popup ' + p, { state: { screen: 'home', stack: [], [p]: true } }]))
-    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews(), cardRcptViews(), pinBeforeChangeViews(), holdThroughViews(), reportViews(), sendAllViews());
+    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews(), cardRcptViews(), pinBeforeChangeViews(), holdThroughViews(), reportViews(), sendAllViews(), findLostKeeperViews());
 
   const recorded = fs.existsSync(path.join(DIR, 'index.json'))
     ? JSON.parse(fs.readFileSync(path.join(DIR, 'index.json'), 'utf8')) : {};

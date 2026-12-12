@@ -131,6 +131,7 @@
   /* A receipt's row opened: the transaction screen, with what the receipt says and nothing to do (`fcReceiptDetail`). */
   fcReceiptOpen(t) {
     if (!t || !t.cardReceipt) return;
+    this._hxDetail = null;
     this.setState(p => ({ screen: 'txDetail', stack: p.stack.concat([p.screen]), tx: t }));
   }
 

@@ -576,6 +576,9 @@ const tapChip = (c, label) => {
     tapChip(c, 'SEND REPORT');
     const said = await until(() => lines(c).some((l) => l.text === 'Waiting a moment so your report goes on its own…'), 3000);
     ok(said, 'K2 audit R1 the wait is said in the chat, never a silent hold', JSON.stringify(lines(c).map((l) => l.text)));
+    // (the Build 34 merge of the wheel and R1) the wheel stays up while the report waits its turn, its time limit past the wait
+    const sw = Object.values(c._hxWaits || {}).filter((w) => w.kind === 'send')[0];
+    ok(view(c).hcWheel === true && !!sw && sw.ms >= c.HX_REPORT_MS + 1000, 'K2 merge: the wheel stays while the report waits, its limit past the wait', JSON.stringify({ wheel: view(c).hcWheel, ms: sw && sw.ms }));
     // a second SEND while it waits is the same send
     const again = W.problemSend(JSON.parse(JSON.stringify(msgs.filter((m) => m.op === 'send')[0])).body);
     await until(() => W.helpThreads().length === 1, 6000);

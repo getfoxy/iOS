@@ -1172,6 +1172,8 @@ class Component extends DCLogic {
 
   // a scanned invoice with no amount drops you into the same keypad as receive
   openTx(t) {
+    // (Build 34, the review's L5) a detail opened any way but from ASK FOXY's finding goes back where it came from, not to the chat
+    this._hxDetail = null;
     this.setState(p => ({ screen: 'txDetail', stack: p.stack.concat([p.screen]), tx: t }));
     this.receiptCheck(t);
   }
@@ -6605,6 +6607,8 @@ class Component extends DCLogic {
   reclaimFromTx(token, hash) {
     const W = window.FoxyWallet;
     if (!token || this.state.txReclaiming) return;
+    // (Build 34, the review's L5) not while ASK FOXY's TAKE IT BACK runs on this payment (26x-help-flows.js `hxTakeBack`)
+    if (hash && this._hxTaking && this._hxTaking[hash]) return;
     this.setState({ txReclaiming: true });
     // the same animation a receive shows: a swap at the mint over Tor takes seconds
     this.showMelt('Taking back your sats\u2026');
@@ -6612,6 +6616,8 @@ class Component extends DCLogic {
     (W.takeBackToken ? W.takeBackToken(token) : W.reclaimToken(token)).then(r => {
       this.hideMelt();
       this.setState({ txReclaiming: false, screen: 'home', stack: [] });
+      // left the detail for home: its back is not the chat's any more (26x-help-flows.js `hxDetailBack`)
+      this._hxDetail = null;
       // taken back at another mint as a visit: home again, the session never left on it (`homeAgain`)
       const home = this.homeAgain ? this.homeAgain() : null;
       if (home) home.then(() => this.walletReady({ name: this.mintHost ? this.mintHost() : r.host }));
@@ -14752,6 +14758,7 @@ class Component extends DCLogic {
       const one = rows.filter((x) => x && x.hash === hits[0])[0];
       /* Its detail, opened as a tap opens it but without `receiptCheck`, which asks the mint about a locked payment's pieces:
        * a search asks no mint and no network (red team 2026-11-20 P1). A tap on its card afterwards is the person's own. */
+      if (one) this._hxDetail = null;
       if (one) this.setState(p => ({ screen: 'txDetail', stack: p.stack.concat([p.screen]), tx: one }));
     }
   }
@@ -23050,7 +23057,8 @@ class Component extends DCLogic {
        * trust with no route to settle it — the mint will honour the swap and
        * they have no way to see it coming. Offline it is worse again: this
        * phone cannot even find out whether anybody took it. */
-      txCanReclaim: !!tx.token && tx.dir !== 'in' && !tx.handedByTap && !this.offlineNow(),
+      // (Build 34, the review's L5) hidden while ASK FOXY's TAKE IT BACK runs on this payment (26x-help-flows.js `hxTakeBack`)
+      txCanReclaim: !!tx.token && tx.dir !== 'in' && !tx.handedByTap && !this.offlineNow() && !(this._hxTaking && tx.hash && this._hxTaking[tx.hash]),
       txReclaimCta: s.txReclaiming ? 'RECLAIMING\u2026' : 'RECLAIM THESE SATS',
       txReclaimInk: s.txReclaiming ? 'rgba(var(--ink-rgb),.4)' : 'var(--ink)',
       txReclaim: () => this.reclaimFromTx(tx.token, tx.hash),
@@ -48909,6 +48917,7 @@ class Component extends DCLogic {
   /* A receipt's row opened: the transaction screen, with what the receipt says and nothing to do (`fcReceiptDetail`). */
   fcReceiptOpen(t) {
     if (!t || !t.cardReceipt) return;
+    this._hxDetail = null;
     this.setState(p => ({ screen: 'txDetail', stack: p.stack.concat([p.screen]), tx: t }));
   }
 
@@ -49213,7 +49222,7 @@ class Component extends DCLogic {
   HC_FOX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFgAAABYCAYAAABxlTA0AAAAAXNSR0IArs4c6QAAAERlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAWKADAAQAAAABAAAAWAAAAADngEgQAAAPZklEQVR4Ae2dB8wVRRCAF0RBFBCwoCKC0qwIVmyAWGgKiIpYicYQQ9TYjYZolGJBCGoQQUWiYIUoIAQVFEWNYEEjKAiCgr0XsIHrfBvucnf/vbvbvXs/D8Mk77+2Mzs7t7c7OzM7fw2llJbfViiTBGqWie5WspsksFXAZe4KWwW8VcBllkCZyW/twZUo4J122klts802ZWatcsjXqVNH7bLLLs4MoaZl/p144on666+/1q+88oo+/PDDM+PZ1FFJZfv27as//PBD/d133+kzzzzTpb3ZhUvDx40bpz34888/9dChQ10qrXic3XbbTd97771eU81x0qRJLnzbCZhKojBt2jS99957u1RekTgHHXSQ/uSTT6LN1A899JA1v9aT3N9//y0dWampU6eqiy66SN15552qW7du6tVXX1UHHHCAebYl/6FNc+fOVU2bNlWjRo1SV1xxhXr33XdNkxo2bKhq1rQWmV0Pfuqpp/Svv/6q27Rp47/NfffdVy9atEh/8cUXukOHDv594WqLOr/ttttMr12yZIlu27atzzvzzoYNG/R7772n69at69/P2L7sQqhVq5Z+/fXX9WeffaZFiwhV1KBBA83w8cMPP+hzzz039CwjI5sNh3YNHz7cCPftt9/W0ntDvGy77bZ61apV+ssvv9SNGjUKPcvQtuwCpqI333zTVCafSpWKYPTxxx83jF533XVVnmdgptpxENgTTzxheJahQO++++5VeKhRo4ZesWKFaTcdybId2QVMr5WxVn/66aeaSuMqaty4sV68eLFheMiQIbFl4vA2x7299tpLv/baa4bXDz74QO+5556x/NJW2vzOO+/o2rVrx5ZJ4D+7gCHC22aIKCVgyvCJoTsClSrkZs2aaYQKfPzxx4laEG1dvXq1njlzZmK7SwjZTsATJ07Ua9asqTIGR4l37NhR//PPP6YBN954o+1bL2t5OoD3lf3777/6tNNOS6wPAdPmhx9+OLFcVAabru0EzBiLtsB4XIKgf//KK6/UNIDfoEGD/PtpeOV8Xr9+fTPM8eY3btyor7nmmlS+EPDnn3+uH3vssdSyMbzbCRhNIauAYWz+/PmmF//222+6U6dOLgwWhsPE/OCDDxp++PP8889nog0eAqZzxQgw7Z6dgPlMvvnmG7399tunETbP+Rx/+ukn0yiYPPDAAzPhOTQkla6n58IMOm2cxhBXL18rKlq1DBH333+/xgax3377pTbIY5bP0APUnVatWmXG9WjkPd58880eC2ZuOOqoozLzsN1221WfgBlLgTPOOCMzg6x+Fi5c6Ddw+fLlmlk8r9Cy4l966aV+3ZzccsstVnXD6y+//KLvvvtuK7xN/NkNERhCgHPOOceqsl69epnJziDLn+nTp7uoPFZ10sD9999ff/vtt161mmWw7WLh9NNPN/iYLrO+1EA5OwFjgwDOP/98q8oYx4K9GBojRoywohFgOhNeixYtNF9LEM4777xMuMG6WPoDQftE8HnKuZ2AMewAl112mTWjGKyjcNNNN1nTSWmQT2/WrFmh6jBIOazETGeCUNDAlZUHKWcnYAzRWPdZMtviMllEe/G6dev0EUccYU0rre5bb701JFwuzj77bKd6Ro8ebWjts88+Lvh2AqZhzz77rF65cqXTGMonysIjCGgWfM5pQsv6/KSTTgqSN+dYybKqltF6WPajmu66664uPNoL+MknnzT2CKxnUWbSrplgWKhEATtzGm6W582bN9erxLQYhTzWPToTnSpL/dEy9uZ5oSA2BiVvUx166KFyZQei7ihZQVVBkvFZiWGoyn2bG3gbRAVTIuQQmiyJjQcmdDPjBbR23nlntX79+owY4WJOApbPTeHKFv0wTC3j1aOPPqqkh1Upffnll6uDDz44dB83DY3kJ2Ogat26tZKFin9vjz328Mvj7rnwwgv9a+9kwYIFSr4a79LqKB4aJfYLJYsrKzyvcC3vxOY4e/ZsJQO/ovEuIKqTEreTkuEihE5PEf3Y+MTojTLjK5kAQy9S7BsGx3tBMkmqt956S3311VfqlFNOCdHzLmSMdxaQqJeGDD5IV7AeW1DegRdffNEaV5g0OM8884yhUR1/HBcIhk885oCNacBrI0enIYLxiE9GjCVOXlZ6Aj24OkA0FvXRRx85V9WyZUsznInT04mGk4DXrl2rxPmpZNGhJLrHqWLpFE54LkhMci4gvdaM9QxBYnB3IaGcBMzbFO+xmeh4w5UOri+TDlSvXj0lLjLnMdxJwAjUU1tkdeQkX9GhnfBskZgUXSdjGbtNdeKPs602VN5posI6BuBtlchDKxqsiFgZVRcwodpOUqKGGssbPB555JFW7RPpBsuHLoIPEs89syUMZLUN4yYXXdV4E8CrTsCrgv3krLPOymTwOf74441hnogeCQlLlEVEoNGybgJGVfO8xth2kyqRT9SYJnG7VALgLuratWsizw888IBh9eWXX9YYqZLal/LMTcDYd1966SXDxB9//KFlBRbLBPeXLl1aCXIN8fDXX3+VtEdjMcRNDzzyyCOx7UoRahDHTcBUQOUeYNKLVkrQnKywvCIVeRw5cmQVvq+++mqf1y5dulR5Hm1nyrW7gDt37uwzglv+kEMO8ZnhvDonMp8Rh5Ogj455wrP2cSwVTpUiVF8OUs5dwFTufUq0y1s6w2TwvkObqxWFznHYYYcZoRBc4kFBJlR3AfNyggzBGK6kMWPGeDxuMUci2iWY3MQBe0wzxOXpgJtw8wmYaB1CkP5vsGzZMmvvc9zLcF7JCTED4mNT4lLxLv83R9mPoXAO5IXcAhYVTUlIa14+KgofY5ZEkRbCU24BwwUGeNErC2GoEojgcRHPeSGsFCJgibVVsuIphKFKIEJ7ioJCBAwzouoUxdNmpyOxbIXxUIiAd9xxRyVhRYUxtbkJySJJYWwvAgoR8HHHHafEulYEPxVBg83uYiEshJdCrN4SHJfKzPfff68kgMNMhkyIuHGIr5DIR4XrXaJuFC+qqF38uHnuu+8+4/tD0xE9XZ166qmmI1CvWMgS6+vXr5/xnP/++++pbUsrkGu1QuwssWpJgE2VSEpC8YUZY/zu06ePXy8RQu3atTObUaRBSaRSnxHHixfZq4v6iKoXYfvBe+yrZjtA2gKpAEOPm1c5+MZOOOEEE/kSvBc9p1def/31asaMGcaJSI9lH7DnNiIGgiFmhx12MIEj9DBXGDZsmImnCA5ZeJVx+3j0WRzh6qLeJLjggguSHmd+5vckwbA69zYmpnarQAHixgholrCrUF3SGLMHDx7Yj+YCRG4SnjplyhQd3TomQS3G1pCVLgGK4ncsYruDnVCDLwG3EV4NPjWONoAXhMBmQkL5nMU77W8Ni0bDZ6XrhadCj2Bpjvjirrrqqtj0BEl0CTgh6K+AjZTuAsatIstKTSwu46wLyORnotDlM9aygtKEnjImx+VrSKLP1gDwwMe+yzXR7T///HMSWsln1E8Hwjpou+Ug2Anl3E3AeJLZuSPBeFryK5Rk1PYBn+Zdd91lbMs2uOzHY8d8NPbYhka07B133GFioF2i4gNydRMwO4dwBnr7F6LM5b3GCG4D+NiKBr6uaGqDgOBCc0ip+8nTqGCVAgJPmO0vvvjiUkVy3Wd1aAPotUWDZA5QAwYMyEXWWcDUSgoZiR/IxUClIxPd44WwuvCaS8BHH310YSsvF+arA0eiekzQt2tduQTcs2dP13q3GDwWI66R/DQyl4C3GCnlZFTCrZwpOBt7sDjJGt+54kpGlEwoauzYsYoUZqKZKIlMcmbXWcDMsJJ7wcTOwgSzOHYAiZVwZqZSENlBJfl5FJt9ioBM+pxUlFiOxUGadapoPbWc9EhPFoxUSmt/wvNkwSUg+gIXO6uWz6mc7d0stMlIJfq4384ssoiWyT3J4SqSnZ/WuiLmQ4kAKvtmGPbHyZLXLIqk8ZmAMZf0ipLhJNWkmYVgrjdE7K/YhM2O9Oeee87YJciIkgaYAmUVqMlO9eOPP6YVN89ZDsumQi3eikzWOxwBhD95YbZJlbzxxhtabNZavCpa9mXkkokIPYgfugg+cD7HgzBw4MDUhmGBI7FHjx49ktpukhdhJcPrAfNYzdq3b69FD9cSLlASV5a5msxXpYCd/iRJIt8mAYtE6pOuISKgvNfFC5gejZmPvDiE4ktgSqk2mvw/NBAjeRQY1wcPHpzaQIL2ojBv3jzjKsKFFAUsbqSqhT9eHMmOZMgyxbJuh7B4CcULGMM3QOQ7PYzefMMNN+hSFi/ZpqqPPfZYgxP8k3WHO+nDosMA6cfiEoCQvZu8Q/gESZUYBXq9hfBSyzrrwcJESZC9GGZSYcN4586dzY/9yaU8xujO7BzF0xwsI8IoWUfwgQjJ7NsL3sOLja4eBYlhNvuf2TgeB5LVJO62873cWkRczeyKjEYmsks+KLwgnrcpHKEEQcZc46gM3os7Zx9cNFAER6cEVVcpLglBTGLpKg823cCJWySURcD04KiAk5hG+Cy92RUfBBkjTWxCkq2Xl/P0009XCXyBlssu1KS6grxlPS+LgDHEy0SSlQeja1Ke7blRuOSSS5RsJIz9NwtNmjRR4pxUsiUrhMaQQayceF1C9zfXRepALYxZlcGHRR4eG2AmR/soBaTURTNhlyi6d//+/f0UulEc9lbI2G80lOiztOv333/fObdPCTnZCa8EkdALwGXu5atMa5D3HJWMRce1117r3Yo9Eh6QtCzHm4wfLUk1jCW86Sa0xZEQak+WNieUKV7ArnENxCHgKu/du7efPNkTBuoV+6KJUyDJJz2akAFP2KwGx48fbwJFMDzlAcmcUpiAy6KmkePGS/0ibzYzkJNH3O9K4ixMwqXu3bsrybGu5Gsw+RpwtIq+bOy0J598sgmRQhUjMYgsdU0A4YQJE5RszMlcZ1xBghDnzJkT98jpXmFvS2o3tBgf8wLBLNAjBGry5MnGXhG0cbCI4fqFF14wqz3GZttxvxSP/KcFry0FHIsfIhBIEcDqj3HZywcfR5MlMely77nnnrjHTveIhyCgpgDh6sKHCBYTrmlmpEEhkJBXM1xIjnWTyoshRGwHSsKhzFBCpily/9x+++1KAgpDuHkuGHbECqdYfeYFcmTxpgoDxi/5bE26maKIsjIk9xnB2pLg04S9sghBDxZLnHFXFVWXRwd3EW1hCZ8XCvkUhAlDx/tHJU7fZoUhMZd47XI9FtqDGRr4p1EklNvSAS2IIeKYY45RURuJTdv+A86HQ0T1zyVyAAAAAElFTkSuQmCC';
 
   hcNow() {
-    return Object.assign({ open: false, lines: [], draft: '', busy: false, status: '', circuit: '', freeLeft: -1 }, this.state.hc || {});
+    return Object.assign({ open: false, lines: [], draft: '', busy: false, wait: null, status: '', circuit: '', freeLeft: -1 }, this.state.hc || {});
   }
 
   hcSet(patch) {
@@ -49557,6 +49566,12 @@ class Component extends DCLogic {
         standInText: l.why || _tx('STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED'),
         next: (i === last && !hc.busy && l.next) ? l.next.map((q, k) => ({ q, tap: () => this.hcAsk(q, 'choice', (l.nextKeys || [])[k]) })) : [],
       })),
+      /* (the keeper, 2026-12-11) the wheel: FOXY's next bubble while the chat waits on anything (`hc.busy` the chat server,
+       * `hc.wait` a flow's check, a report or a take back, 26x-help-flows.js `hxWaitOn`; a team request's answer being made),
+       * gone when the answer comes. `hcWheelSay` is one polite "Checking…" for a screen reader, said once per wait, from a
+       * live region that stays on the page. */
+      hcWheel: !!hc.open && (!!hc.busy || !!hc.wait || !!(this.hxBuilding && this.hxBuilding())),
+      hcWheelSay: (!!hc.open && (!!hc.busy || !!hc.wait || !!(this.hxBuilding && this.hxBuilding()))) ? _tx('Checking…') : '',
       hcStatus: hc.status,
       hcDraft: hc.draft,
       hcType: (e) => this.hcSet({ draft: String(e.target.value || '').slice(0, 600) }),
@@ -49659,12 +49674,85 @@ class Component extends DCLogic {
 
   hxNowS() { return Math.floor(Date.now() / 1000); }
 
-  // one line into the chat (memory), in this flow when one runs
+  /* one line into the chat (memory), in this flow when one runs. FOXY's line is the answer the wheel stood for, and takes
+   * its place (`hxWaitOff`), unless it is one of several still coming (`holdWait`: FIND LOST MONEY's findings as they come) */
   hxAdd(line) {
     this._hxN = (this._hxN || 0) + 1;
     const l = Object.assign({ t: this.hxNowS(), id: this._hxN, flow: this._hxFlow || 0 }, line);
+    if (l.who === 'foxy' && !l.holdWait) this.hxWaitOff();
     this.hcAdd(l);
     return l;
+  }
+
+  /* ---- the wheel: ASK FOXY waiting on something (the keeper, 2026-12-11) ----
+   *
+   * While the chat waits (FIND LOST MONEY's checks, a mint's answer, a take back, a report being made or sent; the chat
+   * server's answer is `hc.busy`), a wheel is FOXY's next bubble, under the last line (`helpChatVals` `hcWheel`), and goes
+   * when the answer comes. Never stuck: past `ms` with no answer, the wheel goes and `late` says the existing words for no
+   * answer. A wait stands for one answer: a new one takes the place of the one before, and FOXY's next line ends it, except a
+   * `held` one (the checks of FIND LOST MONEY, a take back), which only its own end takes away, so a take back tapped while the
+   * checks still run keeps the wheel until it is done, and the checks' end leaves the take back's (the review's L4). */
+  HX_SCAN_MS = 60000;
+  HX_MINT_MS = 30000;
+  HX_TAKE_MS = 90000;
+  HX_REPORT_MS = 60000;
+
+  hxWaitOn(kind, ms, late, held) {
+    this._hxWaitN = (this._hxWaitN || 0) + 1;
+    const id = this._hxWaitN;
+    const all = this._hxWaits = this._hxWaits || {};
+    if (!held) Object.keys(all).forEach((k) => { if (!all[k].held) { clearTimeout(all[k].t); delete all[k]; } });
+    const w = { id, kind: String(kind || ''), held: !!held, t: null, ms: Number(ms) || 0, late };
+    all[id] = w;
+    this.hxWaitClock(w);
+    this.hxWaitShow();
+    setTimeout(() => this.hcScroll(), 30);
+    return id;
+  }
+
+  // a wait's time limit, from now
+  hxWaitClock(w) {
+    clearTimeout(w.t);
+    w.t = null;
+    if (!(w.ms > 0)) return;
+    w.t = setTimeout(() => {
+      if (!(this._hxWaits || {})[w.id]) return;
+      this.hxWaitOff(w.id);
+      if (typeof w.late === 'function') w.late();
+    }, w.ms);
+  }
+
+  /* (the re-review's L-a) an answer came for this wait, and more are still coming: its time limit starts again, so "did not
+   * answer" is said only when nothing has answered for that long */
+  hxWaitAgain(id) {
+    const w = (this._hxWaits || {})[id];
+    if (w) this.hxWaitClock(w);
+  }
+
+  /* the wheel gone: the wait with this `id`; with none, every wait that is not `held`; `every`, all of them (a new flow) */
+  hxWaitOff(id, every) {
+    const all = this._hxWaits || {};
+    Object.keys(all).forEach((k) => {
+      const w = all[k];
+      if (id ? w.id === id : (every || !w.held)) { clearTimeout(w.t); delete all[k]; }
+    });
+    this.hxWaitShow();
+  }
+
+  // `hc.wait`: the newest wait still standing, or none (what `helpChatVals` draws the wheel from)
+  hxWaitShow() {
+    const ids = Object.keys(this._hxWaits || {}).map(Number).sort((x, y) => x - y);
+    const top = ids.length ? this._hxWaits[ids[ids.length - 1]] : null;
+    const was = this.hcNow().wait;
+    if (!top && !was) return;
+    if (top && was && was.id === top.id) return;
+    this.hcSet({ wait: top ? { id: top.id, kind: top.kind } : null });
+  }
+
+  // a team request's answer being made on this phone (`hxBuild`): the chat waits on that too
+  hxBuilding() {
+    const b = this._hxBuilt || {};
+    return Object.keys(b).some((k) => b[k] && b[k].busy);
   }
 
   hxSay(text, more) { return this.hxAdd(Object.assign({ who: 'foxy', text: this.hxT(text) }, more || {})); }
@@ -49682,6 +49770,8 @@ class Component extends DCLogic {
     if (this._fl && this._fl.chat && this.flEnd) this.flEnd('left');
     this._hxFlow = (this._hxFlow || 0) + 1;
     this._hx = null;
+    // (a wait of the flow before is not this one's: its wheel goes with it)
+    this.hxWaitOff(0, true);
     this.hcSet({ await: null });
     return this._hxFlow;
   }
@@ -49698,25 +49788,182 @@ class Component extends DCLogic {
       report: !!opt.report };
     const fl = this._fl;
     this.hxSay('Let’s find it. I’m checking your mints now…');
-    this.flScanStart().then((scan) => {
+    /* (Build 34, the keeper's phone test) each finding said as it is known, the wheel under the last until the checks end;
+     * four at most, as before. (The review's M2) the four that matter most: one that comes after four are up takes the place
+     * of the least of them when it ranks higher (`hxFindRank`), so money owed to the person is never pushed out by sent
+     * ecash that came first; a card being taken back keeps its place. */
+    const shown = [];
+    const rank = (v) => this.hxFindRank(v);
+    const sayFinding = (v) => {
+      if (this._fl !== fl || !v || shown.some((x) => x.v === v)) return;
+      if (shown.length >= 4) {
+        let least = /** @type {any} */ (null);
+        // (the re-review's L-c) a card whose button was pressed keeps its place, whatever its button does
+        for (const x of shown) { if (!this.hxFindingTaking(x.v) && !(this._hxPressed || {})[x.id] && (!least || rank(x.v) >= rank(least.v))) least = x; }
+        if (!least || rank(v) >= rank(least.v)) return;
+        shown.splice(shown.indexOf(least), 1);
+        this.hcSet((h) => ({ lines: h.lines.filter((l) => l.id !== least.id) }));
+      }
+      const l = this.hxFinding(v);
+      shown.push({ v, id: l.id });
+    };
+    const wait = this.hxWaitOn('scan', this.HX_SCAN_MS, () => { if (this._fl === fl) this.hxSay('The mint did not answer.'); }, true);
+    this.flScanStart((v) => { this.hxWaitAgain(wait); sayFinding(v); }, () => this.hxWaitAgain(wait)).then((scan) => {
       if (this._fl !== fl) return;
-      const items = ((scan && scan.items) || []).slice(0, 4);
+      // the whole answer, most important first: anything left out that ranks above a card shown takes its place
+      ((scan && scan.items) || []).map((v, i) => ({ v, i })).sort((x, y) => (rank(x.v) - rank(y.v)) || (x.i - y.i)).forEach((x) => sayFinding(x.v));
+      this.hxWaitOff(wait);
+      const items = shown.map((x, i) => ({ v: x.v, i })).sort((x, y) => (rank(x.v) - rank(y.v)) || (x.i - y.i)).map((x) => x.v);
       if (!items.length) {
         this.hxSay(scan && scan.offline ? 'No connection: this phone’s own records show nothing stuck.'
           : 'I checked your mints and found nothing waiting or stuck.');
         this.hxHistoryAsk();
         return;
       }
-      items.forEach((v) => {
-        const w = this.flWords(v);
-        const fix = v.fix && v.fix.op ? v.fix : null;
-        this.hxSay(w.says, { title: w.title, keep: true, chips: fix
-          ? [this.hxChip(this.flFixLabel(fix.op, v), () => { this.hxYou(this.flFixLabel(fix.op, v)); this.flDo(fix, v, { again: () => this.flRescan() }); }, { go: true })] : [] });
-      });
       this.hxSay('Is your missing money one of these?', { chips: [
         this.hxChip('YES, THAT’S IT', () => { this.hxYou('YES, THAT’S IT'); this.hxWhich(items); }),
         this.hxChip('NO, SOMETHING ELSE', () => { this.hxYou('NO, SOMETHING ELSE'); this.hxHistoryAsk(); }),
       ] });
+    });
+  }
+
+  /* (The review's M2) How much a finding matters to the person, lowest first: 0 money owed to them that a button brings in
+   * (a paid invoice or a confirmed deposit to collect, money held for a mint, a step to finish), 1 ecash they sent that they
+   * can take back, 2 everything else, 3 a finding with no button (ecash locked to the person it was sent to among them). */
+  HX_OWED = ['ln-in-paid', 'chain-in-claim', 'ln-in-issued', 'held', 'open-step'];
+  hxFindRank(v) {
+    const code = v && v.code;
+    if (this.HX_OWED.indexOf(code) >= 0) return 0;
+    if (code === 'ecash-out-waiting' && v.fix && v.fix.op) return 1;
+    if (code === 'ecash-out-locked' || !(v && v.fix && v.fix.op)) return 3;
+    return 2;
+  }
+
+  // a finding whose TAKE IT BACK is running now (`hxTakeBack`)
+  hxFindingTaking(v) {
+    const ref = String((v && v.fix && v.fix.ref) || (v && v.hash) || '');
+    return !!(ref && this._hxTaking && this._hxTaking[ref]);
+  }
+
+  /* One finding as a card: its words, the payment it is about named as HISTORY names it (`hxPayName`), a tap on it opening
+   * that payment's detail (`hxOpenTx`), and the button that fixes it, which acts on this card alone. */
+  hxFinding(v) {
+    const w = this.flWords(v);
+    const fix = v.fix && v.fix.op ? v.fix : null;
+    const tx = this.hxTxOfFinding(v);
+    const ref = { id: 0 };
+    const chips = fix ? [this.hxChip(this.flFixLabel(fix.op, v), () => {
+      this._hxPressed = this._hxPressed || {};
+      this._hxPressed[ref.id] = true;
+      this.hxYou(this.flFixLabel(fix.op, v));
+      this.flDo(fix, v, { again: () => this.flRescan(), line: ref.id, tx: tx || undefined });
+    }, { go: true })] : [];
+    const l = this.hxSay(w.says, { title: w.title, keep: true, holdWait: true, chips,
+      sub: tx ? this.hxPayName(tx) : this.hxFindingWhere(v), open: tx ? () => this.hxOpenTx(tx) : null });
+    ref.id = l.id;
+    return l;
+  }
+
+  /// The HISTORY row a finding is about: by its payment's hash, or the quote its button names.
+  hxTxOfFinding(v) {
+    if (!v || !this.flTxOf) return null;
+    return this.flTxOf(v.hash) || (v.fix && v.fix.ref ? this.flTxOf(v.fix.ref) : null) || null;
+  }
+
+  /// A finding with no row of its own: its amount and mint, or its mint.
+  hxFindingWhere(v) {
+    if (!v) return '';
+    const host = v.mint ? this.flHost(v.mint) : '';
+    return Number(v.amount) > 0 ? [this.flMoney(v), host].filter(Boolean).join(' · ') : host;
+  }
+
+  /// A payment named as its HISTORY card names it: its title (`rowTitle`), its amount signed by its direction, its date and time.
+  hxPayName(t) {
+    if (!t) return '';
+    const title = this.rowTitle ? String(this.rowTitle(t) || '') : '';
+    const unit = typeof t.unit === 'string' && t.unit ? t.unit : 'sat';
+    const amt = Math.abs(Math.round(Number(unit === 'sat' ? t.sats : (t.amount != null ? t.amount : t.sats)) || 0));
+    const when = this.histWhen ? this.histWhen(t) : { day: '', clock: '' };
+    const date = [when.day ? this.hxT(when.day) : '', when.clock].filter(Boolean).join(' ');
+    return [title, this.rpMoney(amt, unit, t.dir === 'in' ? 'in' : 'out'), date].filter(Boolean).join(' · ');
+  }
+
+  /// A finding's payment, opened from the chat: HISTORY's detail, and back to the chat after (`hxDetailBack`).
+  hxOpenTx(t) {
+    if (!t) return;
+    this.hcSet({ open: false });
+    // (the review's L5) every other way into a payment's detail clears the marker (03-send.js `openTx`): this one sets it after
+    this.openTx(t);
+    this._hxDetail = { hash: String(t.hash || '') };
+  }
+
+  // back off that detail (01-ui-basics.js `back`): the chat again, where it was
+  hxDetailBack() {
+    const d = this._hxDetail;
+    const st = this.state || {};
+    if (!d || st.screen !== 'txDetail' || !st.tx || String(st.tx.hash || '') !== d.hash) return false;
+    this._hxDetail = null;
+    setTimeout(() => this.hxShow(), 0);
+    return false;
+  }
+
+  /* TAKE IT BACK on a card in the chat (26zb-find-lost.js `flDo`): that token taken back here, the wheel while the mint
+   * answers, the answer said under it, and the card's button gone once it is done. Never a new search, never another
+   * screen. `refund`: an Ecash ID payment past its time lock, back by this phone's refund key (`cashuIdWatch`). */
+  hxTakeBack(fix, v, ctx) {
+    const W = window.FoxyWallet;
+    const c = ctx || {};
+    const refund = fix && fix.op === 'refund';
+    const ref = String((fix && fix.ref) || (v && v.hash) || '');
+    this._hxTaking = this._hxTaking || {};
+    if (!W || this._hxTaking[ref]) return;
+    // (the review's L5) not while the payment's own RECLAIM runs on it
+    const st = this.state || {};
+    if (st.txReclaiming && st.tx && ref && String(st.tx.hash || '') === ref) return;
+    const tx = c.tx && c.tx.token ? c.tx : this.flTxOf(ref);
+    if (!refund && !(tx && tx.token)) { this.flAnswer({ code: 'no-record', report: true }, c); return; }
+    this._hxTaking[ref] = true;
+    // held: the checks' end, or any line said meanwhile, leaves it up until the take back itself ends (the review's L4)
+    const wait = this.hxWaitOn('takeBack', this.HX_TAKE_MS, () => this.hxSay('The mint did not answer in 90 seconds.'), true);
+    const cardDone = () => {
+      if (!c.line) return;
+      this.hcSet((h) => ({ lines: h.lines.map((x) => (x.id === c.line ? Object.assign({}, x, { chips: [], keep: false }) : x)) }));
+    };
+    const taking = refund ? Promise.resolve().then(() => (W.cashuIdWatch ? W.cashuIdWatch() : null))
+      : Promise.resolve().then(() => (W.takeBackToken ? W.takeBackToken(tx.token) : W.reclaimToken(tx.token)));
+    taking.then((r) => {
+      delete this._hxTaking[ref];
+      this.hxWaitOff(wait);
+      if (refund) {
+        /* (the review's L3) what the watch did with this card's own payment, by its row: the watch walks every payment that is
+         * due, and another one coming back is not this one's */
+        const tok = tx && tx.token ? tx.token : '';
+        const mine = ((r && r.rows) || []).filter((x) => x && ((ref && x.hash === ref) || (tok && x.token === tok)))[0] || null;
+        if (mine && mine.how === 'back') {
+          cardDone();
+          this.hxSay('Foxy took back ' + this.moneyIn(Math.round(Number(mine.amount) || 0), mine.unit === 'usd' ? 'usd' : 'sat') + ' they had not spent.');
+        } else if (mine && mine.how === 'collected') {
+          cardDone();
+          const w = this.flWords(Object.assign({}, v, { code: 'ecash-out-taken' }));
+          this.hxSay(w.says, { title: w.title });
+        } else this.hxSay('The mint did not answer.');
+      } else {
+        // its payment never went: marked so, as RECLAIM marks it (07-history-tokens-mints.js `reclaimFromTx`)
+        if (tx.hash && W.tag) W.tag(tx.hash, { takenBack: true });
+        const home = this.homeAgain ? this.homeAgain() : null;
+        if (home && home.then) home.then(() => this.walletReady({ name: this.mintHost ? this.mintHost() : (r && r.host) }));
+        else if (this.walletReady) this.walletReady({ name: r && r.host });
+        cardDone();
+        const unit = r && r.unit === 'usd' ? 'usd' : 'sat';
+        const n = Math.round(Number(r && (r.amount != null ? r.amount : r.sats)) || 0);
+        this.hxSay('Foxy took back ' + this.moneyIn(n, unit) + ' they had not spent.');
+      }
+      this.refreshBalance();
+      this.loadHistory();
+    }, (e) => {
+      delete this._hxTaking[ref];
+      this.hxWaitOff(wait);
+      this.hxSay(W.reason ? W.reason(e) : String((e && e.message) || e));
     });
   }
 
@@ -49755,8 +50002,10 @@ class Component extends DCLogic {
     this.flFromRow(t);
   }
 
-  // back out of HISTORY with nothing picked (01-ui-basics.js `back`)
+  /* back out of HISTORY with nothing picked (01-ui-basics.js `back`); and (Build 34) back off a payment's detail opened from a
+   * finding in the chat: the chat again (`hxDetailBack`) */
   hxPickBack() {
+    if (this.hxDetailBack) this.hxDetailBack();
     if (!this._hxPick || this.state.screen !== 'history') return false;
     this._hxPick = null;
     setTimeout(() => { this.hxShow(); this.hxSay('No payment picked. Tap YES to look again, or NO for the other questions.'); this.hxHistoryAsk(); }, 0);
@@ -49778,7 +50027,8 @@ class Component extends DCLogic {
    * STILL MISSING? as the last chip. CLOSE and DONE are the chat's X. */
   hxCard(o) {
     const c = o || {};
-    if (c.title === 'CHECKING') { this.hxSay(c.reason || 'Asking the mint…'); return; }
+    // (the keeper, 2026-12-11) a check under way is the wheel, which the answer's card takes the place of
+    if (c.title === 'CHECKING') { this.hxWaitOn('mint', this.HX_MINT_MS, () => this.hxSay('The mint did not answer.')); return; }
     const text = [c.reason, c.chip].filter(Boolean).map((t) => this.hxT(t)).join('\n\n');
     const chips = [];
     (c.pills || []).forEach((p) => {
@@ -49862,6 +50112,7 @@ class Component extends DCLogic {
     if (!r || !W || !W.problemBuild) { this.hxSay('This build cannot send reports.'); return; }
     const answers = Object.assign({}, r.answers || {}, { about: r.kind });
     const gen = this._rpGen = (this._rpGen || 0) + 1;
+    this.hxWaitOn('report', this.HX_REPORT_MS, () => { if (gen === this._rpGen) this.hxSay('The report did not send.', { chips: [this.hxChip('TRY AGAIN', () => this.hxMake())] }); });
     Promise.resolve(W.problemBuild({ basic: true, text: r.text, from: r.from, path: r.path, answers, pasted: r.pasted,
       historyRowId: r.historyRowId })).then((b) => {
       if (gen !== this._rpGen || this._hx !== r) return;
@@ -49903,18 +50154,27 @@ class Component extends DCLogic {
     if (!r || !r.body || r.sending || !W || !W.problemSend) return;
     r.sending = true;
     this.hxYou('SEND REPORT');
-    const wait = this.hxAdd({ who: 'sys', text: this.hxT('Sending the report…') });
+    // (the keeper, 2026-12-11) the wheel while it goes, where "Sending the report…" was
+    const wait = { id: this.hxWaitOn('send', this.HX_REPORT_MS, () => this.hxSay('The report did not send.')) };
     // (Build 34 audit L3) the flow this report belongs to, taken before the send: a new report begun while it is out keeps
     // its own lines and its own draft
     const flow = this._hxFlow;
-    // (Build 34 audit review R1) a beta report just went: the wait is said on screen, never a silent hold
-    const waiting = () => { wait.text = this.hxT('Waiting a moment so your report goes on its own…'); this.hcSet(h => ({ lines: h.lines.slice() })); };
+    /* (Build 34 audit review R1) a beta report just went: the wait is said on screen, never a silent hold. The merge of the
+     * two: the words are a line under the wheel, and the wheel's time limit starts again past the seconds waited, so it never
+     * says "did not send" while the report only waits its turn */
+    let held = null;
+    const waiting = (s) => {
+      const w = (this._hxWaits || {})[wait.id];
+      if (w) { w.ms = (Number(s) > 0 ? Number(s) * 1000 : 0) + this.HX_REPORT_MS; this.hxWaitAgain(wait.id); }
+      if (!held) held = this.hxAdd({ who: 'sys', text: this.hxT('Waiting a moment so your report goes on its own…') });
+    };
     Promise.resolve(W.problemSend(r.body, { waiting })).then((got) => {
       r.sending = false;
+      this.hxWaitOff(wait.id);
       const code = (got && got.code) || r.code;
       const day = new Date().toISOString().slice(0, 10);
       const still = this._hx === r;
-      const lines = this.hcNow().lines.filter((l) => l !== wait && l.flow === flow && l.who !== 'sys' && !l.mono);
+      const lines = this.hcNow().lines.filter((l) => l !== held && l.flow === flow && l.who !== 'sys' && !l.mono);
       /* a payment's line is kept as PAYMENT, never its three words: the quick code is a title on screen only, never stored with
        * the case (tests/quick-code-cases.js, the merge's review) */
       const kept = lines.map((l) => ({ t: l.t, w: l.who, x: String(l.text || ''), h: l.who === 'pay' ? 'PAYMENT' : (l.title || ''), wr: !!l.warn }))
@@ -49922,7 +50182,7 @@ class Component extends DCLogic {
           { t: this.hxNowS(), w: 'foxy', x: this.hxT('Sent. The team’s answer will show here, in this chat.') }]);
       if (W.helpThreadOpen) W.helpThreadOpen(code, r.kind, kept);
       // the flow's lines are the thread now: drawn from it, not twice
-      this.hcSet(h => Object.assign({ lines: h.lines.filter((l) => l !== wait && l.flow !== flow) }, still ? { await: null } : {}));
+      this.hcSet(h => Object.assign({ lines: h.lines.filter((l) => l !== held && l.flow !== flow) }, still ? { await: null } : {}));
       if (still) {
         this._hx = null;
         if (this._fl && this._fl.chat) this._fl = null;
@@ -49931,7 +50191,8 @@ class Component extends DCLogic {
       setTimeout(() => this.hcScroll(), 30);
     }, (e) => {
       r.sending = false;
-      this.hcSet(h => ({ lines: h.lines.filter((l) => l !== wait) }));
+      this.hxWaitOff(wait.id);
+      if (held) this.hcSet(h => ({ lines: h.lines.filter((l) => l !== held) }));
       this.hxSay(this.hxT('The report did not send.') + ' ' + (W.reason ? W.reason(e) : String((e && e.message) || e)),
         { chips: [this.hxChip('TRY AGAIN', () => this.hxSend(), { go: true })] });
     });
@@ -50092,7 +50353,8 @@ class Component extends DCLogic {
   hxBlank(over) {
     return Object.assign({ key: '', at: '', sys: false, sysText: '', fold: false, foldText: '', foldTap: () => {}, foldRot: 'rotate(0deg)',
       bubble: false, team: false, teamWord: 'FOXY TEAM', reqHead: 'THE TEAM ASKS FOR', reqBodyHead: "WHAT'S SENT", date: '', safe: '', text: '', style: '', textStyle: '', title: '', hasTitle: false, titleInk: 'var(--ink)',
-      standIn: false, standInText: '', next: [], chips: [], hasChips: false }, this.hxReqVals(null, null), over);
+      standIn: false, standInText: '', next: [], chips: [], hasChips: false, sub: '', hasSub: false, opens: false, open: () => {},
+      openLabel: '' }, this.hxReqVals(null, null), over);
   }
 
   hxRow(l, o) {
@@ -50123,6 +50385,9 @@ class Component extends DCLogic {
       standIn: !!l.standIn, standInText: l.why || this.hxT('STORED ANSWER · THE CHAT WAS NOT REACHED'),
       next: (o.last && l.next) ? l.next.map((q, k) => ({ q, tap: () => this.hcAsk(q, 'choice', (l.nextKeys || [])[k]) })) : [],
       chips, hasChips: chips.length > 0,
+      // (Build 34) a finding's payment, named as HISTORY names it; the card's tap opens that payment's detail (`hxFinding`)
+      sub: String(l.sub || ''), hasSub: !!l.sub, opens: typeof l.open === 'function',
+      open: typeof l.open === 'function' ? l.open : () => {}, openLabel: typeof l.open === 'function' ? this.hxT('SEE THE PAYMENT') : '',
     }, req));
   }
 
@@ -51653,12 +51918,14 @@ class Component extends DCLogic {
   }
 
   /// The background checks, once a visit: their answer is kept for the questions and redrawn on the first one if it is up.
-  flScanStart() {
+  /* (Build 34) `onItem`: each finding as the wallet knows it (this phone's records first, then each mint's answer), for the
+   * chat to say while the rest are asked; a visit's later callers get the whole answer. */
+  flScanStart(onItem, onAnswer) {
     const W = window.FoxyWallet;
     const fl = this._fl;
     if (!fl || !W || !W.findLostScan) return Promise.resolve(null);
     if (fl.scanRun) return fl.scanRun;
-    fl.scanRun = Promise.resolve().then(() => W.findLostScan()).then((scan) => {
+    fl.scanRun = Promise.resolve().then(() => W.findLostScan(onItem, onAnswer)).then((scan) => {
       fl.scan = scan || { items: [] };
       if (this._fl === fl && fl.at === 'q1' && this._blockedKind === 'findLost') this.flQ1();
       return fl.scan;
@@ -51904,6 +52171,10 @@ class Component extends DCLogic {
       case 'out-paid': return { title: 'PAID', says: host + ' says this payment went through. Its proof shows whoever was paid.' };
       case 'out-back': return { title: 'DID NOT GO', says: 'This payment did not go through. The money stays yours.' };
       case 'ecash-out-waiting': return { title: 'NOT PICKED UP YET', says: 'Nobody has taken this ecash yet. You can take it back.' };
+      // (Build 34) locked to the person it was sent to: only they can take it, and it is not offered back
+      case 'ecash-out-locked': return { title: 'NOT PICKED UP YET', says: Number(v.until) > Date.now()
+        ? 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them. If they don’t take it by ' + this.histDayName(new Date(Number(v.until)), new Date()) + ', it comes back to you by itself.'
+        : 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them, and it can’t be taken back.' };
       case 'ecash-out-taken': return { title: 'PICKED UP', says: host + ' says this ecash was taken. Whoever holds it now was paid.' };
       case 'ecash-out-mine': return { title: 'NOT PICKED UP YET', says: 'Nobody has taken this ecash yet. RECEIVE IT takes it back into your balance.' };
       case 'ecash-out-back': return { title: 'ALREADY BACK', says: 'This phone took this ecash back. It is in your balance.' };
@@ -51944,7 +52215,7 @@ class Component extends DCLogic {
   /// The button that fixes it, by the rule's `fix.op`.
   flFixLabel(op, v) {
     if (op === 'collect' || op === 'collectChain') return 'COLLECT IT';
-    if (op === 'takeBack') return 'TAKE IT BACK';
+    if (op === 'takeBack' || op === 'refund') return 'TAKE IT BACK';
     if (op === 'receive') return 'RECEIVE IT';
     if (op === 'recover') return (v && (v.code === 'open-step' || v.code === 'ln-in-issued')) ? 'ASK THE MINT' : 'CHECK AGAIN';
     if (op === 'askMint' || op === 'fromWords') return 'ASK THE MINT';
@@ -52042,8 +52313,11 @@ class Component extends DCLogic {
       if (tx) this.flProve(tx);
       return;
     }
-    // (Build 34) a door to another screen, from ASK FOXY: the chat is put away first, its lines kept, so the screen is seen
-    if (this._fl && this._fl.chat && (op === 'receive' || op === 'takeBack') && this.hcSet) this.hcSet({ open: false });
+    /* (Build 34, the keeper's phone test) TAKE IT BACK in ASK FOXY acts on its own card, in the chat: no new search, no
+     * other screen (26x-help-flows.js `hxTakeBack`) */
+    if ((op === 'takeBack' || op === 'refund') && this._fl && this._fl.chat && this.hxTakeBack) { this.hxTakeBack(fix, v, c); return; }
+    // a door to another screen, from ASK FOXY: the chat is put away first, its lines kept, so the screen is seen
+    if (this._fl && this._fl.chat && op === 'receive' && this.hcSet) this.hcSet({ open: false });
     if (op === 'receive') { if (c.text) this.takeTokenFromPaste(c.text); return; }
     // a token from a mint this phone does not use: asked about now that the person said so
     if (op === 'askMint') { if (c.text) this.flPasteGo(c.text, c.side, { askNew: true }); return; }
@@ -52065,6 +52339,16 @@ class Component extends DCLogic {
       const tx = c.tx && c.tx.token ? c.tx : this.flTxOf(fix.ref);
       if (tx && tx.token) this.reclaimFromTx(tx.token, tx.hash);
       else this.flAnswer({ code: 'no-record', report: true }, c);
+      return;
+    }
+    // an Ecash ID payment past its time lock: back by this phone's refund key (the wallet's watch, `cashuIdWatch`)
+    if (op === 'refund') {
+      this.flChecking();
+      Promise.resolve().then(() => W.cashuIdWatch && W.cashuIdWatch()).then(() => {
+        this.refreshBalance();
+        this.loadHistory();
+        if (c.again) c.again(); else this.flRescan();
+      }, () => this.flAnswer({ code: 'mint-silent', fix: { op: 'again' } }, c));
       return;
     }
     if (op === 'collect') {

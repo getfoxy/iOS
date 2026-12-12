@@ -492,6 +492,7 @@
       const one = rows.filter((x) => x && x.hash === hits[0])[0];
       /* Its detail, opened as a tap opens it but without `receiptCheck`, which asks the mint about a locked payment's pieces:
        * a search asks no mint and no network (red team 2026-11-20 P1). A tap on its card afterwards is the person's own. */
+      if (one) this._hxDetail = null;
       if (one) this.setState(p => ({ screen: 'txDetail', stack: p.stack.concat([p.screen]), tx: one }));
     }
   }

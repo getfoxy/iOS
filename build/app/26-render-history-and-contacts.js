@@ -906,7 +906,8 @@
        * trust with no route to settle it — the mint will honour the swap and
        * they have no way to see it coming. Offline it is worse again: this
        * phone cannot even find out whether anybody took it. */
-      txCanReclaim: !!tx.token && tx.dir !== 'in' && !tx.handedByTap && !this.offlineNow(),
+      // (Build 34, the review's L5) hidden while ASK FOXY's TAKE IT BACK runs on this payment (26x-help-flows.js `hxTakeBack`)
+      txCanReclaim: !!tx.token && tx.dir !== 'in' && !tx.handedByTap && !this.offlineNow() && !(this._hxTaking && tx.hash && this._hxTaking[tx.hash]),
       txReclaimCta: s.txReclaiming ? 'RECLAIMING\u2026' : 'RECLAIM THESE SATS',
       txReclaimInk: s.txReclaiming ? 'rgba(var(--ink-rgb),.4)' : 'var(--ink)',
       txReclaim: () => this.reclaimFromTx(tx.token, tx.hash),
