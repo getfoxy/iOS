@@ -26,6 +26,11 @@ final class TorReturnTests: XCTestCase {
         XCTAssertEqual(TorReturn.circuitIDs(login: "reply-w-0123456789abcdef", status: lines), ["7", "9"])
         XCTAssertEqual(TorReturn.circuitIDs(login: "mint-1", status: lines), ["8"])
         XCTAssertEqual(TorReturn.circuitIDs(login: "", status: lines), [], "no login, nothing")
+        // (review N1) Tor's one-line answer, with one circuit: the key and the circuit on the same line
+        let one = ["circuit-status=7 BUILT $A~a,$B~b PURPOSE=HS_CLIENT_REND SOCKS_USERNAME=\"reply-w-0123456789abcdef\"", "OK"]
+        XCTAssertEqual(TorReturn.circuitIDs(login: "reply-w-0123456789abcdef", status: one), ["7"])
+        XCTAssertEqual(TorReturn.circuitIDs(login: "reply-w-0123456789abcdef",
+                                            status: ["250-circuit-status=7 BUILT $A~a PURPOSE=GENERAL SOCKS_USERNAME=\"reply-w-0123456789abcdef\""]), ["7"])
         XCTAssertEqual(TorReturn.circuitIDs(login: "a\" PURPOSE=GENERAL", status: lines), [], "never a login that is not a plain name")
     }
 

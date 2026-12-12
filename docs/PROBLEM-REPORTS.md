@@ -171,7 +171,9 @@ lookups are timed keeps a collector that logs arrival times from tying a phone's
   moving or a card sheet comes up is not sent. The work's search starts from a random number (`replyLookup`), so two
   lookups of one case in one hour never carry the same work (the collector refuses work it has seen). The cost: while the
   person watches a case, a collector that logs arrival times sees that case asked about every few seconds, and so when
-  that person had the screen up; it learns nothing that names the phone, and never sees two cases in one stream. Worst
+  that person had the screen up; it learns nothing that names the phone, and never sees two cases in one stream. It can
+  still tie two cases by timing when the person goes from case A straight to case B: B's lookups start about 10 seconds
+  after A's stop (review N3; inherent to a watch per screen, left as it is). Worst
   case from the team's reply reaching the collector to the screen showing it: one step (12 s in the first two minutes,
   22 s to four, 32 s after) plus the lookup itself (its work, a fraction of a second; the post, usually a few seconds on
   the visit's circuit once made, 90 s at most); a beta batch that goes while the screen is up pauses the asks for up to 4

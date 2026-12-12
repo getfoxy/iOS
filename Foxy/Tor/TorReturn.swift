@@ -41,7 +41,10 @@ enum TorReturn {
         var out: [String] = []
         for block in status {
             for raw in block.split(whereSeparator: { $0.isNewline }) {
-                let words = raw.split(separator: " ", omittingEmptySubsequences: true)
+                // (review N1) Tor's one-line answer, one circuit: "circuit-status=7 BUILT …" (as OnionLedger.detachedIDs reads its own)
+                var line = Substring(raw)
+                if let eq = line.range(of: "circuit-status=") { line = line[eq.upperBound...] }
+                let words = line.split(separator: " ", omittingEmptySubsequences: true)
                 guard words.count >= 2, words[0].allSatisfy({ $0.isASCII && $0.isNumber }),
                       words.dropFirst(2).contains(where: { $0 == want }) else { continue }
                 out.append(String(words[0]))
