@@ -907,12 +907,10 @@ enum SeedVault {
              * item and read() still prefers the protected one: two seeds, and
              * a replace would report success while the wallet went on deriving
              * from the old one. */
-            let was = protection
+            /* (outside audit #3, Android M4 parity) recorded only once the copy behind Face ID is in and read back: a failure,
+             * or Foxy stopped mid-way, leaves the choice as it was (`protect` does not read it) */
+            if let problem = protect(words, ctx) { return problem }
             protection = .device
-            if let problem = protect(words, ctx) {
-                protection = was
-                return problem
-            }
         case .none:
             // written and read back before anything is deleted
             if let problem = SeedStore.writeSeed(words, replace: true) { return problem }
