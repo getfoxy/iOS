@@ -459,12 +459,16 @@ final class CounterStoreTests: XCTestCase {
         XCTAssertThrowsError(try s.p2pkQuoteReserve(count: 1)) { XCTAssertEqual($0 as? CounterStore.Failure, .pastQuoteKeys) }
         XCTAssertEqual(try s.p2pkNext(), 7, "the lock keys untouched")
         XCTAssertEqual(CounterStore.Failure.pastQuoteKeys.message, "past the last quote key")
-        // a quote this build cannot read is none: the lock keys' next stands for it, and the lock keys still answer
+        /* a quote this build cannot read hands out no quote key (outside audit #3, Android M3 parity: the lock keys' next is
+         * below quote keys already used, so it no longer stands for it), and the lock keys still answer */
         for bad in [#"{"next": 9, "quote": -1}"#, #"{"next": 9, "quote": "4"}"#, #"{"next": 9, "quote": true}"#] {
             try Data(bad.utf8).write(to: folder.appendingPathComponent("foxy-p2pk.json"))
-            XCTAssertEqual(try store().p2pkQuoteNext(), 9, bad)
+            XCTAssertThrowsError(try store().p2pkQuoteNext(), bad) { XCTAssertEqual($0 as? CounterStore.Failure, .unreadable) }
             XCTAssertEqual(try store().p2pkNext(), 9, bad)
         }
+        // with none written at all, the lock keys' next stands for it, as before
+        try Data(#"{"next": 9}"#.utf8).write(to: folder.appendingPathComponent("foxy-p2pk.json"))
+        XCTAssertEqual(try store().p2pkQuoteNext(), 9)
     }
 
     /// A key a walk found moves the quote index past it (L5), only inside what a walk served, by at most quoteConfirmMost.

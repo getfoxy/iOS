@@ -1442,7 +1442,8 @@ final class CounterStore {
     }
 
     /// The file's `"quote"` (the quote keys' `next`), or nil when it has none, or one that is not a whole number an index
-    /// could be: then the lock keys' `next` stands for it, which is never below a quote key the first Build 33 candidates made.
+    /// could be. None: the lock keys' `next` stands for it, which is never below a quote key the first Build 33 candidates made.
+    /// One that cannot be read hands out no quote key (`unreadableP2PKQuote`, outside audit #3).
     static func parseP2PKQuote(_ data: Data) -> UInt64? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let number = object["quote"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
