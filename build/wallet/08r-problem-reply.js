@@ -121,6 +121,12 @@
     if (busy()) return Promise.resolve({ asked: 0, found: 0, skipped: 'busy' });
     var c = due[problemReplyPick(due.length)];
     save(PROBLEM_REPLY_ASKED, nowS);
+    return problemReplyAsk(c, nowS, last);
+  }
+
+  /* One case's lookup, the case picked and the hour marked by the caller (`problemReplyCheck`, `problemReplyWatch`): `last`
+   * is the mark before, put back when the phone says not now. */
+  function problemReplyAsk(c, nowS, last) {
     // (Build 34) the case and the reply's day go with a reply found, for SOMETHING NEW's key (08s-something-new.js); never its secret
     var out = { asked: 1, found: 0, skipped: '', code: String(c.c || ''), day: 0, msg: 0 };
     // (Build 34) the case code goes with the secret to the phone, never further: the phone holds a signed message to it
@@ -165,6 +171,47 @@
       return out;
     }).then(function (r) { problemReplyRunning = null; return r; }, function () { problemReplyRunning = null; return out; });
     return problemReplyRunning;
+  }
+
+  /* (Build 34, the keeper's ask: a reply reaches the phone quickly) Is this case waiting on the team: due (`problemReplyDue`),
+   * asked about now (`helpAskable`), and the team's turn: its thread open and its last line not the team's, or the team's
+   * request on it answered (sent, sending or declined); a case with no thread, while it has no reply. */
+  function problemWaitingOne(c, nowS) {
+    if (!problemReplyDue(c, nowS) || !helpAskable(c.c, nowS)) return false;
+    var th = helpRead().filter(function (x) { return x.c === c.c; })[0];
+    if (!th) return !c.r;
+    if (th.st === 'closed') return false;
+    var l = th.l[th.l.length - 1];
+    if (!l || l.w !== 'team') return true;
+    return !!(l.q && (l.q.s === 'sent' || l.q.s === 'sending' || l.q.s === 'declined'));
+  }
+
+  // of these case codes, those waiting on the team (in the order given, each once)
+  function problemWaiting(codes) {
+    var nowS = Math.floor(Date.now() / 1000);
+    var want = {};
+    (Array.isArray(codes) ? codes : []).forEach(function (x) { if (typeof x === 'string' && PROBLEM_CODE_RE.test(x)) want[x] = 1; });
+    if (!Object.keys(want).length) return [];
+    return problemCases().filter(function (c) { return c && want[c.c] && problemWaitingOne(c, nowS); })
+      .map(function (c) { return String(c.c); });
+  }
+
+  /* (Build 34) The lookup a screen asks while it shows this case waiting on the team (26x-report-replies.js `rpWatch`):
+   * the same lookup as `problemReplyCheck` (the secret alone, its proof of work, a circuit of its own, the phone's two
+   * minutes from a beta batch), but for the case on the screen and not held to the hour; it marks the hour, so the
+   * opening's lookup of a random case does not come beside it. One at a time ('running' while one is out); 'none' when
+   * the case no longer waits; 'busy' while money moves. */
+  function problemReplyWatch(code, opts) {
+    if (problemReplyRunning) return Promise.resolve({ asked: 0, found: 0, skipped: 'running' });
+    var o = opts && typeof opts === 'object' ? opts : {};
+    var busy = typeof o.busy === 'function' ? o.busy : function () { return false; };
+    var nowS = Math.floor(Date.now() / 1000);
+    var c = problemPendingTidy().filter(function (x) { return x && x.c === code; })[0];
+    if (!c || !problemWaitingOne(c, nowS)) return Promise.resolve({ asked: 0, found: 0, skipped: 'none' });
+    if (busy()) return Promise.resolve({ asked: 0, found: 0, skipped: 'busy' });
+    var last = Number(load(PROBLEM_REPLY_ASKED, 0)) || 0;
+    save(PROBLEM_REPLY_ASKED, nowS);
+    return problemReplyAsk(c, nowS, last);
   }
 
   // what the screen may read of a case: never its secret

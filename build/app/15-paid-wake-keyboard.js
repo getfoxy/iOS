@@ -552,6 +552,8 @@
     if (this.remindMaybeAsk) this.remindMaybeAsk();
     // a reply to a problem report, asked for in the background once nothing moves money (26x-report-replies.js)
     if (this.rpReplyKick) this.rpReplyKick(true);
+    // (Build 34) and a screen left up that shows a case waiting on the team asks again (26x-report-replies.js `rpWatchSync`)
+    if (this.rpWatchSync) this.rpWatchSync();
     // a token still waiting to be redeemed is asked about again, after a wait
     this.claimWatchResume();
     /* A bill still being collected: its watchers were suspended with the
