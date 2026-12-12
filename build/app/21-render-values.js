@@ -447,25 +447,16 @@
         { label: 'LANGUAGE', path: MENU_ICON.globe, value: this.langValue(), tap: shut(() => this.langOpen()) },
         /* Everything that happened, errors among them. Kept on the phone and copied out by hand: there is no reporting of
          * any kind behind it. */
-        { label: 'TEST LOGS', path: MENU_ICON.logs, tap: shut(() => this.goFieldLog(false)) },
+        { label: 'TECHNICAL LOGS', path: MENU_ICON.logs, tap: shut(() => this.goFieldLog(false)) },
       ],
       /* Beta reports, in a beta build only (26v-beta.js): the switch, which stays open to be seen to move, and what is
        * waiting while it is on. A build from the App Store has neither row. */
       /* On only once the phone holds the notice as seen: before that it keeps and sends nothing, whatever its switch
        * says, so the row reads off (pressing it is agreeing, and turns them on). */
-      (this._beta && this._beta.beta) ? [Object.assign({ label: 'SHARE BETA REPORTS', path: MENU_ICON.logs,
+      (this._beta && this._beta.beta) ? [Object.assign({ label: 'SHARE DIAGNOSTICS', path: MENU_ICON.logs,
         tap: () => this.betaToggle() }, sw(this.betaSharing()))] : [],
       (this._beta && this._beta.beta && this.betaSharing())
-        ? [{ label: 'BETA REPORTS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : [],
-      /* (Build 33) A tester's session code and a two-phone test's pairing code, while beta reports are on: each a switch, on while a
-       * code is set, the code and when the phone forgets it beside it; on opens the code's own screen (a text field, never the PIN
-       * pad), off forgets it at once (26v-beta.js `betaCodeToggle`). */
-      (this._beta && this._beta.beta && this.betaSharing()) ? ['tester', 'pair'].map((which) => {
-        const code = this.betaCode(which);
-        return Object.assign({ label: which === 'tester' ? 'TESTER CODE' : 'PAIR CODE', path: MENU_ICON.logs,
-          value: code, valueSub: this.betaCodeLeft(which),
-          tap: code ? () => this.betaCodeToggle(which) : shut(() => this.betaCodeOpen(which)) }, sw(!!code));
-      }) : [],
+        ? [{ label: 'DIAGNOSTICS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : [],
       /* The texts the opening screen asks the person to agree to, kept in the app (26v-legal.js, Web/foxy-legal.js). */
       [
         { label: 'TERMS', path: MENU_ICON.logs, tap: shut(() => this.legalShow('terms')) },
@@ -615,7 +606,6 @@
       ...this.renderCardName(c),
       ...this.renderTillTips(c),
       ...this.renderBank(c),
-      ...this.renderBetaCode(c),
       ...this.renderNewMint(c),
       ...this.renderRestore(c),
       ...this.renderBackup(c),
@@ -682,7 +672,7 @@
         + ' them up by itself when it has one.',
       chShort: short > 0,
       isFieldLog: sc === 'fieldLog',
-      flTitle: beta ? 'BETA REPORTS' : flView === 'bad' ? 'ERRORS' : flView === 'net' ? 'CONNECTION' : 'LOGS',
+      flTitle: beta ? 'DIAGNOSTICS' : flView === 'bad' ? 'ERRORS' : flView === 'net' ? 'CONNECTION' : 'LOGS',
       flSub: lines === null ? 'Reading…'
         : beta ? (count > 1 ? (count - 1) + ' waiting, newest first' : 'Nothing waiting.')
         : !count ? (flView === 'bad' ? 'Nothing has gone wrong.'

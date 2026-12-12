@@ -47,8 +47,8 @@ const LEGAL = fs.readFileSync(path.join(ROOT, 'Web', 'foxy-legal.js'), 'utf8');
 const WORDS = {
   title: 'Foxy is in beta.',
   young: 'Foxy is young beta software, so expect rough edges. Only keep small amounts in it.',
-  // (Build 33) the keeper's new notice, word for word (2026-12-09)
-  reports: "You're testing Foxy. To help us fix problems, this test version sends us how long things take, what failed, and which screens you used. Never your amounts, balance, addresses, contacts or words. It goes over Tor, with nothing that identifies you. Turn it off anytime: Menu \u2192 Settings \u2192 Share beta reports.",
+  // the keeper's words (2026-12-12): every build, TestFlight and the App Store alike, names them diagnostics
+  reports: 'To help us fix problems, Foxy sends us diagnostics: how long things take, what failed, and which screens you used. Never your amounts, balance, addresses, contacts or words. It goes over Tor, with nothing that identifies you. Turn it off anytime: Menu \u2192 Settings \u2192 Share diagnostics.',
   agree: 'By continuing, you agree to our Terms and Privacy Policy.',
 };
 
@@ -1063,17 +1063,17 @@ function opening(o) {
     w.FoxyGate = keep;
   }
   {
-    // SHARE BETA REPORTS reads ON only once the phone holds the notice as seen (red team 2026-11-20, A-2)
+    // SHARE DIAGNOSTICS reads ON only once the phone holds the notice as seen (red team 2026-11-20, A-2)
     await fresh(true, { open0: true });
     const row = (label) => V().menuItems.find((x) => x.label === label);
     A._beta = { beta: true, on: true, seen: false, count: 0, addressed: false, envelope: '', waiting: [] };
     await openMenuSection(A, 'SETTINGS');
-    ok(row('SHARE BETA REPORTS') && row('SHARE BETA REPORTS').swX === '0px' && !row('BETA REPORTS'),
-      'a beta whose notice the phone never heard of: SHARE BETA REPORTS reads off, and no BETA REPORTS row', row('SHARE BETA REPORTS') && row('SHARE BETA REPORTS').swX);
+    ok(row('SHARE DIAGNOSTICS') && row('SHARE DIAGNOSTICS').swX === '0px' && !row('DIAGNOSTICS'),
+      'a beta whose notice the phone never heard of: SHARE DIAGNOSTICS reads off, and no DIAGNOSTICS row', row('SHARE DIAGNOSTICS') && row('SHARE DIAGNOSTICS').swX);
     A._beta = Object.assign({}, A._beta, { seen: true });
     A.setState({ menuTick: (A.state.menuTick || 0) + 1 });
     await settle();
-    ok(row('SHARE BETA REPORTS').swX === '18px' && !!row('BETA REPORTS'), 'seen and on: it reads on, with BETA REPORTS under it');
+    ok(row('SHARE DIAGNOSTICS').swX === '18px' && !!row('DIAGNOSTICS'), 'seen and on: it reads on, with DIAGNOSTICS under it');
     A._beta = null;
   }
   {

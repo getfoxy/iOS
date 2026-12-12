@@ -324,23 +324,47 @@ const NEVER = (token) => [
     const fk = await W.problemBuild({ historyRowId: 'ln-out-1' });
     W.journalHelp = keepJH;
     ok(fk.body.indexOf(LOCK_KEY) < 0 && fk.body.indexOf(QUOTE_KEY) < 0 && /"fine"/.test(fk.body), 'a private key the page holds is dropped wherever it shows up (problemForbidden)');
-    // (outside audit #2, H8) an invoice made ready ahead (its outputs' secrets and blinding factors, its quote), the till's
-    // outbox and a swap between the units: what they hold is dropped wherever it shows up; a mint's address is not
+    // (outside audit #2, H8) an invoice made ready ahead (its outputs' secrets and blinding factors), the till's outbox and a
+    // swap between the units: their secret values are dropped wherever they show up; a mint's address, a keyset id, a quote id
+    // and the person's own payment hash are not (review of r2)
     {
-      const PREP_SECRET = 'a1'.repeat(32), PREP_R = 'b2'.repeat(32), PREP_Q = 'prepQuote_0123456789abcdef', TILL_Q = 'tillQuote_fedcba9876543210';
-      const SWAP_C = '02' + 'c3'.repeat(32);
-      ctx.storage.setItem('foxy.cashu.prep.0011223344556677', JSON.stringify({ v: 1, quote: PREP_Q, mint: 'https://mint.example.org', outs: [{ a: 2, s: PREP_SECRET, r: PREP_R }] }));
-      ctx.storage.setItem('foxy.till.outbox', JSON.stringify([{ id: TILL_Q, at: 1 }]));
-      ctx.storage.setItem('foxy.cashu.unitswap', JSON.stringify([{ quote: 'swapQuote_00aa11bb22cc33dd', proofs: [{ C: SWAP_C }] }]));
-      const all = [PREP_SECRET, PREP_R, PREP_Q, TILL_Q, SWAP_C];
+      const PREP_SECRET = 'a1'.repeat(32), PREP_R = 'b2'.repeat(32), TILL_SECRET = 'e4'.repeat(32), SWAP_C = '02' + 'c3'.repeat(32);
+      const KS = '009a1f293253e41e', QID = 'prepQuote_0123456789abcdef';
+      ctx.storage.setItem('foxy.cashu.prep.0011223344556677', JSON.stringify({ v: 1, quote: QID, mint: 'https://mint.example.org', outs: [{ a: 2, s: PREP_SECRET, r: PREP_R }] }));
+      ctx.storage.setItem('foxy.till.outbox', JSON.stringify([{ proofs: [{ id: KS, amount: 2, secret: TILL_SECRET, C: '02' + 'd'.repeat(64) }], amount: 2, passId: 'p1' }]));
+      ctx.storage.setItem('foxy.cashu.unitswap', JSON.stringify([{ quote: 'swapQuote_00aa11bb22cc33dd', proofs: [{ id: KS, C: SWAP_C }] }]));
+      const all = [PREP_SECRET, PREP_R, TILL_SECRET, SWAP_C];
       W.journalHelp = () => ({ v: 1, from: 0, to: 0, b: 'be2bd8de', entries: all.map((x, i) => ({ i: i + 1, t: Date.now(), k: 'note', det: 'saw ' + x }))
-        .concat([{ i: 9, t: Date.now(), k: 'net', det: 'fine https://mint.example.org' }]) });
+        .concat([{ i: 9, t: Date.now(), k: 'net', det: 'fine https://mint.example.org ' + QID }, { i: 10, t: Date.now(), k: 'step', b: 'be2bd8de', op: 'swap', ks: [KS], rng: [{ k: KS, s: 10, n: 3 }] }]) });
       const h8 = await W.problemBuild({ historyRowId: 'ln-out-1' });
       W.journalHelp = keepJH;
-      ok(all.every((x) => h8.body.indexOf(x) < 0) && /fine https:\/\/mint\.example\.org/.test(h8.body),
-        'outside audit #2 H8: an invoice made ready, the till\'s outbox and a unit swap: their secrets, blinding factors and quote ids are dropped; a mint address stays',
-        JSON.stringify(all.filter((x) => h8.body.indexOf(x) >= 0)));
+      const h8o = JSON.parse(h8.body);
+      const step = h8o.journal && h8o.journal.entries.find((e) => e.k === 'step');
+      ok(all.every((x) => h8.body.indexOf(x) < 0) && /fine https:\/\/mint\.example\.org/.test(h8.body) && h8.body.indexOf(QID) >= 0
+        && !!step && JSON.stringify(step.ks) === JSON.stringify([KS]),
+        'outside audit #2 H8: secrets and blinding factors of an invoice made ready, the till\'s outbox and a unit swap are dropped; a mint address, a quote id and keyset ids stay',
+        JSON.stringify({ leaked: all.filter((x) => h8.body.indexOf(x) >= 0), step }));
       ['foxy.cashu.prep.0011223344556677', 'foxy.till.outbox', 'foxy.cashu.unitswap'].forEach((k) => ctx.storage.removeItem(k));
+    }
+    // (review of r2) a report about a till sale still waiting in the outbox keeps its payment hash and its journal's keyset ids
+    {
+      const MINT = 'https://mint.minibits.cash/Bitcoin', KS = '009a1f293253e41e', H = 'ab'.repeat(32);
+      const keepLog = ctx.storage.getItem('foxy.cashu.log');
+      const sale = (withOutbox) => {
+        ctx.storage.setItem('foxy.cashu.log', JSON.stringify([{ at: Math.floor(Date.now() / 1000) - 60, dir: 'in', sats: 2100, settled: true, state: 'paid', hash: H, mint: MINT, till: true }]));
+        if (withOutbox) ctx.storage.setItem('foxy.till.outbox', JSON.stringify([{ proofs: [{ id: KS, amount: 2, secret: 'c'.repeat(64), C: '02' + 'd'.repeat(64) }], mint: MINT, unit: 'sat', amount: 2, to: 'x', passId: 'p1', hash: H }]));
+        else ctx.storage.removeItem('foxy.till.outbox');
+        W.journalHelp = () => ({ v: 1, from: Date.now() - 1000000, to: Date.now(), b: 'be2bd8de', entries: [
+          { i: 1, t: Date.now() - 5000, k: 'step', b: 'be2bd8de', op: 'swap', m: MINT, ks: [KS], q: 'q1', rng: [{ k: KS, s: 10, n: 3 }], g: 'abc', try: 1 },
+          { i: 2, t: Date.now() - 4000, k: 'done', of: 1, ok: true, st: 200, ms: 812 }] });
+        return W.problemBuild({ text: 'the till sale did not arrive', historyRowId: H }).then((b) => { W.journalHelp = keepJH; return JSON.parse(b.body); });
+      };
+      const plain = await sale(false), held = await sale(true);
+      const view = (o) => { const j = o.journal && o.journal.entries[0]; return JSON.stringify({ h: o.payment && o.payment.h, ks: j && j.ks, rng: j && j.rng, n: o.notes }); };
+      ok(view(held) === view(plain) && held.payment && held.payment.h === H && held.journal && JSON.stringify(held.journal.entries[0].ks) === JSON.stringify([KS]),
+        'review of r2: a pending till outbox row leaves the report about that sale as it was (its hash, keyset ids, no "removed")', view(held) + ' vs ' + view(plain));
+      ctx.storage.removeItem('foxy.till.outbox');
+      if (keepLog === null) ctx.storage.removeItem('foxy.cashu.log'); else ctx.storage.setItem('foxy.cashu.log', keepLog);
     }
     // L2: U+FFFD and control characters are made to pass the collector's rules before anything is shown
     W.journalHelp = () => ({ v: 1, from: 0, to: 0, b: 'be2bd8de', entries: [{ i: 1, t: Date.now(), k: 'net', det: 'mint said \uFFFD\u0001', rng: [{ k: 'a\u0002b', s: 1, n: 1 }] }] });

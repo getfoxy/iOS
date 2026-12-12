@@ -1,27 +1,32 @@
-# Beta reports
+# Diagnostics (formerly beta reports)
 
-While Foxy is in testing, a beta build sends home how long its own steps take and whether they worked, so slow and
+Shown as **Diagnostics** in the app on every build since the keeper's decision of 2026-12-12; the code, the stored keys,
+the wire format and the collector's endpoints keep their beta names (`BetaReports`, `betaReports`, `foxy.beta.*`) until
+Build 35 renames the identifiers. Foxy sends home how long its own steps take and whether they worked, so slow and
 broken steps can be found without asking anyone. This file is what the app sends and the exact request a collector
 must accept. The collector is built and running: the app's address for it (`BetaReports.destination` in
 `Foxy/Debug/BetaReports.swift`) is set from build 28. A build with it empty sends nothing.
 
 ## The rules the app keeps
 
-- **Beta builds only.** A TestFlight or Xcode install (its receipt is `sandboxReceipt`). An App Store install
-  (`receipt`) keeps nothing, deletes anything an earlier beta kept, sends nothing and shows no switch. The receipt's
-  name is the only gate: the code also checks a `FOXY_APP_STORE` compilation condition, but no build sets it.
-  **Accepted (outside audit #2, OPEN-H11):** an install from App Review, or any other sandbox install outside TestFlight
-  and Xcode, has a `sandboxReceipt` too and counts as beta: it shows the notice first, and with the switch on sends what a
-  TestFlight build sends. No App Store archive configuration exists yet; when one does, it sets `FOXY_APP_STORE`. Anything
-  else (`receipt`, no receipt, an empty name) is not beta. An App Store build adds none of the reports' observers, so
-  it plans no batch and never holds a reply's lookup back (outside audit #2, NEW-H1).
-- **Told first.** On a beta build, the screen the first launch opens on (`showWarning`, `Web/foxy-tor-gate.js`) says
-  what is sent (Build 33, the keeper's words of 2026-12-09: how long things take, what failed and which screens were used; never
+- **Every build (the keeper, 2026-12-12).** A TestFlight or Xcode install (its receipt is `sandboxReceipt`) and an App
+  Store install (`receipt`) keep and send the same diagnostics by the same rules: on after the same one-time notice, one
+  tap off, the same screen of what is waiting (`BetaReportsApp.keepsReports`, true on every build). Every build says
+  Diagnostics (SHARE DIAGNOSTICS, DIAGNOSTICS, DELETE DIAGNOSTICS?, the notice's own paragraph). The receipt now
+  decides only REPORT A PROBLEM's own gate (ProblemReports.maySend). Outside audit #2's OPEN-H11 (an App Review sandbox
+  install counted as beta) no longer matters: every install sends the same.
+- **A try is planned only where it could send (outside audit #2, NEW-H1).** A return to Foxy or Tor's route opening
+  plans the front's try only when it may try and has something to send (`BetaReports.frontTryWanted`, asked on the
+  reports' own queue); a try that is skipped or sends nothing takes its own plan away. So a reply's lookup is held back
+  only around a batch that really goes.
+- **Told first.** On every build, the screen the first launch opens on (`showWarning`, `Web/foxy-tor-gate.js`) says
+  what is sent (the keeper's words of 2026-12-12, after Build 33's of 2026-12-09: "To help us fix problems, Foxy sends us
+  diagnostics: how long things take, what failed and which screens were used; never
   amounts, balance, addresses, contacts or words; over Tor, with nothing that identifies the person; how to turn it off).
   Its PROCEED tells the phone the notice was seen (`betaReports` `seen`, `BetaReports.markSeen`); before that nothing
-  is kept and nothing is sent. The phone tells the page at load whether this is a beta build and whether the notice was
-  seen (`window.__foxyLaunch`), so an App Store build's screen says nothing about reports and sends no `seen`, and a
-  beta that passed the screen on an earlier build without the notice is shown it once more. The page writes down that
+  is kept and nothing is sent. The phone tells the page at load whether this build keeps reports, whether the notice was
+  seen (`window.__foxyLaunch`: `beta`, `betaSeen`), and a
+  phone that passed the screen on an earlier build without the notice is shown it once more. The page writes down that
   the notice was told only once the phone has answered that it is seen: a `seen` lost on the way leaves it due, and it
   is shown again at the next launch. The phone's `__foxyLaunch` is fixed and frozen, so no later script can change
   what it says. The switch works from the first launch on; turning it on or off also counts as seen.
@@ -29,9 +34,9 @@ must accept. The collector is built and running: the app's address for it (`Beta
   saw an older notice (Build 32's shorter words) counts as not seen: the opening screen shows the new words once, and until
   its PROCEED nothing new is kept and nothing is sent, the steps already waiting included. The page writes down which
   notice was told (`foxy.beta.told` = `notice-33`); an older build's value is not this one.
-- **One switch.** MENU, SETTINGS, SHARE BETA REPORTS. It reads on only while the phone holds the notice as seen and
+- **One switch.** MENU, SETTINGS, SHARE DIAGNOSTICS. It reads on only while the phone holds the notice as seen and
   the switch on, since before that nothing is kept or sent. Off deletes everything waiting and the week's tag at once.
-  BETA REPORTS shows what is waiting, word for word, with DELETE.
+  DIAGNOSTICS shows what is waiting, word for word, with DELETE. (TEST LOGS, the log beside it, is TECHNICAL LOGS.)
 - **A fixed list.** Every field and every value is on the lists below or is a number the app rounds or bands. One
   field or value off the lists drops the whole step. There is no free text anywhere: no amount, mint address, key,
   token, invoice, card id, name, address or error message can be carried.
@@ -120,7 +125,9 @@ with `pad`):
 | `pad` | only `0` characters, as many as make the body exactly 4,096, 16,384 or 65,536 bytes |
 
 Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, `counts`, `mint`, `card` and `saved`, and
-(Build 33) `screen`, `path`, `answer`, `heat`, `gen`, `low`, `since`, `tester`, `pair` and `minute`. Nothing else.
+(Build 33) `screen`, `path`, `answer`, `heat`, `gen`, `low` and `since`. Nothing else. (Builds 33 to 34-r1 could add `tester`,
+`pair` and `minute`; the app sends them no more since the keeper's decision of 2026-12-12, and the collector still takes them
+from older builds, unchanged.)
 
 | key | value |
 |---|---|
@@ -140,9 +147,9 @@ Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, 
 | `gen` | (Build 33) on `cellular` only: the best generation of the phone's lines, one of the generations below; never the carrier |
 | `low` | (Build 33) `on` where low data mode is on; absent otherwise |
 | `since` | (Build 33) whole seconds from the session's start (the launch, or Foxy coming back to the front) to the step being kept, 0 to 86,400; with it, `hour` is the hour the session began. At 86,400 (a session of a day or more), the step's own hour |
-| `tester` | (Build 33) the tester's code: `T`, four characters and a check character from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (Luhn mod 32 over the five before it), only where the tester typed one in SETTINGS in the last 7 days |
-| `pair` | (Build 33) a pairing code: `P`, four characters and a check character, the same way; made by one phone and typed on the other |
-| `minute` | (Build 33) `YYYY-MM-DDTHH:MMZ`, the UTC minute the step happened in, only with `tester`: at or after `hour`, and before `hour` + 1 h + `since` |
+| `tester` | (older builds only, never sent since 2026-12-12) the tester's code: `T`, four characters and a check character from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (Luhn mod 32 over the five before it), only where the tester typed one in SETTINGS in the last 7 days |
+| `pair` | (older builds only, never sent since 2026-12-12) a pairing code: `P`, four characters and a check character, the same way; made by one phone and typed on the other |
+| `minute` | (older builds only, never sent since 2026-12-12) `YYYY-MM-DDTHH:MMZ`, the UTC minute the step happened in, only with `tester`: at or after `hour`, and before `hour` + 1 h + `since` |
 
 Steps: `app.launch.home`, `app.page.reload`, `tor.bootstrap`, `tor.return`, `mint.info`, `mint.keys`,
 `mint.keysets`, `mint.swap`, `mint.checkstate`, `mint.restore`, `mint.quote.mint`, `mint.mint`, `mint.quote.melt`,
@@ -246,11 +253,11 @@ Generations: `2g`, `3g`, `4g`, `5g`, `unknown`
 
 A step is kept by the phone on the reports' own queue, never on the thread of the step it measured, and the page never
 waits for it. Work done only for a report (the store's timing, a race's 30-second wait for the slower copy) is done only
-while the phone says beta reports are on.
+while the phone says diagnostics are on.
 
 ### Build 33: field testers (the keeper, 2026-12-09)
 
-Every TestFlight user is a field tester; an App Store build still keeps and sends nothing. Added:
+Every TestFlight user is a field tester (and, since 2026-12-12, every App Store user sends the same diagnostics). Added:
 
 - `screen.view`: a screen left, by its name only (the app's own name for it, from the fixed list; any other is `other`), the time it
   was up, and `nav.back` where it was left by turning back (the screen under it on the stack came back) or `nav.on` otherwise. Never
@@ -278,14 +285,10 @@ Every TestFlight user is a field tester; an App Store build still keeps and send
   with `since` says the hour its SESSION began, the same for all of them: with each step's own hour, the steps either side of an hour
   line pinned the session's start, and so every step's clock time, to within seconds, with no tester code. A session a day long or
   more keeps `since` at 86,400 and the step's own hour.
-- TESTER CODE and PAIR CODE, in SETTINGS while beta reports are on. (Review M2) A code can never be a PIN: a letter (`T` for a
-  tester's, `P` for a pairing code), four characters and a check character, from an alphabet with no 0, O, 1 or I, typed in a text
-  field on a screen of its own (never the PIN pad), and never compared with the PIN. The phone and the collector refuse anything
-  else, so a PIN typed there by habit is refused, never kept or sent. A tester's code comes from the team (FoxyBeta
-  `tools/make-tester-codes.js` prints new ones); a pairing code is made by one phone (MAKE A CODE, shown on its screen) and typed on
-  the other. With TESTER CODE each step carries it and its exact `minute`. (Review L2) Each code is forgotten 7 days after it was
-  saved (`BetaSchema.codeKeepDays`; the row says when), so no code links one week's tag to the next for longer. Off forgets the
-  code; switching beta reports off forgets both.
+- TESTER CODE and PAIR CODE: **removed** (the keeper, 2026-12-12). There are no code rows in SETTINGS, no code screen and no
+  MAKE A CODE; the phone never adds `tester`, `pair` or `minute` to a step. At this build's first launch it deletes any code an
+  earlier build kept (`state.json`), rewrites waiting steps without them (`queue.jsonl`) and drops a batch made with them
+  (`batch.json`), whose steps go again in a new batch. The page's old asks (`tester`, `pair`, `pairMake`) only read.
 - No amount band, while the beta is small (the keeper's decision).
 - Many steps at once: kept a line each, 2,000 at most, and sent up to 400 a batch in a block of up to 64 KB, two batches a clock hour.
   (Review L1) The queue's file is read on the reports' own queue just after launch (`warm`), never on the main thread: a full queue
@@ -318,3 +321,19 @@ The collector refuses a whole batch with any step, code, count, card or field it
 its newest 500 steps while it waits. So the collector that knows them is deployed first: for Build 32, FoxyBeta
 `beta-measure` (c8226a7 or later), before Build 32 is uploaded to TestFlight; for Build 33, FoxyBeta `b33-beta`, which also
 takes every Build 32 batch. This goes in the release steps of every build that changes `BetaSchema`.
+
+## The App Store privacy label (the keeper, 2026-12-12)
+
+What App Store Connect's App Privacy answers say for diagnostics, now that App Store builds send them:
+
+- **Data type:** Diagnostics (Performance Data, Other Diagnostic Data): how long steps take, whether they worked, which
+  screens were used, from the fixed lists above.
+- **Not linked to identity.** No account, no device identifier, no IP address (Tor only), a random tag that changes
+  every week.
+- **Not used for tracking.**
+- (For the keeper to confirm in App Store Connect) "which screens were used" may also be read as Usage Data, Product
+  Interaction; if it is, it is listed there too, with the same answers (not linked, not tracking).
+- **Purpose:** App Functionality (finding slow and broken steps).
+
+The help chat (ASK FOXY) and REPORT A PROBLEM are sent only when the person sends them, and are labelled under their own
+entries.

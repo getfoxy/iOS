@@ -965,6 +965,7 @@
     ["g_0_stays_on_this_phone_deposit_puts_9oq","{0} stays on this phone. DEPOSIT puts it on the card.","t"],
     ["g_0_the_payers_phone_sent_nothing_to_7vf","{0}The payer’s phone sent nothing to send it back to.","t"],
     ["g_each_share_is_a_whole_percentage_from_4po","Each share is a whole percentage from 1 to 100 ({0}).","r"],
+    ["g_foxy_diagnostics_waiting_0_as_they_would_whf","Foxy diagnostics waiting, {0}, as they would be sent.","t"],
     ["g_the_0_they_refused_came_back_locked_0vj","The {0} they refused came back, locked to this phone.","t"],
     ["g_the_phone_answered_0_about_the_words_1cn","the phone answered {0} about the words this page held","t"],
     ["g_the_phone_moved_to_0_while_1_y5p","The phone moved to {0} while {1} was being connected to.","rr"],

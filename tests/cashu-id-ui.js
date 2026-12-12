@@ -985,7 +985,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       'SECURITY', 'FACE ID LOCK', 'SET PIN', 'HIDE BALANCE', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD',
       // HELP, after SECURITY (Build 33, the help design of 2026-12-07): FIND LOST MONEY
       'HELP', 'FIND LOST MONEY',
-      'SETTINGS', 'BLUETOOTH TAP', 'LANGUAGE', 'TEST LOGS',
+      'SETTINGS', 'BLUETOOTH TAP', 'LANGUAGE', 'TECHNICAL LOGS',
       // the texts the opening screen asks the person to agree to (26v-legal.js)
       'TERMS', 'PRIVACY POLICY',
       // DELETE ALL DATA, moved here from BACKUP (the keeper, 2026-11-27)
@@ -1078,8 +1078,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     A.setState({ open0: true }); await settle();
     V().menuItems.find((m) => m.label === 'TRANSFER MONEY').tap();
     A.setState({ open0: true }); await settle();
-    V().menuItems.find((m) => m.label === 'TEST LOGS').tap();
-    ok(went.join() === 'switch,transfer,logs false' && !A.state.open0, 'SWITCH/ADD MINTS, TRANSFER MONEY and TEST LOGS do what SWITCH, TRANSFER and LOGS did', went.join());
+    V().menuItems.find((m) => m.label === 'TECHNICAL LOGS').tap();
+    ok(went.join() === 'switch,transfer,logs false' && !A.state.open0, 'SWITCH/ADD MINTS, TRANSFER MONEY and TECHNICAL LOGS do what SWITCH, TRANSFER and LOGS did', went.join());
     delete A.goSwitchMint; delete A.goTransfer; delete A.goFieldLog;
 
     // BACKUP ACCOUNT: at the very top, only with money in the wallet and the words not checked

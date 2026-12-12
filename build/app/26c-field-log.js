@@ -89,7 +89,7 @@
   flTextOf(lines, view) {
     if (view === 'beta') {
       // every word that would be sent, oldest first, the batch line on top
-      return 'Foxy beta reports waiting, ' + Math.max(0, lines.length - 1) + ', as they would be sent.\n\n'
+      return 'Foxy diagnostics waiting, ' + Math.max(0, lines.length - 1) + ', as they would be sent.\n\n'
         + lines.slice().reverse().map(l => String(l.hour || '') + '  ' + String(l.text || '')).join('\n') + '\n';
     }
     const head = 'Foxy ' + (view === 'bad' ? 'errors' : view === 'net' ? 'connection diary' : 'log') + ', '

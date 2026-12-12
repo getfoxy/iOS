@@ -9,15 +9,15 @@ This policy covers Foxy Wallet for iPhone, published by Island Bitcoin LLC. Ques
 Foxy is a bitcoin wallet for Lightning and Cashu ecash whose seed stays on
 your iPhone. The app talks directly to the services you pay and get paid
 through. Foxy works without an account. The app contains no advertising or
-crash-reporting code, and no analytics apart from the beta reports below.
+crash-reporting code, and no analytics apart from the diagnostics below.
 
-An App Store install of Foxy sends Island Bitcoin nothing unless you ask
-Foxy's help chat a question (ASK FOXY, below) or send a problem report (REPORT A
-PROBLEM, below; the app then asks whether we replied to it): Island Bitcoin runs no server the app needs to make a payment. A beta build (a TestFlight or Xcode install) can
-send Island Bitcoin beta reports: how long the app's own steps take and whether
-they worked, in words and rounded numbers from a fixed list, over Tor only, with
-no amounts, addresses, keys or names. You can see them and turn them off. See
-"Beta builds" below.
+Island Bitcoin runs no server the app needs to make a payment. Every install of
+Foxy can send Island Bitcoin diagnostics: how long the app's own steps take and whether they worked, in words and
+rounded numbers from a fixed list, over Tor only, with no amounts, addresses,
+keys or names. They are on after a one-time notice on the first screen, and one
+tap turns them off. You can see them first. See "Diagnostics" below. Beyond that, Foxy sends Island Bitcoin something only if you ask Foxy's
+help chat a question (ASK FOXY, below) or send a problem report (REPORT A
+PROBLEM, below; the app then asks whether we replied to it).
 
 ## What leaves your iPhone, and where it goes
 
@@ -98,8 +98,8 @@ User-Agent and no cookies.
   starting Snowflake, as with any Snowflake user. Mints, amounts and payments
   travel only inside Tor.
 
-A beta build can also send beta reports to Island Bitcoin, over Tor only. See
-"Beta builds" below.
+Foxy can also send diagnostics to Island Bitcoin, over Tor only. See
+"Diagnostics" below.
 
 Three exceptions leave Foxy's Tor:
 
@@ -239,8 +239,8 @@ Foxy is distributed through Apple. If you install it through TestFlight or the
 App Store and allow sharing with app developers in iOS settings, Apple may
 share crash reports and usage statistics with Island Bitcoin, and feedback
 you send through TestFlight reaches Island Bitcoin with the details you
-include. Apple's privacy policy applies to that. A TestFlight build also has
-Foxy's own beta reports, described next.
+include. Apple's privacy policy applies to that. Foxy also has its own
+diagnostics, described below.
 
 ## Problem reports (REPORT A PROBLEM, from Build 33)
 
@@ -289,10 +289,14 @@ money. Each case there also shows what was sent: the words you wrote and the
 payment's date, direction and amount, kept on your phone only, beside its case
 code.
 
-## Beta builds
+## Diagnostics
 
-A beta build is Foxy installed through TestFlight or from Xcode. An App Store
-install keeps no beta reports, sends none and shows no switch for them.
+Diagnostics were called beta reports before Build 34. Since then (the decision
+of 2026-12-12) every install sends them in the same way, TestFlight, Xcode and
+the App Store alike: on after the same one-time notice, one tap off (MENU,
+SETTINGS, SHARE DIAGNOSTICS), with DIAGNOSTICS showing what is waiting. Where
+the text below says beta reports or a beta build, it means diagnostics and any
+install.
 
 Beta builds from build 28 on send beta reports to Island Bitcoin's collector.
 An earlier beta build has no address set and sends nothing.
@@ -321,12 +325,8 @@ What a beta build sends.
   since you opened Foxy, which put a visit's steps in order. A step that
   carries those seconds gives the hour the visit began, not its own, so the
   clock time of a step is never known finer than the hour.
-- Only if you type one in SETTINGS: a tester code the Foxy team gave you, or a
-  pairing code one of your two test phones made. A code is a letter and five
-  letters or digits, never a PIN: Foxy refuses anything else, so a PIN typed
-  there by mistake is never kept or sent. With a tester code, each step also
-  carries the exact minute. Foxy forgets each code 7 days after it is saved;
-  turning the code off, or beta reports off, forgets it at once.
+- No tester code, no pairing code and no exact minute: Foxy no longer has
+  them (since Build 34), and deletes any an earlier build kept.
 - When the words of the first-launch notice change to say more is sent, a
   tester sees the new words once, and nothing new is kept or sent until they
   press PROCEED.
@@ -344,15 +344,14 @@ over an open connection, even after CONTINUE UNPROTECTED. The request carries
 no cookies, no user agent and nothing that names the phone, and its body is
 padded to one of three fixed sizes. An onion service sees no IP address.
 
-Your choice. On a beta build, the screen the first launch opens on says that
-this test version sends how long things take, what failed and which screens
+Your choice. On every build, the screen the first launch opens on says that
+Foxy sends diagnostics: how long things take, what failed and which screens
 you used, never your amounts, balance, addresses, contacts or words, over Tor
 with nothing that identifies you, and how to turn it off. Nothing is kept or sent before
-you have tapped PROCEED on that screen. A beta build that was set up before this
-screen said so shows it once more. An App Store build's screen says nothing
-about reports, because it sends none. MENU, SETTINGS,
-SHARE BETA REPORTS turns them on and off, from the first launch on. Off deletes everything waiting, and the
-week's tag, at once. BETA REPORTS shows what is waiting, word for word, with
+you have tapped PROCEED on that screen. An install that was set up before this
+screen said so shows it once more. MENU, SETTINGS,
+SHARE DIAGNOSTICS turns them on and off, from the first launch on. Off deletes everything waiting, and the
+week's tag, at once. DIAGNOSTICS shows what is waiting, word for word, with
 DELETE. Waiting reports sit in their own file on the iPhone, excluded from
 backups, at most 2,000 steps, oldest deleted first.
 

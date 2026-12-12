@@ -125,25 +125,32 @@
       var chain = load(K.onchain, []);
       (Array.isArray(chain) ? chain : []).forEach(function (a) { if (a && typeof a === 'object') add(a.quote); });
     })();
-    /* (outside audit #2, H8) and, for defence in depth, the stores that hold a payment's material outside the piles: an
-     * invoice made ready ahead (`foxy.cashu.prep.*`: its outputs' secrets and blinding factors, the quote and its
-     * signature), the till's and the Ecash ID's outboxes, inboxes and offers, a bill being collected and a swap between the
-     * two units. Their secrets, signatures, quote ids, tokens, and any 64 hex or token they hold; never a mint's address. */
-    var problemDeep = function (v, depth) {
-      if (!v || depth > 8) return;
-      if (typeof v === 'string') { if (/^[0-9a-fA-F]{64}$/.test(v) || /^cashu[AB]/.test(v)) { add(v); add(v.toLowerCase()); } return; }
-      if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) problemDeep(v[i], depth + 1); return; }
-      if (typeof v !== 'object') return;
-      ['secret', 'C', 'r', 'quote', 'id', 'request', 'sig', 'lsig', 'token', 'witness'].forEach(function (f) { add(v[f]); });
-      for (var k in v) if (problemOwn(v, k) && v[k]) problemDeep(v[k], depth + 1);
+    /* (outside audit #2, H8) and, for defence in depth, the stores that hold a payment's secrets outside the piles: an
+     * invoice made ready ahead (`foxy.cashu.prep.*`: its outputs' secrets `s` and blinding factors `r`, its signature), the
+     * till's and the Ecash ID's outboxes, inboxes and offers, a bill being collected and a swap between the two units. Only
+     * the values of secret-bearing fields (a proof's secret and C, a blinding factor, a witness, a signature, a private
+     * key), and never one of the person's own row hashes or transaction ids (review of r2: a till sale's payment hash and
+     * its journal's keyset ids stay in the report; a keyset id, a quote id or a plain id is never added). */
+    var problemOwnRows = problemOwnHex();
+    (load(K.log, []) || []).forEach(function (r) { if (r && typeof r.hash === 'string') problemOwnRows[r.hash.toLowerCase()] = true; });
+    var PROBLEM_SECRET_FIELDS = ['secret', 'C', 'r', 'witness', 'sig', 'lsig', 'privkey', 'priv', 'sk', 'seckey', 'secretKey'];
+    var problemDeep = function (v, depth, fields) {
+      if (!v || depth > 8 || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) problemDeep(v[i], depth + 1, fields); return; }
+      fields.forEach(function (f) {
+        var x = problemOwn(v, f) ? v[f] : null;
+        if (typeof x === 'string' && !problemOwnRows[x.toLowerCase()]) add(x);
+      });
+      for (var k in v) if (problemOwn(v, k) && v[k] && typeof v[k] === 'object') problemDeep(v[k], depth + 1, fields);
     };
     [K.tillOutbox, K.tillInbox, K.cidOutbox, K.cidInbox, K.cidOffers, K.split, K.unitSwap].forEach(function (key) {
-      try { problemDeep(load(key, null), 0); } catch (e) {}
+      try { problemDeep(load(key, null), 0, PROBLEM_SECRET_FIELDS); } catch (e) {}
     });
     try {
       for (var pi = 0; pi < FoxyStore.length; pi++) {
         var pk = FoxyStore.key(pi);
-        if (pk && pk.indexOf('foxy.cashu.prep.') === 0) problemDeep(load(pk, null), 0);
+        // a prepared output's secret is `s` there
+        if (pk && pk.indexOf('foxy.cashu.prep.') === 0) problemDeep(load(pk, null), 0, PROBLEM_SECRET_FIELDS.concat(['s']));
       }
     } catch (e) { /* a store that cannot be listed: the other layers still hold */ }
     // every report's reply secret (08r-problem-reply.js): never in a report, its own or another's
