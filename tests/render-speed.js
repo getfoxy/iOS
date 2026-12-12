@@ -69,7 +69,7 @@ function codes() {
    * every call of it comes after the `j.wiped !== true` refusal, which is the first thing the phone's answer meets. */
   const wipeGuard = (text) => {
     const at = text.indexOf('wipeDevice: function');
-    const end = text.indexOf('return run.then(', at);
+    const end = text.indexOf('run.then(function (result)', at);   // (outside audit #3: kept as the one ERASE under way, `wipeRunning`)
     if (at < 0 || end < 0) return 'wipeDevice not found';
     const fn = text.slice(at, end);
     const def = fn.indexOf('var wipeStore = function');
