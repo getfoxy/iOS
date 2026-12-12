@@ -668,9 +668,23 @@ final class WebRTCBlockTests: XCTestCase {
         let stash = "if (window !== top) { try { top.__stash = { E: Element.prototype, Parser: DOMParser, D: Document.prototype, "
             + "set: Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML').set, "
             + "content: Object.getOwnPropertyDescriptor(HTMLTemplateElement.prototype, 'content').get }; } catch (e) {} }"
+        // In ONE script with the guard, just before it. iOS 26's WebKit runs a microtask checkpoint between two user scripts:
+        // the top window's watcher then takes the frame out after the test's own script, WebKit runs no later user script
+        // in a frame already gone, and Foxy's guard never ran there (the stash kept the untouched prototypes, and the test
+        // failed on iOS 26.2 at every commit, Build 32's too). In the app the guard is the FIRST script in a frame, so
+        // nothing runs before it there; one script keeps that order, with the hand-over the test needs. iOS 18.3 runs both
+        // ways the same. blockWebRTC is otherwise copied, and the copy is checked against it, so the two cannot drift.
+        let real = WKWebViewConfiguration()
+        WebHostController.blockWebRTC(real)
+        XCTAssertEqual(real.userContentController.userScripts.map(\.source), [WebHostController.noFrames, WebHostController.noWebRTC],
+                       "blockWebRTC adds noFrames then noWebRTC, the scripts this test puts in itself")
+        XCTAssertTrue(real.userContentController.userScripts.allSatisfy { $0.injectionTime == .atDocumentStart && !$0.isForMainFrameOnly })
         let view = page({ config in
-            config.userContentController.addUserScript(WKUserScript(source: stash, injectionTime: .atDocumentStart, forMainFrameOnly: false))
-            WebHostController.blockWebRTC(config)
+            WebHostController.switchOffWebRTC(config.preferences)
+            config.userContentController.addUserScript(WKUserScript(source: stash + "\n" + WebHostController.noFrames,
+                                                                    injectionTime: .atDocumentStart, forMainFrameOnly: false))
+            config.userContentController.addUserScript(WKUserScript(source: WebHostController.noWebRTC,
+                                                                    injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }, head: Self.csp + "<iframe id=\"markup\"></iframe>", appFrames: true)
         let got = js(view, """
             var out = {};
