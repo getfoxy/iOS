@@ -1089,6 +1089,7 @@
     "No receipts to copy.": "Não há recibos para copiar.",
     "No relay answered. Try again in a minute.": "Nenhum relay respondeu. Tente de novo dentro de um minuto.",
     "No reply yet. Foxy looks for one when you open the app.": "Ainda sem resposta. O Foxy procura uma quando abre a app.",
+    "No reply yet. Foxy looks for one while this screen is open.": "Ainda sem resposta. O Foxy procura uma enquanto este ecrã está aberto.",
     "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Ainda sem resposta. O Foxy procura enquanto a app está aberta, alguns minutos depois de a abrir.",
     "No reports yet.": "Ainda não há relatórios.",
     "No scanning needed.": "Sem necessidade de leitura.",

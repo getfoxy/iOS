@@ -50866,10 +50866,8 @@ class Component extends DCLogic {
       rpNoReplyShown: !!(cs && !cs.r),
       // under every reply, whatever it says (review L2): the team never asks for these
       rpReplySafe: 'Foxy never asks for your words, keys or money.',
-      // (the truth: looked for while Foxy stays open, 1 to 10 minutes after it comes to the front: `rpReplyKick`; and, Build 34,
-      // every 10 to 30 s while this screen is up and the case waits: `rpWatchSync`. The words are kept as they were: a new
-      // sentence would need all 34 languages, and these are still true)
-      rpNoReply: 'No reply yet. Foxy looks while the app is open, a few minutes after you open it.',
+      // (the truth, Build 34: every 10 to 30 s while this screen is up and the case waits, `rpWatchSync`)
+      rpNoReply: 'No reply yet. Foxy looks for one while this screen is open.',
       // home's banner
       rpReplyBannerShown: !!unseen,
       rpReplyBanner: 'FOXY REPLIED',

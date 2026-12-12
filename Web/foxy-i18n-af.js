@@ -1089,6 +1089,7 @@
     "No receipts to copy.": "Geen kwitansies om te kopieer nie.",
     "No relay answered. Try again in a minute.": "Geen relay het geantwoord nie. Probeer oor 'n minuut weer.",
     "No reply yet. Foxy looks for one when you open the app.": "Nog geen antwoord nie. Foxy kyk wanneer jy die app oopmaak.",
+    "No reply yet. Foxy looks for one while this screen is open.": "Nog geen antwoord nie. Foxy kyk terwyl hierdie skerm oop is.",
     "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Nog geen antwoord nie. Foxy kyk terwyl die app oop is, ’n paar minute nadat jy dit oopmaak.",
     "No reports yet.": "Nog geen verslae nie.",
     "No scanning needed.": "Geen skandering nodig nie.",

@@ -1089,6 +1089,7 @@
     "No receipts to copy.": "Azikho izimali zeresidi zokukopisha.",
     "No relay answered. Try again in a minute.": "Akukho rili eliphendulile. Zama futhi ngomzuzu.",
     "No reply yet. Foxy looks for one when you open the app.": "Ayikho impendulo okwamanje. I-Foxy iyayifuna uma uvula uhlelo lokusebenza.",
+    "No reply yet. Foxy looks for one while this screen is open.": "Ayikho impendulo okwamanje. I-Foxy iyabheka uma lesi sikrini sivuliwe.",
     "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Ayikho impendulo okwamanje. I-Foxy iyabheka uma uhlelo luvuliwe, emizuzwini embalwa ngemva kokuluvula.",
     "No reports yet.": "Ayikho imibiko okwamanje.",
     "No scanning needed.": "Akudingeki ukuskena.",

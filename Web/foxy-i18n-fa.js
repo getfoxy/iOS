@@ -1089,6 +1089,7 @@
     "No receipts to copy.": "رسیدی برای کپی نیست.",
     "No relay answered. Try again in a minute.": "هیچ رله‌ای پاسخ نداد. یک دقیقه بعد دوباره تلاش کنید.",
     "No reply yet. Foxy looks for one when you open the app.": "هنوز پاسخی نیامده. وقتی برنامه را باز می‌کنید، Foxy آن را بررسی می‌کند.",
+    "No reply yet. Foxy looks for one while this screen is open.": "هنوز پاسخی نیامده. Foxy تا وقتی این صفحه باز است، بررسی می‌کند.",
     "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "هنوز پاسخی نیامده. Foxy تا وقتی برنامه باز است، چند دقیقه پس از باز کردنش، بررسی می‌کند.",
     "No reports yet.": "هنوز گزارشی نیست.",
     "No scanning needed.": "نیازی به اسکن نیست.",

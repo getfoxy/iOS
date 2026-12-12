@@ -1089,6 +1089,7 @@
     "No receipts to copy.": "没有可复制的收据。",
     "No relay answered. Try again in a minute.": "没有中继回应。请一分钟后再试。",
     "No reply yet. Foxy looks for one when you open the app.": "还没有回复。你打开应用时 Foxy 会查看。",
+    "No reply yet. Foxy looks for one while this screen is open.": "还没有回复。此页面打开期间，Foxy 会查看。",
     "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "还没有回复。应用打开期间，打开几分钟后 Foxy 会查看。",
     "No reports yet.": "还没有报告。",
     "No scanning needed.": "无需扫码。",

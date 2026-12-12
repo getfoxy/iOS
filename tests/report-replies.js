@@ -779,7 +779,7 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
   await settle();
   ok(A.rpNow().view === 'case' && V().rpCaseCode === 'FX-AB12CD' && V().rpNoReplyShown && !V().rpReplyShown && /No reply yet/.test(V().rpNoReply), 'a case with no reply says so');
   // (leftovers item 3: it says when Foxy looks, truly: while the app is open, minutes after opening; not "when you open the app")
-  ok(V().rpNoReply === 'No reply yet. Foxy looks while the app is open, a few minutes after you open it.', 'and when Foxy looks for one, truly', V().rpNoReply);
+  ok(V().rpNoReply === 'No reply yet. Foxy looks for one while this screen is open.', 'and when Foxy looks for one, truly', V().rpNoReply);
   V().rpBack();
   await settle();
   ok(A.state.screen === 'reportProblem' && A.rpNow().view === 'list' && V().rpTitle === 'MY SUPPORT REPORTS', 'back from a case opened in the list goes back to the list');

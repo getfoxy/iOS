@@ -1089,6 +1089,7 @@
     "No receipts to copy.": "Tiada resit untuk disalin.",
     "No relay answered. Try again in a minute.": "Tiada geganti menjawab. Cuba lagi seminit lagi.",
     "No reply yet. Foxy looks for one when you open the app.": "Belum ada balasan. Foxy mencarinya apabila anda membuka aplikasi.",
+    "No reply yet. Foxy looks for one while this screen is open.": "Belum ada balasan. Foxy mencari semasa skrin ini dibuka.",
     "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Belum ada balasan. Foxy mencari semasa aplikasi dibuka, beberapa minit selepas anda membukanya.",
     "No reports yet.": "Belum ada laporan.",
     "No scanning needed.": "Tidak perlu mengimbas.",

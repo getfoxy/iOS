@@ -1089,6 +1089,7 @@
     "No receipts to copy.": "គ្មានបង្កាន់ដៃត្រូវចម្លងទេ។",
     "No relay answered. Try again in a minute.": "គ្មាន relay ឆ្លើយតបទេ។ សូមសាកល្បងម្ដងទៀតបន្តិចទៀត។",
     "No reply yet. Foxy looks for one when you open the app.": "មិនទាន់មានចម្លើយទេ។ Foxy រកមើលនៅពេលអ្នកបើកកម្មវិធី។",
+    "No reply yet. Foxy looks for one while this screen is open.": "មិនទាន់មានចម្លើយទេ។ Foxy រកមើលពេលអេក្រង់នេះកំពុងបើក។",
     "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "មិនទាន់មានចម្លើយទេ។ Foxy រកមើលពេលកម្មវិធីកំពុងបើក ប៉ុន្មាននាទីបន្ទាប់ពីអ្នកបើក។",
     "No reports yet.": "មិនទាន់មានរបាយការណ៍នៅឡើយ។",
     "No scanning needed.": "មិនបាច់ស្កេនទេ។",
