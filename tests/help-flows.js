@@ -578,7 +578,7 @@ const tapChip = (c, label) => {
     ok(said, 'K2 audit R1 the wait is said in the chat, never a silent hold', JSON.stringify(lines(c).map((l) => l.text)));
     // (the Build 34 merge of the wheel and R1) the wheel stays up while the report waits its turn, its time limit past the wait
     const sw = Object.values(c._hxWaits || {}).filter((w) => w.kind === 'send')[0];
-    ok(view(c).hcWheel === true && !!sw && sw.ms >= c.HX_REPORT_MS + 1000, 'K2 merge: the wheel stays while the report waits, its limit past the wait', JSON.stringify({ wheel: view(c).hcWheel, ms: sw && sw.ms }));
+    ok(view(c).hcWheel === true && !!sw && sw.ms >= 1000 + W.problemSendWaitMs() + c.HX_SEND_PAD_MS, 'K2 merge: the wheel stays while the report waits, its limit past the wait and the page\'s whole wait after it', JSON.stringify({ wheel: view(c).hcWheel, ms: sw && sw.ms }));
     // a second SEND while it waits is the same send
     const again = W.problemSend(JSON.parse(JSON.stringify(msgs.filter((m) => m.op === 'send')[0])).body);
     await until(() => W.helpThreads().length === 1, 6000);
@@ -587,6 +587,44 @@ const tapChip = (c, label) => {
     ok(th.length === 1 && sends === 2, 'K2 audit R1 sent once more after the wait: one thread, two asks of the phone, no third', JSON.stringify({ sends, th: th.length }));
     const cases = JSON.parse(ctx.storage.getItem('foxy.problems') || '[]');
     ok(cases.length === 1 && !cases[0].p, 'K2 audit R1 one case, taken, its secret kept', JSON.stringify(cases.map((x) => ({ c: x.c, p: x.p }))));
+  }
+
+  // ---- (the Build 34 merge) a slow send that ends well never shows "did not send": SEND REPORT's wheel waits the page's own
+  // wait for the phone's answer and 10 s more (here both made short: the page waits 1.5 s, the pad is 0.2 s, and the old
+  // limit, HX_REPORT_MS, 0.3 s, would have given up first), and a "not yet" adds its seconds ----
+  for (const notYet of [false, true]) {
+    let sends = 0;
+    const ctx = loadReal({ bridge: (w, m) => {
+      if (m.action !== 'problemReport') return;
+      const R = w.FoxyWallet._scanResult;
+      if (m.op === 'info') { setTimeout(() => R(m.id, JSON.stringify({ build: '34', ios: '26', phone: 'iPhone17,1' }), null), 0); return; }
+      if (m.op !== 'send') return;
+      sends += 1;
+      const first = sends === 1;
+      setTimeout(() => { if (notYet && first) R(m.id, null, 'Not yet: 1 s'); else R(m.id, '204', null); }, 1300);
+    } });
+    noBooks(ctx, 'no money here');
+    const W = ctx.W;
+    W._problemSendWaitSet(1500);
+    const c = app(W);
+    c.HX_REPORT_MS = 300;
+    c.HX_SEND_PAD_MS = 200;
+    c.hcReportProblem();
+    tapChip(c, 'SCREEN LOOKS WRONG');
+    c.hcSet({ draft: 'The SEND button is cut off on my phone' });
+    view(c).hcSend();
+    await until(() => chipOf(lastLine(c), 'SEND REPORT'), 20000);
+    tapChip(c, 'SEND REPORT');
+    // watched the whole way: the flow's lines become the thread at the end, so a "did not send" said on the way is looked for
+    // while it waits, and in the thread kept
+    let texts = [];
+    const said = () => lines(c).forEach((l) => { if (texts.indexOf(String(l.text)) < 0) texts.push(String(l.text)); });
+    const done = await until(() => { said(); return W.helpThreads().length === 1; }, 12000);
+    said();
+    texts = texts.concat(JSON.stringify(W.helpThreads()));
+    ok(done && !texts.some((t) => /did not send/.test(t)) && sends === (notYet ? 2 : 1),
+      'K3 merge: a slow send that ends well' + (notYet ? ', after a "not yet",' : '') + ' never shows "did not send"', JSON.stringify({ done, sends, texts }));
+    W._problemSendWaitSet(100000);
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

@@ -711,6 +711,7 @@
   var PROBLEM_NOT_YET = /^Not yet: ([0-9]{1,3}) s$/;
   // the phone's own bounds are 60 s to reach the collector and send, and 30 s for its answer: this page waits longer, so
   // the phone's answer is always the one outcome
+  // (the Build 34 merge) the chat's wheel for SEND REPORT reads this (`problemSendWaitMs`), so it never gives up first
   var PROBLEM_SEND_WAIT_MS = 100000;
   function problemSend(body, opts) {
     if (problemSending && problemSending.body === body) return problemSending.p;

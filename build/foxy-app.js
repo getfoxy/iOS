@@ -49853,6 +49853,9 @@ class Component extends DCLogic {
   HX_MINT_MS = 30000;
   HX_TAKE_MS = 90000;
   HX_REPORT_MS = 60000;
+  // SEND REPORT's wheel: the page's own wait for the phone's answer (`problemSendWaitMs`, 100 s) and this much more, so a
+  // slow send that ends well never shows "did not send" first
+  HX_SEND_PAD_MS = 10000;
 
   hxWaitOn(kind, ms, late, held) {
     this._hxWaitN = (this._hxWaitN || 0) + 1;
@@ -50312,17 +50315,18 @@ class Component extends DCLogic {
     r.sending = true;
     this.hxYou('SEND REPORT');
     // (the keeper, 2026-12-11) the wheel while it goes, where "Sending the report…" was
-    const wait = { id: this.hxWaitOn('send', this.HX_REPORT_MS, () => this.hxSay('The report did not send.')) };
+    const sendMs = () => ((W.problemSendWaitMs && Number(W.problemSendWaitMs())) || 100000) + this.HX_SEND_PAD_MS;
+    const wait = { id: this.hxWaitOn('send', sendMs(), () => this.hxSay('The report did not send.')) };
     // (Build 34 audit L3) the flow this report belongs to, taken before the send: a new report begun while it is out keeps
     // its own lines and its own draft
     const flow = this._hxFlow;
     /* (Build 34 audit review R1) a beta report just went: the wait is said on screen, never a silent hold. The merge of the
-     * two: the words are a line under the wheel, and the wheel's time limit starts again past the seconds waited, so it never
-     * says "did not send" while the report only waits its turn */
+     * two: the words are a line under the wheel, and the wheel's time limit starts again at the seconds waited plus the page's
+     * whole wait for the phone's second answer, so it never says "did not send" while the report only waits its turn */
     let held = null;
     const waiting = (s) => {
       const w = (this._hxWaits || {})[wait.id];
-      if (w) { w.ms = (Number(s) > 0 ? Number(s) * 1000 : 0) + this.HX_REPORT_MS; this.hxWaitAgain(wait.id); }
+      if (w) { w.ms = (Number(s) > 0 ? Number(s) * 1000 : 0) + sendMs(); this.hxWaitAgain(wait.id); }
       if (!held) held = this.hxAdd({ who: 'sys', text: this.hxT('Waiting a moment so your report goes on its own…') });
     };
     Promise.resolve(W.problemSend(r.body, { waiting })).then((got) => {

@@ -9,6 +9,10 @@
       return problemInfo().then(function (info) { return problemBuild(opts, info); });
     },
     problemSend: function (body, opts) { return problemSend(body, opts); },
+    // how long one send waits for the phone's answer (08q-problem.js PROBLEM_SEND_WAIT_MS): the chat's wheel waits longer
+    problemSendWaitMs: function () { return PROBLEM_SEND_WAIT_MS; },
+    // (tests) a shorter wait for the phone's answer, so a slow send can be played in seconds
+    _problemSendWaitSet: function (ms) { PROBLEM_SEND_WAIT_MS = Number(ms) > 0 ? Number(ms) : 100000; },
     // the case code and its proof of work, started as REPORT A PROBLEM opens (nothing is read or sent)
     problemPrepare: function () { problemPrepare(); },
     // each with its reply once there is one (08r-problem-reply.js), never its secret; a case still pending (sent, no yes
