@@ -57,7 +57,7 @@ const NAMES = ['mintOnPhone', 'mintGate', 'lockAsk', 'typeMintGated', 'scanOther
   'legacyName'];
 const lifted = NAMES.map(method).filter(Boolean);
 // the busy questions as the app asks them, for the sections that want them (the stand-in's own answer stays for the rest)
-const busyMethods = new Function('return {' + ['moneyBusy', 'refuseSwitchWhileBusy'].map(method).filter(Boolean).join(',\n') + '}')();
+const busyMethods = new Function('return {' + ['moneyBusy', 'sendAllGoing', 'refuseSwitchWhileBusy'].map(method).filter(Boolean).join(',\n') + '}')();
 const methods = new Function('return {' + lifted.join(',\n') + '}')();
 
 /* The wallet's own address rules, lifted from Web/foxy-wallet.js: `canonicalMint` (the host lowercased, the path's case
@@ -670,6 +670,7 @@ async function homeRace() {
       busyWhy: () => 'test', state: Object.assign(a.state, {}) });
     a.refuseSwitchWhileBusy = busyMethods.refuseSwitchWhileBusy;
     a.moneyBusy = busyMethods.moneyBusy;
+    a.sendAllGoing = busyMethods.sendAllGoing;
     const plan = await W.sweepQuote(X, 300);
     shared.delay[HOME] = 400;
     const trip = a.homeAgain();
@@ -698,6 +699,7 @@ async function homeRace() {
     const a = app(W);
     Object.assign(a, { refreshBalance() {}, loadHistory() {} });
     a.moneyBusy = busyMethods.moneyBusy;
+    a.sendAllGoing = busyMethods.sendAllGoing;
     Object.assign(a.state, { screen: 'trConfirm', stack: ['home', 'switchMint', 'amount'], flow: 'transfer', trFrom: HOME, trTo: V, trSats: 20, trUnit: 'sat' });
     a._trWas = HOME;
     shared.delay[V] = 400;
@@ -719,6 +721,7 @@ async function homeRace() {
     const a = app(W);
     Object.assign(a, { refreshBalance() {}, loadHistory() {} });
     a.moneyBusy = busyMethods.moneyBusy;
+    a.sendAllGoing = busyMethods.sendAllGoing;
     Object.assign(a.state, { screen: 'trConfirm', stack: ['home', 'switchMint', 'amount'], flow: 'transfer', trFrom: HOME, trTo: V, trSats: 20, trUnit: 'sat' });
     a._trWas = HOME;
     shared.delay[V] = 400;
@@ -735,6 +738,7 @@ async function homeRace() {
     const a = app(W);
     Object.assign(a, { refreshBalance() {}, loadHistory() {} });
     a.moneyBusy = busyMethods.moneyBusy;
+    a.sendAllGoing = busyMethods.sendAllGoing;
     Object.assign(a.state, { screen: 'trConfirm', stack: ['home', 'switchMint', 'amount'], flow: 'transfer', trFrom: HOME, trTo: V, trSats: 20, trUnit: 'sat' });
     a._trWas = HOME;
     a.quoteTransfer();

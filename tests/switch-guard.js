@@ -34,7 +34,7 @@ function method(sig) {
   return block(at + 3);
 }
 const methods = new Function('return {' + [
-  'moneyBusy() {', 'busyWhy() {', 'refuseSwitchWhileBusy() {', 'tokenSwitchRefused(text) {',
+  'moneyBusy() {', 'sendAllGoing() {', 'busyWhy() {', 'refuseSwitchWhileBusy() {', 'tokenSwitchRefused(text) {',
   'justSwitch(url, waited) {', 'sweepHoldsLock() {', 'switchAfterSweep(url, go) {', 'reqMints(req) {', 'reqCanon(u) {', 'reqPayMint(req) {', 'reqHeldAt(req, amount) {', 'makeTokenForRequest(go) {', 'sweepChange(from, left, already) {',
   'takeTokenFromPaste(text) {', 'takingToken(run) {', 'newMintKeep(passed) {', 'newMintRedeem() {',
   'rowUnits(row) {', 'rowAside(row) {', 'rsRowKeeps(row) {', 'adoptRestoreMint(passed) {', 'sweepNewMint(url, host) {', 'mintNameOf(url) {',

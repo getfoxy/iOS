@@ -22,7 +22,9 @@
  *      read from the full address as `onchainPay` writes its note (review M4);
  *  12. the review's lows: an exact invoice's leftover said as the fee reserve (L1), dollars at the gathering mint (L2), a mint's
  *      piece fee shown for "each as it is" (L4), on chain with no fee offered stops before any move, and an address with an
- *      amount refused (L5).
+ *      amount refused (L5);
+ *  13. audit 2026-12-11 M7: a run under way holds Replace Seed (`settlingHolds`) and the removal of each mint it sends from or
+ *      gathers at (`mintRemoveHolds`), between its legs too, and lets them go when it ends.
  *
  * The parts of 08s-send-all.js it runs, through those doors: saSources, saFree, saLocked, saPerUnit, saPlan and its saGather, saLnLimits (stood in
  * as `lnurlLimits`), saLnGuess, saLnLeg and its tryOnce, saEcashAmount, saMoveLeg, saTarget, saPaidBefore, saSum, saRun and its saEach, saSeq, saRound, saAsk, saSettle, saSaid, saKept, saFresh, saStage and saNextOne, saVisit,
@@ -332,6 +334,29 @@ async function run() {
   }
 
   // ---- 11. the record let go; an address paid before ------------------------------------------------------------------
+  console.log('\n13. a run under way holds Replace Seed and the removal of its mints (audit M7)');
+  {
+    let open = null;
+    const gate = new Promise((r) => { open = r; });
+    const P = page({ [A + ' sat']: 3000, [B + ' sat']: 2000, [C + ' sat']: 500 });
+    // (the held first leg: the stand-in's own pay after the gate)
+    const realPay = P.W.pay;
+    let held = 0;
+    P.W.pay = (pr, stage, opts) => { held += 1; return held === 1 ? gate.then(() => realPay(pr, stage, opts)) : realPay(pr, stage, opts); };
+    const plan = await P.W.sendAllPlan({ kind: 'ln', to: 'bob@pay.test' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+    ok(!P.W._settlingHolds().other, 'before the run: nothing holds Replace Seed', JSON.stringify(P.W._settlingHolds()));
+    const going = P.W.sendAllRun(plan);
+    for (let i = 0; i < 50 && !held; i++) await new Promise((r) => setTimeout(r, 0));
+    ok(P.W.sendAllRunning() && P.W._settlingHolds().other, 'while it runs: Replace Seed waits for it', JSON.stringify(P.W._settlingHolds()));
+    const hA = P.W.mintRemoveHolds(A), hB = P.W.mintRemoveHolds(B), hC = P.W.mintRemoveHolds(C);
+    ok(hA.some((w) => /still going through/.test(w)) && hB.some((w) => /still going through/.test(w)) && !hC.some((w) => /still going through/.test(w)),
+      'and each mint it sends from stays on the list; one it does not touch does not', JSON.stringify({ hA, hB, hC }));
+    open();
+    await going;
+    ok(!P.W.sendAllRunning() && !P.W._settlingHolds().other && !P.W.mintRemoveHolds(A).some((w) => /still going through/.test(w)),
+      'when it ends, both are let go', JSON.stringify({ s: P.W._settlingHolds(), hA: P.W.mintRemoveHolds(A) }));
+  }
+
   console.log('\n11. a finished run let go; an address paid before');
   {
     const full = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';

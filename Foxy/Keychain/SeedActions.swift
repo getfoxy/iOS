@@ -406,7 +406,11 @@ enum SeedActions {
                     return problem(error)
                 }
             }
-            return env.write(words, false, nil, { false })
+            if let problem = env.write(words, false, nil, { false }) { return problem }
+            /* A seed saved where there was none: told as seedCreate and seedAdopt tell it, so the store's seed tag and this
+             * process's note of it are the new seed's at once (outside audit 2026-12-11, M8). */
+            SeedEnvironment.seedChanged?(try? NUT13.seed(mnemonic: words))
+            return nil
         }
         if outcome == .migrated { print("[foxy] seed migrate: the page's old words are now the saved seed") }
         if SeedMigrationWindow.closes(after: outcome) { env.closeMigrationWindow("seedMigrate answered") }

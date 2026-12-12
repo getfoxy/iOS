@@ -316,7 +316,12 @@
       var all = load(key, []);
       var hit = false;
       all.forEach(function (q) {
-        if (q && q.quote === quoteId) { q.outputs = ranges; q.outputsMint = mint; q.outputsEver = rangesEver(q.outputsEver, ranges); hit = true; }
+        if (q && q.quote === quoteId) {
+          q.outputs = ranges; q.outputsMint = mint; q.outputsEver = rangesEver(q.outputsEver, ranges); hit = true;
+          /* a claim writing its ranges: every range on the record counts as sent from here on (review of b34/audit-money,
+           * M-1; the wake's own prepared ranges are named again by `prepKeep` after this write) */
+          delete q.prepRng;
+        }
       });
       if (hit) put(key, all);
     });

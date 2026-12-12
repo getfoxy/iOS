@@ -7480,7 +7480,15 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     return !!((W && W.proofLockDepth && W.proofLockDepth() > 0)
       || this._sendRun || this._watching || this._chasingChange
-      || this.state.nmBusy || this.state.reqBusy || this.state.reqSwapping || this._swapRun || this._homeGoing || this._trQuoteGoing);
+      || this.state.nmBusy || this.state.reqBusy || this.state.reqSwapping || this._swapRun || this._homeGoing || this._trQuoteGoing
+      || this.sendAllGoing());
+  }
+
+  /* SEND ALL under way, between its legs too, where no proof lock is held (audit 2026-12-11 H4): its screen's run, or the
+   * wallet's own (a run the open resumed). */
+  sendAllGoing() {
+    const W = window.FoxyWallet;
+    return !!(this.state.saBusy || (W && W.sendAllRunning && W.sendAllRunning()));
   }
 
   /* Every mint switch a person starts asks here first. The wallet's own
@@ -7502,7 +7510,7 @@ class Component extends DCLogic {
   moneyMoving() {
     const W = window.FoxyWallet;
     return !!((W && W.proofLockDepth && W.proofLockDepth() > 0)
-      || this._sendRun || this._chasingChange || this._swapRun);
+      || this._sendRun || this._chasingChange || this._swapRun || this.sendAllGoing());
   }
 
   /* Which of them it was, for the diary. `moneyBusy` is six questions and the
@@ -7522,6 +7530,7 @@ class Component extends DCLogic {
     if (this._swapRun) why.push('a swap between balances is running');
     if (this._homeGoing) why.push('the phone is on its way home');
     if (this._trQuoteGoing) why.push('a transfer is being quoted at its mint');
+    if (this.sendAllGoing()) why.push('SEND ALL is running');
     return why.join('; ') || 'nothing';
   }
 
@@ -13052,7 +13061,19 @@ class Component extends DCLogic {
     return any ? ' You made tokens with SEND ALL. One not claimed yet cannot be taken back after this.' : '';
   }
 
+  /* DELETE ALL DATA is refused while money is moving (audit 2026-12-11 H4): a SEND ALL between its legs, a payment, a swap or
+   * anything holding the proof lock would write its record or row into the new wallet, or strand what it carries. Asked at
+   * the first prompt and again at the wipe. Answers true when refused (and said). Money in flight only (`moneyMoving`, a request
+   * being paid, the phone on its way home), not a receive screen still watching its invoice, which would refuse it for an hour. */
+  deleteAllRefused() {
+    const moving = (this.moneyMoving && this.moneyMoving()) || this._homeGoing || this.state.reqBusy || this.state.reqSwapping;
+    if (!moving) return false;
+    this.toast('Something else is moving money right now. Try again in a moment.', true);
+    return true;
+  }
+
   askDeleteAll(overlay) {
+    if (this.deleteAllRefused()) return;
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const el = (style, text) => {
       const d = document.createElement('div');
@@ -13157,6 +13178,7 @@ class Component extends DCLogic {
   /* Wipe, then act as if the app had just been installed. */
   wipeAndRestart(overlay) {
     const W = window.FoxyWallet;
+    if (this.deleteAllRefused()) return Promise.resolve();
     // the seed's delete waits on an iOS alert; a Cancel there erases nothing
     return Promise.resolve().then(() => W.wipeDevice()).then(res => this.wipedAndRestarting(overlay, res),
       e => this.toast(W.reason(e), true));
@@ -52726,12 +52748,15 @@ class Component extends DCLogic {
     };
   }
 
-  // SEND ALL: Face ID (or the phone's passcode), then the run
+  /* SEND ALL: Face ID (or the phone's passcode), then the run. With a Foxy PIN or FACE ID LOCK on, the lock asks, as every
+   * locked step does (`lockAsk`, audit 2026-12-11 H3): the PIN pad where the face will not scan or the phone has no passcode
+   * ('unavailable' never passes a PIN), and an answer that comes while Foxy is locked waits for it to be unlocked. */
   saGo() {
     const W = window.FoxyWallet;
     const plan = this.state.saPlan;
     if (!W || !plan || this.state.saBusy) return;
-    const go = () => this.saRun(plan);
+    const go = () => { if (!this.state.saBusy) this.saRun(plan); };
+    if ((W.pinIsSet && W.pinIsSet()) || (W.faceLock && W.faceLock())) { this.lockAsk(go, 'Send everything', () => {}); return; }
     if (!W.biometric) { go(); return; }
     Promise.resolve(W.biometric('Send everything', true)).then((a) => {
       // a phone with no passcode and no Face ID has nothing to ask: the person chose none

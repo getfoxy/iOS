@@ -1,3 +1,7 @@
+  /* How long DELETE ALL DATA's store erase waits for the proof lock after the phone has erased the seed (review of
+   * b34/audit-money, L-6). `FoxyWallet._wipeLockWaitMs` stands in for it in tests. */
+  var WIPE_LOCK_WAIT_MS = 30000;
+
   var FoxyWallet = {
 
     /* ---- connection ---------------------------------------------------- */
@@ -44,8 +48,10 @@
        * ("Nothing was erased.") rejects with everything as it was. Storage used
        * to be erased first, and the seed deleted after with no approval. No
        * words come back: the new seed's are shown on the phone. */
-      return nativeJson('seedWipe', {}, PERSON_MS).then(function (j) {
-        if (j.wiped !== true) throw new Error('the phone did not say it erased the seed');
+      /* Not while money moves (review of b34/audit-money, L-3): the screen asked first, and this asks again here, where every
+       * caller passes. SEND ALL between its legs, or anything holding the proof lock. */
+      if (saRunning || proofDepth > 0) return Promise.reject(new Error('Something else is moving money right now. Try again in a moment.'));
+      var wipeStore = function (j) {
         var gone = [];
         try {
           for (var i = 0; i < FoxyStore.length; i++) {
@@ -64,7 +70,30 @@
         seedReplaced = null;
         seedError = null;
         console.log('[foxy] wiped', gone.length, 'keys; the phone made a new seed');
-        var result = { removed: gone.length, created: j.created === true };
+        return { removed: gone.length, created: j.created === true };
+      };
+      var run = nativeJson('seedWipe', {}, PERSON_MS).then(function (j) {
+        if (j.wiped !== true) throw new Error('the phone did not say it erased the seed');
+        /* The seed is gone by now, so nothing can be refused here. What started under the phone's Delete alert and Face ID (a
+         * sweep, a wake, a tidy) holds the proof lock: the store is erased under it, after that has written, never before it
+         * writes the old wallet's records into the new one. */
+        /* No longer than WIPE_LOCK_WAIT_MS (review of b34/audit-money, L-6): a holder that never lets go would leave the seed
+         * erased and the old wallet's store standing. Past it the store is erased anyway, and the log says so; the holder's
+         * own later write, if any, comes after. Erased once, whichever comes first. */
+        var erased = null;
+        var once = function () { if (!erased) erased = wipeStore(j); return erased; };
+        var cap = Number(FoxyWallet._wipeLockWaitMs) > 0 ? Number(FoxyWallet._wipeLockWaitMs) : WIPE_LOCK_WAIT_MS;
+        var timer = null;
+        var late = new Promise(function (go) {
+          timer = setTimeout(function () {
+            if (!erased) console.warn('[foxy] wipe: the proof lock was still held by ' + proofHolder + ' after ' + Math.round(cap / 1000) + ' s; the store is erased anyway');
+            go(once());
+          }, cap);
+        });
+        var locked = withProofs('wipeDevice', function () { return once(); });
+        return Promise.race([locked, late]).then(function (r) { clearTimeout(timer); return r; });
+      });
+      return run.then(function (result) {
         /* What the phone keeps outside the page's store, put in step with it (red team 2026-11-22 AUTH-M4): the reminder
          * after fifteen days, which went on reminding about a wallet that was erased, is cancelled; and the seed's
          * protection, which stays as it was on the phone (the new seed is behind Face ID if the old one was), is written
@@ -164,6 +193,8 @@
         add('A card holds money loaded from there.');
       });
       (load(K.melting, []) || []).forEach(function (h) { if (h && at(h.mint)) add('A payment from there is still going through.'); });
+      // a SEND ALL under way from it, or gathering at it, between its legs too (08s-send-all.js `saRunning`; audit 2026-12-11 M7)
+      if (saRunning && (at(saRunning.target) || (saRunning.piles || []).some(function (p) { return p && at(p.m); }))) add('A payment from there is still going through.');
       moveNotes().forEach(function (n) { if (at(n.from) || at(n.to)) add('A transfer from or to it is still in flight.'); });
       carryJobs().forEach(function (j) { if (at(j.from) || at(j.home)) add('A payment is still being brought home from or to it.'); });
       unitSwaps().forEach(function (r) { if (at(r.mint)) add('A swap between its two balances has not finished.'); });

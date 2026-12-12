@@ -307,6 +307,28 @@ or the seed.
   cannot drift. It is a weaker guard than the restore window and it is meant to
   be: a NUT-13 secret is money on its own, and a lock private key opens only
   proofs somebody has already locked to its public half.
+
+  **The window is not a boundary against the page itself** (outside audit
+  2026-12-11, H2; documented rather than paced in Build 34). The served end is one
+  number per path, so one `p2pkPubkeys` of a single key near the top (lock index
+  19,999, or quote index 2^31−2) lets `p2pkKey` answer every index below it; and
+  nothing paces the walk, so walking every range reaches the same keys in about
+  67 calls. Keeping exactly the ranges served would only add calls; pacing the
+  walk outside a restore the person started would close it, at the cost of
+  slower restores and a slower search for a token's key.
+
+  What that exposes, plainly: a script that runs in the page even once can pull
+  out lock keys and quote keys that have **not been used yet**, up to the
+  20,000th lock key and any quote key. They stay valid after the compromise ends
+  (a parser bug fixed in the next update, say). A payment locked later to one of
+  those lock keys can be redeemed by whoever pulled the key out, if they also get
+  the token; an invoice made later with one of those quote keys can be claimed by
+  them once it is paid, if they also learn its quote. The page's present money is exposed either way: it already
+  holds every bearer proof and locked token on the phone. The window keeps a page
+  that works as written from asking for keys it has no token for; it does not keep
+  a compromised page out, now or later. What stays native-only is the seed, the
+  parent chain codes, and NUT-13 secrets past the restore window. Moving to new
+  words (Replace Seed) is the way to leave keys that may have been pulled out.
 - **The Ecash ID's keys** (`cashuIdPublic`, `cashuIdSign`, `cashuIdTag`, `cashuIdEphemeral`, `cashuIdSignUnblinded`,
   `cashuIdCopiesOpen`, `Foxy/Keychain/CashuID.swift`; the design is `ECASH-ID.md`). An Ecash ID is a
   name the person gives out, so unlike every request's key it is meant to last,

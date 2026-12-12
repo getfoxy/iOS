@@ -236,7 +236,10 @@
       if (!fig) { console.warn('[foxy] price: Flash’s did not come; the last stands as it was'); settleHeadline(); return FoxyWallet._flash; }
       // a market figure from this round where the walk has none this minute (shown when Flash is off)
       var checks = [got[1], got[2]].filter(function (n) { return n > 0; });
-      if (checks.length && !(FoxyWallet._market && at - FoxyWallet._market.at < 60000)) {
+      /* (audit 2026-12-11 M9) Not where the two checks disagree: one lying source would set the figure a swap rate is judged
+       * by (`guardMarket`). The walk's own rule, two that agree, decides it then; with none, a conversion waits. */
+      var split = checks.length === 2 && !near(checks[0], checks[1]);
+      if (checks.length && !split && !(FoxyWallet._market && at - FoxyWallet._market.at < 60000)) {
         FoxyWallet._market = { n: checks.length === 2 && near(checks[0], checks[1]) ? (checks[0] + checks[1]) / 2 : checks[0], at: at };
       }
       // (review M2) with neither of its own checks, the walk's young market figure is the check

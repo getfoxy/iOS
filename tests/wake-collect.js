@@ -23,11 +23,21 @@
  *      recover under way when the wake lands counts once; L-b a collect at another mint is said there
  *   9  the third review: the open's sweep never waits in line behind a wake's claim (measured); the wake lands under the
  *      proof lock (L3)
+ *  10  audit 2026-12-11 H1: at a mint that says NUT-12, the wake's claim answer with no DLEQ proof, or one that does not check,
+ *      lands nothing and raises the mint's trouble flag; the open restores the money; a mint without NUT-12 is still collected
+ *  11  audit 2026-12-11 H5: an unpaid invoice made ready never holds Replace Seed, a claim the wake sent does; the old seed's
+ *      prepared claims and untold collections go with it, and one made ready across a Replace keeps nothing
+ *  12  audit 2026-12-11 M13: invoices made at once never pass PREP_KEEP_MOST together
+ *  13  review of b34/audit-money M-1: a Replace takes the old seed's unsent prepared ranges off the record, so the new seed's
+ *      claim, its answer lost, holds a second Replace, and the open restores the money
+ *  14  review L-3: DELETE ALL DATA's wallet side refuses while the proof lock is held, and erases the store only after what
+ *      took the lock under the phone's Delete alert has finished
+ *  15  review L-6: the erase waits for the proof lock no longer than its cap (30 s; 400 ms here)
  *   6  nothing else is collected: an invoice paid with no material is only found, marked for the open, and the open asks it first
  *      (measured: how much sooner it lands); a deposit seen paid is due first at the open
  *
  * What it runs, by name: prepLater, prepSeedQuiet, prepSeedWarm, prepProtection, prepKeep, prepKeyOf, prepKeys, prepGood, prepLoad,
- * prepWipe, prepTidy, prepFits, prepOutputs, prepCollect, prepCollectAll, prepPost, prepLand and their constants PREP_KEY,
+ * prepWipe, prepUnsentMark, prepUnsent, prepUnsentDrop, prepMaking, prepTidy, prepFits, prepOutputs, prepCollect, prepCollectAll, prepPost, prepLand and their constants PREP_KEY,
  * PREP_KEEP_MOST, PREP_RUN_MOST, PREP_LEAST_LEFT_S, PREP_ASK_MS, PREP_HEX64 (08t-prepared-collect.js); newBackground, newLook,
  * newSeenPaid, newSeenDeposit, newOutstanding's order and skip, NEW_PREP_MS (08s-something-new.js); prepToldKeep, prepToldTake,
  * PREP_TOLD_KEY, PREP_TOLD_MOST, prepRuns, recoverAfterClaim, RECOVER_WAIT_MS; liveUnheld's second look (04-lost-answers.js);
@@ -719,6 +729,259 @@ async function made(c, sats) {
     ok(due[0] === addr.quote, 'the open\'s first on-chain pass asks it at once, though the look marked it asked', JSON.stringify(due));
     const took = await J.W.onchainClaim(addr.quote);
     ok(took && took.sats === 20000, 'and claims it at the open', JSON.stringify(took));
+  }
+
+  /* ---- 10. audit 2026-12-11 H1: a NUT-12 mint's signatures with no DLEQ proof are refused by the wake, as the open refuses them ---- */
+  {
+    // the mint answers the wake's claim with signatures `how` changes: 'rogue' signs with a key of its own and sends no proof;
+    // 'strip' keeps its own signatures and drops the proof; 'badproof' signs with its own key and sends a proof that does not check
+    const tampered = async (name, how, o) => {
+      const phone = nativePhone({ words: PHONE_WORDS });
+      const A = page(Object.assign({ phone }, (o && o.page) || {}));
+      await A.W.connect(MINT, null, null, { remember: true });
+      const before = proofsSum(A);
+      const inv = await made(A, 1000);
+      if (o && o.oldMaterial) {
+        // material kept by a build before this one: no `n12` on it
+        const k = A.W._prepKeys()[0];
+        const m0 = read(A, k, null); delete m0.n12; A.storage.setItem(k, JSON.stringify(m0));
+      }
+      const m = A.W._prepLoad(inv.hash);
+      A.mint.payQuote(inv.hash);
+      const real = A.mint.handle;
+      const trouble = [];
+      A.W._onMintTrouble = (t) => trouble.push(t);
+      A.mint.handle = (q) => {
+        const said = real(q);
+        if (!(q.method === 'POST' && /\/v1\/mint\/bolt11$/.test(q.url)) || how === 'none') return said;
+        const outs = (q.requestBody || JSON.parse(q.body || '{}')).outputs || [];
+        const nl = said.indexOf('\n'); const body = JSON.parse(said.slice(nl + 1));
+        if (!Array.isArray(body.signatures)) return said;
+        const CT = A.window.CashuTS;
+        const rogue = CT.createNewMintKeys(16, new A.window.Uint8Array(64).fill(99), { versionByte: 0 }).privKeys;
+        body.signatures = body.signatures.map((s, i) => {
+          if (how === 'strip') { const c = Object.assign({}, s); delete c.dleq; return c; }
+          const C_ = CT.createBlindSignature(CT.pointFromHex(outs[i].B_), rogue[String(s.amount)], s.id).C_.toHex(true);
+          return how === 'badproof' ? Object.assign({}, s, { C_ }) : { id: s.id, amount: s.amount, C_ };
+        });
+        return said.slice(0, nl) + '\n' + JSON.stringify(body);
+      };
+      lockSeed(A);
+      const out = await A.W.newBackground({ ms: 20000 });
+      A.mint.handle = real;
+      const gained = proofsSum(A) - before;
+      return { A, phone, inv, m, out, gained, trouble, before };
+    };
+    {
+      const t = await tampered('rogue', 'rogue');
+      ok(t.m && t.m.n12 === true, 'audit H1: made ready at a mint that says NUT-12, the material says so (n12)', JSON.stringify(t.m && t.m.n12));
+      ok(t.gained === 0 && t.out.collected === 0 && !t.A.W._prepLoad(t.inv.hash),
+        'audit H1: a NUT-12 mint\'s claim answer signed by another key with no DLEQ proof lands nothing; the material goes', 'gained ' + t.gained + ' ' + JSON.stringify(t.out));
+      ok(t.trouble.some((x) => x && x.badSignatures && x.where === 'claim'), 'audit H1: and the mint\'s trouble flag is raised (bad signatures, at a claim)', JSON.stringify(t.trouble));
+      // the open restores the mint's own signatures by the words: the money is not lost
+      unlockSeed(t.A);
+      const B = page({ phone: t.phone, mint: t.A.mint, storage: snapshotOf(t.A) });
+      await B.W.connect(MINT, null, null, { remember: true });
+      await B.W.sweepQuotes();
+      await settle(100);
+      ok(proofsSum(B) - t.before === 1000 && rowsOf(B, t.inv.hash).length === 1, 'audit H1: the open then restores the 1,000 once, with their proofs', String(proofsSum(B) - t.before));
+    }
+    {
+      const t = await tampered('strip', 'strip');
+      ok(t.gained === 0 && t.trouble.some((x) => x && x.badSignatures), 'audit H1: the mint\'s own signatures with the proof dropped: refused too', 'gained ' + t.gained);
+    }
+    {
+      const t = await tampered('old', 'strip', { oldMaterial: true });
+      ok(t.gained === 0, 'audit H1: material kept before this build (no n12) is held to the proof as well', 'gained ' + t.gained);
+    }
+    {
+      const t = await tampered('badproof', 'badproof');
+      ok(t.gained === 0 && t.trouble.some((x) => x && x.badSignatures), 'audit H1: a proof that does not check: refused, the trouble flag raised', 'gained ' + t.gained + ' ' + JSON.stringify(t.trouble));
+    }
+    {
+      // a mint that does not say NUT-12: its signatures carry no proof, and the wake still collects them
+      const t = await tampered('no nut 12', 'none', { page: { mintOpts: { dleq: false } } });
+      ok(t.m && t.m.n12 === false && t.gained === 1000 && t.trouble.length === 0, 'audit H1: at a mint that does not say NUT-12, the wake still collects (n12 false)',
+        JSON.stringify({ n12: t.m && t.m.n12, gained: t.gained }));
+    }
+  }
+
+  /* ---- 11. audit 2026-12-11 H5: an unpaid invoice made ready never holds Replace Seed; a claim sent does; nothing of the old seed's is kept ---- */
+  {
+    const OTHER = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    const replace = async (P) => {
+      P.phone.hooks.enter = () => OTHER;
+      const other = await P.W.enterSeedNative();
+      const rows = await P.W.scanSeed({ candidate: other }, [MINT]);
+      P.W._privacy({ tor: 'up', everUp: true });
+      return P.W.adoptScan(rows, { candidate: other, overwrite: true }).then(() => 'ADOPTED', (e) => 'REFUSED: ' + (e && e.message));
+    };
+    const prepLeft = (P) => { const l = []; for (let i = 0; i < P.storage.length; i++) { const k = P.storage.key(i); if (/^foxy\.cashu\.prep\.|^foxy\.new\.collected$/.test(k)) l.push(k); } return l; };
+    {
+      const P = page();
+      await P.W.seedReady();
+      await P.W.connect(MINT, null, null, { remember: true });
+      const inv = await made(P, 500);
+      // something the wake collected and nobody was told of yet, from the seed that goes
+      P.storage.setItem('foxy.new.collected', JSON.stringify([{ quote: 'q-old', unit: 'sat', n: 21, mint: MINT, at: Date.now() }]));
+      const rec = quoteRec(P, inv.hash);
+      ok(!!P.W._prepLoad(inv.hash) && rec && rec.outputs.length === 1 && Array.isArray(rec.prepRng) && rec.prepRng.length === 1,
+        'audit H5: an unpaid invoice made ready: its ranges on the record, named as not sent', JSON.stringify(rec && { o: rec.outputs, p: rec.prepRng }));
+      const r = await replace(P);
+      ok(r === 'ADOPTED', 'audit H5: an unpaid invoice made ready does not hold Replace Seed (as with SOMETHING NEW off)', r);
+      ok(prepLeft(P).length === 0, 'audit H5: and the old seed\'s prepared claims and untold collections are gone with it', JSON.stringify(prepLeft(P)));
+    }
+    {
+      // the wake's claim sent and its answer lost (the mint signed): only these words find the pieces, so Replace waits
+      const P = page();
+      await P.W.seedReady();
+      await P.W.connect(MINT, null, null, { remember: true });
+      const inv = await made(P, 500);
+      P.mint.payQuote(inv.hash);
+      P.hold = (m, p) => { if (m.method === 'POST' && p === '/v1/mint/bolt11') { P.mint.handle(m); return true; } return false; };
+      lockSeed(P);
+      const o5 = await P.W.newBackground({ ms: 6000 });
+      unlockSeed(P);
+      P.hold = null;
+      const rec = quoteRec(P, inv.hash);
+      ok(rec && !rec.prepRng && claims(P) === 1, 'audit H5: the wake takes the mark off before its claim leaves', JSON.stringify({ p: rec && rec.prepRng, claims: claims(P), o5 }));
+      const r = await replace(P);
+      ok(/^REFUSED: A payment or swap is still settling/.test(r), 'audit H5: a claim the wake sent holds Replace Seed until it is settled', r);
+    }
+    {
+      // the seed replaced while an invoice is being made ready: what was made under the old seed is not kept
+      const P = page();
+      await P.W.seedReady();
+      await P.W.connect(MINT, null, null, { remember: true });
+      const proto = P.window.CashuTS.Wallet.prototype;
+      const real = proto.prepareMint;
+      let open = null;
+      const gate = new Promise((r) => { open = r; });
+      let asked = 0;
+      proto.prepareMint = function () { asked += 1; return Promise.resolve(real.apply(this, arguments)).then((x) => gate.then(() => x)); };
+      const inv = await P.W.invoice(500, 'mid');
+      for (let i = 0; i < 40 && !asked; i++) await settle(20);
+      const r = await replace(P);
+      open();
+      await settle(400);
+      proto.prepareMint = real;
+      ok(asked === 1 && r === 'ADOPTED' && !P.W._prepLoad(inv.hash) && prepLeft(P).length === 0,
+        'audit H5: an invoice made ready across a Replace Seed keeps nothing of the old seed\'s', JSON.stringify({ asked, r, left: prepLeft(P) }));
+    }
+  }
+
+  /* ---- 12. audit 2026-12-11 M13: invoices made at once never pass the cap on prepared invoices together ---- */
+  {
+    const B = page();
+    await B.W.connect(MINT, null, null, { remember: true });
+    for (let i = 0; i < 15; i++) { await B.W.invoice(100 + i, 'x'); await settle(300); }
+    const before = B.W._prepKeys().length;
+    await Promise.all([B.W.invoice(300, 'a'), B.W.invoice(301, 'b'), B.W.invoice(302, 'c')]);
+    for (let i = 0; i < 60; i++) await settle(20);
+    ok(before === 15 && B.W._prepKeys().length === 16, 'audit M13: 15 made ready, then three invoices at once: 16 kept, never past the cap', before + ' -> ' + B.W._prepKeys().length);
+    // the count of those being made goes down again: one let go, and the next is made ready
+    B.storage.removeItem(B.W._prepKeys()[0]);
+    const inv = await B.W.invoice(400, 'after');
+    for (let i = 0; i < 40 && !B.W._prepLoad(inv.hash); i++) await settle(20);
+    ok(!!B.W._prepLoad(inv.hash), 'audit M13: and once there is room again, the next invoice is made ready', String(B.W._prepKeys().length));
+  }
+
+  /* ---- 13. review of b34/audit-money M-1: a Replace, the new seed's claim lost, a second Replace: held ---- */
+  {
+    const OTHER = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    const THIRD = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
+    const replace = async (P, words) => {
+      P.phone.hooks.enter = () => words;
+      const other = await P.W.enterSeedNative();
+      const rows = await P.W.scanSeed({ candidate: other }, [MINT]);
+      P.W._privacy({ tor: 'up', everUp: true });
+      return P.W.adoptScan(rows, { candidate: other, overwrite: true }).then(() => 'ADOPTED', (e) => 'REFUSED: ' + (e && e.message));
+    };
+    const P = page();
+    await P.W.seedReady();
+    await P.W.connect(MINT, null, null, { remember: true });
+    const inv = await made(P, 500);
+    const r1 = await replace(P, OTHER);
+    let rec = quoteRec(P, inv.hash);
+    ok(r1 === 'ADOPTED' && rec && !rec.prepRng && !(rec.outputs || []).length && !(rec.outputsEver || []).length,
+      'review M-1: at the Replace, the old seed\'s unsent prepared ranges come off the record', JSON.stringify(rec && { o: rec.outputs, e: rec.outputsEver, p: rec.prepRng }));
+    P.mint.payQuote(inv.hash);
+    const before = proofsSum(P);
+    let lost = 0;
+    P.hold = (m, p) => { if (m.method === 'POST' && p === '/v1/mint/bolt11' && !lost) { lost++; P.mint.handle(m); setTimeout(() => P.W._scanResult(m.id, null, 'The network connection was lost.'), 0); return true; } return false; };
+    try { await P.W.sweepQuotes(); } catch (e) {}
+    await settle(300);
+    P.hold = null;
+    rec = quoteRec(P, inv.hash);
+    const held = P.W._settlingHolds();
+    ok(lost === 1 && proofsSum(P) === before && rec && !rec.prepRng && held.other,
+      'review M-1: the new seed\'s claim, its answer lost, holds Replace Seed', JSON.stringify({ lost, o: rec && rec.outputs, p: rec && rec.prepRng, held }));
+    const r2 = await replace(P, THIRD);
+    ok(/^REFUSED: A payment or swap is still settling/.test(r2), 'review M-1: a second Replace waits for it', r2);
+    try { await P.W.sweepQuotes(); } catch (e) {}
+    await settle(300);
+    ok(proofsSum(P) - before === 500, 'review M-1: and the open restores the 500 under the words that claimed it', String(proofsSum(P) - before));
+  }
+
+  /* ---- 14. review of b34/audit-money L-3: DELETE ALL DATA's wallet side ---- */
+  {
+    const P = page();
+    await P.W.connect(MINT, null, null, { remember: true });
+    const holder = await P.W.invoice(300, 'holds the lock');
+    await settle(200);
+    let heldQ = null;
+    P.hold = (m, p) => { if (!heldQ && m.method === 'GET' && p === '/v1/mint/quote/bolt11/' + holder.hash) { heldQ = m; return true; } return false; };
+    // something that takes the proof lock under the phone's Delete alert (a restore's question, held at the mint)
+    let started = null;
+    P.phone.hooks.wipe = () => { started = P.W.recoverIssued(holder.hash).then(() => 'done', () => 'done'); return true; };
+    let wiped = null;
+    const going = P.W.wipeDevice().then((r) => { wiped = r; return r; }, (e) => { wiped = { err: e.message }; });
+    for (let i = 0; i < 300 && !heldQ; i++) await wait(10);
+    await wait(100);
+    const keysWhileHeld = (() => { let n = 0; for (let i = 0; i < P.storage.length; i++) if (P.storage.key(i).indexOf('foxy.') === 0) n++; return n; })();
+    ok(!!heldQ && wiped === null && keysWhileHeld > 0, 'review L-3: what took the proof lock under the Delete alert finishes before the store is erased', JSON.stringify({ held: !!heldQ, wiped, keysWhileHeld }));
+    P.W._scanResult(heldQ.id, P.mint.handle(heldQ), null);
+    await going; await started;
+    ok(wiped && wiped.removed > 0, 'review L-3: then the store is erased', JSON.stringify(wiped));
+    P.phone.hooks.wipe = null;
+    // and the wallet refuses on its own while the proof lock is held, before the phone's alert is asked
+    const Q = page();
+    await Q.W.connect(MINT, null, null, { remember: true });
+    const h2 = await Q.W.invoice(300, 'holds');
+    await settle(200);
+    let hq = null;
+    Q.hold = (m, p) => { if (!hq && m.method === 'GET' && p === '/v1/mint/quote/bolt11/' + h2.hash) { hq = m; return true; } return false; };
+    const rr = Q.W.recoverIssued(h2.hash);
+    for (let i = 0; i < 300 && !hq; i++) await wait(10);
+    let asked = 0;
+    Q.phone.hooks.wipe = () => { asked++; return true; };
+    const said = await Q.W.wipeDevice().then(() => 'wiped', (e) => 'refused: ' + e.message);
+    ok(/^refused: Something else is moving money/.test(said) && asked === 0, 'review L-3: while the proof lock is held the wallet refuses before the alert', said + ' asked ' + asked);
+    Q.W._scanResult(hq.id, Q.mint.handle(hq), null);
+    await rr.then(null, () => {});
+  }
+
+  /* ---- 15. review of b34/audit-money L-6: the erase waits for the proof lock no longer than its cap ---- */
+  {
+    const P = page();
+    await P.W.connect(MINT, null, null, { remember: true });
+    const holder = await P.W.invoice(300, 'holds the lock');
+    await settle(200);
+    let heldQ = null;
+    // a holder that never lets go: its question at the mint is never answered
+    P.hold = (m, p) => { if (!heldQ && m.method === 'GET' && p === '/v1/mint/quote/bolt11/' + holder.hash) { heldQ = m; return true; } return false; };
+    P.W._wipeLockWaitMs = 400;
+    P.phone.hooks.wipe = () => { P.W.recoverIssued(holder.hash).then(null, () => {}); return true; };
+    const t0 = Date.now();
+    let wiped = null;
+    const going = P.W.wipeDevice().then((r) => { wiped = r; }, (e) => { wiped = { err: e.message }; });
+    for (let i = 0; i < 300 && wiped === null; i++) await wait(10);
+    const ms = Date.now() - t0;
+    const left = (() => { let n = 0; for (let i = 0; i < P.storage.length; i++) if (P.storage.key(i).indexOf('foxy.') === 0) n++; return n; })();
+    ok(!!heldQ && wiped && wiped.removed > 0 && ms >= 400 && ms < 2500,
+      'review L-6: a proof lock never let go holds the erase no longer than its cap, then the store is erased', JSON.stringify({ held: !!heldQ, wiped, ms, left }));
+    await going;
+    P.phone.hooks.wipe = null;
   }
 
   if (prepMs.length) {

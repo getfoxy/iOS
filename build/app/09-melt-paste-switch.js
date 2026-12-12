@@ -373,7 +373,15 @@
     const W = window.FoxyWallet;
     return !!((W && W.proofLockDepth && W.proofLockDepth() > 0)
       || this._sendRun || this._watching || this._chasingChange
-      || this.state.nmBusy || this.state.reqBusy || this.state.reqSwapping || this._swapRun || this._homeGoing || this._trQuoteGoing);
+      || this.state.nmBusy || this.state.reqBusy || this.state.reqSwapping || this._swapRun || this._homeGoing || this._trQuoteGoing
+      || this.sendAllGoing());
+  }
+
+  /* SEND ALL under way, between its legs too, where no proof lock is held (audit 2026-12-11 H4): its screen's run, or the
+   * wallet's own (a run the open resumed). */
+  sendAllGoing() {
+    const W = window.FoxyWallet;
+    return !!(this.state.saBusy || (W && W.sendAllRunning && W.sendAllRunning()));
   }
 
   /* Every mint switch a person starts asks here first. The wallet's own
@@ -395,7 +403,7 @@
   moneyMoving() {
     const W = window.FoxyWallet;
     return !!((W && W.proofLockDepth && W.proofLockDepth() > 0)
-      || this._sendRun || this._chasingChange || this._swapRun);
+      || this._sendRun || this._chasingChange || this._swapRun || this.sendAllGoing());
   }
 
   /* Which of them it was, for the diary. `moneyBusy` is six questions and the
@@ -415,6 +423,7 @@
     if (this._swapRun) why.push('a swap between balances is running');
     if (this._homeGoing) why.push('the phone is on its way home');
     if (this._trQuoteGoing) why.push('a transfer is being quoted at its mint');
+    if (this.sendAllGoing()) why.push('SEND ALL is running');
     return why.join('; ') || 'nothing';
   }
 
