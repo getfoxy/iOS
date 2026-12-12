@@ -103,12 +103,13 @@ final class SomethingNewRulesTests: XCTestCase {
         let file = R.KeptFile(url: folder.appendingPathComponent("kept.json"))
         var k = try XCTUnwrap(file.load())
         XCTAssertEqual(k.salt.count, 64, "a fresh salt")
-        k = R.migrated(k, oldTold: ["q:abc", "r:def"], oldWraps: [String(repeating: "e", count: 64), "short"])
-        XCTAssertEqual(k.told, [R.toldHash("q:abc", salt: k.salt), R.toldHash("r:def", salt: k.salt)])
+        k = R.migrated(k, oldTold: ["q:quotexyz", "r:requestxyz"], oldWraps: [String(repeating: "e", count: 64), "short"])
+        XCTAssertEqual(k.told, [R.toldHash("q:quotexyz", salt: k.salt), R.toldHash("r:requestxyz", salt: k.salt)])
         XCTAssertEqual(k.wraps, [String(repeating: "e", count: 64)])
         file.save(k)
         let text = try String(contentsOf: file.url, encoding: .utf8)
-        XCTAssertFalse(text.contains("abc") || text.contains("def"), "no quote id in what is kept")
+        // (review of r2) ids with letters past f: random hex (the salt, the hashes) can never hold them by chance
+        XCTAssertFalse(text.contains("quotexyz") || text.contains("requestxyz"), "no quote id in what is kept")
         XCTAssertEqual(file.load(), k)
         let excluded = try file.url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
         XCTAssertEqual(excluded, true, "out of iCloud and computer backups")

@@ -104,6 +104,10 @@ final class AuditPrivacySourceTests: XCTestCase {
         // (outside audit #2, L BGAppRefreshTask) and the task is completed only once the run has parked Tor
         XCTAssertTrue(app.contains("if let end = SomethingNew.endRun { end { complete(false) } } else { complete(false) }"))
         XCTAssertFalse(app.contains("complete(false); SomethingNew.endRun"), "never completed before the run ends")
+        // (review of r2) and iOS calling time reports the task as not done, even where the run's own end answers first
+        let expire = try XCTUnwrap(app.range(of: "expired = true")), endRun = try XCTUnwrap(app.range(of: "if let end = SomethingNew.endRun"))
+        XCTAssertLessThan(expire.lowerBound, endRun.lowerBound)
+        XCTAssertTrue(app.contains("SomethingNew.wake(\"background time\") { _ in complete(!expired) }"))
         let wake = try source("Foxy/Notify/SomethingNewWake.swift")
         XCTAssertTrue(wake.contains("endRun = { then in endNow(\"iOS's background time ran out\", then: then) }") && wake.contains("endRun = nil"))
         let park = try XCTUnwrap(wake.range(of: "TorService.backgrounded { DispatchQueue.main.async { end() } }"))
