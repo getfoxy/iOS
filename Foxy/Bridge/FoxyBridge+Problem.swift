@@ -202,6 +202,11 @@ extension FoxyBridge {
                         self.resolve(id: id, text: nil, error: ProblemReports.replyWatchEnded)
                         return
                     }
+                    // (outside audit #3, iOS LOW) a screen's watch asks only with Foxy in front: put away during the proof of work, not sent
+                    if !watch.isEmpty, UIApplication.shared.applicationState != .active {
+                        self.resolve(id: id, text: nil, error: ProblemReports.replyWatchEnded)
+                        return
+                    }
                     /* (outside audit #2, Medium #5b) the spacing is claimed only now, right before the post: a lookup refused
                      * above, or one whose proof of work found no key, notes nothing and holds no beta batch back */
                     guard OnionSpacing.shared.replyClaim() else {
@@ -248,22 +253,33 @@ extension FoxyBridge {
                 resolve(id: id, text: nil, error: "Answers to the team cannot be sent from this build yet.")
                 return
             }
-            guard OnionSpacing.shared.replyClaim() else {
-                resolve(id: id, text: nil, error: ProblemReports.replyNotNow)
-                return
-            }
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 guard let post = HelpTeam.answerPost(key: key, caseCode: caseCode, body: text) else {
                     self?.resolve(id: id, text: nil, error: "Answers to the team cannot be sent from this build yet.")
                     return
                 }
-                var bytes = [UInt8](repeating: 0, count: 8)
-                _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-                let circuit = "answer-" + BetaReports.hex(bytes)
-                OnionPost.send(url, body: post, circuit: circuit, timeout: 60, answerTimeout: 30, what: "help answer") { [weak self] result in
-                    switch result {
-                    case .success(let answer): self?.resolve(id: id, text: String(answer.status), error: nil)
-                    case .failure(let failure): self?.resolve(id: id, text: nil, error: Self.answerFailureText(failure))
+                /* (outside audit #3, iOS LOW) back on the main queue once the proof of work is done, as a reply's lookup is: the
+                 * spacing claimed only now, right before the post (an answer that could not be sealed notes nothing), and the
+                 * post started where every other one is */
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    // (outside audit #3, Android H3 parity) the person's own tap: put away during the proof of work, not sent
+                    guard UIApplication.shared.applicationState == .active else {
+                        self.resolve(id: id, text: nil, error: ProblemReports.replyNotNow)
+                        return
+                    }
+                    guard OnionSpacing.shared.replyClaim() else {
+                        self.resolve(id: id, text: nil, error: ProblemReports.replyNotNow)
+                        return
+                    }
+                    var bytes = [UInt8](repeating: 0, count: 8)
+                    _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+                    let circuit = "answer-" + BetaReports.hex(bytes)
+                    OnionPost.send(url, body: post, circuit: circuit, timeout: 60, answerTimeout: 30, what: "help answer") { [weak self] result in
+                        switch result {
+                        case .success(let answer): self?.resolve(id: id, text: String(answer.status), error: nil)
+                        case .failure(let failure): self?.resolve(id: id, text: nil, error: Self.answerFailureText(failure))
+                        }
                     }
                 }
             }

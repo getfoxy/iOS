@@ -104,6 +104,8 @@ enum HelpTeam {
         guard !body.isEmpty, body.count <= answerMax else { return "size" }
         guard let text = String(data: body, encoding: .utf8) else { return "not text" }
         guard let any = try? JSONSerialization.jsonObject(with: body), let o = any as? [String: Any] else { return "not an object" }
+        // (outside audit #3, the M1 mirror) a key written twice: this reads one, the collector the other
+        if ProblemReports.repeatsAKey(body) { return "repeated key" }
         guard isOne(o["v"]), o["case"] as? String == caseCode,
               let req = o["req"] as? String, req.range(of: "^[a-z0-9]{4,16}$", options: .regularExpression) != nil,
               isBool(o["ok"]) else { return "shape" }

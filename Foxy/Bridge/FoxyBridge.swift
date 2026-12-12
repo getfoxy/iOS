@@ -1487,6 +1487,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         live?.stop()
         // and NAME CARD's field of the phone's own, with its keyboard: laid again by the page once Foxy is back and any lock is down
         closeNameField(tellPage: true)
+        /* (outside audit #3, iOS LOW) and every screen's watch of a case: its lookup in flight stopped and told the page, its
+         * circuits closed, as the page itself ends it when put away (10-pin.js `rpWatchStop`), in case the page is held first */
+        endReplyWatch(nil, tellPage: true)
         NativePrompts.shared.cancelAll()
         scannerOpen?.cancelForBackground()
         scannerOpen = nil

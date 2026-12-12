@@ -58,6 +58,8 @@ enum ProblemReports {
         guard body.count <= largest else { return "too large" }
         guard let text = String(data: body, encoding: .utf8) else { return "not text" }
         guard let any = try? JSONSerialization.jsonObject(with: body), let o = any as? [String: Any] else { return "not an object" }
+        // (outside audit #3, the M1 mirror) a key written twice: the checks here read one, the collector the other
+        if repeatsAKey(body) { return "repeated key" }
         if let extra = o.keys.first(where: { !topFields.contains($0) }) { return "field \(extra)" }
         guard HelpTeam.isOne(o["v"]) else { return "version" }
         guard let code = o["case"] as? String, isCaseCode(code) else { return "case" }
@@ -69,6 +71,77 @@ enum ProblemReports {
         // (Build 34 audit M1) and every key and string as it reads once decoded: a \u escape hides nothing
         if neverIn(o) { return "secret" }
         return nil
+    }
+
+    /// (Outside audit #3, the M1 mirror) Whether any object in a JSON text names a key twice (as it reads once decoded: `t\u0065xt`
+    /// is `text`). JSONSerialization keeps one of the two and the checks read that one; the collector's JavaScript keeps the
+    /// last. Text that is not JSON as this reads it is taken as repeating one. One pass over the bytes, no copy of the text.
+    static func repeatsAKey(_ body: Data) -> Bool {
+        let b = [UInt8](body)
+        var i = 0
+        var repeated = false
+        func space() { while i < b.count, b[i] == 0x20 || b[i] == 0x09 || b[i] == 0x0A || b[i] == 0x0D { i += 1 } }
+        func string() -> String? {
+            guard i < b.count, b[i] == 0x22 else { return nil }
+            i += 1
+            let start = i
+            var escaped = false
+            while i < b.count, b[i] != 0x22 {
+                if b[i] == 0x5C { escaped = true; i += 2 } else { i += 1 }
+            }
+            guard i < b.count else { return nil }
+            let raw = b[start..<i]
+            i += 1
+            if !escaped { return String(decoding: raw, as: UTF8.self) }
+            return (try? JSONSerialization.jsonObject(with: Data([0x22] + raw + [0x22]), options: .fragmentsAllowed)) as? String
+        }
+        func value(_ depth: Int) -> Bool {
+            guard depth <= 64 else { return false }
+            space()
+            guard i < b.count else { return false }
+            switch b[i] {
+            case 0x7B:
+                i += 1
+                var keys = Set<String>()
+                space()
+                if i < b.count, b[i] == 0x7D { i += 1; return true }
+                while true {
+                    space()
+                    guard let k = string() else { return false }
+                    if !keys.insert(k).inserted { repeated = true }
+                    space()
+                    guard i < b.count, b[i] == 0x3A else { return false }
+                    i += 1
+                    guard value(depth + 1) else { return false }
+                    space()
+                    guard i < b.count else { return false }
+                    if b[i] == 0x2C { i += 1; continue }
+                    if b[i] == 0x7D { i += 1; return true }
+                    return false
+                }
+            case 0x5B:
+                i += 1
+                space()
+                if i < b.count, b[i] == 0x5D { i += 1; return true }
+                while true {
+                    guard value(depth + 1) else { return false }
+                    space()
+                    guard i < b.count else { return false }
+                    if b[i] == 0x2C { i += 1; continue }
+                    if b[i] == 0x5D { i += 1; return true }
+                    return false
+                }
+            case 0x22:
+                return string() != nil
+            default:
+                let from = i
+                while i < b.count, b[i] != 0x2C, b[i] != 0x7D, b[i] != 0x5D, b[i] != 0x20, b[i] != 0x09, b[i] != 0x0A, b[i] != 0x0D { i += 1 }
+                return i > from
+            }
+        }
+        let read = value(0)
+        space()
+        return repeated || !read || i != b.count
     }
 
     /// (Build 34 audit review R5) `never`, compiled once: a report of 64 kB has thousands of strings, and compiling each
@@ -258,7 +331,9 @@ final class OnionSpacing {
         lock.lock(); defer { lock.unlock() }
         if let b = betaAt {
             let since = now.timeIntervalSince(b)
-            if since >= 0, since < Self.gap { return Self.gap - since }
+            /* (outside audit #3, iOS LOW) the clock set back within the two minutes (the batch's time ahead of now) waits the
+             * whole two minutes, as `replyClaim` holds them: it waited for nothing and went beside the batch */
+            if abs(since) < Self.gap { return Self.gap - max(0, since) }
         }
         replyAt = now
         return 0
