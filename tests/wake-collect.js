@@ -33,6 +33,8 @@
  *  14  review L-3: DELETE ALL DATA's wallet side refuses while the proof lock is held, and erases the store only after what
  *      took the lock under the phone's Delete alert has finished
  *  15  review L-6: the erase waits for the proof lock no longer than its cap (30 s; 400 ms here)
+ *  16  outside audit #2 NEW-H4: what the wake collected for an invoice a receive screen watches is said PAID by that screen
+ *      only, at the walk's end and beside it
  *   6  nothing else is collected: an invoice paid with no material is only found, marked for the open, and the open asks it first
  *      (measured: how much sooner it lands); a deposit seen paid is due first at the open
  *
@@ -1049,6 +1051,84 @@ async function made(c, sats) {
       'review L-6: a proof lock never let go holds the erase no longer than its cap, then the store is erased', JSON.stringify({ held: !!heldQ, wiped, ms, left }));
     await going;
     P.phone.hooks.wipe = null;
+  }
+
+  /* ---- 16. outside audit #2 NEW-H4: the open's sweep leaves to a receive screen's watch what the wake collected for it,
+   * at the walk's end (15-receiving.js `_sweepQuotesOnce`) and beside the walk: PAID said once, never also by the sweep ---- */
+  {
+    // the walk's end: the screen's own question answered 1.4 s late, the sweep's at once (M1a turned around)
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    await A.W.invoice(300, 'other');
+    const inv = await made(A, 900);
+    const told = [];
+    let block = true; const queued = [];
+    A.hold = (m, p) => {
+      if (block && m.method === 'GET' && p.indexOf('/v1/mint/quote/bolt11/') === 0) { queued.push(m); return true; }
+      return false;
+    };
+    A.mint.payQuote(inv.hash);
+    block = false;
+    lockSeed(A);
+    await A.W.newBackground({ ms: 20000 });
+    unlockSeed(A);
+    block = true; A.lagMs = 400;
+    const stop = A.W.watch(inv.hash, (r) => told.push(r), { early: true, onExpired: () => {} });
+    await wait(50);
+    let swept = [];
+    A.W._onSwept = (l) => { swept = swept.concat(l); };
+    const sw = A.W.sweepQuotes();
+    await wait(20);
+    block = false;
+    queued.splice(0).forEach((m) => { const mine = m.url.indexOf(inv.hash) >= 0; setTimeout(() => A.W._scanResult(m.id, A.mint.handle(m), null), mine ? 1400 : 0); });
+    await sw;
+    for (let i = 0; i < 60 && !told.length; i++) await wait(100);
+    await wait(500);
+    if (typeof stop === 'function') stop();
+    A.lagMs = 0;
+    const sweptMine = swept.filter((x) => x.quote === inv.hash);
+    ok(told.length === 1 && Number(told[0].amount) === 900 && sweptMine.length === 0 && proofsSum(A) - before === 900 && rowsOf(A, inv.hash).length === 1,
+      'audit #2 NEW-H4: the screen up across the wake, its question slower than the sweep\'s: the screen says PAID once, the sweep says nothing, 900 once',
+      JSON.stringify({ told: told.map((x) => x.amount), swept: sweptMine.map((x) => x.amount), gained: proofsSum(A) - before }));
+  }
+  {
+    // beside the walk: the wake's claim out while the sweep runs, the screen's questions slow (2.5 s each)
+    const A = page();
+    await A.W.connect(MINT, null, null, { remember: true });
+    const before = proofsSum(A);
+    const inv = await made(A, 1000);
+    A.mint.payQuote(inv.hash);
+    let held = null;
+    A.hold = (m, p) => { if (p === '/v1/mint/bolt11' && !held) { held = { m, said: A.mint.handle(m) }; return true; } return false; };
+    lockSeed(A);
+    const run = A.W.newBackground({ ms: 20000 });
+    for (let i = 0; i < 300 && !held; i++) await wait(10);
+    unlockSeed(A);
+    const told = [];
+    const prevHold = A.hold;
+    A.hold = (m, p) => {
+      if (m.method === 'GET' && p.indexOf('/v1/mint/quote/bolt11/' + inv.hash) === 0) {
+        setTimeout(() => A.W._scanResult(m.id, A.mint.handle(m), null), 2500); return true;
+      }
+      return prevHold(m, p);
+    };
+    const stop = A.W.watch(inv.hash, (r) => told.push(r), { early: true, onExpired: () => {} });
+    await wait(30);
+    A.hold = prevHold;
+    let swept = [];
+    A.W._onSwept = (l) => { swept = swept.concat(l); };
+    const sweep = A.W.sweepQuotes();
+    await wait(300);
+    A.W._scanResult(held.m.id, held.said, null);
+    await sweep; await run; await settle(300);
+    for (let i = 0; i < 80 && !told.length; i++) await wait(100);
+    await wait(500);
+    if (typeof stop === 'function') stop();
+    const sweptMine = swept.filter((x) => x.quote === inv.hash);
+    ok(told.length === 1 && Number(told[0].amount) === 1000 && sweptMine.length === 0 && proofsSum(A) - before === 1000 && rowsOf(A, inv.hash).length === 1,
+      'audit #2 NEW-H4: settled beside the walk with the screen up: the screen says PAID once, the sweep says nothing, 1,000 once',
+      JSON.stringify({ told: told.map((x) => x.amount), swept: sweptMine.map((x) => x.amount), gained: proofsSum(A) - before }));
   }
 
   if (prepMs.length) {
