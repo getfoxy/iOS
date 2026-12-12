@@ -24,6 +24,13 @@
  *      until the phone is home again (review N1, 00-header-and-mint-errors.js `homeOwed`, `homeOwedBegin`, `homeOwedTry`, `homeOwedRefusal`,
  *      `homeOwedEnd`, `HOME_OWED_RETRY_MS`).
  *
+ *   9. (outside audit #2 NEW-H6 part 3) an invoice paid from a mint the phone is not on, at a mint that charges for its pieces:
+ *      the stand-in pricing it (08s-send-all.js `saFeeWallet`) counts the melt's fee on the cut pieces (04-lost-answers.js
+ *      `meltNeed`), so no more than was ticked leaves, and a leg too short is said as not sent;
+ *  10. 16-sending.js `pay`: its not-enough refusal is `unsent`, and `most` caps what it may take;
+ *  11. NEW-H6 part 2 and NEW-H7: SEND ALL is refused while a trip home is owed (`homeOwedTo`), and DELETE ALL DATA ends it;
+ *  12. NEW-H6 part 1: SEND ALL's on-chain quotes check the mint first.
+ *
  * Sections 5 and 6 run the proof lock's mint check (99-proof-lock-and-export.js `atMintOf`, `notAtMint`) and SEND ALL's hold on
  * the visit (08s-send-all.js `saHold`). */
 const { page, MINT, MINT2 } = require('./flashcard-kit');
