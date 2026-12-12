@@ -12,6 +12,23 @@ final class TorReturnTests: XCTestCase {
 
     // MARK: Tor's events
 
+    /// (Build 34 review of reply-fast, M2) The circuits a login made, from Tor's circuit-status: a screen's watch closes
+    /// its own when the screen goes, and no other.
+    func testTheCircuitsOfOneLoginAreFoundInCircuitStatus() {
+        let lines = [
+            "circuit-status=",
+            "7 BUILT $A~a,$B~b,$C~c BUILD_FLAGS=IS_INTERNAL,NEED_CAPACITY PURPOSE=HS_CLIENT_REND HS_STATE=HSCR_JOINED REND_QUERY=abc SOCKS_USERNAME=\"reply-w-0123456789abcdef\" SOCKS_PASSWORD=\"reply-w-0123456789abcdef\"",
+            "8 BUILT $A~a,$B~b,$C~c PURPOSE=GENERAL SOCKS_USERNAME=\"mint-1\"",
+            "9 EXTENDED $A~a PURPOSE=HS_CLIENT_INTRO SOCKS_USERNAME=\"reply-w-0123456789abcdef\"\r\n12 BUILT $A~a PURPOSE=HS_CLIENT_REND SOCKS_USERNAME=\"reply-w-0123456789abcdef0\"",
+            "13 BUILT $A~a PURPOSE=GENERAL",
+            "OK",
+        ]
+        XCTAssertEqual(TorReturn.circuitIDs(login: "reply-w-0123456789abcdef", status: lines), ["7", "9"])
+        XCTAssertEqual(TorReturn.circuitIDs(login: "mint-1", status: lines), ["8"])
+        XCTAssertEqual(TorReturn.circuitIDs(login: "", status: lines), [], "no login, nothing")
+        XCTAssertEqual(TorReturn.circuitIDs(login: "a\" PURPOSE=GENERAL", status: lines), [], "never a login that is not a plain name")
+    }
+
     func testACircuitEventIsReadWithoutItsRelays() {
         let e = TorReturn.parse("CIRC 12 EXTENDED $AAAA~guard,$BBBB~middle BUILD_FLAGS=NEED_CAPACITY PURPOSE=GENERAL TIME_CREATED=2026-10-22T10:00:00.000000")
         XCTAssertEqual(e, TorReturn.Event(kind: .circuit, id: "12", status: "EXTENDED", hops: 2, purpose: "GENERAL", reason: ""))

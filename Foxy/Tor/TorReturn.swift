@@ -31,6 +31,25 @@ enum TorReturn {
         let reason: String
     }
 
+    /// (Build 34 review of reply-fast, M2) The ids of the circuits Tor lists (GETINFO circuit-status, any lines of its
+    /// answer, lines joined or not) as made for `login` (SOCKS_USERNAME="<login>"), so a screen's watch can close its own
+    /// circuits and none other. Only a plain login (letters, digits, '-', '_'); anything else finds nothing.
+    static func circuitIDs(login: String, status: [String]) -> [String] {
+        guard !login.isEmpty, login.utf8.count <= 255,
+              login.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) && $0.isASCII || $0 == "-" || $0 == "_" }) else { return [] }
+        let want = "SOCKS_USERNAME=\"" + login + "\""
+        var out: [String] = []
+        for block in status {
+            for raw in block.split(whereSeparator: { $0.isNewline }) {
+                let words = raw.split(separator: " ", omittingEmptySubsequences: true)
+                guard words.count >= 2, words[0].allSatisfy({ $0.isASCII && $0.isNumber }),
+                      words.dropFirst(2).contains(where: { $0 == want }) else { continue }
+                out.append(String(words[0]))
+            }
+        }
+        return out
+    }
+
     /// The line Tor.framework hands over, without its "650 ": "CIRC 12 BUILT $A~a,$B~b,$C~c BUILD_FLAGS=… PURPOSE=GENERAL …"
     /// or "ORCONN $A~a CONNECTED ID=7". Anything else is nil.
     static func parse(_ line: String) -> Event? {
