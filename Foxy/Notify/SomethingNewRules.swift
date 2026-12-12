@@ -15,7 +15,7 @@ enum SomethingNewRules {
     /// The relay's onion, `http://<56 characters>.onion`, with no path. Empty until the relay is deployed (FoxyOps
     /// relay/RUNBOOK.md, "The onion address"): with it empty nothing is ever sent off the phone, the switch still works,
     /// and the phone still checks when iOS gives it background time on its own (`BGAppRefreshTask`).
-    static let relayAddress = ""
+    static let relayAddress = "http://gtr2zjl3evsgoahgyp5ascixofzyktkbvl3ybm2uv5qgjix2f6h735id.onion"
 
     /// The relay's URL for `path` ("/r" or "/u"), or nil while there is no relay address or it is not an onion.
     static func relayURL(_ path: String, address: String = relayAddress) -> URL? {
