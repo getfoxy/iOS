@@ -188,7 +188,6 @@ enum PagePasteGuard {
                 if (c === 59) break;
                 if (num) {
                   var d = c >= 48 && c <= 57 ? c - 48 : (hex && c >= 97 && c <= 102 ? c - 87 : (hex && c >= 65 && c <= 70 ? c - 55 : -1));
-                  // (outside audit #3, Android M11 parity) a numeric one ends at its first non-digit, ';' or not, as HTML reads it
                   if (d < 0) break;
                   v = v * (hex ? 16 : 10) + d;
                   digits += 1;
@@ -202,8 +201,8 @@ enum PagePasteGuard {
               }
               if (num) {
                 if (j === from && code(h, j - 1) !== 48) return null;
-                var through = j < h.length && code(h, j) === 59 ? j + 1 : j;
-                return v > 0 && v <= 0x10FFFF && !(v >= 0xD800 && v <= 0xDFFF) ? [fromPoint(v), through - i] : null;
+                var end = j < h.length && code(h, j) === 59 ? j + 1 : j;
+                return v > 0 && v <= 0x10FFFF && !(v >= 0xD800 && v <= 0xDFFF) ? [fromPoint(v), end - i] : null;
               }
               if (j >= h.length || code(h, j) !== 59) return null;
               if (j === from) return null;
