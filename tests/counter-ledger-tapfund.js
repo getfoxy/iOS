@@ -17,6 +17,22 @@ const OTHER_WORDS = 'legal winner thank year wave sausage worth useful legal win
 const G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
 const SPENT = '400\n' + JSON.stringify({ detail: 'Token already spent.', code: 11001 });
 const settle = async (n) => { for (let i = 0; i < (n || 400); i++) await new Promise((r) => setTimeout(r, 0)); };
+/* A tap's settle: until nothing the page shows has moved for QUIET turns (its answers, the mint's questions, its store), at most
+ * `n` turns. A fixed 3,000 turns a tap was 310 taps x 3,000 x setTimeout's 1 ms floor (1.2 to 1.5 ms on a loaded Mac): 17 min with
+ * nothing printed before the first `ok`, past check-all's 15-minute watchdog (Build 34 fe25a351, HUNG). The page answers a tap within
+ * about 10 turns (a refund's refused swap at 7 to 9), so 400 quiet turns are a wide margin. */
+const QUIET = Number(process.env.FOXY_SETTLE_QUIET || 400);
+const settleQuiet = async (ctx, n) => {
+  const sig = () => ctx.answers.length + ':' + ctx.seen.length + ':' + ctx.storage.length + ':' + ctx.signedSwaps + ':' + ctx.refusedSwaps;
+  let last = sig(), still = 0;
+  for (let i = 0; i < n && still < QUIET; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    const s = sig();
+    if (s === last) still += 1; else { last = s; still = 0; }
+  }
+};
+// a line now and then on stdout, so a long run is seen to be at work (check-all's watchdog reads stdout only)
+const progress = (what, k, n) => { if (k > 0 && k % 25 === 0) console.log('…   ' + what + ' ' + k + ' of ' + n); };
 
 let theMint = null;
 /* A page. `track`: its swaps make the run (`ctx.run`, `ctx.longest`). `race`: secrets whose swap is answered "spent" as if
@@ -93,7 +109,8 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
     for (let i = 0; i < 20; i++) { const f = forged(rx, ks); f.amount = 2 ** (i % 16); proofs.push(f); }
     const a0 = rx.answers.length, n0 = rx.seen.length;
     rx.W._requestPaid(JSON.stringify({ id: 'nosuch' + k, mint: MINT, unit: 'sat', proofs, changeTo: changeKey }), 'wire-' + k, 'tap');
-    await settle(3000);
+    await settleQuiet(rx, 3000);
+    progress('forged taps', k, N);
     if (process.env.FOXY_LEDGER_LOG && (k % 5 === 0 || k === N - 1)) console.log('tap', k, 'swaps so far refused', rx.refusedSwaps, 'longest', rx.longest, 'ledger run', runOf(rx), 'said', rx.answers.slice(a0).join('|').slice(0, 80));
   }
   ok(rx.longest < 1000, 'refused-tap refunds of forged pieces never leave 1,000 unsigned counters in a row', JSON.stringify({ longest: rx.longest, refused: rx.refusedSwaps, signed: rx.signedSwaps, ledger: runOf(rx), stopped: rx.W.requestRunStopped('sat') }));
@@ -111,7 +128,8 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
   for (let k = 0; k < 80; k++) {
     const n0 = rx2.seen.length;
     rx2.W._requestPaid(JSON.stringify({ id: 'none' + k, mint: MINT, unit: 'sat', proofs: real, changeTo: changeKey }), 'spent-' + k, 'tap');
-    await settle(3000);
+    await settleQuiet(rx2, 3000);
+    progress('spent-piece taps', k, 80);
     if (!swapsIn(rx2.seen.slice(n0))) turned += 1;
   }
   ok(real.every((p) => p.dleq) && rx2.refusedSwaps > 0 && turned > 0 && rx2.longest <= 1000 - 160 - 1 + 40,
