@@ -68,8 +68,10 @@ extension SomethingNew {
         /* (Build 34 audit H9) Ended early (its deadline, or iOS's time running out): Tor off the network and the door shut on
          * the way out, as `putAway` would have, since the run opened both; but (review R2) never under money in flight nor
          * under a newer putting-away, which parks Tor itself when its work is over. */
+        var ending = false
         func endNow(_ why: String) {
-            guard !over else { return }
+            guard !over, !ending else { return }
+            ending = true
             print("[foxy] something new: \(why); ended")
             let bridge = WebHostController.current?.newPage?.bridge
             if SomethingNewRules.deadlinePark(background: UIApplication.shared.applicationState == .background,
@@ -77,7 +79,11 @@ extension SomethingNew {
                                               putAwayWorking: putAwayWorking, newerPutAway: putAways != putAwaysAtStart) {
                 Route.shutDoor()
                 #if canImport(Tor)
-                TorService.backgrounded {}
+                /* (outside audit #2 OPEN-H9 d) iOS hears the run is over once Tor is off the network, or at the deadline,
+                 * whichever is first (`parkWait`) */
+                TorService.backgrounded { DispatchQueue.main.async { finish(false) } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.parkWait(elapsed: elapsed())) { finish(false) }
+                return
                 #endif
             }
             finish(false)
@@ -203,6 +209,16 @@ extension SomethingNew {
         }
     }
 
+    /// (outside audit #2 OPEN-H9 b) Foxy came to the front while a run is under way (FoxyBridge `torResumed`): the page is
+    /// told the route now, and takes it in (`_newLookEnd`), so the person does not wait out the run's time before Foxy
+    /// connects, sweeps or pays. The run's own work finishes as before; its end tells the page the route once more.
+    static func cameToFrontDuringRun(_ bridge: FoxyBridge) {
+        guard running, quietPage else { return }
+        quietPage = false
+        bridge.evaluate("window.FoxyWallet && window.FoxyWallet._newLookEnd && window.FoxyWallet._newLookEnd()")
+        bridge.routeToPageAfterRun()
+    }
+
     /// Tor up within `within` seconds: started if it never was (a Foxy woke with no screen), brought back on the network
     /// if it was parked as Foxy was put away. Answers on the main queue.
     static func bringUpTor(within: TimeInterval, _ done: @escaping (Bool) -> Void) {
@@ -215,7 +231,12 @@ extension SomethingNew {
              * (FoxyBridge, OrbotLink.start), and a second start beside it made a second control link that never
              * authenticated (seen on the simulator: 15 s with no Tor). So Tor is started here only where no page comes. */
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                if !TorService.isRunning, !TorService.isParked, WebHostController.current == nil { TorService.start() }
+                guard !TorService.isRunning, !TorService.isParked, WebHostController.current == nil else { return }
+                /* (outside audit #2 OPEN-H9 c) as the page starts it (FoxyBridge `startTor`): after Orbot's first answer, so
+                 * with Orbot on Tor goes past Orbot's tunnel and not into it (Tor over Tor is refused) */
+                OrbotLink.start {
+                    if !TorService.isRunning, !TorService.isParked, WebHostController.current == nil { TorService.start() }
+                }
             }
         }
         func look() {

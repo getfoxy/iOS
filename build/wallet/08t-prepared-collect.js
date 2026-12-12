@@ -333,10 +333,18 @@
       if (sig) body.signature = sig;
       // (the journal's step names these ranges, `jTakeRanges`)
       (m.rng || []).forEach(function (r) { jNoteRange(r.keysetId, r.start, r.count); });
+      /* (outside audit #2 M13) room for what the claim lands, asked before anything is marked or sent, as the open's claim
+       * asks it (15-receiving.js): with none, the invoice is left to the open, its mark and ranges as they were */
+      try { roomFor('mint', true); } catch (eRoom) { return Promise.reject(eRoom); }
       /* the ranges sent from here on (audit H5): they hold Replace Seed until the claim is settled; not written, not sent */
       if (!prepUnsentMark(m.quote, null)) return Promise.reject(new Error('the prepared claim was not marked sent; nothing was sent'));
       var o = { endpoint: m.mint + '/v1/mint/bolt11', method: 'POST', requestBody: body, foxyCircuit: circuit, foxyKeepCircuit: true };
-      return withTimeout(FoxyWallet.nativeRequest(o), Math.max(2000, Math.min(PREP_ASK_MS, left() - 500)), 'the claim');
+      return withTimeout(FoxyWallet.nativeRequest(o), Math.max(2000, Math.min(PREP_ASK_MS, left() - 500)), 'the claim').then(null, function (e) {
+        /* (outside audit #2 M13) refused before it left (no Tor, the store's own refusal): its ranges are unsent again, so
+         * Replace Seed is not held for a claim that never was */
+        if (neverSent(e) && m.rng && m.rng.length) prepUnsentMark(m.quote, m.rng);
+        throw e;
+      });
     };
     return send(m.sig).then(null, function (e) {
       // a mint that wants the NUT-20 signature of before its amendment (cashu-ts `withLegacyQuoteSigFallback`, 20008)

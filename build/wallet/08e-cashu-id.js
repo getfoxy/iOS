@@ -400,6 +400,7 @@
     }
     // shown: in use from now on (listened for, and named to the contacts it pays)
     cidMarkInUse();
+    newLookDrop();
     console.log('[foxy] ecash id: Ecash ID ' + k + ' shown, a new one');
     return { index: k, fresh: true };
   }
@@ -415,6 +416,8 @@
       st.rows[k] = r;
       save(CID_IDS, st);
     } catch (e) {}
+    // (outside audit #2 H10) SOMETHING NEW's look lets go of the next day's REQs, made for the IDs before this showing
+    newLookDrop();
   }
 
   // the ID key of a shown ID, noted beside its row (`cashuIdCheck` knows a pasted one as this phone's own)
