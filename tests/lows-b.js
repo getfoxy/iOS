@@ -432,6 +432,41 @@ async function main() {
     } finally { global.window = had; }
   }
 
+  // ---- 19. outside audit #3 (iOS LOW): one ERASE at a time, and the old seed's secrets let go as soon as the phone says ----
+  {
+    const asked = [];
+    const phone = nativePhone({ words: PHONE_WORDS });
+    const R = loadReal({
+      before: (w) => phone.attach(w),
+      bridge: (w, m) => {
+        const reply = (t, e) => setTimeout(() => w.FoxyWallet._scanResult(m.id, t, e), 0);
+        if (m.action === 'seedWipe') asked.push('seedWipe');
+        if (m.action === 'reminder' || m.action === 'seedProtection') return reply(m.action === 'reminder' ? 'ok' : JSON.stringify({ mode: 'none' }));
+        const got = phone.answer(w, m);
+        if (!got) return reply(null, 'not in this test');
+        return Promise.resolve(got).then((r) => reply(r[0], r[1]));
+      },
+    });
+    const was = console.log; console.log = () => {};
+    let first = null, second = null;
+    try {
+      [first, second] = await Promise.allSettled([R.W.wipeDevice(), R.W.wipeDevice()]);
+    } finally { console.log = was; }
+    ok(first.status === 'fulfilled' && second.status === 'fulfilled' && first.value === second.value && asked.filter((x) => x === 'seedWipe').length === 1,
+      '19: a second ERASE while one runs is answered by the first, and the phone is asked to erase once',
+      JSON.stringify({ first: first.status, second: second.status, asked }));
+    let again = null;
+    console.log = () => {};
+    try { again = await R.W.wipeDevice(); } catch (e) { again = e; } finally { console.log = was; }
+    ok(again && again.created !== undefined, '19: and once it is over, ERASE can run again', String(again && (again.message || JSON.stringify(again))));
+    /* and the old seed's secrets are let go the moment the phone says it erased the seed, not only once the proof lock lets
+     * the store be erased (up to WIPE_LOCK_WAIT_MS later): an answer for the old seed in between is not kept */
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'wallet', '10-connection.js'), 'utf8');
+    const at = src.indexOf("if (j.wiped !== true) throw new Error('the phone did not say it erased the seed');");
+    ok(at > 0 && /^\s*secretEpoch\+\+;\s*secretCache\.clear\(\);/.test(src.slice(at + 80, at + 400).replace(/^[^\n]*\n/, '').replace(/^\s*\/\*[\s\S]*?\*\/\s*/, '')),
+      '19: the old seed\'s secrets go as soon as the phone says it erased the seed');
+  }
+
   console.log('\n' + passed + ' ok, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }

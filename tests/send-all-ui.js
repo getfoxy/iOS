@@ -521,6 +521,18 @@ async function run() {
     c2.saRun({ dest: { kind: 'token' }, legs: [] });
     await tick(); await tick();
     ok(c2.state.screen === 'tokenOut' && !c2.calls.cards.some((c) => c.kind === 'saTokens'), 'on its report, the token is shown at once as before, no card', c2.state.screen);
+    // (outside audit #3, iOS LOW) the phone locked as the run ended: the token waits behind the lock, and shows once it is down
+    const c3 = make({ wallet: { sendAllRun: () => Promise.resolve(tokRun), sendAllState: () => tokRun, tagsFor: () => ({ token: 'cashuBxyz' }) } });
+    let unlock = null;
+    c3._pinLocked = true;
+    c3._unlockWait = new Promise((r) => { unlock = r; });
+    c3.pinUnlocked = function () { return this._pinLocked && this._unlockWait ? this._unlockWait : Promise.resolve(); };
+    c3.saRun({ dest: { kind: 'token' }, legs: [] });
+    await tick(); await tick();
+    ok(c3.state.screen === 'saDone' && !c3.calls.cards.some((c) => c.kind === 'saTokens'), 'locked as it ended: no token shown over the lock', c3.state.screen);
+    c3._pinLocked = false; unlock();
+    await tick(); await tick();
+    ok(c3.state.screen === 'tokenOut', 'and once the lock is down, the token shows', c3.state.screen);
     // low: with the report up after the run, another payment out is said; while it runs, every payment out is the run's
     const d = make({ wallet: { sendAllOwns: () => false, sendAllRunning: () => false }, state: { saOn: true, screen: 'saDone', stack: [] } });
     ok(!d.saOwnsEv({ dir: 'out', hash: 'pay-xyz' }), 'the report up, the run over: someone else’s payment out is not the run’s', '');

@@ -1322,6 +1322,25 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     A.cidPayAsk(ID_ALICE); await settle();
     ok(W2.calls.adds.length === 2 && W2.calls.adds[1][0] === ID_ALICE && W2.calls.adds[1][1] === 'Alice' && A.state.screen === 'amount' && A.state.recipient === ID_ALICE,
       'low a contact’s new signed delivery key is kept, and the payment goes to it', JSON.stringify([W2.calls.adds.length, A.state.screen, String(A.state.recipient).slice(0, 14)]));
+    // (outside audit #3, iOS LOW) and the phone locked while that new key was kept: nothing opens, not even the refusal
+    const W4 = stubWallet();
+    await W4.cashuIdAdd(ID_ALICE, 'Alice');
+    const row4 = W4.book()[0];
+    row4.cid = Object.assign({}, row4.cid, { nostr: 'ab'.repeat(32) });
+    row4.handle = 'ecashid1old';
+    let hold4 = null;
+    const realAdd4 = W4.cashuIdAdd.bind(W4);
+    W4.cashuIdAdd = (t, n) => new Promise((ok4, no4) => { hold4 = (fail) => (fail ? Promise.reject(new Error('the relay said no')) : realAdd4(t, n)).then(ok4, no4); });
+    await fresh(W4, { screen: 'sendHow', stack: ['home'], flow: 'send' });
+    A.cidPayAsk(ID_ALICE); await settle();
+    A._pinLocked = true;
+    hold4(false); await settle();
+    ok(A.state.screen === 'sendHow' && !card(), 'low the phone locked while a contact’s new key was kept: no payment opens', JSON.stringify([A.state.screen, card()]));
+    A._pinLocked = false;
+    A.cidPayAsk(ID_ALICE); await settle();
+    A.setState({ screen: 'home' });
+    hold4(true); await settle();
+    ok(A.state.screen === 'home' && !card(), 'low the screen changed while it was kept and it failed: no card opens', JSON.stringify([A.state.screen, card()]));
     // SEND ALL: a corrupt ID refused before HOW SHOULD IT GO?
     const W3 = stubWallet();
     await fresh(W3, { screen: 'sendHow', stack: ['home'], flow: 'send' });

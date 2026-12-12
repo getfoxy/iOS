@@ -512,10 +512,13 @@
       /* (outside audit 2, low) A contact already, its ID now carrying another delivery key (signed by its own ID key, or
        * `cashuIdCheck` would have refused it): kept first, so the payment goes to the key they use now. */
       if (known && r.nostr && known.cid.nostr && known.cid.nostr !== r.nostr && W.cashuIdAdd) {
+        // (outside audit #3, iOS LOW) the keeping is a wait too: locked or moved on meanwhile, the contact is kept and nothing opens
+        const moved = () => this._pinLocked || this.state.screen !== from;
         Promise.resolve(W.cashuIdAdd(t, known.name || 'Ecash ID')).then((c) => {
           this.setState({ contacts: (W.book && W.book()) || this.state.contacts });
+          if (moved()) return;
           this.cidPayStart(Object.assign({}, known, c || {}, { handle: (c && c.handle) || t }));
-        }).catch((e) => this.cidBadCard(e));
+        }).catch((e) => { if (!moved()) this.cidBadCard(e); });
         return;
       }
       if (known) { this.cidPayStart(known); return; }
@@ -528,7 +531,7 @@
         go: (name) => this.cidAddGo(t, String(name || '').trim() || 'Ecash ID', (c) => this.cidPayStart(c)),
         shut: { label: 'CANCEL' },
       });
-    }).catch((e) => this.cidBadCard(e));
+    }).catch((e) => { if (!(this._pinLocked || this.state.screen !== from)) this.cidBadCard(e); });
     return true;
   }
 

@@ -210,7 +210,8 @@
   /* The price as it now stands, put where every screen reads it and written down, with Flash's state beside it. */
   function settleHeadline() {
     var now = Date.now();
-    var m = FoxyWallet._market && now - FoxyWallet._market.at < ONE_PRICE.unchecked ? FoxyWallet._market.n : null;
+    // (outside audit #3, iOS LOW) young, as everywhere else (outside audit 2, M3d): never a figure "from the future"
+    var m = young(FoxyWallet._market && FoxyWallet._market.at, ONE_PRICE.unchecked, now) ? FoxyWallet._market.n : null;
     var shown = FoxyWallet._headline(m);
     if (!saneUsd(shown)) { saveFlashState(); return; }
     if (shown !== FoxyWallet._rate) console.log('[foxy] price: ' + Math.round(shown) + ' (' + FoxyWallet._rateSrc + ')');

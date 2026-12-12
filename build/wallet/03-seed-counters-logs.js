@@ -4011,7 +4011,9 @@
       quoteKeyPoolChecked = true;
       if (theirs === first.pub) return true;
       console.warn('[foxy] the quote keys made ahead are another seed’s; they go, and this seed’s are made');
-      save(QUOTE_KEY_POOL, []);
+      /* (outside audit #3, iOS LOW) a drop that could not be written leaves them on file: stale, so none is handed out and the
+       * fill starts from none (`fillQuoteKeys`), until a write lands */
+      if (!save(QUOTE_KEY_POOL, [])) quoteKeysStale = true;
       return false;
     }, function () { return true; });
   }

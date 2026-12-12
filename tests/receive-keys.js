@@ -311,6 +311,26 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
       'an invoice made before this launch\'s check takes no key of the pool on file', JSON.stringify(gr && { qk: gr.qk, pub: gr.pubkey }));
   }
 
+  /* ---- 11d. another seed's pool whose drop could not be written is never taken from (outside audit #3, iOS LOW) ---- */
+  {
+    const G_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    await A.W.primeQuoteKeys();
+    const stale = read(A, 'foxy.quote.keypool', []);
+    const G = page({ mint: A.mint, words: G_WORDS, storage: { 'foxy.quote.keypool': JSON.stringify(stale) } });
+    const S = G.window.FoxyStore || G.storage;
+    const set = S.setItem.bind(S);
+    let refused = 0;
+    // the drop's one write refused (a full store a moment), every later write taken
+    S.setItem = (k, v) => { if (k === 'foxy.quote.keypool' && v === '[]' && !refused) { refused += 1; throw new Error('QuotaExceededError'); } return set(k, v); };
+    await G.W.connect(MINT, null, null, { remember: true });
+    await G.W.primeQuoteKeys();
+    const gi = await G.W.invoice(50, '');
+    const gr = quoteRec(G, gi.hash);
+    S.setItem = set;
+    ok(refused === 1 && !!gr && !stale.some((k) => k.pub === gr.pubkey),
+      'another seed\'s quote keys whose drop was refused are never handed to an invoice', JSON.stringify({ refused, pub: gr && gr.pubkey }));
+  }
+
   /* ---- 11c. a check the phone answered with no key it can compare is no check (outside audit #2, M10): the pool on file
    * is not taken from this launch, so another seed's keys are never handed out on a malformed or failed answer ---- */
   {

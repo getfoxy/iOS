@@ -478,6 +478,12 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     const a0 = t.sent.filter(m => m.action === 'price' && m.agree === true).length;
     await t.W.agreedRate().catch(() => {});
     ok(t.sent.filter(m => m.action === 'price' && m.agree === true).length === a0 + 1, '11 a dollar payment: a held Flash figure "from the future" is not used, the walk’s two agreeing are');
+    // (outside audit #3, iOS LOW) nor is the walk's figure "from the future" taken as young where the headline is settled
+    // (read as source: `settleHeadline` runs only inside a round with Flash's answer judged)
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'wallet', '98b-one-price.js'), 'utf8');
+    const settle = src.slice(src.indexOf('function settleHeadline() {'), src.indexOf('function settleHeadline() {') + 400);
+    ok(/var m = young\(FoxyWallet\._market && FoxyWallet\._market\.at, ONE_PRICE\.unchecked, now\) \? FoxyWallet\._market\.n : null;/.test(settle),
+      '11 the headline takes the market figure only while young, never "from the future"');
     t.w.Date.now = real;
   }
 

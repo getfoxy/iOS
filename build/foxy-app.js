@@ -46099,10 +46099,13 @@ class Component extends DCLogic {
       /* (outside audit 2, low) A contact already, its ID now carrying another delivery key (signed by its own ID key, or
        * `cashuIdCheck` would have refused it): kept first, so the payment goes to the key they use now. */
       if (known && r.nostr && known.cid.nostr && known.cid.nostr !== r.nostr && W.cashuIdAdd) {
+        // (outside audit #3, iOS LOW) the keeping is a wait too: locked or moved on meanwhile, the contact is kept and nothing opens
+        const moved = () => this._pinLocked || this.state.screen !== from;
         Promise.resolve(W.cashuIdAdd(t, known.name || 'Ecash ID')).then((c) => {
           this.setState({ contacts: (W.book && W.book()) || this.state.contacts });
+          if (moved()) return;
           this.cidPayStart(Object.assign({}, known, c || {}, { handle: (c && c.handle) || t }));
-        }).catch((e) => this.cidBadCard(e));
+        }).catch((e) => { if (!moved()) this.cidBadCard(e); });
         return;
       }
       if (known) { this.cidPayStart(known); return; }
@@ -46115,7 +46118,7 @@ class Component extends DCLogic {
         go: (name) => this.cidAddGo(t, String(name || '').trim() || 'Ecash ID', (c) => this.cidPayStart(c)),
         shut: { label: 'CANCEL' },
       });
-    }).catch((e) => this.cidBadCard(e));
+    }).catch((e) => { if (!(this._pinLocked || this.state.screen !== from)) this.cidBadCard(e); });
     return true;
   }
 
@@ -53515,9 +53518,10 @@ class Component extends DCLogic {
       // ecash made: its codes on screen at once, one a mint, the report behind them
       /* And a run that ended with the person elsewhere (outside audit #2 M7): a card says the tokens are made and opens
        * them, so a token is never left to be found in the history alone. */
+      /* (outside audit #3, iOS LOW) never over the lock: with Foxy locked as the run ended, the token waits for it to come down */
       if (run && (run.tokens || []).length) {
-        if (this.state.screen === 'saDone') this.saShowToken(0);
-        else this.saTokensCard(run);
+        const show = () => { if (this.state.screen === 'saDone') this.saShowToken(0); else this.saTokensCard(run); };
+        if (this.pinUnlocked) this.pinUnlocked().then(show, () => {}); else show();
       }
     }, (e) => {
       this.setState({ saBusy: false, saRun: W.sendAllState() });

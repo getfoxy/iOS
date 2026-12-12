@@ -437,9 +437,10 @@
       // ecash made: its codes on screen at once, one a mint, the report behind them
       /* And a run that ended with the person elsewhere (outside audit #2 M7): a card says the tokens are made and opens
        * them, so a token is never left to be found in the history alone. */
+      /* (outside audit #3, iOS LOW) never over the lock: with Foxy locked as the run ended, the token waits for it to come down */
       if (run && (run.tokens || []).length) {
-        if (this.state.screen === 'saDone') this.saShowToken(0);
-        else this.saTokensCard(run);
+        const show = () => { if (this.state.screen === 'saDone') this.saShowToken(0); else this.saTokensCard(run); };
+        if (this.pinUnlocked) this.pinUnlocked().then(show, () => {}); else show();
       }
     }, (e) => {
       this.setState({ saBusy: false, saRun: W.sendAllState() });

@@ -1,6 +1,9 @@
   /* How long DELETE ALL DATA's store erase waits for the proof lock after the phone has erased the seed (review of
    * b34/audit-money, L-6). `FoxyWallet._wipeLockWaitMs` stands in for it in tests. */
   var WIPE_LOCK_WAIT_MS = 30000;
+  /* (outside audit #3, iOS LOW) The ERASE under way, if one is: a second one while it runs is answered by it, so the phone is
+   * never asked to erase twice (the second erase would take the seed the first one made). */
+  var wipeRunning = null;
 
   var FoxyWallet = {
 
@@ -52,6 +55,7 @@
        * words come back: the new seed's are shown on the phone. */
       /* Not while money moves (review of b34/audit-money, L-3): the screen asked first, and this asks again here, where every
        * caller passes. SEND ALL between its legs, or anything holding the proof lock. */
+      if (wipeRunning) return wipeRunning;
       if (saRunning || proofDepth > 0) return Promise.reject(new Error('Something else is moving money right now. Try again in a moment.'));
       var wipeStore = function (j) {
         var gone = [];
@@ -86,6 +90,9 @@
       };
       var run = nativeJson('seedWipe', {}, PERSON_MS).then(function (j) {
         if (j.wiped !== true) throw new Error('the phone did not say it erased the seed');
+        /* (outside audit #3, iOS LOW) The old seed's secrets let go now, as the phone says it is gone, not only once the store
+         * is erased under the proof lock (up to WIPE_LOCK_WAIT_MS on): an answer for the old seed in between is not kept. */
+        secretEpoch++; secretCache.clear();
         /* The seed is gone by now, so nothing can be refused here. What started under the phone's Delete alert and Face ID (a
          * sweep, a wake, a tidy) holds the proof lock: the store is erased under it, after that has written, never before it
          * writes the old wallet's records into the new one. */
@@ -105,7 +112,7 @@
         var locked = withProofs('wipeDevice', function () { return once(); });
         return Promise.race([locked, late]).then(function (r) { clearTimeout(timer); return r; });
       });
-      return run.then(function (result) {
+      var whole = run.then(function (result) {
         /* What the phone keeps outside the page's store, put in step with it (red team 2026-11-22 AUTH-M4): the reminder
          * after fifteen days, which went on reminding about a wallet that was erased, is cancelled; and the seed's
          * protection, which stays as it was on the phone (the new seed is behind Face ID if the old one was), is written
@@ -119,7 +126,9 @@
           }, function () {}),
         ];
         return Promise.all(after).then(function () { return result; }, function () { return result; });
-      });
+      }).then(function (r) { wipeRunning = null; return r; }, function (e) { wipeRunning = null; throw e; });
+      wipeRunning = whole;
+      return whole;
     },
 
     /* Mints this device has used, defaults excluded — the interface adds its
