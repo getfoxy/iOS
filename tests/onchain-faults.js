@@ -1619,6 +1619,36 @@ async function quotedElsewhere() {
   check('and the same quote at its own mint is paid', p.m.meltAsked.length === 1, String(p.m.meltAsked.length));
 }
 
+/* ---- SEND ALL's on-chain leg (outside audit #3 IOS-M3) ----------------------
+ *
+ * Refusals before anything moves say so (`unsent`, and `short` for not enough), so SEND ALL counts the leg failed, never
+ * WAITING with a figure sent that never went; a quote from another mint says `elsewhere`; and `opts.most` (SEND ALL's
+ * ticked figure for the pile) caps what the payment may take, as `pay` does. */
+async function sendAllRefusals() {
+  const p = await page({});
+  p.reset(60000);
+  let e1 = null;
+  try { await p.W.onchainPay(planFor(p.m, 59990, 500), 0); } catch (e) { e1 = e; }
+  check('not enough for the payout: refused as unsent and short', !!e1 && e1.unsent === true && e1.short === true,
+    e1 ? JSON.stringify({ said: said(e1), unsent: e1.unsent, short: e1.short }) : 'it resolved');
+  check('and nothing was split or sent', p.m.sendAsked.length === 0 && p.m.meltAsked.length === 0 && p.pile() === 60000,
+    JSON.stringify({ splits: p.m.sendAsked.length, pile: p.pile() }));
+  const made = await p.W.onchainQuote('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', 50000);
+  let e2 = null;
+  try { await p.W.onchainPay(Object.assign({}, made, { mint: OTHER }), 0); } catch (e) { e2 = e; }
+  check('a quote from another mint says elsewhere', !!e2 && e2.unsent === true && e2.elsewhere === true,
+    e2 ? JSON.stringify({ said: said(e2), elsewhere: e2.elsewhere }) : 'it resolved');
+  let e3 = null;
+  try { await p.W.onchainPay(planFor(p.m, 50000, 1000), 0, null, { most: 50500 }); } catch (e) { e3 = e; }
+  check('over the most SEND ALL allows: refused before anything moves', !!e3 && e3.unsent === true && e3.short === true && e3.overMost === true,
+    e3 ? JSON.stringify({ said: said(e3), unsent: e3.unsent, short: e3.short, overMost: e3.overMost }) : 'it resolved');
+  check('and nothing was split or sent under the cap', p.m.sendAsked.length === 0 && p.m.meltAsked.length === 0 && p.pile() === 60000,
+    JSON.stringify({ splits: p.m.sendAsked.length, pile: p.pile() }));
+  let e4 = '';
+  try { await p.W.onchainPay(planFor(p.m, 50000, 1000), 0, null, { most: 60000 }); } catch (e) { e4 = said(e); }
+  check('within the most: paid', !e4 && p.m.meltAsked.length === 1, e4 || String(p.m.meltAsked.length));
+}
+
 /* ---- a payout the mint cannot settle (ONC-C2) ---------------------------
  *
  * A quote the mint has forgotten (404), a state outside the four, PENDING long
@@ -1996,6 +2026,7 @@ async function run() {
     ['one quote paid twice', payTwice],
     ['a payout the mint cannot settle', stuckPayout],
     ['a quote paid at the mint that made it', quotedElsewhere],
+    ['SEND ALL’s on-chain refusals', sendAllRefusals],
     ['a confirmed payout whose change restore fails', changeRestoreFails],
     ['a confirmed payout whose change restore can never work', changeRestoreNeverWorks],
     ['a confirmed payout whose change restore meets an outage', changeRestoreOutage],

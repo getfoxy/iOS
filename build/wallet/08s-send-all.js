@@ -751,8 +751,9 @@
                 return saAsk();
               }
               var leg = { op: 'onchain', m: tp.m, u: 'sat', amt: cost, get: A, fee: cost - A, oq: oq };
-              return legGo(leg, function () { return FoxyWallet.onchainPay(oq, opt.index, function () {}, at(tp.m)); }).then(function (s) {
-                if (s.st !== 'paid' && s.st !== 'pending') leftAdd(tp.m, 'sat', s.elsewhere ? 'elsewhere' : 'mint');
+              // `most`: never more than is left of what was ticked here (outside audit #3 IOS-M3, as the Lightning legs)
+              return legGo(leg, function () { return FoxyWallet.onchainPay(oq, opt.index, function () {}, Object.assign({ most: allowed }, at(tp.m))); }).then(function (s) {
+                if (s.st !== 'paid' && s.st !== 'pending') leftAdd(tp.m, 'sat', s.elsewhere ? 'elsewhere' : s.short ? 'fees' : 'mint');
                 else if (allowedAt(tp) > 0) leftAdd(tp.m, 'sat', 'fees');
                 return null;
               });

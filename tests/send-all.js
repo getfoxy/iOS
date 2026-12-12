@@ -284,8 +284,8 @@ async function run() {
     };
     P.W.onchainQuote = (addr, sats) => { P.calls.chain.push(['quote', sats]); return Promise.resolve({ id: 'oq', address: addr, sats, options: [{ index: 0, fee: 500, blocks: 1 }, { index: 1, fee: 200, blocks: 6 }] }); };
     P.W.onchainNeed = (sats, fee) => ({ ok: sats + fee <= P.pileOf(A, 'sat'), need: sats + fee, have: P.pileOf(A, 'sat') });
-    P.W.onchainPay = (q, idx) => {
-      P.calls.chain.push(['pay', q.sats, idx]);
+    P.W.onchainPay = (q, idx, st, o) => {
+      P.calls.chain.push(['pay', q.sats, idx, o && o.most]);
       const fee = q.options.filter((x) => x.index === idx)[0].fee;
       P.setPile(A, 'sat', P.pileOf(A, 'sat') - q.sats - fee);
       return Promise.resolve({ sats: q.sats, feeSats: fee, state: 'PENDING' });
@@ -298,6 +298,9 @@ async function run() {
     const r = await P.W.sendAllRun(plan);
     ok(P.calls.chain.filter((c) => c[0] === 'pay').length === 1, 'one transaction', JSON.stringify(P.calls.chain));
     ok(P.calls.chain.filter((c) => c[0] === 'pay')[0][2] === 1, 'at the cheapest fee offered', JSON.stringify(P.calls.chain));
+    // (outside audit #3 IOS-M3) capped at what was ticked, as the Lightning legs are: money that came after the plan is never the fee
+    const paidWith = P.calls.chain.filter((c) => c[0] === 'pay')[0];
+    ok(paidWith[3] > 0 && paidWith[3] >= paidWith[1] + 200, 'the payout is told the most it may take', JSON.stringify(paidWith));
     ok(P.pileOf(A, 'sat') < 1000 && P.pileOf(B, 'sat') < 400 && P.pileOf(B, 'usd') < 20, 'everything gathered went', [P.pileOf(A), P.pileOf(B), P.pileOf(B, 'usd')].join(' / '));
     ok(r.state === 'done', 'done', r.state);
 

@@ -541,6 +541,8 @@
       if (plan.mint && canonicalMint(plan.mint) !== canonicalMint(at)) {
         var elsewhere = /** @type {any} */ (new Error('This fee was quoted by another mint. Nothing was paid.'));
         elsewhere.unsent = true;
+        // (outside audit #3 IOS-M3) said as another mint's, as `pay` and a move say it (SEND ALL's 'elsewhere')
+        elsewhere.elsewhere = true;
         if (opts && typeof opts.held === 'string') elsewhere.held = opts.held;
         return Promise.reject(elsewhere);
       }
@@ -572,7 +574,18 @@
        * offers SEND (`onchainNeed`), and this says it in the same words
        * (`notEnoughWords`). */
       var mn = heldId ? { ok: true } : meltNeed(w, have, owed);
-      if (!mn.ok) return Promise.reject(new Error(notEnoughWords(mn)));
+      /* (outside audit #3 IOS-M3) Refused before anything is split or melted: nothing has left (`unsent`, `short`), so SEND
+       * ALL counts the leg failed, not WAITING with a figure sent that never went, as for a Lightning payment (`pay`). */
+      if (!mn.ok) { var shortOf = unsent(notEnoughWords(mn)); shortOf.short = true; return Promise.reject(shortOf); }
+      /* The most this payment may take (`opts.most`, SEND ALL's ticked figure for the pile): over it, refused before anything
+       * moves, so money that arrived after the plan is never spent as the fee (outside audit #2 NEW-H6, as `pay`). */
+      var most = opts && Number(opts.most) > 0 ? Math.floor(Number(opts.most)) : 0;
+      if (most > 0 && !heldId && mn.need > most) {
+        var over = unsent(notEnoughWords({ need: mn.need, have: most }));
+        over.short = true;
+        over.overMost = true;
+        return Promise.reject(over);
+      }
       stage('quote');
       // (a card's held pieces were never in the pile: nothing is split, and the pile is not touched)
       var splitGuard = heldId ? { done: function () {} } : swapGuard(w, 'split', { inputs: have });
