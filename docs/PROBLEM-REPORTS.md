@@ -150,6 +150,34 @@ lookups are timed keeps a collector that logs arrival times from tying a phone's
   The phone never sends a lookup within two minutes of a beta batch, either side (ProblemReports.swift `OnionSpacing`):
   a lookup that would is answered "not now" by the phone, the hour is not used, and the page asks again 150 seconds on
   in the same visit; a beta batch due within two minutes of a lookup waits (in front) or waits for the next put-away.
+  (Build 34, the keeper's ask) **While the person looks for a reply.** While a screen that shows ONE case waiting on
+  the team is in front, Foxy in front and past the lock, the phone asks about that case every 10 seconds (plus a random 0
+  to 2 seconds), each lookup only once the one before is back; after 2 minutes with nothing, every 20 seconds; after 4,
+  every 30 seconds; after 20 minutes on one screen, no more (the hourly rule again). The screens: the case itself, and ASK
+  FOXY, for the thread FOXY REPLIED opened it at, else the newest open thread waiting when the watch first looks, kept for
+  the whole visit. Never MY SUPPORT REPORTS' list: it shows several cases, and asking them in one stream would tie them to
+  one phone (review of reply-fast, M1), so the list keeps to the hourly lookup. One case a visit, never two. It stops at
+  once when the screen goes, Foxy is put away or locked, and while nothing waits (the reply came: shown on the screen as
+  it lands); a new line from the person in the thread (an answer to the team) starts it again. "Waiting on the team":
+  under 90 days, not closed, and the team's turn (no reply yet; or in a thread, the last line not the team's, or the
+  team's request answered). Each lookup is the same as above (the secret alone, its work, never while money moves, the
+  two minutes from a beta batch: a lookup the phone refuses for a batch is not sent, and asked again at the next step),
+  and marks the hour, so the opening's lookup of a random case never comes beside them. **One circuit a visit** (review
+  M2): the page names the visit (16 random hex) and every lookup of it goes on one circuit, `reply-w-<name>`, which the
+  phone binds to that one case and never lets carry another (`ReplyWatches`); a 10-minute watch makes about 29 lookups on
+  1 circuit (before: 29 circuits, one a lookup). When the watch ends the phone stops the lookup in flight, sends nothing
+  more on that name and asks Tor to close its circuits (`replyEnd`, `TorService.closeCircuits`), so a payment started
+  right after leaving shares Tor with nothing of it; and a lookup whose work is done but not yet sent when money starts
+  moving or a card sheet comes up is not sent. The work's search starts from a random number (`replyLookup`), so two
+  lookups of one case in one hour never carry the same work (the collector refuses work it has seen). The cost: while the
+  person watches a case, a collector that logs arrival times sees that case asked about every few seconds, and so when
+  that person had the screen up; it learns nothing that names the phone, and never sees two cases in one stream. It can
+  still tie two cases by timing when the person goes from case A straight to case B: B's lookups start about 10 seconds
+  after A's stop (review N3; inherent to a watch per screen, left as it is). Worst
+  case from the team's reply reaching the collector to the screen showing it: one step (12 s in the first two minutes,
+  22 s to four, 32 s after) plus the lookup itself (its work, a fraction of a second; the post, usually a few seconds on
+  the visit's circuit once made, 90 s at most); a beta batch that goes while the screen is up pauses the asks for up to 4
+  minutes (two minutes either side of it); past 20 minutes on one screen, the hourly rule.
   Why (review M1): lookups at a fixed time after every opening, all of a phone's cases together and beside its beta
   batch, would let a collector that logs arrival times tie the cases to each other, to the beta weekly tag and to the
   person's opening times. The cost: a person whose visits are short gets replies later. With visits of 3 minutes a

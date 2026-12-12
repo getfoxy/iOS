@@ -10,7 +10,9 @@ import os
 ///     over Tor to the beta collector's onion, path /p, on a circuit of its own. Answers the collector's status;
 ///   - `reply`: `{key}`, one case's reply secret and its proof of work (08r-problem-reply.js), posted alone to the same
 ///     onion, path /q, on a circuit of its own, never logged. Answers the collector's 4,096 bytes (the reply or none), or
-///     an error.
+///     an error. (Build 34) With `watch` (16 hex), a screen's watch of one case: every lookup of that visit on one circuit
+///     bound to that case (`ReplyWatches`), and not sent once money moves or a card sheet is up;
+///   - `replyEnd`: `{watch}`, that screen went: its lookup in flight stopped, nothing more on its name, its circuits closed;
 /// Only when the person presses SEND (and for `reply`, a case they sent), on a beta build, and on an App Store build while
 /// `ProblemReports.allowOnAppStore`. Tor only: with no Tor, nothing goes, and the page says so.
 extension FoxyBridge {
@@ -53,6 +55,26 @@ extension FoxyBridge {
     static func answerFailureText(_ failure: OnionPost.Failure) -> String {
         if case .timedOut = failure { return HelpTeam.answerNotReached }
         return failure.serviceText
+    }
+
+    /// (Build 34 review of reply-fast) The screens' watches (ProblemReports.swift `ReplyWatches`), and each watch's lookup in
+    /// flight (its page id and its post), stopped when its screen goes (`replyEnd`). Main queue.
+    static let replyWatches = ReplyWatches()
+    static var replyInFlight: [String: (String, OnionPost.Handle)] = [:]
+
+    /// A lookup's answer, as the page reads it: the collector's reply (checked: HelpTeam.readAnswer), or why not.
+    fileprivate func replyAnswered(id: String, key: String, caseCode: String,
+                                   result: Result<(status: Int, body: String), OnionPost.Failure>) {
+        switch result {
+        case .success(let answer):
+            if let raw = ProblemReports.replyAnswer(status: answer.status, body: answer.body),
+               let text = HelpTeam.readAnswer(raw, key: key, caseCode: caseCode) {
+                resolve(id: id, text: text, error: nil)
+            } else {
+                resolve(id: id, text: nil, error: "Our server did not answer.")
+            }
+        case .failure(let failure): resolve(id: id, text: nil, error: failure.serviceText)
+        }
     }
 
     /// `send`, once the report was checked (`why`, nil where it may go), on the main queue.
@@ -130,6 +152,21 @@ extension FoxyBridge {
                 resolve(id: id, text: nil, error: "Reports cannot be sent from this build.")
                 return
             }
+            /* (Build 34 review of reply-fast, M1/M2) a screen's watch names its visit (`watch`, 16 hex): every lookup of that
+             * visit on one circuit, bound to one case (ReplyWatches); the hourly lookup, as before, on a circuit of its own */
+            let watch = body["watch"] as? String ?? ""
+            var circuit = ""
+            if !watch.isEmpty {
+                guard let c = Self.replyWatches.circuit(watch, caseCode: caseCode) else {
+                    resolve(id: id, text: nil, error: ProblemReports.replyWatchEnded)
+                    return
+                }
+                circuit = c
+            } else {
+                var bytes = [UInt8](repeating: 0, count: 8)
+                _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+                circuit = "reply-" + BetaReports.hex(bytes)
+            }
             guard OnionSpacing.shared.replyClaim() else {
                 resolve(id: id, text: nil, error: ProblemReports.replyNotNow)
                 return
@@ -140,22 +177,37 @@ extension FoxyBridge {
                     self?.resolve(id: id, text: nil, error: "That is not a case's key.")
                     return
                 }
-                var bytes = [UInt8](repeating: 0, count: 8)
-                _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-                let circuit = "reply-" + BetaReports.hex(bytes)
-                OnionPost.send(url, body: lookup, circuit: circuit, timeout: 60, answerTimeout: 30, what: "reply lookup") { [weak self] result in
-                    switch result {
-                    case .success(let answer):
-                        if let raw = ProblemReports.replyAnswer(status: answer.status, body: answer.body),
-                           let text = HelpTeam.readAnswer(raw, key: key, caseCode: caseCode) {
-                            self?.resolve(id: id, text: text, error: nil)
-                        } else {
-                            self?.resolve(id: id, text: nil, error: "Our server did not answer.")
-                        }
-                    case .failure(let failure): self?.resolve(id: id, text: nil, error: failure.serviceText)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    /* (review LOW-4) a watch's lookup not yet sent when money starts moving, a card sheet comes up or the screen
+                     * went: not sent (the page asks at its next step, or not at all) */
+                    if !watch.isEmpty, !Self.replyWatches.mayPost(watch, moneyOut: self.moneyOutOverTor, cardUp: CardReader.sessionOpen) {
+                        self.resolve(id: id, text: nil, error: ProblemReports.replyWatchEnded)
+                        return
                     }
+                    let handle = OnionPost.send(url, body: lookup, circuit: circuit, timeout: 60, answerTimeout: 30, what: "reply lookup") { [weak self] result in
+                        if !watch.isEmpty { Self.replyInFlight[watch] = nil }
+                        self?.replyAnswered(id: id, key: key, caseCode: caseCode, result: result)
+                    }
+                    if !watch.isEmpty, let handle { Self.replyInFlight[watch] = (id, handle) }
                 }
             }
+        case "replyEnd":
+            /* (Build 34 review of reply-fast, M2) the screen of a watch went: its lookup in flight stopped (told the page as
+             * ended, nothing more sent), nothing more posted on its name, and its circuits closed, so a payment that starts
+             * now shares Tor with nothing of it */
+            let watch = body["watch"] as? String ?? ""
+            if let (pending, handle) = Self.replyInFlight[watch] {
+                Self.replyInFlight[watch] = nil
+                handle.stop()
+                resolve(id: pending, text: nil, error: ProblemReports.replyWatchEnded)
+            }
+            if let login = Self.replyWatches.end(watch) {
+                #if canImport(Tor)
+                TorService.closeCircuits(login: login)
+                #endif
+            }
+            resolve(id: id, text: "ok", error: nil)
         case "answer":
             // (Build 34) the person's APPROVE or DENY of a team's request (08s-help.js `helpAnswerSend`): sealed to the team's
             // inbox keys and posted with the case's secret, to the same onion, path /a (HelpTeam.answerPost)

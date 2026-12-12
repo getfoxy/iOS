@@ -58818,6 +58818,11 @@
   var PROBLEM_REPLY_MAX = 1000;
   // the phone's answer when a beta batch went, or goes, within two minutes (FoxyBridge+Problem.swift): ask later
   var PROBLEM_REPLY_SPACING = 'Not now: asked again later.';
+  // (Build 34 review of reply-fast) the phone's answer to a screen's lookup not sent: its screen went, money started moving
+  // or a card sheet came up before it went (ProblemReports.swift `replyWatchEnded`): nothing went, the hour given back
+  var PROBLEM_REPLY_WATCH_ENDED = "Not sent: the screen's watch stopped.";
+  // a screen's name for its visit: 16 lowercase hex, its one circuit (ReplyWatches)
+  var PROBLEM_WATCH_RE = /^[0-9a-f]{16}$/;
   var problemReplyRunning = null;
 
   function problemReplyId(k) {
@@ -58917,10 +58922,19 @@
     if (busy()) return Promise.resolve({ asked: 0, found: 0, skipped: 'busy' });
     var c = due[problemReplyPick(due.length)];
     save(PROBLEM_REPLY_ASKED, nowS);
+    return problemReplyAsk(c, nowS, last, '');
+  }
+
+  /* One case's lookup, the case picked and the hour marked by the caller (`problemReplyCheck`, `problemReplyWatch`): `last`
+   * is the mark before, put back when the phone says not now. `watch`: a screen's name for its visit (its one circuit), or
+   * '' for the hourly lookup's circuit of its own. */
+  function problemReplyAsk(c, nowS, last, watch) {
     // (Build 34) the case and the reply's day go with a reply found, for SOMETHING NEW's key (08s-something-new.js); never its secret
     var out = { asked: 1, found: 0, skipped: '', code: String(c.c || ''), day: 0, msg: 0 };
     // (Build 34) the case code goes with the secret to the phone, never further: the phone holds a signed message to it
-    problemReplyRunning = bridgeAsk('problemReport', { op: 'reply', key: c.k, case: c.c }, 90000).then(function (t) {
+    var ask = { op: 'reply', key: c.k, case: c.c };
+    if (watch) ask.watch = watch;
+    problemReplyRunning = bridgeAsk('problemReport', ask, 90000).then(function (t) {
       var got = problemReplyRead(t);
       helpAsked(c.c, nowS);
       // (Build 34) a signed message of the team's: into the case's thread in ASK FOXY (08s-help.js), once, by its number;
@@ -58957,10 +58971,66 @@
         save(PROBLEM_REPLY_ASKED, last);
         return { asked: 0, found: 0, skipped: 'spacing' };
       }
+      if (e && String(e.message || e) === PROBLEM_REPLY_WATCH_ENDED) {
+        save(PROBLEM_REPLY_ASKED, last);
+        return { asked: 0, found: 0, skipped: 'ended' };
+      }
       out.skipped = 'failed';
       return out;
     }).then(function (r) { problemReplyRunning = null; return r; }, function () { problemReplyRunning = null; return out; });
     return problemReplyRunning;
+  }
+
+  /* (Build 34, the keeper's ask: a reply reaches the phone quickly) Is this case waiting on the team: due (`problemReplyDue`),
+   * asked about now (`helpAskable`), and the team's turn: its thread open and its last line not the team's, or the team's
+   * request on it answered (sent, sending or declined); a case with no thread, while it has no reply. */
+  function problemWaitingOne(c, nowS) {
+    if (!problemReplyDue(c, nowS) || !helpAskable(c.c, nowS)) return false;
+    var th = helpRead().filter(function (x) { return x.c === c.c; })[0];
+    if (!th) return !c.r;
+    if (th.st === 'closed') return false;
+    var l = th.l[th.l.length - 1];
+    if (!l || l.w !== 'team') return true;
+    return !!(l.q && (l.q.s === 'sent' || l.q.s === 'sending' || l.q.s === 'declined'));
+  }
+
+  // of these case codes, those waiting on the team (in the order given, each once)
+  function problemWaiting(codes) {
+    var nowS = Math.floor(Date.now() / 1000);
+    var want = {};
+    (Array.isArray(codes) ? codes : []).forEach(function (x) { if (typeof x === 'string' && PROBLEM_CODE_RE.test(x)) want[x] = 1; });
+    if (!Object.keys(want).length) return [];
+    return problemCases().filter(function (c) { return c && want[c.c] && problemWaitingOne(c, nowS); })
+      .map(function (c) { return String(c.c); });
+  }
+
+  /* (Build 34) The lookup a screen asks while it shows this case waiting on the team (26x-report-replies.js `rpWatch`):
+   * the same lookup as `problemReplyCheck` (the secret alone, its proof of work, a circuit of its own, the phone's two
+   * minutes from a beta batch), but for the case on the screen and not held to the hour; it marks the hour, so the
+   * opening's lookup of a random case does not come beside it. One at a time ('running' while one is out); 'none' when
+   * the case no longer waits; 'busy' while money moves. */
+  function problemReplyWatch(code, opts) {
+    if (problemReplyRunning) return Promise.resolve({ asked: 0, found: 0, skipped: 'running' });
+    var o = opts && typeof opts === 'object' ? opts : {};
+    // (review M2) the screen's visit names its one circuit; a lookup with none is not the screen's
+    var watch = typeof o.watch === 'string' && PROBLEM_WATCH_RE.test(o.watch) ? o.watch : '';
+    if (!watch) return Promise.resolve({ asked: 0, found: 0, skipped: 'none' });
+    var busy = typeof o.busy === 'function' ? o.busy : function () { return false; };
+    var nowS = Math.floor(Date.now() / 1000);
+    var c = problemPendingTidy().filter(function (x) { return x && x.c === code; })[0];
+    if (!c || !problemWaitingOne(c, nowS)) return Promise.resolve({ asked: 0, found: 0, skipped: 'none' });
+    if (busy()) return Promise.resolve({ asked: 0, found: 0, skipped: 'busy' });
+    var last = Number(load(PROBLEM_REPLY_ASKED, 0)) || 0;
+    save(PROBLEM_REPLY_ASKED, nowS);
+    return problemReplyAsk(c, nowS, last, watch);
+  }
+
+  /* (Build 34 review of reply-fast, M2) A screen's watch ended (its screen went, Foxy put away, twenty minutes up): the
+   * phone stops its lookup in flight (answered "not sent"), posts nothing more on its name and closes its circuits, so a
+   * payment that starts now shares Tor with nothing of it. Nothing to wait for. */
+  function problemReplyWatchEnd(watch) {
+    if (typeof watch !== 'string' || !PROBLEM_WATCH_RE.test(watch)) return;
+    try { bridgeAsk('problemReport', { op: 'replyEnd', watch: watch }, 10000).catch(function () {}); } catch (e) { /* no phone */ }
   }
 
   // what the screen may read of a case: never its secret
@@ -82911,6 +82981,11 @@
      * `problemReplyCheck({ busy })` asks the collector over Tor whether the team replied to a case (at most once an hour,
      * never while `busy()` is true) and resolves { asked, found, skipped }; `problemReplySeen(code)` marks a reply read. */
     problemReplyCheck: function (opts) { return problemReplyCheck(opts); },
+    /* (Build 34) the screen's quick lookup while it shows a case waiting on the team (`problemReplyWatch`), and which of
+     * the cases it shows wait (`problemWaiting`) */
+    problemReplyWatch: function (code, opts) { return problemReplyWatch(String(code), opts); },
+    problemWaiting: function (codes) { return problemWaiting(codes); },
+    problemReplyWatchEnd: function (watch) { return problemReplyWatchEnd(watch); },
     problemReplySeen: function (code) { return problemCaseUpdate(String(code), { n: false }); },
     // the team's words as the phone keeps them (the collector's own rule, tests/fixtures/reply-plain-vectors.json)
     problemReplyPlain: function (text) { return problemReplyPlain(text); },
@@ -85899,4 +85974,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '3bc478b1fd50b78625d9692f10dc5465f1aaeb0c9f7e0d518d51ff95c58caca7';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd727d955e771f99e2cdf16a0fc7c3e50ebb3c8082d1b897091813cbebb057801';

@@ -147,15 +147,24 @@ enum ProblemReports {
 
     /// The lookup's body, the secret and its work and nothing else: {"k":"<64 hex>","w":"<16 hex>"} (95 bytes). Nil for
     /// anything not a secret's shape, and on a build that may not send a report (review L3: lookups follow `maySend`).
+    /// (Build 34) `start`: where the work's search begins, a random number (as an answer's: HelpTeam.answerPost), so a
+    /// screen that asks about one case every few seconds never sends the same work twice in an hour: the collector
+    /// refuses work it has seen, and would answer "no reply" until the hour turned. The same cost on average.
     static func replyLookup(_ key: String, hour: Int = lookupHour(), isBeta: Bool,
-                            allowOnAppStore: Bool = ProblemReports.allowOnAppStore) -> Data? {
+                            allowOnAppStore: Bool = ProblemReports.allowOnAppStore,
+                            start: UInt64 = UInt64.random(in: .min ... .max)) -> Data? {
         guard maySend(isBeta: isBeta, allowOnAppStore: allowOnAppStore), isKey(key) else { return nil }
-        return Data("{\"k\":\"\(key)\",\"w\":\"\(lookupWork(key: key, hour: hour))\"}".utf8)
+        return Data("{\"k\":\"\(key)\",\"w\":\"\(lookupWork(key: key, hour: hour, start: start))\"}".utf8)
     }
 
     /// The bridge's answer when a lookup would come within `OnionSpacing.gap` of a beta batch (the page's
     /// PROBLEM_REPLY_SPACING): asked again later, and the hour not used.
     static let replyNotNow = "Not now: asked again later."
+
+    /// (Build 34 review of reply-fast) The bridge's answer to a watch's lookup not sent: its screen went, money started
+    /// moving or a card sheet came up before it went, or its name was not one the watch may use (ReplyWatches). The page's
+    /// PROBLEM_REPLY_WATCH_ENDED: nothing went, the hour given back.
+    static let replyWatchEnded = "Not sent: the screen's watch stopped."
 
     /// (Build 34 audit review R1) The bridge's answer to a report while a beta batch left under `OnionSpacing.gap` ago:
     /// "Not yet: <seconds> s", read by the page (08q-problem.js PROBLEM_NOT_YET), which waits that long, says so, and
@@ -237,5 +246,64 @@ final class OnionSpacing {
         if let n = betaNext, n.timeIntervalSince(now) > -Self.gap, n.timeIntervalSince(now) < Self.gap { return false }
         replyAt = now
         return true
+    }
+}
+
+/* (Build 34 review of reply-fast, M1 and M2) A screen's watch of one case (26x-report-replies.js `rpWatch`): the page names
+ * the visit (16 hex, made per visit), and every lookup of that visit goes on one circuit, "reply-w-<name>", so a watch of
+ * ten minutes holds one rendezvous with the collector, not one for every lookup. The name is bound to the first case asked
+ * on it and never carries another (a collector would see two cases on one circuit). When the screen goes the page ends it
+ * (`end`): nothing more is posted on it, and the bridge stops the lookup in flight and asks Tor to close its circuits
+ * (FoxyBridge+Problem `replyEnd`). Nothing is posted on it while money moves or a card sheet is up (`mayPost`, asked again
+ * right before the post, after the proof of work). In memory only, at most `most` names. */
+final class ReplyWatches {
+    static let most = 256
+    private let lock = NSLock()
+    private var bound: [String: String] = [:]
+    private var order: [String] = []
+    private var ended: Set<String> = []
+
+    var count: Int { lock.lock(); defer { lock.unlock() }; return bound.count + ended.count }
+
+    /// 16 lowercase hex: the page's name for one visit.
+    static func isLabel(_ s: String) -> Bool {
+        s.utf8.count == 16 && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    static func circuitName(_ label: String) -> String { "reply-w-" + label }
+
+    /// The visit's circuit for this case, or nil: a name of another shape, a case code of another shape, a name already
+    /// bound to another case, or a watch that has ended.
+    func circuit(_ label: String, caseCode: String) -> String? {
+        guard Self.isLabel(label), ProblemReports.isCaseCode(caseCode) else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        if ended.contains(label) { return nil }
+        if let c = bound[label] { return c == caseCode ? Self.circuitName(label) : nil }
+        bound[label] = caseCode
+        order.append(label)
+        while order.count > Self.most / 2 {
+            let old = order.removeFirst()
+            bound[old] = nil
+        }
+        return Self.circuitName(label)
+    }
+
+    /// Whether a lookup of this watch may be posted now: not ended, no money moving, no card sheet up.
+    func mayPost(_ label: String, moneyOut: Bool, cardUp: Bool) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return !moneyOut && !cardUp && bound[label] != nil && !ended.contains(label)
+    }
+
+    /// The screen went: the watch ends (never asked on again). The circuit name to close, or nil for a watch never begun.
+    @discardableResult
+    func end(_ label: String) -> String? {
+        guard Self.isLabel(label) else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        guard bound[label] != nil else { return nil }
+        bound[label] = nil
+        order.removeAll { $0 == label }
+        ended.insert(label)
+        if ended.count > Self.most / 2 { ended.remove(ended.first!) }
+        return Self.circuitName(label)
     }
 }

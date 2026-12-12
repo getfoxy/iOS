@@ -1095,7 +1095,7 @@
     "No receipts to copy.": "Walang resibong kokopyahin.",
     "No relay answered. Try again in a minute.": "Walang relay na sumagot. Subukan ulit sa isang minuto.",
     "No reply yet. Foxy looks for one when you open the app.": "Wala pang sagot. Tumitingin ang Foxy kapag binuksan mo ang app.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Wala pang sagot. Tumitingin ang Foxy habang bukas ang app, ilang minuto matapos mo itong buksan.",
+    "No reply yet. Foxy looks for one while this screen is open.": "Wala pang sagot. Tumitingin ang Foxy habang bukas ang screen na ito.",
     "No reports yet.": "Wala pang report.",
     "No scanning needed.": "Hindi na kailangang mag-scan.",
     "No such setting.": "Walang ganyang setting.",

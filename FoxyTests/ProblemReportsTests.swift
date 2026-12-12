@@ -66,7 +66,7 @@ final class ProblemReportsTests: XCTestCase {
     /// at /q; only an answer of the collector's one size is taken.
     func testTheReplyLookupCarriesTheSecretAndItsWorkAloneToQ() {
         let key = String(repeating: "ab", count: 32)
-        let lookup = ProblemReports.replyLookup(key, hour: 493_000, isBeta: true)
+        let lookup = ProblemReports.replyLookup(key, hour: 493_000, isBeta: true, start: 0)
         // the shared vector: FoxyBeta server/test/reply.test.js holds the same work for the same secret and hour
         XCTAssertEqual(lookup.map { String(decoding: $0, as: UTF8.self) }, "{\"k\":\"\(key)\",\"w\":\"000000000004bd3b\"}")
         XCTAssertEqual(lookup?.count, 95)
@@ -121,6 +121,23 @@ final class ProblemReportsTests: XCTestCase {
         XCTAssertFalse(ProblemReports.maySend(isBeta: false, allowOnAppStore: false), "switched off: an App Store build sends nothing")
     }
 
+    /// (Build 34, the keeper's ask: a screen showing a case asks every ~10 s) The collector refuses work it has seen (and
+    /// answers "no reply"): two lookups of one case in one hour must carry different work, each holding, so the second is
+    /// not taken as a replay and the reply is not hidden until the hour turns.
+    func testTwoLookupsOfOneCaseInOneHourCarryDifferentWork() {
+        let key = String(repeating: "ab", count: 32)
+        let works: [String] = (0..<4).compactMap { _ in
+            guard let d = ProblemReports.replyLookup(key, hour: 493_000, isBeta: true),
+                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: String] else { return nil }
+            XCTAssertEqual(d.count, 95, "the same one size")
+            XCTAssertEqual(Set(o.keys), ["k", "w"], "the secret and its work, nothing else")
+            return o["w"]
+        }
+        XCTAssertEqual(works.count, 4)
+        XCTAssertEqual(Set(works).count, 4, "each lookup its own work: \(works)")
+        for w in works { XCTAssertTrue(ProblemReports.lookupWorkHolds(key: key, hour: 493_000, work: w)) }
+    }
+
     /// Review L3: a lookup follows the App Store switch as sending does: switched off, an App Store build asks nothing.
     func testTheReplyLookupFollowsTheAppStoreSwitch() {
         let key = String(repeating: "cd", count: 32)
@@ -148,6 +165,32 @@ final class ProblemReportsTests: XCTestCase {
         }
         print("lookup work: \(Int(total / Double(runs) * 1000)) ms on average over \(runs)")
         XCTAssertLessThan(total / Double(runs), 0.5)
+    }
+
+    /// (Build 34 review of reply-fast, M1 and M2) A screen's watch of one case: its own circuit name for the visit (16 hex
+    /// from the page), bound to the first case asked on it and never another, ended once the screen goes (nothing more
+    /// posted on it), and nothing posted on it while money moves or the card sheet is up.
+    func testAWatchKeepsOneCircuitToOneCaseAndEndsWithTheScreen() {
+        let w = ReplyWatches()
+        XCTAssertTrue(ReplyWatches.isLabel("0123456789abcdef"))
+        for bad in ["", "0123456789ABCDEF", "0123456789abcde", "0123456789abcdef0", "reply-0123456789"] {
+            XCTAssertFalse(ReplyWatches.isLabel(bad), bad)
+        }
+        XCTAssertEqual(w.circuit("0123456789abcdef", caseCode: "FX-AB12CD"), "reply-w-0123456789abcdef", "the visit's one circuit")
+        XCTAssertEqual(w.circuit("0123456789abcdef", caseCode: "FX-AB12CD"), "reply-w-0123456789abcdef", "the same again for the same case")
+        XCTAssertNil(w.circuit("0123456789abcdef", caseCode: "FX-7K3Q9M"), "never a second case on one circuit")
+        XCTAssertNil(w.circuit("0123456789ABCDEF", caseCode: "FX-AB12CD"), "never a name of another shape")
+        XCTAssertNil(w.circuit("1123456789abcdef", caseCode: "not a code"))
+        XCTAssertTrue(w.mayPost("0123456789abcdef", moneyOut: false, cardUp: false))
+        XCTAssertFalse(w.mayPost("0123456789abcdef", moneyOut: true, cardUp: false), "money moving: the lookup is not sent")
+        XCTAssertFalse(w.mayPost("0123456789abcdef", moneyOut: false, cardUp: true), "a card sheet up: not sent")
+        XCTAssertEqual(w.end("0123456789abcdef"), "reply-w-0123456789abcdef", "the screen went: the circuit to close")
+        XCTAssertFalse(w.mayPost("0123456789abcdef", moneyOut: false, cardUp: false), "ended: nothing more posted on it")
+        XCTAssertNil(w.circuit("0123456789abcdef", caseCode: "FX-AB12CD"), "an ended watch is never asked on again")
+        XCTAssertNil(w.end("fedcba9876543210"), "a watch never begun: nothing to close")
+        // bounded: a long life of screens keeps a few hundred names at most
+        for i in 0..<1000 { _ = w.circuit(String(format: "%016x", i + 1_000_000), caseCode: "FX-AB12CD") }
+        XCTAssertLessThanOrEqual(w.count, ReplyWatches.most)
     }
 
     /// Review M1: a lookup and a beta batch never within two minutes of each other, either side.

@@ -1095,7 +1095,7 @@
     "No receipts to copy.": "ไม่มีใบเสร็จให้คัดลอก",
     "No relay answered. Try again in a minute.": "ไม่มี relay ตอบ ลองอีกครั้งในอีกหนึ่งนาที",
     "No reply yet. Foxy looks for one when you open the app.": "ยังไม่มีคำตอบ Foxy จะดูให้เมื่อคุณเปิดแอป",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "ยังไม่มีคำตอบ Foxy จะดูขณะที่แอปเปิดอยู่ ไม่กี่นาทีหลังเปิด",
+    "No reply yet. Foxy looks for one while this screen is open.": "ยังไม่มีคำตอบ Foxy จะดูขณะที่หน้านี้เปิดอยู่",
     "No reports yet.": "ยังไม่มีรายงาน",
     "No scanning needed.": "ไม่ต้องสแกน",
     "No such setting.": "ไม่มีการตั้งค่านั้น",

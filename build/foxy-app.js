@@ -13940,6 +13940,8 @@ class Component extends DCLogic {
     if (this.remindMaybeAsk) this.remindMaybeAsk();
     // a reply to a problem report, asked for in the background once nothing moves money (26x-report-replies.js)
     if (this.rpReplyKick) this.rpReplyKick(true);
+    // (Build 34) and a screen left up that shows a case waiting on the team asks again (26x-report-replies.js `rpWatchSync`)
+    if (this.rpWatchSync) this.rpWatchSync();
     // a token still waiting to be redeemed is asked about again, after a wait
     this.claimWatchResume();
     /* A bill still being collected: its watchers were suspended with the
@@ -17632,6 +17634,8 @@ class Component extends DCLogic {
     if (this.state.menuReturn && this.menuReturnWatch) this.menuReturnWatch();
     // (Build 34) SOMETHING NEW's one ask by itself, on the first home screen that is free (26x-something-new.js)
     if (this.newMaybeAsk) this.newMaybeAsk();
+    // (Build 34) a screen that shows a case waiting on the team asks for its reply every few seconds while it is up (26x-report-replies.js)
+    if (this.rpWatchSync) this.rpWatchSync();
     // every screen the person is actually shown, in order
     if (prevState && prevState.screen !== this.state.screen) {
       // each visit to a screen its own: a paste asked on one visit is not answered on the next (09-melt-paste-switch.js `pasteDone`)
@@ -50564,6 +50568,8 @@ class Component extends DCLogic {
 
   /* The home banner FOXY REPLIED and the menu's count: the team's lines not yet seen; the banner opens the chat at the newest. */
   hxOpenAt(code) {
+    // (Build 34) the thread a reply's watch keeps to while the chat stays open (26x-report-replies.js `rpWatchCase`)
+    if (code && !(this.hcNow().open)) this._hxFocus = String(code);
     this.hxShow();
     const W = window.FoxyWallet;
     const un = (W && W.helpUnseen) ? (W.helpUnseen() || []) : [];
@@ -51088,9 +51094,173 @@ class Component extends DCLogic {
 
   // Foxy put away: this opening's lookup is not asked (a return starts a new one)
   rpReplyStop() {
+    // (Build 34) and the quick asks of a screen that shows a case: none from the background
+    if (this.rpWatchStop) this.rpWatchStop();
     clearTimeout(this._rpReplyT);
     this._rpReplyT = null;
     this._rpReplyOpen = (this._rpReplyOpen || 0) + 1;
+  }
+
+  /* ---- (Build 34, the keeper's ask) a reply reaches the phone quickly while the person looks for it ----------------------
+   *
+   * While a screen that shows ONE case waiting on the team is in front, Foxy in front and past the lock, the phone asks about
+   * that case every RP_WATCH_MS[0] (10 s), a small random wait added (RP_WATCH_JITTER_MS), each lookup only once the one
+   * before is back; after RP_WATCH_STEP_MS (2 min) with nothing, every 20 s, then every 30 s; after RP_WATCH_MAX_MS (20 min)
+   * on one screen, no more (the hourly rule again). The screens (`rpWatchVisit`): the case itself; ASK FOXY, for the thread
+   * the person opened it at (FOXY REPLIED: `hxOpenAt`), else the newest open thread waiting when the watch first looks,
+   * kept for the whole visit. Never MY SUPPORT REPORTS' list (several cases: the hourly lookup there). (Review of reply-fast
+   * M1) One case a visit, never two in one stream: a collector timing them would tie them to one phone.
+   * It stops as the screen goes, Foxy is put away or the lock comes up (`rpWatchStop`), and while nothing on the screen waits
+   * (the reply came: shown at once, the screen drawn again); a new line from the person (an answer to the team) starts it again.
+   * Each lookup is the opening's own (08r-problem-reply.js `problemReplyWatch`): the secret alone, its proof of work and the
+   * phone's two minutes from a beta batch (`OnionSpacing`). (Review M2) A visit names one circuit (`_rwLabel`, 16 hex: the
+   * phone's ReplyWatches binds it to the one case), used by all its lookups; when the watch stops the phone stops its lookup
+   * in flight and closes that circuit (`problemReplyWatchEnd`), so a payment started after leaving shares Tor with nothing of
+   * it. Nothing while money moves, Tor is not up, or behind the lock or the gate; the phone, too, sends nothing once money
+   * moves. Nothing new on the launch's path or while Foxy is away. */
+  RP_WATCH_MS = [10000, 20000, 30000];
+  RP_WATCH_STEP_MS = 120000;
+  RP_WATCH_JITTER_MS = 2000;
+  RP_WATCH_MAX_MS = 1200000;
+
+  // the screen in front, as the watch sees it: '' (nothing to watch), 'case:<code>' or 'chat'. No store read.
+  rpWatchVisit() {
+    if (!this.state.walletLive || this._pinLocked || this._putAway) return '';
+    if (this.state.screen === 'reportProblem') {
+      const r = this.rpNow();
+      if (r.view === 'case' && r.caseCode) return 'case:' + String(r.caseCode);
+    }
+    if (this.hcNow && this.hcNow().open) return 'chat';
+    return '';
+  }
+
+  // what may start a paused watch again within a visit: a reply in, or the threads' lines (as the chat already reads them)
+  rpWatchKey() {
+    const v = this.rpWatchVisit();
+    if (!v) return '';
+    let sig = String(this.state.rpReplies || 0);
+    if (v === 'chat') {
+      const W = window.FoxyWallet;
+      let th = [];
+      try { th = (W && W.helpThreads) ? (W.helpThreads() || []) : []; } catch (e) { th = []; }
+      sig += ':' + th.map((x) => {
+        const l = x && x.l && x.l[x.l.length - 1];
+        return x.c + x.st + x.l.length + (l && l.q ? l.q.s : '');
+      }).join(',');
+    }
+    return v + '|' + sig;
+  }
+
+  // the one case this visit watches, or '' (none yet: in the chat, picked when one first waits, then kept)
+  rpWatchCase(W) {
+    if (this._rwPin) return this._rwPin;
+    const v = this._rwVisit || '';
+    if (v.indexOf('case:') === 0) { this._rwPin = v.slice(5); return this._rwPin; }
+    if (v !== 'chat' || !W) return '';
+    if (this._hxFocus) { this._rwPin = String(this._hxFocus); this._hxFocus = null; return this._rwPin; }
+    let th = [];
+    try { th = W.helpThreads ? (W.helpThreads() || []) : []; } catch (e) { th = []; }
+    const open = th.filter((x) => x && x.st !== 'closed').sort((a, b) => (b.a || b.t || 0) - (a.a || a.t || 0)).map((x) => String(x.c));
+    const waiting = W.problemWaiting ? (W.problemWaiting(open) || []) : [];
+    const pick = open.find((c) => waiting.indexOf(c) >= 0) || '';
+    if (pick) this._rwPin = pick;
+    return pick;
+  }
+
+  // 16 hex from the phone's random source: a visit's one circuit
+  rpWatchLabel() {
+    const b = new Uint8Array(8);
+    window.crypto.getRandomValues(b);
+    return Array.from(b, (x) => (x < 16 ? '0' : '') + x.toString(16)).join('');
+  }
+
+  /* After every update (19-update-keypad-balance.js `componentDidUpdate`) and as Foxy comes back: a visit begins as such a
+   * screen comes up and ends as it goes; within a visit a paused watch starts again when a reply comes in or a thread moves. */
+  rpWatchSync() {
+    const key = this.rpWatchKey();
+    if (key === (this._rwKey || '')) return;
+    this._rwKey = key;
+    const visit = key ? key.slice(0, key.indexOf('|')) : '';
+    if (visit !== (this._rwVisit || '')) {
+      // the visit before ends (FOXY REPLIED's case is kept for the visit it opens, so not let go when none was up)
+      if (this._rwVisit) this.rpWatchStop(); else this.rpWatchEnd();
+      this._rwKey = key;
+      if (!visit) return;
+      this._rwVisit = visit;
+      this._rwVisitAt = Date.now();
+      this._rwLabel = this.rpWatchLabel();
+      this._rwPin = '';
+      this._rwDone = false;
+    }
+    if (this._rwDone) return;
+    // a new visit, or something new in it: the step starts again; the first ask at once, never sooner than a step after the last
+    this._rwStart = Date.now();
+    this.rpWatchNext(true);
+  }
+
+  rpWatchJitter() {
+    const b = new Uint8Array(2);
+    window.crypto.getRandomValues(b);
+    return Math.floor((b[0] * 256 + b[1]) / 65536 * (this.RP_WATCH_JITTER_MS + 1));
+  }
+
+  rpWatchStep() {
+    const since = Date.now() - (this._rwStart || Date.now());
+    return this.RP_WATCH_MS[Math.min(this.RP_WATCH_MS.length - 1, Math.max(0, Math.floor(since / this.RP_WATCH_STEP_MS)))];
+  }
+
+  rpWatchWait() { return this.rpWatchStep() + this.rpWatchJitter(); }
+
+  rpWatchNext(first) {
+    clearTimeout(this._rwT);
+    const gen = this._rwGen = (this._rwGen || 0) + 1;
+    const ms = first ? Math.max(this.rpWatchJitter(), (this._rwLast || 0) + this.rpWatchStep() - Date.now()) : this.rpWatchWait();
+    this._rwT = setTimeout(() => { if (gen === this._rwGen) this.rpWatchTick(gen); }, Math.max(0, ms));
+  }
+
+  rpWatchTick(gen) {
+    this._rwT = null;
+    const W = window.FoxyWallet;
+    if (!this._rwVisit || this.rpWatchVisit() !== this._rwVisit) { this.rpWatchSync(); return; }
+    // (review LOW-1) twenty minutes on one screen: no more quick asks this visit (the hourly rule again), its circuit closed
+    if (Date.now() - (this._rwVisitAt || 0) >= this.RP_WATCH_MAX_MS) { this.rpWatchEnd(); this._rwDone = true; return; }
+    if (!W || !W.problemReplyWatch || !W.problemWaiting) return;
+    const code = this.rpWatchCase(W);
+    // nothing on the screen waits on the team (the reply came): paused until the screen changes or something new comes
+    if (!code || !(W.problemWaiting([code]) || []).length) return;
+    // Tor down, a payment, a tap or a card: not now, asked again at the next step
+    if (!this.rpReplyReady()) { this.rpWatchNext(false); return; }
+    this._rwLast = Date.now();
+    Promise.resolve(W.problemReplyWatch(code, { busy: () => !this.rpReplyQuiet(), watch: this._rwLabel })).then((r) => {
+      if (r && r.found) {
+        // shown at once: the case's screen marks it read; the chat, open, marks its lines seen (26x-help-flows.js `hxSeen`)
+        const rp = this.state.screen === 'reportProblem' ? this.rpNow() : null;
+        if (rp && rp.view === 'case' && rp.caseCode === code && W.problemReplySeen) W.problemReplySeen(code);
+        if (this.hcNow && this.hcNow().open && this.hxSeen) this.hxSeen();
+        this.rpRepliesChanged();
+        return;
+      }
+      if (gen === this._rwGen && this._rwVisit) this.rpWatchNext(false);
+    }, () => { if (gen === this._rwGen && this._rwVisit) this.rpWatchNext(false); });
+  }
+
+  // the visit's circuit let go: its lookup in flight stopped, its circuits closed (08r-problem-reply.js `problemReplyWatchEnd`)
+  rpWatchEnd() {
+    clearTimeout(this._rwT);
+    this._rwT = null;
+    this._rwGen = (this._rwGen || 0) + 1;
+    const W = window.FoxyWallet;
+    if (this._rwLabel && W && W.problemReplyWatchEnd) W.problemReplyWatchEnd(this._rwLabel);
+    this._rwLabel = '';
+  }
+
+  // the screen went, or Foxy was put away: the visit ends, no more asks, nothing of it left on Tor
+  rpWatchStop() {
+    this.rpWatchEnd();
+    this._rwKey = '';
+    this._rwVisit = '';
+    this._rwPin = '';
+    this._hxFocus = null;
   }
 
   rpRepliesChanged() {
@@ -51182,8 +51352,8 @@ class Component extends DCLogic {
       rpNoReplyShown: !!(cs && !cs.r),
       // under every reply, whatever it says (review L2): the team never asks for these
       rpReplySafe: 'Foxy never asks for your words, keys or money.',
-      // (the truth: looked for only while Foxy stays open, 1 to 10 minutes after it comes to the front: `rpReplyKick`)
-      rpNoReply: 'No reply yet. Foxy looks while the app is open, a few minutes after you open it.',
+      // (the truth, Build 34: every 10 to 30 s while this screen is up and the case waits, `rpWatchSync`)
+      rpNoReply: 'No reply yet. Foxy looks for one while this screen is open.',
       // home's banner
       rpReplyBannerShown: !!unseen,
       rpReplyBanner: 'FOXY REPLIED',

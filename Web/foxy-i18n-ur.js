@@ -1095,7 +1095,7 @@
     "No receipts to copy.": "کاپی کرنے کے لیے کوئی رسید نہیں۔",
     "No relay answered. Try again in a minute.": "کسی ریلے نے جواب نہیں دیا۔ ایک منٹ بعد دوبارہ کوشش کریں۔",
     "No reply yet. Foxy looks for one when you open the app.": "ابھی کوئی جواب نہیں۔ ایپ کھولنے پر Foxy دیکھتا ہے۔",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "ابھی کوئی جواب نہیں۔ ایپ کھلی رہنے پر، کھولنے کے چند منٹ بعد Foxy دیکھتا ہے۔",
+    "No reply yet. Foxy looks for one while this screen is open.": "ابھی کوئی جواب نہیں۔ یہ اسکرین کھلی رہنے پر Foxy دیکھتا ہے۔",
     "No reports yet.": "ابھی کوئی رپورٹ نہیں۔",
     "No scanning needed.": "اسکین کرنے کی ضرورت نہیں۔",
     "No such setting.": "ایسی کوئی سیٹنگ نہیں۔",

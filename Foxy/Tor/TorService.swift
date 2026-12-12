@@ -2759,6 +2759,22 @@ enum TorService {
         sendDelOnion(ctrl, serviceID)
     }
 
+    /// (Build 34 review of reply-fast, M2) Close the circuits Tor made for one login (a screen's watch of a case, whose screen
+    /// went: FoxyBridge+Problem `replyEnd`), and none other (TorReturn.circuitIDs). Main queue. Nothing with no link.
+    static func closeCircuits(login: String) {
+        guard let ctrl = controller else { return }
+        control(ctrl, "GETINFO", ["circuit-status"], timeout: 5, claims: { c, l in
+            l.first?.hasPrefix("circuit-status=") == true || (c.count == 1 && c[0] >= 500)
+        }, done: { c, l in
+            guard controller === ctrl, c.first == 250 else { return }
+            for id in TorReturn.circuitIDs(login: login, status: l) {
+                control(ctrl, "CLOSECIRCUIT", [id], timeout: 5, claims: { c, l in
+                    c.count == 1 && ((c[0] == 250 && l.first == "OK") || c[0] >= 500)
+                }, done: { _, _ in })
+            }
+        })
+    }
+
     private static func sendDelOnion(_ ctrl: TorController, _ serviceID: String) {
         control(ctrl, "DEL_ONION", [serviceID], claims: { c, l in
             c.count == 1 && ((c[0] == 250 && l.first == "OK") || c[0] >= 500)

@@ -1095,7 +1095,7 @@
     "No receipts to copy.": "Немає чеків для копіювання.",
     "No relay answered. Try again in a minute.": "Жоден релей не відповів. Спробуйте ще раз за хвилину.",
     "No reply yet. Foxy looks for one when you open the app.": "Відповіді ще немає. Foxy перевіряє, коли ви відкриваєте застосунок.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Відповіді ще немає. Foxy перевіряє, поки застосунок відкритий, за кілька хвилин після відкриття.",
+    "No reply yet. Foxy looks for one while this screen is open.": "Відповіді ще немає. Foxy перевіряє, поки цей екран відкритий.",
     "No reports yet.": "Повідомлень ще немає.",
     "No scanning needed.": "Сканування не потрібне.",
     "No such setting.": "Такого налаштування немає.",

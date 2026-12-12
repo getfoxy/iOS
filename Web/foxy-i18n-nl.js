@@ -1095,7 +1095,7 @@
     "No receipts to copy.": "Geen bonnen om te kopiëren.",
     "No relay answered. Try again in a minute.": "Geen relay antwoordde. Probeer het over een minuut opnieuw.",
     "No reply yet. Foxy looks for one when you open the app.": "Nog geen antwoord. Foxy kijkt ernaar als je de app opent.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Nog geen antwoord. Foxy kijkt zolang de app open is, een paar minuten na het openen.",
+    "No reply yet. Foxy looks for one while this screen is open.": "Nog geen antwoord. Foxy kijkt zolang dit scherm open is.",
     "No reports yet.": "Nog geen meldingen.",
     "No scanning needed.": "Scannen niet nodig.",
     "No such setting.": "Die instelling bestaat niet.",

@@ -98,19 +98,21 @@ enum OnionPost {
     /// payment goes on a new stream with the same circuit name, which finds the rendezvous with their phone already made.
     /// Either way everything below is as it was: the timeouts, the failures and what they mean.
     /// `what`: what the body is, for the log's line on a failure ("nothing of the … went"): a payment, or a beta report's batch.
+    /// (Build 34) Returns the post's `Handle` where one was made (nil: refused at once, or sent on a way opened ahead).
+    @discardableResult
     static func send(_ url: URL, body: Data, circuit: String, timeout: TimeInterval = 120, answerTimeout: TimeInterval? = nil,
                      warm: Warm? = nil, what: String = "payment",
-                     done: @escaping (Result<(status: Int, body: String), Failure>) -> Void) {
+                     done: @escaping (Result<(status: Int, body: String), Failure>) -> Void) -> Handle? {
         guard url.scheme == "http", let name = url.host, OnionAddress.isHost(name),
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
             warm?.drop("the payment's address is not an onion")
-            done(.failure(.notOnion)); return
+            done(.failure(.notOnion)); return nil
         }
         let host = name.lowercased()
-        guard let target = requestTarget(url) else { warm?.drop("no path"); done(.failure(.notOnion)); return }
+        guard let target = requestTarget(url) else { warm?.drop("no path"); done(.failure(.notOnion)); return nil }
         let head = "POST \(target) HTTP/1.1\r\nHost: \(host)\r\n"
             + "Content-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
-        guard let port = portOf(url) else { warm?.drop("no port"); done(.failure(.notOnion)); return }
+        guard let port = portOf(url) else { warm?.drop("no port"); done(.failure(.notOnion)); return nil }
         let request = Data(head.utf8) + body
         var label = circuit
         if let warm {
@@ -118,7 +120,7 @@ enum OnionPost {
                 let age = Int((Date().timeIntervalSince(warm.openedAt) * 1000).rounded())
                 if warm.take(request, timeout: timeout, answerTimeout: answerTimeout, done: done) {
                     print("[foxy] onion post: the payment goes on the way opened ahead \(age) ms ago")
-                    return
+                    return nil
                 }
                 // not good any more: a new stream on its circuit, where Tor has the rendezvous with their phone already
                 print("[foxy] onion post: the way opened ahead \(age) ms ago is no longer good; a new stream on its circuit")
@@ -128,8 +130,16 @@ enum OnionPost {
                 warm.drop("it was opened to another address")
             }
         }
-        _ = connect(host: host, port: port, request: request,
-                    circuit: label, timeout: timeout, answerTimeout: answerTimeout, what: what, done: done)
+        return connect(host: host, port: port, request: request,
+                       circuit: label, timeout: timeout, answerTimeout: answerTimeout, what: what, done: done).map(Handle.init)
+    }
+
+    /// (Build 34) A post that can be stopped: `stop()` closes its connection to Tor's port, sends nothing more, and its
+    /// `done` is never told (the caller answers for it). A reply's lookup whose screen went (FoxyBridge+Problem `replyEnd`).
+    final class Handle {
+        fileprivate let exchange: Exchange
+        fileprivate init(_ exchange: Exchange) { self.exchange = exchange }
+        func stop() { let e = exchange; e.queue.async { e.drop() } }
     }
 
     /// How long a way opened ahead may have been connected and still carry the payment: while it is still connecting

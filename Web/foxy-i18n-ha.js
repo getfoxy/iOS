@@ -1095,7 +1095,7 @@
     "No receipts to copy.": "Babu rasidin da za a kwafa.",
     "No relay answered. Try again in a minute.": "Babu relay da ya amsa. Sake gwadawa nan da minti ɗaya.",
     "No reply yet. Foxy looks for one when you open the app.": "Babu amsa tukuna. Foxy na nema idan ka buɗe manhajar.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Babu amsa tukuna. Foxy na nema yayin da manhajar ke buɗe, ’yan mintuna bayan ka buɗe ta.",
+    "No reply yet. Foxy looks for one while this screen is open.": "Babu amsa tukuna. Foxy na nema yayin da wannan allon ke buɗe.",
     "No reports yet.": "Babu rahoto tukuna.",
     "No scanning needed.": "Ba a buƙatar skena.",
     "No such setting.": "Babu irin wannan saiti.",
