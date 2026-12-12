@@ -1471,6 +1471,7 @@
     "SEND ALL": "ОТПРАВИТЬ ВСЁ",
     "SEND ALL TO": "ОТПРАВИТЬ ВСЁ НА",
     "SEND ALL is already running.": "ОТПРАВИТЬ ВСЁ уже идёт.",
+    "SEND ALL is running": "ОТПРАВИТЬ ВСЁ идёт",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "ОТПРАВИТЬ ВСЁ платит на Lightning-адрес, по счёту, на Ecash ID или на биткоин-адрес.",
     "SEND ALL stopped before the end. What stayed is listed.": "ОТПРАВИТЬ ВСЁ остановилось до конца. Что осталось, показано в списке.",
     "SEND ALL stopped.": "ОТПРАВИТЬ ВСЁ остановлено.",

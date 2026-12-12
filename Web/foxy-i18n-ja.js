@@ -1471,6 +1471,7 @@
     "SEND ALL": "すべて送金",
     "SEND ALL TO": "すべて送金の宛先",
     "SEND ALL is already running.": "「すべて送金」はすでに実行中です。",
+    "SEND ALL is running": "「すべて送金」を実行中",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "「すべて送金」は、Lightningアドレス、請求書、Ecash ID、ビットコインアドレスに支払えます。",
     "SEND ALL stopped before the end. What stayed is listed.": "「すべて送金」は最後まで終わらず停止しました。残ったものを一覧に示します。",
     "SEND ALL stopped.": "「すべて送金」が停止しました。",

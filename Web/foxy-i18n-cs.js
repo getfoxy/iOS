@@ -1471,6 +1471,7 @@
     "SEND ALL": "POSLAT VŠE",
     "SEND ALL TO": "POSLAT VŠE NA",
     "SEND ALL is already running.": "POSLAT VŠE už běží.",
+    "SEND ALL is running": "POSLAT VŠE běží",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "POSLAT VŠE platí na adresu Lightning, fakturu, Ecash ID nebo adresu bitcoinu.",
     "SEND ALL stopped before the end. What stayed is listed.": "POSLAT VŠE se zastavilo před koncem. Co zůstalo, je v seznamu.",
     "SEND ALL stopped.": "POSLAT VŠE se zastavilo.",

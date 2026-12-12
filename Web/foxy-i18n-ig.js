@@ -1471,6 +1471,7 @@
     "SEND ALL": "ZIGA NIILE",
     "SEND ALL TO": "ZIGA NIILE NYE",
     "SEND ALL is already running.": "ZIGA NIILE na-aga n'ihu ugbu a.",
+    "SEND ALL is running": "ZIGA NIILE na-aga",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "ZIGA NIILE na-akwụ ụgwọ adreesị Lightning, akwụkwọ ụgwọ, Ecash ID ma ọ bụ adreesị bitcoin.",
     "SEND ALL stopped before the end. What stayed is listed.": "ZIGA NIILE kwụsịrị tupu ọ gwụ. Edepụtara ihe fọdụrụ.",
     "SEND ALL stopped.": "ZIGA NIILE kwụsịrị.",

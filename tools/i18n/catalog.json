@@ -1680,6 +1680,7 @@
       "SEND ALL": "SEND ALL",
       "SEND ALL TO": "SEND ALL TO",
       "SEND ALL is already running.": "SEND ALL is already running.",
+      "SEND ALL is running": "SEND ALL is running",
       "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.",
       "SEND ALL stopped before the end. What stayed is listed.": "SEND ALL stopped before the end. What stayed is listed.",
       "SEND ALL stopped.": "SEND ALL stopped.",

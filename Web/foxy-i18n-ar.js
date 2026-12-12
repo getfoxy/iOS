@@ -1471,6 +1471,7 @@
     "SEND ALL": "إرسال الكل",
     "SEND ALL TO": "إرسال الكل إلى",
     "SEND ALL is already running.": "إرسال الكل يعمل بالفعل.",
+    "SEND ALL is running": "إرسال الكل يعمل",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "إرسال الكل يدفع إلى عنوان Lightning أو فاتورة أو Ecash ID أو عنوان bitcoin.",
     "SEND ALL stopped before the end. What stayed is listed.": "توقف إرسال الكل قبل النهاية. ما بقي مدرج.",
     "SEND ALL stopped.": "توقف إرسال الكل.",

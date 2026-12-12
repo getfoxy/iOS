@@ -1471,6 +1471,7 @@
     "SEND ALL": "GỬI TẤT CẢ",
     "SEND ALL TO": "GỬI TẤT CẢ ĐẾN",
     "SEND ALL is already running.": "GỬI TẤT CẢ đang chạy rồi.",
+    "SEND ALL is running": "GỬI TẤT CẢ đang chạy",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "GỬI TẤT CẢ trả cho địa chỉ Lightning, hóa đơn, Ecash ID hoặc địa chỉ bitcoin.",
     "SEND ALL stopped before the end. What stayed is listed.": "GỬI TẤT CẢ dừng trước khi xong. Phần còn lại được liệt kê.",
     "SEND ALL stopped.": "GỬI TẤT CẢ đã dừng.",

@@ -1471,6 +1471,7 @@
     "SEND ALL": "TUMA ZOTE",
     "SEND ALL TO": "TUMA ZOTE KWA",
     "SEND ALL is already running.": "TUMA ZOTE tayari inaendelea.",
+    "SEND ALL is running": "TUMA ZOTE inaendelea",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "TUMA ZOTE hulipa anwani ya Lightning, ankara, Ecash ID au anwani ya bitcoin.",
     "SEND ALL stopped before the end. What stayed is listed.": "TUMA ZOTE ilisimama kabla ya mwisho. Kilichobaki kimeorodheshwa.",
     "SEND ALL stopped.": "TUMA ZOTE ilisimama.",

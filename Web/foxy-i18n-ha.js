@@ -1471,6 +1471,7 @@
     "SEND ALL": "TURA DUKA",
     "SEND ALL TO": "TURA DUKA ZUWA",
     "SEND ALL is already running.": "TURA DUKA yana gudana tuni.",
+    "SEND ALL is running": "TURA DUKA yana gudana",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "TURA DUKA yana biyan adireshin Lightning, takardar biya, Ecash ID ko adireshin bitcoin.",
     "SEND ALL stopped before the end. What stayed is listed.": "TURA DUKA ya tsaya kafin ƙarshe. An lissafa abin da ya rage.",
     "SEND ALL stopped.": "TURA DUKA ya tsaya.",

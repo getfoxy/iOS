@@ -1471,6 +1471,7 @@
     "SEND ALL": "모두 보내기",
     "SEND ALL TO": "모두 보내기 대상",
     "SEND ALL is already running.": "'모두 보내기'가 이미 실행 중입니다.",
+    "SEND ALL is running": "'모두 보내기' 실행 중",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "'모두 보내기'는 Lightning 주소, 인보이스, Ecash ID, 비트코인 주소로 결제합니다.",
     "SEND ALL stopped before the end. What stayed is listed.": "'모두 보내기'가 끝나기 전에 멈췄습니다. 남은 항목은 목록에 있습니다.",
     "SEND ALL stopped.": "'모두 보내기'가 멈췄습니다.",

@@ -1471,6 +1471,7 @@
     "SEND ALL": "FI GBOGBO RÁNṢẸ́",
     "SEND ALL TO": "FI GBOGBO RÁNṢẸ́ SÍ",
     "SEND ALL is already running.": "FI GBOGBO RÁNṢẸ́ ti ń ṣiṣẹ́ lọ́wọ́.",
+    "SEND ALL is running": "FI GBOGBO RÁNṢẸ́ ń ṣiṣẹ́",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "FI GBOGBO RÁNṢẸ́ ń san àdírẹ́sì Lightning, ìwé owó, Ecash ID tàbí àdírẹ́sì bitcoin.",
     "SEND ALL stopped before the end. What stayed is listed.": "FI GBOGBO RÁNṢẸ́ dúró kí ó tó parí. A ṣe àkójọ ohun tó kù.",
     "SEND ALL stopped.": "FI GBOGBO RÁNṢẸ́ dúró.",

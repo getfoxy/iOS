@@ -1471,6 +1471,7 @@
     "SEND ALL": "ส่งทั้งหมด",
     "SEND ALL TO": "ส่งทั้งหมดไปยัง",
     "SEND ALL is already running.": "ส่งทั้งหมดกำลังทำงานอยู่แล้ว",
+    "SEND ALL is running": "ส่งทั้งหมดกำลังทำงาน",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "ส่งทั้งหมดจ่ายให้ที่อยู่ Lightning ใบแจ้งหนี้ Ecash ID หรือที่อยู่ bitcoin",
     "SEND ALL stopped before the end. What stayed is listed.": "ส่งทั้งหมดหยุดก่อนจบ รายการที่เหลือแสดงไว้",
     "SEND ALL stopped.": "ส่งทั้งหมดหยุดแล้ว",

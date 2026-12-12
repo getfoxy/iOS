@@ -1471,6 +1471,7 @@
     "SEND ALL": "THUMELA KONKE",
     "SEND ALL TO": "THUMELA KONKE KU",
     "SEND ALL is already running.": "THUMELA KONKE sekuyaqhubeka.",
+    "SEND ALL is running": "THUMELA KONKE iyaqhubeka",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "THUMELA KONKE ikhokha ikheli le-Lightning, i-invoyisi, i-Ecash ID noma ikheli le-bitcoin.",
     "SEND ALL stopped before the end. What stayed is listed.": "THUMELA KONKE kumile ngaphambi kokuphela. Okusele kuhlelwe ohlwini.",
     "SEND ALL stopped.": "THUMELA KONKE kumile.",

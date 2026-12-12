@@ -1471,6 +1471,7 @@
     "SEND ALL": "TOUT ENVOYER",
     "SEND ALL TO": "TOUT ENVOYER À",
     "SEND ALL is already running.": "TOUT ENVOYER est déjà en cours.",
+    "SEND ALL is running": "TOUT ENVOYER est en cours",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "TOUT ENVOYER paie une adresse Lightning, une facture, un Ecash ID ou une adresse bitcoin.",
     "SEND ALL stopped before the end. What stayed is listed.": "TOUT ENVOYER s'est arrêté avant la fin. Ce qui reste est listé.",
     "SEND ALL stopped.": "TOUT ENVOYER s'est arrêté.",

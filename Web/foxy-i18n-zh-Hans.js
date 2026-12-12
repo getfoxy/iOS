@@ -1471,6 +1471,7 @@
     "SEND ALL": "全部发送",
     "SEND ALL TO": "全部发送至",
     "SEND ALL is already running.": "“全部发送”已在运行。",
+    "SEND ALL is running": "“全部发送”正在运行",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "“全部发送”可付款给 Lightning 地址、账单、Ecash ID 或比特币地址。",
     "SEND ALL stopped before the end. What stayed is listed.": "“全部发送”未完成就停止了。剩下的已列出。",
     "SEND ALL stopped.": "“全部发送”已停止。",

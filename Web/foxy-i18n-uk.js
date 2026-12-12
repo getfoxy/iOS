@@ -1471,6 +1471,7 @@
     "SEND ALL": "НАДІСЛАТИ ВСЕ",
     "SEND ALL TO": "НАДІСЛАТИ ВСЕ НА",
     "SEND ALL is already running.": "НАДІСЛАТИ ВСЕ вже триває.",
+    "SEND ALL is running": "НАДІСЛАТИ ВСЕ триває",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "НАДІСЛАТИ ВСЕ платить на Lightning-адресу, за рахунком, на Ecash ID або на біткоїн-адресу.",
     "SEND ALL stopped before the end. What stayed is listed.": "НАДІСЛАТИ ВСЕ зупинилося до кінця. Що залишилося, показано в списку.",
     "SEND ALL stopped.": "НАДІСЛАТИ ВСЕ зупинено.",

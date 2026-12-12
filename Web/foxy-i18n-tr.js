@@ -1471,6 +1471,7 @@
     "SEND ALL": "HEPSİNİ GÖNDER",
     "SEND ALL TO": "HEPSİNİ ŞURAYA GÖNDER",
     "SEND ALL is already running.": "HEPSİNİ GÖNDER zaten çalışıyor.",
+    "SEND ALL is running": "HEPSİNİ GÖNDER çalışıyor",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "HEPSİNİ GÖNDER bir Lightning adresine, faturaya, Ecash ID'ye veya bitcoin adresine öder.",
     "SEND ALL stopped before the end. What stayed is listed.": "HEPSİNİ GÖNDER sonuna kadar gitmeden durdu. Kalanlar listelendi.",
     "SEND ALL stopped.": "HEPSİNİ GÖNDER durdu.",

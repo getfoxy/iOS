@@ -1471,6 +1471,7 @@
     "SEND ALL": "ALLES VERSTUREN",
     "SEND ALL TO": "ALLES VERSTUREN NAAR",
     "SEND ALL is already running.": "ALLES VERSTUREN loopt al.",
+    "SEND ALL is running": "ALLES VERSTUREN loopt",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "ALLES VERSTUREN betaalt een Lightning-adres, een factuur, een Ecash ID of een bitcoinadres.",
     "SEND ALL stopped before the end. What stayed is listed.": "ALLES VERSTUREN stopte voor het einde. Wat bleef staan, staat in de lijst.",
     "SEND ALL stopped.": "ALLES VERSTUREN is gestopt.",

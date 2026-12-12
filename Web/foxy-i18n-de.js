@@ -1471,6 +1471,7 @@
     "SEND ALL": "ALLES SENDEN",
     "SEND ALL TO": "ALLES SENDEN AN",
     "SEND ALL is already running.": "ALLES SENDEN läuft schon.",
+    "SEND ALL is running": "ALLES SENDEN läuft",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "ALLES SENDEN zahlt an eine Lightning-Adresse, eine Rechnung, eine Ecash ID oder eine Bitcoin-Adresse.",
     "SEND ALL stopped before the end. What stayed is listed.": "ALLES SENDEN wurde vor dem Ende gestoppt. Was geblieben ist, steht in der Liste.",
     "SEND ALL stopped.": "ALLES SENDEN wurde gestoppt.",

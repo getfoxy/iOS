@@ -1471,6 +1471,7 @@
     "SEND ALL": "KIRIM SEMUA",
     "SEND ALL TO": "KIRIM SEMUA KE",
     "SEND ALL is already running.": "KIRIM SEMUA sudah berjalan.",
+    "SEND ALL is running": "KIRIM SEMUA sedang berjalan",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "KIRIM SEMUA membayar alamat Lightning, faktur, Ecash ID, atau alamat bitcoin.",
     "SEND ALL stopped before the end. What stayed is listed.": "KIRIM SEMUA berhenti sebelum selesai. Yang tersisa tercantum.",
     "SEND ALL stopped.": "KIRIM SEMUA berhenti.",

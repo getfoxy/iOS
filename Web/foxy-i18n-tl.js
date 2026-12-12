@@ -1471,6 +1471,7 @@
     "SEND ALL": "IPADALA LAHAT",
     "SEND ALL TO": "IPADALA LAHAT SA",
     "SEND ALL is already running.": "Tumatakbo na ang IPADALA LAHAT.",
+    "SEND ALL is running": "Tumatakbo ang IPADALA LAHAT",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "Binabayaran ng IPADALA LAHAT ang Lightning address, invoice, Ecash ID o bitcoin address.",
     "SEND ALL stopped before the end. What stayed is listed.": "Tumigil ang IPADALA LAHAT bago matapos. Nakalista ang natira.",
     "SEND ALL stopped.": "Tumigil ang IPADALA LAHAT.",

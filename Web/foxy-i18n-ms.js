@@ -1471,6 +1471,7 @@
     "SEND ALL": "HANTAR SEMUA",
     "SEND ALL TO": "HANTAR SEMUA KE",
     "SEND ALL is already running.": "HANTAR SEMUA sudah berjalan.",
+    "SEND ALL is running": "HANTAR SEMUA sedang berjalan",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "HANTAR SEMUA membayar alamat Lightning, invois, Ecash ID atau alamat bitcoin.",
     "SEND ALL stopped before the end. What stayed is listed.": "HANTAR SEMUA berhenti sebelum tamat. Yang tinggal disenaraikan.",
     "SEND ALL stopped.": "HANTAR SEMUA berhenti.",

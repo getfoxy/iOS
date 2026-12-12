@@ -1471,6 +1471,7 @@
     "SEND ALL": "सब भेजें",
     "SEND ALL TO": "सब यहाँ भेजें",
     "SEND ALL is already running.": "सब भेजें पहले से चल रहा है।",
+    "SEND ALL is running": "सब भेजें चल रहा है",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "सब भेजें Lightning एड्रेस, इनवॉइस, Ecash ID या bitcoin पते को भुगतान करता है।",
     "SEND ALL stopped before the end. What stayed is listed.": "सब भेजें अंत से पहले रुक गया। जो बचा है उसकी सूची है।",
     "SEND ALL stopped.": "सब भेजें रुक गया।",

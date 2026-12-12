@@ -1471,6 +1471,7 @@
     "SEND ALL": "INVIA TUTTO",
     "SEND ALL TO": "INVIA TUTTO A",
     "SEND ALL is already running.": "INVIA TUTTO è già in corso.",
+    "SEND ALL is running": "INVIA TUTTO è in corso",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "INVIA TUTTO paga un indirizzo Lightning, una fattura, un Ecash ID o un indirizzo bitcoin.",
     "SEND ALL stopped before the end. What stayed is listed.": "INVIA TUTTO si è fermato prima della fine. Ciò che è rimasto è in elenco.",
     "SEND ALL stopped.": "INVIA TUTTO si è fermato.",

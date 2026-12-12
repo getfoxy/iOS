@@ -1471,6 +1471,7 @@
     "SEND ALL": "STUUR ALLES",
     "SEND ALL TO": "STUUR ALLES NA",
     "SEND ALL is already running.": "STUUR ALLES loop reeds.",
+    "SEND ALL is running": "STUUR ALLES loop",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "STUUR ALLES betaal 'n Lightning-adres, 'n faktuur, 'n Ecash ID of 'n bitcoin-adres.",
     "SEND ALL stopped before the end. What stayed is listed.": "STUUR ALLES het voor die einde gestop. Wat gebly het, word gelys.",
     "SEND ALL stopped.": "STUUR ALLES het gestop.",

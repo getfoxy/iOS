@@ -1471,6 +1471,7 @@
     "SEND ALL": "SKICKA ALLT",
     "SEND ALL TO": "SKICKA ALLT TILL",
     "SEND ALL is already running.": "SKICKA ALLT pågår redan.",
+    "SEND ALL is running": "SKICKA ALLT pågår",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "SKICKA ALLT betalar en Lightning-adress, en faktura, ett Ecash ID eller en bitcoinadress.",
     "SEND ALL stopped before the end. What stayed is listed.": "SKICKA ALLT stannade före slutet. Det som blev kvar står i listan.",
     "SEND ALL stopped.": "SKICKA ALLT stoppades.",

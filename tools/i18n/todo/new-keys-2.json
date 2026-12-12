@@ -1,7 +1,7 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 2,
+  "web.exact": 0,
   "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
@@ -10,24 +10,7 @@
   "recheck": 2
  },
  "web": {
-  "exact": {
-   "Change from moving it. The invoice was already made, so it stays here.": {
-    "en": "Change from moving it. The invoice was already made, so it stays here.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26zc-send-all.js:68"
-    ],
-    "missing": "all"
-   },
-   "Kept back for network fees that were not needed. The invoice was already made, so it stays here.": {
-    "en": "Kept back for network fees that were not needed. The invoice was already made, so it stays here.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26zc-send-all.js:67"
-    ],
-    "missing": "all"
-   }
-  },
+  "exact": {},
   "patterns": {},
   "units": {}
  },

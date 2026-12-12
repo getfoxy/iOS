@@ -1471,6 +1471,7 @@
     "SEND ALL": "WYŚLIJ WSZYSTKO",
     "SEND ALL TO": "WYŚLIJ WSZYSTKO NA",
     "SEND ALL is already running.": "WYŚLIJ WSZYSTKO już trwa.",
+    "SEND ALL is running": "WYŚLIJ WSZYSTKO trwa",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "WYŚLIJ WSZYSTKO płaci na adres Lightning, fakturę, Ecash ID lub adres bitcoin.",
     "SEND ALL stopped before the end. What stayed is listed.": "WYŚLIJ WSZYSTKO zatrzymało się przed końcem. To, co zostało, jest na liście.",
     "SEND ALL stopped.": "WYŚLIJ WSZYSTKO zatrzymano.",

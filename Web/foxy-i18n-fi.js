@@ -1471,6 +1471,7 @@
     "SEND ALL": "LÄHETÄ KAIKKI",
     "SEND ALL TO": "LÄHETÄ KAIKKI KOHTEESEEN",
     "SEND ALL is already running.": "LÄHETÄ KAIKKI on jo käynnissä.",
+    "SEND ALL is running": "LÄHETÄ KAIKKI on käynnissä",
     "SEND ALL pays a Lightning address, an invoice, an Ecash ID or a bitcoin address.": "LÄHETÄ KAIKKI maksaa Lightning-osoitteeseen, laskuun, Ecash ID:hen tai bitcoin-osoitteeseen.",
     "SEND ALL stopped before the end. What stayed is listed.": "LÄHETÄ KAIKKI pysähtyi ennen loppua. Mitä jäi, on listattu.",
     "SEND ALL stopped.": "LÄHETÄ KAIKKI pysähtyi.",
