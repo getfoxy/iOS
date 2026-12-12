@@ -13,10 +13,21 @@ final class SomethingNewRulesTests: XCTestCase {
     let tok2 = String(repeating: "cd", count: 32)
     let onion = "http://" + String(repeating: "a", count: 56) + ".onion"
 
-    func testNoRelayAddressMeansNothingLeaves() {
-        // shipped empty until the relay is deployed: no URL, so nothing is ever sent
-        XCTAssertEqual(R.relayAddress, "")
-        XCTAssertNil(R.relayURL("/r"))
+    func testNoRelayAddressMeansNothingLeaves() throws {
+        // no address, no URL: nothing is ever sent (the rule, with an empty address given to it)
+        XCTAssertNil(R.relayURL("/r", address: ""))
+        XCTAssertNil(R.relayURL("/u", address: ""))
+        // the deployed relay (2026-12-12): its onion, plain http, no port, path, query, user or other host
+        XCTAssertEqual(R.relayAddress, "http://gtr2zjl3evsgoahgyp5ascixofzyktkbvl3ybm2uv5qgjix2f6h735id.onion")
+        let deployed = try XCTUnwrap(URL(string: R.relayAddress))
+        XCTAssertEqual(deployed.scheme, "http")
+        XCTAssertEqual(deployed.host, "gtr2zjl3evsgoahgyp5ascixofzyktkbvl3ybm2uv5qgjix2f6h735id.onion")
+        XCTAssertNil(deployed.port)
+        XCTAssertEqual(deployed.path, "")
+        XCTAssertNil(deployed.query)
+        XCTAssertNil(deployed.user)
+        XCTAssertEqual(R.relayURL("/r")?.absoluteString, R.relayAddress + "/r")
+        XCTAssertEqual(R.relayURL("/u")?.absoluteString, R.relayAddress + "/u")
         XCTAssertEqual(R.relayURL("/r", address: onion)?.absoluteString, onion + "/r")
         XCTAssertEqual(R.relayURL("/u", address: onion)?.absoluteString, onion + "/u")
         XCTAssertNil(R.relayURL("/x", address: onion))
