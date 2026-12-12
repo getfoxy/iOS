@@ -1090,7 +1090,6 @@
     "No relay answered. Try again in a minute.": "Không có relay nào trả lời. Hãy thử lại sau một phút.",
     "No reply yet. Foxy looks for one when you open the app.": "Chưa có trả lời. Foxy sẽ kiểm tra khi bạn mở ứng dụng.",
     "No reply yet. Foxy looks for one while this screen is open.": "Chưa có trả lời. Foxy kiểm tra khi màn hình này đang mở.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Chưa có trả lời. Foxy kiểm tra khi ứng dụng đang mở, vài phút sau khi bạn mở.",
     "No reports yet.": "Chưa có báo cáo nào.",
     "No scanning needed.": "Không cần quét mã.",
     "No such setting.": "Không có cài đặt như vậy.",

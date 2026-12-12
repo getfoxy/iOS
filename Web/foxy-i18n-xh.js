@@ -1090,7 +1090,6 @@
     "No relay answered. Try again in a minute.": "Akukho rili iphendulileyo. Zama kwakhona kwimizuzu.",
     "No reply yet. Foxy looks for one when you open the app.": "Akukabikho mpendulo. I-Foxy iyayikhangela xa uvula i-app.",
     "No reply yet. Foxy looks for one while this screen is open.": "Akukabikho mpendulo. I-Foxy iyakhangela xa esi sikrini sivuliwe.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Akukabikho mpendulo. I-Foxy iyakhangela xa i-app ivuliwe, imizuzu embalwa emva kokuba uyivulile.",
     "No reports yet.": "Akukabikho ngxelo.",
     "No scanning needed.": "Akufuneki kuskena.",
     "No such setting.": "Akukho cwangciso loluhlobo.",

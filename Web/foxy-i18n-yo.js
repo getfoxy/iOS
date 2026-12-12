@@ -1090,7 +1090,6 @@
     "No relay answered. Try again in a minute.": "Kò sí relay tó dáhùn. Gbìyànjú lẹ́ẹ̀kan sí i láàrin ìṣẹ́jú kan.",
     "No reply yet. Foxy looks for one when you open the app.": "Kò sí ìdáhùn síbẹ̀. Foxy máa ń wá a nígbà tí o bá ṣí áàpù náà.",
     "No reply yet. Foxy looks for one while this screen is open.": "Kò sí ìdáhùn síbẹ̀. Foxy ń wá a nígbà tí ojú-ìwé yìí bá ṣí sílẹ̀.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Kò sí ìdáhùn síbẹ̀. Foxy ń wá a nígbà tí áàpù bá ṣí sílẹ̀, ìṣẹ́jú díẹ̀ lẹ́yìn tí o ṣí i.",
     "No reports yet.": "Kò tíì sí ìròyìn kankan.",
     "No scanning needed.": "Kò nílò síkáànì.",
     "No such setting.": "Kò sí ètò bẹ́ẹ̀.",

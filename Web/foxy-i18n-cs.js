@@ -1090,7 +1090,6 @@
     "No relay answered. Try again in a minute.": "Žádný relay neodpověděl. Zkuste to za minutu.",
     "No reply yet. Foxy looks for one when you open the app.": "Zatím bez odpovědi. Foxy ji hledá, když otevřete aplikaci.",
     "No reply yet. Foxy looks for one while this screen is open.": "Zatím bez odpovědi. Foxy hledá, dokud je tato obrazovka otevřená.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Zatím bez odpovědi. Foxy hledá, dokud je aplikace otevřená, pár minut po otevření.",
     "No reports yet.": "Zatím žádná hlášení.",
     "No scanning needed.": "Bez skenování.",
     "No such setting.": "Takové nastavení neexistuje.",

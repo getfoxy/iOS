@@ -1090,7 +1090,6 @@
     "No relay answered. Try again in a minute.": "Ọ dịghị relay zara. Nwaa ọzọ n'ime otu nkeji.",
     "No reply yet. Foxy looks for one when you open the app.": "Enwebeghị azịza. Foxy na-achọ ya mgbe ị meghere ngwa ahụ.",
     "No reply yet. Foxy looks for one while this screen is open.": "Enwebeghị azịza. Foxy na-achọ ya mgbe ihuenyo a meghere.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Enwebeghị azịza. Foxy na-achọ ya mgbe ngwa ahụ meghere, nkeji ole na ole mgbe ị meghere ya.",
     "No reports yet.": "Enweghị akụkọ ọ bụla ugbu a.",
     "No scanning needed.": "Ọ dịghị mkpa ịskan.",
     "No such setting.": "Ọ dịghị ntọala dị otú ahụ.",

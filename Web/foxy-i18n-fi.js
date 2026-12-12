@@ -1090,7 +1090,6 @@
     "No relay answered. Try again in a minute.": "Mikään välittäjä ei vastannut. Yritä minuutin kuluttua uudelleen.",
     "No reply yet. Foxy looks for one when you open the app.": "Ei vielä vastausta. Foxy tarkistaa, kun avaat sovelluksen.",
     "No reply yet. Foxy looks for one while this screen is open.": "Ei vielä vastausta. Foxy tarkistaa, kun tämä näkymä on auki.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Ei vielä vastausta. Foxy tarkistaa, kun sovellus on auki, muutama minuutti avaamisen jälkeen.",
     "No reports yet.": "Ei vielä raportteja.",
     "No scanning needed.": "Skannausta ei tarvita.",
     "No such setting.": "Tuollaista asetusta ei ole.",

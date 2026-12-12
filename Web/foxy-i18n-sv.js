@@ -1090,7 +1090,6 @@
     "No relay answered. Try again in a minute.": "Ingen relä svarade. Försök igen om en minut.",
     "No reply yet. Foxy looks for one when you open the app.": "Inget svar än. Foxy letar efter ett när du öppnar appen.",
     "No reply yet. Foxy looks for one while this screen is open.": "Inget svar än. Foxy letar medan den här skärmen är öppen.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Inget svar än. Foxy letar medan appen är öppen, några minuter efter att du öppnat den.",
     "No reports yet.": "Inga rapporter än.",
     "No scanning needed.": "Ingen skanning behövs.",
     "No such setting.": "Ingen sådan inställning.",

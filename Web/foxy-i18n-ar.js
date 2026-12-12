@@ -1090,7 +1090,6 @@
     "No relay answered. Try again in a minute.": "لم يجب أي ريلاي. حاول مرة أخرى بعد دقيقة.",
     "No reply yet. Foxy looks for one when you open the app.": "لا ردّ بعد. يبحث Foxy عن ردّ عندما تفتح التطبيق.",
     "No reply yet. Foxy looks for one while this screen is open.": "لا ردّ بعد. يبحث Foxy عن ردّ ما دامت هذه الشاشة مفتوحة.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "لا ردّ بعد. يبحث Foxy عن ردّ ما دام التطبيق مفتوحًا، بعد دقائق من فتحه.",
     "No reports yet.": "لا بلاغات بعد.",
     "No scanning needed.": "لا حاجة للمسح.",
     "No such setting.": "لا يوجد إعداد كهذا.",

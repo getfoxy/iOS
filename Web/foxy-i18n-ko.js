@@ -1090,7 +1090,6 @@
     "No relay answered. Try again in a minute.": "응답한 릴레이가 없습니다. 1분 뒤 다시 시도하세요.",
     "No reply yet. Foxy looks for one when you open the app.": "아직 답장이 없습니다. 앱을 열면 Foxy가 확인합니다.",
     "No reply yet. Foxy looks for one while this screen is open.": "아직 답장이 없습니다. 이 화면이 열려 있는 동안 Foxy가 확인합니다.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "아직 답장이 없습니다. 앱이 열려 있는 동안, 연 지 몇 분 뒤에 Foxy가 확인합니다.",
     "No reports yet.": "아직 신고가 없습니다.",
     "No scanning needed.": "스캔이 필요하지 않습니다.",
     "No such setting.": "그런 설정이 없습니다.",

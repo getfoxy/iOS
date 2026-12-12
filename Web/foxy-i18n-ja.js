@@ -1090,7 +1090,6 @@
     "No relay answered. Try again in a minute.": "どのリレーも応答しませんでした。1分後にもう一度お試しください。",
     "No reply yet. Foxy looks for one when you open the app.": "まだ返信はありません。アプリを開くとFoxyが確認します。",
     "No reply yet. Foxy looks for one while this screen is open.": "まだ返信はありません。この画面を開いている間、Foxyが確認します。",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "まだ返信はありません。アプリを開いている間、開いてから数分後にFoxyが確認します。",
     "No reports yet.": "まだ報告はありません。",
     "No scanning needed.": "スキャン不要です。",
     "No such setting.": "そのような設定はありません。",

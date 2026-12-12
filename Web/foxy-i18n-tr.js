@@ -1090,7 +1090,6 @@
     "No relay answered. Try again in a minute.": "Hiçbir röle yanıt vermedi. Bir dakika sonra tekrar deneyin.",
     "No reply yet. Foxy looks for one when you open the app.": "Henüz yanıt yok. Foxy, uygulamayı açtığınızda bakar.",
     "No reply yet. Foxy looks for one while this screen is open.": "Henüz yanıt yok. Foxy, bu ekran açıkken bakar.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Henüz yanıt yok. Foxy, uygulama açıkken, açtıktan birkaç dakika sonra bakar.",
     "No reports yet.": "Henüz rapor yok.",
     "No scanning needed.": "Tarama gerekmez.",
     "No such setting.": "Böyle bir ayar yok.",

@@ -1090,7 +1090,6 @@
     "No relay answered. Try again in a minute.": "Ningún relay respondió. Inténtalo de nuevo en un minuto.",
     "No reply yet. Foxy looks for one when you open the app.": "Aún no hay respuesta. Foxy la busca cuando abres la app.",
     "No reply yet. Foxy looks for one while this screen is open.": "Aún no hay respuesta. Foxy busca una mientras esta pantalla está abierta.",
-    "No reply yet. Foxy looks while the app is open, a few minutes after you open it.": "Aún no hay respuesta. Foxy busca mientras la app está abierta, unos minutos después de abrirla.",
     "No reports yet.": "Aún no hay informes.",
     "No scanning needed.": "Sin necesidad de escanear.",
     "No such setting.": "No existe ese ajuste.",
