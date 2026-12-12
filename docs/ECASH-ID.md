@@ -6,7 +6,7 @@ ECASH ID shows it as a QR code with SHARE, and a new one at every visit, all
 from the same words, so each person given one holds their own (Several IDs,
 below). Another Foxy scans it, or pastes it
 on the home screen, names the contact, and from then on pays it from
-CONTACTS (SEND › CONTACTS, or CONTACTS in the menu). The ID itself is never what the money is locked to: every payment
+CONTACTS (SEND › CONTACTS, or home's CONTACT), or by pasting or scanning their ID. The ID itself is never what the money is locked to: every payment
 is locked, by NUT-28 (pay-to-blinded-key, P2BK), to keys nobody has seen
 before, which only the ID's seed can open.
 
@@ -853,20 +853,30 @@ its name at the top, a card above them with how many came and what they come
 to and ALL PAYMENTS for the whole list again, and a row that shows its code
 again, to share, rename or check (it counts as shown, and moves no counter).
 
-CONTACTS, from the menu or from SEND, lists the contacts; an Ecash ID reads
+CONTACTS, from home's CONTACT button or from SEND, lists the contacts; an Ecash ID reads
 ECASH ID, and tapping it goes to SET AMOUNT for that contact (the payment
-above), from either. An empty CONTACTS says "Ask another Foxy user to share
-their Ecash ID with you to add them as a contact." with ADD AN ECASH ID, a card
-with a field to paste the ID into (PASTE AN ECASH ID, NEXT reads it as a pasted
-one is), and SCAN AN ECASH ID under it (the camera, then the same). Neither is
-offered where the wallet cannot read an ID, and SCAN is not where it cannot
-scan.
+above), from either. An empty CONTACTS says "Scan or paste an Ecash ID or a
+Lightning address to add a contact." with PASTE (the clipboard, as home's PASTE
+reads it; a page with no clipboard gets a card with a field, PASTE AN ECASH ID)
+and SCAN under it (the camera). An Ecash ID goes to NAME THIS CONTACT?; a
+Lightning address or LNURL to the same question, starting from the name before
+its @, and is kept as paying one keeps it. Nothing is paid from here. Neither
+button is offered where the wallet cannot read an ID, and SCAN is not where it
+cannot scan.
+
+An Ecash ID pasted or scanned anywhere else (SEND's PASTE and camera, home's
+SCAN and PASTE) pays that person (the keeper, 2026-12-11): a contact already
+goes straight to SET AMOUNT for them; a new one asks NAME THIS CONTACT? first
+(NEXT; a name left empty keeps it as "Ecash ID"), is kept, then SET AMOUNT.
+After the amount, at a mint with two balances, CURRENCY asks which pays where
+both can; where only one can, nothing is asked. Then the confirmation. From a
+card's SEND, which pays Lightning only, an ID is only added.
 
 The menu, in this order, every section shut until it is tapped open:
 
     BACKUP ACCOUNT    only while the wallet holds a balance and the words are not verified
-    six buttons       HISTORY | ASK FOXY,  CONTACTS | ECASH ID,  POINT OF SALE | SPLIT BILL  (the keeper, 2026-12-04;
-                      HISTORY carries history's ring)
+    six buttons       HISTORY | ASK FOXY,  CARD | ECASH ID,  POINT OF SALE | SPLIT BILL  (the keeper, 2026-12-04;
+                      HISTORY carries history's ring; CARD where CONTACTS was, 2026-12-11, CONTACTS being home's CONTACT)
     MINTS             SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · SWAP and WHAT YOU HOLD
                       (a mint with two balances) · OTHER MINTS (an answer remembered)
     SECURITY          FACE ID LOCK · SET PIN · HIDE BALANCE · BACKUP · RESTORE · RESTORE LOST CARD

@@ -763,9 +763,8 @@
          * which is the same wall the split screen's minimum was. */
         if (sendOver) return;
         if (val <= 0) { this.toast('Type an amount first.', true); return; }
-        // a contact's Ecash ID: its own confirmation (26o-cashu-id.js)
+        // a contact's Ecash ID: which balance pays, asked after the amount, then its own confirmation (26o-cashu-id.js)
         if (this.state.flow === 'send' && this.state.recipientKind === 'cashuid') {
-          if (this.keypadWallet) this.keypadWallet();
           this.cidNext();
           return;
         }

@@ -14,7 +14,8 @@
       starInk: c.star ? 'var(--acc)' : 'rgba(var(--ink-rgb),.4)',
       starLabel: c.star ? 'Remove from favorites' : 'Add to favorites',
       starTap: (e) => { if (e && e.stopPropagation) e.stopPropagation(); this.contactStar(c); },
-      name: this.legacyName(c.name || c.handle),
+      // (one still called "Ecash ID" with its last characters, so two left unnamed are told apart: 26o-cashu-id.js `cidRowName`)
+      name: c.cid && this.cidRowName ? this.cidRowName(c) : this.legacyName(c.name || c.handle),
       // an Ecash ID is a hundred characters nobody reads: said as what it is (26o-cashu-id.js)
       handle: c.cid ? 'ECASH ID' : c.handle,
       ini: String(this.legacyName(c.name || c.handle)).charAt(0).toUpperCase(),

@@ -1121,8 +1121,9 @@
       contactLetter: (rest[0] || {}).ini || '',
       contactRecents: rest.slice(0, 3),
       contactRestShown: rest.length > 0,
-      // PASTE AN ECASH ID and SCAN AN ECASH ID, on the empty CONTACTS (26o-cashu-id.js); not offered where the wallet
-      // cannot read an ID, nor SCAN where it cannot scan. PASTE reads the clipboard.
+      // PASTE and SCAN, on the empty CONTACTS (the keeper, 2026-12-11): an Ecash ID or a Lightning address / LNURL added as a
+      // contact, nothing paid (26o-cashu-id.js `ctAddAsk`); not offered where the wallet cannot read an ID, nor SCAN where it
+      // cannot scan. PASTE reads the clipboard.
       ctAddShown: !!(window.FoxyWallet && window.FoxyWallet.cashuIdCheck),
       ctAddGo: () => this.cidClipboardAdd(),
       ctScanShown: !!(window.FoxyWallet && window.FoxyWallet.cashuIdCheck && window.FoxyWallet.scan),
@@ -1150,7 +1151,7 @@
       ctPasteInk: CTA_INK(s),
       ctFocusRef: this._refCt || (this._refCt = (el) => this.autoFocus('ct', el)),
       ctEmpty: (s.ctQuery || '').trim().toLowerCase().length === 0,
-      contactsEmptyText: 'Ask another Foxy user to share their Ecash ID with you to add them as a contact.',
+      contactsEmptyText: 'Scan or paste an Ecash ID or a Lightning address to add a contact.',
       contactsEmpty: s.walletLive ? rows.length === 0 : !!s.fresh,
       contactsAny: s.walletLive ? rows.length > 0 : !s.fresh,
       ctResults: (function (qq) {
@@ -1161,7 +1162,7 @@
         const byName = (a, b) => String(a.name || a.handle).localeCompare(String(b.name || b.handle), window.FoxyI18n ? window.FoxyI18n.lang() : undefined, { sensitivity: 'base' });
         return found.filter(c => c.star).sort(byName).concat(found.filter(c => !c.star).sort(byName))
           // each row pays its own contact: one shared handler paid the first match whichever row was tapped
-          .map(c => Object.assign({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint,
+          .map(c => Object.assign({ name: c.cid && this.cidRowName ? this.cidRowName(c) : this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint,
             tap: () => this.ctPayOne(c) }, {
             starFill: c.star ? 'var(--acc)' : 'none', starInk: c.star ? 'var(--acc)' : 'rgba(var(--ink-rgb),.4)',
             starLabel: c.star ? 'Remove from favorites' : 'Add to favorites',

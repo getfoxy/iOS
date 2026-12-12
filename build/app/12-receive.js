@@ -1376,8 +1376,12 @@
     if (kind === 'till') return this.tillJoinAsk ? this.tillJoinAsk(t) : false;
     // a Drop Off ID another Foxy's card owner shared: saved under a name, then SEND TO (26w-card-dropoff.js)
     if (/^foxydrop1[A-Za-z0-9_-]+$/.test(t) && this.dropIdPasted) return this.dropIdPasted(t);
-    // another Foxy's Ecash ID: NAME THIS CONTACT? (26o-cashu-id.js)
-    if (kind === 'cashuid') return this.cidAddAsk ? this.cidAddAsk(t) : false;
+    /* another Foxy's Ecash ID: paying that person (the keeper, 2026-12-11; 26o-cashu-id.js `cidPayAsk`), a new one named first.
+     * From a card's SEND, which pays Lightning only, it is added as a contact and nothing is paid. */
+    if (kind === 'cashuid') {
+      if (this.fcOutMode && this.fcOutMode()) return this.cidAddAsk ? this.cidAddAsk(t) : false;
+      return this.cidPayAsk ? this.cidPayAsk(t) : false;
+    }
     /* Paying from a card (SEND on the card's screen, 26f-flashcard.js): a card pays Lightning, an invoice or an address,
      * and a bitcoin address on chain where the mint pays on chain (`fcOutAddress`, which asks it first). A Cashu payment
      * request is said no to here, before anything moves, and the person is left where they were. */

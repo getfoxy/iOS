@@ -524,8 +524,8 @@
     this.cardTapAct(route);
   }
 
-  /* What a card's address does when it opens Foxy: a drawer that is open closes, and the tap begins (as home's CARD
-   * button's tap does, 21-render-values.js `homeButtons`). With a rotating tag's route (`cardTapRouteOf`): one of this
+  /* What a card's address does when it opens Foxy: a drawer that is open closes, and the tap begins (as the menu's CARD
+   * button's tap does, 21-render-values.js `menuTiles`). With a rotating tag's route (`cardTapRouteOf`): one of this
    * phone's cards opens as MY CARDS opens it, where it is on MY CARDS and the card's screen is not already up; somebody
    * else's opens SET AMOUNT. Anything else, and a card this phone does not list or has no record of (as after a restore from
    * the words), is the tap as it always was. */

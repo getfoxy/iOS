@@ -6,8 +6,13 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *
  *   1  MY ECASH ID is in the menu; it shows the ID's code on the stage screen with SHARE, which hands the string to the
  *      share sheet, and from then on the phone listens for payments to it
- *   2  an ID pasted or scanned (`acceptTarget`) asks NAME THIS CONTACT? with a field; SAVE keeps it under the name typed;
- *      one already a contact starts from its name; your own is said to be yours; a mistyped one is refused in words
+ *   2  an ID pasted or scanned (`acceptTarget`) pays that person (the keeper, 2026-12-11): a new one asks NAME THIS CONTACT? with
+ *      a field, NEXT keeps it under the name typed (or "Ecash ID" left empty) and opens SET AMOUNT for them; one already a contact
+ *      goes straight to SET AMOUNT; CANCEL keeps and pays nothing; your own is said to be yours; a mistyped one is refused in
+ *      words; from a card's SEND (which pays Lightning only) it is only added
+ *      (the ID's last six characters on the card and the confirmation, `cidPrintLine`; 26o-cashu-id.js `cidPayAsk`, `cidAddGo` with its then, `cidOwnCard`, `cidBadCard`)
+ *  2b at a mint with two balances (`cidNext`, `cidCovers`): the amount first, then CURRENCY where both can pay, then the confirmation in the one picked;
+ *      where only one can, no question
  *   3  in CONTACTS an ID reads ECASH ID; tapped, from the menu's CONTACTS or SEND's, SET AMOUNT asks how much to send to them; NEXT, the confirmation names
  *      them, says once that the money comes back to this phone after thirty days, and PAY pays them by `cashuIdPay`
  *   4  a payment at a mint this phone does not use: PAID AT ANOTHER MINT, with BRING IT HOME (its fee, or grey with why),
@@ -20,9 +25,11 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   7  home's round button at the top left has MY ECASH ID's profile drawing and opens MY ECASH ID, nothing armed to open
  *      the menu after: its X goes home; with no ID to read, NO ECASH ID as from the menu
  *   8  no messages: no chat or INBOX screen, no unread counts, no NEW MESSAGES in CONTACTS
- *   9  empty CONTACTS: its words, PASTE AN ECASH ID (reading the clipboard, straight to the name; no ID on it is THAT WON'T
- *      WORK) and SCAN AN ECASH ID, each where the wallet can do it; no search button until there is a contact
- *  10  no FOXY CARD and no CHAT in the menu; MY ECASH ID with the profile drawing; a screen opened from the menu goes back
+ *   9  empty CONTACTS: its words, PASTE (reading the clipboard, straight to the name; nothing it can add is THAT WON'T WORK)
+ *      and SCAN, each where the wallet can do it, adding an Ecash ID or a Lightning address and paying nothing; no search
+ *      button until there is a contact; two IDs left unnamed are told apart by their last characters (`cidRowName`,
+ *      `cidPrint`) (`cidClipboardAdd`, `cidScanAsk`, `ctAddAsk`, `contactsEmptyText`)
+ *  10  no FOXY CARD and no CHAT in the menu; CARD where CONTACTS was (home has CONTACT); MY ECASH ID with the profile drawing; a screen opened from the menu goes back
  *      to the menu when it is left (MY ECASH ID's X too), a payment that ends on PAID does not, nor one that comes in
  *      over home, nor a swap still going; a row that only says something (SWAP offline) leaves nothing armed
  *  11  the whole menu in the keeper's order (21-render-values.js): MINTS, SECURITY, SETTINGS, OFFLINE LIMITS, every
@@ -102,6 +109,9 @@ const KEYS_MINE = require('./harness').cashuIdKeys(seedOfWords(require('./harnes
 const ID_ALICE = REAL._cashuIdEncode(KEYS_ALICE.id, KEYS_ALICE.nostr, KEYS_ALICE.sig);
 const ID_MINE = REAL._cashuIdEncode(KEYS_MINE.id, KEYS_MINE.nostr, KEYS_MINE.sig);
 const ID_ALICE_V1 = REAL._cashuIdEncode(KEYS_ALICE.id, KEYS_ALICE.nostr);
+// a third phone's, for a new ID left unnamed
+const KEYS_BOB = require('./harness').cashuIdKeys(seedOfWords('letter advice cage absurd amount doctor acoustic avoid letter advice cage above'));
+const ID_BOB = REAL._cashuIdEncode(KEYS_BOB.id, KEYS_BOB.nostr, KEYS_BOB.sig);
 
 function stubWallet() {
   const calls = { shares: [], shown: 0, adds: [], pays: [], listens: 0 };
@@ -120,7 +130,15 @@ function stubWallet() {
     balanceAt: (m) => (String(m || '').replace(/\/+$/, '') === MINT ? 50000 : 0), balanceSats: () => Promise.resolve(50000), balanceOf: (u) => (u === 'usd' ? 0 : 50000),
     rate: () => Promise.resolve(PRICE), agreedRate: () => Promise.resolve(PRICE),
     transactions: () => Promise.resolve([]),
-    book: () => book.slice(), remember() {},
+    book: () => book.slice(),
+    // a Lightning address kept as a contact, as the wallet's `remember` keeps it (20-helpers.js)
+    remember(handle, name) {
+      calls.remembers = (calls.remembers || []).concat([[handle, name]]);
+      const at = book.findIndex((c) => !c.cid && String(c.handle).toLowerCase() === String(handle).toLowerCase());
+      const row = { handle, name: name || String(handle).split('@')[0], at: Date.now() };
+      if (at >= 0) book[at] = row; else book.unshift(row);
+      return book.slice();
+    },
     listen() { return () => {}; },
     privacy: () => ({ tor: 'up', progress: 100, everUp: true, unprotected: false, offline: false, network: 'wifi', orbot: 'none', vpn: false }),
     mintUnits: () => ['sat'], twoUnits: () => false, walletChoice: () => ({ hold: '' }), heldIn: () => 0, recoveringIn: () => 0,
@@ -232,35 +250,68 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(!stage(), 'the X closes it');
   }
 
-  // ---- 2 adding by paste ----
+  // ---- 2 a pasted or scanned ID pays that person (the keeper, 2026-12-11) ----
   {
     const W = stubWallet();
-    await fresh(W);
+    await fresh(W, { screen: 'sendHow', stack: ['home'], flow: 'send' });
     ok(REAL.classify(ID_ALICE) === 'cashuid', 'a pasted ID is a cashuid to the wallet');
     A.acceptTarget(ID_ALICE);
     await settle();
-    ok(/NAME THIS CONTACT\?/.test(card()), 'pasted, it asks NAME THIS CONTACT?', card());
+    ok(/NAME THIS CONTACT\?/.test(card()) && /An Ecash ID from another Foxy\./.test(card()), 'a new one, pasted: NAME THIS CONTACT? first', card());
     const field = A._blockedEl && A._blockedEl.querySelector('input');
-    ok(!!field && field.value === '', 'with an empty field to type in');
-    field.value = '  Alice ';
-    press(A._blockedEl, 'SAVE');
+    ok(!!field && field.value === '' && /NEXT/.test(card()) && /CANCEL/.test(card()), 'with an empty field, NEXT and CANCEL');
+    // the ID's last characters on the card (review LOW-1), so a pasted ID that is not the one expected shows
+    const printOf = (id) => '\u2026' + id.slice(-6);
+    const detail = () => (A._blockedEl && A._blockedEl.querySelector('[data-card-detail]') ? A._blockedEl.querySelector('[data-card-detail]').textContent : '');
+    ok(detail() === 'Ecash ID ' + printOf(ID_ALICE), 'and the ID’s last six characters under the words: Ecash ID …' + ID_ALICE.slice(-6), detail());
+    // CANCEL: nothing kept, nothing paid, the person still on SEND
+    press(A._blockedEl, 'CANCEL');
     await settle();
-    ok(W.calls.adds.length === 1 && W.calls.adds[0][0] === ID_ALICE && W.calls.adds[0][1] === 'Alice', 'SAVE keeps it under the name typed', JSON.stringify(W.calls.adds));
-    ok(toasts.some((t) => /Alice is in your contacts/.test(t)), 'and says so', toasts.join(' | '));
-    ok((A.state.contacts || []).some((c) => c.cid && c.name === 'Alice'), 'the contacts are read again');
+    ok(!card() && W.calls.adds.length === 0 && A.state.screen === 'sendHow', 'CANCEL keeps nothing and starts no payment', JSON.stringify([W.calls.adds, A.state.screen]));
     A.acceptTarget(ID_ALICE);
     await settle();
-    ok(/You have this Ecash ID as Alice/.test(card()) && A._blockedEl.querySelector('input').value === 'Alice', 'pasted again, it starts from the name it has');
-    shutCard();
+    A._blockedEl.querySelector('input').value = '  Alice ';
+    press(A._blockedEl, 'NEXT');
+    await settle();
+    ok(W.calls.adds.length === 1 && W.calls.adds[0][0] === ID_ALICE && W.calls.adds[0][1] === 'Alice', 'NEXT keeps it under the name typed', JSON.stringify(W.calls.adds));
+    ok(toasts.some((t) => /Alice is in your contacts/.test(t)) && (A.state.contacts || []).some((c) => c.cid && c.name === 'Alice'), 'says so, and the contacts are read again', toasts.join(' | '));
+    ok(A.state.screen === 'amount' && A.state.flow === 'send' && A.state.recipientKind === 'cashuid' && A.state.recipientName === 'Alice'
+      && A.state.recipient === ID_ALICE && A.state.stack.slice(-1)[0] === 'sendHow' && !card(),
+      'then SET AMOUNT for Alice, SEND under it', JSON.stringify({ s: A.state.screen, k: A.state.recipientKind, n: A.state.recipientName, st: A.state.stack }));
+    ok(V().amountSubtitle === 'How much to send to Alice?', 'asking how much to send to Alice', V().amountSubtitle);
+    // the confirmation names the ID by its last characters under RECEIVER (and under TO in the older look)
+    A.setState({ amount: '5' }); await settle();
+    V().next(); await settle();
+    const cspec = A.confirmSpec();
+    const recv = (cspec.stack || []).find((x) => x.label === 'RECEIVER');
+    ok(A.state.screen === 'cidConfirm' && !!recv && recv.value === 'ALICE' && recv.sub === printOf(ID_ALICE)
+      && cspec.rows.some((r) => r.label === 'TO' && r.sub === printOf(ID_ALICE)),
+      'the confirmation: RECEIVER ALICE, with …' + ID_ALICE.slice(-6) + ' under it', JSON.stringify(recv));
+    ok(V().cfStack.some((x) => x.label === 'RECEIVER' && x.sub === printOf(ID_ALICE) && x.subShown), 'drawn under the name', JSON.stringify(V().cfStack.map((x) => [x.label, x.sub])));
+    // a known one: straight to the amount, nothing asked and nothing added
+    await fresh(W, { screen: 'sendScan', stack: ['home'], flow: 'send' });
+    A.acceptTarget(ID_ALICE);
+    await settle();
+    ok(!card() && A.state.screen === 'amount' && A.state.recipientKind === 'cashuid' && A.state.recipientName === 'Alice' && W.calls.adds.length === 1,
+      'a contact already, scanned: SET AMOUNT for Alice at once, no name asked', JSON.stringify([card(), A.state.screen, W.calls.adds.length]));
+    // a new one left unnamed: kept as "Ecash ID", and paid as one
+    await fresh(W, { screen: 'sendHow', stack: ['home'], flow: 'send' });
+    A.acceptTarget(ID_BOB);
+    await settle();
+    press(A._blockedEl, 'NEXT');
+    await settle();
+    ok(W.calls.adds.length === 2 && W.calls.adds[1][0] === ID_BOB && W.calls.adds[1][1] === 'Ecash ID'
+      && A.state.screen === 'amount' && A.state.recipientName === 'Ecash ID', 'the name left empty: kept as Ecash ID, then SET AMOUNT', JSON.stringify(W.calls.adds));
+    await fresh(W);
     A.acceptTarget(ID_MINE);
     await settle();
-    ok(/THIS IS YOUR ECASH ID/.test(card()), 'your own is said to be yours', card());
+    ok(/THIS IS YOUR ECASH ID/.test(card()) && A.state.screen === 'home', 'your own is said to be yours', card());
     shutCard();
     const bad = ID_ALICE.slice(0, 50) + (ID_ALICE[50] === 'A' ? 'B' : 'A') + ID_ALICE.slice(51);
     A.acceptTarget(bad);
     await settle();
     ok(/THAT WON.T WORK/.test(card()) && /That is not an Ecash ID\./.test(card()), 'a mistyped one: That is not an Ecash ID.', card());
-    ok(W.calls.adds.length === 1, 'and nothing is added for either');
+    ok(W.calls.adds.length === 2 && A.state.screen === 'home', 'and nothing is added or started for either');
     shutCard();
     // version 1, with no signature of the ID's own: not an ID
     ok(ID_ALICE_V1.length === 102 && REAL.classify(ID_ALICE_V1) === 'cashuid', 'a version 1 string is still named an Ecash ID');
@@ -268,8 +319,77 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await settle();
     ok(/THAT WON.T WORK/.test(card()) && /That is not an Ecash ID\./.test(card()) && !/NAME THIS CONTACT/.test(card()),
       'a version 1 string, pasted or scanned: That is not an Ecash ID., with no name to type', card());
-    ok(W.calls.adds.length === 1, 'and nothing is added');
+    ok(W.calls.adds.length === 2, 'and nothing is added');
     shutCard();
+    // from a card's SEND, which pays Lightning only: added, as before, and nothing paid
+    const realOut = A.fcOutMode;
+    A.fcOutMode = () => true;
+    A.acceptTarget(ID_BOB);
+    await settle();
+    ok(/NAME THIS CONTACT\?/.test(card()) && /You have this Ecash ID as Ecash ID/.test(card()) && /SAVE/.test(card()) && detail() === 'Ecash ID ' + printOf(ID_BOB),
+      'from a card’s SEND: NAME THIS CONTACT? to add it, with SAVE, and the ID’s last characters', card());
+    A._blockedEl.querySelector('input').value = 'Bob';
+    press(A._blockedEl, 'SAVE');
+    await settle();
+    A.fcOutMode = realOut;
+    ok(W.calls.adds.length === 3 && W.calls.adds[2][1] === 'Bob' && A.state.screen === 'home' && W.calls.pays.length === 0, 'SAVE renames it, and nothing is paid', JSON.stringify([W.calls.adds, A.state.screen]));
+  }
+
+  // ---- 2b two balances: the amount, then CURRENCY where both can pay, then the confirmation ----
+  {
+    const W = stubWallet();
+    W.twoUnits = () => true;
+    W.mintUnits = () => ['sat', 'usd'];
+    W.walletChoice = () => ({ hold: 'both' });
+    W.balanceOf = (u) => (u === 'usd' ? 2000 : 50000);
+    // the fee as the confirmation counts it: none here, short only past what is held
+    W.sendShortfall = (n, o) => { const have = (o && o.unit) === 'usd' ? A.state.balUsdCents : 50000; return n > have ? { short: true, need: n, fee: 0, have, why: 'short' } : { short: false, fee: 0 }; };
+    await W.cashuIdAdd(ID_ALICE, 'Alice');
+    await fresh(W, { screen: 'sendHow', stack: ['home'], flow: 'send', balUsdCents: 2000 });
+    A.acceptTarget(ID_ALICE);
+    await settle();
+    ok(A.state.screen === 'amount' && A.state.recipientKind === 'cashuid', 'SET AMOUNT first, with no CURRENCY before it', A.state.screen);
+    A.setState({ amount: '5', unit: 'USD' });
+    await settle();
+    V().next();
+    await settle(); await settle();
+    ok(A.state.screen === 'currency' && V().curQuestion === 'What do you want to send?' && V().curCards.length === 2, 'NEXT, both can pay $5: CURRENCY asks which', JSON.stringify([A.state.screen, V().curQuestion]));
+    const usdTile = V().curCards.find((c) => c.name === 'DOLLARS');
+    ok(!!usdTile && !usdTile.tag && V().curCards.every((c) => !c.tag), 'both offered, neither greyed', JSON.stringify(V().curCards.map((c) => [c.name, c.tag])));
+    usdTile.tap();
+    await settle(); await settle();
+    ok(A.state.screen === 'cidConfirm' && A.state.cidUnit === 'usd' && A.state.cidAmount === 500, 'DOLLARS: the confirmation for $5.00 in dollars', JSON.stringify([A.state.screen, A.state.cidUnit, A.state.cidAmount]));
+    const spec = A.confirmSpec();
+    ok(spec.rows.some((r) => r.label === 'PAYING FROM' && /DOLLARS/.test(r.value)), 'PAYING FROM says DOLLARS', JSON.stringify(spec.rows.map((r) => r.label + ' ' + r.value)));
+    spec.go();
+    await settle();
+    ok(W.calls.pays.length === 1 && W.calls.pays[0].amount === 500 && W.calls.pays[0].opts.unit === 'usd', 'PAY pays Alice 500 cents from the dollars', JSON.stringify(W.calls.pays));
+    // back on CURRENCY goes to the amount, and BITCOIN there pays the figure's sats
+    await fresh(W, { screen: 'sendHow', stack: ['home'], flow: 'send', balUsdCents: 2000 });
+    A.acceptTarget(ID_ALICE);
+    await settle();
+    A.setState({ amount: '5', unit: 'USD' }); await settle();
+    V().next(); await settle(); await settle();
+    V().curBack(); await settle();
+    ok(A.state.screen === 'amount' && A.state.amount === '5', 'back on CURRENCY: SET AMOUNT with the amount kept', JSON.stringify([A.state.screen, A.state.amount]));
+    V().next(); await settle(); await settle();
+    V().curCards.find((c) => c.name === 'BITCOIN').tap();
+    await settle(); await settle();
+    ok(A.state.screen === 'cidConfirm' && A.state.cidUnit === 'sat' && A.state.cidAmount === 6250, 'BITCOIN: $5 as 6,250 sats', JSON.stringify([A.state.screen, A.state.cidUnit, A.state.cidAmount]));
+    // only the bitcoin can pay $30 ($20 in dollars): no question
+    await fresh(W, { screen: 'sendHow', stack: ['home'], flow: 'send', balUsdCents: 2000 });
+    A.acceptTarget(ID_ALICE);
+    await settle();
+    A.setState({ amount: '30', unit: 'USD' }); await settle();
+    V().next(); await settle(); await settle();
+    ok(A.state.screen === 'cidConfirm' && A.state.cidUnit === 'sat' && A.state.cidAmount === 37500, 'only bitcoin covers $30: straight to the confirmation in sats, nothing asked', JSON.stringify([A.state.screen, A.state.cidUnit, A.state.cidAmount]));
+    // and only the dollars when there are no sats to speak of
+    await fresh(W, { screen: 'sendHow', stack: ['home'], flow: 'send', balUsdCents: 2000, balSats: 0 });
+    A.acceptTarget(ID_ALICE);
+    await settle();
+    A.setState({ amount: '5', unit: 'USD' }); await settle();
+    V().next(); await settle(); await settle();
+    ok(A.state.screen === 'cidConfirm' && A.state.cidUnit === 'usd' && A.state.cidAmount === 500, 'no bitcoin: straight to the confirmation in dollars', JSON.stringify([A.state.screen, A.state.cidUnit]));
   }
 
   // ---- 4 money at a mint this phone does not use: PAID AT ANOTHER MINT, its three answers and the tick; a row in HISTORY
@@ -578,65 +698,103 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(!/data-chat|isInbox|isCidChat|cmDraft/.test(markup), 'and their markup');
   }
 
-  // ---- 9 empty CONTACTS ----
+  // ---- 9 empty CONTACTS: PASTE and SCAN add an Ecash ID or a Lightning address, and pay nothing (the keeper, 2026-12-11) ----
   {
     const W = stubWallet();
     W.scan = () => Promise.resolve('');
     await fresh(W, { screen: 'contacts', stack: ['home'] });
     ok(V().contactsEmpty === true
-      && text().indexOf('Ask another Foxy user to share their Ecash ID with you to add them as a contact.') >= 0, 'empty CONTACTS: Ask another Foxy user to share their Ecash ID with you to add them as a contact.', text().slice(0, 300));
-    ok(text().indexOf('Anyone you pay is saved here automatically.') < 0, 'and the old words are gone');
-    ok(/PASTE AN ECASH ID/.test(text()) && !/ADD AN ECASH ID/.test(text()), 'with PASTE AN ECASH ID (no ADD AN ECASH ID)', text().slice(0, 300));
-    ok(/SCAN AN ECASH ID/.test(text()), 'and SCAN AN ECASH ID');
+      && text().indexOf('Scan or paste an Ecash ID or a Lightning address to add a contact.') >= 0, 'empty CONTACTS: Scan or paste an Ecash ID or a Lightning address to add a contact.', text().slice(0, 300));
+    ok(text().indexOf('Anyone you pay is saved here automatically.') < 0 && text().indexOf('Ask another Foxy user') < 0, 'and the old words are gone');
+    const btn = (label) => screen() && [...screen().querySelectorAll('[role="button"]')].find((d) => d.textContent === label);
+    ok(!!btn('PASTE') && !/ADD AN ECASH ID|PASTE AN ECASH ID/.test(text()), 'with PASTE', text().slice(0, 300));
+    ok(!!btn('SCAN'), 'and SCAN');
     const searchBtn = () => !!(screen() && screen().querySelector('.fxShine1 circle'));
     ok(!searchBtn(), 'with nobody in CONTACTS the search button is hidden');
-    // PASTE AN ECASH ID reads the clipboard through the bridge, the path home's PASTE takes, and goes straight to the name
+    // PASTE reads the clipboard through the bridge, the path home's PASTE takes, and goes straight to the name
     W.clipboard = () => { W.calls.clip = (W.calls.clip || 0) + 1; return Promise.resolve('  ' + ID_ALICE + '\n'); };
-    press(screen(), 'PASTE AN ECASH ID');
+    press(screen(), 'PASTE');
     await settle();
-    ok(W.calls.clip === 1 && /NAME THIS CONTACT\?/.test(card()), 'PASTE AN ECASH ID reads the clipboard once and asks NAME THIS CONTACT?', card());
+    ok(W.calls.clip === 1 && /NAME THIS CONTACT\?/.test(card()), 'PASTE reads the clipboard once and asks NAME THIS CONTACT?', card());
     await typeIn('Alice', 'SAVE');
     ok(W.calls.adds.length === 1 && W.calls.adds[0][0] === ID_ALICE && W.calls.adds[0][1] === 'Alice', 'SAVE keeps the pasted ID under the name', JSON.stringify(W.calls.adds));
-    ok(A.state.screen === 'contacts' && V().contactsEmpty === false && /Alice/.test(text()), 'the saved contact is on the CONTACTS list, the empty state gone', text().slice(0, 200));
+    ok(A.state.screen === 'contacts' && V().contactsEmpty === false && /Alice/.test(text()) && W.calls.pays.length === 0, 'the saved contact is on the CONTACTS list, the empty state gone, nothing paid', text().slice(0, 200));
     ok(searchBtn(), 'and with a contact the search button is back');
-    // a clipboard with no Ecash ID on it: the THAT WON'T WORK card, nothing kept
+    // a Lightning address: named from what is before the @, kept, and nothing paid
+    const WL = stubWallet();
+    WL.clipboard = () => Promise.resolve(' lightning:carol@getalby.com ');
+    await fresh(WL, { screen: 'contacts', stack: ['home'] });
+    press(screen(), 'PASTE');
+    await settle();
+    ok(/NAME THIS CONTACT\?/.test(card()) && /A Lightning address\. Give it a name to find it in your contacts\./.test(card())
+      && A._blockedEl.querySelector('input').value === 'carol', 'a Lightning address: NAME THIS CONTACT?, starting from carol', card());
+    await typeIn('Carol', 'SAVE');
+    ok(JSON.stringify(WL.calls.remembers) === JSON.stringify([['carol@getalby.com', 'Carol']]) && WL.calls.adds.length === 0, 'SAVE keeps it in the book as Carol', JSON.stringify(WL.calls.remembers));
+    ok(A.state.screen === 'contacts' && /Carol/.test(text()) && /carol@getalby\.com/.test(text()) && WL.calls.pays.length === 0 && toasts.some((t) => t === 'Carol is in your contacts'),
+      'on the list as Carol, said, and nothing paid', text().slice(0, 200));
+    // an LNURL, scanned: the same
+    const WU = stubWallet();
+    const LNURL = 'LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS';
+    WU.scan = () => Promise.resolve(LNURL);
+    await fresh(WU, { screen: 'contacts', stack: ['home'] });
+    ok(REAL.classify(LNURL) === 'lnurl', 'an LNURL is lnurl to the wallet', REAL.classify(LNURL));
+    press(screen(), 'SCAN');
+    await settle();
+    ok(/NAME THIS CONTACT\?/.test(card()) && A._blockedEl.querySelector('input').value === '', 'SCAN of an LNURL: NAME THIS CONTACT?', card());
+    await typeIn('Dave', 'SAVE');
+    ok(JSON.stringify(WU.calls.remembers) === JSON.stringify([[LNURL, 'Dave']]) && WU.calls.pays.length === 0 && A.state.screen === 'contacts', 'kept as Dave, nothing paid', JSON.stringify(WU.calls.remembers));
+    // a clipboard with nothing to add: the THAT WON'T WORK card, in the words it always had, nothing kept
     const W2 = stubWallet();
     W2.clipboard = () => Promise.resolve('lnbc1notanid');
     await fresh(W2, { screen: 'contacts', stack: ['home'] });
-    press(screen(), 'PASTE AN ECASH ID');
+    press(screen(), 'PASTE');
     await settle();
-    ok(/THAT WON’T WORK/.test(card()) && W2.calls.adds.length === 0, 'a clipboard with no foxyid1 string: THAT WON’T WORK', card());
+    ok(/THAT WON’T WORK/.test(card()) && /That is not an Ecash ID\./.test(card()) && W2.calls.adds.length === 0 && !W2.calls.remembers, 'a clipboard with nothing to add: THAT WON’T WORK, That is not an Ecash ID.', card());
     shutCard();
     const W2b = stubWallet();
     W2b.clipboard = () => Promise.resolve('');
     await fresh(W2b, { screen: 'contacts', stack: ['home'] });
-    press(screen(), 'PASTE AN ECASH ID');
+    press(screen(), 'PASTE');
     await settle();
-    ok(/THAT WON’T WORK/.test(card()), 'and an empty clipboard the same', card());
+    ok(/THAT WON’T WORK/.test(card()) && /Nothing on the clipboard\./.test(card()), 'and an empty clipboard: Nothing on the clipboard.', card());
     shutCard();
     // a page with no clipboard bridge falls back to the card with a field
     const W2c = stubWallet();
     await fresh(W2c, { screen: 'contacts', stack: ['home'] });
-    press(screen(), 'PASTE AN ECASH ID');
+    press(screen(), 'PASTE');
     await settle();
     ok(/PASTE AN ECASH ID/.test(card()), 'with no clipboard to read: the paste card with a field', card());
     await addFlow(W2c, ID_ALICE, 'Alice');
-    // SCAN AN ECASH ID: the camera's text goes the same way
+    // SCAN: the camera's text goes the same way
     const W3 = stubWallet();
     W3.scan = (what) => { W3.scanned = what; return Promise.resolve(ID_ALICE); };
     await fresh(W3, { screen: 'contacts', stack: ['home'] });
-    press(screen(), 'SCAN AN ECASH ID');
+    press(screen(), 'SCAN');
     await settle();
-    ok(W3.scanned === 'Scan an Ecash ID' && /NAME THIS CONTACT\?/.test(card()), 'SCAN AN ECASH ID reads the camera, then NAME THIS CONTACT?', card());
+    ok(W3.scanned === 'Scan an Ecash ID' && /NAME THIS CONTACT\?/.test(card()), 'SCAN reads the camera, then NAME THIS CONTACT?', card());
     shutCard();
     // a wallet that cannot read an ID offers neither button
     const W4 = stubWallet();
     delete W4.cashuIdCheck;
     await fresh(W4, { screen: 'contacts', stack: ['home'] });
-    ok(!/PASTE AN ECASH ID/.test(text()) && !/SCAN AN ECASH ID/.test(text()), 'where the wallet cannot read an ID: neither button');
+    ok(!btn('PASTE') && !btn('SCAN'), 'where the wallet cannot read an ID: neither button');
     const W5 = stubWallet();
     await fresh(W5, { screen: 'contacts', stack: ['home'] });
-    ok(/PASTE AN ECASH ID/.test(text()) && !/SCAN AN ECASH ID/.test(text()), 'where it cannot scan: PASTE AN ECASH ID alone');
+    ok(!!btn('PASTE') && !btn('SCAN'), 'where it cannot scan: PASTE alone');
+    // two IDs left unnamed (review LOW-2): each "Ecash ID" with its own last characters, in the list and in the search; a named one as named
+    const W6 = stubWallet();
+    await W6.cashuIdAdd(ID_ALICE, 'Ecash ID');
+    await W6.cashuIdAdd(ID_BOB, 'Ecash ID');
+    W6.remember('carol@getalby.com', 'Carol');
+    await fresh(W6, { screen: 'contacts', stack: ['home'] });
+    const names = V().contactAll.concat(V().contactFavs).map((r) => r.name).sort();
+    const pa = 'Ecash ID \u2026' + ID_ALICE.slice(-6), pb = 'Ecash ID \u2026' + ID_BOB.slice(-6);
+    ok(pa !== pb && names.indexOf(pa) >= 0 && names.indexOf(pb) >= 0 && names.indexOf('Carol') >= 0 && /…/.test(text()),
+      'two unnamed IDs: ' + pa + ' and ' + pb + ', told apart; Carol as named', JSON.stringify(names));
+    A.setState({ ctSearch: true, ctQuery: 'ecash' }); await settle();
+    const found = V().ctResults.map((r) => r.name).sort();
+    ok(found.length === 2 && found[0] !== found[1] && found.every((n) => /^Ecash ID \u2026/.test(n)), 'and in the search', JSON.stringify(found));
+    A.setState({ ctSearch: false, ctQuery: '' }); await settle();
   }
 
   // ---- 10 no FOXY CARD and no CHAT in the menu; MY ECASH ID's profile; screens from the menu go back to it ----
@@ -647,13 +805,13 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     const PROFILE = 'M12 12.2a4.1 4.1 0 1 0 0-8.2 4.1 4.1 0 0 0 0 8.2ZM4.5 20.5c0-3.9 3.4-6.4 7.5-6.4s7.5 2.5 7.5 6.4';
     const items = V().menuItems;
     const tiles = V().menuTiles;
-    /* The six buttons at the top (the keeper, 2026-12-04), two by three: HISTORY | ASK FOXY, CONTACTS | ECASH ID,
-     * POINT OF SALE | SPLIT BILL; no WALLET section (its HIDE BALANCE is SECURITY's). */
-    ok(tiles.map((t) => t.label).join() === 'HISTORY,ASK FOXY,CONTACTS,ECASH ID,POINT OF SALE,SPLIT BILL'
+    /* The six buttons at the top (the keeper, 2026-12-04), two by three: HISTORY | ASK FOXY, CARD | ECASH ID (CARD where CONTACTS
+     * was, the keeper 2026-12-11), POINT OF SALE | SPLIT BILL; no WALLET section (its HIDE BALANCE is SECURITY's). */
+    ok(tiles.map((t) => t.label).join() === 'HISTORY,ASK FOXY,CARD,ECASH ID,POINT OF SALE,SPLIT BILL'
        && JSON.stringify(tiles.map((t) => t.side)) === JSON.stringify(['L', 'R', 'L', 'R', 'L', 'R'])
        && items[0].label === 'MINTS' && items[0].tilesBefore === true && items[0].headTop === '0px' && items.filter((m) => m.tilesBefore).length === 1
        && !items.some((m) => m.label === 'WALLET') && !items.concat(tiles).some((m) => m.label === 'FOXY CARD'),
-      'MENU: the six buttons, then MINTS, no WALLET, and no FOXY CARD (home’s CARD button opens the card)',
+      'MENU: the six buttons, then MINTS, no WALLET, and no FOXY CARD (CARD is the button)',
       tiles.map((m) => m.label).join() + ' / ' + items.map((m) => m.label).join());
     ok(tiles[3].path === PROFILE, 'ECASH ID has the profile drawing, a head and shoulders', tiles[3].path);
     {
@@ -674,11 +832,25 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     const labels = V().menuItems.map((m) => m.label);
     ok(labels.indexOf('CHAT') < 0 && ['HISTORY', 'CONTACTS', 'MY ECASH IDS', 'ASK FOXY', 'POINT OF SALE', 'SPLIT A BILL', 'TOOLS'].every((l) => labels.indexOf(l) < 0),
       'no CHAT; HISTORY, CONTACTS, ECASH ID, ASK FOXY, POINT OF SALE and SPLIT BILL are buttons, not rows, and there is no TOOLS', labels.join());
-    await click('CONTACTS');
-    ok(A.state.screen === 'contacts' && !A.state.open0, 'and CONTACTS stays the full list', A.state.screen);
+    // CONTACTS is home's CONTACT button now: the full list, and back off it is home with the menu shut
+    A.setState({ open0: false, menuReturn: null }); await settle();
+    V().homeButtons.find((b) => b.label === 'CONTACT').tap();
+    await settle();
+    ok(A.state.screen === 'contacts' && !A.state.open0, 'home’s CONTACT: CONTACTS, the full list', A.state.screen);
     A.back();
     await settle(); await settle();
-    ok(A.state.screen === 'home' && A.state.open0 === true, 'back off CONTACTS: the menu again', JSON.stringify([A.state.screen, A.state.open0]));
+    ok(A.state.screen === 'home' && !A.state.open0, 'back off it: home, the menu shut (it was not opened from the menu)', JSON.stringify([A.state.screen, A.state.open0]));
+    // the menu's CARD: the card's screen (`goFlashcard`), and back off it the menu again
+    A.setState({ open0: true }); await settle();
+    const realGo = A.goFlashcard;
+    A.goFlashcard = () => { A.setState((p) => ({ screen: 'flashcard', stack: p.stack.concat([p.screen]) })); };
+    await click('CARD');
+    A.goFlashcard = realGo;
+    ok(A.state.screen === 'flashcard' && !A.state.open0, 'the menu’s CARD opens the card’s screen, the drawer shut', A.state.screen);
+    A.back();
+    await settle(); await settle();
+    ok(A.state.screen === 'home' && A.state.open0 === true, 'back off it: the menu again', JSON.stringify([A.state.screen, A.state.open0]));
+    A.setState({ open0: true }); await settle();
     await click('HISTORY');
     ok(A.state.screen === 'history' && !A.state.open0, 'HISTORY opens with the menu shut', A.state.screen);
     // a CLOSE that goes straight home, not a step back
@@ -961,7 +1133,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await fresh(WL, { screen: 'home' });
     A.setState({ contacts: [{ name: 'Cashu ID', handle: 'foxyid1x', cid: { id: '02' + '1'.repeat(64), nostr: '1'.repeat(64) } }, { name: 'Dana', handle: 'dana@x.test' }] });
     const rows = A.contactRows();
-    ok(rows.map((r) => r.name).sort().join('|') === 'Dana|Ecash ID', 'contacts: a contact saved as Cashu ID is listed as Ecash ID', rows.map((r) => r.name).join('|'));
+    // (with its ID's last characters, as every contact still called Ecash ID is: `cidRowName`)
+    ok(rows.map((r) => r.name).sort().join('|') === 'Dana|Ecash ID \u2026xyid1x', 'contacts: a contact saved as Cashu ID is listed as Ecash ID, with its last characters', rows.map((r) => r.name).join('|'));
     ok(A.txWho({ memo: 'From a Cashu ID', dir: 'in' }) === 'From an Ecash ID', 'history: a stored memo From a Cashu ID is shown as From an Ecash ID', A.txWho({ memo: 'From a Cashu ID', dir: 'in' }));
     ok(A.state.contacts[0].name === 'Cashu ID', 'and the stored contact is as it was');
     WL.cashuIdWaiting = () => [{ key: 'k1', mint: MINT, unit: 'sat', amount: 5, at: Date.now(), name: 'a Foxy ID' }];

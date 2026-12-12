@@ -348,9 +348,9 @@
     const last = hc.lines.length - 1;
     return {
       hcShown: !!hc.open,
-      /* The ? is always the menu's section-heading orange (21-render-values.js SECTION_INK, OFFLINE LIMITS' words): it
-       * says nothing about the connection, which the price pill says now (`routePillVals`). */
-      helpInk: '#FFA24D',
+      /* The ? is in the menu button's and the Ecash ID button's dark chip with the ink's icon (the keeper, 2026-12-11; it was the
+       * section headings' orange, build/markup.html `data-help-button`): it says nothing about the connection, which the price
+       * pill says (`routePillVals`). It is on the money card's left; across from it, on the right, home's card button (21-render-values.js `homeCardGo`). */
       hcFox: this.HC_FOX,
       helpOpen: () => this.hcOpen(),
       hcClose: () => this.hcClose(),

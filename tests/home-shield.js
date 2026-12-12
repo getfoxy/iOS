@@ -2,8 +2,8 @@
 require('./page-store');   // the store under every page (tests/page-store.js)
 /* home-shield.js — the connection on home (the price pill), the ?, the one card for every mint, and the card's own screen.
  *
- * Since 2026-11-24 (the keeper, ASK FOXY) home's shield is the ? that opens the help chat, always the menu headings'
- * orange, and the connection's state is said by the pill under BITCOIN PRICE (26x-help-chat.js `routePillVals`):
+ * Since 2026-11-24 (the keeper, ASK FOXY) home's shield is the ? that opens the help chat (since 2026-12-11 at the money card's
+ * top left in the menu button's dark chip, the card button across from it), and the connection's state is said by the pill under BITCOIN PRICE (26x-help-chat.js `routePillVals`):
  * CONNECTING, MINT NOT ANSWERING, OFFLINE or IP ADDRESS EXPOSED, the day's change while connected, and the shield's old tap
  * behind it. The card's own screen keeps its shield. What follows is the shield's original note: `shieldVals` still
  * decides every state by name, and these check its values as before.
@@ -198,8 +198,9 @@ const STATES = [
       ok(!shieldEl(), at + ': no shield on home');
       const q = helpEl();
       const qBox = q && q.firstElementChild;
-      ok(!!qBox && qBox.style.background === 'rgb(255, 162, 77)' && !qBox.querySelector('div') && q.getAttribute('aria-label') === 'Ask Foxy',
-        at + ': the ? in its place, always the headings’ orange, with no ring', qBox ? qBox.outerHTML.slice(0, 200) : 'no ?');
+      // (the keeper, 2026-12-11: the menu button's dark chip with the ink's icon, at the money card's top left, whatever the connection)
+      ok(!!qBox && qBox.style.background === 'var(--frost-chip)' && !qBox.querySelector('div') && q.getAttribute('aria-label') === 'Ask Foxy' && q.style.left === '18px',
+        at + ': the ? in its place, at the top left, always the menu button’s dark chip, with no ring', qBox ? qBox.outerHTML.slice(0, 200) : 'no ?');
       const pill = pillEl();
       const want = PILL_WORD[s.state];
       if (want) ok(!!pill && pill.getAttribute('data-route') === s.state && pill.textContent.trim() === want,
@@ -546,19 +547,65 @@ const STATES = [
     const CARD_ICON = 'M4.6 5.5h14.8a2.1 2.1 0 0 1 2.1 2.1v8.8a2.1 2.1 0 0 1-2.1 2.1H4.6a2.1 2.1 0 0 1-2.1-2.1V7.6a2.1 2.1 0 0 1 2.1-2.1ZM2.5 10h19M6 15h4';
     const CLOCK = 'M12 7v5l3.5 2M12 3.5a8.5 8.5 0 1 0 8.5 8.5A8.5 8.5 0 0 0 12 3.5Z';
     const idBtn = q('[data-cashu-id-button]');
-    ok(!!idBtn && idBtn.style.left === '22px' && idBtn.style.top === '56px' && !q('[data-chat-button]') && !q('[aria-label="Card"]') && !q('[aria-label="History"]'),
-      'home: the round button at the top left is MY ECASH ID (26o-cashu-id.js), and there is no CHAT, CARD or HISTORY button there', idBtn ? idBtn.innerHTML : 'none');
+    ok(!!idBtn && idBtn.style.left === '22px' && idBtn.style.top === '56px' && !q('[data-chat-button]') && !q('[aria-label="History"]'),
+      'home: the round button at the top left is MY ECASH ID (26o-cashu-id.js), and there is no CHAT or HISTORY button there', idBtn ? idBtn.innerHTML : 'none');
     const went = [];
     const realGo = A.goFlashcard;
     A.goFlashcard = function () { went.push([...arguments]); };
     const v = V();
     // HISTORY is the first of the menu's six buttons (the keeper, 2026-12-04), not a row
-    const fcBtn = v.homeButtons.find((b) => b.label === 'CARD'), histRow = v.menuTiles.find((m) => m.label === 'HISTORY');
-    fcBtn.tap();
+    const histRow = v.menuTiles.find((m) => m.label === 'HISTORY');
+    /* The keeper, 2026-12-11: home's third button is CONTACT, which opens CONTACTS; CARD is the menu's, where CONTACTS was, and a
+     * round card button sits on the money card's right, across from the ? on its left. Both open the card's screen. */
+    const ctBtn = v.homeButtons.find((b) => b.label === 'CONTACT');
+    const cardTile = v.menuTiles.find((m) => m.label === 'CARD');
+    ok(v.homeButtons.map((b) => b.label).join() === 'SCAN,PASTE,CONTACT' && !v.menuTiles.some((m) => m.label === 'CONTACTS')
+       && v.menuTiles.map((m) => m.label).indexOf('CARD') === 2 && !!cardTile && cardTile.path === CARD_ICON && cardTile.side === 'L',
+      'home: SCAN, PASTE, CONTACT; the menu: CARD with the card drawing where CONTACTS was', v.homeButtons.map((b) => b.label).join() + ' / ' + v.menuTiles.map((m) => m.label).join());
+    ctBtn.tap();
+    await settle();
+    ok(A.state.screen === 'contacts' && went.length === 0 && !A.state.menuReturn, 'CONTACT opens CONTACTS, with nothing armed to open the menu after', A.state.screen);
+    A.setState({ screen: 'home', stack: [], open0: true }); await settle();
+    V().menuTiles.find((m) => m.label === 'CARD').tap();
+    await settle();
+    ok(went.length === 1 && went[0].length === 0 && !A.state.open0, 'the menu’s CARD opens the card’s screen as home’s CARD did (`goFlashcard`, which asks for the tap), the drawer shut', JSON.stringify(went));
+    A.setState({ screen: 'home', stack: [], open0: false, menuReturn: null }); await settle();
+    const cardBtn = q('[data-home-card-button]'), helpBtn = q('[data-help-button]');
+    ok(!!cardBtn && cardBtn.getAttribute('aria-label') === 'Card' && cardBtn.getAttribute('role') === 'button' && cardBtn.style.right === '18px' && cardBtn.style.top === '3px'
+       && !!helpBtn && helpBtn.style.left === '18px' && helpBtn.style.top === '3px' && cardBtn.style.width === helpBtn.style.width && cardBtn.style.height === helpBtn.style.height
+       && !!cardBtn.querySelector('path') && cardBtn.querySelector('path').getAttribute('d') === CARD_ICON,
+      'the money card: the ? at its top left, the card button (aria-label Card, the card drawing) at its top right, the same size', cardBtn ? cardBtn.outerHTML.slice(0, 200) : 'none');
+    // both in the menu button's and the Ecash ID button's own dark chip, their icons in the ink
+    const chipOf = (b) => b && b.firstElementChild;
+    const menuBtn = q('[aria-label="Menu"]');
+    ok([chipOf(cardBtn), chipOf(helpBtn)].every((c) => c && c.style.background === menuBtn.style.background && c.style.border === menuBtn.style.border
+         && c.style.boxShadow === menuBtn.style.boxShadow && idBtn.style.background === menuBtn.style.background)
+       && [cardBtn, helpBtn].every((b) => b.querySelector('svg').getAttribute('stroke') === 'var(--ink)'),
+      'the ? and the card button wear the menu and Ecash ID buttons’ dark chip, with the ink’s icon', chipOf(helpBtn) ? chipOf(helpBtn).getAttribute('style') : 'none');
+    /* A home button's word (`homeButtonPx`): 20px for SCAN and PASTE, and for CONTACT on a wide phone; smaller with the width where
+     * it would not fit a third of the row, so it is never cut, and the longest language's word smaller again. */
+    {
+      const at = (wide, label) => { Object.defineProperty(w, 'innerWidth', { value: wide, configurable: true }); return A.homeButtonPx(label); };
+      const was = w.innerWidth;
+      const px = (wide, label) => parseInt(at(wide, label), 10);
+      const fits = (wide, n, size) => 0.78 * n * size <= (wide - 64) / 3 - 8;
+      ok(at(375, 'SCAN') === '20px' && at(320, 'PASTE') === '20px' && px(402, 'CONTACT') >= 19 && px(375, 'CONTACT') < 20 && px(375, 'CONTACT') >= 16
+         && fits(375, 7, px(375, 'CONTACT')) && fits(320, 7, px(320, 'CONTACT')) && px(320, 'CONTACT') <= px(375, 'CONTACT'),
+        'home’s words: SCAN and PASTE 20px; CONTACT as large as fits a third of the row (402, 375 and 320 wide)',
+        JSON.stringify([at(402, 'CONTACT'), at(375, 'CONTACT'), at(320, 'CONTACT')]));
+      // (the words as a language says them, from a stand-in translator: only `tx` is read)
+      const realI18n = w.FoxyI18n;
+      w.FoxyI18n = { tx: (t) => (t === 'CONTACT' ? 'UMFOWUNELWA' : t === 'SCAN' ? 'ผู้ติดต่อ' : t) };
+      ok(px(375, 'CONTACT') < px(375, 'PASTE') && fits(375, 11, px(375, 'CONTACT')) && px(375, 'SCAN') === 20,
+        'a longer word (Xhosa’s UMFOWUNELWA) smaller again, and marks over letters (Thai) take no room', JSON.stringify([at(375, 'CONTACT'), at(375, 'SCAN')]));
+      w.FoxyI18n = realI18n;
+      Object.defineProperty(w, 'innerWidth', { value: was, configurable: true });
+    }
+    cardBtn.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await settle();
+    ok(went.length === 2 && went[1].length === 0 && !A.state.menuReturn, 'the card button opens the card’s screen as the menu’s CARD does, nothing armed', JSON.stringify(went));
     A.goFlashcard = realGo;
-    ok(v.homeButtons.map((b) => b.label).join() === 'SCAN,PASTE,CARD' && fcBtn.path === CARD_ICON && went.length === 1 && went[0].length === 0
-       && !v.menuItems.some((m) => m.label === 'FOXY CARD'),
-      'CARD, the third of home’s buttons with the card drawing, opens the card’s screen as a card’s address does (`goFlashcard`, which asks for the tap); no FOXY CARD in the menu', JSON.stringify(went));
+    A.setState({ screen: 'home', stack: [], open0: false, menuReturn: null }); await settle();
     ok(!!histRow && histRow.path === CLOCK && !v.menuItems.some((m) => m.label === 'FOXY CARD' || m.label === 'HISTORY'),
       'HISTORY, a button with the clock, and no FOXY CARD row', v.menuItems.map((m) => m.label).join());
     ok(histRow.ringInk === v.histRingInk && histRow.ringInk2 === v.histRingInk2 && histRow.ring === v.histRing && (v.menuRing === v.histRing || v.menuRing === 'foxyRing 1.15s linear infinite'),
