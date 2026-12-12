@@ -1185,6 +1185,22 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     }
     spec.go(); await settle();
     ok(W.calls.pays.length === 1 && W.calls.pays[0].amount === want && W.calls.pays[0].opts.unit === 'sat', 'M3a and PAY pays those sats', JSON.stringify(W.calls.pays.map((p) => [p.amount, p.opts.unit])));
+    // (review re-check) PAYING, FEE and PAY agree: all in the unit typed, at the agreed price, the fee included
+    {
+      const Wq = stubWallet();
+      Wq.agreedRate = () => Promise.resolve(PRICE * 1.07);
+      Wq.sendShortfall = () => ({ short: false, fee: 20 });
+      await Wq.cashuIdAdd(ID_ALICE, 'Alice');
+      await fresh(Wq, { screen: 'contacts', stack: ['home'] });
+      V().contactAll.find((r) => r.name === 'Alice').tap(); await settle();
+      A.setState({ amount: '20' }); await settle();
+      V().next(); await settle();
+      const sq = A.confirmSpec();
+      const val = (l) => ((sq.stack || []).find((x) => x.label === l) || {}).value;
+      ok(val('RECEIVER GETS') === '$ 20.00' && val('FEE') === '$ 0.02' && val('PAYING') === '$ 20.02' && sq.cta === 'PAY $ 20.02',
+        'the agreed price in: RECEIVER GETS $ 20.00, FEE $ 0.02, PAYING $ 20.02 and PAY $ 20.02 all agree',
+        JSON.stringify({ gets: val('RECEIVER GETS'), fee: val('FEE'), paying: val('PAYING'), cta: sq.cta }));
+    }
     // the price cannot be agreed: TRY AGAIN, nothing paid
     const Wf = stubWallet();
     Wf.agreedRate = () => Promise.reject(Object.assign(new Error('Flash’s price is over 2% from the market. Try again in a minute.'), { priceOff: true }));

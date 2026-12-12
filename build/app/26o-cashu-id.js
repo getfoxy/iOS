@@ -783,11 +783,14 @@
     const fig = (n) => (unit === 'usd' ? this.unitFigure(n, 'usd') : this.money(n).main);
     /* PAY in the unit typed (review F2): what was typed, and the fee put into that unit at the agreed price */
     const px = Number(s.cidPx) || 0;
-    const payText = (typed && s.cidPrice === 'agreed' && px > 0)
-      ? this.cidTypedText({ unit: typed.unit, amount: typed.amount + (!fee ? 0 : typed.unit === 'usd' ? Math.round(fee / 1e8 * px * 100) : Math.round(fee / 100 / px * 1e8)) })
-      : fig(amount + fee);
+    const agreedTyped = !!(typed && s.cidPrice === 'agreed' && px > 0);
+    // the fee in the unit typed, at the agreed price (what leaves is in the paying unit, under the headline)
+    const feeTyped = !agreedTyped || !fee ? 0 : typed.unit === 'usd' ? Math.round(fee / 1e8 * px * 100) : Math.round(fee / 100 / px * 1e8);
+    const payText = agreedTyped ? this.cidTypedText({ unit: typed.unit, amount: typed.amount + feeTyped }) : fig(amount + fee);
+    const feeText = agreedTyped ? this.cidTypedText({ unit: typed.unit, amount: feeTyped }) : fig(fee);
     const look = (sp) => (!this.cfPayLook ? sp : this.cfPayLook(Object.assign(sp, { close: back.go }), {
-      gets: figure.main, fee: fig(fee), paying: fig(amount + fee), receiver: name.toUpperCase(), receiverSub: print,
+      // (review re-check) FEE, PAYING and PAY in one unit: the one typed, at the agreed price, once it is in
+      gets: figure.main, fee: feeText, paying: payText, receiver: name.toUpperCase(), receiverSub: print,
       word: String(at).toUpperCase() + ' · ' + this.unitWord(unit), go: null,
     }));
     // (outside audit 2, M3a; review F1) typed in the other unit: nothing until the agreed price is in, the button grey
