@@ -306,6 +306,21 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     // a launch with a week-old market price on disk: no guard until a fresh one
     const wk = boot({ store: { 'foxy.cashu.mint': JSON.stringify(OTHER), 'foxy.price.last': JSON.stringify({ rate: 40000, at: Date.now() - 7 * 86400000 }) } });
     ok(wk.W._rate === 40000 && wk.W.guardMarket() === null, 'L1 a week-old saved price is no guard', wk.W._rate + ' ' + wk.W.guardMarket());
+    // (re-review M2) a launch whose saved price is current but no guard asks a fresh price before converting, at any mint
+    for (const [mint, label] of [[FORGE, 'Forge'], [OTHER, 'Minibits']]) {
+      const at5 = Date.now() - 5 * 60000;
+      for (const [how, kept] of [['Flash’s 5 minutes old', { rate: 47000, at: at5, src: 'flash', flash: { usd: 47000, at: at5, got: at5, verdict: 'ok', from: at5 } }],
+                                 ['the market’s 20 minutes old', { rate: 47000, at: Date.now() - 20 * 60000, src: 'market' }]]) {
+        const lw = boot({ store: { 'foxy.cashu.mint': JSON.stringify(mint), 'foxy.price.last': JSON.stringify(kept) } });
+        ok(lw.W.guardMarket() === null && lw.W.convertWantsPrice() === true, 'M2 ' + label + ' launch, ' + how + ': no guard, so the conversion asks a price first',
+          lw.W.guardMarket() + ' ' + lw.W.convertWantsPrice());
+      }
+      const ok5 = boot({ store: { 'foxy.cashu.mint': JSON.stringify(mint), 'foxy.price.last': JSON.stringify({ rate: 47000, at: Date.now() - 5 * 60000, src: 'market' }) } });
+      ok(ok5.W.guardMarket() === 47000 && ok5.W.convertWantsPrice() === false, 'M2 ' + label + ' launch, the market’s 5 minutes old: a guard, nothing asked');
+    }
+    // (re-review R3) a saved record labelled Flash whose Flash part does not read: no guard
+    const r3 = boot({ store: { 'foxy.cashu.mint': JSON.stringify(OTHER), 'foxy.price.last': JSON.stringify({ rate: 60000, at: Date.now() - 60000, src: 'flash', flash: { usd: 'x', verdict: 'ok' } }) } });
+    ok(r3.W.guardMarket() === null, 'R3 a saved Flash price with an unreadable Flash part is no guard', r3.W._rateSrc + ' ' + r3.W.guardMarket());
     // (review 2, M1) Flash shown, then 11 quiet minutes and a round Flash does not answer: Flash's figure never becomes the guard
     for (const [mint, label] of [[FORGE, 'Forge'], [OTHER, 'Minibits']]) {
       for (const [how, src, more] of [['unchecked 60,000', { flash: flashSays(60000) }, { priceOk: false }],
@@ -365,6 +380,10 @@ const why = (p) => p.then(v => 'answered ' + v, e => 'refused: ' + (e && e.messa
     l.w.localStorage.setItem('foxy.cashu.mint', JSON.stringify(OTHER));
     ok(l.W.priceSource() === 'flash', '8  (the phone now at Minibits: Flash’s too)');
     ok(await l.W.rate() === 46671, '8  at Minibits the same price, Flash’s, served from the minute’s cache', String(l.W._rate));
+    // a mint the table gives the market price: Flash's is not served there
+    l.w.localStorage.setItem('foxy.cashu.mint', JSON.stringify(MARKET));
+    marketOnly(l);
+    ok(await l.W.rate() === 46600, '8  at a market-price mint Flash’s held price is not served from the minute’s cache', String(l.W._rate));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall one-price checks pass');

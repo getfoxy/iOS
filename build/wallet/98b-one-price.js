@@ -369,6 +369,9 @@
   function flashBack() {
     try {
       var kept = load(K.rate, null);
+      /* (re-review R3) a price saved as Flash's keeps that label even when its Flash part does not read: never the market's
+       * name on Flash's figure, so never the swap guard */
+      if (kept && kept.src === 'flash') FoxyWallet._rateSrc = 'flash';
       var f = kept && kept.flash;
       if (!f || typeof f !== 'object' || !saneUsd(Number(f.usd))) return;
       if (['ok', 'off', 'unchecked'].indexOf(f.verdict) < 0) return;
