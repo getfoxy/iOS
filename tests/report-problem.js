@@ -711,9 +711,10 @@ const NEVER = (token) => [
     ok(/the app's language/.test(priv) && /build of the app's web page/.test(priv) && /steps you took through FIND LOST MONEY/.test(priv), 'and it names the app\'s language, the page build and the path a report carries');
     ok(!/"your payment history;"/.test(priv) && /reaches us only inside a report you choose to send/.test(priv), 'and payment history is no longer said never to reach us');
     ok(/problem report, quote its case code/.test(priv), 'and a report can be found by its case code');
-    // and the beta part says what Build 33's beta reports carry (b33/beta), the tester code's exact minute among them
+    // and the diagnostics part says what they carry (b33/beta), and (the keeper, 2026-12-12) no tester or pairing code, no minute
     ok(/which screens you open/.test(priv) && /wrong PIN tries in a row, never the digits/.test(priv) && /low data mode/.test(priv)
-      && /TESTER CODE or PAIR CODE/.test(priv) && /exact minute/.test(priv), 'the beta part says what Build 33\'s beta reports carry');
+      && /Diagnostics from the app \(TestFlight and App Store/.test(priv) && !/TESTER CODE|PAIR CODE|exact minute/.test(priv),
+      'the diagnostics part says what they carry, on every build, and nothing of a code');
   }
 
   // ---- (Build 34 outside audit H8) an on-chain receive's NUT-30 quote id never leaves, settled or not ----
