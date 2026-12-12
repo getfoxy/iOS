@@ -75,10 +75,22 @@ enum ProblemReports {
     /// pattern again for each of them took about 50 ms on a Mac.
     static let neverCompiled: [NSRegularExpression] = never.map { try! NSRegularExpression(pattern: $0) }
 
-    /// Whether a text holds one of `never`'s shapes.
+    /// (Outside audit #2, M1-M3) The characters a person does not see, taken out before `never` is read: the page's own list
+    /// (26x-help-chat.js `hcRefuse`).
+    static let invisible = try! NSRegularExpression(pattern:
+        "[\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0]")
+
+    /// Whether a text holds one of `never`'s shapes: as it is, and (outside audit #2, M1-M3) as a person reads it, NFKC
+    /// (fullwidth letters are letters) with invisible characters taken out, as the page's `hcRefuse` reads it.
     static func holdsNever(_ s: String) -> Bool {
-        let range = NSRange(s.startIndex..., in: s)
-        return neverCompiled.contains { $0.firstMatch(in: s, options: [], range: range) != nil }
+        func holds(_ t: String) -> Bool {
+            let range = NSRange(t.startIndex..., in: t)
+            return neverCompiled.contains { $0.firstMatch(in: t, options: [], range: range) != nil }
+        }
+        if holds(s) { return true }
+        let n = s.precomposedStringWithCompatibilityMapping
+        let seen = invisible.stringByReplacingMatches(in: n, options: [], range: NSRange(n.startIndex..., in: n), withTemplate: "")
+        return seen != s && holds(seen)
     }
 
     /// (Build 34 audit M1) Whether any key or string anywhere in a decoded JSON value holds one of `never`'s shapes.
@@ -212,7 +224,20 @@ final class OnionSpacing {
 
     func betaPlanned(_ at: Date?) { lock.lock(); betaNext = at; lock.unlock() }
 
-    func betaTried(_ at: Date = Date()) { lock.lock(); betaAt = at; betaNext = nil; lock.unlock() }
+    /// (Build 34 outside audit #2, NEW-H1) The try planned for `at` is over and sent nothing (skipped, nothing due, beta
+    /// reports off): the plan goes, so lookups are not refused for it. A later plan is left as it is.
+    func betaUnplanned(_ at: Date) { lock.lock(); if betaNext == at { betaNext = nil }; lock.unlock() }
+
+    /// A batch leaves now: noted, and true. (Build 34 outside audit #2, H7) False, and nothing noted, where a lookup or a
+    /// report went within `gap` before it (one that claimed between the try's `betaWait` and this): the batch stays.
+    @discardableResult
+    func betaTried(_ at: Date = Date()) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if let r = replyAt, abs(at.timeIntervalSince(r)) < Self.gap { return false }
+        betaAt = at
+        betaNext = nil
+        return true
+    }
 
     /// Seconds a beta batch must still wait for the last lookup to be `gap` behind it; 0 when it may go. A report held
     /// back to go later (`reportClaim`) counts from when it goes.
@@ -292,6 +317,19 @@ final class ReplyWatches {
     func mayPost(_ label: String, moneyOut: Bool, cardUp: Bool) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return !moneyOut && !cardUp && bound[label] != nil && !ended.contains(label)
+    }
+
+    /// (Outside audit #2, NEW-H3) The page went (a reload, its process ended): every watch ends. The circuit names to close.
+    func endAll() -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        let labels = Array(bound.keys)
+        for label in labels {
+            bound[label] = nil
+            ended.insert(label)
+            if ended.count > Self.most / 2 { ended.remove(ended.first!) }
+        }
+        order.removeAll()
+        return labels.map(Self.circuitName)
     }
 
     /// The screen went: the watch ends (never asked on again). The circuit name to close, or nil for a watch never begun.

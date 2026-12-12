@@ -46806,16 +46806,13 @@
     else betaStep('mint.race', began, 'ok', { code: 'race.second', mint: endpoint, saved: saved });
   }
 
-  /* The switch, the notice and the BETA REPORTS screen: 'state', 'seen', 'on', 'off' or 'clear', and (Build 33) 'tester' or 'pair'
-   * with a code, or 'pairMake' (the phone makes a pairing code). Resolves { beta, on, seen, count, addressed, envelope, waiting:
-   * [{ hour, text }], tester, pair, testerDays, pairDays, keepDays }; with no phone, a build that is not a beta. */
-  function betaReports(op, code) {
-    var none = { beta: false, on: false, seen: false, count: 0, addressed: false, envelope: '', waiting: [], tester: '', pair: '',
-      testerDays: 0, pairDays: 0, keepDays: 0 };
+  /* The switch, the notice and the DIAGNOSTICS screen: 'state', 'seen', 'on', 'off' or 'clear'. Resolves { beta, on, seen, count,
+   * addressed, envelope, waiting: [{ hour, text }] }; with no phone, a build that keeps none. (The keeper, 2026-12-12) TESTER CODE
+   * and PAIR CODE are gone: no code is asked for or passed on. */
+  function betaReports(op) {
+    var none = { beta: false, on: false, seen: false, count: 0, addressed: false, envelope: '', waiting: [] };
     if (!betaNative()) return Promise.resolve(none);
     var ask = { op: String(op || 'state') };
-    // (Build 33) a tester's or pairing code, for 'tester' and 'pair' (the phone keeps only a code of its kind, never a PIN; '' forgets it)
-    if ((ask.op === 'tester' || ask.op === 'pair') && code !== undefined) ask.code = String(code);
     return bridgeAsk('betaReports', ask, 10000).then(function (t) {
       var v;
       try { v = JSON.parse(t); } catch (e) { v = null; }
@@ -46823,8 +46820,6 @@
       betaView = {
         beta: v.beta === true, on: v.on === true, seen: v.seen === true, count: Number(v.count) || 0,
         addressed: v.addressed === true, envelope: String(v.envelope || ''),
-        tester: typeof v.tester === 'string' ? v.tester : '', pair: typeof v.pair === 'string' ? v.pair : '',
-        testerDays: Number(v.testerDays) || 0, pairDays: Number(v.pairDays) || 0, keepDays: Number(v.keepDays) || 0,
         waiting: Array.isArray(v.waiting) ? v.waiting.map(function (w) {
           return { hour: String((w && w.hour) || ''), text: String((w && w.text) || '') };
         }) : [],
@@ -56951,6 +56946,34 @@
       var chain = load(K.onchain, []);
       (Array.isArray(chain) ? chain : []).forEach(function (a) { if (a && typeof a === 'object') add(a.quote); });
     })();
+    /* (outside audit #2, H8) and, for defence in depth, the stores that hold a payment's secrets outside the piles: an
+     * invoice made ready ahead (`foxy.cashu.prep.*`: its outputs' secrets `s` and blinding factors `r`, its signature), the
+     * till's and the Ecash ID's outboxes, inboxes and offers, a bill being collected and a swap between the two units. Only
+     * the values of secret-bearing fields (a proof's secret and C, a blinding factor, a witness, a signature, a private
+     * key), and never one of the person's own row hashes or transaction ids (review of r2: a till sale's payment hash and
+     * its journal's keyset ids stay in the report; a keyset id, a quote id or a plain id is never added). */
+    var problemOwnRows = problemOwnHex();
+    (load(K.log, []) || []).forEach(function (r) { if (r && typeof r.hash === 'string') problemOwnRows[r.hash.toLowerCase()] = true; });
+    var PROBLEM_SECRET_FIELDS = ['secret', 'C', 'r', 'witness', 'sig', 'lsig', 'privkey', 'priv', 'sk', 'seckey', 'secretKey'];
+    var problemDeep = function (v, depth, fields) {
+      if (!v || depth > 8 || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) problemDeep(v[i], depth + 1, fields); return; }
+      fields.forEach(function (f) {
+        var x = problemOwn(v, f) ? v[f] : null;
+        if (typeof x === 'string' && !problemOwnRows[x.toLowerCase()]) add(x);
+      });
+      for (var k in v) if (problemOwn(v, k) && v[k] && typeof v[k] === 'object') problemDeep(v[k], depth + 1, fields);
+    };
+    [K.tillOutbox, K.tillInbox, K.cidOutbox, K.cidInbox, K.cidOffers, K.split, K.unitSwap].forEach(function (key) {
+      try { problemDeep(load(key, null), 0, PROBLEM_SECRET_FIELDS); } catch (e) {}
+    });
+    try {
+      for (var pi = 0; pi < FoxyStore.length; pi++) {
+        var pk = FoxyStore.key(pi);
+        // a prepared output's secret is `s` there
+        if (pk && pk.indexOf('foxy.cashu.prep.') === 0) problemDeep(load(pk, null), 0, PROBLEM_SECRET_FIELDS.concat(['s']));
+      }
+    } catch (e) { /* a store that cannot be listed: the other layers still hold */ }
     // every report's reply secret (08r-problem-reply.js): never in a report, its own or another's
     problemCases().forEach(function (c) { add(c.k); });
     if (problemLast) add(problemLast.k);
@@ -59120,7 +59143,7 @@
   var HELP_WINDOW_MAX_S = 7 * 86400;
   var HELP_ANSWER_MAX = 65536;
   // the keys an answer may never hold, at any depth (a builder that went wrong is refused, not trusted)
-  var HELP_NEVER_KEYS = /^(words?|mnemonic|seed|phrase|secrets?|priv|privkey|private|keys|nsec|xprv|quote|sk|seckey|wif|cashuId|proofs?|tokens?|ecash|balance|bal|rate|contacts?|names?|npub|pubkey|address(es)?|messages?|memo|notes?|invoice|bolt11|preimage)$/i;
+  var HELP_NEVER_KEYS = /^(words?|mnemonic|seed|phrase|secrets?|secretKey|blindingFactor|witness|r|priv|privkey|private|keys|nsec|xprv|quote|sk|seckey|wif|cashuId|proofs?|tokens?|ecash|balance|bal|rate|contacts?|names?|npub|pubkey|address(es)?|messages?|memo|notes?|invoice|bolt11|preimage)$/i;
   var helpAnswers = {};
   // the answers out now, by case and request: one at a time (`helpAnswerSend`)
   var helpSending = {};
@@ -82603,7 +82626,7 @@
      * when every field is on its lists; `betaReports(op)` reads or sets the switch ('state', 'seen', 'on', 'off',
      * 'clear'); `betaMintName(url)` is a shipped mint's name or "other". */
     betaStep: function (step, began, outcome, more) { betaStep(step, began, outcome, more); },
-    betaReports: function (op, code) { return betaReports(op, code); },
+    betaReports: function (op) { return betaReports(op); },
     betaMintName: function (url) { return betaMintName(url); },
     // (Build 32) how a card's flow ended, from its error (`betaCardOutcome`): for the app's `card.pay` and `card.pickup`
     betaCardOutcome: function (e) { return betaCardOutcome(e); },
@@ -85974,4 +85997,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd727d955e771f99e2cdf16a0fc7c3e50ebb3c8082d1b897091813cbebb057801';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '2608915ef5e9d4f2cca3a9486aad0f8dc57eefc0dfb5c5cd1b929232df6931cf';

@@ -68,7 +68,7 @@
   var HELP_WINDOW_MAX_S = 7 * 86400;
   var HELP_ANSWER_MAX = 65536;
   // the keys an answer may never hold, at any depth (a builder that went wrong is refused, not trusted)
-  var HELP_NEVER_KEYS = /^(words?|mnemonic|seed|phrase|secrets?|priv|privkey|private|keys|nsec|xprv|quote|sk|seckey|wif|cashuId|proofs?|tokens?|ecash|balance|bal|rate|contacts?|names?|npub|pubkey|address(es)?|messages?|memo|notes?|invoice|bolt11|preimage)$/i;
+  var HELP_NEVER_KEYS = /^(words?|mnemonic|seed|phrase|secrets?|secretKey|blindingFactor|witness|r|priv|privkey|private|keys|nsec|xprv|quote|sk|seckey|wif|cashuId|proofs?|tokens?|ecash|balance|bal|rate|contacts?|names?|npub|pubkey|address(es)?|messages?|memo|notes?|invoice|bolt11|preimage)$/i;
   var helpAnswers = {};
   // the answers out now, by case and request: one at a time (`helpAnswerSend`)
   var helpSending = {};

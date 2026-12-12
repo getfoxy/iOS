@@ -146,7 +146,7 @@ const SHIPPED = (() => {
         if (m.action !== 'betaStep' && m.action !== 'betaReports') return;
         sent2.push(JSON.parse(JSON.stringify(m)));
         setTimeout(() => w2.FoxyWallet._scanResult(m.id, m.action === 'betaStep' ? 'queued'
-          : JSON.stringify({ beta: true, on: true, seen: true, count: 0, waiting: [], tester: 'T7K3QR', pair: '' }), null), 0);
+          : JSON.stringify({ beta: true, on: true, seen: true, count: 0, waiting: [], tester: 'T7K3QR', pair: 'P4M9XC', testerDays: 7 }), null), 0);
       },
     });
     const W2 = c2.W;
@@ -177,14 +177,12 @@ const SHIPPED = (() => {
     ok(sent2.length === 2 && sent2[0].ms >= 3600000 && sent2[0].ms < 3602000 && sent2[0].counts.days === 3 && !('amount' in sent2[0])
       && sent2[1].ms >= 125000 && sent2[1].ms < 127000 && !sent2[1].counts, 'pay.offline past the hour: the hour and the days; under it, its time',
       JSON.stringify(sent2));
-    // the tester's code goes to the phone only with 'tester' or 'pair', and the answer carries both codes
+    // (the keeper, 2026-12-12) TESTER CODE and PAIR CODE are gone: no code goes to the phone, and none an older phone answers is kept
     sent2.length = 0;
     const v2 = await W2.betaReports('tester', 'T7K3QR');
     await W2.betaReports('state', '9999');
-    await W2.betaReports('pairMake');
-    ok(sent2[0].op === 'tester' && sent2[0].code === 'T7K3QR' && !('code' in sent2[1]) && sent2[2].op === 'pairMake' && !('code' in sent2[2])
-      && v2.tester === 'T7K3QR' && v2.pair === '',
-      'a code goes only with tester or pair', JSON.stringify(sent2));
+    ok(sent2.every((m) => !('code' in m)) && !('tester' in v2) && !('pair' in v2) && !('testerDays' in v2),
+      'no code is ever passed on, either way', JSON.stringify({ sent2, v2 }));
   }
 
   // ---- 2: every call in the sources, against the phone's lists ----
@@ -521,7 +519,7 @@ const SHIPPED = (() => {
     ok(card() === '', 'off a beta build: no card', card());
     await fresh(W, { open0: true }); A._betaAsked = false; A.betaNoticeMaybe(); await settle();
     await openMenuSection(A, 'SETTINGS');
-    ok(labels().indexOf('SHARE BETA REPORTS') < 0 && labels().indexOf('BETA REPORTS') < 0, 'and no rows in SETTINGS', labels().join(', '));
+    ok(labels().indexOf('SHARE DIAGNOSTICS') < 0 && labels().indexOf('DIAGNOSTICS') < 0, 'and no rows in SETTINGS', labels().join(', '));
     ok(W.ops.every((op) => op === 'state'), 'and nothing is set on the phone', W.ops.join(' '));
   }
   {
@@ -547,16 +545,16 @@ const SHIPPED = (() => {
     A.betaNoticeMaybe();
     await settle();
     await openMenuSection(A, 'SETTINGS');
-    const row = () => V().menuItems.find((x) => x.label === 'SHARE BETA REPORTS');
-    ok(!!row() && row().hasSwitch, 'SHARE BETA REPORTS is in SETTINGS on a first run, before the notice was seen');
-    ok(row().swX === '0px' && labels().indexOf('BETA REPORTS') < 0, 'and it reads off there, with no BETA REPORTS row', row().swX);
+    const row = () => V().menuItems.find((x) => x.label === 'SHARE DIAGNOSTICS');
+    ok(!!row() && row().hasSwitch, 'SHARE DIAGNOSTICS is in SETTINGS on a first run, before the notice was seen');
+    ok(row().swX === '0px' && labels().indexOf('DIAGNOSTICS') < 0, 'and it reads off there, with no DIAGNOSTICS row', row().swX);
     row().tap();
     await settle();
-    ok(W.ops.indexOf('on') >= 0 && toasts.some((t) => /^Beta reports are on\./.test(t)) && row().swX === '18px',
+    ok(W.ops.indexOf('on') >= 0 && toasts.some((t) => /^Diagnostics are on\./.test(t)) && row().swX === '18px',
       'pressing it turns them on (seen from then on)', W.ops.join(' ') + ' | ' + toasts.join('|'));
     row().tap();
     await settle();
-    ok(W.ops.indexOf('off') >= 0 && toasts.some((t) => /^Beta reports are off\./.test(t)) && row().swX === '0px',
+    ok(W.ops.indexOf('off') >= 0 && toasts.some((t) => /^Diagnostics are off\./.test(t)) && row().swX === '0px',
       'and turning it off works there', W.ops.join(' ') + ' | ' + toasts.join('|'));
   }
   {
@@ -567,13 +565,13 @@ const SHIPPED = (() => {
     await settle();
     ok(card() === '', 'told already: no notice');
     await openMenuSection(A, 'SETTINGS');
-    let row = V().menuItems.find((x) => x.label === 'SHARE BETA REPORTS');
-    ok(!!row && row.hasSwitch && row.swX === '18px', 'SHARE BETA REPORTS, a switch, on', JSON.stringify(row && { s: row.hasSwitch, x: row.swX }));
-    ok(labels().indexOf('BETA REPORTS') > labels().indexOf('SHARE BETA REPORTS'), 'and BETA REPORTS under it');
-    V().menuItems.find((x) => x.label === 'BETA REPORTS').tap();
+    let row = V().menuItems.find((x) => x.label === 'SHARE DIAGNOSTICS');
+    ok(!!row && row.hasSwitch && row.swX === '18px', 'SHARE DIAGNOSTICS, a switch, on', JSON.stringify(row && { s: row.hasSwitch, x: row.swX }));
+    ok(labels().indexOf('DIAGNOSTICS') > labels().indexOf('SHARE DIAGNOSTICS'), 'and DIAGNOSTICS under it');
+    V().menuItems.find((x) => x.label === 'DIAGNOSTICS').tap();
     await settle(); await settle();
     const s = V();
-    ok(A.state.screen === 'fieldLog' && s.flTitle === 'BETA REPORTS', 'BETA REPORTS opens the logs screen as BETA REPORTS', s.flTitle);
+    ok(A.state.screen === 'fieldLog' && s.flTitle === 'DIAGNOSTICS', 'DIAGNOSTICS opens the logs screen as DIAGNOSTICS', s.flTitle);
     ok(s.flPills === false, 'with no ALL / CONNECTION / ERRORS row');
     ok(s.flRows.length === 2 && s.flRows[0].text === STEP_TEXT && s.flRows[0].time === '16:00' && s.flRows[1].text === ENVELOPE,
       'each waiting step word for word, under its hour, and the batch line', JSON.stringify(s.flRows));
@@ -584,7 +582,7 @@ const SHIPPED = (() => {
     ok((A._copied || '').indexOf(STEP_TEXT) >= 0 && (A._copied || '').indexOf(ENVELOPE) >= 0, 'COPY copies what is shown');
     s.flClear();
     await settle();
-    ok(/DELETE BETA REPORTS\?/.test(card()), 'DELETE asks first', card());
+    ok(/DELETE DIAGNOSTICS\?/.test(card()), 'DELETE asks first', card());
     press(A._blockedEl, 'DELETE');
     await settle(); await settle();
     ok(W.ops.indexOf('clear') >= 0 && V().flSub === 'Nothing waiting.', 'and deletes', V().flSub);
@@ -596,13 +594,13 @@ const SHIPPED = (() => {
     await fresh(W, { open0: true });
     A._beta = { beta: true, on: true, seen: true };
     await openMenuSection(A, 'SETTINGS');
-    row = V().menuItems.find((x) => x.label === 'SHARE BETA REPORTS');
+    row = V().menuItems.find((x) => x.label === 'SHARE DIAGNOSTICS');
     row.tap();
     await settle();
-    ok(W.ops[W.ops.length - 1] === 'off' && toasts.some((t) => t === 'Beta reports are off. Everything waiting was deleted.'),
+    ok(W.ops[W.ops.length - 1] === 'off' && toasts.some((t) => t === 'Diagnostics are off. Everything waiting was deleted.'),
       'the switch turns it off, and says what went', toasts.join('|'));
-    row = V().menuItems.find((x) => x.label === 'SHARE BETA REPORTS');
-    ok(row && row.swX === '0px' && labels().indexOf('BETA REPORTS') < 0, 'off: the switch shows off and BETA REPORTS is gone');
+    row = V().menuItems.find((x) => x.label === 'SHARE DIAGNOSTICS');
+    ok(row && row.swX === '0px' && labels().indexOf('DIAGNOSTICS') < 0, 'off: the switch shows off and DIAGNOSTICS is gone');
     row.tap();
     await settle();
     ok(W.ops[W.ops.length - 1] === 'on', 'and back on');
@@ -669,102 +667,19 @@ const SHIPPED = (() => {
     ok(pins.length === 1 && pins[0].outcome === 'refused' && pins[0].more.counts.tries === 5,
       'too many: said once as the wait begins, not again while it runs or when it opens', JSON.stringify(pins));
 
-    /* TESTER CODE and PAIR CODE (betaCode, betaCodeToggle, betaCodeSave, betaPairMake): only with reports on. (Review M2) On opens a
-     * screen of its own with a text field, never the PIN pad; what the phone refuses (a PIN typed by habit) is said and not kept;
-     * PAIR CODE's MAKE A CODE has the phone make it and shows it. (Review L2) The row shows the code and when it is forgotten. */
-    const W3 = stub({ tester: '', pair: '' });
-    const ops = [];
-    const TESTER_OK = /^T[2-9A-HJ-NP-Z]{5}$/, PAIR_OK = /^P[2-9A-HJ-NP-Z]{5}$/;
-    let held = { tester: '', pair: '' };
-    W3.betaReports = (op, code) => {
-      ops.push(code === undefined ? [op] : [op, code]);
-      if (op === 'tester') held.tester = code === '' ? '' : (code === 'T7K3QR' ? code : held.tester);
-      if (op === 'pair') held.pair = code === '' ? '' : (code === 'P4M9XC' ? code : held.pair);
-      if (op === 'pairMake') held.pair = 'PHJKLH';
-      const v = { beta: true, on: true, seen: true, count: 0, addressed: true, envelope: '', waiting: [], tester: held.tester, pair: held.pair,
-        testerDays: held.tester ? 7 : 0, pairDays: held.pair ? 1 : 0, keepDays: 7 };
-      return Promise.resolve(v);
-    };
+    /* (the keeper, 2026-12-12) TESTER CODE and PAIR CODE are gone: no row in SETTINGS with diagnostics on, no screen, no MAKE A CODE,
+     * and a phone that still answers with codes changes nothing on the page */
+    const W3 = stub({ tester: 'T7K3QR', pair: 'P4M9XC', testerDays: 7, pairDays: 7, keepDays: 7 });
     await fresh(W3, { open0: true });
-    A._beta = { beta: true, on: true, seen: true, tester: '', pair: '' };
+    A._beta = { beta: true, on: true, seen: true, tester: 'T7K3QR', pair: 'P4M9XC' };
     await openMenuSection(A, 'SETTINGS');
-    const trow = () => V().menuItems.find((x) => x.label === 'TESTER CODE');
-    const prow = () => V().menuItems.find((x) => x.label === 'PAIR CODE');
-    ok(!!trow() && trow().hasSwitch && trow().swX === '0px' && labels().indexOf('PAIR CODE') > labels().indexOf('TESTER CODE'),
-      'TESTER CODE and PAIR CODE in SETTINGS, off', labels().join(', '));
-    let padAsked = 0;
-    const pad = A.pinOverlay.bind(A);
-    A.pinOverlay = () => { padAsked++; return null; };
-    trow().tap();
-    await settle();
-    ok(A.state.screen === 'betaCode' && V().isBetaCode && V().bcTitle === 'TESTER CODE' && /Foxy team/.test(V().bcQuestion) && padAsked === 0,
-      'on opens the code\'s own screen, never the PIN pad', A.state.screen + ' ' + padAsked);
-    ok(V().bcTyping && !V().bcMakeShown && V().bcNote === 'Foxy forgets it 7 days after it is saved.' && V().bcCta === 'SAVE', 'a field, SAVE, and when it is forgotten');
-    const field = w.document.querySelector('input[data-beta-code="1"]');
-    ok(!!field && field.getAttribute('type') === 'text' && field.getAttribute('autocapitalize') === 'characters'
-      && !/numeric|decimal|tel/.test(field.getAttribute('inputmode') || ''), 'a text field for letters, not a number pad');
-    ok(A.state.bcWhich === 'tester' && V().bcActSh === 'none' && V().bcAnim === 'none', 'SAVE grey until something is typed');
-    V().onBcType({ target: { value: 'x' } });
-    ok(V().bcDraft === 'X' && V().bcActSh !== 'none' && V().bcAnim !== 'none', 'and lit once it is');
-    ok(A.betaCodeClean(' p4m9\u2013xc ') === 'P4M9XC' && A.betaCodeClean('T'.repeat(40)).length === 12 && A.betaCodeClean(null) === '',
-      'betaCodeClean: capitals, no spaces or dashes, never longer than a code could be');
-    ok(A.renderBetaCode({ s: A.state, sc: 'home' }).isBetaCode === false && A.renderBetaCode({ s: A.state, sc: 'betaCode' }).bcTitle === 'TESTER CODE',
-      'renderBetaCode only on its screen');
-    // a PIN typed by habit: the phone refuses it, nothing is kept, and the screen says so
-    A.betaCodeType({ target: { value: '1234' } });
-    V().bcGo();
-    await settle();
-    ok(JSON.stringify(ops[ops.length - 1]) === '["tester","1234"]' && A.state.screen === 'betaCode' && /not a code/.test(V().bcSay)
-      && held.tester === '' && toasts.indexOf('Tester code saved.') < 0, 'a PIN is refused and not kept', JSON.stringify(ops) + V().bcSay);
-    // the team's code, typed in small letters with a space: sent in capitals, kept, and the screen goes
-    A.betaCodeType({ target: { value: 't7k3 qr' } });
-    ok(V().bcDraft === 'T7K3QR' && V().bcSay === '', 'typed: in capitals, spaces out, the warning gone');
-    V().bcGo();
-    await settle();
-    ok(JSON.stringify(ops[ops.length - 1]) === '["tester","T7K3QR"]' && toasts.indexOf('Tester code saved.') >= 0 && A.state.screen !== 'betaCode',
-      'the code is kept and the screen goes', JSON.stringify(ops) + ' ' + A.state.screen);
-    await openMenuSection(A, 'SETTINGS');
-    ok(trow().swX === '18px' && trow().value === 'T7K3QR' && trow().valueSub === 'forgotten in 7 days', 'the row: on, its code, when it is forgotten',
-      JSON.stringify([trow().value, trow().valueSub]));
-    trow().tap();
-    await settle();
-    ok(JSON.stringify(ops[ops.length - 1]) === '["tester",""]' && toasts.indexOf('Tester code removed.') >= 0, 'off forgets it');
-    // PAIR CODE: MAKE A CODE on one phone, shown for the other to type
-    prow().tap();
-    await settle();
-    ok(A.state.screen === 'betaCode' && V().bcTitle === 'PAIR CODE' && V().bcMakeShown, 'PAIR CODE: type one, or MAKE A CODE');
-    V().bcMake();
-    await settle();
-    ok(JSON.stringify(ops[ops.length - 1]) === '["pairMake"]' && V().bcMadeShown && V().bcMade === 'PHJKLH' && !V().bcTyping
-      && V().bcQuestion === 'Type this code on the other phone.' && V().bcCta === 'DONE', 'the phone makes it and shows it', V().bcMade);
-    V().bcGo();
-    await settle();
-    ok(A.state.screen !== 'betaCode', 'DONE leaves');
-    await openMenuSection(A, 'SETTINGS');
-    ok(prow().value === 'PHJKLH' && prow().valueSub === 'forgotten within a day' && prow().swX === '18px', 'its row', prow().valueSub);
-    ok(A.betaCodeLeft('tester') === '' && A.betaCodeLeft('pair') === 'forgotten within a day', 'betaCodeLeft: nothing with no code');
-    // back off the screen with nothing saved (betaCodeLeave): the screen under it, nothing sent
-    const before = ops.length;
-    A.betaCodeOpen('tester');
-    A.betaCodeLeave();
-    ok(A.state.screen !== 'betaCode' && ops.length === before && A.state.bcDraft === '', 'left with nothing saved: nothing sent');
-    // the other phone types it
-    held.pair = '';
-    A._beta = Object.assign({}, A._beta, { pair: '' });
-    A.betaCodeOpen('pair');
-    A.betaCodeType({ target: { value: 'p4m9-xc' } });
-    V().bcGo();
-    await settle();
-    ok(JSON.stringify(ops[ops.length - 1]) === '["pair","P4M9XC"]' && toasts.indexOf('Pair code saved.') >= 0, 'the other phone types it');
-    ok(TESTER_OK.test('T7K3QR') && PAIR_OK.test('P4M9XC'), '(the shapes the stub takes)');
-    A.pinOverlay = pad;
-    A._beta = { beta: true, on: false, seen: true };
-    A.setState({ menuTick: 9 });
-    ok(labels().indexOf('TESTER CODE') < 0 && labels().indexOf('PAIR CODE') < 0, 'with reports off, no code rows');
-    // nothing on the page compares a code with the PIN, and the code screen never uses the PIN pad
-    const betaSrc = read('build/app/26v-beta.js');
-    ok(!/pinOverlay|pinCheck|pinAttempt/.test(betaSrc.slice(betaSrc.indexOf('betaCode(which)'), betaSrc.indexOf('// BETA REPORTS, in SETTINGS'))),
-      'the code screens never touch the PIN pad or the PIN');
+    ok(labels().indexOf('SHARE DIAGNOSTICS') >= 0 && labels().indexOf('TESTER CODE') < 0 && labels().indexOf('PAIR CODE') < 0,
+      'no TESTER CODE or PAIR CODE row, with diagnostics on', labels().join(', '));
+    ok(typeof A.betaCodeOpen !== 'function' && typeof A.betaPairMake !== 'function' && typeof A.renderBetaCode !== 'function',
+      'and no code screen or MAKE A CODE on the page');
+    const markupNow = read('build/markup.html');
+    ok(!/isBetaCode|bcTitle|bcMake/.test(markupNow), 'nor in the markup');
+    ok(W3.ops.every((op) => op === 'state' || op === 'on' || op === 'off' || op === 'clear' || op === 'seen'), 'the page asks the phone for no code', W3.ops.join(' '));
   }
 
   console.log('');

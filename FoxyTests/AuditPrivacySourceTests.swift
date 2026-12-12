@@ -1,5 +1,8 @@
 import XCTest
 @testable import Foxy
+#if canImport(FoxyNotify)
+@testable import FoxyNotify
+#endif
 
 /// The outside audit of 2026-12-11 (Local/reports/build34/VERIFY-AUDIT-privacy.md) in files that need the whole app (the
 /// background run, the bridge, the app delegate, putting Foxy away), read as source: H7, H9, H10, M4, M12, L4. Their rules
@@ -98,8 +101,19 @@ final class AuditPrivacySourceTests: XCTestCase {
         XCTAssertFalse(app.contains("applicationState != .active"), "inactive is not the background")
         XCTAssertEqual(app.components(separatedBy: "guard application.applicationState == .background else").count - 1, 2)
         // review R4: and the run ends with iOS's time
-        XCTAssertTrue(app.contains("task.expirationHandler = { DispatchQueue.main.async { complete(false); SomethingNew.endRun?() } }"))
+        // (outside audit #2, L BGAppRefreshTask) and the task is completed only once the run has parked Tor
+        XCTAssertTrue(app.contains("if let end = SomethingNew.endRun { end { complete(false) } } else { complete(false) }"))
+        XCTAssertFalse(app.contains("complete(false); SomethingNew.endRun"), "never completed before the run ends")
+        // (review of r2) and iOS calling time reports the task as not done, even where the run's own end answers first
+        let expire = try XCTUnwrap(app.range(of: "expired = true")), endRun = try XCTUnwrap(app.range(of: "if let end = SomethingNew.endRun"))
+        XCTAssertLessThan(expire.lowerBound, endRun.lowerBound)
+        XCTAssertTrue(app.contains("SomethingNew.wake(\"background time\") { _ in complete(!expired) }"))
         let wake = try source("Foxy/Notify/SomethingNewWake.swift")
-        XCTAssertTrue(wake.contains("endRun = { endNow(\"iOS's background time ran out\") }") && wake.contains("endRun = nil"))
+        XCTAssertTrue(wake.contains("endRun = { then in endNow(\"iOS's background time ran out\", then: then) }") && wake.contains("endRun = nil"))
+        let park = try XCTUnwrap(wake.range(of: "TorService.backgrounded { DispatchQueue.main.async { end() } }"))
+        let cap = try XCTUnwrap(wake.range(of: "SomethingNewRules.parkWaitMost) { end() }"))
+        XCTAssertLessThan(park.lowerBound, cap.lowerBound)
+        XCTAssertFalse(wake.contains("TorService.backgrounded {}\n            #endif\n            }\n            finish(false)"), "never finished before the park")
+        XCTAssertLessThanOrEqual(SomethingNewRules.deadline - 0.25 + SomethingNewRules.parkWaitMost, 29.5, "inside iOS's 30 s")
     }
 }

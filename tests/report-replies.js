@@ -759,6 +759,29 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     const n8 = asked.length;
     await fire(); await fire();
     ok(asked.slice(n8).length === 2 && asked.slice(n8).every((x) => x.code === 'FX-5N8R2W'), 'opened at a case (FOXY REPLIED): that case is the one asked', JSON.stringify(asked.slice(n8).map((x) => x.code)));
+    /* (outside audit #2, NEW-H3) the REAL lock, as the app raises it (10-pin.js `pinLock`): the watch ends at once, its circuit
+     * let go then, not at its next step 10 to 32 s later; and unlocked, the screen starts a new visit on a new circuit */
+    {
+      const endsBefore = ends.length;
+      const label = A._rwLabel;
+      const keepLocked = W.screenLocked;
+      W.screenLocked = () => true;
+      A.pinLock();
+      ok(A._pinLocked === true && !A._rwT && ends.length === endsBefore + 1 && ends[ends.length - 1].label === label && ends[ends.length - 1].at === T,
+        'the real lock: the watch ends at once and its circuit is let go then', JSON.stringify({ timer: !!A._rwT, ends: ends.length - endsBefore }));
+      const n9 = asked.length;
+      await others();
+      ok(asked.length === n9 && !A._rwT, 'behind the lock: nothing asked, no watch');
+      W.screenLocked = keepLocked;
+      A._lockGen = (A._lockGen || 0) + 1;
+      A._pinLocked = false;
+      if (A.pinDismiss) A.pinDismiss();
+      if (A.lockInert) A.lockInert(false);
+      A.setState({ hcTick: 3 });
+      await others();
+      await fire();
+      ok(asked.length === n9 + 1 && asked[asked.length - 1].watch !== label, 'unlocked: the screen watches again, on a new circuit');
+    }
     A._pinLocked = true;
     A.setState({ hcTick: 1 });
     await others();

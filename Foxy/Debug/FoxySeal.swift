@@ -104,8 +104,9 @@ public enum FoxySeal {
     static func expand(_ prk: [UInt8], _ info: [UInt8], _ length: Int) -> [UInt8] {
         // (audit M20) RFC 5869: at most 255 blocks of 32 bytes (the one-byte counter would overflow past that)
         precondition(length >= 0 && length <= 255 * 32, "HKDF-Expand: at most 8160 bytes")
-        var out: [UInt8] = [], t: [UInt8] = [], i: UInt8 = 1
-        while out.count < length { t = hmac(prk, t + info + [i]); out += t; i += 1 }
+        // (outside audit #2) the counter an Int: as a UInt8 its step past 255 trapped, for lengths 8,129 to 8,160
+        var out: [UInt8] = [], t: [UInt8] = [], i = 1
+        while out.count < length { t = hmac(prk, t + info + [UInt8(i)]); out += t; i += 1 }
         return Array(out.prefix(length))
     }
     static func i2osp(_ n: Int, _ w: Int) -> [UInt8] { (0..<w).map { UInt8(truncatingIfNeeded: n >> (8 * (w - 1 - $0))) } }

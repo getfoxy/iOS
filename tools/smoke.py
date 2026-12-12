@@ -3479,7 +3479,9 @@ br46 = blank_comments(open(os.path.join('Foxy', 'Debug', 'BetaReportsApp.swift')
 brs46 = blank_comments(open(os.path.join('Foxy', 'Debug', 'BetaReports.swift'), encoding='utf8').read())
 pa46 = re.search(r'func putAway\(\) \{(.*?)\n    \}\n', brs46, re.S)
 pa46 = pa46.group(1) if pa46 else ''
-if 'flushQueue.async { shared.flushIfDue() }' not in br46 or 'flushQueue.async { shared.prepare() }' not in br46 \
+# (outside audit #2, NEW-H1) the front's try may take a done (a try that sent nothing takes its plan away): still on the queue
+if not re.search(r'flushQueue\.async \{\s*shared\.flushIfDue(\(\)| \{ _ in)', br46) or 'flushQueue.async { shared.prepare() }' not in br46 \
+        or not re.search(r'frontPlan\.planFront\(', br46) or not re.search(r'hooks\.onQueue \{\s*let wanted = reports\.frontTryWanted\(\)', brs46) \
         or re.search(r'\{ _ in\s*shared\.(flushIfDue|prepare|flushInBackground)\(', br46) \
         or 'onQueue: { flushQueue.async(execute: $0) }' not in br46 \
         or not re.search(r'hooks\.onQueue \{\s*[^\n]*\n?\s*reports\.newStretch\(\)\s*guard [^\n]*reports\.wantsBackgroundSend\(\)', pa46) \

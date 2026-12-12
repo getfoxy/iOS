@@ -881,7 +881,7 @@ The menu, in this order, every section shut until it is tapped open:
                       (a mint with two balances) · OTHER MINTS (an answer remembered)
     SECURITY          FACE ID LOCK · SET PIN · HIDE BALANCE · BACKUP · RESTORE · RESTORE LOST CARD
                       (WALLET went 2026-12-04; HIDE BALANCE was its one row)
-    SETTINGS          BLUETOOTH TAP · TEST LOGS · TERMS · PRIVACY POLICY
+    SETTINGS          BLUETOOTH TAP · TECHNICAL LOGS · TERMS · PRIVACY POLICY
 
 ## Shops
 

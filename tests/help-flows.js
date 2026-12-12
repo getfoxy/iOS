@@ -551,6 +551,29 @@ const tapChip = (c, label) => {
     ok(lines(c).some((l) => l.text === 'FLOW 2: the SEND button is cut off'), 'K audit L3 and its lines stay on screen');
   }
 
+  // ---- K4 (outside audit #2, Medium #5d) a report that fails after another was begun: nothing said into the new one, and no
+  // TRY AGAIN that would send the new draft ----
+  {
+    const { W } = wallet();
+    const c = app(W);
+    let fail;
+    W.problemSend = () => new Promise((r, j) => { fail = j; });
+    c.hxBegin();
+    c.hxYou('FLOW 1: my payment vanished');
+    c._hx = { body: '{"report":1}', kind: 'money', code: 'FX-AAAAAA' };
+    c.hxSend();
+    c.hxBegin();
+    c.hxYou('FLOW 2: the SEND button is cut off');
+    const second = { kind: 'screen', body: '' };
+    c._hx = second;
+    fail(new Error('Tor is not connected'));
+    await wait(60);
+    const said = lines(c).filter((l) => /did not send/.test(String(l.text)));
+    const again = lines(c).some((l) => chipOf(l, 'TRY AGAIN'));
+    ok(said.length === 0 && !again && c._hx === second, 'K4 a report that fails after a newer one began: nothing said into it, no TRY AGAIN',
+      JSON.stringify({ said: said.map((l) => l.text), again }));
+  }
+
   // ---- K2 (Build 34 audit review R1) a beta report just left: the phone says "not yet", the chat says why, waits, and sends
   // the same report once more: one case, one thread, no third post; a second SEND meanwhile is the same send ----
   {

@@ -428,8 +428,6 @@ const BUSY_SCREENS = ['saConfirm', 'saExact', 'saDone', 'amount', 'bkStart', 'co
   'bankAsk',
   // ACCEPT TIPS? being answered while a till opens or a cashier code is made (26p-till-tips.js)
   'tillTips',
-  // (Build 33) TESTER CODE or PAIR CODE being typed, or a pair code just made and shown for the other phone (26v-beta.js)
-  'betaCode',
   // REPORT A PROBLEM: words being written, WHAT'S SENT being read or SEND on its way (26x-report-problem.js); a card tap
   // does not take the person off it
   'reportProblem'];

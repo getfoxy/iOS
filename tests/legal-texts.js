@@ -4,7 +4,7 @@
  *     node tests/legal-texts.js
  *
  *   1  both texts are there and whole: a title, a "Last updated" line under it, the Terms' "AS IS" paragraph, the Privacy
- *      page's opt-out section naming SHARE BETA REPORTS, and the closing line naming where the latest version is
+ *      page's opt-out section naming SHARE DIAGNOSTICS, and the closing line naming where the latest version is
  *   2  plain content only: no HTML, no link, no address the app would open (the GitHub page and the email are text)
  *   3  nothing in the file can reach the network or leave the app: no fetch, no request, no window.open, no location
  *   4  the screen: each text opens over everything, scrolls inside itself, says every block, and BACK closes it and
@@ -65,8 +65,8 @@ const optAt = priv.findIndex((b) => b[0] === 'h2' && words(b) === 'You can opt o
 ok(optAt > 0, 'privacy: the opt-out section');
 const optItems = [];
 for (let i = optAt + 1; i < priv.length && priv[i][0] === 'li'; i++) optItems.push(words(priv[i]));
-ok(optItems.some((t) => /turn off SHARE BETA REPORTS/.test(t)) && optItems.some((t) => /Don't keep my questions/.test(t)),
-  'privacy: it says how to opt out, in the app (SHARE BETA REPORTS) and in the chat', optItems.join(' | '));
+ok(optItems.some((t) => /turn off SHARE DIAGNOSTICS/.test(t)) && optItems.some((t) => /Don't keep my questions/.test(t)),
+  'privacy: it says how to opt out, in the app (SHARE DIAGNOSTICS) and in the chat', optItems.join(' | '));
 ok(/github\.com\/getfoxy\/iOS\/blob\/main\/docs\/PRIVACY\.md/.test(L.text('privacy')) && /hello@getfoxy\.io/.test(L.text('privacy')),
   'privacy: the full policy\'s address and the email are there, as text');
 

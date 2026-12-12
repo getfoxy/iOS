@@ -264,6 +264,10 @@ const teamMsg = (code, n, over) => Object.assign({ v: 1, case: code, rk: '00', n
     ok(check(as({ x: { balance: 5 } }), {}).indexOf('field') === 0 && check(as({ x: { contacts: [] } }), {}).indexOf('field') === 0
       && check(as({ x: { words: 'a' } }), {}).indexOf('field') === 0 && check(as({ x: { token: 'a' } }), {}).indexOf('field') === 0,
       '4 a balance, contacts, words or a token by name is refused');
+    // (outside audit #2, M1-M3) a proof's own parts by name, at any depth
+    ok(['secretKey', 'blindingFactor', 'r', 'witness'].every((k) => check(as({ x: { y: { [k]: 'a' } } }), {}) === 'field ' + k),
+      '4 outside audit #2: a secret key, a blinding factor (r) or a witness by name is refused',
+      JSON.stringify(['secretKey', 'blindingFactor', 'r', 'witness'].map((k) => check(as({ x: { y: { [k]: 'a' } } }), {}))));
     ok(check(as({ x: { v: TOKEN } }), {}) === 'secret' && check(as({ x: { v: 'lnbc10u1' + 'q'.repeat(40) } }), {}) === 'secret'
       && check(as({ x: { v: 'nsec1' + 'q'.repeat(58) } }), {}) === 'secret', '4 a token, an invoice or a key anywhere is refused');
     ok(check(as({ x: { v: WORDS } }), {}) === 'words' && check(as({ x: { v: WORDS.split(' ') } }), {}) === 'words', '4 recovery words, in one string or as a list, are refused');

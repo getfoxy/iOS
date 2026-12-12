@@ -237,9 +237,9 @@ setup above, unless a step says otherwise.
 **Menu paths.** Since 2026-12-04 the menu opens with six buttons at the top (HISTORY, ASK FOXY, CARD, ECASH ID,
 POINT OF SALE, SPLIT BILL; CARD took CONTACTS' place on 2026-12-11, and "MENU → CONTACTS" below means home's CONTACT), then the sections, each shut until tapped open: MINTS (SWITCH/ADD MINTS,
 TRANSFER MONEY), SECURITY (FACE ID LOCK, SET PIN, HIDE BALANCE, BACKUP, RESTORE, RESTORE LOST CARD) and SETTINGS (BLUETOOTH TAP,
-TEST LOGS, TERMS, PRIVACY POLICY). BACKUP ACCOUNT is at the very top while
+TECHNICAL LOGS, TERMS, PRIVACY POLICY). BACKUP ACCOUNT is at the very top while
 the wallet holds money and the words are not verified, above the buttons; BACKUP is always under
-SECURITY. LOGS is TEST LOGS; SPLIT A BILL (in older steps) is SPLIT BILL, MY ECASH IDS is ECASH ID; the card is MENU → FOXY CARD
+SECURITY. LOGS is TECHNICAL LOGS; SPLIT A BILL (in older steps) is SPLIT BILL, MY ECASH IDS is ECASH ID; the card is MENU → FOXY CARD
 (home's top-left button is MY ECASH ID, with a head-and-shoulders drawing).
 
 ### A. Tor, the network, and what leaves the phone
@@ -2277,7 +2277,7 @@ on a real card. The sheet's lines are short from this release: `Tap behind the p
 Needs a card of software 1.19 with its tag on, a second card of 1.19 with its tag switched off (the card repository says how), a
 phone with a build signed with the associated domain (`tools/flashcard.entitlements`, so `FOXY_ENTITLEMENTS` in `local.env`) and the
 site's association file naming that build, and for step 7 a phone with no Foxy on it. Test money only. Nothing here has run on a real
-card. The log lines are `card tap: …` (`sh tools/pull-device-log.sh`, or TEST LOGS in the menu); none of them has anything of the address in it.
+card. The log lines are `card tap: …` (`sh tools/pull-device-log.sh`, or TECHNICAL LOGS in the menu); none of them has anything of the address in it.
 A build installed from Xcode is matched against Apple's cached copy of the site's association file like any other, which can lag when the
 file was changed a moment ago; Apple's developer mode for associated domains (`?mode=developer` on the entry in a local copy of the
 entitlements, never committed) makes iOS ask the site directly, for a test build.
@@ -2317,7 +2317,7 @@ Needs a card of software 1.20 (`01 14` at SELECT), the holder's phone and a seco
 for step 4 a card loaded by a build or a wallet that sends no proofs. Test money only. Nothing here has run on a real card, and
 nobody has timed a load on one: each piece with a proof is a command of its own, 177 bytes, where three went in one before. The log
 lines are `card: wrote …` (each write) and `card: its proofs: …` (each check), and the read's own line gains `proofs <ms>`
-(`sh tools/pull-device-log.sh`, or TEST LOGS in the menu); none has a secret, a nonce or a point in it.
+(`sh tools/pull-device-log.sh`, or TECHNICAL LOGS in the menu); none has a secret, a nonce or a point in it.
 
 1. **A load.** Set up a card, ADD FUNDS 2,000 sats (thirty-two pieces), the owner's tap. **Pass:** the card's screen is back with the
    balance counted up and `Verified At <time>`; the log has `card: wrote 32 piece(s), 32 with the mint’s proof (32 kept by

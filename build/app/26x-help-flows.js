@@ -547,6 +547,9 @@
       r.sending = false;
       this.hxWaitOff(wait.id);
       if (held) this.hcSet(h => ({ lines: h.lines.filter((l) => l !== held) }));
+      /* (outside audit #2, Medium #5d) a newer report begun meanwhile owns the chat: nothing said into it, and no TRY AGAIN
+       * whose `hxSend` would send the newer draft */
+      if (this._hx !== r) return;
       this.hxSay(this.hxT('The report did not send.') + ' ' + (W.reason ? W.reason(e) : String((e && e.message) || e)),
         { chips: [this.hxChip('TRY AGAIN', () => this.hxSend(), { go: true })] });
     });

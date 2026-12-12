@@ -215,16 +215,13 @@
     else betaStep('mint.race', began, 'ok', { code: 'race.second', mint: endpoint, saved: saved });
   }
 
-  /* The switch, the notice and the BETA REPORTS screen: 'state', 'seen', 'on', 'off' or 'clear', and (Build 33) 'tester' or 'pair'
-   * with a code, or 'pairMake' (the phone makes a pairing code). Resolves { beta, on, seen, count, addressed, envelope, waiting:
-   * [{ hour, text }], tester, pair, testerDays, pairDays, keepDays }; with no phone, a build that is not a beta. */
-  function betaReports(op, code) {
-    var none = { beta: false, on: false, seen: false, count: 0, addressed: false, envelope: '', waiting: [], tester: '', pair: '',
-      testerDays: 0, pairDays: 0, keepDays: 0 };
+  /* The switch, the notice and the DIAGNOSTICS screen: 'state', 'seen', 'on', 'off' or 'clear'. Resolves { beta, on, seen, count,
+   * addressed, envelope, waiting: [{ hour, text }] }; with no phone, a build that keeps none. (The keeper, 2026-12-12) TESTER CODE
+   * and PAIR CODE are gone: no code is asked for or passed on. */
+  function betaReports(op) {
+    var none = { beta: false, on: false, seen: false, count: 0, addressed: false, envelope: '', waiting: [] };
     if (!betaNative()) return Promise.resolve(none);
     var ask = { op: String(op || 'state') };
-    // (Build 33) a tester's or pairing code, for 'tester' and 'pair' (the phone keeps only a code of its kind, never a PIN; '' forgets it)
-    if ((ask.op === 'tester' || ask.op === 'pair') && code !== undefined) ask.code = String(code);
     return bridgeAsk('betaReports', ask, 10000).then(function (t) {
       var v;
       try { v = JSON.parse(t); } catch (e) { v = null; }
@@ -232,8 +229,6 @@
       betaView = {
         beta: v.beta === true, on: v.on === true, seen: v.seen === true, count: Number(v.count) || 0,
         addressed: v.addressed === true, envelope: String(v.envelope || ''),
-        tester: typeof v.tester === 'string' ? v.tester : '', pair: typeof v.pair === 'string' ? v.pair : '',
-        testerDays: Number(v.testerDays) || 0, pairDays: Number(v.pairDays) || 0, keepDays: Number(v.keepDays) || 0,
         waiting: Array.isArray(v.waiting) ? v.waiting.map(function (w) {
           return { hour: String((w && w.hour) || ''), text: String((w && w.text) || '') };
         }) : [],
