@@ -311,6 +311,35 @@ const quoteRec = (c, id) => read(c, 'foxy.cashu.quotes', []).concat(read(c, 'fox
       'an invoice made before this launch\'s check takes no key of the pool on file', JSON.stringify(gr && { qk: gr.qk, pub: gr.pubkey }));
   }
 
+  /* ---- 11c. a check the phone answered with no key it can compare is no check (outside audit #2, M10): the pool on file
+   * is not taken from this launch, so another seed's keys are never handed out on a malformed or failed answer ---- */
+  {
+    const G_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    await A.W.primeQuoteKeys();
+    const stale = read(A, 'foxy.quote.keypool', []);
+    for (const how of ['a malformed key', 'a refusal']) {
+      const G = page({ mint: A.mint, words: G_WORDS, storage: { 'foxy.quote.keypool': JSON.stringify(stale) } });
+      const answer0 = G.phone.answer;
+      G.phone.answer = function (w, m) {
+        if (m && m.action === 'p2pkPubkeys' && m.use === 'quote') {
+          if (how === 'a refusal') return [null, 'The phone could not read its keys just now.'];
+          return Promise.resolve(answer0.call(this, w, m)).then((r) => {
+            const said = typeof r[0] === 'string' ? JSON.parse(r[0]) : r[0];
+            if (said && Array.isArray(said.pubkeys)) said.pubkeys = ['not a key'];
+            return [typeof r[0] === 'string' ? JSON.stringify(said) : said, r[1]];
+          });
+        }
+        return answer0.call(this, w, m);
+      };
+      await G.W.connect(MINT, null, null, { remember: true });
+      await G.W.primeQuoteKeys();
+      const gi = await G.W.invoice(50, '');
+      const gr = quoteRec(G, gi.hash);
+      ok(!!gr && !stale.some((k) => k.pub === gr.pubkey), 'the pool\'s check answered with ' + how + ': an invoice takes no key of the pool on file',
+         JSON.stringify(gr && { qk: gr.qk, pub: gr.pubkey }));
+    }
+  }
+
   /* ---- 12. a seed change (words typed on the phone and adopted) drops the pool at once (`clearNativeSecrets`) ---- */
   {
     const NEW_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';

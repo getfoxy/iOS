@@ -3999,13 +3999,16 @@
 
   /* Whether the pool on disk is this seed's, asked of the phone once a launch, as the lock pool is (`lockPoolOfThisSeed`):
    * its first row's public key is asked again at its index. Another seed's goes. */
+  /* Checked only once a key has been compared (outside audit #2, M10): an answer with no key to compare, or none, leaves the
+   * pool unchecked, so nothing is taken from it this time (an invoice gets a random key, as before) and the next priming
+   * asks again. It was marked checked first, and a malformed answer handed out the pool on file whatever seed it was. */
   function quoteKeyPoolOfThisSeed(pool) {
     if (quoteKeyPoolChecked || !pool.length) { quoteKeyPoolChecked = true; return Promise.resolve(true); }
     var first = pool[0];
     return nativeJson('p2pkPubkeys', { start: first.i, count: 1, use: 'quote' }, 60000).then(function (j) {
-      quoteKeyPoolChecked = true;
       var theirs = String(((j && j.pubkeys) || [])[0] || '').toLowerCase();
       if (!j || j.use !== 'quote' || !/^0[23][0-9a-f]{64}$/.test(theirs)) return true;
+      quoteKeyPoolChecked = true;
       if (theirs === first.pub) return true;
       console.warn('[foxy] the quote keys made ahead are another seed’s; they go, and this seed’s are made');
       save(QUOTE_KEY_POOL, []);
