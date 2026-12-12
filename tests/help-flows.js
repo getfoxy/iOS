@@ -607,13 +607,14 @@ const tapChip = (c, label) => {
     const W = ctx.W;
     W._problemSendWaitSet(1500);
     const c = app(W);
-    c.HX_REPORT_MS = 300;
     c.HX_SEND_PAD_MS = 200;
     c.hcReportProblem();
     tapChip(c, 'SCREEN LOOKS WRONG');
     c.hcSet({ draft: 'The SEND button is cut off on my phone' });
     view(c).hcSend();
     await until(() => chipOf(lastLine(c), 'SEND REPORT'), 20000);
+    // the old limit made short only now, once the report is made (making it keeps its own wait)
+    c.HX_REPORT_MS = 300;
     tapChip(c, 'SEND REPORT');
     // watched the whole way: the flow's lines become the thread at the end, so a "did not send" said on the way is looked for
     // while it waits, and in the thread kept
