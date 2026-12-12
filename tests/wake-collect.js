@@ -46,6 +46,7 @@
  * PREP_KEEP_MOST, PREP_RUN_MOST, PREP_LEAST_LEFT_S, PREP_ASK_MS, PREP_HEX64 (08t-prepared-collect.js); newBackground, newLook,
  * newSeenPaid, newSeenDeposit, newOutstanding's order and skip, NEW_PREP_MS (08s-something-new.js); prepToldKeep, prepToldTake,
  * PREP_TOLD_KEY, PREP_TOLD_MOST, prepRuns, recoverAfterClaim, RECOVER_WAIT_MS; liveUnheld's second look (04-lost-answers.js);
+ * newLookDrop (08s-something-new.js) as cidVisit and cidShownAgain call it (08e-cashu-id.js), _newLookEnd (21n-something-new.js);
  * the proof lock's claim and recoverIssued sharing a wake's claim, lockedClaim and lockedRecover (99-proof-lock-and-export.js);
  * _sweepQuotesOnce's beside walk for an invoice the wake is claiming (15-receiving.js); recoverIssued's claim lock and outputsEver, the watch's ISSUED word (15-receiving.js); jDropRange and jFlush (08p-journal.js); _sweepQuotesOnce's paidSeen order
  * (15-receiving.js); _onchainDueOf's seenPaid (16a-onchain.js).

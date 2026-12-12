@@ -11,8 +11,9 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   2  the watch first, then the history pass: one haptic, the history pass says nothing
  *   3  history, DISMISS, then the watch: home, nothing said again
  *   4  a row still unsettled marks its hash seen without saying it: the watch still says PAID (the guard is not `_seenTx`)
+ *   5  a dollar invoice (`usdInvoiceUp`), history first: the same, once
  *
- * What it runs, by name: openReceiveNow's onPaid, paidAlreadyUp, txIsNew, announcePayment, loadHistory, paidDismiss
+ * What it runs, by name: openReceiveNow's and usdInvoiceUp's onPaid, paidAlreadyUp, txIsNew, announcePayment, loadHistory, paidDismiss
  * (build/app/12-receive.js, 16-history-lists.js). The real page, rendered in jsdom as tests/confirm-screens.js renders it,
  * against a stand-in wallet. */
 process.env.TZ = 'UTC';
@@ -128,7 +129,7 @@ async function settle() { for (let i = 0; i < 10; i++) await tick(); }
   const initial = Object.assign({}, A.state);
   A.toast = () => {};
   const HASH = 'q' + 'a'.repeat(40);
-  for (const order of ['history-first', 'watch-first', 'history-dismiss-watch', 'unsettled-then-watch']) {
+  for (const order of ['history-first', 'watch-first', 'history-dismiss-watch', 'unsettled-then-watch', 'usd-history-first']) {
     const W = wallet();
     let rows = [];
     let watchCb = null;
@@ -149,7 +150,13 @@ async function settle() { for (let i = 0; i < 10; i++) await tick(); }
     const nr = A.noteReceived.bind(A); A.noteReceived = () => { notes++; return nr(); };
     A.haptic = () => { haptics++; };
     A.setState((p) => ({ screen: 'confirm', stack: p.stack.concat(['amount']), network: 'LIGHTNING', flow: 'receive' })); await settle();
-    A.openReceiveNow(); await settle();
+    if (order === 'usd-history-first') {
+      // a dollar invoice on screen (`usdInvoiceUp`), watched the same way
+      A._invoiceRun = (A._invoiceRun || 0) + 1;
+      A.usdInvoiceUp({ hash: HASH, expiresIn: 60, amount: 500 }, A._invoiceRun);
+      A.setState({ invoiceHash: HASH });
+    } else A.openReceiveNow();
+    await settle();
     const s0 = { screen: A.state.screen, stack: A.state.stack.slice(), watching: !!watchCb, invoiceHash: A.state.invoiceHash };
     // the wake's row, now settled in the store: what the sweep's onSwept -> loadHistory reads
     rows = [{ hash: HASH, dir: 'in', sats: 900, amount: 900, unit: 'sat', settled: true, state: 'success', at: Date.now(), date: new Date().toISOString(), mint: MINT }];
@@ -159,7 +166,7 @@ async function settle() { for (let i = 0; i < 10; i++) await tick(); }
     if (order === 'unsettled-then-watch') {
       const settledRows = rows; rows = [Object.assign({}, settledRows[0], { settled: false, state: 'pending' })];
       await histPass(); rows = settledRows; await watchSays();
-    } else if (order === 'history-first') { await histPass(); await watchSays(); }
+    } else if (order === 'history-first' || order === 'usd-history-first') { await histPass(); await watchSays(); }
     else if (order === 'watch-first') { await watchSays(); await histPass(); }
     else { await histPass(); A.paidDismiss(); await wait(700); await settle(); steps.push({ by: 'dismiss', screen: A.state.screen, stack: A.state.stack.slice() }); await wait(2100); await watchSays(); }
     const returnTo = A._returnTo ? A._returnTo.screen : null;
@@ -169,7 +176,7 @@ async function settle() { for (let i = 0; i < 10; i++) await tick(); }
     const later = { screen: A.state.screen, stack: A.state.stack.slice(), queue: (A._paidQueue || []).length };
     const last = steps[steps.length - 1];
     ok(s0.screen === 'confirm' && s0.watching && s0.invoiceHash === HASH, order + ': the receive code is up and watched', JSON.stringify(s0));
-    if (order === 'history-first' || order === 'watch-first' || order === 'unsettled-then-watch') {
+    if (order !== 'history-dismiss-watch') {
       ok(last.screen === 'paid' && last.haptics === 1, order + ': PAID once, one haptic', JSON.stringify(steps));
       ok(last.stack.filter((x) => x === 'paid').length === 0, order + ': paid never pushed onto the stack over itself', JSON.stringify(last.stack));
       ok(last.notes <= 1, order + ': noteReceived at most once', JSON.stringify(steps));
