@@ -229,4 +229,20 @@ final class AuditR2RepliesTests: XCTestCase {
         XCTAssertTrue(ProblemReports.neverIn(["x": ["y": "\u{FEFF}" + String(nsec.prefix(20)) + "\u{2060}" + nsec.dropFirst(20)]]))
         XCTAssertFalse(ProblemReports.holdsNever("The SEND button is cut off \u{200B} on my phone"))
     }
+
+    /// NEW-H2 (read as source: TorService needs Tor): a watch's CLOSECIRCUIT is never sent while parked nor while another
+    /// command waits for its answer; it takes only its own two answers; no other command takes an "Unknown circuit".
+    func testACircuitCloseNeverTakesAnotherCommandsAnswer() throws {
+        let tor = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Tor/TorService.swift"), encoding: .utf8)
+        let close = try XCTUnwrap(tor.components(separatedBy: "static func closeCircuits(login: String, tries: Int = 0) {").dropFirst().first)
+        let body = String(close.prefix(2000))
+        XCTAssertTrue(body.contains("guard let ctrl = controller, !parked else { return }"), "nothing while parked")
+        XCTAssertTrue(body.contains("if controlWaiting() > 0 {"), "nothing beside another command's wait")
+        XCTAssertTrue(body.contains("control(ctrl, \"CLOSECIRCUIT\", [id], timeout: 5, counted: false, claims: closeCircuitClaims"))
+        XCTAssertTrue(tor.contains("(c[0] == 552 && (l.first ?? \"\").hasPrefix(\"Unknown circuit\"))"), "its own refusal only")
+        XCTAssertTrue(tor.contains("if !mayTakeCircuitAnswer, Self.isCircuitAnswer(c, l) { return false }"), "no other command takes it")
+        XCTAssertTrue(tor.contains("lateFor: 60, claims: addOnionClaims"))
+        let control = try XCTUnwrap(tor.components(separatedBy: "private static func control(").dropFirst().first)
+        XCTAssertTrue(control.prefix(1800).contains("if counted { controlWaitingAdd(-1) }"), "counted down at its one done")
+    }
 }

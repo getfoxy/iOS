@@ -2607,8 +2607,12 @@ enum TorService {
          * reply that is not its own (another command's, answered in between) no longer ends the wait, so a late ADD_ONION
          * answer is still seen and its onion removed. */
         let lateUntil = Date().addingTimeInterval(lateFor ?? 2 * timeout)
-        // (outside audit #2, NEW-H2) counted while it waits for its answer: a CLOSECIRCUIT waits for none to be out
+        // (audit #2 NEW-H2) waiting until `done`; "Unknown circuit" is CLOSECIRCUIT's
         if counted { controlWaitingAdd(1) }
+        let done = { (c: [Int], l: [String]) in
+            if counted { controlWaitingAdd(-1) }
+            done(c, l)
+        }
         let mayTakeCircuitAnswer = command == "CLOSECIRCUIT"
         ctrl.sendCommand(command, arguments: args, data: nil) { codes, lines, stop in
             let c = codes.map { $0.intValue }
@@ -2632,19 +2636,14 @@ enum TorService {
                 return false
             }
             let l = lines.map { String(data: $0, encoding: .utf8) ?? "" }
-            // (outside audit #2, NEW-H2) a CLOSECIRCUIT's "Unknown circuit" is never another command's answer
             if !mayTakeCircuitAnswer, Self.isCircuitAnswer(c, l) { return false }
             guard claims(c, l), once.claim() else { return false }
-            if counted { controlWaitingAdd(-1) }
             if !watching { stop.pointee = true }
             DispatchQueue.main.async { done(c, l) }
             return true
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
-            if once.claimByTimeout() {
-                if counted { controlWaitingAdd(-1) }
-                done([], [])
-            }
+            if once.claimByTimeout() { done([], []) }
         }
     }
 
