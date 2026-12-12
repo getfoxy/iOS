@@ -24,7 +24,12 @@
  *      piece fee shown for "each as it is" (L4), on chain with no fee offered stops before any move, and an address with an
  *      amount refused (L5);
  *  13. audit 2026-12-11 M7: a run under way holds Replace Seed (`settlingHolds`) and the removal of each mint it sends from or
- *      gathers at (`mintRemoveHolds`), between its legs too, and lets them go when it ends.
+ *      gathers at (`mintRemoveHolds`), between its legs too, and lets them go when it ends;
+ *  14. the keeper's two-phone test (2026-12-11): an invoice gathered at one mint never crosses again for a move's fee change
+ *      (it stays, said 'move-change'); the invoice's quote at the gathering mint is asked as the run begins, beside the move,
+ *      and paid with; a move is warmed (`warm`); every row the run makes is its own (`sendAllOwns`: a move's melt and its
+ *      landing, a leg's payment), and no other; and a mint's piece fee is each piece's own keyset's, never the largest of
+ *      any keyset it has (an Ecash ID showed a fee at a mint that charges none).
  *
  * The parts of 08s-send-all.js it runs, through those doors: saSources, saFree, saLocked, saPerUnit, saPlan and its saGather, saLnLimits (stood in
  * as `lnurlLimits`), saLnGuess, saLnLeg and its tryOnce, saEcashAmount, saMoveLeg, saTarget, saPaidBefore, saSum, saRun and its saEach, saSeq, saRound, saAsk, saSettle, saSaid, saKept, saFresh, saStage and saNextOne, saVisit,
@@ -439,6 +444,174 @@ async function run() {
     Q.W._onchainLimitsAt = P.W._onchainLimitsAt;
     const bip = await Q.W.sendAllPlan({ kind: 'onchain', to: 'bitcoin:bc1qwithamount?amount=0.001' }, [{ m: A, u: 'sat' }]);
     ok(bip.refuse === 'onchain-amount', 'an address that asks for a set amount is refused, said (L5)', bip.refuse);
+  }
+
+  // ---- 13. the keeper's two-phone test ----------------------------------------------------------------------------------
+  console.log('\n13. the keeper’s two-phone test (2026-12-11)');
+  {
+    const P = page({ [A + ' sat']: 21469, [B + ' sat']: 10728 });
+    const order = [];
+    let mq = 0;
+    P.W.transferQuote = (from, sats, o) => {
+      mq += 1;
+      return Promise.resolve({ from, to: o.to, gross: sats + Math.max(2, Math.ceil(sats / 100)), net: sats, meltQuote: { quote: 'melt-' + mq }, mintQuote: { quote: 'land-' + mq } });
+    };
+    const moveOpts = [];
+    P.W.moveRun = (plan, st, opts) => {
+      order.push('move');
+      moveOpts.push(opts || {});
+      P.calls.move.push({ from: plan.from, net: plan.net });
+      // the melt's fee change comes back: 98 of the reserve, as Minibits gave it
+      P.setPile(plan.from, 'sat', P.pileOf(plan.from, 'sat') - plan.gross + 98);
+      P.setPile(plan.to, 'sat', P.pileOf(plan.to, 'sat') + plan.net);
+      return new Promise((r) => setTimeout(() => { order.push('moved'); r({ sats: plan.net, mint: plan.to, melt: { amount: plan.net, fee: plan.gross - 98 - plan.net } }); }, 20));
+    };
+    const quoteAt = P.W.quoteFeeAt;
+    P.W.quoteFeeAt = (m, pr, u) => { order.push('quote:' + m); return quoteAt(m, pr, u); };
+    const picks = [{ m: A, u: 'sat' }, { m: B, u: 'sat' }];
+    const first = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake10x77' }, picks);
+    const plan = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake' + first.askMost + 'x78' }, picks);
+    ok(!plan.refuse && plan.legs[0].op === 'move', 'planned: B moves to A, then the invoice', JSON.stringify({ r: plan.refuse, legs: plan.legs.map((l) => l.op) }));
+    order.length = 0;
+    const r = await P.W.sendAllRun(plan);
+    ok(P.calls.move.length === 1, 'one crossing only: the move’s fee change is not crossed again on its own', JSON.stringify(P.calls.move));
+    ok(r.left.some((l) => l.m === B && l.why === 'move-change' && l.amt === P.pileOf(B, 'sat')), 'the change stays at B, said as the change of moving', JSON.stringify(r.left));
+    ok(order.indexOf('quote:' + A) >= 0 && order.indexOf('quote:' + A) < order.indexOf('moved'), 'the invoice’s quote at A was asked beside the move, before it ended', JSON.stringify(order));
+    ok(order.filter((x) => x === 'quote:' + A).length === 1, 'and paid with: not asked again', JSON.stringify(order));
+    ok(P.calls.pay.length === 1 && r.legs.some((l) => l.op === 'invoice' && l.st === 'paid'), 'the invoice paid once', JSON.stringify(P.calls.pay));
+    ok(moveOpts[0] && moveOpts[0].warm === true, 'the move is warmed, as TRANSFER’s crossing is', JSON.stringify(moveOpts[0]));
+    const mv = plan.legs.filter((l) => l.op === 'move')[0];
+    const melt = mv.plan.meltQuote.quote, land = mv.plan.mintQuote.quote;
+    ok(P.W.sendAllOwns(melt) && P.W.sendAllOwns(land), 'the move’s melt and its landing are the run’s own', melt + ' ' + land);
+    ok(P.W.sendAllOwns('h1') && !P.W.sendAllOwns('someone-else') && !P.W.sendAllOwns(''), 'and the invoice’s payment; nothing else', '');
+    P.W.sendAllForget();
+    ok(!P.W.sendAllOwns(melt), 'a forgotten run owns nothing', '');
+  }
+  {
+    console.log('   the early quote’s need is worked out again from the pile once the moves have landed (review L1)');
+    const setUp = (bend) => {
+      const P = page({ [A + ' sat']: 5000, [B + ' sat']: 3000 });
+      P.W.transferQuote = (from, sats, o) => Promise.resolve({ from, to: o.to, gross: sats + 30, net: sats });
+      P.W.moveRun = (plan) => { P.setPile(plan.from, 'sat', P.pileOf(plan.from, 'sat') - plan.gross); P.setPile(plan.to, 'sat', P.pileOf(plan.to, 'sat') + plan.net); return Promise.resolve({ sats: plan.net, mint: plan.to }); };
+      P.asks = 0;
+      const quoteAt = P.W.quoteFeeAt;
+      P.W.quoteFeeAt = (m, pr, u) => quoteAt(m, pr, u).then((q) => { P.asks += 1; return P.asks === 1 ? bend(q) : q; });
+      return P;
+    };
+    const go = async (P) => {
+      const first = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake10x80' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+      const plan = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake' + first.askMost + 'x81' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+      P.asks = 0;
+      return P.W.sendAllRun(plan);
+    };
+    // asked before the move landed, its need was for a pile too small: worked out again here, it fits, and is paid with
+    const hi = setUp((q) => Object.assign({}, q, { need: q.need + 100000, ok: false }));
+    const r1 = await go(hi);
+    ok(hi.asks === 1 && hi.calls.pay.length === 1 && r1.legs.some((l) => l.op === 'invoice' && l.st === 'paid'), 'a need worked out on the pile before the move: worked out again, not asked again, then paid', JSON.stringify({ asks: hi.asks, pay: hi.calls.pay.length }));
+    const leg1 = r1.legs.filter((l) => l.op === 'invoice')[0];
+    ok(leg1 && leg1.amt < 100000, 'and the leg is sized from the pile as it is, not the stale figure', JSON.stringify(leg1));
+    // one whose stale need looked small but whose amount and reserve do not fit what landed: asked again
+    const lo = setUp((q) => Object.assign({}, q, { need: 1, feeReserve: q.feeReserve + 100000 }));
+    const r2 = await go(lo);
+    ok(lo.asks === 2 && lo.calls.pay.length === 1 && r2.legs.some((l) => l.op === 'invoice' && l.st === 'paid'), 'a stale need too small is not trusted: asked again, then paid', JSON.stringify({ asks: lo.asks, pay: lo.calls.pay.length }));
+  }
+  {
+    console.log('   the early quote’s need at a mint with a piece fee, with the phone on another mint (review N1)');
+    const mintCache = {};
+    mintCache[A] = { info: { nuts: {} }, keys: { keysets: [{ id: '00b4cd27d8861a44', unit: 'sat', active: true, input_fee_ppk: 1000 }] } };
+    const P = page({ [A + ' sat']: 5000, [B + ' sat']: 2000 }, { storage: { 'foxy.cashu.mint.cache': JSON.stringify(mintCache) } });
+    P.W.transferQuote = (from, sats, o) => Promise.resolve({ from, to: o.to, gross: sats + 10, net: sats });
+    P.W.moveRun = () => { throw new Error('nothing should move'); };
+    const plan = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake3000x90' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+    ok(plan.noMoves, 'paid by A alone, nothing moves', JSON.stringify(plan.legs.map((l) => l.op)));
+    const r = await P.W.sendAllRun(plan);
+    const leg = r.legs.filter((l) => l.op === 'invoice')[0] || {};
+    // the quote: 3,000 and a reserve of 30; A's one piece costs 1 sat to spend
+    ok(leg.st === 'paid' && leg.amt === 3031, 'its need counts the paying mint’s piece fee, though the phone was elsewhere', JSON.stringify(leg));
+  }
+  {
+    console.log('   only the rows the run made are its own (review M1, L2)');
+    const P = page({ [A + ' sat']: 1000 });
+    P.W.connect = () => Promise.resolve();
+    P.W.sendShortfall = (amt) => ({ short: 0, need: amt });
+    P.W.sendToken = (amt) => { P.setPile(A, 'sat', 0); return Promise.resolve({ hash: 'abcdef0123456789', token: 'cashuB…', sats: amt }); };
+    const plan = await P.W.sendAllPlan({ kind: 'token', gather: false }, [{ m: A, u: 'sat' }]);
+    await P.W.sendAllRun(plan);
+    ok(P.W.sendAllOwns('abcdef0123456789'), 'the token the run made is its own', '');
+    ok(!P.W.sendAllOwns('tokenclaim-abcdef0123456789') && !P.W.sendAllOwns('request-abcdef0123456789'), 'its claim later is not: that is the token paid, said SENT on its own screen', '');
+    ok(!P.W.sendAllOwns('xxabcdef0123456789yy'), 'never a row that merely names one', '');
+    // the page's own check, as built, with this wallet: a claim on the token's own screen is said
+    const fs = require('fs'), path = require('path');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'foxy-app.js'), 'utf8');
+    const at = src.indexOf('\n  saOwnsEv(ev) {');
+    let i = src.indexOf('{', at + 5), dd = 0;
+    for (; i < src.length; i++) { if (src[i] === '{') dd++; else if (src[i] === '}') { dd--; if (!dd) break; } }
+    const pg = new Function('return {' + src.slice(at + 3, i + 1) + '}')();
+    global.window = { FoxyWallet: P.W };
+    pg.state = { saOn: true, screen: 'tokenOut', stack: ['saDone'] };
+    ok(!pg.saOwnsEv({ dir: 'out', sats: 1000, hash: 'tokenclaim-abcdef0123456789', to: 'ecash', tokenHash: 'abcdef0123456789' }), 'the page raises SENT for a SEND ALL token claimed on TOKEN 1 OF N', '');
+    pg.state = { saOn: true, screen: 'saDone', stack: [] };
+    ok(!pg.saOwnsEv({ dir: 'out', hash: 'tokenclaim-abcdef0123456789', tokenHash: 'abcdef0123456789' }), 'and on the report too', '');
+    delete global.window;
+    // a move whose melt quote ran out asks its own: that melt row is the run's too; a crossing cut short by a kill is not
+    const Q = page({ [A + ' sat']: 5000, [B + ' sat']: 3000 });
+    Q.W.transferQuote = (from, sats, o) => Promise.resolve({ from, to: o.to, gross: sats + 30, net: sats, meltQuote: { quote: 'old-melt' }, mintQuote: { quote: 'land-q' } });
+    Q.W.moveRun = (pl) => { Q.setPile(pl.from, 'sat', Q.pileOf(pl.from, 'sat') - pl.gross); Q.setPile(pl.to, 'sat', Q.pileOf(pl.to, 'sat') + pl.net); return Promise.resolve({ sats: pl.net, mint: pl.to, meltQuote: 'new-melt', mintQuote: 'land-q' }); };
+    const f1 = await Q.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake10x82' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+    const p2 = await Q.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake' + f1.askMost + 'x83' }, [{ m: A, u: 'sat' }, { m: B, u: 'sat' }]);
+    await Q.W.sendAllRun(p2);
+    const ids = Q.W.sendAllOwnIds();
+    ok(['old-melt', 'new-melt', 'land-q'].every((x) => ids.indexOf(x) >= 0) && Q.W.sendAllOwns('new-melt'), 'a melt asked again by the move, its landing and the old quote: all the run’s, for OK to mark', JSON.stringify(ids));
+    Q.R.storage.setItem('foxy.sendall', JSON.stringify({ v: 1, state: 'running', legs: [{ n: 1, op: 'move', m: B, u: 'sat', st: 'going', qid: 'k-melt', land: 'k-land' }] }));
+    Q.W.sendAllState();   // read after a kill: the leg in flight is marked unknown
+    ok(!Q.W.sendAllOwns('k-land') && Q.W.sendAllOwnIds().indexOf('k-land') < 0, 'a crossing cut short by a kill is not the run’s: finished later, it says RECEIVED once', JSON.stringify(Q.W.sendAllOwnIds()));
+  }
+
+  {
+    console.log('   the keeper’s run at his log’s latencies (one twentieth of the time): at most 12 s');
+    // latencies from 14's log, 2026-12-11 11:38:53–11:39:26 (ms): a visit's connect, the melt, the far mint's connect (warmed:
+    // its keys fetched while the melt runs), the claim, the far mint's invoice and the melt quote, and the last melt
+    const L = { visit: 2000, melt: 3500, connect: 2800, warmConnect: 300, claim: 2500, mintQuote: 6100, meltQuote: 1200, finalQuote: 4000, finalMelt: 1000 };
+    const S = 20;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms / S));
+    const P = page({ [A + ' sat']: 21469, [B + ' sat']: 10728 });
+    // (a move ends with the phone at the far mint, as `moveRun` connects there: no visit after it; the stand-in cannot move
+    // the wallet's own `mintUrl`, so it is told)
+    let landed = '';
+    P.W.connect = (m) => (m === landed ? Promise.resolve() : wait(L.visit));
+    P.W.transferQuote = (from, sats, o) => wait(L.mintQuote + L.meltQuote).then(() => ({ from, to: o.to, gross: sats + Math.max(2, Math.ceil(sats / 100)), net: sats, meltQuote: { quote: 'mm' }, mintQuote: { quote: 'll' } }));
+    P.W.moveRun = (plan, st, opts) => wait(L.melt + (opts && opts.warm ? L.warmConnect : L.connect) + L.claim).then(() => {
+      P.setPile(plan.from, 'sat', P.pileOf(plan.from, 'sat') - plan.gross + 98);
+      P.setPile(plan.to, 'sat', P.pileOf(plan.to, 'sat') + plan.net);
+      landed = plan.to;
+      return { sats: plan.net, mint: plan.to, melt: { amount: plan.net, fee: plan.gross - 98 - plan.net } };
+    });
+    const quoteAt = P.W.quoteFeeAt, payAt = P.W.pay;
+    P.W.quoteFeeAt = (m, pr, u) => wait(L.finalQuote).then(() => quoteAt(m, pr, u));
+    P.W.pay = (pr, stg, o) => wait(L.finalMelt).then(() => payAt(pr, stg, o));
+    const picks = [{ m: A, u: 'sat' }, { m: B, u: 'sat' }];
+    const first = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake10x90' }, picks);
+    const plan = await P.W.sendAllPlan({ kind: 'invoice', to: 'lnbcfake' + first.askMost + 'x91' }, picks);
+    const t0 = Date.now();
+    const r = await P.W.sendAllRun(plan);
+    const secs = (Date.now() - t0) * S / 1000;
+    console.log('      the run: ' + secs.toFixed(1) + ' s at the log’s latencies (it took 33.3 s on the phone)');
+    ok(r.legs.some((l) => l.op === 'invoice' && l.st === 'paid') && secs <= 12, 'two mints to one invoice in 12 s or less', secs.toFixed(1) + ' s');
+  }
+  {
+    console.log('   a mint’s piece fee: each piece’s own keyset');
+    const mintCache = {};
+    // the active keyset charges nothing; an old one charged 1 sat a piece
+    mintCache[A] = { info: { nuts: {} }, keys: { keysets: [{ id: '00b4cd27d8861a44', unit: 'sat', active: true, input_fee_ppk: 0 }, { id: '00old', unit: 'sat', active: false, input_fee_ppk: 1000 }] } };
+    const P = page({ [A + ' sat']: 1000 }, { storage: { 'foxy.cashu.mint.cache': JSON.stringify(mintCache) } });
+    const plan = await P.W.sendAllPlan({ kind: 'token', gather: false }, [{ m: A, u: 'sat' }]);
+    const l = plan.legs[0] || {};
+    ok(l.fee === 0 && !l.est && l.get === 1000, 'pieces of a keyset with no fee: no fee, though an old keyset had one', JSON.stringify(l));
+    ok(P.W.sendAllKeepFee([{ m: A, u: 'sat' }]).sat === 0, 'and EACH AS IT IS is told none', JSON.stringify(P.W.sendAllKeepFee([{ m: A, u: 'sat' }])));
+    const old = {}; old[A] = { info: { nuts: {} }, keys: { keysets: [{ id: '00b4cd27d8861a44', unit: 'sat', input_fee_ppk: 1000 }] } };
+    const Q = page({ [A + ' sat']: 1000 }, { storage: { 'foxy.cashu.mint.cache': JSON.stringify(old) } });
+    const q = await Q.W.sendAllPlan({ kind: 'token', gather: false }, [{ m: A, u: 'sat' }]);
+    ok(q.legs[0].fee === 1, 'pieces of a keyset with a fee: its fee', JSON.stringify(q.legs[0]));
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

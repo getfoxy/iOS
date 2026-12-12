@@ -18,7 +18,11 @@
  *      goes on though the quotes moved a sat (M3); the too-large screen's words match the flow (L3); the new reasons said
  *      (M2, L1, L2, L5); DELETE ALL DATA warns while a SEND ALL token may be unclaimed (L6);
  *   9. audit 2026-12-11 H4: a SEND ALL between its legs is money moving (`moneyBusy`, `moneyMoving`), and DELETE ALL DATA is
- *      refused while it runs, at the first prompt and at the wipe. */
+ *      refused while it runs, at the first prompt and at the wipe;
+ *  10. the keeper's two-phone test (2026-12-11): SENDING shows what is being sent, never $0.00; what stayed is on the report at
+ *      once, with why; a crossing's landing or the run's own payment raises no RECEIVED or SENT, while another's payment in
+ *      still does; the run's rows are marked said before OK lets its record go; an Ecash ID's fee where the mint charges
+ *      none is NONE, never a figure. */
 const fs = require('fs');
 const path = require('path');
 
@@ -42,7 +46,7 @@ function member(sig) {
 const A = 'https://a.test', B = 'https://b.test';
 const METHODS = ['SA_SCREENS = ', 'SA_WHY = ', 'SA_ST = ', 'saMode() {', 'syncSendAll() {', 'saKey(m, u) {', 'saOpen() {', 'saFig(n, u) {', 'saWhy(w) {',
   'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saStepTo(step, extra) {', 'saBack() {', 'saStepVals() {', 'saMoveFees(plan) {', 'saEcashOpen() {', 'saExactSpec() {', 'saClose() {', 'saTokDone() {', 'saTokTake() {', 'renderSendAll(c) {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saBank(ex, addr) {',
-  'saKeepFee() {', 'saHowAsk(kind, to, name) {', 'sendAllTokensWords() {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'lockAsk(go, why, cancelled) {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {'];
+  'saKeepFee() {', 'saHowAsk(kind, to, name) {', 'sendAllTokensWords() {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'lockAsk(go, why, cancelled) {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {', 'saGotSoFar(r) {', 'saOwnsEv(ev) {'];
 
 function make(over) {
   const o = over || {};
@@ -410,6 +414,64 @@ async function run() {
     const d2 = make({ wallet: { _sentTokens: () => [{ hash: 'h2', token: 'cashuBy' }], tagsFor: (h) => tags[h] || {} } });
     ok(d2.sendAllTokensWords() === '', 'none: nothing added', d2.sendAllTokensWords());
     ok(/\+ this\.sendAllTokensWords\(\)/.test(member('askDeleteAll(overlay) {')), 'the first prompt says it', '');
+  }
+
+  console.log('\n9. the keeper’s two-phone test (2026-12-11)');
+  {
+    // SENDING: the plan's figure while it goes (it read $0.00: nothing had arrived yet)
+    const plan = { dest: { kind: 'invoice', to: 'lnbc1x' }, legs: [{ op: 'move', m: B, u: 'sat', to: A, get: 10620, amt: 10726, fee: 106 }, { op: 'invoice', m: A, u: 'sat', get: 31768, amt: 32089, fee: 0, est: true, last: true }],
+      left: [{ m: A, u: 'usd', amt: 200, why: 'usd-here' }], sum: { sat: { out: 32089, fee: 106 } }, get: { sat: 31768 } };
+    const a = make({ state: { saOn: true, screen: 'saDone', stack: [], saPlan: plan, saRun: { state: 'running', legs: [{ op: 'move', m: B, u: 'sat', to: A, amt: 10726, st: 'going' }], left: [], got: {} } } });
+    const run = a.saDoneSpec();
+    const big = run.stack[run.stack.length - 1];
+    ok(big.label === 'SENDING' && big.value === '₿ 31768', 'SENDING says what is being sent, never $0.00', JSON.stringify(big));
+    const usdOnly = make({ state: { saOn: true, screen: 'saDone', stack: [], saPlan: { legs: [], left: [], get: { usd: 450 } }, saRun: { state: 'running', legs: [], left: [], got: {} } } });
+    const ub = usdOnly.saDoneSpec().stack.slice(-1)[0];
+    ok(ub.value === '$ 4.50', 'dollars when dollars are sent', JSON.stringify(ub));
+    // what stayed is shown at once on the report, with why (it was only under MORE DETAILS, and its reason was wrong)
+    a.state.saRun = { state: 'done', legs: [{ op: 'move', m: B, u: 'sat', to: A, amt: 10726, get: 10620, st: 'paid' }, { op: 'invoice', m: A, u: 'sat', amt: 31768, get: 31768, st: 'paid' }],
+      left: [{ m: A, u: 'sat', amt: 321, why: 'reserve' }, { m: A, u: 'usd', amt: 200, why: 'usd-here' }, { m: B, u: 'sat', amt: 100, why: 'move-change' }], got: { sat: 31768 }, fees: { sat: 8 } };
+    const done = a.saDoneSpec();
+    const stayed = done.stack.filter((r) => /^STAYED · /.test(r.label));
+    ok(stayed.length === 3, 'every balance that stayed is on the report at once, not only under MORE DETAILS', JSON.stringify(done.stack.map((r) => r.label)));
+    ok(stayed.some((r) => /₿ 100/.test(r.value) && /Change from moving it/.test(r.value)), 'the change of a move, said as that', JSON.stringify(stayed));
+    ok(stayed.some((r) => /₿ 321/.test(r.value) && /network fees that were not needed/.test(r.value)), 'what was kept back for fees, said as that', JSON.stringify(stayed));
+    ok(stayed.some((r) => /\$ 2\.00/.test(r.value) && /Swap them to bitcoin first/.test(r.value)), 'the dollars at the mint it gathered at, said', JSON.stringify(stayed));
+    ok(done.stack.slice(-1)[0].label === 'SENT' && done.stack.slice(-1)[0].value === '₿ 31768', 'SENT: what went', JSON.stringify(done.stack.slice(-1)));
+    ok(a.saWhy('move-change') !== 'Not sent.', 'the new reason has its words', a.saWhy('move-change'));
+
+    // a crossing's landing and the run's own payments raise nothing; someone else's payment in still does
+    const owned = { 'q-land': true, 'q-melt': true, 'token-cid1': true };
+    const b = make({ wallet: { sendAllOwns: (h) => !!owned[h], sendAllRunning: () => true }, state: { saOn: true, screen: 'saDone', stack: [] } });
+    ok(b.saOwnsEv({ dir: 'in', hash: 'q-land' }) && b.saOwnsEv({ dir: 'out', hash: 'q-melt' }) && b.saOwnsEv({ dir: 'out', hash: 'token-cid1' }), 'the landing, the melt and the Ecash ID payment are the run’s own', '');
+    ok(!b.saOwnsEv({ dir: 'in', hash: 'someone-else' }), 'a payment in from someone else is not', '');
+    // a SEND ALL token claimed later says SENT, though the wallet were to match its hash (review M1)
+    const greedy = make({ wallet: { sendAllOwns: () => true, sendAllRunning: () => false }, state: { saOn: true, screen: 'tokenOut', stack: ['saDone'] } });
+    ok(!greedy.saOwnsEv({ dir: 'out', hash: 'tokenclaim-t1', tokenHash: 't1' }) && !greedy.saOwnsEv({ dir: 'out', hash: 'request-t1' }), 'a token claimed, or a request paid, is never the run’s own', '');
+    ok(b.saOwnsEv({ dir: 'out', hash: 'unknown-out' }), 'while it goes, any payment out is the run’s (its hold keeps others waiting)', '');
+    const c = make({ wallet: { sendAllOwns: () => false, sendAllRunning: () => false }, state: { saOn: false, screen: 'home', stack: [] } });
+    ok(!c.saOwnsEv({ dir: 'out', hash: 'x' }), 'after SEND ALL, a payment out is said as always', '');
+    const rc = member('announcePayment(ev) {');
+    ok(/this\.saOwnsEv && this\.saOwnsEv\(ev\)/.test(rc) && rc.indexOf('saOwnsEv') < rc.indexOf('paidJoinable'), 'announcePayment asks saOwnsEv before it raises or joins anything', '');
+    // OK marks the run's rows said, before its record goes
+    // (every row it made, whether history has read it yet or not: review L2)
+    let forgot = false;
+    const d = make({ wallet: { sendAllOwns: (h) => !forgot && !!owned[h], sendAllOwnIds: () => (forgot ? [] : Object.keys(owned)), sendAllForget: () => { forgot = true; return true; } },
+      state: { saOn: true, screen: 'saDone', stack: [], history: [{ hash: 'other' }] } });
+    d._paidQueue = [{ hash: 'q-land' }, { hash: 'other-in' }];
+    d.saClose();
+    ok(d._seenTx && d._seenTx['q-melt'] && d._seenTx['q-land'] && d._seenTx['token-cid1'] && !d._seenTx.other, 'OK: every row the run made marked said, read yet or not, and no other', JSON.stringify(d._seenTx));
+    ok(d._paidQueue.length === 1 && d._paidQueue[0].hash === 'other-in', 'and taken out of the queue of confirmations', JSON.stringify(d._paidQueue));
+
+    // an Ecash ID each as it is, at a mint that charges nothing: FEES NONE, not a figure
+    const e = make({ state: { saPlan: { dest: { kind: 'cid', to: 'ecashid1x' }, legs: [{ op: 'cid', m: A, u: 'sat', get: 419, amt: 419, fee: 0 }, { op: 'cid', m: A, u: 'usd', get: 200, amt: 200, fee: 0 }], left: [], sum: { sat: { out: 419, fee: 0 }, usd: { out: 200, fee: 0 } }, get: { sat: 419, usd: 200 } } } });
+    const fe = e.saSpec().stack.filter((r) => /FEES/.test(r.label));
+    ok(fe.length === 1 && fe[0].label === 'FEES' && fe[0].value === 'NONE', 'an Ecash ID at a mint with no fee: FEES NONE', JSON.stringify(fe));
+    const f = make({ state: { saPlan: { dest: { kind: 'cid', to: 'ecashid1x' }, legs: [{ op: 'cid', m: A, u: 'sat', get: 417, amt: 419, fee: 2 }], left: [], sum: { sat: { out: 419, fee: 2 } }, get: { sat: 417 } } } });
+    const ff = f.saSpec().stack.filter((r) => /FEES/.test(r.label));
+    ok(ff.length === 1 && ff[0].value === '₿ 2', 'one that charges for its pieces: its fee', JSON.stringify(ff));
+    const ln = a.saSpec().stack.filter((r) => /FEES/.test(r.label));
+    ok(ln.length === 1 && ln[0].label === 'NETWORK FEES', 'Lightning: NETWORK FEES as before', JSON.stringify(ln));
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
