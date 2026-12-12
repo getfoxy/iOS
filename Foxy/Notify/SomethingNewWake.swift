@@ -179,8 +179,8 @@ extension SomethingNew {
                 putAway { finish(shown) }
             }
             // (Build 34 audit H7) never within two minutes of the look's reply lookup (OnionSpacing), and noted as it goes
-            if SomethingNewRules.wakeSendsBeta(isBeta: BetaReports.isBetaBuild, timeLeft: wait(),
-                                               wants: BetaReports.isBetaBuild && BetaReports.shared.wantsBackgroundSend(),
+            if SomethingNewRules.wakeSendsBeta(isBeta: BetaReports.keepsReports, timeLeft: wait(),
+                                               wants: BetaReports.keepsReports && BetaReports.shared.wantsBackgroundSend(),
                                                spacingWait: OnionSpacing.shared.betaWait()) {
                 // (noted by the spacing as it leaves: BetaReports.attempt, audit review R1)
                 BetaReports.shared.flushInBackground(timeout: max(2, wait() - 1)) { _ in

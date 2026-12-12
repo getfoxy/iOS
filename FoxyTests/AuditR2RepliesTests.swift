@@ -56,7 +56,7 @@ final class AuditR2RepliesTests: XCTestCase {
         (0...300).first { s.replyClaim(t.addingTimeInterval(Double($0))) }
     }
 
-    /// NEW-H1: on an App Store build, with beta reports off, and with nothing due, a return to Foxy plans nothing, so a
+    /// NEW-H1: on a build that keeps no reports, with reports off, and with nothing due, a return to Foxy plans nothing, so a
     /// reply's lookup goes in the first second, not 140 s later (the verifier's probe measured T+140 for all three).
     func testAReplyLookupGoesWithinSecondsOfReturningToFoxyWhenNoBatchCanGo() {
         let store = reports(beta: false)
@@ -65,7 +65,7 @@ final class AuditR2RepliesTests: XCTestCase {
         clock = clock.addingTimeInterval(8 * 3600)
         let t1 = clock
         _ = returnToFoxy(store, s1)
-        XCTAssertEqual(firstFree(s1, from: t1.addingTimeInterval(1)), 0, "App Store build: the lookup goes at T+1")
+        XCTAssertEqual(firstFree(s1, from: t1.addingTimeInterval(1)), 0, "a build that keeps no reports: the lookup goes at T+1")
 
         let off = reports(beta: true)
         let s2 = OnionSpacing(); off.spacing = s2
@@ -161,9 +161,15 @@ final class AuditR2RepliesTests: XCTestCase {
     func testTheAppPlansOnlyTriesThatCanSend() throws {
         let app = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Debug/BetaReportsApp.swift"), encoding: .utf8)
         let begin = try XCTUnwrap(app.range(of: "static func begin()"))
-        let gate = try XCTUnwrap(app.range(of: "guard isBetaBuild else { return }", range: begin.upperBound..<app.endIndex))
+        let gate = try XCTUnwrap(app.range(of: "guard keepsReports else { return }", range: begin.upperBound..<app.endIndex))
         let firstObserver = try XCTUnwrap(app.range(of: "addObserver", range: begin.upperBound..<app.endIndex))
-        XCTAssertLessThan(gate.lowerBound, firstObserver.lowerBound, "an App Store build adds no observers")
+        XCTAssertLessThan(gate.lowerBound, firstObserver.lowerBound, "a build that keeps no reports adds no observers")
+        // (the keeper, 2026-12-12) every build keeps them, the App Store's too, named Diagnostics there
+        XCTAssertTrue(app.contains("static let keepsReports = true"))
+        XCTAssertTrue(app.contains("beta: keepsReports,"), "the reports' gate is keepsReports, not the receipt")
+        XCTAssertFalse(app.contains("guard isBetaBuild else"))
+        let wake = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Notify/SomethingNewWake.swift"), encoding: .utf8)
+        XCTAssertTrue(wake.contains("wakeSendsBeta(isBeta: BetaReports.keepsReports"), "a background run sends on an App Store build too")
         XCTAssertFalse(app.contains("betaPlanned(Date()"), "never planned unasked")
         XCTAssertTrue(app.contains("frontPlan.planFront(at: planned"))
         XCTAssertTrue(app.contains("case .skip: BetaPutAway.frontEnded(at: planned"))
@@ -244,5 +250,33 @@ final class AuditR2RepliesTests: XCTestCase {
         XCTAssertTrue(tor.contains("lateFor: 60, claims: addOnionClaims"))
         let control = try XCTUnwrap(tor.components(separatedBy: "private static func control(").dropFirst().first)
         XCTAssertTrue(control.prefix(1800).contains("if counted { controlWaitingAdd(-1) }"), "counted down at its one done")
+    }
+
+    /// (The keeper, 2026-12-12) An App Store build keeps and sends the reports (Diagnostics) as TestFlight does: with them on
+    /// and a step due, a return plans the try and the batch leaves; with nothing due, a reply's lookup still goes at once.
+    func testAnAppStoreBuildSendsDiagnosticsAndStillLooksRepliesUpAtOnce() {
+        let store = reports(beta: true)        // BetaReportsApp: beta: keepsReports, true on every build
+        let s = OnionSpacing(); store.spacing = s
+        store.markSeen()
+        XCTAssertTrue(store.state.on, "on by default once the notice was seen")
+        let t0 = clock
+        _ = returnToFoxy(store, s)
+        XCTAssertEqual(firstFree(s, from: t0.addingTimeInterval(1)), 0, "nothing due: the lookup goes at T+1")
+        store.record(good)
+        clock = clock.addingTimeInterval(8 * 3600)
+        let planned = returnToFoxy(store, s)
+        XCTAssertFalse(s.replyClaim(clock.addingTimeInterval(1)), "a batch due and planned: the lookup waits for it")
+        clock = planned
+        var left = false
+        store.flushIfDue { left = $0; BetaPutAway.frontEnded(at: planned, spacing: s) }
+        XCTAssertTrue(left)
+        XCTAssertEqual(posts, 1, "the due batch left")
+        let after = clock
+        _ = returnToFoxy(store, s)
+        XCTAssertEqual(firstFree(s, from: after.addingTimeInterval(1)), 119, "two minutes after the batch, then at once")
+        clock = clock.addingTimeInterval(3600)
+        let later = clock
+        _ = returnToFoxy(store, s)
+        XCTAssertEqual(firstFree(s, from: later.addingTimeInterval(1)), 0, "nothing due again: at once")
     }
 }

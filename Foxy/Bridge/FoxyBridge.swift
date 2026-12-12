@@ -798,7 +798,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     }
 
     /// The BETA REPORTS switch, the notice, DELETE, and what is waiting, word for
-    /// word. `op` is one of eight words; anything else only reads.
+    /// word. `op` is one of five words; anything else only reads. (The keeper, 2026-12-12) TESTER CODE and PAIR CODE are gone:
+    /// the old code asks only read.
     private func handleBetaReports(id: String, body: [String: Any]) {
         let beta = BetaReports.shared
         switch body["op"] as? String {
@@ -806,11 +807,6 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         case "on": beta.setOn(true)
         case "off": beta.setOn(false)
         case "clear": beta.clear()
-        // (Build 33) the tester's session code and the pairing code, each of its own shape (never a PIN's), or "" to remove it
-        // (BetaReports.setCode); and (review M2) a pairing code made here, for the other phone to type (`makePairCode`)
-        case "tester": beta.setCode("tester", body["code"] as? String ?? "")
-        case "pair": beta.setCode("pair", body["code"] as? String ?? "")
-        case "pairMake": beta.makePairCode()
         default: break
         }
         resolve(id: id, text: beta.pageState(), error: nil)

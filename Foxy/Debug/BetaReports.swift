@@ -169,56 +169,12 @@ enum BetaSchema {
     static let gens: Set<String> = ["2g", "3g", "4g", "5g", "unknown"]
     /// (Build 33) Seconds since the session began are kept up to a day.
     static let longestSince = 86_400
-    /* (Build 33, review M2) A tester's code and a pairing code can never be a PIN: a fixed letter (`T` for a tester's, `P` for a
-     * pairing code), four characters and a check character, from an alphabet with no 0, O, 1 or I (`codeAlphabet`, 32 characters).
-     * A PIN or a passcode is digits only, so it is never a code, and a code typed with one character wrong or two side by side
-     * swapped fails its check (Luhn mod 32 over all five characters before it, the letter too, so a tester's code is never a
-     * pairing code). Typed in a text field in SETTINGS, never on the PIN pad, and never compared with the PIN. A tester's code is
-     * made by the Foxy team (FoxyBeta tools/make-tester-codes.js); a pairing code by one of the two phones (`makeCode`). The
-     * collector holds every code to the same rule (FoxyBeta lib/schema.js). */
-    static let codeAlphabet: [Character] = Array("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
-    static let testerPrefix: Character = "T"
-    static let pairPrefix: Character = "P"
-    /// The characters between the letter and the check character.
-    static let codeBody = 4
-
-    /// The check character for `chars` (Luhn mod N, N = 32), or nil where one of them is off the alphabet.
-    static func codeCheck(_ chars: [Character]) -> Character? {
-        let n = codeAlphabet.count
-        var factor = 2, sum = 0
-        for c in chars.reversed() {
-            guard let i = codeAlphabet.firstIndex(of: c) else { return nil }
-            var addend = factor * i
-            factor = factor == 2 ? 1 : 2
-            addend = addend / n + addend % n
-            sum += addend
-        }
-        return codeAlphabet[(n - sum % n) % n]
-    }
-
-    /// A code of its kind, exactly: its letter, `codeBody` characters of the alphabet, and the right check character.
-    static func codeOk(_ s: String, prefix: Character) -> Bool {
-        let chars = Array(s)
-        guard chars.count == codeBody + 2, chars.first == prefix else { return false }
-        return codeCheck(Array(chars.dropLast())) == chars.last
-    }
-    static func testerCodeOk(_ s: String) -> Bool { codeOk(s, prefix: testerPrefix) }
-    static func pairCodeOk(_ s: String) -> Bool { codeOk(s, prefix: pairPrefix) }
-
-    /// A new code of its kind from `codeBody` random bytes (each read mod 32, which 256 divides: no character likelier than another).
-    static func makeCode(prefix: Character, random: [UInt8]) -> String? {
-        guard random.count >= codeBody else { return nil }
-        let body = [prefix] + random.prefix(codeBody).map { codeAlphabet[Int($0) % codeAlphabet.count] }
-        guard let check = codeCheck(body) else { return nil }
-        return String(body + [check])
-    }
-
-    /// (Build 33, review L2) The tester's codes are forgotten this many days after they were typed (the keeper may change it).
-    static let codeKeepDays = 7
-    /// (Build 33) The minute an event happened in, UTC, "2026-11-14T16:07Z": only with a tester code.
-    static func minuteText(_ date: Date) -> String {
-        let m = Int(floor(date.timeIntervalSince1970 / 60))
-        return String(hourText(m / 60).dropLast(3)) + String(format: "%02dZ", m % 60)
+    /* (The keeper, 2026-12-12) TESTER CODE and PAIR CODE are gone: no code, no pairing code and no minute is kept or sent. The
+     * collector still takes the old fields from older builds (FoxyBeta lib/schema.js, unchanged); this phone deletes any it kept
+     * at its first launch of this build (`load`, `readQueue`). */
+    static let retiredFields = ["\"tester\"", "\"pair\"", "\"minute\"", "\"testerAt\"", "\"pairAt\""]
+    static func holdsRetired(_ d: Data) -> Bool {
+        retiredFields.contains { d.range(of: Data($0.utf8)) != nil }
     }
 
     /// The bridge's own fields on a page's message, which are not the event's.
@@ -394,15 +350,12 @@ enum BetaSchema {
 }
 
 /// (Build 33) What the phone adds to a step as it keeps it, none of it the page's to give: the phone's heat, the cellular generation
-/// (on cellular only), low data mode, the seconds since this session began, and the tester's codes where the tester typed them
-/// (with them, the exact minute).
+/// (on cellular only), low data mode and the seconds since this session began.
 struct BetaContext: Equatable {
     var heat: String?
     var gen: String?
     var lowData = false
     var since: Int?
-    var tester: String?
-    var pair: String?
     static let none = BetaContext()
 }
 
@@ -423,14 +376,11 @@ struct BetaEvent: Codable, Equatable {
     var path: String? = nil
     var answer: String? = nil
     /// (Build 33) Added by the phone (`BetaContext`): heat, cellular generation, low data ("on" or nothing), seconds since the session
-    /// began, and with a tester's code that code, the pairing code if any, and the minute.
+    /// began.
     var heat: String? = nil
     var gen: String? = nil
     var low: String? = nil
     var since: Int? = nil
-    var tester: String? = nil
-    var pair: String? = nil
-    var minute: String? = nil
     /// The hour it happened in, or with `since` the hour its session began (`make`).
     var hour: String
     let net: String
@@ -513,11 +463,6 @@ struct BetaEvent: Codable, Equatable {
                 e.since = BetaSchema.longestSince
             }
         }
-        if let t = context.tester, BetaSchema.testerCodeOk(t) {
-            e.tester = t
-            e.minute = BetaSchema.minuteText(now)
-        }
-        if let p = context.pair, BetaSchema.pairCodeOk(p) { e.pair = p }
         return e
     }
 
@@ -550,9 +495,6 @@ struct BetaEvent: Codable, Equatable {
         if let gen { o["gen"] = gen }
         if let low { o["low"] = low }
         if let since { o["since"] = since }
-        if let tester { o["tester"] = tester }
-        if let pair { o["pair"] = pair }
-        if let minute { o["minute"] = minute }
         return o
     }
 
@@ -657,12 +599,6 @@ final class BetaReports {
         var tookInHour: Int?
         /// (Build 32) After a refusal, no try before this clock hour (since 1970): the collector's caps are by the hour.
         var notBeforeHour: Int?
-        /// (Build 33) The tester's session code and the pairing code, typed in SETTINGS (`BetaSchema.testerCodeOk`, `pairCodeOk`);
-        /// nil for none. (Review L2) With when each was typed (seconds since 1970): forgotten `codeKeepDays` after.
-        var tester: String?
-        var pair: String?
-        var testerAt: Double?
-        var pairAt: Double?
         /// (Build 33, review M3) Which notice was seen (`noticeVersion`): nil for one before Build 33's. `seen` alone is an older
         /// notice, which says less than this build sends: nothing is kept or sent until the new one's PROCEED.
         var seenVersion: Int?
@@ -742,12 +678,6 @@ final class BetaReports {
         let count: Int
         /// Where batches go: empty until the collector exists.
         let destination: String
-        /// (Build 33) The tester's codes, as typed (empty for none), and (review L2) the whole days, rounded up, before each is
-        /// forgotten (0 for none).
-        var tester = ""
-        var pair = ""
-        var testerDays = 0
-        var pairDays = 0
     }
 
     /// (Build 33, review M3) Whether the notice this build shows has been seen: the older notice (`seen` with no `seenVersion`, or
@@ -756,18 +686,9 @@ final class BetaReports {
 
     var state: State {
         lock.lock(); defer { lock.unlock() }
-        forgetOldCodes(env.now())
         if env.beta { readQueue() }
-        let now = env.now().timeIntervalSince1970
-        func days(_ at: Double?) -> Int {
-            guard let at else { return 0 }
-            return max(1, Int(ceil((at + Double(BetaSchema.codeKeepDays) * 86_400 - now) / 86_400)))
-        }
         return State(beta: env.beta, on: env.beta && !saved.off, seen: noticeSeen,
-                     count: env.beta ? queue.count : 0, destination: env.beta ? destination : "",
-                     tester: env.beta ? (saved.tester ?? "") : "", pair: env.beta ? (saved.pair ?? "") : "",
-                     testerDays: env.beta && saved.tester != nil ? days(saved.testerAt) : 0,
-                     pairDays: env.beta && saved.pair != nil ? days(saved.pairAt) : 0)
+                     count: env.beta ? queue.count : 0, destination: env.beta ? destination : "")
     }
 
     /// (Build 33, review L1) What the opening screen needs at launch, on the main thread: a beta build, and whether this build's
@@ -788,50 +709,6 @@ final class BetaReports {
     var queueReadYet: Bool {
         lock.lock(); defer { lock.unlock() }
         return queueRead
-    }
-
-    /* (Build 33) The tester's session code (`which` "tester") or the pairing code ("pair"), or "" to remove it. A code is its kind's
-     * exactly (`BetaSchema.testerCodeOk`, `pairCodeOk`: a letter, four characters, a check character); the page sends it as typed,
-     * in capitals with spaces and dashes taken out. False (nothing changed) for anything else, or off a beta build. Steps kept from
-     * now on carry it; steps already kept do not. (Review L2) Forgotten `codeKeepDays` after it is set. */
-    @discardableResult
-    func setCode(_ which: String, _ code: String) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        guard env.beta, !saved.off else { return false }
-        let ok = which == "tester" ? BetaSchema.testerCodeOk(code) : which == "pair" ? BetaSchema.pairCodeOk(code) : false
-        guard which == "tester" || which == "pair", code.isEmpty || ok else { return false }
-        let at: Double? = code.isEmpty ? nil : env.now().timeIntervalSince1970
-        if which == "tester" { saved.tester = code.isEmpty ? nil : code; saved.testerAt = at }
-        else { saved.pair = code.isEmpty ? nil : code; saved.pairAt = at }
-        writeSaved()
-        return true
-    }
-
-    /// (Build 33, review M2) PAIR CODE's MAKE A CODE: a new pairing code, made here from the phone's random bytes, kept as if typed,
-    /// and given back to be shown (the other phone types it). Nil off a beta build or with reports off.
-    @discardableResult
-    func makePairCode() -> String? {
-        lock.lock(); defer { lock.unlock() }
-        guard env.beta, !saved.off, let code = BetaSchema.makeCode(prefix: BetaSchema.pairPrefix, random: env.random(BetaSchema.codeBody))
-        else { return nil }
-        saved.pair = code
-        saved.pairAt = env.now().timeIntervalSince1970
-        writeSaved()
-        return code
-    }
-
-    /// (Build 33, review L2) Codes typed `codeKeepDays` ago or more are forgotten (and any kept with no time, or not of its kind's
-    /// shape, as an earlier test build's digits). The lock held.
-    private func forgetOldCodes(_ now: Date) {
-        let keep = Double(BetaSchema.codeKeepDays) * 86_400
-        var changed = false
-        if let t = saved.tester, !(BetaSchema.testerCodeOk(t) && saved.testerAt.map({ now.timeIntervalSince1970 - $0 < keep }) == true) {
-            saved.tester = nil; saved.testerAt = nil; changed = true
-        }
-        if let p = saved.pair, !(BetaSchema.pairCodeOk(p) && saved.pairAt.map({ now.timeIntervalSince1970 - $0 < keep }) == true) {
-            saved.pair = nil; saved.pairAt = nil; changed = true
-        }
-        if changed && env.beta { writeSaved() }
     }
 
     /// What is waiting, word for word as it would go: each event's text, oldest first.
@@ -876,11 +753,6 @@ final class BetaReports {
             queueRead = true
             saved.tag = nil
             saved.week = nil
-            // (Build 33) and the tester's codes: off is off
-            saved.tester = nil
-            saved.pair = nil
-            saved.testerAt = nil
-            saved.pairAt = nil
             dropPrepared()
             removeQueueFiles()
         }
@@ -900,7 +772,7 @@ final class BetaReports {
 
     /// (Build 34) The newest `most` steps still held (not yet sent), as an answer to a help request may carry them
     /// (08s-help.js `helpBetaEvents`): the step's name, its time, outcome, code, mint name, network kind and hour, all from
-    /// the fixed lists above. Never a tester's or pairing code, and nothing on a build that keeps none.
+    /// the fixed lists above. Nothing on a build that keeps none.
     func recent(_ most: Int = 200) -> [[String: Any]] {
         lock.lock(); defer { lock.unlock() }
         // (Build 34 audit M5) none while the person has beta reports off, as none on an App Store build
@@ -921,11 +793,9 @@ final class BetaReports {
         guard env.beta, noticeSeen, !saved.off else { return false }
         readQueue()
         let now = env.now()
-        forgetOldCodes(now)
         let delay = 1 + Int(env.random(1).first ?? 0) % 6
         let context = BetaContext(heat: env.heat(), gen: env.gen(), lowData: env.lowData(),
-                                  since: env.sessionBegan().map { Int(floor(now.timeIntervalSince($0))) },
-                                  tester: saved.tester, pair: saved.pair)
+                                  since: env.sessionBegan().map { Int(floor(now.timeIntervalSince($0))) })
         guard let event = BetaEvent.make(given, net: env.network(), now: now, delayHours: delay,
                                          id: Self.hex(env.random(8)), context: context) else { return false }
         queue.append(event)
@@ -1275,12 +1145,18 @@ final class BetaReports {
 
     // MARK: The file
 
-    /// At launch: the switch, the notice and the codes, and a batch already sent once. Not the queue (`readQueue`).
+    /// At launch: the switch and the notice, and a batch already sent once. Not the queue (`readQueue`).
     private func load() {
-        if let d = try? Data(contentsOf: savedURL), let s = try? JSONDecoder().decode(Saved.self, from: d) { saved = s }
-        forgetOldCodes(env.now())
+        if let d = try? Data(contentsOf: savedURL), let s = try? JSONDecoder().decode(Saved.self, from: d) {
+            saved = s
+            // (the keeper, 2026-12-12) a tester's or pairing code an earlier build kept: the file written again without it
+            if BetaSchema.holdsRetired(d) { writeSaved() }
+        }
         // a batch already sent once: one out when the app was ended may be with the collector
         if !saved.off, let d = try? Data(contentsOf: batchURL), var p = try? JSONDecoder().decode(Prepared.self, from: d) {
+            /* (the keeper, 2026-12-12) one made by an earlier build with a code in it is never sent: dropped, its steps (still
+             * waiting) go in a new batch without it */
+            if BetaSchema.holdsRetired(p.body) { try? FileManager.default.removeItem(at: batchURL); return }
             if p.out { p.out = false; p.mayBeKept = true }
             prepared = p
         }
@@ -1298,6 +1174,8 @@ final class BetaReports {
             let dec = JSONDecoder()
             queue = d.split(separator: UInt8(ascii: "\n")).compactMap { try? dec.decode(BetaEvent.self, from: Data($0)) }
             if queue.count > Self.capacity { queue = Array(queue.suffix(Self.capacity)) }
+            // (the keeper, 2026-12-12) steps an earlier build kept with a code or a minute: read without them, written again so
+            if BetaSchema.holdsRetired(d) { writeQueue() }
         } else if let d = try? Data(contentsOf: queueURL), let q = try? JSONDecoder().decode([BetaEvent].self, from: d) {
             // an earlier build's queue: read whole, and kept from now on as lines
             queue = Array(q.suffix(Self.capacity))
