@@ -244,12 +244,13 @@ final class AuditR2RepliesTests: XCTestCase {
         let body = String(close.prefix(2000))
         XCTAssertTrue(body.contains("guard let ctrl = controller, !parked else { return }"), "nothing while parked")
         XCTAssertTrue(body.contains("if controlWaiting() > 0 {"), "nothing beside another command's wait")
-        XCTAssertTrue(body.contains("control(ctrl, \"CLOSECIRCUIT\", [id], timeout: 5, counted: false, claims: closeCircuitClaims"))
+        XCTAssertTrue(body.contains("sendCloseCircuits(ctrl, ids)"))
+        XCTAssertTrue(tor.contains("control(ctrl, \"CLOSECIRCUIT\", [id], timeout: 5, counted: false, claims: closeCircuitClaims"))
         XCTAssertTrue(tor.contains("(c[0] == 552 && (l.first ?? \"\").hasPrefix(\"Unknown circuit\"))"), "its own refusal only")
         XCTAssertTrue(tor.contains("if !mayTakeCircuitAnswer, Self.isCircuitAnswer(c, l) { return false }"), "no other command takes it")
         XCTAssertTrue(tor.contains("lateFor: 60, claims: addOnionClaims"))
         let control = try XCTUnwrap(tor.components(separatedBy: "private static func control(").dropFirst().first)
-        XCTAssertTrue(control.prefix(1800).contains("if counted { controlWaitingAdd(-1) }"), "counted down at its one done")
+        XCTAssertTrue(control.prefix(2800).contains("if counted { controlWaitingAdd(-1) }"), "counted down at its one done")
     }
 
     /// (The keeper, 2026-12-12) An App Store build keeps and sends the reports (Diagnostics) as TestFlight does: with them on

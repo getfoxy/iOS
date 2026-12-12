@@ -2597,10 +2597,22 @@ enum TorService {
     /// (`watchCircuits`), so the one command sender here is still this one.
     private static func control(_ ctrl: TorController, _ command: String, _ args: [String],
                                 timeout: TimeInterval = 10, lateFor: TimeInterval? = nil, counted: Bool = true,
+                                afterClose: Bool = false,
                                 claims: @escaping (_ codes: [Int], _ lines: [String]) -> Bool,
                                 events: ((_ line: String) -> Void)? = nil,
                                 late: ((_ codes: [Int], _ lines: [String]) -> Void)? = nil,
                                 done: @escaping (_ codes: [Int], _ lines: [String]) -> Void) {
+        /* (Outside audit #3, IOS-M1) A command that takes a plain "250 OK" goes only once no CLOSECIRCUIT is out: Tor answers
+         * in order, Tor.framework offers each answer to the newest command first, and one sent while a CLOSECIRCUIT was out
+         * took that one's "250 OK" as its own (a SETCONF said taken before Tor had answered it, or that Tor refused). Held in
+         * order, it goes as the last close out is answered or out of time (5 s at most); with none out, at once, as before. */
+        if !afterClose, takesPlainOK.contains(command) {
+            afterCloses {
+                control(ctrl, command, args, timeout: timeout, lateFor: lateFor, counted: counted, afterClose: true,
+                        claims: claims, events: events, late: late, done: done)
+            }
+            return
+        }
         let once = ControlOnce()
         let watching = events != nil
         /* A command that left something behind (`late`) is still listened for after its deadline, for as long again: a
@@ -2609,11 +2621,13 @@ enum TorService {
         let lateUntil = Date().addingTimeInterval(lateFor ?? 2 * timeout)
         // (audit #2 NEW-H2) waiting until `done`; "Unknown circuit" is CLOSECIRCUIT's
         if counted { controlWaitingAdd(1) }
+        let mayTakeCircuitAnswer = command == "CLOSECIRCUIT"
+        if mayTakeCircuitAnswer { closesOutAdd() }
         let done = { (c: [Int], l: [String]) in
             if counted { controlWaitingAdd(-1) }
             done(c, l)
+            if mayTakeCircuitAnswer { closeAnswered() }
         }
-        let mayTakeCircuitAnswer = command == "CLOSECIRCUIT"
         ctrl.sendCommand(command, arguments: args, data: nil) { codes, lines, stop in
             let c = codes.map { $0.intValue }
             if c.first == 650 {                                 // an event, not a reply
@@ -2648,7 +2662,7 @@ enum TorService {
     }
 
     /// SETCONF: a single `250 OK`, or a refusal. `ok` is false on no answer.
-    private static func setConf(_ ctrl: TorController, _ args: [String], timeout: TimeInterval = 10,
+    static func setConf(_ ctrl: TorController, _ args: [String], timeout: TimeInterval = 10,
                                 done: @escaping (_ ok: Bool, _ message: String) -> Void) {
         /* Tor's network going off closes every connection through it: the spare's kept connection to the mint (Route's warm
          * session) is let go with it, so the route coming back opens a new one instead of handing a job one Tor dropped. */
@@ -2794,12 +2808,17 @@ enum TorService {
                     if left > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { send(left - 1) } }
                     return
                 }
-                for id in ids {
-                    control(ctrl, "CLOSECIRCUIT", [id], timeout: 5, counted: false, claims: closeCircuitClaims, done: { _, _ in })
-                }
+                sendCloseCircuits(ctrl, ids)
             }
             send(closeWaitMost)
         })
+    }
+
+    /// The CLOSECIRCUITs for `ids`, not counted as waiting, each taking only its own two answers (`closeCircuitClaims`).
+    static func sendCloseCircuits(_ ctrl: TorController, _ ids: [String]) {
+        for id in ids {
+            control(ctrl, "CLOSECIRCUIT", [id], timeout: 5, counted: false, claims: closeCircuitClaims, done: { _, _ in })
+        }
     }
 
     /// Quarter seconds a CLOSECIRCUIT waits for other commands' answers before it is left (5 s).
@@ -2821,11 +2840,39 @@ enum TorService {
         c.count == 1 && c[0] == 552 && (l.first ?? "").hasPrefix("Unknown circuit")
     }
 
-    /// Commands sent on the control link and not yet answered or out of time (CLOSECIRCUIT's own not counted).
+    /// Commands sent on the control link and not yet answered or out of time (CLOSECIRCUIT's own not counted), and those held
+    /// for the CLOSECIRCUITs out (`afterCloses`), so no new CLOSECIRCUIT goes before them (`closeCircuits`).
     private static let waitingLock = NSLock()
     private static var waitingCount = 0
-    static func controlWaiting() -> Int { waitingLock.lock(); defer { waitingLock.unlock() }; return waitingCount }
+    static func controlWaiting() -> Int { waitingLock.lock(); defer { waitingLock.unlock() }; return waitingCount + afterClosesQueue.count }
     private static func controlWaitingAdd(_ n: Int) { waitingLock.lock(); waitingCount = max(0, waitingCount + n); waitingLock.unlock() }
+
+    /// (Outside audit #3, IOS-M1) The commands whose claim takes a plain "250 OK", a CLOSECIRCUIT's answer too: each waits for
+    /// the CLOSECIRCUITs out (`control`).
+    static let takesPlainOK: Set<String> = ["SETCONF", "DEL_ONION", "SETEVENTS", "SIGNAL"]
+    /// CLOSECIRCUITs sent and not yet answered or out of time, and the commands held for them, in the order they were sent.
+    private static var closesOut = 0
+    private static var afterClosesQueue: [() -> Void] = []
+
+    private static func closesOutAdd() { waitingLock.lock(); closesOut += 1; waitingLock.unlock() }
+
+    /// `send` now with no CLOSECIRCUIT out and nothing held before it; else held, in order, for the last close's answer.
+    private static func afterCloses(_ send: @escaping () -> Void) {
+        waitingLock.lock()
+        guard closesOut > 0 || !afterClosesQueue.isEmpty else { waitingLock.unlock(); send(); return }
+        afterClosesQueue.append(send)
+        waitingLock.unlock()
+    }
+
+    /// A CLOSECIRCUIT answered or out of time (main queue): with none left out, what was held goes, in order.
+    private static func closeAnswered() {
+        waitingLock.lock()
+        closesOut = max(0, closesOut - 1)
+        let go = closesOut == 0 ? afterClosesQueue : []
+        if closesOut == 0 { afterClosesQueue = [] }
+        waitingLock.unlock()
+        go.forEach { $0() }
+    }
 
     private static func sendDelOnion(_ ctrl: TorController, _ serviceID: String) {
         control(ctrl, "DEL_ONION", [serviceID], claims: { c, l in

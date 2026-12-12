@@ -87,7 +87,7 @@ final class LowsaSourceTests: XCTestCase {
     func testALateAnswerIsWaitedForPastAnotherCommandsReply() throws {
         let text = try source("Foxy/Tor/TorService.swift")
         let control = try XCTUnwrap(text.components(separatedBy: "private static func control(").dropFirst().first)
-        let body = String(control.prefix(2600))
+        let body = String(control.prefix(3600))   // (outside audit #3 IOS-M1: the closes' gate comes first now)
         // (bounded: twice the deadline, or a command's own `lateFor`, ADD_ONION's minute since REL-CONN-31)
         XCTAssertTrue(body.contains("let lateUntil = Date().addingTimeInterval(lateFor ?? 2 * timeout)"), "the wait after the deadline is bounded")
         let wait = try XCTUnwrap(body.range(of: "if !once.lateClaimed, Date() < lateUntil { return false }"))
