@@ -2596,7 +2596,7 @@ enum TorService {
     /// queue, and passes each on to the other observers. SETEVENTS uses it
     /// (`watchCircuits`), so the one command sender here is still this one.
     private static func control(_ ctrl: TorController, _ command: String, _ args: [String],
-                                timeout: TimeInterval = 10, lateFor: TimeInterval? = nil,
+                                timeout: TimeInterval = 10, lateFor: TimeInterval? = nil, counted: Bool = true,
                                 claims: @escaping (_ codes: [Int], _ lines: [String]) -> Bool,
                                 events: ((_ line: String) -> Void)? = nil,
                                 late: ((_ codes: [Int], _ lines: [String]) -> Void)? = nil,
@@ -2607,6 +2607,9 @@ enum TorService {
          * reply that is not its own (another command's, answered in between) no longer ends the wait, so a late ADD_ONION
          * answer is still seen and its onion removed. */
         let lateUntil = Date().addingTimeInterval(lateFor ?? 2 * timeout)
+        // (outside audit #2, NEW-H2) counted while it waits for its answer: a CLOSECIRCUIT waits for none to be out
+        if counted { controlWaitingAdd(1) }
+        let mayTakeCircuitAnswer = command == "CLOSECIRCUIT"
         ctrl.sendCommand(command, arguments: args, data: nil) { codes, lines, stop in
             let c = codes.map { $0.intValue }
             if c.first == 650 {                                 // an event, not a reply
@@ -2629,13 +2632,19 @@ enum TorService {
                 return false
             }
             let l = lines.map { String(data: $0, encoding: .utf8) ?? "" }
+            // (outside audit #2, NEW-H2) a CLOSECIRCUIT's "Unknown circuit" is never another command's answer
+            if !mayTakeCircuitAnswer, Self.isCircuitAnswer(c, l) { return false }
             guard claims(c, l), once.claim() else { return false }
+            if counted { controlWaitingAdd(-1) }
             if !watching { stop.pointee = true }
             DispatchQueue.main.async { done(c, l) }
             return true
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
-            if once.claimByTimeout() { done([], []) }
+            if once.claimByTimeout() {
+                if counted { controlWaitingAdd(-1) }
+                done([], [])
+            }
         }
     }
 
@@ -2688,9 +2697,7 @@ enum TorService {
         /* A late answer is listened for a minute, not twenty seconds: one past that was never seen, and its address stayed
          * up for as long as Tor ran (REL-CONN-31). Tor's own list catches any later still (`tidyOnions`). */
         control(ctrl, "ADD_ONION", ["NEW:ED25519-V3", "Flags=DiscardPK,Detach",
-                                    "Port=80,127.0.0.1:\(localPort)"], lateFor: 60, claims: { c, l in
-            (c.first == 250 && l.first?.hasPrefix("ServiceID=") == true) || (c.count == 1 && c[0] >= 500)
-        }, late: { c, l in
+                                    "Port=80,127.0.0.1:\(localPort)"], lateFor: 60, claims: addOnionClaims, late: { c, l in
             /* Past the ten seconds `done` was answered nil in, Tor made the address after all: Detach keeps it up with
              * nobody to end it, forwarding to a port the inbox has let go (red team TAP-M11). Ended at once. */
             guard c.first == 250, let line = l.first, line.hasPrefix("ServiceID=") else { return }
@@ -2761,19 +2768,65 @@ enum TorService {
 
     /// (Build 34 review of reply-fast, M2) Close the circuits Tor made for one login (a screen's watch of a case, whose screen
     /// went: FoxyBridge+Problem `replyEnd`), and none other (TorReturn.circuitIDs). Main queue. Nothing with no link.
-    static func closeCircuits(login: String) {
-        guard let ctrl = controller else { return }
+    ///
+    /// (Outside audit #2, NEW-H2) Tor's controller hands each reply to the newest command first, and a CLOSECIRCUIT's
+    /// "250 OK" or "552 Unknown circuit" has the same shape as a SETCONF's, a DEL_ONION's or an ADD_ONION's refusal: sent
+    /// beside one of them, the two could take each other's answers. So: nothing while parked (switching the network off
+    /// closes every circuit anyway); the CLOSECIRCUITs go only once no other command is waiting for its answer (looked at
+    /// again every quarter second, for `closeWaitMost` at most, then left: Tor's own expiry ends the circuits); and its
+    /// claim takes only its own two answers, while ADD_ONION's never takes an "Unknown circuit".
+    static func closeCircuits(login: String, tries: Int = 0) {
+        guard let ctrl = controller, !parked else { return }
+        if controlWaiting() > 0 {
+            guard tries < closeWaitMost else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { closeCircuits(login: login, tries: tries + 1) }
+            return
+        }
         control(ctrl, "GETINFO", ["circuit-status"], timeout: 5, claims: { c, l in
             l.first?.hasPrefix("circuit-status=") == true || (c.count == 1 && c[0] >= 500)
         }, done: { c, l in
-            guard controller === ctrl, c.first == 250 else { return }
-            for id in TorReturn.circuitIDs(login: login, status: l) {
-                control(ctrl, "CLOSECIRCUIT", [id], timeout: 5, claims: { c, l in
-                    c.count == 1 && ((c[0] == 250 && l.first == "OK") || c[0] >= 500)
-                }, done: { _, _ in })
+            guard controller === ctrl, c.first == 250, !parked else { return }
+            let ids = TorReturn.circuitIDs(login: login, status: l)
+            guard !ids.isEmpty else { return }
+            // another command sent while the status was read: its answer first, then these (`closeWaitMost` at most)
+            func send(_ left: Int) {
+                guard controller === ctrl, !parked else { return }
+                if controlWaiting() > 0 {
+                    if left > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { send(left - 1) } }
+                    return
+                }
+                for id in ids {
+                    control(ctrl, "CLOSECIRCUIT", [id], timeout: 5, counted: false, claims: closeCircuitClaims, done: { _, _ in })
+                }
             }
+            send(closeWaitMost)
         })
     }
+
+    /// Quarter seconds a CLOSECIRCUIT waits for other commands' answers before it is left (5 s).
+    static let closeWaitMost = 20
+
+    /// (Outside audit #2, NEW-H2) A CLOSECIRCUIT's own answers only: "250 OK", or "552 Unknown circuit".
+    static let closeCircuitClaims: ([Int], [String]) -> Bool = { c, l in
+        c.count == 1 && ((c[0] == 250 && l.first == "OK") || (c[0] == 552 && (l.first ?? "").hasPrefix("Unknown circuit")))
+    }
+
+    /// (Outside audit #2, NEW-H2) ADD_ONION's answers: its ServiceID, or a refusal that is not a CLOSECIRCUIT's.
+    static let addOnionClaims: ([Int], [String]) -> Bool = { c, l in
+        (c.first == 250 && l.first?.hasPrefix("ServiceID=") == true) || (c.count == 1 && c[0] >= 500 && !TorService.isCircuitAnswer(c, l))
+    }
+
+    /// (Outside audit #2, NEW-H2) CLOSECIRCUIT's refusal, "552 Unknown circuit": no other command ever answers so, and none
+    /// but a CLOSECIRCUIT takes it (`control`), so one sent beside a SETCONF or a DEL_ONION no longer hands it its refusal.
+    static func isCircuitAnswer(_ c: [Int], _ l: [String]) -> Bool {
+        c.count == 1 && c[0] == 552 && (l.first ?? "").hasPrefix("Unknown circuit")
+    }
+
+    /// Commands sent on the control link and not yet answered or out of time (CLOSECIRCUIT's own not counted).
+    private static let waitingLock = NSLock()
+    private static var waitingCount = 0
+    static func controlWaiting() -> Int { waitingLock.lock(); defer { waitingLock.unlock() }; return waitingCount }
+    private static func controlWaitingAdd(_ n: Int) { waitingLock.lock(); waitingCount = max(0, waitingCount + n); waitingLock.unlock() }
 
     private static func sendDelOnion(_ ctrl: TorController, _ serviceID: String) {
         control(ctrl, "DEL_ONION", [serviceID], claims: { c, l in
