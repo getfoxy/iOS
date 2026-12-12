@@ -159,6 +159,21 @@ final class SomethingNewTests: XCTestCase {
         XCTAssertTrue(SomethingNew.lookAsks(day: look.day).isEmpty)
     }
 
+    func testNoLookIsSentWithNoSeedKnown() {
+        // outside audit #3 IOS-H1: a wake that cannot read the seed's tag (StoreSeedTag nil) sends none of the look's REQs,
+        // whichever seed they were kept under; the look stays, for a wake that knows the seed
+        _ = answer("on")
+        SomethingNew.keepLook(look)
+        XCTAssertEqual(SomethingNew.lookAsks(day: look.day).count, 1)
+        SomethingNew.seedTag = { nil }
+        XCTAssertTrue(SomethingNew.lookAsks(day: look.day).isEmpty, "no seed known: nothing sent")
+        // kept while no seed was known (no seed noted): still nothing while none is known
+        SomethingNew.keepLook(look)
+        XCTAssertTrue(SomethingNew.lookAsks(day: look.day).isEmpty)
+        SomethingNew.seedTag = { "test-seed" }
+        XCTAssertEqual(SomethingNew.lookAsks(day: look.day).count, 1, "the seed known again: its own look goes")
+    }
+
     func testAnEarlierBuildsFileKeepsWhatWasReadAndTold() throws {
         // review R2: a kept.json of an earlier Build 34 (no seed noted) keeps its wraps read and told hashes at the first listen
         _ = answer("on")

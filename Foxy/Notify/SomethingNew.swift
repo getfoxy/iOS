@@ -305,7 +305,8 @@ enum SomethingNew {
         let tag = seedTag()
         let reqs = withKept { k -> [SomethingNewRules.Req] in
             k = SomethingNewRules.underSeed(k, tag: tag)
-            return SomethingNewRules.lookReqs(k.look, day: day)
+            // (outside audit #3 IOS-H1) only under the seed they were kept under: none with no seed known (`underSeed` keeps them)
+            return SomethingNewRules.lookReqs(k, day: day, tag: tag)
         } ?? []
         return reqs.compactMap { CashuIDPeek.ask(since: $0.since, keys: $0.keys) }
     }
