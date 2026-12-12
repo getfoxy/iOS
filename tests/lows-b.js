@@ -432,7 +432,7 @@ async function main() {
     } finally { global.window = had; }
   }
 
-  // ---- 19. outside audit #3 (iOS LOW): one ERASE at a time, and the old seed's secrets let go as soon as the phone says ----
+  // ---- 19. outside audit #3 (iOS LOW, 10-connection.js `wipeRunning`): one ERASE at a time, and the old seed's secrets let go as soon as the phone says ----
   {
     const asked = [];
     const phone = nativePhone({ words: PHONE_WORDS });
