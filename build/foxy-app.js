@@ -12543,9 +12543,15 @@ class Component extends DCLogic {
    * receive's watch then only marks it seen and asks the balance again. Not `_seenTx` alone: a row still unsettled marks its
    * hash seen without saying anything (16-history-lists.js), and the watch must still say PAID for it. */
   paidAlreadyUp(hash) {
-    if (!hash || this.state.screen !== 'paid' || String(this.state.paidHash || '') !== String(hash)) return false;
+    if (!hash || this.state.screen !== 'paid') return false;
+    const h = String(hash);
+    // (review R1b) or one of a bulk RECEIVED's receives, the screen's own hash another's
+    const inBulk = Array.isArray(this.state.paidBulk) && this.state.paidBulk.some((r) => r && String(r.hash || '') === h);
+    if (String(this.state.paidHash || '') !== h && !inBulk) return false;
     this._seenTx = this._seenTx || {};
     this._seenTx[hash] = true;
+    // (review R1) what a receive marks (everReceived, the backup prompt): the history pass's RECEIVED does not
+    this.noteReceived();
     if (this._preSettle == null) this._preSettle = this.balNow();
     this.refreshBalance();
     return true;

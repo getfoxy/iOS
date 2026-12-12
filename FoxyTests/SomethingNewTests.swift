@@ -159,6 +159,25 @@ final class SomethingNewTests: XCTestCase {
         XCTAssertTrue(SomethingNew.lookAsks(day: look.day).isEmpty)
     }
 
+    func testAnEarlierBuildsFileKeepsWhatWasReadAndTold() throws {
+        // review R2: a kept.json of an earlier Build 34 (no seed noted) keeps its wraps read and told hashes at the first listen
+        _ = answer("on")
+        XCTAssertTrue(SomethingNew.tell(["q:1"]))
+        SomethingNew.wrapRead(String(repeating: "e", count: 64))
+        SomethingNew.flushWraps()
+        var k = try XCTUnwrap(SomethingNew.keptFile.load())
+        k.seed = nil
+        k.look = look
+        SomethingNew.keptFile.save(k)
+        SomethingNew.keepLook(look)
+        let after = try XCTUnwrap(SomethingNew.keptFile.load())
+        XCTAssertEqual(after.seed, "test-seed")
+        XCTAssertEqual(after.wraps, [String(repeating: "e", count: 64)])
+        XCTAssertEqual(after.told, k.told)
+        XCTAssertFalse(SomethingNew.tell(["q:1"]), "nothing told again")
+        XCTAssertEqual(SomethingNew.lookAsks(day: look.day).count, 1)
+    }
+
     func testTheTokenAndLedgerLeaveUserDefaults() throws {
         // outside audit #2 M12: an earlier build's copies move into the push file, out of backups, and leave UserDefaults
         let hex = String(repeating: "ab", count: 32)

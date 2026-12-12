@@ -48,8 +48,16 @@ final class AuditR2WakeTests: XCTestCase {
         XCTAssertTrue(moved.told.isEmpty && moved.wraps.isEmpty && moved.held == nil && moved.heldTries == nil)
         XCTAssertEqual(moved.seed, "bbbb")
         XCTAssertTrue(R.lookReqs(moved.look, day: 100).isEmpty, "the old seed's REQs are never sent")
-        // a file from before this knew its seed: kept nothing for the seed known now
-        XCTAssertNil(R.underSeed(kept(seed: nil), tag: "bbbb").look)
+        /* (review R2) a file from before this knew its seed (an earlier Build 34 on the phone): it takes the seed known now
+         * and drops only its look; the wraps read and the told hashes stay, so the first wake after the update raises no false
+         * "something new" */
+        let upgraded = R.underSeed(kept(seed: nil), tag: "bbbb")
+        XCTAssertNil(upgraded.look)
+        XCTAssertEqual(upgraded.seed, "bbbb")
+        XCTAssertEqual(upgraded.wraps, kept(seed: nil).wraps)
+        XCTAssertEqual(upgraded.told, kept(seed: nil).told)
+        XCTAssertEqual(upgraded.held, kept(seed: nil).held)
+        XCTAssertEqual(upgraded.salt, kept(seed: nil).salt)
         // nothing kept: unchanged, so nothing is written (a file removed with the switch is not made again)
         XCTAssertEqual(R.underSeed(R.Kept(salt: "s"), tag: "bbbb"), R.Kept(salt: "s"))
     }
@@ -83,6 +91,12 @@ final class AuditR2WakeTests: XCTestCase {
         XCTAssertEqual(p.token, tok)
         XCTAssertEqual(p.ledger, ledger)
         XCTAssertNil(R.pushMoved(R.Push(), oldToken: "not hex", oldLedger: nil).token)
+        // (review R3) a removal owed in the old copy is never dropped: merged into the file's, once each
+        let owedA = String(repeating: "aa", count: 32), owedB = String(repeating: "bb", count: 32)
+        var had = R.Push(); had.ledger = R.Ledger(told: tok, toldSandbox: false, owedOff: [owedA])
+        let merged = R.pushMoved(had, oldToken: nil, oldLedger: try JSONEncoder().encode(R.Ledger(told: "", toldSandbox: false, owedOff: [owedB, owedA])))
+        XCTAssertEqual(merged.ledger.owedOff, [owedA, owedB])
+        XCTAssertEqual(merged.ledger.told, tok, "what the file says was told stays")
     }
 
     /// M12, the app's side: nothing of the token or ledger is written to UserDefaults any more; only old copies are removed.

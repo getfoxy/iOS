@@ -12,6 +12,8 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   3  history, DISMISS, then the watch: home, nothing said again
  *   4  a row still unsettled marks its hash seen without saying it: the watch still says PAID (the guard is not `_seenTx`)
  *   5  a dollar invoice (`usdInvoiceUp`), history first: the same, once
+ *   6  (review R1, R1b) noteReceived exactly once in every order; another receive raised first, the watched one in its bulk
+ *      RECEIVED: the watch adds no haptic and rewrites nothing
  *
  * What it runs, by name: openReceiveNow's and usdInvoiceUp's onPaid, paidAlreadyUp, txIsNew, announcePayment, loadHistory, paidDismiss
  * (build/app/12-receive.js, 16-history-lists.js). The real page, rendered in jsdom as tests/confirm-screens.js renders it,
@@ -129,7 +131,7 @@ async function settle() { for (let i = 0; i < 10; i++) await tick(); }
   const initial = Object.assign({}, A.state);
   A.toast = () => {};
   const HASH = 'q' + 'a'.repeat(40);
-  for (const order of ['history-first', 'watch-first', 'history-dismiss-watch', 'unsettled-then-watch', 'usd-history-first']) {
+  for (const order of ['history-first', 'watch-first', 'history-dismiss-watch', 'unsettled-then-watch', 'usd-history-first', 'bulk-other-first']) {
     const W = wallet();
     let rows = [];
     let watchCb = null;
@@ -160,13 +162,16 @@ async function settle() { for (let i = 0; i < 10; i++) await tick(); }
     const s0 = { screen: A.state.screen, stack: A.state.stack.slice(), watching: !!watchCb, invoiceHash: A.state.invoiceHash };
     // the wake's row, now settled in the store: what the sweep's onSwept -> loadHistory reads
     rows = [{ hash: HASH, dir: 'in', sats: 900, amount: 900, unit: 'sat', settled: true, state: 'success', at: Date.now(), date: new Date().toISOString(), mint: MINT }];
+    // (review R1b) another receive raised first, the watched one joining its bulk RECEIVED
+    if (order === 'bulk-other-first') rows = rows.concat([{ hash: 'q' + 'b'.repeat(40), dir: 'in', sats: 333, amount: 333, unit: 'sat', settled: true, state: 'success', at: Date.now() - 5000, date: new Date(Date.now() - 5000).toISOString(), mint: MINT }]);
     const steps = [];
     const histPass = async () => { A.loadHistory(); await settle(); await wait(300); await settle(); steps.push({ by: 'history', screen: A.state.screen, stack: A.state.stack.slice(), notes, haptics }); };
-    const watchSays = async () => { watchCb({ amount: 900, unit: 'sat', sats: 900 }); await settle(); steps.push({ by: 'watch', screen: A.state.screen, stack: A.state.stack.slice(), notes, haptics }); };
+    const watchSays = async () => { watchCb({ amount: 900, unit: 'sat', sats: 900 }); await settle(); steps.push({ by: 'watch', screen: A.state.screen, stack: A.state.stack.slice(), notes, haptics,
+      paidAmount: A.state.paidAmount, bulk: (A.state.paidBulk || []).length }); };
     if (order === 'unsettled-then-watch') {
       const settledRows = rows; rows = [Object.assign({}, settledRows[0], { settled: false, state: 'pending' })];
       await histPass(); rows = settledRows; await watchSays();
-    } else if (order === 'history-first' || order === 'usd-history-first') { await histPass(); await watchSays(); }
+    } else if (order === 'history-first' || order === 'usd-history-first' || order === 'bulk-other-first') { await histPass(); await watchSays(); }
     else if (order === 'watch-first') { await watchSays(); await histPass(); }
     else { await histPass(); A.paidDismiss(); await wait(700); await settle(); steps.push({ by: 'dismiss', screen: A.state.screen, stack: A.state.stack.slice() }); await wait(2100); await watchSays(); }
     const returnTo = A._returnTo ? A._returnTo.screen : null;
@@ -177,9 +182,14 @@ async function settle() { for (let i = 0; i < 10; i++) await tick(); }
     const last = steps[steps.length - 1];
     ok(s0.screen === 'confirm' && s0.watching && s0.invoiceHash === HASH, order + ': the receive code is up and watched', JSON.stringify(s0));
     if (order !== 'history-dismiss-watch') {
-      ok(last.screen === 'paid' && last.haptics === 1, order + ': PAID once, one haptic', JSON.stringify(steps));
+      // (a bulk RECEIVED buzzes once for each of its receives: the watch adds none)
+      const wantHaptics = order === 'bulk-other-first' ? steps[0].haptics : 1;
+      ok(last.screen === 'paid' && last.haptics === wantHaptics, order + ': PAID once, no haptic of the watch\'s own after the first', JSON.stringify(steps));
       ok(last.stack.filter((x) => x === 'paid').length === 0, order + ': paid never pushed onto the stack over itself', JSON.stringify(last.stack));
-      ok(last.notes <= 1, order + ': noteReceived at most once', JSON.stringify(steps));
+      // (review R1) exactly once, whichever says PAID first: the backup prompt and everReceived follow it
+      ok(last.notes === 1, order + ': noteReceived exactly once', JSON.stringify(steps));
+      if (order === 'bulk-other-first') ok(last.bulk >= 2 && String(last.paidAmount) !== '900',
+        order + ': the bulk RECEIVED is left as it was', JSON.stringify(last));
     } else {
       ok(steps[1].screen === 'home' && last.screen === 'home' && last.haptics === steps[0].haptics, order + ': after DISMISS the watch says nothing', JSON.stringify(steps));
     }

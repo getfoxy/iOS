@@ -269,6 +269,15 @@ enum SomethingNewRules {
         guard let tag, k.seed != tag else { return k }
         // nothing kept but the salt: nothing to let go, and nothing written for it
         if k.look == nil, k.told.isEmpty, k.wraps.isEmpty, k.held == nil, k.heldTries == nil { return k }
+        /* (review R2) Kept by an earlier Build 34, which noted no seed: taken as kept under the seed known now, with only its look
+         * dropped (the next full listen makes it again). The wraps read and the told hashes stay: dropped, the first wake after
+         * the update would take every wrap of the last days as new and say "something new" for nothing. */
+        if k.seed == nil {
+            var out = k
+            out.look = nil
+            out.seed = tag
+            return out
+        }
         var out = Kept(salt: k.salt)
         out.seed = tag
         return out
@@ -422,11 +431,15 @@ enum SomethingNewRules {
         var ledger = Ledger()
     }
 
-    /// An earlier build's token and ledger (UserDefaults), moved into `p` once: never over what the file already holds.
+    /// An earlier build's token and ledger (UserDefaults), moved into `p` once: never over what the file already holds, but
+    /// every removal owed in the old copy kept (`owedOff`, review R3).
     static func pushMoved(_ p: Push, oldToken: String?, oldLedger: Data?) -> Push {
         var out = p
         if out.token == nil, let t = oldToken, validHex(t) { out.token = t }
-        if out.ledger == Ledger(), let d = oldLedger, let l = try? JSONDecoder().decode(Ledger.self, from: d) { out.ledger = l }
+        guard let d = oldLedger, let l = try? JSONDecoder().decode(Ledger.self, from: d) else { return out }
+        if out.ledger == Ledger() { out.ledger = l; return out }
+        // (review R3) the file has a ledger already: a removal owed in the old copy is still owed, once each
+        for t in l.owedOff where !out.ledger.owedOff.contains(t) { out.ledger.owedOff.append(t) }
         return out
     }
 
