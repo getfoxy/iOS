@@ -465,6 +465,15 @@ function newStub(o) {
     row().tap();
     await settle();
     ok(W.calls.said.off === 1 && row().swX === '0px', 'turned off: off');
+    // (the keeper, 2026-12-12) Android tells neither Apple nor a push server: its line says only what Foxy does
+    w.FoxyPlatform = 'android';
+    await fresh(W);
+    await openMenuSection(A, 'SETTINGS');
+    ok(row().note === 'Foxy checks your mints every 6 hours and tells you if something arrived.', 'on Android: no Apple, no server, in its line', row().note);
+    delete w.FoxyPlatform;
+    await fresh(W);
+    await openMenuSection(A, 'SETTINGS');
+    ok(row().note === LINE, 'and iOS as before', row().note);
 
     W = newStub({ grant: false });
     await fresh(W);

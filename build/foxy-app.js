@@ -51453,9 +51453,14 @@ class Component extends DCLogic {
     // (the merge: a wallet that answers nothing, a stand-in or a page before its wallet, shows no row)
     const v = W.newView() || {};
     if (!v.phone) return [];
+    /* (the keeper, 2026-12-12) Android's check runs on the phone alone (no Apple, no push server): its line says only that.
+     * The platform as the page learns it elsewhere (26f-flashcard.js): what the phone says, else its user agent. */
+    const said = String(/** @type {any} */ (window).FoxyPlatform || '').toLowerCase();
+    const android = said ? said === 'android' : /Android/.test(String((window.navigator && window.navigator.userAgent) || ''));
     return [Object.assign({
       label: 'SOMETHING NEW', path: icon,
-      note: 'Foxy checks your mints every 6 hours and tells you if something arrived. Apple and our server only learn that this is on.',
+      note: android ? 'Foxy checks your mints every 6 hours and tells you if something arrived.'
+        : 'Foxy checks your mints every 6 hours and tells you if something arrived. Apple and our server only learn that this is on.',
       tap: () => this.newToggle(),
     }, sw(!!v.on))];
   }
