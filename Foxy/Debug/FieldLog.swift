@@ -65,7 +65,9 @@ enum FieldLog {
      * Only these lines, and deliberately only these: Tor's progress, the gate's
      * screens, Orbot and the tunnel check. No mint, no amount, no token, no
      * invoice, nothing about a payment's contents (how long its steps took is
-     * kept, below). Everything else stays in memory, and this much is a
+     * kept, below): the tap and payment lines the page writes amounts and mints
+     * into are kept, outside a Debug build, with those taken out
+     * (LogRedaction.forLastRun, outside audit #3). Everything else stays in memory, and this much is a
      * connection diary.
      *
      * Read back once at the next launch and deleted on the spot, so it is one
@@ -204,16 +206,31 @@ enum FieldLog {
         try? u.setResourceValues(values)
     }
 
-    /// Read last run's diary into this run's buffer, then delete it.
+    /// (outside audit #3) Whether the last-run record keeps its tap and payment lines whole: in a Debug build only.
+    #if DEBUG
+    static let lastRunWhole = true
+    #else
+    static let lastRunWhole = false
+    #endif
+
+    /// Read last run's diary into this run's buffer, then delete it. On the log's own queue, ahead of this run's first line
+    /// (`begin` writes after it): never on the launch's main thread (outside audit #3: the read-back cleans every row).
     static func takeLastRun() {
+        queue.async { readLastRun() }
+    }
+
+    private static func readLastRun() {
         guard let url = keepURL,
               let text = try? String(contentsOf: url, encoding: .utf8) else { return }
         try? FileManager.default.removeItem(at: url)
         let lines = text.split(separator: "\n").compactMap { row -> Line? in
             let parts = row.split(separator: "\t", maxSplits: 1)
             guard parts.count == 2, let ms = Double(parts[0]) else { return nil }
+            /* (outside audit #3) a record an earlier build saved, amounts and all, comes back as this one keeps it: a row this
+             * build does not keep is dropped, the rest cleaned (LogRedaction.lastRunRow) */
+            guard let clean = LogRedaction.lastRunRow(String(parts[1]), kept: kept(String(parts[1])), debug: lastRunWhole) else { return nil }
             // said once, however many launches ago it was
-            let was = String(parts[1])
+            let was = clean
             let body = was.hasPrefix("last run · ") ? was : "last run · " + was
             return Line(at: Date(timeIntervalSince1970: ms / 1000), text: body,
                         bad: troubles.contains { body.lowercased().contains($0) })
@@ -316,7 +333,8 @@ enum FieldLog {
             ring.append(one)
             trimmed(&ring, to: capacity)
             if kept(one.text) {
-                keep.append(one)
+                // (outside audit #3) outside a Debug build without its amounts and mints (LogRedaction.forLastRun)
+                keep.append(lastRunWhole ? one : Line(at: one.at, text: LogRedaction.forLastRun(one.text), bad: one.bad))
                 trimmed(&keep, to: keepCapacity)
                 saveSoon()
             }

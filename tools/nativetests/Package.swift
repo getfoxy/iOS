@@ -244,6 +244,7 @@ let package = Package(
                 "AuditR2RepliesTests.swift",
                 "AuditR2WakeTests.swift",
                 "AuditR3AppTests.swift",
+                "LastRunNoMoneyTests.swift",
                 "RetiredKeysTests.swift",
                 "CardSecretsTests.swift",
                 "SeedStoreDeleteAllTests.swift",

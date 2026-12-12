@@ -217,4 +217,84 @@ enum LogRedaction {
         }
         return out
     }
+
+    // MARK: The last-run record (outside audit #3, as Android's r3-lastrun)
+
+    /* The kept lines that may name a mint or an amount: the page writes them into its tap and payment lines
+     * (`'[foxy] tap: they offer ' + q.sats + ' sats'`, `'… carried from ' + body.mint`, `'… claimed late: ' + said(got)`), and
+     * a `[tap] ` line may quote the other phone's words. The last-run record (FieldLog, Library/Caches/foxy-lastrun.log)
+     * promises no mint, no amount and no token, so outside a Debug build these are kept with every address and host
+     * `<host>` and every figure `#` that is not a time, a size, a signal, a share or a code. Fail closed: a figure the rules
+     * do not know goes, and so does any figure money's words follow. Free text reaches these lines (an error's message, the
+     * other phone's words), so the rules read it as text, not as the app's own phrasing. */
+    static let lastRunScrubbed = ["[tap] ", "[foxy] tap:", "[foxy] pay steps:", "[foxy] a request was paid",
+                                  "[foxy] a payment for a request"]
+
+    private static func rx(_ p: String, _ o: NSRegularExpression.Options = []) -> NSRegularExpression {
+        try! NSRegularExpression(pattern: p, options: o)
+    }
+    /// An address with a scheme: a mint's URL, path and all.
+    private static let addressShape = rx("\\b[A-Za-z][A-Za-z0-9+.-]*://[^\\s'\"<>),;]+")
+    /// A host named bare (`mint.example.com`, `my_mint.example.com:3338`): labels and a top-level name of letters.
+    private static let hostShape = rx("(?<![A-Za-z0-9@._-])(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\\.)+[A-Za-z]{2,63}(?::[0-9]{1,5})?(?:/[^\\s'\"<>),;]*)?(?![A-Za-z0-9_-])")
+    /// A host with no dot but a port (`localhost:3338`); not a JSON key (`"code":402`).
+    private static let portHostShape = rx("(?<![A-Za-z0-9@._\"-])[A-Za-z][A-Za-z0-9_-]*:[0-9]{1,5}(?![0-9])")
+    /// An IPv6 address, bracketed or not, with its port: taken only with `::` or a hex letter in it.
+    private static let ipv6Shape = rx("\\[?(?<![A-Za-z0-9:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![A-Za-z0-9:])\\]?(?::[0-9]{1,5})?")
+    /// A digit of any script but ASCII's (`٢`, `２`): a figure all the same.
+    private static let otherDigits = rx("[\\p{Nd}&&[^0-9]]+")
+    /// A figure: `21009`, `21,009`, `210.09`, and one written straight after a word (`air21009`).
+    private static let figureShape = rx("(?<![0-9_.,])[0-9]+(?:[.,][0-9]+)*")
+    private static let money = "(?:m?sats?\\b|m?sat\\b|btc\\b|bitcoin|\\$|cents?\\b|usd\\b|dollars?\\b|eur\\b|euros?\\b|₿|¢)"
+    /// What a figure kept is followed by: a time, a size, a signal or a share, and not then money (`21009 bytes sats`).
+    private static let figureKeptBefore = rx("^\\s?(?:ms\\b|s\\b|seconds?\\b|minutes?\\b|dBm\\b|bytes?\\b|%)(?!\\s*(?:of\\s+)?" + money + ")", [.caseInsensitive])
+    /// ... or preceded by an error, a status, a code or a version, and not followed by money (`error 21009 sats`).
+    private static let figureKeptAfter = rx("(?:error|status|code|\"code\":|answered|version|API)\\s?$")
+    private static let moneyNext = rx("^\\s*" + money, [.caseInsensitive])
+
+    private static func replacing(_ r: NSRegularExpression, in s: String, with t: String) -> String {
+        r.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: t)
+    }
+
+    /// A kept line as the last-run record holds it outside a Debug build (see above); any other line as it is.
+    static func forLastRun(_ text: String) -> String {
+        guard lastRunScrubbed.contains(where: { text.contains($0) }) else { return text }
+        var out = replacing(addressShape, in: text, with: "<host>")
+        out = replacing(hostShape, in: out, with: "<host>")
+        let v6 = out as NSString
+        var pieces = ""
+        var last = 0
+        for m in ipv6Shape.matches(in: out, range: NSRange(location: 0, length: v6.length)) {
+            let value = v6.substring(with: m.range)
+            guard value.contains("::") || value.contains(where: { "abcdefABCDEF".contains($0) }) else { continue }
+            pieces += v6.substring(with: NSRange(location: last, length: m.range.location - last)) + "<host>"
+            last = m.range.location + m.range.length
+        }
+        out = pieces + v6.substring(from: last)
+        out = replacing(portHostShape, in: out, with: "<host>")
+        out = replacing(otherDigits, in: out, with: "#")
+        let ns = out as NSString
+        var result = ""
+        var at = 0
+        for m in figureShape.matches(in: out, range: NSRange(location: 0, length: ns.length)) {
+            let end = m.range.location + m.range.length
+            let after = ns.substring(with: NSRange(location: end, length: min(ns.length - end, 24)))
+            let from = max(0, m.range.location - 12)
+            let before = ns.substring(with: NSRange(location: from, length: m.range.location - from))
+            func holds(_ r: NSRegularExpression, _ s: String) -> Bool { r.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil }
+            let kept = holds(figureKeptBefore, after) || (holds(figureKeptAfter, before) && !holds(moneyNext, after))
+            result += ns.substring(with: NSRange(location: at, length: m.range.location - at)) + (kept ? ns.substring(with: m.range) : "#")
+            at = end
+        }
+        return result + ns.substring(from: at)
+    }
+
+    /// A row of an earlier run's record read back: as this build keeps it (`kept`: whether this build keeps such a line at
+    /// all), cleaned outside a Debug build, or nil where it is no longer kept. A record an earlier build saved, amounts and
+    /// all, never comes back whole.
+    static func lastRunRow(_ text: String, kept: Bool, debug: Bool = false) -> String? {
+        if debug { return text }
+        guard kept else { return nil }
+        return forLastRun(text)
+    }
 }
