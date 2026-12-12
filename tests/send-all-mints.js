@@ -279,9 +279,10 @@ async function run() {
   console.log('\n9. outside audit #2 NEW-H6 part 3: an invoice paid from a mint the phone is not on, at a mint that charges for its pieces');
   {
     const pieces = (R, url) => (JSON.parse(R.storage.getItem('foxy.cashu.proofs.' + url) || '[]') || []).length;
-    // A holds one 1,024-sat piece at 1,000 ppk with the melt's input fee on; the phone is on B as the run begins
+    // A holds one 1,024-sat piece at 1,000 ppk with the melt's input fee on and a 2-sat route reserve; the phone is on B as
+    // the run begins
     const feeRun = async (X, arrive) => {
-      const R = page({ second: true, feePpk: 1000, mintOpts: { meltInputFee: true } });
+      const R = page({ second: true, feePpk: 1000, mintOpts: { meltInputFee: true, satFeeReserve: 2 } });
       const W = R.W;
       await W.connect(MINT2, null, null, { remember: true });
       await W.claim((await W.invoice(3000, '')).hash);
