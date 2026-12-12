@@ -8,6 +8,7 @@
      * the cases it shows wait (`problemWaiting`) */
     problemReplyWatch: function (code, opts) { return problemReplyWatch(String(code), opts); },
     problemWaiting: function (codes) { return problemWaiting(codes); },
+    problemReplyWatchEnd: function (watch) { return problemReplyWatchEnd(watch); },
     problemReplySeen: function (code) { return problemCaseUpdate(String(code), { n: false }); },
     // the team's words as the phone keeps them (the collector's own rule, tests/fixtures/reply-plain-vectors.json)
     problemReplyPlain: function (text) { return problemReplyPlain(text); },

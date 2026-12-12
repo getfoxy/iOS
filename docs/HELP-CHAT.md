@@ -155,8 +155,9 @@ phone's search starts from a random number, so no two answers carry the same wor
 for a case whose newest team message carries a request, at most 2 for each message number, in a storage share of its
 own (so answers can never crowd out reports, messages or replies). The phone
 keeps a lookup and an answer two minutes from a beta batch (`OnionSpacing`). (Build 34) While ASK FOXY is open with a
-thread waiting on the team, the phone looks for the team's message every 10 seconds, slowing to 30 (PROBLEM-REPORTS.md
-"Replies", "While the person looks for a reply"). Until the inbox keys are pinned, nothing is
+thread waiting on the team, the phone looks for the team's message in ONE thread (the one FOXY REPLIED opened it at, else
+the newest waiting), every 10 seconds, slowing to 30, for 20 minutes at most, on one circuit for the visit
+(PROBLEM-REPORTS.md "Replies", "While the person looks for a reply"). Until the inbox keys are pinned, nothing is
 sent and the person is told.
 
 ## Still to do outside the app (server and collector)

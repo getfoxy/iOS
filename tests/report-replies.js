@@ -41,6 +41,10 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  * RP_WATCH_JITTER_MS), from componentDidUpdate and wakeWork: every 10 s (2 s jitter) while the case, MY SUPPORT REPORTS or
  * ASK FOXY's open threads are up, 20 s after two minutes with nothing, then 30 s; stopped on leaving, put away, the lock and
  * the reply; one waiting case a lookup; the reply drawn as it lands.
+ * (The review of reply-fast) One case a visit (rpWatchVisit, rpWatchCase: the case, or ASK FOXY's FOXY REPLIED case or newest
+ * waiting thread, kept; never the list), one circuit a visit (rpWatchLabel; the wallet's problemReplyWatch `watch`,
+ * PROBLEM_WATCH_RE), ended with the screen (rpWatchEnd, problemReplyWatchEnd, op replyEnd), not sent once the phone says so
+ * (PROBLEM_REPLY_WATCH_ENDED), and no more after twenty minutes on one screen (RP_WATCH_MAX_MS).
  *
  * Run `python3 tools/pack-index.py` first: this reads build/foxy-app.js and Web/foxy-wallet.js. */
 process.env.TZ = 'UTC';
@@ -298,38 +302,57 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
       'waiting on the team: no reply yet, or its open thread\'s last line not the team\'s; never a closed or replied case or one past 90 days',
       JSON.stringify(W.problemWaiting(all)));
     ok(JSON.stringify(W.problemWaiting(['FX-00000C'])) === '["FX-00000C"]' && W.problemWaiting([]).length === 0, 'only the codes the screen shows');
+    // (review M2) a screen's lookup names its visit (16 hex: one circuit for the visit); with none it is no screen's
+    const WL = '0123456789abcdef';
+    const WL2 = 'fedcba9876543210';
+    msgs.length = 0;
+    ok((await W.problemReplyWatch('FX-00000E', {})).skipped === 'none' && (await W.problemReplyWatch('FX-00000E', { watch: 'NOT-HEX-AT-ALL!!' })).skipped === 'none'
+      && msgs.filter((m) => m.op === 'reply').length === 0, 'a lookup with no visit name, or one of another shape: nothing asked');
     // the hour of the opening's lookup does not hold the screen's lookup back, and only the case shown is asked
     store.setItem('foxy.problems.asked', JSON.stringify(now));
     msgs.length = 0;
-    const r1 = await W.problemReplyWatch('FX-00000E', {});
+    const r1 = await W.problemReplyWatch('FX-00000E', { watch: WL });
     const sent = msgs.filter((m) => m.op === 'reply');
     ok(r1.asked === 1 && sent.length === 1 && sent[0].key === k(3) && sent[0].case === 'FX-00000E',
       'the case on the screen is asked, within the hour of another lookup', JSON.stringify(r1));
     // (beside the bridge's own envelope: action, id and its wait fields)
     const own = Object.keys(sent[0]).filter((x) => !['action', 'id', 'w', 'wg', 'dl'].includes(x)).sort().join(',');
-    ok(own === 'case,key,op', 'the same message to the phone as the hourly lookup: the secret and the case, nothing more', own);
-    const r2 = await W.problemReplyWatch('FX-00000E', {});
+    ok(own === 'case,key,op,watch' && sent[0].watch === WL, 'to the phone: the secret, the case and the visit\'s name (its one circuit), nothing more', own);
+    const r2 = await W.problemReplyWatch('FX-00000E', { watch: WL });
     ok(r2.asked === 1 && msgs.filter((m) => m.op === 'reply').length === 2, 'and again at the next step: nothing holds it to the hour');
     ok(Number(store.getItem('foxy.problems.asked')) >= now, 'the hour is marked, so the opening\'s lookup of a random case does not come beside it');
     msgs.length = 0;
-    ok((await W.problemReplyWatch('FX-00000D', {})).skipped === 'none' && (await W.problemReplyWatch('FX-00000F', {})).skipped === 'none'
-      && (await W.problemReplyWatch('FX-00000G', {})).skipped === 'none' && (await W.problemReplyWatch('FX-ZZZZZZ', {})).skipped === 'none'
+    ok((await W.problemReplyWatch('FX-00000D', { watch: WL })).skipped === 'none' && (await W.problemReplyWatch('FX-00000F', { watch: WL })).skipped === 'none'
+      && (await W.problemReplyWatch('FX-00000G', { watch: WL })).skipped === 'none' && (await W.problemReplyWatch('FX-ZZZZZZ', { watch: WL })).skipped === 'none'
       && msgs.filter((m) => m.op === 'reply').length === 0, 'a case not waiting on the team: nothing asked');
-    ok((await W.problemReplyWatch('FX-00000C', { busy: () => true })).skipped === 'busy' && msgs.filter((m) => m.op === 'reply').length === 0,
+    ok((await W.problemReplyWatch('FX-00000C', { busy: () => true, watch: WL })).skipped === 'busy' && msgs.filter((m) => m.op === 'reply').length === 0,
       'money moving: nothing asked');
     // one lookup at a time
-    const a = W.problemReplyWatch('FX-00000C', {});
-    const b = await W.problemReplyWatch('FX-00000E', {});
+    const a = W.problemReplyWatch('FX-00000C', { watch: WL2 });
+    const b = await W.problemReplyWatch('FX-00000E', { watch: WL });
     await a;
     ok(b.skipped === 'running' && msgs.filter((m) => m.op === 'reply').length === 1, 'one lookup out at a time', JSON.stringify(b));
     // a beta batch near (OnionSpacing): the phone said not now; nothing went, and the hour given back
     store.setItem('foxy.problems.asked', JSON.stringify(now - 7200));
     replies[k(1)] = new Error('Not now: asked again later.');
-    const sp = await W.problemReplyWatch('FX-00000C', {});
+    const sp = await W.problemReplyWatch('FX-00000C', { watch: WL2 });
     ok(sp.skipped === 'spacing' && Number(store.getItem('foxy.problems.asked')) === now - 7200, 'a beta batch near: not now, the hour given back', JSON.stringify(sp));
+    // (review M2, LOW-4) the phone did not send it (the screen went, money began to move): nothing went, the hour given back
+    replies[k(1)] = new Error("Not sent: the screen's watch stopped.");
+    store.setItem('foxy.problems.asked', JSON.stringify(now - 7200));
+    const en = await W.problemReplyWatch('FX-00000C', { watch: WL2 });
+    ok(en.skipped === 'ended' && Number(store.getItem('foxy.problems.asked')) === now - 7200, 'not sent by the phone: "ended", the hour given back', JSON.stringify(en));
+    // the watch's end goes to the phone with its name, and nothing else
+    msgs.length = 0;
+    W.problemReplyWatchEnd(WL2);
+    W.problemReplyWatchEnd('nope');
+    await wait(5);
+    const ends = msgs.filter((m) => m.op === 'replyEnd');
+    ok(ends.length === 1 && ends[0].watch === WL2 && Object.keys(ends[0]).filter((x) => !['action', 'id', 'w', 'wg', 'dl'].includes(x)).sort().join(',') === 'op,watch',
+      'the screen gone: the phone is told to end that visit\'s watch, by its name alone', JSON.stringify(ends));
     // the reply lands: kept, new, and the case no longer waits
     replies[k(1)] = answerOf('We found it.', '2026-12-11');
-    const f = await W.problemReplyWatch('FX-00000C', {});
+    const f = await W.problemReplyWatch('FX-00000C', { watch: WL2 });
     const kc = cases(store).find((c) => c.c === 'FX-00000C');
     ok(f.found === 1 && kc.r === 'We found it.' && kc.n === true, 'a reply found is kept and marked new', JSON.stringify(f));
     ok(JSON.stringify(W.problemWaiting(all)) === '["FX-00000E"]', 'and that case waits no more: its asks stop');
@@ -565,7 +588,9 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     const waitedFor = [];
     let answer = () => ({ asked: 1, found: 0, skipped: '' });
     W.problemWaiting = (codes) => { waitedFor.push(codes.slice()); return codes.filter((c, i) => codes.indexOf(c) === i && wl.some((x) => x.c === c && !x.r)); };
-    W.problemReplyWatch = (code, o) => { asked.push({ code, at: T, busy: o && o.busy }); return Promise.resolve(answer(code)); };
+    W.problemReplyWatch = (code, o) => { asked.push({ code, at: T, busy: o && o.busy, watch: o && o.watch }); return Promise.resolve(answer(code)); };
+    const ends = [];
+    W.problemReplyWatchEnd = (label) => { ends.push({ label, at: T }); };
     const seenCalls = [];
     W.problemReplySeen = (code) => { seenCalls.push(code); wl = wl.map((c) => (c.c === code ? Object.assign({}, c, { n: false }) : c)); return true; };
     A.setState({ screen: 'home', stack: [], rp: null, hc: null });
@@ -591,11 +616,20 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     ok(at(122000, 240000).length > 0 && at(122000, 238000).every((ms) => ms >= 20000 && ms <= 22000), 'after two minutes with nothing, every 20 s', JSON.stringify(at(122000, 240000)));
     ok(at(244000, 1e9).length > 0 && at(244000, 1e9).every((ms) => ms >= 30000 && ms <= 32000), 'then every 30 s, no slower', JSON.stringify(at(244000, 1e9)));
 
+    // (review M2) one circuit for the visit: every lookup names the same 16 hex; measured over the first 10 minutes
+    const visit1 = asked.filter((x) => x.at - asked[0].at < 600000);
+    const labels1 = new Set(visit1.map((x) => x.watch));
+    ok(labels1.size === 1 && /^[0-9a-f]{16}$/.test([...labels1][0]), 'a 10-minute watch: ' + visit1.length
+      + ' lookups on 1 circuit (before this fix: ' + visit1.length + ' circuits, one a lookup)', JSON.stringify([...labels1]));
+    console.log('      measured: a 10-minute watch of one case made ' + visit1.length + ' lookups; circuits opened before the fix '
+      + visit1.length + ', after it ' + labels1.size);
+    const label1 = [...labels1][0];
     // put away: no more asks, and a timer already set does nothing; back in front: asks again
     const stale = A._rwT && parked.get(A._rwT);
     const n0 = asked.length;
     A.putAway(true);
     ok(!A._rwT && !parked.has(stale ? -1 : 0), 'put away: the watch stops at once');
+    ok(ends.length === 1 && ends[0].label === label1, 'and its circuit is let go (the lookup in flight stopped, its circuits closed)', JSON.stringify(ends));
     if (stale) { stale.f(); await others(); }
     T += 60000;
     await others();
@@ -606,6 +640,7 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     ok(watchMs() !== null && watchMs() <= A.RP_WATCH_JITTER_MS, 'back in front, the case still up: asked again at once, the step from 10 s again');
     await fire();
     ok(asked.length === n0 + 1 && watchMs() >= 10000 && watchMs() <= 12000, 'and every 10 s again');
+    ok(asked[asked.length - 1].watch !== label1 && /^[0-9a-f]{16}$/.test(asked[asked.length - 1].watch), 'a new visit, a new circuit');
     // the return's own work starts it too (15-paid-wake-keyboard.js `wakeWork`)
     ok(/rpWatchSync\(\)/.test(A.wakeWork.toString()), 'a return asks the watch again');
 
@@ -631,6 +666,7 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     await others();
     const n2 = asked.length;
     ok(A.state.screen !== 'reportProblem' && !A._rwT, 'the case left: the watch stops');
+    ok(ends.length >= 2 && ends[ends.length - 1].label === asked[n2 - 1].watch, 'and its circuit is let go at once, before anything else can start');
     T += 120000;
     await others();
     ok(asked.length === n2, 'and nothing more is asked');
@@ -652,23 +688,43 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     ok(asked.length === n3 && !watchMs(), 'the reply in: no more asks', String(asked.length - n3));
     answer = () => ({ asked: 1, found: 0, skipped: '' });
 
-    // MY SUPPORT REPORTS: only the cases waiting, one a lookup, picked at random
+    // (review M1) MY SUPPORT REPORTS shows several cases: no quick asks there (the hourly lookup), never several in one stream
     wl = [{ c: SHOWN, t: 1765238400 }, { c: 'FX-7K3Q9M', t: 1765324800, r: 'old words', rd: '2026-12-09' }, { c: 'FX-9P2M4T', t: 1765324800 }];
     A.setState({ rp: Object.assign({}, A.rpNow(), { view: 'list', caseCode: '' }) });
     await others();
     const n4 = asked.length;
-    for (let i = 0; i < 40; i++) await fire();
-    const picked = asked.slice(n4).map((x) => x.code);
-    ok(picked.length === 40 && picked.every((c) => c === SHOWN || c === 'FX-9P2M4T') && picked.includes(SHOWN) && picked.includes('FX-9P2M4T'),
-      'the list: one waiting case a lookup, picked at random, never one already answered', JSON.stringify([...new Set(picked)]));
+    for (let i = 0; i < 5; i++) await fire();
+    T += 600000;
+    await others();
+    ok(asked.length === n4 && !A._rwT, 'the list up, two cases waiting: nothing asked quickly', String(asked.length - n4));
     V().rpBack && V().rpBack();
     A.setState({ screen: 'home', stack: [], rp: null });
     await others();
     ok(!A._rwT, 'home again: stopped');
 
-    // ASK FOXY open with its threads: the open ones waiting are asked; a closed one never
-    W.helpThreads = () => [{ c: 'FX-9P2M4T', t: 1, st: 'open', k: 'money', l: [{ t: 1, w: 'you', x: 'hi' }] },
-      { c: SHOWN, t: 2, st: 'closed', cd: 3, k: 'other', l: [{ t: 1, w: 'you', x: 'hi' }] }];
+    // (review LOW-1) twenty minutes on one case: no more quick asks this visit, its circuit let go
+    A.setState({ screen: 'reportProblem', stack: ['home'], rp: Object.assign({}, A.rpNow(), { view: 'case', caseCode: SHOWN, caseFromList: false }) });
+    await others();
+    const n6 = asked.length;
+    const visitAt = T;
+    let guard = 0;
+    while (A._rwT && guard < 200) { await fire(); guard += 1; }
+    const lastAsk = asked[asked.length - 1];
+    ok(asked.length > n6 + 40 && lastAsk.at - visitAt < A.RP_WATCH_MAX_MS && A.RP_WATCH_MAX_MS === 1200000 && !A._rwT,
+      'twenty minutes on one screen: the quick asks end (the hourly rule again)', (asked.length - n6) + ' asks, last at ' + Math.round((lastAsk.at - visitAt) / 1000) + ' s');
+    ok(ends.length && ends[ends.length - 1].label === lastAsk.watch, 'and its circuit is let go');
+    A.setState({ rpReplies: (A.state.rpReplies || 0) + 1 });
+    await others();
+    ok(!A._rwT, 'something new on the same visit does not start it again');
+    A.setState({ screen: 'home', stack: [], rp: null });
+    await others();
+
+    // ASK FOXY open with its threads: (review M1) ONE thread a visit, the newest open one waiting, kept; a closed one never
+    wl = wl.concat([{ c: 'FX-5N8R2W', t: 1765324800 }]);
+    let threads = [{ c: 'FX-9P2M4T', t: 1, a: 50, st: 'open', k: 'money', l: [{ t: 1, w: 'you', x: 'hi' }] },
+      { c: 'FX-5N8R2W', t: 1, a: 10, st: 'open', k: 'money', l: [{ t: 1, w: 'you', x: 'hi' }] },
+      { c: SHOWN, t: 2, a: 90, st: 'closed', cd: 3, k: 'other', l: [{ t: 1, w: 'you', x: 'hi' }] }];
+    W.helpThreads = () => threads;
     W.helpUnseen = () => [];
     W.helpSeen = () => false;
     waitedFor.length = 0;
@@ -677,8 +733,32 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     ok(watchMs() !== null, 'the chat open: the watch starts');
     const n5 = asked.length;
     await fire(); await fire();
-    ok(asked.slice(n5).every((x) => x.code === 'FX-9P2M4T') && asked.length === n5 + 2 && waitedFor.every((c) => !c.includes(SHOWN)),
-      'it asks about the open thread, never the closed one', JSON.stringify(waitedFor.slice(-1)));
+    for (let i = 0; i < 8; i++) await fire();
+    const chatAsks = asked.slice(n5);
+    ok(chatAsks.length === 10 && chatAsks.every((x) => x.code === 'FX-9P2M4T') && new Set(chatAsks.map((x) => x.watch)).size === 1,
+      'it asks about one thread only, the newest waiting, on one circuit; never the other open one, never the closed one', JSON.stringify([...new Set(chatAsks.map((x) => x.code))]));
+    // the reply comes to it: the watch pauses, and never moves on to the other waiting thread in the same visit
+    wl = wl.map((c) => (c.c === 'FX-9P2M4T' ? Object.assign({}, c, { r: 'done' }) : c));
+    answer = () => ({ asked: 1, found: 1, skipped: '' });
+    await fire();
+    answer = () => ({ asked: 1, found: 0, skipped: '' });
+    const n7 = asked.length;
+    for (let i = 0; i < 5; i++) await fire();
+    threads = threads.map((x) => (x.c === 'FX-5N8R2W' ? Object.assign({}, x, { l: x.l.concat([{ t: 2, w: 'you', x: 'more' }]) }) : x));
+    A.setState({ hcTick: 9 });
+    await others();
+    for (let i = 0; i < 5; i++) await fire();
+    ok(asked.length === n7, 'the reply in: nothing more asked this visit, not even the other thread waiting', String(asked.length - n7));
+    A.setState({ hc: Object.assign({}, A.hcNow(), { open: false }) });
+    await others();
+    // FOXY REPLIED opens the chat at its case: that case is the one kept
+    wl = wl.map((c) => (c.c === 'FX-9P2M4T' ? Object.assign({}, c, { r: '' }) : c));
+    A._hxFocus = 'FX-5N8R2W';
+    A.setState({ hc: Object.assign({}, A.hcNow(), { open: true }) });
+    await others();
+    const n8 = asked.length;
+    await fire(); await fire();
+    ok(asked.slice(n8).length === 2 && asked.slice(n8).every((x) => x.code === 'FX-5N8R2W'), 'opened at a case (FOXY REPLIED): that case is the one asked', JSON.stringify(asked.slice(n8).map((x) => x.code)));
     A._pinLocked = true;
     A.setState({ hcTick: 1 });
     await others();
@@ -692,7 +772,7 @@ const cases = (store) => JSON.parse(store.getItem('foxy.problems') || '[]');
     w.clearTimeout = realClear6;
     w.Date.now = realNow;
     parked.forEach((t) => realSet6(t.f, 0));
-    ['helpThreads', 'helpUnseen', 'helpSeen', 'problemWaiting', 'problemReplyWatch'].forEach((x) => { delete W[x]; });
+    ['helpThreads', 'helpUnseen', 'helpSeen', 'problemWaiting', 'problemReplyWatch', 'problemReplyWatchEnd'].forEach((x) => { delete W[x]; });
     Object.assign(W, keep6);
     A.setState({ screen: 'home', stack: [], rp: null, hc: null });
     await settle();

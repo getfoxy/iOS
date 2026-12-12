@@ -503,6 +503,8 @@
 
   /* The home banner FOXY REPLIED and the menu's count: the team's lines not yet seen; the banner opens the chat at the newest. */
   hxOpenAt(code) {
+    // (Build 34) the thread a reply's watch keeps to while the chat stays open (26x-report-replies.js `rpWatchCase`)
+    if (code && !(this.hcNow().open)) this._hxFocus = String(code);
     this.hxShow();
     const W = window.FoxyWallet;
     const un = (W && W.helpUnseen) ? (W.helpUnseen() || []) : [];
