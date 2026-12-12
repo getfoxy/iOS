@@ -115,6 +115,14 @@
       + (spec.long ? ';max-height:46vh;overflow-y:auto;-webkit-overflow-scrolling:touch' : ''));
     reason.textContent = _tx(spec.reason || '');
     card.appendChild(reason);
+    /* `spec.detail`: a short line under the words, in the grey of a button's note (`retryNote`), never translated: what the card
+     * is about as the phone read it (an Ecash ID's last characters, 26o-cashu-id.js `cidPrint`). */
+    if (spec.detail) {
+      const detail = el('margin-top:8px;font-size:15px;font-weight:600;line-height:1.35;text-align:center;color:rgba(245,241,236,.6)');
+      detail.setAttribute('data-card-detail', '1');
+      detail.textContent = String(spec.detail);
+      card.appendChild(detail);
+    }
 
     if (spec.chip) {
       const chip = el('margin-top:14px;padding:10px 16px;border-radius:16px;' +

@@ -10,7 +10,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      a field, NEXT keeps it under the name typed (or "Ecash ID" left empty) and opens SET AMOUNT for them; one already a contact
  *      goes straight to SET AMOUNT; CANCEL keeps and pays nothing; your own is said to be yours; a mistyped one is refused in
  *      words; from a card's SEND (which pays Lightning only) it is only added
- *      (26o-cashu-id.js `cidPayAsk`, `cidAddGo` with its then, `cidOwnCard`, `cidBadCard`)
+ *      (the ID's last six characters on the card and the confirmation, `cidPrintLine`; 26o-cashu-id.js `cidPayAsk`, `cidAddGo` with its then, `cidOwnCard`, `cidBadCard`)
  *  2b at a mint with two balances (`cidNext`, `cidCovers`): the amount first, then CURRENCY where both can pay, then the confirmation in the one picked;
  *      where only one can, no question
  *   3  in CONTACTS an ID reads ECASH ID; tapped, from the menu's CONTACTS or SEND's, SET AMOUNT asks how much to send to them; NEXT, the confirmation names
@@ -27,7 +27,8 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   8  no messages: no chat or INBOX screen, no unread counts, no NEW MESSAGES in CONTACTS
  *   9  empty CONTACTS: its words, PASTE (reading the clipboard, straight to the name; nothing it can add is THAT WON'T WORK)
  *      and SCAN, each where the wallet can do it, adding an Ecash ID or a Lightning address and paying nothing; no search
- *      button until there is a contact (`cidClipboardAdd`, `cidScanAsk`, `ctAddAsk`, `contactsEmptyText`)
+ *      button until there is a contact; two IDs left unnamed are told apart by their last characters (`cidRowName`,
+ *      `cidPrint`) (`cidClipboardAdd`, `cidScanAsk`, `ctAddAsk`, `contactsEmptyText`)
  *  10  no FOXY CARD and no CHAT in the menu; CARD where CONTACTS was (home has CONTACT); MY ECASH ID with the profile drawing; a screen opened from the menu goes back
  *      to the menu when it is left (MY ECASH ID's X too), a payment that ends on PAID does not, nor one that comes in
  *      over home, nor a swap still going; a row that only says something (SWAP offline) leaves nothing armed
@@ -259,6 +260,10 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(/NAME THIS CONTACT\?/.test(card()) && /An Ecash ID from another Foxy\./.test(card()), 'a new one, pasted: NAME THIS CONTACT? first', card());
     const field = A._blockedEl && A._blockedEl.querySelector('input');
     ok(!!field && field.value === '' && /NEXT/.test(card()) && /CANCEL/.test(card()), 'with an empty field, NEXT and CANCEL');
+    // the ID's last characters on the card (review LOW-1), so a pasted ID that is not the one expected shows
+    const printOf = (id) => '\u2026' + id.slice(-6);
+    const detail = () => (A._blockedEl && A._blockedEl.querySelector('[data-card-detail]') ? A._blockedEl.querySelector('[data-card-detail]').textContent : '');
+    ok(detail() === 'Ecash ID ' + printOf(ID_ALICE), 'and the ID’s last six characters under the words: Ecash ID …' + ID_ALICE.slice(-6), detail());
     // CANCEL: nothing kept, nothing paid, the person still on SEND
     press(A._blockedEl, 'CANCEL');
     await settle();
@@ -274,6 +279,15 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       && A.state.recipient === ID_ALICE && A.state.stack.slice(-1)[0] === 'sendHow' && !card(),
       'then SET AMOUNT for Alice, SEND under it', JSON.stringify({ s: A.state.screen, k: A.state.recipientKind, n: A.state.recipientName, st: A.state.stack }));
     ok(V().amountSubtitle === 'How much to send to Alice?', 'asking how much to send to Alice', V().amountSubtitle);
+    // the confirmation names the ID by its last characters under RECEIVER (and under TO in the older look)
+    A.setState({ amount: '5' }); await settle();
+    V().next(); await settle();
+    const cspec = A.confirmSpec();
+    const recv = (cspec.stack || []).find((x) => x.label === 'RECEIVER');
+    ok(A.state.screen === 'cidConfirm' && !!recv && recv.value === 'ALICE' && recv.sub === printOf(ID_ALICE)
+      && cspec.rows.some((r) => r.label === 'TO' && r.sub === printOf(ID_ALICE)),
+      'the confirmation: RECEIVER ALICE, with …' + ID_ALICE.slice(-6) + ' under it', JSON.stringify(recv));
+    ok(V().cfStack.some((x) => x.label === 'RECEIVER' && x.sub === printOf(ID_ALICE) && x.subShown), 'drawn under the name', JSON.stringify(V().cfStack.map((x) => [x.label, x.sub])));
     // a known one: straight to the amount, nothing asked and nothing added
     await fresh(W, { screen: 'sendScan', stack: ['home'], flow: 'send' });
     A.acceptTarget(ID_ALICE);
@@ -312,7 +326,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     A.fcOutMode = () => true;
     A.acceptTarget(ID_BOB);
     await settle();
-    ok(/NAME THIS CONTACT\?/.test(card()) && /You have this Ecash ID as Ecash ID/.test(card()) && /SAVE/.test(card()), 'from a card’s SEND: NAME THIS CONTACT? to add it, with SAVE', card());
+    ok(/NAME THIS CONTACT\?/.test(card()) && /You have this Ecash ID as Ecash ID/.test(card()) && /SAVE/.test(card()) && detail() === 'Ecash ID ' + printOf(ID_BOB),
+      'from a card’s SEND: NAME THIS CONTACT? to add it, with SAVE, and the ID’s last characters', card());
     A._blockedEl.querySelector('input').value = 'Bob';
     press(A._blockedEl, 'SAVE');
     await settle();
@@ -766,6 +781,20 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     const W5 = stubWallet();
     await fresh(W5, { screen: 'contacts', stack: ['home'] });
     ok(!!btn('PASTE') && !btn('SCAN'), 'where it cannot scan: PASTE alone');
+    // two IDs left unnamed (review LOW-2): each "Ecash ID" with its own last characters, in the list and in the search; a named one as named
+    const W6 = stubWallet();
+    await W6.cashuIdAdd(ID_ALICE, 'Ecash ID');
+    await W6.cashuIdAdd(ID_BOB, 'Ecash ID');
+    W6.remember('carol@getalby.com', 'Carol');
+    await fresh(W6, { screen: 'contacts', stack: ['home'] });
+    const names = V().contactAll.concat(V().contactFavs).map((r) => r.name).sort();
+    const pa = 'Ecash ID \u2026' + ID_ALICE.slice(-6), pb = 'Ecash ID \u2026' + ID_BOB.slice(-6);
+    ok(pa !== pb && names.indexOf(pa) >= 0 && names.indexOf(pb) >= 0 && names.indexOf('Carol') >= 0 && /…/.test(text()),
+      'two unnamed IDs: ' + pa + ' and ' + pb + ', told apart; Carol as named', JSON.stringify(names));
+    A.setState({ ctSearch: true, ctQuery: 'ecash' }); await settle();
+    const found = V().ctResults.map((r) => r.name).sort();
+    ok(found.length === 2 && found[0] !== found[1] && found.every((n) => /^Ecash ID \u2026/.test(n)), 'and in the search', JSON.stringify(found));
+    A.setState({ ctSearch: false, ctQuery: '' }); await settle();
   }
 
   // ---- 10 no FOXY CARD and no CHAT in the menu; MY ECASH ID's profile; screens from the menu go back to it ----
@@ -1104,7 +1133,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await fresh(WL, { screen: 'home' });
     A.setState({ contacts: [{ name: 'Cashu ID', handle: 'foxyid1x', cid: { id: '02' + '1'.repeat(64), nostr: '1'.repeat(64) } }, { name: 'Dana', handle: 'dana@x.test' }] });
     const rows = A.contactRows();
-    ok(rows.map((r) => r.name).sort().join('|') === 'Dana|Ecash ID', 'contacts: a contact saved as Cashu ID is listed as Ecash ID', rows.map((r) => r.name).join('|'));
+    // (with its ID's last characters, as every contact still called Ecash ID is: `cidRowName`)
+    ok(rows.map((r) => r.name).sort().join('|') === 'Dana|Ecash ID \u2026xyid1x', 'contacts: a contact saved as Cashu ID is listed as Ecash ID, with its last characters', rows.map((r) => r.name).join('|'));
     ok(A.txWho({ memo: 'From a Cashu ID', dir: 'in' }) === 'From an Ecash ID', 'history: a stored memo From a Cashu ID is shown as From an Ecash ID', A.txWho({ memo: 'From a Cashu ID', dir: 'in' }));
     ok(A.state.contacts[0].name === 'Cashu ID', 'and the stored contact is as it was');
     WL.cashuIdWaiting = () => [{ key: 'k1', mint: MINT, unit: 'sat', amount: 5, at: Date.now(), name: 'a Foxy ID' }];

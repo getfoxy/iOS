@@ -1551,7 +1551,7 @@
     "Scan an Ecash ID": "Skan Ecash ID",
     "Scan an ecash token": "Skan token ecash",
     "Scan any cashu, lightning or on-chain QR code.": "Skan koodu QR Cashu, Lightning ma ọ bụ on-chain ọ bụla.",
-    "Scan or paste an Ecash ID or a Lightning address to add a contact.": "Nyochaa ma ọ bụ mado Ecash ID ma ọ bụ adreesị Lightning ka ịtinye kọntaktị.",
+    "Scan or paste an Ecash ID or a Lightning address to add a contact.": "Skan ma ọ bụ mapa Ecash ID ma ọ bụ adreesị Lightning ka ịtinye kọntaktị.",
     "Scan or pick where everything ticked goes.": "Scan ma ọ bụ họrọ ebe ihe niile a họrọ ga-aga.",
     "Scan the QR code on the payer’s screen.": "Skan koodu QR dị na ihuenyo onye na-akwụ ụgwọ.",
     "Scan the mint address": "Skan adreesị mint",

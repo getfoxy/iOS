@@ -9567,6 +9567,14 @@ class Component extends DCLogic {
       + (spec.long ? ';max-height:46vh;overflow-y:auto;-webkit-overflow-scrolling:touch' : ''));
     reason.textContent = _tx(spec.reason || '');
     card.appendChild(reason);
+    /* `spec.detail`: a short line under the words, in the grey of a button's note (`retryNote`), never translated: what the card
+     * is about as the phone read it (an Ecash ID's last characters, 26o-cashu-id.js `cidPrint`). */
+    if (spec.detail) {
+      const detail = el('margin-top:8px;font-size:15px;font-weight:600;line-height:1.35;text-align:center;color:rgba(245,241,236,.6)');
+      detail.setAttribute('data-card-detail', '1');
+      detail.textContent = String(spec.detail);
+      card.appendChild(detail);
+    }
 
     if (spec.chip) {
       const chip = el('margin-top:14px;padding:10px 16px;border-radius:16px;' +
@@ -14257,7 +14265,8 @@ class Component extends DCLogic {
       starInk: c.star ? 'var(--acc)' : 'rgba(var(--ink-rgb),.4)',
       starLabel: c.star ? 'Remove from favorites' : 'Add to favorites',
       starTap: (e) => { if (e && e.stopPropagation) e.stopPropagation(); this.contactStar(c); },
-      name: this.legacyName(c.name || c.handle),
+      // (one still called "Ecash ID" with its last characters, so two left unnamed are told apart: 26o-cashu-id.js `cidRowName`)
+      name: c.cid && this.cidRowName ? this.cidRowName(c) : this.legacyName(c.name || c.handle),
       // an Ecash ID is a hundred characters nobody reads: said as what it is (26o-cashu-id.js)
       handle: c.cid ? 'ECASH ID' : c.handle,
       ini: String(this.legacyName(c.name || c.handle)).charAt(0).toUpperCase(),
@@ -21910,7 +21919,8 @@ class Component extends DCLogic {
       { label: 'FEE', value: _tx(String(o.fee || '')) },
       { label: 'PAYING', value: _tx(String(o.paying || spec.amount || '')), big: true, ink: red ? '#FF5C5C' : 'var(--acc)', sub: o.payingSub || '' },
     ];
-    if (o.receiver) stack.push({ label: 'RECEIVER', value: String(o.receiver), small: true });
+    // (`receiverSub`: a line under it, an Ecash ID's last characters, 26o-cashu-id.js `cidPrint`)
+    if (o.receiver) stack.push({ label: 'RECEIVER', value: String(o.receiver), small: true, sub: o.receiverSub || '' });
     // a note already written travels with the payment, so it is drawn; there is no button to add one (as drawn)
     const note = String((this.state && this.state.note) || '').trim();
     if (note) stack.push({ label: 'NOTE', value: note, small: true });
@@ -23307,7 +23317,7 @@ class Component extends DCLogic {
         const byName = (a, b) => String(a.name || a.handle).localeCompare(String(b.name || b.handle), window.FoxyI18n ? window.FoxyI18n.lang() : undefined, { sensitivity: 'base' });
         return found.filter(c => c.star).sort(byName).concat(found.filter(c => !c.star).sort(byName))
           // each row pays its own contact: one shared handler paid the first match whichever row was tapped
-          .map(c => Object.assign({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint,
+          .map(c => Object.assign({ name: c.cid && this.cidRowName ? this.cidRowName(c) : this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint,
             tap: () => this.ctPayOne(c) }, {
             starFill: c.star ? 'var(--acc)' : 'none', starInk: c.star ? 'var(--acc)' : 'rgba(var(--ink-rgb),.4)',
             starLabel: c.star ? 'Remove from favorites' : 'Add to favorites',
@@ -45998,6 +46008,7 @@ class Component extends DCLogic {
       this.blockedCard('cidName', {
         tone: 'ask', title: 'NAME THIS CONTACT?',
         reason: 'An Ecash ID from another Foxy. Give it a name to find it in your contacts.',
+        detail: this.cidPrintLine(r.text || t),
         field: { value: '', placeholder: 'Name', max: 40 },
         retry: 'NEXT',
         go: (name) => this.cidAddGo(t, String(name || '').trim() || 'Ecash ID', (c) => this.cidPayStart(c)),
@@ -46030,17 +46041,18 @@ class Component extends DCLogic {
     const t = String(text || '').trim();
     Promise.resolve(W.cashuIdCheck(t)).then((r) => {
       if (r.own) { this.cidOwnCard(); return; }
-      this.cidNameAsk(t, r.name || '');
+      this.cidNameAsk(t, r.name || '', r.text || t);
     }).catch((e) => this.cidBadCard(e));
     return true;
   }
 
   /* The name card: a field, SAVE and CANCEL. An ID already a contact starts from its name, and saving renames it. */
-  cidNameAsk(text, known) {
+  cidNameAsk(text, known, shown) {
     this.blockedCard('cidName', {
       tone: 'ask', title: 'NAME THIS CONTACT?',
       reason: known ? 'You have this Ecash ID as ' + known + '. A new name replaces it.'
         : 'An Ecash ID from another Foxy. Give it a name to find it in your contacts.',
+      detail: this.cidPrintLine(shown || text),
       field: { value: known || '', placeholder: 'Name', max: 40 },
       retry: 'SAVE',
       go: (name) => this.cidAddGo(text, name),
@@ -46069,6 +46081,24 @@ class Component extends DCLogic {
       asset: '', network: '', amount: '', unit: 'USD', ctSearch: false,
       wallet: '', walletAuto: false, walletTapped: false, feeQ: null, cidBusy: false, cidErr: '',
     }));
+  }
+
+  /* An Ecash ID's fingerprint (the review of 2026-12-11, LOW-1 and LOW-2): its last six characters, "…k3Xq9a", from the ID string
+   * itself (the one a contact keeps as its handle, as `cashuIdCheck` writes it), so nothing more is stored. Said on NAME THIS
+   * CONTACT?, under RECEIVER on the confirmation, and beside a contact still called "Ecash ID" in CONTACTS, so a pasted ID that is
+   * not the one expected, or two left unnamed, can be told apart. */
+  cidPrint(text) {
+    const t = String(text || '').replace(/\s+/g, '');
+    return t.length > 6 ? '\u2026' + t.slice(-6) : '';
+  }
+
+  // the line on NAME THIS CONTACT?: "Ecash ID …k3Xq9a" (the brand words, as every language keeps them)
+  cidPrintLine(text) { const p = this.cidPrint(text); return p ? 'Ecash ID ' + p : ''; }
+
+  // a contact's name in CONTACTS: its own, or "Ecash ID …k3Xq9a" for one still called by the default name
+  cidRowName(c) {
+    const n = this.legacyName(c && (c.name || c.handle));
+    return (c && c.cid && n === 'Ecash ID') ? this.cidPrintLine(c.handle) || n : n;
   }
 
   // what the keypad says above the amount for a contact being paid
@@ -46126,8 +46156,9 @@ class Component extends DCLogic {
     const at = (this.mintNameOf && W ? this.mintNameOf(W.mintUrl) : '') || 'THIS MINT';
     const days = this.cidDays();
     const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
+    const print = this.cidPrint(s.recipient);
     const rows = [
-      this.cfRow('TO', name.toUpperCase()),
+      this.cfRow('TO', name.toUpperCase(), print ? { sub: print } : undefined),
       this.cfRow('PAYING FROM', String(at).toUpperCase() + (unit === 'usd' ? ' · ' + _tx('DOLLARS') : ''), { half: true }),
       this.cfRow('NETWORK', _tx('ECASH ID'), { half: true }),
       // not a promise of when: their phone has to be listening, and the relays have to keep it (ECASH-ID.md)
@@ -46145,7 +46176,7 @@ class Component extends DCLogic {
     } catch (e) { fee = 0; lack = null; }
     const fig = (n) => (unit === 'usd' ? this.unitFigure(n, 'usd') : this.money(n).main);
     const look = (sp) => (!this.cfPayLook ? sp : this.cfPayLook(Object.assign(sp, { close: back.go }), {
-      gets: figure.main, fee: fig(fee), paying: fig(amount + fee), receiver: name.toUpperCase(),
+      gets: figure.main, fee: fig(fee), paying: fig(amount + fee), receiver: name.toUpperCase(), receiverSub: print,
       word: String(at).toUpperCase() + ' · ' + this.unitWord(unit), go: null,
     }));
     if (s.cidErr) {

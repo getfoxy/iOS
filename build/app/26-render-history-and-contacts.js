@@ -1161,7 +1161,7 @@
         const byName = (a, b) => String(a.name || a.handle).localeCompare(String(b.name || b.handle), window.FoxyI18n ? window.FoxyI18n.lang() : undefined, { sensitivity: 'base' });
         return found.filter(c => c.star).sort(byName).concat(found.filter(c => !c.star).sort(byName))
           // each row pays its own contact: one shared handler paid the first match whichever row was tapped
-          .map(c => Object.assign({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint,
+          .map(c => Object.assign({ name: c.cid && this.cidRowName ? this.cidRowName(c) : this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint,
             tap: () => this.ctPayOne(c) }, {
             starFill: c.star ? 'var(--acc)' : 'none', starInk: c.star ? 'var(--acc)' : 'rgba(var(--ink-rgb),.4)',
             starLabel: c.star ? 'Remove from favorites' : 'Add to favorites',

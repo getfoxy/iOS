@@ -133,7 +133,8 @@
       { label: 'FEE', value: _tx(String(o.fee || '')) },
       { label: 'PAYING', value: _tx(String(o.paying || spec.amount || '')), big: true, ink: red ? '#FF5C5C' : 'var(--acc)', sub: o.payingSub || '' },
     ];
-    if (o.receiver) stack.push({ label: 'RECEIVER', value: String(o.receiver), small: true });
+    // (`receiverSub`: a line under it, an Ecash ID's last characters, 26o-cashu-id.js `cidPrint`)
+    if (o.receiver) stack.push({ label: 'RECEIVER', value: String(o.receiver), small: true, sub: o.receiverSub || '' });
     // a note already written travels with the payment, so it is drawn; there is no button to add one (as drawn)
     const note = String((this.state && this.state.note) || '').trim();
     if (note) stack.push({ label: 'NOTE', value: note, small: true });
