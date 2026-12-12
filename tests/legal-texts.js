@@ -96,6 +96,25 @@ w.document.getElementById('foxy-legal-back').dispatchEvent(new w.MouseEvent('cli
 ok(!w.document.getElementById('foxy-legal') && !L.visible(), 'BACK closes it');
 ok(L.show('nothing') === false && !L.visible(), 'a name it does not have opens nothing');
 
+// ---- 4b: a phone with no diagnostics (Android) shows no diagnostics sentence and no SHARE DIAGNOSTICS (the keeper, 2026-12-12);
+// iOS, the same as before. The platform as the page learns it elsewhere (26f-flashcard.js): FoxyPlatform, else the user agent.
+for (const [what, ua, said] of [['Android, by its user agent', 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', ''],
+                                 ['Android, as the phone says', 'Mozilla/5.0', 'android'],
+                                 ['iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', '']]) {
+  const d = new JSDOM('<body></body>', { runScripts: 'dangerously', url: 'https://foxy.test/' });
+  Object.defineProperty(d.window.navigator, 'userAgent', { value: ua, configurable: true });
+  if (said) d.window.FoxyPlatform = said;
+  const sc = d.window.document.createElement('script');
+  sc.textContent = SRC;
+  d.window.document.body.appendChild(sc);
+  d.window.FoxyLegal.show('privacy');
+  const t = d.window.document.getElementById('foxy-legal-text').textContent;
+  const android = what !== 'iPhone';
+  const diag = /SHARE DIAGNOSTICS/.test(t) || /Diagnostics from the app/.test(t);
+  ok(android ? !diag : diag, what + ': ' + (android ? 'no diagnostics sentence, no SHARE DIAGNOSTICS' : 'the diagnostics sentence and SHARE DIAGNOSTICS, as before'));
+  ok(/Don't keep my questions/.test(t) && /hello@getfoxy\.io/.test(t), what + ': the rest of the page as it is');
+}
+
 // ---- 5: the website's pages: the copies kept in the repository, every run; and this Mac's, where it has them ----
 const check = (folder) => {
   try { return { good: true, said: execFileSync('python3', [path.join(ROOT, 'tools', 'legal-from-site.py'), folder, '--check'], { encoding: 'utf8', stdio: 'pipe' }) }; }
