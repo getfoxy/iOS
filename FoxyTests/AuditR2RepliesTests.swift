@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 #if canImport(FoxyBetaReports)
 @testable import FoxyBetaReports
 #else
@@ -167,5 +168,16 @@ final class AuditR2RepliesTests: XCTestCase {
         XCTAssertTrue(app.contains("frontPlan.planFront(at: planned"))
         XCTAssertTrue(app.contains("case .skip: BetaPutAway.frontEnded(at: planned"))
         XCTAssertTrue(app.contains("shared.flushIfDue { _ in"))
+    }
+
+    /// L FoxySeal.expand: the app's copy is FoxyOps 250cca0's (an Int counter); every length up to 8,160 expands, and as
+    /// CryptoKit's own HKDF does (the UInt8 counter trapped from 8,129 on).
+    func testFoxySealExpandsEveryLengthTheRfcAllows() {
+        let prk = [UInt8](repeating: 7, count: 32), info = Array("foxy".utf8)
+        for n in [32, 8128, 8129, 8159, 8160] {
+            let mine = FoxySeal.expand(prk, info, n)
+            let kit = HKDF<SHA256>.expand(pseudoRandomKey: SymmetricKey(data: prk), info: info, outputByteCount: n)
+            XCTAssertEqual(mine, kit.withUnsafeBytes { [UInt8]($0) }, "length \(n)")
+        }
     }
 }
