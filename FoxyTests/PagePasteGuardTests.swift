@@ -213,6 +213,28 @@ final class PagePasteGuardTests: XCTestCase {
         XCTAssertEqual(r["heard"] as? Int, 1, "\(r)")
     }
 
+    /// Outside audit #3 (Android M11 parity): a numeric entity with no ';' is read by HTML all the same (to its first non-digit),
+    /// so a phrase written as &#108egal is stopped in a real WKWebView; ordinary text with an ampersand and a number goes through.
+    func testANumericEntityWithNoSemicolonIsReadAsHTMLReadsIt() throws {
+        let (view, _) = page(wordlist: try list())
+        let words = "legal winner thank year wave sausage worth useful legal winner thank yellow".split(separator: " ").map(String.init)
+        let first = { (w: String) in w.unicodeScalars.first!.value }
+        let trick = words.map { "&#\(first($0))\($0.dropFirst())" }.joined(separator: " ")
+        let padded = words.map { "&#000\(first($0))\($0.dropFirst())" }.joined(separator: " ")
+        let fine = "<p>Table &#3 and R&#38D at 5 &amp; 6.</p>"
+        let r = js(view, """
+            var heard = 0;
+            document.addEventListener('paste', function () { heard += 1; });
+            function paste(html) { var d = new DataTransfer(); d.setData('text/html', html);
+              return document.getElementById('f').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }
+            return { trick: paste(trick), padded: paste(padded), fine: paste(fine), heard: heard };
+            """, ["trick": trick, "padded": padded, "fine": fine]) as? [String: Any] ?? [:]
+        XCTAssertEqual(r["trick"] as? Bool, false, "\(r)")
+        XCTAssertEqual(r["padded"] as? Bool, false, "\(r)")
+        XCTAssertEqual(r["fine"] as? Bool, true, "\(r)")
+        XCTAssertEqual(r["heard"] as? Int, 1, "\(r)")
+    }
+
     /// Review of b32/ext-general, LOW-1: in a real WKWebView, the ignorable characters (two UTF-16 units each for the tag
     /// characters) inside every word, and an nsec in fullwidth or mathematical letters, are stopped; emoji with variation
     /// selectors, a flag with tag characters and a fullwidth address go through.
