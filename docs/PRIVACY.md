@@ -1,6 +1,6 @@
 # Foxy Wallet privacy policy
 
-Effective date: 2026-11-19
+Effective date: 2026-12-13
 
 This policy covers Foxy Wallet for iPhone, published by Island Bitcoin LLC. Questions go to apple@islandbitcoin.com.
 
@@ -17,7 +17,8 @@ rounded numbers from a fixed list, over Tor only, with no amounts, addresses,
 keys or names. They are on after a one-time notice on the first screen, and one
 tap turns them off. You can see them first. See "Diagnostics" below. Beyond that, Foxy sends Island Bitcoin something only if you ask Foxy's
 help chat a question (ASK FOXY, below) or send a problem report (REPORT A
-PROBLEM, below; the app then asks whether we replied to it).
+PROBLEM, below; the app then asks whether we replied to it), or if you turn on
+SOMETHING NEW (below), which is off unless you allow it.
 
 ## What leaves your iPhone, and where it goes
 
@@ -64,15 +65,17 @@ User-Agent and no cookies.
   a temporary onion address of its own on your iPhone and listens on three
   Nostr relays (relay.damus.io, relay.primal.net and
   relay.minibits.cash) under a key made for that one request. When you pay a
-  request, Foxy delivers to the onion address or the relays the request names.
+  request, Foxy delivers to the onion address, the relays or the web address the
+  request names.
   Over Nostr the payment is encrypted to the receiver (NIP-44 inside NIP-59
   gift wraps), so a relay sees an encrypted message. Over an onion address it
   travels inside Tor from end to end. A payment to your Ecash ID is left at
   keys that change every day, and Foxy asks one relay, picked at random, for
   only that day's keys, so a relay that does not know your ID cannot tie one
   day you opened Foxy to another by what was asked (anyone who has your ID can
-  work the keys out). MY ECASH ID shows a new ID each time you open it, so
-  each person you give one to holds their own; Foxy asks for all of your IDs
+  work the keys out). MY ECASH ID shows the same ID until a payment
+  comes to it, then a new one, so two people you show it to before then get the
+  same ID; Foxy asks for all of your IDs
   together, so a relay that knows two of them can tell they are one person's.
   The names you give your IDs, when each was made and what each received stay
   on your iPhone (MY IDS); only the names go out, in the encrypted copy to your
@@ -131,8 +134,8 @@ Three exceptions leave Foxy's Tor:
 - **Your wallet.** Your ecash, history, contacts, notes and settings are kept
   in Foxy's own storage on the iPhone, excluded from iCloud and computer
   backups and unreadable while the iPhone is locked. Foxy's other files (Tor's
-  state, the wallet's counters, the diagnostic record below and a beta build's
-  waiting beta reports) are excluded from backups too. One small file that marks the installation is included in
+  state, the wallet's counters, the diagnostic record below and the
+  waiting diagnostics) are excluded from backups too. One small file that marks the installation is included in
   backups on purpose, so that a backup restored to the same iPhone keeps its
   seed. Your recovery words are the way to restore the wallet on another
   iPhone. Each history entry keeps a short fingerprint of the ecash pieces
@@ -163,8 +166,8 @@ Three exceptions leave Foxy's Tor:
 - **Face ID, Touch ID and the PIN.** FACE ID LOCK uses iOS's own Face ID,
   Touch ID or passcode prompt, and Foxy receives only whether it succeeded. A
   Foxy PIN, if you set one, is stored as a salted hash.
-- **Notifications.** "Payment sent" and "Payment received" notifications are
-  created on the iPhone itself and carry no amount. Foxy asks for permission
+- **Notifications.** SOMETHING NEW's notification is described below. "Payment
+  sent" and "Payment received" notifications are created on the iPhone itself and carry no amount. Foxy asks for permission
   the first time one is due. With an Ecash ID in use, Foxy also sets a reminder
   after 15 days away: if notifications are already allowed it is simply on,
   otherwise Foxy asks once ("Foxy can remind you after 15 days away, so a
@@ -172,7 +175,9 @@ Three exceptions leave Foxy's Tor:
   "You have not opened Foxy in 15 days. A payment may be waiting for you.",
   is set for 15 days after you last had Foxy
   open and set again each time you open or leave it. It is made on the phone and
-  sent by nobody. Notifications are turned off in iOS's own Settings for Foxy.
+  sent by nobody. iOS's own Settings can hide every notification of
+  Foxy's, but to stop SOMETHING NEW and have its token deleted, use its switch
+  in Foxy.
 - **Clipboard.** When you copy a sensitive value, such as an ecash token, Foxy
   marks it local to this device so it stays off Universal Clipboard, and iOS
   removes it 120 seconds later. Foxy reads the clipboard only when you tap
@@ -184,13 +189,16 @@ Three exceptions leave Foxy's Tor:
 - **Diagnostic log.** Foxy keeps a log of what it is doing, in memory, with
   ecash tokens, invoices, payment requests, Lightning addresses, onion addresses, Nostr keys and
   long hexadecimal values replaced by a placeholder. Mint addresses and
-  amounts stay in it. A shorter record of the connection is saved on the
-  iPhone for the next launch, so a stuck start can be explained, and deleted
-  when it is read. You can read the log on the LOGS screen, where CONNECTION
+  amounts stay in it. A shorter record (the connection, taps, payment
+  timings and screens) is saved on the iPhone for the next launch, so a stuck
+  start can be explained, and deleted when it is read. Amounts and mint addresses
+  are blanked in its tap and payment lines. A TestFlight build's record also has
+  card and request lines, and a card line can hold an amount or a mint's name.
+  You can read the log in MENU, SETTINGS, TECHNICAL LOGS, where CONNECTION
   shows only how each request to a mint went (its timing, circuit and result,
   never what it said) and the network's changes. It leaves the
-  iPhone only if you tap SHARE and send it somewhere yourself. Beta reports
-  are kept apart from this log. See "Beta builds" below.
+  iPhone only if you tap COPY ALL or SHARE and send it somewhere yourself.
+  Diagnostics are kept apart from this log. See "Diagnostics" below.
 
 Deleting Foxy deletes its storage from the iPhone. Keychain items survive an
 app deletion on iOS, so on the first launch after a reinstall Foxy deletes the
@@ -213,25 +221,26 @@ learn from each operation.
 | Camera | Scanning QR codes, asked the first time you scan |
 | Bluetooth | Tap to pay. Foxy asks first, the first time you tap RECEIVE or SEND, or anything else that uses tap to pay; iOS asks after you tap APPROVE. If you tapped REJECT, Bluetooth stays off until you tap TAP yourself or turn BLUETOOTH TAP on in Settings, and iOS asks then; if iOS already shows Bluetooth allowed for Foxy, that counts as your yes. Nothing starts Bluetooth before Foxy has asked |
 | Face ID | FACE ID LOCK and the seed's protection, asked the first time Foxy uses Face ID |
-| Notifications | "Payment sent" and "Payment received", asked the first time one is due; and a reminder after 15 days away with an Ecash ID in use, on when notifications are already allowed, otherwise asked once; made on the phone, sent by nobody |
+| Notifications | SOMETHING NEW, asked once on the first home screen, and again only when you turn it on (below); "Payment sent" and "Payment received", asked the first time one is due; and a reminder after 15 days away with an Ecash ID in use, on when notifications are already allowed, otherwise asked once; those are made on the phone and sent by nobody |
 | NFC tag reading | The Foxy Card, limited to the Foxy card applet |
 
 These are all the permissions Foxy asks for. Foxy does not use location,
 contacts, photos, the microphone or tracking, and it reads no advertising or
-device identifier. A beta build's reports name the phone's model (such as
+device identifier. Diagnostics name the phone's model (such as
 iPhone17,1), which every phone of that model shares.
 
 ## The getfoxy.io website
 
 getfoxy.io is a separate website run by Island Bitcoin. The app sends it
 nothing but the questions you ask its help chat (above). The Terms and Privacy pages that the first screen asks you to agree
-to are kept inside the app, word for word as on getfoxy.io/terms and
-getfoxy.io/privacy, and MENU, SETTINGS shows them again. Reading them reaches
-no network and opens no browser. A Foxy Card held to a phone without Foxy opens getfoxy.io/flashcard
-in the browser. Like any website, its server receives your IP address and
+to are kept inside the app, as they were when that build was made; the latest are at
+getfoxy.io/terms and getfoxy.io/privacy. MENU, SETTINGS shows them again. Reading them reaches
+no network and opens no browser. A Foxy Card held to a phone without Foxy opens getfoxy.io/card
+in the browser, which goes on to TestFlight on an iPhone, Google Play on Android, or
+the website's download section. Like any website, its server receives your IP address and
 browser type with the request. It keeps no visitor log and uses no analytics.
-Its pages load their fonts from Google Fonts, so your browser also contacts
-Google. Mail sent to an address at getfoxy.io is forwarded to Island Bitcoin.
+Its pages load their fonts from Google Fonts, and the home page loads some code
+from unpkg.com, so your browser also contacts those two. Mail sent to an address at getfoxy.io is forwarded to Island Bitcoin.
 
 ## Apple and TestFlight
 
@@ -244,31 +253,43 @@ diagnostics, described below.
 
 ## Problem reports (REPORT A PROBLEM, from Build 33)
 
-REPORT A PROBLEM (on a payment's detail, and at the end of FIND LOST MONEY)
+REPORT A PROBLEM (in MENU, HELP, in ASK FOXY, on a payment's detail, and at the end of FIND LOST MONEY)
 sends Island Bitcoin a report, on any build, only when you press SEND. Before
 SEND, SEE WHAT IS SENT shows every character that will go, and SEND sends
-exactly that. It goes over Tor only, to the beta reports' collector (path
+exactly that. It goes over Tor only, to the diagnostics' collector (path
 /p), so it carries no IP address.
 
-A report holds: the build number, iOS's major version, the phone's model
-identifier, the app's language; the few words you wrote; if it is about a
-payment, that payment's direction, amount, fee, mint, state and times, and its
-public references (the pieces' Y values, keysets, payment hash, quote id once
-settled); if it came from FIND LOST MONEY, the steps and answers you chose and
-references to what you pasted (never the token or invoice itself); and the
-app's money journal around that time, held to a fixed list of fields. It is not
-built to hold your recovery words, any key, ecash that can be spent, a token, an
-invoice, a quote id not yet claimed, your balance, contacts, or notes you wrote
-on a payment. Sixty-four hex characters you typed or pasted that are not one of
-this phone's own transactions or payment hashes are taken out (they could be a
-private key), even broken into groups or over lines; and text that looks like
-recovery words is left out (ten list words in any sixteen, spaced, numbered or
-run together). The check can miss; WHAT'S SENT shows every word before SEND.
-The exact lists are in docs/PROBLEM-REPORTS.md.
+A first report holds: the build number, iOS's major version, the phone's model
+identifier, the app's language and the build of its web page; the few words you
+wrote and what you said it is about; if it was made from a payment, that
+payment's direction, amount, fee, mint, state and times, and its public
+references (the pieces' Y values, keysets, payment hash, quote id once
+settled); and if it came from FIND LOST MONEY, the steps and answers you chose
+and references to what you pasted (never the token or invoice itself). It does
+not hold the app's money journal.
+
+Island Bitcoin can ask for more on a case, from fixed lists only, such as the
+money journal for a set time, the details of a payment, or facts such as the
+screen size, free memory, battery, heat, network, how many contacts there are
+(never who) and settings. The app shows what is
+asked and the exact text that would go. APPROVE sends exactly that text.
+DENY sends only a no.
+
+Neither is built to hold your recovery words, any key, ecash that can be spent,
+a token, an invoice, a quote id not yet claimed, your balance, contacts, or
+notes you wrote on a payment. Sixty-four hex characters you typed or pasted that
+are not one of this phone's own transactions or payment hashes are taken out
+(they could be a private key), even broken into groups or over lines; and text
+that looks like recovery words is left out (ten list words in any sixteen,
+spaced, numbered or run together). The check can miss; SEE WHAT IS SENT shows
+every word before SEND. The exact lists are in docs/PROBLEM-REPORTS.md and
+docs/HELP-CHAT.md.
 
 The collector keeps each report with its case code (the FX- code the app shows
-you after sending) and the day it arrived, for at most 90 days, and Island
-Bitcoin reads them on a private page.
+you after sending) and the day it arrived, for at most 90 days. Each is locked as it arrives, to a key
+only Island Bitcoin holds off the server, and is opened only on its own computer.
+After a report is deleted, Island Bitcoin still keeps its case code, its dates and
+build, and what it wrote back. A locked backup can hold a deleted report longer.
 
 Island Bitcoin can reply to a report. Each report has a secret of its own,
 made on your phone when the report is made and kept there beside its case code
@@ -277,17 +298,43 @@ hash of it, so nothing in it names your phone. After you sent a report, Foxy
 asks the same collector over Tor, with one report's secret, whether there is a
 reply: once per opening, a random 1 to 10 minutes after you open it and only
 if it is still open then, at most once an hour, only while no payment is
-running, never within two minutes of a beta report, and for at most 90 days.
-It asks about one report at a time, picked at random, so the asking does not
-show that two reports came from one phone. If you only open Foxy for a moment,
-a reply takes longer to show. The answer is the same size whether there is one
-or not, and the collector keeps no record of the asking. A reply is plain
-text, kept with the report and gone with it after 90 days; the app shows it on
-the home screen (FOXY REPLIED and the case code) and under MENU, HELP, MY
-SUPPORT REPORTS, with a line under it: Foxy never asks for your words, keys or
-money. Each case there also shows what was sent: the words you wrote and the
-payment's date, direction and amount, kept on your phone only, beside its case
-code.
+running, never within two minutes of a diagnostics batch, and for at most 90 days.
+That asking is about one report at a time, picked at random, so the asking does not
+show that two reports came from one phone. It also asks during a SOMETHING NEW
+check. While ASK FOXY is open on a case waiting for us, it asks about that case
+every 10 to 30 seconds, for up to 20 minutes. The answer is the same size whether there is one
+or not, and the collector keeps no record of the asking. The server keeps a
+reply as long as its report. The app shows it on the home screen (FOXY REPLIED)
+and in ASK FOXY, as FOXY TEAM only when the phone has checked the team's
+signature, with a line under it: Foxy never asks for your words, keys or money.
+Your phone keeps the conversation, with the words you wrote, for up to a year
+after the case is closed.
+
+## SOMETHING NEW (notifications, from Build 34)
+
+Off unless you allow notifications when Foxy asks, once, or turn it on in MENU,
+SETTINGS. While it is on, Foxy wakes about every 6 hours. Over Tor it asks your
+mints about what is still outstanding there, asks one Nostr relay for what your
+Ecash IDs are waiting for, and looks for a reply to a problem report. It can
+collect a Lightning invoice of yours that was paid. If something arrived, it
+shows "You have something new in Foxy", with no amount and no name.
+
+To wake the iPhone, a server Island Bitcoin runs sends an empty message through
+Apple, at 00, 06, 12 and 18 UTC, each phone at its own moment in the 15 minutes
+after. For that, Foxy sends the server the notification token Apple gives it,
+over Tor only. The server keeps the token, whether it is a test or a store
+token, and the day it was registered, and nothing else: no IP address (it has
+none), no time, and nothing about what Foxy finds. (If diagnostics are on, they
+say whether a check found something, and how many in bands, with nothing that
+says whose phone it was.) Apple knows which iPhone the
+token belongs to, and sees that the message was sent. Turning SOMETHING NEW off,
+or deleting the wallet, makes Foxy ask the server to delete the token; if that
+cannot be sent at once it is sent when Tor is next up. If you delete the app, the
+server drops the token once Apple says it is no longer used.
+
+The server, a mint and a Nostr relay working together could compare the time a
+phone was woken with the questions that followed, and so connect a token to
+them. docs/NOTIFICATIONS.md says how it works in full.
 
 ## Diagnostics
 
@@ -367,8 +414,9 @@ What Island Bitcoin keeps. The collector is run by Island Bitcoin LLC.
   beta, the build, the iOS version and the days of use could still hint that
   two weeks came from the same phone. The file's own modified time shows when
   the last report arrived.
-- Raw reports are deleted once their week began 90 days ago, and none is kept
-  past 91 days. Backups hold summaries only.
+- The collector deletes raw reports once their week began 90 days ago, and holds
+  none past 91 days. Its own nightly backup holds summaries only. A locked copy of
+  the whole server, made for recovery, can hold raw reports longer.
 - After that, only weekly totals per build, step and mint are kept: how many,
   how many failed, the median time and the slowest 5 percent. A total is kept
   only when it holds at least five different weekly tags. Anyone who sends
