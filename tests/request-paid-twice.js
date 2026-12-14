@@ -8,15 +8,19 @@
  *      leaving the screen after a payment still holds the inbox open for 90 s (`closeInbox(90)`), while
  *      an unused address still closes at once (`closeInbox(0)`).
  *   2. Ordinary Cashu requests (`dropOpenRequest`, `notePaidRequest`, `paidRequests`, `paidAgainFor`,
- *      `paidAgainOpen`, `loggedPieces`, `PAID_AGAIN_MOST`, `PAID_AGAIN_MS`):
+ *      `paidAgainOpen`, `paidAgainUndo`, `paidAgainCount`, `clearPaidRequests`, `clearNativeSecrets`,
+ *      `reopenTaken`, `loggedPieces`, `PAID_AGAIN_MOST`, `PAID_AGAIN_MS`):
  *      - a second locked payment to the same request lands once and credits the receiver's balance;
  *      - replaying either payment's proofs is refused with 409 (no double credit);
  *      - unlocked ecash to the closed request is refused with 422;
+ *      - 3 forged/invalid-DLEQ 422 attempts do not burn PAID_AGAIN_MOST or leak openRequests/lockKeys;
  *      - openRequests and lockKeys for both payments are cleared once swapped;
- *      - additional payments are capped at PAID_AGAIN_MOST and expire after PAID_AGAIN_MS.
- *   3. Guest till requests (`tillRequestPaid`, `tillKeysWanted`):
+ *      - additional payments are capped at PAID_AGAIN_MOST and expire after PAID_AGAIN_MS;
+ *      - Replace Seed / backgrounding (`clearNativeSecrets`) clears `paidRequests`.
+ *   3. Guest till requests (`tillRequestPaid`, `tillRequestPaidRun`, `tillKeysWanted`):
  *      - a second locked payment to a paid till request is taken for the keeper as extra (422 with
- *        `[keeper] ` mark) rather than lost, and a replay is refused with 409.
+ *        `[keeper] ` mark) rather than lost, and a replay is refused with 409;
+ *      - concurrent extra payments to a just-paid till request both succeed cleanly.
  */
 const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
 const fs = require('fs');
@@ -136,6 +140,7 @@ async function run() {
       _inboxUrl: ways,
       offlineNow: () => false,
       setState(o) { Object.assign(this.state, typeof o === 'function' ? o(this.state) : o); },
+      inboxOpened(u) { this._inboxUrl = u; }, inboxRetryLater() {},
       refreshBalance() {}, hideMelt() {}, showMelt() {}, toast() {},
       loadHistory() {}, spMarkPaid() {}, closeReceive() { this.state.screen = 'home'; }, noteReceived() {},
     }, lifted);
@@ -171,6 +176,35 @@ async function run() {
     app.syncInbox();
     ok(closed.length === 3 && closed[2] === 0,
       'app: inboxWake resets _inboxShown for the next inbox', JSON.stringify(closed));
+
+    // stale async railRequest shown() from a prior inbox must not mark a new unused inbox _inboxShown
+    let finishOld = null;
+    const oldWays = { onion: ONION, nostr: 'nprofile1old' };
+    const newWays = { onion: 'http://' + 'b'.repeat(55) + 'd.onion/' + 'cd'.repeat(8), nostr: 'nprofile1new' };
+    let openCalls = 0;
+    global.window.FoxyWallet.openInbox = () => {
+      openCalls += 1;
+      if (openCalls === 1) return new Promise((r) => { finishOld = r; });
+      return Promise.resolve(newWays);
+    };
+    app.state = { screen: 'confirm', flow: 'receive' };
+    app._inboxUrl = null;
+    app._inboxOpening = null;
+    app._creqs = {};
+    app.railRequest(75, 'receive', 0);
+    const pendingReady = app._creqs[Object.keys(app._creqs)[0]].ready;
+    // wake happens and a brand-new unused inbox opens before the old railRequest resolves
+    app.inboxWake();
+    await new Promise((r) => setTimeout(r, 10));
+    app._inboxUrl = newWays;
+    app._creqs = {};
+    finishOld(oldWays);
+    await pendingReady;
+    app.state.screen = 'home';
+    app._inboxLeftAt = Date.now() - 2000;
+    app.syncInbox();
+    ok(closed.length === 4 && closed[3] === 0,
+      'app: stale async railRequest from before wake does not mark a new unused inbox shown', JSON.stringify(closed));
   }
 
   /* =========================================================================
@@ -215,7 +249,22 @@ async function run() {
     ok(!R.store('foxy.req.open', {})[req.id], 'wallet: first payment closes the open request');
     ok(!R.store('foxy.req.lockkeys', {})[req.id], 'wallet: first payment drops its lock key after swap');
 
-    // second payment (different proofs, same request id, locked to the same key) lands too
+    // 3 forged/invalid-DLEQ 422 attempts must NOT burn PAID_AGAIN_MOST or leak openRequests/lockKeys
+    const forgedAns = [];
+    for (let i = 0; i < 3; i++) {
+      const bogus = await makePayment(true);
+      bogus.proofs = bogus.proofs.map((pr) => Object.assign({}, pr, {
+        dleq: pr.dleq ? Object.assign({}, pr.dleq, { s: '00'.repeat(32) }) : { e: '11'.repeat(32), s: '00'.repeat(32) },
+      }));
+      forgedAns.push(await deliver(R, bogus, 'forged' + i));
+    }
+    ok(forgedAns.every((a) => a && a.status === 422),
+      'wallet: 3 forged/invalid-DLEQ attempts are refused with 422', JSON.stringify(forgedAns));
+    ok(Object.keys(R.store('foxy.req.open', {})).length === 0 && Object.keys(R.store('foxy.req.lockkeys', {})).length === 0,
+      'wallet: forged attempts leak no openRequests or lockKeys',
+      JSON.stringify({ open: Object.keys(R.store('foxy.req.open', {})), keys: Object.keys(R.store('foxy.req.lockkeys', {})) }));
+
+    // second payment (different proofs, same request id, locked to the same key) still lands after 3 forged attempts
     const pay2 = await makePayment(true);
     const ans2 = await deliver(R, pay2, 'a2');
     await waitFor(() => Object.keys(R.store('foxy.req.unclaimed', {})).length === 0, 3000);
@@ -271,6 +320,34 @@ async function run() {
     R.window.Date.now = realNow;
     ok(ansA.status === 200 && ansB.status === 422,
       'wallet: after PAID_AGAIN_MS expires, a second payment is refused with 422', JSON.stringify({ ansA, ansB }));
+
+    // Replace Seed (`clearNativeSecrets(true)`) clears paidRequests so old requests cannot be paid again under new words
+    await R.W.primeLocks();
+    const reqText3 = R.W.paymentRequest(50, { purpose: 'receive', deliverTo: { onion: ONION } });
+    const req3 = R.W.decodeRequest(reqText3);
+    const pC = await P.W.sendToken(50, { lockTo: req3.lockTo });
+    const ansC = await deliver(R, { id: req3.id, mint: MINT, unit: 'sat', proofs: P.window.CashuTS.getDecodedToken(pC.token, []).proofs }, 'seed1');
+    await waitFor(() => Object.keys(R.store('foxy.req.unclaimed', {})).length === 0, 3000);
+    R.phone.hooks.enter = () => PASS_WORDS;
+    const cand = await R.W.enterSeedNative();
+    await R.W.adoptScan([], { candidate: cand });
+    const pD = await P.W.sendToken(50, { lockTo: req3.lockTo });
+    const ansD = await deliver(R, { id: req3.id, mint: MINT, unit: 'sat', proofs: P.window.CashuTS.getDecodedToken(pD.token, []).proofs }, 'seed2');
+    ok(ansC.status === 200 && ansD.status === 422,
+      'wallet: Replace Seed (clearNativeSecrets) clears paidRequests', JSON.stringify({ ansC, ansD }));
+
+    // backgrounding (`_resumed(5)` -> `clearNativeSecrets(false, false)`) also clears paidRequests
+    await R.W.primeLocks();
+    const reqText4 = R.W.paymentRequest(50, { purpose: 'receive', deliverTo: { onion: ONION } });
+    const req4 = R.W.decodeRequest(reqText4);
+    const pE = await P.W.sendToken(50, { lockTo: req4.lockTo });
+    const ansE = await deliver(R, { id: req4.id, mint: MINT, unit: 'sat', proofs: P.window.CashuTS.getDecodedToken(pE.token, []).proofs }, 'bg1');
+    await waitFor(() => Object.keys(R.store('foxy.req.unclaimed', {})).length === 0, 3000);
+    R.W._resumed(5);
+    const pF = await P.W.sendToken(50, { lockTo: req4.lockTo });
+    const ansF = await deliver(R, { id: req4.id, mint: MINT, unit: 'sat', proofs: P.window.CashuTS.getDecodedToken(pF.token, []).proofs }, 'bg2');
+    ok(ansE.status === 200 && ansF.status === 422,
+      'wallet: backgrounding (clearNativeSecrets via _resumed) clears paidRequests', JSON.stringify({ ansE, ansF }));
   }
 
   /* =========================================================================
@@ -317,6 +394,28 @@ async function run() {
     const dup = await deliver(C, body2, 'till2-dup');
     ok(dup && dup.status === 409 && C.store('foxy.cashu.log', []).filter((e) => e && e.till).length === 2,
       'till: replaying the second payment is refused with 409 and not added again', JSON.stringify(dup));
+
+    // concurrent extra payments to a just-paid guest till both succeed cleanly (serialized, no 409 race)
+    const reqTextB = C.W.paymentRequest(40, { unit: 'sat', lockPub: joined.pass.lock, purpose: 'till', deliverTo: { onion: ONION } });
+    const reqB = C.W.decodeRequest(reqTextB);
+    const tb1 = await P.W.sendToken(40, { lockTo: reqB.lockTo });
+    const ab1 = await deliver(C, { id: reqB.id, mint: MINT, unit: 'sat', proofs: P.window.CashuTS.getDecodedToken(tb1.token, []).proofs }, 'tillB1');
+    ok(ab1 && ab1.status === 200, 'till concurrent: first payment succeeds (200)', JSON.stringify(ab1));
+
+    const tb2 = await P.W.sendToken(40, { lockTo: reqB.lockTo });
+    const tb3 = await P.W.sendToken(40, { lockTo: reqB.lockTo });
+    const bodyB2 = { id: reqB.id, mint: MINT, unit: 'sat', proofs: P.window.CashuTS.getDecodedToken(tb2.token, []).proofs };
+    const bodyB3 = { id: reqB.id, mint: MINT, unit: 'sat', proofs: P.window.CashuTS.getDecodedToken(tb3.token, []).proofs };
+    const ansBefore = C.answers.length;
+    // fire both in the same tick without awaiting the first
+    C.W._requestPaid(JSON.stringify(bodyB2), 'tillB2');
+    C.W._requestPaid(JSON.stringify(bodyB3), 'tillB3');
+    await waitFor(() => C.answers.length >= ansBefore + 2, 4000);
+    const ab2 = C.answers.find((a) => a.answer === 'tillB2');
+    const ab3 = C.answers.find((a) => a.answer === 'tillB3');
+    ok(ab2 && ab2.status === 422 && /^\[keeper\] /.test(String(ab2.text || ''))
+      && ab3 && ab3.status === 422 && /^\[keeper\] /.test(String(ab3.text || '')),
+      'till concurrent: both extra payments succeed as [keeper] extras with no 409 race', JSON.stringify({ ab2, ab3 }));
   }
 
   console.log('');

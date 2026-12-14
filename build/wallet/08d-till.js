@@ -2077,11 +2077,11 @@
      * comes meanwhile waits for the first, then is read again against the sale as it then stands, whole or not. It was
      * answered 409 at once, and its ecash, locked to the keeper, was held by nobody (review of 9a4478a1, L3). */
     var gk = tillSaleGroup(p.id);
-    var first = !closed && tillAskWait[gk];
+    var first = tillAskWait[gk];
     if (first) {
       /* A short one while the cashier is already asked about another: taken as no sale at once, and the payer told so.
        * Waiting for that answer and then asking about this one ran past the payer's thirty seconds (review 2, R7). */
-      if (first.asking && p.short) {
+      if (!closed && first.asking && p.short) {
         console.log('[foxy] till: a short payment came while the cashier is asked about another; not paid, at once');
         return tillRequestPaidRun(p, answer, body, over, loaded, null, true);
       }
@@ -2089,16 +2089,15 @@
       /* Its own request as it is now: the one it is read against if the sale is paid meanwhile. The first payment's was
        * used, and a payment to the other half was refused against the other half's key, stranded (review 2, round 2,
        * T1). */
-      var mine = Object.assign({}, openRequests[p.id] || {});
+      var mine = closed || Object.assign({}, openRequests[p.id] || {});
       return first.done.then(function () {
-        var still = Object.prototype.hasOwnProperty.call(openRequests, p.id) && !openRequests[p.id].twinPaid;
+        var still = !closed && Object.prototype.hasOwnProperty.call(openRequests, p.id) && !openRequests[p.id].twinPaid;
         return tillRequestPaid(p, answer, body, over, loaded, still ? null : mine);
       });
     }
-    if (closed) return tillRequestPaidRun(p, answer, body, over, loaded, closed);
     var entry = { done: null, asking: false };
     tillAskWait[gk] = entry;
-    var run = tillRequestPaidRun(p, answer, body, over, loaded, null);
+    var run = tillRequestPaidRun(p, answer, body, over, loaded, closed || null);
     entry.done = run.then(function () {}, function () {});
     var clear = function () { if (tillAskWait[gk] === entry) delete tillAskWait[gk]; };
     run.then(clear, clear);
@@ -2134,14 +2133,15 @@
         } catch (e) { console.warn('[foxy] request paid listener:', e && e.message); }
       });
     };
-    if (!side && FoxyWallet._requestsBeingPaid[p.id]) { answer(409, 'That request is being paid already.'); return Promise.resolve(false); }
-    if (!side) FoxyWallet._requestsBeingPaid[p.id] = true;
+    var busyKey = closed ? p.id + '-' + piecesFingerprint(p.proofs) : p.id;
+    if (!side && FoxyWallet._requestsBeingPaid[busyKey]) { answer(409, 'That request is being paid already.'); return Promise.resolve(false); }
+    if (!side) FoxyWallet._requestsBeingPaid[busyKey] = true;
     var release = null;
     /* `back`: the ecash is still the payer's (422, and not for want of a
      * route or of room here), so a tap's goes back to it. */
     var no = function (status, why, back) {
       if (release) release();
-      if (!side) delete FoxyWallet._requestsBeingPaid[p.id];
+      if (!side) delete FoxyWallet._requestsBeingPaid[busyKey];
       console.warn('[foxy] till: a payment was refused: ' + why);
       tell('failed', { amount: 0, sats: 0, refused: why });
       answer(status, why);
@@ -2224,9 +2224,10 @@
       }
       release();
       if (!sale) {
+        if (paidBefore) paidAgainCount(p.id);
         try { tillLogIn(hash, kept, pu, p.mint, open.tillPass, { notSale: true, fp: piecesFingerprint(p.proofs) }); }
         catch (e) { console.warn('[foxy] till: the history row for a payment could not be written:', (e && e.message) || e); }
-        if (!side) delete FoxyWallet._requestsBeingPaid[p.id];
+        if (!side) delete FoxyWallet._requestsBeingPaid[busyKey];
         console.log('[foxy] till: a payment short of its sale was taken for the keeper as no sale; the sale stays open');
         tell('failed', { amount: 0, sats: 0, refused: notPaid, tillNotSale: true });
         /* 422 with the words: a refusal on the payer's phone, never "sent" (a 409 read as delivered and unconfirmed, and
@@ -2239,7 +2240,7 @@
       tillIssuedPaid(lock, { value: worth, unit: pu, amount: kept, rate: across ? across.rate : 0 });
       try { tillLogIn(hash, kept, pu, p.mint, open.tillPass, { across: across, fp: piecesFingerprint(p.proofs) }); }
       catch (e) { console.warn('[foxy] till: the history row for a payment could not be written:', (e && e.message) || e); }
-      delete FoxyWallet._requestsBeingPaid[p.id];
+      delete FoxyWallet._requestsBeingPaid[busyKey];
       dropOpenRequest(p.id);
       answer(200, '');
       console.log('[foxy] till: ' + said(kept) + ' taken for the keeper, locked to the keeper; sending');

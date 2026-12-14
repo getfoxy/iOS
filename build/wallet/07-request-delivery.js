@@ -122,10 +122,11 @@
     // the same payment again after a refusal that took nothing, or still being taken (`_requestsBeingPaid` answers that)
     if (!again.till && Object.prototype.hasOwnProperty.call(openRequests, sub)) return sub;
     var have = !!rec.subs[again.fp] || loggedPieces(again.fp);
-    try { have = have || !!heldAlready(token) || !!takenAnyBefore(proofs); } catch (e) { /* the mint refuses a second spend all the same */ }
+    try { have = have || !!heldAlready(token) || !!takenAnyBefore(proofs) || (again.till && !!tillOutboxHolds(proofs)); } catch (e) { /* the mint refuses a second spend all the same */ }
     if (have) throw paymentRefused(409, 'This phone already has that ecash. Nothing more was taken.');
     if (rec.n >= PAID_AGAIN_MOST) throw paymentRefused(422, 'That request has already been paid on this phone. Nothing was taken.');
-    if (again.till) { rec.n += 1; return again.id; }
+    // a till's count advances only once accepted (`paidAgainCount`, in `tillRequestPaidRun`), so a refused attempt never burns it
+    if (again.till) return again.id;
     if (rec.row) keepLockKey(sub, Object.assign({}, rec.row, { at: Date.now() }));
     rec.n += 1;
     rec.subs[again.fp] = true;
@@ -133,6 +134,33 @@
     saveOpenRequests();
     console.log('[foxy] a request paid a moment ago was paid again, locked to this phone; taken as a payment of its own');
     return sub;
+  }
+
+  /* A second payment refused before anything was taken: roll back its open row, its copied lock row, and its count, so
+   * forged or failed attempts never leak rows or burn `PAID_AGAIN_MOST`. */
+  function paidAgainUndo(sub) {
+    var open = sub && Object.prototype.hasOwnProperty.call(openRequests, sub) ? openRequests[sub] : null;
+    var orig = open && typeof open.again === 'string' ? open.again : '';
+    if (!orig) return;
+    delete openRequests[sub];
+    saveOpenRequests();
+    dropLockKey(sub);
+    var rec = Object.prototype.hasOwnProperty.call(paidRequests, orig) ? paidRequests[orig] : null;
+    if (rec) {
+      var fp = sub.slice(orig.length + 1);
+      if (rec.subs[fp]) { delete rec.subs[fp]; if (rec.n > 0) rec.n -= 1; }
+    }
+  }
+
+  // an extra payment to a closed till request that was accepted and queued for the keeper (`tillRequestPaidRun`)
+  function paidAgainCount(id) {
+    var rec = id && Object.prototype.hasOwnProperty.call(paidRequests, id) ? paidRequests[id] : null;
+    if (rec) rec.n += 1;
+  }
+
+  // dropped on seed replace, wipe, or backgrounding (`clearNativeSecrets`)
+  function clearPaidRequests() {
+    paidRequests = {};
   }
 
   /* Two requests for one price, one in each currency (a till that takes both, 12-receive.js `tillTwinRequest`): each names
@@ -399,6 +427,10 @@
     var all = lockKeys(), changed = false;
     if (!wasTaken && all[id] && all[id].taken === String(id)) { delete all[id].taken; changed = true; }
     var open = Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
+    if (open && typeof open.again === 'string' && open.again) {
+      paidAgainUndo(id);
+      return;
+    }
     var t = open && typeof open.twin === 'string' ? open.twin : '';
     if (open && spent) {
       open.spent = (Number(open.spent) || 0) + 1;

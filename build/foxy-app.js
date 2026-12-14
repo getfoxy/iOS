@@ -11120,7 +11120,9 @@ class Component extends DCLogic {
     // `ways` is { onion, nostr }, either of which may be missing
     // the part that is a tip, on a cashier's code that offers tips (26p-till-tips.js `tillTipOpt`)
     const tipOpt = this.tillTipOpt ? this.tillTipOpt(inUsd ? Math.round(Number(sats) || 0) : (cents > 0 ? 0 : sats), inUsd ? 0 : cents) : {};
+    const gen = this._inboxGen || 0;
     const make = ways => {
+      if (gen !== (this._inboxGen || 0)) return '';
       const text = inUsd
         ? W.paymentRequest(Math.round(Number(sats) || 0), Object.assign({ deliverTo: ways, purpose: why, unit: 'usd', kept: kept }, tillOpts, tipOpt))
         : W.paymentRequest(cents > 0 ? 0 : sats,
@@ -11129,8 +11131,9 @@ class Component extends DCLogic {
        * once those writes are on disk: until then the screen keeps its loading code (`qrLoadingSrc`). With no native
        * store (a browser), settled() has nothing to wait for. */
       const shown = () => {
+        if (gen !== (this._inboxGen || 0)) return '';
         this._creqs[key] = Object.assign({ text: text, inbox: ways }, sale ? { sale } : {});
-        if (ways && this._inboxUrl) this._inboxShown = true;
+        if (ways && this._inboxUrl === ways) this._inboxShown = true;
         this.setState({ creqMade: Date.now() });
         return text;
       };
@@ -11165,6 +11168,7 @@ class Component extends DCLogic {
       : (this._inboxOpening || (W.openInbox ? W.openInbox() : Promise.reject(new Error('no inbox'))));
     this._inboxOpening = opening;
     const both = opening.then(ways => {
+      if (gen !== (this._inboxGen || 0)) return null;
       this._inboxOpening = null;
       this._inboxUrl = ways;
       // (a screen left while it was opening closes it: `syncInbox`, neon audit REL-CONN-27)

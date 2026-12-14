@@ -585,6 +585,7 @@
    * has to go. */
   function clearNativeSecrets(seedChanged, seedGone) {
     secretCache.clear();
+    clearPaidRequests();
     // (and the seed is no longer taken to be in hand for this visit: 08t-prepared-collect.js `prepSeedQuiet`)
     prepSeedWarm = false;
     if (seedChanged) prepProtection = '';
