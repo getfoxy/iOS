@@ -2137,7 +2137,7 @@
   }
 
   /* Walk the phone's lock-key path for a card's refund key when this phone was restored from the words and has no local card file.
-   * Resolves the index >= 0, or -1 if not found. Never throws. */
+   * Resolves the index >= 0, -1 if exhausted without match, or null on a transient native error (not cached). Never throws. */
   var cardRebuildMiss = /** @type {Object<string, string>} */ ({});
   function cardWalkLockIndex(want) {
     var key = String(want || '').toLowerCase();
@@ -2151,24 +2151,27 @@
       at += count;
       return nativeJson('p2pkPubkeys', { start: start, count: count }, 60000).then(function (j) {
         var keys = (j && j.pubkeys) || [];
-        if (!Array.isArray(keys) || keys.length !== count) return -1;
+        if (!Array.isArray(keys) || keys.length !== count) return null;
         for (var k = 0; k < keys.length; k++) {
           if (sameLockKey(String(keys[k]).toLowerCase(), key)) return start + k;
         }
         return step();
-      }, function () { return -1; });
+      }, function () { return null; });
     }
     return step();
   }
 
   /* Rebuild the card's local file on an owner's read when this phone was restored from the twelve words: finds the card's refund key
-   * index from the seed, writes the card's row so `cardSecretCheck` reads its secret and `cardLookTail` files its pieces (including any
-   * pieces still sitting in its used places, read here if not already read). Zero work when the card is already on file. */
+   * index from the seed, writes the card's row (with `usedPending: true` until `cardLookTail` files any used-slot pieces with keys)
+   * so `cardSecretCheck` reads its secret and `cardLookTail` files its pieces. Zero work once on file without `usedPending`. */
   function cardRebuildFile(t, card) {
-    if (!card || !card.key || cardsOnFile()[card.key]) return Promise.resolve(false);
+    if (!card || !card.key) return Promise.resolve(false);
+    var cur = cardsOnFile()[card.key];
+    if (cur && !cur.usedPending) return Promise.resolve(false);
     var R = String((card.record && card.record.refundKey) || '').toLowerCase();
-    if (!/^0[23][0-9a-f]{64}$/.test(R) || cardRebuildMiss[card.key] === R) return Promise.resolve(false);
-    return cardWalkLockIndex(R).then(function (idx) {
+    if (!/^0[23][0-9a-f]{64}$/.test(R) || (!cur && cardRebuildMiss[card.key] === R)) return Promise.resolve(false);
+    var ensureRow = cur ? Promise.resolve(true) : cardWalkLockIndex(R).then(function (idx) {
+      if (idx === null) return false;
       if (idx < 0) { cardRebuildMiss[card.key] = R; return false; }
       var all = cardsOnFile();
       if (!all[card.key]) {
@@ -2176,13 +2179,18 @@
           refundKey: R, refundIndex: idx,
           mint: canonicalMint((card.record && card.record.mint) || ''),
           unit: unitOf(card.record && card.record.unit) || 'sat',
-          at: Date.now()
+          at: Date.now(),
+          usedPending: true
         });
         if (card.info && card.info.format) row.format = cardAllFormat(card.info.format) ? CARD_FORMAT_ALL : card.info.format;
         all[card.key] = row;
         mustSave(CARDS, all);
         console.log('[foxy] card: rebuilt this card\u2019s file from this phone\u2019s words');
       }
+      return true;
+    });
+    return ensureRow.then(function (ok) {
+      if (!ok) return false;
       card._rebuilt = true;
       var tagUsed = function () {
         if (!cardIs123(card) || !card.record || !Array.isArray(card.used)) return;
@@ -3983,7 +3991,7 @@
         // a card of 1.14 or before took its time from whoever signed it; this app tells none, and has nothing to compare
         card.clockAhead = 0;
       }
-      if (!o.mine || !card.info.owner || card.info.locked) return said(card);
+      if (!o.mine || !card.info.owner || card.info.locked || (o.only && card.key !== o.only)) return said(card);
       /* Whether this phone is the owner, and a limit it lifted and did not put back */
       /* (`mine` null where this phone could not sign the grant: nothing is known of whose card it is, and nothing is taken from it,
        * `cardSeenNote`; `grantSaid` says which) */
@@ -4094,12 +4102,20 @@
       /* (a look whose proof was put off files nothing the card said: where it shows a piece this phone has not filed, the card proves
        * its key first, still in the field, `cardProveLater`) */
       var filed = (mine.pieces && typeof mine.pieces === 'object') ? mine.pieces : {};
-      var hasUsed = !!(card._rebuilt && Array.isArray(card.used) && card.used.length);
+      var wantUsed = !!(card._rebuilt || mine.usedPending);
+      var hasUsed = !!(wantUsed && Array.isArray(card.used) && card.used.length);
       var fresh = hasUsed || (card.pieces || []).some(function (x) { return x && x.nonce && !filed[x.nonce]; });
       return (card.proofLater && fresh ? cardProveLater(card.key) : Promise.resolve()).then(function () {
         if (!card.proofLater) {
           if (hasUsed) cardRemember(card, card.used, false);
           cardRemember(card, card.pieces, true);
+          if (mine.usedPending && (hasUsed || !(card.info && card.info.spent > 0))) {
+            var all2 = cardsOnFile();
+            if (all2[card.key] && all2[card.key].usedPending) {
+              delete all2[card.key].usedPending;
+              try { mustSave(CARDS, all2); } catch (eU) {}
+            }
+          }
         }
       });
     }).then(function () {
@@ -13436,7 +13452,7 @@
     var t = cardTalk(link);
     var card, cu = unitOf(o.unit) || '', ownRows = [], foundN = 0, anyLost = false;
     on('reading');
-    return cardLook(link, { mine: true, short: false }).then(function (c) {
+    return cardLook(link, { mine: true, short: false, pinFirst: pin, only: o.only || '', anyCard: o.anyCard === true }).then(function (c) {
       card = c;
       if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
       if (!card.record || !card.record.mint) throw cardError('not-set-up', 'This card is not set up.');
@@ -13455,29 +13471,51 @@
         });
         if (nonces.length) cardSpentHere(card.key, nonces);
       }
-      ownRows = cardAskedFile(found, card, w, cu, 'from card');
-      if (!foundN) {
-        anyLost = cardStore(CARD_SWAPS).some(function (r) { return !!(r && r.asked && r.asked.card === card.key && (r.asked.lift || r.asked.all) && r.lost); });
-      }
-      return cardLetGo(link, o, false);
+      // resolve the matching unit wallet per recovered row before filing (so USD rows compute fees/encode against the USD wallet)
+      return (found || []).reduce(function (chain, f) {
+        return chain.then(function () {
+          var fu = cardAskedUnit(f.spec, card.record && card.record.mint) || cu || 'sat';
+          var getW = (fu !== 'sat' && recordUnit(w) !== fu) ? cardWalletFor(fu, w, false).then(null, function () { return w; }) : Promise.resolve(w);
+          return getW.then(function (uw) {
+            cardAskedFile([f], card, uw, fu, 'from card').forEach(function (kept) { ownRows.push(kept); });
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        if (!foundN) {
+          anyLost = cardStore(CARD_SWAPS).some(function (r) { return !!(r && r.asked && r.asked.card === card.key && (r.asked.lift || r.asked.all) && r.lost); });
+        }
+        return cardLetGo(link, o, false);
+      });
     }).then(function () {
       if (!ownRows.length) {
         on('done');
         return Object.assign({ unit: cu, found: foundN, lost: anyLost, hash: '', card: card, change: null }, cardGot(cu, 0));
       }
-      var ru = cardRowUnit(ownRows[0]) || cu;
-      on('checking', { hash: ownRows[0].id, change: false, unit: ru });
+      var ru = o.unit ? cu : (cardRowUnit(ownRows[0]) || cu);
+      var primaryRows = ownRows.filter(function (r) { return (cardRowUnit(r) || cu) === ru; });
+      if (!primaryRows.length) { ru = cardRowUnit(ownRows[0]) || cu; primaryRows = ownRows.filter(function (r) { return (cardRowUnit(r) || cu) === ru; }); }
+      on('checking', { hash: primaryRows[0].id, change: false, unit: ru });
+      var byUnit = /** @type {Object<string, number>} */ ({});
+      var hashByUnit = /** @type {Object<string, string>} */ ({});
       return ownRows.reduce(function (chain, r) {
-        return chain.then(function (sum) {
+        return chain.then(function () {
+          var u = cardRowUnit(r) || cu;
           return cardSwapTaken(r, false).then(function (g) {
-            return cardGot(ru, (sum.amount || 0) + ((g && g.amount) || 0));
+            byUnit[u] = (byUnit[u] || 0) + ((g && g.amount) || 0);
+            if (!hashByUnit[u]) hashByUnit[u] = r.id;
           });
         });
-      }, Promise.resolve(cardGot(ru, 0))).then(function (got) {
+      }, Promise.resolve()).then(function () {
         on('done');
-        var chAmt = ownRows.reduce(function (n, r) { return n + cardBlindOwed(r.id).amount; }, 0);
+        var chAmt = primaryRows.reduce(function (n, r) { return n + cardBlindOwed(r.id).amount; }, 0);
         var changeOut = chAmt > 0 ? Object.assign(cardGot(ru, chAmt), { written: false, card: card.key }) : null;
-        return Object.assign({ unit: ru, found: foundN, lost: false, hash: ownRows[0].id, card: card, change: changeOut }, got);
+        var out = /** @type {any} */ (Object.assign({ unit: ru, found: foundN, lost: false, hash: hashByUnit[ru] || primaryRows[0].id, card: card, change: changeOut }, cardGot(ru, byUnit[ru] || 0)));
+        var others = Object.keys(byUnit).filter(function (u) { return u !== ru && byUnit[u] > 0; });
+        if (others.length) {
+          out.also = others.map(function (u) { return cardGot(u, byUnit[u]); });
+          out.alsoHash = hashByUnit[others[0]] || '';
+        }
+        return out;
       });
     });
   }

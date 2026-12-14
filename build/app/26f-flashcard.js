@@ -6006,15 +6006,14 @@
     const W = window.FoxyWallet;
     if (!W) return;
     const u = unit === 'usd' ? 'usd' : (unit === 'sat' ? 'sat' : '');
-    const f = this.fcFlowStart(key);
     this.fcAskPin({
       title: 'CARD PIN',
       subtitle: 'Tap the card to finish the withdrawal.',
       cta: 'TAP CARD',
     }, (pin) => {
-      if (!this.fcFlowLive(f)) return;
-      this.fcTap({ pinGen: (pin && pin === f.pin) ? f.lock : undefined, flow: 'withdraw', warm: true },
-        (link, on, progress) => W.cardAskBackTap(link, Object.assign({ pin, on, progress }, key ? { only: key } : {}, u ? { unit: u } : {})))
+      const f = this.fcFlowStart(pin, key);
+      this.fcTap({ pinGen: f.lock, flow: 'withdraw', warm: true },
+        (link, on, progress) => W.cardAskBackTap(link, Object.assign({ pin, on, progress }, f.card ? { only: f.card } : {}, u ? { unit: u } : {})))
         .then((r) => {
           const got = this.fcAmt(r);
           const ru = (r && r.unit) || u || 'sat';
@@ -6028,6 +6027,14 @@
             return;
           }
           if (r && r.card) this.fcWithdrew(r.card);
+          if (r && r.found > 0) {
+            this.blockedCard('fc-askback-found', {
+              tone: 'warn', title: 'MONEY ON ITS WAY',
+              reason: 'Nothing is lost. Wait for it to settle before paying again.',
+              shut: { label: 'OK' },
+            });
+            return;
+          }
           if (r && r.lost) {
             this.blockedCard('fc-askback-lost', {
               tone: 'warn', title: 'NOT TAKEN OFF',

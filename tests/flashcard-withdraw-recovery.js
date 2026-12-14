@@ -230,6 +230,123 @@ function later(ctxs, ms) {
        'gained=' + (phone2After - phone2Before) + ' takeBack=' + JSON.stringify(back && back.err ? back : { sats: back && back.sats }));
   }
 
+  // ---- Regression 1 (Finding 1 & 6): fcAskBackStart calls fcFlowStart(pin, key) inside fcAskPin, binds pinGen/only, and handles found>0 ----
+  {
+    const H = await funded({}, 1000);
+    const app = await appOn(H);
+    const events = [];
+    const origFlowStart = app.fcFlowStart.bind(app);
+    let capturedFlow = null, capturedTapOpts = null, capturedCallOpts = null, shownCard = null;
+    app.fcFlowStart = (p, k) => {
+      events.push({ fn: 'fcFlowStart', pin: p, key: k });
+      capturedFlow = origFlowStart(p, k);
+      return capturedFlow;
+    };
+    app.fcAskPin = (opts, cb) => {
+      events.push({ fn: 'fcAskPin' });
+      cb('5678');
+    };
+    app.fcTap = (opts, run) => {
+      capturedTapOpts = opts;
+      return run({}, () => {}, () => {});
+    };
+    H.window.FoxyWallet.cardAskBackTap = (link, opts) => {
+      capturedCallOpts = opts;
+      return Promise.resolve({ unit: 'sat', amount: 0, sats: 0, found: 1, lost: false, hash: '', card: null, change: null });
+    };
+    app.blockedCard = (id, opts) => { shownCard = { id, opts }; };
+
+    app.fcAskBackStart('02' + 'ab'.repeat(32), 'sat');
+    await settle();
+
+    ok(events.length >= 2 && events[0].fn === 'fcAskPin' && events[1].fn === 'fcFlowStart'
+       && events[1].pin === '5678' && events[1].key === '02' + 'ab'.repeat(32),
+       'Reg 1: fcAskBackStart calls fcFlowStart(pin, key) inside fcAskPin callback',
+       JSON.stringify(events));
+    ok(!!capturedFlow && capturedTapOpts && capturedTapOpts.pinGen === capturedFlow.lock && typeof capturedTapOpts.pinGen === 'number',
+       'Reg 1: fcTap receives bound pinGen from f.lock',
+       JSON.stringify({ tapPinGen: capturedTapOpts && capturedTapOpts.pinGen, flowLock: capturedFlow && capturedFlow.lock }));
+    ok(!!capturedCallOpts && capturedCallOpts.only === '02' + 'ab'.repeat(32),
+       'Reg 1: cardAskBackTap receives only from f.card',
+       JSON.stringify(capturedCallOpts && { only: capturedCallOpts.only }));
+    ok(!!shownCard && shownCard.id === 'fc-askback-found' && shownCard.opts.title === 'MONEY ON ITS WAY',
+       'Reg 1: found>0 with 0 ownRows shows MONEY ON ITS WAY instead of did-not-finish-signing',
+       JSON.stringify(shownCard));
+  }
+
+  // ---- Regression 2 (Finding 2): restored phone whose first tap is short:true before full cardLook still files used slots ----
+  {
+    const H1 = await funded({}, 2000);
+    const card = newCard(H1);
+    await H1.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H1.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    card.tap();
+    card.loseSignature(1);
+    await H1.W.cardWithdraw(card, { sats: 700, pin: '1234' }).then(() => null, () => null);
+
+    const H2 = await funded({ sharedMint: H1.mint, words: H1.words }, 0);
+    const scanned = await H2.W.scanSeed(null, [MINT]);
+    await H2.W.adoptScan(scanned);
+    const phone2Before = await bal(H2);
+
+    // First tap on restored phone is short:true (does not run cardLookTail / does not read nonces)
+    card.tap();
+    await H2.W.cardLook(card, { mine: true, short: true });
+    const afterShort = H2.W.cardsKnown()[card.key];
+    ok(!!afterShort && afterShort.usedPending === true,
+       'Reg 2: short:true first tap on restored phone leaves usedPending: true',
+       JSON.stringify(afterShort && { usedPending: afterShort.usedPending, pieces: Object.keys(afterShort.pieces || {}).length }));
+
+    // Next tap is a full read -> reads card.used, files all 43 pieces, and clears usedPending
+    card.tap();
+    await H2.W.cardLook(card, { mine: true });
+    const afterFull = H2.W.cardsKnown()[card.key];
+    ok(!!afterFull && !afterFull.usedPending && Object.keys(afterFull.pieces || {}).length === 43,
+       'Reg 2: subsequent full read files all 43 pieces (including used slots) and clears usedPending',
+       JSON.stringify(afterFull && { usedPending: afterFull.usedPending, pieces: Object.keys(afterFull.pieces || {}).length }));
+
+    const undo22d = later([H1, H2], 22 * 24 * 3600 * 1000);
+    const back = await H2.W.cardTakeBack(card.key);
+    await settle();
+    undo22d();
+    const phone2After = await bal(H2);
+    ok(phone2After - phone2Before === 2000,
+       'Reg 2: RESTORE LOST CARD at 22 days still recovers all 2000 sats after short-first tap',
+       'gained=' + (phone2After - phone2Before) + ' takeBack=' + JSON.stringify({ sats: back && back.sats }));
+  }
+
+  // ---- Regression 3 (Finding 3): USD cardAskBackTap uses USD wallet and returns USD amount ----
+  {
+    const H = await funded({ units: ['sat', 'usd'] }, 0);
+    await H.W.claim((await H.W.invoice(2000, '', { unit: 'usd' })).hash);
+    const usdBal = () => JSON.parse(H.storage.getItem('foxy.cashu.proofs.' + MINT + '@usd') || '[]').reduce((n, p) => n + (Number(p && p.amount) || 0), 0);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true, unit: 'usd' });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 2000, unit: 'usd', pin: '1234' });
+    const usdBefore = usdBal();
+
+    card.tap();
+    card.loseSignature(1);
+    const err = await H.W.cardWithdraw(card, { sats: 700, unit: 'usd', pin: '1234' }).then(() => null, (e) => e);
+    ok(!!err && err.card === 'interrupted' && err.askBack === true && err.cardUnit === 'usd',
+       'Reg 3: interrupted USD withdrawal carries askBack and cardUnit=usd',
+       err ? JSON.stringify({ card: err.card, askBack: err.askBack, cardUnit: err.cardUnit }) : 'no error');
+
+    // Call cardAskBackTap without explicit unit -> resolves USD wallet and returns USD cents (sats: 0)
+    card.tap();
+    const rec = await H.W.cardAskBackTap(card, { pin: '1234', only: card.key });
+    await settle();
+    const usdAfter = usdBal();
+    ok(rec && rec.unit === 'usd' && rec.amount === 700 && rec.sats === 0 && rec.found === 1,
+       'Reg 3: USD cardAskBackTap returns unit=usd, amount=700, sats=0',
+       JSON.stringify(rec && { unit: rec.unit, amount: rec.amount, sats: rec.sats, found: rec.found }));
+    ok(usdAfter - usdBefore === 700,
+       'Reg 3: USD cardAskBackTap puts 700 cents into the phone USD pile',
+       'gainedUsd=' + (usdAfter - usdBefore));
+  }
+
   console.log('\n' + (failed ? failed + ' FAILED' : 'ALL PASSED'));
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
