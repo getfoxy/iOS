@@ -595,6 +595,7 @@
     const audit = (window.FoxyWallet && window.FoxyWallet.auditTrail && tx.hash)
       ? window.FoxyWallet.auditTrail(tx.hash) : [];
     const txText = String((tx && (tx.token || (tx.dir === 'in' ? tx.changeToken : tx.kept))) || '');
+    const txLocked = !!(tx && (tx.locked || (audit || []).some(a => a && a.lockedTo)));
     // PROOF OF PAYMENT (`txProof`): the record shown and shared, one field a line
     const proof = sc === 'txDetail' && this.txProof ? this.txProof(tx, audit) : null;
     const proofText = proof ? JSON.stringify(proof, null, 1) : '';
@@ -795,7 +796,7 @@
       // FAILED before PENDING: a refused payment taken back is not settled, and is not waiting either
       // (Build 33) a payment that did not go and pieces spent elsewhere say so; an invoice's own row says EXPIRED, or NOT PAID YET while it waits
       txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.writtenOff ? 'WRITTEN OFF'
-        : tx.didNotGo ? 'DID NOT GO' : tx.spentElsewhere ? 'SPENT ELSEWHERE' : tx.invoice === 'expired' ? 'EXPIRED' : tx.invoice === 'waiting' ? 'NOT PAID YET' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
+        : tx.didNotGo ? 'DID NOT GO' : tx.spentElsewhere ? 'SPENT ELSEWHERE' : tx.invoice === 'expired' ? 'EXPIRED' : tx.invoice === 'waiting' ? 'NOT PAID YET' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : (tx.pending && tx.dir === 'out' && txLocked) ? 'NOT PICKED UP YET' : tx.pending ? 'PENDING' : 'COMPLETE',
       txStatusInk: (tx.atRisk || tx.highRisk) ? 'var(--bad)' : 'var(--ink)',
       /* An over-payment and its change, which are one transaction.
        *
@@ -899,15 +900,18 @@
       txTokenNote: tx.dir === 'in'
         ? (tx.token ? 'Not handed over yet. Locked to the payer\u2019s phone: only they can take it.'
                     : 'Locked to the payer\u2019s phone. If they say it never came, show them this: their wallet will take it, or say it was already claimed.')
-        : (tx.token ? '' : 'Already claimed. Shown to whoever was paid, their wallet will say so.'),
-      txTokenNoteShown: !(tx.dir !== 'in' && tx.token),
+        : (tx.token
+          ? (txLocked ? 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them, and it can\u2019t be taken back.' : '')
+          : 'Already claimed. Shown to whoever was paid, their wallet will say so.'),
+      txTokenNoteShown: !(tx.dir !== 'in' && tx.token && !txLocked),
       /* Taking it back is. RECLAIM swaps the proofs away from whoever has them,
        * and on a payment that crossed a tap that is somebody holding it on
        * trust with no route to settle it — the mint will honour the swap and
        * they have no way to see it coming. Offline it is worse again: this
-       * phone cannot even find out whether anybody took it. */
+       * phone cannot even find out whether anybody took it. A locked token
+       * carries someone else's key and cannot be reclaimed by this phone. */
       // (Build 34, the review's L5) hidden while ASK FOXY's TAKE IT BACK runs on this payment (26x-help-flows.js `hxTakeBack`)
-      txCanReclaim: !!tx.token && tx.dir !== 'in' && !tx.handedByTap && !this.offlineNow() && !(this._hxTaking && tx.hash && this._hxTaking[tx.hash]),
+      txCanReclaim: !!tx.token && tx.dir !== 'in' && !tx.handedByTap && !txLocked && !this.offlineNow() && !(this._hxTaking && tx.hash && this._hxTaking[tx.hash]),
       txReclaimCta: s.txReclaiming ? 'RECLAIMING\u2026' : 'RECLAIM THESE SATS',
       txReclaimInk: s.txReclaiming ? 'rgba(var(--ink-rgb),.4)' : 'var(--ink)',
       txReclaim: () => this.reclaimFromTx(tx.token, tx.hash),

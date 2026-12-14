@@ -553,8 +553,9 @@
             logAudit({ hash: hash, sats: 0, feeSats: 0, unit: u, amount: sent, kind: 'token',
                        inputs: (split.send || []).map(scrub), outputs: (split.keep || []).map(scrub) });
             FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token, unit: u, fp: sendFp }
-              : o.inflight ? { to: 'ecash', token: token, unit: u, inflight: true, fp: sendFp }
-              : { to: 'ecash', token: token, unit: u, fp: sendFp });
+              : Object.assign({ to: 'ecash', token: token, unit: u, fp: sendFp },
+                  o.inflight ? { inflight: true } : {},
+                  lockTo ? { locked: true } : {}));
             return { token: token, unit: u, amount: sent, sats: 0, mint: at, hash: hash,
                      swapped: split.swapped, lockedTo: lockTo || '', fee: tokFee, over: over, asked: want, dust: dust,
                      changeAsked: !!(changeNoteKey && over > 0) };

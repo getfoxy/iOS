@@ -3714,9 +3714,13 @@
    * most where they are written (`invoiceRowsHold`). */
   var LOG_ROWS_MOST = 500;
   function logCapped(list) {
+    if (!Array.isArray(list) || list.length <= LOG_ROWS_MOST) return Array.isArray(list) ? list.slice() : [];
+    var notes = null;
+    try { notes = load('foxy.txmeta', {}); } catch (e) { notes = {}; }
     var real = 0;
     return list.filter(function (e) {
       if (invoiceOwnRow(e)) return true;
+      if (e && e.hash && notes && notes[e.hash] && typeof notes[e.hash].token === 'string' && notes[e.hash].token) return true;
       real += 1;
       return real <= LOG_ROWS_MOST;
     });

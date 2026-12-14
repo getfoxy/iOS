@@ -2218,8 +2218,9 @@
            * Tagged as it is written, not a
            * moment later: the pass runs on a heartbeat and would race it. */
           FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token, fp: sendFp }
-                      : (opts && opts.inflight) ? { to: 'ecash', token: token, inflight: true, fp: sendFp }
-                      : { to: 'ecash', token: token, fp: sendFp });
+                      : Object.assign({ to: 'ecash', token: token, fp: sendFp },
+                          (opts && opts.inflight) ? { inflight: true } : {},
+                          lockTo ? { locked: true } : {}));
           return { token: token, sats: sumProofs(split.send), mint: at, hash: hash,
                    swapped: split.swapped, lockedTo: lockTo || '',
                    // what the swap cost; change has no row of its own, so its
