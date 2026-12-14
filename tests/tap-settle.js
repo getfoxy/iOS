@@ -473,16 +473,36 @@ async function run() {
       histMintKey: () => MINT,
       mintNameOf: () => 'm.test',
       mintName: () => 'm.test',
+      histDayName: (d) => d.toISOString().slice(0, 10),
     }, detailMethod);
-    global.window = { FoxyWallet: { auditTrail: () => [], paymentWords: () => '' } };
+    global.window = { FoxyWallet: { auditTrail: () => [], paymentWords: () => '', tokenRefundUntil: () => 0 } };
     const v = app.renderTxDetail({ s: {}, sc: 'txDetail', tx: fakeTx });
     ok(v.txCanReclaim === false, 'txDetail hides RECLAIM for a locked unclaimed token');
     ok(v.txStatus === 'NOT PICKED UP YET', 'txDetail status says NOT PICKED UP YET for a locked unclaimed token :: ' + v.txStatus);
     ok(v.txTokenTitle === 'PAYMENT TOKEN', 'txDetail token title says PAYMENT TOKEN :: ' + v.txTokenTitle);
-    ok(v.txTokenNoteShown === true && /locked to the person you sent it to/i.test(v.txTokenNote),
-      'txDetail explains the locked token is waiting and cannot be taken back :: ' + v.txTokenNote);
+    ok(v.txTokenNoteShown === true && /locked to the person you sent it to/i.test(v.txTokenNote) && /can\u2019t be taken back/i.test(v.txTokenNote),
+      'txDetail explains a Cashu code locked token has no refund and cannot be taken back :: ' + v.txTokenNote);
     ok(v.txTokenCta === 'SHARE TOKEN', 'txDetail offers SHARE TOKEN');
 
+    // an Ecash ID / refund-locked token before its refund date names the date and never says it can't be taken back
+    const futureMs = Date.now() + 10 * 24 * 3600 * 1000;
+    const futureDay = new Date(futureMs).toISOString().slice(0, 10);
+    global.window = { FoxyWallet: { auditTrail: () => [], paymentWords: () => '', tokenRefundUntil: () => futureMs } };
+    const vRef = app.renderTxDetail({ s: {}, sc: 'txDetail', tx: fakeTx });
+    ok(vRef.txCanReclaim === false && vRef.txTokenNoteShown === true
+      && vRef.txTokenNote.includes(futureDay) && /comes back to you by itself/i.test(vRef.txTokenNote)
+      && !/can\u2019t be taken back/i.test(vRef.txTokenNote),
+      'txDetail names the refund date for a refund-locked token and never says it cannot be taken back :: ' + vRef.txTokenNote);
+
+    // after the refund date (before refund runs): never says it cannot be taken back, RECLAIM still hidden
+    const pastMs = Date.now() - 3600 * 1000;
+    global.window = { FoxyWallet: { auditTrail: () => [], paymentWords: () => '', tokenRefundUntil: () => pastMs } };
+    const vPast = app.renderTxDetail({ s: {}, sc: 'txDetail', tx: fakeTx });
+    ok(vPast.txCanReclaim === false && vPast.txTokenNoteShown === true
+      && /Nobody has taken this ecash yet/i.test(vPast.txTokenNote) && !/can\u2019t be taken back/i.test(vPast.txTokenNote),
+      'txDetail after the refund date shows post-date wording and hides RECLAIM :: ' + vPast.txTokenNote);
+
+    global.window = { FoxyWallet: { auditTrail: () => [], paymentWords: () => '', tokenRefundUntil: () => 0 } };
     // an unlocked unclaimed token still offers RECLAIM and keeps PENDING
     const plainTx = Object.assign({}, fakeTx, { hash: 'tok-plain-1', locked: false });
     const vp = app.renderTxDetail({ s: {}, sc: 'txDetail', tx: plainTx });
@@ -494,6 +514,11 @@ async function run() {
     const vc = app.renderTxDetail({ s: {}, sc: 'txDetail', tx: cardTx });
     ok(vc.txTokenNoteShown === false && vc.txTokenNote === '' && vc.txCanReclaim === false,
       'txDetail does not show the person-to-person locked note on a card load row');
+
+    // HISTORY list wording matches opened payment (NOT PICKED UP YET) for locked unclaimed rows
+    const histSrc = method('renderHistory(c) {');
+    ok(/t\.pending && t\.dir === 'out' && t\.locked && !t\.card && !t\.bySite/.test(histSrc) && /NOT PICKED UP YET/.test(histSrc),
+      'HISTORY row uses NOT PICKED UP YET consistently for locked unclaimed payments');
   }
 
   // ---- SHOW QR on an unclaimed USD token uses tokenOutUnit:'usd' and cents ----
@@ -545,6 +570,13 @@ async function run() {
     await W.claim(inv.hash);
     const cardSent = await W.sendToken(21, { lockTo: LOCK, purpose: 'card' });
     ok(W.tagsFor(cardSent.hash).locked !== true, 'sendToken with purpose:card does not tag locked:true');
+    ok(typeof W.tokenRefundUntil === 'function' && W.tokenRefundUntil(cardSent.token) === 0,
+      'tokenRefundUntil returns 0 for a locked token with no refund locktime');
+
+    const refundAt = Math.floor(Date.now() / 1000) + 30 * 24 * 3600;
+    const refundSent = await W.sendToken(21, { lockTo: LOCK, refundTo: '02' + 'cd'.repeat(32), lockUntil: refundAt });
+    ok(typeof W.tokenRefundUntil === 'function' && W.tokenRefundUntil(refundSent.token) === refundAt * 1000,
+      'tokenRefundUntil reads the refund locktime (ms) directly from a refund-locked token');
 
     const walletSrc = fs.readFileSync(path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');
     const wlsAt = walletSrc.indexOf('function writeLockedSend(');

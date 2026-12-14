@@ -296,6 +296,7 @@
            * token is kept and watched until its mint says it is spent, which
            * is what amber means here (07-history-tokens-mints.js `requestDelivered`). */
           : (t.pending && t.dir === 'out' && t.bySite) ? 'PAID \u00b7 WATCHING'
+          : (t.pending && t.dir === 'out' && t.locked && !t.card && !t.bySite) ? 'NOT PICKED UP YET'
           : t.pending ? (t.dir === 'in' ? 'Pending' : 'Sent \u00b7 not yet claimed') : '',
         /* Its date (TODAY, YESTERDAY or the month and day) and its time, each on a line of its own (`histWhen`); and its mint's
          * name on the right, where the running balance was (the keeper, 2026-11-27), as the filter's MINTS names it. */
@@ -596,6 +597,8 @@
       ? window.FoxyWallet.auditTrail(tx.hash) : [];
     const txText = String((tx && (tx.token || (tx.dir === 'in' ? tx.changeToken : tx.kept))) || '');
     const txLocked = !!(tx && (tx.locked || (audit || []).some(a => a && a.lockedTo)));
+    const txRefundUntil = (tx && tx.dir !== 'in' && tx.token && txLocked && !tx.card && window.FoxyWallet && window.FoxyWallet.tokenRefundUntil)
+      ? Number(window.FoxyWallet.tokenRefundUntil(tx.token)) || 0 : 0;
     // PROOF OF PAYMENT (`txProof`): the record shown and shared, one field a line
     const proof = sc === 'txDetail' && this.txProof ? this.txProof(tx, audit) : null;
     const proofText = proof ? JSON.stringify(proof, null, 1) : '';
@@ -901,7 +904,13 @@
         ? (tx.token ? 'Not handed over yet. Locked to the payer\u2019s phone: only they can take it.'
                     : 'Locked to the payer\u2019s phone. If they say it never came, show them this: their wallet will take it, or say it was already claimed.')
         : (tx.token
-          ? (txLocked && !tx.card ? 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them, and it can\u2019t be taken back.' : '')
+          ? (txLocked && !tx.card
+            ? (txRefundUntil > Date.now()
+              ? 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them. If they don\u2019t take it by ' + this.histDayName(new Date(txRefundUntil), new Date()) + ', it comes back to you by itself.'
+              : txRefundUntil > 0
+              ? 'Nobody has taken this ecash yet. You can take it back.'
+              : 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them, and it can\u2019t be taken back.')
+            : '')
           : 'Already claimed. Shown to whoever was paid, their wallet will say so.'),
       txTokenNoteShown: !(tx.dir !== 'in' && tx.token && !(txLocked && !tx.card)),
       /* Taking it back is. RECLAIM swaps the proofs away from whoever has them,

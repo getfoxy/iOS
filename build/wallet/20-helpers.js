@@ -646,6 +646,30 @@
       return found;
     },
 
+    /* Refund locktime (ms) of a locked token that carries a refund key (e.g. an
+     * Ecash ID payment), read directly from its P2PK proofs, or 0 if none. */
+    tokenRefundUntil: function (text) {
+      var info = FoxyWallet.tokenInfo(text);
+      if (!info || !Array.isArray(info.proofs) || !info.proofs.length) return 0;
+      var until = 0;
+      for (var i = 0; i < info.proofs.length; i++) {
+        var pr = info.proofs[i];
+        var t = locktimeOf(pr);
+        if (!(t > 0)) return 0;
+        var hasRefund = false;
+        try {
+          var j = JSON.parse(String((pr && pr.secret) || ''));
+          var tags = j && j[1] && j[1].tags;
+          hasRefund = Array.isArray(tags) && tags.some(function (tg) {
+            return Array.isArray(tg) && tg[0] === 'refund' && typeof tg[1] === 'string' && !!tg[1];
+          });
+        } catch (e) { hasRefund = false; }
+        if (!hasRefund) return 0;
+        if (t > until) until = t;
+      }
+      return until > 0 ? until * 1000 : 0;
+    },
+
     /* Does this token get an animated QR code? More than two proofs, as
      * cashu.me decides, or a string long enough to make a dense code. */
     /* Which tokens animate, as cashu.me decides: more than two proofs, or a
