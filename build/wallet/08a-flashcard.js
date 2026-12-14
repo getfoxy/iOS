@@ -671,11 +671,16 @@
   }
 
   /* The number a limit is written to the card with, worked out before the tap, for the keeper's yes (`cardApprove`'s `numbers`), which
-   * binds that number: { n, unit }, in the card's own unit (`o.cardUnit`: 'usd' cents, or 'sat'). Throws `bad-limit`. */
+   * binds that number: { n, unit }, in the card's own unit (`o.cardUnit`: 'usd' cents, or 'sat'). A figure said to be in another unit
+   * (`o.unit`) is refused: the card writes the number as it is, in its own unit. Throws `bad-limit`. */
   function cardLimitFigure(o) {
     var n = Math.round(Number(o && o.sats));
     if (!(n >= 0 && n <= 4294967295)) throw cardError('bad-limit', 'That is not a limit a card can hold.');
-    return { n: n, unit: (o && unitOf(o.cardUnit) === 'usd') ? 'usd' : 'sat' };
+    var cu = (o && unitOf(o.cardUnit) === 'usd') ? 'usd' : 'sat';
+    if (o && o.unit !== undefined && o.unit !== null && o.unit !== '' && unitOf(o.unit) !== cu) {
+      throw cardError('bad-limit', 'That limit is not in this card\u2019s own currency, so it was not written.');
+    }
+    return { n: n, unit: cu };
   }
 
   /* The one value SET_LIMIT and SET_LIMIT_PIN carry (Cashu Card 2.3, the same in both forms): the daily limit, the limit on one
@@ -4805,6 +4810,29 @@
     if (h) row.hold = h; else delete row.hold;
     all[cardKey] = row;
     mustSave(CARDS, all);
+  }
+
+  /* CHECK YOUR LIMITS (26f-flashcard.js `fcLimitsCheckMaybe`): a dollar card's limits set by LIMITS before this build may not be in the
+   * unit the card keeps them in, and a figure cannot be told from one chosen. So each dollar card on file here is asked about once:
+   * `limitsChecked` on its row is the mark. A set-up of this build marks its card at once (its limits are written in its own unit).
+   * Answers true, once, at its owner's read (`card.mine`, the limit on one tap heard) of a card of 1.23 on file here, whose record is
+   * dollars, with no mark, and a limit on one tap or a no-PIN maximum above 0; the row is marked then. The same card with no limit is
+   * marked and answers false: a limit set later is set in this build. Any other card: false, nothing marked. */
+  function cardLimitsCheckedNote(cardKey) {
+    var all = cardsOnFile();
+    var row = all[cardKey];
+    if (!row || row.limitsChecked) return;
+    all[cardKey] = Object.assign({}, row, { limitsChecked: Date.now() });
+    try { save(CARDS, all); } catch (e) {}
+  }
+  function cardLimitsToCheck(card) {
+    var info = card && card.info;
+    if (!info || !card.key || card.mine !== true || !info.units || !info.tapSaid) return false;
+    if (!(card.record && card.record.unit === 'usd')) return false;
+    var row = cardsOnFile()[card.key];
+    if (!row || row.limitsChecked) return false;
+    cardLimitsCheckedNote(card.key);
+    return (Number(info.tapLimit) || 0) > 0 || (Number(info.noPin && info.noPin.limit) || 0) > 0;
   }
 
   /* A card's name, given on this phone (NAME CARD in the set-up, RENAME CARD in the card's menu; 26j-card-wheel.js `fcNameOpen`). The card is

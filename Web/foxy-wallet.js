@@ -18359,11 +18359,16 @@
   }
 
   /* The number a limit is written to the card with, worked out before the tap, for the keeper's yes (`cardApprove`'s `numbers`), which
-   * binds that number: { n, unit }, in the card's own unit (`o.cardUnit`: 'usd' cents, or 'sat'). Throws `bad-limit`. */
+   * binds that number: { n, unit }, in the card's own unit (`o.cardUnit`: 'usd' cents, or 'sat'). A figure said to be in another unit
+   * (`o.unit`) is refused: the card writes the number as it is, in its own unit. Throws `bad-limit`. */
   function cardLimitFigure(o) {
     var n = Math.round(Number(o && o.sats));
     if (!(n >= 0 && n <= 4294967295)) throw cardError('bad-limit', 'That is not a limit a card can hold.');
-    return { n: n, unit: (o && unitOf(o.cardUnit) === 'usd') ? 'usd' : 'sat' };
+    var cu = (o && unitOf(o.cardUnit) === 'usd') ? 'usd' : 'sat';
+    if (o && o.unit !== undefined && o.unit !== null && o.unit !== '' && unitOf(o.unit) !== cu) {
+      throw cardError('bad-limit', 'That limit is not in this card\u2019s own currency, so it was not written.');
+    }
+    return { n: n, unit: cu };
   }
 
   /* The one value SET_LIMIT and SET_LIMIT_PIN carry (Cashu Card 2.3, the same in both forms): the daily limit, the limit on one
@@ -22493,6 +22498,29 @@
     if (h) row.hold = h; else delete row.hold;
     all[cardKey] = row;
     mustSave(CARDS, all);
+  }
+
+  /* CHECK YOUR LIMITS (26f-flashcard.js `fcLimitsCheckMaybe`): a dollar card's limits set by LIMITS before this build may not be in the
+   * unit the card keeps them in, and a figure cannot be told from one chosen. So each dollar card on file here is asked about once:
+   * `limitsChecked` on its row is the mark. A set-up of this build marks its card at once (its limits are written in its own unit).
+   * Answers true, once, at its owner's read (`card.mine`, the limit on one tap heard) of a card of 1.23 on file here, whose record is
+   * dollars, with no mark, and a limit on one tap or a no-PIN maximum above 0; the row is marked then. The same card with no limit is
+   * marked and answers false: a limit set later is set in this build. Any other card: false, nothing marked. */
+  function cardLimitsCheckedNote(cardKey) {
+    var all = cardsOnFile();
+    var row = all[cardKey];
+    if (!row || row.limitsChecked) return;
+    all[cardKey] = Object.assign({}, row, { limitsChecked: Date.now() });
+    try { save(CARDS, all); } catch (e) {}
+  }
+  function cardLimitsToCheck(card) {
+    var info = card && card.info;
+    if (!info || !card.key || card.mine !== true || !info.units || !info.tapSaid) return false;
+    if (!(card.record && card.record.unit === 'usd')) return false;
+    var row = cardsOnFile()[card.key];
+    if (!row || row.limitsChecked) return false;
+    cardLimitsCheckedNote(card.key);
+    return (Number(info.tapLimit) || 0) > 0 || (Number(info.noPin && info.noPin.limit) || 0) > 0;
   }
 
   /* A card's name, given on this phone (NAME CARD in the set-up, RENAME CARD in the card's menu; 26j-card-wheel.js `fcNameOpen`). The card is
@@ -79638,6 +79666,8 @@
         cardDesignNote(card.key, design);
         // what its owner chose it to hold (a set-up with nothing chosen takes off what an earlier one left)
         cardHoldNote(card.key, hold);
+        // (its limits were written in its own unit now: nothing for CHECK YOUR LIMITS to ask, `cardLimitsToCheck`)
+        cardLimitsCheckedNote(card.key);
         /* The read after it: from what this tap wrote, and the card asked only what it alone can say (`cardSetUpAfter`: its grant, GET_INFO,
          * its record and its secret). A set-up cut short and finished here is read whole, as before. */
         if (finishing) return FoxyWallet.cardLook(link, { mine: true });
@@ -80225,6 +80255,10 @@
         /* Every figure is in the card's own unit (sats, or cents on a dollar card). A dollar card's limits are cents, set in dollars and held in dollars: no note of dollars to follow the price is kept
          * for it (and any there was is cleared), so nothing ever re-pegs it (`cardLook`). */
         dollars = card.record && card.record.unit === 'usd';
+        // (a figure said to be in another unit than the card's own, `o.unit`, is refused before anything is written: the card takes it as it is)
+        if (o.unit !== undefined && o.unit !== null && o.unit !== '' && unitOf(o.unit) !== (dollars ? 'usd' : 'sat')) {
+          throw cardError('bad-limit', 'That limit is not in this card\u2019s own currency, so it was not written.');
+        }
         if (npGiven) {
           if (sats > 0 && !card.info.pinSet) throw cardRefused('6984');
           if (!card.mine) throw cardRefused('6a91');
@@ -80296,6 +80330,9 @@
     cardApprove: function (op) { return cardApprove(op); },
     /* The number a limit will be written with, for the keeper's yes before the tap (08a-flashcard.js `cardLimitFigure`): { n, unit, rate }. */
     cardLimitFigure: function (o) { return cardLimitFigure(o); },
+    /* CHECK YOUR LIMITS: true, once, at its owner's read of a dollar card on file here whose limits were set before this build
+     * (08a-flashcard.js `cardLimitsToCheck`, which marks it). */
+    cardLimitsToCheck: function (card) { return cardLimitsToCheck(card); },
 
     /* The cards on file here: those this phone set up with a key to take their money back, and those it claimed (TIE OWNERSHIP),
      * { key: { mint, refundKey, at, ... } }. Not a card it only loaded, nor one it set up as cash for somebody else. */
@@ -86651,4 +86688,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'a14fec91bbab17a1b2bbefe7480663505caf01e9eb9290e33599f7363d3c5b4b';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0333939bdf57b6a6204669dcfea0d845dcd213a53763f14e35f676d4066bf97e';
