@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Ili tarakimu iliyoandikwa kimakosa isiwe PIN ya kadi.",
     "So a mistyped digit does not become your PIN.": "Ili tarakimu uliyokosea kuandika isiwe PIN yako.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Ili uweze kutofautisha misimbo ya makeshia wako. Simu hii tu huiona.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Baadhi ya ecash uliyotuma bado haijachukuliwa. Kufuta simu hii kutafuta nakala yako pekee.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Pesa fulani zinasubiri kwenye mint ambayo haijajibu Foxy kwa zaidi ya wiki mbili, hata sasa hivi:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Pesa fulani zinasubiri kwenye mint ambazo hazijajibu Foxy kwa zaidi ya wiki mbili, hata sasa hivi:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "Baadhi ya pesa kwenye kadi hii haziwezi kukaguliwa, kwa hiyo hakuna kilichochukuliwa.",

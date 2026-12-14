@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Ukuze inani elityiwe ngempazamo lingaze libe yi-PIN yekhadi.",
     "So a mistyped digit does not become your PIN.": "Ukuze inani elichwethezwe ngempazamo lingabi yi-PIN yakho.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Ukuze wahlule iikhowudi zeekheshiya zakho. Le foni kuphela iyibona.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Enye i-ecash oyithumeleyo ayikathathwa. Ukucima le fowuni kucima ikopi yakho ekuphela kwayo.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Enye imali ilindele kwi-mint engaphenduleli i-Foxy ngaphezu kweeveki ezimbini, nangoku nje:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Enye imali ilindele kwii-mint ezingaphenduleli i-Foxy ngaphezu kweeveki ezimbini, nangoku nje:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "Enye yemali ekweli khadi ayinakuhlolwa, ngoko akukho nto ithathiweyo.",

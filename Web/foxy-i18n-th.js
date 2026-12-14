@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "เพื่อไม่ให้ตัวเลขที่พิมพ์ผิดกลายเป็น PIN ของบัตร",
     "So a mistyped digit does not become your PIN.": "เพื่อป้องกันไม่ให้ตัวเลขที่กดผิดกลายเป็น PIN ของคุณ",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "เพื่อให้แยกรหัสของแคชเชียร์แต่ละคนได้ มีเพียงโทรศัพท์เครื่องนี้ที่เห็น",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "ecash บางส่วนที่คุณส่งไปยังไม่ได้รับการรับไป การล้างโทรศัพท์เครื่องนี้จะลบสำเนาเดียวของคุณ",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "มีเงินรออยู่ที่ Mint ที่ไม่ตอบ Foxy มานานกว่าสองสัปดาห์ แม้แต่เมื่อสักครู่:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "มีเงินรออยู่ที่ Mint ที่ไม่ตอบ Foxy มานานกว่าสองสัปดาห์ แม้แต่เมื่อสักครู่:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "ตรวจสอบเงินบางส่วนในบัตรนี้ไม่ได้ จึงไม่ได้หักอะไร",

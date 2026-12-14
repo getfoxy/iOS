@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Yanlış yazılan bir rakam kartın PIN'i olmasın diye.",
     "So a mistyped digit does not become your PIN.": "Yanlış yazılan bir rakam PIN'iniz olmasın diye.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Kasiyerlerinizin kodlarını ayırt edebilmeniz için. Yalnızca bu telefon görür.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Gönderdiğiniz ecash’in bir kısmı henüz alınmadı. Bu telefonu silmek elinizdeki tek kopyayı siler.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Bir miktar para, iki haftadan uzun süredir Foxy'ye yanıt vermeyen, az önce bile yanıt vermeyen bir mint'te bekliyor:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Bir miktar para, iki haftadan uzun süredir Foxy'ye yanıt vermeyen, az önce bile yanıt vermeyen mint'lerde bekliyor:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "Bu karttaki paranın bir kısmı kontrol edilemiyor, bu yüzden hiçbir şey alınmadı.",

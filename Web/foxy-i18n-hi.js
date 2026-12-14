@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "ताकि गलत टाइप हुआ अंक कार्ड का PIN न बन जाए।",
     "So a mistyped digit does not become your PIN.": "ताकि ग़लती से दबा कोई अंक आपका PIN न बन जाए।",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "ताकि आप अपने कैशियरों के कोड अलग पहचान सकें। इसे सिर्फ़ यह फ़ोन देखता है।",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "आपने जो ecash भेजा था, उसमें से कुछ अभी तक नहीं लिया गया है। इस फ़ोन को मिटाने से आपकी एकमात्र कॉपी हट जाएगी।",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "कुछ पैसा एक ऐसे mint पर रुका है जिसने दो हफ़्ते से ज़्यादा से Foxy को जवाब नहीं दिया, अभी भी नहीं:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "कुछ पैसा ऐसे mints पर रुका है जिन्होंने दो हफ़्ते से ज़्यादा से Foxy को जवाब नहीं दिया, अभी भी नहीं:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "इस कार्ड का कुछ पैसा जाँचा नहीं जा सकता, इसलिए कुछ नहीं लिया गया।",

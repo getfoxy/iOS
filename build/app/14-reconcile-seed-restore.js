@@ -172,6 +172,18 @@
     return any ? ' You made tokens with SEND ALL. One not claimed yet cannot be taken back after this.' : '';
   }
 
+  /* Unclaimed locked tokens still on this phone: erasing this phone deletes the payer's only copy. */
+  lockedTokensWords() {
+    const W = window.FoxyWallet;
+    let list = [];
+    try { list = W && W._sentTokens ? W._sentTokens() : []; } catch (e) { list = []; }
+    if (!Array.isArray(list)) list = [];
+    const any = list.some((e) => {
+      try { return !!(e && e.hash && !e.card && W.tagsFor && W.tagsFor(e.hash).locked); } catch (x) { return false; }
+    });
+    return any ? ' Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.' : '';
+  }
+
   /* DELETE ALL DATA is refused while money is moving (audit 2026-12-11 H4): a SEND ALL between its legs, a payment, a swap or
    * anything holding the proof lock would write its record or row into the new wallet, or strand what it carries. Asked at
    * the first prompt and again at the wipe. Answers true when refused (and said). Money in flight only (`moneyMoving`, a request
@@ -267,7 +279,8 @@
         'Every mint balance on this phone is erased and a new seed phrase is '
         + 'generated. Only this wallet’s twelve words can bring it back.'
         + (atRisk > 0 ? ' Your on-chain addresses work only on this phone. Money sent to them after this is lost.' : '')
-        + this.sendAllTokensWords(),
+        + this.sendAllTokensWords()
+        + this.lockedTokensWords(),
         () => ask('ARE YOU SURE?',
           'Are you sure you want to delete the keys and all data on this device?',
           () => ask('ARE YOU TRIPLE SURE?',

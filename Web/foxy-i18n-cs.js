@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Aby se z překlepu v číslici nestal PIN karty.",
     "So a mistyped digit does not become your PIN.": "Aby se překlep nestal vaším PINem.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Abyste od sebe rozeznali kódy svých pokladníků. Vidí to jen tento telefon.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Část ecash, kterou jste poslali, ještě nebyla vyzvednuta. Vymazání tohoto telefonu smaže vaši jedinou kopii.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Nějaké peníze čekají u mintu, který Foxy neodpověděl více než dva týdny, ani před chvílí:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Nějaké peníze čekají u mintů, které Foxy neodpověděly více než dva týdny, ani před chvílí:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "Část peněz na této kartě nelze zkontrolovat, proto nebylo nic vzato.",

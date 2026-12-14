@@ -11107,7 +11107,9 @@
       // on its note first, as every token this phone makes (`keepSentToken`), then the last-token slot
       noteLastToken();
       // (with the fingerprint of its pieces: its QUICK CODE, as the receiver's entry keeps it)
-      FoxyWallet.tag(hash, { to: 'ecash', token: token, interrupted: true, fp: piecesFingerprint(send) }, true);
+      var rebuiltNote = Object.assign({ to: 'ecash', token: token, interrupted: true, fp: piecesFingerprint(send) },
+        pay.purpose !== 'card' ? { locked: true } : {});
+      FoxyWallet.tag(hash, rebuiltNote, true);
       // in the send's own unit: a dollar payment rebuilt is a dollar entry, in cents
       mustSave(K.outtok, unit === 'sat'
         ? { token: token, sats: sats, unit: unit, mint: at, hash: hash, at: Date.now(), swapped: true }
@@ -11118,7 +11120,7 @@
                                   inputs: (rec.inputs || []).slice(), outputs: (change || []).map(scrub) }
         : { hash: hash, sats: 0, feeSats: 0, unit: unit, amount: sats, kind: 'token',
             inputs: (rec.inputs || []).slice(), outputs: (change || []).map(scrub) });
-      try { FoxyWallet.tag(hash, { to: 'ecash', token: token, interrupted: true, fp: piecesFingerprint(send) }); } catch (e2) {}
+      try { FoxyWallet.tag(hash, rebuiltNote); } catch (e2) {}
       console.log('[foxy] a locked payment of ' + (unit === 'sat' ? sats + ' sats' : moneyWords(sats, unit)) + ' that was being made when Foxy closed is rebuilt;'
         + ' it is on its own entry, to be handed over');
     }
@@ -70418,8 +70420,9 @@
                           back: (split.send || []).filter(function (p) { return !(p && handed[p.secret]); }),
                           // (with the fingerprint of its pieces, its QUICK CODE's: `tag` reads no token's text for it)
                           note: isChange ? { to: 'change', change: true, token: token, unit: u, fp: sendFp }
-                            : o.inflight ? { to: 'ecash', token: token, unit: u, inflight: true, fp: sendFp }
-                            : { to: 'ecash', token: token, unit: u, fp: sendFp } });
+                            : Object.assign({ to: 'ecash', token: token, unit: u, fp: sendFp },
+                                o.inflight ? { inflight: true } : {},
+                                (lockTo && o.purpose !== 'card') ? { locked: true } : {}) });
           try {
             // the locked pieces in it struck off, all of them, now that the token is written down
             if (split.handedOn && split.handedOn.length) {
@@ -70450,7 +70453,7 @@
             FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token, unit: u, fp: sendFp }
               : Object.assign({ to: 'ecash', token: token, unit: u, fp: sendFp },
                   o.inflight ? { inflight: true } : {},
-                  lockTo ? { locked: true } : {}));
+                  (lockTo && o.purpose !== 'card') ? { locked: true } : {}));
             return { token: token, unit: u, amount: sent, sats: 0, mint: at, hash: hash,
                      swapped: split.swapped, lockedTo: lockTo || '', fee: tokFee, over: over, asked: want, dust: dust,
                      changeAsked: !!(changeNoteKey && over > 0) };
@@ -74001,15 +74004,15 @@
         (split.handedOn || []).forEach(function (p) { if (p && p.secret) handed[p.secret] = true; });
         // the fingerprint of the pieces sent: its QUICK CODE, on its note and its entry (09a-payment-words.js)
         var sendFp = piecesFingerprint(split.send);
+        var sendNote = (opts && opts.purpose === 'change') ? { to: 'change', change: true, token: token, fp: sendFp }
+          : Object.assign({ to: 'ecash', token: token, fp: sendFp },
+              (opts && opts.inflight) ? { inflight: true } : {},
+              (lockTo && !(opts && opts.purpose === 'card')) ? { locked: true } : {});
         keepSentToken({ token: token, sats: sumProofs(split.send), unit: 'sat', mint: at,
                         hash: hash, at: Date.now(), swapped: split.swapped },
                       { split: split, at: at, w: w, unit: 'sat', lockTo: lockTo, fee: tokFee,
                         back: (split.send || []).filter(function (p) { return !(p && handed[p.secret]); }),
-                        // its note, written with it (`keepSentToken`): where the token lasts
-                        // (with the fingerprint of its pieces, its QUICK CODE's: `tag` reads no token's text for it)
-                        note: (opts && opts.purpose === 'change') ? { to: 'change', change: true, token: token, fp: sendFp }
-                          : (opts && opts.inflight) ? { to: 'ecash', token: token, inflight: true, fp: sendFp }
-                          : { to: 'ecash', token: token, fp: sendFp } });
+                        note: sendNote });
         try {
           /* The token exists and is written down: now the locked pieces in it
            * are struck off, all of them, in the same breath. */
@@ -74101,7 +74104,7 @@
           FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token, fp: sendFp }
                       : Object.assign({ to: 'ecash', token: token, fp: sendFp },
                           (opts && opts.inflight) ? { inflight: true } : {},
-                          lockTo ? { locked: true } : {}));
+                          (lockTo && !(opts && opts.purpose === 'card')) ? { locked: true } : {}));
           return { token: token, sats: sumProofs(split.send), mint: at, hash: hash,
                    swapped: split.swapped, lockedTo: lockTo || '',
                    // what the swap cost; change has no row of its own, so its
@@ -86226,4 +86229,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '1bcb9232ad651c9dcdb57e5bc343d2ca48b0d41056e33304b05e6de492766635';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'cad2190675ba458149ff9d7a2c0fef7cc2b11372700fcab1da1d7ac08139d2c6';

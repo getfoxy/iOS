@@ -523,8 +523,9 @@
                           back: (split.send || []).filter(function (p) { return !(p && handed[p.secret]); }),
                           // (with the fingerprint of its pieces, its QUICK CODE's: `tag` reads no token's text for it)
                           note: isChange ? { to: 'change', change: true, token: token, unit: u, fp: sendFp }
-                            : o.inflight ? { to: 'ecash', token: token, unit: u, inflight: true, fp: sendFp }
-                            : { to: 'ecash', token: token, unit: u, fp: sendFp } });
+                            : Object.assign({ to: 'ecash', token: token, unit: u, fp: sendFp },
+                                o.inflight ? { inflight: true } : {},
+                                (lockTo && o.purpose !== 'card') ? { locked: true } : {}) });
           try {
             // the locked pieces in it struck off, all of them, now that the token is written down
             if (split.handedOn && split.handedOn.length) {
@@ -555,7 +556,7 @@
             FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token, unit: u, fp: sendFp }
               : Object.assign({ to: 'ecash', token: token, unit: u, fp: sendFp },
                   o.inflight ? { inflight: true } : {},
-                  lockTo ? { locked: true } : {}));
+                  (lockTo && o.purpose !== 'card') ? { locked: true } : {}));
             return { token: token, unit: u, amount: sent, sats: 0, mint: at, hash: hash,
                      swapped: split.swapped, lockedTo: lockTo || '', fee: tokFee, over: over, asked: want, dust: dust,
                      changeAsked: !!(changeNoteKey && over > 0) };

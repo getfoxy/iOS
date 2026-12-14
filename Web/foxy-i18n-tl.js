@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Para hindi maging PIN ng card ang maling na-type na numero.",
     "So a mistyped digit does not become your PIN.": "Para hindi maging PIN mo ang maling napindot na numero.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Para mapagkaiba mo ang mga code ng mga cashier mo. Ikaw lang sa phone na ito ang makakakita nito.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "May ipinadala kang ecash na hindi pa nakukuha. Mabubura ang tanging kopya mo kapag binura ang teleponong ito.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "May perang naghihintay sa mint na hindi sumagot sa Foxy nang mahigit dalawang linggo, kahit kani-kanina lang:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "May perang naghihintay sa mga mint na hindi sumagot sa Foxy nang mahigit dalawang linggo, kahit kani-kanina lang:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "Hindi masuri ang ilan sa pera sa card na ito, kaya walang kinuha.",

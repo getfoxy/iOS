@@ -10243,13 +10243,21 @@ class Component extends DCLogic {
    * for 1,190 sats of change said ₿ 13 above it. */
   showTokenCode(token, hash) {
     const W = window.FoxyWallet;
-    let sats = 0;
+    let sats = 0, unit = '', amount = 0;
     try {
       const info = W.tokenInfo(token);
-      sats = info ? Math.round(info.sats != null ? info.sats : info.amount) || 0 : 0;
-    } catch (e) { sats = 0; }
+      if (info) {
+        if (info.unit === 'usd') {
+          unit = 'usd';
+          amount = Math.round(Number(info.amount) || 0);
+        } else {
+          sats = Math.round(info.sats != null ? info.sats : info.amount) || 0;
+        }
+      }
+    } catch (e) { sats = 0; unit = ''; amount = 0; }
     this.setState(p => ({
-      tokenCopied: false, tokenOut: token, tokenOutSats: sats,
+      tokenCopied: false, tokenOut: token, tokenOutUnit: unit,
+      tokenOutSats: unit ? 0 : sats, tokenOutAmount: unit ? amount : 0,
       tokenOutHash: hash || '', tokenOutFee: 0, tokenForPayee: true,
       screen: 'tokenOut', stack: p.screen === 'tokenOut' ? p.stack : p.stack.concat([p.screen]),
     }));
@@ -13113,6 +13121,18 @@ class Component extends DCLogic {
     return any ? ' You made tokens with SEND ALL. One not claimed yet cannot be taken back after this.' : '';
   }
 
+  /* Unclaimed locked tokens still on this phone: erasing this phone deletes the payer's only copy. */
+  lockedTokensWords() {
+    const W = window.FoxyWallet;
+    let list = [];
+    try { list = W && W._sentTokens ? W._sentTokens() : []; } catch (e) { list = []; }
+    if (!Array.isArray(list)) list = [];
+    const any = list.some((e) => {
+      try { return !!(e && e.hash && !e.card && W.tagsFor && W.tagsFor(e.hash).locked); } catch (x) { return false; }
+    });
+    return any ? ' Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.' : '';
+  }
+
   /* DELETE ALL DATA is refused while money is moving (audit 2026-12-11 H4): a SEND ALL between its legs, a payment, a swap or
    * anything holding the proof lock would write its record or row into the new wallet, or strand what it carries. Asked at
    * the first prompt and again at the wipe. Answers true when refused (and said). Money in flight only (`moneyMoving`, a request
@@ -13208,7 +13228,8 @@ class Component extends DCLogic {
         'Every mint balance on this phone is erased and a new seed phrase is '
         + 'generated. Only this wallet’s twelve words can bring it back.'
         + (atRisk > 0 ? ' Your on-chain addresses work only on this phone. Money sent to them after this is lost.' : '')
-        + this.sendAllTokensWords(),
+        + this.sendAllTokensWords()
+        + this.lockedTokensWords(),
         () => ask('ARE YOU SURE?',
           'Are you sure you want to delete the keys and all data on this device?',
           () => ask('ARE YOU TRIPLE SURE?',
@@ -23029,7 +23050,7 @@ class Component extends DCLogic {
       // FAILED before PENDING: a refused payment taken back is not settled, and is not waiting either
       // (Build 33) a payment that did not go and pieces spent elsewhere say so; an invoice's own row says EXPIRED, or NOT PAID YET while it waits
       txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.writtenOff ? 'WRITTEN OFF'
-        : tx.didNotGo ? 'DID NOT GO' : tx.spentElsewhere ? 'SPENT ELSEWHERE' : tx.invoice === 'expired' ? 'EXPIRED' : tx.invoice === 'waiting' ? 'NOT PAID YET' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : (tx.pending && tx.dir === 'out' && txLocked) ? 'NOT PICKED UP YET' : tx.pending ? 'PENDING' : 'COMPLETE',
+        : tx.didNotGo ? 'DID NOT GO' : tx.spentElsewhere ? 'SPENT ELSEWHERE' : tx.invoice === 'expired' ? 'EXPIRED' : tx.invoice === 'waiting' ? 'NOT PAID YET' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : (tx.pending && tx.dir === 'out' && txLocked && !tx.card) ? 'NOT PICKED UP YET' : tx.pending ? 'PENDING' : 'COMPLETE',
       txStatusInk: (tx.atRisk || tx.highRisk) ? 'var(--bad)' : 'var(--ink)',
       /* An over-payment and its change, which are one transaction.
        *
@@ -23134,9 +23155,9 @@ class Component extends DCLogic {
         ? (tx.token ? 'Not handed over yet. Locked to the payer\u2019s phone: only they can take it.'
                     : 'Locked to the payer\u2019s phone. If they say it never came, show them this: their wallet will take it, or say it was already claimed.')
         : (tx.token
-          ? (txLocked ? 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them, and it can\u2019t be taken back.' : '')
+          ? (txLocked && !tx.card ? 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them, and it can\u2019t be taken back.' : '')
           : 'Already claimed. Shown to whoever was paid, their wallet will say so.'),
-      txTokenNoteShown: !(tx.dir !== 'in' && tx.token && !txLocked),
+      txTokenNoteShown: !(tx.dir !== 'in' && tx.token && !(txLocked && !tx.card)),
       /* Taking it back is. RECLAIM swaps the proofs away from whoever has them,
        * and on a payment that crossed a tap that is somebody holding it on
        * trust with no route to settle it — the mint will honour the swap and

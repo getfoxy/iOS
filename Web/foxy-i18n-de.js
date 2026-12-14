@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Damit eine vertippte Ziffer nicht zur PIN der Karte wird.",
     "So a mistyped digit does not become your PIN.": "Damit eine falsch getippte Ziffer nicht deine PIN wird.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Damit du die Codes deiner Kassierer unterscheiden kannst. Nur dieses Telefon sieht es.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Ein Teil des gesendeten Ecash wurde noch nicht abgeholt. Das Löschen dieses Telefons entfernt deine einzige Kopie.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Etwas Geld wartet bei einem Mint, der Foxy seit über zwei Wochen nicht geantwortet hat, nicht einmal gerade eben:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Etwas Geld wartet bei Mints, die Foxy seit über zwei Wochen nicht geantwortet haben, nicht einmal gerade eben:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "Ein Teil des Geldes auf dieser Karte kann nicht geprüft werden, deshalb wurde nichts genommen.",

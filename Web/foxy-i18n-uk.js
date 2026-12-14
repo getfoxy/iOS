@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Щоб помилково набрана цифра не стала PIN картки.",
     "So a mistyped digit does not become your PIN.": "Щоб помилкова цифра не стала вашим PIN.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Щоб ви могли розрізняти коди своїх касирів. Бачить це лише цей телефон.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Частину надісланого ecash ще не забрали. Очищення цього телефону видалить вашу єдину копію.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Частина грошей чекає в мінті, який не відповідав Foxy понад два тижні, навіть щойно:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Частина грошей чекає в мінтах, які не відповідали Foxy понад два тижні, навіть щойно:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "Частину грошей на цій картці не можна перевірити, тому нічого не знято.",

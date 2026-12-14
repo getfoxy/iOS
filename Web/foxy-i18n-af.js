@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Sodat 'n verkeerd getikte syfer nie die kaart se PIN word nie.",
     "So a mistyped digit does not become your PIN.": "Sodat 'n verkeerd getikte syfer nie jou PIN word nie.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Sodat jy jou kassiers se kodes uitmekaar kan ken. Net hierdie foon sien dit.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Sommige ecash wat jy gestuur het, is nog nie opgetel nie. Om hierdie foon uit te vee, skrap jou enigste kopie.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Daar wag geld by 'n mint wat Foxy in meer as twee weke nie geantwoord het nie, nie eers nou net nie:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Daar wag geld by mints wat Foxy in meer as twee weke nie geantwoord het nie, nie eers nou net nie:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "'n Deel van die geld op hierdie kaart kan nie nagegaan word nie, so niks is geneem nie.",

@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Ka ọnụọgụ edeghị nke ọma ghara ịbụ PIN kaadị.",
     "So a mistyped digit does not become your PIN.": "Ka ọnụọgụ e pịnyere n'ụzọ na-ezighị ezi ghara ịbụ PIN gị.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Ka ị mata koodu ndị na-anata ego gị n'etiti ha. Ọ bụ naanị ekwentị a na-ahụ ya.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Ụfọdụ ecash i zitere ka emebeghị ka e were ya. Ihichapụ ekwentị a na-ehichapụ naanị otu ihe nnomi gị.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Ụfọdụ ego na-eche na mint nke azaghị Foxy kemgbe ihe karịrị izu abụọ, ọbụna tupu nwa oge:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Ụfọdụ ego na-eche na mint ndị azaghị Foxy kemgbe ihe karịrị izu abụọ, ọbụna tupu nwa oge:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "Enweghị ike ilele ụfọdụ n'ime ego dị na kaadị a, ya mere e weghị ihe ọ bụla.",

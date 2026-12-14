@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Så att en felskriven siffra inte blir kortets PIN.",
     "So a mistyped digit does not become your PIN.": "Så att en felskriven siffra inte blir din PIN.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Så att du kan skilja dina kassörers koder åt. Bara den här telefonen ser det.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "En del ecash du skickade har inte hämtats upp än. Att radera den här telefonen tar bort din enda kopia.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Pengar väntar hos en mint som inte har svarat Foxy på över två veckor, inte ens nyss:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Pengar väntar hos mintar som inte har svarat Foxy på över två veckor, inte ens nyss:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "En del av pengarna på det här kortet kan inte kontrolleras, så inget togs.",

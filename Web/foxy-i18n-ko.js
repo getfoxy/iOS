@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "잘못 입력한 숫자가 카드의 PIN이 되지 않게 하기 위해서입니다.",
     "So a mistyped digit does not become your PIN.": "잘못 입력한 숫자가 PIN으로 저장되지 않도록 확인합니다.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "캐셔의 코드를 구분할 수 있게 합니다. 이 휴대폰에서만 보입니다.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "보낸 ecash 중 일부가 아직 수령되지 않았습니다. 이 휴대전화를 지우면 유일한 사본이 삭제됩니다.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "일부 돈이 2주 넘게, 방금도 Foxy에 응답하지 않은 Mint에 대기 중입니다:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "일부 돈이 2주 넘게, 방금도 Foxy에 응답하지 않은 Mint들에 대기 중입니다:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "이 카드의 일부 돈을 확인할 수 없어 가져간 것이 없습니다.",

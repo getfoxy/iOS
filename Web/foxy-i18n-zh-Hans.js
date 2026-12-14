@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "这样输错的数字就不会变成卡片的 PIN。",
     "So a mistyped digit does not become your PIN.": "防止误输入的数字成为你的 PIN。",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "这样你就能区分各位收银员的码。只有这部手机能看到。",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "你发送的部分 ecash 尚未被领取。抹掉此手机会删除你唯一的副本。",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "有一些资金在一个铸币厂，它已超过两周没有回应 Foxy，刚才也没有：",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "有一些资金在一些铸币厂，它们已超过两周没有回应 Foxy，刚才也没有：",
     "Some of the money on this card can’t be checked, so nothing was taken.": "这张卡片上的部分资金无法核对，因此未收取任何款项。",

@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Don kada lambar da aka buga ba daidai ba ta zama PIN ɗin kati.",
     "So a mistyped digit does not become your PIN.": "Domin lambar da aka yi kuskuren rubutawa kar ta zama PIN ɗinka.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Don ka iya bambanta lambobin masu karɓar kuɗinka. Wannan wayar kaɗai ke gani.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Wani ecash da ka tura ba a karɓa ba tukuna. Goge wannan wayar zai share kwafinka ɗaya tilo.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Wani kuɗi yana jira a mint da bai amsa Foxy ba fiye da makonni biyu, ko da ɗazu:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Wani kuɗi yana jira a mint-mint da ba su amsa Foxy ba fiye da makonni biyu, ko da ɗazu:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "Ba za a iya duba wani ɓangare na kuɗin da ke wannan kati ba, don haka ba a ɗauki komai ba.",

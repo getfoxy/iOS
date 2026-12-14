@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "入力ミスの桁がカードのPINにならないようにするためです。",
     "So a mistyped digit does not become your PIN.": "入力ミスした数字がそのままPINにならないようにするためです。",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "レジ担当者のコードを区別するためのものです。表示されるのはこの端末だけです。",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "送信したecashの一部がまだ受け取られていません。この端末を消去すると唯一のコピーが削除されます。",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "2週間以上、Foxyに応答していないMintに、お金が待っています。直前も応答がありません：",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "2週間以上、Foxyに応答していないMintに、お金が待っています。直前も応答がありません：",
     "Some of the money on this card can’t be checked, so nothing was taken.": "このカードのお金の一部を確認できないため、何も受け取っていません。",

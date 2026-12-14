@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Agar satu digit yang salah ketik tidak menjadi PIN kartu.",
     "So a mistyped digit does not become your PIN.": "Agar salah ketik angka tidak tersimpan sebagai PIN Anda.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Agar Anda bisa membedakan kode kasir Anda. Hanya ponsel ini yang melihatnya.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Sebagian ecash yang Anda kirim belum diambil. Menghapus ponsel ini akan menghapus satu-satunya salinan Anda.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Ada uang menunggu di mint yang tidak menjawab Foxy lebih dari dua minggu, bahkan tidak sesaat tadi:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Ada uang menunggu di mint yang tidak menjawab Foxy lebih dari dua minggu, bahkan tidak sesaat tadi:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "Sebagian uang di kartu ini tidak bisa diperiksa, jadi tidak ada yang diambil.",

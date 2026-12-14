@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "حتى لا يصبح رقم خاطئ مكتوب هو PIN البطاقة.",
     "So a mistyped digit does not become your PIN.": "حتى لا يصبح رقم مكتوب بالخطأ هو رمز PIN الخاص بك.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "لتميّز بين رموز أمناء الصندوق لديك. هذا الهاتف وحده يراه.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "بعض الإيكاش الذي أرسلته لم يُستلم بعد. مسح هذا الهاتف يحذف نسختك الوحيدة.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "هناك مال ينتظر في مينت لم يجب Foxy منذ أكثر من أسبوعين، ولا حتى قبل لحظة:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "هناك مال ينتظر في مينتات لم تجب Foxy منذ أكثر من أسبوعين، ولا حتى قبل لحظة:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "بعض المال على هذه البطاقة لا يمكن فحصه، لذلك لم يُؤخذ شيء.",

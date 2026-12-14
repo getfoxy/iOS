@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Để một chữ số gõ nhầm không trở thành PIN của thẻ.",
     "So a mistyped digit does not become your PIN.": "Để tránh bấm nhầm số thành mã PIN của bạn.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Để bạn phân biệt mã của các thu ngân. Chỉ điện thoại này thấy.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Một phần ecash bạn đã gửi vẫn chưa được nhận. Xóa điện thoại này sẽ xóa bản sao duy nhất của bạn.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Có tiền đang chờ ở một Mint không trả lời Foxy trong hơn hai tuần, kể cả vừa rồi:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Có tiền đang chờ ở các Mint không trả lời Foxy trong hơn hai tuần, kể cả vừa rồi:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "Một phần tiền trên thẻ này không kiểm tra được, nên chưa lấy gì.",

@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Jotta väärin kirjoitettu numero ei muutu kortin PIN-koodiksi.",
     "So a mistyped digit does not become your PIN.": "Jotta näppäilyvirhe ei tallennu PIN-koodiksesi.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Jotta voit erottaa kassanhoitajiesi koodit toisistaan. Vain tämä puhelin näkee sen.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Osa lähettämästäsi ecashista on vielä noutamatta. Tämän puhelimen tyhjentäminen poistaa ainoan kopiosi.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Rahaa odottaa mintillä, joka ei ole vastannut Foxylle yli kahteen viikkoon, ei edes hetki sitten:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Rahaa odottaa minteillä, jotka eivät ole vastanneet Foxylle yli kahteen viikkoon, eivät edes hetki sitten:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "Osaa tämän kortin rahasta ei voi tarkistaa, joten mitään ei otettu.",

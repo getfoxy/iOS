@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Kí nọ́mbà tí a tẹ̀ ní àṣìṣe má bàa di PIN káàdì náà.",
     "So a mistyped digit does not become your PIN.": "Kí nọ́ńbà tí o ṣì tẹ̀ má bàa di PIN rẹ.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Kí o lè mọ àwọn kóòdù olùgbàwó rẹ yàtọ̀. Fóònù yìí nìkan ló rí i.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Apá kan ecash tí o fi ránṣẹ́ kò tíì gba. Pípa fóònù yìí rẹ́ yóò pa ẹ̀dà kan ṣoṣo rẹ rẹ́.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "Owó kan ń dúró ní mint tí kò dá Foxy lóhùn fún ju ọ̀sẹ̀ méjì lọ, kódà kì í ṣe ní ìsinsìnyí:",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "Owó kan ń dúró ní àwọn mint tí kò dá Foxy lóhùn fún ju ọ̀sẹ̀ méjì lọ, kódà kì í ṣe ní ìsinsìnyí:",
     "Some of the money on this card can’t be checked, so nothing was taken.": "A kò lè ṣàyẹ̀wò apá kan owó tó wà lórí káàdì yìí, nítorí náà a kò gbà nǹkan.",

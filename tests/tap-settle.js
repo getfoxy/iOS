@@ -488,6 +488,68 @@ async function run() {
     const vp = app.renderTxDetail({ s: {}, sc: 'txDetail', tx: plainTx });
     ok(vp.txCanReclaim === true && vp.txStatus === 'PENDING' && vp.txTokenNoteShown === false,
       'an unlocked unclaimed token still offers RECLAIM and says PENDING');
+
+    // a card load row does not get the person-to-person locked note
+    const cardTx = Object.assign({}, fakeTx, { hash: 'tok-card-1', card: 'c1', locked: true });
+    const vc = app.renderTxDetail({ s: {}, sc: 'txDetail', tx: cardTx });
+    ok(vc.txTokenNoteShown === false && vc.txTokenNote === '' && vc.txCanReclaim === false,
+      'txDetail does not show the person-to-person locked note on a card load row');
+  }
+
+  // ---- SHOW QR on an unclaimed USD token uses tokenOutUnit:'usd' and cents ----
+  {
+    const showMethod = new Function('return {' + method('showTokenCode(token, hash) {') + '}')();
+    let st = { screen: 'txDetail', stack: ['history'] };
+    const app = Object.assign({
+      setState(fn) { st = Object.assign({}, st, typeof fn === 'function' ? fn(st) : fn); },
+    }, showMethod);
+    global.window = { FoxyWallet: { tokenInfo: () => ({ unit: 'usd', amount: 300, sats: null }) } };
+    app.showTokenCode('cashuB_usd', 'h-usd');
+    ok(st.tokenOutUnit === 'usd' && st.tokenOutSats === 0 && st.tokenOutAmount === 300,
+      'showTokenCode sets tokenOutUnit:usd, tokenOutSats:0, tokenOutAmount:300 for a USD token :: ' + JSON.stringify({ u: st.tokenOutUnit, s: st.tokenOutSats, a: st.tokenOutAmount }));
+
+    global.window = { FoxyWallet: { tokenInfo: () => ({ unit: 'sat', amount: 21, sats: 21 }) } };
+    app.showTokenCode('cashuB_sat', 'h-sat');
+    ok(st.tokenOutUnit === '' && st.tokenOutSats === 21 && st.tokenOutAmount === 0,
+      'showTokenCode keeps sat fields for a sat token :: ' + JSON.stringify({ u: st.tokenOutUnit, s: st.tokenOutSats, a: st.tokenOutAmount }));
+  }
+
+  // ---- DELETE ALL DATA warns about unclaimed locked tokens -----------------
+  {
+    const delMethod = new Function('return {' + method('lockedTokensWords() {') + '}')();
+    global.window = {
+      FoxyWallet: {
+        _sentTokens: () => [{ hash: 'h-lock', token: 'cashuB_x', card: false }],
+        tagsFor: (h) => (h === 'h-lock' ? { token: 'cashuB_x', locked: true } : {}),
+      },
+    };
+    const wLocked = delMethod.lockedTokensWords();
+    ok(/not been picked up yet/i.test(wLocked), 'DELETE ALL DATA warns about an unclaimed locked token :: ' + wLocked);
+
+    global.window = {
+      FoxyWallet: {
+        _sentTokens: () => [{ hash: 'h-card', token: 'cashuB_c', card: true }],
+        tagsFor: () => ({ token: 'cashuB_c', locked: true, to: 'card' }),
+      },
+    };
+    ok(delMethod.lockedTokensWords() === '', 'DELETE ALL DATA does not warn locked-person copy for a card load');
+  }
+
+  // ---- sendToken for a card omits locked:true; writeLockedSend sets locked:true ---
+  {
+    const script = { answer: null, taps: 0, onions: 0 };
+    const ctx = page(script);
+    const W = ctx.W;
+    await W.connect(MINT, { remember: true });
+    const inv = await W.invoice(400, '');
+    await W.claim(inv.hash);
+    const cardSent = await W.sendToken(21, { lockTo: LOCK, purpose: 'card' });
+    ok(W.tagsFor(cardSent.hash).locked !== true, 'sendToken with purpose:card does not tag locked:true');
+
+    const walletSrc = fs.readFileSync(path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');
+    const wlsAt = walletSrc.indexOf('function writeLockedSend(');
+    const wlsBody = walletSrc.slice(wlsAt, walletSrc.indexOf('\n  }', wlsAt) + 4);
+    ok(/locked:\s*true/.test(wlsBody), 'writeLockedSend tags rebuilt locked sends with locked:true');
   }
 
   console.log('');

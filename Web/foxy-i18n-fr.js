@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "Pour qu'un chiffre mal saisi ne devienne pas le PIN de la carte.",
     "So a mistyped digit does not become your PIN.": "Pour éviter qu'une erreur de frappe ne devienne votre PIN.",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "Pour distinguer les codes de vos caissiers. Seul ce téléphone le voit.",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "Une partie de l’ecash que vous avez envoyé n’a pas encore été récupérée. Effacer ce téléphone supprime votre seule copie.",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "De l'argent attend chez un mint qui n'a pas répondu à Foxy depuis plus de deux semaines, pas même à l'instant :",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "De l'argent attend chez des mints qui n'ont pas répondu à Foxy depuis plus de deux semaines, pas même à l'instant :",
     "Some of the money on this card can’t be checked, so nothing was taken.": "Une partie de l'argent de cette carte ne peut pas être vérifiée, rien n'a donc été pris.",

@@ -1619,6 +1619,7 @@
     "So a mistyped digit does not become the card’s PIN.": "ដើម្បីកុំឱ្យខ្ទង់ដែលវាយខុសក្លាយជា PIN របស់កាត។",
     "So a mistyped digit does not become your PIN.": "ដើម្បីកុំឱ្យលេខដែលចុចខុសក្លាយជាលេខ PIN របស់អ្នក។",
     "So you can tell your cashiers’ codes apart. Only this phone sees it.": "ដើម្បីឱ្យអ្នកអាចសម្គាល់កូដរបស់អ្នកគិតប្រាក់ផ្សេងគ្នា។ មានតែទូរស័ព្ទនេះទេដែលឃើញវា។",
+    "Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.": "ecash ខ្លះដែលអ្នកបានផ្ញើមិនទាន់ត្រូវបានទទួលនៅឡើយទេ។ ការលុបទូរស័ព្ទនេះនឹងលុបច្បាប់ចម្លងតែមួយគត់របស់អ្នក។",
     "Some money is waiting at a mint that hasn’t answered Foxy in over two weeks, not even a moment ago:": "មានប្រាក់ខ្លះកំពុងរង់ចាំនៅ Mint ដែលមិនបានឆ្លើយតប Foxy ជាងពីរសប្តាហ៍ សូម្បីតែអម្បាញ់មិញ៖",
     "Some money is waiting at mints that haven’t answered Foxy in over two weeks, not even a moment ago:": "មានប្រាក់ខ្លះកំពុងរង់ចាំនៅ Mint ដែលមិនបានឆ្លើយតប Foxy ជាងពីរសប្តាហ៍ សូម្បីតែអម្បាញ់មិញ៖",
     "Some of the money on this card can’t be checked, so nothing was taken.": "ប្រាក់ខ្លះលើកាតនេះមិនអាចពិនិត្យបានទេ ដូច្នេះគ្មានអ្វីត្រូវបានយកទេ។",
