@@ -264,6 +264,24 @@ async function run() {
       'wallet: forged attempts leak no openRequests or lockKeys',
       JSON.stringify({ open: Object.keys(R.store('foxy.req.open', {})), keys: Object.keys(R.store('foxy.req.lockkeys', {})) }));
 
+    // 3 missing-DLEQ forged attempts (omitting dleq, valid curve point C that the mint refuses) also roll back cleanly
+    const G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+    const noDleqAns = [];
+    for (let i = 0; i < 3; i++) {
+      const bogus = await makePayment(true);
+      bogus.proofs = bogus.proofs.map((pr) => {
+        const copy = Object.assign({}, pr, { C: G });
+        delete copy.dleq;
+        return copy;
+      });
+      noDleqAns.push(await deliver(R, bogus, 'nodleq' + i));
+    }
+    ok(noDleqAns.every((a) => a && a.status === 422),
+      'wallet: 3 missing-DLEQ forged attempts are refused with 422', JSON.stringify(noDleqAns));
+    ok(Object.keys(R.store('foxy.req.open', {})).length === 0 && Object.keys(R.store('foxy.req.lockkeys', {})).length === 0,
+      'wallet: missing-DLEQ forged attempts leak no openRequests or lockKeys',
+      JSON.stringify({ open: Object.keys(R.store('foxy.req.open', {})), keys: Object.keys(R.store('foxy.req.lockkeys', {})) }));
+
     // second payment (different proofs, same request id, locked to the same key) still lands after 3 forged attempts
     const pay2 = await makePayment(true);
     const ans2 = await deliver(R, pay2, 'a2');
