@@ -2765,6 +2765,13 @@
       });
     },
 
+    /* Finish a withdrawal interrupted as the card signed: asks for the signature under the PIN and nothing else, then swaps it into this phone. */
+    cardAskBackTap: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
+      return cardAskBackTap(link, opts);
+    },
+
     /* A card's money given a new date: all of it off the card and on again, in two taps, and the card is never held while the mint is
      * asked (the keeper's rule of 2026-11-21; M3 of the red team's report of 2026-11-22). The pieces that come back carry a date fourteen
      * days from now, which is the only way a piece's date changes: it is part of the piece. At a mint that charges for inputs this costs

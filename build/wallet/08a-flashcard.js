@@ -2136,6 +2136,74 @@
     return found;
   }
 
+  /* Walk the phone's lock-key path for a card's refund key when this phone was restored from the words and has no local card file.
+   * Resolves the index >= 0, or -1 if not found. Never throws. */
+  var cardRebuildMiss = /** @type {Object<string, string>} */ ({});
+  function cardWalkLockIndex(want) {
+    var key = String(want || '').toLowerCase();
+    if (!/^0[23][0-9a-f]{64}$/.test(key)) return Promise.resolve(-1);
+    var local = cardRefundIndex(key);
+    if (local >= 0) return Promise.resolve(local);
+    var at = 0;
+    function step() {
+      if (at >= LOCK_SCAN_TO) return Promise.resolve(-1);
+      var start = at, count = Math.min(LOCK_SCAN_STEP, LOCK_SCAN_TO - at);
+      at += count;
+      return nativeJson('p2pkPubkeys', { start: start, count: count }, 60000).then(function (j) {
+        var keys = (j && j.pubkeys) || [];
+        if (!Array.isArray(keys) || keys.length !== count) return -1;
+        for (var k = 0; k < keys.length; k++) {
+          if (sameLockKey(String(keys[k]).toLowerCase(), key)) return start + k;
+        }
+        return step();
+      }, function () { return -1; });
+    }
+    return step();
+  }
+
+  /* Rebuild the card's local file on an owner's read when this phone was restored from the twelve words: finds the card's refund key
+   * index from the seed, writes the card's row so `cardSecretCheck` reads its secret and `cardLookTail` files its pieces (including any
+   * pieces still sitting in its used places, read here if not already read). Zero work when the card is already on file. */
+  function cardRebuildFile(t, card) {
+    if (!card || !card.key || cardsOnFile()[card.key]) return Promise.resolve(false);
+    var R = String((card.record && card.record.refundKey) || '').toLowerCase();
+    if (!/^0[23][0-9a-f]{64}$/.test(R) || cardRebuildMiss[card.key] === R) return Promise.resolve(false);
+    return cardWalkLockIndex(R).then(function (idx) {
+      if (idx < 0) { cardRebuildMiss[card.key] = R; return false; }
+      var all = cardsOnFile();
+      if (!all[card.key]) {
+        var row = /** @type {any} */ ({
+          refundKey: R, refundIndex: idx,
+          mint: canonicalMint((card.record && card.record.mint) || ''),
+          unit: unitOf(card.record && card.record.unit) || 'sat',
+          at: Date.now()
+        });
+        if (card.info && card.info.format) row.format = cardAllFormat(card.info.format) ? CARD_FORMAT_ALL : card.info.format;
+        all[card.key] = row;
+        mustSave(CARDS, all);
+        console.log('[foxy] card: rebuilt this card\u2019s file from this phone\u2019s words');
+      }
+      card._rebuilt = true;
+      var tagUsed = function () {
+        if (!cardIs123(card) || !card.record || !Array.isArray(card.used)) return;
+        var ru = card.record.unit === 'usd' ? 'usd' : 'sat';
+        card.used.forEach(function (x) {
+          if (!x || x.unit) return;
+          var u = card.table ? card.table.of[x.keyset] : ru;
+          if (u === 'sat' || u === 'usd') x.unit = u;
+        });
+      };
+      if (Array.isArray(card.used)) { tagUsed(); return true; }
+      if (!card.bare && card.info && card.info.spent > 0) {
+        return cardSpentPlaces(t, card).then(function (list) {
+          if (list) { card.used = list; tagUsed(); }
+          return true;
+        }, function (e) { if (e && e.card === 'gone') throw e; return true; });
+      }
+      return true;
+    });
+  }
+
   /* The keeper's yes to an owner's command, asked by the phone itself before the card is held up (`cardOwnerApprove`): the phone's
    * own alert, and Face ID or the passcode for all but a limit. The owner key then signs that command, in the next tap or within
    * ninety seconds, and nothing like it that was not said yes to (NativeSeedBridge.swift). `op`:
@@ -3931,8 +3999,9 @@
    * given already (`cardOwnerAfter`). Resolves the card. */
   function cardOwnerPart(t, card, granted, o, mark) {
     return granted.then(function (yes) {
-        // (2.3: with the grant, the card's secret this phone holds held to the card's keys, and read where it holds none, `cardSecretCheck`)
-        return yes ? cardSecretCheck(t, card).then(function () { return yes; }) : yes;
+        // (2.3: with the grant, rebuild the card's file if restored from words, then hold or read its secret, `cardSecretCheck`)
+        if (!yes) return yes;
+        return cardRebuildFile(t, card).then(function () { return cardSecretCheck(t, card); }).then(function () { return yes; });
       }).then(function (yes) {
         card.mine = yes;
         if (yes && load(CARD_TIED, 0) !== 1) save(CARD_TIED, 1);
@@ -4021,12 +4090,17 @@
       // a card this phone can take back: what is on it now is written down for the day it is lost
       var mine = cardsOnFile()[card.key];
       if (!(mine && mine.refundKey && mine.refundKey === card.record.refundKey)) return null;
+      if (card.bare) return null;
       /* (a look whose proof was put off files nothing the card said: where it shows a piece this phone has not filed, the card proves
        * its key first, still in the field, `cardProveLater`) */
       var filed = (mine.pieces && typeof mine.pieces === 'object') ? mine.pieces : {};
-      var fresh = (card.pieces || []).some(function (x) { return x && x.nonce && !filed[x.nonce]; });
+      var hasUsed = !!(card._rebuilt && Array.isArray(card.used) && card.used.length);
+      var fresh = hasUsed || (card.pieces || []).some(function (x) { return x && x.nonce && !filed[x.nonce]; });
       return (card.proofLater && fresh ? cardProveLater(card.key) : Promise.resolve()).then(function () {
-        if (!card.proofLater) cardRemember(card, card.pieces, true);
+        if (!card.proofLater) {
+          if (hasUsed) cardRemember(card, card.used, false);
+          cardRemember(card, card.pieces, true);
+        }
       });
     }).then(function () {
       // the design it is drawn in: the card's own word where it has one, else what this phone wrote down for it at set-up
@@ -12841,7 +12915,10 @@
                             // its pieces proved with the mint's proofs before it was asked, with no route (`cardOfflineProve`)
                             proved: !!(note && note.proved) },
                             // (card 3.3: the till's sixteen bytes given at a BEGIN by its price, for SPEND_ALL_AGAIN P1 = 0 with no PIN)
-                            pre ? { till16: pre.till16 } : {}));
+                            pre ? { till16: pre.till16 } : {},
+                            /* (the holder's own taking-off: the money is theirs, and its signature had again comes into this phone, never
+                             * back onto the card, `cardAskedFile`) */
+                            (note && note.lift) ? { lift: true } : {}));
       try { if (typeof progress === 'function') progress({ step: 'signing', i: 1, n: 1, all: true }); } catch (e) {}
       var asked = false;
       /* From here the card's signature cannot be had again: what follows it is what the store's reserve is for (`storeStep`). The row
@@ -13027,6 +13104,10 @@
          * piece unspent, and then its claim is kept (`cardClaimKeep`) and asked for by its digest at the card's later taps; otherwise
          * kept as asked. Anything else: kept as asked. */
         var kept = function () {
+          if (note && note.lift) {
+            throw cardError('interrupted', CARD_ASK_BACK_GONE,
+                            { owed: plan.sum, held: plan.sum, want: wantN, resumable: true, made: false, askBack: true, key: card.key, cardUnit: pu0 });
+          }
           throw cardError('interrupted', 'The card was taken away as it was signing. Nothing is paid yet: tap it again to finish.',
                           { owed: plan.sum, held: plan.sum, want: wantN, resumable: true, made: false });
         };
@@ -13073,6 +13154,12 @@
          * asked for that signature again (`cardAskedBack`). Anything else is a
          * card that signed nothing. */
         if (asked && e && e.card === 'gone') {
+          /* (the holder's own taking-off: its next tap with the PIN asks for that signature and nothing else, `cardAskBackTap`, and the money
+           * comes into this phone; `askBack` says so to the screen) */
+          if (note && note.lift) {
+            throw cardError('interrupted', CARD_ASK_BACK_GONE,
+                            { owed: plan.sum, held: plan.sum, want: wantN, resumable: true, made: false, askBack: true, key: card.key, cardUnit: pu0 });
+          }
           throw cardError('interrupted', 'The card was taken away as it was signing. Nothing is paid yet: tap it again to finish.',
                           { owed: plan.sum, held: plan.sum, want: wantN, resumable: true, made: false });
         }
@@ -13297,6 +13384,104 @@
     });
   }
 
+  var CARD_ASK_BACK_GONE = 'The card was taken away as it was signing. Tap it again with its PIN to finish the withdrawal.';
+
+  /* File signatures recovered by `cardAskedBack` into `CARD_TAKEN` and settle their `CARD_SWAPS` asking.
+   * Owner withdrawals (`a.all` or `a.lift`) are filed to be swapped into this phone; payments are filed as held/resumable.
+   * Returns the owner-withdrawal rows so the caller can swap them in at once. */
+  function cardAskedFile(found, card, w, cu, memo) {
+    var ownRows = [];
+    (found || []).forEach(function (f) {
+      var a = f.spec.asked, id = 'card-' + f.spec.id;
+      var u = cardAskedUnit(f.spec, card.record && card.record.mint) || cu || 'sat';
+      var sum = sumProofs(f.signed);
+      var cost = swapFeeFor(w, f.signed);
+      if (!isFinite(cost) || cost < 0) cost = 0;
+      var net = Math.max(0, sum - cost);
+      // the change the card made for itself in that swap (software 1.12), which is not this phone's to give back and not a fee
+      var madeBy = f.spec.change && Array.isArray(f.spec.change.outs) ? f.spec.change.outs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0) : 0;
+      var ownLift = !!(a.all || a.lift);
+      var existing = cardStore(CARD_TAKEN).filter(function (r) { return r && r.id === id; })[0];
+      if (!existing) {
+        var token = encodeToken(mintOf(w), f.signed, u);
+        // every figure in the card's unit, and the row's own under its unit's names (`cardFig`)
+        var kept = a.all
+          ? Object.assign({ id: id, token: token, worth: net, over: 0, all: true, card: card.key,
+                            memo: a.memo || memo, at: Date.now(), partial: true }, cardFig(u, net))
+          : a.lift
+            ? Object.assign({ id: id, token: token, worth: net, over: 0, cardChange: madeBy, all: false, lift: true, card: card.key,
+                              memo: a.memo || memo || 'from card', at: Date.now(), partial: true }, cardFig(u, Math.max(0, net - madeBy)))
+            : Object.assign({ id: id, token: token, worth: sum, over: sum, all: false, card: card.key, memo: 'card, not completed',
+                              at: Number(a.at) || Date.now(), refund: true, resume: { want: a.want, unit: u, proved: !!a.proved }, cardChange: madeBy }, cardFig(u, 0));
+        mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).concat([kept]));
+        if (ownLift) ownRows.push(kept);
+      } else if (ownLift) {
+        ownRows.push(existing);
+      }
+      cardSwapSettled(f.spec.id);
+    });
+    return ownRows;
+  }
+
+  /* A dedicated PIN tap to finish an interrupted withdrawal: asks the card for its signature (`cardAskedBack`) and nothing else,
+   * then swaps any recovered withdrawal into this phone. */
+  function cardAskBackTap(link, opts) {
+    var o = opts || {};
+    var pin = '';
+    try { pin = cardPinHex(o.pin); } catch (e) { return Promise.reject(e); }
+    var w;
+    try { w = need(); } catch (e) { return Promise.reject(e); }
+    if (!routeOpen()) return Promise.reject(cardError('no-route', 'There is no connection to the mint.'));
+    var on = function (s, info) { try { if (typeof o.on === 'function') o.on(s, info); } catch (e) {} };
+    var t = cardTalk(link);
+    var card, cu = unitOf(o.unit) || '', ownRows = [], foundN = 0, anyLost = false;
+    on('reading');
+    return cardLook(link, { mine: true, short: false }).then(function (c) {
+      card = c;
+      if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
+      if (!card.record || !card.record.mint) throw cardError('not-set-up', 'This card is not set up.');
+      if (canonicalMint(card.record.mint) !== mintOf(w)) {
+        throw cardError('other-mint', 'That card\u2019s money is at ' + hostOf(card.record.mint) + '. Switch to it first.', { mint: card.record.mint });
+      }
+      if (!cu) cu = (card.record && card.record.unit === 'usd') ? 'usd' : 'sat';
+      on('signing');
+      return cardAskedBack(t, card, pin, o.unit ? cu : '');
+    }).then(function (found) {
+      foundN = (found || []).length;
+      if (foundN && cardMine(card)) {
+        var nonces = [];
+        found.forEach(function (f) {
+          (f.signed || []).forEach(function (pr) { var parts = cardSecretParts(pr.secret); if (parts && parts.nonce) nonces.push(parts.nonce); });
+        });
+        if (nonces.length) cardSpentHere(card.key, nonces);
+      }
+      ownRows = cardAskedFile(found, card, w, cu, 'from card');
+      if (!foundN) {
+        anyLost = cardStore(CARD_SWAPS).some(function (r) { return !!(r && r.asked && r.asked.card === card.key && (r.asked.lift || r.asked.all) && r.lost); });
+      }
+      return cardLetGo(link, o, false);
+    }).then(function () {
+      if (!ownRows.length) {
+        on('done');
+        return Object.assign({ unit: cu, found: foundN, lost: anyLost, hash: '', card: card, change: null }, cardGot(cu, 0));
+      }
+      var ru = cardRowUnit(ownRows[0]) || cu;
+      on('checking', { hash: ownRows[0].id, change: false, unit: ru });
+      return ownRows.reduce(function (chain, r) {
+        return chain.then(function (sum) {
+          return cardSwapTaken(r, false).then(function (g) {
+            return cardGot(ru, (sum.amount || 0) + ((g && g.amount) || 0));
+          });
+        });
+      }, Promise.resolve(cardGot(ru, 0))).then(function (got) {
+        on('done');
+        var chAmt = ownRows.reduce(function (n, r) { return n + cardBlindOwed(r.id).amount; }, 0);
+        var changeOut = chAmt > 0 ? Object.assign(cardGot(ru, chAmt), { written: false, card: card.key }) : null;
+        return Object.assign({ unit: ru, found: foundN, lost: false, hash: ownRows[0].id, card: card, change: changeOut }, got);
+      });
+    });
+  }
+
   /* ---- a card reset (software 1.17): what is checked first, and what is forgotten after ----------------------------------------
    *
    * The card wipes everything it keeps, and some of that is the only record of money: the openings of the change it made for itself
@@ -13450,6 +13635,7 @@
       var had = (row.pieces && row.pieces[x.nonce]) || null;
       var k = cardKeysOf(card.key, x.date || 0, card.record && card.record.refundKey);
       if (k) { seen[x.nonce].k = k.key; if (k.refund) seen[x.nonce].rk = k.refund; }
+      else if (x.k) { seen[x.nonce].k = x.k; if (x.rk) seen[x.nonce].rk = x.rk; }
       else if (had && had.k) { seen[x.nonce].k = had.k; if (had.rk) seen[x.nonce].rk = had.rk; }
       // (a card of 1.23 that holds both units: the piece's unit, as the card's table says it, for taking it back by its own keysets)
       if (x.unit === 'sat' || x.unit === 'usd') seen[x.nonce].unit = x.unit;
@@ -15739,25 +15925,8 @@
         if (before) { var paid = /** @type {any} */ (new Error('paid already')); paid.cardAlready = before; throw paid; }
         return cardAskedBack(t, card, pin, cu);
       }).then(function (found) {
-        found.forEach(function (f) {
-          var a = f.spec.asked, id = 'card-' + f.spec.id;
-          var sum = sumProofs(f.signed);
-          var cost = swapFeeFor(w, f.signed);
-          if (!isFinite(cost) || cost < 0) cost = 0;
-          if (!cardStore(CARD_TAKEN).some(function (r) { return r && r.id === id; })) {
-            var token = encodeToken(mintOf(w), f.signed, cu);
-            // the change the card made for itself in that swap (software 1.12), which is not this phone's to give back and not a fee
-            var madeBy = f.spec.change && Array.isArray(f.spec.change.outs) ? f.spec.change.outs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0) : 0;
-            // every figure in the card's unit, and the row's own under its unit's names (`cardFig`)
-            var kept = a.all
-              ? Object.assign({ id: id, token: token, worth: Math.max(0, sum - cost), over: 0, all: true, card: card.key,
-                                memo: a.memo || memo, at: Date.now(), partial: true }, cardFig(cu, Math.max(0, sum - cost)))
-              : Object.assign({ id: id, token: token, worth: sum, over: sum, all: false, card: card.key, memo: 'card, not completed',
-                                at: Number(a.at) || Date.now(), refund: true, resume: { want: a.want, unit: cu, proved: !!a.proved }, cardChange: madeBy }, cardFig(cu, 0));
-            mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).concat([kept]));
-            if (a.all && (o.all || o.lift) && !offline) moreRows.push(kept);
-          }
-          cardSwapSettled(f.spec.id);
+        cardAskedFile(found, card, w, cu, memo).forEach(function (kept) {
+          if ((o.all || o.lift) && !offline) moreRows.push(kept);
         });
       });
       }
@@ -15886,8 +16055,8 @@
         picked = (o.big && cardFast33(card)) ? cardBigPieces(have, (card.viewUnit || (card.record && card.record.unit)) === 'usd' ? 'usd' : 'sat') : have;
         // what the card is to let go of, a signature for each date's pieces as a taking-off has (`cardAllGroups`)
         if (burnPieces.length) burnGroups = cardAllGroups(burnPieces, (card.info && card.info.many) ? cardAllWide(card) : CARD_ALL_MOST);
-        // every piece on it spent: nothing to swap, only the pieces to let go, under the PIN and the lifted limit as any taking-off
-        if (!have.length && burnGroups.length) return cardBurnOnly();
+        // every piece on it spent (or all remaining money came from a recovered withdrawal): nothing left to sign, swap what is in hand
+        if (!have.length && (burnGroups.length || (o.all && moreRows.length && !offline))) return cardBurnOnly();
       } else if (held && rest <= 0) {
         // signed in full before it left after all: nothing more to sign, only the PIN to give again
         picked = [];
@@ -17292,6 +17461,24 @@
                                                            kind: refundRow ? 'refund' : 'change', forHash: row.id, at: Date.now(),
                                                            outBack: outBack || undefined, outChange: outChange || undefined,
                                                            payment: (outChange && row.payment) || undefined }, cardFig(u, madeN))]));
+        // file refund/change pieces in the card's own file (as a deposit does) so RESTORE LOST CARD finds them if the card is lost before the next tap
+        var onFile = cardsOnFile()[key];
+        if (onFile && onFile.refundKey) {
+          try {
+            var tokBack = FoxyWallet.tokenInfo(made.token);
+            var backPieces = ((tokBack && tokBack.proofs) || []).map(function (pr) {
+              var parts = cardSecretParts(pr.secret);
+              var sid = cardShortId(pr.id);
+              if (!parts || !sid) return null;
+              return { keyset: sid, amount: satsOf(pr.amount), nonce: parts.nonce, C: String(pr.C).toLowerCase(),
+                       date: parts.date || 0, k: parts.key || '', rk: parts.refundKey || '', unit: u };
+            }).filter(Boolean);
+            if (backPieces.length) {
+              var fileCard = card ? card : { key: key, record: { mint: mintOf(w), refundKey: onFile.refundKey, unit: onFile.unit || u }, info: null };
+              cardRemember(fileCard, backPieces, false, true);
+            }
+          } catch (xFile) { console.warn('[foxy] card: owed pieces could not be added to the card\u2019s file:', (xFile && xFile.message) || xFile); }
+        }
         try { amendTx(row.id, { changeState: 'not handed' }); } catch (x3) {}
         // and the payment's own entry says what of it is going back to the card, until it is on it (`cardWrite`)
         if (outChange && row.payment) {

@@ -1,0 +1,235 @@
+'use strict';
+/* flashcard-withdraw-recovery.js — card withdrawal interrupted as the card signs,
+ * dedicated signature-recovery PIN tap, refund pieces on file for RESTORE LOST CARD,
+ * and rebuilding a card's file on a phone restored from the twelve words.
+ *
+ *     FOXY_CARD_VERSION=3.2 node tests/flashcard-withdraw-recovery.js
+ */
+const { funded, newCard, settle, CARD_V, MINT } = require('./flashcard-kit');
+const { appOn } = require('./flashcard-ui-kit');
+
+let failed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (detail ? ' — ' + detail : ''));
+  if (!good) failed += 1;
+};
+const bal = (c) => c.W.balanceSats();
+const swaps = (c) => JSON.parse(c.storage.getItem('foxy.flashcard.swaps') || '[]');
+const owed = (c) => JSON.parse(c.storage.getItem('foxy.flashcard.owed') || '[]');
+
+function later(ctxs, ms) {
+  const list = Array.isArray(ctxs) ? ctxs : [ctxs];
+  const reals = list.map((c) => [c, c.window.Date.now.bind(c.window.Date)]);
+  const origNow = Date.now.bind(Date);
+  reals.forEach(([c, real]) => { c.window.Date.now = () => real() + ms; });
+  Date.now = () => origNow() + ms;
+  return () => { reals.forEach(([c, real]) => { c.window.Date.now = real; }); Date.now = origNow; };
+}
+
+(async () => {
+  console.log('# card version:', CARD_V);
+
+  // ---- Part 1: Interrupted partial withdrawal is marked lift and swapped into phone on next withdrawal ----
+  {
+    const H = await funded({}, 9000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    const phoneBefore = await bal(H);
+
+    card.tap();
+    card.loseSignature(1);
+    const err = await H.W.cardWithdraw(card, { sats: 700, pin: '1234' }).then(() => null, (e) => e);
+    ok(!!err && err.card === 'interrupted' && err.askBack === true && err.key === card.key,
+       'Part 1: interrupted partial withdrawal throws askBack interrupted error',
+       err ? JSON.stringify({ card: err.card, askBack: err.askBack, key: !!err.key }) : 'no error');
+    const sw = swaps(H).filter((r) => r && r.asked && r.asked.card === card.key);
+    ok(sw.length === 1 && sw[0].asked.lift === true,
+       'Part 1: CARD_SWAPS marks the interrupted partial withdrawal with lift: true',
+       JSON.stringify(sw.map((r) => ({ id: r.id, lift: r.asked.lift, all: r.asked.all }))));
+
+    // Next withdrawal (partial) recovers the signature and swaps it directly into the phone (not held 3 min as refund)
+    card.tap();
+    const w2 = await H.W.cardWithdraw(card, { sats: 100, pin: '1234' });
+    await settle();
+    const phoneAfter = await bal(H);
+    const taken = H.W.cardTaken();
+    ok(phoneAfter - phoneBefore === 800,
+       'Part 1: next withdrawal swaps both the lost 700 and new 100 into the phone immediately',
+       'gained=' + (phoneAfter - phoneBefore) + ' card=' + card.balance());
+    ok(taken.length === 0,
+       'Part 1: no held/refund row left in CARD_TAKEN after recovery',
+       JSON.stringify(taken));
+    ok(w2 && w2.sats >= 100,
+       'Part 1: withdrawal resolved cleanly',
+       JSON.stringify({ sats: w2 && w2.sats }));
+  }
+
+  // ---- Part 1b: WITHDRAW ALL after interrupted partial withdrawal brings all money into phone ----
+  {
+    const H = await funded({}, 9000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    const phoneBefore = await bal(H);
+
+    card.tap();
+    card.loseSignature(1);
+    const err = await H.W.cardWithdraw(card, { sats: 700, pin: '1234' }).then(() => null, (e) => e);
+    ok(!!err && err.card === 'interrupted', 'Part 1b: interrupted withdrawal before WITHDRAW ALL');
+
+    card.tap();
+    await H.W.cardWithdraw(card, { pin: '1234' });
+    await settle();
+    const phoneAfter = await bal(H);
+    ok(phoneAfter - phoneBefore === 2000 && card.balance() === 0,
+       'Part 1b: WITHDRAW ALL brings all 2000 sats (including lost 700) into the phone',
+       'gained=' + (phoneAfter - phoneBefore) + ' card=' + card.balance());
+  }
+
+  // ---- Part 2: Dedicated cardAskBackTap PIN tap & truthful failure screen ----
+  {
+    const H = await funded({}, 9000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    const phoneBefore = await bal(H);
+
+    card.tap();
+    card.loseSignature(1);
+    const err = await H.W.cardWithdraw(card, { sats: 700, pin: '1234' }).then(() => null, (e) => e);
+    ok(!!err && err.askBack === true, 'Part 2: interrupted withdrawal carries askBack flag');
+
+    // Verify failure screen offers TAP CARD with PIN and truthful wording (not "next tap here puts it back")
+    const app = await appOn(H);
+    let shown = null;
+    app.blockedCard = (k, opts) => { shown = opts; };
+    app.fcFailed(err, { taken: true });
+    ok(!!shown && shown.retry === 'TAP CARD' && shown.shut && shown.shut.label === 'LATER',
+       'Part 2: failure screen offers TAP CARD and LATER',
+       JSON.stringify(shown && { title: shown.title, retry: shown.retry, shut: shown.shut }));
+    ok(!!shown && /PIN/i.test(shown.reason) && !/next tap here puts it back/i.test(shown.reason),
+       'Part 2: failure screen wording mentions PIN and drops false next-tap promise',
+       shown && shown.reason);
+
+    // Dedicated PIN tap asks for the signature and nothing else, swaps into phone
+    if (typeof H.W.cardAskBackTap !== 'function') {
+      ok(false, 'Part 2: cardAskBackTap exists on FoxyWallet');
+    } else {
+      card.tap();
+      const rec = await H.W.cardAskBackTap(card, { pin: '1234', only: card.key });
+      await settle();
+      const phoneAfter = await bal(H);
+      ok(rec && rec.sats === 700 && rec.found === 1 && rec.lost === false,
+         'Part 2: cardAskBackTap recovers signature and swaps 700 sats into phone',
+         JSON.stringify({ sats: rec && rec.sats, found: rec && rec.found, lost: rec && rec.lost }));
+      ok(phoneAfter - phoneBefore === 700 && card.balance() === 1300,
+         'Part 2: phone holds 700 sats and card still holds untouched 1300 sats',
+         'gained=' + (phoneAfter - phoneBefore) + ' card=' + card.balance());
+      ok(H.W.cardTaken().length === 0, 'Part 2: CARD_TAKEN is empty after cardAskBackTap');
+
+      // A second cardAskBackTap when nothing is pending returns 0 cleanly
+      card.tap();
+      const rec2 = await H.W.cardAskBackTap(card, { pin: '1234', only: card.key });
+      ok(rec2 && rec2.sats === 0 && rec2.found === 0 && rec2.lost === false,
+         'Part 2: cardAskBackTap with nothing pending returns 0 and lost=false',
+         JSON.stringify({ sats: rec2 && rec2.sats, found: rec2 && rec2.found, lost: rec2 && rec2.lost }));
+    }
+  }
+
+  // ---- Part 3: cardOweBack files refund pieces in card file so RESTORE LOST CARD finds them after 50 days ----
+  {
+    const H = await funded({}, 9000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    const phoneBefore = await bal(H);
+
+    // Simulate a payment (not lift) interrupted as card signs -> recovered as refund/resume -> released by cardSettle -> cardOweBack with card=null
+    card.tap();
+    card.loseSignature(1);
+    const payErr = await H.W.cardPay(card, { sats: 700, pin: '1234' }).then(() => null, (e) => e);
+    ok(!!payErr && payErr.card === 'interrupted', 'Part 3: payment interrupted as card signed');
+
+    // Another tap recovers the signature as a held refund row (resume); advance 5 min and settle so cardOweBack runs with card=null
+    card.tap();
+    await H.W.cardWithdraw(card, { sats: 200, pin: '1234' });
+    await settle();
+    const undo5m = later(H, 5 * 60 * 1000);
+    await H.W.cardSettle();
+    await settle();
+    undo5m();
+
+    const owedRows = owed(H).filter((r) => r && r.card === card.key && r.kind === 'refund');
+    ok(owedRows.length === 1, 'Part 3: cardSettle filed refund pieces in CARD_OWED (card=null path)', 'count=' + owedRows.length);
+    const known = H.W.cardsKnown()[card.key];
+    const tokInfo = H.W.tokenInfo(owedRows[0].token);
+    const allFiled = (tokInfo.proofs || []).every((pr) => {
+      const m = /"nonce":"([^"]+)"/.exec(pr.secret);
+      const n = m ? m[1] : '';
+      return n && known && known.pieces && known.pieces[n] && known.pieces[n].k && known.pieces[n].rk;
+    });
+    ok(allFiled, 'Part 3: cardOweBack filed refund pieces with k and rk in the card file');
+
+    // Card is now lost (never tapped again). Advance 50 days and run RESTORE LOST CARD (cardTakeBack)
+    const undo50d = later(H, 50 * 24 * 3600 * 1000);
+    const back = await H.W.cardTakeBack(card.key);
+    await settle();
+    undo50d();
+
+    const phoneAfter = await bal(H);
+    ok(phoneAfter - phoneBefore === 2000,
+       'Part 3: RESTORE LOST CARD at 50 days recovers all 2000 sats including un-tapped refund pieces',
+       'gained=' + (phoneAfter - phoneBefore) + ' takeBack=' + JSON.stringify({ sats: back && back.sats }));
+  }
+
+  // ---- Part 4: New phone with same 12 words rebuilds card file on owner's first read; RESTORE at 22 days recovers ALL ----
+  {
+    const H1 = await funded({}, 2000);
+    const card = newCard(H1);
+    await H1.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H1.W.cardAdd(card, { sats: 2000, pin: '1234' });
+
+    // Withdraw 700 sats, signature lost -> 700 sats burned on card (in used slots), 1300 sats still unspent on card
+    card.tap();
+    card.loseSignature(1);
+    const err = await H1.W.cardWithdraw(card, { sats: 700, pin: '1234' }).then(() => null, (e) => e);
+    ok(!!err && err.card === 'interrupted', 'Part 4: withdrawal interrupted on old phone');
+    ok(card.balance() === 1300, 'Part 4: card shows 1300 unspent (700 in used slots)', 'card=' + card.balance());
+
+    // New phone restored from the SAME 12 words, empty localStorage (no card file)
+    const H2 = await funded({ sharedMint: H1.mint, words: H1.words }, 0);
+    const scanned = await H2.W.scanSeed(null, [MINT]);
+    await H2.W.adoptScan(scanned);
+    const phone2Before = await bal(H2);
+    ok(!H2.W.cardsKnown()[card.key], 'Part 4: new phone starts with no card file');
+
+    // Owner reads card once on new phone
+    card.tap();
+    const seen = await H2.W.cardLook(card, { mine: true });
+    ok(seen && seen.mine === true, 'Part 4: new phone recognizes ownership from 12 words');
+    const rebuilt = H2.W.cardsKnown()[card.key];
+    ok(!!rebuilt && rebuilt.refundIndex >= 0 && !!rebuilt.refundKey && rebuilt.ownerC > 0,
+       'Part 4: new phone rebuilt card file with refundKey, refundIndex, and ownerC',
+       JSON.stringify(rebuilt && { refundIndex: rebuilt.refundIndex, ownerC: rebuilt.ownerC, pieces: Object.keys(rebuilt.pieces || {}).length }));
+
+    // Card is lost; advance 22 days on both mint (H1) and new phone (H2) and run RESTORE LOST CARD on new phone
+    const undo22d = later([H1, H2], 22 * 24 * 3600 * 1000);
+    const back = await H2.W.cardTakeBack(card.key).then((r) => r, (e) => ({ err: (e && e.card) || String(e), msg: e && e.message }));
+    await settle();
+    undo22d();
+
+    const phone2After = await bal(H2);
+    ok(phone2After - phone2Before === 2000,
+       'Part 4: RESTORE LOST CARD on new phone at 22 days recovers ALL 2000 sats (1300 unspent + 700 lost-signature)',
+       'gained=' + (phone2After - phone2Before) + ' takeBack=' + JSON.stringify(back && back.err ? back : { sats: back && back.sats }));
+  }
+
+  console.log('\n' + (failed ? failed + ' FAILED' : 'ALL PASSED'));
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

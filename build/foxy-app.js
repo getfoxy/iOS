@@ -30676,13 +30676,18 @@ class Component extends DCLogic {
        * has not answered yet, once it has. Said by what the person was doing. */
       /* Not made yet (no route to the mint): there is nothing to write, and a
        * TAP CARD here only found "nothing was waiting for this card". */
-      'interrupted': () => Object.assign({ tone: 'warn', title: opt.paying ? 'NOT PAID' : 'THE CARD LEFT TOO SOON',
-        reason: 'The card was taken away too soon. ' + (opt.paying ? 'Nothing was paid. ' : 'Nothing was taken. ')
-          + (e.made === false
-            ? 'What it signed for is made ready to go back on it once this phone reaches the mint, and the card\u2019s next tap here puts it back.'
-            : 'Tap it again to put back the ' + this.fcSats(e.owed, u) + ' it signed for. ' + this.fcNoPinWords()),
-        chip: 'Hold it still until the phone says to remove it.' },
-        e.made === false ? { shut: { label: 'OK' } } : { retry: 'TAP CARD', go: () => this.fcWriteAsk({}), shut: { label: 'LATER' } }),
+      'interrupted': () => e.askBack
+        ? { tone: 'warn', title: 'THE CARD LEFT TOO SOON',
+            reason: 'The card was taken away as it was signing. Tap it again with its PIN to finish the withdrawal.',
+            chip: 'Hold it still until the phone says to remove it.',
+            retry: 'TAP CARD', go: () => this.fcAskBackStart(e.key, u), shut: { label: 'LATER' } }
+        : Object.assign({ tone: 'warn', title: opt.paying ? 'NOT PAID' : 'THE CARD LEFT TOO SOON',
+            reason: 'The card was taken away too soon. ' + (opt.paying ? 'Nothing was paid. ' : 'Nothing was taken. ')
+              + (e.made === false
+                ? 'What it signed for is made ready to go back on it once this phone reaches the mint, and the card\u2019s next tap here puts it back.'
+                : 'Tap it again to put back the ' + this.fcSats(e.owed, u) + ' it signed for. ' + this.fcNoPinWords()),
+            chip: 'Hold it still until the phone says to remove it.' },
+            e.made === false ? { shut: { label: 'OK' } } : { retry: 'TAP CARD', go: () => this.fcWriteAsk({}), shut: { label: 'LATER' } }),
       'spent': () => ({ title: opt.taken ? 'NOT PAID' : 'ALREADY SPENT',
         reason: 'The mint says this card’s money was already spent.' }),
       'no-nfc': () => ({ tone: 'warn', title: 'NO CARD READER', reason: 'This phone cannot read a card.' }),
@@ -35301,6 +35306,52 @@ class Component extends DCLogic {
         // (by itself only for the flow still current: a newer card flow has the sheet now)
         this._fcResumeT = setTimeout(() => { if (this.fcFlowLive(f)) this.fcWithdrawRun(sats ? ask : 0, pin, took, { rest: ask }, u, f); }, 2500);
       });
+  }
+
+  /* Finish a withdrawal cut off as the card signed: asks for the PIN, then runs a tap that asks for the signature and nothing else. */
+  fcAskBackStart(key, unit) {
+    const W = window.FoxyWallet;
+    if (!W) return;
+    const u = unit === 'usd' ? 'usd' : (unit === 'sat' ? 'sat' : '');
+    const f = this.fcFlowStart(key);
+    this.fcAskPin({
+      title: 'CARD PIN',
+      subtitle: 'Tap the card to finish the withdrawal.',
+      cta: 'TAP CARD',
+    }, (pin) => {
+      if (!this.fcFlowLive(f)) return;
+      this.fcTap({ pinGen: (pin && pin === f.pin) ? f.lock : undefined, flow: 'withdraw', warm: true },
+        (link, on, progress) => W.cardAskBackTap(link, Object.assign({ pin, on, progress }, key ? { only: key } : {}, u ? { unit: u } : {})))
+        .then((r) => {
+          const got = this.fcAmt(r);
+          const ru = (r && r.unit) || u || 'sat';
+          if (r && r.hash) this.txIsNew(r.hash);
+          this.fcMoved({});
+          if (got > 0) {
+            if (r && r.card && this.fcWithdrew(r.card)) { this.fcWithdrawnScreen(got, ru); }
+            else { this.fcGone(); this.fcWithdrawnScreen(got, ru); }
+            const ch = r && r.change;
+            if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, ru, pin, ch.card, r.hash);
+            return;
+          }
+          if (r && r.card) this.fcWithdrew(r.card);
+          if (r && r.lost) {
+            this.blockedCard('fc-askback-lost', {
+              tone: 'warn', title: 'NOT TAKEN OFF',
+              reason: 'This card no longer holds that signature. If this phone set it up, you can recover it after its date with RESTORE LOST CARD.',
+              shut: { label: 'OK' },
+            });
+            return;
+          }
+          this.blockedCard('fc-askback-none', {
+            tone: 'warn', title: 'NOT TAKEN OFF',
+            reason: 'The card did not finish signing. Your money is still on the card.',
+            shut: { label: 'OK' },
+          });
+        }, (e) => {
+          this.fcFailed(e, { taken: true, again: () => this.fcAskBackStart(key, u) });
+        });
+    });
   }
 
   /* The end of a withdrawal that took money off the card: the app's own success screen, RECEIVED, with its flash, as money that
