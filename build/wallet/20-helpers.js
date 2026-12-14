@@ -1994,7 +1994,7 @@
       /* A till's request (08d-till.js): locked to the keeper, checked at the
        * mint, and sent to the keeper; never into this phone's pile, and no
        * change made. Nothing below is for it. */
-      if (p.purpose === 'till') return tillRequestPaid(p, answer, body, over, !!keysAsked);
+      if (p.purpose === 'till') return tillRequestPaid(p, answer, body, over, !!keysAsked, p.paidBefore);
       /* The payment's unit, which `readPayment` has held to the request's:
        * every figure below is in it (sats, or cents), and `sats` is said only
        * of a sat payment. A dollar payment is 0 sats. */

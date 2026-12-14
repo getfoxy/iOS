@@ -955,6 +955,7 @@
     try { j = parseBody(String(body || '')); } catch (e) { j = null; }
     if (!j || typeof j !== 'object' || typeof j.id !== 'string' || typeof j.mint !== 'string') return null;
     var open = Object.prototype.hasOwnProperty.call(openRequests, j.id) ? openRequests[j.id] : null;
+    if (!open) { var again = paidAgainFor(j.id, j.proofs); if (again) open = again.open; }
     if (!open || !Array.isArray(open.mints)) return null;
     var mint = canonicalMint(j.mint);
     if (!mint || mint === canonicalMint(String(here || ''))) return null;

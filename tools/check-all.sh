@@ -608,6 +608,7 @@ check "tap nearby"     1 node tests/tap-nearby.js
 check "tap held"       1 node tests/tap-held.js
 check "tap paused"     1 node tests/tap-paused.js
 check "tap settle"     1 node tests/tap-settle.js
+check "request paid twice" 1 node tests/request-paid-twice.js
 check "tap paid"       1 node tests/tap-paid.js
 check "received, at rest" 1 node tests/paid-rest.js
 check "received, several" 1 node tests/paid-bulk.js

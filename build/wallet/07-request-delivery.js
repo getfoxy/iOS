@@ -52,8 +52,87 @@
   function dropOpenRequest(id) {
     if (!(id in openRequests)) return;
     closeTwin(id);
+    notePaidRequest(id, openRequests[id]);
     delete openRequests[id];
     saveOpenRequests();
+  }
+
+  /* ---- a request paid a second time ----------------------------------------------------------------------------------
+   *
+   * One code can be paid twice: two customers scan it, or one pays it again. The phone keeps the request's address
+   * answering for a while after its screen goes (12-receive.js `syncInbox`, at most 180 s: FoxyBridge+Delivery.swift
+   * `handleInboxClose`), so the second payment reaches this page after the first has closed the request. A second,
+   * different payment locked to the request's key is money only this phone can spend: it is taken as a payment of its
+   * own, under its own name (`paidAgainOpen`), and a till's goes to its keeper as extra (`tillRequestPaid`'s `closed`).
+   * Anything else is refused as before, and the payer keeps it. The same pieces twice are taken once.
+   * A request just paid is held here for PAID_AGAIN_MS, in memory only (the address ends with the page). */
+  var PAID_AGAIN_MS = 4 * 60 * 1000;
+  // at most this many more payments per request, each a swap that may be refused (`reopenTaken`)
+  var PAID_AGAIN_MOST = 3;
+  var paidRequests = {};
+  function notePaidRequest(id, open) {
+    var now = Date.now();
+    Object.keys(paidRequests).forEach(function (k) { if (now - paidRequests[k].at > PAID_AGAIN_MS) delete paidRequests[k]; });
+    // (not one taken as a second payment itself, `again`, nor a payment to be carried home)
+    if (!open || typeof open !== 'object' || open.again || /^carry:/.test(String(open.purpose || ''))) return;
+    // the request's lock row as it is now: it goes once the first payment is swapped in (`dropLockKey`); never a row holding a key
+    var row = null;
+    try {
+      var one = lockKeys()[id];
+      if (one && typeof one === 'object' && typeof one.key !== 'string' && lockPubOf(one)) {
+        row = Object.assign({}, one);
+        delete row.taken;
+      }
+    } catch (e) { row = null; }
+    paidRequests[id] = { open: Object.assign({}, open), row: row, at: now, n: 0, subs: {} };
+  }
+
+  /* A payment to `id`, which is not open: the request it was, if it was paid a moment ago and every piece is locked to
+   * its key (the request's own row, or a till's keeper's), or null. Reads only. */
+  function paidAgainFor(id, proofs) {
+    var rec = id && Object.prototype.hasOwnProperty.call(paidRequests, id) ? paidRequests[id] : null;
+    if (!rec || Date.now() - rec.at > PAID_AGAIN_MS || !Array.isArray(proofs) || !proofs.length) return null;
+    var till = rec.open.purpose === 'till';
+    var pub = till ? String(rec.open.tillLock || '').toLowerCase() : lockPubOf(rec.row);
+    if (!pub) return null;
+    var locked = false;
+    try { locked = proofs.every(function (pr) { return !!pr && typeof pr === 'object' && onlyLockedTo(pr, pub); }); }
+    catch (e) { locked = false; }
+    var fp = locked ? piecesFingerprint(proofs) : '';
+    if (!fp) return null;
+    var open = Object.assign({}, rec.open);
+    if (!till) { delete open.twin; delete open.twinPaid; delete open.closed; }
+    return { id: id, rec: rec, fp: fp, till: till, open: open };
+  }
+
+  // whether history holds a row for these very pieces (`piecesFingerprint`, on every row a payment in writes: `fp`)
+  function loggedPieces(fp) {
+    if (!fp) return false;
+    var list = load(K.log, []);
+    return Array.isArray(list) && list.some(function (e) { return !!e && e.fp === fp; });
+  }
+
+  /* The second payment, checked (`readPayment`): refused if this phone has these pieces already, by any road. A till's
+   * keeps the request's name (it is taken as extra, with no sale). Any other is opened as a request of its own, named
+   * for its pieces, with a copy of the paid request's lock row, so everything after it (the unclaimed row, the claim,
+   * the history entry `req-<name>`, its lock row going once it lands) is that payment's alone. Answers the name. */
+  function paidAgainOpen(again, token, proofs) {
+    var rec = again.rec;
+    var sub = again.id + '-' + again.fp;
+    // the same payment again after a refusal that took nothing, or still being taken (`_requestsBeingPaid` answers that)
+    if (!again.till && Object.prototype.hasOwnProperty.call(openRequests, sub)) return sub;
+    var have = !!rec.subs[again.fp] || loggedPieces(again.fp);
+    try { have = have || !!heldAlready(token) || !!takenAnyBefore(proofs); } catch (e) { /* the mint refuses a second spend all the same */ }
+    if (have) throw paymentRefused(409, 'This phone already has that ecash. Nothing more was taken.');
+    if (rec.n >= PAID_AGAIN_MOST) throw paymentRefused(422, 'That request has already been paid on this phone. Nothing was taken.');
+    if (again.till) { rec.n += 1; return again.id; }
+    if (rec.row) keepLockKey(sub, Object.assign({}, rec.row, { at: Date.now() }));
+    rec.n += 1;
+    rec.subs[again.fp] = true;
+    openRequests[sub] = Object.assign({}, again.open, { at: Date.now(), again: again.id });
+    saveOpenRequests();
+    console.log('[foxy] a request paid a moment ago was paid again, locked to this phone; taken as a payment of its own');
+    return sub;
   }
 
   /* Two requests for one price, one in each currency (a till that takes both, 12-receive.js `tillTwinRequest`): each names
@@ -3618,6 +3697,9 @@
     if (!j || typeof j !== 'object' || Array.isArray(j)) throw paymentRefused(400, 'That is not a payment.');
     var id = typeof j.id === 'string' ? j.id : '';
     var open = id && Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
+    // paid a moment ago, and this paid again locked to its key (`paidAgainFor`): read against the request it was
+    var again = open ? null : paidAgainFor(id, j.proofs);
+    if (again) open = again.open;
     if (!open) throw refundable(paymentRefused(422, 'That payment answers no request open here.'));
     /* Its other half paid first (a till in both, `closeTwin`): already paid, and nothing taken. Being paid at this moment:
      * 409, as a second payment to the one request is (`_requestPaid`). */
@@ -3739,6 +3821,13 @@
      * the change already swapped, which is money made and lost in one step. */
     var changeTo = typeof j.changeTo === 'string' && /^0[23][0-9a-f]{64}$/i.test(j.changeTo)
       ? j.changeTo.toLowerCase() : '';
+    /* Paid again (`paidAgainOpen`): a till's keeps its request's name and goes to the keeper as extra (`paidBefore`, the
+     * request as it was); any other is a request of its own from here on. Last, so nothing is opened for a payment refused above. */
+    var paidBefore = null;
+    if (again) {
+      id = paidAgainOpen(again, encodeToken(mint, proofs, paidIn), proofs);
+      if (again.till) paidBefore = again.open;
+    }
     /* `unit` is what came, its own; a till's paid in the other unit says the request's (`forUnit`, in which `asked` is),
      * what it was worth there after the fee (`value`) and the price (`rate`). */
     return { id: id, mint: mint, proofs: proofs, unit: paidIn, amount: amount, sats: paidIn === 'sat' ? amount : 0,
@@ -3755,7 +3844,8 @@
              overpaid: j.overpaid === true,
              // who paid, as the payer names itself to a phone with no route (`payerTag`), or ''
              from: payerIdOf(j.from),
-             memo: typeof j.memo === 'string' ? j.memo.slice(0, 200) : '' };
+             memo: typeof j.memo === 'string' ? j.memo.slice(0, 200) : '',
+             paidBefore: paidBefore };
   }
 
   /* An ordinary web address a request is paid to, or false. A page on the web

@@ -149,6 +149,7 @@
        * store (a browser), settled() has nothing to wait for. */
       const shown = () => {
         this._creqs[key] = Object.assign({ text: text, inbox: ways }, sale ? { sale } : {});
+        if (ways && this._inboxUrl) this._inboxShown = true;
         this.setState({ creqMade: Date.now() });
         return text;
       };
@@ -399,6 +400,7 @@
      * (`_inboxGen`, red team 2026-11-23) */
     this._inboxGen = (this._inboxGen || 0) + 1;
     this._inboxUrl = null;
+    this._inboxShown = false;
     this._inboxOpening = null;
     this._inboxLeftAt = 0;
     // (a keeper's sale's requests noted first: a payer who scanned before the trip still pays the sale, 26m-till.js `tillSaleNote`)
@@ -638,8 +640,13 @@
      * It costs nothing to wait: the phone hands the next screen a fresh warm
      * address immediately (warmSpare), and backgrounding still closes
      * everything outright. */
-    const shown = Object.keys(this._creqs || {}).length > 0;
+    /* `_creqs` is emptied as soon as a request is paid (`forgetRequests`,
+     * `syncTill`), so `_inboxShown` remembers that a request naming this
+     * address was shown: the address stays up 90 s for another payment to the
+     * same code, and an address nobody was ever given still goes at once. */
+    const shown = !!this._inboxShown || Object.keys(this._creqs || {}).length > 0;
     this._inboxUrl = null;
+    this._inboxShown = false;
     if (this.tillSaleNote) this.tillSaleNote();
     this._creqs = {};
     if (W && W.closeInbox) W.closeInbox(shown ? 90 : 0);
