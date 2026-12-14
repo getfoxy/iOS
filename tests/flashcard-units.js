@@ -2179,7 +2179,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
    * screen: a dollar card that holds bitcoin, $10 typed, is 1,000 cents in the yes the phone is asked and on the card; the same with both
    * currencies and with dollars alone; a bitcoin card $10 at the price in sats, whether it holds bitcoin or dollars alone. A figure in
    * the other unit is refused before anything is written. A dollar card whose limits an earlier Foxy wrote is shown CHECK YOUR LIMITS
-   * once, at its owner's next read (`fcLimitsCheckMaybe`, `cardLimitsCheckedNote`). */
+   * once, at its owner's next read (`fcLimitsCheckMaybe`, `cardLimitsCheckedNote`, `cardLimitsCheckedAll`). */
   if (want(23)) {
     const ownerOn = async (H, card) => {
       H.nfc = card;
@@ -2272,6 +2272,12 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       ok((await why(Promise.resolve().then(() => H.W.cardLimitFigure({ cardUnit: 'usd', sats: 15625, unit: 'sat', price: 64000 })))) === 'bad-limit'
          && (await why(Promise.resolve().then(() => H.W.cardLimitFigure({ cardUnit: 'sat', sats: 1000, unit: 'usd' })))) === 'bad-limit',
          '1C: the yes’s number is refused in another unit than the card’s');
+      // non-integer / coerced values (null, '', boolean, float, string) refused by both cardLimitFigure and cardSetLimit
+      for (const bad of [null, '', false, true, 10.5, '1000']) {
+        ok((await why(Promise.resolve().then(() => H.W.cardLimitFigure({ cardUnit: 'usd', sats: bad, unit: 'usd' })))) === 'bad-limit'
+           && (await why(H.W.cardSetLimit(card, { sats: bad, noPin: true, unit: 'usd' }))) === 'bad-limit',
+           '1C: non-integer/coerced limit refused (' + JSON.stringify(bad) + ')');
+      }
       card.tap();
       const was = card.state.noPinLimit;
       const r = await why(H.W.cardSetLimit(card, { sats: 15625, noPin: true, unit: 'sat', price: PRICE }));
@@ -2286,17 +2292,32 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     // CHECK YOUR LIMITS: once, at the owner's next read, for a dollar card whose limits this phone did not write in this build
     {
       const unmark = (H, key) => {
-        const all = JSON.parse(H.storage.getItem('foxy.flashcard.cards') || '{}');
-        if (all[key]) delete all[key].limitsChecked;
-        H.storage.setItem('foxy.flashcard.cards', JSON.stringify(all));
+        const all = JSON.parse(H.storage.getItem('foxy.flashcard.limitsChecked') || '{}');
+        delete all[key];
+        H.storage.setItem('foxy.flashcard.limitsChecked', JSON.stringify(all));
       };
       const title = (holder) => (cardUp(holder) && cardUp(holder).title) || '';
       const { H, card } = await world({ unit: 'usd', session: true });
       await add(H, card, 3000, 'sat');
       let holder = await ownerOn(H, card);
       ok(title(holder) !== 'CHECK YOUR LIMITS', '1C: a dollar card set up in this build: nothing to check', title(holder));
-      // as a card whose limits were written before (its row has no mark)
+      // as a card whose limits were written before (not in limitsChecked)
       unmark(H, card.key);
+      // fcRead with an `after` callback (fcLiveFirst): must NOT pop CHECK YOUR LIMITS or mark it
+      {
+        H.nfc = card;
+        const hAfter = appOn(H, { screen: 'flashcard', stack: ['home'] });
+        hAfter.price = PRICE;
+        let ran = false;
+        card.tap();
+        hAfter.fcRead(false, null, () => { ran = true; });
+        await until('fcRead with after', () => ran && !(hAfter._fcTaps > 0));
+        await uiSettle();
+        ok(title(hAfter) !== 'CHECK YOUR LIMITS', '1C: fcRead with after callback does not pop CHECK YOUR LIMITS', title(hAfter));
+      }
+      // unacknowledged prompt (app killed before pressing LIMITS or CLOSE): not marked yet, still prompts on next read
+      holder = await ownerOn(H, card);
+      ok(title(holder) === 'CHECK YOUR LIMITS', '1C: still prompts after skipped fcRead(after)', title(holder));
       holder = await ownerOn(H, card);
       const up = cardUp(holder);
       ok(title(holder) === 'CHECK YOUR LIMITS' && up.has('LIMITS') && up.has('CLOSE'), '1C: a dollar card with limits from before: CHECK YOUR LIMITS at its owner’s read, LIMITS and CLOSE', up && up.all);
@@ -2304,6 +2325,19 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       ok(holder.state.screen === 'fcLimits', '1C: LIMITS opens the card’s limits', holder.state.screen);
       holder = await ownerOn(H, card);
       ok(title(holder) !== 'CHECK YOUR LIMITS', '1C: and only once', title(holder));
+      // restored phone (card not in foxy.flashcard.cards): still prompts once, then stops after CLOSE
+      {
+        const rows = JSON.parse(H.storage.getItem('foxy.flashcard.cards') || '{}');
+        delete rows[card.key];
+        H.storage.setItem('foxy.flashcard.cards', JSON.stringify(rows));
+        unmark(H, card.key);
+        const rh = await ownerOn(H, card);
+        const rup = cardUp(rh);
+        ok(title(rh) === 'CHECK YOUR LIMITS' && rup && rup.has('CLOSE'), '1C: restored phone (no card row on file) still shows CHECK YOUR LIMITS once', title(rh));
+        if (rup) rup.press('CLOSE');
+        const rh2 = await ownerOn(H, card);
+        ok(title(rh2) !== 'CHECK YOUR LIMITS', '1C: restored phone does not prompt again after CLOSE', title(rh2));
+      }
       const t0 = process.hrtime.bigint();
       const check = H.W.cardLimitsToCheck || (() => false);
       for (let i = 0; i < 1000; i++) check(holder._fcCard);

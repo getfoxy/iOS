@@ -976,8 +976,11 @@
       if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var npGiven = o.noPin !== undefined && o.noPin !== null && o.noPin !== false;
-      var sats = Math.round(Number(npGiven ? (o.noPin === true ? o.sats : o.noPin) : o.sats));
-      if (!(sats >= 0 && sats <= 4294967295)) return Promise.reject(cardError('bad-limit', 'That is not a limit a card can hold.'));
+      var raw = npGiven ? (o.noPin === true ? o.sats : o.noPin) : o.sats;
+      if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0 || raw > 4294967295) {
+        return Promise.reject(cardError('bad-limit', 'That is not a limit a card can hold.'));
+      }
+      var sats = raw;
       var t = cardTalk(link);
       var key, dollars = false;
       /* Read the short way: a limit is set, and what is on the card is not looked at. The allowance's twelve bytes carry the limit
@@ -1069,9 +1072,10 @@
     cardApprove: function (op) { return cardApprove(op); },
     /* The number a limit will be written with, for the keeper's yes before the tap (08a-flashcard.js `cardLimitFigure`): { n, unit, rate }. */
     cardLimitFigure: function (o) { return cardLimitFigure(o); },
-    /* CHECK YOUR LIMITS: true, once, at its owner's read of a dollar card on file here whose limits were set before this build
-     * (08a-flashcard.js `cardLimitsToCheck`, which marks it). */
+    /* CHECK YOUR LIMITS: true when an owner's read of a dollar card with limits should prompt once (`cardLimitsToCheck`),
+     * and `cardLimitsCheckedNote` to record that the owner has acknowledged it. */
     cardLimitsToCheck: function (card) { return cardLimitsToCheck(card); },
+    cardLimitsCheckedNote: function (cardKey) { return cardLimitsCheckedNote(cardKey); },
 
     /* The cards on file here: those this phone set up with a key to take their money back, and those it claimed (TIE OWNERSHIP),
      * { key: { mint, refundKey, at, ... } }. Not a card it only loaded, nor one it set up as cash for somebody else. */
