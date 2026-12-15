@@ -821,6 +821,7 @@
     ["g_0_holds_money_in_a_currency_foxy_pxm","{0} holds money in a currency Foxy cannot move. Spend it there first.","r"],
     ["g_0_made_its_invoice_for_1_sats_ywa","{0} made its invoice for {1} sats, not the {2} asked for. Nothing was paid.","rtt"],
     ["g_0_says_this_payment_went_through_its_kf6","{0} says this payment went through. Its proof shows whoever was paid.","r"],
+    ["g_0_withdrawal_did_not_finish_tap_the_yo4","{0} withdrawal did not finish. Tap the card to finish the withdrawal.","t"],
     ["g_everything_at_0_moves_to_the_mint_tun","Everything at {0} moves to the mint you pick. Then {1} leaves your list.","rr"],
     ["g_it_is_yours_at_0_and_on_ycr","It is yours at {0} and on its way home. Foxy finishes it when it can.","t"],
     ["g_moving_0_sats_costs_up_to_1_mnx","Moving {0} sats costs up to {1} with the mint’s fees, and you hold {2} at {3}.","tttr"],

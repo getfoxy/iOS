@@ -421,7 +421,7 @@ async function asked(H, card) {
    * of the card, and the till's pieces are known to it only from the card. */
   const usedOf = (card) => card.state.slots.filter((x) => x.status === 2).length;
   const clears = (card) => card.sent.filter((a) => a.slice(0, 4) === 'b031').length;
-  const FRIEND = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+  const FRIEND = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
   {
     const { H, R, card } = await world(2000);
     const F = await funded({ sharedMint: H.mint, words: FRIEND }, 9000);

@@ -25,7 +25,7 @@ const RUN = [
   'flashcard-offline', 'flashcard-offline-tail', 'flashcard-offline-ui', 'flashcard-usd', 'flashcard-usd-ui', 'flashcard-units', 'flashcard-tap-time',
   'card-end-marks', 'card-loads-spent', 'till-caps', 'till-wallet', 'till-ui', 'till-tips', 'flashcard-cashier', 'hostile-mint',
   'flashcard-kill', 'flashcard-giveup-unlisted', 'flashcard-planted-rows', 'flashcard-planted-split', 'flashcard-planted-reset',
-  'card-dropoff-ended', 'flashcard-change-c-kept', 'flashcard-takeback-dust', 'flashcard-topup-fill',
+  'card-dropoff-ended', 'flashcard-change-c-kept', 'flashcard-takeback-dust', 'flashcard-topup-fill', 'flashcard-withdraw-recovery',
 ];
 const NOT_RUN = {
   'flashcard-model': 'replays the 2.3 recording byte for byte; 3.0 has its own replay (flashcard-model-30)',

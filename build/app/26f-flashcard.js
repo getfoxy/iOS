@@ -1369,13 +1369,20 @@
        * has not answered yet, once it has. Said by what the person was doing. */
       /* Not made yet (no route to the mint): there is nothing to write, and a
        * TAP CARD here only found "nothing was waiting for this card". */
-      'interrupted': () => Object.assign({ tone: 'warn', title: opt.paying ? 'NOT PAID' : 'THE CARD LEFT TOO SOON',
-        reason: 'The card was taken away too soon. ' + (opt.paying ? 'Nothing was paid. ' : 'Nothing was taken. ')
-          + (e.made === false
-            ? 'What it signed for is made ready to go back on it once this phone reaches the mint, and the card\u2019s next tap here puts it back.'
-            : 'Tap it again to put back the ' + this.fcSats(e.owed, u) + ' it signed for. ' + this.fcNoPinWords()),
-        chip: 'Hold it still until the phone says to remove it.' },
-        e.made === false ? { shut: { label: 'OK' } } : { retry: 'TAP CARD', go: () => this.fcWriteAsk({}), shut: { label: 'LATER' } }),
+      'interrupted': () => e.askBack
+        ? { tone: 'warn', title: 'THE CARD LEFT TOO SOON',
+            reason: e.renewing
+              ? 'The card was taken away while renewing. Tap it again with its PIN to bring the money into this phone, then add it back onto the card.'
+              : 'The card was taken away as it was signing. Tap it again with its PIN to finish the withdrawal.',
+            chip: 'Hold it still until the phone says to remove it.',
+            retry: 'TAP CARD', go: () => this.fcAskBackStart(e.key, u), shut: { label: 'LATER' } }
+        : Object.assign({ tone: 'warn', title: opt.paying ? 'NOT PAID' : 'THE CARD LEFT TOO SOON',
+            reason: 'The card was taken away too soon. ' + (opt.paying ? 'Nothing was paid. ' : 'Nothing was taken. ')
+              + (e.made === false
+                ? 'What it signed for is made ready to go back on it once this phone reaches the mint, and the card\u2019s next tap here puts it back.'
+                : 'Tap it again to put back the ' + this.fcSats(e.owed, u) + ' it signed for. ' + this.fcNoPinWords()),
+            chip: 'Hold it still until the phone says to remove it.' },
+            e.made === false ? { shut: { label: 'OK' } } : { retry: 'TAP CARD', go: () => this.fcWriteAsk({}), shut: { label: 'LATER' } }),
       'spent': () => ({ title: opt.taken ? 'NOT PAID' : 'ALREADY SPENT',
         reason: 'The mint says this card’s money was already spent.' }),
       'no-nfc': () => ({ tone: 'warn', title: 'NO CARD READER', reason: 'This phone cannot read a card.' }),
@@ -5996,6 +6003,59 @@
       });
   }
 
+  /* Finish a withdrawal cut off as the card signed: asks for the PIN, then runs a tap that asks for the signature and nothing else. */
+  fcAskBackStart(key, unit) {
+    const W = window.FoxyWallet;
+    if (!W) return;
+    const u = unit === 'usd' ? 'usd' : (unit === 'sat' ? 'sat' : '');
+    this.fcAskPin({
+      title: 'CARD PIN',
+      subtitle: 'Tap the card to finish the withdrawal.',
+      cta: 'TAP CARD',
+    }, (pin) => {
+      const f = this.fcFlowStart(pin, key);
+      this.fcTap({ pinGen: f.lock, flow: 'withdraw', warm: true },
+        (link, on, progress) => W.cardAskBackTap(link, Object.assign({ pin, on, progress }, f.card ? { only: f.card } : {}, u ? { unit: u } : {})))
+        .then((r) => {
+          const got = this.fcAmt(r);
+          const ru = (r && r.unit) || u || 'sat';
+          if (r && r.hash) this.txIsNew(r.hash);
+          this.fcMoved({});
+          if (got > 0) {
+            if (r && r.card && this.fcWithdrew(r.card)) { this.fcWithdrawnScreen(got, ru); }
+            else { this.fcGone(); this.fcWithdrawnScreen(got, ru); }
+            const ch = r && r.change;
+            if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, ru, pin, ch.card, r.hash);
+            return;
+          }
+          if (r && r.card) this.fcWithdrew(r.card);
+          if (r && r.found > 0) {
+            this.blockedCard('fc-askback-found', {
+              tone: 'warn', title: 'MONEY ON ITS WAY',
+              reason: 'Nothing is lost. Wait for it to settle before paying again.',
+              shut: { label: 'OK' },
+            });
+            return;
+          }
+          if (r && r.lost) {
+            this.blockedCard('fc-askback-lost', {
+              tone: 'warn', title: 'NOT TAKEN OFF',
+              reason: 'This card no longer holds that signature. If this phone set it up, you can recover it after its date with RESTORE LOST CARD.',
+              shut: { label: 'OK' },
+            });
+            return;
+          }
+          this.blockedCard('fc-askback-none', {
+            tone: 'warn', title: 'NOT TAKEN OFF',
+            reason: 'The card did not finish signing. Your money is still on the card.',
+            shut: { label: 'OK' },
+          });
+        }, (e) => {
+          this.fcFailed(e, { taken: true, again: () => this.fcAskBackStart(key, u) });
+        });
+    });
+  }
+
   /* The end of a withdrawal that took money off the card: the app's own success screen, RECEIVED, with its flash, as money that
    * arrives ends (12-receive.js), in the card's unit, ADDED TO the balance it went into. DONE there is where the withdrawal began. */
   fcWithdrawnScreen(got, unit) {
@@ -9423,11 +9483,18 @@
     }));
   }
 
+  /* Pending interrupted withdrawals for this card (including Build 34 rows) that can be finished with a PIN tap. */
+  fcAskedPending(fc) {
+    const W = this.fcW();
+    if (!(W && W.cardAskedPending && fc && fc.key)) return [];
+    try { return W.cardAskedPending(fc.key) || []; } catch (e) { return []; }
+  }
+
   /* What the card's menu button and its HISTORY row say: 'red' while the mint says something on the card is already spent, 'amber'
-   * while money waits to go onto a card, red over amber, and '' when neither stands. */
+   * while money waits to go onto a card or a withdrawal waits to finish, red over amber, and '' when neither stands. */
   fcAlert(fc) {
     if (this.fcSpentWords(fc)) return 'red';
-    return this.fcOwed().some((r) => r.amount > 0) ? 'amber' : '';
+    return (this.fcOwed().some((r) => r.amount > 0) || this.fcAskedPending(fc).length > 0) ? 'amber' : '';
   }
 
   /* The look of it: the ring that turns on home's shield and menu button ('foxyRing'), in the colour, on the card's menu button; and
@@ -9463,6 +9530,11 @@
     this.fcOwedWords(fc).forEach((o) => {
       rows.push(row({ kind: 'owed', name: o.text, initial: '!', tileBg: AMBER, stroke: AMBER, line2: o.sub, line2Color: AMBER,
         open: () => this.fcHistWrite() }));
+    });
+    this.fcAskedPending(fc).forEach((p) => {
+      rows.push(row({ kind: 'askback', name: 'Withdrawal did not finish', amtText: this.fcSats(p.want || p.amount, p.unit),
+        initial: '!', tileBg: AMBER, stroke: AMBER, line2: 'Tap the card to finish the withdrawal.', line2Color: AMBER,
+        open: () => this.fcHistAskBack(p.card, p.unit) }));
     });
     const v = this.fcVerifiedWords(fc);
     if (v[0]) {
@@ -9515,6 +9587,15 @@
       return;
     }
     this.fcWriteAsk({});
+  }
+
+  fcHistAskBack(key, unit) {
+    if (this.state.screen === 'history' && (this.state.stack || []).slice(-1)[0] === 'flashcard') {
+      this.setState((p) => ({ screen: 'flashcard', stack: p.stack.slice(0, -1) }));
+      setTimeout(() => this.fcAskBackStart(key, unit), 0);
+      return;
+    }
+    this.fcAskBackStart(key, unit);
   }
 
   /* The Foxy Card screen (`flashcard`): the card that was tapped, or the invitation to tap one. */
@@ -9606,6 +9687,15 @@
      * back from RESTORE LOST CARD. */
     if (on && asOf && !handed && past && this.fcAnyMoney(fc)) {
       notes.push({ text: 'Its date has passed. Tap it to renew it, or take its money back from RESTORE LOST CARD.', tap: live(() => this.fcRenew()) });
+    }
+    // pending interrupted withdrawals (e.g. after pressing LATER, or Build 34 rows): offer TAP CARD right on the card screen
+    if (on && fc && fc.key) {
+      this.fcAskedPending(fc).forEach((p) => {
+        notes.push({
+          text: this.fcSats(p.want || p.amount, p.unit) + ' withdrawal did not finish. Tap the card to finish the withdrawal.',
+          tap: () => this.fcAskBackStart(fc.key, p.unit),
+        });
+      });
     }
     // money this phone sent the card for pickup, waiting, or come back unpicked (26v-card-delivery.js, `fcDropLine`)
     if (on && fc && fc.key && fc.ownedHere === true && this.fcDropLine) {
