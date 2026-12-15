@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Часть денег на этой карте нельзя проверить, поэтому ничего не принято. Попробуйте меньшую сумму.",
     "Some payments are hidden by your filters.": "Часть платежей скрыта вашими фильтрами.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Некоторые платежи сообщением из других кошельков пока могут отклоняться. Платежи из Foxy по-прежнему приходят.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Некоторые платежи кассы ещё ждут подтверждения владельца. Стирание этого телефона удалит их.",
     "Someone": "Кто-то",
     "Something else is moving money right now. Try again in a moment.": "Что-то другое сейчас перемещает деньги. Повторите через минуту.",
     "Something that looked like a key, a token or a quote was left out.": "Всё, что похоже на ключ, токен или котировку, убрано.",

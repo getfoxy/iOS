@@ -188,6 +188,13 @@ async function run() {
       'keeper till THIS SESSION excludes waiting and expired invoices', JSON.stringify(tItems.map((x) => x.name)));
     ok(tItems.length > 0 && tItems.every((x) => typeof x.mintText === 'string'),
       'tillHistory sets mintText on every row (no unresolved template)', JSON.stringify(tItems.map((x) => x.mintText)));
+
+    // HISTORY with ONLY unpaid invoices suppresses historyEmpty so "NOTHING TO SEE YET!" doesn't show under PENDING
+    const onlyUnpaid = [{ label: 'TODAY', items: [rows[1]] }];
+    const { app: uApp } = makeApp(W, { history: onlyUnpaid, histAll: onlyUnpaid, histAllFor: onlyUnpaid, till: null, screen: 'history' });
+    const uVals = uApp.renderHistory({ s: uApp.state, sc: 'history' });
+    ok(uVals.histPendingShown === true && uVals.historyEmpty === false,
+      'HISTORY with only unpaid invoices shows PENDING card and suppresses historyEmpty', JSON.stringify({ shown: uVals.histPendingShown, empty: uVals.historyEmpty }));
   }
 
   /* ==========================================================================
@@ -372,6 +379,86 @@ async function run() {
     const migLog = M.store('foxy.cashu.log', []);
     ok(!migLog.some((e) => e && e.hash === 'legacy-sale-1') && migLog.some((e) => e && e.hash === 'guest-tip-1'),
       'upgrade clears legacy forKeeper guest sale rows while keeping guest own tip row', JSON.stringify(migLog.map((e) => e.hash)));
+  }
+
+  /* ==========================================================================
+   * PART 4: Review regressions (multi-part ack race, tillSinceFor, DELETE ALL)
+   * ========================================================================== */
+  console.log('\n4. Review regressions (multi-part ack, tillSinceFor, DELETE ALL DATA)');
+  {
+    // 4a. Multi-part delivery: Part 0 acked BEFORE Part 1 finishes sending -> row MUST stay until Part 1 is also acked
+    const Cmp = walletPage(OTHER_WORDS);
+    noBooks(Cmp, 'multi-part ack regression test');
+    await Cmp.W.connect(MINT);
+    const bigProofs = [];
+    for (let i = 0; i < 110; i++) {
+      bigProofs.push({ id: '00' + 'a'.repeat(14), amount: 1, secret: 'mp-' + i + '-' + 'x'.repeat(280), C: '02' + 'b'.repeat(64) });
+    }
+    const mpPassId = '1122334455667788';
+    const mpRow = Cmp.W._tillOutboxAdd({
+      proofs: bigProofs, mint: MINT, unit: 'sat', amount: 110, to: 'nprofile1' + 'q'.repeat(60),
+      passId: mpPassId, exp: Math.floor(Date.now() / 1000) + 86400, hash: 'till-mp-1',
+    });
+    // Simulate relay failing right after Part 0 is sent (so Part 1 is NOT sent yet!)
+    let sentCount = 0;
+    const origPush = relay.push.bind(relay);
+    relay = [];
+    relayDown = false;
+    relay.push = (x) => { sentCount += 1; if (sentCount === 1) relayDown = true; return origPush(x); };
+    await Cmp.W.tillDeliver();
+    relay.push = origPush;
+    relayDown = false;
+
+    const midRow = Cmp.store('foxy.till.outbox', []).find((r) => r.hash === 'till-mp-1') || {};
+    ok(midRow.partsCount >= 2 && midRow.partsSent === 1 && !midRow.sentAt,
+      'multi-part delivery persists partsCount before Part 0 leaves', JSON.stringify({ partsCount: midRow.partsCount, partsSent: midRow.partsSent, sentAt: midRow.sentAt }));
+
+    const baseId = 'till:' + mpPassId + ':' + midRow.n;
+    // Non-indexed baseId ack MUST be refused for a multi-part row
+    const baseRef = await Cmp.W._tillArrived(midRow.ackId, JSON.stringify({ tillAck: 1, id: baseId, tok: midRow.ackTok }));
+    ok(baseRef === 'refused' && Cmp.store('foxy.till.outbox', []).some((r) => r.hash === 'till-mp-1'),
+      'non-indexed baseId ack is refused for a multi-part row', baseRef);
+
+    // Part 0 acked before Part 1 is even sent -> row MUST STAY!
+    const ack0 = await Cmp.W._tillArrived(midRow.ackId, JSON.stringify({ tillAck: 1, id: baseId + '.0', tok: midRow.ackTok }));
+    ok(ack0 === 'ack' && Cmp.store('foxy.till.outbox', []).some((r) => r.hash === 'till-mp-1'),
+      'acking Part 0 before Part 1 finishes does NOT erase the multi-part outbox row', ack0);
+
+    // Finish sending remaining parts, then ack Part 1 (and any further parts) -> row ERASED!
+    await Cmp.W.tillDeliver();
+    const afterRow = Cmp.store('foxy.till.outbox', []).find((r) => r.hash === 'till-mp-1') || {};
+    const totalP = Number(afterRow.partsCount) || 2;
+    for (let k = 1; k < totalP; k++) {
+      await Cmp.W._tillArrived(afterRow.ackId, JSON.stringify({ tillAck: 1, id: baseId + '.' + k, tok: afterRow.ackTok }));
+    }
+    ok(!Cmp.store('foxy.till.outbox', []).some((r) => r.hash === 'till-mp-1'),
+      'multi-part outbox row is erased only once all parts are confirmed');
+
+    // 4b. tillSinceFor covers older unconfirmed guest outbox rows on a guest phone with no keeper passes
+    await wait(30);
+    const fourDaysMs = 4 * 86400 * 1000;
+    const oldAtMs = Date.now() - fourDaysMs;
+    Cmp.storage.setItem('foxy.till.outbox', JSON.stringify([{
+      n: 1, passId: mpPassId, to: 'nprofile1' + 'q'.repeat(60), mint: MINT, unit: 'sat', amount: 10,
+      proofs: [{ id: '00' + 'a'.repeat(14), amount: 10, secret: 'since-1', C: '02' + 'b'.repeat(64) }],
+      hash: 'till-since-1', exp: Math.floor(Date.now() / 1000) + 86400, at: oldAtMs, sentAt: oldAtMs + 1000, tries: 1,
+      ackId: 'aabbccddeeff0011', ackTo: 'nprofile1' + 'p'.repeat(60), ackTok: 'c'.repeat(64),
+    }]));
+    Cmp.said.since.length = 0;
+    await Cmp.W.tillListen();
+    const askedSince = Cmp.said.since[Cmp.said.since.length - 1] || 0;
+    const nowS = Math.floor(Date.now() / 1000);
+    // Must reach back at least 4 days + 2 days NIP-59 backdating (i.e. <= nowS - 5.5 days), not just nowS - 2 days
+    ok(askedSince > 0 && askedSince <= Math.floor(oldAtMs / 1000) - 86400,
+      'tillListen covers older unconfirmed guest outbox rows in since', JSON.stringify({ askedSince, oldAtS: Math.floor(oldAtMs / 1000), nowS }));
+
+    // 4c. DELETE ALL DATA warns when tillPendingCount() > 0 (no amounts/details) and omits when 0
+    const { app: dApp1 } = makeApp({ tillPendingCount: () => 2, _sentTokens: () => [] });
+    const w2 = dApp1.tillPendingWords();
+    ok(/till payments.*confirmed by the keeper/i.test(w2) && !/\b2\b/.test(w2) && !/sat|\$/i.test(w2),
+      'DELETE ALL DATA warns about unconfirmed till payments with no amounts or details', w2);
+    const { app: dApp0 } = makeApp({ tillPendingCount: () => 0, _sentTokens: () => [] });
+    ok(dApp0.tillPendingWords() === '', 'DELETE ALL DATA omits till warning when tillPendingCount is 0');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

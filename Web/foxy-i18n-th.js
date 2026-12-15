@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "ตรวจสอบเงินบางส่วนในบัตรนี้ไม่ได้ จึงไม่ได้หักอะไร ลองจำนวนที่น้อยลง",
     "Some payments are hidden by your filters.": "รายการชำระเงินบางส่วนถูกซ่อนไว้ตามตัวกรองของคุณ",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "ตอนนี้การชำระเงินทางข้อความบางรายการจากกระเป๋าเงินอื่นอาจถูกปฏิเสธ การชำระเงินจาก Foxy ยังเข้ามาได้",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "การชำระเงินที่แคชเชียร์บางรายการยังรอการยืนยันจากเจ้าของร้าน การล้างเครื่องนี้จะลบรายการเหล่านั้น",
     "Someone": "ใครบางคน",
     "Something else is moving money right now. Try again in a moment.": "มีอย่างอื่นกำลังย้ายเงินอยู่ ลองอีกครั้งในอีกสักครู่",
     "Something that looked like a key, a token or a quote was left out.": "ส่วนที่ดูเหมือนคีย์ โทเค็น หรือข้อความอ้างอิงถูกตัดออกแล้ว",

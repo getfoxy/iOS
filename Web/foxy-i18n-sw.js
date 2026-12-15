@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Baadhi ya pesa kwenye kadi hii haziwezi kukaguliwa, kwa hiyo hakuna kilichochukuliwa. Jaribu kiasi kidogo zaidi.",
     "Some payments are hidden by your filters.": "Baadhi ya malipo yamefichwa na vichuji vyako.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Baadhi ya malipo kwa ujumbe kutoka pochi nyingine yanaweza kukataliwa kwa sasa. Malipo kutoka Foxy bado yanafika.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Baadhi ya malipo ya kaunta bado yanasubiri uthibitisho wa msimamizi. Kufuta simu hii kunayafuta.",
     "Someone": "Mtu",
     "Something else is moving money right now. Try again in a moment.": "Kitu kingine kinahamisha pesa sasa hivi. Jaribu tena baada ya muda mfupi.",
     "Something that looked like a key, a token or a quote was left out.": "Kitu kilichoonekana kama ufunguo, tokeni au nukuu kiliachwa.",

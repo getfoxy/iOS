@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "بخشی از پول روی این کارت قابل بررسی نیست، پس چیزی گرفته نشد. مبلغ کمتری را امتحان کنید.",
     "Some payments are hidden by your filters.": "برخی پرداخت‌ها با فیلترهای شما پنهان شده‌اند.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "فعلاً ممکن است برخی پرداخت‌ها از راه پیام از کیف‌پول‌های دیگر پذیرفته نشوند. پرداخت‌ها از Foxy همچنان می‌رسند.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "برخی پرداخت‌های صندوق هنوز منتظر تأیید مالک هستند. پاک کردن این گوشی آن‌ها را حذف می‌کند.",
     "Someone": "کسی",
     "Something else is moving money right now. Try again in a moment.": "چیز دیگری همین الان پول جابه‌جا می‌کند. چند لحظه بعد دوباره تلاش کنید.",
     "Something that looked like a key, a token or a quote was left out.": "چیزی که شبیه کلید، توکن یا نقل‌قول بود حذف شد.",

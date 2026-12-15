@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Část peněz na této kartě nelze zkontrolovat, proto nebylo nic vzato. Zkuste menší částku.",
     "Some payments are hidden by your filters.": "Některé platby jsou skryty vašimi filtry.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Některé platby zprávou z jiných peněženek mohou být zatím odmítnuty. Platby z Foxy dál přicházejí.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Některé pokladní platby stále čekají na potvrzení správce. Vymazání tohoto telefonu je odstraní.",
     "Someone": "Někdo",
     "Something else is moving money right now. Try again in a moment.": "Právě teď přesouvá peníze něco jiného. Zkuste to za chvíli znovu.",
     "Something that looked like a key, a token or a quote was left out.": "Vynecháno bylo něco, co vypadalo jako klíč, token nebo nabídka.",

@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Parte do dinheiro deste cartão não pode ser verificada, então nada foi retirado. Tente um valor menor.",
     "Some payments are hidden by your filters.": "Alguns pagamentos estão ocultos pelos filtros.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Por enquanto, alguns pagamentos por mensagem de outras carteiras podem ser recusados. Pagamentos do Foxy continuam chegando.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Alguns pagamentos do caixa ainda aguardam confirmação do responsável. Apagar este telefone os exclui.",
     "Someone": "Alguém",
     "Something else is moving money right now. Try again in a moment.": "Outra coisa está movendo dinheiro agora. Tente de novo em instantes.",
     "Something that looked like a key, a token or a quote was left out.": "Algo que parecia uma chave, um token ou uma cotação ficou de fora.",

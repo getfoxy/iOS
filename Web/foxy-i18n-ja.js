@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "このカードのお金の一部を確認できないため、何も受け取っていません。より少ない金額でお試しください。",
     "Some payments are hidden by your filters.": "フィルターにより一部の支払いが非表示になっています。",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "今のところ、他のウォレットからのメッセージによる支払いの一部はお断りすることがあります。Foxyからの支払いは引き続き届きます。",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "レジの支払いの一部はまだ管理者の確認待ちです。この端末を消去すると削除されます。",
     "Someone": "誰か",
     "Something else is moving money right now. Try again in a moment.": "ほかの処理がお金を動かしています。少し待ってからもう一度お試しください。",
     "Something that looked like a key, a token or a quote was left out.": "鍵、トークン、引用のように見える部分は除外しました。",

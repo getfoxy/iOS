@@ -1079,16 +1079,17 @@
     }
     if (idx < 0) return 'refused';
     var row = rows[idx];
-    var totalParts = Math.max(1, Number(row.partsCount) || 1);
+    var totalParts = Math.max(Number(row.partsCount) || 0, tillParts(row).length, 1);
     var allDone = false;
-    if (partIdx < 0 && totalParts <= 1) {
-      allDone = true;
-    } else if (partIdx >= 0) {
+    if (totalParts > 1) {
+      if (partIdx < 0 || partIdx >= totalParts) return 'refused';
       var acked = Array.isArray(row.partsAcked) ? row.partsAcked.slice() : [];
       if (acked.indexOf(partIdx) < 0) acked.push(partIdx);
       row.partsAcked = acked;
+      row.partsCount = totalParts;
       allDone = acked.length >= totalParts;
     } else {
+      if (partIdx >= 0 && partIdx !== 0) return 'refused';
       allDone = true;
     }
     if (allDone) {
@@ -1983,6 +1984,13 @@
             : Promise.resolve();
           return ensureAck.then(function () {
             var parts = tillParts(r);
+            // persist partsCount before Part 0 leaves so a fast ack for Part 0 can never erase a multi-part row
+            if (parts.length > 1 && Number(r.partsCount) !== parts.length) {
+              r.partsCount = parts.length;
+              var preRows = tillOutboxRows();
+              preRows.forEach(function (x) { if (x.passId === r.passId && x.n === r.n) x.partsCount = parts.length; });
+              mustSave(K.tillOutbox, preRows);
+            }
             var from = Math.max(0, Math.min(parts.length, Math.floor(Number(r.partsSent) || 0)));
             // one part after another, each marked once a relay took it: a try that fails part way sends only what is left
             return parts.slice(from).reduce(function (c, body, k) {
@@ -3202,12 +3210,18 @@
    * back from whenever it opened, so a keeper first back four days after a
    * code was made missed its first day's sales, though the page still
    * listened for them (review w4). */
-  function tillSinceFor(rows) {
+  function tillSinceFor(rows, outboxRows) {
     var nowS = Math.floor(Date.now() / 1000);
     var oldest = nowS;
     (rows || []).forEach(function (r) {
       var made = Number(r.made) > 0 ? Math.floor(Number(r.made) / 1000) : Number(r.exp) - TILL_PASS_MS / 1000;
       if (made > 0 && made < oldest) oldest = made;
+    });
+    (outboxRows || []).forEach(function (r) {
+      if (!r || r.confirmedAt) return;
+      var atMs = Number(r.at) > 0 ? Number(r.at) : Number(r.sentAt) > 0 ? Number(r.sentAt) : 0;
+      var atS = atMs > 0 ? Math.floor(atMs / 1000) : 0;
+      if (atS > 0 && atS < oldest) oldest = atS;
     });
     // a few minutes inside the phone's bound, so a clock a second on does not throw the whole answer out
     return Math.min(nowS, Math.max(oldest - TILL_BACKDATE_S, nowS - TILL_SINCE_MOST_S + 300));
@@ -3219,13 +3233,15 @@
     var on = rows.slice(-TILL_PASSES_MAX);
     var ids = on.map(function (r) { return r.id; });
     // also listen on any guest ack keys waiting for keeper confirmation
+    var waitAck = [];
     tillOutboxRows().forEach(function (r) {
-      if (r && !r.confirmedAt && r.ackId && r.ackTo && TILL_ID.test(r.ackId) && ids.indexOf(r.ackId) < 0 && ids.length < TILL_PASSES_MAX) {
-        ids.push(r.ackId);
+      if (r && !r.confirmedAt && r.ackId && r.ackTo && TILL_ID.test(r.ackId)) {
+        waitAck.push(r);
+        if (ids.indexOf(r.ackId) < 0 && ids.length < TILL_PASSES_MAX) ids.push(r.ackId);
       }
     });
     var opened = ids.length
-      ? bridgeAsk('tillInboxOpen', { ids: ids, since: tillSinceFor(on) }, 20000).then(function (n) {
+      ? bridgeAsk('tillInboxOpen', { ids: ids, since: tillSinceFor(on, waitAck) }, 20000).then(function (n) {
           var got = Number(String(n).trim()) || 0;
           console.log('[foxy] till: listening for ' + got + ' of ' + ids.length + ' cashier code(s)');
           return got;

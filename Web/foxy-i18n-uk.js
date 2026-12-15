@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Частину грошей на цій картці не можна перевірити, тому нічого не знято. Спробуйте меншу суму.",
     "Some payments are hidden by your filters.": "Деякі платежі приховано вашими фільтрами.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Деякі платежі повідомленням з інших гаманців поки можуть відхилятися. Платежі з Foxy і далі надходять.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Деякі платежі каси ще чекають підтвердження власника. Стертя цього телефону видалить їх.",
     "Someone": "Хтось",
     "Something else is moving money right now. Try again in a moment.": "Зараз гроші переміщує щось інше. Спробуйте ще раз за мить.",
     "Something that looked like a key, a token or a quote was left out.": "Усе, що скидалося на ключ, токен або котирування, прибрано.",

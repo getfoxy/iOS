@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "A kò lè ṣàyẹ̀wò apá kan owó tó wà lórí káàdì yìí, nítorí náà a kò gbà nǹkan. Gbìyànjú iye tó kéré.",
     "Some payments are hidden by your filters.": "Àwọn àlẹ̀mọ́ rẹ ti fi àwọn ìsanwó kan pamọ́.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "A lè kọ àwọn ìsanwó kan nípasẹ̀ ìfiránṣẹ́ láti àwọn àpamọ́wọ́ mìíràn fún báyìí. Àwọn ìsanwó láti Foxy ṣì ń dé.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Àwọn ìsanwó tílì kan ṣì ń dúró de ìjẹ́rìísí olùtọ́jú. Pípa fóònù yìí rẹ́ yóò pa wọ́n rẹ́.",
     "Someone": "Ẹnìkan",
     "Something else is moving money right now. Try again in a moment.": "Nǹkan mìíràn ń gbé owó lọ nísinsìnyí. Gbìyànjú lẹ́ẹ̀kan sí i láìpẹ́.",
     "Something that looked like a key, a token or a quote was left out.": "A fi nǹkan tó dà bí kọ́kọ́rọ́, tókìnì tàbí ọ̀rọ̀ àfọ̀kasí sílẹ̀.",

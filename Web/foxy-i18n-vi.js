@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Một phần tiền trên thẻ này không kiểm tra được, nên chưa lấy gì. Hãy thử số tiền nhỏ hơn.",
     "Some payments are hidden by your filters.": "Một số giao dịch đang bị ẩn bởi bộ lọc.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Tạm thời một số khoản thanh toán qua tin nhắn từ ví khác có thể bị từ chối. Thanh toán từ Foxy vẫn đến.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Một số khoản thanh toán quầy thu ngân vẫn đang chờ chủ quầy xác nhận. Xóa điện thoại này sẽ xóa chúng.",
     "Someone": "Ai đó",
     "Something else is moving money right now. Try again in a moment.": "Đang có việc khác chuyển tiền. Hãy thử lại sau giây lát.",
     "Something that looked like a key, a token or a quote was left out.": "Phần trông giống khóa, token hoặc trích dẫn đã được bỏ đi.",

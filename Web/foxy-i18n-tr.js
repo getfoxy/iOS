@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Bu karttaki paranın bir kısmı kontrol edilemiyor, bu yüzden hiçbir şey alınmadı. Daha küçük bir tutar deneyin.",
     "Some payments are hidden by your filters.": "Bazı ödemeler filtreleriniz nedeniyle gizleniyor.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Diğer cüzdanlardan mesajla gelen bazı ödemeler şimdilik geri çevrilebilir. Foxy'den gelen ödemeler gelmeye devam eder.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Bazı kasa ödemeleri hâlâ işletme sahibinin onayını bekliyor. Bu telefonu silmek onları siler.",
     "Someone": "Biri",
     "Something else is moving money right now. Try again in a moment.": "Şu an başka bir şey para taşıyor. Biraz sonra tekrar deneyin.",
     "Something that looked like a key, a token or a quote was left out.": "Anahtara, token'a veya alıntıya benzeyen bir şey çıkarıldı.",

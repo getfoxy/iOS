@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Enweghị ike ilele ụfọdụ n'ime ego dị na kaadị a, ya mere e weghị ihe ọ bụla. Nwaa obere ego.",
     "Some payments are hidden by your filters.": "Nzacha gị zoro ụfọdụ ịkwụ ụgwọ.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Enwere ike ịjụ ụfọdụ ụgwọ site na ozi sitere n’obere akpa ndị ọzọ ugbu a. Ụgwọ sitere na Foxy ka na-abata.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Ụfọdụ ịkwụ ụgwọ igbe ego ka na-eche nkwenye nke onye nlekọta. Ihichapụ ekwentị a ga-ehichapụ ha.",
     "Someone": "Mmadụ",
     "Something else is moving money right now. Try again in a moment.": "Ihe ọzọ na-akwaga ego ugbu a. Nwaa ọzọ n'oge na-adịghị anya.",
     "Something that looked like a key, a token or a quote was left out.": "Ihe dị ka igodo, token ma ọ bụ nkwuputa ka a hapụrụ.",

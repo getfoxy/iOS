@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "这张卡片上的部分资金无法核对，因此未收取任何款项。请试试较小的金额。",
     "Some payments are hidden by your filters.": "部分交易已被你的筛选条件隐藏。",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "来自其他钱包的部分消息付款暂时可能会被拒收。来自 Foxy 的付款仍会到账。",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "部分收银付款仍在等待店主确认。抹掉此手机将删除这些付款。",
     "Someone": "某人",
     "Something else is moving money right now. Try again in a moment.": "目前有其他操作正在转移资金。请稍后再试。",
     "Something that looked like a key, a token or a quote was left out.": "看起来像密钥、令牌或引用的内容已被去掉。",

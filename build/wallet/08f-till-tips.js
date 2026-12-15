@@ -408,7 +408,7 @@
       if (names.indexOf(r.name) < 0) names.push(r.name);
       try { amendTx(r.sale, { tillTipFailed: names, tillTipLeft: (Math.floor(Number(sale.tillTipLeft) || 0)) + r.amount }); } catch (x) {}
     }
-    console.warn('[foxy] till: a tip of ' + tipSaid(r.amount, r.unit) + ' for ' + r.name + ' was not sent and stays here: ' + why);
+    console.warn('[foxy] till: a tip of ' + tipSaid(r.amount, r.unit) + ' was not sent and stays here: ' + why);
     tipChanged();
     return null;
   }

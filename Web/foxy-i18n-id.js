@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Sebagian uang di kartu ini tidak bisa diperiksa, jadi tidak ada yang diambil. Coba jumlah yang lebih kecil.",
     "Some payments are hidden by your filters.": "Sebagian pembayaran disembunyikan oleh filter Anda.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Untuk sementara, beberapa pembayaran lewat pesan dari dompet lain mungkin ditolak. Pembayaran dari Foxy tetap masuk.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Beberapa pembayaran kasir masih menunggu konfirmasi pemilik. Menghapus ponsel ini akan menghapusnya.",
     "Someone": "Seseorang",
     "Something else is moving money right now. Try again in a moment.": "Ada hal lain yang sedang memindahkan uang sekarang. Coba lagi sebentar lagi.",
     "Something that looked like a key, a token or a quote was left out.": "Bagian yang tampak seperti kunci, token, atau kutipan telah dibuang.",

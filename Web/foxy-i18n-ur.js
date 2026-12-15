@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "اس کارڈ کی کچھ رقم جانچی نہیں جا سکتی، اس لیے کچھ نہیں لیا گیا۔ کم رقم آزمائیں۔",
     "Some payments are hidden by your filters.": "آپ کے فلٹرز کی وجہ سے کچھ ادائیگیاں چھپی ہوئی ہیں۔",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "فی الحال دوسرے والیٹس سے پیغام کے ذریعے آنے والی کچھ ادائیگیاں واپس کی جا سکتی ہیں۔ Foxy سے ادائیگیاں اب بھی پہنچتی ہیں۔",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "کچھ کاؤنٹر ادائیگیاں ابھی مالک کی تصدیق کی منتظر ہیں۔ اس فون کو مٹانے سے وہ حذف ہو جائیں گی۔",
     "Someone": "کوئی",
     "Something else is moving money right now. Try again in a moment.": "ابھی کوئی اور چیز رقم منتقل کر رہی ہے۔ کچھ دیر بعد دوبارہ کوشش کریں۔",
     "Something that looked like a key, a token or a quote was left out.": "جو چیز کلید، ٹوکن یا اقتباس جیسی لگی اسے نکال دیا گیا۔",

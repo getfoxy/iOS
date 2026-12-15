@@ -194,6 +194,14 @@
     return any ? ' An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.' : '';
   }
 
+  /* Guest till payments still waiting to be confirmed by the keeper: erasing this phone deletes the only copy (no amounts or details). */
+  tillPendingWords() {
+    const W = window.FoxyWallet;
+    let n = 0;
+    try { n = W && W.tillPendingCount ? Number(W.tillPendingCount()) || 0 : 0; } catch (e) { n = 0; }
+    return n > 0 ? ' Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.' : '';
+  }
+
   /* DELETE ALL DATA is refused while money is moving (audit 2026-12-11 H4): a SEND ALL between its legs, a payment, a swap or
    * anything holding the proof lock would write its record or row into the new wallet, or strand what it carries. Asked at
    * the first prompt and again at the wipe. Answers true when refused (and said). Money in flight only (`moneyMoving`, a request
@@ -291,7 +299,8 @@
         + (atRisk > 0 ? ' Your on-chain addresses work only on this phone. Money sent to them after this is lost.' : '')
         + this.sendAllTokensWords()
         + this.lockedTokensWords()
-        + this.cidUnsentWords(),
+        + this.cidUnsentWords()
+        + this.tillPendingWords(),
         () => ask('ARE YOU SURE?',
           'Are you sure you want to delete the keys and all data on this device?',
           () => ask('ARE YOU TRIPLE SURE?',

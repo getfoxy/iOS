@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Eminye imali ekhadini ayikwazi ukuhlolwa, ngakho akukho okuthathiwe. Zama inani elincane.",
     "Some payments are hidden by your filters.": "Ezinye izinkokhelo zifihlwe yizihlungi zakho.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Ezinye izinkokhelo ngomlayezo ezivela kwamanye ama-wallet zingenqatshwa okwamanje. Izinkokhelo ezivela ku-Foxy zisafika.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Ezinye izinkokhelo zetili zisalinde ukuqinisekiswa ngumnikazi. Ukusula le foni kuyazisusa.",
     "Someone": "Othile",
     "Something else is moving money right now. Try again in a moment.": "Okunye kuhambisa imali manje. Zama futhi ngomzuzwana.",
     "Something that looked like a key, a token or a quote was left out.": "Okuthile okwakubukeka njengokhiye, ithokheni noma ucaphuno kushiywe ngaphandle.",

@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Osaa tämän kortin rahasta ei voi tarkistaa, joten mitään ei otettu. Kokeile pienempää summaa.",
     "Some payments are hidden by your filters.": "Osa maksuista on piilotettu suodattimillasi.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Joitakin viestillä tulevia maksuja muista lompakoista voidaan toistaiseksi torjua. Maksut Foxysta tulevat yhä perille.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Jotkin kassamaksut odottavat yhä omistajan vahvistusta. Tämän puhelimen tyhjentäminen poistaa ne.",
     "Someone": "Joku",
     "Something else is moving money right now. Try again in a moment.": "Jokin muu siirtää parhaillaan rahaa. Yritä hetken kuluttua uudelleen.",
     "Something that looked like a key, a token or a quote was left out.": "Avaimelta, tokenilta tai lainaukselta näyttänyt asia jätettiin pois.",

@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Een deel van het geld op deze kaart kan niet worden gecontroleerd, dus er is niets genomen. Probeer een kleiner bedrag.",
     "Some payments are hidden by your filters.": "Sommige betalingen zijn verborgen door je filters.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Sommige betalingen per bericht van andere wallets kunnen voorlopig worden geweigerd. Betalingen vanuit Foxy komen nog steeds aan.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Sommige kassabetalingen wachten nog op bevestiging van de beheerder. Dit toestel wissen verwijdert ze.",
     "Someone": "Iemand",
     "Something else is moving money right now. Try again in a moment.": "Er verplaatst nu iets anders geld. Probeer het zo opnieuw.",
     "Something that looked like a key, a token or a quote was left out.": "Iets wat op een sleutel, een token of een offerte leek, is weggelaten.",

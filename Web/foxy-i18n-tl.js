@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Hindi masuri ang ilan sa pera sa card na ito, kaya walang kinuha. Subukan ang mas maliit na halaga.",
     "Some payments are hidden by your filters.": "Nakatago ang ilang bayad dahil sa mga filter mo.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Maaaring tanggihan muna ang ilang bayad sa mensahe mula sa ibang wallet. Dumarating pa rin ang mga bayad mula sa Foxy.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "May ilang bayad sa kaha na naghihintay pa ng kumpirmasyon ng may-ari. Mabubura ang mga ito kapag binura ang teleponong ito.",
     "Someone": "Isang tao",
     "Something else is moving money right now. Try again in a moment.": "May iba pang naglilipat ng pera ngayon. Subukan ulit sa sandali.",
     "Something that looked like a key, a token or a quote was left out.": "May naiwang isang bagay na mukhang susi, token o quote.",

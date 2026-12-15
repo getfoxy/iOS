@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "이 카드의 일부 돈을 확인할 수 없어 가져간 것이 없습니다. 더 작은 금액으로 시도하세요.",
     "Some payments are hidden by your filters.": "필터 설정으로 일부 결제 내역이 숨겨져 있습니다.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "다른 지갑에서 메시지로 오는 결제 일부는 지금은 거절될 수 있습니다. Foxy에서 오는 결제는 계속 도착합니다.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "일부 매장 결제가 아직 관리자 확인을 기다리고 있습니다. 이 휴대폰을 지우면 삭제됩니다.",
     "Someone": "누군가",
     "Something else is moving money right now. Try again in a moment.": "지금 다른 것이 돈을 옮기고 있습니다. 잠시 후 다시 시도하세요.",
     "Something that looked like a key, a token or a quote was left out.": "키, 토큰, 인용문처럼 보이는 부분은 제외했습니다.",

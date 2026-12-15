@@ -412,7 +412,7 @@
       // (a card's list with rows of its own at the top is not empty: NOTHING TO SEE YET! is not said under them)
       // (and another mint's rows still being read are not nothing)
       // (a search says what it found under its own box: `histFindLine`)
-      historyEmpty: histGroups.length === 0 && notes.length === 0 && !(findable && s.histSearch) && !(guestPending > 0 && !isPendingScreen),
+      historyEmpty: histGroups.length === 0 && notes.length === 0 && !(findable && s.histSearch) && !(!isPendingScreen && (guestPending > 0 || pendingCount > 0)),
       histAuditShown: !isPendingScreen && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
       /* Where the books sit (the keeper, 2026-11-06: "If audit adds up put it at the end of the history screen. If it doesn't
        * then it's above."): above the first row when they do not add up, or ask for something to be done (change to collect

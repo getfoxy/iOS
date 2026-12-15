@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "En del av pengarna på det här kortet kan inte kontrolleras, så inget togs. Försök med ett mindre belopp.",
     "Some payments are hidden by your filters.": "Vissa betalningar döljs av dina filter.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Vissa betalningar via meddelande från andra plånböcker kan nekas just nu. Betalningar från Foxy kommer fortfarande fram.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Vissa kassabetalningar väntar fortfarande på bekräftelse från ägaren. Att radera den här telefonen tar bort dem.",
     "Someone": "Någon",
     "Something else is moving money right now. Try again in a moment.": "Något annat flyttar pengar just nu. Försök igen om en stund.",
     "Something that looked like a key, a token or a quote was left out.": "Något som såg ut som en nyckel, en token eller ett citat har lämnats utanför.",

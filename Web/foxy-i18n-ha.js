@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "Ba za a iya duba wani ɓangare na kuɗin da ke wannan kati ba, don haka ba a ɗauki komai ba. Gwada ƙaramin adadi.",
     "Some payments are hidden by your filters.": "An ɓoye wasu biye-biye ta hanyar tatacewarka.",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "Ana iya ƙin wasu biyan kuɗi ta saƙo daga wasu walat a yanzu. Biyan kuɗi daga Foxy suna isowa har yanzu.",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "Wasu biyan kuɗin kanti suna jiran tabbatarwa daga mai shago. Goge wannan wayar zai share su.",
     "Someone": "Wani",
     "Something else is moving money right now. Try again in a moment.": "Wani abu dabam yana motsa kuɗi yanzu. Sake gwadawa nan da ɗan lokaci.",
     "Something that looked like a key, a token or a quote was left out.": "An cire wani abu da ya yi kama da maɓalli, tokin ko zance.",

@@ -1636,6 +1636,7 @@
     "Some of the money on this card can’t be checked, so nothing was taken. Try a smaller amount.": "ប្រាក់ខ្លះលើកាតនេះមិនអាចពិនិត្យបានទេ ដូច្នេះគ្មានអ្វីត្រូវបានយកទេ។ សូមសាកល្បងចំនួនតិចជាង។",
     "Some payments are hidden by your filters.": "ការទូទាត់ខ្លះត្រូវបានលាក់ដោយតម្រងរបស់អ្នក។",
     "Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.": "ការបង់ប្រាក់តាមសារមួយចំនួនពីកាបូបផ្សេងទៀតអាចត្រូវបានបដិសេធសម្រាប់ពេលនេះ។ ការបង់ប្រាក់ពី Foxy នៅតែមកដល់។",
+    "Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.": "ការទូទាត់ខ្លះនៅកន្លែងគិតប្រាក់កំពុងរង់ចាំការបញ្ជាក់ពីម្ចាស់ហាង។ ការលុបទូរសព្ទនេះនឹងលុបពួកវា។",
     "Someone": "នរណាម្នាក់",
     "Something else is moving money right now. Try again in a moment.": "មានអ្វីផ្សេងកំពុងផ្លាស់ទីប្រាក់ឥឡូវនេះ។ សូមសាកល្បងម្ដងទៀតបន្តិចទៀត។",
     "Something that looked like a key, a token or a quote was left out.": "អ្វីដែលមើលទៅដូចជាសោ ថូខិន ឬសម្រង់ ត្រូវបានដកចេញ។",
