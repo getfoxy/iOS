@@ -17,7 +17,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { loadReal, nativePhone, PHONE_WORDS } = require('./harness');
+const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
 
 let failed = 0;
 const lines = [];
@@ -481,12 +481,175 @@ async function part4Measure() {
      'baseline=' + baselineMs + 'ms, early-lookup=' + earlyConfirmMs + 'ms, repeat-paid=' + repeatConfirmMs + 'ms');
 }
 
+/* ---- Part 5: Regression tests for the 6 independent review findings ---- */
+async function part5ReviewFixes() {
+  // Finding 1: Lock-screen / background guard + drop on pinLock & putAway
+  const t1 = addressCtx((url) => (isWell(url)
+    ? reply200({ tag: 'payRequest', callback: 'https://addr.test/cb', minSendable: 1000, maxSendable: 100000000, metadata: META1 })
+    : reply200({ pr: INV10_M1 })));
+  const app1 = liftSend(t1.W, { screen: 'amount', flow: 'send', recipientKind: 'email', recipient: 'alice@addr.test', unit: 'SATS', amount: '' });
+  try {
+    app1._pinLocked = true;
+    app1.syncSend();
+    await pause(30);
+    const whileLocked = t1.of(isWell).length;
+    app1._pinLocked = false;
+    app1._putAway = true;
+    app1.syncSend();
+    await pause(30);
+    const whileAway = t1.of(isWell).length;
+    ok(whileLocked === 0 && whileAway === 0,
+       '5.1 syncLnurlEarly does nothing while _pinLocked or _putAway',
+       JSON.stringify({ whileLocked, whileAway }));
+  } finally {
+    app1.restore();
+  }
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'build', 'foxy-app.js'), 'utf8');
+  ok(/pinLock\(\) \{[\s\S]*?if \(this\.lnurlEarlyDrop\) this\.lnurlEarlyDrop\(\);/.test(appSrc)
+     && /putAway\(on\) \{[\s\S]*?if \(this\.lnurlEarlyDrop\) this\.lnurlEarlyDrop\(\);/.test(appSrc),
+     '5.1 pinLock() and putAway(true) both drop any early Lightning address lookup');
+
+  // Finding 2: Replace Seed (clearNativeSecrets(true, ...)) clears foxy.lnurl.paid and lnurlLastMeta
+  const t2 = addressCtx((url) => (isWell(url)
+    ? reply200({ tag: 'payRequest', callback: 'https://addr.test/cb', minSendable: 1000, maxSendable: 100000000, metadata: META1 })
+    : reply200({ pr: INV10_M1 })));
+  t2.W.pay = () => Promise.resolve({ hash: 'h', feeSats: 0 });
+  await t2.W.payLnurl('alice@addr.test', 10);
+  const hadBeforeSeedChange = !!t2.ctx.storage.getItem('foxy.lnurl.paid');
+  await t2.W.seedForget();
+  const hasAfterSeedChange = !!t2.ctx.storage.getItem('foxy.lnurl.paid');
+  ok(hadBeforeSeedChange && !hasAfterSeedChange,
+     '5.2 clearNativeSecrets(seedChanged=true) clears foxy.lnurl.paid',
+     JSON.stringify({ hadBeforeSeedChange, hasAfterSeedChange }));
+  const privDoc = fs.readFileSync(path.join(__dirname, '..', 'docs', 'PRIVACY.md'), 'utf8');
+  const storDoc = fs.readFileSync(path.join(__dirname, '..', 'docs', 'STORAGE.md'), 'utf8');
+  ok(/replace the recovery words/i.test(privDoc) && /REPLACE SEED/i.test(storDoc),
+     '5.2 docs/PRIVACY.md and docs/STORAGE.md document clearing on Replace Seed');
+
+  // Finding 3: Mint retry timer bug when paused mid-early-check (fullWait kept separate from remain)
+  const mintPauseTest = async () => {
+    const phone2 = nativePhone({ words: PHONE_WORDS });
+    let mint2 = null, qn2 = 0, give429 = false;
+    const asks2 = [];
+    const t02 = Date.now();
+    const ctx2 = loadReal({
+      before: (w) => { phone2.attach(w); mint2 = fakeMint(w, { p2pk: true }); },
+      bridge: (w, m) => {
+        if (m.action === 'mintRequest') {
+          const p = new URL(m.url).pathname;
+          if (give429 && p === '/v1/info') {
+            setTimeout(() => w.FoxyWallet._scanResult(m.id, '429\n{"detail":"busy"}', null), 0);
+            return;
+          }
+          if (p === '/v1/mint/quote/bolt11') {
+            qn2 += 1;
+            asks2.push(Date.now() - t02);
+            if (qn2 === 1) return; // first asking hangs
+          }
+          setTimeout(() => w.FoxyWallet._scanResult(m.id, mint2.handle(m), null), 0);
+          return;
+        }
+        const got = phone2.answer(w, m);
+        if (got) return Promise.resolve(got).then((r) => setTimeout(() => w.FoxyWallet._scanResult(m.id, r[0], r[1]), 0));
+        setTimeout(() => w.FoxyWallet._scanResult(m.id, 'ok', null), 0);
+      },
+    });
+    ctx2.W._nodeProbeDelay = [86400000, 86400000];
+    ctx2.W._busyPauseMs = 0;
+    await ctx2.W.connect('https://m.test', null, null, { remember: true });
+    give429 = true;
+    await ctx2.W.nativeRequest({ endpoint: 'https://m.test/v1/info', method: 'GET', foxyFresh: true }).catch(() => {});
+    give429 = false;
+    // Now askAgainWait('https://m.test', 0, true) === 5000 (not 3000), while ms === 5000 so sooner === true!
+    const startAt = Date.now() - t02;
+    const invP = ctx2.W.invoice(100, '');
+    await pause(1000);
+    ctx2.W._hostPrompt(true);
+    await pause(1500);
+    ctx2.W._hostPrompt(false);
+    await invP;
+    const elapsed = asks2.length >= 2 ? (asks2[1] - asks2[0]) : -1;
+    // Non-alert wait should be ~5000 ms + 1500 ms alert = ~6500 ms (6100..7300 ms), NOT ~4500 ms (negative remainder bug)
+    ok(asks2.length === 2 && elapsed >= 6100 && elapsed <= 7300,
+       '5.3 paused mint early-check resumes with fullWait preserved (~5s non-alert + 1.5s alert)',
+       'elapsed=' + elapsed + 'ms, asks=' + JSON.stringify(asks2.map((x) => x - startAt)));
+  };
+
+  // Finding 4: Two-unit mint 'currency' screen preserves _lnurlEarly (no double lookup)
+  const t4 = addressCtx((url) => (isWell(url)
+    ? reply200({ tag: 'payRequest', callback: 'https://addr.test/cb', minSendable: 1000, maxSendable: 100000000, metadata: META1 })
+    : reply200({ pr: INV10_M1 })));
+  t4.W.quoteFee = (pr) => Promise.resolve({ quote: { quote: 'q4' }, feeReserve: 2, amount: 10, bolt11: pr });
+  const app4 = liftSend(t4.W, { screen: 'amount', flow: 'send', recipientKind: 'email', recipient: 'alice@addr.test', unit: 'SATS', amount: '10' });
+  try {
+    app4.syncSend();
+    await pause(30);
+    app4.setState({ screen: 'currency' });
+    app4.syncSend();
+    const keptOnCurrency = !!(app4._lnurlEarly && app4._lnurlEarly.addr === 'alice@addr.test');
+    app4.setState({ screen: 'sendConfirm' });
+    app4.syncSend();
+    await pause(40);
+    ok(keptOnCurrency && t4.of(isWell).length === 1 && t4.of(isCb).length === 1,
+       '5.4 currency screen preserves early lookup without double-fetching well-known',
+       JSON.stringify({ keptOnCurrency, well: t4.of(isWell).length, cb: t4.of(isCb).length }));
+  } finally {
+    app4.restore();
+  }
+
+  // Finding 5: Storage cap refuses oversized callback (>2048) and oversized metadata (>16384)
+  const bigCb = 'https://addr.test/cb/' + 'x'.repeat(2050);
+  const t5a = addressCtx((url) => (isWell(url)
+    ? reply200({ tag: 'payRequest', callback: bigCb, minSendable: 1000, maxSendable: 100000000, metadata: META1 })
+    : reply200({ pr: INV10_M1 })));
+  t5a.W.pay = () => Promise.resolve({ hash: 'h', feeSats: 0 });
+  await t5a.W.payLnurl('bigcb@addr.test', 10);
+  const bigMeta = JSON.stringify([['text/plain', 'a'.repeat(16400)]]);
+  const bigMetaInv = invoiceFor('lnbc100n', bigMeta);
+  const t5b = addressCtx((url) => (isWell(url)
+    ? reply200({ tag: 'payRequest', callback: 'https://addr.test/cb', minSendable: 1000, maxSendable: 100000000, metadata: bigMeta })
+    : reply200({ pr: bigMetaInv })));
+  t5b.W.pay = () => Promise.resolve({ hash: 'h', feeSats: 0 });
+  await t5b.W.payLnurl('bigmeta@addr.test', 10);
+  ok(!t5a.ctx.storage.getItem('foxy.lnurl.paid') && !t5b.ctx.storage.getItem('foxy.lnurl.paid'),
+     '5.5 oversized callback (>2048) and metadata (>16384) are not cached in foxy.lnurl.paid',
+     JSON.stringify({ cbCached: !!t5a.ctx.storage.getItem('foxy.lnurl.paid'), metaCached: !!t5b.ctx.storage.getItem('foxy.lnurl.paid') }));
+
+  // Finding 6: Explicit host denial or neverSent (offline/no-Tor) does NOT forget or retry remembered entry
+  let cbErr = '';
+  const t6 = addressCtx((url) => {
+    if (isWell(url)) return reply200({ tag: 'payRequest', callback: 'https://addr.test/cb', minSendable: 1000, maxSendable: 100000000, metadata: META1 });
+    if (cbErr) return { delay: 0, err: cbErr };
+    return reply200({ pr: INV10_M1 });
+  });
+  t6.W.pay = () => Promise.resolve({ hash: 'h', feeSats: 0 });
+  await t6.W.payLnurl('alice@addr.test', 10);
+  const wellBefore6 = t6.of(isWell).length;
+  cbErr = 'You did not allow Foxy to contact addr.test.';
+  let msgDenied = '';
+  try { await t6.W.lookupLnurl('alice@addr.test', 10); } catch (e) { msgDenied = e.message; }
+  const afterDeniedWell = t6.of(isWell).length;
+  const stillKeptDenied = !!JSON.parse(t6.ctx.storage.getItem('foxy.lnurl.paid') || '{}')['alice@addr.test'];
+  cbErr = 'Foxy is not connected to Tor.';
+  let msgOffline = '';
+  try { await t6.W.lookupLnurl('alice@addr.test', 10); } catch (e) { msgOffline = e.message; }
+  const afterOfflineWell = t6.of(isWell).length;
+  const stillKeptOffline = !!JSON.parse(t6.ctx.storage.getItem('foxy.lnurl.paid') || '{}')['alice@addr.test'];
+  ok(/did not allow Foxy/i.test(msgDenied) && afterDeniedWell === wellBefore6 && stillKeptDenied
+     && /not connected to Tor/i.test(msgOffline) && afterOfflineWell === wellBefore6 && stillKeptOffline,
+     '5.6 host denial and neverSent errors rethrow without forgetting or retrying well-known',
+     JSON.stringify({ msgDenied, msgOffline, wellDelta: afterOfflineWell - wellBefore6, stillKeptDenied, stillKeptOffline }));
+
+  await mintPauseTest();
+}
+
 async function run() {
   const t0 = Date.now();
   await part1();
   await part2();
   await part3();
   await part4Measure();
+  await part5ReviewFixes();
   lines.forEach((l) => console.log(l));
   console.log('(' + Math.round((Date.now() - t0) / 1000) + ' s)');
   console.log(failed ? '\n' + failed + ' lnurl-fee-speed check(s) failed' : '\nall lnurl-fee-speed checks pass');

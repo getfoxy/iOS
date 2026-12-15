@@ -849,7 +849,10 @@
           return retryFresh();
         }
         console.log('[foxy] remembered address: going straight to callback');
-        return askCallback(rem).catch(retryFresh);
+        return askCallback(rem).catch(function (e) {
+          if (neverSent(e) || /did not allow Foxy/i.test(String((e && e.message) || ''))) throw e;
+          return retryFresh();
+        });
       }
 
       /* Early well-known answer started while the amount was typed (`prefetchLnurl`):

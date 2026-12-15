@@ -50,8 +50,8 @@ User-Agent and no cookies.
   continue to confirm, Foxy asks that server for an invoice with the amount you
   are paying and any note you write. For an address you have paid before, Foxy
   remembers its last address lookup in your wallet's storage on the iPhone
-  (erased when you clear history or delete the wallet) so a later payment goes
-  straight to requesting the invoice.
+  (erased when you clear history, replace the recovery words, or delete the
+  wallet) so a later payment goes straight to requesting the invoice.
 - **Price and chart sources.** A mempool.space onion service, Kraken,
   Bitstamp, blockchain.info, Gemini and Coinbase, for the bitcoin price in
   dollars, and Kraken for the chart. These are public price requests, the same

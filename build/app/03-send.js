@@ -407,11 +407,12 @@
   }
 
   syncLnurlEarly() {
+    if (this._pinLocked || this._putAway) return;
     const W = window.FoxyWallet;
     const s = this.state;
     const scr = s.screen;
     const inFlow = s.flow === 'send' && s.recipientKind === 'email'
-      && (scr === 'amount' || scr === 'sendConfirm' || scr === 'payFrom' || scr === 'walletAsk');
+      && (scr === 'amount' || scr === 'sendConfirm' || scr === 'payFrom' || scr === 'currency');
     const addr = inFlow ? String(s.recipient || '').trim().replace(/^lightning:/i, '') : '';
     const isLnurl = !!(addr && W && W.classify && W.classify(addr) === 'lnurl');
     if (!inFlow || !isLnurl) {

@@ -1833,7 +1833,7 @@
   function askedAgain(w, what, ask, another, within, opts) {
     return new Promise(function (ok, no) {
       var settled = false, asked = 0, failed = 0, again = null, quit = false;
-      var nextAt = 0, pausedAt = 0, remain = 0, remainEarly = false;
+      var nextAt = 0, pausedAt = 0, remain = 0, fullWait = 0, remainEarly = false;
       var unwatch = function () {};
       var letGo = function () { quit = true; clearTimeout(again); again = null; unwatch(); };
       askAgainStops.push(letGo);
@@ -1867,19 +1867,22 @@
       };
       /* The next asking, `wait` from now. `early`, for the first only: looked
        * at three seconds in, and asked then if the mint is up, or at the end
-       * of `wait` if not. */
-      var askAgainLater = function (wait, early) {
+       * of `wait` if not. `delayMs`, when resuming from a pause, is the exact
+       * remaining delay while `wait` stays the full base wait. */
+      var askAgainLater = function (wait, early, delayMs) {
         again = null;
-        var look = early ? QUICK_AGAIN_MS : wait;
+        var look = (delayMs !== undefined && delayMs !== null) ? delayMs : (early ? QUICK_AGAIN_MS : wait);
         // every extra circuit asked, or the next would go when the caller has given up: no timer at all
         if (settled || quit || asked > most || Date.now() - began + look >= allowed) return;
         if (hostPromptUp) {
           pausedAt = pausedAt || Date.now();
+          fullWait = wait;
           remain = look;
           remainEarly = !!early;
           return;
         }
         nextAt = Date.now() + look;
+        fullWait = wait;
         remainEarly = !!early;
         again = setTimeout(function () {
           again = null;
@@ -1906,7 +1909,7 @@
         } else if (pausedAt > 0) {
           began += Date.now() - pausedAt;
           pausedAt = 0;
-          askAgainLater(remain, remainEarly);
+          askAgainLater(fullWait, remainEarly, remain);
         }
       });
       send(w);
@@ -1952,9 +1955,9 @@
     if (!meta || typeof meta !== 'object') return null;
     if (meta.tag && meta.tag !== 'payRequest') return null;
     var cb = typeof meta.callback === 'string' ? meta.callback.trim() : '';
-    if (!cb || !/^https?:\/\//i.test(cb)) return null;
+    if (!cb || cb.length > 2048 || !/^https?:\/\//i.test(cb)) return null;
     var desc = typeof meta.metadata === 'string' ? meta.metadata : '';
-    if (!desc) return null;
+    if (!desc || desc.length > 16384) return null;
     var minS = Number(meta.minSendable);
     var maxS = Number(meta.maxSendable);
     var comA = Number(meta.commentAllowed);

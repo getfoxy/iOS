@@ -1568,11 +1568,12 @@ class Component extends DCLogic {
   }
 
   syncLnurlEarly() {
+    if (this._pinLocked || this._putAway) return;
     const W = window.FoxyWallet;
     const s = this.state;
     const scr = s.screen;
     const inFlow = s.flow === 'send' && s.recipientKind === 'email'
-      && (scr === 'amount' || scr === 'sendConfirm' || scr === 'payFrom' || scr === 'walletAsk');
+      && (scr === 'amount' || scr === 'sendConfirm' || scr === 'payFrom' || scr === 'currency');
     const addr = inFlow ? String(s.recipient || '').trim().replace(/^lightning:/i, '') : '';
     const isLnurl = !!(addr && W && W.classify && W.classify(addr) === 'lnurl');
     if (!inFlow || !isLnurl) {
@@ -4099,6 +4100,8 @@ class Component extends DCLogic {
     try { const Wa = window.FoxyWallet; if (Wa && Wa._stopAskingAgain) Wa._stopAskingAgain(); } catch (e) {}
     // the help chat's question under way stops, its puzzle and its post with it (26x-help-chat.js `hcStop`)
     if (this.hcStop) this.hcStop();
+    // an early Lightning address lookup stops with Foxy put away so no host alert can appear in the background
+    if (this.lnurlEarlyDrop) this.lnurlEarlyDrop();
     // and a problem report's reply is not asked for from the background (26x-report-replies.js `rpReplyStop`)
     if (this.rpReplyStop) this.rpReplyStop();
     // a card set-up's entries kept for a TRY AGAIN, its PIN among them, are not kept in the background (26j-card-wheel.js `fcSuForget`)
@@ -9417,6 +9420,8 @@ class Component extends DCLogic {
      * once, not at its next step (26x-report-replies.js `rpWatchStop`; outside audit #2, NEW-H3). Unlocked, the screen starts a
      * new one. */
     if (this.rpWatchStop) this.rpWatchStop();
+    // drop any early Lightning address lookup so a host-approval alert never appears over FOXY IS LOCKED
+    if (this.lnurlEarlyDrop) this.lnurlEarlyDrop();
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;

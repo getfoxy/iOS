@@ -596,6 +596,8 @@
       dropQuoteKeyPool();
       // and the Ecash ID shown for the seed that went (08e-cashu-id.js)
       cidForget();
+      // and remembered paid Lightning addresses from the seed that went
+      lnurlPaidClear();
       // and every card viewing key read under it (08n-qr-taps.js): the next wallet reads no notes about its cards (H14)
       qrVHeld = {};
       /* and the wake's prepared claims and its untold collections, made from the seed that went (08t-prepared-collect.js; audit

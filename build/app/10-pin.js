@@ -964,6 +964,8 @@
      * once, not at its next step (26x-report-replies.js `rpWatchStop`; outside audit #2, NEW-H3). Unlocked, the screen starts a
      * new one. */
     if (this.rpWatchStop) this.rpWatchStop();
+    // drop any early Lightning address lookup so a host-approval alert never appears over FOXY IS LOCKED
+    if (this.lnurlEarlyDrop) this.lnurlEarlyDrop();
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;
