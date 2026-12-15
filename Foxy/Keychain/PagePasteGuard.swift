@@ -30,14 +30,15 @@ enum PagePasteGuard {
     ///   `<![CDATA[` is one too in HTML, but text up to `]]>` in <svg>/<math>: a second reading, only where one was met;
     /// - attributes go by the standard's states: a quote opens a value only right after an attribute's '=', and a '>' in a
     ///   quoted value does not end the tag (M12);
-    /// - the content of xmp, textarea, plaintext, style, script, title, iframe, noembed and noframes is text up to its own
-    ///   end tag (to the end, for plaintext): no tag or comment inside it counts;
+    /// - the content of xmp, plaintext, style, script, iframe, noembed and noframes is raw text up to its own end tag (to the
+    ///   end, for plaintext; script tracks HTML5 escaped / double-escaped states across `<!--`, `-->`, `<script`, `</script>`):
+    ///   no tag or comment inside it counts; textarea and title are RCDATA (character references inside them are decoded);
     /// - a numeric reference has any number of digits and may leave out its ';'; 0, a surrogate or past U+10FFFF is U+FFFD,
     ///   0x80-0x9F windows-1252 (M8: &#97;, M12: &#x1D41A; &#0000000108;);
     /// - a named one with ';': those rich text uses for plain characters, the letter families (&lscr; &lfr; &lopf;) and the
     ///   invisible ones (deleted). Otherwise the longest of the standard's 106 names that may go without a ';' (&shy &nbsp
     ///   &eacute) at its start is that character, the rest text. Any other name with ';' (and a longer one that starts with a
-    ///   legacy name, &notin;) is also read kept as written, deleted, and as a space (M12; the review of b35/paste-guard).
+    ///   legacy name, &notin;) is also read kept as written, deleted, and as a space (both spaced and joined tags).
     ///
     /// The script, with the list it checks a paste against. Without the pinned list, every paste into the page is stopped,
     /// as `SeedPasteboard.forPage` hands the page nothing without it.
@@ -88,9 +89,6 @@ enum PagePasteGuard {
               if (p.length >= 3 || (p.length === 2 && ORD[p] !== 1)) return 2;
               return 0;
             }
-            // SeedPhraseShape.formatIgnored: format characters, deleted before the words are read. Both lists come as ranges,
-            // [[first, last], ...], sorted and apart (SeedPhraseShape.formatIgnoredPairs, nostrKeyIgnoredPairs), looked up by
-            // halving; '!' to '~' is in neither, and is answered at once
             function within(c, ranges) {
               if (c >= 0x21 && c <= 0x7E) return false;
               var lo = 0, hi = ranges.length - 1;
@@ -100,9 +98,6 @@ enum PagePasteGuard {
               }
               return false;
             }
-            // SeedPhraseShape.cleaned: NFKC, then every character in `drop` deleted, read by code point (the tag characters
-            // and the supplementary variation selectors are two UTF-16 units each; review of b32/ext-general, LOW-1). What is
-            // kept is copied a run at a time.
             function cleaned(t, drop) {
               var raw = normalize(Str(t || ''), 'NFKC'), y = '', from = 0;
               for (var r = 0; r < raw.length;) {
@@ -116,7 +111,6 @@ enum PagePasteGuard {
               }
               return from === 0 ? raw : (from < raw.length ? y + slice(raw, from) : y);
             }
-            // SeedPhraseShape.looksLikeOne, the same rule (tests/paste-prompt.js holds the two together): the parts are the runs of a to z
             function looksLikeOne(t) {
               if (LIST.length !== 2048) return true;
               var y = cleaned(t, FORMAT);
@@ -125,11 +119,9 @@ enum PagePasteGuard {
                 var c = i < x.length ? code(x, i) : 0;
                 if (c >= 97 && c <= 122) { if (at < 0) at = i; continue; }
                 if (at >= 0) { parts[n] = slice(x, at, i); kinds[n] = kind(parts[n]); n += 1; at = -1; }
-                // a number after a part, before the next: the part is numbered (a label's "1")
                 if (c >= 48 && c <= 57 && n > 0) numbered[n - 1] = 1;
               }
               if (n < FEWEST) return false;
-              // one label word with a number before each word ("No. 1:"), read as a label (SeedPhraseShape.labelLongest)
               var seen = makeMap(null), label = '', most = 0;
               for (var q = 0; q < n; q++) {
                 if (kinds[q] !== 2 || numbered[q] !== 1 || parts[q].length > LABEL) continue;
@@ -148,11 +140,8 @@ enum PagePasteGuard {
               }
               return false;
             }
-            // SeedPhraseShape.refusedOutright, the same rule: text too long to look at, or a Nostr secret key (nsec1 or
-            // ncryptsec1 and at least NOSTR bech32 letters, either case)
             var B32 = makeMap(null), B32S = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
             for (var b = 0; b < B32S.length; b++) B32[slice(B32S, b, b + 1)] = 1;
-            // SeedPhraseShape.nostrKeyIgnored: spaces, breaks and zero-width characters, left out before the key is looked for
             function outright(t) {
               var x = Str(t || '');
               if (x.length > LONGEST) return true;
@@ -311,15 +300,36 @@ enum PagePasteGuard {
                     if (j >= h.length) { shut = false; o += '<'; i += 1; continue; }
                     o += gap; i = j + 1;
                     if (n !== 47 && RAW[tag] === 1) {
-                      var p = i, stopAt = h.length;
-                      while (tag !== 'plaintext' && p + 2 + tag.length < h.length) {
-                        if (code(h, p) === 60 && code(h, p + 1) === 47 && lower(slice(h, p + 2, p + 2 + tag.length)) === tag) {
+                      var p = i, stopAt = h.length, esc = 0;
+                      while (tag !== 'plaintext' && p < h.length) {
+                        if (tag === 'script') {
+                          if (esc === 0 && slice(h, p, p + 4) === '<!--') {
+                            if (slice(h, p + 4, p + 5) === '>') { p += 5; continue; }
+                            if (slice(h, p + 4, p + 6) === '->') { p += 6; continue; }
+                            esc = 1; p += 4; continue;
+                          }
+                          if (esc > 0 && slice(h, p, p + 3) === '-->') { esc = 0; p += 3; continue; }
+                          if (esc === 1 && p + 7 < h.length && code(h, p) === 60 && lower(slice(h, p + 1, p + 7)) === 'script') {
+                            var sa = code(h, p + 7);
+                            if (blank(sa) || sa === 47 || sa === 62) { esc = 2; p += 7; continue; }
+                          }
+                        }
+                        if (p + 2 + tag.length < h.length && code(h, p) === 60 && code(h, p + 1) === 47 && lower(slice(h, p + 2, p + 2 + tag.length)) === tag) {
                           var after = code(h, p + 2 + tag.length);
-                          if (blank(after) || after === 47 || after === 62) { stopAt = p; break; }
+                          if (blank(after) || after === 47 || after === 62) {
+                            if (tag === 'script' && esc === 2) { esc = 1; p += 8; continue; }
+                            stopAt = p; break;
+                          }
                         }
                         p += 1;
                       }
-                      o += slice(h, i, stopAt); i = stopAt;
+                      if (tag === 'textarea' || tag === 'title') {
+                        for (var rk = i; rk < stopAt;) {
+                          if (code(h, rk) === 38) { var ren = entity(h, rk, unknown); if (ren && rk + ren[1] <= stopAt) { o += ren[0]; rk += ren[1]; continue; } }
+                          o += slice(h, rk, rk + 1); rk += 1;
+                        }
+                      } else { o += slice(h, i, stopAt); }
+                      i = stopAt;
                     }
                     continue;
                   }
@@ -346,8 +356,8 @@ enum PagePasteGuard {
                     hit = outright(spacedGone) || outright(joinedGone) || looksLikeOne(spacedGone) || looksLikeOne(joinedGone);
                   }
                   if (!hit && unknownMet) {
-                    var asSpace = untag(rich, ' ', ' ', false);
-                    hit = outright(asSpace) || looksLikeOne(asSpace);
+                    var asSpace = untag(rich, ' ', ' ', false), joinedSpace = untag(rich, '', ' ', false);
+                    hit = outright(asSpace) || outright(joinedSpace) || looksLikeOne(asSpace) || looksLikeOne(joinedSpace);
                   }
                   // <![CDATA[ as text, only where there was one
                   if (!hit && cdataMet) {

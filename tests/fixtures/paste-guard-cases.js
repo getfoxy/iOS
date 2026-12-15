@@ -115,6 +115,12 @@ var PASTE_GUARD_CASES = (function () {
     'a phrase in rich text only, its words joined by &NewLine;': ['text/html', seed.join('&NewLine;')],
     'a phrase in rich text only, its words joined by &Tab;': ['text/html', seed.join('&Tab;')],
     'a phrase in rich text only, its words joined by &period;': ['text/html', seed.join('&period;')],
+    // HTML5 RCDATA (<textarea>/<title> decode entities), unknown-entity space with inline tags, and <script> double-escaped state
+    'a phrase in rich text only, inside a <textarea> with &shy; in every word': ['text/html', '<textarea>' + each(function (x) { return x.slice(0, 2) + '&shy;' + x.slice(2); }) + '</textarea>'],
+    'an nsec in rich text only, inside a <textarea> with numeric entity': ['text/html', '<textarea>&#110;' + NSEC.slice(1) + '</textarea>'],
+    'a phrase in rich text only, inside a <title> with &shy; in every word': ['text/html', '<title>' + each(function (x) { return x.slice(0, 2) + '&shy;' + x.slice(2); }) + '</title>'],
+    'a phrase in rich text only, split across spans and joined by &emsp;': ['text/html', seed.map(function (x) { return '<span>' + x.slice(0, 2) + '</span><span>' + x.slice(2) + '</span>'; }).join('&emsp;')],
+    'a phrase in rich text only, after a double-escaped <script> holding "<!--"': ['text/html', '<script><!--<script></script><!--</script>' + W],
   };
   var fine = {
     'a chat with the same short name on every line': ['text/plain', ['hi, are you still coming over tonight?', 'yes, around eight I think', 'great, should I bring anything?',

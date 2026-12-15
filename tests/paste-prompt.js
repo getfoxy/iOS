@@ -442,8 +442,8 @@ async function run() {
         // the cases (tests/fixtures/paste-guard-cases.js), shared with FoxyTests/PagePasteGuardTests.swift's real WKWebView
         const CASES = require(path.join(ROOT, 'tests', 'fixtures', 'paste-guard-cases.js'));
         const hidden = CASES.hidden, stillFine = CASES.fine;
-        ok(Object.keys(hidden).length === 77 && Object.keys(stillFine).length === 19 && CASES.seed.join(' ') === seed.join(' ') && CASES.NSEC === NSEC && CASES.NCRYPT === NCRYPT,
-          'the shared cases: 43 from Build 32 and 34 for b35/paste-guard to be stopped, 11 and 8 to go through', JSON.stringify([Object.keys(hidden).length, Object.keys(stillFine).length]));
+        ok(Object.keys(hidden).length === 82 && Object.keys(stillFine).length === 19 && CASES.seed.join(' ') === seed.join(' ') && CASES.NSEC === NSEC && CASES.NCRYPT === NCRYPT,
+          'the shared cases: 43 from Build 32 and 39 for b35/paste-guard to be stopped, 11 and 8 to go through', JSON.stringify([Object.keys(hidden).length, Object.keys(stillFine).length]));
         for (const [what, [type, text]] of Object.entries(hidden)) {
           const wh = pageWith(list);
           const rh = send(wh, ev(wh, 'paste', { clipboardData: dt({ [type]: text }) }));

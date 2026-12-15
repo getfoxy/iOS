@@ -253,7 +253,7 @@ final class PagePasteGuardTests: XCTestCase {
               if (!paste(C.fine[k][0], C.fine[k][1]) || heard !== before + 1) wrong.push('stopped: ' + k); });
             return { wrong: wrong, hidden: counts[0], fine: counts[1] };
             """, ["src": src]) as? [String: Any] ?? [:]
-        XCTAssertEqual(r["hidden"] as? Int, 77, "\(r)")
+        XCTAssertEqual(r["hidden"] as? Int, 82, "\(r)")
         XCTAssertEqual(r["fine"] as? Int, 19, "\(r)")
         XCTAssertEqual(r["wrong"] as? [String], [], "\(r)")
     }
