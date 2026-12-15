@@ -154,12 +154,14 @@ extension SomethingNew {
                     }
                 }
                 // the Ecash ID's inbox, looked at with no seed: the inbox's own REQs of the day, resent
-                let asks = lookAsks(day: Int(Date().timeIntervalSince1970) / 86_400)
+                let today = Int(Date().timeIntervalSince1970) / 86_400
+                let asks = lookAsks(day: today)
                 if !asks.isEmpty, let read = wrapsRead, let relay = peekRelay(), wait() >= 1 {
                     group.enter()
                     let peek = NewPeek()
                     let peekBegan = Date()
-                    peek.run(asks, relay: relay, read: read, within: wait()) { fresh, ended in
+                    let marks = activeMarks(day: today)
+                    peek.run(asks, relay: relay, read: read, marks: marks, within: wait()) { fresh, ended in
                         withExtendedLifetime(peek) {}
                         found += fresh.map { "w:" + $0 }; checks += 1; cut = cut || !ended
                         // kept sealed for the open, where the inbox opens them first (prefetch)

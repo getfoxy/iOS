@@ -135,7 +135,16 @@ The payer, holding the contact's `ID` and delivery key:
    message:
 
        { "v": 2, "type": "foxy-cashu-id", "token": "cashuB…", "E": "<66 hex>",
-         "from": "<the payer's ID, 66 hex>"?, "tag": "<64 hex>"?, "note": "<at most 140 characters>"? }
+         "from": "<the payer's ID, 66 hex>"?, "tag": "<64 hex>"?, "note": "<at most 140 characters>"?,
+         "mk": "<64 hex>"? }
+
+   `mk` is a random 32-byte copy-mark secret kept on the outbox row (and carried in the recovery copy). The first wrap keeps
+   a random outer key and random day-key slot; later copies (kind 0 daily re-sends, kind 1 next-day copies) sign their outer
+   wrap with `SHA-256("foxy-cashu-id-copy-v1" ‖ mk ‖ day (4, big-endian) ‖ kind)` (retried once with `0xFF` if 0 or ≥ n) and
+   pick their day-key slot deterministically from that key, while the seal inside keeps a fresh random key. Once the receiver
+   has dealt with the payment (taken, seen, kept there, sent back, or refused for good), it derives those per-day public keys
+   so SOMETHING NEW's background look stays quiet for later copies. Before a daily re-send, the payer checks the mint and
+   skips re-sending if the payment is already spent.
 
 The payer's history row says `To <name>`. The token goes into the outbox
 (`foxy.cid.outbox`, written as money is) before it is sent, with `E`, the

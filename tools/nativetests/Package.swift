@@ -199,6 +199,7 @@ let package = Package(
                 "CashuIDTests.swift",
                 "CashuIDPeekTests.swift",
                 "SomethingNewRulesTests.swift",
+                "SomethingNewFalseAlertsTests.swift",
                 "WakeCollectTests.swift",
                 "TillSaleKeyTests.swift",
                 "BIP39Tests.swift",

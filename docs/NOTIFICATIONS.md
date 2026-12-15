@@ -98,7 +98,9 @@ not been unlocked since it started, nothing is readable and nothing runs.
 
 ## What leaves the phone for this
 - To the relay's onion, over Tor: `POST /r {"v":1,"t":<token>,"e":"p"|"s"}` on turning on and when iOS changes the token;
-  `POST /u {"v":1,"t":<token>}` on turning off, deleting the wallet, or a token change. Nothing else. With the relay's address
+  `POST /u {"v":1,"t":<token>}` on turning off (including turning notifications off in iOS Settings, re-read at launch and on
+  returning to the front), deleting the wallet, or a token change. A registration whose answer was lost is still recorded as
+  tried, so switching off or changing tokens sends its removal (`/u`). Nothing else. With the relay's address
   empty (`SomethingNewRules.relayAddress`, until the relay is deployed) nothing is sent at all.
 - In a run: mint GETs about what is outstanding, the Ecash ID inbox's own REQs again, and the collector lookup, over Tor;
   and for an invoice made ready and found PAID, its claim (POST /v1/mint/bolt11), on the circuit its questions take.
@@ -110,10 +112,15 @@ not been unlocked since it started, nothing is readable and nothing runs.
   UserDefaults move into it and are wiped.
 - In one file out of iCloud and computer backups (`Application Support/SomethingNew/kept.json`, readable after the first unlock):
   salted hashes of the findings already told (512 at most; never a quote id, which alone can collect a paid invoice), a random
-  salt for them, the ids of wraps the inbox has read (2,048 at most), the Ecash ID inbox's REQs for today and tomorrow
+  salt for them, the ids of wraps the inbox has read (2,048 at most, flushed on going to the background), copy marks (4,096 at
+  most: outer-wrap public keys of later copies of already-dealt-with Ecash ID payments, dropped once their UTC day passes),
+  the Ecash ID inbox's REQs for today and tomorrow
   (public keys; they tie the person's Ecash IDs together, which is why they are not backed up), and the wraps the look was
   sent and the inbox has not read, sealed as they came (32 at most): no key and nothing opened.
-- In the wallet's own store: the material of each invoice made ready, and the `paidSeen` / `seenPaid` marks on records.
+- In the wallet's own store: the material of each invoice made ready, copy marks (`foxy.new.marks`, kept even while the switch
+  is off and handed to the phone on turning on and at each listen; wiped on Replace Seed), and the `paidSeen` / `seenPaid` marks on records.
+- Swap quotes (`swap`) are skipped by the background look; the swap finishes when Foxy is opened. On opening, any delivered
+  SOMETHING NEW alert is removed from Notification Center, and `tell` re-reads the read wraps and stays quiet while Foxy is in front.
 - An earlier Build 34's lists in UserDefaults are moved into the file at launch (the told keys hashed) and wiped.
 Turning off removes the file (kept.json). It is also kept under the seed it was made with: after Replace Seed, a restore or a
 new wallet, everything in it but the salt goes, so the look never sends the old seed's REQs. A new Ecash ID shown drops the

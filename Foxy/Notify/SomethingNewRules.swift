@@ -51,12 +51,15 @@ enum SomethingNewRules {
 
     // MARK: What is owed to the relay
 
-    /// What the phone holds about the relay: the token it last told the relay (`told`, empty if none), and tokens whose
-    /// removal it still owes (`owedOff`: turned off, or the token changed, while the relay could not be reached).
+    /// What the phone holds about the relay: the token it last told the relay (`told`, empty if none), tokens whose
+    /// removal it still owes (`owedOff`: turned off, or the token changed, while the relay could not be reached), and
+    /// tokens whose registration was sent without an answer yet (`tried`: the relay may hold them, so turning off or
+    /// moving to another token still owes their removal).
     struct Ledger: Equatable, Codable {
         var told: String = ""
         var toldSandbox = false
         var owedOff: [String] = []
+        var tried: [String]? = nil
     }
 
     /// One request to make, in order: removals owed first, then the registration.
@@ -74,32 +77,56 @@ enum SomethingNewRules {
         if !ledger.told.isEmpty, !on || (token != nil && token != ledger.told) || (token == ledger.told && sandbox != ledger.toldSandbox) {
             if !gone.contains(ledger.told), token != ledger.told { gone.append(ledger.told) }
         }
+        for t in ledger.tried ?? [] where !on || (token != nil && token != t) {
+            if !gone.contains(t) { gone.append(t) }
+        }
         for t in gone where t != (on ? token : nil) { out.append(.unregister(t)) }
         if on, let token, validHex(token), token != ledger.told || sandbox != ledger.toldSandbox { out.append(.register(token)) }
         return out
+    }
+
+    /// The ledger as `call` is about to leave for the relay: a registration whose answer may be lost is noted in `tried`
+    /// so turning off or changing tokens still sends a removal (`/u`).
+    static func before(_ call: Call, ledger: Ledger) -> Ledger {
+        guard case .register(let t) = call, validHex(t) else { return ledger }
+        var l = ledger
+        var list = l.tried ?? []
+        if !list.contains(t) { list.append(t) }
+        if list.count > 4 { list = Array(list.suffix(4)) }
+        l.tried = list
+        return l
     }
 
     /// The ledger after `call` was answered 204 by the relay.
     static func after(_ call: Call, sandbox: Bool, ledger: Ledger) -> Ledger {
         var l = ledger
         switch call {
-        case .register(let t): l.told = t; l.toldSandbox = sandbox; l.owedOff.removeAll { $0 == t }
+        case .register(let t):
+            l.told = t; l.toldSandbox = sandbox; l.owedOff.removeAll { $0 == t }
+            if var tried = l.tried { tried.removeAll { $0 == t }; l.tried = tried.isEmpty ? nil : tried }
         case .unregister(let t):
             l.owedOff.removeAll { $0 == t }
             if l.told == t { l.told = "" }
+            if var tried = l.tried { tried.removeAll { $0 == t }; l.tried = tried.isEmpty ? nil : tried }
         }
         return l
     }
 
-    /// The ledger once the switch is turned off: whatever was told is owed off until the relay answers.
+    /// The ledger once the switch is turned off: whatever was told, or sent without an answer, is owed off until the relay answers.
     static func turnedOff(_ ledger: Ledger) -> Ledger {
         var l = ledger
         if !l.told.isEmpty, !l.owedOff.contains(l.told) { l.owedOff.append(l.told) }
+        for t in l.tried ?? [] where !t.isEmpty && !l.owedOff.contains(t) { l.owedOff.append(t) }
         l.told = ""
+        l.tried = nil
         // at most a few: a removal owed for long is a token Apple has long dropped
         if l.owedOff.count > 4 { l.owedOff = Array(l.owedOff.suffix(4)) }
         return l
     }
+
+    /// Whether iOS's notification authorization status (`UNAuthorizationStatus.rawValue`) means notifications were
+    /// turned off in iOS Settings (`.denied` == 1): the phone turns SOMETHING NEW off and tells the relay (`/u`).
+    static func permissionRevoked(statusRaw: Int) -> Bool { statusRaw == 1 }
 
     /// The next 00, 06, 12 or 18 UTC after `now` (the relay's slots).
     static func nextSlot(after now: Date) -> Date {
@@ -193,6 +220,16 @@ enum SomethingNewRules {
         SHA256.hash(data: Data((salt + "\u{0}" + key).utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// Drops wrap findings (`w:<id>`) whose wrap id is already in `wraps` (read since the look started).
+    static func unread(_ found: [String], wraps: [String]) -> [String] {
+        guard !wraps.isEmpty else { return found }
+        let read = Set(wraps)
+        return found.filter { key in
+            guard key.hasPrefix("w:") else { return true }
+            return !read.contains(String(key.dropFirst(2)))
+        }
+    }
+
     /// The findings not told before, as their hashes, in the order found, each once.
     static func fresh(_ found: [String], told: [String], salt: String) -> [String] {
         var seen = Set(told)
@@ -255,8 +292,15 @@ enum SomethingNewRules {
         return []
     }
 
+    /// One outer-wrap public key that later copies of an already-dealt-with Ecash ID payment will carry on UTC day `d`.
+    /// Dropped once `d < today` and dropped on any seed change.
+    struct Mark: Codable, Equatable {
+        var p: String
+        var d: Int
+    }
+
     /// What the phone keeps for SOMETHING NEW beside the switch, in one file out of backups (`KeptFile`): the salt of the
-    /// told hashes, the told hashes, the ids of wraps the inbox has read, and the look's REQs.
+    /// told hashes, the told hashes, the ids of wraps the inbox has read, the look's REQs, and the copy marks.
     struct Kept: Codable, Equatable {
         var salt: String = ""
         var told: [String] = []
@@ -268,18 +312,20 @@ enum SomethingNewRules {
         var held: [String]?
         /// (review L-c) How many opens each kept wrap was handed to the inbox and not taken, by wrap id: at `heldTriesMost` it goes.
         var heldTries: [String: Int]?
+        /// (Build 35) Outer-wrap public keys of later copies of payments already dealt with (Fix A).
+        var marks: [Mark]?
         /// (outside audit #2 OPEN-H5) The tag of the seed all this was kept under (StoreSeedTag): another seed, and it goes.
         var seed: String?
     }
 
     /// (outside audit #2 OPEN-H5) What is kept, for the seed whose tag is `tag` now: as it is when it was kept under that
     /// seed; under another seed (Replace Seed, a restore, a new wallet), only the salt is kept and the rest goes: the old
-    /// seed's look (its IDs' REQs), the wraps read and kept, and the told hashes. With the seed not known now (`tag` nil),
-    /// as it is: the look then sends nothing (`lookReqs(for:)`).
+    /// seed's look (its IDs' REQs), the wraps read and kept, the copy marks, and the told hashes. With the seed not known
+    /// now (`tag` nil), as it is: the look then sends nothing (`lookReqs(for:)`).
     static func underSeed(_ k: Kept, tag: String?) -> Kept {
         guard let tag, k.seed != tag else { return k }
         // nothing kept but the salt: nothing to let go, and nothing written for it
-        if k.look == nil, k.told.isEmpty, k.wraps.isEmpty, k.held == nil, k.heldTries == nil { return k }
+        if k.look == nil, k.told.isEmpty, k.wraps.isEmpty, k.held == nil, k.heldTries == nil, k.marks == nil { return k }
         /* (review R2) Kept by an earlier Build 34, which noted no seed: taken as kept under the seed known now, with only its look
          * dropped (the next full listen makes it again). The wraps read and the told hashes stay: dropped, the first wake after
          * the update would take every wrap of the last days as new and say "something new" for nothing. */
@@ -291,6 +337,46 @@ enum SomethingNewRules {
         }
         var out = Kept(salt: k.salt)
         out.seed = tag
+        return out
+    }
+
+    static let marksMost = 4096
+
+    /// `k` with `incoming` marks merged: expired marks (`d < today`) dropped, invalid keys or days past `today + 40`
+    /// ignored, deduplicated by pubkey, and capped at `marksMost` (oldest dropped: at the cap, an alert too many, never one too few).
+    static func addMarks(_ k: Kept, _ incoming: [Mark], today: Int) -> Kept {
+        var out = k
+        var list = (out.marks ?? []).filter { $0.d >= today }
+        var index: [String: Int] = [:]
+        for (i, m) in list.enumerated() { index[m.p] = i }
+        for raw in incoming {
+            let p = raw.p.lowercased()
+            guard p.count == 64, p.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) }),
+                  raw.d >= today, raw.d <= today + 40 else { continue }
+            if let at = index[p] {
+                if raw.d > list[at].d { list[at].d = raw.d }
+            } else {
+                index[p] = list.count
+                list.append(Mark(p: p, d: raw.d))
+            }
+        }
+        if list.count > marksMost { list = Array(list.suffix(marksMost)) }
+        out.marks = list.isEmpty ? nil : list
+        return out
+    }
+
+    /// The copy-mark public keys active on UTC `today` (`d >= today`).
+    static func activeMarks(_ k: Kept, today: Int) -> Set<String> {
+        Set((k.marks ?? []).filter { $0.d >= today }.map(\.p))
+    }
+
+    /// `k` with marks whose day has passed (`d < today`) removed.
+    static func pruneMarks(_ k: Kept, today: Int) -> Kept {
+        guard let marks = k.marks else { return k }
+        let kept = marks.filter { $0.d >= today }
+        guard kept.count != marks.count else { return k }
+        var out = k
+        out.marks = kept.isEmpty ? nil : kept
         return out
     }
 

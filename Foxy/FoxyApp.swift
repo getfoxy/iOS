@@ -81,9 +81,11 @@ final class FoxyAppDelegate: NSObject, UIApplicationDelegate {
         }
         // an earlier Build 34's lists in UserDefaults (backed up): moved to the file out of backups, or wiped (review M3)
         SomethingNew.tidyOld()
-        if SomethingNew.enabled {
-            application.registerForRemoteNotifications()
-            SomethingNew.scheduleRefresh()
+        SomethingNew.syncPermission {
+            if SomethingNew.enabled {
+                application.registerForRemoteNotifications()
+                SomethingNew.scheduleRefresh()
+            }
         }
         return true
     }

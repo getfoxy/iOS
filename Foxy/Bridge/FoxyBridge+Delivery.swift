@@ -496,6 +496,16 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: "That request names no Nostr address.")
             return
         }
+        let toEcashID = (body["ecashId"] as? Bool) == true
+        var wrapKey: [UInt8]? = nil
+        if toEcashID, let wk = body["wrapKey"] as? String, !wk.isEmpty {
+            let raw = NostrEvent.bytes(wk.lowercased())
+            guard wk.count == 64, raw.count == 32 else {
+                resolve(id: id, text: nil, error: "The payment could not be sent over Nostr.")
+                return
+            }
+            wrapKey = raw
+        }
         /* The relays: every one the request names, nothing asked (keeper, 2026-11-26), as NostrDelivery.relays keeps them: wss
          * public names and v3 onions only, at most three hosts Foxy does not ship, each over Tor on its own circuit. None
          * named: Foxy's own. */
@@ -509,7 +519,7 @@ extension FoxyBridge {
              * alert about a new relay left open holds no move and no nudge (review round 2 N1). */
             self?.outOverTor.exchange { $0.union([id]) }
             NostrDelivery.send(payload: sent, receiver: receiver, relays: relays,
-                               toEcashID: (body["ecashId"] as? Bool) == true) { result in
+                               toEcashID: toEcashID, wrapKey: wrapKey) { result in
                 switch result {
                 case .success(let answer):
                     print("[foxy] nostr: \(answer.accepted.count) relay(s) took the payment, "

@@ -16,6 +16,11 @@
      * route is taken in again at once, so the person does not wait out the run's time; the look's own work goes on. */
     _newLookEnd: function () { newLookingUntil = 0; return true; },
     _cidIdsNext: function (nowMs, ids, day) { return cidIdsNext(nowMs, ids, day); },
+    _cidCopySecret: function (markHex, day, kind) { return cidCopySecret(markHex, day, kind); },
+    _cidCopyPub: function (markHex, day, kind) { return cidCopyPub(markHex, day, kind); },
+    _newMarksLoad: function (today) { return newMarksLoad(today); },
+    _newMarksAdd: function (entries, today) { return newMarksAdd(entries, today); },
+    _newMarksSync: function (today) { return newMarksSync(today); },
 
     // (the suites: tests/wake-collect.js) what was made ready for the wake, by quote, and the tidy
     _prepLoad: function (quoteId) { return prepLoad(quoteId); },

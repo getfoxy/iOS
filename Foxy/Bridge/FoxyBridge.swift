@@ -1851,11 +1851,11 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         }
     }
 
-    /// SOMETHING NEW (SomethingNew.swift): `{ op: "first" | "on" | "off" | "status" }`; any other op is refused.
+    /// SOMETHING NEW (SomethingNew.swift): `{ op: "first" | "on" | "off" | "status" | "lookDrop" | "marks" }`; any other op is refused.
     private func handleSomethingNew(id: String, body: [String: Any]) {
         let op = body["op"] as? String ?? ""
-        guard ["first", "on", "off", "status"].contains(op) else { resolve(id: id, text: "", error: "unknown op"); return }
-        SomethingNew.handle(op: op) { answer in
+        guard ["first", "on", "off", "status", "lookDrop", "marks"].contains(op) else { resolve(id: id, text: "", error: "unknown op"); return }
+        SomethingNew.handle(op: op, body: body) { answer in
             DispatchQueue.main.async { self.resolve(id: id, text: answer, error: nil) }
         }
     }

@@ -668,6 +668,7 @@ check "contacts search" 1 node tests/contacts-search.js
 check "ecash id, engine shares" 1 node tests/engine-share.js
 check "reminder"       1 node tests/remind.js
 check "something new: the switch, the first ask, the background run" 1 node tests/something-new.js
+check "something new: false alerts (copy marks, mint check before re-send, skip swaps)" 1 node tests/something-new-false-alerts.js
 check "something new: a paid invoice made ready is collected in the background once, cuts recovered at the open" 1 node tests/wake-collect.js
 check "a receive screen says PAID once, whichever of the history pass and its watch comes first (outside audit #2 NEW-H4)" 1 node tests/paid-once-page.js
 check "a paid invoice found at a return: the first question at once, RECEIVED as its claim lands, the rest side by side, said once" 1 node tests/reopen-received.js

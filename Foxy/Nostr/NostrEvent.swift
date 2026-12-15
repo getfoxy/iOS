@@ -41,9 +41,11 @@ enum NostrEvent {
 
     /// The whole wrap, ready to publish, or a throw. `payload` is the NUT-18
     /// payment JSON; `receiver` the 32-byte x-only key it is for. The seal's
-    /// key is one made for this wrap.
+    /// key is always made fresh for this wrap; `wrapKey`, when given, signs only
+    /// the outer wrap (later copies of an Ecash ID payment).
     static func giftWrapped(payload: String, receiver: [UInt8],
-                            now: Int = Int(Date().timeIntervalSince1970)) throws -> Event {
+                            now: Int = Int(Date().timeIntervalSince1970),
+                            wrapKey customWrapKey: [UInt8]? = nil) throws -> Event {
         let sealKey = try NostrCrypto.newKey()
         let sealPub = try NostrCrypto.publicKey(of: sealKey)
         let receiverHex = hex(receiver)
@@ -59,7 +61,13 @@ enum NostrEvent {
                                                                            conversationKey: toReceiver),
                                     sig: ""), with: sealKey)
 
-        let wrapKey = try NostrCrypto.newKey()
+        let wrapKey: [UInt8]
+        if let customWrapKey {
+            guard customWrapKey.count == 32 else { throw NostrCrypto.Failure.badKey }
+            wrapKey = customWrapKey
+        } else {
+            wrapKey = try NostrCrypto.newKey()
+        }
         let wrapPub = try NostrCrypto.publicKey(of: wrapKey)
         let fromWrap = try NostrCrypto.conversationKey(secret: wrapKey, peer: receiver)
         return try signed(Event(id: "", pubkey: hex(wrapPub), createdAt: backdated(now: now), kind: 1059,

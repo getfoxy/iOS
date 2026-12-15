@@ -2285,6 +2285,8 @@ final class WebHostController: UIViewController {
         TapPayer.appWentAway()
         // nor a share or export sheet, the scanner, an alert or the live camera (LOCK-H2)
         bridge.closeForBackground()
+        // write any Ecash ID wraps read in the last half-second before Foxy is suspended or killed
+        SomethingNew.flushWraps()
         // the store's log folded and this session's door kept for the next report, inside a task that ends when it is done
         if let launch = storeLaunch, launch.link != nil {
             var task = UIBackgroundTaskIdentifier.invalid
@@ -2435,6 +2437,9 @@ final class WebHostController: UIViewController {
     @objc private func appBecameActive() {
         // in front: the pending reminder is replaced by one fifteen days out (Reminder.swift)
         Reminder.refresh()
+        // in front: remove any delivered SOMETHING NEW alert and re-read iOS's notification permission
+        SomethingNew.clearDelivered()
+        SomethingNew.syncPermission()
         /* Whether Foxy actually went away, or only lost focus for a moment.
          *
          * A screenshot, Control Center, Face ID and a system alert all resign

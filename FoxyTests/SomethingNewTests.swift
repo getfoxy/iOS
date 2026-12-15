@@ -15,6 +15,8 @@ final class SomethingNewTests: XCTestCase {
         func status(_ done: @escaping (UNAuthorizationStatus) -> Void) { done(state) }
         func request(_ done: @escaping (Bool) -> Void) { asked += 1; state = grants ? .authorized : .denied; done(grants) }
         func post(_ request: UNNotificationRequest) { posted.append(request) }
+        var removed: [[String]] = []
+        func removeDelivered(identifiers: [String]) { removed.append(identifiers) }
     }
 
     private let suite = "foxy.something-new.tests"
@@ -23,7 +25,7 @@ final class SomethingNewTests: XCTestCase {
     private var pushOn = 0, pushOff = 0
     private var kept: (SomethingNew.Center, UserDefaults, (URL, Data, @escaping (Bool) -> Void) -> Void, () -> Bool, String, () -> Void, () -> Void,
                        SomethingNewRules.KeptFile)!
-    private var keptPush: (SomethingNewRules.PushFile, () -> String?)!
+    private var keptPush: (SomethingNewRules.PushFile, () -> String?, () -> Bool)!
     private var folder: URL!
     private let tok = Data(repeating: 0xab, count: 32)
     private let onion = "http://" + String(repeating: "b", count: 56) + ".onion"
@@ -33,11 +35,12 @@ final class SomethingNewTests: XCTestCase {
                 SomethingNew.registerPush, SomethingNew.unregisterPush, SomethingNew.keptFile)
         UserDefaults().removePersistentDomain(forName: suite)
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("foxy-new-tests-\(UUID().uuidString)")
-        keptPush = (SomethingNew.pushFile, SomethingNew.seedTag)
+        keptPush = (SomethingNew.pushFile, SomethingNew.seedTag, SomethingNew.inFront)
         SomethingNew.keptFile = SomethingNewRules.KeptFile(url: folder.appendingPathComponent("kept.json"))
         // (outside audit #2) the push file in the test's folder, and a seed tag of the test's own: never the Keychain
         SomethingNew.pushFile = SomethingNewRules.PushFile(url: folder.appendingPathComponent("push.json"))
         SomethingNew.seedTag = { "test-seed" }
+        SomethingNew.inFront = { false }
         center = Center()
         sent = []
         pushOn = 0; pushOff = 0
@@ -57,7 +60,7 @@ final class SomethingNewTests: XCTestCase {
         SomethingNew.center = kept.0; SomethingNew.store = kept.1; SomethingNew.send = kept.2; SomethingNew.torUp = kept.3
         SomethingNew.relayAddress = kept.4; SomethingNew.registerPush = kept.5; SomethingNew.unregisterPush = kept.6
         SomethingNew.keptFile = kept.7
-        SomethingNew.pushFile = keptPush.0; SomethingNew.seedTag = keptPush.1
+        SomethingNew.pushFile = keptPush.0; SomethingNew.seedTag = keptPush.1; SomethingNew.inFront = keptPush.2
         try? FileManager.default.removeItem(at: folder)
         UserDefaults().removePersistentDomain(forName: suite)
     }
@@ -284,5 +287,47 @@ final class SomethingNewTests: XCTestCase {
         let d = SomethingNew.nextSlot(after: Date(timeIntervalSince1970: 1_765_350_000))
         XCTAssertEqual(Int(d.timeIntervalSince1970) % 21_600, 0)
         XCTAssertGreaterThan(d.timeIntervalSince1970, 1_765_350_000)
+    }
+
+    func testTellQuietWhenInFrontOrWrapReadSinceLookStarted() {
+        _ = answer("on")
+        let wrapId = String(repeating: "f", count: 64)
+        SomethingNew.wrapRead(wrapId)
+        XCTAssertFalse(SomethingNew.tell(["w:" + wrapId]), "wrap read since look started: quiet")
+        XCTAssertTrue(center.posted.isEmpty)
+        SomethingNew.inFront = { true }
+        XCTAssertFalse(SomethingNew.tell(["q:new-invoice"]), "Foxy in front: no banner")
+        XCTAssertTrue(center.posted.isEmpty)
+        SomethingNew.clearDelivered()
+        XCTAssertEqual(center.removed, [[SomethingNew.identifier]])
+    }
+
+    func testRevokedInSettingsTurnsOffAndSendsUnregister() {
+        _ = answer("on")
+        SomethingNew.tokenArrived(tok)
+        drain()
+        XCTAssertEqual(sent.map(\.path), ["/r"])
+        center.state = .denied
+        SomethingNew.syncPermission()
+        drain()
+        XCTAssertFalse(SomethingNew.enabled)
+        XCTAssertEqual(sent.map(\.path), ["/r", "/u"])
+    }
+
+    func testLostRegisterAnswerStillSendsUnregisterWhenTurnedOff() {
+        var failNext = true
+        SomethingNew.send = { [unowned self] url, body, done in
+            sent.append((url.path, String(decoding: body, as: UTF8.self)))
+            let ok = !failNext
+            failNext = false
+            done(ok)
+        }
+        _ = answer("on")
+        SomethingNew.tokenArrived(tok)
+        drain()
+        XCTAssertEqual(sent.map(\.path), ["/r"])
+        _ = answer("off")
+        drain()
+        XCTAssertEqual(sent.map(\.path), ["/r", "/u"])
     }
 }

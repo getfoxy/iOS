@@ -813,8 +813,67 @@
   // a slot picked at random, for one wrap
   function cidSlot() { return window.CashuTS.createRandomSecretKey()[0] % CID_SLOTS; }
 
-  // where a payment to the delivery key `nostrHex` goes when it is posted on `day`: an nprofile of one of that day's keys
-  function cidDropTarget(nostrHex, day) { return cidNprofile(cidDropKey(nostrHex, day, cidSlot())); }
+  // where a payment to the delivery key `nostrHex` goes when it is posted on `day`: an nprofile of one of that day's keys.
+  // When `wrapKeyHex` is given (a marked later copy), the slot is derived from it so retries on the same day use the same day key.
+  function cidDropTarget(nostrHex, day, wrapKeyHex) {
+    var wk = String(wrapKeyHex || '').toLowerCase();
+    var slot = CID_HEX32.test(wk) ? (parseInt(wk.slice(0, 2), 16) % CID_SLOTS) : cidSlot();
+    return cidNprofile(cidDropKey(nostrHex, day, slot));
+  }
+
+  /* ---- copy marks for later copies of an Ecash ID payment (Build 35) ----
+   *
+   * SHA-256("foxy-cashu-id-copy-v1" ‖ S ‖ day (4, big-endian) ‖ kind), retried once with 0xFF if 0 or >= n;
+   * kind 0 a daily re-send, 1 a next-day copy. Signs only the outer wrap; the seal inside keeps a fresh random key.
+   * Two tries of the same copy on one day share a key and also go to the same one of the 16 day keys (`cidDropTarget`). */
+  var CID_COPY_TAG = 'foxy-cashu-id-copy-v1';
+  function cidCopySecret(markHex, day, kind) {
+    var s = String(markHex || '').toLowerCase();
+    var d = Math.floor(Number(day));
+    var k = Math.floor(Number(kind));
+    if (!CID_HEX32.test(s) || !(d >= 0 && d < 4294967296) || (k !== 0 && k !== 1)) return '';
+    var bytes = cidUtf8(CID_COPY_TAG).concat(cidHexBytes(s), [(d >>> 24) & 255, (d >>> 16) & 255, (d >>> 8) & 255, d & 255], [k]);
+    var n = cidOrder();
+    var e = hexOf(sha256(bytes));
+    var v = BigInt('0x' + e);
+    if (v === BigInt(0) || v >= n) { e = hexOf(sha256(bytes.concat([255]))); v = BigInt('0x' + e); }
+    if (v === BigInt(0) || v >= n) return '';
+    return e;
+  }
+  function cidCopyPub(markHex, day, kind) {
+    var e = cidCopySecret(markHex, day, kind);
+    if (!e) return '';
+    var CT = window.CashuTS;
+    var G = CT.pointFromHex('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798');
+    return G.multiply(BigInt('0x' + e)).toHex(true).slice(2);
+  }
+  function cidRawMark(text) {
+    try {
+      var j = JSON.parse(String(text || ''));
+      if (j && typeof j === 'object' && j.v === 2 && j.type === 'foxy-cashu-id' && typeof j.mk === 'string') {
+        var mk = j.mk.toLowerCase();
+        if (CID_HEX32.test(mk)) return mk;
+      }
+    } catch (e) {}
+    return '';
+  }
+  var CID_MARK_DONE = { taken: 1, seen: 1, there: 1, back: 1, refused: 1 };
+  function cidMarksSave(markHex, lockUntilS) {
+    var s = String(markHex || '').toLowerCase();
+    if (!CID_HEX32.test(s)) return;
+    var today = cidDay();
+    var end = Number(lockUntilS) > 0 ? Math.floor(Number(lockUntilS) / CID_DAY_S) + 1 : today + 31;
+    if (end < today) end = today;
+    if (end > today + 35) end = today + 35;
+    var entries = /** @type {Array<[string, number]>} */ ([]);
+    for (var d = today; d <= end; d++) {
+      var p0 = cidCopyPub(s, d, 0);
+      var p1 = cidCopyPub(s, d, 1);
+      if (p0) entries.push([p0, d]);
+      if (p1) entries.push([p1, d]);
+    }
+    if (entries.length) newMarksAdd(entries, today);
+  }
 
   /* The keys of a payment to `idHex` with `refundHex` as cashu-ts makes them,
    * for a piece's throwaway key `eHex`: { E, L, R } (the ID blinded at slot 0,
@@ -1332,7 +1391,7 @@
     try { j = JSON.parse(text); } catch (e) { j = null; }
     if (!j || typeof j !== 'object' || Array.isArray(j)) return { why: 'it is not a payment' };
     // `ix`: the ID it was heard on, as the page wrote it from what the phone said (`cidStamp`); 0 for none
-    var out = /** @type {any} */ ({ from: '', tag: '', E: '', note: '', ix: cidIndexOf(j.heardOn) });
+    var out = /** @type {any} */ ({ from: '', tag: '', E: '', note: '', mk: '', ix: cidIndexOf(j.heardOn) });
     if (j.type === 'foxy-cashu-id' || j.v !== undefined) {
       if (j.v === 1) return { why: 'it is from an earlier test build of Foxy' };
       if (j.v !== 2 || j.type !== 'foxy-cashu-id' || typeof j.token !== 'string') return { why: 'it is from a newer Foxy' };
@@ -1352,6 +1411,7 @@
       out.from = typeof j.from === 'string' && CID_HEX33.test(j.from.toLowerCase()) ? j.from.toLowerCase() : '';
       out.tag = typeof j.tag === 'string' && CID_HEX32.test(j.tag.toLowerCase()) ? j.tag.toLowerCase() : '';
       out.note = typeof j.note === 'string' ? j.note : '';
+      out.mk = typeof j.mk === 'string' && CID_HEX32.test(j.mk.toLowerCase()) ? j.mk.toLowerCase() : '';
     } else if (typeof j.mint === 'string' && Array.isArray(j.proofs)) {
       out.mint = j.mint; out.unit = typeof j.unit === 'string' ? j.unit : 'sat'; out.proofs = j.proofs;
       out.note = typeof j.memo === 'string' ? j.memo : '';
@@ -1437,6 +1497,17 @@
    * backoff, and the money is taken only once the way home has been quoted
    * (`cidForeign`). */
   function cidArriveOne(body, opts, loaded) {
+    var text = typeof body === 'string' ? body : (body && typeof body === 'object' ? JSON.stringify(body) : '');
+    var rawMk = cidRawMark(text);
+    var lockEnd = 0;
+    var noteMark = function (state) {
+      if (rawMk && CID_MARK_DONE[state]) { try { cidMarksSave(rawMk, lockEnd); } catch (eMk) {} }
+      return state;
+    };
+    return cidArriveInner(text, opts, loaded, function (endS) { if (endS > lockEnd) lockEnd = endS; }).then(noteMark);
+  }
+
+  function cidArriveInner(text, opts, loaded, noteLock) {
     var o = opts || {};
     var key = '';
     var refuse = function (why) {
@@ -1446,7 +1517,6 @@
       o.said = String(why || '');
       return 'refused';
     };
-    var text = typeof body === 'string' ? body : (body && typeof body === 'object' ? JSON.stringify(body) : '');
     if (!text || text.length > CID_BODY_MAX) return Promise.resolve(refuse('it is larger than any payment'));
     var first = cidReadDelivery(text, null);
     if (first.why) return Promise.resolve(refuse(first.why));
@@ -1490,6 +1560,10 @@
     var amount = proofs.reduce(function (n, pr) { return n + satsOf(pr.amount); }, 0);
     var locktimes = proofs.map(cidLocktimeOf);
     var soonest = locktimes.some(function (t) { return t === 0; }) ? 0 : Math.min.apply(null, locktimes);
+    if (typeof noteLock === 'function') {
+      var latest = locktimes.reduce(function (m, t) { return t > m ? t : m; }, 0);
+      if (latest > 0) noteLock(latest);
+    }
     /* At a mint this phone does not use: brought home, or, smaller than the fee
      * of that, waiting for more there. */
     if (!cidListedMint(mint)) {
@@ -2682,6 +2756,8 @@
       delete cidBareWaiting[key];
       cidLeftAdd(key);
       cidInboxDrop(key);
+      var bareMk = cidRawMark(w.text);
+      if (bareMk) { try { cidMarksSave(bareMk, 0); } catch (eMk) {} }
       console.log('[foxy] ecash id: a delivery paid to the ID key itself was left' + (w.refund ? '; its payer has it back after its locktime' : ''));
       return Promise.resolve({ state: 'left', why: '' });
     }
@@ -2973,7 +3049,10 @@
      * clock stepping back across UTC midnight between the two marked IDs heard that the phone had not asked. */
     var asked = /** @type {any} */ ({ days: plan.days, any: plan.any, ids: plan.ids, today: plan.today });
     // (Build 34) and the next day's, while SOMETHING NEW is on: the phone makes that day's REQs now for its look (`cidIdsNext`)
-    if (newLoad().on) { try { asked.next = cidIdsNext(Date.now(), plan.ids, plan.today); } catch (eNext) { /* the look waits for the next listen */ } }
+    if (newLoad().on) {
+      try { asked.next = cidIdsNext(Date.now(), plan.ids, plan.today); } catch (eNext) { /* the look waits for the next listen */ }
+      try { newMarksSync(plan.today); } catch (eMk) {}
+    }
     // `skip`: the wraps already taken, kept in memory (`cidWraps`): the phone does not open or hand them on again
     asked.skip = cidWraps.slice();
     var run = bridgeAsk('cashuIdInboxOpen', asked, CID_LISTEN_WAIT_MS).then(function (n) {
@@ -3132,6 +3211,8 @@
     var j = /** @type {any} */ ({ v: 2, type: 'foxy-cashu-id', token: row.token, E: row.E });
     if (row.from && row.tag) { j.from = row.from; j.tag = row.tag; }
     if (row.note) j.note = String(row.note).slice(0, CID_NOTE_MAX);
+    var mk = String(row.mark || '').toLowerCase();
+    if (CID_HEX32.test(mk)) j.mk = mk;
     return cidPadded(j, String(row.token).length);
   }
 
@@ -3179,24 +3260,48 @@
         /* No route: not a try. Each counted as one, and a phone offline for half an hour spent the thirty quick ones and
          * waited a quarter of an hour once it was back; the route's return sends it (`cidOnRoute`, neon audit REL-CONN-36). */
         if (!routeOpen()) return null;
-        // to one of the sixteen keys of today (UTC), never to the delivery key itself
-        var day = cidDay();
-        var said = /** @type {{ relays?: number }} */ ({});
-        return deliverOverNostr(cidDropTarget(r.to, day), cidBody(r), true, said).then(function () {
-          var at = Date.now();
-          // and once more, a while later, to one of tomorrow's: a receiver that listened today before it came asks only tomorrow's
-          var fields = /** @type {any} */ ({ sentAt: r.sentAt || at, lastSentAt: at, aheadDay: day + 1, aheadAt: at + cidAheadDelay() });
-          // (Build 32) the relays that took it, for the beta reports' `deliver.id` (`cidBetaDone`): a count only
-          fields.relays = Math.max(Number(r.relays) || 0, Number(said.relays) || 0);
-          // the first time a relay took it: its copy to this seed's recovery key goes at the clock's next moment (`cidCopyAll`)
-          if (!r.copyAt && !r.copiedAt) fields.copyAt = at;
-          cidOutboxAmend(r.id, fields);
-          if (r.hash && !r.sentAt) { try { amendTx(r.hash, { cidSent: true }); } catch (x) {} }
-          sent += 1;
-          cidHistoryChanged();
-        }, function (e) {
-          cidOutboxAmend(r.id, { tries: (Number(r.tries) || 0) + 1 });
-          console.warn('[foxy] ecash id: a payment was not sent yet:', (e && e.message) || e);
+        // Fix B: before a daily re-send (never a first send), ask the mint if it was already collected; send only if not, or if the mint does not answer
+        var checkCollected = function () {
+          if (!r.sentAt || !wallet) return Promise.resolve(false);
+          var info = null;
+          try { info = FoxyWallet.tokenInfo(r.token); } catch (e) { info = null; }
+          if (!info || !info.proofs || !info.proofs.length) return Promise.resolve(false);
+          var here = canonicalMint(mintUrl || '') === canonicalMint(String(info.mint || ''));
+          var asking = here ? Promise.resolve(wallet) : awayWallet(canonicalMint(String(info.mint)));
+          return asking.then(function (w) { return statesOf(w, info.proofs); }).then(function (states) {
+            if (!Array.isArray(states) || states.length !== info.proofs.length) return false;
+            if (!states.every(function (st) { return String(st) === 'SPENT'; })) return false;
+            cidOutboxAmend(r.id, { state: 'collected', doneAt: Date.now() });
+            cidBetaDone(r, 'ok');
+            if (r.hash) { try { amendTx(r.hash, { cidCollected: true }); FoxyWallet.settleTx(r.hash); FoxyWallet.forgetClaimedToken(r.token); } catch (x) {} }
+            console.log('[foxy] ecash id: a payment to a contact was collected; not re-sent');
+            cidHistoryChanged();
+            return true;
+          }, function () { return false; });
+        };
+        return checkCollected().then(function (collected) {
+          if (collected || !routeOpen()) return null;
+          // to one of the sixteen keys of today (UTC), never to the delivery key itself
+          var day = cidDay();
+          var said = /** @type {{ relays?: number }} */ ({});
+          // first copy keeps a random key and random slot; daily re-sends carry the copy mark (kind 0) and deterministic slot
+          var wrapKey = r.sentAt && r.mark ? cidCopySecret(r.mark, day, 0) : '';
+          return deliverOverNostr(cidDropTarget(r.to, day, wrapKey), cidBody(r), true, said, wrapKey || undefined).then(function () {
+            var at = Date.now();
+            // and once more, a while later, to one of tomorrow's: a receiver that listened today before it came asks only tomorrow's
+            var fields = /** @type {any} */ ({ sentAt: r.sentAt || at, lastSentAt: at, aheadDay: day + 1, aheadAt: at + cidAheadDelay() });
+            // (Build 32) the relays that took it, for the beta reports' `deliver.id` (`cidBetaDone`): a count only
+            fields.relays = Math.max(Number(r.relays) || 0, Number(said.relays) || 0);
+            // the first time a relay took it: its copy to this seed's recovery key goes at the clock's next moment (`cidCopyAll`)
+            if (!r.copyAt && !r.copiedAt) fields.copyAt = at;
+            cidOutboxAmend(r.id, fields);
+            if (r.hash && !r.sentAt) { try { amendTx(r.hash, { cidSent: true }); } catch (x) {} }
+            sent += 1;
+            cidHistoryChanged();
+          }, function (e) {
+            cidOutboxAmend(r.id, { tries: (Number(r.tries) || 0) + 1 });
+            console.warn('[foxy] ecash id: a payment was not sent yet:', (e && e.message) || e);
+          });
         });
       });
     }, Promise.resolve()).then(function () {
@@ -3377,9 +3482,12 @@
   /* With filler of its own, as a payment's envelope has (`cidPadded`): the copies' sizes told a relay watching the
    * recovery key what each payment was (red team 2026-11-22, EID-P4). The reader takes no notice of `pad`. */
   function cidCopyBody(r) {
-    return cidPadded({ v: CID_COPY_V, type: 'foxy-cashu-id-copy', token: r.token, E: r.E, contact: r.contact, to: r.to,
+    var body = /** @type {any} */ ({ v: CID_COPY_V, type: 'foxy-cashu-id-copy', token: r.token, E: r.E, contact: r.contact, to: r.to,
                        locktime: Number(r.lockUntil), index: Number(r.index), refund: r.refundPub, name: legacyName(r.name || ''),
-                       mint: r.mint, unit: r.unit, amount: r.amount, at: r.at, sentAt: r.sentAt || null }, String(r.token || '').length);
+                       mint: r.mint, unit: r.unit, amount: r.amount, at: r.at, sentAt: r.sentAt || null });
+    var mk = String(r.mark || '').toLowerCase();
+    if (CID_HEX32.test(mk)) body.mk = mk;
+    return cidPadded(body, String(r.token || '').length);
   }
 
   // a row whose copy is still to go: out, taken by a relay (`copyAt` is when), not copied, its locktime ahead
@@ -3464,7 +3572,8 @@
          * behind it. A day this phone's clock cannot have meant is today's too. */
         var late = day !== today + 1;
         var to = late ? today : day;
-        return deliverOverNostr(cidDropTarget(r.to, to), cidBody(r), true).then(function () {
+        var wrapKey = r.mark ? cidCopySecret(r.mark, to, 1) : '';
+        return deliverOverNostr(cidDropTarget(r.to, to, wrapKey), cidBody(r), true, undefined, wrapKey || undefined).then(function () {
           cidOutboxAmend(r.id, late ? { aheadDay: today + 1, aheadAt: Date.now() + cidAheadDelay(), aheadSentAt: Date.now(), aheadTries: 0 }
                                     : { aheadAt: 0, aheadSentAt: Date.now(), aheadTries: 0 });
           sent += 1;
@@ -3707,7 +3816,8 @@
                   E: CID_HEX33.test(String(j.E || '').toLowerCase()) ? String(j.E).toLowerCase() : String(info.proofs[0].p2pk_e).toLowerCase(),
                   token: j.token, tokenKey: tk, mint: mint, unit: unit, amount: Math.round(satsOf(j.amount) || 0) || sumProofs(info.proofs),
                   hash: '', at: Number(j.at) || now, lockUntil: locktime, index: index, refundRow: '', refundPub: refund,
-                  from: '', tag: '', note: '', sentAt: Number(j.sentAt) || now, lastSentAt: now, tries: 0, state: 'out',
+                  from: '', tag: '', note: '', mark: CID_HEX32.test(String(j.mk || '').toLowerCase()) ? String(j.mk).toLowerCase() : '',
+                  sentAt: Number(j.sentAt) || now, lastSentAt: now, tries: 0, state: 'out',
                   copiedAt: now, restored: true };
       cidOutboxPut(row);
       console.log('[foxy] ecash id: a payment to ' + row.name + ' nobody has collected was found again from this seed’s copy');
@@ -3994,6 +4104,7 @@
                       mint: canonicalMint(String(mintUrl || '')), unit: unit, amount: want,
                       hash: sendHash, at: Date.now(), lockUntil: lockUntil, index: index, refundRow: refundRow, refundPub: refundPub,
                       from: me ? me.from : '', tag: me ? me.tag : '',
+                      mark: hexOf(window.CashuTS.createRandomSecretKey()),
                       note: o.note ? cidCleanName(String(o.note).slice(0, CID_NOTE_MAX)) : '',
                       memo: o.memo ? String(o.memo).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80) : '',
                       /* a till's tip passed on (08f-till-tips.js `tipOne`): kept on the row, so `cidMakingFill` marks the history
