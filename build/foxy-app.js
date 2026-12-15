@@ -30407,13 +30407,18 @@ class Component extends DCLogic {
   fcAmount(flow) {
     // a dollar card's own amounts are dollars, typed exactly with no ₿ toggle (`usdKeypad`), whatever the price
     const usd = this.fcTypedUnitFor(flow) === 'usd';
+    const initUnit = (usd || this.px()) ? 'USD' : 'SATS';
     this.setState(p => ({
       // one keypad at a time: asked from another card question's keypad, this takes its place
       screen: 'amount', stack: p.screen === 'amount' ? p.stack : p.stack.concat([p.screen]), flow,
       // dollars, as the receive flow starts; sats where there is no price to say dollars at
-      amount: '', amountDefault: false, unit: (usd || this.px()) ? 'USD' : 'SATS',
+      amount: '', amountDefault: false, unit: initUnit,
       asset: '', network: '', note: '', noteDraft: '', recipient: '', recipientKind: '',
     }));
+    if ((flow === 'cardAdd' || flow === 'cardSend') && !usd) {
+      const dualSend = flow === 'cardSend' && this.twoUnitsOn && this.twoUnitsOn() && !(this.walletNow && this.walletNow('send'));
+      if (initUnit === 'USD' || dualSend) this.fcWarmPrice();
+    }
   }
 
   /* The unit a card's amount is typed in. ADD FUNDS, WITHDRAW and LIMITS are in the card's own unit: a dollar card's are
@@ -30461,6 +30466,25 @@ class Component extends DCLogic {
     if (!W || !W.cardLoadFits || !fc || !card || card.key !== fc.key || !(sats > 0)) return null;
     // (a card of 1.23: in the currency being added, `fcUnit`)
     try { return W.cardLoadFits(card, sats, fc.v123 ? this.fcUnit() : undefined); } catch (e) { return null; }
+  }
+
+  /* Pre-warm W.agreedRate() when opening the card amount screen for a cross-unit DEPOSIT/SEND so tapping NEXT finds a
+   * warm figure in `_fcAgreed` and proceeds synchronously. Never changes the screen; a failure or refusal is silently
+   * ignored so NEXT asks again. */
+  fcWarmPrice() {
+    const W = (this.fcW && this.fcW()) || (typeof window !== 'undefined' && window.FoxyWallet);
+    if (!W || typeof W.agreedRate !== 'function') return;
+    const cached = this._fcAgreed;
+    if (cached && cached.rate > 0 && (Date.now() - cached.at) < 60000) return;
+    if (this._fcWarming) return;
+    this._fcWarming = true;
+    Promise.resolve().then(() => W.agreedRate()).then((px) => {
+      this._fcWarming = false;
+      const rate = Number(px) || 0;
+      if (rate > 0) this._fcAgreed = { rate, at: Date.now() };
+    }, () => {
+      this._fcWarming = false;
+    });
   }
 
   /* Card SEND and DEPOSIT across units (e.g. typing dollars for a bitcoin card, or dual-balance SEND/DEPOSIT): verify the

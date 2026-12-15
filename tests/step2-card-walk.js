@@ -141,6 +141,61 @@ function makePage(opts) {
     assert.strictEqual(proceeded, true, 'same-unit must proceed synchronously');
   });
 
+  await check('Card SEND/DEPOSIT: fcAmount prefetches agreedRate via fcWarmPrice so NEXT opens PIN pad synchronously with 0 calls', async () => {
+    let agreedCalls = 0, pinShown = false, toasted = '', setStateCalls = 0;
+    win.FoxyWallet = { agreedRate: () => { agreedCalls += 1; return Promise.resolve(100500); } };
+    const app = Object.create(proto);
+    app.state = { screen: 'flashcard', stack: [], flow: '', unit: 'USD', amount: '', btcUsd: 100000, fc: { key: 'k1', unit: 'sat' }, balUsdCents: 0 };
+    app.px = () => app.state.btcUsd;
+    app.fcUnit = () => app.state.fc.unit;
+    app.fcTyped = () => 10000;
+    app.setState = (p) => { setStateCalls += 1; Object.assign(app.state, typeof p === 'function' ? p(app.state) : p); };
+    app.toast = (m) => { toasted = m; };
+    app.fcAddPin = () => { pinShown = true; };
+    app.balNow = () => ({ sats: 50000 });
+    app.fcAddAway = () => false;
+    app.fcDepCan = () => false;
+    app.fcLoadFits = () => ({ ok: true });
+    // Open amount screen for cross-unit DEPOSIT: prefetches agreedRate without changing the screen
+    app.fcAmount('cardAdd');
+    const callsAfterOpen = setStateCalls;
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(agreedCalls, 1, 'opening cross-unit cardAdd must prefetch agreedRate once');
+    assert.strictEqual(setStateCalls, callsAfterOpen, 'prefetch answer must not change the screen');
+    assert.strictEqual(app.state.btcUsd, 100000, 'prefetch must not alter shown btcUsd');
+    assert.strictEqual(toasted, '', 'prefetch must not toast');
+    // User types dollars and taps NEXT: 0 agreedRate() calls and PIN pad shows synchronously at once
+    agreedCalls = 0;
+    app.state.amount = '10';
+    app.fcAmountNext();
+    assert.strictEqual(agreedCalls, 0, 'NEXT after warm prefetch must call agreedRate 0 times');
+    assert.strictEqual(pinShown, true, 'PIN pad must show synchronously at once after warm prefetch');
+    // Refusal during prefetch on cardSend leaves screen unchanged and NEXT asks again
+    app._fcAgreed = null;
+    let shouldFail = true;
+    win.FoxyWallet = { agreedRate: () => { agreedCalls += 1; return shouldFail ? Promise.reject(new Error('price off')) : Promise.resolve(100000); } };
+    app.fcAmount('cardSend');
+    const callsAfterSendOpen = setStateCalls;
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(agreedCalls, 1, 'opening cross-unit cardSend must prefetch agreedRate');
+    assert.strictEqual(setStateCalls, callsAfterSendOpen, 'failed prefetch must not change the screen');
+    assert.strictEqual(toasted, '', 'failed prefetch must not toast');
+    assert(!app._fcAgreed, 'failed prefetch must leave _fcAgreed empty');
+    shouldFail = false;
+    let sendProceeded = false;
+    app.fcCheckPrice(() => { sendProceeded = true; });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(agreedCalls, 2, 'NEXT must ask agreedRate again after failed prefetch');
+    assert.strictEqual(sendProceeded, true, 'NEXT must proceed once fresh agreedRate succeeds');
+    // Same-unit dollar card DEPOSIT does not prefetch
+    app._fcAgreed = null;
+    agreedCalls = 0;
+    app.state.fc = { key: 'k2', unit: 'usd' };
+    app.fcAmount('cardAdd');
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(agreedCalls, 0, 'same-unit USD cardAdd must not prefetch agreedRate');
+  });
+
   await check('Card SEND/DEPOSIT: fcCheckPrice catches sync throw and stops when shown === 0', async () => {
     let toasted = '', proceeded = false;
     win.FoxyWallet = { agreedRate: () => { throw new Error('sync boom'); } };
