@@ -188,10 +188,16 @@
    "carried": true
   },
   {
-   "why": "a cashier's payment sent to the keeper (tillDeliverAll: sentAt set, its proofs kept 7 days past the code's end)",
+   "why": "a cashier's payment sent to a relay but not yet confirmed by the keeper (sentAt set, no confirmedAt) is still money",
+   "key": "foxy.till.outbox",
+   "money": true,
+   "value": "[{\"n\":1,\"passId\":\"pass-1\",\"to\":\"02ee\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"hash\":\"h1\",\"exp\":1794500000,\"at\":1794400000000,\"sentAt\":1794400100000,\"tries\":1}]"
+  },
+  {
+   "why": "a cashier's payment confirmed by the keeper (confirmedAt set) is not money",
    "key": "foxy.till.outbox",
    "money": false,
-   "value": "[{\"n\":1,\"passId\":\"pass-1\",\"to\":\"02ee\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"hash\":\"h1\",\"exp\":1794500000,\"at\":1794400000000,\"sentAt\":1794400100000,\"tries\":1}]"
+   "value": "[{\"n\":1,\"passId\":\"pass-1\",\"to\":\"02ee\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"hash\":\"h1\",\"exp\":1794500000,\"at\":1794400000000,\"sentAt\":1794400100000,\"confirmedAt\":1794400200000,\"tries\":1}]"
   },
   {
    "why": "a cashier's payment not yet sent to the keeper (tillOutboxAdd: sentAt null)",

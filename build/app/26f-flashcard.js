@@ -1738,9 +1738,14 @@
     const opt = o || {};
     /* A card paid this screen directly: its invoice is marked so (`quoteByCard`), kept, and asked once a launch until it expires, not on
      * every return to Foxy (the XS log, 2026-11-29) */
-    if (this._fcHeldWatch && opt.paying && !opt.usd && !opt.btc && !opt.xm) {
+    if (opt.paying && !opt.usd && !opt.btc && !opt.xm) {
       const W = this.fcW();
-      try { if (W && W.quoteByCard) W.quoteByCard(this._fcHeldWatch); } catch (e) {}
+      if (this._fcHeldWatch) {
+        try { if (W && W.quoteByCard) W.quoteByCard(this._fcHeldWatch); } catch (e) {}
+      }
+      if (this.state && this.state.invoiceHash && W && W.retireInvoiceRow) {
+        try { W.retireInvoiceRow(this.state.invoiceHash); } catch (e) {}
+      }
     }
     this._fcHeldWatch = '';
     /* A dollar receive paid by a bitcoin card is not over when the card has paid: the receive screen stays, watching its

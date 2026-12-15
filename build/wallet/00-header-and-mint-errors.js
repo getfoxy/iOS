@@ -220,6 +220,10 @@
     // the keeper's till while it runs: the mints it takes payments at, and the default among them (`tillKeeperOpen`)
     tillKeeper: 'foxy.till.keeper',
     tillOutbox: 'foxy.till.outbox',
+    // the guest (cashier) phone's current session sales (shown only during the session; erased on exit or code end)
+    tillSession: 'foxy.till.session',
+    // fingerprint-only dedup for ecash taken at a guest till, kept until the code ends (no amounts or details)
+    tillSeenFp: 'foxy.till.seen.fp',
     /* Tips at the till (08f-till-tips.js): the keeper's answer as its till opened (whether, and to whom); every code
      * made, kept to list under PAST after its row and keys are gone; the tips being passed on to Ecash IDs, each a
      * payment still to make from the keeper's balance; what is too small to send yet, per ID; and the sales whose tip

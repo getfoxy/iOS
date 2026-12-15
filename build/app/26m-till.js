@@ -1257,22 +1257,45 @@
       spHashes = new Set(((sp && sp.rows) || []).map((r) => String((r && r.hash) || '')).filter(Boolean));
     } catch (e) { spHashes = new Set(); }
     const splitShare = (t) => spHashes.has(String(t.hash || '')) || /^Split \d+ of \d+$/.test(String(t.memo || ''));
-    const groups = (s.fresh ? [] : (s.history || [])).map((g) => ({
+    const W = window.FoxyWallet;
+    const now = new Date();
+    const cashierGroups = (cashier && W && typeof W.tillSession === 'function')
+      ? (() => {
+          const sess = W.tillSession() || [];
+          if (!sess.length) return [];
+          const mapped = sess.map((e) => {
+            const d = this.txWhen ? this.txWhen(e) : new Date(Number(e.atMs) || (Number(e.at) || 0) * 1000 || Date.now());
+            return Object.assign({}, e, {
+              name: (this.txWho ? this.txWho(e) : 'Received'),
+              quick: (W.paymentWords && W.paymentWords(e, {})) || '',
+              whoPlain: this.txWhoPlain ? this.txWhoPlain(e, {}) : true,
+              atMs: Number(e.atMs) || d.getTime(),
+              time: this.txLabel ? this.txLabel(d, now) : '',
+              unit: e.unit && e.unit !== 'sat' ? e.unit : '',
+            });
+          });
+          return [{ label: 'TODAY', items: mapped }];
+        })()
+      : null;
+    const srcGroups = s.fresh ? [] : (cashierGroups !== null ? cashierGroups : (s.history || []));
+    const groups = srcGroups.map((g) => ({
       label: g.label,
       /* (and on the keeper's, a tip passed on, "Tip to <name>", out: 26p-till-tips.js) */
       items: (g.items || []).filter((t) => t && (t.dir === 'in' || (!cashier && t.dir === 'out' && !!t.tillTipTo)) && !t.split && !t.changeRow
+        && t.invoice !== 'waiting' && t.invoice !== 'expired'
         /* (and on the keeper's, not its own money that came by other ways while the till was open: a payment to its Ecash ID,
          * on chain, a lost card's take-back, its own money moving between mints. They showed at the counter, red team
          * 2026-11-22, POS-M5) */
         && (Number(t.atMs) || 0) >= t0 && (cashier ? t.till : !t.ownWay && !splitShare(t) && t.memo !== 'from card')).map((t) => {
         const tipOut = t.dir === 'out';
         // (a cashier's row not sent within the week after its code ended stays here, locked to the keeper: `tillStranded`)
-        const waiting = cashier ? !t.tillSent && !t.tillStranded : !!t.pending && !tipOut;
+        const waiting = cashier ? !t.tillConfirmed && !t.tillSent && !t.tillStranded : !!t.pending && !tipOut;
         // and, not sent and held here for the keeper, amber as a row still waiting is, not green as one done (POS-M5)
-        const held = cashier && !t.tillSent && !!t.tillStranded;
+        const held = cashier && !t.tillConfirmed && !t.tillSent && !!t.tillStranded;
         // a sale's tip, said beside where it stands (`tillTipRowText`); and a payment that is no sale, or paid in the other unit
         const tipWords = [this.tillSaleRowText(t), this.tillTipRowText ? this.tillTipRowText(t) : ''].filter(Boolean).join(' · ');
-        const rail = cashier ? (t.tillSent ? 'SENT TO KEEPER' : t.tillStranded ? 'NOT SENT · KEPT FOR THE KEEPER' : 'SENDING…') : (t.pending && !tipOut ? 'Pending' : '');
+        const rail = cashier ? (t.tillConfirmed ? 'RECEIVED' : t.tillSent ? 'SENT TO KEEPER' : t.tillStranded ? 'NOT SENT · KEPT FOR THE KEEPER' : 'SENDING…') : (t.pending && !tipOut ? 'Pending' : '');
+        const mintText = tillMints.length > 1 && t.mint ? this.mintNameOf(t.mint) : '';
         if (tipOut) {
           return {
             name: 'Tip to ' + t.tillTipTo, initial: String(t.tillTipTo || 'T').slice(0, 1).toUpperCase(),
@@ -1280,7 +1303,7 @@
             amtColor: 'rgba(var(--ink-rgb),.7)',
             amtText: '−' + (t.unit ? this.unitMoney(t.amount, t.unit) : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).main),
             amtSub: t.unit ? this.unitLabel(t.unit) + ' ecash' : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).sub,
-            balText: '', line2: t.time, line3: '', line2Color: 'rgba(var(--ink-rgb),.45)', line2Weight: '500',
+            balText: '', mintText: mintText, line2: t.time, line3: '', line2Color: 'rgba(var(--ink-rgb),.45)', line2Weight: '500',
             line3Color: 'rgba(var(--ink-rgb),.45)', line3Weight: '500', open: () => {},
           };
         }
@@ -1296,7 +1319,7 @@
           amtText: '+' + (t.unit ? this.unitMoney(t.amount, t.unit)
             : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).main),
           amtSub: t.unit ? this.unitLabel(t.unit) + ' ecash' : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).sub,
-          balText: '',
+          balText: '', mintText: mintText,
           line2: rail || (t.time + where(t) + (tipWords ? ' · ' + tipWords : '')),
           line3: rail ? t.time + where(t) + (tipWords ? ' · ' + tipWords : '') : '',
           line2Color: rail ? (waiting || held ? amber : 'rgba(var(--ink-rgb),.5)') : 'rgba(var(--ink-rgb),.45)',
@@ -1322,6 +1345,11 @@
       histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
       goHistory: () => this.go('history'),
       historyGroups: groups,
+      histPendingShown: false,
+      histPendingSub: '',
+      histPendingGo: none,
+      histGuestBannerShown: false,
+      histGuestBanner: '',
       historyEmpty: groups.length === 0,
       histAuditShown: false,
       histAuditTop: false,

@@ -758,6 +758,10 @@
      * landed at this phone's own mint, and not before (`carryHomeNow`). */
     const carrying = /^carry:/.test(String(ev.purpose || '')) && !!this.carryHomeNow;
     if (carrying && ev.id) this.txIsNew('req-' + ev.id);
+    // a receive screen paid by Cashu request / tap: retire its unused invoice row (the quote record & key stay)
+    if (!split && !carrying && this.state && this.state.invoiceHash && W && W.retireInvoiceRow) {
+      try { W.retireInvoiceRow(this.state.invoiceHash); } catch (e) {}
+    }
     this.refreshBalance();
     this.loadHistory();
     /* A payment taken at somebody else's mint, on their behalf, because they
@@ -1048,8 +1052,11 @@
     /* A cashier's till: the ecash the mint signs for this invoice is locked to the keeper's key, and goes to the keeper
      * (26m-till.js, `tillLockFor`; the wallet's `invoice`). Asked as it always was otherwise. */
     const tillLock = this.tillLockFor ? this.tillLockFor() : '';
+    const replaces = String((this.state && this.state.invoiceHash) || '');
     // (and the part of it that is a tip, on a cashier's code that offers tips: 26p-till-tips.js `tillTipOpt`)
-    const attempt = (n, waits) => (tillLock ? W.invoice(sats, memo, Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(sats) : {})) : W.invoice(sats, memo)).catch(e => {
+    const attempt = (n, waits) => (tillLock
+      ? W.invoice(sats, memo, Object.assign({ lockPub: tillLock }, replaces ? { replaces } : {}, this.tillTipOpt ? this.tillTipOpt(sats) : {}))
+      : W.invoice(sats, memo, replaces ? { replaces } : undefined)).catch(e => {
       /* A mint switched to a moment ago that has not answered yet (`switchTo`): the invoice is its to make, so the
        * screen waits for it, as long as a connect waits, without spending a try; one that will not answer ends it. */
       if (e && e.foxyConnecting && waits < WAITS && W.routeSoon) {
@@ -1204,7 +1211,8 @@
     const G = window.FoxyGate;
     // (a cashier's till: locked to the keeper's key, as `openReceiveNow` asks)
     const tillLock = this.tillLockFor ? this.tillLockFor() : '';
-    const attempt = (n, waits) => W.invoice(cents, memo, Object.assign({ unit: 'usd' }, tillLock ? Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(cents) : {}) : {})).catch(e => {
+    const replaces = String((this.state && this.state.invoiceHash) || '');
+    const attempt = (n, waits) => W.invoice(cents, memo, Object.assign({ unit: 'usd' }, replaces ? { replaces } : {}, tillLock ? Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(cents) : {}) : {})).catch(e => {
       // a mint switched to that has not answered yet: waited for, as `openReceiveNow` waits
       if (e && e.foxyConnecting && waits < 3 && W.routeSoon) {
         return W.routeSoon(this.MINT_ANSWER_WAIT_MS).then(ok => { if (!ok) throw e; return attempt(n, waits + 1); });

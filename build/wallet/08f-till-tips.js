@@ -463,7 +463,7 @@
       try { tipJobAmend(r.id, { state: 'sent', doneAt: Date.now(), payHash: String((res && res.hash) || ''), relayed: !!(res && res.sent) }, true); }
       catch (eW) { console.warn('[foxy] till: a tip went, and its job could not be marked:', (eW && eW.message) || eW); }
       if (res && res.hash) { try { amendTx(res.hash, { tillTipTo: r.name, tillTipSale: r.sale || '' }); } catch (x) {} }
-      console.log('[foxy] till: a tip of ' + tipSaid(r.amount, r.unit) + ' went to ' + r.name);
+      console.log('[foxy] till: a tip was sent');
       tipChanged();
     }, function (e) {
       delete tipSendingNow[r.id];
@@ -474,7 +474,7 @@
       // what no number of tries changes: their ID is this phone's own, or not an ID
       if (tries >= TIP_TRIES_MAX || /your own Ecash ID|not an Ecash ID/i.test(why)) return tipFail(r, why);
       tipJobAmend(r.id, { state: 'due', tries: tries, why: why.slice(0, 160) });
-      console.warn('[foxy] till: a tip for ' + r.name + ' was not sent yet (' + tries + ' of ' + TIP_TRIES_MAX + '):', why);
+      console.warn('[foxy] till: a tip was not sent yet (' + tries + ' of ' + TIP_TRIES_MAX + '):', why);
       return null;
     });
   }

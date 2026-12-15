@@ -674,6 +674,28 @@
     });
   }
 
+  /* Retire a waiting or expired invoice's row when its screen was paid another way (card, tap, Cashu request): mark its
+   * record (`inv` 2) so `invoiceRowsOwed` never recreates it, and drop the unpaid row from history. The record and its key
+   * stay, so a late Lightning payment is still collected and gets a row of its own. */
+  function invoiceRowRetire(quoteId) {
+    try {
+      var id = String(quoteId || '');
+      if (!id) return false;
+      var h = invoiceRowHash(id);
+      invoiceRowsLetGo([h]);
+      var list = load(K.log, []);
+      var kept = list.filter(function (e) {
+        return !(e && e.hash === h && (e.invoice === 'waiting' || e.invoice === 'expired'));
+      });
+      if (kept.length === list.length) return false;
+      save(K.log, kept);
+      if (typeof FoxyWallet._onHistoryChanged === 'function') {
+        try { FoxyWallet._onHistoryChanged(); } catch (x) {}
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+
   /* What became of the invoice: 'paid' (at the mint, not collected yet), 'refused' (the mint would not give it), 'unmatched'
    * (the mint says it was given and what this phone has of it does not add up), 'expired' (nobody can pay it now). Never
    * settles it and never gives it an amount. An invoice already said to be that is left alone. */

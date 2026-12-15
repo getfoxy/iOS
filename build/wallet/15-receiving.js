@@ -119,10 +119,18 @@
         hit = true;
         return Object.assign({}, e, { byCard: Date.now() });
       });
-      if (!hit) return false;
-      save(K.quotes, list);
-      delete quoteSideAsked[id];
-      return true;
+      if (hit) {
+        save(K.quotes, list);
+        delete quoteSideAsked[id];
+      }
+      // a card paid the screen directly: retire its unused NOT PAID YET invoice row (the record and its key stay)
+      invoiceRowRetire(id);
+      return hit;
+    },
+
+    /* Retire an unused waiting/expired invoice row when its receive screen was paid another way (tap, Cashu request, card). */
+    retireInvoiceRow: function (quoteId) {
+      return invoiceRowRetire(quoteId);
     },
 
     watchHold: function (quoteId, ms) {

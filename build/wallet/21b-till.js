@@ -124,8 +124,18 @@
     tillOutbox: function () {
       return tillOutboxRows().map(function (r) {
         return { n: r.n, passId: r.passId, mint: r.mint, unit: r.unit, amount: r.amount, hash: r.hash,
-                 at: r.at, sentAt: r.sentAt || null, tries: Number(r.tries) || 0, stranded: !!r.stranded };
+                 at: r.at, sentAt: r.sentAt || null, confirmedAt: r.confirmedAt || null, tries: Number(r.tries) || 0, stranded: !!r.stranded };
       });
+    },
+
+    /* Cashier: sales taken in the current active session only (erased on exit or code end; [] when not in a till). */
+    tillSession: function () {
+      return tillCashierNow() ? tillSessionRows() : [];
+    },
+
+    /* Cashier: count of unconfirmed payments still kept in the outbox (no amounts or details). */
+    tillPendingCount: function () {
+      return tillOutboxRows().filter(function (r) { return !r.confirmedAt; }).length;
     },
 
     /* Cashier: a token scanned or pasted at the till, taken for the keeper:
@@ -143,7 +153,11 @@
       if (!h) return null;
       var e = (load(K.log, []) || []).filter(function (x) { return x && x.hash === h; })[0];
       // (`cid`: a payment to this phone's Ecash ID, which a keeper's till holds while a sale's QR is up, 26m-till.js `tillHoldsPaid`)
-      return e ? { till: !!e.till, forKeeper: !!e.forKeeper, cid: !!e.cid } : null;
+      if (e) return { till: !!e.till, forKeeper: !!e.forKeeper, cid: !!e.cid };
+      if (tillSessionRows().some(function (x) { return x && x.hash === h; }) || tillOutboxRows().some(function (x) { return x && x.hash === h; })) {
+        return { till: true, forKeeper: true, cid: false };
+      }
+      return null;
     },
 
     /* Whether a token is locked to a sale this phone issued as a cashier (`tillIssuedAny`): shown after the till was

@@ -11805,6 +11805,10 @@ class Component extends DCLogic {
      * landed at this phone's own mint, and not before (`carryHomeNow`). */
     const carrying = /^carry:/.test(String(ev.purpose || '')) && !!this.carryHomeNow;
     if (carrying && ev.id) this.txIsNew('req-' + ev.id);
+    // a receive screen paid by Cashu request / tap: retire its unused invoice row (the quote record & key stay)
+    if (!split && !carrying && this.state && this.state.invoiceHash && W && W.retireInvoiceRow) {
+      try { W.retireInvoiceRow(this.state.invoiceHash); } catch (e) {}
+    }
     this.refreshBalance();
     this.loadHistory();
     /* A payment taken at somebody else's mint, on their behalf, because they
@@ -12095,8 +12099,11 @@ class Component extends DCLogic {
     /* A cashier's till: the ecash the mint signs for this invoice is locked to the keeper's key, and goes to the keeper
      * (26m-till.js, `tillLockFor`; the wallet's `invoice`). Asked as it always was otherwise. */
     const tillLock = this.tillLockFor ? this.tillLockFor() : '';
+    const replaces = String((this.state && this.state.invoiceHash) || '');
     // (and the part of it that is a tip, on a cashier's code that offers tips: 26p-till-tips.js `tillTipOpt`)
-    const attempt = (n, waits) => (tillLock ? W.invoice(sats, memo, Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(sats) : {})) : W.invoice(sats, memo)).catch(e => {
+    const attempt = (n, waits) => (tillLock
+      ? W.invoice(sats, memo, Object.assign({ lockPub: tillLock }, replaces ? { replaces } : {}, this.tillTipOpt ? this.tillTipOpt(sats) : {}))
+      : W.invoice(sats, memo, replaces ? { replaces } : undefined)).catch(e => {
       /* A mint switched to a moment ago that has not answered yet (`switchTo`): the invoice is its to make, so the
        * screen waits for it, as long as a connect waits, without spending a try; one that will not answer ends it. */
       if (e && e.foxyConnecting && waits < WAITS && W.routeSoon) {
@@ -12251,7 +12258,8 @@ class Component extends DCLogic {
     const G = window.FoxyGate;
     // (a cashier's till: locked to the keeper's key, as `openReceiveNow` asks)
     const tillLock = this.tillLockFor ? this.tillLockFor() : '';
-    const attempt = (n, waits) => W.invoice(cents, memo, Object.assign({ unit: 'usd' }, tillLock ? Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(cents) : {}) : {})).catch(e => {
+    const replaces = String((this.state && this.state.invoiceHash) || '');
+    const attempt = (n, waits) => W.invoice(cents, memo, Object.assign({ unit: 'usd' }, replaces ? { replaces } : {}, tillLock ? Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(cents) : {}) : {})).catch(e => {
       // a mint switched to that has not answered yet: waited for, as `openReceiveNow` waits
       if (e && e.foxyConnecting && waits < 3 && W.routeSoon) {
         return W.routeSoon(this.MINT_ANSWER_WAIT_MS).then(ok => { if (!ok) throw e; return attempt(n, waits + 1); });
@@ -15905,9 +15913,8 @@ class Component extends DCLogic {
         histCidRows: cidOn ? grouped(cidBuckets) : null,
         // five hundred payments is the most kept; fewer means this is every one there is (invoice rows do not count, N1)
         historyComplete: (W.moneyRows ? W.moneyRows(all) : all.length) < 500,
-        // (never an invoice's own row that expired: HISTORY keeps it, home's recent list has no room for it; the keeper's
-        //  board d22, option B as recommended, Build 33)
-        txs: buckets.TODAY.concat(buckets.YESTERDAY).filter(t => t.invoice !== 'expired').slice(0, 3).map(t => ({
+        // (never an unpaid/expired invoice or a guest's keeper sale in home's recent list)
+        txs: buckets.TODAY.concat(buckets.YESTERDAY).filter(t => t.invoice !== 'waiting' && t.invoice !== 'expired' && !t.forKeeper).slice(0, 3).map(t => ({
           // the name its HISTORY card shows (`rowTitle`): the note, else its QUICK CODE, else the name
           name: this.rowTitle(t), dir: t.dir, sats: t.sats, time: t.time, rail: 'LIGHTNING', fee: t.fee || 0,
           // what the detail screen names the network by
@@ -22403,6 +22410,8 @@ class Component extends DCLogic {
       goHistory: () => this.go('history'),
       historyGroups: [], histNotes: [], historyEmpty: true, histAuditShown: false, histFabs: false, histFilterOpen: false,
       histCardFoot: '', histCardFootShown: false,
+      histPendingShown: false, histPendingSub: '', histPendingGo: () => {},
+      histGuestBannerShown: false, histGuestBanner: '',
     };
   }
 
@@ -22415,7 +22424,8 @@ class Component extends DCLogic {
     /* Off the screen, the list is not made (PERF-APP-08): every render of every screen (each key of the keypad, each
      * second of a clock) walked, filtered and grouped the whole history for a screen not drawn. Nothing the markup reads
      * outside HISTORY is made here but these. */
-    if (sc !== 'history') return this.renderHistoryAway();
+    const isPendingScreen = sc === 'pending';
+    if (sc !== 'history' && !isPendingScreen) return this.renderHistoryAway();
     const hf = s.histFilter || 'all';
     /* One card's entries, when this screen was opened from that card's own
      * (26f-flashcard.js): only then, read from where it was opened and not
@@ -22423,8 +22433,8 @@ class Component extends DCLogic {
      * filtered. */
     const ofCard = (sc === 'history' && s.histCard && (s.stack || [])[(s.stack || []).length - 1] === 'flashcard') ? String(s.histCard) : '';
     /* HISTORY and a card's own list have the FILTER and the SEARCH (the keeper, 2026-11-22: a card's history matches HISTORY,
-     * with no MINTS); an Ecash ID's own list (`cidAll`) and the till's have neither. */
-    const findable = !!ofCard || !s.cidAll;
+     * with no MINTS); an Ecash ID's own list (`cidAll`), PENDING, and the till's have neither. */
+    const findable = !isPendingScreen && (!!ofCard || !s.cidAll);
     /* One Ecash ID's receives, opened from MY IDS (26o-cashu-id.js, `cidIdHistory`): the rows `loadHistory` read for it from
      * every mint (`histCidRows`, by the wallet's `cashuIdRowIndex`, the rule MY IDS counts by), with no tabs, filters or
      * books; ALL PAYMENTS, or any other way into HISTORY, is the whole list again. */
@@ -22608,8 +22618,20 @@ class Component extends DCLogic {
     /* Open: the rows of a card on file here that was then given away (its "Added" rows) are still left to the card's own list,
      * which this phone can open only while it can read that card, as a lost card's was. */
     const known = (k) => !!(k && W1 && typeof W1.cardKnownHere === 'function' && W1.cardKnownHere(k));
-    const inList = (t) => (ofCard ? !swapLeg(t) && (t.card === ofCard || t.fromCard === ofCard)
-      : swapLeg(t) || t.lost || !(t.fromCard || known(t.card)));
+    const isUnpaidInv = (t) => !!(t && (t.invoice === 'waiting' || t.invoice === 'expired'));
+    const inList = (t) => {
+      if (t && t.forKeeper) return false;
+      if (isPendingScreen) return isUnpaidInv(t);
+      if (isUnpaidInv(t)) return false;
+      return ofCard ? !swapLeg(t) && (t.card === ofCard || t.fromCard === ofCard)
+        : swapLeg(t) || t.lost || !(t.fromCard || known(t.card));
+    };
+    const pendingCount = (!isPendingScreen && allMode)
+      ? rowsAll.reduce((n, g) => n + (g.items || []).filter((t) => isUnpaidInv(t) && !t.forKeeper).length, 0)
+      : 0;
+    const guestPending = (!isPendingScreen && allMode && !s.till && W1 && typeof W1.tillPendingCount === 'function')
+      ? Math.max(0, Math.floor(Number(W1.tillPendingCount()) || 0))
+      : 0;
     /* The cards are drawn only on HISTORY (markup.html, under `isHistory`), and every screen's values are worked out on each
      * render (`renderVals`): off HISTORY no card is made, so a list of every mint's rows costs nothing while the person types
      * an amount or reads home. */
@@ -22619,12 +22641,12 @@ class Component extends DCLogic {
     // (`rowTitle`; on a card's own list, what the row was to the card in place of its name)
     const rowName = (t) => this.rowTitle(ofCard ? Object.assign({}, t, { name: cardName(t) }) : t);
     const nowAt = new Date();
-    const histGroups = (sc !== 'history' ? [] : ofCard ? cardSrc : rowsAll).map(g => ({
+    const histGroups = ((sc !== 'history' && !isPendingScreen) ? [] : ofCard ? cardSrc : rowsAll).map(g => ({
       label: g.label,
       /* (HISTORY's search looks at every row, a card's own list's at the card's; the filter's kind is RECEIVED or SENT as the list
        * reads the row: on a card's own list, as it was to the card) */
-      items: g.items.filter(t => (!findable ? inTab(t) && (hf === 'all' || dirOf(t) === hf) && inList(t)
-        : looking ? found(t) && (!ofCard || inList(t))
+      items: g.items.filter(t => (!findable ? inTab(t) && (isPendingScreen || hf === 'all' || dirOf(t) === hf) && inList(t)
+        : looking ? found(t) && inList(t)
         : (F.kind === 'all' || dirOf(t) === F.kind) && inList(t) && (!F.mintsOff.length || F.mintsOff.indexOf(this.histMintKey(t)) < 0)
           && F.curOff.indexOf(unitOf(t)) < 0 && (!F.netOff.length || F.netOff.indexOf(this.histNetOf(t)) < 0)
           && this.histInRange(t, F.from, F.to))).map(t => Object.assign({
@@ -22755,17 +22777,18 @@ class Component extends DCLogic {
     const cardRows = ofCard ? [].concat(...(cardSrc || []).map((g) => g.items)).filter(inList) : null;
     const cardFiltered = !!ofCard && !!this.histFilterCount && this.histFilterCount(s) > 0;
     return {
-      historyEmptySub: (ofCard && !cardFiltered) ? 'Nothing has been done with this card on this phone yet.'
+      historyEmptySub: isPendingScreen ? 'Unpaid invoices show up here.'
+        : (ofCard && !cardFiltered) ? 'Nothing has been done with this card on this phone yet.'
         : s.fresh ? 'Your transactions will show up here.' : 'No transactions match this filter.',
-      isHistory: sc === 'history',
+      isHistory: sc === 'history' || isPendingScreen,
       // the mint's name, as the mint list names it, in the place of HISTORY; a chevron after it to change mints (`goHistMints`)
       // HISTORY, every mint's: no mint's name and no chevron (the keeper, 2026-11-12)
-      histTitle: ofCard ? 'CARD HISTORY' : 'HISTORY',
+      histTitle: isPendingScreen ? 'PENDING' : ofCard ? 'CARD HISTORY' : 'HISTORY',
       histMintPick: false,
       histTitlePlain: true,
       histMintGo: () => (this.goHistMints ? this.goHistMints() : null),
-      // clearing history is the whole wallet's, not one card's
-      histClearVis: ofCard ? 'hidden' : 'visible',
+      // clearing history is the whole wallet's, not one card's or PENDING's
+      histClearVis: (ofCard || isPendingScreen) ? 'hidden' : 'visible',
       historyMint: (window.FoxyWallet && window.FoxyWallet.mintHost
         && window.FoxyWallet.mintHost()) || 'MINT',
       // switching from here comes back here, showing that mint's activity
@@ -22773,6 +22796,11 @@ class Component extends DCLogic {
       histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
       goHistory: () => this.go('history'),
       historyGroups: histGroups,
+      histPendingShown: !isPendingScreen && allMode && !looking && pendingCount > 0,
+      histPendingSub: pendingCount === 1 ? '1 unpaid invoice' : pendingCount + ' unpaid invoices',
+      histPendingGo: () => this.go('pending'),
+      histGuestBannerShown: !isPendingScreen && allMode && !looking && guestPending > 0,
+      histGuestBanner: guestPending === 1 ? '1 payment still to send' : guestPending + ' payments still to send',
       /* (a card this phone owns: where its payments made at other phones come from, at the foot of its list, `fcReceiptFoot`) */
       histCardFoot: (ofCard && this.fcReceiptFoot) ? this.fcReceiptFoot(s) : '',
       histCardFootShown: !!(ofCard && this.fcReceiptFoot && this.fcReceiptFoot(s)),
@@ -22784,17 +22812,17 @@ class Component extends DCLogic {
       // (a card's list with rows of its own at the top is not empty: NOTHING TO SEE YET! is not said under them)
       // (and another mint's rows still being read are not nothing)
       // (a search says what it found under its own box: `histFindLine`)
-      historyEmpty: histGroups.length === 0 && notes.length === 0 && !(findable && s.histSearch),
-      histAuditShown: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
+      historyEmpty: histGroups.length === 0 && notes.length === 0 && !(findable && s.histSearch) && !(guestPending > 0 && !isPendingScreen),
+      histAuditShown: !isPendingScreen && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
       /* Where the books sit (the keeper, 2026-11-06: "If audit adds up put it at the end of the history screen. If it doesn't
        * then it's above."): above the first row when they do not add up, or ask for something to be done (change to collect
        * or to hand over), in their warning look with the figure; after the last row otherwise, quiet. Per mint and per tab,
        * as the books are. */
-      histAuditTop: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && (auditTitle === 'DOES NOT ADD UP' || auditAction),
-      histAuditEnd: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && !(auditTitle === 'DOES NOT ADD UP' || auditAction),
+      histAuditTop: !isPendingScreen && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && (auditTitle === 'DOES NOT ADD UP' || auditAction),
+      histAuditEnd: !isPendingScreen && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && !(auditTitle === 'DOES NOT ADD UP' || auditAction),
       histAuditTitle: auditTitle,
       histAuditBody: auditBody,
-      histAuditAction: auditAction && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
+      histAuditAction: !isPendingScreen && auditAction && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
       histAuditCta: showChange ? 'SHOW QR CODE' : 'SCAN CHANGE',
       histAuditGo: () => (showChange && auditShow ? this.openTx(auditShow)
         : this.setState(p => ({ screen: 'sendScan', stack: p.stack.concat([p.screen]), flow: 'send' }))),
@@ -31224,9 +31252,14 @@ class Component extends DCLogic {
     const opt = o || {};
     /* A card paid this screen directly: its invoice is marked so (`quoteByCard`), kept, and asked once a launch until it expires, not on
      * every return to Foxy (the XS log, 2026-11-29) */
-    if (this._fcHeldWatch && opt.paying && !opt.usd && !opt.btc && !opt.xm) {
+    if (opt.paying && !opt.usd && !opt.btc && !opt.xm) {
       const W = this.fcW();
-      try { if (W && W.quoteByCard) W.quoteByCard(this._fcHeldWatch); } catch (e) {}
+      if (this._fcHeldWatch) {
+        try { if (W && W.quoteByCard) W.quoteByCard(this._fcHeldWatch); } catch (e) {}
+      }
+      if (this.state && this.state.invoiceHash && W && W.retireInvoiceRow) {
+        try { W.retireInvoiceRow(this.state.invoiceHash); } catch (e) {}
+      }
     }
     this._fcHeldWatch = '';
     /* A dollar receive paid by a bitcoin card is not over when the card has paid: the receive screen stays, watching its
@@ -45609,22 +45642,45 @@ class Component extends DCLogic {
       spHashes = new Set(((sp && sp.rows) || []).map((r) => String((r && r.hash) || '')).filter(Boolean));
     } catch (e) { spHashes = new Set(); }
     const splitShare = (t) => spHashes.has(String(t.hash || '')) || /^Split \d+ of \d+$/.test(String(t.memo || ''));
-    const groups = (s.fresh ? [] : (s.history || [])).map((g) => ({
+    const W = window.FoxyWallet;
+    const now = new Date();
+    const cashierGroups = (cashier && W && typeof W.tillSession === 'function')
+      ? (() => {
+          const sess = W.tillSession() || [];
+          if (!sess.length) return [];
+          const mapped = sess.map((e) => {
+            const d = this.txWhen ? this.txWhen(e) : new Date(Number(e.atMs) || (Number(e.at) || 0) * 1000 || Date.now());
+            return Object.assign({}, e, {
+              name: (this.txWho ? this.txWho(e) : 'Received'),
+              quick: (W.paymentWords && W.paymentWords(e, {})) || '',
+              whoPlain: this.txWhoPlain ? this.txWhoPlain(e, {}) : true,
+              atMs: Number(e.atMs) || d.getTime(),
+              time: this.txLabel ? this.txLabel(d, now) : '',
+              unit: e.unit && e.unit !== 'sat' ? e.unit : '',
+            });
+          });
+          return [{ label: 'TODAY', items: mapped }];
+        })()
+      : null;
+    const srcGroups = s.fresh ? [] : (cashierGroups !== null ? cashierGroups : (s.history || []));
+    const groups = srcGroups.map((g) => ({
       label: g.label,
       /* (and on the keeper's, a tip passed on, "Tip to <name>", out: 26p-till-tips.js) */
       items: (g.items || []).filter((t) => t && (t.dir === 'in' || (!cashier && t.dir === 'out' && !!t.tillTipTo)) && !t.split && !t.changeRow
+        && t.invoice !== 'waiting' && t.invoice !== 'expired'
         /* (and on the keeper's, not its own money that came by other ways while the till was open: a payment to its Ecash ID,
          * on chain, a lost card's take-back, its own money moving between mints. They showed at the counter, red team
          * 2026-11-22, POS-M5) */
         && (Number(t.atMs) || 0) >= t0 && (cashier ? t.till : !t.ownWay && !splitShare(t) && t.memo !== 'from card')).map((t) => {
         const tipOut = t.dir === 'out';
         // (a cashier's row not sent within the week after its code ended stays here, locked to the keeper: `tillStranded`)
-        const waiting = cashier ? !t.tillSent && !t.tillStranded : !!t.pending && !tipOut;
+        const waiting = cashier ? !t.tillConfirmed && !t.tillSent && !t.tillStranded : !!t.pending && !tipOut;
         // and, not sent and held here for the keeper, amber as a row still waiting is, not green as one done (POS-M5)
-        const held = cashier && !t.tillSent && !!t.tillStranded;
+        const held = cashier && !t.tillConfirmed && !t.tillSent && !!t.tillStranded;
         // a sale's tip, said beside where it stands (`tillTipRowText`); and a payment that is no sale, or paid in the other unit
         const tipWords = [this.tillSaleRowText(t), this.tillTipRowText ? this.tillTipRowText(t) : ''].filter(Boolean).join(' · ');
-        const rail = cashier ? (t.tillSent ? 'SENT TO KEEPER' : t.tillStranded ? 'NOT SENT · KEPT FOR THE KEEPER' : 'SENDING…') : (t.pending && !tipOut ? 'Pending' : '');
+        const rail = cashier ? (t.tillConfirmed ? 'RECEIVED' : t.tillSent ? 'SENT TO KEEPER' : t.tillStranded ? 'NOT SENT · KEPT FOR THE KEEPER' : 'SENDING…') : (t.pending && !tipOut ? 'Pending' : '');
+        const mintText = tillMints.length > 1 && t.mint ? this.mintNameOf(t.mint) : '';
         if (tipOut) {
           return {
             name: 'Tip to ' + t.tillTipTo, initial: String(t.tillTipTo || 'T').slice(0, 1).toUpperCase(),
@@ -45632,7 +45688,7 @@ class Component extends DCLogic {
             amtColor: 'rgba(var(--ink-rgb),.7)',
             amtText: '−' + (t.unit ? this.unitMoney(t.amount, t.unit) : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).main),
             amtSub: t.unit ? this.unitLabel(t.unit) + ' ecash' : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).sub,
-            balText: '', line2: t.time, line3: '', line2Color: 'rgba(var(--ink-rgb),.45)', line2Weight: '500',
+            balText: '', mintText: mintText, line2: t.time, line3: '', line2Color: 'rgba(var(--ink-rgb),.45)', line2Weight: '500',
             line3Color: 'rgba(var(--ink-rgb),.45)', line3Weight: '500', open: () => {},
           };
         }
@@ -45648,7 +45704,7 @@ class Component extends DCLogic {
           amtText: '+' + (t.unit ? this.unitMoney(t.amount, t.unit)
             : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).main),
           amtSub: t.unit ? this.unitLabel(t.unit) + ' ecash' : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).sub,
-          balText: '',
+          balText: '', mintText: mintText,
           line2: rail || (t.time + where(t) + (tipWords ? ' · ' + tipWords : '')),
           line3: rail ? t.time + where(t) + (tipWords ? ' · ' + tipWords : '') : '',
           line2Color: rail ? (waiting || held ? amber : 'rgba(var(--ink-rgb),.5)') : 'rgba(var(--ink-rgb),.45)',
@@ -45674,6 +45730,11 @@ class Component extends DCLogic {
       histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
       goHistory: () => this.go('history'),
       historyGroups: groups,
+      histPendingShown: false,
+      histPendingSub: '',
+      histPendingGo: none,
+      histGuestBannerShown: false,
+      histGuestBanner: '',
       historyEmpty: groups.length === 0,
       histAuditShown: false,
       histAuditTop: false,

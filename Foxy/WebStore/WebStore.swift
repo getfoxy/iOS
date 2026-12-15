@@ -213,9 +213,9 @@ enum WebStore {
             guard let list = parsed as? [Any] else { return !blank(parsed) }
             return list.contains { e in
                 guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
-                // not sent, as the wallet's `!r.sentAt` reads it: absent, null, 0 or empty text
-                let sent = r["sentAt"]
-                if !present(sent) || (sent as? NSNumber)?.doubleValue == 0 || (sent as? String)?.isEmpty == true { return true }
+                // money until the keeper's phone confirms (`confirmedAt`); a relay taking it (`sentAt`) is not enough
+                let conf = r["confirmedAt"]
+                if !present(conf) || (conf as? NSNumber)?.doubleValue == 0 || (conf as? String)?.isEmpty == true { return true }
                 return present(r["stranded"]) && (r["stranded"] as? Bool) != false
             }
         case "foxy.cid.outbox":

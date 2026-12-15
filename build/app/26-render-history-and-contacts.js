@@ -10,6 +10,8 @@
       goHistory: () => this.go('history'),
       historyGroups: [], histNotes: [], historyEmpty: true, histAuditShown: false, histFabs: false, histFilterOpen: false,
       histCardFoot: '', histCardFootShown: false,
+      histPendingShown: false, histPendingSub: '', histPendingGo: () => {},
+      histGuestBannerShown: false, histGuestBanner: '',
     };
   }
 
@@ -22,7 +24,8 @@
     /* Off the screen, the list is not made (PERF-APP-08): every render of every screen (each key of the keypad, each
      * second of a clock) walked, filtered and grouped the whole history for a screen not drawn. Nothing the markup reads
      * outside HISTORY is made here but these. */
-    if (sc !== 'history') return this.renderHistoryAway();
+    const isPendingScreen = sc === 'pending';
+    if (sc !== 'history' && !isPendingScreen) return this.renderHistoryAway();
     const hf = s.histFilter || 'all';
     /* One card's entries, when this screen was opened from that card's own
      * (26f-flashcard.js): only then, read from where it was opened and not
@@ -30,8 +33,8 @@
      * filtered. */
     const ofCard = (sc === 'history' && s.histCard && (s.stack || [])[(s.stack || []).length - 1] === 'flashcard') ? String(s.histCard) : '';
     /* HISTORY and a card's own list have the FILTER and the SEARCH (the keeper, 2026-11-22: a card's history matches HISTORY,
-     * with no MINTS); an Ecash ID's own list (`cidAll`) and the till's have neither. */
-    const findable = !!ofCard || !s.cidAll;
+     * with no MINTS); an Ecash ID's own list (`cidAll`), PENDING, and the till's have neither. */
+    const findable = !isPendingScreen && (!!ofCard || !s.cidAll);
     /* One Ecash ID's receives, opened from MY IDS (26o-cashu-id.js, `cidIdHistory`): the rows `loadHistory` read for it from
      * every mint (`histCidRows`, by the wallet's `cashuIdRowIndex`, the rule MY IDS counts by), with no tabs, filters or
      * books; ALL PAYMENTS, or any other way into HISTORY, is the whole list again. */
@@ -215,8 +218,20 @@
     /* Open: the rows of a card on file here that was then given away (its "Added" rows) are still left to the card's own list,
      * which this phone can open only while it can read that card, as a lost card's was. */
     const known = (k) => !!(k && W1 && typeof W1.cardKnownHere === 'function' && W1.cardKnownHere(k));
-    const inList = (t) => (ofCard ? !swapLeg(t) && (t.card === ofCard || t.fromCard === ofCard)
-      : swapLeg(t) || t.lost || !(t.fromCard || known(t.card)));
+    const isUnpaidInv = (t) => !!(t && (t.invoice === 'waiting' || t.invoice === 'expired'));
+    const inList = (t) => {
+      if (t && t.forKeeper) return false;
+      if (isPendingScreen) return isUnpaidInv(t);
+      if (isUnpaidInv(t)) return false;
+      return ofCard ? !swapLeg(t) && (t.card === ofCard || t.fromCard === ofCard)
+        : swapLeg(t) || t.lost || !(t.fromCard || known(t.card));
+    };
+    const pendingCount = (!isPendingScreen && allMode)
+      ? rowsAll.reduce((n, g) => n + (g.items || []).filter((t) => isUnpaidInv(t) && !t.forKeeper).length, 0)
+      : 0;
+    const guestPending = (!isPendingScreen && allMode && !s.till && W1 && typeof W1.tillPendingCount === 'function')
+      ? Math.max(0, Math.floor(Number(W1.tillPendingCount()) || 0))
+      : 0;
     /* The cards are drawn only on HISTORY (markup.html, under `isHistory`), and every screen's values are worked out on each
      * render (`renderVals`): off HISTORY no card is made, so a list of every mint's rows costs nothing while the person types
      * an amount or reads home. */
@@ -226,12 +241,12 @@
     // (`rowTitle`; on a card's own list, what the row was to the card in place of its name)
     const rowName = (t) => this.rowTitle(ofCard ? Object.assign({}, t, { name: cardName(t) }) : t);
     const nowAt = new Date();
-    const histGroups = (sc !== 'history' ? [] : ofCard ? cardSrc : rowsAll).map(g => ({
+    const histGroups = ((sc !== 'history' && !isPendingScreen) ? [] : ofCard ? cardSrc : rowsAll).map(g => ({
       label: g.label,
       /* (HISTORY's search looks at every row, a card's own list's at the card's; the filter's kind is RECEIVED or SENT as the list
        * reads the row: on a card's own list, as it was to the card) */
-      items: g.items.filter(t => (!findable ? inTab(t) && (hf === 'all' || dirOf(t) === hf) && inList(t)
-        : looking ? found(t) && (!ofCard || inList(t))
+      items: g.items.filter(t => (!findable ? inTab(t) && (isPendingScreen || hf === 'all' || dirOf(t) === hf) && inList(t)
+        : looking ? found(t) && inList(t)
         : (F.kind === 'all' || dirOf(t) === F.kind) && inList(t) && (!F.mintsOff.length || F.mintsOff.indexOf(this.histMintKey(t)) < 0)
           && F.curOff.indexOf(unitOf(t)) < 0 && (!F.netOff.length || F.netOff.indexOf(this.histNetOf(t)) < 0)
           && this.histInRange(t, F.from, F.to))).map(t => Object.assign({
@@ -362,17 +377,18 @@
     const cardRows = ofCard ? [].concat(...(cardSrc || []).map((g) => g.items)).filter(inList) : null;
     const cardFiltered = !!ofCard && !!this.histFilterCount && this.histFilterCount(s) > 0;
     return {
-      historyEmptySub: (ofCard && !cardFiltered) ? 'Nothing has been done with this card on this phone yet.'
+      historyEmptySub: isPendingScreen ? 'Unpaid invoices show up here.'
+        : (ofCard && !cardFiltered) ? 'Nothing has been done with this card on this phone yet.'
         : s.fresh ? 'Your transactions will show up here.' : 'No transactions match this filter.',
-      isHistory: sc === 'history',
+      isHistory: sc === 'history' || isPendingScreen,
       // the mint's name, as the mint list names it, in the place of HISTORY; a chevron after it to change mints (`goHistMints`)
       // HISTORY, every mint's: no mint's name and no chevron (the keeper, 2026-11-12)
-      histTitle: ofCard ? 'CARD HISTORY' : 'HISTORY',
+      histTitle: isPendingScreen ? 'PENDING' : ofCard ? 'CARD HISTORY' : 'HISTORY',
       histMintPick: false,
       histTitlePlain: true,
       histMintGo: () => (this.goHistMints ? this.goHistMints() : null),
-      // clearing history is the whole wallet's, not one card's
-      histClearVis: ofCard ? 'hidden' : 'visible',
+      // clearing history is the whole wallet's, not one card's or PENDING's
+      histClearVis: (ofCard || isPendingScreen) ? 'hidden' : 'visible',
       historyMint: (window.FoxyWallet && window.FoxyWallet.mintHost
         && window.FoxyWallet.mintHost()) || 'MINT',
       // switching from here comes back here, showing that mint's activity
@@ -380,6 +396,11 @@
       histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
       goHistory: () => this.go('history'),
       historyGroups: histGroups,
+      histPendingShown: !isPendingScreen && allMode && !looking && pendingCount > 0,
+      histPendingSub: pendingCount === 1 ? '1 unpaid invoice' : pendingCount + ' unpaid invoices',
+      histPendingGo: () => this.go('pending'),
+      histGuestBannerShown: !isPendingScreen && allMode && !looking && guestPending > 0,
+      histGuestBanner: guestPending === 1 ? '1 payment still to send' : guestPending + ' payments still to send',
       /* (a card this phone owns: where its payments made at other phones come from, at the foot of its list, `fcReceiptFoot`) */
       histCardFoot: (ofCard && this.fcReceiptFoot) ? this.fcReceiptFoot(s) : '',
       histCardFootShown: !!(ofCard && this.fcReceiptFoot && this.fcReceiptFoot(s)),
@@ -391,17 +412,17 @@
       // (a card's list with rows of its own at the top is not empty: NOTHING TO SEE YET! is not said under them)
       // (and another mint's rows still being read are not nothing)
       // (a search says what it found under its own box: `histFindLine`)
-      historyEmpty: histGroups.length === 0 && notes.length === 0 && !(findable && s.histSearch),
-      histAuditShown: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
+      historyEmpty: histGroups.length === 0 && notes.length === 0 && !(findable && s.histSearch) && !(guestPending > 0 && !isPendingScreen),
+      histAuditShown: !isPendingScreen && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
       /* Where the books sit (the keeper, 2026-11-06: "If audit adds up put it at the end of the history screen. If it doesn't
        * then it's above."): above the first row when they do not add up, or ask for something to be done (change to collect
        * or to hand over), in their warning look with the figure; after the last row otherwise, quiet. Per mint and per tab,
        * as the books are. */
-      histAuditTop: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && (auditTitle === 'DOES NOT ADD UP' || auditAction),
-      histAuditEnd: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && !(auditTitle === 'DOES NOT ADD UP' || auditAction),
+      histAuditTop: !isPendingScreen && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && (auditTitle === 'DOES NOT ADD UP' || auditAction),
+      histAuditEnd: !isPendingScreen && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && !(auditTitle === 'DOES NOT ADD UP' || auditAction),
       histAuditTitle: auditTitle,
       histAuditBody: auditBody,
-      histAuditAction: auditAction && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
+      histAuditAction: !isPendingScreen && auditAction && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
       histAuditCta: showChange ? 'SHOW QR CODE' : 'SCAN CHANGE',
       histAuditGo: () => (showChange && auditShow ? this.openTx(auditShow)
         : this.setState(p => ({ screen: 'sendScan', stack: p.stack.concat([p.screen]), flow: 'send' }))),
