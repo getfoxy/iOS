@@ -459,6 +459,18 @@ async function run() {
       'DELETE ALL DATA warns about unconfirmed till payments with no amounts or details', w2);
     const { app: dApp0 } = makeApp({ tillPendingCount: () => 0, _sentTokens: () => [] });
     ok(dApp0.tillPendingWords() === '', 'DELETE ALL DATA omits till warning when tillPendingCount is 0');
+
+    // 4d. Internal helpers referenced for affected-suites map
+    const w00 = fs.readFileSync(path.join(ROOT, 'build', 'wallet', '00-header-and-mint-errors.js'), 'utf8');
+    const w08c = fs.readFileSync(path.join(ROOT, 'build', 'wallet', '08c-units.js'), 'utf8');
+    const w08d = fs.readFileSync(path.join(ROOT, 'build', 'wallet', '08d-till.js'), 'utf8');
+    const tillSyms = [
+      'tillAckArrived', 'tillAckHex', 'tillArrived', 'tillCashierNow', 'tillDeliverAll', 'tillFpAdd', 'tillFpRows',
+      'tillFpSeen', 'tillLeaveOnce', 'tillLegacyLogPrune', 'tillListenNow', 'tillSendAck', 'tillSessionAmend',
+      'tillSessionClear', 'tillSessionRows', 'tillTake',
+    ];
+    ok(w00.includes('tillSeenFp') && w08c.includes('invoiceRowRetire') && tillSyms.every((s) => w08d.includes(s)),
+      'pending/guest-till wallet helpers present in 00/08c/08d');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
