@@ -232,7 +232,7 @@ iPhone17,1), which every phone of that model shares.
 ## The getfoxy.io website
 
 getfoxy.io is a separate website run by Island Bitcoin. The app sends it
-nothing but the questions you ask its help chat (above). The Terms and Privacy pages that the first screen asks you to agree
+nothing. The Terms and Privacy pages that the first screen asks you to agree
 to are kept inside the app, as they were when that build was made; the latest are at
 getfoxy.io/terms and getfoxy.io/privacy. MENU, SETTINGS shows them again. Reading them reaches
 no network and opens no browser. A Foxy Card held to a phone without Foxy opens getfoxy.io/card

@@ -171,6 +171,57 @@ function makeChat() {
     global.window.FoxyI18n = undefined;
   }
 
+  // Non-Latin problem queries containing "Foxy" or "Cashu" must NOT falsely match starters or English FAQs
+  {
+    const whoKey = c.HC_STORED['Who is Foxy for?'];
+    const cashuKey = c.HC_STORED['What is Cashu?'];
+    global.window.FoxyI18n = {
+      lang: () => 'ja',
+      tx: (t) => (t === 'Who is Foxy for?' ? 'Foxyは誰のためのものですか？'
+        : t === whoKey ? 'Foxyはプライベートに支払いたい人のためのアプリです。'
+        : t === 'What is Cashu?' ? 'Cashuとは何ですか？'
+        : t === cashuKey ? 'Cashuはビットコインのデジタル現金です。' : t),
+    };
+    const ja1 = makeChat();
+    ja1.hcAsk('Foxyでお金が消えた', '');
+    const jaAns1 = ja1.hcNow().lines[1];
+    ok(jaAns1 && /don't have/i.test(jaAns1.text) && Array.isArray(jaAns1.chips) && jaAns1.chips.some((ch) => /report a problem/i.test(ch.label)),
+      '2 Japanese query containing "Foxy" does not falsely match starter or FAQ', JSON.stringify(jaAns1));
+    // Exact translated Japanese starter still matches
+    const ja2 = makeChat();
+    ja2.hcAsk('Foxyは誰のためのものですか？', '');
+    ok(ja2.hcNow().lines[1] && ja2.hcNow().lines[1].text === 'Foxyはプライベートに支払いたい人のためのアプリです。',
+      '2 exact translated Japanese starter still matches its translated answer', JSON.stringify(ja2.hcNow().lines[1]));
+
+    global.window.FoxyI18n = {
+      lang: () => 'ar',
+      tx: (t) => (t === 'Who is Foxy for?' ? 'لمن صُمم Foxy؟'
+        : t === 'What is Cashu?' ? 'ما هو Cashu؟' : t),
+    };
+    const ar1 = makeChat();
+    ar1.hcAsk('فقدت أموالي في Foxy', '');
+    const arAns1 = ar1.hcNow().lines[1];
+    ok(arAns1 && /don't have/i.test(arAns1.text) && Array.isArray(arAns1.chips) && arAns1.chips.some((ch) => /report a problem/i.test(ch.label)),
+      '2 Arabic query containing "Foxy" does not falsely match starter or FAQ', JSON.stringify(arAns1));
+    const ar2 = makeChat();
+    ar2.hcAsk('مشكلة في Cashu لم تصل الدفعة', '');
+    const arAns2 = ar2.hcNow().lines[1];
+    ok(arAns2 && /don't have/i.test(arAns2.text) && Array.isArray(arAns2.chips) && arAns2.chips.some((ch) => /report a problem/i.test(ch.label)),
+      '2 Arabic query containing "Cashu" does not falsely match starter or FAQ', JSON.stringify(arAns2));
+    // No-match Report a problem chip uses FOXY orange (#E8622A) for >= 3:1 light-theme contrast
+    const arView = ar1.helpChatVals({});
+    const lastRow = arView.hcLines[arView.hcLines.length - 1];
+    ok(lastRow && lastRow.chips && lastRow.chips[0] && lastRow.chips[0].edge === '#E8622A',
+      '2 no-match Report a problem chip uses FOXY orange #E8622A', JSON.stringify(lastRow && lastRow.chips));
+    global.window.FoxyI18n = undefined;
+  }
+
+  // No stale AI or website-cart claims in HC_PUBLIC
+  if (c.HC_PUBLIC && Array.isArray(c.HC_PUBLIC.a)) {
+    const stale = c.HC_PUBLIC.a.filter((a) => /I'm an AI|put (it|them) in your cart/i.test(a));
+    ok(stale.length === 0, '2 HC_PUBLIC has no stale AI or website-cart claims', String(stale.length));
+  }
+
   // Secrets still refused locally
   {
     const sec = makeChat();

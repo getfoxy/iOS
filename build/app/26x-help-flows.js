@@ -725,7 +725,7 @@
     };
     const showChips = (o.last || l.keep) && Array.isArray(l.chips) && l.chips.length > 0;
     const chips = showChips ? l.chips.map((c) => ({ label: c.label, sub: c.sub || '', tap: c.tap,
-      edge: c.red ? 'var(--bad)' : c.orange ? '#FFA24D' : c.go ? 'var(--acc)' : 'rgba(var(--ink-rgb),.28)',
+      edge: c.red ? 'var(--bad)' : c.orange ? '#E8622A' : c.go ? 'var(--acc)' : 'rgba(var(--ink-rgb),.28)',
       bg: c.go ? 'rgba(var(--acc-rgb,232,98,42),.16)' : 'transparent' })) : [];
     /* (review M2) FOXY TEAM, its badge and its safety line only for a message whose team signature the phone checked; a
      * plain reply is drawn as plain words under "Reply (not verified)", and can carry no request */

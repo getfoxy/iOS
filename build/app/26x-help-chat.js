@@ -107,7 +107,7 @@
   hcNorm(text) {
     return String(text || '').normalize('NFKC').toLowerCase()
       .replace(/['\u2018\u2019]/g, '')
-      .replace(/[^a-z0-9]+/g, ' ')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
       .trim();
   }
 
@@ -380,7 +380,7 @@
         const showChips = (i === last || l.keep) && Array.isArray(l.chips) && l.chips.length > 0;
         const chips = showChips ? l.chips.map((c) => ({
           label: c.label, sub: c.sub || '', tap: c.tap,
-          edge: c.red ? 'var(--bad)' : c.orange ? '#FFA24D' : c.go ? 'var(--acc)' : 'rgba(var(--ink-rgb),.28)',
+          edge: c.red ? 'var(--bad)' : c.orange ? '#E8622A' : c.go ? 'var(--acc)' : 'rgba(var(--ink-rgb),.28)',
           bg: c.go ? 'rgba(var(--acc-rgb,232,98,42),.16)' : 'transparent',
         })) : [];
         return {

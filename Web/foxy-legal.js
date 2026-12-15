@@ -93,7 +93,7 @@ var TEXTS = {
       ["h2", "ASK FOXY in the app"],
       ["p", "ASK FOXY in the app answers from your phone using stored answers. Nothing you type leaves your phone, and no AI is used. The app keeps the conversation only until it closes."],
       ["h2", "You can opt out at any time"],
-      ["li", ["In the chat, tap the ", ["b", "!"], " button and turn on ", ["b", "Don't keep my questions"], "."]],
+      ["li", ["In the website chat, tap the ", ["b", "!"], " button and turn on ", ["b", "Don't keep my questions"], "."]],
       ["li", ["In the app, open the menu and turn off ", ["b", "SHARE DIAGNOSTICS"], "."]],
       ["h2", "This website"],
       ["p", "We use no cookies for tracking, no advertising and no analytics. Our web server keeps no log of visitors. The site remembers your cart and your chat in your own browser, not on our servers."],
