@@ -929,6 +929,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     const screens = () => {
       const a = appOn(H, { screen: 'home' });
       a.price = PRICE;
+      a.state.btcUsd = PRICE;
+      H.W.agreedRate = () => Promise.resolve(PRICE);
       a.twoUnitsOn = () => true;
       a.unitBalance = (u) => (u === 'usd' ? 20000 : 50000);
       const lifted = new Function('return {' + [['01-ui-basics.js', 'currencyPick(unit) {'], ['01-ui-basics.js', 'unitWord(unit) {'],
@@ -1131,8 +1133,9 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
         await uiSettle();
         ok(went.length === 1 && went[0][0] === 100 && went[0][1] === 'usd', 'dollars chosen: on with 100 cents, as SET AMOUNT in dollars went on', JSON.stringify(went));
         a.back();
-        // dollars short: not offered, and nothing asked
+        // dollars short: not offered, and nothing asked (cross-unit USD -> sat verifies price via agreedRate)
         typed('1.00', 'USD', 50, 5000);
+        await uiSettle();
         ok(a.state.screen === 'amount' && !a.state.curCard && went.length === 2 && went[1][0] === 1000 && went[1][1] === 'sat',
            'this phone holds $0.50: dollars are not offered, and the 1,000 sats go on with nothing asked', JSON.stringify(went));
         a.back();
@@ -1587,6 +1590,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     const screens = () => {
       const a = appOn(H, { screen: 'home' });
       a.price = PRICE;
+      a.state.btcUsd = PRICE;
+      H.W.agreedRate = () => Promise.resolve(PRICE);
       a.twoUnitsOn = () => true;
       a.unitBalance = (u) => (u === 'usd' ? 20000 : 50000);
       const lifted = new Function('return {' + [['01-ui-basics.js', 'currencyPick(unit) {'], ['01-ui-basics.js', 'unitWord(unit) {'],
@@ -1710,6 +1715,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       Object.assign(a, (o && o.send) ? {} : lifted());
       if (o && o.send) Object.assign(a, { currencyPick: lifted().currencyPick, unitWord: lifted().unitWord, unitFigure: lifted().unitFigure });
       a.price = PRICE;
+      a.state.btcUsd = PRICE;
+      H.W.agreedRate = () => Promise.resolve(PRICE);
       a.twoUnitsOn = () => true;
       a.unitBalance = (u) => (u === 'usd' ? 20000 : 50000);
       a.satUsd = () => PRICE / 1e8;
@@ -2110,6 +2117,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       await H.W.cardSetUpFor(c, { pin: '1234', anyCard: true, unit: 'usd', noPin: 500, tapLimit: 0, tapUsd: 0, noPinUsd: 0, price });
       const a = appOn(R, { screen: 'home' });
       a.price = PRICE;
+      a.state.btcUsd = PRICE;
+      H.W.agreedRate = () => Promise.resolve(PRICE);
       a.twoUnitsOn = () => true;
       a.walletNow = () => 'usd';
       a.state.balUsdCents = 1000;
@@ -2137,6 +2146,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     {
       const a = appOn(H, { screen: 'home' });
       a.price = PRICE;
+      a.state.btcUsd = PRICE;
+      H.W.agreedRate = () => Promise.resolve(PRICE);
       const W = H.W;
       const units = W.mintUnits;
       W.mintUnits = () => ['usd'];
@@ -2159,6 +2170,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     {
       const a = appOn(H, { screen: 'home' });
       a.price = PRICE;
+      a.state.btcUsd = PRICE;
+      H.W.agreedRate = () => Promise.resolve(PRICE);
       const W = H.W;
       const units = W.mintUnits;
       const c = newCard(H, undefined, {});

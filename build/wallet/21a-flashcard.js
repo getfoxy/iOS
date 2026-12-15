@@ -545,18 +545,20 @@
         card = c;
         // `o.only`: the card VIEW AS GUEST began on, by its key; another card is refused before its PIN goes to it (red team 2026-11-23 CRD-C3 3b)
         if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
-        if (card.info.owner) throw cardError('has-owner', 'This card belongs to a Foxy. Its history is on that phone.');
+        if (card.info.owner) {
+          if (o.balanceOnly) return null;
+          throw cardError('has-owner', 'This card belongs to a Foxy. Its history is on that phone.');
+        }
         if (!card.info.pinSet) throw cardRefused('6984');
         if (card.info.pin === 'blocked') throw cardRefused('6983');
         return cardVerify(t, card, pin);
-      }).then(function () {
-        return cardGuestRead(t, card, o.onHold);
+      }).then(function (verified) {
+        if (verified === null && o.balanceOnly && card && card.info && card.info.owner) return card;
+        return cardGuestRead(t, card, o.onHold).then(function (c) {
+          return cardGuestRefresh(t, c).then(function () { return c; });
+        });
       }).then(function (c) {
-        /* (2.3: in the same held tap, REFRESH P1 = 1 under the PIN, where the card has rolled its day since the last and this phone holds a
-         * fresh block header: the holder with no phone's word that the time is real, which only brings back a weak clock and puts the rolls
-         * back to 0. Never fails the read.) */
-        return cardGuestRefresh(t, c).then(function () { return c; });
-      }).then(function (c) {
+        if (o.balanceOnly && c && c.info && c.info.owner) return c;
         console.log('[foxy] card: read as a guest: ' + c.log.last.length + ' tap(s) of its log, ' + c.receipts.list.length + ' receipt(s), kept nowhere');
         /* Change owed to it, in the same held tap: what the mint signed goes on, an opening a till bound to a key of its own
          * included (the PIN and the hold are the holder's say), and nothing of it is kept here (`cardGuestChange`). */
@@ -1124,14 +1126,17 @@
         var row = all[key] || {};
         var unit = unitOf(row.unit) || 'sat';
         var pieces = row.pieces && typeof row.pieces === 'object' ? row.pieces : {};
-        var sats = 0, first = 0, last = 0;
+        var byUnit = { sat: 0, usd: 0 };
+        var first = 0, last = 0;
         Object.keys(pieces).forEach(function (n) {
           var x = pieces[n];
           // off the card when this phone last read it, kept on file only for the taking back; or spent, as the mint has said (`cardsStillAtMint`)
           if (!x || x.gone || x.spent || x.givenUp) return;
-          sats += satsOf(x.amount);
+          var pu = unitOf(x.unit) || unit;
+          byUnit[pu] = (byUnit[pu] || 0) + satsOf(x.amount);
           if (x.date) { first = first ? Math.min(first, x.date) : x.date; last = Math.max(last, x.date); }
         });
+        var mainAmt = byUnit[unit] || 0;
         /* (money sent to it for pickup that this phone never saw on it and has not taken back, in the card's unit: `sent`, and when the
          * first of it comes back, `sentAt`, a day after its date; 08j-card-delivery.js) */
         var sent = 0, sentAt = 0;
@@ -1141,7 +1146,7 @@
           var at = Number(r.D) + cardTakeBackAfter();
           sentAt = sentAt ? Math.min(sentAt, at) : at;
         });
-        return { key: key, mint: row.mint || '', at: row.at || 0, seen: row.seen || 0, unit: unit, amount: sats, sats: unit === 'sat' ? sats : 0,
+        return { key: key, mint: row.mint || '', at: row.at || 0, seen: row.seen || 0, unit: unit, amount: mainAmt, sats: byUnit.sat, byUnit: byUnit,
                  // `first` the soonest of its pieces' dates, when the first of it can be taken back (`due` from then)
                  // (from a day after it, as the take-back itself waits, `cardTakeBackAfter`: RESTORE said Ready a day early, then refused, CRD-M5)
                  date: last, first: first, due: !!first && first + cardTakeBackAfter() <= now, takenBack: row.takenBack || 0,
@@ -1171,22 +1176,24 @@
       var pieces = row.pieces && typeof row.pieces === 'object' ? row.pieces : {};
       // (and only about the pieces filed at it: one left at a mint the card's record moved from is not this mint's to answer, P2-H9)
       var hereMint = mintOf(w);
-      var asked = [], nonces = [];
+      var asked = [], nonces = [], units = [];
       var unit = unitOf(row.unit) || 'sat';
       // (pieces whose proof this phone cannot rebuild are not asked about, and are said: `unknown`)
-      var unknown = 0;
+      var unknown = 0, unknownByUnit = { sat: 0, usd: 0 };
       return cardSecretsLoad(cardKey).then(null, function () { return null; }).then(function () {
         Object.keys(pieces).forEach(function (nonce) {
           var x = pieces[nonce];
           if (!x || x.gone || x.spent) return;
           if (cardPieceMint(row, x) !== hereMint) return;
-          try { asked.push(cardFiledProof(w, cardKey, row, nonce, x)); nonces.push(nonce); } catch (e) { unknown += satsOf(x.amount); }
+          var pu = unitOf(x.unit) || unit;
+          try { asked.push(cardFiledProof(w, cardKey, row, nonce, x)); nonces.push(nonce); units.push(pu); } catch (e) { unknown += satsOf(x.amount); unknownByUnit[pu] = (unknownByUnit[pu] || 0) + satsOf(x.amount); }
         });
         if (!asked.length) return null;
         return cardFiledStates(w, cardKey, asked).then(function (states) {
           var left = 0, spent = 0, once = 0, gone = [], here = [];
+          var byUnit = { sat: 0, usd: 0 }, unsureByUnit = { sat: 0, usd: 0 };
           asked.forEach(function (pr, i) {
-            if (states[i] === 'UNSPENT') { left += satsOf(pr.amount); here.push(nonces[i]); }
+            if (states[i] === 'UNSPENT') { left += satsOf(pr.amount); byUnit[units[i]] = (byUnit[units[i]] || 0) + satsOf(pr.amount); here.push(nonces[i]); }
             else if (states[i] === 'SPENT') gone.push(nonces[i]);
           });
           cardFiledUnspent(cardKey, here);
@@ -1195,11 +1202,11 @@
           var said = cardFiledSpent(cardKey, gone);
           asked.forEach(function (pr, i) {
             if (said.spent.indexOf(nonces[i]) >= 0) spent += satsOf(pr.amount);
-            else if (said.once.indexOf(nonces[i]) >= 0) once += satsOf(pr.amount);
+            else if (said.once.indexOf(nonces[i]) >= 0) { once += satsOf(pr.amount); unsureByUnit[units[i]] = (unsureByUnit[units[i]] || 0) + satsOf(pr.amount); }
           });
-          console.log('[foxy] card: the mint holds ' + cardSaid(left, unit) + ' of what this phone knew on a card' + (spent ? '; ' + cardSaid(spent, unit) + ' of it is spent' : '')
+          console.log('[foxy] card: the mint holds ' + cardSaid(byUnit[unit] || 0, unit) + ' of what this phone knew on a card' + (spent ? '; ' + cardSaid(spent, unit) + ' of it is spent' : '')
             + (once ? '; it says ' + cardSaid(once, unit) + ' is spent, not yet confirmed' : ''));
-          return Object.assign(cardGot(unit, left), { spent: spent, unsure: once, unknown: unknown });
+          return Object.assign(cardGot(unit, byUnit[unit] || 0), { spent: spent, unsure: once, unknown: unknown, byUnit: byUnit, unsureByUnit: unsureByUnit, unknownByUnit: unknownByUnit });
         });
       }).then(null, function (e) {
         console.warn('[foxy] card: the mint did not say what is left of a card: ' + ((e && e.message) || e));

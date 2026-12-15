@@ -735,6 +735,7 @@
         const till = { role: 'cashier', since: Number(row.since) || Date.now(), pass: pass };
         console.log('[foxy] till: back in the till after a relaunch');
         if (this.forgetRequests) this.forgetRequests();
+        if (this.hushSweepEntries) this.hushSweepEntries();
         this.setState(Object.assign({ till: till, open0: false }, this.homeState(till)));
         this.loadHistory();
         return true;
@@ -1024,8 +1025,8 @@
       || (s.screen === 'switchMint' && !!s.tillList) || (s.screen === 'tillTips' && !!this._tillTipsFlow);
     /* And the price a payer's tap asks the till to agree to (26d-tap.js `tapPriceOffered`, PRICE CONFIRM): thrown out, an
      * offline payment in dollars to a till in sats never went (red team 2026-11-22, POS-H12). */
-    // (a cashier's as well, for a card from another of its code's mints, the keeper 2026-12-04)
-    if (!kept && s.screen !== 'fcXmConfirm' && s.screen !== 'fcOuConfirm' && s.screen !== 'priceConfirm') {
+    // (a cashier's as well, for a card from another of its code's mints, the keeper 2026-12-04; and CURRENCY when a dual-currency card asks PAY FROM WHICH?)
+    if (!kept && s.screen !== 'fcXmConfirm' && s.screen !== 'fcOuConfirm' && s.screen !== 'priceConfirm' && !(s.screen === 'currency' && s.currencyFlow === 'card')) {
       console.log('[foxy] till: ' + s.screen + ' is not a screen the till has; back to its SET AMOUNT');
       this.setState(this.homeState());
       return;
@@ -1263,7 +1264,7 @@
         /* (and on the keeper's, not its own money that came by other ways while the till was open: a payment to its Ecash ID,
          * on chain, a lost card's take-back, its own money moving between mints. They showed at the counter, red team
          * 2026-11-22, POS-M5) */
-        && (Number(t.atMs) || 0) >= t0 && (cashier ? t.till : !t.ownWay && !splitShare(t))).map((t) => {
+        && (Number(t.atMs) || 0) >= t0 && (cashier ? t.till : !t.ownWay && !splitShare(t) && t.memo !== 'from card')).map((t) => {
         const tipOut = t.dir === 'out';
         // (a cashier's row not sent within the week after its code ended stays here, locked to the keeper: `tillStranded`)
         const waiting = cashier ? !t.tillSent && !t.tillStranded : !!t.pending && !tipOut;

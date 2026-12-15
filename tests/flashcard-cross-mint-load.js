@@ -173,6 +173,7 @@ async function world(o) {
   linked(R);
   const a = appOn(R, { screen: 'home', stack: [] }, { send: true, receive: true });
   a.price = 60000;
+  R.W.agreedRate = () => Promise.resolve((a.px && a.px()) || a.price || 60000);
   a.mintNameOf = (u) => bare(u).replace(/^https?:\/\//, '');
   a.mintName = () => a.mintNameOf(R.W.mintUrl);
   await a.refreshBalance();
@@ -396,7 +397,9 @@ async function world(o) {
     a.fcSendCard();
     a.state.amount = '5.00';
     a.state.unit = 'USD';
+    R.W.agreedRate = () => Promise.resolve((a.px && a.px()) || a.state.btcUsd || 64000);
     a.fcAmountNext();
+    await new Promise((r) => setTimeout(r, 20));
     typedFirst(a);
     pinLater(a, '2468');
     await confirmed(a);
@@ -517,6 +520,7 @@ async function world(o) {
     a.fcAdd();
     a.state.amount = '5.00'; a.state.unit = 'USD';
     a.fcAmountNext();
+    await new Promise((r) => setTimeout(r, 20));
     typedFirst(a);
     await confirmed(a);
     const x = a.state.fcXl, sp = spec(a);
@@ -568,6 +572,7 @@ async function world(o) {
     a.fcAdd();
     a.state.amount = '2.00'; a.state.unit = 'USD';
     a.fcAmountNext();
+    await new Promise((r) => setTimeout(r, 20));
     typedFirst(a);
     await until('the question', () => a.state.screen === 'currency');
     ok(a.state.curCard && a.state.curCard.question === 'PAY FROM WHICH?' && a.state.curCard.bal && a.state.curCard.bal.usd === usdB
@@ -600,6 +605,7 @@ async function world(o) {
     a.fcSendCard();
     a.state.amount = '1.00'; a.state.unit = 'USD';
     a.fcAmountNext();
+    await new Promise((r) => setTimeout(r, 20));
     typedFirst(a);
     /* The design's rule: both of this phone's balances could pay $1.00, so which pays is asked right after the amount,
      * before any card is read; then the PIN where the card is known to want it, one read, and, the card holding both, which goes on it. */
@@ -645,6 +651,7 @@ async function world(o) {
     ok(a.state.screen === 'amount' && a.state.flow === 'cardAdd' && a.fcUnit() === 'usd', 'dollars chosen: SET AMOUNT in dollars');
     a.state.amount = '1.50'; a.state.unit = 'USD';
     a.fcAmountNext();
+    await new Promise((r) => setTimeout(r, 20));
     typedFirst(a);
     await until('the confirmation, or the question which pays', () => a.state.screen === 'currency' || (a.state.screen === 'fcXlConfirm' && !!(a.state.fcXl && a.state.fcXl.plan)));
     if (a.state.screen === 'currency') a.currencyPick('sat');
@@ -678,6 +685,7 @@ async function world(o) {
     a.fcSendCard();
     a.state.amount = '3.00'; a.state.unit = 'USD';
     a.fcAmountNext();
+    await new Promise((r) => setTimeout(r, 20));
     typedFirst(a);
     await until('the PIN pad, or the confirmation', () => !!pad(a) || a.state.screen === 'fcXlConfirm');
     pinLater(a, '2468');
@@ -914,7 +922,9 @@ async function world(o) {
     a.fcSendCard();
     a.state.amount = '5.00';
     a.state.unit = 'USD';
+    R.W.agreedRate = () => Promise.resolve((a.px && a.px()) || a.state.btcUsd || 64000);
     a.fcAmountNext();
+    await new Promise((r) => setTimeout(r, 20));
     typedFirst(a);
     // (the card first, then its PIN: the keeper, 2026-11-24)
     await confirmed(a);

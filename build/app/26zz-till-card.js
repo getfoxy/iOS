@@ -49,7 +49,7 @@
       const W = this.fcW ? this.fcW() : null;
       if (!W) return;
       const flow = this.fcFlowStart(pin, key);
-      this.fcTap({ flow: 'read' }, (link, on) => W.cardGuestLook(link, Object.assign({ pin: flow.pin, onHold: () => on('writing'), on }, this.fcFlowOnly(flow))))
+      this.fcTap({ flow: 'read' }, (link, on) => W.cardGuestLook(link, Object.assign({ pin: flow.pin, balanceOnly: true, onHold: () => on('writing'), on }, this.fcFlowOnly(flow))))
         .then((card) => {
           flow.pin = '';
           this.fcTillBalanceShow(card);
@@ -62,9 +62,10 @@
     const amount = bal.length ? bal.map((x) => this.fcBoth(x.a, x.u)).join(' and ') : this.fcBoth((card && card.balance) || 0, (card && card.record && card.record.unit) === 'usd' ? 'usd' : 'sat');
     const lines = ((card && card.receipts && card.receipts.list) || []).slice().reverse().slice(0, 8)
       .map((r) => (r.time ? new Date(r.time * 1000).toLocaleDateString() + '  ' : '') + this.fcBoth(r.sats || 0, r.unit === 'usd' ? 'usd' : 'sat'));
+    const ownedNote = (!lines.length && card && card.info && card.info.owner) ? 'Its history is on its owner\u2019s phone.' : '';
     this.blockedCard('tillCardBalance', {
       tone: 'ask', title: 'BALANCE',
-      reason: amount + (lines.length ? '\n\n' + lines.join('\n') : ''),
+      reason: amount + (lines.length ? '\n\n' + lines.join('\n') : ownedNote ? '\n\n' + ownedNote : ''),
       retry: 'DISMISS', go: () => {},
     });
   }
