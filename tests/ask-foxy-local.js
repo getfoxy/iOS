@@ -41,9 +41,25 @@ function makeChat() {
   ok(!/\bhcPuzzle\s*\(/.test(chatSrc), '1 no hcPuzzle() method in 26x-help-chat.js');
   ok(!/\bhcSolve\s*\(/.test(chatSrc), '1 no hcSolve() method in 26x-help-chat.js');
   ok(!/\bhcCircuit\s*\(/.test(chatSrc), '1 no hcCircuit() method in 26x-help-chat.js');
+  ok(!/\b(HC_ANSWER_MAX|HC_BUSY_PAUSE_MS|HC_MAX_BITS|HC_TIMEOUT_MS|hcKeyOk|hcLang)\b/.test(chatSrc), '1 no old chat network constants/helpers in 26x-help-chat.js');
   ok(!/HC_BASE\b|\/api\/chat\/ask|\/api\/chat\/challenge/.test(chatSrc), '1 no getfoxy.io chat URL in 26x-help-chat.js');
   ok(/\bhcRefuse\s*\(/.test(chatSrc) && /\bhcWordsHeld\s*\(/.test(chatSrc), '1 hcRefuse and hcWordsHeld are kept');
   ok(fs.existsSync(answersPath), '1 build/app/26x-help-answers.js exists');
+
+  // Direct unit checks for local matcher helpers (hcNorm, hcTokens, hcStem, hcMatch, hcRelated, hcIndex, HC_STOP, starterKey, answerIdx)
+  {
+    const m = makeChat();
+    ok(m.hcNorm('  What is Cashu? ') === 'what is cashu', '1b hcNorm normalizes case and punctuation');
+    ok(m.hcStem('wallets') === 'wallet' && m.hcStem('receiving') === 'receiv', '1b hcStem strips English suffixes');
+    ok(Array.isArray(m.hcTokens('What is a Cashu mint?')) && m.hcTokens('What is a Cashu mint?').includes('cashu'), '1b hcTokens extracts non-stop tokens');
+    ok(m.HC_STOP && typeof m.HC_STOP.has === 'function' && m.HC_STOP.has('the'), '1b HC_STOP stopword set is present');
+    const idx = m.hcIndex();
+    ok(idx && Array.isArray(idx.entries) && idx.entries.length > 500, '1b hcIndex builds full public Q&A index');
+    const hit = m.hcMatch('What is Cashu?');
+    ok(hit && hit.hit === true && hit.starterKey === 'What is Cashu?' && typeof hit.answerIdx === 'number', '1b hcMatch resolves starterKey and answerIdx');
+    const rel = m.hcRelated(hit.answerIdx, m.hcTokens('What is Cashu?'), null);
+    ok(Array.isArray(rel) && rel.length > 0, '1b hcRelated returns follow-up questions');
+  }
 
   // ---- 2. Zero network/bridge calls for starters, typed queries, follow-ups, no-match, secrets ----
   const netCalls = [];
