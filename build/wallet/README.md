@@ -84,6 +84,6 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `98-mint-health.js` | 142 | `mintOfEndpoint`, `torCarrying`, `classifyAnswer`, `mintDownRecord`, `noteMintAnswer` |
 | `98a-replace-write-off.js` | 566 | `writtenOffList`, `writeOffSwapsOf`, `tillTakeSwap`, `writeOffTakeHolds`, `writeOffTaken`, `writeOffSwapFound`, `writeOffPassesOf`, `writeOffWordsOf`, `writeOffHeld`, `writeOffSilentSince`, `writeOffProbe`, `writeOffAskOnce`, `writeOffRoomFor`, `writeOffPlan`, `writeOffRefusal`, `writeOffForReplace`, `writeOffForget`, `writeOffHash`, `writeOffSwapBack`, `writeOffFinish`, `writeOffPutBack`, `writeOffPending`, `writeOffReconcile`, `writeOffUnsettled`, `adoptPastSettling` |
 | `98b-one-price.js` | 458 | `young`, `mintPriceSource`, `mintPriceEntry`, `marketFresh`, `priceMint`, `near`, `judgeFlash`, `saneUsd`, `flashTimeOk`, `flashFigure`, `flashChecked`, `flashText`, `askPriceSource`, `flashToShow`, `settleHeadline`, `saveFlashState`, `noteFlash`, `flashResting`, `roundWalk`, `guardAt`, `offError`, `flashBack` |
-| `98z-store-doors.js` | 149 | `storeReadAfter`, `storeAfter`, `storeDoors` |
+| `98z-store-doors.js` | 150 | `storeReadAfter`, `storeAfter`, `storeDoors` |
 | `99-proof-lock-and-export.js` | 398 | `walletGiven`, `atMintOf`, `notAtMint` |
 | `zz-build-stamp.js` | 4 | — |

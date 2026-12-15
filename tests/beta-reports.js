@@ -131,6 +131,8 @@ const SHIPPED = (() => {
     await W.betaReports('seen');
     ok(typeof W.onBeta === 'function' && heard.length === 2 && heard[0].on === false && heard[1].on === true && heard[1].seen === true,
       'wallet onBeta replays current view and pushes updates when betaReports resolves', JSON.stringify(heard));
+    W._onBeta({ beta: true, on: true, seen: true, count: 1 });
+    ok(heard.length === 3 && heard[2].count === 1, 'wallet _onBeta hook forwards a state view to the onBeta listener', JSON.stringify(heard));
     // restore switched-off state for the next check
     answer = { beta: true, on: false, seen: true, count: 0, addressed: false, envelope: '', waiting: [] };
     await W.betaReports('off');
