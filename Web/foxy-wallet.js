@@ -43439,7 +43439,9 @@
     var rawMk = cidRawMark(text);
     var lockEnd = 0;
     var noteMark = function (state) {
-      if (rawMk && CID_MARK_DONE[state]) { try { cidMarksSave(rawMk, lockEnd); } catch (eMk) {} }
+      if (rawMk && CID_MARK_DONE[state]) {
+        setTimeout(function () { try { cidMarksSave(rawMk, lockEnd); } catch (eMk) {} }, 0);
+      }
       return state;
     };
     return cidArriveInner(text, opts, loaded, function (endS) { if (endS > lockEnd) lockEnd = endS; }).then(noteMark);
@@ -44695,7 +44697,7 @@
       cidLeftAdd(key);
       cidInboxDrop(key);
       var bareMk = cidRawMark(w.text);
-      if (bareMk) { try { cidMarksSave(bareMk, 0); } catch (eMk) {} }
+      if (bareMk) { setTimeout(function () { try { cidMarksSave(bareMk, 0); } catch (eMk) {} }, 0); }
       console.log('[foxy] ecash id: a delivery paid to the ID key itself was left' + (w.refund ? '; its payer has it back after its locktime' : ''));
       return Promise.resolve({ state: 'left', why: '' });
     }
@@ -45209,6 +45211,12 @@
           return asking.then(function (w) { return statesOf(w, info.proofs); }).then(function (states) {
             if (!Array.isArray(states) || states.length !== info.proofs.length) return false;
             if (!states.every(function (st) { return String(st) === 'SPENT'; })) return false;
+            // Past the locktime, all-SPENT may be a reclaim from another device with the same words: never mark collected
+            var lockUntil = Number(r.lockUntil) || cidLocktimeOf(info.proofs) || 0;
+            if (lockUntil > 0 && Math.floor(Date.now() / 1000) >= lockUntil) {
+              console.log('[foxy] ecash id: payment proofs spent past locktime; leaving row as-is (not marking collected)');
+              return true;
+            }
             cidOutboxAmend(r.id, { state: 'collected', doneAt: Date.now() });
             cidBetaDone(r, 'ok');
             if (r.hash) { try { amendTx(r.hash, { cidCollected: true }); FoxyWallet.settleTx(r.hash); FoxyWallet.forgetClaimedToken(r.token); } catch (x) {} }
@@ -61376,7 +61384,11 @@
     return out;
   }
 
-  /* Saves copy marks in the page's store (even while SOMETHING NEW is off) and forwards them to the phone when on. */
+  // High-water tracking of copy marks already acknowledged by native this session (avoids re-sending full list on every listen)
+  var newMarksSent = /** @type {Object<string, number>} */ ({});
+  var newMarksFullDay = -1;
+
+  /* Saves copy marks in the page's store (even while SOMETHING NEW is off) and forwards only new/extended marks when on. */
   function newMarksAdd(entries, today) {
     if (!Array.isArray(entries) || !entries.length) return [];
     var day = Number.isInteger(today) ? today : Math.floor(Date.now() / 86400000);
@@ -61400,19 +61412,33 @@
     if (list.length > NEW_MARKS_MOST) list = list.slice(list.length - NEW_MARKS_MOST);
     try { save(NEW_MARKS_KEY, list); } catch (e) {}
     if (added.length && bridged() && newLoad().on) {
-      bridgeAsk('somethingNew', { op: 'marks', marks: added, today: day }, 20000).then(null, function () {});
+      bridgeAsk('somethingNew', { op: 'marks', marks: added, today: day }, 20000).then(function () {
+        added.forEach(function (it) {
+          if (!(newMarksSent[it[0]] >= it[1])) newMarksSent[it[0]] = it[1];
+        });
+      }, function () {});
     }
     return list;
   }
 
-  /* Hands every active copy mark kept in the page's store to the phone (on turning on, and at each listen). */
-  function newMarksSync(today) {
+  /* Hands active copy marks to the phone: full list when forced (turning on) or once per UTC day, and only unsent deltas on
+   * repeated listens the same day (0 bytes when native already has them). */
+  function newMarksSync(today, force) {
     if (!bridged() || !newLoad().on) return;
     var day = Number.isInteger(today) ? today : Math.floor(Date.now() / 86400000);
     var list = newMarksLoad(day);
     try { save(NEW_MARKS_KEY, list); } catch (e) {}
     if (!list.length) return;
-    bridgeAsk('somethingNew', { op: 'marks', marks: list, today: day }, 20000).then(null, function () {});
+    var send = (force || newMarksFullDay !== day)
+      ? list
+      : list.filter(function (it) { return !(newMarksSent[it[0]] >= it[1]); });
+    if (!send.length) return;
+    bridgeAsk('somethingNew', { op: 'marks', marks: send, today: day }, 20000).then(function () {
+      if (force || newMarksFullDay !== day) newMarksFullDay = day;
+      send.forEach(function (it) {
+        if (!(newMarksSent[it[0]] >= it[1])) newMarksSent[it[0]] = it[1];
+      });
+    }, function () {});
   }
 
   // the switch's state: { on, phone } (phone: false in a browser, where there is no switch)
@@ -61430,7 +61456,7 @@
     return bridgeAsk('somethingNew', { op: 'first' }, 180000).then(function (t) {
       if (t !== 'ok') return 'off';
       newSave({ on: true, asked: true, owed: false });
-      newMarksSync();
+      newMarksSync(undefined, true);
       return 'on';
     }, function () { return 'off'; });
   }
@@ -61442,13 +61468,15 @@
       var on = t === 'ok';
       var s = newLoad();
       newSave({ on: on, asked: true, owed: on ? false : s.owed });
-      if (on) newMarksSync();
+      if (on) newMarksSync(undefined, true);
       return on ? 'on' : 'refused';
     });
   }
 
   // the switch turned off: off at once here, and owed to the phone until it hears it
   function newTurnOff() {
+    newMarksSent = {};
+    newMarksFullDay = -1;
     newSave({ on: false, asked: true, owed: true });
     if (!bridged()) return Promise.resolve('off');
     return bridgeAsk('somethingNew', { op: 'off' }, 20000).then(function () {
@@ -87082,4 +87110,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '3b857b08ef7e637c8e9f174fda955d7aba9f5882c479bc6628442c73b7b4c6e8';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '248a2372d2c8b6f8b3d1a9c6aaaf8a38b45557369c58013c2ffc2b939dd05289';

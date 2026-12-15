@@ -62,7 +62,11 @@
     return out;
   }
 
-  /* Saves copy marks in the page's store (even while SOMETHING NEW is off) and forwards them to the phone when on. */
+  // High-water tracking of copy marks already acknowledged by native this session (avoids re-sending full list on every listen)
+  var newMarksSent = /** @type {Object<string, number>} */ ({});
+  var newMarksFullDay = -1;
+
+  /* Saves copy marks in the page's store (even while SOMETHING NEW is off) and forwards only new/extended marks when on. */
   function newMarksAdd(entries, today) {
     if (!Array.isArray(entries) || !entries.length) return [];
     var day = Number.isInteger(today) ? today : Math.floor(Date.now() / 86400000);
@@ -86,19 +90,33 @@
     if (list.length > NEW_MARKS_MOST) list = list.slice(list.length - NEW_MARKS_MOST);
     try { save(NEW_MARKS_KEY, list); } catch (e) {}
     if (added.length && bridged() && newLoad().on) {
-      bridgeAsk('somethingNew', { op: 'marks', marks: added, today: day }, 20000).then(null, function () {});
+      bridgeAsk('somethingNew', { op: 'marks', marks: added, today: day }, 20000).then(function () {
+        added.forEach(function (it) {
+          if (!(newMarksSent[it[0]] >= it[1])) newMarksSent[it[0]] = it[1];
+        });
+      }, function () {});
     }
     return list;
   }
 
-  /* Hands every active copy mark kept in the page's store to the phone (on turning on, and at each listen). */
-  function newMarksSync(today) {
+  /* Hands active copy marks to the phone: full list when forced (turning on) or once per UTC day, and only unsent deltas on
+   * repeated listens the same day (0 bytes when native already has them). */
+  function newMarksSync(today, force) {
     if (!bridged() || !newLoad().on) return;
     var day = Number.isInteger(today) ? today : Math.floor(Date.now() / 86400000);
     var list = newMarksLoad(day);
     try { save(NEW_MARKS_KEY, list); } catch (e) {}
     if (!list.length) return;
-    bridgeAsk('somethingNew', { op: 'marks', marks: list, today: day }, 20000).then(null, function () {});
+    var send = (force || newMarksFullDay !== day)
+      ? list
+      : list.filter(function (it) { return !(newMarksSent[it[0]] >= it[1]); });
+    if (!send.length) return;
+    bridgeAsk('somethingNew', { op: 'marks', marks: send, today: day }, 20000).then(function () {
+      if (force || newMarksFullDay !== day) newMarksFullDay = day;
+      send.forEach(function (it) {
+        if (!(newMarksSent[it[0]] >= it[1])) newMarksSent[it[0]] = it[1];
+      });
+    }, function () {});
   }
 
   // the switch's state: { on, phone } (phone: false in a browser, where there is no switch)
@@ -116,7 +134,7 @@
     return bridgeAsk('somethingNew', { op: 'first' }, 180000).then(function (t) {
       if (t !== 'ok') return 'off';
       newSave({ on: true, asked: true, owed: false });
-      newMarksSync();
+      newMarksSync(undefined, true);
       return 'on';
     }, function () { return 'off'; });
   }
@@ -128,13 +146,15 @@
       var on = t === 'ok';
       var s = newLoad();
       newSave({ on: on, asked: true, owed: on ? false : s.owed });
-      if (on) newMarksSync();
+      if (on) newMarksSync(undefined, true);
       return on ? 'on' : 'refused';
     });
   }
 
   // the switch turned off: off at once here, and owed to the phone until it hears it
   function newTurnOff() {
+    newMarksSent = {};
+    newMarksFullDay = -1;
     newSave({ on: false, asked: true, owed: true });
     if (!bridged()) return Promise.resolve('off');
     return bridgeAsk('somethingNew', { op: 'off' }, 20000).then(function () {

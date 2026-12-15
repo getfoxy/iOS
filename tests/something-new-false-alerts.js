@@ -215,12 +215,15 @@ function makePage(words, mintHolder, opts) {
     ok(payer.said.nostr.length === 5 && payer.said.nostr[4].wrapKey === wantResendKey && payer.said.nostr[4].target === payer.said.nostr[3].target,
       'B/A2: mint unreachable still re-sends with same kind=0 wrapKey and target');
 
-    // Receiver takes the payment (with SOMETHING NEW OFF!) -> marks saved!
+    // Receiver takes the payment (with SOMETHING NEW OFF!) -> arrival resolves BEFORE cidMarksSave runs, then marks save off the arrival path
     const arrivedState = await receiver.W._cashuIdArrived(payer.said.nostr[0].body);
     ok(arrivedState === 'taken', 'A3: receiver takes marked payment', arrivedState);
-    const savedMarks = new Set(receiver.W._newMarksLoad(today).map((m) => m[0]));
+    const marksImmediate = new Set(receiver.W._newMarksLoad(today).map((m) => m[0]));
     const aheadPub = receiver.W._cidCopyPub(mk, aheadDay, 1);
     const resendPub = receiver.W._cidCopyPub(mk, today, 0);
+    ok(!marksImmediate.has(aheadPub), 'A3 speed: cidMarksSave is deferred off arrival path (0 point-muls before arrival state returns)');
+    await new Promise((r) => setTimeout(r, 25));
+    const savedMarks = new Set(receiver.W._newMarksLoad(today).map((m) => m[0]));
     ok(savedMarks.has(aheadPub) && savedMarks.has(resendPub),
       'A3: receiver saves next-day and re-send copy marks even while SOMETHING NEW is off');
 
@@ -235,15 +238,76 @@ function makePage(words, mintHolder, opts) {
       'B: daily re-send sees payment SPENT at mint, marks collected, and sends nothing',
       `sends=${payer.said.nostr.length - sendsBeforeCollected} state=${rowsAfter[0] && rowsAfter[0].state}`);
 
-    // Receiver refuses a payment for good -> STILL saves marks!
+    // Fix B edge: proofs SPENT past locktime (e.g. reclaimed from another phone with same words) must NOT be marked collected!
+    const rowsPast = JSON.parse(payer.window.FoxyStore.getItem('foxy.cid.outbox') || '[]');
+    const vmDate = payer.window.Date;
+    const origVmNow = vmDate.now;
+    const reclaimedRow = Object.assign({}, rowsPast[0], {
+      id: 'reclaimed-after-lock',
+      state: 'out',
+      doneAt: 0,
+      lastSentAt: origVmNow() - 25 * 3600 * 1000,
+      lockUntil: Math.floor(origVmNow() / 1000) + 2,
+    });
+    payer.window.FoxyStore.setItem('foxy.cid.outbox', JSON.stringify([reclaimedRow]));
+    const sendsBeforeReclaim = payer.said.nostr.length;
+    const pReclaim = payer.W.cashuIdDeliver();
+    vmDate.now = () => origVmNow() + 10000; // now >= lockUntil while checkstate is resolving
+    await pReclaim;
+    vmDate.now = origVmNow;
+    const rowsReclaimAfter = JSON.parse(payer.window.FoxyStore.getItem('foxy.cid.outbox') || '[]');
+    ok(payer.said.nostr.length === sendsBeforeReclaim && rowsReclaimAfter[0].state === 'out',
+      'B: SPENT proofs past locktime (reclaimed) are NOT marked collected and NOT re-sent',
+      `sends=${payer.said.nostr.length - sendsBeforeReclaim} state=${rowsReclaimAfter[0] && rowsReclaimAfter[0].state}`);
+
+    // Receiver refuses a payment for good -> STILL saves marks (off arrival path)!
     const badUnitMk = 'aa'.repeat(32);
     const refusedBody = JSON.stringify({
       v: 2, type: 'foxy-cashu-id', token: 'cashuBinvalid', E: firstEnvelope.E, mk: badUnitMk,
     });
     const refusedState = await receiver.W._cashuIdArrived(refusedBody);
+    await new Promise((r) => setTimeout(r, 25));
     const marksAfterRefuse = new Set(receiver.W._newMarksLoad(today).map((m) => m[0]));
     ok(refusedState === 'refused' && marksAfterRefuse.has(receiver.W._cidCopyPub(badUnitMk, today + 1, 1)),
       'A3: refused-for-good delivery still saves its copy marks', refusedState);
+
+    // Bridge delta check (Item 2): repeated _newMarksSync on same UTC day sends 0 bytes; new mark sends only delta; next day syncs once
+    {
+      const syncSent = [];
+      const ctxSync = loadReal({
+        bridge: (w, m) => {
+          if (m.action === 'somethingNew' && m.op === 'marks') {
+            syncSent.push({ n: (m.marks || []).length, bytes: JSON.stringify(m).length });
+            setTimeout(() => w.FoxyWallet._scanResult(m.id, 'ok', null), 0);
+            return;
+          }
+          if (m.action === 'somethingNew' && m.op === 'on') {
+            setTimeout(() => w.FoxyWallet._scanResult(m.id, 'ok', null), 0);
+            return;
+          }
+          setTimeout(() => w.FoxyWallet._scanResult(m.id, 'ok', null), 0);
+        },
+      });
+      ctxSync.W._newMarksAdd([['1'.repeat(64), today + 5], ['2'.repeat(64), today + 5]], today);
+      await ctxSync.W.newTurnOn();
+      await new Promise((r) => setTimeout(r, 20));
+      const afterOn = syncSent.length;
+      ctxSync.W._newMarksSync(today);
+      ctxSync.W._newMarksSync(today);
+      await new Promise((r) => setTimeout(r, 20));
+      ok(syncSent.length === afterOn, 'A3 bridge: repeated _newMarksSync on same UTC day sends 0 bytes', JSON.stringify(syncSent));
+      ctxSync.W._newMarksAdd([['3'.repeat(64), today + 5]], today);
+      await new Promise((r) => setTimeout(r, 20));
+      ok(syncSent.length === afterOn + 1 && syncSent[syncSent.length - 1].n === 1,
+        'A3 bridge: adding 1 mark sends only that 1-mark delta', JSON.stringify(syncSent));
+      ctxSync.W._newMarksSync(today);
+      await new Promise((r) => setTimeout(r, 20));
+      ok(syncSent.length === afterOn + 1, 'A3 bridge: subsequent listen after delta sends 0 bytes', JSON.stringify(syncSent));
+      ctxSync.W._newMarksSync(today + 1);
+      await new Promise((r) => setTimeout(r, 20));
+      ok(syncSent.length === afterOn + 2 && syncSent[syncSent.length - 1].n === 3,
+        'A3 bridge: new UTC day syncs once (newMarksFullDay / newMarksSent)', JSON.stringify(syncSent));
+    }
 
     // Malformed mk is ignored and payment is still taken
     const res2 = await payer.W.cashuIdPay(bobId, 50, { name: 'Bob' });

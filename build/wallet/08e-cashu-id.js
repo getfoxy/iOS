@@ -1501,7 +1501,9 @@
     var rawMk = cidRawMark(text);
     var lockEnd = 0;
     var noteMark = function (state) {
-      if (rawMk && CID_MARK_DONE[state]) { try { cidMarksSave(rawMk, lockEnd); } catch (eMk) {} }
+      if (rawMk && CID_MARK_DONE[state]) {
+        setTimeout(function () { try { cidMarksSave(rawMk, lockEnd); } catch (eMk) {} }, 0);
+      }
       return state;
     };
     return cidArriveInner(text, opts, loaded, function (endS) { if (endS > lockEnd) lockEnd = endS; }).then(noteMark);
@@ -2757,7 +2759,7 @@
       cidLeftAdd(key);
       cidInboxDrop(key);
       var bareMk = cidRawMark(w.text);
-      if (bareMk) { try { cidMarksSave(bareMk, 0); } catch (eMk) {} }
+      if (bareMk) { setTimeout(function () { try { cidMarksSave(bareMk, 0); } catch (eMk) {} }, 0); }
       console.log('[foxy] ecash id: a delivery paid to the ID key itself was left' + (w.refund ? '; its payer has it back after its locktime' : ''));
       return Promise.resolve({ state: 'left', why: '' });
     }
@@ -3271,6 +3273,12 @@
           return asking.then(function (w) { return statesOf(w, info.proofs); }).then(function (states) {
             if (!Array.isArray(states) || states.length !== info.proofs.length) return false;
             if (!states.every(function (st) { return String(st) === 'SPENT'; })) return false;
+            // Past the locktime, all-SPENT may be a reclaim from another device with the same words: never mark collected
+            var lockUntil = Number(r.lockUntil) || cidLocktimeOf(info.proofs) || 0;
+            if (lockUntil > 0 && Math.floor(Date.now() / 1000) >= lockUntil) {
+              console.log('[foxy] ecash id: payment proofs spent past locktime; leaving row as-is (not marking collected)');
+              return true;
+            }
             cidOutboxAmend(r.id, { state: 'collected', doneAt: Date.now() });
             cidBetaDone(r, 'ok');
             if (r.hash) { try { amendTx(r.hash, { cidCollected: true }); FoxyWallet.settleTx(r.hash); FoxyWallet.forgetClaimedToken(r.token); } catch (x) {} }
