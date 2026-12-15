@@ -164,6 +164,7 @@
     "An Ecash ID": "Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "Ecash ID daripada Foxy lain. Beri nama untuk mencarinya dalam kenalan anda.",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "Ecash ID daripada Foxy lain. Beri nama: tipnya akan memberitahu kepada siapa ia pergi.",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "Bayaran Ecash ID belum keluar dari telefon ini lagi. Tunggu sehingga ia dihantar, atau ia akan hilang.",
     "An invoice there is not paid or collected yet.": "Invois di sana belum dibayar atau dikutip.",
     "An on-chain address there is still watched.": "Alamat on-chain di sana masih diawasi.",
     "An on-chain payment from there has not confirmed.": "Bayaran on-chain dari sana belum disahkan.",

@@ -164,6 +164,7 @@
     "An Ecash ID": "Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "Ecash ID daga wani Foxy. Ba shi suna don ka same shi a cikin lambobinka.",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "Ecash ID daga wani Foxy. Ba shi suna: kyautar hidimarsa za ta nuna wa wa aka tura su.",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "Biyan Ecash ID bai bar wannan wayar ba tukuna. Jira ya tafi, ko kuma zai ɓata.",
     "An invoice there is not paid or collected yet.": "Ba a biya ko a karɓi takardar biya a wurin ba tukuna.",
     "An on-chain address there is still watched.": "Ana nan ana kallon adireshin on-chain a wurin.",
     "An on-chain payment from there has not confirmed.": "Biya na on-chain daga can bai tabbata ba tukuna.",

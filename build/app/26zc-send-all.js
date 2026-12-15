@@ -454,15 +454,35 @@
 
   SA_ST = { paid: 'SENT', pending: 'WAITING', failed: 'DID NOT GO', unknown: 'NOT KNOWN YET', going: 'SENDING' };
 
+  /* An Ecash ID leg whose payment is still only on this phone (no relay took it yet): checks the live outbox when
+   * available so the label updates to SENT once a relay has taken it. */
+  saCidUnsent(l) {
+    if (!l || l.op !== 'cid' || l.st !== 'paid' || !l.cidUnsent) return false;
+    const W = window.FoxyWallet;
+    if (l.h && W && W.cashuIdOutbox) {
+      try {
+        const row = (W.cashuIdOutbox() || []).filter((x) => x && x.hash === l.h)[0];
+        if (row && (row.sentAt || (row.state !== 'out' && row.state !== 'making'))) return false;
+      } catch (e) {}
+    }
+    return true;
+  }
+
   saDoneSpec() { return this.saLook(this.saDoneSpecRaw()); }
 
   saDoneSpecRaw() {
     const s = this.state;
     const r = s.saRun || { legs: [], left: [] };
     const running = r.state === 'running';
-    const rows = (r.legs || []).map((l) => this.cfRow(this.mintNameOf(l.m).toUpperCase() + ' · ' + (l.op === 'token' && l.st === 'paid' ? 'MADE' : (this.SA_ST[l.st] || '')),
-      l.op === 'move' ? 'TO ' + this.mintNameOf(l.to || r.target).toUpperCase() : this.saFig(l.get || l.amt, (l.op === 'cid' || l.op === 'token') ? l.u : 'sat'),
-      { ink: l.st === 'paid' ? 'var(--ink)' : '#F7931A', wide: true }));
+    let anyUnsent = false;
+    const rows = (r.legs || []).map((l) => {
+      const unsent = this.saCidUnsent(l);
+      if (unsent) anyUnsent = true;
+      const stLabel = l.op === 'token' && l.st === 'paid' ? 'MADE' : (unsent ? 'STILL GOING' : (this.SA_ST[l.st] || ''));
+      return this.cfRow(this.mintNameOf(l.m).toUpperCase() + ' · ' + stLabel,
+        l.op === 'move' ? 'TO ' + this.mintNameOf(l.to || r.target).toUpperCase() : this.saFig(l.get || l.amt, (l.op === 'cid' || l.op === 'token') ? l.u : 'sat'),
+        { ink: (l.st === 'paid' && !unsent) ? 'var(--ink)' : '#F7931A', wide: true });
+    });
     (r.left || []).forEach((l) => rows.push(Object.assign(this.cfRow('STAYED · ' + this.mintNameOf(l.m).toUpperCase(), this.saFig(l.amt, l.u) + ' · ' + this.saWhy(l.why), { ink: '#F7931A', wide: true }), { stayed: true })));
     if (!running && r.fees) rows.push(this.cfRow('FEES', this.saFigs(r.fees)));
     const got = r.got || {};
@@ -475,7 +495,8 @@
     const toks = (r.tokens || []).length;
     const unknown = (r.legs || []).some((l) => l.st === 'unknown');
     const warn = unknown ? 'Foxy was closed while a payment was going. It is not sent again: your history says how it ended.'
-      : r.state === 'stopped' ? 'SEND ALL stopped before the end. What stayed is listed.' : '';
+      : r.state === 'stopped' ? 'SEND ALL stopped before the end. What stayed is listed.'
+      : anyUnsent ? 'An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.' : '';
     const saClose = () => this.saClose();
     if (running) return { title: 'SEND ALL', amountLabel: 'SENDING', amount: runFig, rows, cta: 'SENDING…', ctaBusy: true, go: () => {} };
     if (toks) {
@@ -483,7 +504,7 @@
         subtitle: 'Each token is money until someone claims it. Until then it is in your history, with TAKE IT BACK.',
         cta: 'SHOW TOKEN 1 OF ' + toks, go: () => this.saShowToken(0), secondary: { label: 'DONE', go: () => this.saSavedAsk(saClose) } };
     }
-    return { title: 'SEND ALL', amountLabel: r.state === 'done' ? 'SENT' : 'SENT SO FAR', amount: fig,
+    return { title: 'SEND ALL', amountLabel: r.state !== 'done' ? 'SENT SO FAR' : (anyUnsent ? 'STILL GOING' : 'SENT'), amount: fig,
       amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn, stayedTop: true, cta: 'OK', go: saClose };
   }
 

@@ -274,6 +274,18 @@ async function run() {
     const r2 = await P2.W.sendAllRun(plan2);
     ok(r2.legs[0].took === 500 && r2.legs[0].get === 500 && r2.fees.sat === 0 && r2.left.length === 0,
       'mid-run arrival during Ecash ID leg counts leg.amt against the pile ceiling', JSON.stringify({ leg: r2.legs[0], fees: r2.fees, left: r2.left }));
+    // when no relay took an Ecash ID leg yet (sent: false), the leg is marked cidUnsent
+    const P3 = page({ [A + ' sat']: 400 }, { storage: { 'foxy.cashu.mint.cache': JSON.stringify(mintCache) } });
+    P3.W.sendShortfall = (amt) => ({ need: amt, have: amt, short: false, fee: 0 });
+    P3.W.connect = () => Promise.resolve();
+    P3.W.cashuIdPay = (who, amt) => {
+      P3.setPile(A, 'sat', P3.pileOf(A, 'sat') - amt);
+      return Promise.resolve({ hash: 'cunsent', sent: false });
+    };
+    const plan3 = await P3.W.sendAllPlan({ kind: 'cid', to: 'ecashid1xyz' }, [{ m: A, u: 'sat' }]);
+    const r3 = await P3.W.sendAllRun(plan3);
+    ok(r3.legs[0].cidUnsent === true && r3.legs[0].get === 400 && r3.fees.sat === 0,
+      'an Ecash ID leg no relay took yet is marked cidUnsent with full amount and zero fee', JSON.stringify({ leg: r3.legs[0], fees: r3.fees }));
   }
 
   // ---- 8. on chain -------------------------------------------------------------------------------------------------------

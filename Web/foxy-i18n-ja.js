@@ -164,6 +164,7 @@
     "An Ecash ID": "Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "別のFoxyのEcash IDです。連絡先で見つけられるよう、名前を付けてください。",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "別のFoxyのEcash IDです。名前を付けてください。チップに誰宛てかが表示されます。",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "Ecash ID の支払いがまだこの端末から送信されていません。送信されるまで待ってください。そうしないと失われます。",
     "An invoice there is not paid or collected yet.": "そこの請求書はまだ支払われていないか、回収されていません。",
     "An on-chain address there is still watched.": "そこのオンチェーンアドレスはまだ確認中です。",
     "An on-chain payment from there has not confirmed.": "そこからのオンチェーン支払いはまだ承認されていません。",

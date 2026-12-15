@@ -164,6 +164,7 @@
     "An Ecash ID": "Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "다른 Foxy의 Ecash ID입니다. 연락처에서 찾을 수 있게 이름을 지어 주세요.",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "다른 Foxy의 Ecash ID입니다. 이름을 지어 주세요. 팁에 누구에게 갔는지 표시됩니다.",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "Ecash ID 결제가 아직 이 기기에서 전송되지 않았습니다. 전송될 때까지 기다리지 않으면 사라집니다.",
     "An invoice there is not paid or collected yet.": "그곳의 인보이스가 아직 결제되거나 수령되지 않았습니다.",
     "An on-chain address there is still watched.": "그곳의 온체인 주소를 아직 지켜보는 중입니다.",
     "An on-chain payment from there has not confirmed.": "그곳에서 온 온체인 결제가 아직 확인되지 않았습니다.",

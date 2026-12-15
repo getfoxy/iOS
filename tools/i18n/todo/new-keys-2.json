@@ -1,7 +1,7 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 2,
+  "web.exact": 1,
   "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
@@ -11,19 +11,12 @@
  },
  "web": {
   "exact": {
-   "That request has already been paid on this phone.": {
-    "en": "That request has already been paid on this phone.",
+   "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": {
+    "en": "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.",
     "note": "text on a screen.",
     "from": [
-     "build/wallet/07-request-delivery.js:127"
-    ],
-    "missing": "all"
-   },
-   "That request has already been paid on this phone. Nothing was taken.": {
-    "en": "That request has already been paid on this phone. Nothing was taken.",
-    "note": "text on a screen.",
-    "from": [
-     "build/wallet/07-request-delivery.js:127"
+     "build/app/14-reconcile-seed-restore.js:194",
+     "build/app/26zc-send-all.js:499"
     ],
     "missing": "all"
    }

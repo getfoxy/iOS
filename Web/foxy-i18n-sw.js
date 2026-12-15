@@ -164,6 +164,7 @@
     "An Ecash ID": "Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "Ecash ID kutoka Foxy nyingine. Ipe jina ili uipate kwenye wawasiliani wako.",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "Ecash ID kutoka Foxy nyingine. Ipe jina: bakshishi zake zinasema zilienda kwa nani.",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "Malipo ya Ecash ID bado hayajaondoka kwenye simu hii. Subiri yaende, la sivyo yatapotea.",
     "An invoice there is not paid or collected yet.": "Ankara huko bado haijalipwa wala kuchukuliwa.",
     "An on-chain address there is still watched.": "Anwani ya on-chain huko bado inafuatiliwa.",
     "An on-chain payment from there has not confirmed.": "Malipo ya on-chain kutoka huko hayajathibitishwa.",

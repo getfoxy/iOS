@@ -46,7 +46,7 @@ function member(sig) {
 const A = 'https://a.test', B = 'https://b.test';
 const METHODS = ['SA_SCREENS = ', 'SA_WHY = ', 'SA_ST = ', 'saMode() {', 'syncSendAll() {', 'saKey(m, u) {', 'saOpen() {', 'saFig(n, u) {', 'saWhy(w) {',
   'saListVals() {', 'saToggle(k) {', 'saPicks() {', 'saNext() {', 'saStepTo(step, extra) {', 'saBack() {', 'saStepVals() {', 'saMoveFees(plan) {', 'saEcashOpen() {', 'saExactSpec() {', 'saClose() {', 'saTokDone() {', 'saTokTake() {', 'renderSendAll(c) {', 'saAccept(t, kind) {', 'saBankOf(to) {', 'saContact(c, typed) {', 'saCidCheck(t, name, go) {', 'saBank(ex, addr) {',
-  'saKeepFee() {', 'saHowAsk(kind, to, name) {', 'sendAllTokensWords() {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'lockAsk(go, why, cancelled) {', 'saRun(plan) {', 'saDoneSpec() {', 'saDoneSpecRaw() {', 'saGotSoFar(r) {', 'saOwnsEv(ev) {', 'saTokensCard(run) {', 'saHoldsScreen() {', 'sendAllGoing() {'];
+  'saKeepFee() {', 'saHowAsk(kind, to, name) {', 'sendAllTokensWords() {', 'cidUnsentWords() {', 'saShowToken(i) {', 'saSavedAsk(then) {', 'saDest(dest) {', 'saToText(d) {', 'saFigs(by) {', 'saConversion(legs) {', 'SA_TOP = ', 'saLook(sp) {', 'saSpec() {', 'saSpecRaw() {', 'saGo() {', 'lockAsk(go, why, cancelled) {', 'saRun(plan) {', 'saCidUnsent(l) {', 'saDoneSpec() {', 'saDoneSpecRaw() {', 'saGotSoFar(r) {', 'saOwnsEv(ev) {', 'saTokensCard(run) {', 'saHoldsScreen() {', 'sendAllGoing() {'];
 
 function make(over) {
   const o = over || {};
@@ -433,6 +433,29 @@ async function run() {
     const d2 = make({ wallet: { _sentTokens: () => [{ hash: 'h2', token: 'cashuBy' }], tagsFor: (h) => tags[h] || {} } });
     ok(d2.sendAllTokensWords() === '', 'none: nothing added', d2.sendAllTokensWords());
     ok(/\+ this\.sendAllTokensWords\(\)/.test(member('askDeleteAll(overlay) {')), 'the first prompt says it', '');
+
+    // DELETE ALL DATA's first prompt while an Ecash ID payment has not reached a relay yet
+    const u1 = make({ wallet: { cashuIdOutbox: () => [{ id: 'o1', hash: 'h1', state: 'out', sentAt: null }] } });
+    ok(typeof u1.cidUnsentWords === 'function' && /Ecash ID/.test(u1.cidUnsentWords()),
+      'an unsent Ecash ID payment in outbox: warned on DELETE ALL DATA', typeof u1.cidUnsentWords === 'function' ? u1.cidUnsentWords() : 'missing');
+    const u2 = make({ wallet: { cashuIdOutbox: () => [{ id: 'o2', hash: 'h2', state: 'out', sentAt: Date.now() }] } });
+    ok(typeof u2.cidUnsentWords === 'function' && u2.cidUnsentWords() === '',
+      'a relay-sent Ecash ID payment: no unsent warning', typeof u2.cidUnsentWords === 'function' ? u2.cidUnsentWords() : 'missing');
+    ok(/\+ this\.cidUnsentWords\(\)/.test(member('askDeleteAll(overlay) {')), 'askDeleteAll includes cidUnsentWords', '');
+
+    // SEND ALL's last screen says STILL GOING (not SENT) for an Ecash ID leg that no relay took yet
+    const cidUnsentApp = make({
+      wallet: { cashuIdOutbox: () => [{ id: 'o1', hash: 'cunsent', state: 'out', sentAt: null }] },
+      state: { saOn: true, screen: 'saDone', stack: [], saRun: {
+        state: 'done', legs: [{ op: 'cid', m: A, u: 'sat', amt: 400, get: 400, st: 'paid', h: 'cunsent', cidUnsent: true }],
+        left: [], got: { sat: 400 }, fees: { sat: 0 },
+      } },
+    });
+    const cuSp = cidUnsentApp.saDoneSpec();
+    ok(cuSp.stack.slice(-1)[0].label === 'STILL GOING', 'SEND ALL header says STILL GOING for an unsent Ecash ID leg', JSON.stringify(cuSp.stack.slice(-1)));
+    ok((cuSp.details || []).some((r) => /STILL GOING/.test(r.label) && !/SENT/.test(r.label)),
+      'the unsent Ecash ID leg row says STILL GOING, not SENT', JSON.stringify(cuSp.details));
+    ok(/Ecash ID/.test(cuSp.warn || ''), 'SEND ALL report warns the payment has not left this phone yet', cuSp.warn);
   }
 
   console.log('\n9. the keeper’s two-phone test (2026-12-11)');

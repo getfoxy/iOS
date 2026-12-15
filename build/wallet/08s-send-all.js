@@ -566,7 +566,10 @@
           if (leg.op === 'move' && r.meltQuote && r.meltQuote !== stored.qid) stored.qid2 = String(r.meltQuote);
           if (leg.op === 'move' && r.sats !== undefined) stored.get = Math.round(satsOf(r.sats) || 0);
           if (leg.op === 'token' && r.hash) run.tokens.push(r.hash);
-          if (leg.op === 'cid') stored.get = Math.round(satsOf(leg.get) || 0);
+          if (leg.op === 'cid') {
+            stored.get = Math.round(satsOf(leg.get) || 0);
+            if (r.sent === false) stored.cidUnsent = true;
+          }
           if (leg.op === 'token') stored.get = Math.round(satsOf(leg.u === 'sat' ? r.sats : (r.amount !== undefined ? r.amount : leg.get)) || 0);
           /* The fee charged: what left the pile (measured, change already back) less what it bought, in the pile's unit. A
            * Lightning payment in dollars bought the invoice's amount in cents; anything else what arrived. On chain, the

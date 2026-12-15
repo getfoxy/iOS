@@ -164,6 +164,7 @@
     "An Ecash ID": "Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "Ecash ID จาก Foxy อีกเครื่อง ตั้งชื่อเพื่อหาเจอในผู้ติดต่อของคุณ",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "Ecash ID จาก Foxy อีกเครื่อง ตั้งชื่อ เพราะทิปจะบอกว่าส่งไปให้ใคร",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "การชำระเงิน Ecash ID ยังไม่ออกจากโทรศัพท์เครื่องนี้ รอให้ส่งออกไปก่อน มิฉะนั้นจะสูญหาย",
     "An invoice there is not paid or collected yet.": "ใบแจ้งหนี้ที่นั่นยังไม่ได้จ่ายหรือรับ",
     "An on-chain address there is still watched.": "ที่อยู่ on-chain ที่นั่นยังตรวจสอบอยู่",
     "An on-chain payment from there has not confirmed.": "การชำระเงิน on-chain จากที่นั่นยังไม่ได้รับการยืนยัน",

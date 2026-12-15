@@ -164,6 +164,7 @@
     "An Ecash ID": "Un Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "Un Ecash ID de otro Foxy. Dale un nombre para encontrarlo en tus contactos.",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "Un Ecash ID de otro Foxy. Dale un nombre: sus propinas dicen a quién fueron.",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "Un pago de Ecash ID todavía no ha salido de este teléfono. Espera a que salga o se perderá.",
     "An invoice there is not paid or collected yet.": "Una factura de ahí aún no se pagó ni se cobró.",
     "An on-chain address there is still watched.": "Una dirección on-chain de ahí todavía se vigila.",
     "An on-chain payment from there has not confirmed.": "Un pago on-chain de ahí no se ha confirmado.",

@@ -164,6 +164,7 @@
     "An Ecash ID": "一个 Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "来自另一个 Foxy 的 Ecash ID。给它起个名字，以便在联系人中找到。",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "来自另一个 Foxy 的 Ecash ID。给它起个名字：其小费会显示发给了谁。",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "一笔 Ecash ID 付款尚未离开这部手机。请等它发出，否则将会丢失。",
     "An invoice there is not paid or collected yet.": "那里的一张账单尚未支付或收取。",
     "An on-chain address there is still watched.": "那里的一个链上地址仍在监视中。",
     "An on-chain payment from there has not confirmed.": "从那里发出的链上付款尚未确认。",

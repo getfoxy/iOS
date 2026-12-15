@@ -13147,6 +13147,16 @@ class Component extends DCLogic {
     return any ? ' Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.' : '';
   }
 
+  /* Ecash ID payments in the outbox that no relay has taken yet: the only copy is on this phone, so wiping now loses them. */
+  cidUnsentWords() {
+    const W = window.FoxyWallet;
+    let rows = [];
+    try { rows = W && W.cashuIdOutbox ? W.cashuIdOutbox() : []; } catch (e) { rows = []; }
+    if (!Array.isArray(rows)) rows = [];
+    const any = rows.some((r) => !!(r && (r.state === 'out' || r.state === 'making') && !r.sentAt));
+    return any ? ' An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.' : '';
+  }
+
   /* DELETE ALL DATA is refused while money is moving (audit 2026-12-11 H4): a SEND ALL between its legs, a payment, a swap or
    * anything holding the proof lock would write its record or row into the new wallet, or strand what it carries. Asked at
    * the first prompt and again at the wipe. Answers true when refused (and said). Money in flight only (`moneyMoving`, a request
@@ -13243,7 +13253,8 @@ class Component extends DCLogic {
         + 'generated. Only this wallet’s twelve words can bring it back.'
         + (atRisk > 0 ? ' Your on-chain addresses work only on this phone. Money sent to them after this is lost.' : '')
         + this.sendAllTokensWords()
-        + this.lockedTokensWords(),
+        + this.lockedTokensWords()
+        + this.cidUnsentWords(),
         () => ask('ARE YOU SURE?',
           'Are you sure you want to delete the keys and all data on this device?',
           () => ask('ARE YOU TRIPLE SURE?',
@@ -53692,15 +53703,35 @@ class Component extends DCLogic {
 
   SA_ST = { paid: 'SENT', pending: 'WAITING', failed: 'DID NOT GO', unknown: 'NOT KNOWN YET', going: 'SENDING' };
 
+  /* An Ecash ID leg whose payment is still only on this phone (no relay took it yet): checks the live outbox when
+   * available so the label updates to SENT once a relay has taken it. */
+  saCidUnsent(l) {
+    if (!l || l.op !== 'cid' || l.st !== 'paid' || !l.cidUnsent) return false;
+    const W = window.FoxyWallet;
+    if (l.h && W && W.cashuIdOutbox) {
+      try {
+        const row = (W.cashuIdOutbox() || []).filter((x) => x && x.hash === l.h)[0];
+        if (row && (row.sentAt || (row.state !== 'out' && row.state !== 'making'))) return false;
+      } catch (e) {}
+    }
+    return true;
+  }
+
   saDoneSpec() { return this.saLook(this.saDoneSpecRaw()); }
 
   saDoneSpecRaw() {
     const s = this.state;
     const r = s.saRun || { legs: [], left: [] };
     const running = r.state === 'running';
-    const rows = (r.legs || []).map((l) => this.cfRow(this.mintNameOf(l.m).toUpperCase() + ' · ' + (l.op === 'token' && l.st === 'paid' ? 'MADE' : (this.SA_ST[l.st] || '')),
-      l.op === 'move' ? 'TO ' + this.mintNameOf(l.to || r.target).toUpperCase() : this.saFig(l.get || l.amt, (l.op === 'cid' || l.op === 'token') ? l.u : 'sat'),
-      { ink: l.st === 'paid' ? 'var(--ink)' : '#F7931A', wide: true }));
+    let anyUnsent = false;
+    const rows = (r.legs || []).map((l) => {
+      const unsent = this.saCidUnsent(l);
+      if (unsent) anyUnsent = true;
+      const stLabel = l.op === 'token' && l.st === 'paid' ? 'MADE' : (unsent ? 'STILL GOING' : (this.SA_ST[l.st] || ''));
+      return this.cfRow(this.mintNameOf(l.m).toUpperCase() + ' · ' + stLabel,
+        l.op === 'move' ? 'TO ' + this.mintNameOf(l.to || r.target).toUpperCase() : this.saFig(l.get || l.amt, (l.op === 'cid' || l.op === 'token') ? l.u : 'sat'),
+        { ink: (l.st === 'paid' && !unsent) ? 'var(--ink)' : '#F7931A', wide: true });
+    });
     (r.left || []).forEach((l) => rows.push(Object.assign(this.cfRow('STAYED · ' + this.mintNameOf(l.m).toUpperCase(), this.saFig(l.amt, l.u) + ' · ' + this.saWhy(l.why), { ink: '#F7931A', wide: true }), { stayed: true })));
     if (!running && r.fees) rows.push(this.cfRow('FEES', this.saFigs(r.fees)));
     const got = r.got || {};
@@ -53713,7 +53744,8 @@ class Component extends DCLogic {
     const toks = (r.tokens || []).length;
     const unknown = (r.legs || []).some((l) => l.st === 'unknown');
     const warn = unknown ? 'Foxy was closed while a payment was going. It is not sent again: your history says how it ended.'
-      : r.state === 'stopped' ? 'SEND ALL stopped before the end. What stayed is listed.' : '';
+      : r.state === 'stopped' ? 'SEND ALL stopped before the end. What stayed is listed.'
+      : anyUnsent ? 'An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.' : '';
     const saClose = () => this.saClose();
     if (running) return { title: 'SEND ALL', amountLabel: 'SENDING', amount: runFig, rows, cta: 'SENDING…', ctaBusy: true, go: () => {} };
     if (toks) {
@@ -53721,7 +53753,7 @@ class Component extends DCLogic {
         subtitle: 'Each token is money until someone claims it. Until then it is in your history, with TAKE IT BACK.',
         cta: 'SHOW TOKEN 1 OF ' + toks, go: () => this.saShowToken(0), secondary: { label: 'DONE', go: () => this.saSavedAsk(saClose) } };
     }
-    return { title: 'SEND ALL', amountLabel: r.state === 'done' ? 'SENT' : 'SENT SO FAR', amount: fig,
+    return { title: 'SEND ALL', amountLabel: r.state !== 'done' ? 'SENT SO FAR' : (anyUnsent ? 'STILL GOING' : 'SENT'), amount: fig,
       amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn, stayedTop: true, cta: 'OK', go: saClose };
   }
 

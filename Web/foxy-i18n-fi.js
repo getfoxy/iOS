@@ -164,6 +164,7 @@
     "An Ecash ID": "Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "Ecash ID toisesta Foxysta. Anna sille nimi, niin löydät sen yhteystiedoistasi.",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "Ecash ID toisesta Foxysta. Anna sille nimi: sen tipeistä näkee, kenelle ne menivät.",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "Ecash ID -maksu ei ole vielä lähtenyt tästä puhelimesta. Odota sen lähtemistä, tai se katoaa.",
     "An invoice there is not paid or collected yet.": "Siellä olevaa laskua ei ole vielä maksettu tai noudettu.",
     "An on-chain address there is still watched.": "Siellä olevaa ketjuosoitetta seurataan yhä.",
     "An on-chain payment from there has not confirmed.": "Sieltä tulevaa ketjumaksua ei ole vahvistettu.",

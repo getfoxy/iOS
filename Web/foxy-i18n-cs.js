@@ -164,6 +164,7 @@
     "An Ecash ID": "Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "Ecash ID z jiné Foxy. Dejte mu jméno, abyste ho našli v kontaktech.",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "Ecash ID z jiné Foxy. Dejte mu jméno: jeho spropitná řeknou, komu šla.",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "Platba na Ecash ID ještě neopustila tento telefon. Počkejte, až odejde, jinak bude ztracena.",
     "An invoice there is not paid or collected yet.": "Faktura odtamtud ještě není zaplacena ani vybrána.",
     "An on-chain address there is still watched.": "On-chain adresa odtamtud je stále sledována.",
     "An on-chain payment from there has not confirmed.": "On-chain platba odtamtud se nepotvrdila.",

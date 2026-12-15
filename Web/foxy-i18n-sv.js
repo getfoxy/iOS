@@ -164,6 +164,7 @@
     "An Ecash ID": "Ett Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "Ett Ecash ID från en annan Foxy. Ge det ett namn för att hitta det bland dina kontakter.",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "Ett Ecash ID från en annan Foxy. Ge det ett namn: dess dricks visar vem de gick till.",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "En Ecash ID-betalning har inte lämnat den här telefonen än. Vänta tills den går iväg, annars går den förlorad.",
     "An invoice there is not paid or collected yet.": "En faktura där är inte betald eller hämtad ännu.",
     "An on-chain address there is still watched.": "En on-chain-adress där bevakas fortfarande.",
     "An on-chain payment from there has not confirmed.": "En on-chain-betalning därifrån har inte bekräftats.",

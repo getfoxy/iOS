@@ -164,6 +164,7 @@
     "An Ecash ID": "Một Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "Một Ecash ID từ Foxy khác. Hãy đặt tên để tìm nó trong liên hệ của bạn.",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "Một Ecash ID từ Foxy khác. Hãy đặt tên: tiền boa của nó sẽ cho biết đã gửi cho ai.",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "Một khoản thanh toán Ecash ID vẫn chưa rời khỏi điện thoại này. Hãy đợi nó được gửi đi, nếu không sẽ bị mất.",
     "An invoice there is not paid or collected yet.": "Một hóa đơn ở đó chưa được trả hoặc thu về.",
     "An on-chain address there is still watched.": "Một địa chỉ on-chain ở đó vẫn đang được kiểm tra.",
     "An on-chain payment from there has not confirmed.": "Một thanh toán on-chain từ đó chưa được xác nhận.",

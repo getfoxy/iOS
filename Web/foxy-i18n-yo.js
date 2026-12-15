@@ -164,6 +164,7 @@
     "An Ecash ID": "Ecash ID kan",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "Ecash ID láti Foxy mìíràn. Fún un ní orúkọ kí o lè rí i nínú àwọn olùbásọ̀rọ̀ rẹ.",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "Ecash ID láti Foxy mìíràn. Fún un ní orúkọ: àwọn owó ìdúpẹ́ rẹ̀ yóò sọ ẹni tí wọ́n lọ sọ́dọ̀ rẹ̀.",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "Ìsanwó Ecash ID kan kò tíì kúrò lórí fóònù yìí. Dúró kí ó lọ, tàbí kí ó sọnù.",
     "An invoice there is not paid or collected yet.": "A kò tíì san tàbí gba ìwé owó níbẹ̀.",
     "An on-chain address there is still watched.": "A ṣì ń ṣọ́ àdírẹ́sì on-chain níbẹ̀.",
     "An on-chain payment from there has not confirmed.": "Ìsanwó on-chain láti ibẹ̀ kò tíì jẹ́rìí.",

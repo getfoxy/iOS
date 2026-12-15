@@ -164,6 +164,7 @@
     "An Ecash ID": "'n Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "'n Ecash ID van 'n ander Foxy. Gee dit 'n naam om dit in jou kontakte te vind.",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "'n Ecash ID van 'n ander Foxy. Gee dit 'n naam: sy fooitjies sê vir wie hulle gegaan het.",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "’n Ecash ID-betaling het nog nie hierdie foon verlaat nie. Wag dat dit uitgaan, anders gaan dit verlore.",
     "An invoice there is not paid or collected yet.": "'n Faktuur daar is nog nie betaal of ingevorder nie.",
     "An on-chain address there is still watched.": "'n On-chain-adres daar word nog dopgehou.",
     "An on-chain payment from there has not confirmed.": "'n On-chain-betaling van daar af het nog nie bevestig nie.",

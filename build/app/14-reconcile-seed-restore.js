@@ -184,6 +184,16 @@
     return any ? ' Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.' : '';
   }
 
+  /* Ecash ID payments in the outbox that no relay has taken yet: the only copy is on this phone, so wiping now loses them. */
+  cidUnsentWords() {
+    const W = window.FoxyWallet;
+    let rows = [];
+    try { rows = W && W.cashuIdOutbox ? W.cashuIdOutbox() : []; } catch (e) { rows = []; }
+    if (!Array.isArray(rows)) rows = [];
+    const any = rows.some((r) => !!(r && (r.state === 'out' || r.state === 'making') && !r.sentAt));
+    return any ? ' An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.' : '';
+  }
+
   /* DELETE ALL DATA is refused while money is moving (audit 2026-12-11 H4): a SEND ALL between its legs, a payment, a swap or
    * anything holding the proof lock would write its record or row into the new wallet, or strand what it carries. Asked at
    * the first prompt and again at the wipe. Answers true when refused (and said). Money in flight only (`moneyMoving`, a request
@@ -280,7 +290,8 @@
         + 'generated. Only this wallet’s twelve words can bring it back.'
         + (atRisk > 0 ? ' Your on-chain addresses work only on this phone. Money sent to them after this is lost.' : '')
         + this.sendAllTokensWords()
-        + this.lockedTokensWords(),
+        + this.lockedTokensWords()
+        + this.cidUnsentWords(),
         () => ask('ARE YOU SURE?',
           'Are you sure you want to delete the keys and all data on this device?',
           () => ask('ARE YOU TRIPLE SURE?',

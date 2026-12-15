@@ -164,6 +164,7 @@
     "An Ecash ID": "ایک Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "کسی دوسرے Foxy کی Ecash ID۔ اسے اپنے رابطوں میں ڈھونڈنے کے لیے نام دیں۔",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "کسی دوسرے Foxy کی Ecash ID۔ اسے نام دیں: اس کی ٹپس بتاتی ہیں کہ کس کو گئیں۔",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "ایک Ecash ID ادائیگی ابھی اس فون سے نہیں نکلی ہے۔ اس کے جانے کا انتظار کریں، ورنہ یہ ضائع ہو جائے گی۔",
     "An invoice there is not paid or collected yet.": "وہاں کی انوائس ابھی ادا یا وصول نہیں ہوئی۔",
     "An on-chain address there is still watched.": "وہاں کا آن چین ایڈریس ابھی دیکھا جا رہا ہے۔",
     "An on-chain payment from there has not confirmed.": "وہاں سے آن چین ادائیگی کی تصدیق نہیں ہوئی۔",

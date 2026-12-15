@@ -164,6 +164,7 @@
     "An Ecash ID": "Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "Ecash ID site na Foxy ọzọ. Nye ya aha ka ịchọta ya na kọntaktị gị.",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "Ecash ID site na Foxy ọzọ. Nye ya aha: ego ekele ya na-ekwu onye ha gara.",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "Ịkwụ ụgwọ Ecash ID ahapụbeghị ekwentị a. Chere ka ọ pụọ, ma ọ bụghị ya ọ ga-efu.",
     "An invoice there is not paid or collected yet.": "Akwụkwọ ụgwọ ebe ahụ akwụghị ma ọ bụ anataghị ya.",
     "An on-chain address there is still watched.": "A ka na-eleba anya adreesị on-chain ebe ahụ.",
     "An on-chain payment from there has not confirmed.": "Ịkwụ ụgwọ on-chain site ebe ahụ akwadobeghị.",

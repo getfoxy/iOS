@@ -164,6 +164,7 @@
     "An Ecash ID": "Bir Ecash ID",
     "An Ecash ID from another Foxy. Give it a name to find it in your contacts.": "Başka bir Foxy'den Ecash ID. Kişilerinizde bulmak için ona bir ad verin.",
     "An Ecash ID from another Foxy. Give it a name: its tips say who they went to.": "Başka bir Foxy'den Ecash ID. Ona bir ad verin: bahşişleri kime gittiğini söyler.",
+    "An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.": "Bir Ecash ID ödemesi henüz bu telefondan çıkmadı. Gönderilmesini bekleyin, yoksa kaybolur.",
     "An invoice there is not paid or collected yet.": "Oradaki bir fatura henüz ödenmedi ya da toplanmadı.",
     "An on-chain address there is still watched.": "Oradaki bir zincir üstü adres hâlâ kontrol ediliyor.",
     "An on-chain payment from there has not confirmed.": "Oradan gelen zincir üstü ödeme henüz onaylanmadı.",
