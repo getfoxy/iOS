@@ -542,6 +542,7 @@
       var wrote = save(K.log, after.log) !== false;
       // the audit trail is the same record in more detail; it goes too
       save(K.audit, []);
+      lnurlPaidClear();
       wrote = save('foxy.txmeta', after.notes) !== false && wrote;
       /* `forgetToken`: the last-token slot goes, its token on its note first (`noteLastToken`); where that note cannot be
        * written, the slot stays. */

@@ -43,10 +43,15 @@ User-Agent and no cookies.
   to a card of its own, and the mint saw these same pieces made by this
   iPhone. A load whose every piece the mint calls spent keeps only a copy for
   showing, which is trimmed with the other copies.
-- **Lightning address and LNURL servers.** When you pay a Lightning address or
-  an LNURL, Foxy asks that server for an invoice (after the same alert, the
-  first time). The server receives the amount you are paying and any note you
-  write.
+- **Lightning address and LNURL servers.** When you paste, scan, pick or enter a
+  Lightning address or LNURL, Foxy starts the address lookup on that server
+  while you type the amount (after the same alert, the first time), so the
+  server sees that lookup even if you cancel before confirming. When you
+  continue to confirm, Foxy asks that server for an invoice with the amount you
+  are paying and any note you write. For an address you have paid before, Foxy
+  remembers its last address lookup in your wallet's storage on the iPhone
+  (erased when you clear history or delete the wallet) so a later payment goes
+  straight to requesting the invoice.
 - **Price and chart sources.** A mempool.space onion service, Kraken,
   Bitstamp, blockchain.info, Gemini and Coinbase, for the bitcoin price in
   dollars, and Kraken for the chart. These are public price requests, the same

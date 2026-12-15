@@ -1386,7 +1386,8 @@ class Component extends DCLogic {
      * were weighed against each other are weighed on the invoice that is paid. */
     const fetched = (ask.addr && had && had.addr === ask.addr && had.sats === ask.sats && had.pr
       && this._pf && this._pf.flow === 'send' && (Date.now() - Number(had.at || 0)) < 120000) ? had : null;
-    Promise.resolve().then(() => (ask.addr ? (fetched || W.lookupLnurl(ask.addr, ask.sats)) : { pr: ask.inv })).then(found => {
+    const early = (ask.addr && !fetched && this.lnurlEarlyFor) ? this.lnurlEarlyFor(ask.addr) : null;
+    Promise.resolve().then(() => (ask.addr ? (fetched || W.lookupLnurl(ask.addr, ask.sats, '', null, early ? { well: early } : undefined)) : { pr: ask.inv })).then(found => {
       if (stale()) return null;
       // kept for SEND: the address is not asked again for this payment (`payLnurl`, opts.found)
       if (ask.addr) this._found = found;
@@ -1552,7 +1553,46 @@ class Component extends DCLogic {
    * The dollar price check (`checkSendPrice`) is not among the things waited
    * for: working offline puts the keypad in sats (`syncUnit`), so a payment
    * reaches this screen in dollars only with a route. */
+  /* Early well-known lookup for a Lightning address: started once on SET AMOUNT
+   * while the amount is typed, never re-asked on every key, and dropped if the
+   * address changes or the person cancels out of the send flow. Only the first
+   * request (no amount, no invoice). */
+  lnurlEarlyDrop() {
+    this._lnurlEarlyRun = (this._lnurlEarlyRun || 0) + 1;
+    this._lnurlEarly = null;
+  }
+
+  lnurlEarlyFor(addr) {
+    const a = String(addr || '').trim().replace(/^lightning:/i, '');
+    return (this._lnurlEarly && this._lnurlEarly.addr === a) ? this._lnurlEarly.promise : null;
+  }
+
+  syncLnurlEarly() {
+    const W = window.FoxyWallet;
+    const s = this.state;
+    const scr = s.screen;
+    const inFlow = s.flow === 'send' && s.recipientKind === 'email'
+      && (scr === 'amount' || scr === 'sendConfirm' || scr === 'payFrom' || scr === 'walletAsk');
+    const addr = inFlow ? String(s.recipient || '').trim().replace(/^lightning:/i, '') : '';
+    const isLnurl = !!(addr && W && W.classify && W.classify(addr) === 'lnurl');
+    if (!inFlow || !isLnurl) {
+      if (this._lnurlEarly) this.lnurlEarlyDrop();
+      return;
+    }
+    if (this._lnurlEarly && this._lnurlEarly.addr !== addr) {
+      this.lnurlEarlyDrop();
+    }
+    if (scr !== 'amount' || !W.prefetchLnurl || this.offlineNow()) return;
+    if (this._lnurlEarly && this._lnurlEarly.addr === addr) return;
+    const run = this._lnurlEarlyRun = (this._lnurlEarlyRun || 0) + 1;
+    const promise = Promise.resolve()
+      .then(() => W.prefetchLnurl(addr, { stop: () => run !== this._lnurlEarlyRun }))
+      .catch(() => null);
+    this._lnurlEarly = { addr: addr, run: run, promise: promise };
+  }
+
   syncSend() {
+    if (this.syncLnurlEarly) this.syncLnurlEarly();
     /* First, PAY FROM: with enough at more than one mint, which pays, before the confirmation (26l-pay-from.js). Where it
      * has taken this update, the rest waits for the next, which draws what it chose. */
     if (this.syncPayFrom && this.syncPayFrom()) return;
@@ -43681,7 +43721,8 @@ class Component extends DCLogic {
     if (th && list.length === 1) { this.tapHeldGo(th); return true; }
     const show = list.length > 1;
     const key = ask.key;
-    const found = Promise.resolve().then(() => (ask.addr ? W.lookupLnurl(ask.addr, ask.sats) : { pr: ask.inv }));
+    const early = (ask.addr && this.lnurlEarlyFor) ? this.lnurlEarlyFor(ask.addr) : null;
+    const found = Promise.resolve().then(() => (ask.addr ? W.lookupLnurl(ask.addr, ask.sats, '', null, early ? { well: early } : undefined) : { pr: ask.inv }));
     found.catch(() => {});
     const quote = (e) => found.then((f) => {
       // kept for SEND and the confirmation's own question: the address is not asked again for this payment

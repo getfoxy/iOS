@@ -243,6 +243,9 @@
      * this phone last asked such a mint about a delivery, five an hour */
     cidOffers: 'foxy.cid.offers',
     cidForeign: 'foxy.cid.foreign',
+    /* Last well-known LNURL-pay answer for Lightning addresses this wallet has paid: lets a repeat payment go straight
+     * to the callback without asking /.well-known/lnurlp again. Cleared with history and on wipeDevice. */
+    lnurlPaid: 'foxy.lnurl.paid',
   };
 
   /* A day. Bitcoin seldom moves more than a few percent in one; past that the
@@ -1139,6 +1142,53 @@
     ]);
   }
 
+  /* Like withTimeout, but pauses the clock while a native host-approval alert is on screen so reading the alert
+   * never eats into the request's deadline. */
+  function withPausableTimeout(promise, ms, label) {
+    var started = Date.now();
+    return new Promise(function (ok, no) {
+      var settled = false, timer = null, remain = ms, endAt = 0;
+      var unwatch = function () {};
+      var finish = function () {
+        if (settled) return false;
+        settled = true;
+        clearTimeout(timer);
+        timer = null;
+        unwatch();
+        return true;
+      };
+      var arm = function () {
+        if (settled || hostPromptUp) return;
+        endAt = Date.now() + remain;
+        timer = setTimeout(function () {
+          if (!finish()) return;
+          no(new Error(label + ' did not answer within ' + Math.round(ms / 1000) + 's.'));
+        }, remain);
+      };
+      unwatch = watchHostPrompt(function (up) {
+        if (settled) return;
+        if (up) {
+          if (timer !== null) {
+            remain = Math.max(0, endAt - Date.now());
+            clearTimeout(timer);
+            timer = null;
+          }
+        } else if (timer === null) {
+          arm();
+        }
+      });
+      arm();
+      Promise.resolve(promise).then(function (r) {
+        if (!finish()) return;
+        console.log('[foxy] ' + label + ' took', Date.now() - started, 'ms');
+        ok(r);
+      }, function (e) {
+        if (!finish()) return;
+        no(e);
+      });
+    });
+  }
+
   /* ---- what a mint's refusal says: one reading, for every place that acts on it ----
    *
    * The NUT table of error codes was renumbered (late 2025), and the mints in the field send both:
@@ -1761,23 +1811,46 @@
     }, function () {});
   }
 
-  function askedAgain(w, what, ask, another, within) {
+  /* Whether a native host-approval alert is on screen (`FoxyWallet._hostPrompt`, pushed by Swift's HostApprovals).
+   * Retry timers in `askedAgain` and `withPausableTimeout` pause while it is up so time spent reading the alert
+   * does not trigger extra circuits or eat into the deadline. */
+  var hostPromptUp = false;
+  var hostPromptWatchers = [];
+  function watchHostPrompt(fn) {
+    hostPromptWatchers.push(fn);
+    return function () {
+      var i = hostPromptWatchers.indexOf(fn);
+      if (i >= 0) hostPromptWatchers.splice(i, 1);
+    };
+  }
+  function setHostPrompt(on) {
+    var next = !!on;
+    if (next === hostPromptUp) return;
+    hostPromptUp = next;
+    hostPromptWatchers.slice().forEach(function (fn) { try { fn(next); } catch (e) {} });
+  }
+
+  /** @param {any=} another @param {number=} within @param {{ paceMs?: number }=} opts */
+  function askedAgain(w, what, ask, another, within, opts) {
     return new Promise(function (ok, no) {
       var settled = false, asked = 0, failed = 0, again = null, quit = false;
-      var letGo = function () { quit = true; clearTimeout(again); again = null; };
+      var nextAt = 0, pausedAt = 0, remain = 0, remainEarly = false;
+      var unwatch = function () {};
+      var letGo = function () { quit = true; clearTimeout(again); again = null; unwatch(); };
       askAgainStops.push(letGo);
       var began = Date.now();
       var allowed = Number(within) > 0 ? Number(within) : 30000;
       var at = w && ((w.mint && w.mint.mintUrl) || w.mintUrl);
       var set = Number(FoxyWallet._askAgainMs) > 0 ? Number(FoxyWallet._askAgainMs) : 0;
-      var ms = set || askAgainWait(at || '');
+      var pace = opts && Number(opts.paceMs) > 0 ? Number(opts.paceMs) : 0;
+      var ms = set || pace || askAgainWait(at || '');
       var most = Number(FoxyWallet._askAgainMost) > 0 ? Number(FoxyWallet._askAgainMost) : 4;
       most = Math.max(1, Math.min(most, Math.floor(allowed / ms) - 1));
       // the first asking may come sooner: at a mint, whose wait is the five-second floor, with no wait set outright
-      var sooner = !set && !!at && ms === ASK_AGAIN_LEAST_MS;
+      var sooner = !set && !pace && !!at && ms === ASK_AGAIN_LEAST_MS;
       var next = typeof another === 'function' ? another : function () { return onCircuit(w); };
       var stop = function () {
-        settled = true; clearTimeout(again); again = null;
+        settled = true; clearTimeout(again); again = null; unwatch();
         var at = askAgainStops.indexOf(letGo);
         if (at >= 0) askAgainStops.splice(at, 1);
       };
@@ -1801,6 +1874,14 @@
         var look = early ? QUICK_AGAIN_MS : wait;
         // every extra circuit asked, or the next would go when the caller has given up: no timer at all
         if (settled || quit || asked > most || Date.now() - began + look >= allowed) return;
+        if (hostPromptUp) {
+          pausedAt = pausedAt || Date.now();
+          remain = look;
+          remainEarly = !!early;
+          return;
+        }
+        nextAt = Date.now() + look;
+        remainEarly = !!early;
         again = setTimeout(function () {
           again = null;
           if (settled || quit) return;
@@ -1814,9 +1895,153 @@
           askAgainLater(ms);
         }, look);
       };
+      unwatch = watchHostPrompt(function (up) {
+        if (settled || quit) return;
+        if (up) {
+          if (again !== null) {
+            pausedAt = Date.now();
+            remain = Math.max(0, nextAt - pausedAt);
+            clearTimeout(again);
+            again = null;
+          }
+        } else if (pausedAt > 0) {
+          began += Date.now() - pausedAt;
+          pausedAt = 0;
+          askAgainLater(remain, remainEarly);
+        }
+      });
       send(w);
       askAgainLater(ms, sooner);
     });
+  }
+
+  /* ---- LNURL-pay speed-ups: retry pace & remembered paid addresses ----
+   *
+   * 1. Faster retry in `lookupLnurl`/`prefetchLnurl` only (mints keep their own pace above):
+   *    - Well-known lookup (`/.well-known/lnurlp`): read-only, retried every 2.5 s.
+   *    - Callback (`?amount=...`): creates an invoice on the server, retried every 4 s.
+   * 2. Remembered paid addresses (`K.lnurlPaid`, stored in FoxyStore alongside contacts and history,
+   *    never logged): keeps the last well-known answer (callback, limits, metadata, commentAllowed)
+   *    for up to 30 days and 50 addresses, cleared with history and on wipeDevice. */
+  var LNURL_WELL_AGAIN_MS = 2500;
+  var LNURL_CB_AGAIN_MS = 4000;
+  var LNURL_PAID_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+  var LNURL_PAID_CAP = 50;
+  var LNURL_EARLY_MAX_AGE_MS = 5 * 60 * 1000;
+  var lnurlLastMeta = /** @type {Object<string, { meta: any, at: number }>} */ ({});
+
+  function lnurlAddrKey(a) {
+    var s = String(a || '').trim().replace(/^lightning:/i, '');
+    if (/^https:\/\//i.test(s)) {
+      try {
+        var u = new URL(s);
+        return u.protocol.toLowerCase() + '//' + u.host.toLowerCase() + u.pathname + u.search;
+      } catch (e) { return s; }
+    }
+    return s.toLowerCase();
+  }
+
+  function lnurlWellUrl(a) {
+    var m = /^([a-z0-9._%+-]+)@([a-z0-9.-]+\.[a-z]{2,})$/i.exec(a);
+    if (m) return 'https://' + m[2] + '/.well-known/lnurlp/' + m[1];
+    if (/^lnurl1/i.test(a)) return FoxyWallet.decodeLnurl(a);
+    if (/^https:\/\//i.test(a)) return a;
+    throw new Error('That is not a lightning address or LNURL.');
+  }
+
+  function lnurlMetaShape(meta) {
+    if (!meta || typeof meta !== 'object') return null;
+    if (meta.tag && meta.tag !== 'payRequest') return null;
+    var cb = typeof meta.callback === 'string' ? meta.callback.trim() : '';
+    if (!cb || !/^https?:\/\//i.test(cb)) return null;
+    var desc = typeof meta.metadata === 'string' ? meta.metadata : '';
+    if (!desc) return null;
+    var minS = Number(meta.minSendable);
+    var maxS = Number(meta.maxSendable);
+    var comA = Number(meta.commentAllowed);
+    return {
+      callback: cb,
+      minSendable: (isFinite(minS) && minS > 0) ? minS : 0,
+      maxSendable: (isFinite(maxS) && maxS > 0) ? maxS : 0,
+      metadata: desc,
+      commentAllowed: (isFinite(comA) && comA > 0) ? Math.floor(comA) : 0,
+    };
+  }
+
+  function lnurlPaidMaxAge() {
+    var v = Number(FoxyWallet._lnurlPaidMaxAgeMs);
+    return (isFinite(v) && v > 0) ? v : LNURL_PAID_MAX_AGE_MS;
+  }
+
+  function lnurlPaidCap() {
+    var v = Number(FoxyWallet._lnurlPaidCap);
+    return (isFinite(v) && v > 0) ? Math.floor(v) : LNURL_PAID_CAP;
+  }
+
+  function lnurlNoteMeta(key, meta) {
+    var shaped = lnurlMetaShape(meta);
+    if (!key || !shaped) return;
+    lnurlLastMeta[key] = { meta: shaped, at: Date.now() };
+    var keys = Object.keys(lnurlLastMeta);
+    if (keys.length > 20) {
+      keys.sort(function (x, y) { return (lnurlLastMeta[x].at || 0) - (lnurlLastMeta[y].at || 0); });
+      keys.slice(0, keys.length - 20).forEach(function (k) { delete lnurlLastMeta[k]; });
+    }
+  }
+
+  function lnurlPaidGet(key) {
+    if (!key) return null;
+    var map = load(K.lnurlPaid, {});
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return null;
+    var entry = map[key];
+    if (!entry || typeof entry !== 'object') return null;
+    var at = Number(entry.at) || 0;
+    var now = Date.now();
+    if (!(at > 0) || now - at > lnurlPaidMaxAge() || at - now > 60000) return null;
+    var shaped = lnurlMetaShape(entry);
+    if (!shaped) return null;
+    return Object.assign({ tag: 'payRequest', at: at }, shaped);
+  }
+
+  function lnurlPaidSave(key, meta) {
+    var shaped = lnurlMetaShape(meta);
+    if (!key || !shaped) return;
+    var raw = load(K.lnurlPaid, {});
+    var map = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+    var now = Date.now();
+    var maxAge = lnurlPaidMaxAge();
+    Object.keys(map).forEach(function (k) {
+      var e = map[k];
+      var t = Number(e && e.at) || 0;
+      if (!e || !(t > 0) || now - t > maxAge || t - now > 60000 || !lnurlMetaShape(e)) delete map[k];
+    });
+    map[key] = Object.assign({ at: now }, shaped);
+    var cap = lnurlPaidCap();
+    var keys = Object.keys(map);
+    if (keys.length > cap) {
+      keys.sort(function (x, y) { return (Number(map[x].at) || 0) - (Number(map[y].at) || 0); });
+      keys.slice(0, keys.length - cap).forEach(function (k) { delete map[k]; });
+    }
+    save(K.lnurlPaid, map);
+  }
+
+  function lnurlPaidForget(key) {
+    if (!key) return;
+    var raw = load(K.lnurlPaid, {});
+    if (!raw || typeof raw !== 'object' || !raw[key]) return;
+    delete raw[key];
+    save(K.lnurlPaid, raw);
+  }
+
+  function lnurlPaidClear() {
+    lnurlLastMeta = {};
+    try { FoxyStore.removeItem(K.lnurlPaid); } catch (e) {}
+  }
+
+  function lnurlCommitPaid(addr) {
+    var key = lnurlAddrKey(addr);
+    var noted = key ? lnurlLastMeta[key] : null;
+    if (noted && noted.meta) lnurlPaidSave(key, noted.meta);
   }
 
 
@@ -63026,6 +63251,7 @@
         mintPendingGen += 1;
         // and every code drawn and kept: a token's code is the token (FoxyWallet.qr, PERF-APP-08)
         qrMemo.clear();
+        lnurlPaidClear();
         clearNativeSecrets(true, true);   // the secrets held were the erased seed's
         nativeSeedKnown = j.created === true;
         movedToPhone = false;             // the stamps went with storage; nothing is left to move
@@ -69361,6 +69587,52 @@
       return meltChangeFits(w, inputs, amount, reserve, inputFee, count);
     },
 
+    /* Early well-known lookup for a Lightning address or LNURL, started as soon as the address is pasted,
+     * scanned, or picked while the amount is typed. Only the first request (no amount, no invoice).
+     * If this address was already paid and remembered, resolves immediately with no network request. */
+    /** @param {{ stop?: () => boolean }=} opts */
+    prefetchLnurl: function (addr, opts) {
+      var a = String(addr || '').trim().replace(/^lightning:/i, '');
+      var key = lnurlAddrKey(a);
+      var well;
+      try { well = lnurlWellUrl(a); } catch (e) { return Promise.reject(e); }
+      try { assertRoute(); } catch (e) { return Promise.reject(e); }
+
+      var rem = lnurlPaidGet(key);
+      if (rem) {
+        return Promise.resolve({ key: key, addr: a, meta: rem, fromPaid: true, road: null, at: Date.now() });
+      }
+
+      var REACH_MS = Number(FoxyWallet._reachMs) > 0 ? Number(FoxyWallet._reachMs) : 45000;
+      var stopFn = opts && typeof opts.stop === 'function' ? opts.stop : null;
+      var hostIn = function (u) { try { return new URL(u).host.toLowerCase(); } catch (e) { return ''; } };
+      var req;
+      if (bridged()) {
+        var here = hostIn(well);
+        var first = newCircuitLabel();
+        var another = function () { return (stopFn && stopFn()) ? null : newCircuitLabel(); };
+        req = withPausableTimeout(askedAgain(first, 'that address', function (circuit) {
+          return FoxyWallet.nativeRequest({ endpoint: well, method: 'GET', foxyCircuit: circuit, foxyNoPace: true });
+        }, another, REACH_MS, { paceMs: LNURL_WELL_AGAIN_MS }).then(function (won) {
+          return { meta: won.got, road: { host: here, label: String(won.w || '') } };
+        }), REACH_MS, 'that address');
+      } else {
+        req = withPausableTimeout(fetch(well), REACH_MS, 'that address').then(function (r) {
+          if (!r.ok) throw new Error('That address did not answer (' + r.status + ').');
+          return r.json();
+        }).then(function (meta) {
+          return { meta: meta, road: null };
+        });
+      }
+      return req.then(function (got) {
+        var meta = got && got.meta;
+        if (!meta || meta.tag !== 'payRequest' || !meta.callback) {
+          throw new Error('That address is not set up to receive payments.');
+        }
+        return { key: key, addr: a, meta: meta, fromPaid: false, road: got.road, at: Date.now() };
+      });
+    },
+
     /* A lightning address or LNURL, asked for an invoice of `sats`, and every
      * check on what comes back. Nothing is paid and no mint is asked: the
      * well-known request and the callback both go to the recipient's server.
@@ -69370,173 +69642,142 @@
      * screen looks the address up while the person reads it (the button says
      * CHECKING until it has, and the fee on this invoice is quoted), and SEND
      * then pays this very invoice instead of asking the address again. */
-    lookupLnurl: function (addr, sats, comment, onStage) {
+    /** @param {string=} comment @param {any=} onStage @param {{ well?: any }=} opts */
+    lookupLnurl: function (addr, sats, comment, onStage, opts) {
       var a = String(addr || '').trim().replace(/^lightning:/i, '');
       var amount = Math.round(Number(sats));
       if (!(amount > 0)) return Promise.reject(new Error('Enter an amount first.'));
 
+      var key = lnurlAddrKey(a);
       var well;
-      var m = /^([a-z0-9._%+-]+)@([a-z0-9.-]+\.[a-z]{2,})$/i.exec(a);
-      if (m) {
-        well = 'https://' + m[2] + '/.well-known/lnurlp/' + m[1];
-      } else if (/^lnurl1/i.test(a)) {
-        try { well = FoxyWallet.decodeLnurl(a); }
-        catch (e) { return Promise.reject(e); }
-      } else if (/^https:\/\//i.test(a)) {
-        well = a;
-      } else {
-        return Promise.reject(new Error('That is not a lightning address or LNURL.'));
-      }
+      try { well = lnurlWellUrl(a); } catch (e) { return Promise.reject(e); }
 
       var stage = typeof onStage === 'function' ? onStage : function () {};
       stage('resolving');
 
       try { assertRoute(); } catch (e) { return Promise.reject(e); }
 
-      /* Both of these need a deadline.
+      /* Forty-five seconds over Tor (pausing while a host-approval alert is on screen).
+       * Well-known lookups retry every 2.5 s on a fresh circuit; callbacks retry every 4 s
+       * (each callback asking makes the server create an invoice). Cap on askings and 45 s
+       * deadline stay as before.
        *
-       * Every other network call in this file has one; these two did not. Over
-       * Tor an address server that accepts the connection and never answers
-       * leaves the promise pending forever — the progress overlay ends, no
-       * error is thrown, no card appears, and the app sits on "sending" with
-       * no way out. Seen on device against a lightning address.
-       *
-       * 20 seconds each: this is a web server being asked for an invoice, not
-       * a payment being routed. */
-      /* Through the native side, like every mint call.
-       *
-       * These two fetches go to whoever owns the lightning address — a third
-       * party chosen by the person being paid, not by the user, and one that
-       * learns their address the moment it is looked up. Routing the mint and
-       * leaving this in the clear would be most of the way to nothing. */
-      /* Forty-five seconds, not twenty.
-       *
-       * The deadline exists because these two inherited nativeRequest's
-       * 65-second bridge timeout, and a minute of a motionless sending screen
-       * is indistinguishable from a frozen app: a tester killed Foxy rather
-       * than wait it out. Twenty was the number that felt short
-       * enough.
-       *
-       * It is too short for the second hop over Tor. A Wallet of Satoshi
-       * callback took 17889 ms once and timed out flat on the next attempt —
-       * `that address did not answer within 20s` — while Foxy was also
-       * building fresh circuits for its own quote polls, which is exactly when
-       * a hop is slowest.
-       * Two hops, a cold circuit each, and a server that has taken eighteen
-       * seconds: twenty is inside the ordinary range rather than past it.
-       *
-       * Still well under the bridge's own ceiling, so the screen still ends by
-       * itself rather than sitting there for a minute. */
+       * The callback goes on the circuit that answered the well-known request when both are at
+       * one host (`road`). At another host, a circuit of its own, as ever. */
       var REACH_MS = Number(FoxyWallet._reachMs) > 0 ? Number(FoxyWallet._reachMs) : 45000;
-      /* And asked again on a fresh circuit every five seconds it goes
-       * unanswered, up to five askings, the first answer being the answer
-       * (`askedAgain`), the way a fee quote is.
-       *
-       * Each of these goes out on one Tor circuit, and now and then a circuit
-       * goes nowhere: the request sat there until the deadline above while the
-       * same server answers the next circuit in a second or two. Both are plain
-       * GETs. The well-known request changes nothing at the address; the
-       * callback makes the address's server write an invoice, and only the
-       * first one to come back is looked at, paid or not: the others lapse at
-       * the server by themselves. The deadline stays the cap on all of them,
-       * and says the same words when none of them answers. */
-      /* The callback goes on the circuit that answered the well-known request when both are at one host (`via`): that
-       * server has just shown it reaches it, the two are one lookup it joins by their order anyway, and a circuit of its
-       * own was a second circuit built in front of the invoice. At another host, a circuit of its own, as ever: a host
-       * the address points to learns nothing of the first. (`_lnurlSameRoadOff`: a suite that measures what this saves.) */
       var road = { host: '', label: '' };
       var hostIn = function (u) { try { return new URL(u).host.toLowerCase(); } catch (e) { return ''; } };
-      var get = function (u, label) {
+      var get = function (u, label, paceMs) {
         if (bridged()) {
           var here = hostIn(u);
           var first = (!FoxyWallet._lnurlSameRoadOff && road.label && here && here === road.host) ? road.label : newCircuitLabel();
           // `foxyNoPace`: an address's server is no mint, and its answer times pace none (`askAgainWait`)
           var asked = askedAgain(first, label, function (circuit) {
             return FoxyWallet.nativeRequest({ endpoint: u, method: 'GET', foxyCircuit: circuit, foxyNoPace: true });
-          }, newCircuitLabel, REACH_MS).then(function (won) {
+          }, newCircuitLabel, REACH_MS, { paceMs: paceMs }).then(function (won) {
             road = { host: here, label: String(won.w || '') };
             return won.got;
           });
-          return withTimeout(asked, REACH_MS, label);
+          return withPausableTimeout(asked, REACH_MS, label);
         }
-        return withTimeout(fetch(u), REACH_MS, label).then(function (r) {
+        return withPausableTimeout(fetch(u), REACH_MS, label).then(function (r) {
           if (!r.ok) throw new Error('That address did not answer (' + r.status + ').');
           return r.json();
         });
       };
 
-      var described = null;   // the metadata the address sent, which its invoice must be for
-      return get(well, 'that address').then(function (meta) {
-        described = meta ? meta.metadata : null;
+      var msat = amount * 1000;
+      var askCallback = function (meta) {
+        var described = meta ? meta.metadata : null;
         if (!meta || meta.tag !== 'payRequest' || !meta.callback) {
-          throw new Error('That address is not set up to receive payments.');
+          return Promise.reject(new Error('That address is not set up to receive payments.'));
         }
-        var msat = amount * 1000;
         if (meta.minSendable && msat < meta.minSendable) {
-          throw new Error('That address needs at least ' + Math.ceil(meta.minSendable / 1000) + ' sats.');
+          return Promise.reject(new Error('That address needs at least ' + Math.ceil(meta.minSendable / 1000) + ' sats.'));
         }
         if (meta.maxSendable && msat > meta.maxSendable) {
-          throw new Error('That address takes at most ' + Math.floor(meta.maxSendable / 1000) + ' sats.');
+          return Promise.reject(new Error('That address takes at most ' + Math.floor(meta.maxSendable / 1000) + ' sats.'));
         }
         var cb = meta.callback + (meta.callback.indexOf('?') >= 0 ? '&' : '?') + 'amount=' + msat;
         if (comment && meta.commentAllowed) {
           cb += '&comment=' + encodeURIComponent(String(comment).slice(0, meta.commentAllowed));
         }
-        return get(cb, 'that address');
-      }).then(function (res) {
-        if (!res || !res.pr) {
-          throw new Error((res && res.reason) || 'No invoice came back from that address.');
+        return get(cb, 'that address', LNURL_CB_AGAIN_MS).then(function (res) {
+          if (!res || !res.pr) {
+            throw new Error((res && res.reason) || 'No invoice came back from that address.');
+          }
+          /* Pay what was asked for, not what came back: exact millisat check. */
+          var want = Math.round(Number(sats) || 0);
+          var gotMsat = FoxyWallet.msatOf(res.pr);
+          if (gotMsat === null || !gotMsat) {
+            throw new Error('That address returned an invoice with no amount on it. Not paying it.');
+          }
+          if (gotMsat !== want * 1000) {
+            console.warn('[foxy] address invoice mismatch: asked', want * 1000, 'msat, got', gotMsat);
+            throw new Error('That address asked for ' + (gotMsat / 1000).toLocaleString()
+              + ' sats instead of ' + want.toLocaleString() + '. Not paying it.');
+          }
+          /* And for what the address described (LUD-06): description hash = sha256(metadata). */
+          if (typeof described !== 'string' || !described) {
+            throw new Error('That address did not say what the payment is for. Not paying it.');
+          }
+          var wantHash = sha256(Array.prototype.slice.call(new TextEncoder().encode(described)))
+            .map(function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+          var gotHash = FoxyWallet.descriptionHashOf(res.pr);
+          if (gotHash !== wantHash) {
+            console.warn('[foxy] address invoice is not for the metadata it sent:'
+              + ' wanted ' + wantHash.slice(0, 16) + '\u2026, invoice says '
+              + (gotHash ? gotHash.slice(0, 16) + '\u2026' : 'nothing (no description hash on it)')
+              + '; the metadata was ' + described.length + ' characters');
+            throw new Error(gotHash
+              ? 'That address returned an invoice for something other than what it described. Not paying it.'
+              : 'That address returned an invoice that does not say what it is for, so Foxy cannot check it '
+                + 'against what the address described. Not paying it.');
+          }
+          lnurlNoteMeta(key, meta);
+          return { pr: res.pr, addr: a, sats: amount, at: Date.now() };
+        });
+      };
+
+      var freshLookup = function () {
+        road = { host: '', label: '' };
+        return get(well, 'that address', LNURL_WELL_AGAIN_MS).then(askCallback);
+      };
+
+      /* Remembered paid address: go straight to the callback. On limits refusal, error,
+       * amount mismatch, or description-hash mismatch: ask the address again once before
+       * reporting anything. Never log the address. */
+      var rem = lnurlPaidGet(key);
+      if (rem) {
+        var retryFresh = function () {
+          console.log('[foxy] remembered address needs refresh; asking address again');
+          lnurlPaidForget(key);
+          return freshLookup().then(function (found) {
+            lnurlCommitPaid(a);
+            return found;
+          });
+        };
+        if ((rem.minSendable && msat < rem.minSendable) || (rem.maxSendable && msat > rem.maxSendable)) {
+          return retryFresh();
         }
-        /* Pay what was asked for, not what came back.
-         *
-         * The server on the other end of a lightning address chooses the
-         * invoice. Nothing downstream compares it to the request — the mint
-         * quotes whatever it is handed — so a malicious or compromised address
-         * server could return an invoice for the whole balance and have it
-         * paid. This is the only place that knows both numbers. */
-        /* To the millisat. Compared in rounded sats, an invoice for up to half
-         * a sat more than asked (10.4 sats for 10) passed. */
-        var want = Math.round(Number(sats) || 0);
-        var gotMsat = FoxyWallet.msatOf(res.pr);
-        if (gotMsat === null || !gotMsat) {
-          throw new Error('That address returned an invoice with no amount on it. Not paying it.');
-        }
-        if (gotMsat !== want * 1000) {
-          console.warn('[foxy] address invoice mismatch: asked', want * 1000, 'msat, got', gotMsat);
-          throw new Error('That address asked for ' + (gotMsat / 1000).toLocaleString()
-            + ' sats instead of ' + want.toLocaleString() + '. Not paying it.');
-        }
-        /* And for what the address described (LUD-06): the invoice's
-         * description hash is the sha256 of the metadata it sent. The amount
-         * alone let through an invoice for the right sum to someone else. */
-        if (typeof described !== 'string' || !described) {
-          throw new Error('That address did not say what the payment is for. Not paying it.');
-        }
-        var wantHash = sha256(Array.prototype.slice.call(new TextEncoder().encode(described)))
-          .map(function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
-        var gotHash = FoxyWallet.descriptionHashOf(res.pr);
-        if (gotHash !== wantHash) {
-          /* Both values, and the difference between the two ways this fails.
-           *
-           * It said only "is not for the metadata it sent", which reads the
-           * same whether the hash was wrong or the invoice carried no `h` tag
-           * at all — `descriptionHashOf` answers null for both. Three refusals
-           * at one address could not be told apart from the
-           * diary, so there was no way to know whether the server was
-           * misbehaving or simply describing itself the other legal way.
-           * Neither is payable without checking, but they are different bugs
-           * and the log has to say which. */
-          console.warn('[foxy] address invoice is not for the metadata it sent:'
-            + ' wanted ' + wantHash.slice(0, 16) + '\u2026, invoice says '
-            + (gotHash ? gotHash.slice(0, 16) + '\u2026' : 'nothing (no description hash on it)')
-            + '; the metadata was ' + described.length + ' characters');
-          throw new Error(gotHash
-            ? 'That address returned an invoice for something other than what it described. Not paying it.'
-            : 'That address returned an invoice that does not say what it is for, so Foxy cannot check it '
-              + 'against what the address described. Not paying it.');
-        }
-        return { pr: res.pr, addr: a, sats: amount, at: Date.now() };
-      });
+        console.log('[foxy] remembered address: going straight to callback');
+        return askCallback(rem).catch(retryFresh);
+      }
+
+      /* Early well-known answer started while the amount was typed (`prefetchLnurl`):
+       * reuse it (and its warm circuit) if it is for this address and still fresh. */
+      if (opts && opts.well) {
+        return Promise.resolve(opts.well).catch(function () { return null; }).then(function (early) {
+          if (early && early.meta && early.key === key
+              && (Date.now() - Number(early.at || 0)) < LNURL_EARLY_MAX_AGE_MS) {
+            if (early.road && early.road.label) road = early.road;
+            return askCallback(early.meta);
+          }
+          return freshLookup();
+        });
+      }
+
+      return freshLookup();
     },
 
     /* A lightning address or LNURL: resolve it to an invoice, then melt.
@@ -69573,7 +69814,10 @@
                                                     held: (opts && opts.held) || undefined, card: (opts && opts.card) || undefined,
                                                     confirmed: (opts && opts.confirmed === true) || undefined,
                                                     // paid from that mint or not at all (PAY FROM's visit, `atMint`)
-                                                    atMint: (opts && typeof opts.atMint === 'string' && opts.atMint) || undefined });
+                                                    atMint: (opts && typeof opts.atMint === 'string' && opts.atMint) || undefined }).then(function (res) {
+          lnurlCommitPaid(a);
+          return res;
+        });
       });
     },
 
@@ -75866,6 +76110,7 @@
       var wrote = save(K.log, after.log) !== false;
       // the audit trail is the same record in more detail; it goes too
       save(K.audit, []);
+      lnurlPaidClear();
       wrote = save('foxy.txmeta', after.notes) !== false && wrote;
       /* `forgetToken`: the last-token slot goes, its token on its note first (`noteLastToken`); where that note cannot be
        * written, the slot stays. */
@@ -84608,6 +84853,8 @@
      * with the mint, and the phone keeps Tor on the network while it is. */
     /** @type {((on: boolean) => void) | null} */
     _putAway: null,
+    /* Native host-approval alert up (true) or down (false): pauses retry timers while the person reads the alert. */
+    _hostPrompt: function (on) { setHostPrompt(!!on); },
     /* Foxy has left the screen: no question waiting to be asked again on a fresh circuit is (`askedAgain`, `statesOf`). */
     _stopAskingAgain: function () {
       // (Build 31) the road kept open for a card's tap stops with Foxy put away; a return starts it again (`_resumed`, `keepWake`)
@@ -87186,4 +87433,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '088524a38eb922787670cf991ed5c3582c86f708b4f369a9374b74ecd7d2ce80';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '6e7bf1a83fc9db335e3349cfdb4607436e6cf343458fd9108ce726b1de05a023';

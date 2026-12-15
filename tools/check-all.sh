@@ -408,6 +408,7 @@ check "waiting screens" 1 node tests/waiting-screens.js
 check "fox wait"     1 node tests/fox-wait.js
 check "ask-again pace" 1 node tests/ask-again-pace.js
 check "send fee check" 1 node tests/send-fee-check.js
+check "lnurl fee speed" 1 node tests/lnurl-fee-speed.js
 check "long exact set" 1 node tests/long-exact-set.js
 check "held swap"      1 node tests/held-swap.js
 check "pile merge"     1 node tests/pile-merge.js

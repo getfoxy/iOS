@@ -382,6 +382,8 @@
      * with the mint, and the phone keeps Tor on the network while it is. */
     /** @type {((on: boolean) => void) | null} */
     _putAway: null,
+    /* Native host-approval alert up (true) or down (false): pauses retry timers while the person reads the alert. */
+    _hostPrompt: function (on) { setHostPrompt(!!on); },
     /* Foxy has left the screen: no question waiting to be asked again on a fresh circuit is (`askedAgain`, `statesOf`). */
     _stopAskingAgain: function () {
       // (Build 31) the road kept open for a card's tap stops with Foxy put away; a return starts it again (`_resumed`, `keepWake`)

@@ -162,6 +162,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
          * hear it: without this Foxy spends thirty seconds pretending to connect
          * through an interface that is not there before anything says so. */
         Route.onNetworkChange = { [weak self] in self?.pushPrivacy() }
+        HostApprovals.onAskingChange = { [weak self] up in
+            self?.evaluate("window.FoxyWallet && window.FoxyWallet._hostPrompt && window.FoxyWallet._hostPrompt(\(up ? "true" : "false"))")
+        }
         _ = Route.network
 #if canImport(Tor)
         TorService.onChange = { [weak self] in
