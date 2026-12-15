@@ -233,6 +233,9 @@
           return { hour: String((w && w.hour) || ''), text: String((w && w.text) || '') };
         }) : [],
       };
+      if (typeof FoxyWallet._onBeta === 'function') {
+        try { FoxyWallet._onBeta(betaView); } catch (e) {}
+      }
       return betaView;
     }, function () { return none; });
   }

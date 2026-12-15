@@ -18910,7 +18910,11 @@ class Component extends DCLogic {
     v.open0 = !!this.state.open0;
     v.rot0 = this.state.open0 ? 'rotate(90deg)' : 'rotate(0deg)';
     // opened or shut by hand: nothing is waiting to open it again
-    v.toggleMenu = () => this.setState(p => ({ open0: !p.open0, menuReturn: null }));
+    v.toggleMenu = () => {
+      const opening = !this.state.open0;
+      this.setState(p => ({ open0: !p.open0, menuReturn: null }));
+      if (opening && this.betaRefresh) this.betaRefresh();
+    };
     /* Home's round button at the top left, the menu button's twin: MY ECASH ID (26o-cashu-id.js, `cidShow`), the same
      * screen as the menu's row. Opened from home, not the menu, so nothing is armed: DONE goes back to home. */
     v.cidHomeGo = () => this.cidShow();
@@ -19124,7 +19128,11 @@ class Component extends DCLogic {
     const section = (key, label, path, rows) => /** @type {any[]} */ ([Object.assign({ label, path, hasChev: true, section: key,
       labelInk: SECTION_INK, chevInk: SECTION_INK, headTop: '14px',
       chevRot: shutNow[key] ? 'rotate(0deg)' : 'rotate(90deg)',
-      tap: () => this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: (p.menuShut || {})[key] === false }) })) },
+      tap: () => {
+        const opening = (this.state.menuShut || {})[key] !== false;
+        this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: (p.menuShut || {})[key] === false }) }));
+        if (key === 'settings' && opening && this.betaRefresh) this.betaRefresh();
+      } },
       (() => { const lit = shutNow[key] ? ringOf(rows) : null; return lit ? { ringInk: lit.ringInk, ringInk2: lit.ringInk2, ring: lit.ring } : {}; })(),
       // and a row's count (MY SUPPORT REPORTS' replies waiting), so the menu button's dot leads to the heading and on to the row
       (() => { const n = shutNow[key] ? rows.reduce((t, r) => t + (Number(r && r.badge) || 0), 0) : 0; return n > 0 ? { badge: String(n) } : {}; })())])
@@ -48915,12 +48923,23 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     if (!W || !W.betaReports || this._betaAsked) return;
     this._betaAsked = true;
+    if (W.onBeta) W.onBeta((v) => this.betaKeep(v));
+    Promise.resolve(W.betaReports('state')).then((v) => this.betaKeep(v)).catch(() => {});
+  }
+
+  betaRefresh() {
+    const W = window.FoxyWallet;
+    if (!W || !W.betaReports) return;
     Promise.resolve(W.betaReports('state')).then((v) => this.betaKeep(v)).catch(() => {});
   }
 
   betaKeep(v) {
-    this._beta = v || null;
-    this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
+    const next = v || null;
+    const prev = this._beta || null;
+    this._beta = next;
+    if (!prev || !next || prev.beta !== next.beta || prev.on !== next.on || prev.seen !== next.seen || prev.count !== next.count) {
+      this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
+    }
   }
 
   betaSet(op, said) {

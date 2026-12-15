@@ -5,6 +5,10 @@
      * 'clear'); `betaMintName(url)` is a shipped mint's name or "other". */
     betaStep: function (step, began, outcome, more) { betaStep(step, began, outcome, more); },
     betaReports: function (op) { return betaReports(op); },
+    onBeta: function (fn) {
+      FoxyWallet._onBeta = typeof fn === 'function' ? fn : null;
+      if (FoxyWallet._onBeta && betaView) { try { FoxyWallet._onBeta(betaView); } catch (e) {} }
+    },
     betaMintName: function (url) { return betaMintName(url); },
     // (Build 32) how a card's flow ended, from its error (`betaCardOutcome`): for the app's `card.pay` and `card.pickup`
     betaCardOutcome: function (e) { return betaCardOutcome(e); },

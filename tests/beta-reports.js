@@ -124,6 +124,16 @@ const SHIPPED = (() => {
     answer = { beta: true, on: false, seen: true, count: 0, addressed: false, envelope: '', waiting: [] };
     await W.betaReports('off');
     ok(sent.length === 1 && sent[0].op === 'off', 'the switch goes to the phone as op "off"', JSON.stringify(sent));
+    // onBeta replays current state and notifies on later betaReports calls (e.g. 'seen' from PROCEED)
+    const heard = [];
+    if (typeof W.onBeta === 'function') W.onBeta((st) => heard.push(st));
+    answer = { beta: true, on: true, seen: true, count: 0, addressed: false, envelope: '', waiting: [] };
+    await W.betaReports('seen');
+    ok(typeof W.onBeta === 'function' && heard.length === 2 && heard[0].on === false && heard[1].on === true && heard[1].seen === true,
+      'wallet onBeta replays current view and pushes updates when betaReports resolves', JSON.stringify(heard));
+    // restore switched-off state for the next check
+    answer = { beta: true, on: false, seen: true, count: 0, addressed: false, envelope: '', waiting: [] };
+    await W.betaReports('off');
     sent.length = 0;
     W.betaStep('mint.info', began, 'ok');
     await wait(30);
@@ -556,6 +566,40 @@ const SHIPPED = (() => {
     await settle();
     ok(W.ops.indexOf('off') >= 0 && toasts.some((t) => /^Diagnostics are off\./.test(t)) && row().swX === '0px',
       'and turning it off works there', W.ops.join(' ') + ' | ' + toasts.join('|'));
+  }
+  {
+    /* H1: new install, betaNoticeMaybe reads state before PROCEED, then PROCEED marks seen (as foxy-tor-gate.js does).
+     * Opening MENU > SETTINGS in the same launch must show SHARE DIAGNOSTICS ON and the DIAGNOSTICS row, never OFF while sending. */
+    const W = stub({ seen: false, on: true });
+    let betaCb = null;
+    W.onBeta = (fn) => { betaCb = typeof fn === 'function' ? fn : null; };
+    const origBr = W.betaReports;
+    W.betaReports = (op) => origBr(op).then((res) => { if (betaCb) betaCb(res); return res; });
+    await fresh(W, { open0: true });
+    A.betaNoticeMaybe();
+    await settle();
+    ok(A.betaSharing() === false, 'before PROCEED, betaSharing is false');
+    await W.betaReports('seen');
+    await settle();
+    ok(A.betaSharing() === true, 'after PROCEED marks seen, betaSharing flips true via onBeta without relaunch', JSON.stringify(A._beta));
+    await openMenuSection(A, 'SETTINGS');
+    const row = V().menuItems.find((x) => x.label === 'SHARE DIAGNOSTICS');
+    ok(!!row && row.swX === '18px' && labels().indexOf('DIAGNOSTICS') >= 0,
+      'SHARE DIAGNOSTICS reads ON and DIAGNOSTICS row is shown in SETTINGS on the first launch', JSON.stringify(row && row.swX));
+  }
+  {
+    /* Even if seen changed out-of-band (e.g. posted directly before wallet loaded), opening SETTINGS refreshes state. */
+    const W = stub({ seen: false, on: true });
+    await fresh(W, { open0: true, menuShut: {} });
+    A.betaNoticeMaybe();
+    await settle();
+    ok(A.betaSharing() === false, 'before out-of-band seen, betaSharing is false');
+    await W.betaReports('seen'); // no onBeta registered on this stub
+    await openMenuSection(A, 'SETTINGS');
+    await settle();
+    const row = V().menuItems.find((x) => x.label === 'SHARE DIAGNOSTICS');
+    ok(A.betaSharing() === true && !!row && row.swX === '18px' && labels().indexOf('DIAGNOSTICS') >= 0,
+      'opening SETTINGS refreshes diagnostics state so SHARE DIAGNOSTICS never stays stale OFF', JSON.stringify({ sharing: A.betaSharing(), swX: row && row.swX }));
   }
   {
     // SETTINGS: the switch, and the screen

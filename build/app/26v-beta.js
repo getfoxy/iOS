@@ -14,12 +14,23 @@
     const W = window.FoxyWallet;
     if (!W || !W.betaReports || this._betaAsked) return;
     this._betaAsked = true;
+    if (W.onBeta) W.onBeta((v) => this.betaKeep(v));
+    Promise.resolve(W.betaReports('state')).then((v) => this.betaKeep(v)).catch(() => {});
+  }
+
+  betaRefresh() {
+    const W = window.FoxyWallet;
+    if (!W || !W.betaReports) return;
     Promise.resolve(W.betaReports('state')).then((v) => this.betaKeep(v)).catch(() => {});
   }
 
   betaKeep(v) {
-    this._beta = v || null;
-    this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
+    const next = v || null;
+    const prev = this._beta || null;
+    this._beta = next;
+    if (!prev || !next || prev.beta !== next.beta || prev.on !== next.on || prev.seen !== next.seen || prev.count !== next.count) {
+      this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
+    }
   }
 
   betaSet(op, said) {
