@@ -796,6 +796,7 @@
       });
       if (off) this.needScanStage(Object.assign({}, r, { unit: 'usd', amount: got }));
       this.refreshBalance();
+      this.watchToken(got, r.hash, r.swapped === false);
     }).catch(e => {
       this.hideMelt();
       this.setState({ makeBusy: false });
@@ -3057,7 +3058,8 @@
       else this.walletReady({ name: r.host });
       // its payment never went: marked so, and its detail has no PROOF OF PAYMENT (`txProof`)
       if (hash && W.tag) W.tag(hash, { takenBack: true });
-      this.toast('Took back ' + this.group(r.sats) + ' sats');
+      const backText = r.unit === 'usd' ? this.unitMoney(r.amount || 0, 'usd') : this.group(r.sats) + ' sats';
+      this.toast('Took back ' + backText);
       this.loadHistory();
     }).catch(e => {
       this.hideMelt();

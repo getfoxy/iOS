@@ -3704,14 +3704,14 @@
      * Local and synchronous, like `watchedTokens`: a render reads it. */
     trustedWaiting: function () {
       var all = unclaimed();
-      /** @type {Array<{ id: string, sats: number, unit: string, amount: number, at: number }>} */
+      /** @type {Array<{ id: string, sats: number, unit: string, amount: number, at: number, mint: string }>} */
       var out = [];
       Object.keys(all).forEach(function (id) {
         var one = all[id] || {};
         if (!one.trusted) return;
         // in the row's unit: `sats` is 0 on a dollar row, which `trustedWaitingSats` then never counts
         var ru = recordUnit(one);
-        out.push({ id: id, sats: ru === 'sat' ? amountOfRecord(one) : 0, unit: ru, amount: amountOfRecord(one), at: Number(one.at) || 0 });
+        out.push({ id: id, sats: ru === 'sat' ? amountOfRecord(one) : 0, unit: ru, amount: amountOfRecord(one), at: Number(one.at) || 0, mint: canonicalMint(String(one.mint || '')) });
       });
       return out.sort(function (a, b) { return b.at - a.at; });
     },

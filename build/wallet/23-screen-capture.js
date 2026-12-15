@@ -193,6 +193,7 @@
       // (each step paused after only when it asked a mint something: `sweepStep`)
       return sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })()
         .then(sweepStep(function () { return FoxyWallet.sweepMelts(); }))
+        .then(function (settled) { return (Array.isArray(settled) && settled.length > 0) ? sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })() : null; })
         .then(function () { return FoxyWallet.recoverSwaps(); })
         // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
         .then(function () { return tidySentTokens().then(null, function () { return 0; }); })

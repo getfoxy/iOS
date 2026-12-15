@@ -755,6 +755,7 @@
     clearTimeout(this._reconnectT);
     return W.connect(url, null, null, fromFile ? { fromCache: true } : undefined).then(w => {
       const balance = this.walletReady(w);
+      if (!this.props.startStatic && this.rpReplyKick) this.rpReplyKick(true);
       /* The mint is not asked about every proof held, here or on a return: the
        * same list each launch let it know this wallet over any exit. Ecash
        * spent elsewhere is found when a payment picks it (onSpentElsewhere). */
@@ -915,7 +916,7 @@
     this._rsScanning = true;
     // (Build 33) the beta reports' `restore.scan`, from here to the last mint's answer (`betaRestoreSaid`)
     const scanBegan = Date.now();
-    W.scanSeed(words, urls, row => {
+    Promise.resolve().then(() => W.scanSeed(words, urls, row => {
       // The seed may already have been adopted while this was still running —
       // a mint that answers now still belongs to it, so it is written here
       // rather than being dropped when the screen goes away.
@@ -941,7 +942,7 @@
         if (at >= 0) rows[at] = row; else rows.push(row);
         return { rsRows: rows };
       });
-    }).then(() => {
+    })).then(() => {
       this.setState({ rsBusy: false }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, true); });
       this.seedScanEnded();
     }).catch(e => {

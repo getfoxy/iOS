@@ -341,7 +341,7 @@
       }),
       isRsConfirm: sc === 'rsConfirm',
       rsPickHost: (s.rsPick && s.rsPick.host) || '',
-      rsPickSats: s.rsPick ? (this.rowUnits(s.rsPick).length ? this.rowAmounts(s.rsPick) : this.group(s.rsPick.sats) + ' sats') : '\u2014',
+      rsPickSats: s.rsPick ? (s.rsPick.partial ? ((this.rowUnits(s.rsPick).length || s.rsPick.sats > 0) ? (this.rowUnits(s.rsPick).length ? this.rowAmounts(s.rsPick) : this.group(s.rsPick.sats) + ' sats') + ' (incomplete)' : 'incomplete') : (this.rowUnits(s.rsPick).length ? this.rowAmounts(s.rsPick) : this.group(s.rsPick.sats) + ' sats')) : '\u2014',
       rsPickErr: s.rsPickErr || '',
       rsConfirmCta: s.rsBusy2 ? 'WORKING\u2026' : 'REPLACE AND RESTORE',
       rsConfirmGo: () => this.adoptRestoreMint(),

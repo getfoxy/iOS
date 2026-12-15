@@ -485,7 +485,7 @@
     });
     (r.left || []).forEach((l) => rows.push(Object.assign(this.cfRow('STAYED · ' + this.mintNameOf(l.m).toUpperCase(), this.saFig(l.amt, l.u) + ' · ' + this.saWhy(l.why), { ink: '#F7931A', wide: true }), { stayed: true })));
     if (!running && r.fees) rows.push(this.cfRow('FEES', this.saFigs(r.fees)));
-    const got = r.got || {};
+    const got = (r.got && (r.got.sat > 0 || r.got.usd > 0)) ? r.got : this.saGotSoFar(r);
     /* While it goes: what the plan sends, from the confirmation (`saPlan.get`), never the nothing that has arrived yet
      * (SENDING $0.00 on the keeper's phone, 2026-12-11); and as each leg ends, what has gone, once that is more. */
     const planned = (s.saPlan && s.saPlan.get) || {};
