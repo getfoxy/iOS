@@ -1026,12 +1026,24 @@
 
   /* Card SEND and DEPOSIT across units (e.g. typing dollars for a bitcoin card, or dual-balance SEND/DEPOSIT): verify the
    * BTC/USD rate against W.agreedRate() before converting, refusing if no agreed price is available or if it moved > 2%.
+   * Reuses a verified agreed rate under 60 s old synchronously (0 ms) so repeated taps or post-load retries never stall.
    * Same-unit flows (dollars to a dollar card, sats to a bitcoin card) proceed immediately with zero extra latency. */
   fcCheckPrice(proceed) {
     const W = (this.fcW && this.fcW()) || (typeof window !== 'undefined' && window.FoxyWallet);
     if (!W || !W.agreedRate) { this.toast('Could not verify the Bitcoin price. Try again.', true); return; }
     if (this._fcPriceChecking) return;
     const shown = Number(this.px ? this.px() : this.state.btcUsd) || Number(this.state.btcUsd) || 0;
+    const cached = this._fcAgreed;
+    if (cached && cached.rate > 0 && (Date.now() - cached.at) < 60000 && shown > 0) {
+      if (Math.abs(cached.rate - shown) / cached.rate > 0.02) {
+        this.setState({ btcUsd: cached.rate });
+        this.toast('The Bitcoin price moved. Check the amount and try again.', true);
+        return;
+      }
+      if (cached.rate !== shown) this.setState({ btcUsd: cached.rate });
+      proceed(cached.rate);
+      return;
+    }
     const run = this._fcPriceRun = (this._fcPriceRun || 0) + 1;
     this._fcPriceChecking = true;
     Promise.resolve().then(() => W.agreedRate()).then((px) => {
@@ -1039,6 +1051,7 @@
       if (run !== this._fcPriceRun || this.state.screen !== 'amount') return;
       const rate = Number(px) || 0;
       if (!(rate > 0)) { this.toast('Could not verify the Bitcoin price. Try again.', true); return; }
+      this._fcAgreed = { rate, at: Date.now() };
       if (!(shown > 0)) {
         this.setState({ btcUsd: rate });
         this.toast('Bitcoin price loaded. Check the amount and tap NEXT again.', true);

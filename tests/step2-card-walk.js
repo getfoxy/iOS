@@ -108,6 +108,18 @@ function makePage(opts) {
     await new Promise((r) => setTimeout(r, 15));
     assert.strictEqual(agreedCalls, 1, 'agreedRate called once');
     assert.strictEqual(proceeded, true, 'must proceed when price is within 2%');
+    // Cached agreed rate (< 60 s old) proceeds synchronously with 0 extra agreedRate() calls
+    proceeded = false;
+    app.fcAmountNext();
+    assert.strictEqual(agreedCalls, 1, 'cached agreed rate under 60s must not re-call agreedRate');
+    assert.strictEqual(proceeded, true, 'cached agreed rate under 60s must proceed synchronously');
+    // Stale (> 60 s old) asks agreedRate() again
+    app._fcAgreed.at = Date.now() - 61000;
+    proceeded = false;
+    app.fcAmountNext();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(agreedCalls, 2, 'agreed rate older than 60s must re-verify');
+    assert.strictEqual(proceeded, true, 'must proceed after re-verification');
   });
 
   await check('Card SEND/DEPOSIT: same-unit USD cardAdd skips agreedRate synchronously', async () => {
