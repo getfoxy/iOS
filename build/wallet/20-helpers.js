@@ -1519,6 +1519,7 @@
      * No-op with zero bridge traffic when no open requests remain. */
     reqListen: function () {
       pruneOpenRequests();
+      if (!routeOpen()) return Promise.resolve(0);
       var now = Date.now(), ids = [], oldest = now;
       Object.keys(openRequests).forEach(function (id) {
         var r = openRequests[id];

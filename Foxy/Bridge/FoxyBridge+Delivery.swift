@@ -300,7 +300,7 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: "That is not a request id.")
             return
         }
-        guard let current = nostrInbox, let secretHex = current.primarySecretHex() else {
+        guard let current = nostrInbox ?? retiringNostrInboxes.last, let secretHex = current.primarySecretHex() else {
             resolve(id: id, text: "ok", error: nil)
             return
         }
@@ -342,7 +342,6 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: "No requests were named.")
             return
         }
-        closeRequestSavedInbox()
         var wantedIds = Set<String>()
         for value in listed {
             guard let reqId = RequestKeys.validID(value) else { continue }
@@ -352,6 +351,7 @@ extension FoxyBridge {
         let now = Date().timeIntervalSince1970
         let entries = RequestKeys.live(now: now).filter { wantedIds.contains($0.id) }
         if entries.isEmpty {
+            closeRequestSavedInbox()
             resolve(id: id, text: "0", error: nil)
             return
         }
@@ -366,9 +366,18 @@ extension FoxyBridge {
             pubList.append(entry.pub)
         }
         guard !secrets.isEmpty else {
+            closeRequestSavedInbox()
             resolve(id: id, text: "0", error: nil)
             return
         }
+        let activePubs = Set(pubList)
+        // Reuse the live inbox when it is already open on the exact same set of keys
+        if let existing = requestSavedInbox, existing.isOpen, requestSavedKeys == activePubs {
+            for i in secrets.indices { NUT13.wipe(&secrets[i]) }
+            resolve(id: id, text: String(activePubs.count), error: nil)
+            return
+        }
+        closeRequestSavedInbox()
         let since = RequestKeys.listenSince(body["since"], now: Int(now))
         let order = secrets.indices.sorted { pubList[$0] < pubList[$1] }
         let perAsk = 8
@@ -380,7 +389,6 @@ extension FoxyBridge {
             at += perAsk
         }
         let keyCount = secrets.count
-        let activePubs = Set(pubList)
         guard let made = NostrInbox(asks: wanted, label: "request inbox", pages: 4,
                                     everyRelay: true, stablePads: true, onPayment: { [weak self] payment in
             self?.nostrPaymentArrived(payment)

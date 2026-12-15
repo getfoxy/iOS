@@ -380,6 +380,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
              * carrying one is not taken as ours (red team 2026-11-24; B3-H7) */
             if error == nil {
                 self.forgetCardOwnerKeys()
+                self.closeRequestSavedInbox()
                 /* (outside audit #3, Android M2 parity) and the keeper's card yeses and what the card said, given under the
                  * old words: a yes for one wallet is not the next one's */
                 self.cardApprovals.removeAll()

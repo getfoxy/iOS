@@ -99,6 +99,7 @@ var TEXTS = {
       ["h2", "Who else sees anything"],
       ["li", [["b", "The chat's AI provider."], " The chat is answered by an AI model run by Anthropic. Your question is sent to it to get the answer, without your IP address. Never type your recovery words, keys or tokens into the chat."]],
       ["li", [["b", "The mint."], " When you pay for an order, the mint that handles the payment sees the payment, as it does for any payment."]],
+      ["li", [["b", "Nostr relays."], " When you show a Cashu code, Foxy keeps that code's Nostr inbox key in your iPhone's Keychain for up to 24 hours (erased once paid, after 24 hours, on Replace Seed, or on DELETE ALL DATA) and checks relays when Foxy opens again. Relays can tell that keys asked for together belong to one phone."]],
       ["li", [["b", "The post."], " The carrier that delivers your card sees your name and address."]],
       ["li", [["b", "The law."], " We'd hand over what we hold only when the law requires it."]],
       ["p", "We never sell your information."],

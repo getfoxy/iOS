@@ -3543,7 +3543,7 @@
        * payment is found by the row rather than by a walk of the seed; the ID's inbox takes each delivery once (`cidSeenAdd`) */
       if (/^cid-any-/.test(id)) return;
       var pub = lockPubOf(all[id]);
-      if (pub && want[xOf(pub)]) { delete all[id]; gone += 1; }
+      if (pub && want[xOf(pub)]) { delete all[id]; gone += 1; dropOpenRequest(id); }
     });
     if (gone) save(LOCK_KEYS, all);
     return gone;

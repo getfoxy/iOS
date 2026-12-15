@@ -123,7 +123,7 @@
       /* and on any return of the route, not only Tor's: a network gone and back inside Tor's own patience left Tor "up"
        * throughout, and the Ecash ID outbox, which waits on no clock while there is no route, waited for the next wake
        * (review of b4/connections, M1) */
-      if (routeOpen() && ((!wasUp && privacy.tor === 'up') || !wasOpen)) { tillOnRoute(); cidOnRoute(); tipOnRoute(); }
+      if (routeOpen() && ((!wasUp && privacy.tor === 'up') || !wasOpen)) { tillOnRoute(); cidOnRoute(); tipOnRoute(); FoxyWallet.reqListen().catch(function () {}); }
       return FoxyWallet.privacy();
     },
 
@@ -609,7 +609,7 @@
           }))
           .then(function () { return FoxyWallet.claimUnclaimed(); })
           // and a till's: what a cashier still has to send, and what a keeper kept for this mint (08d-till.js)
-          .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); qrpCatchUp(); })
+          .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); qrpCatchUp(); if (!opts || opts.remember !== false) FoxyWallet.reqListen().catch(function () {}); })
           // and a card's pieces it signed for while the mint was not answering (08a-flashcard.js)
           .then(function () { return FoxyWallet.cardTaken().length ? FoxyWallet.cardSettle() : null; })
           // and change due to a card that could not be made when it paid

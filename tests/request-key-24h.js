@@ -116,17 +116,30 @@ async function run() {
   const TWELVE_H = 12 * 3600 * 1000;
   const rx2 = makeEnv({ storage: rx1.storage, phone: rx1.phone, mint: payer.mint, keychain: rx1.keychain, nowShift: TWELVE_H });
   await rx2.W.connect(MINT, { remember: true });
+  // Wait for connect()'s post-connect sweep chain to trigger reqListen() automatically
+  await new Promise((r) => setTimeout(r, 120));
 
   const openAfter12h = JSON.parse(rx2.storage.getItem('foxy.req.open') || '{}');
   ok(!!openAfter12h[req.id], 'foxy.req.open still holds the request 12 hours later after restart', JSON.stringify(Object.keys(openAfter12h)));
 
   ok(typeof rx2.W.reqListen === 'function', 'FoxyWallet.reqListen exists');
-  if (typeof rx2.W.reqListen === 'function') {
-    const listening = await rx2.W.reqListen();
-    const listenCall = rx2.calls.find((c) => c.action === 'reqInboxOpen');
-    ok(!!listenCall && Array.isArray(listenCall.ids) && listenCall.ids.includes(req.id) && listening >= 1,
-      'reqListen asks native reqInboxOpen with the open request id after restart', JSON.stringify({ listening, listenCall }));
-  }
+  const autoListenCall = rx2.calls.find((c) => c.action === 'reqInboxOpen');
+  ok(!!autoListenCall && Array.isArray(autoListenCall.ids) && autoListenCall.ids.includes(req.id),
+    'cold-launch connect() automatically triggers reqInboxOpen with the open request id', JSON.stringify(autoListenCall));
+
+  // 2b. Offline cold launch does not call reqInboxOpen until route comes up (_privacy)
+  const rxOffline = makeEnv({ storage: rx1.storage, phone: rx1.phone, mint: payer.mint, keychain: rx1.keychain, nowShift: TWELVE_H });
+  rxOffline.W._privacy({ tor: 'connecting', offline: true });
+  await new Promise((r) => setTimeout(r, 20));
+  rxOffline.calls.length = 0;
+  const offCount = await rxOffline.W.reqListen();
+  ok(offCount === 0 && !rxOffline.calls.some((c) => c.action === 'reqInboxOpen'),
+    'offline cold launch does not call reqInboxOpen while route is down', JSON.stringify(offCount));
+  rxOffline.W._privacy({ tor: 'up', offline: false });
+  await new Promise((r) => setTimeout(r, 40));
+  const routeListenCall = rxOffline.calls.find((c) => c.action === 'reqInboxOpen');
+  ok(!!routeListenCall && Array.isArray(routeListenCall.ids) && routeListenCall.ids.includes(req.id),
+    'route-up via _privacy() automatically triggers reqInboxOpen with the open request id', JSON.stringify(routeListenCall));
 
   // Payment arrives from Nostr relay via _requestPaid 12 hours later
   const balBefore = await rx2.W.balanceSats();
@@ -159,13 +172,17 @@ async function run() {
 
   const balBefore2 = await rx2.W.balanceSats();
   await rx2.W.receiveToken(sent2.token);
+  await new Promise((r) => setTimeout(r, 30));
   const balAfterPaste = await rx2.W.balanceSats();
   ok(balAfterPaste === balBefore2 + 50, 'pasting the locked token first credits balance once', `${balBefore2} -> ${balAfterPaste}`);
+  const openAfterPaste = JSON.parse(rx2.storage.getItem('foxy.req.open') || '{}');
+  ok(!openAfterPaste[req2.id] && rx2.calls.some((c) => c.action === 'reqKeyDrop' && c.reqId === req2.id),
+    'pasting the locked token immediately drops foxy.req.open and calls reqKeyDrop');
   await rx2.W._requestPaid(body2, '', '');
   await new Promise((r) => setTimeout(r, 40));
   ok((await rx2.W.balanceSats()) === balAfterPaste, 'late Nostr delivery of already-pasted token does not double-credit');
   const openAfterReverse = JSON.parse(rx2.storage.getItem('foxy.req.open') || '{}');
-  ok(!openAfterReverse[req2.id], 'late Nostr delivery of already-pasted token closes the open request');
+  ok(!openAfterReverse[req2.id], 'late Nostr delivery of already-pasted token leaves open request closed');
 
   // 4. After 24 hours (25 hours later): request expires and is purged
   await rx2.W.primeLocks();
