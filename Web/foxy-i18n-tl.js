@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Hindi mabasa ang hiling na iyan.",
     "That request has already been paid on this phone in the other currency.": "Nabayaran na sa phone na ito ang request na iyon sa kabilang currency.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "Nabayaran na sa phone na ito ang request na iyon sa kabilang currency. Walang kinuha.",
+    "That request has already been paid on this phone.": "Nabayaran na sa phone na ito ang request na iyon.",
+    "That request has already been paid on this phone. Nothing was taken.": "Nabayaran na sa phone na ito ang request na iyon. Walang kinuha.",
     "That request has already been paid on this phone. Show them a new request.": "Nabayaran na sa phone na ito ang request na iyon. Magpakita sa kanila ng bagong request.",
     "That request is being paid already.": "Binabayaran na ang request na iyon.",
     "That request is no longer open at their website.": "Hindi na bukas ang request na iyon sa website nila.",

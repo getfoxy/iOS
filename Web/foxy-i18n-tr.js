@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Bu istek okunamadı.",
     "That request has already been paid on this phone in the other currency.": "O istek bu telefonda zaten diğer para biriminde ödendi.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "O istek bu telefonda zaten diğer para biriminde ödendi. Hiçbir şey alınmadı.",
+    "That request has already been paid on this phone.": "O istek bu telefonda zaten ödendi.",
+    "That request has already been paid on this phone. Nothing was taken.": "O istek bu telefonda zaten ödendi. Hiçbir şey alınmadı.",
     "That request has already been paid on this phone. Show them a new request.": "O istek bu telefonda zaten ödendi. Onlara yeni bir istek gösterin.",
     "That request is being paid already.": "O istek zaten ödeniyor.",
     "That request is no longer open at their website.": "O istek artık onların web sitesinde açık değil.",

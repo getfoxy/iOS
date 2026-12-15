@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Pyyntöä ei voitu lukea.",
     "That request has already been paid on this phone in the other currency.": "Tuo pyyntö on jo maksettu tässä puhelimessa toisessa valuutassa.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "Tuo pyyntö on jo maksettu tässä puhelimessa toisessa valuutassa. Mitään ei otettu.",
+    "That request has already been paid on this phone.": "Tuo pyyntö on jo maksettu tässä puhelimessa.",
+    "That request has already been paid on this phone. Nothing was taken.": "Tuo pyyntö on jo maksettu tässä puhelimessa. Mitään ei otettu.",
     "That request has already been paid on this phone. Show them a new request.": "Tuo pyyntö on jo maksettu tässä puhelimessa. Näytä heille uusi pyyntö.",
     "That request is being paid already.": "Tuota pyyntöä maksetaan jo.",
     "That request is no longer open at their website.": "Tuo pyyntö ei ole enää auki heidän verkkosivullaan.",

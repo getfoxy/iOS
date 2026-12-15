@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Enweghị ike ịgụ arịrịọ ahụ.",
     "That request has already been paid on this phone in the other currency.": "Ekwuola ọchịchọ ahụ n'ekwentị a n'ego ọzọ.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "Ekwuola ọchịchọ ahụ n'ekwentị a n'ego ọzọ. E weghị ihe ọ bụla.",
+    "That request has already been paid on this phone.": "Ekwuola ọchịchọ ahụ n'ekwentị a.",
+    "That request has already been paid on this phone. Nothing was taken.": "Ekwuola ọchịchọ ahụ n'ekwentị a. E weghị ihe ọ bụla.",
     "That request has already been paid on this phone. Show them a new request.": "Ekwuola ọchịchọ ahụ n'ekwentị a. Gosi ha ọchịchọ ọhụrụ.",
     "That request is being paid already.": "A na-akwụ ọchịchọ ahụ ugbu a.",
     "That request is no longer open at their website.": "Ọchịchọ ahụ emeghezi na webụsaịtị ha.",

@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Daardie versoek kon nie gelees word nie.",
     "That request has already been paid on this phone in the other currency.": "Daardie versoek is reeds op hierdie foon in die ander muntheid betaal.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "Daardie versoek is reeds op hierdie foon in die ander muntheid betaal. Niks is geneem nie.",
+    "That request has already been paid on this phone.": "Daardie versoek is reeds op hierdie foon betaal.",
+    "That request has already been paid on this phone. Nothing was taken.": "Daardie versoek is reeds op hierdie foon betaal. Niks is geneem nie.",
     "That request has already been paid on this phone. Show them a new request.": "Daardie versoek is reeds op hierdie foon betaal. Wys hulle 'n nuwe versoek.",
     "That request is being paid already.": "Daardie versoek word reeds betaal.",
     "That request is no longer open at their website.": "Daardie versoek is nie meer oop by hul webwerf nie.",

@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Не удалось прочитать этот запрос.",
     "That request has already been paid on this phone in the other currency.": "Этот запрос уже оплачен на этом телефоне в другой валюте.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "Этот запрос уже оплачен на этом телефоне в другой валюте. Ничего не принято.",
+    "That request has already been paid on this phone.": "Этот запрос уже оплачен на этом телефоне.",
+    "That request has already been paid on this phone. Nothing was taken.": "Этот запрос уже оплачен на этом телефоне. Ничего не принято.",
     "That request has already been paid on this phone. Show them a new request.": "Этот запрос уже оплачен на этом телефоне. Покажите им новый запрос.",
     "That request is being paid already.": "Этот запрос уже оплачивается.",
     "That request is no longer open at their website.": "Этот запрос больше не открыт на их сайте.",

@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Không thể đọc yêu cầu đó.",
     "That request has already been paid on this phone in the other currency.": "Yêu cầu đó đã được trả trên điện thoại này bằng loại tiền kia.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "Yêu cầu đó đã được trả trên điện thoại này bằng loại tiền kia. Chưa lấy gì.",
+    "That request has already been paid on this phone.": "Yêu cầu đó đã được trả trên điện thoại này.",
+    "That request has already been paid on this phone. Nothing was taken.": "Yêu cầu đó đã được trả trên điện thoại này. Chưa lấy gì.",
     "That request has already been paid on this phone. Show them a new request.": "Yêu cầu đó đã được trả trên điện thoại này. Hãy cho họ xem yêu cầu mới.",
     "That request is being paid already.": "Yêu cầu đó đang được trả.",
     "That request is no longer open at their website.": "Yêu cầu đó không còn mở ở trang web của họ.",

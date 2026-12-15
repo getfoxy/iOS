@@ -1998,6 +1998,8 @@
     "That request could not be read.": "无法读取该请求。",
     "That request has already been paid on this phone in the other currency.": "那个请求已在这部手机上以另一种币种付过款。",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "那个请求已在这部手机上以另一种币种付过款。未收取任何款项。",
+    "That request has already been paid on this phone.": "那个请求已在这部手机上付过款。",
+    "That request has already been paid on this phone. Nothing was taken.": "那个请求已在这部手机上付过款。未收取任何款项。",
     "That request has already been paid on this phone. Show them a new request.": "那个请求已在这部手机上付过款。请向对方出示新的请求。",
     "That request is being paid already.": "那个请求已在支付中。",
     "That request is no longer open at their website.": "那个请求在对方网站上已不再有效。",

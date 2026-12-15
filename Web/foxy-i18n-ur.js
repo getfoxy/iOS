@@ -1998,6 +1998,8 @@
     "That request could not be read.": "یہ درخواست پڑھی نہیں جا سکی۔",
     "That request has already been paid on this phone in the other currency.": "وہ درخواست اس فون پر دوسری کرنسی میں پہلے ہی ادا ہو چکی ہے۔",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "وہ درخواست اس فون پر دوسری کرنسی میں پہلے ہی ادا ہو چکی ہے۔ کچھ نہیں لیا گیا۔",
+    "That request has already been paid on this phone.": "وہ درخواست اس فون پر پہلے ہی ادا ہو چکی ہے۔",
+    "That request has already been paid on this phone. Nothing was taken.": "وہ درخواست اس فون پر پہلے ہی ادا ہو چکی ہے۔ کچھ نہیں لیا گیا۔",
     "That request has already been paid on this phone. Show them a new request.": "وہ درخواست اس فون پر پہلے ہی ادا ہو چکی ہے۔ انہیں نئی درخواست دکھائیں۔",
     "That request is being paid already.": "وہ درخواست پہلے ہی ادا ہو رہی ہے۔",
     "That request is no longer open at their website.": "وہ درخواست ان کی ویب سائٹ پر اب کھلی نہیں۔",

@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Kò ṣeé ka ìbéèrè yẹn.",
     "That request has already been paid on this phone in the other currency.": "A ti san ìbéèrè yẹn lórí fóònù yìí ní owó mìíràn.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "A ti san ìbéèrè yẹn lórí fóònù yìí ní owó mìíràn. A kò gbà nǹkan.",
+    "That request has already been paid on this phone.": "A ti san ìbéèrè yẹn lórí fóònù yìí.",
+    "That request has already been paid on this phone. Nothing was taken.": "A ti san ìbéèrè yẹn lórí fóònù yìí. A kò gbà nǹkan.",
     "That request has already been paid on this phone. Show them a new request.": "A ti san ìbéèrè yẹn lórí fóònù yìí. Fi ìbéèrè tuntun hàn wọ́n.",
     "That request is being paid already.": "A ń san ìbéèrè yẹn tẹ́lẹ̀.",
     "That request is no longer open at their website.": "Ìbéèrè yẹn kò ṣí ní ojú-ewé wọn mọ́.",

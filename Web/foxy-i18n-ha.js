@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Ba a iya karanta wannan buƙatar ba.",
     "That request has already been paid on this phone in the other currency.": "An riga an biya wannan buƙata a wannan wayar a ɗayan kuɗin.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "An riga an biya wannan buƙata a wannan wayar a ɗayan kuɗin. Ba a ɗauki komai ba.",
+    "That request has already been paid on this phone.": "An riga an biya wannan buƙata a wannan wayar.",
+    "That request has already been paid on this phone. Nothing was taken.": "An riga an biya wannan buƙata a wannan wayar. Ba a ɗauki komai ba.",
     "That request has already been paid on this phone. Show them a new request.": "An riga an biya wannan buƙata a wannan wayar. Nuna musu sabuwar buƙata.",
     "That request is being paid already.": "Ana biyan wannan buƙata tuni.",
     "That request is no longer open at their website.": "Wannan buƙata ba ta buɗe kuma a shafinsu.",

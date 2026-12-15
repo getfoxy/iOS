@@ -1998,6 +1998,8 @@
     "That request could not be read.": "ไม่สามารถอ่านคำขอนั้นได้",
     "That request has already been paid on this phone in the other currency.": "คำขอนั้นจ่ายแล้วบนโทรศัพท์เครื่องนี้ในอีกสกุลเงิน",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "คำขอนั้นจ่ายแล้วบนโทรศัพท์เครื่องนี้ในอีกสกุลเงิน ไม่ได้หักอะไร",
+    "That request has already been paid on this phone.": "คำขอนั้นจ่ายแล้วบนโทรศัพท์เครื่องนี้",
+    "That request has already been paid on this phone. Nothing was taken.": "คำขอนั้นจ่ายแล้วบนโทรศัพท์เครื่องนี้ ไม่ได้รับอะไร",
     "That request has already been paid on this phone. Show them a new request.": "คำขอนั้นจ่ายแล้วบนโทรศัพท์เครื่องนี้ แสดงคำขอใหม่ให้เขา",
     "That request is being paid already.": "คำขอนั้นกำลังถูกจ่ายอยู่แล้ว",
     "That request is no longer open at their website.": "คำขอนั้นไม่เปิดอยู่ที่เว็บไซต์ของเขาอีกต่อไป",

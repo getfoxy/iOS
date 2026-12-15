@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Dat verzoek kon niet worden gelezen.",
     "That request has already been paid on this phone in the other currency.": "Dat verzoek is op deze telefoon al in de andere munteenheid betaald.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "Dat verzoek is op deze telefoon al in de andere munteenheid betaald. Er is niets genomen.",
+    "That request has already been paid on this phone.": "Dat verzoek is op deze telefoon al betaald.",
+    "That request has already been paid on this phone. Nothing was taken.": "Dat verzoek is op deze telefoon al betaald. Er is niets genomen.",
     "That request has already been paid on this phone. Show them a new request.": "Dat verzoek is op deze telefoon al betaald. Toon hen een nieuw verzoek.",
     "That request is being paid already.": "Dat verzoek wordt al betaald.",
     "That request is no longer open at their website.": "Dat verzoek staat niet meer open op hun website.",

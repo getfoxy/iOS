@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Permintaan itu tidak dapat dibaca.",
     "That request has already been paid on this phone in the other currency.": "Permintaan itu sudah dibayar di ponsel ini dalam mata uang lain.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "Permintaan itu sudah dibayar di ponsel ini dalam mata uang lain. Tidak ada yang diambil.",
+    "That request has already been paid on this phone.": "Permintaan itu sudah dibayar di ponsel ini.",
+    "That request has already been paid on this phone. Nothing was taken.": "Permintaan itu sudah dibayar di ponsel ini. Tidak ada yang diambil.",
     "That request has already been paid on this phone. Show them a new request.": "Permintaan itu sudah dibayar di ponsel ini. Tunjukkan permintaan baru kepada mereka.",
     "That request is being paid already.": "Permintaan itu sedang dibayar.",
     "That request is no longer open at their website.": "Permintaan itu tidak lagi terbuka di situs web mereka.",

@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Tuto žádost se nepodařilo přečíst.",
     "That request has already been paid on this phone in the other currency.": "Ta žádost již byla v tomto telefonu zaplacena v druhé měně.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "Ta žádost již byla v tomto telefonu zaplacena v druhé měně. Nic nebylo vzato.",
+    "That request has already been paid on this phone.": "Ta žádost již byla v tomto telefonu zaplacena.",
+    "That request has already been paid on this phone. Nothing was taken.": "Ta žádost již byla v tomto telefonu zaplacena. Nic nebylo vzato.",
     "That request has already been paid on this phone. Show them a new request.": "Ta žádost již byla v tomto telefonu zaplacena. Ukažte jim novou žádost.",
     "That request is being paid already.": "Ta žádost se již platí.",
     "That request is no longer open at their website.": "Ta žádost již není otevřená na jejich webu.",

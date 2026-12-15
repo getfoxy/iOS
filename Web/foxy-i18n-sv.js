@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Den begäran kunde inte läsas.",
     "That request has already been paid on this phone in the other currency.": "Den förfrågan har redan betalats på den här telefonen i den andra valutan.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "Den förfrågan har redan betalats på den här telefonen i den andra valutan. Inget togs.",
+    "That request has already been paid on this phone.": "Den förfrågan har redan betalats på den här telefonen.",
+    "That request has already been paid on this phone. Nothing was taken.": "Den förfrågan har redan betalats på den här telefonen. Inget togs.",
     "That request has already been paid on this phone. Show them a new request.": "Den förfrågan har redan betalats på den här telefonen. Visa dem en ny förfrågan.",
     "That request is being paid already.": "Den förfrågan betalas redan.",
     "That request is no longer open at their website.": "Den förfrågan är inte längre öppen på deras webbplats.",

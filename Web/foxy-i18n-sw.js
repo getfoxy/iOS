@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Ombi hilo halikuweza kusomwa.",
     "That request has already been paid on this phone in the other currency.": "Ombi hilo tayari limelipwa kwenye simu hii kwa sarafu nyingine.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "Ombi hilo tayari limelipwa kwenye simu hii kwa sarafu nyingine. Hakuna kilichochukuliwa.",
+    "That request has already been paid on this phone.": "Ombi hilo tayari limelipwa kwenye simu hii.",
+    "That request has already been paid on this phone. Nothing was taken.": "Ombi hilo tayari limelipwa kwenye simu hii. Hakuna kilichochukuliwa.",
     "That request has already been paid on this phone. Show them a new request.": "Ombi hilo tayari limelipwa kwenye simu hii. Waonyeshe ombi jipya.",
     "That request is being paid already.": "Ombi hilo tayari linalipwa.",
     "That request is no longer open at their website.": "Ombi hilo halijawazi tena kwenye tovuti yao.",

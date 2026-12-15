@@ -1998,6 +1998,8 @@
     "That request could not be read.": "មិនអាចអានសំណើនោះបានទេ។",
     "That request has already been paid on this phone in the other currency.": "សំណើនោះត្រូវបានបង់លើទូរស័ព្ទនេះរួចហើយជារូបិយប័ណ្ណមួយទៀត។",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "សំណើនោះត្រូវបានបង់លើទូរស័ព្ទនេះរួចហើយជារូបិយប័ណ្ណមួយទៀត។ គ្មានអ្វីត្រូវបានយកទេ។",
+    "That request has already been paid on this phone.": "សំណើនោះត្រូវបានបង់លើទូរស័ព្ទនេះរួចហើយ។",
+    "That request has already been paid on this phone. Nothing was taken.": "សំណើនោះត្រូវបានបង់លើទូរស័ព្ទនេះរួចហើយ។ គ្មានអ្វីត្រូវបានយកទេ។",
     "That request has already been paid on this phone. Show them a new request.": "សំណើនោះត្រូវបានបង់លើទូរស័ព្ទនេះរួចហើយ។ សូមបង្ហាញសំណើថ្មីដល់ពួកគេ។",
     "That request is being paid already.": "សំណើនោះកំពុងត្រូវបានបង់រួចហើយ។",
     "That request is no longer open at their website.": "សំណើនោះលែងបើកនៅគេហទំព័ររបស់ពួកគេទៀតហើយ។",

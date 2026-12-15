@@ -1998,6 +1998,8 @@
     "That request could not be read.": "リクエストを読み取れませんでした。",
     "That request has already been paid on this phone in the other currency.": "そのリクエストは、この端末でもう一方の通貨ですでに支払われています。",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "そのリクエストは、この端末でもう一方の通貨ですでに支払われています。何も受け取っていません。",
+    "That request has already been paid on this phone.": "そのリクエストは、この端末ですでに支払われています。",
+    "That request has already been paid on this phone. Nothing was taken.": "そのリクエストは、この端末ですでに支払われています。何も受け取っていません。",
     "That request has already been paid on this phone. Show them a new request.": "そのリクエストは、この端末ですでに支払われています。相手に新しいリクエストを見せてください。",
     "That request is being paid already.": "そのリクエストはすでに支払い中です。",
     "That request is no longer open at their website.": "そのリクエストは、相手のウェブサイトではもう開いていません。",

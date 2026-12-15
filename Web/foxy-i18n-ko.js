@@ -1998,6 +1998,8 @@
     "That request could not be read.": "요청을 읽을 수 없습니다.",
     "That request has already been paid on this phone in the other currency.": "그 요청은 이 휴대폰에서 이미 다른 통화로 결제되었습니다.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "그 요청은 이 휴대폰에서 이미 다른 통화로 결제되었습니다. 가져간 것이 없습니다.",
+    "That request has already been paid on this phone.": "그 요청은 이 휴대폰에서 이미 결제되었습니다.",
+    "That request has already been paid on this phone. Nothing was taken.": "그 요청은 이 휴대폰에서 이미 결제되었습니다. 가져간 것이 없습니다.",
     "That request has already been paid on this phone. Show them a new request.": "그 요청은 이 휴대폰에서 이미 결제되었습니다. 상대에게 새 요청을 보여주세요.",
     "That request is being paid already.": "그 요청은 이미 결제 중입니다.",
     "That request is no longer open at their website.": "그 요청은 상대 웹사이트에서 더 이상 열려 있지 않습니다.",

@@ -2207,6 +2207,8 @@
       "That request could not be read.": "That request could not be read.",
       "That request has already been paid on this phone in the other currency.": "That request has already been paid on this phone in the other currency.",
       "That request has already been paid on this phone in the other currency. Nothing was taken.": "That request has already been paid on this phone in the other currency. Nothing was taken.",
+      "That request has already been paid on this phone.": "That request has already been paid on this phone.",
+      "That request has already been paid on this phone. Nothing was taken.": "That request has already been paid on this phone. Nothing was taken.",
       "That request has already been paid on this phone. Show them a new request.": "That request has already been paid on this phone. Show them a new request.",
       "That request is being paid already.": "That request is being paid already.",
       "That request is no longer open at their website.": "That request is no longer open at their website.",

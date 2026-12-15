@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Nie udało się odczytać tej prośby.",
     "That request has already been paid on this phone in the other currency.": "To żądanie zostało już zapłacone na tym telefonie w drugiej walucie.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "To żądanie zostało już zapłacone na tym telefonie w drugiej walucie. Nic nie pobrano.",
+    "That request has already been paid on this phone.": "To żądanie zostało już zapłacone na tym telefonie.",
+    "That request has already been paid on this phone. Nothing was taken.": "To żądanie zostało już zapłacone na tym telefonie. Nic nie pobrano.",
     "That request has already been paid on this phone. Show them a new request.": "To żądanie zostało już zapłacone na tym telefonie. Pokaż im nowe żądanie.",
     "That request is being paid already.": "To żądanie jest już płacone.",
     "That request is no longer open at their website.": "To żądanie nie jest już otwarte na ich stronie.",

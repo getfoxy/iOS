@@ -1998,6 +1998,8 @@
     "That request could not be read.": "Leso sicelo asikwazanga ukufundeka.",
     "That request has already been paid on this phone in the other currency.": "Leso sicelo sesikhokhwe kule foni ngenye imali.",
     "That request has already been paid on this phone in the other currency. Nothing was taken.": "Leso sicelo sesikhokhwe kule foni ngenye imali. Akukho okuthathiwe.",
+    "That request has already been paid on this phone.": "Leso sicelo sesikhokhwe kule foni.",
+    "That request has already been paid on this phone. Nothing was taken.": "Leso sicelo sesikhokhwe kule foni. Akukho okuthathiwe.",
     "That request has already been paid on this phone. Show them a new request.": "Leso sicelo sesikhokhwe kule foni. Babonise isicelo esisha.",
     "That request is being paid already.": "Leso sicelo sesikhokhwa kakade.",
     "That request is no longer open at their website.": "Leso sicelo asisavuliwe kuwebhusayithi yabo.",
