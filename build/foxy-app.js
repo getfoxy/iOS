@@ -15568,6 +15568,7 @@ class Component extends DCLogic {
            * pieces of this wallet the mint says somebody else spent (`noteSpentElsewhere`). */
           didNotGo: !!t.didNotGo,
           spentElsewhere: !!t.spentElsewhere,
+          cidSpent: !!t.cidSpent,
           /* Paid to a till that took it for its keeper as no sale, and said so (the wallet's `afterRefusal`, `tillKept`):
            * gone to the keeper, theirs to give back, and not a payment that went through (review 2, round 2, M-a). */
           tillKept: !!t.tillKept,
@@ -22629,6 +22630,7 @@ class Component extends DCLogic {
           // (Build 33) a payment the mint refused or gave back, and pieces somebody else spent (16-history-lists.js)
           : t.didNotGo ? 'Did not go \u00b7 your money stayed'
           : t.spentElsewhere ? 'Spent elsewhere \u00b7 the mint says so'
+          : t.cidSpent ? 'Taken back or collected \u00b7 the mint shows it spent'
           // an invoice's own row (Build 33): not paid yet, or past its time with nobody paying it
           : t.invoice === 'expired' ? 'EXPIRED' : t.invoice === 'waiting' ? 'NOT PAID YET'
           : t.failed ? 'Failed' : t.atRisk ? 'AT RISK \u00b7 not settled'
@@ -23146,7 +23148,7 @@ class Component extends DCLogic {
       // FAILED before PENDING: a refused payment taken back is not settled, and is not waiting either
       // (Build 33) a payment that did not go and pieces spent elsewhere say so; an invoice's own row says EXPIRED, or NOT PAID YET while it waits
       txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.writtenOff ? 'WRITTEN OFF'
-        : tx.didNotGo ? 'DID NOT GO' : tx.spentElsewhere ? 'SPENT ELSEWHERE' : tx.invoice === 'expired' ? 'EXPIRED' : tx.invoice === 'waiting' ? 'NOT PAID YET' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : (tx.pending && tx.dir === 'out' && txLocked && !tx.card) ? 'NOT PICKED UP YET' : tx.pending ? 'PENDING' : 'COMPLETE',
+        : tx.didNotGo ? 'DID NOT GO' : tx.spentElsewhere ? 'SPENT ELSEWHERE' : tx.cidSpent ? 'TAKEN BACK OR COLLECTED' : tx.invoice === 'expired' ? 'EXPIRED' : tx.invoice === 'waiting' ? 'NOT PAID YET' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : (tx.pending && tx.dir === 'out' && txLocked && !tx.card) ? 'NOT PICKED UP YET' : tx.pending ? 'PENDING' : 'COMPLETE',
       txStatusInk: (tx.atRisk || tx.highRisk) ? 'var(--bad)' : 'var(--ink)',
       /* An over-payment and its change, which are one transaction.
        *
@@ -23365,7 +23367,7 @@ class Component extends DCLogic {
     /* Never for a payment that did not happen (the review of 2026-11-27): a failed one, one taken back by this phone, or the
      * taking back itself (`reclaimed`), whose pieces read as spent at the mint and could be shown as a payment made. */
     // (and pieces somebody else spent, Build 33: nothing this phone paid)
-    if (tx.failed || tx.takenBack || tx.spentElsewhere || tx.memo === 'reclaimed' || /^reclaim-/.test(String(tx.hash || ''))) return null;
+    if (tx.failed || tx.takenBack || tx.spentElsewhere || tx.cidSpent || tx.memo === 'reclaimed' || /^reclaim-/.test(String(tx.hash || ''))) return null;
     const hex = (v) => (typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v.trim()) ? v.trim().toLowerCase() : '');
     const net = this.histNetOf ? this.histNetOf(tx) : (tx.net || 'ln');
     const W = window.FoxyWallet;

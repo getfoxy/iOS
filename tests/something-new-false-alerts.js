@@ -15,9 +15,10 @@ require('./page-store');
  *       does not answer; first send never asks the mint
  *   D.  `newOutstanding` skips records with `swap`
  *
- * Covers: CID_COPY_TAG, CID_MARK_DONE, cidCopySecret, cidCopyPub, cidCopyTarget, cidRawMark, cidMarksSave,
- * cidReadDelivery, cidArriveInner, cidCopyBody, cidCopyKeep, NEW_MARKS_KEY, NEW_MARKS_MOST, NEW_MARK_HEX,
- * newMarksLoad, newMarksAdd, newMarksSync, _newMarksSync. */
+ * Covers: CID_COPY_TAG, CID_MARK_DONE, CID_MARK_SEEDS_KEY, cidCopySecret, cidCopyPub, cidCopyTarget, cidRawMark,
+ * cidMarkSeedsLoad, cidMarksPump, cidMarksPumpTimer, _cidMarksPump, cidMarksSave, cidReadDelivery, cidArriveInner,
+ * cidCopyBody, cidCopyKeep, NEW_MARKS_KEY, NEW_MARKS_MOST, NEW_MARK_HEX, newMarksLoad, newMarksAdd, newMarksSync,
+ * _newMarksSync. */
 process.env.TZ = 'UTC';
 const { loadReal, fakeMint, nativePhone, cashuIdKeys, PHONE_WORDS } = require('./harness');
 const crypto = require('crypto');
@@ -224,8 +225,19 @@ function makePage(words, mintHolder, opts) {
     ok(!marksImmediate.has(aheadPub), 'A3 speed: cidMarksSave is deferred off arrival path (0 point-muls before arrival state returns)');
     await new Promise((r) => setTimeout(r, 25));
     const savedMarks = new Set(receiver.W._newMarksLoad(today).map((m) => m[0]));
-    ok(savedMarks.has(aheadPub) && savedMarks.has(resendPub),
-      'A3: receiver saves next-day and re-send copy marks even while SOMETHING NEW is off');
+    const day2Pub = receiver.W._cidCopyPub(mk, today + 2, 0);
+    const day6Pub = receiver.W._cidCopyPub(mk, today + 6, 0);
+    ok(savedMarks.has(aheadPub) && savedMarks.has(resendPub) && !savedMarks.has(day2Pub),
+      'A3: cidMarksSave computes only today+tomorrow (4 marks) right away and defers later days');
+    const pumped1 = receiver.W._cidMarksPump(today);
+    const marksAfterPump1 = new Set(receiver.W._newMarksLoad(today).map((m) => m[0]));
+    ok(pumped1 === 8 && marksAfterPump1.has(day2Pub) && !marksAfterPump1.has(day6Pub),
+      'A3 speed: _cidMarksPump computes at most 8 marks (4 days) per tick', `pumped1=${pumped1}`);
+    let pumpRounds = 1;
+    while (receiver.W._cidMarksPump(today) > 0 && pumpRounds < 20) pumpRounds += 1;
+    const marksAfterAll = new Set(receiver.W._newMarksLoad(today).map((m) => m[0]));
+    ok(marksAfterAll.has(day6Pub) && !receiver.window.FoxyStore.getItem('foxy.cid.markSeeds'),
+      'A3: subsequent pump ticks finish remaining days and clear seed queue', `rounds=${pumpRounds}`);
 
     // Now that receiver collected the payment, payer's next daily re-send MUST NOT send (Fix B)!
     const rows4 = JSON.parse(payer.window.FoxyStore.getItem('foxy.cid.outbox') || '[]');
@@ -238,12 +250,20 @@ function makePage(words, mintHolder, opts) {
       'B: daily re-send sees payment SPENT at mint, marks collected, and sends nothing',
       `sends=${payer.said.nostr.length - sendsBeforeCollected} state=${rowsAfter[0] && rowsAfter[0].state}`);
 
-    // Fix B edge: proofs SPENT past locktime (e.g. reclaimed from another phone with same words) must NOT be marked collected!
+    // Fix B edge: proofs SPENT past locktime (e.g. reclaimed from another phone with same words) must NOT be marked collected,
+    // and must NOT stay stuck as 'out' forever: marked state='spent' with doneAt>0, tx settled with cidSpent:true (no cidCollected).
     const rowsPast = JSON.parse(payer.window.FoxyStore.getItem('foxy.cid.outbox') || '[]');
     const vmDate = payer.window.Date;
     const origVmNow = vmDate.now;
+    const pastHash = rowsPast[0].hash;
+    const historyBefore = JSON.parse(payer.window.FoxyStore.getItem('foxy.cashu.log') || '[]');
+    historyBefore.forEach((t) => {
+      if (t && t.hash === pastHash) { t.settled = false; t.state = 'pending'; delete t.cidCollected; }
+    });
+    payer.window.FoxyStore.setItem('foxy.cashu.log', JSON.stringify(historyBefore));
     const reclaimedRow = Object.assign({}, rowsPast[0], {
       id: 'reclaimed-after-lock',
+      hash: pastHash,
       state: 'out',
       doneAt: 0,
       lastSentAt: origVmNow() - 25 * 3600 * 1000,
@@ -256,9 +276,13 @@ function makePage(words, mintHolder, opts) {
     await pReclaim;
     vmDate.now = origVmNow;
     const rowsReclaimAfter = JSON.parse(payer.window.FoxyStore.getItem('foxy.cid.outbox') || '[]');
-    ok(payer.said.nostr.length === sendsBeforeReclaim && rowsReclaimAfter[0].state === 'out',
-      'B: SPENT proofs past locktime (reclaimed) are NOT marked collected and NOT re-sent',
-      `sends=${payer.said.nostr.length - sendsBeforeReclaim} state=${rowsReclaimAfter[0] && rowsReclaimAfter[0].state}`);
+    const txAfterReclaim = (JSON.parse(payer.window.FoxyStore.getItem('foxy.cashu.log') || '[]')).find((t) => t && t.hash === pastHash);
+    ok(payer.said.nostr.length === sendsBeforeReclaim
+      && rowsReclaimAfter[0].state === 'spent'
+      && Number(rowsReclaimAfter[0].doneAt) > 0
+      && txAfterReclaim && txAfterReclaim.cidSpent === true && !txAfterReclaim.cidCollected && txAfterReclaim.settled === true,
+      'B: SPENT proofs past locktime marked state=spent (not collected, not stuck out) and tx settled with cidSpent:true',
+      `sends=${payer.said.nostr.length - sendsBeforeReclaim} state=${rowsReclaimAfter[0] && rowsReclaimAfter[0].state} tx=${JSON.stringify(txAfterReclaim)}`);
 
     // Receiver refuses a payment for good -> STILL saves marks (off arrival path)!
     const badUnitMk = 'aa'.repeat(32);

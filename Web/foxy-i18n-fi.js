@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Käytä tai siirrä tämän kortin raha ensin. Vain tyhjän kortin voi sitoa puhelimeen.",
     "Spent before it was swapped": "Käytetty ennen vaihtoa",
     "Spent elsewhere · the mint says so": "Käytetty muualla · mint sanoo niin",
+    "TAKEN BACK OR COLLECTED": "OTETTU TAKAISIN TAI NOUDETTU",
+    "Taken back or collected · the mint shows it spent": "Otettu takaisin tai noudettu · mint näyttää sen käytetyksi",
     "Spent first": "Käytetty ensin",
     "Split the bill": "Jaa lasku",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Saldon jakaminen usean mintin kesken tarkoittaa, ettei yksikään mint pidä kaikkea.",

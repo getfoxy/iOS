@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Tumia au hamisha pesa kwenye kadi hii kwanza. Kadi tupu tu ndiyo inaweza kufungwa kwenye simu.",
     "Spent before it was swapped": "Imetumika kabla haijabadilishwa",
     "Spent elsewhere · the mint says so": "Imetumika mahali pengine · mint inasema hivyo",
+    "TAKEN BACK OR COLLECTED": "IMERUDISHWA AU IMEPOKELEWA",
+    "Taken back or collected · the mint shows it spent": "Imerudishwa au imepokelewa · mint inaonyesha imetumika",
     "Spent first": "Imetumika kwanza",
     "Split the bill": "Gawanya bili",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Kusambaza salio lako kwenye mint kadhaa kunamaanisha hakuna mint moja inayoshikilia yote.",

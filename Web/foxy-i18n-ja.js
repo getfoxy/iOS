@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "先にこのカードのお金を使うか移してください。スマートフォンに結び付けられるのは、空のカードだけです。",
     "Spent before it was swapped": "交換前に使用済み",
     "Spent elsewhere · the mint says so": "別の場所で使用済み · Mintによる",
+    "TAKEN BACK OR COLLECTED": "回収または受取済み",
+    "Taken back or collected · the mint shows it spent": "回収または受取済み · ミントでは使用済み",
     "Spent first": "先に使用",
     "Split the bill": "割り勘する",
     "Spreading your balance across a few mints means no single mint holds all of it.": "残高をいくつかのMintに分けると、1つのMintにすべてを預けずに済みます。",

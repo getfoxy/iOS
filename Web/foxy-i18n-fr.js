@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Dépensez ou déplacez d'abord l'argent de cette carte. Seule une carte vide peut être liée à un téléphone.",
     "Spent before it was swapped": "Dépensé avant la conversion",
     "Spent elsewhere · the mint says so": "Dépensé ailleurs · le mint le dit",
+    "TAKEN BACK OR COLLECTED": "REPRIS OU COLLECTÉ",
+    "Taken back or collected · the mint shows it spent": "Repris ou collecté · le mint l’indique dépensé",
     "Spent first": "Dépensé en premier",
     "Split the bill": "Partager l'addition",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Répartir votre solde sur quelques mints évite qu'un seul mint ne détienne tout.",

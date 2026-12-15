@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "أنفق المال على هذه البطاقة أو انقله أولاً. البطاقة الفارغة وحدها يمكن ربطها بهاتف.",
     "Spent before it was swapped": "أُنفق قبل مبادلته",
     "Spent elsewhere · the mint says so": "أُنفق في مكان آخر · يقول المينت ذلك",
+    "TAKEN BACK OR COLLECTED": "مُستردّ أو مُستلم",
+    "Taken back or collected · the mint shows it spent": "مُستردّ أو مُستلم · يُظهر المِنت أنه أُنفق",
     "Spent first": "أُنفق أولاً",
     "Split the bill": "تقسيم الفاتورة",
     "Spreading your balance across a few mints means no single mint holds all of it.": "توزيع رصيدك على عدة مينتات يعني ألا يحتفظ مينت واحد به كله.",

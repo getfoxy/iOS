@@ -18,6 +18,7 @@
     _cidIdsNext: function (nowMs, ids, day) { return cidIdsNext(nowMs, ids, day); },
     _cidCopySecret: function (markHex, day, kind) { return cidCopySecret(markHex, day, kind); },
     _cidCopyPub: function (markHex, day, kind) { return cidCopyPub(markHex, day, kind); },
+    _cidMarksPump: function (today) { return cidMarksPump(today); },
     _newMarksLoad: function (today) { return newMarksLoad(today); },
     _newMarksAdd: function (entries, today) { return newMarksAdd(entries, today); },
     _newMarksSync: function (today) { return newMarksSync(today); },

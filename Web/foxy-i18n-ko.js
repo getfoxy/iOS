@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "먼저 이 카드의 돈을 쓰거나 옮기세요. 빈 카드만 휴대폰에 연결할 수 있습니다.",
     "Spent before it was swapped": "교환 전에 사용됨",
     "Spent elsewhere · the mint says so": "다른 곳에서 사용됨 · Mint 확인",
+    "TAKEN BACK OR COLLECTED": "회수 또는 수령됨",
+    "Taken back or collected · the mint shows it spent": "회수 또는 수령됨 · 민트에서 사용됨으로 표시",
     "Spent first": "먼저 사용됨",
     "Split the bill": "금액 나누기",
     "Spreading your balance across a few mints means no single mint holds all of it.": "잔액을 여러 Mint에 나누면 한 Mint가 전부를 보유하지 않게 됩니다.",

@@ -858,6 +858,63 @@
     return '';
   }
   var CID_MARK_DONE = { taken: 1, seen: 1, there: 1, back: 1, refused: 1 };
+  var CID_MARK_SEEDS_KEY = 'foxy.cid.markSeeds';
+  var cidMarksPumpTimer = null;
+  function cidMarkSeedsLoad(today) {
+    var raw = load(CID_MARK_SEEDS_KEY, []);
+    if (!Array.isArray(raw)) return [];
+    var out = /** @type {Array<{ mk: string, next: number, end: number }>} */ ([]);
+    var seen = /** @type {Object<string, { mk: string, next: number, end: number }>} */ (Object.create(null));
+    raw.forEach(function (it) {
+      if (!it || !CID_HEX32.test(String(it.mk || ''))) return;
+      var next = Math.floor(Number(it.next));
+      var end = Math.floor(Number(it.end));
+      if (!(end >= today) || !(next <= end)) return;
+      if (next < today) next = today;
+      var mk = String(it.mk).toLowerCase();
+      if (seen[mk]) {
+        if (end > seen[mk].end) seen[mk].end = end;
+        if (next < seen[mk].next) seen[mk].next = next;
+      } else {
+        var row = { mk: mk, next: next, end: end };
+        seen[mk] = row;
+        out.push(row);
+      }
+    });
+    if (out.length > 200) out = out.slice(out.length - 200);
+    return out;
+  }
+  function cidMarksPump(todayArg) {
+    if (cidMarksPumpTimer) { clearTimeout(cidMarksPumpTimer); cidMarksPumpTimer = null; }
+    var today = Number.isInteger(todayArg) ? todayArg : cidDay();
+    var seeds = cidMarkSeedsLoad(today);
+    if (!seeds.length) { try { FoxyStore.removeItem(CID_MARK_SEEDS_KEY); } catch (e) {} return 0; }
+    // At most 4 days (8 point multiplications) per tick so the page's single thread never stalls
+    var budget = 4;
+    var entries = /** @type {Array<[string, number]>} */ ([]);
+    var left = /** @type {Array<{ mk: string, next: number, end: number }>} */ ([]);
+    for (var i = 0; i < seeds.length; i++) {
+      var s = seeds[i];
+      while (budget > 0 && s.next <= s.end) {
+        var p0 = cidCopyPub(s.mk, s.next, 0);
+        var p1 = cidCopyPub(s.mk, s.next, 1);
+        if (p0) entries.push([p0, s.next]);
+        if (p1) entries.push([p1, s.next]);
+        s.next += 1;
+        budget -= 1;
+      }
+      if (s.next <= s.end) left.push(s);
+    }
+    if (entries.length) newMarksAdd(entries, today);
+    try {
+      if (left.length) save(CID_MARK_SEEDS_KEY, left);
+      else FoxyStore.removeItem(CID_MARK_SEEDS_KEY);
+    } catch (e) {}
+    if (left.length) {
+      cidMarksPumpTimer = setTimeout(function () { cidMarksPumpTimer = null; try { cidMarksPump(); } catch (e) {} }, 250);
+    }
+    return entries.length;
+  }
   function cidMarksSave(markHex, lockUntilS) {
     var s = String(markHex || '').toLowerCase();
     if (!CID_HEX32.test(s)) return;
@@ -865,14 +922,24 @@
     var end = Number(lockUntilS) > 0 ? Math.floor(Number(lockUntilS) / CID_DAY_S) + 1 : today + 31;
     if (end < today) end = today;
     if (end > today + 35) end = today + 35;
+    // Work out only today and tomorrow (at most 4 point multiplications) right away
+    var immediateEnd = Math.min(end, today + 1);
     var entries = /** @type {Array<[string, number]>} */ ([]);
-    for (var d = today; d <= end; d++) {
+    for (var d = today; d <= immediateEnd; d++) {
       var p0 = cidCopyPub(s, d, 0);
       var p1 = cidCopyPub(s, d, 1);
       if (p0) entries.push([p0, d]);
       if (p1) entries.push([p1, d]);
     }
     if (entries.length) newMarksAdd(entries, today);
+    if (end > immediateEnd) {
+      var seeds = cidMarkSeedsLoad(today);
+      seeds.push({ mk: s, next: immediateEnd + 1, end: end });
+      try { save(CID_MARK_SEEDS_KEY, seeds.slice(-200)); } catch (e) {}
+      if (!cidMarksPumpTimer) {
+        cidMarksPumpTimer = setTimeout(function () { cidMarksPumpTimer = null; try { cidMarksPump(); } catch (e) {} }, 1000);
+      }
+    }
   }
 
   /* The keys of a payment to `idHex` with `refundHex` as cashu-ts makes them,
@@ -3055,6 +3122,9 @@
       try { asked.next = cidIdsNext(Date.now(), plan.ids, plan.today); } catch (eNext) { /* the look waits for the next listen */ }
       try { newMarksSync(plan.today); } catch (eMk) {}
     }
+    if (!cidMarksPumpTimer && cidMarkSeedsLoad(plan.today).length) {
+      cidMarksPumpTimer = setTimeout(function () { cidMarksPumpTimer = null; try { cidMarksPump(plan.today); } catch (e) {} }, 250);
+    }
     // `skip`: the wraps already taken, kept in memory (`cidWraps`): the phone does not open or hand them on again
     asked.skip = cidWraps.slice();
     var run = bridgeAsk('cashuIdInboxOpen', asked, CID_LISTEN_WAIT_MS).then(function (n) {
@@ -3276,7 +3346,10 @@
             // Past the locktime, all-SPENT may be a reclaim from another device with the same words: never mark collected
             var lockUntil = Number(r.lockUntil) || cidLocktimeOf(info.proofs) || 0;
             if (lockUntil > 0 && Math.floor(Date.now() / 1000) >= lockUntil) {
-              console.log('[foxy] ecash id: payment proofs spent past locktime; leaving row as-is (not marking collected)');
+              cidOutboxAmend(r.id, { state: 'spent', doneAt: Date.now() });
+              if (r.hash) { try { amendTx(r.hash, { cidSpent: true }); FoxyWallet.settleTx(r.hash); FoxyWallet.forgetClaimedToken(r.token); } catch (x) {} }
+              console.log('[foxy] ecash id: payment proofs spent past locktime (taken back or collected); marked spent, not collected');
+              cidHistoryChanged();
               return true;
             }
             cidOutboxAmend(r.id, { state: 'collected', doneAt: Date.now() });

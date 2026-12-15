@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "ใช้หรือย้ายเงินในบัตรนี้ก่อน ผูกกับโทรศัพท์ได้เฉพาะบัตรที่ว่างเปล่า",
     "Spent before it was swapped": "ใช้ไปก่อนที่จะแลก",
     "Spent elsewhere · the mint says so": "ใช้ไปที่อื่นแล้ว · Mint แจ้งเช่นนั้น",
+    "TAKEN BACK OR COLLECTED": "รับคืนหรือรับไปแล้ว",
+    "Taken back or collected · the mint shows it spent": "รับคืนหรือรับไปแล้ว · มินต์แสดงว่าใช้แล้ว",
     "Spent first": "ใช้ก่อน",
     "Split the bill": "หารบิล",
     "Spreading your balance across a few mints means no single mint holds all of it.": "การกระจายยอดคงเหลือไปยังหลาย Mint หมายความว่าไม่มี Mint ใดถือทั้งหมด",

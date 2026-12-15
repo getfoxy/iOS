@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Geef het geld op deze kaart eerst uit of verplaats het. Alleen een lege kaart kan aan een telefoon worden gekoppeld.",
     "Spent before it was swapped": "Uitgegeven voordat het werd omgewisseld",
     "Spent elsewhere · the mint says so": "Elders uitgegeven · zegt de mint",
+    "TAKEN BACK OR COLLECTED": "TERUGGENOMEN OF OPGEHAALD",
+    "Taken back or collected · the mint shows it spent": "Teruggenomen of opgehaald · de mint toont het als uitgegeven",
     "Spent first": "Eerst uitgegeven",
     "Split the bill": "Rekening delen",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Je saldo over een paar mints verspreiden betekent dat geen enkele mint alles bevat.",

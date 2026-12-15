@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Mee ego dị na kaadị a ma ọ bụ kwaga ya n'ọkwa mbụ. Ọ bụ naanị kaadị tọgbọrọ chakoo ka enwere ike ijikọ na ekwentị.",
     "Spent before it was swapped": "Eji ya tupu agbanwe ya",
     "Spent elsewhere · the mint says so": "Ejirila ya n'ebe ọzọ · mint kwuru ya",
+    "TAKEN BACK OR COLLECTED": "E WEGHACHIRI MA Ọ BỤ NATA",
+    "Taken back or collected · the mint shows it spent": "E weghachiri ma ọ bụ nata · mint gosiri na e mefuru ya",
     "Spent first": "Eji ya n'ọkwa mbụ",
     "Split the bill": "Kee ụgwọ ahụ",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Ịgbasa ego gị n'ofe mint ole na ole pụtara na ọ dịghị otu mint na-ejide ya niile.",

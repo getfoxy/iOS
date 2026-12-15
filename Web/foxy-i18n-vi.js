@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Hãy tiêu hoặc chuyển tiền trên thẻ này trước. Chỉ thẻ trống mới gắn được với điện thoại.",
     "Spent before it was swapped": "Đã tiêu trước khi đổi",
     "Spent elsewhere · the mint says so": "Đã tiêu ở nơi khác · Mint nói vậy",
+    "TAKEN BACK OR COLLECTED": "ĐÃ THU HỒI HOẶC ĐÃ NHẬN",
+    "Taken back or collected · the mint shows it spent": "Đã thu hồi hoặc đã nhận · mint hiển thị đã chi tiêu",
     "Spent first": "Tiêu trước",
     "Split the bill": "Chia hóa đơn",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Chia số dư ra vài Mint nghĩa là không Mint nào giữ hết.",

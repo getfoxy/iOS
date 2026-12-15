@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "请先花掉或转移这张卡片上的资金。只有空卡片才能绑定到手机。",
     "Spent before it was swapped": "在兑换前已花掉",
     "Spent elsewhere · the mint says so": "已在别处花掉 · 铸币厂这样说",
+    "TAKEN BACK OR COLLECTED": "已取回或已领取",
+    "Taken back or collected · the mint shows it spent": "已取回或已领取 · 铸币厂显示已花费",
     "Spent first": "先花掉",
     "Split the bill": "平摊账单",
     "Spreading your balance across a few mints means no single mint holds all of it.": "把余额分散在几个铸币厂，意味着没有哪个铸币厂持有全部。",

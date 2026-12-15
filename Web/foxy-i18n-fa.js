@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "اول پول روی این کارت را خرج یا جابه‌جا کنید. فقط کارت خالی را می‌توان به گوشی گره زد.",
     "Spent before it was swapped": "پیش از تبدیل خرج شد",
     "Spent elsewhere · the mint says so": "جای دیگری خرج شده · مینت این را می‌گوید",
+    "TAKEN BACK OR COLLECTED": "پس گرفته شده یا دریافت شده",
+    "Taken back or collected · the mint shows it spent": "پس گرفته شده یا دریافت شده · مینت آن را خرج‌شده نشان می‌دهد",
     "Spent first": "اول خرج شد",
     "Split the bill": "تقسیم صورت‌حساب",
     "Spreading your balance across a few mints means no single mint holds all of it.": "پخش کردن موجودی بین چند مینت یعنی هیچ مینتی همه آن را ندارد.",

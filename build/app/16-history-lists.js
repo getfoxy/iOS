@@ -1169,6 +1169,7 @@
            * pieces of this wallet the mint says somebody else spent (`noteSpentElsewhere`). */
           didNotGo: !!t.didNotGo,
           spentElsewhere: !!t.spentElsewhere,
+          cidSpent: !!t.cidSpent,
           /* Paid to a till that took it for its keeper as no sale, and said so (the wallet's `afterRefusal`, `tillKept`):
            * gone to the keeper, theirs to give back, and not a payment that went through (review 2, round 2, M-a). */
           tillKept: !!t.tillKept,

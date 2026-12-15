@@ -3360,7 +3360,9 @@
       "what it called the tip is not a block hash": "what it called the tip is not a block hash",
       "working offline": "working offline",
       "your mint": "your mint",
-      "~10 MINUTES": "~10 MINUTES"
+      "~10 MINUTES": "~10 MINUTES",
+      "TAKEN BACK OR COLLECTED": "TAKEN BACK OR COLLECTED",
+      "Taken back or collected · the mint shows it spent": "Taken back or collected · the mint shows it spent"
     },
     "patterns": {
       "about_amt": "ABOUT {0}",

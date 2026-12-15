@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "پہلے اس کارڈ کی رقم خرچ یا منتقل کریں۔ صرف خالی کارڈ ہی فون سے باندھا جا سکتا ہے۔",
     "Spent before it was swapped": "تبدیل ہونے سے پہلے خرچ ہو گیا",
     "Spent elsewhere · the mint says so": "کہیں اور خرچ ہوا · مینٹ یہی کہتا ہے",
+    "TAKEN BACK OR COLLECTED": "واپس لیا یا وصول کیا گیا",
+    "Taken back or collected · the mint shows it spent": "واپس لیا یا وصول کیا گیا · منٹ اسے خرچ شدہ دکھاتا ہے",
     "Spent first": "پہلے خرچ ہوا",
     "Split the bill": "بل تقسیم کریں",
     "Spreading your balance across a few mints means no single mint holds all of it.": "اپنا بیلنس چند مینٹس میں پھیلانے کا مطلب ہے کہ کوئی ایک مینٹ سب کچھ نہیں رکھتا۔",

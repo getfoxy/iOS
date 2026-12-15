@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Spendera eller flytta pengarna på det här kortet först. Bara ett tomt kort kan knytas till en telefon.",
     "Spent before it was swapped": "Spenderat innan det växlades",
     "Spent elsewhere · the mint says so": "Spenderad någon annanstans · enligt minten",
+    "TAKEN BACK OR COLLECTED": "TAGEN TILLBAKA ELLER HÄMTAD",
+    "Taken back or collected · the mint shows it spent": "Tagen tillbaka eller hämtad · minten visar den som använd",
     "Spent first": "Spenderat först",
     "Split the bill": "Dela notan",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Att sprida ditt saldo över några mintar gör att ingen enskild mint håller allt.",

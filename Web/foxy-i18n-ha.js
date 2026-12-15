@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Kashe ko motsa kuɗin da ke kan wannan kati tukuna. Katin da babu komai kaɗai ake iya ɗaure shi da waya.",
     "Spent before it was swapped": "An kashe kafin a musaya",
     "Spent elsewhere · the mint says so": "An kashe a wani wuri · mint ta faɗa",
+    "TAKEN BACK OR COLLECTED": "AN MAIDO KO AN KARƁA",
+    "Taken back or collected · the mint shows it spent": "An maido ko an karɓa · mint yana nuna an kashe shi",
     "Spent first": "An fara kashewa",
     "Split the bill": "Raba lissafin",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Raba ma'aunin ka a kan mint-mint kaɗan yana nufin babu mint ɗaya da ke riƙe da duka.",

@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Önce bu karttaki parayı harcayın ya da taşıyın. Yalnızca boş bir kart bir telefona bağlanabilir.",
     "Spent before it was swapped": "Takas edilmeden önce harcandı",
     "Spent elsewhere · the mint says so": "Başka yerde harcandı · mint böyle diyor",
+    "TAKEN BACK OR COLLECTED": "GERİ ALINDI VEYA TESLİM ALINDI",
+    "Taken back or collected · the mint shows it spent": "Geri alındı veya teslim alındı · mint harcanmış gösteriyor",
     "Spent first": "Önce harcandı",
     "Split the bill": "Hesabı böl",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Bakiyenizi birkaç mint'e yaymak, hiçbir mint'in hepsini tutmaması demektir.",

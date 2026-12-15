@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Спершу витратьте або перенесіть гроші з цієї картки. Прив’язати до телефону можна лише порожню картку.",
     "Spent before it was swapped": "Витрачено до обміну",
     "Spent elsewhere · the mint says so": "Витрачено в іншому місці · так каже мінт",
+    "TAKEN BACK OR COLLECTED": "ПОВЕРНУТО АБО ОТРИМАНО",
+    "Taken back or collected · the mint shows it spent": "Повернуто або отримано · мінт показує, що витрачено",
     "Spent first": "Витрачено першим",
     "Split the bill": "Розділити рахунок",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Розподіл балансу між кількома мінтами означає, що жоден мінт не тримає все.",

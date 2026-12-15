@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Spandeer of skuif eers die geld op hierdie kaart. Net 'n leë kaart kan aan 'n foon gebind word.",
     "Spent before it was swapped": "Bestee voor dit geruil is",
     "Spent elsewhere · the mint says so": "Elders spandeer · die mint sê so",
+    "TAKEN BACK OR COLLECTED": "TERUGGENEEM OF AFGEHAAL",
+    "Taken back or collected · the mint shows it spent": "Teruggeneem of afgehaal · die munt wys dit is bestee",
     "Spent first": "Eerste bestee",
     "Split the bill": "Deel die rekening",
     "Spreading your balance across a few mints means no single mint holds all of it.": "As jy jou saldo oor 'n paar mints versprei, hou geen enkele mint dit almal nie.",

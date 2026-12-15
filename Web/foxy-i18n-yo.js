@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Lo tàbí gbé owó tó wà lórí káàdì yìí lọ ná. Káàdì òfo nìkan ni a lè so mọ́ fóònù.",
     "Spent before it was swapped": "A lo ó kí a tó pààrọ̀ rẹ̀",
     "Spent elsewhere · the mint says so": "A ná a níbòmíràn · mint ló sọ bẹ́ẹ̀",
+    "TAKEN BACK OR COLLECTED": "TI GBA PADA TABI TI GBA",
+    "Taken back or collected · the mint shows it spent": "Ti gba pada tabi ti gba · mint fihan pe a ti na an",
     "Spent first": "A lo ó ná",
     "Split the bill": "Pín owó sísan",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Pípín ìyókù owó rẹ sí àwọn mint díẹ̀ túmọ̀ sí pé mint kan kò ní mú gbogbo rẹ̀.",

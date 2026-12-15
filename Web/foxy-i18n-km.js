@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "សូមចំណាយ ឬផ្លាស់ទីប្រាក់លើកាតនេះសិន។ មានតែកាតទទេទេដែលអាចភ្ជាប់ទៅទូរស័ព្ទបាន។",
     "Spent before it was swapped": "បានចំណាយមុនពេលប្ដូរ",
     "Spent elsewhere · the mint says so": "បានចាយនៅកន្លែងផ្សេង · Mint និយាយដូច្នេះ",
+    "TAKEN BACK OR COLLECTED": "បានយកមកវិញ ឬបានទទួល",
+    "Taken back or collected · the mint shows it spent": "បានយកមកវិញ ឬបានទទួល · mint បង្ហាញថាបានចំណាយហើយ",
     "Spent first": "ចំណាយមុន",
     "Split the bill": "ចែកវិក្កយបត្រ",
     "Spreading your balance across a few mints means no single mint holds all of it.": "ការចែកសមតុល្យរបស់អ្នកទៅ Mint ពីរបីមានន័យថាគ្មាន Mint តែមួយកាន់ទាំងអស់ទេ។",

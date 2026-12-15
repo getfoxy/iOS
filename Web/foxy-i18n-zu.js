@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Qala usebenzise noma uhambise imali kuleli khadi. Ikhadi elingenalutho kuphela elingaboshelwa efonini.",
     "Spent before it was swapped": "Kusetshenzisiwe ngaphambi kokushintshaniswa",
     "Spent elsewhere · the mint says so": "Kusetshenziswe kwenye indawo · kusho i-mint",
+    "TAKEN BACK OR COLLECTED": "KUBUYISIWE NOMA KUTHATHIWE",
+    "Taken back or collected · the mint shows it spent": "Kubuyisiwe noma kuthathiwe · i-mint ikhombisa ukuthi kusetshenzisiwe",
     "Spent first": "Kusetshenziswe kuqala",
     "Split the bill": "Hlukanisa ibhili",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Ukusabalalisa ibhalansi yakho kuma-mint ambalwa kusho ukuthi akukho mint eyodwa ephethe yonke.",

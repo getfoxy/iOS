@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Belanjakan atau pindahkan wang pada kad ini dahulu. Hanya kad kosong boleh diikat pada telefon.",
     "Spent before it was swapped": "Dibelanjakan sebelum ditukar",
     "Spent elsewhere · the mint says so": "Dibelanjakan di tempat lain · kata mint",
+    "TAKEN BACK OR COLLECTED": "DIAMBIL SEMULA ATAU DITERIMA",
+    "Taken back or collected · the mint shows it spent": "Diambil semula atau diterima · mint menunjukkan ia telah dibelanjakan",
     "Spent first": "Dibelanjakan dahulu",
     "Split the bill": "Bahagi bil",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Menyebarkan baki anda merentasi beberapa mint bermakna tiada satu mint pun memegang semuanya.",

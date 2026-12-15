@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Gastusin o ilipat muna ang pera sa card na ito. Walang laman na card lang ang maitatali sa isang phone.",
     "Spent before it was swapped": "Nagastos bago na-swap",
     "Spent elsewhere · the mint says so": "Nagastos sa ibang lugar · sabi ng mint",
+    "TAKEN BACK OR COLLECTED": "BINAWI O KINUHA",
+    "Taken back or collected · the mint shows it spent": "Binawi o kinuha · ipinapakita ng mint na nagastos na",
     "Spent first": "Unang ginastos",
     "Split the bill": "Hatiin ang bill",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Kapag ikinalat mo ang balanse mo sa ilang mint, walang iisang mint na hahawak ng lahat.",

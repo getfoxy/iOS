@@ -1639,6 +1639,8 @@
     "Spend or move the money on this card first. Only an empty card can be tied to a phone.": "Nejdřív utraťte nebo přesuňte peníze na této kartě. K telefonu lze připojit jen prázdnou kartu.",
     "Spent before it was swapped": "Utraceno před směnou",
     "Spent elsewhere · the mint says so": "Utraceno jinde · říká mint",
+    "TAKEN BACK OR COLLECTED": "VZATO ZPĚT NEBO VYZVEDNUTO",
+    "Taken back or collected · the mint shows it spent": "Vzato zpět nebo vyzvednuto · mint ukazuje utraceno",
     "Spent first": "Utraceno jako první",
     "Split the bill": "Rozdělit účet",
     "Spreading your balance across a few mints means no single mint holds all of it.": "Rozložením zůstatku do několika mintů žádný jediný mint nedrží všechno.",
