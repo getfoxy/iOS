@@ -49946,7 +49946,7 @@ class Component extends DCLogic {
   HC_STARTERS = ['Who is Foxy for?', 'What is Cashu?', 'How does Foxy keep me private?', 'How does Foxy work offline?',
     "How can you say it's the coolest way to use bitcoin?"];
   HC_STORED = {
-    "Who is Foxy for?": "Foxy is for people who want to spend and be paid in bitcoin or US dollars privately, in small sums, the way cash is used. It's for shops and market stalls that want to be paid by a tap, a code or a card. It's for anyone who wants to hand someone a card loaded with money, and for developers who want to read and build on public code. It isn't for savings. Foxy is test software, so keep in it only what you'd carry in cash.",
+    "Who is Foxy for?": "Foxy is for people who want to spend and be paid in bitcoin or US dollars privately, in small sums, the way cash is used. It's for shops and market stalls that want to be paid by a tap, a code or a card. It's for anyone who wants to hand someone a card loaded with money, and for developers who want to read and build on public code. It isn't for savings. Keep in it only what you'd carry in cash.",
     "What is Cashu?": "Cashu is digital cash for bitcoin. You send bitcoin into a Cashu mint over Lightning or on-chain. The mint holds your bitcoin and gives you signed vouchers (ecash). Your ecash has serial numbers that the mint did not see when it signed them. Therefore, the mint can't tie them to your initial deposit when you spend them.",
     "How does Foxy keep me private?": "Three things. The mint signs your ecash blind, so it can't match what you got with what you spent. Foxy talks to mints and relays over Tor, built into the app, so they see a Tor relay instead of your IP address. And there's no account, so there's nothing to look you up by. The limits: the mint still sees amounts, the person you pay knows you paid them, and Tor's first relay sees your address.",
     "How does Foxy work offline?": "Your money in Foxy is ecash, long strings of text. Whoever holds a string holds the money, like a banknote, and handing it over needs no internet. What needs the internet is the mint checking the same string wasn't also given to someone else. A Foxy Card can pay an offline phone, and that phone can take it with confidence. It checks the card is a genuine Foxy Card chip, which can't pay the same money twice. Between two phones, one side must be online. Ecash taken from a phone while offline is high risk until the mint has checked it.",
@@ -50986,7 +50986,7 @@ class Component extends DCLogic {
       case 'journal': return q && q.from ? 'Your money journal from ' + this.hxDay(q.from) + ' to ' + this.hxDay(q.to) + ' (no balance)'
         : 'Your money journal for the last day (no balance)';
       case 'payment': return 'One payment’s receipts and proofs';
-      case 'beta': return 'Recent beta timings';
+      case 'beta': return 'Recent diagnostics';
       case 'settings': return 'App settings, with secrets removed';
       default: return '';
     }

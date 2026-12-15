@@ -343,17 +343,12 @@ them. docs/NOTIFICATIONS.md says how it works in full.
 
 ## Diagnostics
 
-Diagnostics were called beta reports before Build 34. Since then (the decision
-of 2026-12-12) every install sends them in the same way, TestFlight, Xcode and
-the App Store alike: on after the same one-time notice, one tap off (MENU,
-SETTINGS, SHARE DIAGNOSTICS), with DIAGNOSTICS showing what is waiting. Where
-the text below says beta reports or a beta build, it means diagnostics and any
-install.
+Since Build 34 (the decision of 2026-12-12) every install sends diagnostics in
+the same way, however it was installed: on after the same one-time notice, one
+tap off (MENU, SETTINGS, SHARE DIAGNOSTICS), with DIAGNOSTICS showing what is
+waiting. They go to Island Bitcoin's collector.
 
-Beta builds from build 28 on send beta reports to Island Bitcoin's collector.
-An earlier beta build has no address set and sends nothing.
-
-What a beta build sends.
+What an install sends.
 
 - Each of a fixed list of the app's steps (starting the app, starting Tor, each
   request to a mint, setting up, reading, loading and paying from a Foxy Card,
@@ -415,8 +410,8 @@ What Island Bitcoin keeps. The collector is run by Island Bitcoin LLC.
   the build, iOS's major version and the phone's model (such as iPhone17,1),
   and each step as sent except that its hour is cut to the day.
 - The weekly tag shows which reports in one week came from the same phone.
-  Nothing the collector keeps links one week's tag to the next. In a very small
-  beta, the build, the iOS version and the days of use could still hint that
+  Nothing the collector keeps links one week's tag to the next. With very few
+  phones, the build, the iOS version and the days of use could still hint that
   two weeks came from the same phone. The file's own modified time shows when
   the last report arrived.
 - The collector deletes raw reports once their week began 90 days ago, and holds

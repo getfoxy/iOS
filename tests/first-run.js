@@ -45,8 +45,8 @@ setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.e
 const LEGAL = fs.readFileSync(path.join(ROOT, 'Web', 'foxy-legal.js'), 'utf8');
 
 const WORDS = {
-  title: 'Foxy is in beta.',
-  young: 'Foxy is young beta software, so expect rough edges. Only keep small amounts in it.',
+  title: 'Treat Foxy like cash.',
+  young: 'Only keep small amounts in it.',
   // the keeper's words (2026-12-12): every build, TestFlight and the App Store alike, names them diagnostics
   reports: 'To help us fix problems, Foxy sends us diagnostics: how long things take, what failed, and which screens you used. Never your amounts, balance, addresses, contacts or words. It goes over Tor, with nothing that identifies you. Turn it off anytime: Menu \u2192 Settings \u2192 Share diagnostics.',
   agree: 'By continuing, you agree to our Terms and Privacy Policy.',

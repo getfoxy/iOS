@@ -1460,7 +1460,7 @@
     // `ix`: the ID it was heard on, as the page wrote it from what the phone said (`cidStamp`); 0 for none
     var out = /** @type {any} */ ({ from: '', tag: '', E: '', note: '', mk: '', ix: cidIndexOf(j.heardOn) });
     if (j.type === 'foxy-cashu-id' || j.v !== undefined) {
-      if (j.v === 1) return { why: 'it is from an earlier test build of Foxy' };
+      if (j.v === 1) return { why: 'it is from an earlier version of Foxy' };
       if (j.v !== 2 || j.type !== 'foxy-cashu-id' || typeof j.token !== 'string') return { why: 'it is from a newer Foxy' };
       var d = null;
       try {

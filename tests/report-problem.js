@@ -713,7 +713,7 @@ const NEVER = (token) => [
     ok(/problem report, quote its case code/.test(priv), 'and a report can be found by its case code');
     // and the diagnostics part says what they carry (b33/beta), and (the keeper, 2026-12-12) no tester or pairing code, no minute
     ok(/which screens you open/.test(priv) && /wrong PIN tries in a row, never the digits/.test(priv) && /low data mode/.test(priv)
-      && /Diagnostics from the app \(TestFlight and App Store/.test(priv) && !/TESTER CODE|PAIR CODE|exact minute/.test(priv),
+      && /Diagnostics from the app \(on after a notice at first launch/.test(priv) && !/\bbeta\b|TestFlight/i.test(priv) && !/TESTER CODE|PAIR CODE|exact minute/.test(priv),
       'the diagnostics part says what they carry, on every build, and nothing of a code');
   }
 

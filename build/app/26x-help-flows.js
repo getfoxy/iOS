@@ -580,7 +580,7 @@
       case 'journal': return q && q.from ? 'Your money journal from ' + this.hxDay(q.from) + ' to ' + this.hxDay(q.to) + ' (no balance)'
         : 'Your money journal for the last day (no balance)';
       case 'payment': return 'One payment’s receipts and proofs';
-      case 'beta': return 'Recent beta timings';
+      case 'beta': return 'Recent diagnostics';
       case 'settings': return 'App settings, with secrets removed';
       default: return '';
     }

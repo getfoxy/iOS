@@ -2054,8 +2054,8 @@
    * decision), naming them diagnostics. (Build 33: the middle
    * one is the keeper's new notice of 2026-12-09, for what field testers' reports now carry.) */
   var WARNING_WORDS = {
-    title: 'Foxy is in beta.',
-    young: 'Foxy is young beta software, so expect rough edges. Only keep small amounts in it.',
+    title: 'Treat Foxy like cash.',
+    young: 'Only keep small amounts in it.',
     // (the keeper, 2026-12-12) every build, TestFlight and the App Store alike: the same promises, named diagnostics
     reports: "To help us fix problems, Foxy sends us diagnostics: how long things take, what failed, and which screens " +
       "you used. Never your amounts, balance, addresses, contacts or words. It goes over Tor, with nothing that identifies " +
