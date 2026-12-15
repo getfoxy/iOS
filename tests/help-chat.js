@@ -223,7 +223,7 @@ const lines = (c) => c.hcNow().lines;
     '5 only the question and the app\u2019s language are sent', JSON.stringify(posts[0].requestBody));
 
   // ---- 6 ----
-  ok(/if \(this\.state\.screen === 'home' && this\.state\.hc && this\.state\.hc\.open\) return 'the help chat';/.test(src[1]), '6 cardTapOver names the open chat, while home is the screen');
+  ok(/if \(this\.state\.hc && this\.state\.hc\.open\) return 'the help chat';/.test(src[1]), '6 cardTapOver names the open chat on any screen');
   ok(/\|\| !!\(this\.state\.hc && this\.state\.hc\.open\)/.test(src[2].slice(src[2].indexOf('offerHoldChoice('))), '6 offerHoldChoice waits while the chat is open');
 
   // ---- 7 ----

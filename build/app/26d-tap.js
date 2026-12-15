@@ -736,6 +736,7 @@
       'The payer is changing mint; tap again in a moment.',
       'Your payer uses a different mint. Both of you must be online to transact between mints.',
       'You are both offline. One of you needs a connection.',
+      'You are both offline, so nothing here could settle this payment. One of you needs a connection.',
       'The payer could not pay without an invoice.',
       'The payer\u2019s Bitcoin price is too old to use.',
       this.shortForReceiver ? this.shortForReceiver() : 'The payer does not have enough to cover this payment.',
@@ -2409,6 +2410,12 @@
     /* Same mint, but in a unit this phone holds too little of: offline that
      * needs the mint and is said so before anything moves; online it is paid
      * from the other balance through their invoice (`tapUnitHeld`). */
+    if (offline && offer.theirRoute === false && !(W && W._offlineToOffline && W._offlineToOffline())) {
+      console.log('[foxy] tap: both phones are offline; not paid');
+      this.tapRefuseUnit('You are both offline, so nothing here could settle this payment. One of you needs a connection.',
+        'You are both offline. One of you needs a connection.');
+      return;
+    }
     if (offer.sameMint && this.tapUnitHeld && this.tapUnitHeld(offer, sats)) return;
     if (offer.sameMint) { this.openRequest(offer.req, { viaTap: true, theirRoute: offer.theirRoute, asks: offer.asks, theirTill: offer.theirTill }); return; }
     /* Their mint is not this phone's, and this phone has a route.

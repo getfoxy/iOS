@@ -59,6 +59,7 @@
      * and a tap meanwhile ask what is on screen now. A tip added was charged as the amount before it (red team 2026-11-22,
      * POS-H9). */
     this._invoiceRun = (this._invoiceRun || 0) + 1;
+    this._recvNote = '';
     this.setState({ invoice: '', invoiceHash: '', invoiceErr: '', recvAmount: null, recvExpiresAt: null });
     if (!W || !W.connected) { this.setState({ invoiceErr: 'No wallet connected.' }); return; }
     /* An invoice being made at the mint the phone is on, from here to the mint's answer (`_invMaking`): the trip home
@@ -1090,6 +1091,7 @@
       }
       W.tag(inv.hash, { note: memo });
       // the note belonged to this invoice, not the next one
+      if (this._recvNote && W && W.tag && inv && inv.hash) W.tag(inv.hash, { note: this._recvNote });
       this.setState({ invoice: inv.bolt11, invoiceHash: inv.hash, note: '', noteDraft: '' });
       // the watch polls and claims at whichever mint is connected, so a mint
       // switch waits until it has paid, expired or been stopped (moneyBusy)
@@ -1217,6 +1219,7 @@
       if (this._usdCodeMaking === mine) this._usdCodeMaking = 0;
       if (mine !== this._invoiceRun) { console.log('[foxy] dollar invoice: an older request answered late; letting it go'); return; }
       if (W.tag) W.tag(inv.hash, { note: memo });
+      if (this._recvNote && W && W.tag && inv && inv.hash) W.tag(inv.hash, { note: this._recvNote });
       this.setState({ invoice: inv.bolt11, invoiceHash: inv.hash, note: '', noteDraft: '' });
       this.usdInvoiceUp(inv, mine);
     }).catch(e => {
@@ -1552,20 +1555,24 @@
       this.offlineInvoiceCard();
       return true;
     }
-    const overLightning = () => this.setState(p => ({
-      screen: 'sendConfirm',
-      stack: p.stack.concat([p.screen]),
-      flow: 'send',
-      asset: 'BITCOIN',
-      network: 'LIGHTNING',
-      recipientKind: 'invoice',
-      recipient: t,
-      unit: 'SATS',
-      amount: String(sats),
-      payFrom: 'BITCOIN',
-      // (paid through the mint: no mark left from an earlier scan makes it a token, `payingAsToken`)
-      payAsToken: '',
-    }));
+    const overLightning = () => {
+      this._quotedFor = null;
+      this._feeClearedFor = null;
+      return this.setState(p => ({
+        screen: 'sendConfirm',
+        stack: p.stack.concat([p.screen]),
+        flow: 'send',
+        asset: 'BITCOIN',
+        network: 'LIGHTNING',
+        recipientKind: 'invoice',
+        recipient: t,
+        unit: 'SATS',
+        amount: String(sats),
+        payFrom: 'BITCOIN',
+        // (paid through the mint: no mark left from an earlier scan makes it a token, `payingAsToken`)
+        payAsToken: '',
+      }));
+    };
     /* A connection on its way: straight to the confirmation. Whether the
      * invoice is the mint's own is answered from what is on file above; asking
      * the mint for what is not (below) needs the connection that is not up. */
@@ -1638,10 +1645,10 @@
     /* SEND ALL's own rows (a crossing's landing, a move's melt, a leg's payment) are reported by its own screen alone: a
      * crossing's landing came up as RECEIVED over SEND ALL's report, and the last payment as SENT over home after it
      * (the keeper's test, 2026-12-11). `saOwnsEv`, 26zc-send-all.js. */
-    if (!ev.force && this.saOwnsEv && this.saOwnsEv(ev)) {
+    if (!ev.force && ((this.saOwnsEv && this.saOwnsEv(ev)) || this.state.mrMint)) {
       this.txIsNew(ev.hash || ev.tokenHash);
       if (this._paidQueue) this._paidQueue = this._paidQueue.filter((q) => !(q && q.hash && q.hash === ev.hash));
-      console.log('[foxy] confirmation: SEND ALL’s own, said on its screen, not raised');
+      console.log('[foxy] confirmation: SEND ALL or mint removal’s own, not raised');
       return;
     }
 
@@ -1821,7 +1828,7 @@
       /* But a payment claimed at another mint than the one the phone is on (an on-chain deposit to an address made on
        * a visit, `onchainClaimAway`) is in that mint's pile: NOW AT it, the card transfer's line. It said ADDED TO this
        * balance, which did not move. */
-      paidPlace: nowAt ? { label: 'NOW AT', to: nowAt } : null,
+      paidPlace: (!out && ev.forKeeper) ? { label: 'SENT TO', to: 'THE KEEPER' } : (nowAt ? { label: 'NOW AT', to: nowAt } : null),
       // what arrived or left in its own unit, read first by the paid screen: cents for dollars
       paidUnit: ev.unit || 'sat',
       paidAmount: ev.amount != null ? ev.amount : ev.sats,
@@ -1838,7 +1845,7 @@
       paidAskAgeMs: !out && (ev.askConvert || Number(ev.satsAsked) > 0) && Number(ev.askAgeMs) >= 0 ? Number(ev.askAgeMs) : 0,
       paidConvert: !out && !!ev.askConvert && (Number(ev.usdAsked) > 0 || Number(ev.satsAsked) > 0),
       payOut: out,
-      paidTo: ev.to || (out ? p.recipient : ''),
+      paidTo: ev.to || (out && ev.memo && /^To /.test(String(ev.memo)) ? String(ev.memo).slice(3) : '') || (out ? p.recipient : ''),
       asset: 'BITCOIN',
       unit: 'SATS',
       amount: String(ev.unit && ev.unit !== 'sat' ? 0 : ev.sats),

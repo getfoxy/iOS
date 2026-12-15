@@ -72,8 +72,8 @@
       pickRecvWallet: () => this.pickRecvWallet(),
       recvTapShown: true,
       recvCardShown: cardOk,
-      recvRoundShown: !tillRecv,
-      recvRoundGone: tillRecv,
+      recvRoundShown: !tillRecv || (this.offlineNow() && cashu),
+      recvRoundGone: tillRecv && !(this.offlineNow() && cashu),
       recvBigLabel: tillRecv ? 'PAY WITH FOXY CARD' : 'SHARE',
       recvBigTap: () => (tillRecv ? (cardOk ? this.payByCard() : undefined) : shareQr()),
       /* The code's life is not shown: the mint sets it (a dollar code at Forge lives a minute) and the screen asks for

@@ -3862,6 +3862,7 @@
     delete out.memo;
     if (out.hash) {
       var marks = /** @type {any} */ ({ memo: row.memo || ('To ' + row.name), cid: 'out' });
+      if (row.name) marks.to = row.name;
       if (row.tillTipTo) { marks.tillTipTo = row.tillTipTo; marks.tillTipSale = String(row.tillTipSale || ''); }
       try { amendTx(out.hash, marks); } catch (x) {}
     }
