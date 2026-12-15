@@ -583,8 +583,18 @@ function makePage(opts) {
     assert(!markup.includes('\\u2014'), 'D6: no raw \\u2014 in markup.html');
     assert(!legal.includes('30 minutes of the app') && legal.includes('SOMETHING NEW'), 'D9: in-app privacy text updated');
     assert(fcSrc.includes('this.fcSendRun(sats, pin, u, null, null, (pr && pr.key) || undefined, pinGen);'), 'E15: keys-pin fallback preserves pinFor/pinGen');
+    // E15 fcTillBalanceShow owner history note + B-M3 recvRoundGone + H5 cidMakingFill
+    let cardShown = null;
+    app.blockedCard = (k, o) => { cardShown = { k, o }; };
+    app.fcBoth = (n, u) => (u === 'usd' ? '$' + (n / 100).toFixed(2) : n + ' sats');
+    app.fcTillBalanceShow({ balance: 500, record: { unit: 'sat' }, info: { owner: true }, receipts: { list: [] } });
+    assert(cardShown && /owner\u2019s phone/.test(cardShown.o.reason), 'E15: fcTillBalanceShow notes owner history');
+    assert(typeof app.fcTillBalance === 'function', 'E15: fcTillBalance exists');
+    assert(read('build/app/24-render-receive-and-send.js').includes('recvRoundGone: tillRecv && !(this.offlineNow() && cashu)'), 'B-M3: recvRoundGone allows offline cashu till scan');
+    assert(read('build/wallet/08e-cashu-id.js').includes('cidMakingFill'), 'H5: cidMakingFill sets recipient name');
+    assert(read('build/app/01-ui-basics.js').includes('window.FoxyWallet.transactions'), 'rig#1: go(history) guards loadHistory');
   });
 
   console.log(`\n${pass} passed, ${fail} failed`);
-  if (fail > 0) process.exit(1);
+  process.exit(fail > 0 ? 1 : 0);
 })();
