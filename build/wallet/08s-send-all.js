@@ -566,7 +566,7 @@
           if (leg.op === 'move' && r.meltQuote && r.meltQuote !== stored.qid) stored.qid2 = String(r.meltQuote);
           if (leg.op === 'move' && r.sats !== undefined) stored.get = Math.round(satsOf(r.sats) || 0);
           if (leg.op === 'token' && r.hash) run.tokens.push(r.hash);
-          if (leg.op === 'cid' && r.sent !== undefined) stored.get = Math.round(satsOf(r.sent) || 0);
+          if (leg.op === 'cid') stored.get = Math.round(satsOf(leg.get) || 0);
           if (leg.op === 'token') stored.get = Math.round(satsOf(leg.u === 'sat' ? r.sats : (r.amount !== undefined ? r.amount : leg.get)) || 0);
           /* The fee charged: what left the pile (measured, change already back) less what it bought, in the pile's unit. A
            * Lightning payment in dollars bought the invoice's amount in cents; anything else what arrived. On chain, the
@@ -900,7 +900,7 @@
     // a move: its melt, as `moveRun` says it (the invoice and the fee charged, in the pile's unit, its change already back)
     if (leg.op === 'move') return r.melt ? n(r.melt.amount) + n(r.melt.fee) : 0;
     if (leg.op === 'token') return n(leg.u === 'sat' ? r.sats : r.amount) + n(r.fee);
-    if (leg.op === 'cid') return r.sent !== undefined ? n(r.sent) : 0;
+    if (leg.op === 'cid') return n(leg.amt);
     return 0;
   }
 
