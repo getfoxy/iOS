@@ -77,6 +77,14 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// Nostr keys the screen has finished with that still listen, for the same hold as the onion's (`retiringInboxes`): a payer
     /// on another wallet may be sending to one (REL-CONN-27). At most `NostrRetiring.most`, the oldest closed first.
     var retiringNostrInboxes: [NostrInbox] = []
+    /// Combined Nostr inbox listening on saved 24-hour request keys (RequestKeys, FoxyBridge+Delivery.swift).
+    var requestSavedInbox: NostrInbox?
+    /// Pending bridge answer for `reqInboxOpen` so a close while opening never leaves the call hanging.
+    var requestSavedAnswer: ((Int) -> Void)?
+    /// Public keys currently listened on by `requestSavedInbox` (lowercase 64-hex).
+    var requestSavedKeys: Set<String> = []
+    /// Wraps seen on `requestSavedInbox` across opens while Foxy runs.
+    let requestSavedRemembered = NostrInbox.Remembered(cap: 5000)
     /// The till's inboxes, by cashier code id: one Nostr key per code, kept in
     /// the Keychain for the code's three days (FoxyBridge+Till.swift).
     var tillInboxes = TillInboxes()
@@ -586,6 +594,10 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "inboxOpen": FoxyBridge.handleInboxOpen,
         "inboxClose": FoxyBridge.handleInboxClose,
         "inboxAnswer": FoxyBridge.handleInboxAnswer,
+        "reqKeyKeep": FoxyBridge.handleReqKeyKeep,
+        "reqKeyDrop": FoxyBridge.handleReqKeyDrop,
+        "reqInboxOpen": FoxyBridge.handleReqInboxOpen,
+        "reqInboxClose": FoxyBridge.handleReqInboxClose,
         "onionPost": FoxyBridge.handleOnionPost,
         // the way to that onion opened at PAY, beside the mint's work, and let go with nothing sent (FoxyBridge+Delivery.swift)
         "onionOpen": FoxyBridge.handleOnionOpen,
@@ -1554,6 +1566,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         nostrInbox = nil
         retiringNostrInboxes.forEach { $0.close() }
         retiringNostrInboxes.removeAll()
+        closeRequestSavedInbox()
         closeTillInboxes()
         // (outside audit #2, NEW-H3) and no reply lookup of a screen's watch, nor its circuit, for a page that is gone
         endReplyWatch(nil, tellPage: false)

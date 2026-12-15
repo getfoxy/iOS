@@ -1632,10 +1632,11 @@ async function run() {
   const wmHome2 = await P.W.sendToken(40, { unit: 'sat', lockTo: wmReq.lockTo });
   await P.W.connect(USDM, { remember: true });
   const nowW = C.window.Date.now;
-  C.window.Date.now = () => nowW.call(C.window.Date) + 2 * 3600 * 1000;
+  C.window.Date.now = () => nowW.call(C.window.Date) + 25 * 3600 * 1000;
   try {
+    priceAt(100000, C.window.Date.now());
     C.W.paymentRequest(5, { unit: 'sat', lockPub: bothPass.lock, purpose: 'till' });
-    ok(!(wiReq.id in openC()) && !(wmReq.id in openC()) && !(wtReq.id in openC()), '(set-up) two hours on, those requests have closed');
+    ok(!(wiReq.id in openC()) && !(wmReq.id in openC()) && !(wtReq.id in openC()), '(set-up) twenty-five hours on, those requests have closed');
     const wiNo = await takeT(wiSat.token);
     ok(wiNo.notFor === 'That payment is ₿ 130, worth $ 0.13 at this till’s bitcoin price, and this sale is $ 1.30.' && wiNo.amount === 130 && !issuedOf(wiReq).paidAt && !issuedOf(wiReq).got,
       'a closed $1.30 sale: 130 sats locked to its key are worth $0.13, taken for the keeper, and pay nothing', JSON.stringify([wiNo, issuedOf(wiReq)]));
@@ -1661,7 +1662,7 @@ async function run() {
     C.storage.setItem('foxy.till.issued', JSON.stringify(rows));
     const wmOk = await takeT(wmHome2.token);
     ok(!wmOk.notFor && !wmOk.short && issuedOf(wmReq).paidAt > 0, 'with no mints on its note, the code’s own: the same token pays it', JSON.stringify(wmOk));
-  } finally { C.window.Date.now = nowW; }
+  } finally { C.window.Date.now = nowW; priceAt(100000, Date.now()); }
 
   await C.W.tillLeave();
   ok(C.W.mintUrl === HOME && C.W.tillCashier() === null, 'the cashier leaves for home', C.W.mintUrl);
@@ -2027,11 +2028,11 @@ async function run() {
   ok(issuedRow.n === (C.store('foxy.req.open', {})[rLate.id] || {}).tillNonce && issuedRow.pass === passA.id && issuedRow.amount === 20,
     'the till keeps the request’s key and nonce on its own list, apart from the open request', JSON.stringify(issuedRow));
   const realNow = C.window.Date.now;
-  const shift = 2 * 3600 * 1000;
+  const shift = 25 * 3600 * 1000;
   C.window.Date.now = () => realNow.call(C.window.Date) + shift;
   try {
     C.W.paymentRequest(5, { unit: 'sat', lockPub: passA.lock, purpose: 'till' });
-    ok(!(rLate.id in C.store('foxy.req.open', {})), '(set-up) two hours on, the request has closed');
+    ok(!(rLate.id in C.store('foxy.req.open', {})), '(set-up) twenty-five hours on, the request has closed');
     const late1 = await C.W.tillTakeToken(tokLate.token).then((x) => 'taken ' + x.amount, (e) => e.message);
     ok(late1 === 'taken 20', 'a token locked to its key, scanned two hours on, is taken for the keeper', late1);
     const rowL = C.store('foxy.till.outbox', []).find((x) => x.nonce === issuedRow.n) || {};

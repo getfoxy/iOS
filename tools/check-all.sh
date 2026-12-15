@@ -389,6 +389,7 @@ check "split doors"    1 node tests/split-doors.js
 check "split issued"   1 node tests/split-issued.js
 check "p2pk round trip" 1 node tests/p2pk-round-trip.js
 check "request locks"  1 node tests/request-locks.js
+check "request key 24h" 1 node tests/request-key-24h.js
 check "proof shapes"   1 node tests/proof-shapes.js
 check "vendor pins"    1 node tests/vendor-pins.js
 check "offline accept" 1 node tests/offline-accept.js

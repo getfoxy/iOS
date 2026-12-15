@@ -27,16 +27,25 @@
    * reload is a request the person made, on the phone they made it on, and the
    * door still has to be open for the payment to arrive at all. */
   var OPEN_REQUESTS = 'foxy.req.open';
-  var OPEN_REQUEST_MS = 60 * 60 * 1000;
+  var OPEN_REQUEST_MS = 24 * 60 * 60 * 1000;
+  var OPEN_REQUESTS_MAX = 60;
   var openRequests = (function () {
     try {
-      var was = JSON.parse(FoxyStore.getItem(OPEN_REQUESTS) || '{}') || {};
-      var now = Date.now(), live = {};
+      var raw = FoxyStore.getItem(OPEN_REQUESTS);
+      var was = JSON.parse(raw || '{}') || {};
+      var now = Date.now(), live = {}, pruned = false;
       Object.keys(was).forEach(function (k) {
         var r = was[k];
         if (r && typeof r === 'object' && Number(r.at) > 0 && now - Number(r.at) <= OPEN_REQUEST_MS
             && typeof r.mint === 'string') live[k] = r;
+        else pruned = true;
       });
+      if (pruned) {
+        try {
+          if (Object.keys(live).length) FoxyStore.setItem(OPEN_REQUESTS, JSON.stringify(live));
+          else FoxyStore.removeItem(OPEN_REQUESTS);
+        } catch (e2) {}
+      }
       return live;
     } catch (e) { return {}; }
   })();
@@ -45,16 +54,41 @@
    * memory either way, and the only thing at stake is whether it survives a
    * reload. */
   function saveOpenRequests() {
-    try { FoxyStore.setItem(OPEN_REQUESTS, JSON.stringify(openRequests)); } catch (e) {}
+    try {
+      if (Object.keys(openRequests).length) FoxyStore.setItem(OPEN_REQUESTS, JSON.stringify(openRequests));
+      else FoxyStore.removeItem(OPEN_REQUESTS);
+    } catch (e) {}
   }
 
-  /* Paid. Both halves — memory and store; and the other of a pair, which is now paid by this one (`closeTwin`). */
+  /* Prunes any open request older than 24 hours from both memory and store. */
+  function pruneOpenRequests(now) {
+    var at = Number(now) > 0 ? Number(now) : Date.now();
+    var changed = false;
+    Object.keys(openRequests).forEach(function (k) {
+      var r = openRequests[k];
+      if (!r || !(Number(r.at) > 0) || at - Number(r.at) > OPEN_REQUEST_MS) {
+        delete openRequests[k];
+        changed = true;
+      }
+    });
+    if (changed) saveOpenRequests();
+    return changed;
+  }
+
+  /* Wipes all open requests from both memory and store (DELETE ALL DATA and Replace Seed). */
+  function dropAllOpenRequests() {
+    Object.keys(openRequests).forEach(function (k) { delete openRequests[k]; });
+    try { FoxyStore.removeItem(OPEN_REQUESTS); } catch (e) {}
+  }
+
+  /* Paid. Both halves — memory and store; its 24-hour Keychain Nostr key; and the other of a pair (`closeTwin`). */
   function dropOpenRequest(id) {
     if (!(id in openRequests)) return;
     closeTwin(id);
     notePaidRequest(id, openRequests[id]);
     delete openRequests[id];
     saveOpenRequests();
+    try { bridgeAsk('reqKeyDrop', { reqId: String(id) }, 5000).catch(function () {}); } catch (e) {}
   }
 
   /* ---- a request paid a second time ----------------------------------------------------------------------------------
@@ -3540,6 +3574,11 @@
     openRequests[id] = { amount: n, sats: u === 'sat' ? n : 0, unit: u, mint: mint, at: now, purpose: purpose || 'receive' };
     if (kept === true) openRequests[id].kept = true;
     if (Array.isArray(mints) && mints.length >= 1) openRequests[id].mints = mints.slice();
+    var allIds = Object.keys(openRequests);
+    if (allIds.length > OPEN_REQUESTS_MAX) {
+      allIds.sort(function (a, b) { return (Number(openRequests[a].at) || 0) - (Number(openRequests[b].at) || 0); });
+      for (var oi = 0; oi < allIds.length - OPEN_REQUESTS_MAX; oi++) delete openRequests[allIds[oi]];
+    }
     saveOpenRequests();
   }
 
@@ -3729,6 +3768,11 @@
     if (!j || typeof j !== 'object' || Array.isArray(j)) throw paymentRefused(400, 'That is not a payment.');
     var id = typeof j.id === 'string' ? j.id : '';
     var open = id && Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
+    if (open && (!(Number(open.at) > 0) || Date.now() - Number(open.at) > OPEN_REQUEST_MS)) {
+      delete openRequests[id];
+      saveOpenRequests();
+      open = null;
+    }
     // paid a moment ago, and this paid again locked to its key (`paidAgainFor`): read against the request it was
     var again = open ? null : paidAgainFor(id, j.proofs);
     if (again) open = again.open;

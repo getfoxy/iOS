@@ -5393,6 +5393,9 @@
       /* and the prepared ranges still on the records, never sent (review of b34/audit-money, M-1): the old seed's, they would
        * match the new seed's first claim of the same invoice range for range, and hide it from Replace Seed */
       prepUnsentDrop();
+      // and open payment requests (foxy.req.open) in both memory and store, plus any saved-request inbox
+      dropAllOpenRequests();
+      try { bridgeAsk('reqInboxClose', {}, 5000).catch(function () {}); } catch (e) {}
     }
     if (seedGone) nativeSeedKnown = false;
   }
@@ -13304,16 +13307,25 @@
    * reload is a request the person made, on the phone they made it on, and the
    * door still has to be open for the payment to arrive at all. */
   var OPEN_REQUESTS = 'foxy.req.open';
-  var OPEN_REQUEST_MS = 60 * 60 * 1000;
+  var OPEN_REQUEST_MS = 24 * 60 * 60 * 1000;
+  var OPEN_REQUESTS_MAX = 60;
   var openRequests = (function () {
     try {
-      var was = JSON.parse(FoxyStore.getItem(OPEN_REQUESTS) || '{}') || {};
-      var now = Date.now(), live = {};
+      var raw = FoxyStore.getItem(OPEN_REQUESTS);
+      var was = JSON.parse(raw || '{}') || {};
+      var now = Date.now(), live = {}, pruned = false;
       Object.keys(was).forEach(function (k) {
         var r = was[k];
         if (r && typeof r === 'object' && Number(r.at) > 0 && now - Number(r.at) <= OPEN_REQUEST_MS
             && typeof r.mint === 'string') live[k] = r;
+        else pruned = true;
       });
+      if (pruned) {
+        try {
+          if (Object.keys(live).length) FoxyStore.setItem(OPEN_REQUESTS, JSON.stringify(live));
+          else FoxyStore.removeItem(OPEN_REQUESTS);
+        } catch (e2) {}
+      }
       return live;
     } catch (e) { return {}; }
   })();
@@ -13322,16 +13334,41 @@
    * memory either way, and the only thing at stake is whether it survives a
    * reload. */
   function saveOpenRequests() {
-    try { FoxyStore.setItem(OPEN_REQUESTS, JSON.stringify(openRequests)); } catch (e) {}
+    try {
+      if (Object.keys(openRequests).length) FoxyStore.setItem(OPEN_REQUESTS, JSON.stringify(openRequests));
+      else FoxyStore.removeItem(OPEN_REQUESTS);
+    } catch (e) {}
   }
 
-  /* Paid. Both halves — memory and store; and the other of a pair, which is now paid by this one (`closeTwin`). */
+  /* Prunes any open request older than 24 hours from both memory and store. */
+  function pruneOpenRequests(now) {
+    var at = Number(now) > 0 ? Number(now) : Date.now();
+    var changed = false;
+    Object.keys(openRequests).forEach(function (k) {
+      var r = openRequests[k];
+      if (!r || !(Number(r.at) > 0) || at - Number(r.at) > OPEN_REQUEST_MS) {
+        delete openRequests[k];
+        changed = true;
+      }
+    });
+    if (changed) saveOpenRequests();
+    return changed;
+  }
+
+  /* Wipes all open requests from both memory and store (DELETE ALL DATA and Replace Seed). */
+  function dropAllOpenRequests() {
+    Object.keys(openRequests).forEach(function (k) { delete openRequests[k]; });
+    try { FoxyStore.removeItem(OPEN_REQUESTS); } catch (e) {}
+  }
+
+  /* Paid. Both halves — memory and store; its 24-hour Keychain Nostr key; and the other of a pair (`closeTwin`). */
   function dropOpenRequest(id) {
     if (!(id in openRequests)) return;
     closeTwin(id);
     notePaidRequest(id, openRequests[id]);
     delete openRequests[id];
     saveOpenRequests();
+    try { bridgeAsk('reqKeyDrop', { reqId: String(id) }, 5000).catch(function () {}); } catch (e) {}
   }
 
   /* ---- a request paid a second time ----------------------------------------------------------------------------------
@@ -16817,6 +16854,11 @@
     openRequests[id] = { amount: n, sats: u === 'sat' ? n : 0, unit: u, mint: mint, at: now, purpose: purpose || 'receive' };
     if (kept === true) openRequests[id].kept = true;
     if (Array.isArray(mints) && mints.length >= 1) openRequests[id].mints = mints.slice();
+    var allIds = Object.keys(openRequests);
+    if (allIds.length > OPEN_REQUESTS_MAX) {
+      allIds.sort(function (a, b) { return (Number(openRequests[a].at) || 0) - (Number(openRequests[b].at) || 0); });
+      for (var oi = 0; oi < allIds.length - OPEN_REQUESTS_MAX; oi++) delete openRequests[allIds[oi]];
+    }
     saveOpenRequests();
   }
 
@@ -17006,6 +17048,11 @@
     if (!j || typeof j !== 'object' || Array.isArray(j)) throw paymentRefused(400, 'That is not a payment.');
     var id = typeof j.id === 'string' ? j.id : '';
     var open = id && Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
+    if (open && (!(Number(open.at) > 0) || Date.now() - Number(open.at) > OPEN_REQUEST_MS)) {
+      delete openRequests[id];
+      saveOpenRequests();
+      open = null;
+    }
     // paid a moment ago, and this paid again locked to its key (`paidAgainFor`): read against the request it was
     var again = open ? null : paidAgainFor(id, j.proofs);
     if (again) open = again.open;
@@ -76085,6 +76132,10 @@
          * till has closed and the phone gone home (`readPayment`). */
         noteOpenRequest(hexOf(id), n > 0 ? n : 0, mint, tillPass ? 'till' : o.purpose, unit, o.kept === true,
                         named ? [canonicalMint(mint)].concat(mints.slice(1)) : null);
+        // keep this shown Cashu code's Nostr inbox key in the phone's Keychain for 24 hours (RequestKeys)
+        if (/^nprofile1[02-9ac-hj-np-z]{20,}$/.test(to.nostr)) {
+          try { bridgeAsk('reqKeyKeep', { reqId: hexOf(id) }, 5000).catch(function () {}); } catch (eKeep) {}
+        }
         /* The other half of a pair (`o.twin`: the text, or the id, of a request made a moment before for the same price in the
          * other currency, a till in both's: 12-receive.js `tillTwinRequest`). Either answers it, and the first paid closes the
          * other (`closeTwin`), so one price is never paid twice. */
@@ -76362,6 +76413,31 @@
     closeInbox: function (holdSecs) {
       var hold = Math.min(Math.max(Number(holdSecs) || 0, 0), 180);
       return bridgeAsk('inboxClose', { hold: hold }, 5000).catch(function () {});
+    },
+
+    /* Listen on saved 24-hour Cashu-code Nostr inbox keys (RequestKeys) for any
+     * open requests that may have been paid while Foxy was closed or away.
+     * No-op with zero bridge traffic when no open requests remain. */
+    reqListen: function () {
+      pruneOpenRequests();
+      var now = Date.now(), ids = [], oldest = now;
+      Object.keys(openRequests).forEach(function (id) {
+        var r = openRequests[id];
+        if (!r || r.twinPaid || r.closed) return;
+        var at = Number(r.at) || 0;
+        if (!(at > 0) || now - at > OPEN_REQUEST_MS) return;
+        ids.push(id);
+        if (at < oldest) oldest = at;
+      });
+      if (!ids.length) return Promise.resolve(0);
+      var since = Math.floor(oldest / 1000) - 2 * 86400;
+      return bridgeAsk('reqInboxOpen', { ids: ids, since: since }, 25000).then(function (n) {
+        return Number(n) || 0;
+      }, function () { return 0; });
+    },
+
+    reqHush: function () {
+      return bridgeAsk('reqInboxClose', {}, 5000).catch(function () {});
     },
 
     /* Keys for the next few payment requests, derived by the phone and kept
@@ -76895,14 +76971,16 @@
        * paid by other ecash is a plain no: the payer keeps what it sent. */
       var heldAs = '';
       try { heldAs = heldAlready(token); } catch (eHeld) { heldAs = ''; }
-      var paidBy = heldAs ? '' : lockTaken(p.id);
-      if (heldAs || paidBy) {
+      var takenAs = heldAs ? false : takenAnyBefore(p.proofs || []);
+      var paidBy = (heldAs || takenAs) ? '' : lockTaken(p.id);
+      if (heldAs || takenAs || paidBy) {
         releasePaid();
-        var twice = heldAs ? 'This phone already has that ecash. Nothing more was taken.'
+        var twice = (heldAs || takenAs) ? 'This phone already has that ecash. Nothing more was taken.'
           : 'That request has already been paid on this phone. Nothing was taken.';
         console.warn('[foxy] a payment for a request was refused: '
-          + (heldAs ? 'this phone already holds that ecash' : 'that request has already been paid here'));
-        answer(heldAs ? 409 : 422, twice);
+          + ((heldAs || takenAs) ? 'this phone already holds that ecash' : 'that request has already been paid here'));
+        if (takenAs) dropOpenRequest(p.id);
+        answer((heldAs || takenAs) ? 409 : 422, twice);
         FoxyWallet._requestPaidListeners.forEach(function (fn) {
           try { fn({ stage: 'failed', sats: 0, amount: 0, unit: pu, id: p.id, purpose: p.purpose, refused: twice }); }
           catch (x) { console.warn('[foxy] request paid listener:', x && x.message); }
@@ -84917,8 +84995,9 @@
         .then(function () { return FoxyWallet.recoverSwaps(); })
         // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
         .then(function () { return tidySentTokens().then(null, function () { return 0; }); })
-        // and a till's, waited for by nobody: a cashier's outbox sent, a keeper listening again (08d-till.js)
-        .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); })
+        // and a till's, waited for by nobody: a cashier's outbox sent, a keeper listening again (08d-till.js),
+        // and any open 24-hour Cashu-code requests checked on relays (`reqListen`)
+        .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); FoxyWallet.reqListen().catch(function () {}); })
         .catch(function (e) { console.warn('[foxy] resume sweep:', e && e.message); })
         /* After the melts are settled, so a crossing whose melt was cut has
          * been paid or given back by the time its note is looked at. */
@@ -86651,4 +86730,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'a14fec91bbab17a1b2bbefe7480663505caf01e9eb9290e33599f7363d3c5b4b';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '87b9ede84086d48200d2e2d6823f8a34a5d0091150a886f82a1d0a10c3011fa5';

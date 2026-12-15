@@ -90,6 +90,13 @@ final class NostrInbox {
     /// Internal, not private, so that a test can wrap a payment for this inbox:
     /// the one key a request's or a till's inbox listens on, the first real key of an ID's.
     let pubkey: [UInt8]
+    /// The primary key's secret as 64 lowercase hex while this inbox is open, or nil once closed.
+    /// Native only: used by FoxyBridge+Delivery to keep a shown request's key in the Keychain for 24 hours.
+    func primarySecretHex() -> String? {
+        let pub = NostrEvent.hex(pubkey).lowercased()
+        guard let bytes = secrets[pub], bytes.count == 32 else { return nil }
+        return NostrEvent.hex(bytes)
+    }
     private var sockets: [NostrRelaySocket] = []
     /// How a socket to one relay is opened, on the circuit named: over Tor (`Route.startSocket`), or a test's stand-in.
     var connect: (URL, String) -> NostrRelaySocket? = { url, circuit in

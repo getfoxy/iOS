@@ -605,6 +605,9 @@
       /* and the prepared ranges still on the records, never sent (review of b34/audit-money, M-1): the old seed's, they would
        * match the new seed's first claim of the same invoice range for range, and hide it from Replace Seed */
       prepUnsentDrop();
+      // and open payment requests (foxy.req.open) in both memory and store, plus any saved-request inbox
+      dropAllOpenRequests();
+      try { bridgeAsk('reqInboxClose', {}, 5000).catch(function () {}); } catch (e) {}
     }
     if (seedGone) nativeSeedKnown = false;
   }

@@ -1172,6 +1172,9 @@ extension FoxyBridge {
                 // a yes a pasted lure led someone to is not enough: the device owner, asked by iOS (M8)
                 return SeedVault.deviceOwnerApproves(reason: Self.replaceSeedReason)
             }
+            if reply.error == nil, reply.text?.contains("\"adopted\":true") == true {
+                DispatchQueue.main.async { self.closeRequestSavedInbox() }
+            }
             self.endSeedChange(id: id, text: reply.text, error: reply.error)
         }
     }
@@ -1231,7 +1234,12 @@ extension FoxyBridge {
                 }
                 let reply = SeedActions.wipe(.live)
                 // (Build 34) SOMETHING NEW off with the wallet, and the relay told to forget the token (SomethingNew.walletDeleted)
-                if reply.error == nil { DispatchQueue.main.async { SomethingNew.walletDeleted() } }
+                if reply.error == nil {
+                    DispatchQueue.main.async {
+                        self.closeRequestSavedInbox()
+                        SomethingNew.walletDeleted()
+                    }
+                }
                 self.endSeedChange(id: id, text: reply.text, error: reply.error)
             }
         }

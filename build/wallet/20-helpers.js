@@ -1231,6 +1231,10 @@
          * till has closed and the phone gone home (`readPayment`). */
         noteOpenRequest(hexOf(id), n > 0 ? n : 0, mint, tillPass ? 'till' : o.purpose, unit, o.kept === true,
                         named ? [canonicalMint(mint)].concat(mints.slice(1)) : null);
+        // keep this shown Cashu code's Nostr inbox key in the phone's Keychain for 24 hours (RequestKeys)
+        if (/^nprofile1[02-9ac-hj-np-z]{20,}$/.test(to.nostr)) {
+          try { bridgeAsk('reqKeyKeep', { reqId: hexOf(id) }, 5000).catch(function () {}); } catch (eKeep) {}
+        }
         /* The other half of a pair (`o.twin`: the text, or the id, of a request made a moment before for the same price in the
          * other currency, a till in both's: 12-receive.js `tillTwinRequest`). Either answers it, and the first paid closes the
          * other (`closeTwin`), so one price is never paid twice. */
@@ -1508,6 +1512,31 @@
     closeInbox: function (holdSecs) {
       var hold = Math.min(Math.max(Number(holdSecs) || 0, 0), 180);
       return bridgeAsk('inboxClose', { hold: hold }, 5000).catch(function () {});
+    },
+
+    /* Listen on saved 24-hour Cashu-code Nostr inbox keys (RequestKeys) for any
+     * open requests that may have been paid while Foxy was closed or away.
+     * No-op with zero bridge traffic when no open requests remain. */
+    reqListen: function () {
+      pruneOpenRequests();
+      var now = Date.now(), ids = [], oldest = now;
+      Object.keys(openRequests).forEach(function (id) {
+        var r = openRequests[id];
+        if (!r || r.twinPaid || r.closed) return;
+        var at = Number(r.at) || 0;
+        if (!(at > 0) || now - at > OPEN_REQUEST_MS) return;
+        ids.push(id);
+        if (at < oldest) oldest = at;
+      });
+      if (!ids.length) return Promise.resolve(0);
+      var since = Math.floor(oldest / 1000) - 2 * 86400;
+      return bridgeAsk('reqInboxOpen', { ids: ids, since: since }, 25000).then(function (n) {
+        return Number(n) || 0;
+      }, function () { return 0; });
+    },
+
+    reqHush: function () {
+      return bridgeAsk('reqInboxClose', {}, 5000).catch(function () {});
     },
 
     /* Keys for the next few payment requests, derived by the phone and kept
@@ -2041,14 +2070,16 @@
        * paid by other ecash is a plain no: the payer keeps what it sent. */
       var heldAs = '';
       try { heldAs = heldAlready(token); } catch (eHeld) { heldAs = ''; }
-      var paidBy = heldAs ? '' : lockTaken(p.id);
-      if (heldAs || paidBy) {
+      var takenAs = heldAs ? false : takenAnyBefore(p.proofs || []);
+      var paidBy = (heldAs || takenAs) ? '' : lockTaken(p.id);
+      if (heldAs || takenAs || paidBy) {
         releasePaid();
-        var twice = heldAs ? 'This phone already has that ecash. Nothing more was taken.'
+        var twice = (heldAs || takenAs) ? 'This phone already has that ecash. Nothing more was taken.'
           : 'That request has already been paid on this phone. Nothing was taken.';
         console.warn('[foxy] a payment for a request was refused: '
-          + (heldAs ? 'this phone already holds that ecash' : 'that request has already been paid here'));
-        answer(heldAs ? 409 : 422, twice);
+          + ((heldAs || takenAs) ? 'this phone already holds that ecash' : 'that request has already been paid here'));
+        if (takenAs) dropOpenRequest(p.id);
+        answer((heldAs || takenAs) ? 409 : 422, twice);
         FoxyWallet._requestPaidListeners.forEach(function (fn) {
           try { fn({ stage: 'failed', sats: 0, amount: 0, unit: pu, id: p.id, purpose: p.purpose, refused: twice }); }
           catch (x) { console.warn('[foxy] request paid listener:', x && x.message); }

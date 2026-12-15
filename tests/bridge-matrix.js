@@ -78,6 +78,9 @@ const TOKENS = {
   'onion only': /OnionPost\.(send|open)\(/,
   'answer limits': /\[200, 409, 422\]\.contains/,
   'nostr only': /NostrDelivery\.send/,
+  // 24-hour Cashu-code request keys (RequestKeys, FoxyBridge+Delivery.swift)
+  'req id': /RequestKeys\.validID\(/,
+  'req window': /RequestKeys\.listenSince\(/,
   // the till (FoxyBridge+Till.swift): a cashier code's id is checked for shape before the Keychain is touched
   'till id': /Self\.tillID\(/,
   // and how far back the relays are asked: the page's start, held to the last twelve days (`tillSince`)

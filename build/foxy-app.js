@@ -11408,6 +11408,9 @@ class Component extends DCLogic {
     if (this.tillWake) this.tillWake(tillWaits ? -1 : 0);
     // (the Ecash ID's, when it waits, is the armed wait's own: `_cidWakeT`; one that ran out under the lock listens now)
     if (this.cidWake && (!cidWaits || (armed.cidFired && !armed.cidDone))) this.cidWake();
+    // and any open 24-hour Cashu-code requests whose Nostr keys are in Keychain
+    const W = window.FoxyWallet;
+    if (W && W.reqListen) Promise.resolve(W.reqListen()).catch(() => {});
   }
 
   /* The return's wait for one of its two inboxes (DEP-T5), decided the moment Foxy comes back (`watchWake`), before the lock

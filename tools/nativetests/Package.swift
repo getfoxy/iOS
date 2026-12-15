@@ -247,6 +247,7 @@ let package = Package(
                 "LastRunNoMoneyTests.swift",
                 "RetiredKeysTests.swift",
                 "CardSecretsTests.swift",
+                "RequestKeysTests.swift",
                 "SeedStoreDeleteAllTests.swift",
                 "DeliveryRulesTests.swift",
                 "CardReselectTests.swift",

@@ -64,7 +64,13 @@ User-Agent and no cookies.
   address or through Nostr relays. While Foxy shows a payment request, it runs
   a temporary onion address of its own on your iPhone and listens on three
   Nostr relays (relay.damus.io, relay.primal.net and
-  relay.minibits.cash) under a key made for that one request. When you pay a
+  relay.minibits.cash) under a key made for that one request. For a Cashu code
+  that was actually shown, Foxy keeps that request's Nostr inbox key in the
+  iPhone Keychain for up to 24 hours (and erases it as soon as the payment
+  lands, after 24 hours, on Replace Seed, or on DELETE ALL DATA) so it can check
+  relays for late payments when you open Foxy again. When Foxy checks relays
+  for several open Cashu codes together on return, a relay can tell that keys
+  asked for together belong to one phone. When you pay a
   request, Foxy delivers to the onion address, the relays or the web address the
   request names.
   Over Nostr the payment is encrypted to the receiver (NIP-44 inside NIP-59
