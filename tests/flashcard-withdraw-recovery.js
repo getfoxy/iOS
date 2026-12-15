@@ -5,7 +5,7 @@
  *
  *     FOXY_CARD_VERSION=3.2 node tests/flashcard-withdraw-recovery.js
  */
-const { funded, newCard, settle, CARD_V, MINT } = require('./flashcard-kit');
+const { funded, newCard, settle, wordFirst, CARD_V, MINT } = require('./flashcard-kit');
 const { appOn } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -290,21 +290,13 @@ function later(ctxs, ms) {
     await H2.W.adoptScan(scanned);
     const phone2Before = await bal(H2);
 
-    // First tap on restored phone is short:true (does not run cardLookTail / does not read nonces)
+    // First tap on restored phone is short:true (upgrades once to full read so used slots + existing pieces are filed immediately)
     card.tap();
     await H2.W.cardLook(card, { mine: true, short: true });
     const afterShort = H2.W.cardsKnown()[card.key];
-    ok(!!afterShort && afterShort.usedPending === true,
-       'Reg 2: short:true first tap on restored phone leaves usedPending: true',
+    ok(!!afterShort && !afterShort.usedPending && Object.keys(afterShort.pieces || {}).length === 43,
+       'Reg 2: short:true first tap on restored phone rebuilds and files all 43 pieces (including used slots) and clears usedPending',
        JSON.stringify(afterShort && { usedPending: afterShort.usedPending, pieces: Object.keys(afterShort.pieces || {}).length }));
-
-    // Next tap is a full read -> reads card.used, files all 43 pieces, and clears usedPending
-    card.tap();
-    await H2.W.cardLook(card, { mine: true });
-    const afterFull = H2.W.cardsKnown()[card.key];
-    ok(!!afterFull && !afterFull.usedPending && Object.keys(afterFull.pieces || {}).length === 43,
-       'Reg 2: subsequent full read files all 43 pieces (including used slots) and clears usedPending',
-       JSON.stringify(afterFull && { usedPending: afterFull.usedPending, pieces: Object.keys(afterFull.pieces || {}).length }));
 
     const undo22d = later([H1, H2], 22 * 24 * 3600 * 1000);
     const back = await H2.W.cardTakeBack(card.key);
@@ -345,6 +337,107 @@ function later(ctxs, ms) {
     ok(usdAfter - usdBefore === 700,
        'Reg 3: USD cardAskBackTap puts 700 cents into the phone USD pile',
        'gainedUsd=' + (usdAfter - usdBefore));
+  }
+
+  // ---- Regression 4 (cardPaidBefore path A & B): recovered withdrawal is NEVER taken for a sale ----
+  {
+    // Path A: withdraw 700, sig lost -> sale 700 -> second sale 700 must charge the card (not already: true)
+    const H = await funded({}, 9000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    const b0 = await bal(H);
+    card.tap();
+    card.loseSignature(1);
+    await H.W.cardWithdraw(card, { sats: 700, pin: '1234' }).then(() => null, () => null);
+    card.tap();
+    const p1 = await H.W.cardPay(card, { sats: 700, pin: '1234' });
+    const k1 = card.balance();
+    card.tap();
+    const p2 = await H.W.cardPay(card, { sats: 700, pin: '1234' }).then((r) => r, (e) => ({ err: e.card }));
+    const k2 = card.balance();
+    await settle();
+    await H.W.cardSettle();
+    await settle();
+    ok(!p1.already && p1.sats === 700 && k1 === 600,
+       'Reg 4a: first 700 sale charges card normally (card=600)',
+       JSON.stringify({ already: p1.already, sats: p1.sats, k1 }));
+    ok(!p2.already && p2.err === 'not-enough' && k2 === 600,
+       'Reg 4a: second 700 sale does NOT treat recovered withdrawal as already paid',
+       JSON.stringify({ p2, k2 }));
+    ok((await bal(H)) - b0 === 1400,
+       'Reg 4a: phone holds both 700 sale and 700 recovered withdrawal after settle',
+       'gain=' + ((await bal(H)) - b0));
+  }
+  {
+    // Path B: withdraw 700, sig lost -> cardAskBackTap while mint down -> mint up -> sale 700 must charge card
+    const H = await funded({}, 9000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    const b0 = await bal(H);
+    card.tap();
+    card.loseSignature(1);
+    await H.W.cardWithdraw(card, { sats: 700, pin: '1234' }).then(() => null, () => null);
+    H.fate = (m) => /\/v1\/(swap|restore|checkstate)$/.test(String(m.url || '')) ? '500\n{"detail":"down"}' : null;
+    card.tap();
+    await H.W.cardAskBackTap(card, { pin: '1234', only: card.key }).then(() => null, () => null);
+    H.fate = null;
+    const beforePay = card.balance();
+    card.tap();
+    const p = await H.W.cardPay(card, { sats: 700, pin: '1234' });
+    const charged = beforePay - card.balance();
+    await settle();
+    await H.W.cardSettle();
+    await settle();
+    ok(!p.already && charged === 700 && (await bal(H)) - b0 === 1400,
+       'Reg 4b: sale after mint-down cardAskBackTap charges card 700 (not already: true)',
+       JSON.stringify({ already: p.already, charged, gain: (await bal(H)) - b0 }));
+  }
+
+  // ---- Regression 5 (LATER way back + Build 34 rows + RENEW wording + top-up-only restored phone) ----
+  {
+    const H = await funded({}, 9000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    const b0 = await bal(H);
+    card.tap();
+    card.loseSignature(1);
+    await H.W.cardWithdraw(card, { sats: 700, pin: '1234' }).then(() => null, () => null);
+    // Simulate Build 34 row (no lift flag)
+    const raw = JSON.parse(H.storage.getItem('foxy.flashcard.swaps') || '[]').map((r) => { if (r && r.asked) delete r.asked.lift; return r; });
+    H.storage.setItem('foxy.flashcard.swaps', JSON.stringify(raw));
+
+    const pend = H.W.cardAskedPending(card.key);
+    ok(pend.length === 1 && pend[0].want === 700,
+       'Reg 5: cardAskedPending surfaces Build 34 interrupted withdrawal after LATER',
+       JSON.stringify(pend));
+    const app = await appOn(H);
+    const fc = { key: card.key, hasRecord: true, setUp: true, unit: 'sat', pin: 'set' };
+    ok(app.fcAlert(fc) === 'amber', 'Reg 5: fcAlert turns amber for pending interrupted withdrawal');
+    ok(app.fcHistNotes(fc).some((n) => n.kind === 'askback'), 'Reg 5: card HISTORY shows askback row');
+    card.tap();
+    const rec = await H.W.cardAskBackTap(card, { pin: '1234', only: card.key });
+    await settle();
+    ok(rec && rec.sats === 700 && (await bal(H)) - b0 === 700,
+       'Reg 5: cardAskBackTap recovers Build 34 interrupted withdrawal into phone',
+       JSON.stringify({ sats: rec && rec.sats, gain: (await bal(H)) - b0 }));
+
+    // RENEW cut off mid-sign says renewing (not "finish the withdrawal")
+    await wordFirst(H.W, card);
+    card.tap();
+    card.loseSignature(1);
+    const re = await H.W.cardRenew(card, { pin: '1234' }).then(() => null, (e) => e);
+    let renewShown = null;
+    app.blockedCard = (k, o) => { renewShown = o; };
+    app.fcFailed(re, { taken: true });
+    ok(!!re && re.renewing === true && !!renewShown && /renewing/i.test(renewShown.reason) && !/finish the withdrawal/i.test(renewShown.reason),
+       'Reg 5: RENEW interrupted mid-sign shows accurate renewing wording',
+       renewShown && renewShown.reason);
   }
 
   console.log('\n' + (failed ? failed + ' FAILED' : 'ALL PASSED'));

@@ -21438,7 +21438,11 @@
        * on the card but what it comes to (a till putting change back), on a
        * card of 128 places, where the whole listing of a deep drawer is
        * thirty commands and the short one is one. */
-      card.bare = !!(((o.brief && card.info.quick) || (o.short && card.info.wide)) && !cardNoncesWanted(card.key));
+      var needsRebuild = !!(o.mine && card.info.owner && !card.info.locked && card.record && /^0[23][0-9a-f]{64}$/.test(String(card.record.refundKey || '').toLowerCase())
+        && !(o.only && card.key !== o.only)
+        && (!cardsOnFile()[card.key] || cardsOnFile()[card.key].usedPending)
+        && cardRebuildMiss[card.key] !== String(card.record.refundKey || '').toLowerCase());
+      card.bare = !!(((o.brief && card.info.quick) || (o.short && card.info.wide)) && !cardNoncesWanted(card.key) && !needsRebuild);
       // a read that would have been short and is whole instead says why: the log is what shows a tap that reads more than it needs
       if (!card.bare && ((o.brief && card.info.quick) || (o.short && card.info.wide))) {
         var askedRows = cardStore(CARD_SWAPS).filter(function (r) { return r && r.asked && r.asked.card === card.key; }).length;
@@ -21568,7 +21572,21 @@
     return granted.then(function (yes) {
         // (2.3: with the grant, rebuild the card's file if restored from words, then hold or read its secret, `cardSecretCheck`)
         if (!yes) return yes;
-        return cardRebuildFile(t, card).then(function () { return cardSecretCheck(t, card); }).then(function () { return yes; });
+        return cardRebuildFile(t, card).then(function () { return cardSecretCheck(t, card); }).then(function () {
+          if (card._rebuilt && !card.bare && !card.proofLater) {
+            var hasUsed = Array.isArray(card.used) && card.used.length > 0;
+            if (hasUsed) cardRemember(card, card.used, false);
+            cardRemember(card, card.pieces, true);
+            if (hasUsed || !(card.info && card.info.spent > 0)) {
+              var allR = cardsOnFile();
+              if (allR[card.key] && allR[card.key].usedPending) {
+                delete allR[card.key].usedPending;
+                try { mustSave(CARDS, allR); } catch (eU) {}
+              }
+            }
+          }
+          return yes;
+        });
       }).then(function (yes) {
         card.mine = yes;
         if (yes && load(CARD_TIED, 0) !== 1) save(CARD_TIED, 1);
@@ -30975,7 +30993,7 @@
       var net = Math.max(0, sum - cost);
       // the change the card made for itself in that swap (software 1.12), which is not this phone's to give back and not a fee
       var madeBy = f.spec.change && Array.isArray(f.spec.change.outs) ? f.spec.change.outs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0) : 0;
-      var ownLift = !!(a.all || a.lift);
+      var ownLift = !!(a.all || a.lift || a.memo === 'from card');
       var existing = cardStore(CARD_TAKEN).filter(function (r) { return r && r.id === id; })[0];
       if (!existing) {
         var token = encodeToken(mintOf(w), f.signed, u);
@@ -30983,7 +31001,7 @@
         var kept = a.all
           ? Object.assign({ id: id, token: token, worth: net, over: 0, all: true, card: card.key,
                             memo: a.memo || memo, at: Date.now(), partial: true }, cardFig(u, net))
-          : a.lift
+          : ownLift
             ? Object.assign({ id: id, token: token, worth: net, over: 0, cardChange: madeBy, all: false, lift: true, card: card.key,
                               memo: a.memo || memo || 'from card', at: Date.now(), partial: true }, cardFig(u, Math.max(0, net - madeBy)))
             : Object.assign({ id: id, token: token, worth: sum, over: sum, all: false, card: card.key, memo: 'card, not completed',
@@ -31751,7 +31769,7 @@
   var CARD_UNTOLD_MS = 30 * 60 * 1000;
   var CARD_PAGE = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   function cardUntoldMark(row, again) {
-    if (!row || row.refund || row.send || row.all || row.lost || row.partial || (again && row.pg === CARD_PAGE)) return {};
+    if (!row || row.refund || row.send || row.all || row.lost || row.partial || row.lift || (again && row.pg === CARD_PAGE)) return {};
     return { untold: true, untoldAt: Number(row.at) || Date.now() };
   }
   function cardUntold(row) {
@@ -31770,7 +31788,7 @@
     var here = '';
     try { here = canonicalMint(mintOf(need())); } catch (x) { here = ''; }
     var open = cardStore(CARD_TAKEN).filter(function (r) {
-      if (!r || r.card !== card.key || r.resume || r.refund || r.send || r.all || r.lost) return false;
+      if (!r || r.card !== card.key || r.resume || r.refund || r.send || r.all || r.lost || r.lift || r.partial) return false;
       if (cardRowUnit(r) !== cu || cardRowAmt(r) !== want) return false;
       /* (a payment the mint called spent and has not given back, its swap's record kept, `unrestored`: that record is asked in its own
        * turn and finishes it (`recoverSwaps`, `cardSettle`), and its swap is never posted again while it is kept. It is not this sale's
@@ -32018,7 +32036,7 @@
         // 'card' is a move the screens say themselves; 'card payment' is announced like any other (16-history-lists.js)
         /* (a payment held for this phone's own invoice, `row.tillKeeps`, is a payment to this phone like any other: the screen
          * that asked for it keeps it quiet, and announces the sats it buys) */
-        try { FoxyWallet.tag(row.id, { to: (row.memo === 'from card' || row.refund || (row.send && !row.tillKeeps)) ? 'card' : 'card payment' }); } catch (x) {}
+        try { FoxyWallet.tag(row.id, { to: (row.lift || row.memo === 'from card' || row.refund || (row.send && !row.tillKeeps)) ? 'card' : 'card payment' }); } catch (x) {}
         return cardChangeKept(row).then(function () { return got(r && (r.amount != null ? r.amount : r.sats)); });
       }, function (e) {
         var text = String((e && e.message) || '');
@@ -81824,6 +81842,20 @@
       return cardAskBackTap(link, opts);
     },
 
+    /* Pending interrupted withdrawals in CARD_SWAPS (including Build 34 rows marked by memo 'from card') that can be finished on a PIN tap. */
+    cardAskedPending: function (cardKey) {
+      return cardStore(CARD_SWAPS).filter(function (r) {
+        if (!r || !r.asked || r.lost) return false;
+        if (cardKey && r.asked.card !== cardKey) return false;
+        return !!(r.asked.lift || r.asked.all || r.asked.memo === 'from card');
+      }).map(function (r) {
+        var u = cardAskedUnit(r, (cardsOnFile()[r.asked.card] && cardsOnFile()[r.asked.card].mint) || '') || 'sat';
+        var sum = sumProofs(r.asked.proofs || []);
+        var want = Math.max(0, Math.round(Number(r.asked.want) || 0));
+        return Object.assign({ id: r.id, card: r.asked.card, want: want, at: Number(r.asked.at) || 0 }, cardGot(u, want || sum));
+      });
+    },
+
     /* A card's money given a new date: all of it off the card and on again, in two taps, and the card is never held while the mint is
      * asked (the keeper's rule of 2026-11-21; M3 of the red team's report of 2026-11-22). The pieces that come back carry a date fourteen
      * days from now, which is the only way a piece's date changes: it is part of the piece. At a mint that charges for inputs this costs
@@ -81847,6 +81879,10 @@
         if (e && typeof e === 'object') {
           e.hashes = hashes;
           if (off && off.amount > 0) { e.withdrew = off.amount; e.unit = off.unit; if (off.also) e.also = off.also; e.stage = 'off'; if (off.card && !e.after) e.after = off.card; }
+          if (e.card === 'interrupted' && e.askBack) {
+            e.renewing = true;
+            e.message = 'The card was taken away while renewing. Tap it again with its PIN to bring the money into this phone, then add it back onto the card.';
+          }
         }
         throw e;
       };
@@ -86452,4 +86488,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9a62b3cb516d2f6e9e1dc37552160ba52d37a8d50dd0bb5b933ce0f11b3e9225';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'f8153eabbd4a82f50db5590147db6a666635e41c8a24217b11ffbb9ffb8a1e1c';

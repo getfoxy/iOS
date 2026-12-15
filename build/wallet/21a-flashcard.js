@@ -2772,6 +2772,20 @@
       return cardAskBackTap(link, opts);
     },
 
+    /* Pending interrupted withdrawals in CARD_SWAPS (including Build 34 rows marked by memo 'from card') that can be finished on a PIN tap. */
+    cardAskedPending: function (cardKey) {
+      return cardStore(CARD_SWAPS).filter(function (r) {
+        if (!r || !r.asked || r.lost) return false;
+        if (cardKey && r.asked.card !== cardKey) return false;
+        return !!(r.asked.lift || r.asked.all || r.asked.memo === 'from card');
+      }).map(function (r) {
+        var u = cardAskedUnit(r, (cardsOnFile()[r.asked.card] && cardsOnFile()[r.asked.card].mint) || '') || 'sat';
+        var sum = sumProofs(r.asked.proofs || []);
+        var want = Math.max(0, Math.round(Number(r.asked.want) || 0));
+        return Object.assign({ id: r.id, card: r.asked.card, want: want, at: Number(r.asked.at) || 0 }, cardGot(u, want || sum));
+      });
+    },
+
     /* A card's money given a new date: all of it off the card and on again, in two taps, and the card is never held while the mint is
      * asked (the keeper's rule of 2026-11-21; M3 of the red team's report of 2026-11-22). The pieces that come back carry a date fourteen
      * days from now, which is the only way a piece's date changes: it is part of the piece. At a mint that charges for inputs this costs
@@ -2795,6 +2809,10 @@
         if (e && typeof e === 'object') {
           e.hashes = hashes;
           if (off && off.amount > 0) { e.withdrew = off.amount; e.unit = off.unit; if (off.also) e.also = off.also; e.stage = 'off'; if (off.card && !e.after) e.after = off.card; }
+          if (e.card === 'interrupted' && e.askBack) {
+            e.renewing = true;
+            e.message = 'The card was taken away while renewing. Tap it again with its PIN to bring the money into this phone, then add it back onto the card.';
+          }
         }
         throw e;
       };
