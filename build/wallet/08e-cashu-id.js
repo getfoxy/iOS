@@ -1505,9 +1505,8 @@
       return state;
     };
     return cidArriveInner(text, opts, loaded, function (endS) { if (endS > lockEnd) lockEnd = endS; }).then(noteMark);
-  }
 
-  function cidArriveInner(text, opts, loaded, noteLock) {
+    function cidArriveInner(text, opts, loaded, noteLock) {
     var o = opts || {};
     var key = '';
     var refuse = function (why) {
@@ -1648,6 +1647,7 @@
       key = t.drop ? at : '';
       return t.seen ? 'seen' : refuse(t.why);
     });
+    }
   }
 
   /* The pieces whose keys are not here name keysets the mint lists by that whole id, in the delivery's unit (`keysetsExact`), and every

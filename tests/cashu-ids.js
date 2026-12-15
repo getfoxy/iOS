@@ -750,8 +750,9 @@ async function run() {
       : /\.(js|swift)$/.test(d.name) ? fs.readFileSync(path.join(dir, d.name), 'utf8') : ''), '');
     const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'wallet', '08e-cashu-id.js'), 'utf8');
     const all = read(path.join(__dirname, '..', 'build', 'wallet')) + read(path.join(__dirname, '..', 'Foxy'));
+    // every domain tag and type the page and the phone hash or file with: Build 26's, the list copy's two, and Build 35's copy-mark tag
     const tags = [...new Set(all.match(/foxy-cashu-[a-z0-9-]+/g) || [])].sort().join(',');
-    ok(tags === 'foxy-cashu-id,foxy-cashu-id-any-v1,foxy-cashu-id-bind-v1,foxy-cashu-id-copy,foxy-cashu-id-drop-v1,foxy-cashu-id-e-v1,foxy-cashu-id-from-v1,foxy-cashu-ids,foxy-cashu-ids-v1',
+    ok(tags === 'foxy-cashu-id,foxy-cashu-id-any-v1,foxy-cashu-id-bind-v1,foxy-cashu-id-copy,foxy-cashu-id-copy-v1,foxy-cashu-id-drop-v1,foxy-cashu-id-e-v1,foxy-cashu-id-from-v1,foxy-cashu-ids,foxy-cashu-ids-v1',
       '12: every tag and type the ID\'s keys, payments and copies are made with is what Build 26 makes them with', tags);
     ok(/var CID_PREFIX = 'ecashid1';/.test(src) && /var CID_PREFIX_OLD = 'foxyid1';/.test(src) && ID0.indexOf('ecashid1') === 0 && (await A.W.cashuIdMine(0)).text === ID0,
       '12: the prefix and ID 0, byte for byte');
