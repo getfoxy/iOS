@@ -162,6 +162,7 @@ class Component extends DCLogic {
   go(s) {
     this.setState(p => Object.assign({ screen: s, stack: p.stack.concat([p.screen]) },
       s === 'history' ? { histMint: '', histCid: null, histSearch: false, histFindText: '', histFind: null, histFilterOpen: false } : {}));
+    if (s === 'history' && this.loadHistory && window.FoxyWallet && window.FoxyWallet.transactions) this.loadHistory();
   }
 
   /* The mint list, opened to switch mints.
@@ -3184,6 +3185,7 @@ class Component extends DCLogic {
     clearTimeout(this._reconnectT);
     return W.connect(url, null, null, fromFile ? { fromCache: true } : undefined).then(w => {
       const balance = this.walletReady(w);
+      if (!this.props.startStatic && this.rpReplyKick) this.rpReplyKick(true);
       /* The mint is not asked about every proof held, here or on a return: the
        * same list each launch let it know this wallet over any exit. Ecash
        * spent elsewhere is found when a payment picks it (onSpentElsewhere). */
@@ -3344,7 +3346,7 @@ class Component extends DCLogic {
     this._rsScanning = true;
     // (Build 33) the beta reports' `restore.scan`, from here to the last mint's answer (`betaRestoreSaid`)
     const scanBegan = Date.now();
-    W.scanSeed(words, urls, row => {
+    Promise.resolve().then(() => W.scanSeed(words, urls, row => {
       // The seed may already have been adopted while this was still running —
       // a mint that answers now still belongs to it, so it is written here
       // rather than being dropped when the screen goes away.
@@ -3370,7 +3372,7 @@ class Component extends DCLogic {
         if (at >= 0) rows[at] = row; else rows.push(row);
         return { rsRows: rows };
       });
-    }).then(() => {
+    })).then(() => {
       this.setState({ rsBusy: false }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, true); });
       this.seedScanEnded();
     }).catch(e => {
@@ -4358,6 +4360,7 @@ class Component extends DCLogic {
       });
       if (off) this.needScanStage(Object.assign({}, r, { unit: 'usd', amount: got }));
       this.refreshBalance();
+      this.watchToken(got, r.hash, r.swapped === false);
     }).catch(e => {
       this.hideMelt();
       this.setState({ makeBusy: false });
@@ -6619,7 +6622,8 @@ class Component extends DCLogic {
       else this.walletReady({ name: r.host });
       // its payment never went: marked so, and its detail has no PROOF OF PAYMENT (`txProof`)
       if (hash && W.tag) W.tag(hash, { takenBack: true });
-      this.toast('Took back ' + this.group(r.sats) + ' sats');
+      const backText = r.unit === 'usd' ? this.unitMoney(r.amount || 0, 'usd') : this.group(r.sats) + ' sats';
+      this.toast('Took back ' + backText);
       this.loadHistory();
     }).catch(e => {
       this.hideMelt();
@@ -6920,7 +6924,23 @@ class Component extends DCLogic {
    * once and neither is readable.
    */
   editSendNote() {
-    this.noteSheet(this.state.note || '', (text) => {
+    const isRecv = this.state.screen === 'confirm';
+    const cur = isRecv ? (this._recvNote || '') : (this.state.note || '');
+    this.noteSheet(cur, (text) => {
+      const note = String(text || '').trim();
+      if (isRecv) {
+        this._recvNote = note;
+        const W = window.FoxyWallet;
+        const recv = this.state.recv || {};
+        const invH = this.state.invoiceHash || '';
+        const q = recv.quote || '';
+        const h = invH || recv.hash || q;
+        if (W && W.tag && h) W.tag(h, { note: note });
+        if (W && W.tag && q && q !== h) W.tag(q, { note: note });
+        if (!invH) this.setState({ note: note });
+        this.loadHistory && this.loadHistory();
+        return;
+      }
       this.setState({ note: text });
     });
   }
@@ -11041,6 +11061,7 @@ class Component extends DCLogic {
      * and a tap meanwhile ask what is on screen now. A tip added was charged as the amount before it (red team 2026-11-22,
      * POS-H9). */
     this._invoiceRun = (this._invoiceRun || 0) + 1;
+    this._recvNote = '';
     this.setState({ invoice: '', invoiceHash: '', invoiceErr: '', recvAmount: null, recvExpiresAt: null });
     if (!W || !W.connected) { this.setState({ invoiceErr: 'No wallet connected.' }); return; }
     /* An invoice being made at the mint the phone is on, from here to the mint's answer (`_invMaking`): the trip home
@@ -12072,6 +12093,7 @@ class Component extends DCLogic {
       }
       W.tag(inv.hash, { note: memo });
       // the note belonged to this invoice, not the next one
+      if (this._recvNote && W && W.tag && inv && inv.hash) W.tag(inv.hash, { note: this._recvNote });
       this.setState({ invoice: inv.bolt11, invoiceHash: inv.hash, note: '', noteDraft: '' });
       // the watch polls and claims at whichever mint is connected, so a mint
       // switch waits until it has paid, expired or been stopped (moneyBusy)
@@ -12199,6 +12221,7 @@ class Component extends DCLogic {
       if (this._usdCodeMaking === mine) this._usdCodeMaking = 0;
       if (mine !== this._invoiceRun) { console.log('[foxy] dollar invoice: an older request answered late; letting it go'); return; }
       if (W.tag) W.tag(inv.hash, { note: memo });
+      if (this._recvNote && W && W.tag && inv && inv.hash) W.tag(inv.hash, { note: this._recvNote });
       this.setState({ invoice: inv.bolt11, invoiceHash: inv.hash, note: '', noteDraft: '' });
       this.usdInvoiceUp(inv, mine);
     }).catch(e => {
@@ -12534,20 +12557,24 @@ class Component extends DCLogic {
       this.offlineInvoiceCard();
       return true;
     }
-    const overLightning = () => this.setState(p => ({
-      screen: 'sendConfirm',
-      stack: p.stack.concat([p.screen]),
-      flow: 'send',
-      asset: 'BITCOIN',
-      network: 'LIGHTNING',
-      recipientKind: 'invoice',
-      recipient: t,
-      unit: 'SATS',
-      amount: String(sats),
-      payFrom: 'BITCOIN',
-      // (paid through the mint: no mark left from an earlier scan makes it a token, `payingAsToken`)
-      payAsToken: '',
-    }));
+    const overLightning = () => {
+      this._quotedFor = null;
+      this._feeClearedFor = null;
+      return this.setState(p => ({
+        screen: 'sendConfirm',
+        stack: p.stack.concat([p.screen]),
+        flow: 'send',
+        asset: 'BITCOIN',
+        network: 'LIGHTNING',
+        recipientKind: 'invoice',
+        recipient: t,
+        unit: 'SATS',
+        amount: String(sats),
+        payFrom: 'BITCOIN',
+        // (paid through the mint: no mark left from an earlier scan makes it a token, `payingAsToken`)
+        payAsToken: '',
+      }));
+    };
     /* A connection on its way: straight to the confirmation. Whether the
      * invoice is the mint's own is answered from what is on file above; asking
      * the mint for what is not (below) needs the connection that is not up. */
@@ -12620,10 +12647,10 @@ class Component extends DCLogic {
     /* SEND ALL's own rows (a crossing's landing, a move's melt, a leg's payment) are reported by its own screen alone: a
      * crossing's landing came up as RECEIVED over SEND ALL's report, and the last payment as SENT over home after it
      * (the keeper's test, 2026-12-11). `saOwnsEv`, 26zc-send-all.js. */
-    if (!ev.force && this.saOwnsEv && this.saOwnsEv(ev)) {
+    if (!ev.force && ((this.saOwnsEv && this.saOwnsEv(ev)) || this.state.mrMint)) {
       this.txIsNew(ev.hash || ev.tokenHash);
       if (this._paidQueue) this._paidQueue = this._paidQueue.filter((q) => !(q && q.hash && q.hash === ev.hash));
-      console.log('[foxy] confirmation: SEND ALL’s own, said on its screen, not raised');
+      console.log('[foxy] confirmation: SEND ALL or mint removal’s own, not raised');
       return;
     }
 
@@ -12803,7 +12830,7 @@ class Component extends DCLogic {
       /* But a payment claimed at another mint than the one the phone is on (an on-chain deposit to an address made on
        * a visit, `onchainClaimAway`) is in that mint's pile: NOW AT it, the card transfer's line. It said ADDED TO this
        * balance, which did not move. */
-      paidPlace: nowAt ? { label: 'NOW AT', to: nowAt } : null,
+      paidPlace: (!out && ev.forKeeper) ? { label: 'SENT TO', to: 'THE KEEPER' } : (nowAt ? { label: 'NOW AT', to: nowAt } : null),
       // what arrived or left in its own unit, read first by the paid screen: cents for dollars
       paidUnit: ev.unit || 'sat',
       paidAmount: ev.amount != null ? ev.amount : ev.sats,
@@ -12820,7 +12847,7 @@ class Component extends DCLogic {
       paidAskAgeMs: !out && (ev.askConvert || Number(ev.satsAsked) > 0) && Number(ev.askAgeMs) >= 0 ? Number(ev.askAgeMs) : 0,
       paidConvert: !out && !!ev.askConvert && (Number(ev.usdAsked) > 0 || Number(ev.satsAsked) > 0),
       payOut: out,
-      paidTo: ev.to || (out ? p.recipient : ''),
+      paidTo: ev.to || (out && ev.memo && /^To /.test(String(ev.memo)) ? String(ev.memo).slice(3) : '') || (out ? p.recipient : ''),
       asset: 'BITCOIN',
       unit: 'SATS',
       amount: String(ev.unit && ev.unit !== 'sat' ? 0 : ev.sats),
@@ -14392,21 +14419,8 @@ class Component extends DCLogic {
       handle: c.cid ? 'ECASH ID' : c.handle,
       ini: String(this.legacyName(c.name || c.handle)).charAt(0).toUpperCase(),
       tint: c.tint || 'var(--acc)',
-      // an Ecash ID goes to the amount (`cidPayStart`), from the menu's CONTACTS and from SEND's alike, as an address does
-      tap: c.cid ? () => this.cidPayStart(c) : () => this.setState(p => ({
-        screen: 'amount',
-        stack: p.stack.concat([p.screen]),
-        flow: 'send',
-        recipient: c.handle,
-        recipientKind: 'email',
-        asset: 'BITCOIN',
-        network: 'LIGHTNING',
-        payFrom: 'BITCOIN',
-        amount: '',
-        unit: 'USD',
-        // which balance pays is asked again (`syncWalletAsk`)
-        wallet: '', walletAuto: false, walletTapped: false, feeQ: null,
-      })),
+      // route through ctPayOne so SEND ALL, Ecash ID contacts, and Lightning addresses all follow the same path
+      tap: () => this.ctPayOne(c),
     }));
   }
 
@@ -14486,6 +14500,29 @@ class Component extends DCLogic {
       let cents = 0;
       try { cents = Math.round(Number(W.heldIn('usd')) || 0); } catch (e) { cents = 0; }
       if (cents > 0) return fig(this.unitFigure(cents, 'usd')) + ' pending with the mint';
+    }
+    /* A held Lightning payment (`pendingMelts`) or an Ecash ID payment being made when Foxy closed (`cidOutbox` state 'making'):
+     * shown on home while pending instead of disappearing silently until settled (read after swaps so a swap leg is not named twice). */
+    if (W && (W.pendingMelts || W.cashuIdOutbox)) {
+      const mSum = { usd: 0, sat: 0 };
+      try {
+        (W.pendingMelts ? W.pendingMelts() : []).forEach(m => {
+          if (!m) return;
+          const u = m.unit === 'usd' ? 'usd' : 'sat';
+          mSum[u] += Math.max(0, Math.round(Number(m.amount != null ? m.amount : m.sats) || 0));
+        });
+      } catch (e) {}
+      try {
+        (W.cashuIdOutbox ? W.cashuIdOutbox() : []).forEach(r => {
+          if (!r || r.state !== 'making') return;
+          const u = r.unit === 'usd' ? 'usd' : 'sat';
+          mSum[u] += Math.max(0, Math.round(Number(r.amount) || 0));
+        });
+      } catch (e) {}
+      const mParts = [];
+      if (mSum.usd > 0) mParts.push(this.unitFigure(mSum.usd, 'usd'));
+      if (mSum.sat > 0) mParts.push(this.stageMoney(mSum.sat));
+      if (mParts.length) return fig(mParts.join(' and ')) + ' pending with the mint';
     }
     const back = this.recoveringSats();
     if (back > 0) return fig(this.stageMoney(back)) + ' being recovered from the mint';
@@ -15045,7 +15082,19 @@ class Component extends DCLogic {
      * the entry says the price alone; set aside, as a held tail is (08a2-offline-tail.js `cardTailAside`; off by 2 for 0.3 s, Build 28). */
     let aside = 0;
     try { aside = Math.round(Number(W0 && W0.cardTailAside && W0.cardTailAside('sat', at)) || 0); } catch (e) { aside = 0; }
-    const off = whole ? Math.round(run) + held + back + fees + melting - aside : 0;
+    /* Ecash taken offline on trust (`trustedWaiting`): in the balance until online claim, skipped as `atRisk` above; set aside
+     * here so HISTORY does not turn red with DOES NOT ADD UP while offline. */
+    let trusted = 0;
+    try {
+      if (W0 && W0.trustedWaiting) {
+        (W0.trustedWaiting() || []).forEach(r => {
+          if (!r || (r.unit && r.unit !== 'sat')) return;
+          if (at && r.mint && r.mint !== at) return;
+          trusted += Math.max(0, Math.round(Number(r.sats != null ? r.sats : r.amount) || 0));
+        });
+      }
+    } catch (e) { trusted = 0; }
+    const off = whole ? Math.round(run) + held + back + fees + melting - aside - trusted : 0;
     /* Said in the log when it changes, with what it was worked out from: a
      * card that says DOES NOT ADD UP and a diary that cannot say why is a
      * report nobody can act on. */
@@ -15143,7 +15192,17 @@ class Component extends DCLogic {
     // (and a dollar card's tail out for its re-lock, `histAudit`)
     let aside = 0;
     try { aside = Math.round(Number(W0 && W0.cardTailAside && W0.cardTailAside('usd', at)) || 0); } catch (e) { aside = 0; }
-    const off = whole ? Math.round(run) - Math.max(0, arriving.amount - arrivingSeen) + held + back + melting - aside : 0;
+    let trusted = 0;
+    try {
+      if (W0 && W0.trustedWaiting) {
+        (W0.trustedWaiting() || []).forEach(r => {
+          if (!r || r.unit !== 'usd') return;
+          if (at && r.mint && r.mint !== at) return;
+          trusted += Math.max(0, Math.round(Number(r.amount) || 0));
+        });
+      }
+    } catch (e) { trusted = 0; }
+    const off = whole ? Math.round(run) - Math.max(0, arriving.amount - arrivingSeen) + held + back + melting - aside - trusted : 0;
     const sig = [balNow, off, arriving.amount, melting, aside].join('|');
     if (whole && !src && sig !== this._auditSigUsd) {
       if (this._auditOffUsd !== off) {
@@ -15382,8 +15441,8 @@ class Component extends DCLogic {
       const otherList = otherAt ? all.filter(x => !x.mint || strip(x.mint) === otherAt) : [];
 
       // history already showing money in counts, so the prompt survives a
-      // relaunch rather than waiting for the next payment
-      if (all.some(x => x.dir === 'in')) this.setState({ everReceived: true });
+      // relaunch rather than waiting for the next payment (never count a guest till's keeper sales as this phone's own)
+      if (all.some(x => x.dir === 'in' && !x.forKeeper)) this.setState({ everReceived: true });
       const now = new Date();
       const yest = new Date(now.getTime() - 86400000);
       const buckets = { TODAY: [], YESTERDAY: [], EARLIER: [] };
@@ -20648,8 +20707,8 @@ class Component extends DCLogic {
       pickRecvWallet: () => this.pickRecvWallet(),
       recvTapShown: true,
       recvCardShown: cardOk,
-      recvRoundShown: !tillRecv,
-      recvRoundGone: tillRecv,
+      recvRoundShown: !tillRecv || (this.offlineNow() && cashu),
+      recvRoundGone: tillRecv && !(this.offlineNow() && cashu),
       recvBigLabel: tillRecv ? 'PAY WITH FOXY CARD' : 'SHARE',
       recvBigTap: () => (tillRecv ? (cardOk ? this.payByCard() : undefined) : shareQr()),
       /* The code's life is not shown: the mint sets it (a dollar code at Forge lives a minute) and the screen asks for
@@ -23749,6 +23808,14 @@ class Component extends DCLogic {
         if (this.homeAgain) this.homeAgain();
         return;
       }
+      const thisQuote = plan && plan.mintQuote && plan.mintQuote.quote ? String(plan.mintQuote.quote) : '';
+      const thisMoved = !!(e && e.movePaid) || (!!thisQuote && !!(W && W.pendingMoves && (W.pendingMoves() || []).some((m) => m && String(m.mintQuote || m.quote || '') === thisQuote)));
+      if (thisMoved) {
+        this.setState({ screen: 'home', stack: [], trPlan: null, trStep: '', trErr: '', trBusy: false });
+        this.toast('Money left ' + (this.mintNameOf(this.state.trFrom) || 'the mint') + ' and is on its way. Foxy will finish claiming it automatically.', true);
+        if (this.homeAgain) this.homeAgain();
+        return;
+      }
       this.setState({ trBusy: false, trErr: W.reason(e) });
       this.toast(W.reason(e), true);
       // not left on the mint it was leaving, or the one it was quoted at
@@ -25487,6 +25554,7 @@ class Component extends DCLogic {
       'The payer is changing mint; tap again in a moment.',
       'Your payer uses a different mint. Both of you must be online to transact between mints.',
       'You are both offline. One of you needs a connection.',
+      'You are both offline, so nothing here could settle this payment. One of you needs a connection.',
       'The payer could not pay without an invoice.',
       'The payer\u2019s Bitcoin price is too old to use.',
       this.shortForReceiver ? this.shortForReceiver() : 'The payer does not have enough to cover this payment.',
@@ -27160,6 +27228,12 @@ class Component extends DCLogic {
     /* Same mint, but in a unit this phone holds too little of: offline that
      * needs the mint and is said so before anything moves; online it is paid
      * from the other balance through their invoice (`tapUnitHeld`). */
+    if (offline && offer.theirRoute === false && !(W && W._offlineToOffline && W._offlineToOffline())) {
+      console.log('[foxy] tap: both phones are offline; not paid');
+      this.tapRefuseUnit('You are both offline, so nothing here could settle this payment. One of you needs a connection.',
+        'You are both offline. One of you needs a connection.');
+      return;
+    }
     if (offer.sameMint && this.tapUnitHeld && this.tapUnitHeld(offer, sats)) return;
     if (offer.sameMint) { this.openRequest(offer.req, { viaTap: true, theirRoute: offer.theirRoute, asks: offer.asks, theirTill: offer.theirTill }); return; }
     /* Their mint is not this phone's, and this phone has a route.
@@ -29825,8 +29899,8 @@ class Component extends DCLogic {
    * asks for a backup of the words over home, is named by its flag. */
   cardTapOver() {
     if (this.state.bkAskOpen) return 'the backup question';
-    // the help chat, drawn by the template over home (26x-help-chat.js): only while home is the screen it covers
-    if (this.state.screen === 'home' && this.state.hc && this.state.hc.open) return 'the help chat';
+    // the help chat, drawn by the template over any screen (26x-help-chat.js)
+    if (this.state.hc && this.state.hc.open) return 'the help chat';
     const lockPad = this._pinLocked ? this._pinEl : null;
     const kids = document.body ? Array.prototype.slice.call(document.body.children) : [];
     for (let i = 0; i < kids.length; i++) {
@@ -30389,7 +30463,41 @@ class Component extends DCLogic {
     try { return W.cardLoadFits(card, sats, fc.v123 ? this.fcUnit() : undefined); } catch (e) { return null; }
   }
 
-  fcAmountNext() {
+  /* Card SEND and DEPOSIT across units (e.g. typing dollars for a bitcoin card, or dual-balance SEND/DEPOSIT): verify the
+   * BTC/USD rate against W.agreedRate() before converting, refusing if no agreed price is available or if it moved > 2%.
+   * Same-unit flows (dollars to a dollar card, sats to a bitcoin card) proceed immediately with zero extra latency. */
+  fcCheckPrice(proceed) {
+    const W = (this.fcW && this.fcW()) || (typeof window !== 'undefined' && window.FoxyWallet);
+    if (!W || !W.agreedRate) { this.toast('Could not verify the Bitcoin price. Try again.', true); return; }
+    if (this._fcPriceChecking) return;
+    const shown = Number(this.px ? this.px() : this.state.btcUsd) || Number(this.state.btcUsd) || 0;
+    const run = this._fcPriceRun = (this._fcPriceRun || 0) + 1;
+    this._fcPriceChecking = true;
+    Promise.resolve().then(() => W.agreedRate()).then((px) => {
+      if (run === this._fcPriceRun) this._fcPriceChecking = false;
+      if (run !== this._fcPriceRun || this.state.screen !== 'amount') return;
+      const rate = Number(px) || 0;
+      if (!(rate > 0)) { this.toast('Could not verify the Bitcoin price. Try again.', true); return; }
+      if (!(shown > 0)) {
+        this.setState({ btcUsd: rate });
+        this.toast('Bitcoin price loaded. Check the amount and tap NEXT again.', true);
+        return;
+      }
+      if (Math.abs(rate - shown) / rate > 0.02) {
+        this.setState({ btcUsd: rate });
+        this.toast('The Bitcoin price moved. Check the amount and try again.', true);
+        return;
+      }
+      if (rate !== shown) this.setState({ btcUsd: rate });
+      proceed(rate);
+    }, () => {
+      if (run === this._fcPriceRun) this._fcPriceChecking = false;
+      if (run !== this._fcPriceRun || this.state.screen !== 'amount') return;
+      this.toast('Could not verify the Bitcoin price. Try again.', true);
+    });
+  }
+
+  fcAmountNext(priceChecked) {
     const flow = String(this.state.flow);
     // the set-up's amounts carry on the set-up (26j-card-wheel.js), with no card on show to check them against
     if (/^cardSu(NoPinTx|NoPin|Tap)$/.test(flow)) { this.fcSuAmountNext(); return; }
@@ -30401,6 +30509,17 @@ class Component extends DCLogic {
     const sats = this.fcTyped();
     // FOXY CARD on the send screen has no card on show: the card is the one held to the phone when NEXT is pressed
     if (!fc && flow !== 'cardSend') { this.back(); return; }
+    /* Card SEND and DEPOSIT converting across units (dollars typed for bitcoin, or sats typed for dollars) verify the
+     * price via agreedRate() first instead of trusting the shown price unchecked. */
+    const typedUsd = this.state.unit === 'USD';
+    const dualSend = flow === 'cardSend' && this.twoUnitsOn && this.twoUnitsOn() && !(this.walletNow && this.walletNow('send'));
+    if (!priceChecked && !dualSend && (flow === 'cardSend' || (flow === 'cardAdd' && !this._fcAddFirst))) {
+      const crossUnit = (unit === 'sat' && typedUsd) || (unit === 'usd' && !typedUsd);
+      if (crossUnit && (parseFloat(this.state.amount) || 0) > 0) {
+        this.fcCheckPrice(() => this.fcAmountNext(true));
+        return;
+      }
+    }
     // DEPOSIT on a card of both currencies: the amount was typed first, and which pays is asked now
     if (flow === 'cardAdd' && this._fcAddFirst) { this.fcAddWhich(); return; }
     /* SEND > FOXY CARD from home at a mint with two balances, the send not started in either: the figure is kept in both (dollars
@@ -30413,11 +30532,17 @@ class Component extends DCLogic {
        * can, that one, with nothing asked; where neither can, said. The card then takes it in the one it holds (`fcSendGuard`). */
       const canUsd = fig.usd > 0 && fig.usd <= this.fcHave('usd');
       const canSat = fig.sat > 0 && fig.sat <= this.fcHave('sat');
+      let goInChecked = false;
       const goIn = (u2) => {
-        const alt2 = u2 === 'usd' ? { sats: fig.sat, have: this.fcHave('sat') } : null;
+        if (!goInChecked && ((u2 === 'sat' && typedUsd) || (u2 === 'usd' && !typedUsd))) {
+          this.fcCheckPrice(() => { goInChecked = true; goIn(u2); });
+          return;
+        }
+        const figNow = { usd: this.centsTyped(), sat: this.wantedSats() };
+        const alt2 = u2 === 'usd' ? { sats: figNow.sat, have: this.fcHave('sat') } : null;
         this._fcSendTapped = false;
         // (the PIN first, then the card, the PIN bound to the card tapped: the keeper, 2026-12-02, option B; `fcSendPinFirst`)
-        if (this.fcSendPinFirst()) this.fcSendAsk(fig[u2], u2, alt2); else this.fcSendRun(fig[u2], '', u2, alt2);
+        if (this.fcSendPinFirst()) this.fcSendAsk(figNow[u2], u2, alt2); else this.fcSendRun(figNow[u2], '', u2, alt2);
       };
       if (canUsd && canSat) {
         this.fcPickUnit({ question: 'SEND WHICH TO THE CARD?', foot: 'Either balance could pay. The card takes it in the one it holds.',
@@ -31578,7 +31703,7 @@ class Component extends DCLogic {
       tone: 'warn', title: 'LIMIT REACHED. ENTER PIN.',
       reason: this.FC_LIMIT_REACHED,
       retry: 'ENTER PIN', go: () => then(),
-      shut: { label: 'CANCEL' },
+      shut: { label: 'CANCEL', tap: () => { if (this.fcTapClose) this.fcTapClose(); } },
     });
   }
 
@@ -35048,6 +35173,10 @@ class Component extends DCLogic {
       // a deposit's money that no pieces could be made of stays on this phone, and its history row says so (`fcDepKept`)
       if (pr.dep && !this.fcPrepOwed(e)) this.fcDepKept(pr.dep, true);
       if (run.closed) return;
+      if (e && e.card === 'keys-pin' && pin) {
+        this.fcSendRun(sats, pin, u, null, null, (pr && pr.key) || undefined, pinGen);
+        return;
+      }
       this.fcFailed(e, {});
     });
   }
@@ -36792,8 +36921,7 @@ class Component extends DCLogic {
       this.setState({ fcMove: null });
     }
     if (card) this.fcShow(card);
-    this.fcLoud();
-    const home = () => { this.refreshBalance(); this.loadHistory(); };
+    const home = () => { this.fcLoud(); this.refreshBalance(); this.loadHistory(); };
     // after a visit that is still being made (CANCEL pressed while it was): put back from where that leaves it
     const visit = Promise.all([this._fcVisit || Promise.resolve(), after || Promise.resolve()]);
     this._fcVisit = null;
@@ -36981,13 +37109,20 @@ class Component extends DCLogic {
       this.loadHistory();
       this.forceUpdate();
       // in the card's own unit: a dollar card's cents are back in this phone's dollars
-      const u = this.fcUnitOf(r);
+      let u = this.fcUnitOf(r);
+      let got = this.fcAmt(r);
+      const alsoPos = Array.isArray(r && r.also) ? r.also.filter((x) => x && this.fcAmt(x) > 0) : [];
+      if (!(got > 0) && alsoPos.length) {
+        u = this.fcUnitOf(alsoPos[0]);
+        got = this.fcAmt(alsoPos[0]);
+        alsoPos.shift();
+      }
       // what this RESTORE did not take back and is not known to be spent (the wallet's `unrestored`, `pending`, `noAnswer`, `paused`, `unknown`, `noKey`)
       const open = this.fcBackOpen(r, u);
       // and what it has given up as spent by somebody else (`spentElsewhere`: refused as already spent twice, a day apart)
       const gone = Math.max(0, Math.round(Number(r && r.spentElsewhere) || 0));
       const goneSaid = gone > 0 ? 'The mint says ' + this.fcSats(gone, u) + ' of it was spent, and not by this phone.' : '';
-      if (!(this.fcAmt(r) > 0)) {
+      if (!(got > 0)) {
         // NOTHING WAS LEFT only when every piece is taken back or given up as spent by somebody else
         if (open) { this.blockedCard('fc-back', { tone: 'warn', title: 'NOT RESTORED YET', reason: (goneSaid ? goneSaid + ' ' : '') + open }); return; }
         this.blockedCard('fc-back', { tone: 'warn', title: 'NOTHING WAS LEFT ON IT', reason: goneSaid || 'Everything this phone put on that card has been spent.' });
@@ -36995,7 +37130,6 @@ class Component extends DCLogic {
       }
       /* Back in this phone: the app's own success screen, RESTORED, with its flash, as money that arrives ends (12-receive.js; the
        * owner's rule), in the card's unit, ADDED TO the balance it went into. DONE there is home. What is not due yet goes in a line. */
-      const got = this.fcAmt(r);
       this._lastFee = 0;
       this._lastPay = null;
       this.setState(p => ({
@@ -37006,6 +37140,10 @@ class Component extends DCLogic {
         recvResolved: true, recv: Object.assign({}, p.recv, { live: 'in' }),
       }));
       this.haptic && this.haptic('success');
+      if (alsoPos.length) {
+        const extra = alsoPos.map((x) => this.fcBoth(this.fcAmt(x), this.fcUnitOf(x))).join(' and ');
+        this.toast(extra + ' was also restored.');
+      }
       if (r.later > 0) this.toast(this.fcSats(r.later, u) + ' more can be taken back from the card later.');
       if (open || goneSaid) this.toast([goneSaid, open].filter(Boolean).join(' '));
     }, (e) => {
@@ -38220,13 +38358,19 @@ class Component extends DCLogic {
        * mint's never empties a row, `cardsStillAtMint`) */
       const notSure = mint ? Math.max(0, Number(mint.unsure) || 0) + Math.max(0, Number(mint.unknown) || 0) : 0;
       const shown = mint ? Math.min(this.fcAmt(mint) + notSure, this.fcAmt(r)) : this.fcAmt(r);
+      const rByU = r.byUnit && !r.takenBack ? r.byUnit : null;
+      const byU = !r.takenBack && mint && mint.byUnit ? {
+        usd: Math.min((mint.byUnit.usd || 0) + ((mint.unsureByUnit && mint.unsureByUnit.usd) || 0) + ((mint.unknownByUnit && mint.unknownByUnit.usd) || 0), rByU ? (rByU.usd || 0) : Infinity),
+        sat: Math.min((mint.byUnit.sat || 0) + ((mint.unsureByUnit && mint.unsureByUnit.sat) || 0) + ((mint.unknownByUnit && mint.unknownByUnit.sat) || 0), rByU ? (rByU.sat || 0) : Infinity),
+      } : rByU;
       /* (money sent to the card for pickup that this phone never saw on it, the wallet's `sent`: still this phone's to take back, a day
        * after its date, `sentAt`, whether or not the card's own pieces are) */
       const sent = Math.max(0, Math.round(Number(r.sent) || 0));
       const sentAt = sent > 0 ? Number(r.sentAt) || 0 : 0;
-      const had = (r.takenBack ? 0 : shown) + sent;
+      const cardAny = !r.takenBack && (byU ? ((byU.usd || 0) > 0 || (byU.sat || 0) > 0) : shown > 0);
+      const had = (cardAny ? 1 : 0) + sent;
       const cardOpens = r.takenBack ? 0 : Number(r.first || r.date) || 0;
-      const cardDue = !r.takenBack && !!r.due && shown > 0;
+      const cardDue = !r.takenBack && !!r.due && cardAny;
       const sentDue = sent > 0 && !!r.sentDue;
       const opens = [cardOpens, sentAt].filter((x) => x > 0).reduce((a, b) => (a ? Math.min(a, b) : b), 0);
       const locked = !cardDue && !sentDue && opens > now;
@@ -38236,12 +38380,24 @@ class Component extends DCLogic {
       const inMint = mint && !(notSure > 0);
       const held = (fig) => (inMint ? fig + ' at the mint' : fig + ' when last seen');
       const shownAll = (r.takenBack ? 0 : shown) + sent;
+      const lostFig = () => {
+        if (byU) {
+          const uUsd = (byU.usd || 0) + (this.fcUnitOf(r) === 'usd' ? sent : 0);
+          const uSat = (byU.sat || 0) + (this.fcUnitOf(r) === 'sat' ? sent : 0);
+          const parts = [];
+          if (uUsd > 0) parts.push(this.fcPrice(uUsd, 'usd').replace(/^\$/, '$ '));
+          if (uSat > 0) parts.push(this.fcPrice(uSat, 'sat').replace(/^\$/, '$ '));
+          if (parts.length) return parts.join(' + ');
+        }
+        return this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ');
+      };
+      const hasAny = cardAny || sent > 0;
       const row = {
         key: r.key,
         // (a name this phone gave the card is the person's own; the CARD ··35D8 it falls back to is Foxy's)
         name: (this.fcNameKept(r.key) ? this.fcName(r.key) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.fcName(r.key))).toUpperCase(),
         sub: r.takenBack && !(sent > 0) ? 'Restored to this phone'
-          : shownAll > 0 ? held(this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ')) : (inMint ? 'Empty at the mint' : 'Empty when last seen'),
+          : hasAny ? held(lostFig()) : (inMint ? 'Empty at the mint' : 'Empty when last seen'),
         top: ready ? 'Ready' : locked ? 'Unlocks in' : 'Nothing',
         bottom: locked ? this.fcLockLeft(opens - now) : 'To Restore',
         ink: ready ? '#fff' : locked ? '#F7931A' : 'rgba(var(--ink-rgb),.5)',
@@ -38806,7 +38962,15 @@ class Component extends DCLogic {
 
   /* What the mint says is already spent on this card, in words, or ''. */
   fcSpentWords(fc) {
-    return (fc && fc.check && fc.check.spent) ? 'The mint says ' + this.fcSats(fc.check.spent, fc.unit) + ' is already spent' : '';
+    if (!(fc && fc.check && fc.check.spent)) return '';
+    const si = fc.check.spentIn;
+    if (si && (si.usd > 0 || si.sat > 0)) {
+      const parts = [];
+      if (si.usd > 0) parts.push(this.fcSats(si.usd, 'usd'));
+      if (si.sat > 0) parts.push(this.fcSats(si.sat, 'sat'));
+      return 'The mint says ' + parts.join(' and ') + ' is already spent';
+    }
+    return 'The mint says ' + this.fcSats(fc.check.spent, fc.unit) + ' is already spent';
   }
 
   /* How fresh the mint's word on this card is: [words, ink]. The time where it has just been asked, or was asked before about these
@@ -38958,7 +39122,10 @@ class Component extends DCLogic {
   fcOwesParts(fc) {
     if (!(fc && fc.hasRecord && fc.pin !== 'blocked')) return [];
     const U = fc.unit === 'usd' ? 'usd' : 'sat';
-    return ((fc.owes && fc.owes.parts) || []).map((p) => ({ figure: this.fcBoth(this.fcAmt(p), U), state: this.FC_OWES[p.state] || '' }));
+    return ((fc.owes && fc.owes.parts) || []).map((p) => {
+      const pu = (p && (p.unit === 'usd' || p.unit === 'sat')) ? p.unit : U;
+      return { figure: this.fcBoth(this.fcAmt(p), pu), state: this.FC_OWES[p.state] || '' };
+    });
   }
   fcOwesWords(fc) {
     return this.fcOwesParts(fc).map((o) => ({ text: 'CHANGE OWED TO THIS CARD \u00b7 ' + o.figure + ' \u2014 ' + o.state }));
@@ -41188,6 +41355,7 @@ class Component extends DCLogic {
     const ask = () => Promise.resolve()
       .then(() => (W.sweepMelts ? W.sweepMelts() : null))
       .then(() => (W.recoverSwaps ? W.recoverSwaps() : null))
+      .then(() => (W.sweepQuotes ? W.sweepQuotes({ awayLater: true }) : null))
       .catch(() => {});
     const until = Date.now() + this.SWAP_WAIT_MS;
     const step = () => {
@@ -44834,6 +45002,7 @@ class Component extends DCLogic {
         const till = { role: 'cashier', since: Number(row.since) || Date.now(), pass: pass };
         console.log('[foxy] till: back in the till after a relaunch');
         if (this.forgetRequests) this.forgetRequests();
+        if (this.hushSweepEntries) this.hushSweepEntries();
         this.setState(Object.assign({ till: till, open0: false }, this.homeState(till)));
         this.loadHistory();
         return true;
@@ -45123,8 +45292,8 @@ class Component extends DCLogic {
       || (s.screen === 'switchMint' && !!s.tillList) || (s.screen === 'tillTips' && !!this._tillTipsFlow);
     /* And the price a payer's tap asks the till to agree to (26d-tap.js `tapPriceOffered`, PRICE CONFIRM): thrown out, an
      * offline payment in dollars to a till in sats never went (red team 2026-11-22, POS-H12). */
-    // (a cashier's as well, for a card from another of its code's mints, the keeper 2026-12-04)
-    if (!kept && s.screen !== 'fcXmConfirm' && s.screen !== 'fcOuConfirm' && s.screen !== 'priceConfirm') {
+    // (a cashier's as well, for a card from another of its code's mints, the keeper 2026-12-04; and CURRENCY when a dual-currency card asks PAY FROM WHICH?)
+    if (!kept && s.screen !== 'fcXmConfirm' && s.screen !== 'fcOuConfirm' && s.screen !== 'priceConfirm' && !(s.screen === 'currency' && s.currencyFlow === 'card')) {
       console.log('[foxy] till: ' + s.screen + ' is not a screen the till has; back to its SET AMOUNT');
       this.setState(this.homeState());
       return;
@@ -45362,7 +45531,7 @@ class Component extends DCLogic {
         /* (and on the keeper's, not its own money that came by other ways while the till was open: a payment to its Ecash ID,
          * on chain, a lost card's take-back, its own money moving between mints. They showed at the counter, red team
          * 2026-11-22, POS-M5) */
-        && (Number(t.atMs) || 0) >= t0 && (cashier ? t.till : !t.ownWay && !splitShare(t))).map((t) => {
+        && (Number(t.atMs) || 0) >= t0 && (cashier ? t.till : !t.ownWay && !splitShare(t) && t.memo !== 'from card')).map((t) => {
         const tipOut = t.dir === 'out';
         // (a cashier's row not sent within the week after its code ended stays here, locked to the keeper: `tillStranded`)
         const waiting = cashier ? !t.tillSent && !t.tillStranded : !!t.pending && !tipOut;
@@ -53754,7 +53923,7 @@ class Component extends DCLogic {
     });
     (r.left || []).forEach((l) => rows.push(Object.assign(this.cfRow('STAYED · ' + this.mintNameOf(l.m).toUpperCase(), this.saFig(l.amt, l.u) + ' · ' + this.saWhy(l.why), { ink: '#F7931A', wide: true }), { stayed: true })));
     if (!running && r.fees) rows.push(this.cfRow('FEES', this.saFigs(r.fees)));
-    const got = r.got || {};
+    const got = (r.got && (r.got.sat > 0 || r.got.usd > 0)) ? r.got : this.saGotSoFar(r);
     /* While it goes: what the plan sends, from the confirmation (`saPlan.get`), never the nothing that has arrived yet
      * (SENDING $0.00 on the keeper's phone, 2026-12-11); and as each leg ends, what has gone, once that is more. */
     const planned = (s.saPlan && s.saPlan.get) || {};
@@ -54138,7 +54307,7 @@ class Component extends DCLogic {
       const W = this.fcW ? this.fcW() : null;
       if (!W) return;
       const flow = this.fcFlowStart(pin, key);
-      this.fcTap({ flow: 'read' }, (link, on) => W.cardGuestLook(link, Object.assign({ pin: flow.pin, onHold: () => on('writing'), on }, this.fcFlowOnly(flow))))
+      this.fcTap({ flow: 'read' }, (link, on) => W.cardGuestLook(link, Object.assign({ pin: flow.pin, balanceOnly: true, onHold: () => on('writing'), on }, this.fcFlowOnly(flow))))
         .then((card) => {
           flow.pin = '';
           this.fcTillBalanceShow(card);
@@ -54151,9 +54320,10 @@ class Component extends DCLogic {
     const amount = bal.length ? bal.map((x) => this.fcBoth(x.a, x.u)).join(' and ') : this.fcBoth((card && card.balance) || 0, (card && card.record && card.record.unit) === 'usd' ? 'usd' : 'sat');
     const lines = ((card && card.receipts && card.receipts.list) || []).slice().reverse().slice(0, 8)
       .map((r) => (r.time ? new Date(r.time * 1000).toLocaleDateString() + '  ' : '') + this.fcBoth(r.sats || 0, r.unit === 'usd' ? 'usd' : 'sat'));
+    const ownedNote = (!lines.length && card && card.info && card.info.owner) ? 'Its history is on its owner\u2019s phone.' : '';
     this.blockedCard('tillCardBalance', {
       tone: 'ask', title: 'BALANCE',
-      reason: amount + (lines.length ? '\n\n' + lines.join('\n') : ''),
+      reason: amount + (lines.length ? '\n\n' + lines.join('\n') : ownedNote ? '\n\n' + ownedNote : ''),
       retry: 'DISMISS', go: () => {},
     });
   }
@@ -54782,7 +54952,7 @@ class Component extends DCLogic {
       }),
       isRsConfirm: sc === 'rsConfirm',
       rsPickHost: (s.rsPick && s.rsPick.host) || '',
-      rsPickSats: s.rsPick ? (this.rowUnits(s.rsPick).length ? this.rowAmounts(s.rsPick) : this.group(s.rsPick.sats) + ' sats') : '\u2014',
+      rsPickSats: s.rsPick ? (s.rsPick.partial ? ((this.rowUnits(s.rsPick).length || s.rsPick.sats > 0) ? (this.rowUnits(s.rsPick).length ? this.rowAmounts(s.rsPick) : this.group(s.rsPick.sats) + ' sats') + ' (incomplete)' : 'incomplete') : (this.rowUnits(s.rsPick).length ? this.rowAmounts(s.rsPick) : this.group(s.rsPick.sats) + ' sats')) : '\u2014',
       rsPickErr: s.rsPickErr || '',
       rsConfirmCta: s.rsBusy2 ? 'WORKING\u2026' : 'REPLACE AND RESTORE',
       rsConfirmGo: () => this.adoptRestoreMint(),
