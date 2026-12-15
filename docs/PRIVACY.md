@@ -15,10 +15,10 @@ Island Bitcoin runs no server the app needs to make a payment. Every install of
 Foxy can send Island Bitcoin diagnostics: how long the app's own steps take and whether they worked, in words and
 rounded numbers from a fixed list, over Tor only, with no amounts, addresses,
 keys or names. They are on after a one-time notice on the first screen, and one
-tap turns them off. You can see them first. See "Diagnostics" below. Beyond that, Foxy sends Island Bitcoin something only if you ask Foxy's
-help chat a question (ASK FOXY, below) or send a problem report (REPORT A
+tap turns them off. You can see them first. See "Diagnostics" below. Beyond that, Foxy sends Island Bitcoin something only if you send a problem report (REPORT A
 PROBLEM, below; the app then asks whether we replied to it), or if you turn on
-SOMETHING NEW (below), which is off unless you allow it.
+SOMETHING NEW (below), which is off unless you allow it. ASK FOXY answers from
+stored answers on your iPhone, with no AI; nothing typed there leaves your phone.
 
 ## What leaves your iPhone, and where it goes
 
@@ -87,18 +87,12 @@ User-Agent and no cookies.
   on your iPhone (MY IDS); only the names go out, in the encrypted copy to your
   own recovery key that lets a restore bring them back. MY IDS opens only after
   your Face ID or PIN, where one is set.
-- **Foxy's help chat (getfoxy.io).** When you ask a question in ASK FOXY (the ?
-  on the home screen, or the last row of the menu), Foxy sends that question to
-  getfoxy.io over Tor (or over the open connection if you chose CONTINUE
-  UNPROTECTED, below), with the app's language and, when you tapped one of the
-  questions it lists, which one. Nothing else goes: no balance, no history, no
-  contact, no ID and no earlier question. An email address in it is sent as [email]. A question
-  that looks like recovery words, a key, an LNURL, an invoice or ecash is not sent
-  at all. Each question goes on a Tor circuit of its own. Nothing is sent while you
-  have chosen to work offline. The chat is answered by an AI model, as on the
-  website; what Island Bitcoin keeps of a question is described on
-  getfoxy.io/privacy. The conversation stays in the app's memory and is gone when
-  Foxy is closed.
+- **Foxy's help chat (ASK FOXY) stays on your iPhone.** Questions asked in ASK
+  FOXY are answered locally from stored answers on your phone, with no AI and
+  no network request. Nothing you type in ASK FOXY leaves your phone. The
+  conversation stays in the app's memory and is gone when Foxy is closed.
+  (Only if you choose REPORT A PROBLEM and press SEND REPORT does a report
+  leave your phone, as described below.)
 - **The Tor network.** Tor relays and directory authorities, and when a direct
   connection to Tor fails, Tor's built-in obfs4 bridges or Snowflake. These
   carry everything above. Snowflake reaches Tor through a content delivery
@@ -115,8 +109,8 @@ Three exceptions leave Foxy's Tor:
 - If Tor cannot connect, Foxy offers CONTINUE UNPROTECTED. It takes effect
   only after you confirm it in an iOS alert, and it lasts until Tor connects or
   the app is closed. During that time a row across the app reads IP ADDRESS
-  EXPOSED, and mints, price sources, Lightning address servers, the block
-  explorers' ordinary addresses and ASK FOXY's questions to getfoxy.io are
+  EXPOSED, and mints, price sources, Lightning address servers and the block
+  explorers' ordinary addresses are
   reached over HTTPS from your own IP address. Onion addresses and Nostr relays are reached over Tor only.
 - If you run Orbot, Foxy asks Orbot for its bypass, and Foxy's Tor reaches its
   relays through Orbot's local port. Everything Foxy sends still goes only

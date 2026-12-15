@@ -100,7 +100,7 @@ is the *receive* screen, not the send confirmation; a Lightning send lands on
 
 ASK FOXY, the help chat, is not a screen either: a sheet over home (`hcShown`, `data-help-chat` in
 `build/markup.html`), opened by the ? on the money card (`helpOpen`) and the menu's last row, all in
-`build/app/26x-help-chat.js` (`helpChatVals`, `hcAsk`, `hcSend`, `hcRefuse`). The same file draws the connection's state
+`build/app/26x-help-chat.js` (`helpChatVals`, `hcAsk`, `hcMatch`, `hcRefuse`) and `build/app/26x-help-answers.js` (`HC_PUBLIC`). The same file draws the connection's state
 in the price pill under BITCOIN PRICE (`routePillVals`), where home's shield used to say it.
 
 The Tor screens are not in this table. `Web/foxy-tor-gate.js` builds its own

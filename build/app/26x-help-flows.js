@@ -740,7 +740,7 @@
       textStyle: l.mono ? 'font-family:DM Mono,ui-monospace,monospace;font-size:12px;line-height:1.4;word-break:break-all;max-height:320px;overflow-y:auto' : '',
       title, hasTitle: !!title, titleInk: who === 'pay' || plain ? 'var(--ink)' : l.warn ? '#F7A94A' : 'var(--frost-ink,#BFE3EC)',
       standIn: !!l.standIn, standInText: l.why || this.hxT('STORED ANSWER · THE CHAT WAS NOT REACHED'),
-      next: (o.last && l.next) ? l.next.map((q, k) => ({ q, tap: () => this.hcAsk(q, 'choice', (l.nextKeys || [])[k]) })) : [],
+      next: (o.last && l.next) ? l.next.map((q) => ({ q, tap: () => this.hcAsk(q, 'choice') })) : [],
       chips, hasChips: chips.length > 0,
       // (Build 34) a finding's payment, named as HISTORY names it; the card's tap opens that payment's detail (`hxFinding`)
       sub: String(l.sub || ''), hasSub: !!l.sub, opens: typeof l.open === 'function',

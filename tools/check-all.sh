@@ -584,6 +584,7 @@ check "tor banner"      1 node tests/tor-banner.js
 check "home shield"     1 node tests/home-shield.js
 check "home connecting: SECURING YOUR CONNECTION… and MONEY FOUND" 1 node tests/home-connecting.js
 check "help chat"       1 node tests/help-chat.js
+check "ask foxy local"  1 node tests/ask-foxy-local.js
 check "contact stars"   1 node tests/contact-star.js
 check "menu section ring" 1 node tests/menu-section-ring.js
 check "screen log"      1 node tests/screen-log.js

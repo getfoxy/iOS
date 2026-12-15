@@ -39,7 +39,8 @@ const ALLOW_WORDS = new Set(ALLOW.words.map((w) => w.toLowerCase()));
 /* ---------- sources ---------- */
 function partsOf(dir) {
   const abs = path.join(ROOT, dir);
-  return fs.readdirSync(abs).filter((f) => f.endsWith('.js')).sort().map((f) => ({ file: dir + '/' + f, text: fs.readFileSync(path.join(abs, f), 'utf8') }));
+  // ASK FOXY stored public answers (`26x-help-answers.js`) stay English only (keeper decision, Build 35).
+  return fs.readdirSync(abs).filter((f) => f.endsWith('.js') && f !== '26x-help-answers.js').sort().map((f) => ({ file: dir + '/' + f, text: fs.readFileSync(path.join(abs, f), 'utf8') }));
 }
 /* The parts of build/app and build/wallet are pieces of one file (tools/join-sources.py joins them in name order):
  * they are parsed joined, and each line is mapped back to its part. */

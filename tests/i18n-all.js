@@ -788,13 +788,12 @@ async function runAsyncChecks() {
   const offLines = offlineHc.hcNow().lines;
   check(offLines.length === 2
     && offLines[0].text === '¿Para quién es Foxy?'
-    && offLines[1].standIn === true
-    && offLines[1].text.includes('Foxy es para quienes')
-    && offLines[1].why === 'RESPUESTA GUARDADA \u00b7 NO SE PUDO CONECTAR AL CHAT',
-    '26x-help-chat offline starter tap resolves canonical HC_STORED into Spanish with localized stand-in note',
+    && !offLines[1].standIn
+    && offLines[1].text.includes('Foxy es para quienes'),
+    '26x-help-chat offline starter tap resolves canonical HC_STORED into Spanish locally',
     JSON.stringify(offLines));
 
-  // Online starter tap: sends translated Spanish question to getfoxy.io/api/chat/ask
+  // Online starter tap: still answered locally, never sends to getfoxy.io/api/chat/ask
   const sentBodies = [];
   const onlineHc = new HcClass();
   w.FoxyWallet = {
@@ -805,9 +804,9 @@ async function runAsyncChecks() {
   };
   onlineHc.helpChatVals({}).hcStarters[1].tap();
   await new Promise((r) => setTimeout(r, 25));
-  check(sentBodies.length === 1 && sentBodies[0].question === '¿Qué es Cashu?' && sentBodies[0].from === 'starter'
-    && onlineHc.hcNow().lines[1].text === 'Respuesta en español.',
-    '26x-help-chat online starter tap sends localized question and renders live answer unchanged', JSON.stringify(sentBodies));
+  check(sentBodies.length === 0 && onlineHc.hcNow().lines[0].text === '¿Qué es Cashu?'
+    && onlineHc.hcNow().lines[1].text.includes('Cashu'),
+    '26x-help-chat online starter tap answers locally with zero network requests', JSON.stringify(sentBodies));
 
   // Refused 12 English BIP-39 words in Spanish: still refused, localized placeholder + HC_REFUSED
   const secHc = new HcClass();
