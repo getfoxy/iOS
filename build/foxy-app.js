@@ -29591,15 +29591,13 @@ class Component extends DCLogic {
     return this.stageMoney(this.fcHeld(fc, other), other);
   }
 
-  /* The unit a card's limit is typed in (software 1.23, one figure for both currencies, kept in cents): a card that holds dollars only
-   * takes it in dollars; a card that holds bitcoin, alone or with dollars, in dollars or sats, as a bitcoin card's keypad offers them.
-   * A card before 1.23 in its own unit. */
+  /* The unit a card's limit is typed in: the one the card keeps its limits in, its record's (`fc.unit`: cents on a dollar card, sats on
+   * any other), whatever it holds now. The card takes a limit as the number it is given, in its own unit, and turns only payments of
+   * the other currency at its rate: so a dollar card that holds bitcoin is set in dollars, and a bitcoin card that holds dollars alone
+   * in dollars or sats, as a bitcoin card's keypad offers them. A card before 1.23 in its own unit. */
   fcLimitUnit() {
     const fc = this.state.fc;
     if (!(fc && fc.v123)) return this.fcUnit();
-    /* (by what it holds, the design's rule: bitcoin held, dollars or sats; dollars alone, dollars; nothing yet, by what it was set up to hold) */
-    if (this.fcHeld(fc, 'sat') > 0) return 'sat';
-    if (this.fcHeld(fc, 'usd') > 0) return 'usd';
     return fc.unit === 'usd' ? 'usd' : 'sat';
   }
 
@@ -30328,7 +30326,7 @@ class Component extends DCLogic {
    * cents, typed in dollars. FOXY CARD on the send screen has no card on show: it is in the balance the money comes from,
    * dollars where this phone sends from its dollars at a mint with two, and the card tapped must hold that kind. */
   fcTypedUnitFor(flow) {
-    // (a card of 1.23's limit: dollars, or dollars and sats where it holds bitcoin, `fcLimitUnit`)
+    // (a card of 1.23's limit: in the unit the card keeps its limits in, its record's, `fcLimitUnit`)
     if (String(flow) === 'cardLimit' || String(flow) === 'cardLimitTx') return this.fcLimitUnit();
     // (the two amounts of a card's set-up: in what the card will hold, 26j-card-wheel.js `fcSuUnitNow`)
     if (/^cardSu(NoPinTx|NoPin|Tap)$/.test(String(flow))) return this.fcSuUnitNow();
@@ -34287,7 +34285,9 @@ class Component extends DCLogic {
         // change a till never handed over has been fetched and put on: said in passing, as change put back always is
         if (card && card.owes && card.owes.wrote > 0) { this.haptic && this.haptic('success'); this.refreshBalance(); this.loadHistory(); }
         // its owner, online, and its money near its date: the renewal is offered now
-        this.fcRefreshMaybe(card);
+        const renewShown = this.fcRefreshMaybe(card);
+        // a dollar card whose limits were set before this build: its owner is asked once to look at them (not over a pending flow or renewal)
+        if (typeof after !== 'function' && !renewShown) this.fcLimitsCheckMaybe(card);
       }, (e) => {
         this._fcTagNew = 0;
         // (the way a read ends that read nothing, for the caller that wants to say so: `myCardOpen`)
@@ -35979,7 +35979,7 @@ class Component extends DCLogic {
       if (Number(keep) > 0) sats = Math.round(Number(keep) / p * 1e8);
       if (txUsd) tx = Object.assign({}, typedTx, { n: Math.round(Number(typedTx.usd) / p * 1e8) });
     }
-    const more = v123 ? Object.assign({ unit: lu, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) }, answer || {}) : {};
+    const more = v123 ? Object.assign({ unit: lu, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) }, answer || {}) : { unit: lu };
     /* (a per tap limit on a card with pieces larger than it: its money is recut under it in the same tap, under its limits lifted, as the
      * wallet's `cardSetLimit` does it: with the PIN or on a card that has none, a card of the deep drawer, not one that holds both currencies) */
     const fcL = this.state.fc;
@@ -35994,7 +35994,7 @@ class Component extends DCLogic {
     const had = (answer && Number(answer.had) > 0) ? Number(answer.had) : (card0 && card0.info && card0.info.rateSaid ? Number(card0.info.rate) || 0 : 0);
     let figure;
     try {
-      figure = W.cardLimitFigure(Object.assign({ v123, cardUnit: fcL && fcL.unit, sats, usd: keep, had }, v123 ? more : {}));
+      figure = W.cardLimitFigure(Object.assign({ v123, cardUnit: fcL && fcL.unit, sats, usd: keep, had }, more));
     } catch (e) {
       this.fcFailed(e, { again });
       return;
@@ -36921,6 +36921,28 @@ class Component extends DCLogic {
       reason: 'Its money is good until ' + this.fcDay(fc.first) + '. Renew it for ' + this.fcHoldDays() + ' days.',
       retry: 'RENEW', go: () => this.fcRenew(),
       shut: { label: 'LATER' },
+    });
+    return true;
+  }
+
+  /* CHECK YOUR LIMITS, once, at its owner's read on the card's screen: a dollar card whose limits were written before
+   * this build (the wallet's `cardLimitsToCheck` decides; `cardLimitsCheckedNote` marks it once the owner acts on or closes the prompt).
+   * LIMITS opens the card's limits as its menu does; nothing is written to the card, and nothing is changed by itself. */
+  fcLimitsCheckMaybe(card) {
+    const W = this.fcW();
+    const fc = this.state.fc;
+    if (!W || !W.cardLimitsToCheck || !card || !fc || fc.key !== card.key || this.state.screen !== 'flashcard' || this._blockedEl) return;
+    let due = false;
+    try { due = W.cardLimitsToCheck(card) === true; } catch (e) { due = false; }
+    if (!due) return;
+    console.log('[foxy] card: its limits were set before this build; its owner is asked to check them');
+    const mark = () => { try { if (W.cardLimitsCheckedNote) W.cardLimitsCheckedNote(card.key); } catch (e) {} };
+    this.blockedCard('fc-limits-check', {
+      tone: 'warn', title: 'CHECK YOUR LIMITS',
+      reason: 'A limit changed while this card held bitcoin may be higher than you typed. Open LIMITS and check each one.',
+      retry: 'LIMITS', go: () => { mark(); this.fcSetLimit(); },
+      shut: { label: 'CLOSE', tap: mark },
+      onClose: mark,
     });
   }
 

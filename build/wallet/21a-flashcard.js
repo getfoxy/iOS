@@ -405,6 +405,8 @@
         cardDesignNote(card.key, design);
         // what its owner chose it to hold (a set-up with nothing chosen takes off what an earlier one left)
         cardHoldNote(card.key, hold);
+        // (its limits were written in its own unit now: nothing for CHECK YOUR LIMITS to ask, `cardLimitsToCheck`)
+        cardLimitsCheckedNote(card.key);
         /* The read after it: from what this tap wrote, and the card asked only what it alone can say (`cardSetUpAfter`: its grant, GET_INFO,
          * its record and its secret). A set-up cut short and finished here is read whole, as before. */
         if (finishing) return FoxyWallet.cardLook(link, { mine: true });
@@ -974,8 +976,11 @@
       if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var npGiven = o.noPin !== undefined && o.noPin !== null && o.noPin !== false;
-      var sats = Math.round(Number(npGiven ? (o.noPin === true ? o.sats : o.noPin) : o.sats));
-      if (!(sats >= 0 && sats <= 4294967295)) return Promise.reject(cardError('bad-limit', 'That is not a limit a card can hold.'));
+      var raw = npGiven ? (o.noPin === true ? o.sats : o.noPin) : o.sats;
+      if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0 || raw > 4294967295) {
+        return Promise.reject(cardError('bad-limit', 'That is not a limit a card can hold.'));
+      }
+      var sats = raw;
       var t = cardTalk(link);
       var key, dollars = false;
       /* Read the short way: a limit is set, and what is on the card is not looked at. The allowance's twelve bytes carry the limit
@@ -992,6 +997,10 @@
         /* Every figure is in the card's own unit (sats, or cents on a dollar card). A dollar card's limits are cents, set in dollars and held in dollars: no note of dollars to follow the price is kept
          * for it (and any there was is cleared), so nothing ever re-pegs it (`cardLook`). */
         dollars = card.record && card.record.unit === 'usd';
+        // (a figure said to be in another unit than the card's own, `o.unit`, is refused before anything is written: the card takes it as it is)
+        if (o.unit !== undefined && o.unit !== null && o.unit !== '' && unitOf(o.unit) !== (dollars ? 'usd' : 'sat')) {
+          throw cardError('bad-limit', 'That limit is not in this card\u2019s own currency, so it was not written.');
+        }
         if (npGiven) {
           if (sats > 0 && !card.info.pinSet) throw cardRefused('6984');
           if (!card.mine) throw cardRefused('6a91');
@@ -1063,6 +1072,10 @@
     cardApprove: function (op) { return cardApprove(op); },
     /* The number a limit will be written with, for the keeper's yes before the tap (08a-flashcard.js `cardLimitFigure`): { n, unit, rate }. */
     cardLimitFigure: function (o) { return cardLimitFigure(o); },
+    /* CHECK YOUR LIMITS: true when an owner's read of a dollar card with limits should prompt once (`cardLimitsToCheck`),
+     * and `cardLimitsCheckedNote` to record that the owner has acknowledged it. */
+    cardLimitsToCheck: function (card) { return cardLimitsToCheck(card); },
+    cardLimitsCheckedNote: function (cardKey) { return cardLimitsCheckedNote(cardKey); },
 
     /* The cards on file here: those this phone set up with a key to take their money back, and those it claimed (TIE OWNERSHIP),
      * { key: { mint, refundKey, at, ... } }. Not a card it only loaded, nor one it set up as cash for somebody else. */
