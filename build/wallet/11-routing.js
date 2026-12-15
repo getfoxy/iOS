@@ -86,9 +86,13 @@
       }
       // whatever was waiting for a route that was on its way hears how that ended (`routeSoon`)
       routeChanged();
-      /* A quote sweep held for want of a route runs now that there is one.
-       * After this push has been told to everyone, not inside it. */
-      if (quoteSweepHeld && routeOpen()) {
+      /* A quote sweep, held-melt sweep or swap recovery held for want of a route
+       * runs now that there is one. After this push has been told to everyone, not inside it. */
+      if (!wasOpen && routeOpen()) {
+        if (load(K.melting, []).length) meltSweepHeld = true;
+        if (loadSwaps().length) swapRecoverHeld = true;
+      }
+      if ((quoteSweepHeld || meltSweepHeld || swapRecoverHeld) && routeOpen()) {
         Promise.resolve().then(function () { return FoxyWallet._sweepHeldNow(); });
       }
       /* Tor has just come up on a wallet that was connected for real already (it went offline and came back in one

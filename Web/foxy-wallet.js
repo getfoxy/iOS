@@ -460,6 +460,9 @@
    * else connected the wallet, such as a mint switch. Set here, cleared when a
    * sweep really starts, and read when a route comes up (`_privacy`). */
   var quoteSweepHeld = false;
+  var meltSweepHeld = false;
+  var swapRecoverHeld = false;
+  var swapRecovering = /** @type {?Promise<Array<any>>} */ (null);
   /* The walk of the other mints' invoices in flight, if one is (`_sweepAway`), and the mints it could not reach
    * lately: canonical address → when it may be asked again. */
   var awaySweep = /** @type {?Promise<Array<any>>} */ (null);
@@ -63076,9 +63079,13 @@
       }
       // whatever was waiting for a route that was on its way hears how that ended (`routeSoon`)
       routeChanged();
-      /* A quote sweep held for want of a route runs now that there is one.
-       * After this push has been told to everyone, not inside it. */
-      if (quoteSweepHeld && routeOpen()) {
+      /* A quote sweep, held-melt sweep or swap recovery held for want of a route
+       * runs now that there is one. After this push has been told to everyone, not inside it. */
+      if (!wasOpen && routeOpen()) {
+        if (load(K.melting, []).length) meltSweepHeld = true;
+        if (loadSwaps().length) swapRecoverHeld = true;
+      }
+      if ((quoteSweepHeld || meltSweepHeld || swapRecoverHeld) && routeOpen()) {
         Promise.resolve().then(function () { return FoxyWallet._sweepHeldNow(); });
       }
       /* Tor has just come up on a wallet that was connected for real already (it went offline and came back in one
@@ -66941,14 +66948,50 @@
      * with the mint's current keysets (`connect`). The mark stays for that
      * sweep to clear. */
     _sweepHeldNow: function () {
-      if (!quoteSweepHeld || !routeOpen() || !wallet || wallet.foxyFromCache) return Promise.resolve([]);
+      if ((!quoteSweepHeld && !meltSweepHeld && !swapRecoverHeld) || !routeOpen() || !wallet || wallet.foxyFromCache) return Promise.resolve([]);
       // a card's sheet is up: once it is down (`cardAfter`)
       if (cardSheetUp()) { cardAfter(function () { FoxyWallet._sweepHeldNow(); }); return Promise.resolve([]); }
-      console.log('[foxy] a route is up and the quote sweep was held \u2014 running it now');
-      return FoxyWallet.sweepQuotes().then(null, function (e) {
-        console.warn('[foxy] the held quote sweep:', e && e.message);
-        return [];
-      });
+      var runQuotes = quoteSweepHeld;
+      var runMelts = meltSweepHeld;
+      var runSwaps = swapRecoverHeld;
+      meltSweepHeld = false;
+      swapRecoverHeld = false;
+      if (runQuotes) console.log('[foxy] a route is up and the quote sweep was held \u2014 running it now');
+      var chain = runQuotes
+        ? FoxyWallet.sweepQuotes().then(null, function (e) {
+            console.warn('[foxy] the held quote sweep:', e && e.message);
+            return [];
+          })
+        : Promise.resolve([]);
+      if (runMelts) {
+        chain = chain.then(function (claimed) {
+          if (!routeOpen()) { meltSweepHeld = true; return claimed; }
+          return FoxyWallet.sweepMelts().then(function (settled) {
+            if (settled && settled.length && typeof FoxyWallet._onMeltsSettled === 'function') {
+              try { FoxyWallet._onMeltsSettled(settled); } catch (e) {}
+            }
+            return claimed;
+          }, function (e) {
+            console.warn('[foxy] the held melt sweep:', e && e.message);
+            return claimed;
+          });
+        });
+      }
+      if (runSwaps) {
+        chain = chain.then(function (claimed) {
+          if (!routeOpen()) { swapRecoverHeld = true; return claimed; }
+          return FoxyWallet.recoverSwaps().then(function (recovered) {
+            if (recovered && recovered.length && typeof FoxyWallet._onMeltsSettled === 'function') {
+              try { FoxyWallet._onMeltsSettled(recovered); } catch (e) {}
+            }
+            return claimed;
+          }, function (e) {
+            console.warn('[foxy] the held swap recovery:', e && e.message);
+            return claimed;
+          });
+        });
+      }
+      return chain;
     },
 
     /* `other`: { w, here } — a wallet for a mint the phone is not connected to, and that mint's address as its
@@ -67484,9 +67527,12 @@
      * balance until the person happened to switch there
      * (tools/live/offline-cross-scenarios.js `move-fail`). */
     recoverSwaps: function () {
-      if (!wallet || !routeOpen()) return Promise.resolve([]);
-      return FoxyWallet._recoverSwapsOnce().then(function (out) {
-        if (!routeOpen()) return out;
+      if (swapRecovering) return swapRecovering;
+      if (!routeOpen()) { swapRecoverHeld = true; return Promise.resolve([]); }
+      if (!wallet) return Promise.resolve([]);
+      swapRecoverHeld = false;
+      var answer = FoxyWallet._recoverSwapsOnce().then(function (out) {
+        if (!routeOpen()) { swapRecoverHeld = true; return out; }
         var here = mintOf(wallet);
         var away = {};
         loadSwaps().forEach(function (r) {
@@ -67503,13 +67549,18 @@
           });
         }, Promise.resolve(out || []));
       });
+      swapRecovering = answer;
+      var free = function () { if (swapRecovering === answer) swapRecovering = null; };
+      answer.then(free, free);
+      return answer;
     },
 
     /* `other`: { w, here } — a wallet for a mint the phone is not connected
      * to, and that mint's address. Only the records there are looked at. */
     _recoverSwapsOnce: function (other) {
       var w = other ? other.w : wallet;
-      if (!w || !routeOpen()) return Promise.resolve([]);
+      if (!routeOpen()) { swapRecoverHeld = true; return Promise.resolve([]); }
+      if (!w) return Promise.resolve([]);
       var here = other ? canonicalMint(other.here) : mintOf(w);
       /* A send whose token is written down under the entry its record names
        * finished; only the record's drop was not reached. Let go before any
@@ -67991,6 +68042,9 @@
     sweepMelts: function () {
       /* One sweep at a time, and everyone gets its answer (see `sweeping`). */
       if (sweeping) return sweeping;
+      if (!routeOpen()) { meltSweepHeld = true; return Promise.resolve([]); }
+      if (!wallet) return Promise.resolve([]);
+      meltSweepHeld = false;
       /* This mint's first, then every other mint a melt is held at.
        *
        * They used to be "left alone" until the phone was next connected
@@ -68003,7 +68057,7 @@
        * sats). Asked now with a wallet made for that mint, which connects
        * the phone nowhere and changes nothing about where it is. */
       var answer = FoxyWallet._sweepMeltsOnce().then(function (settled) {
-        if (!routeOpen()) return settled;
+        if (!routeOpen()) { meltSweepHeld = true; return settled; }
         var here = String(mintUrl || '').replace(/\/+$/, '');
         var away = {};
         load(K.melting, []).forEach(function (e) {
@@ -68092,7 +68146,7 @@
     /* `other`: { w, here } — a wallet for a mint the phone is not connected
      * to, and that mint's address. Only the melts held there are looked at. */
     _sweepMeltsOnce: function (other) {
-      if (!routeOpen()) return Promise.resolve([]);
+      if (!routeOpen()) { meltSweepHeld = true; return Promise.resolve([]); }
       var w = other ? other.w : wallet;
       var held = load(K.melting, []);
       if (!w || !held.length) return Promise.resolve([]);
@@ -86781,4 +86835,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b8dfed00decfc7ba2e66a77fd35484955337facef6a35b43595883936cf33bf2';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9b8708c0756007e564974ee1c75f391bbf38cf2bad22b52a0412567faf4eb247';

@@ -213,6 +213,7 @@
          * raised as it is, NOW AT that mint: home's balance and history do
          * not move for it, and a payment nobody saw land is asked for twice. */
         if (W.onSwept) W.onSwept((claimed) => { this.stuckInvoiceLanded(claimed); this.refreshBalance(); this.loadHistory(); (claimed || []).forEach((c) => c && c.away && c.awayAt && !(c.till && !this.state.till) && (Number(c.amount) > 0 || Number(c.sats) > 0) && this.announcePayment(c)); });
+        if (W.onMeltsSettled) W.onMeltsSettled(() => { this.refreshBalance(); this.loadHistory(); });
         /* A payment Foxy was closed in the middle of making. The mint had made
          * it, so it is rebuilt from what was written down and put on its own
          * entry — but it never reached the other phone, and the person has to

@@ -428,6 +428,89 @@ async function run() {
        'no pause timer or repeating timer left running', liveSince(c, mark).map((t) => t.ms).join(','));
   }
 
+  /* ---- 6: held melts and lost swaps re-run when the route opens ----------- */
+  {
+    const c = page({});
+    await c.W.connect(MINT, null, null, { remember: true });
+    // fund 100 sats so the books balance when the held melt returns its proof
+    const fund = await c.W.invoice(100, '');
+    c.mint.payQuote(fund.hash);
+    await c.W.claim(fund.hash);
+    const pk = 'foxy.cashu.proofs.' + MINT;
+    const heldProofs = JSON.parse(c.storage.getItem(pk) || '[]');
+    c.storage.setItem(pk, '[]');
+    // seed a held melt (UNPAID, >2 min old)
+    const qf = await c.W.quoteFee('lnbc100n1ptest');
+    const meltQuote = qf.quote.quote;
+    c.storage.setItem('foxy.cashu.melting', JSON.stringify([{
+      quote: meltQuote, mint: MINT, unit: 'sat', amount: 100, feeReserve: 0,
+      proofs: heldProofs, at: Math.floor(Date.now() / 1000) - 180,
+    }]));
+    let meltsSettledFired = 0;
+    c.W.onMeltsSettled(() => { meltsSettledFired += 1; });
+    const meltHits = () => c.hits.filter((h) => String((h && (h.path || h.url)) || h).indexOf('/v1/melt/quote/bolt11/') >= 0).length;
+    const swapsBefore = meltHits();
+    route(c, 'coming');
+    await c.W.resumeSweeps();
+    const afterClosed = meltHits();
+    ok(afterClosed === swapsBefore, 'with the gate closed, sweepMelts asks the mint nothing', String(afterClosed - swapsBefore));
+    route(c, 'up');
+    const meltDone = await until(() => JSON.parse(c.storage.getItem('foxy.cashu.melting') || '[]').length === 0, 2500);
+    const notified = await until(() => meltsSettledFired >= 1, 1000);
+    ok(meltDone, 'when the route opens, held sweepMelts runs again and settles the held melt',
+       'remaining=' + JSON.parse(c.storage.getItem('foxy.cashu.melting') || '[]').length);
+    ok(notified, 'and notifies onMeltsSettled so the screen refreshes', 'fired=' + meltsSettledFired);
+  }
+  {
+    const c = page({});
+    await c.W.connect(MINT, null, null, { remember: true });
+    // track recoverSwaps calls when route opens after a held resumeSweeps
+    let recoverCalls = 0;
+    const origRecover = c.W._recoverSwapsOnce;
+    c.W._recoverSwapsOnce = function () {
+      recoverCalls += 1;
+      return origRecover.apply(this, arguments);
+    };
+    route(c, 'coming');
+    await c.W.resumeSweeps();
+    ok(recoverCalls === 0, 'with the gate closed, recoverSwaps does not run', 'calls=' + recoverCalls);
+    route(c, 'up');
+    const ran = await until(() => recoverCalls >= 1, 2500);
+    ok(ran, 'when the route opens, held recoverSwaps runs again', 'calls=' + recoverCalls);
+  }
+  {
+    // repeated _privacy('up') pushes while sweepQuotes is in flight must not fire duplicate recoverSwaps runs
+    const c = page({});
+    await c.W.connect(MINT, null, null, { remember: true });
+    await c.W.invoice(500, '');
+    c.slow = (p) => (p.indexOf('/v1/mint/quote/bolt11/') === 0 ? 120 : 0);
+    let recoverCalls = 0;
+    const origRecover = c.W._recoverSwapsOnce;
+    c.W._recoverSwapsOnce = function () {
+      recoverCalls += 1;
+      return origRecover.apply(this, arguments);
+    };
+    route(c, 'coming');
+    await c.W.resumeSweeps();
+    ok(recoverCalls === 0, 'before route opens, recoverSwaps has not run', 'calls=' + recoverCalls);
+    route(c, 'up');
+    await sleep(15);
+    route(c, 'up');
+    await sleep(15);
+    route(c, 'up');
+    const ran = await until(() => recoverCalls >= 1, 2500);
+    await sleep(250);
+    ok(ran && recoverCalls === 1, 'back-to-back route-up pushes while sweepQuotes is slow run _recoverSwapsOnce once', 'calls=' + recoverCalls);
+    // concurrent direct recoverSwaps() callers share the in-flight run
+    let slowCalls = 0;
+    c.W._recoverSwapsOnce = function () {
+      slowCalls += 1;
+      return new Promise((res) => setTimeout(() => res([]), 60));
+    };
+    const [a, b] = await Promise.all([c.W.recoverSwaps(), c.W.recoverSwaps()]);
+    ok(slowCalls === 1 && Array.isArray(a) && Array.isArray(b), 'concurrent recoverSwaps() callers share one in-flight run', 'calls=' + slowCalls);
+  }
+
   console.log(failed ? '\n' + failed + ' check(s) failed' : '\nall stuck-invoice re-arm checks pass');
   process.exit(failed ? 1 : 0);
 }

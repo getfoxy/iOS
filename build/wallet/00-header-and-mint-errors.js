@@ -459,6 +459,9 @@
    * else connected the wallet, such as a mint switch. Set here, cleared when a
    * sweep really starts, and read when a route comes up (`_privacy`). */
   var quoteSweepHeld = false;
+  var meltSweepHeld = false;
+  var swapRecoverHeld = false;
+  var swapRecovering = /** @type {?Promise<Array<any>>} */ (null);
   /* The walk of the other mints' invoices in flight, if one is (`_sweepAway`), and the mints it could not reach
    * lately: canonical address → when it may be asked again. */
   var awaySweep = /** @type {?Promise<Array<any>>} */ (null);
