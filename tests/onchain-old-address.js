@@ -352,9 +352,8 @@ async function hold() {
   const wipeSays = () => {
     const d = P.window.document;
     const m = new Function('window', 'document', 'return {' + method('askDeleteAll(overlay) {') + '}')(P.window, d);
-    // (Build 34) DELETE ALL DATA's first ask also names SEND ALL's unclaimed tokens (14-reconcile-seed-restore.js
-    // `sendAllTokensWords`): none here
-    m.askDeleteAll.call({ wipeAndRestart() {}, sendAllTokensWords() { return ''; }, deleteAllRefused() { return false; } }, null);
+    // (Build 34/35) DELETE ALL DATA's first ask also names SEND ALL's unclaimed tokens, locked tokens, and unsent Ecash IDs: none here
+    m.askDeleteAll.call({ wipeAndRestart() {}, sendAllTokensWords() { return ''; }, lockedTokensWords() { return ''; }, cidUnsentWords() { return ''; }, deleteAllRefused() { return false; } }, null);
     const text = d.body.textContent;
     Array.from(d.body.children).forEach((c) => c.remove());
     return text;
