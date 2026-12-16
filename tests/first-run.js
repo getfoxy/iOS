@@ -1,7 +1,7 @@
 'use strict';
 require('./page-store');   // the store under every page (tests/page-store.js)
-/* first-run.js — the first launch's opening screen, the Terms and Privacy texts behind it, and the Bluetooth question
- * that now waits for the first RECEIVE or SEND (the keeper, 2026-11-19).
+/* first-run.js — the first launch's opening screen, the Terms and Privacy texts behind it, and the Bluetooth screen
+ * shown once right after Terms and Privacy on first open (Build 35), with askBluetooth kept as fallback.
  *
  *     node tests/first-run.js
  *
@@ -14,10 +14,12 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   3  the notice and the reports: PROCEED on a beta build, and only there, tells the phone the notice was seen (through
  *      the wallet, or straight to the phone before the wallet is loaded); nothing is told before PROCEED. A beta whose
  *      opening screen was passed on an earlier build without the notice is shown it once more; nobody else is
- *   4  no Bluetooth question after PROCEED, and nothing that starts Bluetooth asked of the phone there
- *   5  the Bluetooth question (`FoxyGate.askBluetooth`): asked only when not answered — by this question on any build,
- *      or by iOS before it (`__foxyLaunch.bluetooth`); REJECT and APPROVE each write it down and go on; and the wallet
- *      refuses to start Bluetooth (`tapReceive`, `tapPay`) until it is answered
+ *   4  Bluetooth screen right after PROCEED on first open (terms → privacy → Bluetooth → home, once): titled TAP TO PAY,
+ *      local demo video (no http/https source), Reduce Motion shows poster still, existing install that already answered
+ *      never sees it again, and nothing starts Bluetooth until APPROVE
+ *   5  the Bluetooth question fallback (`FoxyGate.askBluetooth`): asked only when not answered — by this question on any
+ *      build, or by iOS before it (`__foxyLaunch.bluetooth`); REJECT and APPROVE each write it down and go on; and the
+ *      wallet refuses to start Bluetooth (`tapReceive`, `tapPay`) until it is answered
  *   6  the app (build/foxy-app.js): home starts no Bluetooth before the answer and asks nothing; the first RECEIVE and
  *      the first SEND ask, and go on whichever the answer; any other screen that would start Bluetooth asks there; TAP
  *      asks first; answered on an older build, or by iOS, nothing is asked; TERMS and PRIVACY POLICY in SETTINGS
@@ -106,15 +108,72 @@ function opening(o) {
       'reading them asks the phone for nothing: no browser, no request');
     ok(!t.sent.some((m) => m.action === 'openCompany'), 'and no outside page is opened', t.sent.map((m) => m.action).join(' '));
 
-    // ---- 3 and 4: PROCEED ----
+    // ---- 3 and 4: PROCEED → Bluetooth screen on first open ----
     ok(t.click('ftg-warn-go'), 'PROCEED');
     await sleep(500);
     ok(!t.warn(), 'the opening screen goes');
     ok(t.seenTold() === 1, 'a beta build: PROCEED tells the phone the notice was seen, once', String(t.seenTold()));
     ok(!!t.w.localStorage.getItem('foxy.warned') && !!t.w.localStorage.getItem('foxy.beta.told'), 'and, the phone having answered it is seen, it is written down');
-    ok(!t.w.document.getElementById('ftg-bt'), 'no Bluetooth question after it');
-    ok(t.radio().length === 0, 'and nothing that starts Bluetooth is asked of the phone', t.radio().join(' '));
-    ok(t.G.bluetoothAnswered() === false && t.G.visible() === true, 'the question is still to be asked (the launch screen is up)');
+    const bt = t.w.document.getElementById('ftg-bt');
+    ok(!!bt, 'first open: the Bluetooth screen appears right after Terms and Privacy, before home');
+    const vid = bt && bt.querySelector('video');
+    const stillImg = bt && bt.querySelector('img.ftg-bt-still');
+    const src = vid ? (vid.getAttribute('src') || '') : '';
+    const poster = vid ? (vid.getAttribute('poster') || '') : '';
+    ok(!!bt && bt.querySelector('.ftg-bt-title').textContent === 'TAP TO PAY'
+      && /Foxy uses Bluetooth for tap to pay\./.test(bt.textContent)
+      && /Please allow Foxy to access your Bluetooth\./.test(bt.textContent),
+      'Bluetooth screen titled TAP TO PAY with the two lines');
+    ok(!!vid && src === 'img/foxy-tap-demo.mp4' && poster === 'img/foxy-tap-demo-poster.jpg'
+      && !/^https?:/i.test(src) && !/^https?:/i.test(poster)
+      && vid.muted === true && vid.loop === true && vid.hasAttribute('playsinline') && vid.autoplay === true,
+      'local demo video with poster, muted/loop/playsinline/autoplay, and no http/https source', src + ' | ' + poster);
+    ok(!!stillImg && (stillImg.getAttribute('src') || '') === 'img/foxy-tap-demo-poster.jpg', 'poster still element bundled locally');
+    ok(t.radio().length === 0, 'nothing that starts Bluetooth is asked of the phone before APPROVE', t.radio().join(' '));
+    ok(t.G.bluetoothAnswered() === false && t.G.visible() === true, 'unanswered while on the Bluetooth screen, and gate counts as visible');
+    // answer APPROVE on first open: asks iOS and moves on whatever iOS says
+    t.click('ftg-bt-go');
+    await sleep(40);
+    ok(t.radio().join(' ') === 'bluetoothAsk', 'APPROVE asks iOS');
+    t.w.__foxyBluetoothAnswer('allowed');
+    await sleep(450);
+    ok(!t.w.document.getElementById('ftg-bt') && t.G.bluetoothAnswered() === true, 'answered: Bluetooth screen leaves and never returns');
+    t.G.holdVerify(false);
+  }
+  // ---- 4b: Reduce Motion shows the poster still, never autoplays the video ----
+  {
+    const t = opening({ launch: { beta: false, bluetooth: 'notDetermined' } });
+    t.w.matchMedia = (q) => ({ matches: /prefers-reduced-motion:\s*reduce/.test(String(q)), addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+    let played = 0;
+    const origPlay = t.w.HTMLMediaElement.prototype.play;
+    t.w.HTMLMediaElement.prototype.play = function () { played += 1; return Promise.resolve(); };
+    await sleep(40);
+    t.click('ftg-warn-go');
+    await sleep(80);
+    const bt = t.w.document.getElementById('ftg-bt');
+    const vid = bt && bt.querySelector('video');
+    const img = bt && bt.querySelector('img.ftg-bt-still');
+    ok(!!bt && !!vid && !!img && vid.style.display === 'none' && img.style.display === 'block'
+      && vid.autoplay === false && played === 0,
+      'Reduce Motion: shows poster still, hides video, and does not autoplay',
+      'vid=' + (vid && vid.style.display) + ' img=' + (img && img.style.display) + ' autoplay=' + (vid && vid.autoplay) + ' played=' + played);
+    t.w.HTMLMediaElement.prototype.play = origPlay;
+    t.click('ftg-bt-no');
+    await sleep(450);
+    t.G.holdVerify(false);
+  }
+  // ---- 4c: existing install that already answered never sees the Bluetooth screen again (even after beta notice re-show) ----
+  for (const [what, launch, store] of [
+    ['answered on an older build (foxy.bt.asked)', { beta: true, betaSeen: false, bluetooth: 'notDetermined' }, { 'foxy.warned': '1', 'foxy.bt.asked': 'approved, iOS said allowed' }],
+    ['iOS already allowed Bluetooth', { beta: true, betaSeen: false, bluetooth: 'allowed' }, { 'foxy.warned': '1' }],
+    ['iOS already denied Bluetooth', { beta: true, betaSeen: false, bluetooth: 'denied' }, { 'foxy.warned': '1' }],
+  ]) {
+    const t = opening({ launch, store, betaPhone: {} });
+    await sleep(40);
+    ok(!!t.warn(), what + ': beta notice shown');
+    t.click('ftg-warn-go');
+    await sleep(120);
+    ok(!t.w.document.getElementById('ftg-bt'), what + ': PROCEED does not show the Bluetooth screen again');
     t.G.holdVerify(false);
   }
   // the wallet not loaded yet when PROCEED is pressed: straight to the phone
@@ -234,7 +293,9 @@ function opening(o) {
     t.click('ftg-warn-go');
     await sleep(80);
     ok(t.seenTold() === 0 && !t.w.localStorage.getItem('foxy.beta.told'), what + ': PROCEED tells the phone nothing about reports');
-    ok(!!t.w.localStorage.getItem('foxy.warned') && !t.w.document.getElementById('ftg-bt'), what + ': and no Bluetooth question');
+    ok(!!t.w.localStorage.getItem('foxy.warned') && !!t.w.document.getElementById('ftg-bt'), what + ': and the Bluetooth screen follows on first open');
+    t.click('ftg-bt-no');
+    await sleep(450);
     t.G.holdVerify(false);
   }
 
@@ -292,8 +353,8 @@ function opening(o) {
     let went = 0;
     ok(G.askBluetooth(() => { went += 1; }) === true && !!t.w.document.getElementById('ftg-bt'), 'askBluetooth puts the question up');
     const bt = t.w.document.getElementById('ftg-bt');
-    ok(/Enable tap to pay/.test(bt.textContent) && /Foxy uses Bluetooth for tap to pay\./.test(bt.textContent)
-      && /Please allow Foxy to access your Bluetooth\./.test(bt.textContent), 'in its own words, as before');
+    ok(/TAP TO PAY/.test(bt.textContent) && /Foxy uses Bluetooth for tap to pay\./.test(bt.textContent)
+      && /Please allow Foxy to access your Bluetooth\./.test(bt.textContent), 'titled TAP TO PAY with the two lines');
     ok(went === 0 && G.visible() === true, 'nothing goes on until it is answered, and it counts as the gate being up');
     // the wallet will not start Bluetooth while it is unanswered
     const r1 = await t.W.tapReceive('').then(() => 'started', (e) => e.message);

@@ -75,6 +75,8 @@ ASSETS = {
     'Web/foxy-intro-last.png':  (71955,   '137a597ceaad06f1e22817d037b390973e38e03b5869b08f625d8949cedcd725'),
     'Web/img/foxy-wait.mp4':    (1198649, '4e517b5c3513f55fb3432d3517af156e08a3d16d093950bcb9390f2a50d3ca0d'),
     'Web/img/foxy-wait-first.png': (52880, '8886855ab558c96d8b387390292d58f90894e55fabaca41d2c7754cafae0d08c'),
+    'Web/img/foxy-tap-demo.mp4': (1037142, '026d0c7d0866b0ea389a851b5f56ca30b27b03ac2b7ef6087642b8d98464eac2'),
+    'Web/img/foxy-tap-demo-poster.jpg': (31814, '19b1ab783a6122938814ce495fd7d7c824692e861b280e5419befb7747ccd1f3'),
     # the card designs the card screens and the tap animation draw (REL-M5: they were the eight files not pinned)
     'Web/img/card-el1-beaker.png':   (62049, '19837624bef45274cd097abbce709dbba4bba0ad671de36b9fa1a0c492a0adc2'),
     'Web/img/card-fx1-portrait.jpg': (125864, 'aae7288429d5aed7b9f4c5c9a5d0282f125b0b641013e141f4ba70b38c00ad5b'),
