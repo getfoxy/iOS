@@ -101,7 +101,9 @@ async function run() {
   // Give fire-and-forget reqKeyKeep a tick to dispatch
   await new Promise((r) => setTimeout(r, 20));
   const keepCall = rx1.calls.find((c) => c.action === 'reqKeyKeep');
+  const NPROFILE_PUB = '3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d';
   ok(!!keepCall && keepCall.reqId === req.id, 'showing a Nostr Cashu code asks native to keep its key (reqKeyKeep)', JSON.stringify(keepCall));
+  ok(!!keepCall && keepCall.pub === NPROFILE_PUB, 'reqKeyKeep sends the 64-hex pubkey decoded from the code nprofile', JSON.stringify(keepCall));
 
   // Verify no secret ever appears in FoxyStore
   const dump1 = JSON.stringify(storeDump(rx1.storage));

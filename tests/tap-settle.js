@@ -499,8 +499,8 @@ async function run() {
     global.window = { FoxyWallet: { auditTrail: () => [], paymentWords: () => '', tokenRefundUntil: () => pastMs } };
     const vPast = app.renderTxDetail({ s: {}, sc: 'txDetail', tx: fakeTx });
     ok(vPast.txCanReclaim === false && vPast.txTokenNoteShown === true
-      && /Nobody has taken this ecash yet/i.test(vPast.txTokenNote) && !/can\u2019t be taken back/i.test(vPast.txTokenNote),
-      'txDetail after the refund date shows post-date wording and hides RECLAIM :: ' + vPast.txTokenNote);
+      && /Nobody took it in time\. Foxy is bringing it back to you\./.test(vPast.txTokenNote) && !/can\u2019t be taken back/i.test(vPast.txTokenNote),
+      'txDetail after the refund date shows auto-refund wording and hides RECLAIM :: ' + vPast.txTokenNote);
 
     global.window = { FoxyWallet: { auditTrail: () => [], paymentWords: () => '', tokenRefundUntil: () => 0 } };
     // an unlocked unclaimed token still offers RECLAIM and keeps PENDING

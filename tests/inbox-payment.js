@@ -289,7 +289,15 @@ async function run() {
     const key = 'f' + i;
     try { W._requestPaid(text, key); } catch (e) { threw += 1; }
   }
-  await wait(600);
+  const fuzzEnd = Date.now() + 10000;
+  while (Date.now() < fuzzEnd) {
+    const have = new Set(ctx.answers.map((a) => a.answer));
+    let seen = 0;
+    for (let i = 0; i < CASES; i++) if (have.has('f' + i)) seen += 1;
+    if (seen >= CASES) break;
+    await wait(50);
+  }
+  await wait(50);
   for (let i = 0; i < CASES; i++) {
     const hit = ctx.answers.filter((a) => a.answer === 'f' + i);
     if (hit.length === 1) answered += 1; else wrongCount += 1;
@@ -327,7 +335,15 @@ async function run() {
     try { text = JSON.stringify(body); } catch (e) { text = String(body); }
     try { W._requestPaid(text, 'c' + i); } catch (e) { closedThrew += 1; }
   }
-  await wait(400);
+  const closedEnd = Date.now() + 10000;
+  while (Date.now() < closedEnd) {
+    const have = new Set(ctx.answers.map((a) => a.answer));
+    let seen = 0;
+    for (let i = 0; i < CLOSED; i++) if (have.has('c' + i)) seen += 1;
+    if (seen >= CLOSED) break;
+    await wait(50);
+  }
+  await wait(50);
   for (let i = 0; i < CLOSED; i++) {
     const hit = ctx.answers.filter((a) => a.answer === 'c' + i);
     if (hit.length && hit[0].status === 200) closedTaken += 1;
