@@ -171,14 +171,17 @@ enum FieldLog {
      * through the background at all. Still only the lines listed above. */
     private static let keepCapacity = 3000
     private static var saveDue = false
+    /// Serializes copy+write (`saveForNextRun`) against `clear()`'s clear+delete so an older
+    /// or cleared snapshot can never be written back on top of a newer state.
+    private static let fileLock = NSLock()
 
     /// The kept lines written out a few seconds after one is added, at most
-    /// once every five seconds, off the main thread.
+    /// once every five seconds, on the log's own queue so `drain()` waits for it.
     private static func saveSoon() {
         // called with the lock held
         guard !saveDue else { return }
         saveDue = true
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) {
+        queue.asyncAfter(deadline: .now() + 5) {
             lock.lock(); saveDue = false; lock.unlock()
             saveForNextRun()
         }
@@ -194,6 +197,8 @@ enum FieldLog {
     /// which is where a force-quit starts, so the run that gets killed is the
     /// run this saves.
     static func saveForNextRun() {
+        fileLock.lock()
+        defer { fileLock.unlock() }
         lock.lock(); let held = Array(keep.suffix(keepCapacity)); lock.unlock()
         guard let url = keepURL, !held.isEmpty else { return }
         let text = held.map { "\(Int($0.at.timeIntervalSince1970 * 1000))\t\($0.text)" }
@@ -353,6 +358,8 @@ enum FieldLog {
 
     static func clear() {
         drain()
+        fileLock.lock()
+        defer { fileLock.unlock() }
         lock.lock()
         ring.removeAll()
         keep.removeAll()

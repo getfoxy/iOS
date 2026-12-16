@@ -1234,7 +1234,10 @@
                         named ? [canonicalMint(mint)].concat(mints.slice(1)) : null);
         // keep this shown Cashu code's Nostr inbox key in the phone's Keychain for 24 hours (RequestKeys)
         if (/^nprofile1[02-9ac-hj-np-z]{20,}$/.test(to.nostr)) {
-          try { bridgeAsk('reqKeyKeep', { reqId: hexOf(id) }, 5000).catch(function () {}); } catch (eKeep) {}
+          var keepBody = { reqId: hexOf(id) };
+          var keepPub = nprofilePubkey(to.nostr);
+          if (keepPub) keepBody.pub = keepPub;
+          try { bridgeAsk('reqKeyKeep', keepBody, 5000).catch(function () {}); } catch (eKeep) {}
         }
         /* The other half of a pair (`o.twin`: the text, or the id, of a request made a moment before for the same price in the
          * other currency, a till in both's: 12-receive.js `tillTwinRequest`). Either answers it, and the first paid closes the

@@ -3,8 +3,8 @@ import UIKit
 import WebKit
 
 /// SOMETHING NEW's background run: the relay's silent push, or iOS's own background time (BGAppRefreshTask), wakes Foxy
-/// and this runs. It ONLY LOOKS and notifies (the keeper, 2026-12-10): nothing is collected, claimed, swapped or sent in
-/// the background; all of that happens when Foxy is opened, as always. In order, the work ending by
+/// and this runs. It looks, collects paid invoices whose quotes are already on the phone (since r2-wake), and notifies:
+/// no new swaps, sends, or relays are initiated; everything else happens when Foxy is opened, as always. In order, the work ending by
 /// `SomethingNewRules.workEnds` and the whole run, Tor parked again included, by `deadline` (28 s, review L1):
 ///
 ///  1. Tor, started or brought back on the network (at most `torWait`). No Tor, nothing is asked: the run ends, cut.
@@ -71,6 +71,8 @@ extension SomethingNew {
          * the way out, as `putAway` would have, since the run opened both; but (review R2) never under money in flight nor
          * under a newer putting-away, which parks Tor itself when its work is over. */
         var ending = false
+        var parking = false
+        var parkWaiters: [() -> Void] = []
         var endThens: [() -> Void] = []
         func endNow(_ why: String, then: (() -> Void)? = nil) {
             guard !over else { then?(); return }
@@ -89,12 +91,29 @@ extension SomethingNew {
                 endThens = []
                 thens.forEach { $0() }
             }
+            if parking {
+                /* A normal-end `putAway` is already parking Tor: wait for it rather than calling `TorService.backgrounded`
+                 * a second time (which answers at once because `parked` is already true). */
+                parkWaiters.append(end)
+                DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.parkWaitMost) { end() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.parkWait(elapsed: elapsed())) { end() }
+                return
+            }
             if SomethingNewRules.deadlinePark(background: UIApplication.shared.applicationState == .background,
                                               moneyOut: !(bridge?.moneyInFlight.isEmpty ?? true),
                                               putAwayWorking: putAwayWorking, newerPutAway: putAways != putAwaysAtStart) {
                 Route.shutDoor()
                 #if canImport(Tor)
-                TorService.backgrounded { DispatchQueue.main.async { end() } }
+                parking = true
+                TorService.backgrounded {
+                    DispatchQueue.main.async {
+                        parking = false
+                        let waiters = parkWaiters
+                        parkWaiters = []
+                        waiters.forEach { $0() }
+                        end()
+                    }
+                }
                 DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.parkWaitMost) { end() }
                 /* (outside audit #2 OPEN-H9 d; the merge of r2-money and r2-wake) and never past the run's own deadline: iOS
                  * hears the run is over once Tor is off the network, `parkWaitMost` on, or at the deadline, whichever is first
@@ -222,7 +241,16 @@ extension SomethingNew {
                 }
                 Route.shutDoor()
                 #if canImport(Tor)
-                TorService.backgrounded { DispatchQueue.main.async { then() } }
+                parking = true
+                TorService.backgrounded {
+                    DispatchQueue.main.async {
+                        parking = false
+                        let waiters = parkWaiters
+                        parkWaiters = []
+                        waiters.forEach { $0() }
+                        then()
+                    }
+                }
                 #else
                 then()
                 #endif

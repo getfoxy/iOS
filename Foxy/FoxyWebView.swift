@@ -2303,7 +2303,7 @@ final class WebHostController: UIViewController {
         /* The connection diary, written here because this is where a force-quit
          * begins: the app switcher only reaches an app already backgrounded, so
          * somebody killing Foxy to escape a stuck screen is who this is for. */
-        FieldLog.saveForNextRun()
+        FieldLog.saveInBackground()
         // the screen sleeps again when Foxy is not the one being looked at
         FoxyBridge.letScreenSleep()
 
