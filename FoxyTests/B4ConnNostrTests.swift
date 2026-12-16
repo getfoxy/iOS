@@ -665,7 +665,7 @@ final class B4ConnNostrTests: XCTestCase {
         let start = try XCTUnwrap(bridge.range(of: "func handleNostrSend("))
         let end = try XCTUnwrap(bridge.range(of: "func handleOnionPost(", range: start.upperBound..<bridge.endIndex))
         let body = String(bridge[start.lowerBound..<end.lowerBound])
-        XCTAssertTrue(body.contains("toEcashID: (body[\"ecashId\"] as? Bool) == true"), "the page's flag does not reach the send")
+        XCTAssertTrue(body.contains("let toEcashID = (body[\"ecashId\"] as? Bool) == true") && body.contains("toEcashID: toEcashID"), "the page's flag does not reach the send")
         XCTAssertTrue(body.contains("guard answer.verdict == .taken, !answer.accepted.isEmpty else {"), "the bridge answers by `accepted` alone")
     }
 
