@@ -1,8 +1,9 @@
 # Diagnostics (formerly beta reports)
 
-Shown as **Diagnostics** in the app on every build since the keeper's decision of 2026-12-12; the code, the stored keys,
-the wire format and the collector's endpoints keep their beta names (`Diagnostics`, `betaReports`, `foxy.beta.*`) until
-Build 35 renames the identifiers. Foxy sends home how long its own steps take and whether they worked, so slow and
+Shown as **Diagnostics** in the app on every build since the keeper's decision of 2026-12-12; internal code identifiers
+were renamed to `Diagnostics` in Build 35, while the persisted directory/keys (`foxy-beta`, `foxy.beta.told`), wire
+format (`betaStep`, `betaReports`, `foxy-beta-1:`), and collector endpoints keep their original names so existing
+installs keep their `SHARE DIAGNOSTICS` choice across upgrades. Foxy sends home how long its own steps take and whether they worked, so slow and
 broken steps can be found without asking anyone. This file is what the app sends and the exact request a collector
 must accept. The collector is built and running: the app's address for it (`Diagnostics.destination` in
 `Foxy/Debug/Diagnostics.swift`) is set from build 28. A build with it empty sends nothing.
