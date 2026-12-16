@@ -1987,10 +1987,12 @@
   function tillDeliverAll() {
     if (tillSending) return tillSending;
     var sent = 0;
+    var batchIds = {};
     var run = Promise.resolve().then(function () {
       var unsent = tillOutboxRows().filter(tillUnsent).sort(function (a, b) {
         return (a.sentAt ? 1 : 0) - (b.sentAt ? 1 : 0);
       });
+      unsent.forEach(function (r) { batchIds[r.passId + ':' + r.n] = true; });
       return unsent.reduce(function (chain, r) {
         return chain.then(function () {
           // re-check resend eligibility (e.g., if confirmed or clock changed while earlier rows in this batch were sending)
@@ -2078,8 +2080,11 @@
     tillSending = run;
     var done = function () {
       if (tillSending === run) tillSending = null;
-      // if a brand-new unsent sale arrived while this batch was running, send it at once instead of waiting for tillRetryTimer
-      if (routeOpen() && tillOutboxRows().some(function (x) { return x && !x.sentAt && !x.stranded && !x.confirmedAt && !tillOverdue(x); })) {
+      // if a brand-new unsent sale arrived while this batch was running (not one already tried in this batch),
+      // send it at once instead of waiting for tillRetryTimer
+      if (routeOpen() && tillOutboxRows().some(function (x) {
+        return x && !x.sentAt && !x.stranded && !x.confirmedAt && !tillOverdue(x) && !batchIds[x.passId + ':' + x.n];
+      })) {
         tillDeliverSoon();
       }
     };
