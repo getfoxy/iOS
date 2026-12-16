@@ -930,7 +930,7 @@
             ? (txRefundUntil > Date.now()
               ? 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them. If they don\u2019t take it by ' + this.histDayName(new Date(txRefundUntil), new Date()) + ', it comes back to you by itself.'
               : txRefundUntil > 0
-              ? 'Nobody has taken this ecash yet. You can take it back.'
+              ? 'Nobody took it in time. Foxy is bringing it back to you.'
               : 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them, and it can\u2019t be taken back.')
             : '')
           : 'Already claimed. Shown to whoever was paid, their wallet will say so.'),

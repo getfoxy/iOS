@@ -1001,7 +1001,7 @@
  },
  "switchMint, who the tips go to": {
   "file": "629-switchmint-who-the-tips-go-to.html",
-  "markup": "d77716b7cd131bef150f63f960240a50504b9cfee2b714c412a4be94863c1145",
+  "markup": "82e5ce9e91db61987f0ae64898a3e392db15a722483a7363eb3568b0de1cdd54",
   "vals": "da0627d7f82fbd42a6f51b0108ad90a181c21a18a8eecaadc1fbf3816997549a"
  },
  "switchMint, who the tips go to, no contacts yet": {
@@ -1011,17 +1011,17 @@
  },
  "switchMint, a group of tips short of 100%": {
   "file": "631-switchmint-a-group-of-tips-short-of-100.html",
-  "markup": "8c2338c369c353ec8f4bde7f23c98bcc5f9bb7cade2fab47d797d38cd818b747",
+  "markup": "d51d079d6c886f60427c106d629423bb0daf36d978a592af6982d27007ae1bbc",
   "vals": "558c778785f5af5b9493c0bc88f380ee87411f9dd88a678534f3e44e53e93923"
  },
  "switchMint, a group of tips at 100%": {
   "file": "632-switchmint-a-group-of-tips-at-100.html",
-  "markup": "57e7f89b8f29c04a43ebea7bde64cbdeca937506eba0d98b7008479b72433fa8",
+  "markup": "81a58c8c428a377e5de20bb3cbbc041f7108b1d5fd0151c05e8e6e8d61415bac",
   "vals": "d201f3715d33aced6dbf27bfa07cdb7745c64761031421e82d07c6f030778933"
  },
  "switchMint, CASHIER CODES, two live and two past": {
   "file": "633-switchmint-cashier-codes-two-live-and-two-past.html",
-  "markup": "088f68cfdb80b034db5ef19680858b22620f3749632f25c8b9cd138c726717a8",
+  "markup": "89a580845d41983c71a151c347ef204797225a230d7dd35ba66759533e6eaad6",
   "vals": "e0e9e03809da81567ebf2762555af440f83ecbecff44f75256b6e4343e8f72ca"
  },
  "switchMint, CASHIER CODES, none": {
@@ -3516,7 +3516,7 @@
  },
  "send all, the pick list, two of three ticked": {
   "file": "865-send-all-the-pick-list-two-of-three-ticked.html",
-  "markup": "58f577923386857563ce6714c05a6f7811240f02389cd2b70b6e8419c311c36e",
+  "markup": "6370512ae962dc983df70a6a16852f37144e0df5cf31ba17bdb9cc9bc57db5f7",
   "vals": "9570cfa7ea8af9393a7f0fba3f657409e66259512dd2eb2cdc3f5f251b8168d8"
  },
  "send all, the SEND screen as its destination": {
@@ -3556,12 +3556,12 @@
  },
  "send all, ecash, keep or gather": {
   "file": "873-send-all-ecash-keep-or-gather.html",
-  "markup": "6a6ef1713b005208fde4da8ee6ac1c9f580e38cff43a617b05ab32f508c465e9",
+  "markup": "86712b736e5864cb51e748e3b19498659a5e01a8ac739eeb9c2a7d4127525c42",
   "vals": "2e2d22314e14dd56dca18fb5fd85fea9f75d5bef81aee72e31bbf8e87270bbb3"
  },
  "send all, ecash, gather at which mint": {
   "file": "874-send-all-ecash-gather-at-which-mint.html",
-  "markup": "7fca31b3c0dd4fa986759431b1bcab8b9a38bae6269a3869d8a469d6d950f1d7",
+  "markup": "49b33de2e80773571640e9ba37bc31ea32e2810183b291331796421e3dffeb33",
   "vals": "180633844518a74a268a02ef7ac9c3db2b543f0aead9e3b5718fd20f9212f639"
  },
  "send all, an invoice not for exactly everything": {

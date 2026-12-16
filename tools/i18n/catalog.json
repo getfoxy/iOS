@@ -1325,6 +1325,7 @@
       "No way home was worked out.": "No way home was worked out.",
       "Nobody has taken this ecash yet. RECEIVE IT takes it back into your balance.": "Nobody has taken this ecash yet. RECEIVE IT takes it back into your balance.",
       "Nobody has taken this ecash yet. You can take it back.": "Nobody has taken this ecash yet. You can take it back.",
+      "Nobody took it in time. Foxy is bringing it back to you.": "Nobody took it in time. Foxy is bringing it back to you.",
       "None of these mints sends on chain.": "None of these mints sends on chain.",
       "None of your mints honours a payment locked to a key.": "None of your mints honours a payment locked to a key.",
       "None of your mints takes dollars locked to a key.": "None of your mints takes dollars locked to a key.",
@@ -1870,6 +1871,7 @@
       "TAKE IT IN PARTS": "TAKE IT IN PARTS",
       "TAKE IT IN TWO PARTS": "TAKE IT IN TWO PARTS",
       "TAKEN BACK": "TAKEN BACK",
+      "TAKEN BACK OR COLLECTED": "TAKEN BACK OR COLLECTED",
       "TAKEN BY SOMEONE ELSE": "TAKEN BY SOMEONE ELSE",
       "TAKING<br>IT BACK": "TAKING<br>IT BACK",
       "TAMPER ON THIS CARD": "TAMPER ON THIS CARD",
@@ -1999,6 +2001,7 @@
       "Taken back": "Taken back",
       "Taken back from": "Taken back from",
       "Taken back from a lost card": "Taken back from a lost card",
+      "Taken back or collected · the mint shows it spent": "Taken back or collected · the mint shows it spent",
       "Taken by the key it was locked to.": "Taken by the key it was locked to.",
       "Taken. The mint can link this payment to your Ecash ID.": "Taken. The mint can link this payment to your Ecash ID.",
       "Taking a card back": "Taking a card back",
@@ -3353,9 +3356,7 @@
       "what it called the tip is not a block hash": "what it called the tip is not a block hash",
       "working offline": "working offline",
       "your mint": "your mint",
-      "~10 MINUTES": "~10 MINUTES",
-      "TAKEN BACK OR COLLECTED": "TAKEN BACK OR COLLECTED",
-      "Taken back or collected · the mint shows it spent": "Taken back or collected · the mint shows it spent"
+      "~10 MINUTES": "~10 MINUTES"
     },
     "patterns": {
       "about_amt": "ABOUT {0}",

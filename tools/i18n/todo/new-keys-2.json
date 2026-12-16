@@ -1,101 +1,17 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 4,
-  "web.patterns": 4,
+  "web.exact": 0,
+  "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
   "ios.patterns": 0,
-  "dropped": 69,
+  "dropped": 73,
   "recheck": 2
  },
  "web": {
-  "exact": {
-   "Bitcoin price loaded. Check the amount and tap NEXT again.": {
-    "en": "Bitcoin price loaded. Check the amount and tap NEXT again.",
-    "note": "a short message at the bottom of the screen (toast).",
-    "from": [
-     "build/app/26f-flashcard.js:1044"
-    ],
-    "missing": "all"
-   },
-   "Could not verify the Bitcoin price. Try again.": {
-    "en": "Could not verify the Bitcoin price. Try again.",
-    "note": "a short message at the bottom of the screen (toast).",
-    "from": [
-     "build/app/26f-flashcard.js:1032",
-     "build/app/26f-flashcard.js:1041"
-    ],
-    "missing": "all"
-   },
-   "Its history is on its owner’s phone.": {
-    "en": "Its history is on its owner’s phone.",
-    "note": "text on a screen.",
-    "from": [
-     "build/app/26zz-till-card.js:65",
-     "build/app/26zz-till-card.js:68"
-    ],
-    "missing": "all"
-   },
-   "The Bitcoin price moved. Check the amount and try again.": {
-    "en": "The Bitcoin price moved. Check the amount and try again.",
-    "note": "a short message at the bottom of the screen (toast).",
-    "from": [
-     "build/app/26f-flashcard.js:1049"
-    ],
-    "missing": "all"
-   }
-  },
-  "patterns": {
-   "g_0_incomplete_ewr": {
-    "en": "{0} (incomplete)",
-    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
-    },
-    "from": [
-     "build/app/27-render-mints-restore-backup.js:344"
-    ],
-    "generated": true,
-    "missing": "all"
-   },
-   "g_0_was_also_restored_1m6": {
-    "en": "{0} was also restored.",
-    "note": "a short message at the bottom of the screen (toast). Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "words or a sentence Foxy puts here, already in your language (extra)"
-    },
-    "from": [
-     "build/app/26f-flashcard.js:7705"
-    ],
-    "generated": true,
-    "missing": "all"
-   },
-   "g_money_left_0_and_is_on_its_rqv": {
-    "en": "Money left {0} and is on its way. Foxy will finish claiming it automatically.",
-    "note": "a short message at the bottom of the screen (toast). Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "the name of a mint (a service that holds ecash)"
-    },
-    "from": [
-     "build/app/26a-transfer.js:242"
-    ],
-    "generated": true,
-    "missing": "all"
-   },
-   "g_took_back_0_060": {
-    "en": "Took back {0}",
-    "note": "a short message at the bottom of the screen (toast). Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "words or a sentence Foxy puts here, already in your language (backText)"
-    },
-    "from": [
-     "build/app/07-history-tokens-mints.js:3062"
-    ],
-    "generated": true,
-    "missing": "all"
-   }
-  },
+  "exact": {},
+  "patterns": {},
   "units": {}
  },
  "ios": {
@@ -105,9 +21,12 @@
  "dropped": [
   "(key held)",
   "0 0 auto",
+  "Beta reports are off. Everything waiting was deleted.",
+  "Beta reports are on.",
   "Cash App",
   "Coinos",
   "English",
+  "Everything waiting is deleted from this phone. Beta reports stay on: turn them off in SETTINGS.",
   "Flash",
   "It is kept at this many dollars: this phone sets the card again when the price has moved.",
   "Money may be waiting for this card. Tap it with its PIN to check and put it on.",
@@ -123,6 +42,7 @@
   "Two balances, one wallet.",
   "What do you want to hold at this mint? You can change it any time from the menu.",
   "Which currency would you like to hold? You can change this later.",
+  "it is from an earlier test build of Foxy",
   "removed.",
   "set.",
   "g_0_all_of_it_moves_then_1_0e1",
