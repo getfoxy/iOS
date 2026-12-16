@@ -643,7 +643,7 @@ async function part5ReviewFixes() {
   await mintPauseTest();
 
   // Verify LNURL speed constants and internal helpers live in build/wallet/00-header-and-mint-errors.js
-  const hdrSrc = fs.readFileSync(path.join(ROOT, 'build', 'wallet', '00-header-and-mint-errors.js'), 'utf8');
+  const hdrSrc = fs.readFileSync(path.join(__dirname, '..', 'build', 'wallet', '00-header-and-mint-errors.js'), 'utf8');
   const expectedSyms = [
     'LNURL_CB_AGAIN_MS', 'LNURL_EARLY_MAX_AGE_MS', 'LNURL_PAID_CAP', 'LNURL_PAID_MAX_AGE_MS', 'LNURL_WELL_AGAIN_MS',
     'hostPromptUp', 'hostPromptWatchers', 'lnurlAddrKey', 'lnurlCommitPaid', 'lnurlMetaShape', 'lnurlNoteMeta',
