@@ -300,23 +300,16 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: "That is not a request id.")
             return
         }
-        let wantPub = RequestKeys.validHex32(body["pub"])
-        if body["pub"] != nil && wantPub == nil {
+        guard let wantPub = RequestKeys.validHex32(body["pub"]) else {
             resolve(id: id, text: nil, error: "That is not a request pubkey.")
             return
         }
         let candidates = ([nostrInbox].compactMap { $0 }) + retiringNostrInboxes.reversed()
-        let chosen: NostrInbox?
-        if let wantPub {
-            chosen = candidates.first { NostrEvent.hex($0.pubkey).lowercased() == wantPub }
-            guard chosen != nil else {
-                resolve(id: id, text: nil, error: "The request key does not match the open inbox.")
-                return
-            }
-        } else {
-            chosen = candidates.first
+        guard let current = candidates.first(where: { NostrEvent.hex($0.pubkey).lowercased() == wantPub }) else {
+            resolve(id: id, text: nil, error: "The request key does not match the open inbox.")
+            return
         }
-        guard let current = chosen, let secretHex = current.primarySecretHex() else {
+        guard let secretHex = current.primarySecretHex() else {
             resolve(id: id, text: "ok", error: nil)
             return
         }

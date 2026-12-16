@@ -196,7 +196,7 @@ extension SomethingNew {
         } }
 
         func end(found: [String], checks: Int, plan: SomethingNewRules.Plan, cut: Bool, collected: Int = 0, wraps: Int = 0, quotes: Int = 0) {
-            guard !over else { return }
+            guard !over, !ending else { return }
             let shown = tell(found)
             let close = {
                 let ms = Int(elapsed() * 1000)
@@ -225,7 +225,8 @@ extension SomethingNew {
         func putAway(_ then: @escaping () -> Void) {
             let bridge = WebHostController.current?.newPage?.bridge
             func step() {
-                guard !over else { return }
+                guard !over, !ending else { return }
+                if parking { parkWaiters.append(then); return }
                 if UIApplication.shared.applicationState != .background { then(); return }
                 if let bridge, !bridge.moneyInFlight.isEmpty, elapsed() < SomethingNewRules.workEnds {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { step() }
