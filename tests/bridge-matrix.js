@@ -80,6 +80,7 @@ const TOKENS = {
   'nostr only': /NostrDelivery\.send/,
   // 24-hour Cashu-code request keys (RequestKeys, FoxyBridge+Delivery.swift)
   'req id': /RequestKeys\.validID\(/,
+  'req pub': /RequestKeys\.validHex32\(/,
   'req window': /RequestKeys\.listenSince\(/,
   // the till (FoxyBridge+Till.swift): a cashier code's id is checked for shape before the Keychain is touched
   'till id': /Self\.tillID\(/,

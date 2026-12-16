@@ -191,7 +191,7 @@ async function run() {
     'docs/CARD.md updated for 3.x card arming rules');
   ok(storageDoc.includes('unpaid till and cashier sale codes') && storageDoc.includes('24 hours'),
     'docs/STORAGE.md documents 24-hour open request window for till and cashier sale codes');
-  ok(threatDoc.includes('req id + pub') && threatDoc.includes('refuses a mismatched pubkey'),
+  ok(threatDoc.includes('req id + req pub') && threatDoc.includes('refuses a mismatched pubkey'),
     'docs/THREAT-MODEL.md documents reqKeyKeep pubkey verification');
 
   if (failed) {
