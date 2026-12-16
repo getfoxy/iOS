@@ -467,12 +467,124 @@ async function run() {
     const w08c = fs.readFileSync(path.join(ROOT, 'build', 'wallet', '08c-units.js'), 'utf8');
     const w08d = fs.readFileSync(path.join(ROOT, 'build', 'wallet', '08d-till.js'), 'utf8');
     const tillSyms = [
-      'tillAckArrived', 'tillAckHex', 'tillArrived', 'tillCashierNow', 'tillDeliverAll', 'tillFpAdd', 'tillFpRows',
-      'tillFpSeen', 'tillLeaveOnce', 'tillLegacyLogPrune', 'tillListenNow', 'tillSendAck', 'tillSessionAmend',
+      'TILL_RESEND_EVERY_MS', 'TILL_RESEND_FIRST_MS', 'tillAckArrived', 'tillAckHex', 'tillArrived', 'tillCashierNow',
+      'tillDeliverAll', 'tillFpAdd', 'tillFpRows', 'tillFpSeen', 'tillHasAckWait', 'tillLeaveOnce', 'tillLegacyLogPrune',
+      'tillListenNow', 'tillNextResendAt', 'tillOnRoute', 'tillRetryArm', 'tillSendAck', 'tillSessionAmend',
       'tillSessionClear', 'tillSessionRows', 'tillTake',
     ];
     ok(w00.includes('tillSeenFp') && w08c.includes('invoiceRowRetire') && tillSyms.every((s) => w08d.includes(s)),
       'pending/guest-till wallet helpers present in 00/08c/08d');
+  }
+
+  /* ==========================================================================
+   * PART 5: Unconfirmed resend loop, post-leave ack listen, and stranded stop
+   * ========================================================================== */
+  console.log('\n5. Unconfirmed resend, post-leave ack listen, and stranded stop');
+  {
+    const K5 = walletPage(PHONE_WORDS);
+    const C5 = walletPage(OTHER_WORDS);
+    const P5 = walletPage(PAYER_WORDS);
+    noBooks(K5, 'resend test keeper');
+    noBooks(C5, 'resend test guest');
+    noBooks(P5, 'resend test payer');
+    C5.W._tillResendFirstMs = 50;
+    C5.W._tillResendEveryMs = 70;
+    await K5.W.connect(MINT);
+    await C5.W.connect(HOME);
+    await P5.W.connect(MINT);
+    await K5.W.primeLocks();
+    await P5.W.primeLocks();
+
+    const pInv = await P5.W.invoice(500, '');
+    await P5.W.claim(pInv.hash);
+    await storeSettled(P5);
+
+    const made = await K5.W.tillPassMake({ unit: 'sat' });
+    const pass = K5.W.tillDecode(made.text);
+    await C5.W.tillJoin(pass);
+
+    const reqText = C5.W.paymentRequest(40, { unit: 'sat', lockPub: pass.lock });
+    const req = C5.W.decodeRequest(reqText);
+    const send40 = await P5.W.sendToken(40, { unit: 'sat', lockTo: req.lockTo });
+    const proofs40 = proofsOf(P5, send40.token);
+
+    // 5a: Initial send accepted by relay, but relay drops it (keeper never gets it)
+    relay = [];
+    await C5.W._requestPaid(bodyFor(req.id, proofs40), 'r1', '');
+    await storeSettled(C5);
+    await wait(30);
+    const firstMsgs = relay.filter((m) => m.target === pass.to);
+    ok(firstMsgs.length === 1, 'initial delivery accepted by relay once', String(firstMsgs.length));
+    const firstBody = JSON.parse(firstMsgs[0].body);
+
+    // Guest leaves the till BEFORE keeper gets it or confirms
+    C5.said.open.length = 0;
+    await C5.W.tillLeave();
+    await storeSettled(C5);
+    const outAfterLeave = C5.store('foxy.till.outbox', []);
+    const ackId5 = (outAfterLeave[0] || {}).ackId || '';
+    ok(!!ackId5 && C5.said.open.some((ids) => Array.isArray(ids) && ids.indexOf(ackId5) >= 0),
+      'after leaving the till, guest opens tillInboxOpen on its unconfirmed ackId', JSON.stringify({ ackId5, opens: C5.said.open }));
+
+    // 5b: First resend fires after _tillResendFirstMs with the EXACT same id and ackTok
+    await wait(80);
+    const afterFirstResend = relay.filter((m) => m.target === pass.to);
+    ok(afterFirstResend.length >= 2, 'unconfirmed delivery is resent after the first resend interval', String(afterFirstResend.length));
+    const resentBody = JSON.parse(afterFirstResend[1].body);
+    ok(resentBody.id === firstBody.id && resentBody.ackTok === firstBody.ackTok && resentBody.ack === firstBody.ack,
+      'resend uses the exact same id, ack, and ackTok', JSON.stringify({ idSame: resentBody.id === firstBody.id, tokSame: resentBody.ackTok === firstBody.ackTok }));
+    const boxMid = C5.W.tillOutbox();
+    ok(boxMid.length === 1 && boxMid[0].resends >= 1 && boxMid[0].lastSentAt >= boxMid[0].sentAt,
+      'tillOutbox tracks resends count and lastSentAt', JSON.stringify(boxMid[0]));
+
+    // 5c: Keeper receives the resent copy -> takes it ONCE; a second copy hits "taken already" and STILL confirms
+    relay = [];
+    const kBalBefore = await K5.W.balanceSats();
+    const take1 = await K5.W._tillArrived(pass.id, JSON.stringify(resentBody));
+    await storeSettled(K5);
+    await wait(30);
+    const kBalAfter1 = await K5.W.balanceSats();
+    const ack1 = relay.find((m) => m.target === resentBody.ack);
+    ok(take1 === 'taken' && kBalAfter1 - kBalBefore === 40 && !!ack1,
+      'keeper takes resent delivery once (+40 sats) and sends confirmation', JSON.stringify({ take1, delta: kBalAfter1 - kBalBefore, hasAck: !!ack1 }));
+
+    relay = [];
+    const take2 = await K5.W._tillArrived(pass.id, JSON.stringify(resentBody));
+    await storeSettled(K5);
+    await wait(30);
+    const kBalAfter2 = await K5.W.balanceSats();
+    const ack2 = relay.find((m) => m.target === resentBody.ack);
+    ok(take2 === 'seen' && kBalAfter2 === kBalAfter1 && !!ack2,
+      'keeper receiving duplicate resend reports seen, does NOT take twice, and still confirms', JSON.stringify({ take2, bal: kBalAfter2, hasAck: !!ack2 }));
+
+    // 5d: Guest (already left the till) receives the confirmation -> copy erased, tillPendingCount -> 0
+    const ackRes5 = await C5.W._tillArrived(ackId5, ack2.body);
+    await storeSettled(C5);
+    ok(ackRes5 === 'ack' && C5.store('foxy.till.outbox', []).length === 0 && C5.W.tillPendingCount() === 0,
+      'confirmation arriving after cashier left the till is heard and erases the hidden copy', JSON.stringify({ ackRes5, left: C5.store('foxy.till.outbox', []).length }));
+
+    // 5e: Build 34 keeper (never confirms) past TILL_LISTEN_AFTER_MS -> marked stranded and STOPS resending
+    const dayS = 86400;
+    C5.W._tillOutboxAdd({
+      proofs: [{ id: '00' + 'a'.repeat(14), amount: 15, C: '02' + 'cd'.repeat(32), secret: 'b34-stranded-1' }],
+      mint: MINT, unit: 'sat', amount: 15, to: pass.to, passId: pass.id,
+      exp: Math.floor(Date.now() / 1000) - 8 * dayS, hash: 'till-b34-stranded',
+    });
+    // Simulate a row that was already sent once (sentAt set) to a Build 34 keeper
+    const b34Rows = C5.store('foxy.till.outbox', []);
+    b34Rows[0].sentAt = Date.now() - 9 * dayS * 1000;
+    b34Rows[0].lastSentAt = b34Rows[0].sentAt;
+    C5.storage.setItem('foxy.till.outbox', JSON.stringify(b34Rows));
+
+    relay = [];
+    await C5.W.tillDeliver();
+    await wait(120);
+    const afterStranded = C5.store('foxy.till.outbox', []);
+    ok(afterStranded.length === 1 && afterStranded[0].stranded === true && relay.length === 0,
+      'past TILL_LISTEN_AFTER_MS, unconfirmed row is marked stranded and stops resending (0 deliveries)',
+      JSON.stringify({ len: afterStranded.length, stranded: afterStranded[0] && afterStranded[0].stranded, sends: relay.length }));
+    ok(C5.W.tillPendingCount() === 1,
+      'stranded Build 34 row stays in outbox and keeps tillPendingCount() === 1', String(C5.W.tillPendingCount()));
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

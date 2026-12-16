@@ -503,6 +503,7 @@
     const W = window.FoxyWallet;
     let till = !!(this.state && this.state.till);
     if (!till) { try { till = !!(W && W.tillPasses && W.tillPasses().length > 0); } catch (e) { till = false; } }
+    if (!till) { try { till = !!(W && W.tillPendingCount && W.tillPendingCount() > 0); } catch (e) { till = false; } }
     if (!till) return 0;
     const b = new Uint8Array(4);
     window.crypto.getRandomValues(b);

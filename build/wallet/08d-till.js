@@ -93,6 +93,10 @@
   // a row sent is kept this long past its code's end, then goes with its proofs
   var TILL_SENT_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
   var TILL_RETRY_MS = 60000;
+  /* Unconfirmed deliveries (a relay took it, but the keeper has not confirmed yet):
+   * resent once after 30 minutes, then every 6 hours while the code's key still listens (TILL_LISTEN_AFTER_MS). */
+  var TILL_RESEND_FIRST_MS = 30 * 60 * 1000;
+  var TILL_RESEND_EVERY_MS = 6 * 60 * 60 * 1000;
   /* After this many tries a row is tried every quarter of an hour: a relay
    * that has refused thirty times in a row is not going to answer the next
    * minute, and a minute's cadence for a week is ten thousand circuits. */
@@ -1100,6 +1104,7 @@
       if (!kept.some(function (x) { return x && x.ackId === id; })) {
         tillAsk('tillKeyDrop', id, 5000).then(null, function () {});
       }
+      tillRetryArm();
       tillHistoryChanged();
     } else {
       mustSave(K.tillOutbox, rows);
@@ -1925,8 +1930,32 @@
     }
   }
 
-  /* Whether a row is still to be sent: not sent, and not given up on. */
-  function tillUnsent(r) { return !r.sentAt && !r.stranded; }
+  /* When an unconfirmed row is next due to be sent: 0 if never sent yet,
+   * `sentAt + 30 min` for the first resend, then `lastSentAt + 6 h` after that;
+   * Infinity once confirmed or stranded. */
+  function tillNextResendAt(r) {
+    if (!r || r.confirmedAt || r.stranded) return Infinity;
+    if (!r.sentAt) return 0;
+    var firstMs = Number(FoxyWallet._tillResendFirstMs) > 0 ? Number(FoxyWallet._tillResendFirstMs) : TILL_RESEND_FIRST_MS;
+    var everyMs = Number(FoxyWallet._tillResendEveryMs) > 0 ? Number(FoxyWallet._tillResendEveryMs) : TILL_RESEND_EVERY_MS;
+    var last = Number(r.lastSentAt) || Number(r.sentAt) || 0;
+    var wait = (Number(r.resends) || 0) > 0 ? everyMs : firstMs;
+    return last + wait;
+  }
+
+  /* Whether a row is due to be sent now (or marked stranded once past TILL_SEND_UNTIL_MS):
+   * never sent yet, OR sent-but-unconfirmed and its resend wait (or code listen window) has elapsed. */
+  function tillUnsent(r) {
+    if (!r || r.confirmedAt || r.stranded) return false;
+    if (!r.sentAt) return true;
+    if (tillOverdue(r)) return true;
+    return tillNextResendAt(r) <= Date.now();
+  }
+
+  /* Whether any outbox row is still waiting for the keeper's confirmation on a valid ack key. */
+  function tillHasAckWait() {
+    return tillOutboxRows().some(function (r) { return !!(r && !r.confirmedAt && r.ackId && r.ackTo && TILL_ID.test(r.ackId)); });
+  }
 
   /* Past the week after its code ended the keeper has thrown the code's key
    * away (`TILL_LISTEN_AFTER_MS`), and what is sent to it is read by nobody.
@@ -1959,16 +1988,22 @@
     if (tillSending) return tillSending;
     var sent = 0;
     var run = Promise.resolve().then(function () {
-      var unsent = tillOutboxRows().filter(tillUnsent);
+      var unsent = tillOutboxRows().filter(tillUnsent).sort(function (a, b) {
+        return (a.sentAt ? 1 : 0) - (b.sentAt ? 1 : 0);
+      });
       return unsent.reduce(function (chain, r) {
         return chain.then(function () {
+          // re-check resend eligibility (e.g., if confirmed or clock changed while earlier rows in this batch were sending)
+          if (r.sentAt && !tillUnsent(r)) return null;
           if (tillOverdue(r)) {
             var all = tillOutboxRows();
             all.forEach(function (x) { if (x.passId === r.passId && x.n === r.n) x.stranded = true; });
             save(K.tillOutbox, all);
             if (r.hash) tillSessionAmend(r.hash, { tillStranded: true });
             tillHistoryChanged();
-            console.warn('[foxy] till: a payment for the keeper was not sent within a week of its code ending; kept, locked to the keeper');
+            console.warn(r.sentAt
+              ? '[foxy] till: a payment for the keeper was not confirmed within a week of its code ending; stopped resending, kept locked to the keeper'
+              : '[foxy] till: a payment for the keeper was not sent within a week of its code ending; kept, locked to the keeper');
             return null;
           }
           if (!routeOpen()) { tillTried(r); return null; }
@@ -1991,27 +2026,43 @@
               preRows.forEach(function (x) { if (x.passId === r.passId && x.n === r.n) x.partsCount = parts.length; });
               mustSave(K.tillOutbox, preRows);
             }
-            var from = Math.max(0, Math.min(parts.length, Math.floor(Number(r.partsSent) || 0)));
-            // one part after another, each marked once a relay took it: a try that fails part way sends only what is left
-            return parts.slice(from).reduce(function (c, body, k) {
+            var isResend = !!r.sentAt;
+            var acked = Array.isArray(r.partsAcked) ? r.partsAcked : [];
+            var toSend = [];
+            if (isResend) {
+              for (var pi = 0; pi < parts.length; pi++) {
+                if (acked.indexOf(pi) < 0) toSend.push(pi);
+              }
+            } else {
+              var from = Math.max(0, Math.min(parts.length, Math.floor(Number(r.partsSent) || 0)));
+              for (var si = from; si < parts.length; si++) toSend.push(si);
+            }
+            // one part after another, each marked once a relay took it: a try that fails part way sends only what is left;
+            // on a resend, every unconfirmed part goes again with the same id and ackTok so the keeper confirms without double-taking
+            return toSend.reduce(function (c, idx) {
               return c.then(function () {
-                return deliverOverNostr(r.to, body).then(function () {
-                  if (parts.length < 2) return;
+                return deliverOverNostr(r.to, parts[idx]).then(function () {
+                  if (isResend || parts.length < 2) return;
                   var rows = tillOutboxRows();
-                  rows.forEach(function (x) { if (x.passId === r.passId && x.n === r.n) x.partsSent = from + k + 1; });
+                  rows.forEach(function (x) { if (x.passId === r.passId && x.n === r.n) x.partsSent = idx + 1; });
                   mustSave(K.tillOutbox, rows);
                 });
               });
             }, Promise.resolve()).then(function () {
+              var now = Date.now();
               var rows = tillOutboxRows();
               rows.forEach(function (x) {
-                if (x.passId === r.passId && x.n === r.n) { x.sentAt = Date.now(); x.partsCount = parts.length; }
+                if (x.passId === r.passId && x.n === r.n) {
+                  if (!x.sentAt) x.sentAt = now;
+                  else x.resends = (Number(x.resends) || 0) + 1;
+                  x.lastSentAt = now;
+                  x.partsCount = parts.length;
+                }
               });
               mustSave(K.tillOutbox, tillOutboxTidy(rows));
               if (r.hash) tillSessionAmend(r.hash, { tillSent: true });
               sent += 1;
               tillHistoryChanged();
-              if (r.ackId && r.ackTo && tillGateOpen()) tillListenNow().then(null, function () {});
             }, function (e) {
               tillTried(r);
               console.warn('[foxy] till: a payment for the keeper was not sent yet:', (e && e.message) || e);
@@ -2020,11 +2071,18 @@
         });
       }, Promise.resolve());
     }).then(function () {
+      if (sent > 0 && tillHasAckWait() && tillGateOpen()) tillListenNow().then(null, function () {});
       tillRetryArm();
       return sent;
     });
     tillSending = run;
-    var done = function () { if (tillSending === run) tillSending = null; };
+    var done = function () {
+      if (tillSending === run) tillSending = null;
+      // if a brand-new unsent sale arrived while this batch was running, send it at once instead of waiting for tillRetryTimer
+      if (routeOpen() && tillOutboxRows().some(function (x) { return x && !x.sentAt && !x.stranded && !x.confirmedAt && !tillOverdue(x); })) {
+        tillDeliverSoon();
+      }
+    };
     run.then(done, done);
     return run;
   }
@@ -2131,23 +2189,44 @@
 
   function tillRetryArm() {
     if (tillRetryTimer) { clearTimeout(tillRetryTimer); tillRetryTimer = null; }
-    var left = tillOutboxRows().filter(tillUnsent);
-    if (!left.length) return;
-    var ms = Number(FoxyWallet._tillRetryMs) > 0 ? Number(FoxyWallet._tillRetryMs) : TILL_RETRY_MS;
-    if (left.every(function (r) { return Number(r.tries) >= TILL_TRIES_FAST; })) ms *= TILL_RETRY_SLOW;
+    var rows = tillOutboxRows();
+    var unsent = rows.filter(function (r) { return r && !r.sentAt && !r.stranded && !r.confirmedAt; });
+    var waiting = rows.filter(function (r) { return r && !!r.sentAt && !r.stranded && !r.confirmedAt; });
+    if (!unsent.length && !waiting.length) return;
+    var ms = Infinity;
+    if (unsent.length) {
+      ms = Number(FoxyWallet._tillRetryMs) > 0 ? Number(FoxyWallet._tillRetryMs) : TILL_RETRY_MS;
+      if (unsent.every(function (r) { return Number(r.tries) >= TILL_TRIES_FAST; })) ms *= TILL_RETRY_SLOW;
+    }
+    if (waiting.length) {
+      var now = Date.now();
+      waiting.forEach(function (r) {
+        var dueAt = tillNextResendAt(r);
+        var expAt = Number(r.exp) > 0 ? Number(r.exp) * 1000 + TILL_SEND_UNTIL_MS : Infinity;
+        var next = Math.min(dueAt, expAt);
+        var wait = Math.max(10, next - now);
+        if (wait < ms) ms = wait;
+      });
+    }
+    if (!isFinite(ms)) return;
+    var delay = Math.min(ms, 24 * 60 * 60 * 1000);
     tillRetryTimer = setTimeout(function () {
       tillRetryTimer = null;
       tillDeliverAll().then(null, function () {});
-    }, ms);
+    }, delay);
   }
 
   function tillDeliverSoon() {
     setTimeout(function () { tillDeliverAll().then(null, function () {}); }, 0);
   }
 
-  // the route has come back (`_privacy`, 11-routing.js): what is waiting goes now, not at the next minute
+  // the route has come back (`_privacy`, 11-routing.js): what is waiting goes now, and guest ack keys listen again
   function tillOnRoute() {
-    try { if (tillOutboxRows().some(tillUnsent)) tillDeliverSoon(); }
+    try {
+      if (tillOutboxRows().some(tillUnsent)) tillDeliverSoon();
+      else tillRetryArm();
+      if (tillHasAckWait() && tillGateOpen()) Promise.resolve().then(function () { return FoxyWallet.tillListen(); }).then(null, function () {});
+    }
     catch (e) { console.warn('[foxy] till: sending on the route’s return:', (e && e.message) || e); }
   }
 
@@ -3182,7 +3261,8 @@
     try {
       tillLegacyLogPrune();
       if (tillOutboxRows().some(tillUnsent)) tillDeliverAll().then(null, function () {});
-      var hasAckWait = tillOutboxRows().some(function (r) { return r && !r.confirmedAt && r.ackId && r.ackTo; });
+      else tillRetryArm();
+      var hasAckWait = tillHasAckWait();
       // and where a Seed Replace wrote payments off: the words they were written under back on this phone bring them home
       /* Not while the app holds the till's inbox back (`FoxyWallet._tillGate`: a return's 5 to 60 second wait for it, which
        * listens when it ends, 12-receive.js `inboxWakeArm`): opened now, it opened with the Ecash ID's (outside review of
@@ -3443,6 +3523,8 @@
     tillClear(K.tillHome);
     tillSessionClear();
     if (tillOutboxRows().some(tillUnsent)) tillDeliverAll().then(null, function () {});
+    else tillRetryArm();
+    if (tillHasAckWait() && tillGateOpen()) Promise.resolve().then(function () { return FoxyWallet.tillListen(); }).then(null, function () {});
     var to = home && typeof home.mint === 'string' ? canonicalMint(home.mint) : '';
     if (!to || to === canonicalMint(mintUrl || '')) return Promise.resolve({ left: true, mint: canonicalMint(mintUrl || ''), home: true });
     // saved as the phone's own again only where the person chose it (`mintsChosen`): the home is the mint the phone was on

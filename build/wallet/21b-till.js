@@ -124,7 +124,9 @@
     tillOutbox: function () {
       return tillOutboxRows().map(function (r) {
         return { n: r.n, passId: r.passId, mint: r.mint, unit: r.unit, amount: r.amount, hash: r.hash,
-                 at: r.at, sentAt: r.sentAt || null, confirmedAt: r.confirmedAt || null, tries: Number(r.tries) || 0, stranded: !!r.stranded };
+                 at: r.at, sentAt: r.sentAt || null, lastSentAt: r.lastSentAt || null,
+                 confirmedAt: r.confirmedAt || null, tries: Number(r.tries) || 0,
+                 resends: Number(r.resends) || 0, stranded: !!r.stranded };
       });
     },
 
