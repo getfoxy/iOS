@@ -66,7 +66,7 @@ function boot(opts = {}) {
       return setTimeout(() => ((native.tor === 'up' || native.unprotected) && native.priceOk !== false)
         ? w.FoxyWallet._scanResult(m.id, String(native.walkPrice || 77000), null)
         : w.FoxyWallet._scanResult(m.id, null, 'no price source answered'), native.priceDelay || 5);
-      /* `betaPhone`: a beta build's BetaReports (BetaReportsApp.swift `pageState`), its switch and whether the notice
+      /* `betaPhone`: a beta build's Diagnostics (DiagnosticsApp.swift `pageState`), its switch and whether the notice
        * is seen; `refuse` answers every ask with an error, as a lost or failed "seen" would come back. Without it the
        * action is unknown, as on a phone that has none. */
       case 'betaReports': {

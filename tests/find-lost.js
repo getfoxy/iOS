@@ -21,7 +21,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  * Runs: flPasteRead flPasteCase flRowCase flSentCase flBalanceCase flProofPublic flShareProof flJournal flAsk flYsStates
  * flMintQuoteState flMeltQuoteState flOnchainState flQuoteRecords flQuoteById flQuoteByPayHash flOnchainRecords flAuditYs flOpenFor
  * flRowCheck flPasteCheck flScan flSentCheck flBalanceCheck flProveCheck flSha flFix flAllSpent flNoneSpent, and in the app flAnswer
- * flWords flFixLabel flBeta flBetaPath flBetaAnswer flSentSide flPastedSafe flReport flEnd flPasteGo flFromRow flRowByHash flDo flSent
+ * flWords flFixLabel flDiag flDiagPath flDiagAnswer flSentSide flPastedSafe flReport flEnd flPasteGo flFromRow flRowByHash flDo flSent
  * flNothing flBalance flBalanceSay flBalanceLine flProve flProveSay flProveWords flProofWithCheck flPickFromHistory flChecking
  * flCloseCard flTxOf flScanStart flFound flRescan flAskPaste flAskWords flChecksLine flQ1 openReportProblem, and since the review
  * flStepsFor flMintKnown flArchivedPick flHeldAt flRowLeft flStepOp FL_SCAN_INVOICES, the door's forRef running killed since
@@ -680,11 +680,11 @@ function patchedPage() {
       for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}') { depth--; if (depth === 0) break; } }
       return src.slice(start + 3, i + 1);
     };
-    const SIGS = ['flBeta(v) {', 'flBetaPath(fl) {', 'flBetaAnswer(v) {', 'flSentSide(v) {', 'flAnswer(v, ctx) {', 'flFixLabel(op, v) {',
+    const SIGS = ['flDiag(v) {', 'flDiagPath(fl) {', 'flDiagAnswer(v) {', 'flSentSide(v) {', 'flAnswer(v, ctx) {', 'flFixLabel(op, v) {',
       'flWords(v) {', 'flPastedSafe(text) {', 'flReport(v, ctx) {', 'flEnd(code) {', 'flCard(over) {', 'flStep(name) {', 'flAnswerChip(v) {',
       'flCappedInvoices(inv) {', 'flReportAnswers(given, v) {'];
     const said = [];
-    const win = { FoxyWallet: { betaFindLost: (p, a, b) => said.push([p, a, b]), findLostRules: W.findLostRules } };
+    const win = { FoxyWallet: { diagFindLost: (p, a, b) => said.push([p, a, b]), findLostRules: W.findLostRules } };
     const M = new Function('window', 'return {' + SIGS.map(method).join(',') + '}')(win);
     const cards = [];
     const reports = [];
@@ -700,7 +700,7 @@ function patchedPage() {
     eq(said, [['receive.ecash', 'fixable', 42]], 'J2 the beta report: how they came, how it ended, from when it opened');
     a.flAnswer({ code: 'out-pending', fix: { op: 'settle' } }, {});
     eq(said.length, 1, 'J2 once a case');
-    a.flBeta({ code: 'fixed' });
+    a.flDiag({ code: 'fixed' });
     eq(said[1], ['receive.ecash', 'fixed', 42], 'J2 and FIXED once a button fixed it');
     a._fl = { path: 'balance', answers: {}, began: 7 };
     a.flEnd('closed');
@@ -710,11 +710,11 @@ function patchedPage() {
     const rc = cards.pop();
     eq([rc.tone, rc.pills.map((p) => p.label), rc.also], ['warn', ['REPORT A PROBLEM'], null], 'J3 a case the rules cannot settle: REPORT A PROBLEM is the button');
     eq(said[3], ['history', 'report', 1], 'J3 said as report');
-    delete win.FoxyWallet.betaFindLost;
+    delete win.FoxyWallet.diagFindLost;
     a._fl = { path: 'sent', answers: { how: 'ln' }, began: 1 };
     a.flAnswer({ code: 'out-back' }, {});
     eq(said.length, 4, 'J4 with no beta event in this build, nothing is sent and nothing breaks');
-    win.FoxyWallet.betaFindLost = (p, x, b) => said.push([p, x, b]);
+    win.FoxyWallet.diagFindLost = (p, x, b) => said.push([p, x, b]);
     // (leftovers fix L2) SEARCH FURTHER is said as fixable; the claim with the words that then finds it, as fixed
     a._fl = { path: 'receive', answers: { how: 'ln' }, began: 5 };
     a.flAnswer({ code: 'ln-in-search-further', mint: MB, fix: { op: 'further', ref: '1' } }, {});
@@ -869,7 +869,7 @@ function patchedPage() {
     const q2 = fc[fc.length - 1];
     eq(q2.pills.map((p) => p.label), ['I SENT MONEY', 'I WAS TO RECEIVE MONEY', 'MY BALANCE SEEMS TOO LOW'], 'J11 NO\u2019s question: sent, to receive, or the balance seems too low');
     q2.pills[2].tap();
-    eq([fc[fc.length - 1].title, b._fl.path, b._fl.answers.history, b.flBetaPath(b._fl)], ['WHERE YOUR BALANCE WENT', 'balance', 'balance', 'low'],
+    eq([fc[fc.length - 1].title, b._fl.path, b._fl.answers.history, b.flDiagPath(b._fl)], ['WHERE YOUR BALANCE WENT', 'balance', 'balance', 'low'],
       'J11 MY BALANCE SEEMS TOO LOW on NO\u2019s question runs the balance check, reported as before');
 
     // M5: ASK THE MINT on a token from a mint this phone does not use checks it again, now with the person's say

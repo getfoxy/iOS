@@ -759,7 +759,7 @@
     var sent = problemSentOf(body);
     pending.push(Object.assign({ c: code, t: Math.floor(Date.now() / 1000), k: secret, p: 1 }, sent));
     save(PROBLEM_KEY, pending.slice(-PROBLEM_KEEP));
-    // (Build 33) the beta report of the send (08j-beta.js `betaReportProblem`): how it ended, from SEND, and the collector's
+    // (Build 33) the beta report of the send (08j-diagnostics.js `diagReportProblem`): how it ended, from SEND, and the collector's
     // status where it said no; nothing of the report
     var began = Date.now();
     var waiting = opts && typeof opts.waiting === 'function' ? opts.waiting : null;
@@ -775,7 +775,7 @@
     return ask(false).then(function (t) {
       var status = parseInt(String(t), 10);
       if (!(status >= 200 && status <= 204)) {
-        problemBeta('failed', began, PROBLEM_BETA_HTTP.indexOf(status) >= 0 ? 'http.' + status : 'http.other');
+        problemDiag('failed', began, PROBLEM_DIAG_HTTP.indexOf(status) >= 0 ? 'http.' + status : 'http.other');
         // the collector said no: nothing of it was kept there, so nothing is kept here
         save(PROBLEM_KEY, problemCases().filter(function (c) { return !(c.c === code && c.p); }));
         throw new Error('Our server did not take the report. Try again later.');
@@ -784,10 +784,10 @@
       l.push(Object.assign({ c: code, t: Math.floor(Date.now() / 1000), k: secret }, sent));
       save(PROBLEM_KEY, l.slice(-PROBLEM_KEEP));
       problemLast = null;
-      problemBeta('ok', began);
+      problemDiag('ok', began);
       return { code: code };
     }, function (e) {
-      problemBeta('failed', began, /timed out|timeout/i.test(String((e && e.message) || e)) ? 'timeout' : '');
+      problemDiag('failed', began, /timed out|timeout/i.test(String((e && e.message) || e)) ? 'timeout' : '');
       throw e;
     });
   }
@@ -812,10 +812,10 @@
     return out;
   }
 
-  // the collector's answers BetaSchema.codes names (any other is http.other)
-  var PROBLEM_BETA_HTTP = [400, 401, 403, 404, 408, 409, 413, 422, 429, 500, 502, 503, 504];
-  function problemBeta(outcome, began, code) {
-    try { betaReportProblem(outcome, began, code); } catch (e) { /* a beta report never stops REPORT A PROBLEM */ }
+  // the collector's answers DiagnosticsSchema.codes names (any other is http.other)
+  var PROBLEM_DIAG_HTTP = [400, 401, 403, 404, 408, 409, 413, 422, 429, 500, 502, 503, 504];
+  function problemDiag(outcome, began, code) {
+    try { diagReportProblem(outcome, began, code); } catch (e) { /* a beta report never stops REPORT A PROBLEM */ }
   }
 
   // the cases kept, less any pending one a day old (its send never had a yes): written back only when one went

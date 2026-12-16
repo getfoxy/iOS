@@ -64,7 +64,7 @@ function opening(o) {
     s.textContent = LEGAL;
     w.document.body.appendChild(s);
   }
-  if (o.noWalletBeta) delete w.FoxyWallet.betaReports;
+  if (o.noWalletBeta) delete w.FoxyWallet.diagReports;
   t.G.holdVerify(true);
   t.G.showLaunch();
   const warn = () => w.document.getElementById('ftg-warn');
@@ -179,14 +179,14 @@ function opening(o) {
   // the wallet not loaded yet when PROCEED is pressed: straight to the phone
   {
     const t = opening({ launch: { beta: true, betaSeen: false, bluetooth: 'notDetermined' }, betaPhone: {} });
-    const keep = t.w.FoxyWallet.betaReports;
-    delete t.w.FoxyWallet.betaReports;
+    const keep = t.w.FoxyWallet.diagReports;
+    delete t.w.FoxyWallet.diagReports;
     await sleep(40);
     t.click('ftg-warn-go');
     await sleep(80);
     ok(t.seenTold() === 1, 'with no wallet to ask, PROCEED posts the same word straight to the phone', JSON.stringify(t.sent.filter((m) => m.action === 'betaReports')));
     ok(!t.w.localStorage.getItem('foxy.beta.told'), 'with no answer to that post, nothing is written down yet');
-    t.w.FoxyWallet.betaReports = keep;
+    t.w.FoxyWallet.diagReports = keep;
     await sleep(700);
     const asked = t.sent.filter((m) => m.action === 'betaReports').map((m) => m.op);
     ok(JSON.stringify(asked) === '["seen","state"]' && !!t.w.localStorage.getItem('foxy.beta.told'),
@@ -200,15 +200,15 @@ function opening(o) {
     const onLost = (e) => { lost.push(String(e && e.message || e)); };
     process.on('unhandledRejection', onLost);
     for (const [what, how] of [
-      ['the wallet\'s ask rejects', (t) => { t.w.FoxyWallet.betaReports = () => Promise.reject(new Error('betaReports did not answer.')); }],
-      ['the wallet\'s ask throws', (t) => { t.w.FoxyWallet.betaReports = () => { throw new Error('no'); }; }],
+      ['the wallet\'s ask rejects', (t) => { t.w.FoxyWallet.diagReports = () => Promise.reject(new Error('betaReports did not answer.')); }],
+      ['the wallet\'s ask throws', (t) => { t.w.FoxyWallet.diagReports = () => { throw new Error('no'); }; }],
       ['the phone answers with an error', () => {}],
       ['the phone answers but not seen', null],
     ]) {
       const phone = how === null ? {} : { refuse: true };
       const t = opening({ launch: { beta: true, betaSeen: false }, betaPhone: phone });
       if (how) how(t);
-      if (how === null) t.w.FoxyWallet.betaReports = () => Promise.resolve({ beta: true, on: true, seen: false });
+      if (how === null) t.w.FoxyWallet.diagReports = () => Promise.resolve({ beta: true, on: true, seen: false });
       await sleep(40);
       t.click('ftg-warn-go');
       await sleep(120);
@@ -231,7 +231,7 @@ function opening(o) {
   }
 
   /* (Build 33, review M3) A tester who saw an older notice (Build 32's words, its "told" a time) is shown the new one once: the phone
-   * says betaSeen false until this build's notice is seen (BetaReports.swift `noticeVersion`). Once told, not again. */
+   * says betaSeen false until this build's notice is seen (Diagnostics.swift `noticeVersion`). Once told, not again. */
   {
     const older = { 'foxy.warned': String(Date.now() - 9e8), 'foxy.beta.told': String(Date.now() - 9e8) };
     const t = opening({ launch: { beta: true, betaSeen: false }, store: older, betaPhone: {} });
@@ -1127,15 +1127,15 @@ function opening(o) {
     // SHARE DIAGNOSTICS reads ON only once the phone holds the notice as seen (red team 2026-11-20, A-2)
     await fresh(true, { open0: true });
     const row = (label) => V().menuItems.find((x) => x.label === label);
-    A._beta = { beta: true, on: true, seen: false, count: 0, addressed: false, envelope: '', waiting: [] };
+    A._diag = { beta: true, on: true, seen: false, count: 0, addressed: false, envelope: '', waiting: [] };
     await openMenuSection(A, 'SETTINGS');
     ok(row('SHARE DIAGNOSTICS') && row('SHARE DIAGNOSTICS').swX === '0px' && !row('DIAGNOSTICS'),
       'a beta whose notice the phone never heard of: SHARE DIAGNOSTICS reads off, and no DIAGNOSTICS row', row('SHARE DIAGNOSTICS') && row('SHARE DIAGNOSTICS').swX);
-    A._beta = Object.assign({}, A._beta, { seen: true });
+    A._diag = Object.assign({}, A._diag, { seen: true });
     A.setState({ menuTick: (A.state.menuTick || 0) + 1 });
     await settle();
     ok(row('SHARE DIAGNOSTICS').swX === '18px' && !!row('DIAGNOSTICS'), 'seen and on: it reads on, with DIAGNOSTICS under it');
-    A._beta = null;
+    A._diag = null;
   }
   {
     // TERMS and PRIVACY POLICY, in SETTINGS

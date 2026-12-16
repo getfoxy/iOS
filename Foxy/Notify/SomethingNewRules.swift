@@ -150,14 +150,14 @@ enum SomethingNewRules {
     /// Tor is waited for at most this long; with no Tor by then nothing is asked and the run ends (cut).
     static let torWait: TimeInterval = 15
     /// The beta batch is tried only with this long left of the work's time.
-    static let betaNeeds: TimeInterval = 6
+    static let diagNeeds: TimeInterval = 6
 
-    /// (Build 34 audit H7) Whether the run's beta batch may go: a beta build, `betaNeeds` left, a batch waiting, and no
+    /// (Build 34 audit H7) Whether the run's beta batch may go: a beta build, `diagNeeds` left, a batch waiting, and no
     /// reply lookup (the page's look asks the collector one) within `OnionSpacing.gap` before it (`spacingWait`, the
-    /// seconds `OnionSpacing.betaWait` answers): a collector that logs arrival times could otherwise pair the case with
+    /// seconds `OnionSpacing.diagWait` answers): a collector that logs arrival times could otherwise pair the case with
     /// the beta weekly tag. The batch then waits for the next time.
-    static func wakeSendsBeta(isBeta: Bool, timeLeft: TimeInterval, wants: Bool, spacingWait: TimeInterval) -> Bool {
-        isBeta && timeLeft >= betaNeeds && wants && spacingWait <= 0
+    static func wakeSendsDiagnostics(enabled: Bool, timeLeft: TimeInterval, wants: Bool, spacingWait: TimeInterval) -> Bool {
+        enabled && timeLeft >= diagNeeds && wants && spacingWait <= 0
     }
 
     /// (Build 34 audit H9, review R3) A run that comes while Foxy's own putting-away still works (a payment, the change
@@ -620,12 +620,12 @@ enum SomethingNewRules {
 
     // MARK: The beta step
 
-    /// The one step a run records (BetaReports `notify.check`): counts only. `found` and `cut` as the code, the asks in
+    /// The one step a run records (Diagnostics `notify.check`): counts only. `found` and `cut` as the code, the asks in
     /// `checks`, the whole time in `ms`. Nothing names a mint, a payment or an amount.
     /// (Build 34, wake-collect) What the run did beyond looking: invoices collected from what was made ready with them
     /// (`collected`), and what it kept for the open: wraps (`wraps`), invoices and deposits seen paid (`quotes`). The code
     /// says the most of it: `new.collected.prepared`, else `new.prefetch.wraps`, else `new.prefetch.quotes`, else as before.
-    static func betaStep(ms: Int, found: Bool, cut: Bool, checks: Int, plan: Plan,
+    static func diagStep(ms: Int, found: Bool, cut: Bool, checks: Int, plan: Plan,
                          collected: Int = 0, wraps: Int = 0, quotes: Int = 0)
         -> (step: String, ms: Int, outcome: String, code: String, counts: [String: Int]) {
         let code: String

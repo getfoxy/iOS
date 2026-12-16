@@ -43,7 +43,7 @@ collector must accept. The page's side is `build/wallet/08q-problem.js` (its one
   their line breaks and tabs), and the page's `problemCheck` is the collector's `checkProblem`, rule for rule, with the
   same reasons; both run the same vectors (`tests/fixtures/problem-vectors.json`, the collector's
   `test/fixtures/problem-vectors.json`).
-- **Over Tor only**, to the beta collector's onion (`BetaReports.destination`), path `/p`, on a circuit of its own. No
+- **Over Tor only**, to the beta collector's onion (`Diagnostics.destination`), path `/p`, on a circuit of its own. No
   Tor, nothing goes, and the app says so.
 - **A case code.** `FX-` and six of Crockford's base32 (no I, L, O or U), made on the phone, shown after sending and kept
   on the phone with its date (`foxy.problems`, the newest 50). A proof of work over it (20 zero bits of SHA-256 of

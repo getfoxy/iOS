@@ -15,7 +15,7 @@ import WebKit
 ///     while it looks (`newLooking`): no sweep, claim, outbox, till, connect or warm circuit of its own starts (review M4).
 ///  4. Beside it, the Ecash ID's inbox is looked at with no seed (NewPeek): the inbox's own REQs of the day, resent.
 ///  5. The notification, once, only for what was not told before (SomethingNew.tell).
-///  6. A beta batch, if one is waiting and beta reports are on, with `betaNeeds` left.
+///  6. A beta batch, if one is waiting and beta reports are on, with `diagNeeds` left.
 ///  7. Tor off the network again and the door shut, as when Foxy is put away; then the page is told the route as it is.
 ///
 /// Each step waits only for the time left (`stepWait`, review L2): a step cut by it ends nothing but the wait, and every
@@ -133,7 +133,7 @@ extension SomethingNew {
         var torMs = 0
         afterPutAway { bringUpTor(within: min(SomethingNewRules.torWait, wait())) { up in
             torMs = Int(elapsed() * 1000)
-            BetaReports.note("tor.return", ms: torMs, outcome: up ? "ok" : "cut")
+            Diagnostics.note("tor.return", ms: torMs, outcome: up ? "ok" : "cut")
             guard up, !over else { end(found: [], checks: 0, plan: .peek, cut: true); return }
             Route.openDoor()
             settle()
@@ -190,18 +190,18 @@ extension SomethingNew {
             let shown = tell(found)
             let close = {
                 let ms = Int(elapsed() * 1000)
-                let s = SomethingNewRules.betaStep(ms: ms, found: !found.isEmpty, cut: cut, checks: checks, plan: plan,
+                let s = SomethingNewRules.diagStep(ms: ms, found: !found.isEmpty, cut: cut, checks: checks, plan: plan,
                                                    collected: collected, wraps: wraps, quotes: quotes)
-                BetaReports.note("notify.check", ms: s.ms, outcome: s.outcome, code: s.code, counts: s.counts)
+                Diagnostics.note("notify.check", ms: s.ms, outcome: s.outcome, code: s.code, counts: s.counts)
                 print("[foxy] something new: done in \(ms) ms; \(found.count) finding(s), " + (shown ? "told" : "nothing new to tell") + (cut ? "; cut short" : ""))
                 putAway { finish(shown) }
             }
             // (Build 34 audit H7) never within two minutes of the look's reply lookup (OnionSpacing), and noted as it goes
-            if SomethingNewRules.wakeSendsBeta(isBeta: BetaReports.keepsReports, timeLeft: wait(),
-                                               wants: BetaReports.keepsReports && BetaReports.shared.wantsBackgroundSend(),
-                                               spacingWait: OnionSpacing.shared.betaWait()) {
-                // (noted by the spacing as it leaves: BetaReports.attempt, audit review R1)
-                BetaReports.shared.flushInBackground(timeout: max(2, wait() - 1)) { _ in
+            if SomethingNewRules.wakeSendsDiagnostics(enabled: Diagnostics.keepsReports, timeLeft: wait(),
+                                               wants: Diagnostics.keepsReports && Diagnostics.shared.wantsBackgroundSend(),
+                                               spacingWait: OnionSpacing.shared.diagWait()) {
+                // (noted by the spacing as it leaves: Diagnostics.attempt, audit review R1)
+                Diagnostics.shared.flushInBackground(timeout: max(2, wait() - 1)) { _ in
                     DispatchQueue.main.async { close() }
                 }
             } else {

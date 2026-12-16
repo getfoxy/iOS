@@ -222,7 +222,7 @@ final class WebHostController: UIViewController {
         // fixed words and two booleans, read once, at launch.
         config.userContentController.addUserScript(WKUserScript(
             // (Build 33, review L1) `notice`, not `state`: it never reads the queue's file here, on the main thread at launch
-            source: Self.launchFacts(beta: BetaReports.shared.notice.beta, betaSeen: BetaReports.shared.notice.seen,
+            source: Self.launchFacts(beta: Diagnostics.shared.notice.enabled, betaSeen: Diagnostics.shared.notice.seen,
                                      bluetooth: CBManager.authorization),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true))

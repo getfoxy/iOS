@@ -1,16 +1,16 @@
 'use strict';
 require('./page-store');   // the store under every page (tests/page-store.js)
-/* beta-reports.js — beta reports, the page's half (build/wallet/08j-beta.js, build/app/26v-beta.js) and the lists the
- * phone holds (Foxy/Debug/BetaReports.swift, whose own rules FoxyTests/BetaReportsTests.swift holds on a Mac).
+/* diagnostics-reports.js — beta reports, the page's half (build/wallet/08j-diagnostics.js, build/app/26v-diagnostics.js) and the lists the
+ * phone holds (Foxy/Debug/Diagnostics.swift, whose own rules FoxyTests/DiagnosticsTests.swift holds on a Mac).
  *
- *     node tests/beta-reports.js
+ *     node tests/diagnostics-reports.js
  *
  *   1  the wallet hands the phone only step, ms, outcome, code, counts, mint and card: anything else it was given stays
  *      behind, a mint goes as a shipped name or "other", counts only as numbers, and the time is measured from when the
  *      step began, never a number of the caller's; with no phone, or a phone that said it is not a beta, nothing at all
  *   2  every call in the page's sources names a step, an outcome and a code on the phone's lists, gives only those
  *      fields, and passes when its step began; the address the phone sends to is empty; the shipped mints agree
- *   3  docs/BETA-REPORTS.md, the server's contract, lists exactly the phone's steps, codes and other lists
+ *   3  docs/DIAGNOSTICS.md, the server's contract, lists exactly the phone's steps, codes and other lists
  *   4  the page: off a beta build no rows; no card of its own for a beta not yet told (the opening screen is the notice,
  *      tests/first-run.js) and the app never marks it seen; SETTINGS has the switch, which works before the notice was
  *      seen, and BETA REPORTS; off says so; the screen shows every waiting step word for word and DELETE asks
@@ -34,7 +34,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const read = (p) => { try { return fs.readFileSync(path.join(ROOT, p), 'utf8'); } catch (e) { return ''; } };
 
 // ---- the phone's lists, read from the Swift ---------------------------------------------------------------------------
-const SWIFT = read('Foxy/Debug/BetaReports.swift');
+const SWIFT = read('Foxy/Debug/Diagnostics.swift');
 const setOf = (name) => {
   const m = new RegExp('static let ' + name + ': Set<String> = \\[([\\s\\S]*?)\\]').exec(SWIFT);
   return new Set(m ? [...m[1].replace(/\/\/[^\n]*/g, '').matchAll(/"([^"]*)"/g)].map((x) => x[1]) : []);
@@ -71,9 +71,9 @@ const SHIPPED = (() => {
       },
     });
     const W = ctx.W;
-    ok(typeof W.betaStep === 'function' && typeof W.betaReports === 'function', 'the wallet has betaStep and betaReports');
+    ok(typeof W.diagStep === 'function' && typeof W.diagReports === 'function', 'the wallet has betaStep and betaReports');
     const began = Date.now() - 5635;
-    W.betaStep('mint.swap', began, 'ok', {
+    W.diagStep('mint.swap', began, 'ok', {
       code: 'http.200', mint: 'https://mint.minibits.cash/Bitcoin', card: '2.3',
       counts: { pieces: 21, outputs: 3, amount: 'twenty-one hundred sats', note: { a: 1 } },
       amount: 2100, host: 'mint.minibits.cash', token: 'cashuBo2Ftd', invoice: 'lnbc21u1p', name: 'Bob', error: 'reset by 203.0.113.9',
@@ -92,64 +92,64 @@ const SHIPPED = (() => {
 
     // (Build 32) a race's saved time goes as whole ms, for the phone to band; anything else is left behind
     sent.length = 0;
-    W.betaStep('mint.race', began, 'ok', { code: 'race.twin', mint: 'https://forge.flashapp.me', saved: 1234.6 });
-    W.betaStep('mint.race', began, 'ok', { code: 'race.first', saved: 'a lot' });
-    W.betaStep('mint.race', began, 'ok', { code: 'race.first', saved: -5 });
+    W.diagStep('mint.race', began, 'ok', { code: 'race.twin', mint: 'https://forge.flashapp.me', saved: 1234.6 });
+    W.diagStep('mint.race', began, 'ok', { code: 'race.first', saved: 'a lot' });
+    W.diagStep('mint.race', began, 'ok', { code: 'race.first', saved: -5 });
     await wait(30);
     ok(sent.length === 3 && sent[0].saved === 1235 && !('saved' in sent[1]) && !('saved' in sent[2]) && sent[0].mint === 'forge',
       'saved goes only as a whole number of ms', JSON.stringify(sent));
     ok(typeof W.cardTapCount === 'function' && JSON.stringify(Object.keys(W.cardTapCount()).sort()) === '["sheets","taps"]',
       'the wallet counts card sheets and taps, and only counts');
-    ok(W.betaCardOutcome({ card: 'gone' }) === 'cut' && W.betaCardOutcome({ card: 'refused' }) === 'refused' && W.betaCardOutcome(new Error('x')) === 'failed',
+    ok(W.diagCardOutcome({ card: 'gone' }) === 'cut' && W.diagCardOutcome({ card: 'refused' }) === 'refused' && W.diagCardOutcome(new Error('x')) === 'failed',
       'a card flow\'s outcome from its error');
 
     sent.length = 0;
-    W.betaStep('mint.info', began, 'ok', { mint: 'https://my-own-mint.example/' });
-    W.betaStep('mint.info', 'not a time', 'ok');
-    W.betaStep('mint.info', Date.now() + 60000, 'ok');
+    W.diagStep('mint.info', began, 'ok', { mint: 'https://my-own-mint.example/' });
+    W.diagStep('mint.info', 'not a time', 'ok');
+    W.diagStep('mint.info', Date.now() + 60000, 'ok');
     await wait(30);
     ok(sent.length === 1 && sent[0].mint === 'other', 'a mint the person added is "other"; a step with no real start is not sent',
       JSON.stringify(sent));
 
     // a phone that says it is not a beta: nothing more is sent
     answer = { beta: false, on: false, seen: false, count: 0, addressed: false, envelope: '', waiting: [] };
-    const v = await W.betaReports('state');
+    const v = await W.diagReports('state');
     ok(v.beta === false, 'betaReports reads the phone\'s answer');
     sent.length = 0;
-    W.betaStep('mint.info', began, 'ok');
+    W.diagStep('mint.info', began, 'ok');
     await wait(30);
     ok(sent.length === 0, 'off a beta build the page sends nothing more', JSON.stringify(sent));
 
     // switched off: nothing either
     answer = { beta: true, on: false, seen: true, count: 0, addressed: false, envelope: '', waiting: [] };
-    await W.betaReports('off');
+    await W.diagReports('off');
     ok(sent.length === 1 && sent[0].op === 'off', 'the switch goes to the phone as op "off"', JSON.stringify(sent));
     // onBeta replays current state and notifies on later betaReports calls (e.g. 'seen' from PROCEED)
     const heard = [];
-    if (typeof W.onBeta === 'function') W.onBeta((st) => heard.push(st));
+    if (typeof W.onDiag === 'function') W.onDiag((st) => heard.push(st));
     answer = { beta: true, on: true, seen: true, count: 0, addressed: false, envelope: '', waiting: [] };
-    await W.betaReports('seen');
-    ok(typeof W.onBeta === 'function' && heard.length === 2 && heard[0].on === false && heard[1].on === true && heard[1].seen === true,
+    await W.diagReports('seen');
+    ok(typeof W.onDiag === 'function' && heard.length === 2 && heard[0].on === false && heard[1].on === true && heard[1].seen === true,
       'wallet onBeta replays current view and pushes updates when betaReports resolves', JSON.stringify(heard));
-    W._onBeta({ beta: true, on: true, seen: true, count: 1 });
-    ok(heard.length === 3 && heard[2].count === 1, 'wallet _onBeta hook forwards a state view to the onBeta listener', JSON.stringify(heard));
+    W._onDiag({ beta: true, on: true, seen: true, count: 1 });
+    ok(heard.length === 3 && heard[2].count === 1, 'wallet _onDiag hook forwards a state view to the onDiag listener', JSON.stringify(heard));
     // restore switched-off state for the next check
     answer = { beta: true, on: false, seen: true, count: 0, addressed: false, envelope: '', waiting: [] };
-    await W.betaReports('off');
+    await W.diagReports('off');
     sent.length = 0;
-    W.betaStep('mint.info', began, 'ok');
+    W.diagStep('mint.info', began, 'ok');
     await wait(30);
     ok(sent.length === 0, 'switched off, the page sends nothing', JSON.stringify(sent));
 
     // no phone at all
     const bare = loadReal({}).W;
     let threw = false;
-    try { bare.betaStep('mint.info', began, 'ok'); } catch (e) { threw = true; }
-    const none = await bare.betaReports('state');
+    try { bare.diagStep('mint.info', began, 'ok'); } catch (e) { threw = true; }
+    const none = await bare.diagReports('state');
     ok(!threw && none.beta === false, 'with no phone: nothing, no error, not a beta');
-    ok(W.betaMintName('https://forge.flashapp.me') === 'forge' && W.betaMintName('https://FORGE.flashapp.me/') === 'forge'
-      && W.betaMintName('https://forge.flashapp.me.evil.example') === 'other' && W.betaMintName('') === 'other',
-    'betaMintName: shipped names only');
+    ok(W.diagMintName('https://forge.flashapp.me') === 'forge' && W.diagMintName('https://FORGE.flashapp.me/') === 'forge'
+      && W.diagMintName('https://forge.flashapp.me.evil.example') === 'other' && W.diagMintName('') === 'other',
+    'diagMintName: shipped names only');
 
     // (Build 33) the helpers other branches call: FIND LOST MONEY's outcome, REPORT A PROBLEM's, a screen's name, a long wait
     const sent2 = [];
@@ -162,15 +162,15 @@ const SHIPPED = (() => {
       },
     });
     const W2 = c2.W;
-    ok(['betaFindLost', 'betaReportProblem', 'betaScreenName'].every((f) => typeof W2[f] === 'function'), 'the wallet has the Build 33 helpers');
+    ok(['diagFindLost', 'diagReportProblem', 'diagScreenName'].every((f) => typeof W2[f] === 'function'), 'the wallet has the Build 33 helpers');
     const opened = Date.now() - 61000;
-    W2.betaFindLost('receive.ln', 'fixable', opened);
-    W2.betaFindLost('history', 'left', opened);
-    W2.betaFindLost('sent by pigeon', 'fixed', opened);
-    W2.betaFindLost('low', 'the mint ate it', opened);
-    W2.betaReportProblem('ok', opened);
-    W2.betaReportProblem('failed', opened, 'timeout');
-    W2.betaReportProblem('weird', opened);
+    W2.diagFindLost('receive.ln', 'fixable', opened);
+    W2.diagFindLost('history', 'left', opened);
+    W2.diagFindLost('sent by pigeon', 'fixed', opened);
+    W2.diagFindLost('low', 'the mint ate it', opened);
+    W2.diagReportProblem('ok', opened);
+    W2.diagReportProblem('failed', opened, 'timeout');
+    W2.diagReportProblem('weird', opened);
     await wait(30);
     const st = (n) => sent2.filter((x) => x.action === 'betaStep')[n] || {};
     ok(sent2.length === 5, 'a path or answer off the lists is not sent at all', JSON.stringify(sent2));
@@ -179,20 +179,20 @@ const SHIPPED = (() => {
     ok(st(1).outcome === 'cut' && st(1).answer === 'left', 'left before an answer is cut');
     ok(st(2).step === 'help.report' && st(2).outcome === 'ok' && st(3).outcome === 'failed' && st(3).code === 'timeout'
       && st(4).outcome === 'failed' && !('code' in st(4)), 'REPORT A PROBLEM: sent, or not and why', JSON.stringify([st(2), st(3), st(4)]));
-    ok(W2.betaScreenName('sendConfirm') === 'sendConfirm' && W2.betaScreenName('Send 2,100 sats to Bob') === 'other'
-      && W2.betaScreenName(undefined) === 'other' && W2.betaScreenName('toString') === 'other', 'a screen goes by a listed name or "other"');
-    // betaLong (BETA_HOUR_MS): a step past the hour goes as the hour, with its whole days; BETA_GIVEN passes only listed fields
+    ok(W2.diagScreenName('sendConfirm') === 'sendConfirm' && W2.diagScreenName('Send 2,100 sats to Bob') === 'other'
+      && W2.diagScreenName(undefined) === 'other' && W2.diagScreenName('toString') === 'other', 'a screen goes by a listed name or "other"');
+    // betaLong (DIAG_HOUR_MS): a step past the hour goes as the hour, with its whole days; DIAG_GIVEN passes only listed fields
     sent2.length = 0;
-    W2._betaLong('pay.offline', Date.now() - 3 * 86400000 - 5000, 'ok', { code: 'offline.locked', amount: 2100 });
-    W2._betaLong('pay.offline', Date.now() - 125000, 'ok', { code: 'offline.trusted' });
+    W2._diagLong('pay.offline', Date.now() - 3 * 86400000 - 5000, 'ok', { code: 'offline.locked', amount: 2100 });
+    W2._diagLong('pay.offline', Date.now() - 125000, 'ok', { code: 'offline.trusted' });
     await wait(30);
     ok(sent2.length === 2 && sent2[0].ms >= 3600000 && sent2[0].ms < 3602000 && sent2[0].counts.days === 3 && !('amount' in sent2[0])
       && sent2[1].ms >= 125000 && sent2[1].ms < 127000 && !sent2[1].counts, 'pay.offline past the hour: the hour and the days; under it, its time',
       JSON.stringify(sent2));
     // (the keeper, 2026-12-12) TESTER CODE and PAIR CODE are gone: no code goes to the phone, and none an older phone answers is kept
     sent2.length = 0;
-    const v2 = await W2.betaReports('tester', 'T7K3QR');
-    await W2.betaReports('state', '9999');
+    const v2 = await W2.diagReports('tester', 'T7K3QR');
+    await W2.diagReports('state', '9999');
     ok(sent2.every((m) => !('code' in m)) && !('tester' in v2) && !('pair' in v2) && !('testerDays' in v2),
       'no code is ever passed on, either way', JSON.stringify({ sent2, v2 }));
   }
@@ -206,9 +206,9 @@ const SHIPPED = (() => {
     const calls = [];
     for (const f of files) {
       const src = read(f);
-      // the calls, not the definition: betaStep( or .betaStep( followed by a quoted step
+      // the calls, not the definition: diagStep( or .diagStep( followed by a quoted step
       // (Build 33) and betaLong, the same call for a step that may run past the hour
-      for (const c of src.matchAll(/beta(?:Step|Long)\(\s*'([^']*)',\s*([^,]+),\s*([^,)]+)(?:,\s*(\{[^;]*?\}))?\s*\)/g)) {
+      for (const c of src.matchAll(/diag(?:Step|Long)\(\s*'([^']*)',\s*([^,]+),\s*([^,)]+)(?:,\s*(\{[^;]*?\}))?\s*\)/g)) {
         calls.push({ file: f, step: c[1], began: c[2].trim(), outcome: c[3].trim(), more: c[4] || '' });
       }
     }
@@ -217,7 +217,7 @@ const SHIPPED = (() => {
       const where = c.file + ' ' + c.step;
       ok(STEPS.has(c.step), where + ': the step is on the phone\'s list');
       const outs = [...c.outcome.matchAll(/'([^']*)'/g)].map((x) => x[1]);
-      ok(outs.every((o) => OUTCOMES.has(o)) && (outs.length > 0 || /^(W\.)?betaCardOutcome\(/.test(c.outcome)),
+      ok(outs.every((o) => OUTCOMES.has(o)) && (outs.length > 0 || /^(W\.)?diagCardOutcome\(/.test(c.outcome)),
         where + ': its outcome is ' + (outs.join('/') || c.outcome));
       // (Build 32: a step's own start may be named for it, `bleBegan`, `lnBegan`)
       ok(/^(began|[a-z][a-zA-Z]*Began|performance\.timeOrigin)$/.test(c.began), where + ': timed from when it began (' + c.began + ')');
@@ -232,15 +232,15 @@ const SHIPPED = (() => {
     // the native measurements, the same way
     // (Build 34) and SOMETHING NEW's run (Foxy/Notify)
     const native = ['Foxy/Bridge/FoxyBridge.swift', 'Foxy/Tor/TorService.swift', 'Foxy/Notify/SomethingNewWake.swift', 'Foxy/Notify/SomethingNewRules.swift'].map(read).join('\n');
-    for (const c of native.matchAll(/BetaReports\.note\(\s*([^,]+),/g)) {
+    for (const c of native.matchAll(/Diagnostics\.note\(\s*([^,]+),/g)) {
       const lits = [...c[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
-      ok(lits.every((s) => STEPS.has(s)) && (lits.length > 0 || /BetaSchema\.mintStep\(/.test(c[1])),
+      ok(lits.every((s) => STEPS.has(s)) && (lits.length > 0 || /DiagnosticsSchema\.mintStep\(/.test(c[1])),
         'native step ' + c[1].trim() + ' is on the list');
     }
     // (Build 32) every step on the phone's list is measured somewhere: none listed and never said (the four that never reported)
     const said = new Set(calls.map((c) => c.step));
     for (const c of native.matchAll(/"((?:tor|app|mint|clock|price|card|tap|pay|receive|deliver|store|notify)\.[a-z.]+)"/g)) said.add(c[1]);
-    // (Build 33) FIND LOST MONEY's and REPORT A PROBLEM's steps are said by the functions those screens call (betaFindLost, betaReportProblem)
+    // (Build 33) FIND LOST MONEY's and REPORT A PROBLEM's steps are said by the functions those screens call (diagFindLost, diagReportProblem)
     const unsaid = [...STEPS].filter((st) => !said.has(st) && !/^mint\./.test(st));
     ok(unsaid.length === 0, 'every listed step is measured somewhere (the mint.* steps by the phone, from the request\'s path)', unsaid.join(' '));
     for (const st of ['pay.tap', 'receive.ln', 'card.pay', 'card.pickup', 'deliver.id', 'deliver.qr', 'mint.race', 'store.write', 'tap.ble.deliver',
@@ -253,19 +253,19 @@ const SHIPPED = (() => {
     ok(/if \(o\.foxyText \|\| o\.foxyNoPace\) msg\.notMint = true;/.test(lock) && /if !warm, !notMint \{/.test(read('Foxy/Bridge/FoxyBridge.swift')),
       'a request to a block explorer, an address\'s server or the chat is not counted as mint.other');
     // the phone keeps a step off the main thread, and answers at once
-    ok(/resolve\(id: id, text: "queued", error: nil\)\s*\n\s*BetaReports\.flushQueue\.async \{ BetaReports\.shared\.record\(body\) \}/.test(read('Foxy/Bridge/FoxyBridge.swift'))
-      && /flushQueue\.async \{ shared\.record\(given\) \}/.test(read('Foxy/Debug/BetaReportsApp.swift')),
+    ok(/resolve\(id: id, text: "queued", error: nil\)\s*\n\s*Diagnostics\.flushQueue\.async \{ Diagnostics\.shared\.record\(body\) \}/.test(read('Foxy/Bridge/FoxyBridge.swift'))
+      && /flushQueue\.async \{ shared\.record\(given\) \}/.test(read('Foxy/Debug/DiagnosticsApp.swift')),
       'a step is answered at once and kept on the reports\' own queue, never on the measured step\'s thread');
     ok(SWIFT.indexOf('static let destination = "http://x27dyh5ij5keg2vyp4nom7e3k4rxn62ne7tscxvw2qbsb7rikxbcjiid.onion/r"\n') >= 0,
       'the address beta reports go to is the collector\u2019s onion, set once the keeper said yes (FoxyBeta RUNBOOK.md)');
     ok(/static let capacity = 2000\n/.test(SWIFT), '(Build 33) the queue holds at most 2,000 steps');
     for (const st of ['screen.view', 'pay.offline', 'restore.scan', 'help.find', 'help.report', 'pin.wrong']) ok(said.has(st), 'Build 33: ' + st + ' is measured');
     // the page's screens are the phone's
-    const bwSrc = read('build/wallet/08j-beta.js');
-    const jsScreens = new Set([...(/BETA_SCREENS = \[([\s\S]*?)\];/.exec(bwSrc) || ['', ''])[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
+    const bwSrc = read('build/wallet/08j-diagnostics.js');
+    const jsScreens = new Set([...(/DIAG_SCREENS = \[([\s\S]*?)\];/.exec(bwSrc) || ['', ''])[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
     ok(jsScreens.size === SCREENS.size && [...SCREENS].every((x) => jsScreens.has(x)), 'the page and the phone name the same screens');
-    const jsPaths = new Set([...(/BETA_FIND_PATHS = \[([\s\S]*?)\];/.exec(bwSrc) || ['', ''])[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
-    const jsAnswers = new Set([...(/BETA_FIND_ANSWERS = \[([\s\S]*?)\];/.exec(bwSrc) || ['', ''])[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
+    const jsPaths = new Set([...(/DIAG_FIND_PATHS = \[([\s\S]*?)\];/.exec(bwSrc) || ['', ''])[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
+    const jsAnswers = new Set([...(/DIAG_FIND_ANSWERS = \[([\s\S]*?)\];/.exec(bwSrc) || ['', ''])[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
     ok(jsPaths.size === PATHS.size && [...PATHS].every((x) => jsPaths.has(x)) && jsAnswers.size === ANSWERS.size
       && [...ANSWERS].every((x) => jsAnswers.has(x)), 'and the same FIND LOST MONEY paths and answers');
     // every screen the app sets by name is on the list (any other would go as "other")
@@ -274,8 +274,8 @@ const SHIPPED = (() => {
     const offList = [...setScreens].filter((x) => !SCREENS.has(x));
     ok(offList.length === 0, 'every screen the app opens by name is on the list', offList.join(' '));
     ok(!/URLSession|https:\/\//.test(SWIFT.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')),
-      'BetaReports.swift has no way out but the transport it is given');
-    const app = read('Foxy/Debug/BetaReportsApp.swift');
+      'Diagnostics.swift has no way out but the transport it is given');
+    const app = read('Foxy/Debug/DiagnosticsApp.swift');
     ok(/OnionPost\.send\(/.test(app) && !/URLSession|Route\.start|httpsPost/.test(app), 'the app sends a batch only with OnionPost, which is Tor alone');
     /* Build 29 (a phone's log, 2026-11-28): a batch is not started as Foxy is put away, nor in a return's first seconds, and
      * its failure line says "batch", not "payment" */
@@ -284,11 +284,11 @@ const SHIPPED = (() => {
        && /static let afterWake: TimeInterval = 20\n/.test(app) && /applicationState == \.active/.test(app),
        'a batch is tried twenty seconds after Foxy comes to the front or the route opens, with Foxy still in front');
     /* Build 32 (the keeper, 2026-12-04): and as Foxy is put away, inside a background task that every way out ends
-     * (BetaPutAway, its ways out tested in BetaReportsTests), within Tor's own put-away hold, holding neither the seed nor
+     * (DiagnosticsPutAway, its ways out tested in DiagnosticsTests), within Tor's own put-away hold, holding neither the seed nor
      * the door (review M1: no Route.hold); at most once in five minutes; the front's try not while busy */
     ok(/didEnterBackgroundNotification/.test(app) && !/Route\.hold\(\)/.test(app) && !/Route\.hold\(\)/.test(SWIFT)
-       && /beginBackgroundTask\(withName: "Foxy's beta report"\) \{ expired\(\) \}/.test(app)
-       && /putAway\.putAway\(\)/.test(app) && /BetaPutAway\.frontStep\(active: UIApplication\.shared\.applicationState == \.active, busy: busy\(\)/.test(app)
+       && /beginBackgroundTask\(withName: "Foxy's diagnostics"\) \{ expired\(\) \}/.test(app)
+       && /putAway\.putAway\(\)/.test(app) && /DiagnosticsPutAway\.frontStep\(active: UIApplication\.shared\.applicationState == \.active, busy: busy\(\)/.test(app)
        && /hooks\.after\(max\(0, budget\) \+ 1\) \{ end\(\) \}/.test(SWIFT) && /task = hooks\.beginTask \{ end\(\) \}/.test(SWIFT)
        && /static let backgroundGiveUp: TimeInterval = 23\n/.test(SWIFT) && /static let spacing: TimeInterval = 300\n/.test(SWIFT)
        && !/unreachedMost/.test(SWIFT),
@@ -296,8 +296,8 @@ const SHIPPED = (() => {
     ok(/what: "batch"/.test(app) && /nothing of the \\\(what\) went/.test(onion) && !/nothing of the payment went/.test(onion),
        'and a batch that failed is said to be a batch in the log, not a payment');
     // the shipped mints: the phone's, the wallet's and the app's list agree
-    const wallet = read('build/wallet/08j-beta.js');
-    const js = Object.fromEntries([...(/BETA_MINTS = \{([^}]*)\}/.exec(wallet) || ['', ''])[1].matchAll(/'([^']+)': '([^']+)'/g)].map((x) => [x[1], x[2]]));
+    const wallet = read('build/wallet/08j-diagnostics.js');
+    const js = Object.fromEntries([...(/DIAG_MINTS = \{([^}]*)\}/.exec(wallet) || ['', ''])[1].matchAll(/'([^']+)': '([^']+)'/g)].map((x) => [x[1], x[2]]));
     ok(JSON.stringify(js) === JSON.stringify(SHIPPED) && Object.keys(SHIPPED).length === 3, 'the page and the phone name the same shipped mints',
       JSON.stringify(js) + ' ' + JSON.stringify(SHIPPED));
     const defaults = [...read('build/app/06-wallet-boot-and-restore.js').matchAll(/host: '([^']+)', tint/g)].map((x) => x[1]).sort();
@@ -307,7 +307,7 @@ const SHIPPED = (() => {
 
   // ---- 3: the server's contract says the same ----
   {
-    const doc = read('docs/BETA-REPORTS.md');
+    const doc = read('docs/DIAGNOSTICS.md');
     const listIn = (heading) => {
       const at = doc.indexOf(heading);
       if (at < 0) return new Set();
@@ -315,7 +315,7 @@ const SHIPPED = (() => {
       return new Set([...doc.slice(at, end < 0 ? undefined : end).matchAll(/`([^`]+)`/g)].map((x) => x[1]));
     };
     const same = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
-    ok(doc.length > 0, 'docs/BETA-REPORTS.md exists');
+    ok(doc.length > 0, 'docs/DIAGNOSTICS.md exists');
     ok(same(listIn('Steps:'), STEPS), 'its steps are the phone\'s');
     ok(same(listIn('Codes:'), CODES), 'its codes are the phone\'s');
     ok(same(listIn('Outcomes:'), OUTCOMES), 'its outcomes are the phone\'s');
@@ -364,7 +364,7 @@ const SHIPPED = (() => {
         },
       });
       const W = ctx.window.FoxyWallet;
-      await W.betaReports('state');
+      await W.diagReports('state');
       await W.seedReady(); await W.connect('https://m.test');
       const inv = await W.invoice(100, '');
       const paid = [];
@@ -391,17 +391,17 @@ const SHIPPED = (() => {
       JSON.stringify(off.steps.map((x) => x.step)));
     // the sources: only the giving-up places say failed; the store's timing waits on reports being on; a rescued race has no saved
     const recv = read('build/wallet/15-receiving.js');
-    // (the merge: said through the once-a-quote guard, 08j-beta.js betaLnSay)
-    ok((recv.match(/betaLnSay\(quoteId, 'failed'\)/g) || []).length === 2
-      && /if \(badSignatures\(e\)\) \{\s*\n\s*betaLnSay\(quoteId, 'failed'\)/.test(recv),
+    // (the merge: said through the once-a-quote guard, 08j-diagnostics.js diagLnSay)
+    ok((recv.match(/diagLnSay\(quoteId, 'failed'\)/g) || []).length === 2
+      && /if \(badSignatures\(e\)\) \{\s*\n\s*diagLnSay\(quoteId, 'failed'\)/.test(recv),
       'receive.ln says failed only where the watch gives up');
-    const bw = read('build/wallet/08j-beta.js');
-    ok(/function betaStoreMark\(\) \{\s*\n\s*if \(!betaOn\(\)\) return null;/.test(bw), 'the store\'s timing only with reports on');
+    const bw = read('build/wallet/08j-diagnostics.js');
+    ok(/function diagStoreMark\(\) \{\s*\n\s*if \(!diagOn\(\)\) return null;/.test(bw), 'the store\'s timing only with reports on');
     ok(/if \(firstMs === null\) \{[\s\S]*?\{ code: 'race\.twin', mint: endpoint \}\);[\s\S]*?\{ code: 'race\.second', mint: endpoint \}\);/.test(bw),
       'a race the first copy failed carries no saved (review L4)');
     const fc = read('build/app/26f-flashcard.js');
-    ok(/fcBetaBegin\(kind, began, at\) \{\s*\n\s*try \{/.test(fc) && /fcBetaEnd\(kind, e\) \{\s*\n\s*try \{/.test(fc)
-      && /if \(!\(Date\.now\(\) - b\.began <= this\.FC_BETA_MOST_MS\)\) return;/.test(fc),
+    ok(/fcDiagBegin\(kind, began, at\) \{\s*\n\s*try \{/.test(fc) && /fcDiagEnd\(kind, e\) \{\s*\n\s*try \{/.test(fc)
+      && /if \(!\(Date\.now\(\) - b\.began <= this\.FC_DIAG_MOST_MS\)\) return;/.test(fc),
       'a card flow\'s report cannot throw, and one over ten minutes says nothing either way (review L7, L8)');
   }
 
@@ -439,7 +439,7 @@ const SHIPPED = (() => {
         },
       });
       const W = ctx.window.FoxyWallet;
-      await W.betaReports('state');
+      await W.diagReports('state');
       await W.seedReady(); await W.connect('https://m.test');
       const inv = await W.invoice(100, '');
       const paid = [];
@@ -466,8 +466,8 @@ const SHIPPED = (() => {
     ok(offLost.got === 100 && offLost.steps.length === 0, 'with reports off, the same: nothing is sent', JSON.stringify(offLost.steps.map((x) => x.step)));
     // the sources: the lost answer's path says it, through the one guard the watch's claim uses
     const recv = read('build/wallet/15-receiving.js');
-    ok(/was issued but its answer was lost[\s\S]{0,400}betaLnSay\(quoteId, 'ok', 'recovered'\)/.test(recv)
-      && !/betaStep\('receive\.ln'/.test(recv), 'receive.ln is said only through betaLnSay, the lost answer\u2019s path included');
+    ok(/was issued but its answer was lost[\s\S]{0,400}diagLnSay\(quoteId, 'ok', 'recovered'\)/.test(recv)
+      && !/diagStep\('receive\.ln'/.test(recv), 'receive.ln is said only through diagLnSay, the lost answer\u2019s path included');
   }
 
   // ---- 4: the page ----
@@ -499,8 +499,8 @@ const SHIPPED = (() => {
     let v = Object.assign({ beta: true, on: true, seen: true, count: 1, addressed: false, envelope: ENVELOPE,
       waiting: [{ hour: '2026-11-14T16:00Z', text: STEP_TEXT }] }, view);
     W.ops = [];
-    W.betaStep = () => {};
-    W.betaReports = (op) => {
+    W.diagStep = () => {};
+    W.diagReports = (op) => {
       W.ops.push(op);
       if (op === 'off') v = Object.assign({}, v, { on: false, seen: true, count: 0, waiting: [] });
       if (op === 'on') v = Object.assign({}, v, { on: true, seen: true });
@@ -515,7 +515,7 @@ const SHIPPED = (() => {
     shutCard();
     A.hideStage();
     toasts = [];
-    A._betaAsked = false; A._beta = null;
+    A._diagAsked = false; A._diag = null;
     A.setState(Object.assign({}, initial, { walletLive: true, balSats: 50000, balUsdCents: null, livePrice: 80000,
       satUsd: 80000 / 1e8, screen: 'home', stack: [], open0: false, menuSettingsOpen: false, till: null, history: [] }, state || {}));
     await settle();
@@ -526,10 +526,10 @@ const SHIPPED = (() => {
     // an App Store build: nothing
     const W = stub({ beta: false, on: false, seen: false, count: 0, envelope: '', waiting: [] });
     await fresh(W);
-    A.betaNoticeMaybe();
+    A.diagNoticeMaybe();
     await settle();
     ok(card() === '', 'off a beta build: no card', card());
-    await fresh(W, { open0: true }); A._betaAsked = false; A.betaNoticeMaybe(); await settle();
+    await fresh(W, { open0: true }); A._diagAsked = false; A.diagNoticeMaybe(); await settle();
     await openMenuSection(A, 'SETTINGS');
     ok(labels().indexOf('SHARE DIAGNOSTICS') < 0 && labels().indexOf('DIAGNOSTICS') < 0, 'and no rows in SETTINGS', labels().join(', '));
     ok(W.ops.every((op) => op === 'state'), 'and nothing is set on the phone', W.ops.join(' '));
@@ -540,12 +540,12 @@ const SHIPPED = (() => {
      * its menu and never marks the notice seen itself, so nothing is kept or sent on the app's word. */
     const W = stub({ seen: false });
     await fresh(W);
-    A.betaNoticeMaybe();
+    A.diagNoticeMaybe();
     await settle();
     ok(card() === '', 'a beta not yet told: no card of its own (the opening screen is the notice)', card());
     ok(W.ops.length === 1 && W.ops[0] === 'state', 'and the app tells the phone nothing: it only asks', W.ops.join(' '));
     ok(A.BETA_NOTICE === undefined && typeof A.betaNoticeCard !== 'function', 'the card and its words are gone from the app');
-    ok(A._beta && A._beta.beta === true && A._beta.seen === false, 'the menu has the phone\'s answer', JSON.stringify(A._beta));
+    ok(A._diag && A._diag.beta === true && A._diag.seen === false, 'the menu has the phone\'s answer', JSON.stringify(A._diag));
   }
   {
     /* The switch is there and works on a first run, before the notice has been seen (a beta build, not yet told). It
@@ -554,7 +554,7 @@ const SHIPPED = (() => {
      * and deletes what is waiting, as it always did. */
     const W = stub({ seen: false, on: true });
     await fresh(W, { open0: true });
-    A.betaNoticeMaybe();
+    A.diagNoticeMaybe();
     await settle();
     await openMenuSection(A, 'SETTINGS');
     const row = () => V().menuItems.find((x) => x.label === 'SHARE DIAGNOSTICS');
@@ -570,20 +570,20 @@ const SHIPPED = (() => {
       'and turning it off works there', W.ops.join(' ') + ' | ' + toasts.join('|'));
   }
   {
-    /* H1: new install, betaNoticeMaybe reads state before PROCEED, then PROCEED marks seen (as foxy-tor-gate.js does).
+    /* H1: new install, diagNoticeMaybe reads state before PROCEED, then PROCEED marks seen (as foxy-tor-gate.js does).
      * Opening MENU > SETTINGS in the same launch must show SHARE DIAGNOSTICS ON and the DIAGNOSTICS row, never OFF while sending. */
     const W = stub({ seen: false, on: true });
     let betaCb = null;
-    W.onBeta = (fn) => { betaCb = typeof fn === 'function' ? fn : null; };
-    const origBr = W.betaReports;
-    W.betaReports = (op) => origBr(op).then((res) => { if (betaCb) betaCb(res); return res; });
+    W.onDiag = (fn) => { betaCb = typeof fn === 'function' ? fn : null; };
+    const origBr = W.diagReports;
+    W.diagReports = (op) => origBr(op).then((res) => { if (betaCb) betaCb(res); return res; });
     await fresh(W, { open0: true });
-    A.betaNoticeMaybe();
+    A.diagNoticeMaybe();
     await settle();
-    ok(A.betaSharing() === false, 'before PROCEED, betaSharing is false');
-    await W.betaReports('seen');
+    ok(A.diagSharing() === false, 'before PROCEED, diagSharing is false');
+    await W.diagReports('seen');
     await settle();
-    ok(A.betaSharing() === true, 'after PROCEED marks seen, betaSharing flips true via onBeta without relaunch', JSON.stringify(A._beta));
+    ok(A.diagSharing() === true, 'after PROCEED marks seen, diagSharing flips true via onBeta without relaunch', JSON.stringify(A._diag));
     await openMenuSection(A, 'SETTINGS');
     const row = V().menuItems.find((x) => x.label === 'SHARE DIAGNOSTICS');
     ok(!!row && row.swX === '18px' && labels().indexOf('DIAGNOSTICS') >= 0,
@@ -593,21 +593,21 @@ const SHIPPED = (() => {
     /* Even if seen changed out-of-band (e.g. posted directly before wallet loaded), opening SETTINGS refreshes state. */
     const W = stub({ seen: false, on: true });
     await fresh(W, { open0: true, menuShut: {} });
-    A.betaNoticeMaybe();
+    A.diagNoticeMaybe();
     await settle();
-    ok(A.betaSharing() === false, 'before out-of-band seen, betaSharing is false');
-    await W.betaReports('seen'); // no onBeta registered on this stub
+    ok(A.diagSharing() === false, 'before out-of-band seen, diagSharing is false');
+    await W.diagReports('seen'); // no onBeta registered on this stub
     await openMenuSection(A, 'SETTINGS');
     await settle();
     const row = V().menuItems.find((x) => x.label === 'SHARE DIAGNOSTICS');
-    ok(A.betaSharing() === true && !!row && row.swX === '18px' && labels().indexOf('DIAGNOSTICS') >= 0,
-      'opening SETTINGS refreshes diagnostics state so SHARE DIAGNOSTICS never stays stale OFF', JSON.stringify({ sharing: A.betaSharing(), swX: row && row.swX }));
+    ok(A.diagSharing() === true && !!row && row.swX === '18px' && labels().indexOf('DIAGNOSTICS') >= 0,
+      'opening SETTINGS refreshes diagnostics state so SHARE DIAGNOSTICS never stays stale OFF', JSON.stringify({ sharing: A.diagSharing(), swX: row && row.swX }));
   }
   {
     // SETTINGS: the switch, and the screen
     const W = stub({});
     await fresh(W, { open0: true });
-    A.betaNoticeMaybe();
+    A.diagNoticeMaybe();
     await settle();
     ok(card() === '', 'told already: no notice');
     await openMenuSection(A, 'SETTINGS');
@@ -638,7 +638,7 @@ const SHIPPED = (() => {
     ok(V().flTitle === 'LOGS' && V().flPills === true && V().flClearLabel === 'CLEAR', 'the LOGS screen keeps its views and CLEAR');
 
     await fresh(W, { open0: true });
-    A._beta = { beta: true, on: true, seen: true };
+    A._diag = { beta: true, on: true, seen: true };
     await openMenuSection(A, 'SETTINGS');
     row = V().menuItems.find((x) => x.label === 'SHARE DIAGNOSTICS');
     row.tap();
@@ -656,8 +656,8 @@ const SHIPPED = (() => {
     // (Build 33) screen.view: each screen left, by its name, and whether by turning back; nothing it showed
     const W = stub({});
     const steps = [];
-    W.betaStep = (step, began, outcome, more) => steps.push({ step, began, outcome, more });
-    W.betaScreenName = (n) => (['home', 'amount', 'history', 'txDetail'].indexOf(n) >= 0 ? n : 'other');
+    W.diagStep = (step, began, outcome, more) => steps.push({ step, began, outcome, more });
+    W.diagScreenName = (n) => (['home', 'amount', 'history', 'txDetail'].indexOf(n) >= 0 ? n : 'other');
     await fresh(W);
     A._screenAt = Date.now() - 4000;
     A.setState((p) => ({ screen: 'history', stack: p.stack.concat(['home']) }));
@@ -675,25 +675,25 @@ const SHIPPED = (() => {
     ok(views[3].more.screen === 'history' && views[3].more.code === 'nav.on', 'home by HOME is not a turn back', JSON.stringify(views[3]));
     ok(views.every((x) => Object.keys(x.more).sort().join() === 'code,screen'), 'only the name and how it was left');
 
-    // (the views above come from betaScreenLeft, called by noteScreen)
-    // restore.scan (betaRestoreSaid): every mint whole, some, none; never amounts or which mints
+    // (the views above come from diagScreenLeft, called by noteScreen)
+    // restore.scan (diagRestoreSaid): every mint whole, some, none; never amounts or which mints
     steps.length = 0;
     const rsBegan = Date.now() - 9000;
     A.setState({ rsRows: [{ url: 'a', state: 'done', sats: 500 }, { url: 'b', state: 'done', sats: 7 }] });
     await settle();
-    A.betaRestoreSaid(rsBegan, true);
+    A.diagRestoreSaid(rsBegan, true);
     A.setState({ rsRows: [{ url: 'a', state: 'done', sats: 500 }, { url: 'b', state: 'done', partial: true }] });
     await settle();
-    A.betaRestoreSaid(rsBegan, true);
+    A.diagRestoreSaid(rsBegan, true);
     A.setState({ rsRows: [{ url: 'a', state: 'failed' }] });
     await settle();
-    A.betaRestoreSaid(rsBegan, true);
-    A.betaRestoreSaid(rsBegan, false);
+    A.diagRestoreSaid(rsBegan, true);
+    A.diagRestoreSaid(rsBegan, false);
     const rs = steps.filter((x) => x.step === 'restore.scan');
     ok(rs.length === 4 && rs.map((x) => x.outcome + ':' + x.more.code).join(' ') === 'ok:restore.all ok:restore.part ok:restore.none failed:restore.none'
       && rs.every((x) => x.began === rsBegan && Object.keys(x.more).join() === 'code'), 'restore.scan: all, part, none, and only that',
       JSON.stringify(rs));
-    // pin.wrong (betaPinWrong): wrong PINs counted, said once when the run ends; a right PIN first time says nothing
+    // pin.wrong (diagPinWrong): wrong PINs counted, said once when the run ends; a right PIN first time says nothing
     steps.length = 0;
     let tries = [false, false, true];
     W.pinAttempt = () => ({ ok: tries.shift(), waitMs: 0 });
@@ -717,7 +717,7 @@ const SHIPPED = (() => {
      * and a phone that still answers with codes changes nothing on the page */
     const W3 = stub({ tester: 'T7K3QR', pair: 'P4M9XC', testerDays: 7, pairDays: 7, keepDays: 7 });
     await fresh(W3, { open0: true });
-    A._beta = { beta: true, on: true, seen: true, tester: 'T7K3QR', pair: 'P4M9XC' };
+    A._diag = { beta: true, on: true, seen: true, tester: 'T7K3QR', pair: 'P4M9XC' };
     await openMenuSection(A, 'SETTINGS');
     ok(labels().indexOf('SHARE DIAGNOSTICS') >= 0 && labels().indexOf('TESTER CODE') < 0 && labels().indexOf('PAIR CODE') < 0,
       'no TESTER CODE or PAIR CODE row, with diagnostics on', labels().join(', '));
@@ -726,6 +726,45 @@ const SHIPPED = (() => {
     const markupNow = read('build/markup.html');
     ok(!/isBetaCode|bcTitle|bcMake/.test(markupNow), 'nor in the markup');
     ok(W3.ops.every((op) => op === 'state' || op === 'on' || op === 'off' || op === 'clear' || op === 'seen'), 'the page asks the phone for no code', W3.ops.join(' '));
+
+    // ---- 5 (Build 35): persisted storage & wire keys survive rename from beta to diagnostics ----
+    const appSwift = read('Foxy/Debug/DiagnosticsApp.swift');
+    const gateJs = read('Web/foxy-tor-gate.js');
+    const walletDiag = read('build/wallet/08j-diagnostics.js');
+    ok(appSwift.indexOf('appendingPathComponent("foxy-beta", isDirectory: true)') >= 0,
+      'upgrade survival: on-disk directory remains Application Support/foxy-beta');
+    ok(SWIFT.indexOf('"foxy-beta-1:\\(batchId):\\(n)"') >= 0,
+      'upgrade survival: collector proof-of-work prefix remains foxy-beta-1');
+    ok(gateJs.indexOf("DIAG_TOLD = 'foxy.beta.told'") >= 0 && gateJs.indexOf("DIAG_NOTICE_TOLD = 'notice-33'") >= 0,
+      'upgrade survival: WebView notice key remains foxy.beta.told = notice-33');
+    ok(walletDiag.indexOf("bridgeAsk('betaStep'") >= 0 && walletDiag.indexOf("bridgeAsk('betaReports'") >= 0,
+      'upgrade survival: bridge action wire names remain betaStep and betaReports');
+
+    // ---- 6 (Build 35): rename completeness (old beta* helpers replaced by diag* helpers) ----
+    const appAll = read('build/foxy-app.js');
+    const walletAll = read('Web/foxy-wallet.js');
+    const oldAppGone = ['betaRestoreSaid', 'betaPinWrong', 'betaScreenLeft', 'FC_BETA_MOST_MS', 'fcBetaBegin', 'fcBetaEnd',
+      'flBeta', 'flBetaPath', 'flBetaAnswer'];
+    ok(oldAppGone.every((name) => typeof A[name] === 'undefined'),
+      'old app beta* methods are removed', oldAppGone.filter((n) => typeof A[n] !== 'undefined').join(', '));
+    const newAppPresent = ['diagDeleteAsk', 'diagKeep', 'diagLoad', 'diagNote', 'diagRefresh', 'diagSet', 'diagShow',
+      'diagToggle', 'goDiagnostics', 'fcDpOwnerRun'];
+    ok(newAppPresent.every((name) => typeof A[name] === 'function'),
+      'new app diag* methods are present', newAppPresent.filter((n) => typeof A[n] !== 'function').join(', '));
+    const oldWalletGone = ['_betaLong', 'betaCardOutcome', 'betaFindLost', 'betaMintName', 'betaReportProblem',
+      'betaScreenName', '_onBeta'];
+    ok(oldWalletGone.every((name) => typeof W[name] === 'undefined'),
+      'old wallet beta* exports are removed', oldWalletGone.filter((n) => typeof W[n] !== 'undefined').join(', '));
+    const oldInternalGone = ['cidBetaDone', 'qrpBetaDone', 'PROBLEM_BETA_HTTP', 'problemBeta', 'helpBetaEvents'];
+    ok(oldInternalGone.every((name) => !new RegExp('\\b' + name + '\\b').test(walletAll)),
+      'old internal wallet beta* helpers are removed', oldInternalGone.filter((n) => new RegExp('\\b' + n + '\\b').test(walletAll)).join(', '));
+    const newWalletInternal = ['DIAG_LN_KEEP_MS', 'DIAG_RACE_WAIT_MS', 'diagCardSoftware', 'diagLnBegin', 'diagLnDrop',
+      'diagLnOpen', 'diagLnSaid', 'diagLong', 'diagNative', 'diagRace', 'diagStoreOn', 'diagStoreTell', 'diagView',
+      'cidDiagDone', 'qrpDiagDone', 'PROBLEM_DIAG_HTTP', 'problemDiag', 'cardFirstSetUp', 'qrpPostOn'];
+    ok(newWalletInternal.every((name) => new RegExp('\\b' + name + '\\b').test(walletAll)),
+      'new internal wallet diag* helpers are present', newWalletInternal.filter((n) => !new RegExp('\\b' + n + '\\b').test(walletAll)).join(', '));
+    ok(read('build/wallet/16-sending.js').indexOf('diagStoreOn(') >= 0 && appAll.indexOf('goDiagnostics(') >= 0,
+      '16-sending.js uses diagStoreOn and app uses goDiagnostics');
   }
 
   console.log('');

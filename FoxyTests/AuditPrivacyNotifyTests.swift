@@ -13,11 +13,11 @@ final class AuditPrivacyNotifyTests: XCTestCase {
 
     /// H7: the run's beta batch goes only with no reply lookup within two minutes before it.
     func testTheRunsBetaBatchKeepsItsDistanceFromTheLookup() {
-        XCTAssertTrue(R.wakeSendsBeta(isBeta: true, timeLeft: 10, wants: true, spacingWait: 0))
-        XCTAssertFalse(R.wakeSendsBeta(isBeta: true, timeLeft: 10, wants: true, spacingWait: 119), "a lookup just went: not now")
-        XCTAssertFalse(R.wakeSendsBeta(isBeta: false, timeLeft: 10, wants: true, spacingWait: 0))
-        XCTAssertFalse(R.wakeSendsBeta(isBeta: true, timeLeft: R.betaNeeds - 0.1, wants: true, spacingWait: 0))
-        XCTAssertFalse(R.wakeSendsBeta(isBeta: true, timeLeft: 10, wants: false, spacingWait: 0))
+        XCTAssertTrue(R.wakeSendsDiagnostics(enabled: true, timeLeft: 10, wants: true, spacingWait: 0))
+        XCTAssertFalse(R.wakeSendsDiagnostics(enabled: true, timeLeft: 10, wants: true, spacingWait: 119), "a lookup just went: not now")
+        XCTAssertFalse(R.wakeSendsDiagnostics(enabled: false, timeLeft: 10, wants: true, spacingWait: 0))
+        XCTAssertFalse(R.wakeSendsDiagnostics(enabled: true, timeLeft: R.diagNeeds - 0.1, wants: true, spacingWait: 0))
+        XCTAssertFalse(R.wakeSendsDiagnostics(enabled: true, timeLeft: 10, wants: false, spacingWait: 0))
     }
 
     /// H9: a run that comes while Foxy's own putting-away still works waits for it, and does nothing past the wait.

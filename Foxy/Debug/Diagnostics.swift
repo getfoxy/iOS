@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 /* Beta reports: how long Foxy's steps take and whether they worked, sent home
- * while Foxy is in testing, and nothing else (docs/BETA-REPORTS.md).
+ * while Foxy is in testing, and nothing else (docs/DIAGNOSTICS.md).
  *
  * Privacy is the whole of the design, so the rules are here in code rather than
  * in anyone's care:
@@ -11,8 +11,8 @@ import CryptoKit
  *     a number this file bands or rounds. A field not on the list, or a value
  *     not on its list, drops the whole event: there is no free text anywhere, so
  *     an amount, a mint's address, a key, a token, an invoice, a name or an
- *     error message has nowhere to go (`BetaEvent.make`).
- *   - Beta builds only (`BetaGate`). Anywhere else nothing is kept, the file is
+ *     error message has nowhere to go (`DiagnosticsEvent.make`).
+ *   - Beta builds only (`DiagnosticsGate`). Anywhere else nothing is kept, the file is
  *     deleted, and nothing is sent.
  *   - Nothing is kept before the person has seen the notice, and turning the
  *     switch off deletes everything waiting at once.
@@ -31,14 +31,14 @@ import CryptoKit
  *     itself is a connection and a post.
  *
  * Foundation and CryptoKit only, so tools/nativetests can build it as a module
- * of its own (FoxyBetaReports) and hold it to these rules on a Mac. The app's
- * side (which build this is, the phone, Tor) is BetaReportsApp.swift. */
+ * of its own (FoxyDiagnostics) and hold it to these rules on a Mac. The app's
+ * side (which build this is, the phone, Tor) is DiagnosticsApp.swift. */
 
 /// Whether this build may keep or send beta reports at all.
-enum BetaGate {
+enum DiagnosticsGate {
     /// A TestFlight or Xcode install's receipt is named `sandboxReceipt`; an App
     /// Store install's is `receipt`. Only the first is beta. This is the whole gate:
-    /// BetaReportsApp.swift also checks a FOXY_APP_STORE compilation condition,
+    /// DiagnosticsApp.swift also checks a FOXY_APP_STORE compilation condition,
     /// but no build sets it.
     static func allows(receiptName: String?) -> Bool {
         receiptName == "sandboxReceipt"
@@ -46,8 +46,8 @@ enum BetaGate {
 }
 
 /// The fixed lists. Anything not named here is refused, by the app and by the
-/// collector (docs/BETA-REPORTS.md holds the same lists for the server).
-enum BetaSchema {
+/// collector (docs/DIAGNOSTICS.md holds the same lists for the server).
+enum DiagnosticsSchema {
     static let version = 1
 
     /// Named steps of Foxy's own code.
@@ -351,16 +351,16 @@ enum BetaSchema {
 
 /// (Build 33) What the phone adds to a step as it keeps it, none of it the page's to give: the phone's heat, the cellular generation
 /// (on cellular only), low data mode and the seconds since this session began.
-struct BetaContext: Equatable {
+struct DiagnosticsContext: Equatable {
     var heat: String?
     var gen: String?
     var lowData = false
     var since: Int?
-    static let none = BetaContext()
+    static let none = DiagnosticsContext()
 }
 
 /// One step, as it is kept on the phone. `id` and `sendAfter` never leave it.
-struct BetaEvent: Codable, Equatable {
+struct DiagnosticsEvent: Codable, Equatable {
     let id: String
     let step: String
     let ms: Int
@@ -375,7 +375,7 @@ struct BetaEvent: Codable, Equatable {
     var screen: String? = nil
     var path: String? = nil
     var answer: String? = nil
-    /// (Build 33) Added by the phone (`BetaContext`): heat, cellular generation, low data ("on" or nothing), seconds since the session
+    /// (Build 33) Added by the phone (`DiagnosticsContext`): heat, cellular generation, low data ("on" or nothing), seconds since the session
     /// began.
     var heat: String? = nil
     var gen: String? = nil
@@ -390,64 +390,64 @@ struct BetaEvent: Codable, Equatable {
     /// An event from what it was given, or nil: one field not on the list, or one
     /// value not on its list, and the whole event is dropped.
     static func make(_ given: [String: Any], net: String, now: Date, delayHours: Int, id: String,
-                     context: BetaContext = .none) -> BetaEvent? {
+                     context: DiagnosticsContext = .none) -> DiagnosticsEvent? {
         var fields = given
-        for k in BetaSchema.carrierFields { fields.removeValue(forKey: k) }
-        guard Set(fields.keys).isSubset(of: BetaSchema.eventFields) else { return nil }
-        guard let step = fields["step"] as? String, BetaSchema.steps.contains(step),
-              let outcome = fields["outcome"] as? String, BetaSchema.outcomes.contains(outcome),
-              let ms = whole(fields["ms"]), ms >= 0, ms <= BetaSchema.longestMs else { return nil }
+        for k in DiagnosticsSchema.carrierFields { fields.removeValue(forKey: k) }
+        guard Set(fields.keys).isSubset(of: DiagnosticsSchema.eventFields) else { return nil }
+        guard let step = fields["step"] as? String, DiagnosticsSchema.steps.contains(step),
+              let outcome = fields["outcome"] as? String, DiagnosticsSchema.outcomes.contains(outcome),
+              let ms = whole(fields["ms"]), ms >= 0, ms <= DiagnosticsSchema.longestMs else { return nil }
         let code: String?
         if let raw = fields["code"] {
-            guard let c = raw as? String, BetaSchema.codes.contains(c) else { return nil }
+            guard let c = raw as? String, DiagnosticsSchema.codes.contains(c) else { return nil }
             code = c
         } else { code = nil }
         let mint: String?
         if let raw = fields["mint"] {
-            guard let m = raw as? String, BetaSchema.mints.contains(m) else { return nil }
+            guard let m = raw as? String, DiagnosticsSchema.mints.contains(m) else { return nil }
             mint = m
         } else { mint = nil }
         let card: String?
         if let raw = fields["card"] {
-            guard let c = raw as? String, BetaSchema.cards.contains(c) else { return nil }
+            guard let c = raw as? String, DiagnosticsSchema.cards.contains(c) else { return nil }
             card = c
         } else { card = nil }
         let saved: String?
         if let raw = fields["saved"] {
-            guard let n = whole(raw), n >= 0, n <= BetaSchema.longestMs else { return nil }
-            saved = BetaSchema.savedBand(n)
+            guard let n = whole(raw), n >= 0, n <= DiagnosticsSchema.longestMs else { return nil }
+            saved = DiagnosticsSchema.savedBand(n)
         } else { saved = nil }
         var counts: [String: String]?
         if let raw = fields["counts"] {
-            guard let dict = raw as? [String: Any], dict.count <= BetaSchema.countNames.count else { return nil }
+            guard let dict = raw as? [String: Any], dict.count <= DiagnosticsSchema.countNames.count else { return nil }
             var banded: [String: String] = [:]
             for (name, value) in dict {
-                guard BetaSchema.countNames.contains(name), let n = whole(value), n >= 0, n <= 1_000_000 else { return nil }
-                banded[name] = BetaSchema.band(name, n)
+                guard DiagnosticsSchema.countNames.contains(name), let n = whole(value), n >= 0, n <= 1_000_000 else { return nil }
+                banded[name] = DiagnosticsSchema.band(name, n)
             }
             counts = banded.isEmpty ? nil : banded
         }
-        guard BetaSchema.nets.contains(net) else { return nil }
+        guard DiagnosticsSchema.nets.contains(net) else { return nil }
         // (Build 33) each from its own list, or the whole step goes
         func listed(_ key: String, _ list: Set<String>) -> (ok: Bool, value: String?) {
             guard let raw = fields[key] else { return (true, nil) }
             guard let v = raw as? String, list.contains(v) else { return (false, nil) }
             return (true, v)
         }
-        let screen = listed("screen", BetaSchema.screens), path = listed("path", BetaSchema.findPaths),
-            answer = listed("answer", BetaSchema.findAnswers)
+        let screen = listed("screen", DiagnosticsSchema.screens), path = listed("path", DiagnosticsSchema.findPaths),
+            answer = listed("answer", DiagnosticsSchema.findAnswers)
         guard screen.ok, path.ok, answer.ok else { return nil }
         let hourNow = Int(floor(now.timeIntervalSince1970 / 3600))
         let delay = min(max(delayHours, 1), 6)
-        var e = BetaEvent(id: id, step: step, ms: BetaSchema.msFor(step: step, ms: ms), outcome: outcome, code: code,
-                          counts: counts, mint: mint, card: card, saved: saved, hour: BetaSchema.hourText(hourNow), net: net,
+        var e = DiagnosticsEvent(id: id, step: step, ms: DiagnosticsSchema.msFor(step: step, ms: ms), outcome: outcome, code: code,
+                          counts: counts, mint: mint, card: card, saved: saved, hour: DiagnosticsSchema.hourText(hourNow), net: net,
                           sendAfter: hourNow + delay)
         e.screen = screen.value
         e.path = path.value
         e.answer = answer.value
         // the phone's own: anything off its list is left out, never sent as it is
-        if let h = context.heat, BetaSchema.heats.contains(h) { e.heat = h }
-        if net == "cellular", let g = context.gen { e.gen = BetaSchema.gens.contains(g) ? g : "unknown" }
+        if let h = context.heat, DiagnosticsSchema.heats.contains(h) { e.heat = h }
+        if net == "cellular", let g = context.gen { e.gen = DiagnosticsSchema.gens.contains(g) ? g : "unknown" }
         if context.lowData { e.low = "on" }
         /* (Build 33, review M1) A step with `since` says the hour its SESSION began, not its own: with each step's own hour, the
          * steps either side of an hour line pinned the session's start, and so every step's clock time, to within seconds. The
@@ -456,11 +456,11 @@ struct BetaEvent: Codable, Equatable {
          * more", and the start stays unknown. */
         if let raw = context.since {
             let s = max(raw, 0)
-            if s < BetaSchema.longestSince {
+            if s < DiagnosticsSchema.longestSince {
                 e.since = s
-                e.hour = BetaSchema.hourText(Int(floor((now.timeIntervalSince1970 - Double(s)) / 3600)))
+                e.hour = DiagnosticsSchema.hourText(Int(floor((now.timeIntervalSince1970 - Double(s)) / 3600)))
             } else {
-                e.since = BetaSchema.longestSince
+                e.since = DiagnosticsSchema.longestSince
             }
         }
         return e
@@ -506,7 +506,7 @@ struct BetaEvent: Codable, Equatable {
 }
 
 /// The queue, the switch, and the sending.
-final class BetaReports {
+final class Diagnostics {
 
     /// The collector's address: `http://<56 characters>.onion/r`, and nothing
     /// else will do (`destinationURL`). Set from build 28, once the keeper said yes
@@ -531,7 +531,7 @@ final class BetaReports {
     static let largeBlock = 16384
     /// (Build 33) For a long queue: two batches a clock hour of 100 steps each was 200 an hour, fewer than a busy tester makes.
     static let hugeBlock = 65536
-    /// The proof of work's leading zero bits (docs/BETA-REPORTS.md).
+    /// The proof of work's leading zero bits (docs/DIAGNOSTICS.md).
     static let powBits = 16
     /// (Build 32, the keeper's 2026-12-04 decision) At most one batch in this long, counted from the last one the collector
     /// answered: Foxy switched in and out quickly does not send again and again. A try that never reached the collector
@@ -544,8 +544,8 @@ final class BetaReports {
 
     /// What the app tells this file.
     struct Env {
-        /// A beta build (BetaGate). Fixed for the run.
-        var beta: Bool
+        /// A beta build (DiagnosticsGate). Fixed for the run.
+        var enabled: Bool
         var build: String
         var ios: String
         var phone: String
@@ -555,14 +555,14 @@ final class BetaReports {
         /// Cryptographically random bytes.
         var random: (Int) -> [UInt8]
         /// (Build 33) The phone's heat, the cellular generation, low data mode, and when this session began (the launch, or Foxy's
-        /// coming back to the front): read as each step is kept (`BetaContext`). None of it where not given.
+        /// coming back to the front): read as each step is kept (`DiagnosticsContext`). None of it where not given.
         var heat: () -> String? = { nil }
         var gen: () -> String? = { nil }
         var lowData: () -> Bool = { false }
         var sessionBegan: () -> Date? = { nil }
     }
 
-    /// How one batch's post ended (`outcomeFor`, BetaReportsApp):
+    /// How one batch's post ended (`outcomeFor`, DiagnosticsApp):
     ///   - `took`: the collector answered 200 to 204. Its steps go.
     ///   - `refused`: it answered exactly 400. The collector answers every refusal with a bare 400 (FoxyBeta
     ///     lib/http.js), so why is not known: a full hour for this tag, busy, its disk, or a batch number it already holds.
@@ -632,7 +632,7 @@ final class BetaReports {
     var spacing = OnionSpacing.shared
     private let destination: String
     private let transport: Transport
-    private var queue: [BetaEvent] = []
+    private var queue: [DiagnosticsEvent] = []
     /// (Build 33, review L1) Whether the queue's file has been read: not at launch (on the main thread, before the first frame), but
     /// on the reports' own queue right after (`warm`), or at the first use that needs it (`readQueue`).
     private var queueRead = false
@@ -649,12 +649,12 @@ final class BetaReports {
     /// (Build 32) Who waits on the batch that is out (`flushInBackground` while a try from the front is still out).
     private var waiters: [(Outcome?) -> Void] = []
 
-    init(dir: URL, env: Env, destination: String = BetaReports.destination, transport: @escaping Transport) {
+    init(dir: URL, env: Env, destination: String = Diagnostics.destination, transport: @escaping Transport) {
         self.dir = dir
         self.env = env
         self.destination = destination
         self.transport = transport
-        guard env.beta else {
+        guard env.enabled else {
             // not a beta build: nothing kept, and anything an earlier beta kept is gone
             try? FileManager.default.removeItem(at: dir)
             return
@@ -672,7 +672,7 @@ final class BetaReports {
     // MARK: State
 
     struct State: Equatable {
-        let beta: Bool
+        let enabled: Bool
         let on: Bool
         let seen: Bool
         let count: Int
@@ -686,23 +686,23 @@ final class BetaReports {
 
     var state: State {
         lock.lock(); defer { lock.unlock() }
-        if env.beta { readQueue() }
-        return State(beta: env.beta, on: env.beta && !saved.off, seen: noticeSeen,
-                     count: env.beta ? queue.count : 0, destination: env.beta ? destination : "")
+        if env.enabled { readQueue() }
+        return State(enabled: env.enabled, on: env.enabled && !saved.off, seen: noticeSeen,
+                     count: env.enabled ? queue.count : 0, destination: env.enabled ? destination : "")
     }
 
     /// (Build 33, review L1) What the opening screen needs at launch, on the main thread: a beta build, and whether this build's
     /// notice was seen. Never reads the queue's file.
-    var notice: (beta: Bool, seen: Bool) {
+    var notice: (enabled: Bool, seen: Bool) {
         lock.lock(); defer { lock.unlock() }
-        return (env.beta, env.beta && noticeSeen)
+        return (env.enabled, env.enabled && noticeSeen)
     }
 
-    /// (Build 33, review L1) The queue's file read now, on the reports' own queue (BetaReportsApp `begin`), so that the first step
+    /// (Build 33, review L1) The queue's file read now, on the reports' own queue (DiagnosticsApp `begin`), so that the first step
     /// kept or the first look at the BETA REPORTS screen does not wait on it.
     func warm() {
         lock.lock(); defer { lock.unlock() }
-        if env.beta { readQueue() }
+        if env.enabled { readQueue() }
     }
 
     /// (For tests) Whether the queue's file has been read yet.
@@ -712,9 +712,9 @@ final class BetaReports {
     }
 
     /// What is waiting, word for word as it would go: each event's text, oldest first.
-    var waiting: [BetaEvent] {
+    var waiting: [DiagnosticsEvent] {
         lock.lock(); defer { lock.unlock() }
-        guard env.beta else { return [] }
+        guard env.enabled else { return [] }
         readQueue()
         return queue
     }
@@ -723,9 +723,9 @@ final class BetaReports {
     /// padding are made at sending).
     var envelopeText: String {
         lock.lock(); let tag = saved.tag; lock.unlock()
-        guard env.beta else { return "" }
-        var o: [String: Any] = ["v": BetaSchema.version, "build": BetaSchema.buildField(env.build),
-                                "ios": BetaSchema.iosField(env.ios), "phone": BetaSchema.phoneField(env.phone)]
+        guard env.enabled else { return "" }
+        var o: [String: Any] = ["v": DiagnosticsSchema.version, "build": DiagnosticsSchema.buildField(env.build),
+                                "ios": DiagnosticsSchema.iosField(env.ios), "phone": DiagnosticsSchema.phoneField(env.phone)]
         if let tag { o["tag"] = tag }
         guard let d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) else { return "" }
         return String(decoding: d, as: UTF8.self)
@@ -734,7 +734,7 @@ final class BetaReports {
     /// The notice has been shown: from now on steps are kept (while the switch is on). (Review M3) This build's notice.
     func markSeen() {
         lock.lock(); defer { lock.unlock() }
-        guard env.beta else { return }
+        guard env.enabled else { return }
         saved.seen = true
         saved.seenVersion = Self.noticeVersion
         writeSaved()
@@ -743,7 +743,7 @@ final class BetaReports {
     /// The switch. Off deletes everything waiting, and the week's tag, at once.
     func setOn(_ on: Bool) {
         lock.lock(); defer { lock.unlock() }
-        guard env.beta else { return }
+        guard env.enabled else { return }
         saved.off = !on
         // the switch pressed in SETTINGS is agreeing, as it always was: to what the opening screen of this build says
         saved.seen = true
@@ -771,12 +771,12 @@ final class BetaReports {
     // MARK: Keeping
 
     /// (Build 34) The newest `most` steps still held (not yet sent), as an answer to a help request may carry them
-    /// (08s-help.js `helpBetaEvents`): the step's name, its time, outcome, code, mint name, network kind and hour, all from
+    /// (08s-help.js `helpDiagnosticsEvents`): the step's name, its time, outcome, code, mint name, network kind and hour, all from
     /// the fixed lists above. Nothing on a build that keeps none.
     func recent(_ most: Int = 200) -> [[String: Any]] {
         lock.lock(); defer { lock.unlock() }
         // (Build 34 audit M5) none while the person has beta reports off, as none on an App Store build
-        guard env.beta, !saved.off else { return [] }
+        guard env.enabled, !saved.off else { return [] }
         readQueue()
         return queue.suffix(max(0, min(most, Self.capacity))).map { e in
             var o: [String: Any] = ["step": e.step, "ms": e.ms, "outcome": e.outcome, "net": e.net, "hour": e.hour]
@@ -790,13 +790,13 @@ final class BetaReports {
     @discardableResult
     func record(_ given: [String: Any]) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard env.beta, noticeSeen, !saved.off else { return false }
+        guard env.enabled, noticeSeen, !saved.off else { return false }
         readQueue()
         let now = env.now()
         let delay = 1 + Int(env.random(1).first ?? 0) % 6
-        let context = BetaContext(heat: env.heat(), gen: env.gen(), lowData: env.lowData(),
+        let context = DiagnosticsContext(heat: env.heat(), gen: env.gen(), lowData: env.lowData(),
                                   since: env.sessionBegan().map { Int(floor(now.timeIntervalSince($0))) })
-        guard let event = BetaEvent.make(given, net: env.network(), now: now, delayHours: delay,
+        guard let event = DiagnosticsEvent.make(given, net: env.network(), now: now, delayHours: delay,
                                          id: Self.hex(env.random(8)), context: context) else { return false }
         queue.append(event)
         /* (Build 33) A step is one line added to the queue's file, not the whole queue written again: a burst of steps (a busy hour, a
@@ -832,7 +832,7 @@ final class BetaReports {
      * most once an hour, so reports sat unsent; and a try that failed held the next one for the hour. Now:
      *
      *   - a batch is tried twenty seconds after Foxy comes to the front or Tor's route opens (`flushIfDue`, from
-     *     BetaReportsApp), and again as Foxy is put away, inside iOS's half minute (`flushInBackground`);
+     *     DiagnosticsApp), and again as Foxy is put away, inside iOS's half minute (`flushInBackground`);
      *   - at most one batch in `spacing` (five minutes), counted from the last one the collector answered, and
      *     `perClockHour` taken in a clock hour;
      *   - a try that did not get through starts no wait: it only stops more tries in the same stretch (this time in front,
@@ -851,7 +851,7 @@ final class BetaReports {
     }
 
     /// The steps that may go now, oldest first, at most `batchMost`.
-    private func dueNow(_ now: Date) -> [BetaEvent] {
+    private func dueNow(_ now: Date) -> [DiagnosticsEvent] {
         readQueue()
         let hourNow = Int(floor(now.timeIntervalSince1970 / 3600))
         return Array(queue.lazy.filter { $0.sendAfter <= hourNow }.prefix(Self.batchMost))
@@ -861,7 +861,7 @@ final class BetaReports {
     /// `spacing` since the last batch the collector answered, fewer than `perClockHour` taken this clock hour, past an
     /// hour a refusal named, and no failed try in this stretch.
     private func mayTry(_ now: Date) -> URL? {
-        guard env.beta, noticeSeen, !saved.off, !sending, !failedThisStretch,
+        guard env.enabled, noticeSeen, !saved.off, !sending, !failedThisStretch,
               let url = Self.destinationURL(destination), env.torUp(),
               now.timeIntervalSince1970 - (saved.lastTry ?? 0) >= Self.spacing else { return nil }
         let hourNow = Int(floor(now.timeIntervalSince1970 / 3600))
@@ -882,7 +882,7 @@ final class BetaReports {
     func prepare() {
         lock.lock()
         let now = env.now()
-        guard env.beta, noticeSeen, !saved.off, Self.destinationURL(destination) != nil else { lock.unlock(); return }
+        guard env.enabled, noticeSeen, !saved.off, Self.destinationURL(destination) != nil else { lock.unlock(); return }
         if preparedStillGood(now)?.sentBefore == true { lock.unlock(); return }
         let due = dueNow(now)
         let week = Self.week(of: now)
@@ -923,7 +923,7 @@ final class BetaReports {
     }
 
     /// A beta build: fixed for the run, so read with no lock.
-    var isBeta: Bool { env.beta }
+    var isEnabled: Bool { env.enabled }
 
     /// (For tests) Whether a batch is made ahead and still holds, and the one that would go.
     var hasPrepared: Bool {
@@ -941,7 +941,7 @@ final class BetaReports {
     }
 
     /// (Build 34 outside audit #2, NEW-H1) Whether a try from the front would do anything now: a beta build, the notice seen,
-    /// the switch on, Tor up, the spacing kept, and something to send. Only such a try is planned (OnionSpacing.betaPlanned),
+    /// the switch on, Tor up, the spacing kept, and something to send. Only such a try is planned (OnionSpacing.diagPlanned),
     /// so a reply's lookup is not refused for a try that would send nothing. Run on the reports' own queue (it may read the
     /// queue's file).
     func frontTryWanted() -> Bool {
@@ -961,7 +961,7 @@ final class BetaReports {
 
     /// (Build 32) The put-away's one try, within `timeout`: the batch made ahead, or made now if there is none. Where a
     /// batch from the front is still out, its outcome instead. `done` is called once, with nil where nothing was tried.
-    func flushInBackground(timeout: TimeInterval = BetaReports.backgroundGiveUp, done: @escaping (Outcome?) -> Void) {
+    func flushInBackground(timeout: TimeInterval = Diagnostics.backgroundGiveUp, done: @escaping (Outcome?) -> Void) {
         lock.lock()
         if sending { waiters.append(done); lock.unlock(); return }
         lock.unlock()
@@ -982,9 +982,9 @@ final class BetaReports {
         guard let url = mayTry(now), var p = preparedStillGood(now) else { lock.unlock(); done(nil); return }
         /* (Build 34 audit review R1) the spacing hears of a batch only here, as one leaves: never on a build that keeps none,
          * with beta reports off or with nothing due, so a report the person sends is held for nothing then. (Outside audit #2,
-         * H7) And asked once more, as it leaves: a report or a lookup that went since the try's `betaWait` keeps the batch
+         * H7) And asked once more, as it leaves: a report or a lookup that went since the try's `diagWait` keeps the batch
          * back (nothing noted, nothing changed: the same batch at the next try). */
-        guard spacing.betaTried(now) else { lock.unlock(); done(nil); return }
+        guard spacing.diagTried(now) else { lock.unlock(); done(nil); return }
         let ids = Set(p.ids)
         let mayBeKeptBefore = p.mayBeKept
         // set as it goes, so a second try cannot start while this one is out, nor after the app is killed mid-post; and the
@@ -999,7 +999,7 @@ final class BetaReports {
         let myStretch = stretch
         lock.unlock()
         // a circuit of its own: Tor keeps each login on circuits of its own (IsolateSOCKSAuth)
-        let circuit = "beta-" + Self.hex(env.random(8))
+        let circuit = "diag-" + Self.hex(env.random(8))
         transport(url, p.body, circuit, timeout) { [weak self] outcome in
             guard let self else { return }
             self.lock.lock()
@@ -1079,8 +1079,8 @@ final class BetaReports {
     /// events it carries (fewer than given when they do not all fit).
     /// In the order of (hour, step, ms), not the order they were kept: within one hour, the order kept told the sequence
     /// of a person's steps, finer than "each step's hour, nothing finer" (outside review of Build 32, M14 a).
-    static func batch(_ events: [BetaEvent], tag: String, batchId: String,
-                      build: String, ios: String, phone: String) -> (Data, [BetaEvent]) {
+    static func batch(_ events: [DiagnosticsEvent], tag: String, batchId: String,
+                      build: String, ios: String, phone: String) -> (Data, [DiagnosticsEvent]) {
         var carried = events.sorted { a, b in
             if a.hour != b.hour { return a.hour < b.hour }
             if a.step != b.step { return a.step < b.step }
@@ -1090,9 +1090,9 @@ final class BetaReports {
         let pow = proofOfWork(batchId)
         while true {
             let base: [String: Any] = [
-                "v": BetaSchema.version, "batch": batchId, "tag": tag,
-                "build": BetaSchema.buildField(build), "ios": BetaSchema.iosField(ios),
-                "phone": BetaSchema.phoneField(phone), "pow": pow,
+                "v": DiagnosticsSchema.version, "batch": batchId, "tag": tag,
+                "build": DiagnosticsSchema.buildField(build), "ios": DiagnosticsSchema.iosField(ios),
+                "phone": DiagnosticsSchema.phoneField(phone), "pow": pow,
                 "events": carried.map { $0.wire }, "pad": "",
             ]
             let bare = (try? JSONSerialization.data(withJSONObject: base, options: [.sortedKeys])) ?? Data()
@@ -1150,13 +1150,13 @@ final class BetaReports {
         if let d = try? Data(contentsOf: savedURL), let s = try? JSONDecoder().decode(Saved.self, from: d) {
             saved = s
             // (the keeper, 2026-12-12) a tester's or pairing code an earlier build kept: the file written again without it
-            if BetaSchema.holdsRetired(d) { writeSaved() }
+            if DiagnosticsSchema.holdsRetired(d) { writeSaved() }
         }
         // a batch already sent once: one out when the app was ended may be with the collector
         if !saved.off, let d = try? Data(contentsOf: batchURL), var p = try? JSONDecoder().decode(Prepared.self, from: d) {
             /* (the keeper, 2026-12-12) one made by an earlier build with a code in it is never sent: dropped, its steps (still
              * waiting) go in a new batch without it */
-            if BetaSchema.holdsRetired(p.body) { try? FileManager.default.removeItem(at: batchURL); return }
+            if DiagnosticsSchema.holdsRetired(p.body) { try? FileManager.default.removeItem(at: batchURL); return }
             if p.out { p.out = false; p.mayBeKept = true }
             prepared = p
         }
@@ -1168,15 +1168,15 @@ final class BetaReports {
     private func readQueue() {
         guard !queueRead else { return }
         queueRead = true
-        guard env.beta, !saved.off else { return }
+        guard env.enabled, !saved.off else { return }
         if let d = try? Data(contentsOf: linesURL) {
             // a line cut short by a kill mid-write is the last, and is let go; every whole line is a step
             let dec = JSONDecoder()
-            queue = d.split(separator: UInt8(ascii: "\n")).compactMap { try? dec.decode(BetaEvent.self, from: Data($0)) }
+            queue = d.split(separator: UInt8(ascii: "\n")).compactMap { try? dec.decode(DiagnosticsEvent.self, from: Data($0)) }
             if queue.count > Self.capacity { queue = Array(queue.suffix(Self.capacity)) }
             // (the keeper, 2026-12-12) steps an earlier build kept with a code or a minute: read without them, written again so
-            if BetaSchema.holdsRetired(d) { writeQueue() }
-        } else if let d = try? Data(contentsOf: queueURL), let q = try? JSONDecoder().decode([BetaEvent].self, from: d) {
+            if DiagnosticsSchema.holdsRetired(d) { writeQueue() }
+        } else if let d = try? Data(contentsOf: queueURL), let q = try? JSONDecoder().decode([DiagnosticsEvent].self, from: d) {
             // an earlier build's queue: read whole, and kept from now on as lines
             queue = Array(q.suffix(Self.capacity))
             writeQueue()
@@ -1202,7 +1202,7 @@ final class BetaReports {
     }
 
     /// (Build 33) One step added at the end of the queue's file. With no file yet (or one that cannot be opened), the whole queue.
-    private func appendQueue(_ e: BetaEvent) {
+    private func appendQueue(_ e: DiagnosticsEvent) {
         guard let line = try? JSONEncoder().encode(e) else { return }
         guard FileManager.default.fileExists(atPath: linesURL.path), let h = try? FileHandle(forUpdating: linesURL) else {
             writeQueue(); return
@@ -1246,9 +1246,9 @@ final class BetaReports {
 }
 
 /* (Build 32) The put-away's try, and the front's, as rules with their hooks given, so that every way out is tested
- * (BetaReportsTests) and not only read. BetaReportsApp gives the hooks: iOS's background task, its time left, the main
+ * (DiagnosticsTests) and not only read. DiagnosticsApp gives the hooks: iOS's background task, its time left, the main
  * queue's clock and the reports' own queue. Foundation only, as the rest of this file. */
-final class BetaPutAway {
+final class DiagnosticsPutAway {
     struct Hooks {
         /// Asks iOS for background time; `expired` is iOS calling time (on the main queue). Nil where iOS gave none.
         var beginTask: (_ expired: @escaping () -> Void) -> Int?
@@ -1266,12 +1266,12 @@ final class BetaPutAway {
     /// Less than this to try in, and nothing is tried.
     static let leastBudget: TimeInterval = 8
 
-    let reports: BetaReports
+    let reports: Diagnostics
     let hooks: Hooks
     /// What Tor needs to leave the network before iOS suspends Foxy (Route.holdReserve): the try ends before it.
     let reserve: TimeInterval
 
-    init(reports: BetaReports, reserve: TimeInterval, hooks: Hooks) {
+    init(reports: Diagnostics, reserve: TimeInterval, hooks: Hooks) {
         self.reports = reports
         self.reserve = reserve
         self.hooks = hooks
@@ -1282,7 +1282,7 @@ final class BetaPutAway {
     /// reserve, and a second), or iOS calling time. Tor stays on the network meanwhile by the put-away's own hold
     /// (Route.holding, 24 to 26 s), which the try fits inside; nothing here holds the seed or the door.
     func putAway() {
-        guard reports.isBeta else { return }
+        guard reports.isEnabled else { return }
         var task: Int?
         var ended = false
         let end = { [hooks] in
@@ -1292,17 +1292,17 @@ final class BetaPutAway {
         }
         task = hooks.beginTask { end() }
         guard task != nil else { return }
-        let budget = min(BetaReports.backgroundGiveUp, hooks.remaining() - reserve)
+        let budget = min(Diagnostics.backgroundGiveUp, hooks.remaining() - reserve)
         hooks.after(max(0, budget) + 1) { end() }
         let reports = self.reports, hooks = self.hooks
         hooks.onQueue {
             // a new stretch: a try that failed while Foxy was in front no longer holds this put-away's
             reports.newStretch()
             guard budget >= Self.leastBudget, reports.wantsBackgroundSend() else { hooks.onMain { end() }; return }
-            hooks.log("[foxy] beta: a batch tried as Foxy is put away, \(Int(budget))s at most")
+            hooks.log("[foxy] diagnostics: a batch tried as Foxy is put away, \(Int(budget))s at most")
             reports.flushInBackground(timeout: budget) { outcome in
                 hooks.onMain {
-                    if let outcome { hooks.log("[foxy] beta: the put-away's batch: \(outcome)") }
+                    if let outcome { hooks.log("[foxy] diagnostics: the put-away's batch: \(outcome)") }
                     end()
                 }
             }
@@ -1316,17 +1316,17 @@ final class BetaPutAway {
      * nothing left by the time it ran) takes its plan away (`frontEnded`). Before this, every return to Foxy and every
      * opening of Tor's route held lookups back for 140 s whether or not a batch could go. */
     func planFront(at: Date, spacing: OnionSpacing, still: @escaping () -> Bool) {
-        guard reports.isBeta else { return }
+        guard reports.isEnabled else { return }
         let reports = self.reports, hooks = self.hooks
         hooks.onQueue {
             let wanted = reports.frontTryWanted()
-            hooks.onMain { if wanted, still() { spacing.betaPlanned(at) } }
+            hooks.onMain { if wanted, still() { spacing.diagPlanned(at) } }
         }
     }
 
-    /// The front's try planned for `at` is over: a batch that left was noted as it left (`betaTried`); anything else sent
+    /// The front's try planned for `at` is over: a batch that left was noted as it left (`diagTried`); anything else sent
     /// nothing, and its plan goes.
-    static func frontEnded(at: Date, spacing: OnionSpacing) { spacing.betaUnplanned(at) }
+    static func frontEnded(at: Date, spacing: OnionSpacing) { spacing.diagUnplanned(at) }
 
     /// The front's try, as it comes due: skipped where Foxy is no longer in front; moved on where Foxy is busy (money out
     /// over Tor, the card sheet up), `mostPostponed` times at most; otherwise tried.

@@ -356,7 +356,7 @@ check "gate scenarios" 1 node tests/gate-scenarios.js
 check "home first"     1 node tests/home-first.js
 check "first run"      1 node tests/first-run.js
 check "legal texts"    1 node tests/legal-texts.js
-check "beta reports"   1 node tests/beta-reports.js
+check "diagnostics"    1 node tests/diagnostics-reports.js
 check "report a problem" 1 node tests/report-problem.js
 check "report a problem: replies" 1 node tests/report-replies.js
 check "help threads: team messages, requests, answers" 1 node tests/help-threads.js

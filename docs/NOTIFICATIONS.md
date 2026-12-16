@@ -50,14 +50,14 @@ older invoices are taken in when Foxy is opened, as before; what the run saw of 
    An invoice or a deposit the look found paid is marked on its own record (`paidSeen`, `seenPaid`): the open's sweep asks
    that invoice first, and that address is due at once.
 5. The notification, if something was found that was not told before.
-6. A beta batch, if one waits and beta reports are on (6 s left at least).
+6. A diagnostics batch, if one waits and diagnostics are on (6 s left at least).
 7. Tor off the network and the door shut, as when Foxy is put away (5 s are kept for this).
-8. One beta step, `notify.check` (counts only), and `tor.return` for the Tor start.
+8. One diagnostics step, `notify.check` (counts only), and `tor.return` for the Tor start.
 
 Each step waits only for the time left. Every step but the prepared collect is a question (a GET, a REQ, the collector's
 lookup), so a step cut short leaves nothing half done; the collect's one request is covered below. The run ends by 28 s
 whatever happens; iOS is told then. Order within the time: the prepared collect first (it starts first and gets the time it
-needs; the Ecash ID's look runs beside it on its own circuit), then the look, the beta batch, the notification.
+needs; the Ecash ID's look runs beside it on its own circuit), then the look, the diagnostics batch, the notification.
 
 ## Collecting a paid invoice (build/wallet/08t-prepared-collect.js)
 - **When it is made ready.** RECEIVE's own invoice, with SOMETHING NEW on, at least ten minutes left, Foxy open and the seed

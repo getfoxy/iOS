@@ -46,8 +46,8 @@ final class FoxyAppDelegate: NSObject, UIApplicationDelegate {
         FieldLog.takeLastRun()
         // and this run's banner after them, so the two runs are told apart
         FieldLog.begin()
-        // beta reports: nothing at all off a beta build, and an App Store build deletes what a beta kept (BetaReports.swift)
-        BetaReports.begin()
+        // beta reports: nothing at all off a beta build, and an App Store build deletes what a beta kept (Diagnostics.swift)
+        Diagnostics.begin()
         // a push token and secret an earlier build kept, gone (RetiredKeys.swift)
         RetiredKeys.remove()
         /* (Build 34) SOMETHING NEW (Foxy/Notify): iOS's own background time, the fallback for a push that does not come, and the

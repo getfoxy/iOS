@@ -1,4 +1,4 @@
-  /* ---- BETA REPORTS (08j-beta.js, Foxy/Debug/BetaReports.swift, docs/BETA-REPORTS.md) ----
+  /* ---- BETA REPORTS (08j-diagnostics.js, Foxy/Debug/Diagnostics.swift, docs/DIAGNOSTICS.md) ----
    *
    * On every build, TestFlight and the App Store alike, and named Diagnostics on screen (the keeper, 2026-12-12: SHARE
    * DIAGNOSTICS, DIAGNOSTICS); the code keeps its beta names until Build 35.
@@ -10,93 +10,93 @@
 
   /* Once a launch, past the lock: the phone's answer, for the menu's rows. It never marks the notice seen: only the
    * opening screen's PROCEED, and the switch, do that. */
-  betaNoticeMaybe() {
+  diagNoticeMaybe() {
     const W = window.FoxyWallet;
-    if (!W || !W.betaReports || this._betaAsked) return;
-    this._betaAsked = true;
-    if (W.onBeta) W.onBeta((v) => this.betaKeep(v));
-    Promise.resolve(W.betaReports('state')).then((v) => this.betaKeep(v)).catch(() => {});
+    if (!W || !W.diagReports || this._diagAsked) return;
+    this._diagAsked = true;
+    if (W.onDiag) W.onDiag((v) => this.diagKeep(v));
+    Promise.resolve(W.diagReports('state')).then((v) => this.diagKeep(v)).catch(() => {});
   }
 
-  betaRefresh() {
+  diagRefresh() {
     const W = window.FoxyWallet;
-    if (!W || !W.betaReports) return;
-    Promise.resolve(W.betaReports('state')).then((v) => this.betaKeep(v)).catch(() => {});
+    if (!W || !W.diagReports) return;
+    Promise.resolve(W.diagReports('state')).then((v) => this.diagKeep(v)).catch(() => {});
   }
 
-  betaKeep(v) {
+  diagKeep(v) {
     const next = v || null;
-    const prev = this._beta || null;
-    this._beta = next;
+    const prev = this._diag || null;
+    this._diag = next;
     if (!prev || !next || prev.beta !== next.beta || prev.on !== next.on || prev.seen !== next.seen || prev.count !== next.count) {
       this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
     }
   }
 
-  betaSet(op, said) {
+  diagSet(op, said) {
     const W = window.FoxyWallet;
-    if (!W || !W.betaReports) return Promise.resolve(null);
-    return Promise.resolve(W.betaReports(op)).then((v) => {
-      this.betaKeep(v);
+    if (!W || !W.diagReports) return Promise.resolve(null);
+    return Promise.resolve(W.diagReports(op)).then((v) => {
+      this.diagKeep(v);
       if (said) this.toast(said);
-      if (this.state.screen === 'fieldLog' && this.state.flView === 'beta') this.betaShow(v);
+      if (this.state.screen === 'fieldLog' && this.state.flView === 'diag') this.diagShow(v);
       return v;
     });
   }
 
   /* Whether beta reports are being kept and sent: the switch on, and the notice seen. A phone whose "seen" never
-   * arrived keeps and sends nothing (BetaReports.swift), so its switch is not shown on. */
-  betaSharing() {
-    return !!(this._beta && this._beta.on && this._beta.seen);
+   * arrived keeps and sends nothing (Diagnostics.swift), so its switch is not shown on. */
+  diagSharing() {
+    return !!(this._diag && this._diag.on && this._diag.seen);
   }
 
   // SHARE DIAGNOSTICS, in SETTINGS: off at once, and everything waiting with it
-  betaToggle() {
-    const on = this.betaSharing();
-    if (on) this.betaSet('off', 'Diagnostics are off. Everything waiting was deleted.');
-    else this.betaSet('on', 'Diagnostics are on.');
+  diagToggle() {
+    const on = this.diagSharing();
+    if (on) this.diagSet('off', 'Diagnostics are off. Everything waiting was deleted.');
+    else this.diagSet('on', 'Diagnostics are on.');
   }
 
   /* (the keeper, 2026-12-12) TESTER CODE and PAIR CODE are gone, their rows, their screen and MAKE A CODE with them: nothing of a
-   * code is kept or sent (BetaReports.swift wipes any an earlier build kept). */
+   * code is kept or sent (Diagnostics.swift wipes any an earlier build kept). */
 
   // BETA REPORTS, in SETTINGS: the LOGS screen, on what is waiting
-  goBetaReports() {
+  goDiagnostics() {
     this.setState(p => ({
       screen: 'fieldLog', stack: p.stack.concat([p.screen]),
-      flLines: null, flView: 'beta', flCopied: false,
+      flLines: null, flView: 'diag', flCopied: false,
     }));
-    this.betaLoad();
+    this.diagLoad();
   }
 
-  betaLoad() {
+  diagLoad() {
     const W = window.FoxyWallet;
-    if (!W || !W.betaReports) { this.betaShow(null); return; }
-    Promise.resolve(W.betaReports('state')).then((v) => { this.betaKeep(v); this.betaShow(v); }, () => this.betaShow(null));
+    if (!W || !W.diagReports) { this.diagShow(null); return; }
+    Promise.resolve(W.diagReports('state')).then((v) => { this.diagKeep(v); this.diagShow(v); }, () => this.diagShow(null));
   }
 
   /* The screen's lines, newest first: each step word for word as it would go, and last of all (first sent) the line every
    * batch carries. */
-  betaShow(v) {
+  diagShow(v) {
     const waiting = (v && v.waiting) || [];
     const lines = waiting.map(w => ({ at: 0, hour: w.hour, text: w.text, bad: false })).reverse();
     if (v && v.envelope) lines.push({ at: 0, hour: 'batch', text: v.envelope, bad: false });
     this.setState({ flLines: lines });
   }
 
-  betaNote() {
-    const v = this._beta;
+  diagNote() {
+    const v = this._diag;
     return 'This is every word Foxy would send: each step, and the batch line with the build, the iOS version, the phone '
       + 'model and this week’s random tag. It goes over Tor only, hours after each step. Never amounts, addresses, '
       + 'keys, mints you added or anything you type.'
       + (v && v.addressed ? '' : ' Nothing has been sent yet: these stay on this phone until our server is ready.');
   }
 
-  betaDeleteAsk() {
-    this.blockedCard('betaDelete', {
+  diagDeleteAsk() {
+    this.blockedCard('diagDelete', {
       tone: 'ask', title: 'DELETE DIAGNOSTICS?',
       reason: 'Everything waiting is deleted from this phone. Diagnostics stay on: turn them off in SETTINGS.',
-      retry: 'DELETE', go: () => this.betaSet('clear', 'Deleted'),
+      retry: 'DELETE', go: () => this.diagSet('clear', 'Deleted'),
       shut: { label: 'KEEP THEM' },
     });
   }

@@ -331,7 +331,7 @@
     });
     return first.then(function (got) {
       // (Build 32) the beta reports' `clock.header`: from the first source asked to a header in hand, or none from any
-      betaStep('clock.header', began, got ? 'ok' : 'failed');
+      diagStep('clock.header', began, got ? 'ok' : 'failed');
       var before = headerKept();
       if (!got) {
         say('no block header could be used: ' + notes.join('; '));

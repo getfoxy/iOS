@@ -1,7 +1,7 @@
 import XCTest
 #if canImport(FoxyNotify)
 @testable import FoxyNotify
-@testable import FoxyBetaReports
+@testable import FoxyDiagnostics
 @testable import FoxyNostr
 @testable import FoxyNetDiary
 @testable import FoxyOnion
@@ -76,10 +76,10 @@ final class AuditR3AppTests: XCTestCase {
     func testAReportKeepsItsSpacingWithTheClockSetBack() {
         let t0 = Date(timeIntervalSince1970: 2_000_000_000)
         let a = OnionSpacing()
-        a.betaTried(t0)
+        a.diagTried(t0)
         XCTAssertEqual(a.reportClaim(t0.addingTimeInterval(-30)), 120, accuracy: 0.001, "the clock set back 30 s: the whole two minutes")
         let b = OnionSpacing()
-        b.betaTried(t0)
+        b.diagTried(t0)
         XCTAssertEqual(b.reportClaim(t0.addingTimeInterval(-3600)), 0, "set back an hour: not held for it")
     }
 
@@ -211,15 +211,15 @@ final class AuditR3AppTests: XCTestCase {
         let t0 = Date(timeIntervalSince1970: 2_000_000_000)
         let s = OnionSpacing()
         XCTAssertTrue(s.replyClaim(t0))
-        XCTAssertEqual(s.betaWait(t0.addingTimeInterval(10)), 110, accuracy: 0.001)
+        XCTAssertEqual(s.diagWait(t0.addingTimeInterval(10)), 110, accuracy: 0.001)
         s.giveBack(t0)
-        XCTAssertEqual(s.betaWait(t0.addingTimeInterval(10)), 0, "nothing went: no batch waits for it")
+        XCTAssertEqual(s.diagWait(t0.addingTimeInterval(10)), 0, "nothing went: no batch waits for it")
         XCTAssertEqual(s.reportClaim(t0.addingTimeInterval(20)), 0)
         XCTAssertTrue(s.replyClaim(t0.addingTimeInterval(30)))
         s.giveBack(t0.addingTimeInterval(20))
-        XCTAssertEqual(s.betaWait(t0.addingTimeInterval(40)), 110, accuracy: 0.001, "an earlier claim's give-back leaves the later one")
+        XCTAssertEqual(s.diagWait(t0.addingTimeInterval(40)), 110, accuracy: 0.001, "an earlier claim's give-back leaves the later one")
         s.giveBack(t0.addingTimeInterval(30))
-        XCTAssertEqual(s.betaWait(t0.addingTimeInterval(40)), 100, accuracy: 0.001, "and the later one's leaves the one before it")
+        XCTAssertEqual(s.diagWait(t0.addingTimeInterval(40)), 100, accuracy: 0.001, "and the later one's leaves the one before it")
         for f: OnionPost.Failure in [.notOnion, .noTor, .unreachable(4), .refusedBySocks, .lostBeforeSending] { XCTAssertTrue(f.nothingReached, "\(f)") }
         for f: OnionPost.Failure in [.timedOut, .broken, .answerLost] { XCTAssertFalse(f.nothingReached, "\(f)") }
     }

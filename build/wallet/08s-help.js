@@ -409,7 +409,7 @@
   }
 
   // beta events the phone still holds (fixed codes only, as beta reports send them), by step
-  function helpBetaEvents(f, test) {
+  function helpDiagEvents(f, test) {
     var list = Array.isArray(f.beta) ? f.beta : [];
     return list.filter(function (e) { return e && typeof e.step === 'string' && test(e); }).slice(-60).map(function (e) {
       var o = { step: e.step };
@@ -445,16 +445,16 @@
       return Promise.resolve(helpPick({ memMB: helpRound(f.memMB, 50), battery: helpRound(f.battery, 10),
         lowPower: f.lowPower, heat: f.heat }, ['memMB', 'battery', 'lowPower', 'heat']));
     }
-    if (name === 'startup') return Promise.resolve({ steps: helpBetaEvents(f, function (e) { return /^app\./.test(e.step); }) });
+    if (name === 'startup') return Promise.resolve({ steps: helpDiagEvents(f, function (e) { return /^app\./.test(e.step); }) });
     if (name === 'network') return Promise.resolve(helpPick(f, ['net', 'gen', 'lowData', 'lowPower']));
     if (name === 'connection') {
       return Promise.resolve({
-        tor: helpBetaEvents(f, function (e) { return /^tor\./.test(e.step); }),
-        mints: helpBetaEvents(f, function (e) { return /^mint\./.test(e.step); }),
-        failed: helpBetaEvents(f, function (e) { return e.outcome && e.outcome !== 'ok'; }),
+        tor: helpDiagEvents(f, function (e) { return /^tor\./.test(e.step); }),
+        mints: helpDiagEvents(f, function (e) { return /^mint\./.test(e.step); }),
+        failed: helpDiagEvents(f, function (e) { return e.outcome && e.outcome !== 'ok'; }),
       });
     }
-    if (name === 'beta') return Promise.resolve({ events: helpBetaEvents(f, function () { return true; }) });
+    if (name === 'beta') return Promise.resolve({ events: helpDiagEvents(f, function () { return true; }) });
     if (name === 'contacts') {
       var n = 0;
       try { var book = load('foxy.contacts', []); n = Array.isArray(book) ? book.length : 0; } catch (e) { n = 0; }

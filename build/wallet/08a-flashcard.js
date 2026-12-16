@@ -3074,13 +3074,13 @@
           return cardTeachAtSetUp(t, s.mint, s.unit, s.out).then(function (n) { mark('keys'); return n; });
         }).then(function (n) {
           said();
-          // for the beta reports: the time and the outcome, nothing of the card (08j-beta.js)
-          betaStep('card.setup', began, 'ok', { mint: s.mint });
+          // for the beta reports: the time and the outcome, nothing of the card (08j-diagnostics.js)
+          diagStep('card.setup', began, 'ok', { mint: s.mint });
           return n;
         }, function (e) {
           mark('stopped');
           said();
-          betaStep('card.setup', began, betaCardOutcome(e), { mint: s.mint });
+          diagStep('card.setup', began, diagCardOutcome(e), { mint: s.mint });
           throw e;
         });
       });
@@ -3692,7 +3692,7 @@
       try { if (c && c.earlyKeys && c.qrKeys && c.key) qrEarlyLook(c.key, (c.record && c.record.mint) || mintUrl || ''); } catch (eQe) {}
       var kind = (c && c.info && c.info.version ? ', software ' + c.info.version : '') + (c && c.design ? ', design ' + c.design : '');
       try { console.log('[foxy] card: read in ' + (Date.now() - began) + ' ms (' + took.join(', ') + kind + ')'); } catch (e) {}
-      betaStep('card.read', began, 'ok', { card: betaCardSoftware(c && c.info && c.info.version) });
+      diagStep('card.read', began, 'ok', { card: diagCardSoftware(c && c.info && c.info.version) });
       return c;
     };
     /* Within one tap the card is told the time once, and its key is asked for
@@ -8697,8 +8697,8 @@
           + ', in ' + (Date.now() - (loadBegan || Date.now())) + ' ms' + (batches ? ', ' + batches + ' list(s) to the phone' : '')
           + (sentWith ? ', C ' + (wholeSent ? (wholeSent === sentWith ? 'whole (04 form)' : 'whole (04 form) for ' + wholeSent) : 'compressed (33-byte form)') + (wholeFellBack ? ', the card refused the 04 form' : '') : ''));
         if (loadBegan) {
-          betaStep('card.load.write', loadBegan, stopped ? 'cut' : 'ok',
-                   { counts: { pieces: written }, card: betaCardSoftware(card.info && card.info.version) });
+          diagStep('card.load.write', loadBegan, stopped ? 'cut' : 'ok',
+                   { counts: { pieces: written }, card: diagCardSoftware(card.info && card.info.version) });
         }
       }
       /* Nothing finished, but some pieces went on before the card left: said on
@@ -11782,14 +11782,14 @@
         var at = askAgainStops.indexOf(letGo);
         if (at >= 0) askAgainStops.splice(at, 1);
       };
-      /* (Build 32) the beta reports' `mint.race`, where a second asking went out (`betaRace`): which answered first, and what it saved,
+      /* (Build 32) the beta reports' `mint.race`, where a second asking went out (`diagRace`): which answered first, and what it saved,
        * once the first has ended too or its wait is over. Nothing waits on it. */
       var raceAt = { first: /** @type {?number} */ (null), second: /** @type {?number} */ (null) }, raceWon = '', raceTold = false, raceT = /** @type {any} */ (null);
       var raceTell = function () {
         if (raceTold || !raceWon || !secondSent) return;
         raceTold = true;
         if (raceT) { clearTimeout(raceT); raceT = null; }
-        betaRace(began, mintOf(w), raceWon, Number(raceAt[raceWon === 'first' ? 'first' : 'second']), raceAt.first);
+        diagRace(began, mintOf(w), raceWon, Number(raceAt[raceWon === 'first' ? 'first' : 'second']), raceAt.first);
       };
       var secondSent = false;
       var won = function (which) {
@@ -11797,7 +11797,7 @@
           raceAt[which === 'second' ? 'second' : 'first'] = Date.now() - began;
           if (settled) { raceTell(); console.log('[foxy] card: the ' + which + ' asking of a payment\u2019s swap answered after the other; let go'); return; }
           raceWon = which === 'second' ? 'second' : 'first';
-          if (raceWon === 'first') raceTell(); else if (betaOn()) raceT = setTimeout(raceTell, BETA_RACE_WAIT_MS);
+          if (raceWon === 'first') raceTell(); else if (diagOn()) raceT = setTimeout(raceTell, DIAG_RACE_WAIT_MS);
           stop();
           if (which === 'second') console.log('[foxy] card: a payment\u2019s swap was answered on the second circuit, ' + (Date.now() - began) + ' ms after it was first sent');
           ok(r);
@@ -13236,7 +13236,7 @@
         if (t.link && t.link.one) t.link.one.paid = (Number(t.link.one.paid) || 0) + 1;
         mark(waited ? 'waits and signature' : 'signature');
         try { console.log('[foxy] card: signed in ' + (Date.now() - began) + ' ms (' + took.join(', ') + ')'); } catch (eL) {}
-        betaStep('card.pay.sign', began, 'ok', { counts: { inputs: plan.inputs.length }, card: betaCardSoftware(card.info && card.info.version) });
+        diagStep('card.pay.sign', began, 'ok', { counts: { inputs: plan.inputs.length }, card: diagCardSoftware(card.info && card.info.version) });
         return { plan: plan, signed: [first].concat(plan.inputs.slice(1)) };
       }, function (e) {
         if (!(claims && asked)) return failed(e);

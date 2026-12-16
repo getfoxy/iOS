@@ -3385,7 +3385,7 @@ class Component extends DCLogic {
     }));
 
     this._rsScanning = true;
-    // (Build 33) the beta reports' `restore.scan`, from here to the last mint's answer (`betaRestoreSaid`)
+    // (Build 33) the beta reports' `restore.scan`, from here to the last mint's answer (`diagRestoreSaid`)
     const scanBegan = Date.now();
     Promise.resolve().then(() => W.scanSeed(words, urls, row => {
       // The seed may already have been adopted while this was still running —
@@ -3414,10 +3414,10 @@ class Component extends DCLogic {
         return { rsRows: rows };
       });
     })).then(() => {
-      this.setState({ rsBusy: false }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, true); });
+      this.setState({ rsBusy: false }, () => { if (this.diagRestoreSaid) this.diagRestoreSaid(scanBegan, true); });
       this.seedScanEnded();
     }).catch(e => {
-      this.setState({ rsBusy: false, rsErr: W.reason(e) }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, false); });
+      this.setState({ rsBusy: false, rsErr: W.reason(e) }, () => { if (this.diagRestoreSaid) this.diagRestoreSaid(scanBegan, false); });
       this.seedScanEnded();
     });
   }
@@ -3425,17 +3425,17 @@ class Component extends DCLogic {
   /* (Build 33) The beta reports' `restore.scan`: how long a restore's look for money took, and whether every mint asked answered whole
    * (`restore.all`), some did (`restore.part`: a mint, or one of its keysets, did not answer), or none did (`restore.none`). Never how much
    * was found, nor which mints. `ok` when the look ended, `failed` when it stopped on an error. */
-  betaRestoreSaid(scanBegan, ended) {
+  diagRestoreSaid(scanBegan, ended) {
     const W = window.FoxyWallet;
-    if (!W || !W.betaStep) return;
+    if (!W || !W.diagStep) return;
     try {
       const rows = this.state.rsRows || [];
       const whole = rows.filter(r => r && r.state === 'done' && !r.partial).length;
       const all = rows.length > 0 && whole === rows.length;
-      if (!ended) W.betaStep('restore.scan', scanBegan, 'failed', { code: all ? 'restore.all' : whole ? 'restore.part' : 'restore.none' });
-      else if (all) W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.all' });
-      else if (whole) W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.part' });
-      else W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.none' });
+      if (!ended) W.diagStep('restore.scan', scanBegan, 'failed', { code: all ? 'restore.all' : whole ? 'restore.part' : 'restore.none' });
+      else if (all) W.diagStep('restore.scan', scanBegan, 'ok', { code: 'restore.all' });
+      else if (whole) W.diagStep('restore.scan', scanBegan, 'ok', { code: 'restore.part' });
+      else W.diagStep('restore.scan', scanBegan, 'ok', { code: 'restore.none' });
     } catch (e) { /* a report is never worth an error */ }
   }
 
@@ -8051,18 +8051,18 @@ class Component extends DCLogic {
      * (`tillResume`). Its inbox and outbox the wallet asks itself at every connect. */
     // what a build that collected shop sales left, said once (26t-shop-left.js)
     this.pinUnlocked().then(() => this.shopLeftMaybe()).catch(() => {});
-    // beta reports, in a beta build only: told once, before anything is kept (26v-beta.js)
-    this.pinUnlocked().then(() => this.betaNoticeMaybe()).catch(() => {});
+    // beta reports, in a beta build only: told once, before anything is kept (26v-diagnostics.js)
+    this.pinUnlocked().then(() => this.diagNoticeMaybe()).catch(() => {});
     /* and, once a page, how long from the page's start to here (the wallet ready, the home screen up): the phone keeps it
      * only in a beta build, past the notice, with the switch on */
-    if (!this._betaLaunchSaid && window.FoxyWallet.betaStep && typeof performance !== 'undefined' && performance.timeOrigin) {
-      this._betaLaunchSaid = true;
+    if (!this._diagLaunchSaid && window.FoxyWallet.diagStep && typeof performance !== 'undefined' && performance.timeOrigin) {
+      this._diagLaunchSaid = true;
       /* (Build 32) a load after the run's first (the page's process died, the store read again: `__foxyPageLoad`, FoxyWebView `loadPage`)
        * is `app.page.reload`, from the reload asked for to here */
       const load = window.__foxyPageLoad;
       const began = load && Number(load.n) > 1 && Number(load.at) > 0 ? Number(load.at) : 0;
-      if (began) window.FoxyWallet.betaStep('app.page.reload', began, 'ok');
-      else window.FoxyWallet.betaStep('app.launch.home', performance.timeOrigin, 'ok');
+      if (began) window.FoxyWallet.diagStep('app.page.reload', began, 'ok');
+      else window.FoxyWallet.diagStep('app.launch.home', performance.timeOrigin, 'ok');
     }
     if (this.tillResume && !this._tillResumed) {
       this._tillResumed = true;
@@ -9332,7 +9332,7 @@ class Component extends DCLogic {
   /* (Build 33) The beta reports' `pin.wrong`: how many wrong PINs came before the PIN opened (`ok`) or the wait for too many began
    * (`refused`), and the time from the first. Counts only: never a digit. Said once a run of wrong PINs ends; a right PIN first time says
    * nothing, and the presses while a wait runs are one run. */
-  betaPinWrong(ok, locked) {
+  diagPinWrong(ok, locked) {
     if (!ok && !locked) {
       if (!this._pinWrong) this._pinWrong = { n: 0, began: Date.now(), shut: false };
       this._pinWrong.n += 1;
@@ -9345,9 +9345,9 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const wrongBegan = w.began;
     try {
-      if (W && W.betaStep) {
-        if (ok) W.betaStep('pin.wrong', wrongBegan, 'ok', { counts: { tries: w.n } });
-        else W.betaStep('pin.wrong', wrongBegan, 'refused', { counts: { tries: w.n } });
+      if (W && W.diagStep) {
+        if (ok) W.diagStep('pin.wrong', wrongBegan, 'ok', { counts: { tries: w.n } });
+        else W.diagStep('pin.wrong', wrongBegan, 'refused', { counts: { tries: w.n } });
       }
     } catch (e) { /* a report is never worth an error */ }
   }
@@ -9360,8 +9360,8 @@ class Component extends DCLogic {
   pinTry(pin) {
     const W = window.FoxyWallet;
     const r = W.pinAttempt ? W.pinAttempt(pin) : { ok: W.pinCheck(pin), waitMs: 0 };
-    // (Build 33) the beta reports' wrong PINs, counted (`betaPinWrong`)
-    if (this.betaPinWrong) this.betaPinWrong(!!r.ok, !!r.locked);
+    // (Build 33) the beta reports' wrong PINs, counted (`diagPinWrong`)
+    if (this.diagPinWrong) this.diagPinWrong(!!r.ok, !!r.locked);
     if (r.ok) return { ok: true };
     const secs = Math.ceil((r.waitMs || 0) / 1000);
     const span = secs >= 120 ? Math.ceil(secs / 60) + ' minutes'
@@ -17729,16 +17729,16 @@ class Component extends DCLogic {
    * Debug builds only, like every console line (13-console-and-qr.js). */
   /* (Build 33) The beta reports' `screen.view`: the screen just left by its name only (`betaScreenName`: a name off the list is "other"),
    * the time it was up, and whether it was left by turning back (the screen under it on the stack came back: `nav.back`) or by going on
-   * (`nav.on`). Never what it showed. Nothing waits on it, and nothing is sent unless the phone keeps beta reports (08j-beta.js). */
-  betaScreenLeft(prevState, screenBegan) {
+   * (`nav.on`). Never what it showed. Nothing waits on it, and nothing is sent unless the phone keeps beta reports (08j-diagnostics.js). */
+  diagScreenLeft(prevState, screenBegan) {
     const W = window.FoxyWallet;
-    if (!screenBegan || !prevState || !W || !W.betaStep || !W.betaScreenName) return;
+    if (!screenBegan || !prevState || !W || !W.diagStep || !W.diagScreenName) return;
     try {
       const was = prevState.stack || [], is = this.state.stack || [];
       const back = was.length === is.length + 1 && was[was.length - 1] === this.state.screen;
-      const screen = W.betaScreenName(prevState.screen);
-      if (back) W.betaStep('screen.view', screenBegan, 'ok', { code: 'nav.back', screen: screen });
-      else W.betaStep('screen.view', screenBegan, 'ok', { code: 'nav.on', screen: screen });
+      const screen = W.diagScreenName(prevState.screen);
+      if (back) W.diagStep('screen.view', screenBegan, 'ok', { code: 'nav.back', screen: screen });
+      else W.diagStep('screen.view', screenBegan, 'ok', { code: 'nav.on', screen: screen });
     } catch (e) { /* a report is never worth an error */ }
   }
 
@@ -17746,8 +17746,8 @@ class Component extends DCLogic {
     const s = this.state;
     const now = Date.now();
     const held = this._screenAt ? now - this._screenAt : 0;
-    // (Build 33) the screen just left, for the beta reports (`betaScreenLeft`)
-    if (this.betaScreenLeft) this.betaScreenLeft(prevState, this._screenAt);
+    // (Build 33) the screen just left, for the beta reports (`diagScreenLeft`)
+    if (this.diagScreenLeft) this.diagScreenLeft(prevState, this._screenAt);
     this._screenAt = now;
     const flags = [];
     const add = (name, v) => { if (v) flags.push(name + '=' + v); };
@@ -19035,7 +19035,7 @@ class Component extends DCLogic {
     v.toggleMenu = () => {
       const opening = !this.state.open0;
       this.setState(p => ({ open0: !p.open0, menuReturn: null }));
-      if (opening && this.betaRefresh) this.betaRefresh();
+      if (opening && this.diagRefresh) this.diagRefresh();
     };
     /* Home's round button at the top left, the menu button's twin: MY ECASH ID (26o-cashu-id.js, `cidShow`), the same
      * screen as the menu's row. Opened from home, not the menu, so nothing is armed: DONE goes back to home. */
@@ -19253,7 +19253,7 @@ class Component extends DCLogic {
       tap: () => {
         const opening = (this.state.menuShut || {})[key] !== false;
         this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: (p.menuShut || {})[key] === false }) }));
-        if (key === 'settings' && opening && this.betaRefresh) this.betaRefresh();
+        if (key === 'settings' && opening && this.diagRefresh) this.diagRefresh();
       } },
       (() => { const lit = shutNow[key] ? ringOf(rows) : null; return lit ? { ringInk: lit.ringInk, ringInk2: lit.ringInk2, ring: lit.ring } : {}; })(),
       // and a row's count (MY SUPPORT REPORTS' replies waiting), so the menu button's dot leads to the heading and on to the row
@@ -19392,14 +19392,14 @@ class Component extends DCLogic {
          * any kind behind it. */
         { label: 'TECHNICAL LOGS', path: MENU_ICON.logs, tap: shut(() => this.goFieldLog(false)) },
       ],
-      /* Beta reports, in a beta build only (26v-beta.js): the switch, which stays open to be seen to move, and what is
+      /* Beta reports, in a beta build only (26v-diagnostics.js): the switch, which stays open to be seen to move, and what is
        * waiting while it is on. A build from the App Store has neither row. */
       /* On only once the phone holds the notice as seen: before that it keeps and sends nothing, whatever its switch
        * says, so the row reads off (pressing it is agreeing, and turns them on). */
-      (this._beta && this._beta.beta) ? [Object.assign({ label: 'SHARE DIAGNOSTICS', path: MENU_ICON.logs,
-        tap: () => this.betaToggle() }, sw(this.betaSharing()))] : [],
-      (this._beta && this._beta.beta && this.betaSharing())
-        ? [{ label: 'DIAGNOSTICS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : [],
+      (this._diag && this._diag.beta) ? [Object.assign({ label: 'SHARE DIAGNOSTICS', path: MENU_ICON.logs,
+        tap: () => this.diagToggle() }, sw(this.diagSharing()))] : [],
+      (this._diag && this._diag.beta && this.diagSharing())
+        ? [{ label: 'DIAGNOSTICS', path: MENU_ICON.logs, tap: shut(() => this.goDiagnostics()) }] : [],
       /* The texts the opening screen asks the person to agree to, kept in the app (26v-legal.js, Web/foxy-legal.js). */
       [
         { label: 'TERMS', path: MENU_ICON.logs, tap: shut(() => this.legalShow('terms')) },
@@ -19565,8 +19565,8 @@ class Component extends DCLogic {
     const { s, sc } = c;
     const lines = s.flLines;
     // everything, the connection diary, or the errors (26c-field-log.js)
-    const flView = s.flView === 'bad' || s.flView === 'net' || s.flView === 'beta' ? s.flView : 'all';
-    const beta = flView === 'beta';
+    const flView = s.flView === 'bad' || s.flView === 'net' || s.flView === 'diag' ? s.flView : 'all';
+    const diag = flView === 'diag';
     /* Drawn: the newest 1,500. The log holds 10,000 while Foxy is in testing,
      * and that many rows on one screen is a screen that will not scroll. COPY
      * ALL and SHARE still hand over every line. */
@@ -19575,8 +19575,8 @@ class Component extends DCLogic {
     // the rows are made only while the screen is up: every render of every screen made 1,500 of them (PERF-APP-08)
     const rows = sc !== 'fieldLog' ? [] : (lines || []).slice(0, FL_SHOWN).map((l, i) => ({
       key: 'fl' + i,
-      // BETA REPORTS: the hour a step is filed under, never a time of day (26v-beta.js)
-      time: beta ? (l.hour === 'batch' ? 'batch' : String(l.hour || '').slice(11, 16)) : this.flStamp(l.at),
+      // BETA REPORTS: the hour a step is filed under, never a time of day (26v-diagnostics.js)
+      time: diag ? (l.hour === 'batch' ? 'batch' : String(l.hour || '').slice(11, 16)) : this.flStamp(l.at),
       text: String(l.text || ''),
       ink: l.bad ? '#FF5C5C' : 'var(--ink)',
     }));
@@ -19615,9 +19615,9 @@ class Component extends DCLogic {
         + ' them up by itself when it has one.',
       chShort: short > 0,
       isFieldLog: sc === 'fieldLog',
-      flTitle: beta ? 'DIAGNOSTICS' : flView === 'bad' ? 'ERRORS' : flView === 'net' ? 'CONNECTION' : 'LOGS',
+      flTitle: diag ? 'DIAGNOSTICS' : flView === 'bad' ? 'ERRORS' : flView === 'net' ? 'CONNECTION' : 'LOGS',
       flSub: lines === null ? 'Reading…'
-        : beta ? (count > 1 ? (count - 1) + ' waiting, newest first' : 'Nothing waiting.')
+        : diag ? (count > 1 ? (count - 1) + ' waiting, newest first' : 'Nothing waiting.')
         : !count ? (flView === 'bad' ? 'Nothing has gone wrong.'
           : flView === 'net' ? 'No connection lines yet.' : 'Nothing recorded yet.')
         : (lines.length > FL_SHOWN
@@ -19634,18 +19634,18 @@ class Component extends DCLogic {
       flBadBg: flView === 'bad' ? 'var(--acc)' : 'transparent',
       flBadFg: flView === 'bad' ? CTA_INK(s) : 'rgba(var(--ink-rgb),.5)',
       // the three views are the log's; BETA REPORTS has none
-      flPills: !beta,
+      flPills: !diag,
       flShowAll: () => this.flShow('all'),
       flShowNet: () => this.flShow('net'),
       flShowBad: () => this.flShow('bad'),
       /* Said before anything is copied, not after. Tokens and invoices are
        * already gone; what is left still says who you bank with. */
-      flNote: beta ? this.betaNote() : 'Kept on this phone only — Foxy sends none of this anywhere. '
+      flNote: diag ? this.diagNote() : 'Kept on this phone only — Foxy sends none of this anywhere. '
         + 'Tokens, invoices, payment requests, Lightning addresses and keys are already removed. '
         + 'Mint names and amounts are not, so paste it somewhere you trust.',
       // what is shown is what is copied: the whole log, or only this view's lines
       flCopyLabel: s.flCopied ? 'COPIED' : flView === 'all' ? 'COPY ALL' : 'COPY',
-      flClearLabel: beta ? 'DELETE' : 'CLEAR',
+      flClearLabel: diag ? 'DELETE' : 'CLEAR',
       flCopy: () => this.copyFieldLog(),
       // the share sheet, because a session's worth of log is an attachment
       // rather than a paste — and on a Release build this screen is the only
@@ -24773,8 +24773,8 @@ class Component extends DCLogic {
   }
 
   loadFieldLog(view) {
-    // BETA REPORTS: what is waiting, from the phone's queue rather than its log (26v-beta.js)
-    if (view === 'beta') { this.betaLoad(); return; }
+    // BETA REPORTS: what is waiting, from the phone's queue rather than its log (26v-diagnostics.js)
+    if (view === 'diag') { this.diagLoad(); return; }
     const W = window.FoxyWallet;
     // only the newest question's answer is shown: a tap on another view overtakes the one before
     const ask = (this._flAsk = (this._flAsk || 0) + 1);
@@ -24803,7 +24803,7 @@ class Component extends DCLogic {
 
   /* `lines` newest first, as the screen holds them; `view` names the heading. */
   flTextOf(lines, view) {
-    if (view === 'beta') {
+    if (view === 'diag') {
       // every word that would be sent, oldest first, the batch line on top
       return 'Foxy diagnostics waiting, ' + Math.max(0, lines.length - 1) + ', as they would be sent.\n\n'
         + lines.slice().reverse().map(l => String(l.hour || '') + '  ' + String(l.text || '')).join('\n') + '\n';
@@ -24850,7 +24850,7 @@ class Component extends DCLogic {
   }
 
   clearFieldLog() {
-    if (this.state.flView === 'beta') { this.betaDeleteAsk(); return; }
+    if (this.state.flView === 'diag') { this.diagDeleteAsk(); return; }
     const W = window.FoxyWallet;
     this.blockedCard('clearLog', {
       tone: 'ask',
@@ -25594,10 +25594,10 @@ class Component extends DCLogic {
     return (Array.isArray(list) ? list : []).filter(x => x && typeof x.k === 'string' && Number(x.at) > since);
   }
   tapMarkPaid(offer, req) {
-    if (this._tapBetaAt) {
-      const began = this._tapBetaAt;
-      this._tapBetaAt = 0;
-      if (window.FoxyWallet && window.FoxyWallet.betaStep) window.FoxyWallet.betaStep('pay.tap', began, 'ok');
+    if (this._tapDiagAt) {
+      const began = this._tapDiagAt;
+      this._tapDiagAt = 0;
+      if (window.FoxyWallet && window.FoxyWallet.diagStep) window.FoxyWallet.diagStep('pay.tap', began, 'ok');
     }
     const keys = this.tapPaidKeys(offer, req);
     // home again from this, the phone does not listen for five seconds (syncTap)
@@ -25734,10 +25734,10 @@ class Component extends DCLogic {
    * link the payment is about to cross. When there is no payment there is no
    * link to protect, and holding them is just deafness. */
   tapGaveNothing(why) {
-    if (this._tapBetaAt) {
-      const began = this._tapBetaAt;
-      this._tapBetaAt = 0;
-      if (window.FoxyWallet && window.FoxyWallet.betaStep) window.FoxyWallet.betaStep('pay.tap', began, 'cut');
+    if (this._tapDiagAt) {
+      const began = this._tapDiagAt;
+      this._tapDiagAt = 0;
+      if (window.FoxyWallet && window.FoxyWallet.diagStep) window.FoxyWallet.diagStep('pay.tap', began, 'cut');
     }
     this._pricedFor = null;      // the next tap agrees its own price
     this._crossReady = null;     // and asks its own crossing
@@ -26662,7 +26662,7 @@ class Component extends DCLogic {
        * comes down below, once the next screen is on. */
       this.setState({ nfcLinked: true, tapLinkCode: got.code, tapStage: 'linked' });
       // (Build 32) the beta reports' `pay.tap`: from the phones linked to PAID (`tapMarkPaid`), or to nothing (`tapGaveNothing`)
-      this._tapBetaAt = Date.now();
+      this._tapDiagAt = Date.now();
       /* A beat, then the confirmation opens itself.
        *
        * There is no tap screen to be on any more: this phone was listening
@@ -30745,33 +30745,33 @@ class Component extends DCLogic {
    * (`cardTapCount`). Begun as the flow begins (a payment's first tap, `fcPayStart`; a pickup's read, `fcPickupOffer`); said once, as it
    * ends: done, or failed (`fcFailed`, the card's error read by `betaCardOutcome`). A new one of the same kind replaces one never ended.
    * Never waits on anything. */
-  /* (review L8) Each in a try/catch: a report never breaks the card flow it times. (review L7) A flow over `FC_BETA_MOST_MS` old, ended
+  /* (review L8) Each in a try/catch: a report never breaks the card flow it times. (review L7) A flow over `FC_DIAG_MOST_MS` old, ended
    * either way, says nothing: a pickup set aside and finished much later is not one long pickup. */
-  FC_BETA_MOST_MS = 600000;
-  fcBetaBegin(kind, began, at) {
+  FC_DIAG_MOST_MS = 600000;
+  fcDiagBegin(kind, began, at) {
     try {
       const W = this.fcW ? this.fcW() : null;
-      if (!W || !W.betaStep || !W.cardTapCount) return;
+      if (!W || !W.diagStep || !W.cardTapCount) return;
       const t = at && typeof at === 'object' && Number(at.sheets) >= 0 && Number(at.taps) >= 0 ? { sheets: Number(at.sheets), taps: Number(at.taps) } : W.cardTapCount();
-      this._fcBeta = this._fcBeta || {};
-      this._fcBeta[kind] = { began: Number(began) || Date.now(), at: t };
+      this._fcDiag = this._fcDiag || {};
+      this._fcDiag[kind] = { began: Number(began) || Date.now(), at: t };
     } catch (x) { /* a report is never worth an error */ }
   }
-  fcBetaEnd(kind, e) {
+  fcDiagEnd(kind, e) {
     try {
       const W = this.fcW ? this.fcW() : null;
-      const b = this._fcBeta && this._fcBeta[kind];
-      if (!b || !W || !W.betaStep || !W.cardTapCount) return;
-      this._fcBeta[kind] = null;
-      if (!(Date.now() - b.began <= this.FC_BETA_MOST_MS)) return;
+      const b = this._fcDiag && this._fcDiag[kind];
+      if (!b || !W || !W.diagStep || !W.cardTapCount) return;
+      this._fcDiag[kind] = null;
+      if (!(Date.now() - b.began <= this.FC_DIAG_MOST_MS)) return;
       const now = W.cardTapCount();
       const sheets = Math.max(0, now.sheets - b.at.sheets), taps = Math.max(0, now.taps - b.at.taps);
       const began = b.began;
       if (kind === 'pay') {
-        if (!e) W.betaStep('card.pay', began, 'ok', { counts: { sheets: sheets, taps: taps } });
-        else W.betaStep('card.pay', began, W.betaCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
-      } else if (!e) W.betaStep('card.pickup', began, 'ok', { counts: { sheets: sheets, taps: taps } });
-      else W.betaStep('card.pickup', began, W.betaCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
+        if (!e) W.diagStep('card.pay', began, 'ok', { counts: { sheets: sheets, taps: taps } });
+        else W.diagStep('card.pay', began, W.diagCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
+      } else if (!e) W.diagStep('card.pickup', began, 'ok', { counts: { sheets: sheets, taps: taps } });
+      else W.diagStep('card.pickup', began, W.diagCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
     } catch (x) { /* a report is never worth an error */ }
   }
 
@@ -30788,8 +30788,8 @@ class Component extends DCLogic {
   fcFailed(e, o) {
     const opt = o || {};
     // (Build 32) a card flow the beta reports were timing ends here, as it failed: whichever was going
-    this.fcBetaEnd('pay', e || {});
-    this.fcBetaEnd('pickup', e || {});
+    this.fcDiagEnd('pay', e || {});
+    this.fcDiagEnd('pickup', e || {});
     // the receive's invoice, held while the card paid (`fcHoldInvoice`), is asked again: the card's payment did not land
     if (this._fcHeldWatch) this.fcLetInvoice();
     const kind = String((e && e.card) || '');
@@ -31814,8 +31814,8 @@ class Component extends DCLogic {
   fcPayStart(sats, offline, share, send, usd, terms) {
     // a new payment: no card yet that a PIN would be for (`_fcPinCard`, set by the card's answer)
     this._fcPinCard = null;
-    // (Build 32) the beta reports' `card.pay`, from this first tap (`fcBetaBegin`)
-    this.fcBetaBegin('pay');
+    // (Build 32) the beta reports' `card.pay`, from this first tap (`fcDiagBegin`)
+    this.fcDiagBegin('pay');
     this.fcPayRun(sats, '', offline, false, share, send, usd, terms);
   }
 
@@ -32047,7 +32047,7 @@ class Component extends DCLogic {
           this.fcAnimHook('fcAnimPaid', !!(chA && !chA.written && !chA.unmade && owedA > 0) || backA > 0, !!(chA && chA.unmade && owedA > 0));
         }
         // paying out of this phone: the card has paid this phone, and the payment it is for is made now
-        if (send) { this.fcBetaEnd('pay'); this.fcOutPay(r, send, sats); return; }
+        if (send) { this.fcDiagEnd('pay'); this.fcOutPay(r, send, sats); return; }
         this.haptic && this.haptic('success');
         // the unit the card paid in, and what it paid in it: a dollar card's cents, a bitcoin card's sats
         const unit = this.fcUnitOf(r);
@@ -32104,7 +32104,7 @@ class Component extends DCLogic {
          * the history pass says PAYMENT RECEIVED, as for any payment. A share of a bill has the entry noted on its row,
          * and is ticked from it, since the entry is settled. */
         if (r && r.kept) {
-          this.fcBetaEnd('pay');
+          this.fcDiagEnd('pay');
           if (opt.share) this.fcShareNote(opt.share, r.hash);
           if (r.hash) opt.entry = r.hash;
           this.fcMoved(opt);
@@ -32128,7 +32128,7 @@ class Component extends DCLogic {
           && ((ch.held && ch.tailLater) || (!pin && !send && this.fcTailOnly(r && r.hash, ch.card))));
         const receiving = !!(ch && !ch.written && !ch.unmade && owe > 0) && !tailLater;
         // (Build 32) the beta reports' `card.pay`: done here, unless a change tap is still to come (`fcWriteRunNow` ends it then)
-        if (!receiving) this.fcBetaEnd('pay');
+        if (!receiving) this.fcDiagEnd('pay');
         // the change went back in the same sheet: the payment is whole, and its PAYMENT RECEIVED goes up now
         if (ch && ch.written && owe > 0) this.fcReleaseConfirm('the change is back on the card');
         // no change to take after all (too small, or not made): the confirmation is not held for it
@@ -33646,8 +33646,8 @@ class Component extends DCLogic {
                  // (money made for one card between its taps, `fcNotYet`: the write held to that card, any other refused before anything is written)
                  return W.cardWrite(link, Object.assign({ progress }, how, opt.only ? { only: opt.only } : {}));
                })
-      // (Build 32) a payment's change tap ends its `card.pay` (`fcBetaEnd`; nothing where no payment is being timed)
-      .then((r) => { if (changeTap) this.fcBetaEnd('pay'); return this.fcWrote(r, opt); },
+      // (Build 32) a payment's change tap ends its `card.pay` (`fcDiagEnd`; nothing where no payment is being timed)
+      .then((r) => { if (changeTap) this.fcDiagEnd('pay'); return this.fcWrote(r, opt); },
             /* Not the owner after all (another card was tapped), or not the tap
              * after a payment after all: the PIN is what writes then. */
             /* And a card that wants its PIN where none was given (a card of 1.21 and on wants it for every load, its owner's too): the
@@ -49232,108 +49232,6 @@ class Component extends DCLogic {
       : { mrEdit: !!p.mrEdit }));
     return true;
   }
-  /* ---- BETA REPORTS (08j-beta.js, Foxy/Debug/BetaReports.swift, docs/BETA-REPORTS.md) ----
-   *
-   * On every build, TestFlight and the App Store alike, and named Diagnostics on screen (the keeper, 2026-12-12: SHARE
-   * DIAGNOSTICS, DIAGNOSTICS); the code keeps its beta names until Build 35.
-   * Told on the opening screen of the first launch (foxy-tor-gate.js, `showWarning`), whose middle paragraph says what
-   * is sent; its PROCEED is what tells the phone the notice was seen, and before that the phone keeps and sends nothing.
-   * There is no card of its own any more (the keeper, 2026-11-19). In SETTINGS, SHARE BETA REPORTS is the switch (off
-   * deletes everything waiting at once) and BETA REPORTS opens the LOGS screen on what is waiting, every word of it, with
-   * DELETE. */
-
-  /* Once a launch, past the lock: the phone's answer, for the menu's rows. It never marks the notice seen: only the
-   * opening screen's PROCEED, and the switch, do that. */
-  betaNoticeMaybe() {
-    const W = window.FoxyWallet;
-    if (!W || !W.betaReports || this._betaAsked) return;
-    this._betaAsked = true;
-    if (W.onBeta) W.onBeta((v) => this.betaKeep(v));
-    Promise.resolve(W.betaReports('state')).then((v) => this.betaKeep(v)).catch(() => {});
-  }
-
-  betaRefresh() {
-    const W = window.FoxyWallet;
-    if (!W || !W.betaReports) return;
-    Promise.resolve(W.betaReports('state')).then((v) => this.betaKeep(v)).catch(() => {});
-  }
-
-  betaKeep(v) {
-    const next = v || null;
-    const prev = this._beta || null;
-    this._beta = next;
-    if (!prev || !next || prev.beta !== next.beta || prev.on !== next.on || prev.seen !== next.seen || prev.count !== next.count) {
-      this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
-    }
-  }
-
-  betaSet(op, said) {
-    const W = window.FoxyWallet;
-    if (!W || !W.betaReports) return Promise.resolve(null);
-    return Promise.resolve(W.betaReports(op)).then((v) => {
-      this.betaKeep(v);
-      if (said) this.toast(said);
-      if (this.state.screen === 'fieldLog' && this.state.flView === 'beta') this.betaShow(v);
-      return v;
-    });
-  }
-
-  /* Whether beta reports are being kept and sent: the switch on, and the notice seen. A phone whose "seen" never
-   * arrived keeps and sends nothing (BetaReports.swift), so its switch is not shown on. */
-  betaSharing() {
-    return !!(this._beta && this._beta.on && this._beta.seen);
-  }
-
-  // SHARE DIAGNOSTICS, in SETTINGS: off at once, and everything waiting with it
-  betaToggle() {
-    const on = this.betaSharing();
-    if (on) this.betaSet('off', 'Diagnostics are off. Everything waiting was deleted.');
-    else this.betaSet('on', 'Diagnostics are on.');
-  }
-
-  /* (the keeper, 2026-12-12) TESTER CODE and PAIR CODE are gone, their rows, their screen and MAKE A CODE with them: nothing of a
-   * code is kept or sent (BetaReports.swift wipes any an earlier build kept). */
-
-  // BETA REPORTS, in SETTINGS: the LOGS screen, on what is waiting
-  goBetaReports() {
-    this.setState(p => ({
-      screen: 'fieldLog', stack: p.stack.concat([p.screen]),
-      flLines: null, flView: 'beta', flCopied: false,
-    }));
-    this.betaLoad();
-  }
-
-  betaLoad() {
-    const W = window.FoxyWallet;
-    if (!W || !W.betaReports) { this.betaShow(null); return; }
-    Promise.resolve(W.betaReports('state')).then((v) => { this.betaKeep(v); this.betaShow(v); }, () => this.betaShow(null));
-  }
-
-  /* The screen's lines, newest first: each step word for word as it would go, and last of all (first sent) the line every
-   * batch carries. */
-  betaShow(v) {
-    const waiting = (v && v.waiting) || [];
-    const lines = waiting.map(w => ({ at: 0, hour: w.hour, text: w.text, bad: false })).reverse();
-    if (v && v.envelope) lines.push({ at: 0, hour: 'batch', text: v.envelope, bad: false });
-    this.setState({ flLines: lines });
-  }
-
-  betaNote() {
-    const v = this._beta;
-    return 'This is every word Foxy would send: each step, and the batch line with the build, the iOS version, the phone '
-      + 'model and this week’s random tag. It goes over Tor only, hours after each step. Never amounts, addresses, '
-      + 'keys, mints you added or anything you type.'
-      + (v && v.addressed ? '' : ' Nothing has been sent yet: these stay on this phone until our server is ready.');
-  }
-
-  betaDeleteAsk() {
-    this.blockedCard('betaDelete', {
-      tone: 'ask', title: 'DELETE DIAGNOSTICS?',
-      reason: 'Everything waiting is deleted from this phone. Diagnostics stay on: turn them off in SETTINGS.',
-      retry: 'DELETE', go: () => this.betaSet('clear', 'Deleted'),
-      shut: { label: 'KEEP THEM' },
-    });
-  }
 
   /* ---- money sent to a card for pickup (the wallet's 08j-card-delivery.js) --------------------------------------------------
    *
@@ -49446,7 +49344,7 @@ class Component extends DCLogic {
   fcPickupOffer(ev) {
     const W = this.fcW ? this.fcW() : null;
     // (Build 32) the beta reports' `card.pickup`: from the tap that read the card (`seenAt`, with the taps then), to the money on it
-    if (ev && ev.seenAt && ev.tapsAt && this.fcBetaBegin) this.fcBetaBegin('pickup', ev.seenAt, ev.tapsAt);
+    if (ev && ev.seenAt && ev.tapsAt && this.fcDiagBegin) this.fcDiagBegin('pickup', ev.seenAt, ev.tapsAt);
     // (money another phone dropped off for the card, `cardHandOff`, is offered whatever the delivery switch says)
     const on = !!(W && ((W.cardDeliveryOn && W.cardDeliveryOn() === true) || (ev && ev.handoff && W.cardHandOff && W.cardHandOff())));
     // (who may pick it up, and when: the keeper's rules of 2026-11-27, 26y-dropoff-pickup.js `fcDpOffer`; before the busy check, which it waits out)
@@ -49509,7 +49407,7 @@ class Component extends DCLogic {
       }).then((r) => {
         if (r === null) return;
         if (r && r.amount > 0) {
-          if (this.fcBetaEnd) this.fcBetaEnd('pickup');
+          if (this.fcDiagEnd) this.fcDiagEnd('pickup');
           const two = (r.also || []).some((x) => x && x.amount > 0);
           this.toast(this.fcPriceAll(r.amount, r.unit || unit, r.also) + (two ? ' are' : ' is') + ' on the card.' + (r.left > 0 ? ' More is waiting for its next tap.' : ''));
           if (this.haptic) this.haptic('success');
@@ -49767,6 +49665,108 @@ class Component extends DCLogic {
       line += '; lost ' + g.lost;
       console.log(line);
     } catch (x) { /* a log line is never worth a tap */ }
+  }
+  /* ---- BETA REPORTS (08j-diagnostics.js, Foxy/Debug/Diagnostics.swift, docs/DIAGNOSTICS.md) ----
+   *
+   * On every build, TestFlight and the App Store alike, and named Diagnostics on screen (the keeper, 2026-12-12: SHARE
+   * DIAGNOSTICS, DIAGNOSTICS); the code keeps its beta names until Build 35.
+   * Told on the opening screen of the first launch (foxy-tor-gate.js, `showWarning`), whose middle paragraph says what
+   * is sent; its PROCEED is what tells the phone the notice was seen, and before that the phone keeps and sends nothing.
+   * There is no card of its own any more (the keeper, 2026-11-19). In SETTINGS, SHARE BETA REPORTS is the switch (off
+   * deletes everything waiting at once) and BETA REPORTS opens the LOGS screen on what is waiting, every word of it, with
+   * DELETE. */
+
+  /* Once a launch, past the lock: the phone's answer, for the menu's rows. It never marks the notice seen: only the
+   * opening screen's PROCEED, and the switch, do that. */
+  diagNoticeMaybe() {
+    const W = window.FoxyWallet;
+    if (!W || !W.diagReports || this._diagAsked) return;
+    this._diagAsked = true;
+    if (W.onDiag) W.onDiag((v) => this.diagKeep(v));
+    Promise.resolve(W.diagReports('state')).then((v) => this.diagKeep(v)).catch(() => {});
+  }
+
+  diagRefresh() {
+    const W = window.FoxyWallet;
+    if (!W || !W.diagReports) return;
+    Promise.resolve(W.diagReports('state')).then((v) => this.diagKeep(v)).catch(() => {});
+  }
+
+  diagKeep(v) {
+    const next = v || null;
+    const prev = this._diag || null;
+    this._diag = next;
+    if (!prev || !next || prev.beta !== next.beta || prev.on !== next.on || prev.seen !== next.seen || prev.count !== next.count) {
+      this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
+    }
+  }
+
+  diagSet(op, said) {
+    const W = window.FoxyWallet;
+    if (!W || !W.diagReports) return Promise.resolve(null);
+    return Promise.resolve(W.diagReports(op)).then((v) => {
+      this.diagKeep(v);
+      if (said) this.toast(said);
+      if (this.state.screen === 'fieldLog' && this.state.flView === 'diag') this.diagShow(v);
+      return v;
+    });
+  }
+
+  /* Whether beta reports are being kept and sent: the switch on, and the notice seen. A phone whose "seen" never
+   * arrived keeps and sends nothing (Diagnostics.swift), so its switch is not shown on. */
+  diagSharing() {
+    return !!(this._diag && this._diag.on && this._diag.seen);
+  }
+
+  // SHARE DIAGNOSTICS, in SETTINGS: off at once, and everything waiting with it
+  diagToggle() {
+    const on = this.diagSharing();
+    if (on) this.diagSet('off', 'Diagnostics are off. Everything waiting was deleted.');
+    else this.diagSet('on', 'Diagnostics are on.');
+  }
+
+  /* (the keeper, 2026-12-12) TESTER CODE and PAIR CODE are gone, their rows, their screen and MAKE A CODE with them: nothing of a
+   * code is kept or sent (Diagnostics.swift wipes any an earlier build kept). */
+
+  // BETA REPORTS, in SETTINGS: the LOGS screen, on what is waiting
+  goDiagnostics() {
+    this.setState(p => ({
+      screen: 'fieldLog', stack: p.stack.concat([p.screen]),
+      flLines: null, flView: 'diag', flCopied: false,
+    }));
+    this.diagLoad();
+  }
+
+  diagLoad() {
+    const W = window.FoxyWallet;
+    if (!W || !W.diagReports) { this.diagShow(null); return; }
+    Promise.resolve(W.diagReports('state')).then((v) => { this.diagKeep(v); this.diagShow(v); }, () => this.diagShow(null));
+  }
+
+  /* The screen's lines, newest first: each step word for word as it would go, and last of all (first sent) the line every
+   * batch carries. */
+  diagShow(v) {
+    const waiting = (v && v.waiting) || [];
+    const lines = waiting.map(w => ({ at: 0, hour: w.hour, text: w.text, bad: false })).reverse();
+    if (v && v.envelope) lines.push({ at: 0, hour: 'batch', text: v.envelope, bad: false });
+    this.setState({ flLines: lines });
+  }
+
+  diagNote() {
+    const v = this._diag;
+    return 'This is every word Foxy would send: each step, and the batch line with the build, the iOS version, the phone '
+      + 'model and this week’s random tag. It goes over Tor only, hours after each step. Never amounts, addresses, '
+      + 'keys, mints you added or anything you type.'
+      + (v && v.addressed ? '' : ' Nothing has been sent yet: these stay on this phone until our server is ready.');
+  }
+
+  diagDeleteAsk() {
+    this.blockedCard('diagDelete', {
+      tone: 'ask', title: 'DELETE DIAGNOSTICS?',
+      reason: 'Everything waiting is deleted from this phone. Diagnostics stay on: turn them off in SETTINGS.',
+      retry: 'DELETE', go: () => this.diagSet('clear', 'Deleted'),
+      shut: { label: 'KEEP THEM' },
+    });
   }
   /* ---- TERMS and PRIVACY POLICY, in SETTINGS (Web/foxy-legal.js) ------------------------------------------------
    *
@@ -52213,7 +52213,7 @@ class Component extends DCLogic {
           return;
         }
         // (Build 32) the beta reports' `card.pickup`, done
-        this.fcBetaEnd('pickup');
+        this.fcDiagEnd('pickup');
         this.fcDpLand(key, r, went);
         this.fcDpNext();
       }, (e) => { flow.pin = ''; this.fcFailed(e, { again: () => this.fcDpOwnerRun(key) }); this.fcDpNext(); });
@@ -53172,7 +53172,7 @@ class Component extends DCLogic {
     const w = this.flWords(v || {});
     const fix = v && v.fix && v.fix.op ? v.fix : null;
     // (a question before the check, not an answer: the beta report waits for the answer itself)
-    if (!fix || (fix.op !== 'askMint' && fix.op !== 'fromWords')) this.flBeta(v);
+    if (!fix || (fix.op !== 'askMint' && fix.op !== 'fromWords')) this.flDiag(v);
     const report = !!(v && v.report);
     const pills = [];
     if (fix) pills.push({ label: this.flFixLabel(fix.op, v), glow: true, tap: () => this.flDo(fix, v, c) });
@@ -53292,7 +53292,7 @@ class Component extends DCLogic {
       this.flChecking();
       Promise.resolve().then(() => W.retryRefusedClaim(fix.ref)).then((got) => {
         this.flCloseCard();
-        this.flBeta({ code: 'fixed' });
+        this.flDiag({ code: 'fixed' });
         this.stuckCollected(hit, got);
         this.loadHistory();
       }, (e) => { this.flCloseCard(); this.claimFailed(e, null, hit.mint); });
@@ -53302,7 +53302,7 @@ class Component extends DCLogic {
       this.flChecking();
       Promise.resolve().then(() => W.onchainClaim(fix.ref)).catch(() => W.onchainClaimAway(fix.ref)).then((n) => {
         this.flCloseCard();
-        if (Number(n) > 0) this.flBeta({ code: 'fixed' });
+        if (Number(n) > 0) this.flDiag({ code: 'fixed' });
         this.toast(Number(n) > 0 ? 'Collected ' + this.moneyIn(n, 'sat') : 'Nothing to collect yet.');
         this.refreshBalance();
         this.loadHistory();
@@ -53369,7 +53369,7 @@ class Component extends DCLogic {
   }
 
   flNothing(r, how) {
-    this.flBeta({ code: 'nothing', report: true });
+    this.flDiag({ code: 'nothing', report: true });
     this.flStep('nothing');
     this.flCard({
       tone: 'warn',
@@ -53446,7 +53446,7 @@ class Component extends DCLogic {
       ? 'At ' + host + ', ' + this.agoWords(Date.now() - start.t) + ': ' + this.moneyIn(start.n, u) + '. Now: ' + this.moneyIn(r.now, u) + '.'
       : 'Foxy’s money journal has no earlier balance at ' + host + ' to start from, so these come from history and what is held now.';
     const report = !!r.report || (booksOff && !start);
-    this.flBeta({ code: report ? 'unexplained' : 'explained', report });
+    this.flDiag({ code: report ? 'unexplained' : 'explained', report });
     this.flCard({
       tone: report ? 'warn' : 'ask',
       title: 'WHERE YOUR BALANCE WENT',
@@ -53488,7 +53488,7 @@ class Component extends DCLogic {
   flReport(v, ctx) {
     const fl = /** @type {any} */ (this._fl || {});
     const c = ctx || {};
-    this.flBeta({ code: 'report', report: true });
+    this.flDiag({ code: 'report', report: true });
     this.openReportProblem({
       from: 'findlost',
       path: (Array.isArray(fl.trail) && fl.trail.length ? fl.trail : [fl.path || 'menu']).slice(-12),
@@ -53514,19 +53514,19 @@ class Component extends DCLogic {
 
   /* The beta report of each case (b33/beta's `betaFindLost(path, answer, began)`, from its fixed lists): how the person came
    * and how it ended, once a case, and FIXED once a button fixed it. Nothing of the money, the mint or what was pasted. */
-  flBeta(v) {
+  flDiag(v) {
     const W = window.FoxyWallet;
     const fl = this._fl;
-    if (!fl || !W || typeof W.betaFindLost !== 'function') return;
-    const path = this.flBetaPath(fl);
-    const answer = this.flBetaAnswer(v);
-    if (!path || !answer || (fl.betaSaid && answer !== 'fixed' && answer !== 'report')) return;
-    fl.betaSaid = true;
-    try { W.betaFindLost(path, answer, fl.began); } catch (e) { /* a beta report never stops FIND LOST MONEY */ }
+    if (!fl || !W || typeof W.diagFindLost !== 'function') return;
+    const path = this.flDiagPath(fl);
+    const answer = this.flDiagAnswer(v);
+    if (!path || !answer || (fl.diagSaid && answer !== 'fixed' && answer !== 'report')) return;
+    fl.diagSaid = true;
+    try { W.diagFindLost(path, answer, fl.began); } catch (e) { /* a beta report never stops FIND LOST MONEY */ }
   }
 
   /// The beta report's path: history, sent.<how>, receive.<how> or low.
-  flBetaPath(fl) {
+  flDiagPath(fl) {
     const how = { ln: 'ln', ecash: 'ecash', chain: 'onchain', any: 'unknown' }[fl.answers && fl.answers.how] || 'unknown';
     if (fl.path === 'balance') return 'low';
     if (fl.path === 'sent' || fl.path === 'receive') return fl.path + '.' + how;
@@ -53535,7 +53535,7 @@ class Component extends DCLogic {
   }
 
   /// The beta report's answer, from the rule's code and button.
-  flBetaAnswer(v) {
+  flDiagAnswer(v) {
     const c = String((v && v.code) || '');
     if (c === 'fixed' || c === 'left' || c === 'explained') return c;
     // (an answer that fixed it, as a claim made with the words: said as fixed, even after an earlier SEARCH FURTHER said fixable)
@@ -53552,7 +53552,7 @@ class Component extends DCLogic {
   flEnd(code) {
     const fl = this._fl;
     void code;
-    if (fl && !fl.betaSaid) this.flBeta({ code: 'left' });
+    if (fl && !fl.diagSaid) this.flDiag({ code: 'left' });
     this._fl = null;
   }
 

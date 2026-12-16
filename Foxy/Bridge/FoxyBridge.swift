@@ -520,9 +520,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "log": FoxyBridge.handleLog,
         "fieldLog": FoxyBridge.handleFieldLog,
         "fieldLogClear": FoxyBridge.handleFieldLogClear,
-        // beta reports: a step for the queue, and the switch, the notice and what is waiting (BetaReports.swift)
-        "betaStep": FoxyBridge.handleBetaStep,
-        "betaReports": FoxyBridge.handleBetaReports,
+        // beta reports: a step for the queue, and the switch, the notice and what is waiting (Diagnostics.swift)
+        "betaStep": FoxyBridge.handleDiagStep,
+        "betaReports": FoxyBridge.handleDiagnostics,
         // REPORT A PROBLEM: the phone's line for the report, and the report itself over Tor (FoxyBridge+Problem.swift)
         "problemReport": FoxyBridge.handleProblemReport,
         "covered": FoxyBridge.handleCovered,
@@ -813,19 +813,19 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// fixed lists there and the whole step dropped on any mismatch; off a beta
     /// build, before the notice, or with the switch off, nothing is kept.
     ///
-    /// (Build 32) Answered at once and kept on the reports' own queue (`BetaReports.flushQueue`): keeping one writes the
+    /// (Build 32) Answered at once and kept on the reports' own queue (`Diagnostics.flushQueue`): keeping one writes the
     /// queue's file, which on the main thread sat in the way of the payment the step measured. The page never reads the
     /// answer.
-    private func handleBetaStep(id: String, body: [String: Any]) {
+    private func handleDiagStep(id: String, body: [String: Any]) {
         resolve(id: id, text: "queued", error: nil)
-        BetaReports.flushQueue.async { BetaReports.shared.record(body) }
+        Diagnostics.flushQueue.async { Diagnostics.shared.record(body) }
     }
 
     /// The BETA REPORTS switch, the notice, DELETE, and what is waiting, word for
     /// word. `op` is one of five words; anything else only reads. (The keeper, 2026-12-12) TESTER CODE and PAIR CODE are gone:
     /// the old code asks only read.
-    private func handleBetaReports(id: String, body: [String: Any]) {
-        let beta = BetaReports.shared
+    private func handleDiagnostics(id: String, body: [String: Any]) {
+        let beta = Diagnostics.shared
         switch body["op"] as? String {
         case "seen": beta.markSeen()
         case "on": beta.setOn(true)
@@ -2159,9 +2159,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             /* and for the beta reports: what it asked, a shipped mint by name or
              * "other", and the outcome as a fixed code. Never the host or the path. */
             if !warm, !notMint {
-                let said = BetaSchema.fromDiary(outcome)
-                BetaReports.note(BetaSchema.mintStep(path: url.path), ms: ms, outcome: said.outcome,
-                                 code: said.code, mint: BetaSchema.mintName(host: url.host))
+                let said = DiagnosticsSchema.fromDiary(outcome)
+                Diagnostics.note(DiagnosticsSchema.mintStep(path: url.path), ms: ms, outcome: said.outcome,
+                                 code: said.code, mint: DiagnosticsSchema.mintName(host: url.host))
             }
             #if canImport(Tor)
             if warm {

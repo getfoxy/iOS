@@ -108,7 +108,7 @@
     v.toggleMenu = () => {
       const opening = !this.state.open0;
       this.setState(p => ({ open0: !p.open0, menuReturn: null }));
-      if (opening && this.betaRefresh) this.betaRefresh();
+      if (opening && this.diagRefresh) this.diagRefresh();
     };
     /* Home's round button at the top left, the menu button's twin: MY ECASH ID (26o-cashu-id.js, `cidShow`), the same
      * screen as the menu's row. Opened from home, not the menu, so nothing is armed: DONE goes back to home. */
@@ -326,7 +326,7 @@
       tap: () => {
         const opening = (this.state.menuShut || {})[key] !== false;
         this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: (p.menuShut || {})[key] === false }) }));
-        if (key === 'settings' && opening && this.betaRefresh) this.betaRefresh();
+        if (key === 'settings' && opening && this.diagRefresh) this.diagRefresh();
       } },
       (() => { const lit = shutNow[key] ? ringOf(rows) : null; return lit ? { ringInk: lit.ringInk, ringInk2: lit.ringInk2, ring: lit.ring } : {}; })(),
       // and a row's count (MY SUPPORT REPORTS' replies waiting), so the menu button's dot leads to the heading and on to the row
@@ -465,14 +465,14 @@
          * any kind behind it. */
         { label: 'TECHNICAL LOGS', path: MENU_ICON.logs, tap: shut(() => this.goFieldLog(false)) },
       ],
-      /* Beta reports, in a beta build only (26v-beta.js): the switch, which stays open to be seen to move, and what is
+      /* Beta reports, in a beta build only (26v-diagnostics.js): the switch, which stays open to be seen to move, and what is
        * waiting while it is on. A build from the App Store has neither row. */
       /* On only once the phone holds the notice as seen: before that it keeps and sends nothing, whatever its switch
        * says, so the row reads off (pressing it is agreeing, and turns them on). */
-      (this._beta && this._beta.beta) ? [Object.assign({ label: 'SHARE DIAGNOSTICS', path: MENU_ICON.logs,
-        tap: () => this.betaToggle() }, sw(this.betaSharing()))] : [],
-      (this._beta && this._beta.beta && this.betaSharing())
-        ? [{ label: 'DIAGNOSTICS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : [],
+      (this._diag && this._diag.beta) ? [Object.assign({ label: 'SHARE DIAGNOSTICS', path: MENU_ICON.logs,
+        tap: () => this.diagToggle() }, sw(this.diagSharing()))] : [],
+      (this._diag && this._diag.beta && this.diagSharing())
+        ? [{ label: 'DIAGNOSTICS', path: MENU_ICON.logs, tap: shut(() => this.goDiagnostics()) }] : [],
       /* The texts the opening screen asks the person to agree to, kept in the app (26v-legal.js, Web/foxy-legal.js). */
       [
         { label: 'TERMS', path: MENU_ICON.logs, tap: shut(() => this.legalShow('terms')) },
@@ -638,8 +638,8 @@
     const { s, sc } = c;
     const lines = s.flLines;
     // everything, the connection diary, or the errors (26c-field-log.js)
-    const flView = s.flView === 'bad' || s.flView === 'net' || s.flView === 'beta' ? s.flView : 'all';
-    const beta = flView === 'beta';
+    const flView = s.flView === 'bad' || s.flView === 'net' || s.flView === 'diag' ? s.flView : 'all';
+    const diag = flView === 'diag';
     /* Drawn: the newest 1,500. The log holds 10,000 while Foxy is in testing,
      * and that many rows on one screen is a screen that will not scroll. COPY
      * ALL and SHARE still hand over every line. */
@@ -648,8 +648,8 @@
     // the rows are made only while the screen is up: every render of every screen made 1,500 of them (PERF-APP-08)
     const rows = sc !== 'fieldLog' ? [] : (lines || []).slice(0, FL_SHOWN).map((l, i) => ({
       key: 'fl' + i,
-      // BETA REPORTS: the hour a step is filed under, never a time of day (26v-beta.js)
-      time: beta ? (l.hour === 'batch' ? 'batch' : String(l.hour || '').slice(11, 16)) : this.flStamp(l.at),
+      // BETA REPORTS: the hour a step is filed under, never a time of day (26v-diagnostics.js)
+      time: diag ? (l.hour === 'batch' ? 'batch' : String(l.hour || '').slice(11, 16)) : this.flStamp(l.at),
       text: String(l.text || ''),
       ink: l.bad ? '#FF5C5C' : 'var(--ink)',
     }));
@@ -688,9 +688,9 @@
         + ' them up by itself when it has one.',
       chShort: short > 0,
       isFieldLog: sc === 'fieldLog',
-      flTitle: beta ? 'DIAGNOSTICS' : flView === 'bad' ? 'ERRORS' : flView === 'net' ? 'CONNECTION' : 'LOGS',
+      flTitle: diag ? 'DIAGNOSTICS' : flView === 'bad' ? 'ERRORS' : flView === 'net' ? 'CONNECTION' : 'LOGS',
       flSub: lines === null ? 'Reading…'
-        : beta ? (count > 1 ? (count - 1) + ' waiting, newest first' : 'Nothing waiting.')
+        : diag ? (count > 1 ? (count - 1) + ' waiting, newest first' : 'Nothing waiting.')
         : !count ? (flView === 'bad' ? 'Nothing has gone wrong.'
           : flView === 'net' ? 'No connection lines yet.' : 'Nothing recorded yet.')
         : (lines.length > FL_SHOWN
@@ -707,18 +707,18 @@
       flBadBg: flView === 'bad' ? 'var(--acc)' : 'transparent',
       flBadFg: flView === 'bad' ? CTA_INK(s) : 'rgba(var(--ink-rgb),.5)',
       // the three views are the log's; BETA REPORTS has none
-      flPills: !beta,
+      flPills: !diag,
       flShowAll: () => this.flShow('all'),
       flShowNet: () => this.flShow('net'),
       flShowBad: () => this.flShow('bad'),
       /* Said before anything is copied, not after. Tokens and invoices are
        * already gone; what is left still says who you bank with. */
-      flNote: beta ? this.betaNote() : 'Kept on this phone only — Foxy sends none of this anywhere. '
+      flNote: diag ? this.diagNote() : 'Kept on this phone only — Foxy sends none of this anywhere. '
         + 'Tokens, invoices, payment requests, Lightning addresses and keys are already removed. '
         + 'Mint names and amounts are not, so paste it somewhere you trust.',
       // what is shown is what is copied: the whole log, or only this view's lines
       flCopyLabel: s.flCopied ? 'COPIED' : flView === 'all' ? 'COPY ALL' : 'COPY',
-      flClearLabel: beta ? 'DELETE' : 'CLEAR',
+      flClearLabel: diag ? 'DELETE' : 'CLEAR',
       flCopy: () => this.copyFieldLog(),
       // the share sheet, because a session's worth of log is an attachment
       // rather than a paste — and on a Release build this screen is the only

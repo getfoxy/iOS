@@ -165,7 +165,7 @@
           return;
         }
         // (Build 32) the beta reports' `card.pickup`, done
-        this.fcBetaEnd('pickup');
+        this.fcDiagEnd('pickup');
         this.fcDpLand(key, r, went);
         this.fcDpNext();
       }, (e) => { flow.pin = ''; this.fcFailed(e, { again: () => this.fcDpOwnerRun(key) }); this.fcDpNext(); });

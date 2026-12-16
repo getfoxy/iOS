@@ -3200,14 +3200,14 @@
     if (money) { try { roomFor(money, true); } catch (eRoom) { return Promise.reject(eRoom); } }
     return new Promise(function (ok, no) {
       var settled = false, errs = [null, null], left = 2;
-      /* (Build 32) for the beta reports' `mint.race` (`betaRace`): each copy's time, the winner, and the report once the other copy has
+      /* (Build 32) for the beta reports' `mint.race` (`diagRace`): each copy's time, the winner, and the report once the other copy has
        * ended or its wait is over. Nothing waits on it. */
       var times = /** @type {Array<?number>} */ ([null, null]), winner = -1, told = false, tellT = /** @type {any} */ (null);
       var tell = function () {
         if (told || winner < 0) return;
         told = true;
         if (tellT) { clearTimeout(tellT); tellT = null; }
-        betaRace(began, o.endpoint, winner === 0 ? 'first' : 'twin', Number(times[winner]), times[0]);
+        diagRace(began, o.endpoint, winner === 0 ? 'first' : 'twin', Number(times[winner]), times[0]);
       };
       [label, twinLabel].forEach(function (via, i) {
         Promise.resolve().then(function () { return FoxyWallet.nativeRequest(Object.assign({}, o, { foxyCircuit: via })); }).then(function (r) {
@@ -3217,7 +3217,7 @@
           winner = i;
           if (i === 0) tell();
           // (the wait for the first copy's answer only where reports are kept, review L1)
-          else if (betaOn()) tellT = setTimeout(tell, BETA_RACE_WAIT_MS);
+          else if (diagOn()) tellT = setTimeout(tell, DIAG_RACE_WAIT_MS);
           if (i === 1) console.log('[foxy] a raced request was answered first on the twin, in ' + (Date.now() - began) + ' ms');
           ok(r);
         }, function (e) {

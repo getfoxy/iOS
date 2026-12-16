@@ -151,8 +151,8 @@
        * takes the money, however many tries it took; `failed` only where the watch gives up (bad signatures, or its last try, the
        * sweep taking over). Review of 2be2bdcc, M1: the first failed claim said `failed` and the retry that took the money said nothing. */
       var lnBegan = started, lnChecks = 0;
-      // (Build 33) said once a quote, by this watch's claim or by the lost answer brought back (08j-beta.js `betaLnSay`)
-      if (o.early) betaLnBegin(quoteId, lnBegan, function () { return { checks: lnChecks, retries: claimFails }; });
+      // (Build 33) said once a quote, by this watch's claim or by the lost answer brought back (08j-diagnostics.js `diagLnSay`)
+      if (o.early) diagLnBegin(quoteId, lnBegan, function () { return { checks: lnChecks, retries: claimFails }; });
       var done = false;
       var timer = null;
       /* The caller let go. Its own flag, because `stop` alone only clears the
@@ -435,9 +435,9 @@
         // two handlers, not then().catch(): only the mint's failure is the mint's failure
         // (the screen's watch: a person waits on it, so its claim is raced, `claim`'s `how`)
         // (Build 32) the beta reports' `store.write`: the claim's store writes, for a watch a person waits on
-        var storeMark = betaLnSaid(quoteId) ? null : betaStoreMark();
+        var storeMark = diagLnSaid(quoteId) ? null : diagStoreMark();
         FoxyWallet.claim(quoteId, away ? { w: away } : undefined, { now: true }).then(function (got) {
-          if (betaLnSay(quoteId, 'ok')) betaStoreTell(storeMark);
+          if (diagLnSay(quoteId, 'ok')) diagStoreTell(storeMark);
           // (said: no watch says it again from its row, `paidRowSaid`)
           paidRowSaid[quoteId] = true;
           tell(onPaid, paidSay(got, awaySay(!!away)));
@@ -452,7 +452,7 @@
           noteClaimTrouble(quoteId, e);
           // invalid signatures: not asked again, so no more polling for it
           if (badSignatures(e)) {
-            betaLnSay(quoteId, 'failed');
+            diagLnSay(quoteId, 'failed');
             tell(o.onError, e);
             return;
           }
@@ -466,7 +466,7 @@
            * three failed in under a minute of a Tor blip, and the screen stopped trying with the money paid (neon audit
            * REL-CONN-36). The next sweep still takes it if these do not. */
           if (claimFails >= 3 + CLAIM_SLOW_TRIES) {
-            betaLnSay(quoteId, 'failed');
+            diagLnSay(quoteId, 'failed');
             console.warn('[foxy] claim: ' + claimFails + ' tries failed; leaving it for the next sweep');
             return;
           }
@@ -580,7 +580,7 @@
           }
           if (Date.now() > deadline) {
             done = true; stop();
-            betaLnDrop(quoteId);
+            diagLnDrop(quoteId);
             tell(o.onExpired);
             return;
           }
@@ -631,7 +631,7 @@
       }
 
       poll();
-      return function () { halted = true; stop(); betaLnDrop(quoteId); };
+      return function () { halted = true; stop(); diagLnDrop(quoteId); };
     },
 
     /* The phone's NUT-17 socket for a quote at a mint said its state (`mintQuoteSubscribe`, PERF-APP-06), or that it ended
@@ -1472,8 +1472,8 @@
             if (entry.swap) unitSwapLanded(entry.swap, 'mint');
             console.log('[foxy] invoice', short, 'was issued but its answer was lost — restored',
               formatAmount(got, unit), 'from its counters');
-            // (Build 33) a receive a person waits on, taken this way, is said here (once: 08j-beta.js `betaLnSay`)
-            betaLnSay(quoteId, 'ok', 'recovered');
+            // (Build 33) a receive a person waits on, taken this way, is said here (once: 08j-diagnostics.js `diagLnSay`)
+            diagLnSay(quoteId, 'ok', 'recovered');
             return got;
           });
         });

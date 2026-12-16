@@ -251,9 +251,9 @@
           FoxyWallet._scans[id] = {
             ok: function (text) {
               if (settled) return; settled = true;
-              try { ok(keep(Number(text))); betaStep('price.fetch', began, 'ok'); } catch (e) { betaStep('price.fetch', began, 'failed', { code: 'bad_answer' }); no(e); }
+              try { ok(keep(Number(text))); diagStep('price.fetch', began, 'ok'); } catch (e) { diagStep('price.fetch', began, 'failed', { code: 'bad_answer' }); no(e); }
             },
-            no: function (e) { if (!settled) { settled = true; betaStep('price.fetch', began, 'failed'); no(new Error(e)); } }
+            no: function (e) { if (!settled) { settled = true; diagStep('price.fetch', began, 'failed'); no(new Error(e)); } }
           };
           /* A little past the native side's own limit: 12 seconds direct, 30
            * through a bridge (FoxyBridge price). Waiting 14 on a bridge dropped
@@ -264,7 +264,7 @@
           FoxyStore.post(agree ? { action: 'price', id: id, agree: true } : { action: 'price', id: id },
             { timeoutMs: agree ? (bridged ? 49000 : 29000) : (bridged ? 34000 : 14000) });
           setTimeout(function () {
-            if (!settled) { settled = true; delete FoxyWallet._scans[id]; betaStep('price.fetch', began, 'failed', { code: 'timeout' }); no(new Error('price timed out')); }
+            if (!settled) { settled = true; delete FoxyWallet._scans[id]; diagStep('price.fetch', began, 'failed', { code: 'timeout' }); no(new Error('price timed out')); }
           }, agree ? (bridged ? 49000 : 29000) : (bridged ? 34000 : 14000));
         });
       }

@@ -691,10 +691,10 @@
     return (Array.isArray(list) ? list : []).filter(x => x && typeof x.k === 'string' && Number(x.at) > since);
   }
   tapMarkPaid(offer, req) {
-    if (this._tapBetaAt) {
-      const began = this._tapBetaAt;
-      this._tapBetaAt = 0;
-      if (window.FoxyWallet && window.FoxyWallet.betaStep) window.FoxyWallet.betaStep('pay.tap', began, 'ok');
+    if (this._tapDiagAt) {
+      const began = this._tapDiagAt;
+      this._tapDiagAt = 0;
+      if (window.FoxyWallet && window.FoxyWallet.diagStep) window.FoxyWallet.diagStep('pay.tap', began, 'ok');
     }
     const keys = this.tapPaidKeys(offer, req);
     // home again from this, the phone does not listen for five seconds (syncTap)
@@ -831,10 +831,10 @@
    * link the payment is about to cross. When there is no payment there is no
    * link to protect, and holding them is just deafness. */
   tapGaveNothing(why) {
-    if (this._tapBetaAt) {
-      const began = this._tapBetaAt;
-      this._tapBetaAt = 0;
-      if (window.FoxyWallet && window.FoxyWallet.betaStep) window.FoxyWallet.betaStep('pay.tap', began, 'cut');
+    if (this._tapDiagAt) {
+      const began = this._tapDiagAt;
+      this._tapDiagAt = 0;
+      if (window.FoxyWallet && window.FoxyWallet.diagStep) window.FoxyWallet.diagStep('pay.tap', began, 'cut');
     }
     this._pricedFor = null;      // the next tap agrees its own price
     this._crossReady = null;     // and asks its own crossing
@@ -1759,7 +1759,7 @@
        * comes down below, once the next screen is on. */
       this.setState({ nfcLinked: true, tapLinkCode: got.code, tapStage: 'linked' });
       // (Build 32) the beta reports' `pay.tap`: from the phones linked to PAID (`tapMarkPaid`), or to nothing (`tapGaveNothing`)
-      this._tapBetaAt = Date.now();
+      this._tapDiagAt = Date.now();
       /* A beat, then the confirmation opens itself.
        *
        * There is no tap screen to be on any more: this phone was listening

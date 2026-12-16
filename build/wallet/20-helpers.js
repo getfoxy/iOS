@@ -1841,11 +1841,11 @@
               }
               console.log('[foxy] a payment for a request was claimed late: ' + said(got));
               /* (Build 33) A payment taken with no route, cleared: the beta reports' `pay.offline`, its wait from taken to cleared (past an
-               * hour, the hour and the whole days, `betaLong`), and whether it was locked to this phone or taken on trust. No amount. */
+               * hour, the hour and the whole days, `diagLong`), and whether it was locked to this phone or taken on trust. No amount. */
               if (one.offlineAt > 0) {
                 var offBegan = Number(one.offlineAt);
-                if (one.trusted) betaLong('pay.offline', offBegan, 'ok', { code: 'offline.trusted' });
-                else betaLong('pay.offline', offBegan, 'ok', { code: 'offline.locked' });
+                if (one.trusted) diagLong('pay.offline', offBegan, 'ok', { code: 'offline.trusted' });
+                else diagLong('pay.offline', offBegan, 'ok', { code: 'offline.locked' });
               }
               /* Every one of them is said, so the screen can add them up:
                * what was waiting is now this phone's and nobody else's. */
@@ -1904,8 +1904,8 @@
               // (Build 33) an offline payment that will never clear: spent by someone else first (`pay.offline`, failed)
               if (gone && !mineBefore && one.offlineAt > 0) {
                 var lostBegan = Number(one.offlineAt);
-                if (one.trusted) betaLong('pay.offline', lostBegan, 'failed', { code: 'offline.trusted' });
-                else betaLong('pay.offline', lostBegan, 'failed', { code: 'offline.locked' });
+                if (one.trusted) diagLong('pay.offline', lostBegan, 'failed', { code: 'offline.trusted' });
+                else diagLong('pay.offline', lostBegan, 'failed', { code: 'offline.locked' });
               }
               if (gone && one.trusted && !mineBefore) {
                 console.warn('[foxy] a payment taken on trust while offline was spent by the payer: ' + said(amountOfRecord(one)));
@@ -3049,8 +3049,8 @@
        * delivering is a fresh onion rendezvous, or the Bluetooth link that is
        * already open when this was a tap. */
       var began = Date.now(), madeAt = 0;
-      // (Build 32) the beta reports' `store.write`: this payment's store writes, said once it is delivered (`betaStoreTell`)
-      var storeMark = betaStoreMark();
+      // (Build 32) the beta reports' `store.write`: this payment's store writes, said once it is delivered (`diagStoreTell`)
+      var storeMark = diagStoreMark();
       /* Lock it to the receiver where the request asks and this phone can.
        *
        * A lock means a swap at the mint — the proofs have to be made afresh —
@@ -3337,12 +3337,12 @@
           var bleBegan = Date.now();
           sent = FoxyWallet.tapSend(body).then(function (how) {
             confirmed = how === 'settled';
-            if (confirmed) betaStep('tap.ble.deliver', bleBegan, 'ok');
-            else betaStep('tap.ble.deliver', bleBegan, 'failed', { code: 'timeout' });
+            if (confirmed) diagStep('tap.ble.deliver', bleBegan, 'ok');
+            else diagStep('tap.ble.deliver', bleBegan, 'failed', { code: 'timeout' });
             return true;
           }, function (e) {
-            if (e && e.foxyRefused) betaStep('tap.ble.deliver', bleBegan, 'refused');
-            else betaStep('tap.ble.deliver', bleBegan, 'failed', { code: 'ble.lost' });
+            if (e && e.foxyRefused) diagStep('tap.ble.deliver', bleBegan, 'refused');
+            else diagStep('tap.ble.deliver', bleBegan, 'failed', { code: 'ble.lost' });
             /* They heard it and said no. Every refusal the receiver can give is
              * the same refusal over their onion — the request is not open there
              * either, the mint is the same mint — so a fallback would cost
@@ -3358,7 +3358,7 @@
           sent = byOwnTransport();
         }
         return sent.then(function () {
-          betaStoreTell(storeMark);
+          diagStoreTell(storeMark);
           /* Whether the pile could make the amount exactly, because that is the
            * difference between asking the mint nothing and handing it a swap to
            * tie a later question to (05-paying-this-mint.js).

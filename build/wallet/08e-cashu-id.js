@@ -3353,7 +3353,7 @@
               return true;
             }
             cidOutboxAmend(r.id, { state: 'collected', doneAt: Date.now() });
-            cidBetaDone(r, 'ok');
+            cidDiagDone(r, 'ok');
             if (r.hash) { try { amendTx(r.hash, { cidCollected: true }); FoxyWallet.settleTx(r.hash); FoxyWallet.forgetClaimedToken(r.token); } catch (x) {} }
             console.log('[foxy] ecash id: a payment to a contact was collected; not re-sent');
             cidHistoryChanged();
@@ -3371,7 +3371,7 @@
             var at = Date.now();
             // and once more, a while later, to one of tomorrow's: a receiver that listened today before it came asks only tomorrow's
             var fields = /** @type {any} */ ({ sentAt: r.sentAt || at, lastSentAt: at, aheadDay: day + 1, aheadAt: at + cidAheadDelay() });
-            // (Build 32) the relays that took it, for the beta reports' `deliver.id` (`cidBetaDone`): a count only
+            // (Build 32) the relays that took it, for the beta reports' `deliver.id` (`cidDiagDone`): a count only
             fields.relays = Math.max(Number(r.relays) || 0, Number(said.relays) || 0);
             // the first time a relay took it: its copy to this seed's recovery key goes at the clock's next moment (`cidCopyAll`)
             if (!r.copyAt && !r.copiedAt) fields.copyAt = at;
@@ -3920,12 +3920,12 @@
    * (FIND LOST MONEY's TAKE IT BACK, 26x-help-flows.js `hxTakeBack`). */
   /* (Build 32) The beta reports' `deliver.id`: from the first relay taking the payment (`sentAt`) to the receiver taking it ('ok') or
    * it coming back ('cut'), with how many relays took it. A wait past an hour is said as the hour (the longest a step may be). */
-  function cidBetaDone(r, how) {
+  function cidDiagDone(r, how) {
     if (!(Number(r.sentAt) > 0)) return;
     var began = Math.max(Number(r.sentAt), Date.now() - 3600000);
     var relays = Number(r.relays) || 0;
-    if (how === 'ok') betaStep('deliver.id', began, 'ok', { counts: { relays: relays } });
-    else betaStep('deliver.id', began, 'cut', { counts: { relays: relays } });
+    if (how === 'ok') diagStep('deliver.id', began, 'ok', { counts: { relays: relays } });
+    else diagStep('deliver.id', began, 'cut', { counts: { relays: relays } });
   }
 
   function cidWatchAll() {
@@ -3947,7 +3947,7 @@
             var spent = states.filter(function (st) { return String(st) === 'SPENT'; }).length;
             if (spent === info.proofs.length) {
               cidOutboxAmend(r.id, { state: 'collected', doneAt: Date.now() });
-              cidBetaDone(r, 'ok');
+              cidDiagDone(r, 'ok');
               if (r.hash) { try { amendTx(r.hash, { cidCollected: true }); FoxyWallet.settleTx(r.hash); FoxyWallet.forgetClaimedToken(r.token); } catch (x) {} }
               console.log('[foxy] ecash id: a payment to a contact was collected');
               out.collected += 1;
@@ -3957,7 +3957,7 @@
             }
             if (!due) return null;
             return cidTakeBack(r, info, states).then(function (n) {
-              if (n) { out.back += 1; out.rows.push({ id: r.id, hash: r.hash || '', token: r.token, how: 'back', amount: n, unit: unitOf(info.unit) || 'sat' }); cidBetaDone(r, 'cut'); }
+              if (n) { out.back += 1; out.rows.push({ id: r.id, hash: r.hash || '', token: r.token, how: 'back', amount: n, unit: unitOf(info.unit) || 'sat' }); cidDiagDone(r, 'cut'); }
             });
           });
         }).then(null, function (e) {

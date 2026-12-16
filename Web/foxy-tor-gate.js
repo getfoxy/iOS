@@ -1969,8 +1969,8 @@
    * to be built. Written down when PROCEED is pressed, not when shown, so a
    * launch killed on it shows it again.
    *
-   * On a beta build it is also the notice for beta reports (BetaReports.swift,
-   * docs/BETA-REPORTS.md): the middle paragraph says what is sent, and PROCEED
+   * On a beta build it is also the notice for beta reports (Diagnostics.swift,
+   * docs/DIAGNOSTICS.md): the middle paragraph says what is sent, and PROCEED
    * tells the phone it has been seen. Until then the phone keeps and sends
    * nothing. Which build this is, and whether that notice was already seen, the
    * phone says before this script runs (`window.__foxyLaunch`, FoxyWebView.swift):
@@ -1983,28 +1983,28 @@
    * reports): `foxy.beta.told` is written beside `foxy.warned` when it is.
    *
    * (Build 33, review M3) And once more on a beta build whose phone holds an OLDER notice as seen: Build 33's words say more is
-   * sent (screens used, how long things take), and the phone keeps and sends nothing until they are seen (BetaReports.swift
+   * sent (screens used, how long things take), and the phone keeps and sends nothing until they are seen (Diagnostics.swift
    * `noticeVersion`, which says `betaSeen` false until then). `foxy.beta.told` now holds which notice was told
-   * (`BETA_NOTICE_TOLD`): an older build's (a time) is not this one. */
+   * (`DIAG_NOTICE_TOLD`): an older build's (a time) is not this one. */
   var warning = null;
   var WARNED = 'foxy.warned';
-  var BETA_TOLD = 'foxy.beta.told';
-  var BETA_NOTICE_TOLD = 'notice-33';
+  var DIAG_TOLD = 'foxy.beta.told';
+  var DIAG_NOTICE_TOLD = 'notice-33';
   function launchFacts() {
     var L = window.__foxyLaunch;
     return (L && typeof L === 'object') ? L : {};
   }
-  function betaBuild() { return launchFacts().beta === true; }
+  function diagEnabled() { return launchFacts().beta === true; }
   function warningDue() {
     if (window.FOXY_SHOW_WARNING) return true;     // a debug launch asked to see it again
     try {
       if (!FoxyStore.getItem(WARNED)) return true;
       var L = launchFacts();
-      return L.beta === true && L.betaSeen === false && FoxyStore.getItem(BETA_TOLD) !== BETA_NOTICE_TOLD;
+      return L.beta === true && L.betaSeen === false && FoxyStore.getItem(DIAG_TOLD) !== DIAG_NOTICE_TOLD;
     } catch (e) { return false; }
   }
   /* PROCEED on a beta build: the phone is told the notice was seen, which is
-   * what lets it keep and send reports (`BetaReports.markSeen`). Through the
+   * what lets it keep and send reports (`Diagnostics.markSeen`). Through the
    * wallet when it is loaded, so its own view of the switch is current; posted
    * straight to the phone when the wallet is not loaded yet, and asked again
    * through the wallet once it is, since no answer comes back to that post.
@@ -2012,27 +2012,27 @@
    * `foxy.beta.told` is written only once the phone has answered that the
    * notice is seen: a "seen" lost on the way (no answer, an error) leaves the
    * notice due, and it is shown again at the next launch. */
-  function betaConfirmed(answer) {
+  function diagConfirmed(answer) {
     try {
       Promise.resolve(answer).then(function (v) {
-        if (v && v.seen === true) { try { FoxyStore.setItem(BETA_TOLD, BETA_NOTICE_TOLD); } catch (x) {} }
+        if (v && v.seen === true) { try { FoxyStore.setItem(DIAG_TOLD, DIAG_NOTICE_TOLD); } catch (x) {} }
       }).catch(function () {});
     } catch (x) {}
   }
-  function betaAsk(w, op) {
-    try { betaConfirmed(w.betaReports(op)); } catch (x) {}
+  function diagAsk(w, op) {
+    try { diagConfirmed(w.diagReports(op)); } catch (x) {}
   }
-  function betaSeen() {
+  function diagMarkSeen() {
     var w = window.FoxyWallet;
-    if (w && typeof w.betaReports === 'function') { betaAsk(w, 'seen'); return; }
+    if (w && typeof w.diagReports === 'function') { diagAsk(w, 'seen'); return; }
     var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
     if (!mh) return;
-    try { FoxyStore.post({ id: 'beta-' + Date.now(), action: 'betaReports', op: 'seen' }); } catch (x) { return; }
+    try { FoxyStore.post({ id: 'diag-' + Date.now(), action: 'betaReports', op: 'seen' }); } catch (x) { return; }
     // a minute at most for the wallet to load, then the phone's own word at the next launch decides
     var tries = 0;
     var wait = setInterval(function () {
       var later = window.FoxyWallet;
-      if (later && typeof later.betaReports === 'function') { clearInterval(wait); betaAsk(later, 'state'); }
+      if (later && typeof later.diagReports === 'function') { clearInterval(wait); diagAsk(later, 'state'); }
       else if (++tries >= 120) clearInterval(wait);
     }, 500);
   }
@@ -2108,9 +2108,9 @@
       'font-weight:500;font-size:20px;line-height:1.3;animation:ftg-rise .5s ease-out 1.7s 1 both');
     var para = function (words) { var p = document.createElement('p'); p.textContent = words; said.appendChild(p); return p; };
     para(tx(WARNING_WORDS.young));
-    // what beta reports send, where they are sent: a beta build only (`betaBuild`)
-    var betaSaid = betaBuild();
-    if (betaSaid) para(tx(WARNING_WORDS.reports));
+    // what beta reports send, where they are sent: a beta build only (`diagEnabled`)
+    var diagSaid = diagEnabled();
+    if (diagSaid) para(tx(WARNING_WORDS.reports));
     /* Terms and Privacy Policy open the texts kept in the app (foxy-legal.js), over this screen, with no connection
      * needed; back from them is this screen again. Without that file, the two addresses are said instead. */
     var agree = document.createElement('p');
@@ -2163,7 +2163,7 @@
       pressed = true;
       try { FoxyStore.setItem(WARNED, String(Date.now())); } catch (x) {}
       // the notice for beta reports was on screen: from now on the phone may keep them (`betaSeen`)
-      if (betaSaid) betaSeen();
+      if (diagSaid) diagMarkSeen();
       if (window.FoxyLegal && window.FoxyLegal.hide) window.FoxyLegal.hide();
       var going = warning;
       warning = null;
@@ -2171,7 +2171,7 @@
       going.style.transition = 'opacity .35s linear';
       going.style.opacity = '0';
       setTimeout(function () { if (going.parentNode) going.parentNode.removeChild(going); }, 400);
-      console.log('[foxy] warning: read, proceeding' + (betaSaid ? '; the beta reports notice was seen' : ''));
+      console.log('[foxy] warning: read, proceeding' + (diagSaid ? '; the beta reports notice was seen' : ''));
       /* First open only, right after Terms and Privacy are accepted, before home: ask the Bluetooth question once
        * if it has not been answered yet (the keeper, Build 35). Already answered (this build, an older build, or
        * iOS directly): never shown again; `FoxyGate.askBluetooth` stays as the fallback if TAP is pressed unanswered. */
