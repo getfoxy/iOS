@@ -102,7 +102,7 @@ const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch 
       'one outbox row for the keeper: 1,000 sats, the sale’s nonce, a sale', JSON.stringify(rows.map((r) => ({ a: r.amount, n: r.nonce, ns: r.notSale }))));
     ok((row.proofs || []).length > 0 && row.proofs.every((p) => lockOf(p).toLowerCase() === String(open.tillLock).toLowerCase()),
       'every piece of it locked to the sale’s key', JSON.stringify((row.proofs || []).map(lockOf)).slice(0, 120));
-    const hist = store(C, 'foxy.cashu.log', []).filter((e) => e && e.hash === (paid && paid.hash));
+    const hist = (C.W.tillSession ? C.W.tillSession() : []).filter((e) => e && e.hash === (paid && paid.hash));
     ok(hist.length === 1 && hist[0].forKeeper === true && hist[0].till === true && hist[0].who === 'cashier' && hist[0].sats === 1000,
       'one history row, the till’s, the keeper’s money', JSON.stringify(hist));
     ok(!(req.id in store(C, 'foxy.req.open', {})), 'the request it paid is closed');
@@ -735,7 +735,7 @@ const tokProofs = (W, t) => { try { return W.tokenInfo(t).proofs || []; } catch 
     await C.W.claim(q.hash).then(null, () => null);
     await settle();
     const rowQ = outbox(C).find((o) => o.hash === q.hash) || {};
-    const histC = store(C, 'foxy.cashu.log', []).filter((e) => e && e.hash === q.hash);
+    const histC = (C.W.tillSession ? C.W.tillSession() : []).filter((e) => e && e.hash === q.hash);
     ok(rowQ.amount === 256 && rowQ.notSale === true && histC.length === 1 && histC[0].tillNotSale === true && histC[0].forKeeper === true && (await C.W.balanceSats()) === 0,
       'the invoice paid after it is no sale: the keeper’s, its row on the till marked not a sale', JSON.stringify({ out: rowQ.amount, ns: rowQ.notSale, hist: histC.map((e) => e.tillNotSale) }));
     ok(await until(() => deliveriesOf(pass.id).length >= 1, 5000), 'it is sent to the keeper');

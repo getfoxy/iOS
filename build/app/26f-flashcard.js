@@ -400,7 +400,7 @@
 
   // the screens on which nothing is in progress: a card's address may take the person away from any of them
   // (RESTORE CARD, 'fcRestore', is a list: a take-back under way is its stage, drawn over it)
-  CARD_TAP_FREE = ['home', 'history', 'contacts', 'txDetail', 'flashcard', 'change', 'fieldLog', 'switchMint', 'fcRestore'];
+  CARD_TAP_FREE = ['home', 'history', 'pending', 'contacts', 'txDetail', 'flashcard', 'change', 'fieldLog', 'switchMint', 'fcRestore'];
   // how long a request waits for Foxy to be open before it lapses, and how often it looks again meanwhile
   CARD_TAP_KEEP_MS = 60000;
   CARD_TAP_POLL_MS = 250;

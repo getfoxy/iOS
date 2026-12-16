@@ -409,7 +409,7 @@ function screensInTheSource() {
   return Array.from(names).filter((n) => !/^1[a-z]$/.test(n)).sort();
 }
 // where nothing is in progress, and where a payment, an amount being typed, a confirmation or anything else is
-const FREE_SCREENS = ['change', 'contacts', 'fcRestore', 'fieldLog', 'flashcard', 'history', 'home', 'switchMint', 'txDetail'];
+const FREE_SCREENS = ['change', 'contacts', 'fcRestore', 'fieldLog', 'flashcard', 'history', 'home', 'pending', 'switchMint', 'txDetail'];
 const BUSY_SCREENS = ['saConfirm', 'saExact', 'saDone', 'amount', 'bkStart', 'confirm', 'crossConfirm', 'depConfirm', 'fcLimitConfirm', 'fcLimits', 'fcMoveConfirm', 'fcName', 'fcSpeed', 'fcWelcome', 'fcXmConfirm', 'fcXlConfirm', 'fcOuConfirm', 'feeTooLow',
   'importSeed', 'newMint', 'ocConfirm', 'paid', 'priceConfirm', 'reqOffer', 'rsConfirm', 'sendConfirm', 'sendDone', 'sendFail',
   'sendHow', 'sendScan', 'sendType', 'spAllPaid', 'spAmount', 'spAssign', 'spPayer', 'spShares', 'spWaiting', 'spWays', 'tokenOut',

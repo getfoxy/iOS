@@ -367,7 +367,7 @@ async function partC() {
     relay = [];
     await C.W._requestPaid(JSON.stringify({ id: req.id, mint: MINT, unit: 'sat', proofs: plainJson(P.W.tokenInfo(sent.token).proofs) }), 'a1', '');
     await storeSettled(C); await storeSettled(P);
-    const cRow = C.row('till-' + req.id);
+    const cRow = (C.W.tillSession ? C.W.tillSession() : []).find((e) => e && e.hash === 'till-' + req.id) || C.row('till-' + req.id);
     ok(!!cRow && cRow.till === true && typeof cRow.fp === 'string', 'the cashier’s till row keeps the fingerprint of what it took', JSON.stringify(cRow && { hash: cRow.hash, fp: cRow.fp }));
     const a = C.code(cRow), b = P.code(P.row(sent.hash));
     ok(THREE.test(a) && a === b, 'by request: the cashier and the payer show the same three words', a + ' | ' + b);
@@ -376,7 +376,7 @@ async function partC() {
     const scan = await P.W.sendToken(9, { unit: 'sat', lockTo: reqS.lockTo });
     const took = await C.W.tillTakeToken(scan.token);
     await storeSettled(C);
-    const sRow = C.row(took.hash);
+    const sRow = (C.W.tillSession ? C.W.tillSession() : []).find((e) => e && e.hash === took.hash) || C.row(took.hash);
     const c = C.code(sRow), d = P.code(P.row(scan.hash));
     ok(THREE.test(c) && c === d && c !== a, 'by a scanned token: the cashier and the payer show the same three words', c + ' | ' + d);
     // the keeper takes what the cashier sends on: the same pieces, so the same words

@@ -3747,6 +3747,14 @@
     for (var i = 0; i < list.length; i++) {
       if (list[i] && list[i].hash === hash) return true;
     }
+    var sess = load(K.tillSession, []);
+    for (var j = 0; j < sess.length; j++) {
+      if (sess[j] && sess[j].hash === hash) return true;
+    }
+    var out = load(K.tillOutbox, []);
+    for (var k = 0; k < out.length; k++) {
+      if (out[k] && out[k].hash === hash) return true;
+    }
     return false;
   }
 

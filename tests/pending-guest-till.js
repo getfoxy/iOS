@@ -444,6 +444,8 @@ async function run() {
       hash: 'till-since-1', exp: Math.floor(Date.now() / 1000) + 86400, at: oldAtMs, sentAt: oldAtMs + 1000, tries: 1,
       ackId: 'aabbccddeeff0011', ackTo: 'nprofile1' + 'p'.repeat(60), ackTok: 'c'.repeat(64),
     }]));
+    ok(Cmp.W.txSeen('till-since-1') === true && Cmp.W.txSeen('till-nope-99') === false,
+      'txSeen finds guest till rows in tillOutbox/tillSession even when absent from foxy.cashu.log');
     Cmp.said.since.length = 0;
     await Cmp.W.tillListen();
     const askedSince = Cmp.said.since[Cmp.said.since.length - 1] || 0;

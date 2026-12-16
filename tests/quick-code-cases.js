@@ -54,7 +54,7 @@ async function f1() {
     await storeSettled(K); await storeSettled(C); await storeSettled(P);
     return { inv, paid, took, bodies: L.relay.map((r) => r.body),
              p: P.rows().find((e) => e.dir === 'out' && e.bolt11 === inv.bolt11),
-             c: C.rows().find((e) => e.till && e.hash === inv.hash),
+             c: (C.W.tillSession ? C.W.tillSession() : []).find((e) => e && e.till && e.hash === inv.hash) || C.rows().find((e) => e.till && e.hash === inv.hash),
              k: K.rows().find((e) => e.dir === 'in' && e.till && before.indexOf(e.hash) < 0) };
   };
   const one = await sale(30);

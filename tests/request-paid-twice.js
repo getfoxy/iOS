@@ -402,7 +402,7 @@ async function run() {
     const body2 = { id: req.id, mint: MINT, unit: 'sat', proofs: P.window.CashuTS.getDecodedToken(t2.token, []).proofs };
     const a2 = await deliver(C, body2, 'till2');
     await waitFor(() => C.nostrSent.length >= 2, 3000);
-    const tillRows = C.store('foxy.cashu.log', []).filter((e) => e && e.till);
+    const tillRows = (C.W.tillSession ? C.W.tillSession() : []).filter((e) => e && e.till);
     ok(a2 && a2.status === 422 && /^\[keeper\] /.test(String(a2.text || '')) && /already paid/i.test(String(a2.text || '')),
       'till: second payment is taken for the keeper as extra with [keeper] already-paid word', JSON.stringify(a2));
     ok(tillRows.length === 2 && tillRows.some((x) => x && x.tillNotSale === true) && C.nostrSent.length === 2,
@@ -410,7 +410,7 @@ async function run() {
       JSON.stringify({ rows: tillRows.map((x) => ({ hash: x.hash, tillNotSale: !!x.tillNotSale })), sent: C.nostrSent.length }));
 
     const dup = await deliver(C, body2, 'till2-dup');
-    ok(dup && dup.status === 409 && C.store('foxy.cashu.log', []).filter((e) => e && e.till).length === 2,
+    ok(dup && dup.status === 409 && (C.W.tillSession ? C.W.tillSession() : []).filter((e) => e && e.till).length === 2,
       'till: replaying the second payment is refused with 409 and not added again', JSON.stringify(dup));
 
     // concurrent extra payments to a just-paid guest till both succeed cleanly (serialized, no 409 race)
