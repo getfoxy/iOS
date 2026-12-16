@@ -155,7 +155,8 @@ async function run() {
     'nprofilePubkey decodes nprofile and reqKeyKeep sends matching 64-hex pub', JSON.stringify(keepCall));
 
   const deliverySwift = read('Foxy/Bridge/FoxyBridge+Delivery.swift');
-  ok(deliverySwift.includes('RequestKeys.validHex32(body["pub"])') && deliverySwift.includes('The request key does not match the open inbox.'),
+  const reqKeysSwift = read('Foxy/Keychain/RequestKeys.swift');
+  ok(deliverySwift.includes('RequestKeys.validHex32(body["pub"])') && deliverySwift.includes('RequestKeys.keep(reqId: reqId, pub: wantPub, candidates: candidates)') && reqKeysSwift.includes('The request key does not match the open inbox.'),
     'FoxyBridge+Delivery.swift verifies reqKeyKeep pub against open/retiring inboxes');
 
   // 4. 1B inbox-payment.js fuzz polling
@@ -173,7 +174,7 @@ async function run() {
 
   // 6. SomethingNewWake second-park wait & header comment
   const wakeSwift = read('Foxy/Notify/SomethingNewWake.swift');
-  ok(wakeSwift.includes('var parking = false') && wakeSwift.includes('parkWaiters.append(end)'),
+  ok(wakeSwift.includes('let parkGate = SomethingNewRules.ParkGate()') && wakeSwift.includes('parkGate.wait(end)'),
     'SomethingNewWake.swift waits on in-progress Tor park in endNow');
   ok(wakeSwift.includes('collects paid invoices'),
     'SomethingNewWake.swift header notes paid invoice collection');

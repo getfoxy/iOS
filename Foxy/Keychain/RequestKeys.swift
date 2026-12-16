@@ -26,6 +26,37 @@ enum RequestKeys {
         let at: Double
     }
 
+    /// One open or retiring request Nostr inbox candidate for `handleReqKeyKeep`.
+    struct InboxCandidate {
+        let pub: String
+        let secret: () -> String?
+    }
+
+    /// Selects the open or retiring inbox whose public key matches `pub` (decoded from the
+    /// code's `nprofile`) and keeps its secret in the Keychain for 24 hours under `reqId`.
+    /// Refuses (and saves nothing) when `reqId` or `pub` is invalid, or when `pub` does not
+    /// match any candidate inbox.
+    static func keep(reqId rawId: Any?, pub rawPub: Any?, candidates: [InboxCandidate],
+                     now: TimeInterval = Date().timeIntervalSince1970) -> (text: String?, error: String?) {
+        guard let reqId = validID(rawId) else {
+            return (nil, "That is not a request id.")
+        }
+        guard let wantPub = validHex32(rawPub) else {
+            return (nil, "That is not a request pubkey.")
+        }
+        guard let current = candidates.first(where: { $0.pub.lowercased() == wantPub }) else {
+            return (nil, "The request key does not match the open inbox.")
+        }
+        guard let secretHex = current.secret() else {
+            return ("ok", nil)
+        }
+        let pubHex = current.pub.lowercased()
+        guard keep(id: reqId, pub: pubHex, secret: secretHex, now: now) else {
+            return (nil, "The request key could not be kept.")
+        }
+        return ("ok", nil)
+    }
+
     /// A payment request id as the page generates it: 8 to 64 lowercase hex characters.
     static func validID(_ value: Any?) -> String? {
         guard let text = value as? String, (8...64).contains(text.utf8.count),

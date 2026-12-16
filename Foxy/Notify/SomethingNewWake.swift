@@ -71,8 +71,7 @@ extension SomethingNew {
          * the way out, as `putAway` would have, since the run opened both; but (review R2) never under money in flight nor
          * under a newer putting-away, which parks Tor itself when its work is over. */
         var ending = false
-        var parking = false
-        var parkWaiters: [() -> Void] = []
+        let parkGate = SomethingNewRules.ParkGate()
         var endThens: [() -> Void] = []
         func endNow(_ why: String, then: (() -> Void)? = nil) {
             guard !over else { then?(); return }
@@ -91,10 +90,10 @@ extension SomethingNew {
                 endThens = []
                 thens.forEach { $0() }
             }
-            if parking {
+            if parkGate.parking {
                 /* A normal-end `putAway` is already parking Tor: wait for it rather than calling `TorService.backgrounded`
                  * a second time (which answers at once because `parked` is already true). */
-                parkWaiters.append(end)
+                parkGate.wait(end)
                 DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.parkWaitMost) { end() }
                 DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.parkWait(elapsed: elapsed())) { end() }
                 return
@@ -104,16 +103,7 @@ extension SomethingNew {
                                               putAwayWorking: putAwayWorking, newerPutAway: putAways != putAwaysAtStart) {
                 Route.shutDoor()
                 #if canImport(Tor)
-                parking = true
-                TorService.backgrounded {
-                    DispatchQueue.main.async {
-                        parking = false
-                        let waiters = parkWaiters
-                        parkWaiters = []
-                        waiters.forEach { $0() }
-                        end()
-                    }
-                }
+                parkGate.park({ done in TorService.backgrounded { DispatchQueue.main.async { done() } } }, then: end)
                 DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.parkWaitMost) { end() }
                 /* (outside audit #2 OPEN-H9 d; the merge of r2-money and r2-wake) and never past the run's own deadline: iOS
                  * hears the run is over once Tor is off the network, `parkWaitMost` on, or at the deadline, whichever is first
@@ -226,7 +216,7 @@ extension SomethingNew {
             let bridge = WebHostController.current?.newPage?.bridge
             func step() {
                 guard !over, !ending else { return }
-                if parking { parkWaiters.append(then); return }
+                if parkGate.parking { parkGate.wait(then); return }
                 if UIApplication.shared.applicationState != .background { then(); return }
                 if let bridge, !bridge.moneyInFlight.isEmpty, elapsed() < SomethingNewRules.workEnds {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { step() }
@@ -242,16 +232,7 @@ extension SomethingNew {
                 }
                 Route.shutDoor()
                 #if canImport(Tor)
-                parking = true
-                TorService.backgrounded {
-                    DispatchQueue.main.async {
-                        parking = false
-                        let waiters = parkWaiters
-                        parkWaiters = []
-                        waiters.forEach { $0() }
-                        then()
-                    }
-                }
+                parkGate.park({ done in TorService.backgrounded { DispatchQueue.main.async { done() } } }, then: then)
                 #else
                 then()
                 #endif

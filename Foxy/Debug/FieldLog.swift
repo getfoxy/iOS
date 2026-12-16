@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// What Foxy has been doing, kept on the phone so it can be handed over.
 ///
@@ -188,8 +190,11 @@ enum FieldLog {
     }
     private static var keep: [Line] = []
 
+    /// Optional test override for the last-run file URL; nil in the app (uses `Library/Caches/foxy-lastrun.log`).
+    static var keepURLOverride: URL?
+
     private static var keepURL: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)
+        keepURLOverride ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)
             .first?.appendingPathComponent("foxy-lastrun.log")
     }
 
@@ -204,7 +209,11 @@ enum FieldLog {
         let text = held.map { "\(Int($0.at.timeIntervalSince1970 * 1000))\t\($0.text)" }
             .joined(separator: "\n")
         guard let data = text.data(using: .utf8) else { return }
+        #if os(iOS)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
+        #else
+        try? data.write(to: url, options: [.atomic])
+        #endif
         var u = url
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
@@ -261,6 +270,7 @@ enum FieldLog {
     ///
     /// Nothing identifying: `UIDevice.model` is "iPhone", not the model name,
     /// and there is no identifier for vendor, no name, no locale.
+    #if canImport(UIKit)
     static func begin() {
         let device = UIDevice.current
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -276,11 +286,13 @@ enum FieldLog {
         NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification,
                                                object: nil, queue: nil) { _ in saveInBackground() }
     }
+    #endif
 
     /// Lines are redacted and stored here, one after another, never on the caller's thread (PERF-APP-04): a print
     /// on the main thread costs a copy of the line, not the fifteen expressions and the word list run over it.
     private static let queue = DispatchQueue(label: "foxy.fieldlog", qos: .utility)
 
+    #if canImport(UIKit)
     /// The kept lines written out on the log's own queue, inside a background task so iOS gives it the time, after
     /// every line already printed has been stored.
     static func saveInBackground() {
@@ -297,6 +309,7 @@ enum FieldLog {
             }
         }
     }
+    #endif
 
     /// Wait for every line already written to be stored.
     static func drain() { queue.sync {} }

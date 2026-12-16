@@ -189,6 +189,39 @@ enum SomethingNewRules {
     /// what is left of the whole run's time; never below zero.
     static func parkWait(elapsed: TimeInterval) -> TimeInterval { max(0, deadline - elapsed) }
 
+    /// Serializes Tor park calls within one background run (`SomethingNewWake`):
+    /// if a park is already in flight (`putAway` parking when `endNow` fires, or two `putAway`
+    /// calls in a row), later callers wait for the single active park rather than parking twice.
+    final class ParkGate {
+        private(set) var parking = false
+        private var waiters: [() -> Void] = []
+
+        /// Waits for an in-flight park; if no park is active, runs `then` immediately.
+        func wait(_ then: @escaping () -> Void) {
+            guard parking else { then(); return }
+            waiters.append(then)
+        }
+
+        /// Starts a park via `run` if none is in flight, or joins the active park.
+        /// `run` is invoked at most once while a park is active; every caller's `then`
+        /// runs when that single park finishes.
+        func park(_ run: (@escaping () -> Void) -> Void, then: @escaping () -> Void) {
+            if parking {
+                waiters.append(then)
+                return
+            }
+            parking = true
+            waiters.append(then)
+            run { [weak self] in
+                guard let self else { return }
+                self.parking = false
+                let pending = self.waiters
+                self.waiters = []
+                pending.forEach { $0() }
+            }
+        }
+    }
+
     /// What the run does. It only looks, ever (the keeper, 2026-12-10, review M4): nothing is collected in the background.
     enum Plan: Equatable {
         /// Only what the phone itself holds outside the store: the Ecash ID's inbox, looked at (NewPeek).

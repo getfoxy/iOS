@@ -286,6 +286,7 @@ let package = Package(
                 "CardLinkRulesTests.swift",
                 "CardKeptCacheTests.swift",
                 "MintPushesTests.swift",
+                "Step5PolishBehaviorTests.swift",
             ]
         ),
     ]

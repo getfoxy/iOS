@@ -304,21 +304,11 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: "That is not a request pubkey.")
             return
         }
-        let candidates = ([nostrInbox].compactMap { $0 }) + retiringNostrInboxes.reversed()
-        guard let current = candidates.first(where: { NostrEvent.hex($0.pubkey).lowercased() == wantPub }) else {
-            resolve(id: id, text: nil, error: "The request key does not match the open inbox.")
-            return
+        let candidates = ([nostrInbox].compactMap { $0 } + retiringNostrInboxes.reversed()).map { inbox in
+            RequestKeys.InboxCandidate(pub: NostrEvent.hex(inbox.pubkey), secret: { inbox.primarySecretHex() })
         }
-        guard let secretHex = current.primarySecretHex() else {
-            resolve(id: id, text: "ok", error: nil)
-            return
-        }
-        let pubHex = NostrEvent.hex(current.pubkey).lowercased()
-        guard RequestKeys.keep(id: reqId, pub: pubHex, secret: secretHex) else {
-            resolve(id: id, text: nil, error: "The request key could not be kept.")
-            return
-        }
-        resolve(id: id, text: "ok", error: nil)
+        let reply = RequestKeys.keep(reqId: reqId, pub: wantPub, candidates: candidates)
+        resolve(id: id, text: reply.text, error: reply.error)
     }
 
     /// {reqId}: the request was paid or closed; drop its saved Nostr inbox key from the Keychain

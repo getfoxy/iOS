@@ -157,7 +157,7 @@ final class AuditR2WakeTests: XCTestCase {
         XCTAssertTrue(up.contains("OrbotLink.start {"), "a cold wake waits for Orbot's answer, as the page does")
         let ending = try block(wake, from: "func endNow(", to: "\n        }\n")
         // (the merge with r2-money) the park's end is `end()`, which finishes the run and then completes iOS's task
-        XCTAssertTrue(ending.contains("TorService.backgrounded { DispatchQueue.main.async { end() } }"))
+        XCTAssertTrue(ending.contains("parkGate.park({ done in TorService.backgrounded { DispatchQueue.main.async { done() } } }, then: end)"))
         XCTAssertTrue(ending.contains("SomethingNewRules.parkWait(elapsed: elapsed())) { end() }"))
         XCTAssertTrue(ending.contains("SomethingNewRules.parkWait(elapsed: elapsed())"))
         XCTAssertFalse(ending.contains("TorService.backgrounded {}"))
