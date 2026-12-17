@@ -50,8 +50,8 @@ messages, a request and what became of it). At most **50 threads of 60 lines**, 
 thread goes **a year after it was closed**, or a year after its last line if it never was; past 50, the oldest closed
 thread goes first. Beside the threads, one small record per case (`cs`, at most 200): the highest team message number
 taken, when it closed and when it was last asked about, and the ids of the newest 32 requests taken (no words), so a dropped thread never takes an old message or request as
-new again. The case's reply secret stays in `foxy.problems`, never in a thread. General questions to the AI are
-kept in memory only, as before. DELETE ALL DATA takes it all.
+new again. The case's reply secret stays in `foxy.problems`, never in a thread. General questions in ASK FOXY are
+answered locally on the phone and kept in memory only. DELETE ALL DATA takes it all.
 
 ## The team's message (what the collector serves, what the phone checks)
 

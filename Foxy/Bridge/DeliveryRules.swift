@@ -500,11 +500,11 @@ enum DeliveryRules {
         return [
             // 08e-cashu-id.js `cidBody`, `cidCopyBody`, `cidListBody`
             "foxy-cashu-id": kind("foxy-cashu-id", ["2"], ["token": .token, "E": key, "from": .word(512), "tag": key,
-                                                            "note": .text(560), "pad": .pad], required: ["token"]),
+                                                            "note": .text(560), "mk": .hex(64), "pad": .pad], required: ["token"]),
             "foxy-cashu-id-copy": kind("foxy-cashu-id-copy", ["1"], [
                 "token": .token, "E": key, "contact": .word(512), "to": .word(512), "locktime": .count, "index": .count,
                 "refund": key, "name": name, "mint": .mint, "unit": .unit, "amount": .count, "at": .count, "sentAt": .countOrNull,
-                "pad": .pad], required: ["token"]),
+                "mk": .hex(64), "pad": .pad], required: ["token"]),
             "foxy-cashu-ids": kind("foxy-cashu-ids", ["1"], ["next": .count, "ids": .rows(200, [.count, name]), "at": .count,
                                                               "tag": key, "pad": .pad]),
             // 08j-card-delivery.js

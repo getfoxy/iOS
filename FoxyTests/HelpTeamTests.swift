@@ -1,7 +1,7 @@
 import XCTest
 import CryptoKit
-#if canImport(FoxyBetaReports)
-@testable import FoxyBetaReports
+#if canImport(FoxyDiagnostics)
+@testable import FoxyDiagnostics
 #else
 @testable import Foxy
 #endif
@@ -10,7 +10,7 @@ import CryptoKit
 /// key, naming this case and its secret, reaches the page as the team's; anything the collector sends under that name is
 /// dropped; an answer is sealed to the pinned inbox keys and opens only there, bound to its case. And the app's copy of
 /// FoxySeal.swift is held to FoxyOps' shared vectors (tests/fixtures/foxy-seal-v1.json, a part of them). Runs in FoxyTests
-/// and in tools/nativetests (module FoxyBetaReports).
+/// and in tools/nativetests (module FoxyDiagnostics).
 final class HelpTeamTests: XCTestCase {
 
     private func json(_ name: String) throws -> [String: Any] {

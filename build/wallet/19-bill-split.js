@@ -2036,10 +2036,14 @@
           if (lockTo && opts && Array.isArray(opts.denominations) && opts.denominations.length) {
             lockOut.denominations = opts.denominations.map(function (d) { return Math.round(Number(d)); });
           }
+          /* `opts.keyset`: a locked send's outputs in a keyset the caller names, one the mint still signs in (a card's change in the keyset
+           * of the piece it paid with, 08a-flashcard.js `cardPickedKeyset`, backlog 574); else the wallet's in use */
+          var sendCfg = /** @type {any} */ ({ includeFees: !(opts && opts.exactOut) });
+          if (lockTo && opts && typeof opts.keyset === 'string' && opts.keyset) sendCfg.keysetId = opts.keyset;
           return lockTo
             /* (a deposit to a card's printed code, `exactOut`: its pieces carry the claim's fee already, 08o-qr-pay.js `qrpTotal`) */
-            ? (oneIn ? w.send(want, [oneIn], { includeFees: !(opts && opts.exactOut) }, { send: lockOut, keep: keepShape })
-                     : w.send(want, have, { includeFees: !(opts && opts.exactOut) }, { send: lockOut }))
+            ? (oneIn ? w.send(want, [oneIn], sendCfg, { send: lockOut, keep: keepShape })
+                     : w.send(want, have, sendCfg, { send: lockOut }))
             : w.send(want, have, { includeFees: true });
         }).catch(function (e) {
           /* The mint never answered, but it had signed the locked outputs and
@@ -2120,15 +2124,15 @@
         (split.handedOn || []).forEach(function (p) { if (p && p.secret) handed[p.secret] = true; });
         // the fingerprint of the pieces sent: its QUICK CODE, on its note and its entry (09a-payment-words.js)
         var sendFp = piecesFingerprint(split.send);
+        var sendNote = (opts && opts.purpose === 'change') ? { to: 'change', change: true, token: token, fp: sendFp }
+          : Object.assign({ to: 'ecash', token: token, fp: sendFp },
+              (opts && opts.inflight) ? { inflight: true } : {},
+              (lockTo && !(opts && opts.purpose === 'card')) ? { locked: true } : {});
         keepSentToken({ token: token, sats: sumProofs(split.send), unit: 'sat', mint: at,
                         hash: hash, at: Date.now(), swapped: split.swapped },
                       { split: split, at: at, w: w, unit: 'sat', lockTo: lockTo, fee: tokFee,
                         back: (split.send || []).filter(function (p) { return !(p && handed[p.secret]); }),
-                        // its note, written with it (`keepSentToken`): where the token lasts
-                        // (with the fingerprint of its pieces, its QUICK CODE's: `tag` reads no token's text for it)
-                        note: (opts && opts.purpose === 'change') ? { to: 'change', change: true, token: token, fp: sendFp }
-                          : (opts && opts.inflight) ? { to: 'ecash', token: token, inflight: true, fp: sendFp }
-                          : { to: 'ecash', token: token, fp: sendFp } });
+                        note: sendNote });
         try {
           /* The token exists and is written down: now the locked pieces in it
            * are struck off, all of them, in the same breath. */
@@ -2218,8 +2222,9 @@
            * Tagged as it is written, not a
            * moment later: the pass runs on a heartbeat and would race it. */
           FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token, fp: sendFp }
-                      : (opts && opts.inflight) ? { to: 'ecash', token: token, inflight: true, fp: sendFp }
-                      : { to: 'ecash', token: token, fp: sendFp });
+                      : Object.assign({ to: 'ecash', token: token, fp: sendFp },
+                          (opts && opts.inflight) ? { inflight: true } : {},
+                          (lockTo && !(opts && opts.purpose === 'card')) ? { locked: true } : {}));
           return { token: token, sats: sumProofs(split.send), mint: at, hash: hash,
                    swapped: split.swapped, lockedTo: lockTo || '',
                    // what the swap cost; change has no row of its own, so its

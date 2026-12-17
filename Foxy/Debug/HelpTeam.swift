@@ -17,7 +17,7 @@ import CryptoKit
  * collector reads none of it.
  *
  * Until the keeper pins the keys (both lists empty), no message is taken as the team's and no answer can be sent: the page
- * says so. Foundation and CryptoKit only, so tools/nativetests builds it in the FoxyBetaReports module. */
+ * says so. Foundation and CryptoKit only, so tools/nativetests builds it in the FoxyDiagnostics module. */
 enum HelpTeam {
     /// The team's message keys: Ed25519, raw 32 bytes as 64 lowercase hex. Empty until the keeper pins them.
     static let messageKeys: [String] = ["d0019ee2e7bfe3551aa5cef80415ebcad9c4e70a2ff78f377a9856047b285fef"]
@@ -93,7 +93,7 @@ enum HelpTeam {
     }
 
     /// The collector's address for answers: the same onion, path /a. Nil where it has none.
-    static func answerURL(_ beta: String = BetaReports.destination) -> URL? {
+    static func answerURL(_ beta: String = Diagnostics.destination) -> URL? {
         guard let url = ProblemReports.destinationURL(beta), let host = url.host else { return nil }
         return URL(string: "http://\(host)/a")
     }

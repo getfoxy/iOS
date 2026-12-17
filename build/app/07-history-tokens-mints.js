@@ -495,6 +495,8 @@
     try { const Wa = window.FoxyWallet; if (Wa && Wa._stopAskingAgain) Wa._stopAskingAgain(); } catch (e) {}
     // the help chat's question under way stops, its puzzle and its post with it (26x-help-chat.js `hcStop`)
     if (this.hcStop) this.hcStop();
+    // an early Lightning address lookup stops with Foxy put away so no host alert can appear in the background
+    if (this.lnurlEarlyDrop) this.lnurlEarlyDrop();
     // and a problem report's reply is not asked for from the background (26x-report-replies.js `rpReplyStop`)
     if (this.rpReplyStop) this.rpReplyStop();
     // a card set-up's entries kept for a TRY AGAIN, its PIN among them, are not kept in the background (26j-card-wheel.js `fcSuForget`)
@@ -796,6 +798,7 @@
       });
       if (off) this.needScanStage(Object.assign({}, r, { unit: 'usd', amount: got }));
       this.refreshBalance();
+      this.watchToken(got, r.hash, r.swapped === false);
     }).catch(e => {
       this.hideMelt();
       this.setState({ makeBusy: false });
@@ -2379,13 +2382,17 @@
       if (direct) {
         if (req && req.viaTap && W.tag) { try { W.tag(hash, { handed: 'tap' }); } catch (x) {} }
         const website = !!(r.website || (req && !req.viaTap && req.delivery && req.delivery.kind === 'https'));
-        if ((r.confirmed && !website) || r.lockedTo) {
+        const locked = !!r.lockedTo;
+        if (r.confirmed && !website) {
           W.settleTx(hash);
           if (W.forgetClaimedToken) W.forgetClaimedToken(hash);
           if (W.lastTokenHash && W.lastTokenHash() === hash) W.clearLastToken();
-        } else if (!usd || website) {
-          this.watchToken(usd ? 0 : r.sats, hash, false);
-          if (website && W.tag) { try { W.tag(hash, { site: true }); } catch (x) {} }
+        } else {
+          if (locked && W.tag) { try { W.tag(hash, { locked: true }); } catch (x) {} }
+          if (!usd || website || locked) {
+            this.watchToken(usd ? 0 : r.sats, hash, false);
+            if (website && W.tag) { try { W.tag(hash, { site: true }); } catch (x) {} }
+          }
         }
       } else if (!usd) {
         this.watchToken(r.sats, hash, r.swapped === false);
@@ -2448,31 +2455,9 @@
     if (r && Number(r.over) > 0) this.expectChange(Number(r.over), r.hash, rUnit);
     // a payment they are carrying home: the entry a refund would settle
     if (this._carriedPay && !this._carriedPay.hash && r && r.hash) this._carriedPay.hash = r.hash;
-    /* A locked payment is done when it leaves, because the payer cannot ever
-     * take it back: the proofs carry the receiver's key and nothing this phone
-     * holds will open them. Shown as pending it reads as money still within
-     * reach — the amber row invites a reclaim that cannot work — and the claim
-     * watch then raises a note weeks later that reads as a second payment. Unconfirmed or not, there is nothing the payer can
-     * do about it, so there is nothing to keep it open for.
-     *
-     * A delivery that failed outright never reaches here: it throws with the
-     * token attached and the token screen shows it, which is the one case where
-     * the payer still has something to hand over. */
-    /* Marked as having crossed a tap, whatever became of the answer.
-     *
-     * The token itself is kept — an unconfirmed tap may genuinely not have
-     * arrived, and forgetting it would lose the money outright, which is why the
-     * branch below is unchanged. What the mark buys is the other half: this
-     * payment is never offered back.
-     *
-     * RECLAIM takes a token's proofs back with a swap. On a payment that crossed
-     * a tap the receiver may be holding it on trust and unswapped, because they
-     * have no route — that is the whole of what they agreed to — and the mint
-     * will honour the payer's swap. A payer did exactly that and the receiver
-     * read `spent by the payer`. Foxy does not put that button in front of
-     * anybody. The token is still there to
-     * show or copy, which hands it to the same person again and is not a double
-     * spend. */
+    /* A locked payment nobody confirmed keeps its token as unclaimed until the
+     * mint says its pieces are spent, so the payer can still hand it over via
+     * SHARE TOKEN or SHOW QR while RECLAIM stays hidden. */
     if (req && req.viaTap && W.tag) {
       try { W.tag(r.hash, { handed: 'tap' }); } catch (e) {}
     }
@@ -2481,35 +2466,40 @@
      * catch-all 200, and may never redeem them. So the payment is shown as
      * made and the token is kept and watched, as a shown token is, at its own
      * mint, until the mint says its pieces are spent: that watch settles the
-     * entry. It was forgotten at once, and sats a site never took were out of
-     * the wallet with nothing left to take them back with. */
+     * entry. */
     const website = !!(r && (r.website || (req && !req.viaTap && req.delivery && req.delivery.kind === 'https')));
-    if ((confirmed && !website) || (r && r.lockedTo)) {
+    const locked = !!(r && r.lockedTo);
+    if (confirmed && !website) {
       W.settleTx(r.hash);
       if (W.forgetClaimedToken) W.forgetClaimedToken(r.hash);
       if (W.lastTokenHash && W.lastTokenHash() === r.hash) W.clearLastToken();
-      if (!confirmed) {
-        console.log('[foxy] a locked payment was handed over and nobody confirmed it;'
-          + ' settled anyway, because it is not this phone\u2019s to take back');
+    } else {
+      if (locked && W.tag) { try { W.tag(r.hash, { locked: true }); } catch (e) {} }
+      if (!rUnit || website || locked) {
+        // a dollar token as well, for a website or locked payment: the watch reads a token in its own unit
+        this.watchToken(rUnit ? 0 : r.sats, r.hash, false);
+        /* Marked as a website's, so its amber row says it was paid and is being
+         * watched rather than "not yet claimed" beside a RECLAIM, for a site
+         * that answered yes (16-history-lists.js `bySite`). */
+        if (website && W.tag) { try { W.tag(r.hash, { site: true }); } catch (e) {} }
       }
-    } else if (!rUnit || website) {
-      // a dollar token as well, for a website: the watch reads a token in its own unit
-      this.watchToken(rUnit ? 0 : r.sats, r.hash, false);
-      /* Marked as a website's, so its amber row says it was paid and is being
-       * watched rather than "not yet claimed" beside a RECLAIM, for a site
-       * that answered yes (16-history-lists.js `bySite`). */
-      if (website && W.tag) { try { W.tag(r.hash, { site: true }); } catch (e) {} }
+      if (locked && !confirmed) {
+        console.log('[foxy] a locked payment was handed over and nobody confirmed it;'
+          + ' kept as unclaimed and watched until the mint says spent');
+      }
     }
     this.refreshBalance();
     this.loadHistory();
     this.tidyChangeLater();
+    const unconfirmedLocked = locked && !confirmed && !website;
     if (rUnit) {
       // dollars paid: the figure in cents, from the dollar balance, with no fee
       const cents = Math.round(Number(r.amount != null ? r.amount : (req ? (req.unit === 'usd' ? Math.max(0, Math.round(Number(req.amount) || 0)) : req.sats) : 0)) || 0);
       const paidCents = Math.max(0, cents - (Number(r.over) || 0));
       this._paying = null;
       this._lastPay = { unit: 'usd', amount: paidCents, fee: 0, asked: 0 };
-      this.announcePayment({ dir: 'out', sats: 0, unit: 'usd', amount: paidCents, hash: 'request-' + r.hash, to: 'ecash', tokenHash: r.hash });
+      this.announcePayment(Object.assign({ dir: 'out', sats: 0, unit: 'usd', amount: paidCents, hash: 'request-' + r.hash, to: 'ecash', tokenHash: r.hash },
+        unconfirmedLocked ? { says: 'NOT PICKED UP YET' } : {}));
       return;
     }
     if (this._paying && this._paying.unit === 'sat') { this._lastPay = { unit: 'sat', amount: Number(r.sats) || 0, fee: 0, asked: 0 }; this._paying = null; }
@@ -2520,7 +2510,8 @@
      * is still a 2-sat payment. The receiver already says 2; the payer said 4.
      * `over` is 0 on every ordinary send, so this is r.sats everywhere else. */
     const paidOut = Math.max(0, Number(r.sats) - (Number(r.over) || 0));
-    this.announcePayment({ dir: 'out', sats: paidOut, hash: 'request-' + r.hash, to: 'ecash', tokenHash: r.hash });
+    this.announcePayment(Object.assign({ dir: 'out', sats: paidOut, hash: 'request-' + r.hash, to: 'ecash', tokenHash: r.hash },
+      unconfirmedLocked ? { says: 'NOT PICKED UP YET' } : {}));
   }
 
   /* A token from a mint with nothing filed under it. Ask before adding a mint
@@ -3069,7 +3060,8 @@
       else this.walletReady({ name: r.host });
       // its payment never went: marked so, and its detail has no PROOF OF PAYMENT (`txProof`)
       if (hash && W.tag) W.tag(hash, { takenBack: true });
-      this.toast('Took back ' + this.group(r.sats) + ' sats');
+      const backText = r.unit === 'usd' ? this.unitMoney(r.amount || 0, 'usd') : this.group(r.sats) + ' sats';
+      this.toast('Took back ' + backText);
       this.loadHistory();
     }).catch(e => {
       this.hideMelt();

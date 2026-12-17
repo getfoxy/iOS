@@ -876,7 +876,7 @@
   /* (Build 33) The beta reports' `pin.wrong`: how many wrong PINs came before the PIN opened (`ok`) or the wait for too many began
    * (`refused`), and the time from the first. Counts only: never a digit. Said once a run of wrong PINs ends; a right PIN first time says
    * nothing, and the presses while a wait runs are one run. */
-  betaPinWrong(ok, locked) {
+  diagPinWrong(ok, locked) {
     if (!ok && !locked) {
       if (!this._pinWrong) this._pinWrong = { n: 0, began: Date.now(), shut: false };
       this._pinWrong.n += 1;
@@ -889,9 +889,9 @@
     const W = window.FoxyWallet;
     const wrongBegan = w.began;
     try {
-      if (W && W.betaStep) {
-        if (ok) W.betaStep('pin.wrong', wrongBegan, 'ok', { counts: { tries: w.n } });
-        else W.betaStep('pin.wrong', wrongBegan, 'refused', { counts: { tries: w.n } });
+      if (W && W.diagStep) {
+        if (ok) W.diagStep('pin.wrong', wrongBegan, 'ok', { counts: { tries: w.n } });
+        else W.diagStep('pin.wrong', wrongBegan, 'refused', { counts: { tries: w.n } });
       }
     } catch (e) { /* a report is never worth an error */ }
   }
@@ -904,8 +904,8 @@
   pinTry(pin) {
     const W = window.FoxyWallet;
     const r = W.pinAttempt ? W.pinAttempt(pin) : { ok: W.pinCheck(pin), waitMs: 0 };
-    // (Build 33) the beta reports' wrong PINs, counted (`betaPinWrong`)
-    if (this.betaPinWrong) this.betaPinWrong(!!r.ok, !!r.locked);
+    // (Build 33) the beta reports' wrong PINs, counted (`diagPinWrong`)
+    if (this.diagPinWrong) this.diagPinWrong(!!r.ok, !!r.locked);
     if (r.ok) return { ok: true };
     const secs = Math.ceil((r.waitMs || 0) / 1000);
     const span = secs >= 120 ? Math.ceil(secs / 60) + ' minutes'
@@ -964,6 +964,8 @@
      * once, not at its next step (26x-report-replies.js `rpWatchStop`; outside audit #2, NEW-H3). Unlocked, the screen starts a
      * new one. */
     if (this.rpWatchStop) this.rpWatchStop();
+    // drop any early Lightning address lookup so a host-approval alert never appears over FOXY IS LOCKED
+    if (this.lnurlEarlyDrop) this.lnurlEarlyDrop();
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;

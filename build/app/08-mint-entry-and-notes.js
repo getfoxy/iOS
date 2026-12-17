@@ -290,7 +290,23 @@
    * once and neither is readable.
    */
   editSendNote() {
-    this.noteSheet(this.state.note || '', (text) => {
+    const isRecv = this.state.screen === 'confirm';
+    const cur = isRecv ? (this._recvNote || '') : (this.state.note || '');
+    this.noteSheet(cur, (text) => {
+      const note = String(text || '').trim();
+      if (isRecv) {
+        this._recvNote = note;
+        const W = window.FoxyWallet;
+        const recv = this.state.recv || {};
+        const invH = this.state.invoiceHash || '';
+        const q = recv.quote || '';
+        const h = invH || recv.hash || q;
+        if (W && W.tag && h) W.tag(h, { note: note });
+        if (W && W.tag && q && q !== h) W.tag(q, { note: note });
+        if (!invH) this.setState({ note: note });
+        this.loadHistory && this.loadHistory();
+        return;
+      }
       this.setState({ note: text });
     });
   }

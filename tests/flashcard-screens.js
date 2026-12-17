@@ -321,8 +321,20 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   // and it is not brought back: the same sheet asks for it again, and is dismissed
   const send1 = c.send;
   c.send = (x) => send1(x).then((r) => r, (err) => { H.nfc = null; throw err; });
+  // Cross-unit load (>2% price drift) is refused before the PIN pad opens
+  const origAgreed = H.W.agreedRate;
+  H.W.agreedRate = () => Promise.resolve(105000);
+  holder.fcAmountNext();
+  await until('the price-moved toast', () => holder.toasts && holder.toasts.some((t) => /price moved/i.test(t)));
+  ok(!pad(holder), 'NEXT refuses cross-unit load when agreed price moved > 2%');
+  holder._fcAgreed = null;
+  holder.price = 100000;
+  holder.state.btcUsd = 100000;
+  H.W.agreedRate = () => Promise.resolve(100000);
   H.sheet.length = 0;
   holder.fcAmountNext();
+  await until('the card PIN pad', () => !!pad(holder));
+  H.W.agreedRate = origAgreed;
   ok(!!pad(holder) && pad(holder).title === 'CARD PIN' && /\$0\.50/.test(pad(holder).sub), 'NEXT asks for the card’s PIN, for the $0.50', pad(holder) && pad(holder).sub);
   pad(holder).type('1234');
   holder.price = 0;

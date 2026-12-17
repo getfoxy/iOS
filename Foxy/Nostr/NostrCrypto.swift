@@ -75,6 +75,28 @@ enum NostrCrypto {
         return out
     }
 
+    /// The one-time wrap secret for a later copy of an Ecash ID payment:
+    /// SHA-256("foxy-cashu-id-copy-v1" ‖ S ‖ day (4, big-endian) ‖ kind), retried once with 0xFF appended if 0 or >= n.
+    /// `kind`: 0 a daily re-send, 1 a next-day copy.
+    static func copySecret(mark: [UInt8], day: UInt32, kind: UInt8) throws -> [UInt8] {
+        guard mark.count == 32, let ctx = context() else { throw Failure.badKey }
+        let input = Array("foxy-cashu-id-copy-v1".utf8) + mark + [
+            UInt8((day >> 24) & 0xFF), UInt8((day >> 16) & 0xFF), UInt8((day >> 8) & 0xFF), UInt8(day & 0xFF), kind
+        ]
+        var h = [UInt8](SHA256.hash(data: Data(input)))
+        if secp256k1_ec_seckey_verify(ctx, h) == 1 { return h }
+        h = [UInt8](SHA256.hash(data: Data(input + [0xFF])))
+        if secp256k1_ec_seckey_verify(ctx, h) == 1 { return h }
+        throw Failure.badKey
+    }
+
+    /// The 32-byte x-only public key for a later copy of an Ecash ID payment.
+    static func copyPublicKey(mark: [UInt8], day: UInt32, kind: UInt8) throws -> [UInt8] {
+        var secret = try copySecret(mark: mark, day: day, kind: kind)
+        defer { _ = memset_s(&secret, secret.count, 0, secret.count) }
+        return try publicKey(of: secret)
+    }
+
     /// BIP-340 over a 32-byte digest (a Nostr event id), with fresh auxiliary
     /// randomness, checked before it is used: `sign32`'s header says it does not
     /// verify what it made.

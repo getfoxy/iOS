@@ -3,23 +3,23 @@ import UIKit
 import Security
 import CoreTelephony
 
-/* The app's side of beta reports (BetaReports.swift): which build this is, the
+/* The app's side of beta reports (Diagnostics.swift): which build this is, the
  * phone's model and network, Tor, and the one way out, which is OnionPost to an
  * onion address through Tor's own port. Nothing here can reach the clear net:
  * OnionPost refuses any name that is not an onion and any moment Tor is not up,
- * and so does BetaReports before it gets here. Continuing without Tor changes
+ * and so does Diagnostics before it gets here. Continuing without Tor changes
  * nothing for this: no Tor, no batch. */
-extension BetaReports {
+extension Diagnostics {
 
-    /// A beta build: TestFlight or Xcode, never the App Store (BetaGate, by the
+    /// A beta build: TestFlight or Xcode, never the App Store (DiagnosticsGate, by the
     /// receipt). FOXY_APP_STORE would turn it off as well, but no build sets it. (The keeper, 2026-12-12) It no longer
     /// decides whether reports are kept and sent: every build keeps them (`keepsReports`); every build names them Diagnostics on screen. It
     /// decides only REPORT A PROBLEM's own gate (ProblemReports.maySend).
-    static var isBetaBuild: Bool {
+    static var isSandboxBuild: Bool {
         #if FOXY_APP_STORE
         return false
         #else
-        return BetaGate.allows(receiptName: Bundle.main.appStoreReceiptURL?.lastPathComponent)
+        return DiagnosticsGate.allows(receiptName: Bundle.main.appStoreReceiptURL?.lastPathComponent)
         #endif
     }
 
@@ -27,11 +27,11 @@ extension BetaReports {
     /// one-time notice, one tap off, named Diagnostics on screen.
     static let keepsReports = true
 
-    static let shared: BetaReports = {
+    static let shared: Diagnostics = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         let env = Env(
-            beta: keepsReports,
+            enabled: keepsReports,
             build: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "",
             ios: String(UIDevice.current.systemVersion.split(separator: ".").first ?? ""),
             phone: modelIdentifier(),
@@ -57,7 +57,7 @@ extension BetaReports {
             gen: { generation() },
             lowData: { Route.lowData },
             sessionBegan: { sessionBegan })
-        return BetaReports(dir: base.appendingPathComponent("foxy-beta", isDirectory: true), env: env) { url, body, circuit, timeout, done in
+        return Diagnostics(dir: base.appendingPathComponent("foxy-beta", isDirectory: true), env: env) { url, body, circuit, timeout, done in
             // the batch is made on `flushQueue`; the request leaves from the main queue, as every OnionPost does
             DispatchQueue.main.async {
                 /* (Build 32) Reaching the collector and sending, then the answer, within `timeout` in all. With an answer clock
@@ -72,7 +72,7 @@ extension BetaReports {
         }
     }()
 
-    /// (Build 32) What one post's end means for the batch (BetaReports.Outcome).
+    /// (Build 32) What one post's end means for the batch (Diagnostics.Outcome).
     static func outcomeFor(_ result: Result<(status: Int, body: String), OnionPost.Failure>) -> Outcome {
         switch result {
         // only an exact 400 may be the collector's "seen" (FoxyBeta lib/http.js); 408, 413 and 5xx are the server's own
@@ -85,7 +85,7 @@ extension BetaReports {
         }
     }
 
-    /// (Build 33) The phone's heat as a word (BetaSchema.heats).
+    /// (Build 33) The phone's heat as a word (DiagnosticsSchema.heats).
     static func heatWord(_ s: ProcessInfo.ThermalState) -> String {
         switch s {
         case .nominal: return "nominal"
@@ -96,8 +96,8 @@ extension BetaReports {
         }
     }
 
-    /// (Build 33) The cellular generation as a word (BetaSchema.gens), from the radio's technology: never the carrier, never its name.
-    /// Read only for a step kept on cellular (BetaEvent.make).
+    /// (Build 33) The cellular generation as a word (DiagnosticsSchema.gens), from the radio's technology: never the carrier, never its name.
+    /// Read only for a step kept on cellular (DiagnosticsEvent.make).
     static func generation() -> String {
         telephonyLock.lock(); defer { telephonyLock.unlock() }
         let techs = Array((telephony.serviceCurrentRadioAccessTechnology ?? [:]).values)
@@ -145,7 +145,7 @@ extension BetaReports {
         let raw = withUnsafeBytes(of: &info.machine) { buf in
             String(decoding: buf.prefix { $0 != 0 }, as: UTF8.self)
         }
-        return BetaSchema.phoneField(raw)
+        return DiagnosticsSchema.phoneField(raw)
         #endif
     }
 
@@ -189,7 +189,7 @@ extension BetaReports {
     }
 
     /// The front's try, `after` seconds on: the batch made ahead first (`prepareAhead` before), then the try. Each checks
-    /// that Foxy is still in front and nothing is busy (`busy`); a busy moment moves both on (`BetaPutAway.frontStep`).
+    /// that Foxy is still in front and nothing is busy (`busy`); a busy moment moves both on (`DiagnosticsPutAway.frontStep`).
     private static func schedule(after: TimeInterval, postponed: Int) {
         wakeTry?.cancel()
         prepareTry?.cancel()
@@ -202,18 +202,18 @@ extension BetaReports {
         let work = DispatchWorkItem {
             wakeTry = nil
             // a reply's lookup went within two minutes: this try waits until it is two minutes behind (OnionSpacing, M1)
-            let apart = OnionSpacing.shared.betaWait()
+            let apart = OnionSpacing.shared.diagWait()
             if apart > 0 { schedule(after: apart, postponed: postponed); return }
-            switch BetaPutAway.frontStep(active: UIApplication.shared.applicationState == .active, busy: busy(),
+            switch DiagnosticsPutAway.frontStep(active: UIApplication.shared.applicationState == .active, busy: busy(),
                                          postponed: postponed) {
-            case .skip: BetaPutAway.frontEnded(at: planned, spacing: OnionSpacing.shared)
+            case .skip: DiagnosticsPutAway.frontEnded(at: planned, spacing: OnionSpacing.shared)
             case .postpone: schedule(after: afterBusy, postponed: postponed + 1)
             case .send:
-                // (audit review R1) noted by the spacing only if a batch leaves (BetaReports.attempt); (outside audit #2,
+                // (audit review R1) noted by the spacing only if a batch leaves (Diagnostics.attempt); (outside audit #2,
                 // NEW-H1) a try that sent nothing takes its plan away
                 flushQueue.async {
                     shared.flushIfDue { _ in
-                        DispatchQueue.main.async { BetaPutAway.frontEnded(at: planned, spacing: OnionSpacing.shared) }
+                        DispatchQueue.main.async { DiagnosticsPutAway.frontEnded(at: planned, spacing: OnionSpacing.shared) }
                     }
                 }
             }
@@ -221,7 +221,7 @@ extension BetaReports {
         prepareTry = ready
         wakeTry = work
         // (outside audit #2, NEW-H1) the try that was planned before this one is gone; this one is planned only if it could send
-        OnionSpacing.shared.betaPlanned(nil)
+        OnionSpacing.shared.diagPlanned(nil)
         frontPlan.planFront(at: planned, spacing: OnionSpacing.shared, still: { wakeTry === work })
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, after - prepareAhead), execute: ready)
         DispatchQueue.main.asyncAfter(deadline: .now() + after, execute: work)
@@ -236,23 +236,23 @@ extension BetaReports {
         return CardReader.sessionOpen
     }
 
-    /// (Build 32) Foxy put away: the put-away's try (BetaPutAway, where its rules are tested), with iOS's hooks.
+    /// (Build 32) Foxy put away: the put-away's try (DiagnosticsPutAway, where its rules are tested), with iOS's hooks.
     private static func backgrounded() {
         wakeTry?.cancel(); wakeTry = nil
         prepareTry?.cancel(); prepareTry = nil
-        OnionSpacing.shared.betaPlanned(nil)
+        OnionSpacing.shared.diagPlanned(nil)
         // a reply's lookup went within two minutes: no put-away try this time; the batch waits for the next (M1)
-        if OnionSpacing.shared.betaWait() > 0 { return }
-        // (audit review R1) noted by the spacing only if a batch leaves (BetaReports.attempt)
+        if OnionSpacing.shared.diagWait() > 0 { return }
+        // (audit review R1) noted by the spacing only if a batch leaves (Diagnostics.attempt)
         putAway.putAway()
     }
 
-    /// The front's plan (BetaPutAway.planFront), with the same hooks as the put-away's.
-    private static var frontPlan: BetaPutAway { putAway }
+    /// The front's plan (DiagnosticsPutAway.planFront), with the same hooks as the put-away's.
+    private static var frontPlan: DiagnosticsPutAway { putAway }
 
-    private static let putAway = BetaPutAway(reports: shared, reserve: Route.holdReserve, hooks: BetaPutAway.Hooks(
+    private static let putAway = DiagnosticsPutAway(reports: shared, reserve: Route.holdReserve, hooks: DiagnosticsPutAway.Hooks(
         beginTask: { expired in
-            let id = UIApplication.shared.beginBackgroundTask(withName: "Foxy's beta report") { expired() }
+            let id = UIApplication.shared.beginBackgroundTask(withName: "Foxy's diagnostics") { expired() }
             return id == .invalid ? nil : id.rawValue
         },
         endTask: { UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier(rawValue: $0)) },
@@ -266,13 +266,13 @@ extension BetaReports {
     static let afterWake: TimeInterval = 20
     /// The batch is made this long before its try (`prepare`): ready if Foxy is put away first.
     static let prepareAhead: TimeInterval = 12
-    /// A try that found Foxy busy waits this long more, at most `BetaPutAway.mostPostponed` times.
+    /// A try that found Foxy busy waits this long more, at most `DiagnosticsPutAway.mostPostponed` times.
     static let afterBusy: TimeInterval = 20
     private static var wakeTry: DispatchWorkItem?
     private static var prepareTry: DispatchWorkItem?
 
     /// Where a batch is made, one at a time.
-    static let flushQueue = DispatchQueue(label: "foxy.beta-reports", qos: .utility)
+    static let flushQueue = DispatchQueue(label: "foxy.diagnostics", qos: .utility)
 
     /// One step measured in native code, through the same check as the page's.
     static func note(_ step: String, ms: Int, outcome: String, code: String? = nil, mint: String? = nil,
@@ -289,7 +289,7 @@ extension BetaReports {
     func pageState() -> String {
         let s = state
         let out: [String: Any] = [
-            "beta": s.beta, "on": s.on, "seen": s.seen, "count": s.count,
+            "beta": s.enabled, "on": s.on, "seen": s.seen, "count": s.count,
             "addressed": !s.destination.isEmpty,
             "envelope": envelopeText,
             "waiting": waiting.map { ["hour": $0.hour, "text": $0.wireText] },

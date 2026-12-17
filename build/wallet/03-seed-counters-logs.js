@@ -585,6 +585,7 @@
    * has to go. */
   function clearNativeSecrets(seedChanged, seedGone) {
     secretCache.clear();
+    clearPaidRequests();
     // (and the seed is no longer taken to be in hand for this visit: 08t-prepared-collect.js `prepSeedQuiet`)
     prepSeedWarm = false;
     if (seedChanged) prepProtection = '';
@@ -595,15 +596,23 @@
       dropQuoteKeyPool();
       // and the Ecash ID shown for the seed that went (08e-cashu-id.js)
       cidForget();
+      // and remembered paid Lightning addresses from the seed that went
+      lnurlPaidClear();
       // and every card viewing key read under it (08n-qr-taps.js): the next wallet reads no notes about its cards (H14)
       qrVHeld = {};
       /* and the wake's prepared claims and its untold collections, made from the seed that went (08t-prepared-collect.js; audit
        * 2026-12-11 H5): the new words could never restore what they would bring */
       try { prepKeys().forEach(function (k) { FoxyStore.removeItem(k); }); } catch (e) {}
       try { FoxyStore.removeItem(PREP_TOLD_KEY); } catch (e) {}
+      try { FoxyStore.removeItem(NEW_MARKS_KEY); } catch (e) {}
+      try { FoxyStore.removeItem(CID_MARK_SEEDS_KEY); } catch (e) {}
+      if (cidMarksPumpTimer) { clearTimeout(cidMarksPumpTimer); cidMarksPumpTimer = null; }
       /* and the prepared ranges still on the records, never sent (review of b34/audit-money, M-1): the old seed's, they would
        * match the new seed's first claim of the same invoice range for range, and hide it from Replace Seed */
       prepUnsentDrop();
+      // and open payment requests (foxy.req.open) in both memory and store, plus any saved-request inbox
+      dropAllOpenRequests();
+      try { bridgeAsk('reqInboxClose', {}, 5000).catch(function () {}); } catch (e) {}
     }
     if (seedGone) nativeSeedKnown = false;
   }
@@ -3191,14 +3200,14 @@
     if (money) { try { roomFor(money, true); } catch (eRoom) { return Promise.reject(eRoom); } }
     return new Promise(function (ok, no) {
       var settled = false, errs = [null, null], left = 2;
-      /* (Build 32) for the beta reports' `mint.race` (`betaRace`): each copy's time, the winner, and the report once the other copy has
+      /* (Build 32) for the beta reports' `mint.race` (`diagRace`): each copy's time, the winner, and the report once the other copy has
        * ended or its wait is over. Nothing waits on it. */
       var times = /** @type {Array<?number>} */ ([null, null]), winner = -1, told = false, tellT = /** @type {any} */ (null);
       var tell = function () {
         if (told || winner < 0) return;
         told = true;
         if (tellT) { clearTimeout(tellT); tellT = null; }
-        betaRace(began, o.endpoint, winner === 0 ? 'first' : 'twin', Number(times[winner]), times[0]);
+        diagRace(began, o.endpoint, winner === 0 ? 'first' : 'twin', Number(times[winner]), times[0]);
       };
       [label, twinLabel].forEach(function (via, i) {
         Promise.resolve().then(function () { return FoxyWallet.nativeRequest(Object.assign({}, o, { foxyCircuit: via })); }).then(function (r) {
@@ -3208,7 +3217,7 @@
           winner = i;
           if (i === 0) tell();
           // (the wait for the first copy's answer only where reports are kept, review L1)
-          else if (betaOn()) tellT = setTimeout(tell, BETA_RACE_WAIT_MS);
+          else if (diagOn()) tellT = setTimeout(tell, DIAG_RACE_WAIT_MS);
           if (i === 1) console.log('[foxy] a raced request was answered first on the twin, in ' + (Date.now() - began) + ' ms');
           ok(r);
         }, function (e) {
@@ -3714,9 +3723,13 @@
    * most where they are written (`invoiceRowsHold`). */
   var LOG_ROWS_MOST = 500;
   function logCapped(list) {
+    if (!Array.isArray(list) || list.length <= LOG_ROWS_MOST) return Array.isArray(list) ? list.slice() : [];
+    var notes = null;
+    try { notes = load('foxy.txmeta', {}); } catch (e) { notes = {}; }
     var real = 0;
     return list.filter(function (e) {
       if (invoiceOwnRow(e)) return true;
+      if (e && e.hash && notes && notes[e.hash] && typeof notes[e.hash].token === 'string' && notes[e.hash].token) return true;
       real += 1;
       return real <= LOG_ROWS_MOST;
     });
@@ -3733,6 +3746,14 @@
     var list = load(K.log, []);
     for (var i = 0; i < list.length; i++) {
       if (list[i] && list[i].hash === hash) return true;
+    }
+    var sess = load(K.tillSession, []);
+    for (var j = 0; j < sess.length; j++) {
+      if (sess[j] && sess[j].hash === hash) return true;
+    }
+    var out = load(K.tillOutbox, []);
+    for (var k = 0; k < out.length; k++) {
+      if (out[k] && out[k].hash === hash) return true;
     }
     return false;
   }

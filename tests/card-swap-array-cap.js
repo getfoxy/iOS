@@ -48,6 +48,11 @@ const make = new Function('env', `
   var splitHeld = function () {};
   ${fn('mintArrayCap(w)')}
   ${fn('cardBinary(n, top)')}
+  // (the wait for a reseed's counters in front of it, backlog: none running here)
+  var FoxyWallet = {};
+  var cardReseedRunning = null, cardPlansOpen = [], CARD_RESEED_WAIT_MOST = 1500;
+  var cardSameEvents = function (a, b) { return a === b; };
+  ${fn('cardSwapPlanNow(w, pieces, opts)')}
   ${fn('cardSwapPlan(w, pieces, opts)')}
   return cardSwapPlan;`);
 const cardSwapPlan = make({ window: {} });

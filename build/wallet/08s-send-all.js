@@ -117,9 +117,15 @@
     var run = saLoad();
     if (!run || run.state !== 'running') return run;
     var any = false;
+    var got = {};
     run.legs.forEach(function (l) {
       if (l.st === 'going') { l.st = 'unknown'; any = true; saJournal(run, l, 'unknown'); }
+      if (l.st === 'paid' && l.op !== 'move') {
+        var u = (l.op === 'cid' || l.op === 'token') ? (l.u || 'sat') : 'sat';
+        got[u] = (got[u] || 0) + (Number(l.get) || 0);
+      }
     });
+    if (Object.keys(got).length) run.got = got;
     run.state = 'stopped';
     run.stopped = any ? 'killed' : 'killed-between';
     run.ended = saNow();
@@ -277,7 +283,28 @@
         plan.limits = lim;
         return saEach(function (p) {
           return saLnLeg(d, p.m, p.u, p.start, ctx).then(function (leg) {
-            if (leg.left) leftOf(p, leg.left); else plan.legs.push(leg);
+            if (leg.left) { leftOf(p, leg.left); return; }
+            plan.legs.push(leg);
+            /* When the address caps each payment (`lim.max`), the run loops (`lnPile`) until the whole pile is sent.
+             * Estimate the remaining capped legs here so the confirmation shows the full amount that will go. */
+            if (lim && lim.max > 0 && leg.amt > 0 && leg.amt < p.start) {
+              var rem = p.start - leg.amt;
+              var perAmt = leg.amt;
+              var perFee = leg.fee || 0;
+              var perGet = leg.get || 0;
+              var ratio = perAmt > 0 ? (perGet / perAmt) : 0;
+              var feeRatio = perAmt > 0 ? (perFee / perAmt) : 0;
+              var guard = 0;
+              while (rem > 0 && guard < 100) {
+                guard += 1;
+                var take = Math.min(rem, perAmt);
+                var estGet = take === perAmt ? perGet : Math.floor(take * ratio);
+                var estFee = take === perAmt ? perFee : Math.ceil(take * feeRatio);
+                if (estGet < (lim.min || 1)) break;
+                plan.legs.push({ op: 'ln', m: p.m, u: p.u, get: estGet, amt: take, fee: estFee, est: true, at: saNow() });
+                rem -= take;
+              }
+            }
           }, function (e) { leftOf(p, 'mint', p.start); p.err = reasonOf(e); });
         });
       }).then(function () { return saSum(plan); });
@@ -514,7 +541,7 @@
     var allowedAt = function (p) { return Math.max(0, Math.min(saFree(p.m, p.u), p.start - p.out)); };
     var ctx = /** @type {any} */ ({ usdPerBtc: plan.usdPerBtc, limits: plan.limits || null });
     var quoted = {};
-    (plan.legs || []).forEach(function (l) { if (l.op !== 'move' && !l.last) quoted[saKey(l.m, l.u)] = l; else if (l.op === 'move') quoted['mv|' + saKey(l.m, l.u)] = l; });
+    (plan.legs || []).forEach(function (l) { if (l.op !== 'move' && !l.last && !l.est) quoted[saKey(l.m, l.u)] = l; else if (l.op === 'move') quoted['mv|' + saKey(l.m, l.u)] = l; });
     try { saSave(run); } catch (e) { return Promise.reject(e); }
     journal('sall', { sa: run.id, n: 0, op: 'begin', st: 'begin', dk: d.kind, np: run.piles.length });
     saRunning = run;
@@ -566,7 +593,10 @@
           if (leg.op === 'move' && r.meltQuote && r.meltQuote !== stored.qid) stored.qid2 = String(r.meltQuote);
           if (leg.op === 'move' && r.sats !== undefined) stored.get = Math.round(satsOf(r.sats) || 0);
           if (leg.op === 'token' && r.hash) run.tokens.push(r.hash);
-          if (leg.op === 'cid' && r.sent !== undefined) stored.get = Math.round(satsOf(r.sent) || 0);
+          if (leg.op === 'cid') {
+            stored.get = Math.round(satsOf(leg.get) || 0);
+            if (r.sent === false) stored.cidUnsent = true;
+          }
           if (leg.op === 'token') stored.get = Math.round(satsOf(leg.u === 'sat' ? r.sats : (r.amount !== undefined ? r.amount : leg.get)) || 0);
           /* The fee charged: what left the pile (measured, change already back) less what it bought, in the pile's unit. A
            * Lightning payment in dollars bought the invoice's amount in cents; anything else what arrived. On chain, the
@@ -900,7 +930,7 @@
     // a move: its melt, as `moveRun` says it (the invoice and the fee charged, in the pile's unit, its change already back)
     if (leg.op === 'move') return r.melt ? n(r.melt.amount) + n(r.melt.fee) : 0;
     if (leg.op === 'token') return n(leg.u === 'sat' ? r.sats : r.amount) + n(r.fee);
-    if (leg.op === 'cid') return r.sent !== undefined ? n(r.sent) : 0;
+    if (leg.op === 'cid') return n(leg.amt);
     return 0;
   }
 

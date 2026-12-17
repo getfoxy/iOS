@@ -706,7 +706,9 @@ final class CounterStore {
                     continue
                 }
                 index = max(index ?? 0, n)
-                if let q = Self.parseP2PKQuote(data) ?? Optional(n), q <= P2PK.largestNext - Self.bringBackMargin {
+                if Self.unreadableP2PKQuote(data) != nil {
+                    print("[foxy] quote keys: \(name) holds an unreadable quote index; not brought back")
+                } else if let q = Self.parseP2PKQuote(data) ?? Optional(n), q <= P2PK.largestNext - Self.bringBackMargin {
                     quoteIndex = max(quoteIndex ?? 0, q)
                 }
             } else if Self.isSetAside(name, prefix: "foxy-counters.replaced.", tag: tag) {

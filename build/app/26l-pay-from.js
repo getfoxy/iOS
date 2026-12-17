@@ -412,7 +412,8 @@
     if (th && list.length === 1) { this.tapHeldGo(th); return true; }
     const show = list.length > 1;
     const key = ask.key;
-    const found = Promise.resolve().then(() => (ask.addr ? W.lookupLnurl(ask.addr, ask.sats) : { pr: ask.inv }));
+    const early = (ask.addr && this.lnurlEarlyFor) ? this.lnurlEarlyFor(ask.addr) : null;
+    const found = Promise.resolve().then(() => (ask.addr ? W.lookupLnurl(ask.addr, ask.sats, '', null, early ? { well: early } : undefined) : { pr: ask.inv }));
     found.catch(() => {});
     const quote = (e) => found.then((f) => {
       // kept for SEND and the confirmation's own question: the address is not asked again for this payment

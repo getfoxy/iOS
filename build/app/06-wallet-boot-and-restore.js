@@ -213,6 +213,7 @@
          * raised as it is, NOW AT that mint: home's balance and history do
          * not move for it, and a payment nobody saw land is asked for twice. */
         if (W.onSwept) W.onSwept((claimed) => { this.stuckInvoiceLanded(claimed); this.refreshBalance(); this.loadHistory(); (claimed || []).forEach((c) => c && c.away && c.awayAt && !(c.till && !this.state.till) && (Number(c.amount) > 0 || Number(c.sats) > 0) && this.announcePayment(c)); });
+        if (W.onMeltsSettled) W.onMeltsSettled(() => { this.refreshBalance(); this.loadHistory(); });
         /* A payment Foxy was closed in the middle of making. The mint had made
          * it, so it is rebuilt from what was written down and put on its own
          * entry — but it never reached the other phone, and the person has to
@@ -754,6 +755,7 @@
     clearTimeout(this._reconnectT);
     return W.connect(url, null, null, fromFile ? { fromCache: true } : undefined).then(w => {
       const balance = this.walletReady(w);
+      if (!this.props.startStatic && this.rpReplyKick) this.rpReplyKick(true);
       /* The mint is not asked about every proof held, here or on a return: the
        * same list each launch let it know this wallet over any exit. Ecash
        * spent elsewhere is found when a payment picks it (onSpentElsewhere). */
@@ -912,9 +914,9 @@
     }));
 
     this._rsScanning = true;
-    // (Build 33) the beta reports' `restore.scan`, from here to the last mint's answer (`betaRestoreSaid`)
+    // (Build 33) the beta reports' `restore.scan`, from here to the last mint's answer (`diagRestoreSaid`)
     const scanBegan = Date.now();
-    W.scanSeed(words, urls, row => {
+    Promise.resolve().then(() => W.scanSeed(words, urls, row => {
       // The seed may already have been adopted while this was still running —
       // a mint that answers now still belongs to it, so it is written here
       // rather than being dropped when the screen goes away.
@@ -940,11 +942,11 @@
         if (at >= 0) rows[at] = row; else rows.push(row);
         return { rsRows: rows };
       });
-    }).then(() => {
-      this.setState({ rsBusy: false }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, true); });
+    })).then(() => {
+      this.setState({ rsBusy: false }, () => { if (this.diagRestoreSaid) this.diagRestoreSaid(scanBegan, true); });
       this.seedScanEnded();
     }).catch(e => {
-      this.setState({ rsBusy: false, rsErr: W.reason(e) }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, false); });
+      this.setState({ rsBusy: false, rsErr: W.reason(e) }, () => { if (this.diagRestoreSaid) this.diagRestoreSaid(scanBegan, false); });
       this.seedScanEnded();
     });
   }
@@ -952,17 +954,17 @@
   /* (Build 33) The beta reports' `restore.scan`: how long a restore's look for money took, and whether every mint asked answered whole
    * (`restore.all`), some did (`restore.part`: a mint, or one of its keysets, did not answer), or none did (`restore.none`). Never how much
    * was found, nor which mints. `ok` when the look ended, `failed` when it stopped on an error. */
-  betaRestoreSaid(scanBegan, ended) {
+  diagRestoreSaid(scanBegan, ended) {
     const W = window.FoxyWallet;
-    if (!W || !W.betaStep) return;
+    if (!W || !W.diagStep) return;
     try {
       const rows = this.state.rsRows || [];
       const whole = rows.filter(r => r && r.state === 'done' && !r.partial).length;
       const all = rows.length > 0 && whole === rows.length;
-      if (!ended) W.betaStep('restore.scan', scanBegan, 'failed', { code: all ? 'restore.all' : whole ? 'restore.part' : 'restore.none' });
-      else if (all) W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.all' });
-      else if (whole) W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.part' });
-      else W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.none' });
+      if (!ended) W.diagStep('restore.scan', scanBegan, 'failed', { code: all ? 'restore.all' : whole ? 'restore.part' : 'restore.none' });
+      else if (all) W.diagStep('restore.scan', scanBegan, 'ok', { code: 'restore.all' });
+      else if (whole) W.diagStep('restore.scan', scanBegan, 'ok', { code: 'restore.part' });
+      else W.diagStep('restore.scan', scanBegan, 'ok', { code: 'restore.none' });
     } catch (e) { /* a report is never worth an error */ }
   }
 

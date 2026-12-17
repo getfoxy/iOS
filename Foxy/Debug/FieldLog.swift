@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// What Foxy has been doing, kept on the phone so it can be handed over.
 ///
@@ -171,22 +173,28 @@ enum FieldLog {
      * through the background at all. Still only the lines listed above. */
     private static let keepCapacity = 3000
     private static var saveDue = false
+    /// Serializes copy+write (`saveForNextRun`) against `clear()`'s clear+delete so an older
+    /// or cleared snapshot can never be written back on top of a newer state.
+    private static let fileLock = NSLock()
 
     /// The kept lines written out a few seconds after one is added, at most
-    /// once every five seconds, off the main thread.
+    /// once every five seconds, on the log's own queue so `drain()` waits for it.
     private static func saveSoon() {
         // called with the lock held
         guard !saveDue else { return }
         saveDue = true
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) {
+        queue.asyncAfter(deadline: .now() + 5) {
             lock.lock(); saveDue = false; lock.unlock()
             saveForNextRun()
         }
     }
     private static var keep: [Line] = []
 
+    /// Optional test override for the last-run file URL; nil in the app (uses `Library/Caches/foxy-lastrun.log`).
+    static var keepURLOverride: URL?
+
     private static var keepURL: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)
+        keepURLOverride ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)
             .first?.appendingPathComponent("foxy-lastrun.log")
     }
 
@@ -194,12 +202,18 @@ enum FieldLog {
     /// which is where a force-quit starts, so the run that gets killed is the
     /// run this saves.
     static func saveForNextRun() {
+        fileLock.lock()
+        defer { fileLock.unlock() }
         lock.lock(); let held = Array(keep.suffix(keepCapacity)); lock.unlock()
         guard let url = keepURL, !held.isEmpty else { return }
         let text = held.map { "\(Int($0.at.timeIntervalSince1970 * 1000))\t\($0.text)" }
             .joined(separator: "\n")
         guard let data = text.data(using: .utf8) else { return }
+        #if os(iOS)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
+        #else
+        try? data.write(to: url, options: [.atomic])
+        #endif
         var u = url
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
@@ -256,6 +270,7 @@ enum FieldLog {
     ///
     /// Nothing identifying: `UIDevice.model` is "iPhone", not the model name,
     /// and there is no identifier for vendor, no name, no locale.
+    #if canImport(UIKit)
     static func begin() {
         let device = UIDevice.current
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -271,11 +286,13 @@ enum FieldLog {
         NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification,
                                                object: nil, queue: nil) { _ in saveInBackground() }
     }
+    #endif
 
     /// Lines are redacted and stored here, one after another, never on the caller's thread (PERF-APP-04): a print
     /// on the main thread costs a copy of the line, not the fifteen expressions and the word list run over it.
     private static let queue = DispatchQueue(label: "foxy.fieldlog", qos: .utility)
 
+    #if canImport(UIKit)
     /// The kept lines written out on the log's own queue, inside a background task so iOS gives it the time, after
     /// every line already printed has been stored.
     static func saveInBackground() {
@@ -292,6 +309,7 @@ enum FieldLog {
             }
         }
     }
+    #endif
 
     /// Wait for every line already written to be stored.
     static func drain() { queue.sync {} }
@@ -353,6 +371,8 @@ enum FieldLog {
 
     static func clear() {
         drain()
+        fileLock.lock()
+        defer { fileLock.unlock() }
         lock.lock()
         ring.removeAll()
         keep.removeAll()

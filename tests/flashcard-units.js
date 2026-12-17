@@ -54,6 +54,10 @@
  *      before anything is made, in true words, its rate asked in the load's PIN tap; one with a rate takes them; sats made for one
  *      before (owed) are said to be locked to it; at a mint of dollars alone a card is set up in dollars, not as one of both; with
  *      the mint's currencies not known, the set-up does not begin
+ *   23 LIMITS in the card's own unit (handoff 1C): a dollar card that holds bitcoin, $10 typed for NO PIN MAXIMUM and $5 a second
+ *      for PER SECOND LIMIT, is 1,000 and 500 cents in the yes and on the card; both currencies, dollars alone, and a bitcoin card
+ *      holding either; a figure in the other unit refused by the yes's number and by the write; CHECK YOUR LIMITS once, at the
+ *      owner's read of a dollar card whose limits were written before this build
  *
  * Every page ends with its books per unit off by 0. */
 const fs = require('fs');
@@ -319,10 +323,13 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     w3.card.tap(); w3.card.sent.length = 0;
     await w3.H.W.cardLook(w3.card, { mine: true, price: PRICE });
     ok(cmds(w3.card, '34').length === 0 && w3.card.state.rate === 0, 'a card with a limit and no rate: its first not written unasked');
-    // the number a limit is written with, for the keeper's yes: in the card's own unit
-    ok(JSON.stringify(H.W.cardLimitFigure({ cardUnit: 'sat', sats: 500 })) === JSON.stringify({ n: 500, unit: 'sat' })
-       && JSON.stringify(H.W.cardLimitFigure({ cardUnit: 'usd', sats: 500 })) === JSON.stringify({ n: 500, unit: 'usd' }),
+    /* the number a limit is written with, for the keeper's yes: in the card's own unit. (This passed 500 in and 500 out, and so could
+     * never see a figure worked out in the other unit: it now gives a dollar card a figure in sats, which must be refused, 1C.) */
+    ok(JSON.stringify(H.W.cardLimitFigure({ cardUnit: 'sat', sats: 500, unit: 'sat' })) === JSON.stringify({ n: 500, unit: 'sat' })
+       && JSON.stringify(H.W.cardLimitFigure({ cardUnit: 'usd', sats: 500, unit: 'usd' })) === JSON.stringify({ n: 500, unit: 'usd' }),
        'the yes for a limit names its number in the card’s own unit: sats, or cents on a dollar card');
+    ok((await why(Promise.resolve().then(() => H.W.cardLimitFigure({ cardUnit: 'usd', sats: 10000, unit: 'sat', price: PRICE })))) === 'bad-limit',
+       'and $10 worked out in sats (10,000) is never named to a dollar card as 10,000 cents: refused');
     // the phone's yes names the rate: alone, or with a limit's figures; a rate that is no whole number of sats per dollar is never sent
     const asked = (w3.H.phone.cardApprovals || []).length;
     await w3.H.W.cardApprove({ label: 'set-limit', rate: 1000, card: w3.card.key });
@@ -769,10 +776,12 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       ok(holder.fcRatePrice() === 0, 'suspected: nor at a price older than this phone trusts', String(holder.fcRatePrice()));
       H.W._rateAt = Date.now();
       ok(holder.fcRatePrice() === PRICE, 'suspected: a fresh price of this phone’s own is used');
+      /* LIMITS is in the unit the card keeps its limits in, its record's, whatever it holds (1C: this pinned a dollar card that held
+       * bitcoin to sats, which wrote the sats as cents; changed on purpose) */
       holder.state.fc = { v123: true, unit: 'sat', bal: { usd: 500, sat: 0 }, units: ['sat', 'usd'], balance: 0 };
-      ok(holder.fcLimitUnit() === 'usd', 'suspected: LIMITS on a card holding dollars alone is in dollars');
+      ok(holder.fcLimitUnit() === 'sat', 'suspected: LIMITS on a bitcoin card holding dollars alone is in sats, its own unit');
       holder.state.fc = { v123: true, unit: 'usd', bal: { usd: 500, sat: 10 }, units: ['sat', 'usd'], balance: 500 };
-      ok(holder.fcLimitUnit() === 'sat', 'suspected: and in dollars or sats where it holds bitcoin');
+      ok(holder.fcLimitUnit() === 'usd', 'suspected: and a dollar card’s in dollars where it holds bitcoin too');
       holder.state.fc = { v123: true, unit: 'sat', bal: { usd: 0, sat: 0 }, units: ['sat'], balance: 0 };
       ok(holder.fcLimitUnit() === 'sat', 'suspected: an empty card of bitcoin, as it was set up');
       await settle();
@@ -920,6 +929,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     const screens = () => {
       const a = appOn(H, { screen: 'home' });
       a.price = PRICE;
+      a.state.btcUsd = PRICE;
+      H.W.agreedRate = () => Promise.resolve(PRICE);
       a.twoUnitsOn = () => true;
       a.unitBalance = (u) => (u === 'usd' ? 20000 : 50000);
       const lifted = new Function('return {' + [['01-ui-basics.js', 'currencyPick(unit) {'], ['01-ui-basics.js', 'unitWord(unit) {'],
@@ -1122,8 +1133,9 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
         await uiSettle();
         ok(went.length === 1 && went[0][0] === 100 && went[0][1] === 'usd', 'dollars chosen: on with 100 cents, as SET AMOUNT in dollars went on', JSON.stringify(went));
         a.back();
-        // dollars short: not offered, and nothing asked
+        // dollars short: not offered, and nothing asked (cross-unit USD -> sat verifies price via agreedRate)
         typed('1.00', 'USD', 50, 5000);
+        await uiSettle();
         ok(a.state.screen === 'amount' && !a.state.curCard && went.length === 2 && went[1][0] === 1000 && went[1][1] === 'sat',
            'this phone holds $0.50: dollars are not offered, and the 1,000 sats go on with nothing asked', JSON.stringify(went));
         a.back();
@@ -1578,6 +1590,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     const screens = () => {
       const a = appOn(H, { screen: 'home' });
       a.price = PRICE;
+      a.state.btcUsd = PRICE;
+      H.W.agreedRate = () => Promise.resolve(PRICE);
       a.twoUnitsOn = () => true;
       a.unitBalance = (u) => (u === 'usd' ? 20000 : 50000);
       const lifted = new Function('return {' + [['01-ui-basics.js', 'currencyPick(unit) {'], ['01-ui-basics.js', 'unitWord(unit) {'],
@@ -1701,6 +1715,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       Object.assign(a, (o && o.send) ? {} : lifted());
       if (o && o.send) Object.assign(a, { currencyPick: lifted().currencyPick, unitWord: lifted().unitWord, unitFigure: lifted().unitFigure });
       a.price = PRICE;
+      a.state.btcUsd = PRICE;
+      H.W.agreedRate = () => Promise.resolve(PRICE);
       a.twoUnitsOn = () => true;
       a.unitBalance = (u) => (u === 'usd' ? 20000 : 50000);
       a.satUsd = () => PRICE / 1e8;
@@ -2101,6 +2117,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       await H.W.cardSetUpFor(c, { pin: '1234', anyCard: true, unit: 'usd', noPin: 500, tapLimit: 0, tapUsd: 0, noPinUsd: 0, price });
       const a = appOn(R, { screen: 'home' });
       a.price = PRICE;
+      a.state.btcUsd = PRICE;
+      H.W.agreedRate = () => Promise.resolve(PRICE);
       a.twoUnitsOn = () => true;
       a.walletNow = () => 'usd';
       a.state.balUsdCents = 1000;
@@ -2128,6 +2146,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     {
       const a = appOn(H, { screen: 'home' });
       a.price = PRICE;
+      a.state.btcUsd = PRICE;
+      H.W.agreedRate = () => Promise.resolve(PRICE);
       const W = H.W;
       const units = W.mintUnits;
       W.mintUnits = () => ['usd'];
@@ -2150,6 +2170,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     {
       const a = appOn(H, { screen: 'home' });
       a.price = PRICE;
+      a.state.btcUsd = PRICE;
+      H.W.agreedRate = () => Promise.resolve(PRICE);
       const W = H.W;
       const units = W.mintUnits;
       const c = newCard(H, undefined, {});
@@ -2162,6 +2184,187 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       W.mintUnits = units;
       ok(!pad(a) && !a._fcSu && a.toasts[0] === 'Foxy doesn\u2019t know yet which currencies this mint issues. Connect, then set the card up again.',
          'L2: with the mint’s currencies not known, no set-up begins, and the words say why', JSON.stringify(a.toasts));
+    }
+  }
+
+  /* ---- 23: LIMITS in the card's own unit ---------------------------------------------------------------------------------
+   * A card keeps every limit in its record's unit (cents on a dollar card), whatever it holds. LIMITS, as a person sets it on the card's
+   * screen: a dollar card that holds bitcoin, $10 typed, is 1,000 cents in the yes the phone is asked and on the card; the same with both
+   * currencies and with dollars alone; a bitcoin card $10 at the price in sats, whether it holds bitcoin or dollars alone. A figure in
+   * the other unit is refused before anything is written. A dollar card whose limits an earlier Foxy wrote is shown CHECK YOUR LIMITS
+   * once, at its owner's next read (`fcLimitsCheckMaybe`, `cardLimitsCheckedNote`, `cardLimitsCheckedAll`). */
+  if (want(23)) {
+    const ownerOn = async (H, card) => {
+      H.nfc = card;
+      const holder = appOn(H, { screen: 'flashcard', stack: ['home'] });
+      holder.price = PRICE;
+      card.tap();
+      holder.fcRead();
+      await until('the owner’s read', () => !!holder.state.fc && holder.state.fc.key === card.key && !(holder._fcTaps > 0));
+      await uiSettle();
+      return holder;
+    };
+    const lastYes = (H) => (H.phone.cardApprovals || []).filter((m) => m.label === 'set-limit' && m.figures).slice(-1)[0] || {};
+    // NO PIN MAXIMUM from LIMITS: CONTINUE, NO LIMIT on NO PIN AMOUNT, the dollars typed on the keypad, NEXT, CONFIRM
+    const setNoPin = async (holder, card, dollars) => {
+      holder.toasts.length = 0;
+      holder.fcLimitsGo('nopin');
+      if (cardUp(holder)) cardUp(holder).press('CONTINUE');
+      holder.fcLimitTxNext(0, 0);
+      holder.state.amount = dollars; holder.state.unit = 'USD';
+      holder.fcAmountNext();
+      const shown = holder.state.screen === 'fcLimitConfirm' ? holder.fcLimitSpec().amount : '';
+      card.tap();
+      holder.fcLimitConfirmed();
+      await until('the no PIN maximum to be set', () => holder.toasts.some((t) => /No PIN maximum set/.test(t)) && !(holder._fcTaps > 0));
+      await uiSettle();
+      return shown;
+    };
+    // PER SECOND LIMIT from LIMITS: the rate's chip, NEXT, CONFIRM
+    const setPerSecond = async (holder, card, r) => {
+      holder.toasts.length = 0;
+      holder.fcLimitsGo('tap');
+      if (cardUp(holder)) cardUp(holder).press('CONTINUE');
+      const s = speed(holder);
+      if (!s) return false;
+      s.pick(r).next();
+      card.tap();
+      holder.fcLimitConfirmed();
+      await until('the per second limit to be set', () => holder.toasts.some((t) => /limit set/.test(t)) && !(holder._fcTaps > 0));
+      await uiSettle();
+      return true;
+    };
+
+    // a dollar card that holds bitcoin
+    {
+      const { H, R, card } = await world({ unit: 'usd', session: true });
+      await add(H, card, 20000, 'sat');
+      const holder = await ownerOn(H, card);
+      ok(holder.fcLimitUnit() === 'usd', '1C: LIMITS on a dollar card that holds bitcoin is in its own unit, dollars', holder.fcLimitUnit());
+      const shown = await setNoPin(holder, card, '10.00');
+      const yes = lastYes(H);
+      ok(card.state.noPinLimit === 1000 && yes.unit === 'usd' && yes.numbers && yes.numbers.noPin === 1000 && String(shown).replace(/\s/g, '') === '$10.00',
+         '1C: NO PIN MAXIMUM $10 on a dollar card that holds bitcoin: 1,000 cents shown, asked and written',
+         JSON.stringify({ shown, card: card.state.noPinLimit, yes: [yes.unit, yes.numbers] }));
+      R.W._rate = PRICE; R.W._rateAt = Date.now();
+      const p = await pay(R, card, { sats: 12000, pin: '' });
+      ok(p.refused === 'pin-needed', '1C: and a $12 payment in sats with no PIN asks for the PIN', JSON.stringify(p.refused || p.amount));
+      const paced = await setPerSecond(holder, card, 5);
+      const yes2 = lastYes(H);
+      ok(paced && card.state.tapLimit === 500 && yes2.unit === 'usd' && yes2.numbers && yes2.numbers.tap === 500,
+         '1C: PER SECOND LIMIT $5 on it: 500 cents asked and written', JSON.stringify({ paced, card: card.state.tapLimit, yes: [yes2.unit, yes2.numbers] }));
+      await settle();
+    }
+    // a dollar card that holds both, and one that holds dollars alone
+    for (const both of [true, false]) {
+      const { H, card } = await world({ unit: 'usd', session: true });
+      if (both) await add(H, card, 3000, 'sat');
+      await add(H, card, 500, 'usd');
+      const holder = await ownerOn(H, card);
+      await setNoPin(holder, card, '10.00');
+      ok(card.state.noPinLimit === 1000 && lastYes(H).numbers && lastYes(H).numbers.noPin === 1000,
+         '1C: NO PIN MAXIMUM $10 on a dollar card that holds ' + (both ? 'both currencies' : 'dollars alone') + ': 1,000 cents', String(card.state.noPinLimit));
+      await settle();
+    }
+    // a bitcoin card that holds bitcoin, and one that holds dollars alone: $10 is 10,000 sats at the price, its own unit
+    for (const held of ['sat', 'usd']) {
+      const { H, card } = await world({ unit: 'sat', session: true });
+      await add(H, card, held === 'sat' ? 3000 : 500, held);
+      const holder = await ownerOn(H, card);
+      ok(holder.fcLimitUnit() === 'sat', '1C: LIMITS on a bitcoin card that holds ' + (held === 'sat' ? 'bitcoin' : 'dollars alone') + ' is in sats, its own unit', holder.fcLimitUnit());
+      await setNoPin(holder, card, '10.00');
+      const yes = lastYes(H);
+      ok(card.state.noPinLimit === 10000 && yes.unit === 'sat' && yes.numbers && yes.numbers.noPin === 10000,
+         '1C: NO PIN MAXIMUM $10 on that bitcoin card: 10,000 sats asked and written', JSON.stringify({ card: card.state.noPinLimit, yes: [yes.unit, yes.numbers] }));
+      await settle();
+    }
+    // the second lock: a figure in another unit than the card's is refused, by the yes's number and by the write
+    {
+      const { H, card } = await world({ unit: 'usd' });
+      await add(H, card, 3000, 'sat');
+      ok((await why(Promise.resolve().then(() => H.W.cardLimitFigure({ cardUnit: 'usd', sats: 15625, unit: 'sat', price: 64000 })))) === 'bad-limit'
+         && (await why(Promise.resolve().then(() => H.W.cardLimitFigure({ cardUnit: 'sat', sats: 1000, unit: 'usd' })))) === 'bad-limit',
+         '1C: the yes’s number is refused in another unit than the card’s');
+      // non-integer / coerced values (null, '', boolean, float, string) refused by both cardLimitFigure and cardSetLimit
+      for (const bad of [null, '', false, true, 10.5, '1000']) {
+        ok((await why(Promise.resolve().then(() => H.W.cardLimitFigure({ cardUnit: 'usd', sats: bad, unit: 'usd' })))) === 'bad-limit'
+           && (await why(H.W.cardSetLimit(card, { sats: bad, noPin: true, unit: 'usd' }))) === 'bad-limit',
+           '1C: non-integer/coerced limit refused (' + JSON.stringify(bad) + ')');
+      }
+      card.tap();
+      const was = card.state.noPinLimit;
+      const r = await why(H.W.cardSetLimit(card, { sats: 15625, noPin: true, unit: 'sat', price: PRICE }));
+      ok(r === 'bad-limit' && card.state.noPinLimit === was,
+         '1C: and the write of a limit in sats to a dollar card is refused, nothing written', JSON.stringify([r, card.state.noPinLimit, was]));
+      card.tap();
+      const r2 = await H.W.cardSetLimit(card, { sats: 1000, noPin: true, unit: 'usd', price: PRICE }).then(() => 'written', (e) => e.card);
+      ok(r2 === 'written' && card.state.noPinLimit === 1000, '1C: in its own unit it is written', JSON.stringify([r2, card.state.noPinLimit]));
+      await settle();
+    }
+
+    // CHECK YOUR LIMITS: once, at the owner's next read, for a dollar card whose limits this phone did not write in this build
+    {
+      const unmark = (H, key) => {
+        const all = JSON.parse(H.storage.getItem('foxy.flashcard.limitsChecked') || '{}');
+        delete all[key];
+        H.storage.setItem('foxy.flashcard.limitsChecked', JSON.stringify(all));
+      };
+      const title = (holder) => (cardUp(holder) && cardUp(holder).title) || '';
+      const { H, card } = await world({ unit: 'usd', session: true });
+      await add(H, card, 3000, 'sat');
+      let holder = await ownerOn(H, card);
+      ok(title(holder) !== 'CHECK YOUR LIMITS', '1C: a dollar card set up in this build: nothing to check', title(holder));
+      // as a card whose limits were written before (not in limitsChecked)
+      unmark(H, card.key);
+      // fcRead with an `after` callback (fcLiveFirst): must NOT pop CHECK YOUR LIMITS or mark it
+      {
+        H.nfc = card;
+        const hAfter = appOn(H, { screen: 'flashcard', stack: ['home'] });
+        hAfter.price = PRICE;
+        let ran = false;
+        card.tap();
+        hAfter.fcRead(false, null, () => { ran = true; });
+        await until('fcRead with after', () => ran && !(hAfter._fcTaps > 0));
+        await uiSettle();
+        ok(title(hAfter) !== 'CHECK YOUR LIMITS', '1C: fcRead with after callback does not pop CHECK YOUR LIMITS', title(hAfter));
+      }
+      // unacknowledged prompt (app killed before pressing LIMITS or CLOSE): not marked yet, still prompts on next read
+      holder = await ownerOn(H, card);
+      ok(title(holder) === 'CHECK YOUR LIMITS', '1C: still prompts after skipped fcRead(after)', title(holder));
+      holder = await ownerOn(H, card);
+      const up = cardUp(holder);
+      ok(title(holder) === 'CHECK YOUR LIMITS' && up.has('LIMITS') && up.has('CLOSE'), '1C: a dollar card with limits from before: CHECK YOUR LIMITS at its owner’s read, LIMITS and CLOSE', up && up.all);
+      if (up) up.press('LIMITS');
+      ok(holder.state.screen === 'fcLimits', '1C: LIMITS opens the card’s limits', holder.state.screen);
+      holder = await ownerOn(H, card);
+      ok(title(holder) !== 'CHECK YOUR LIMITS', '1C: and only once', title(holder));
+      // restored phone (card not in foxy.flashcard.cards): still prompts once, then stops after CLOSE
+      {
+        const rows = JSON.parse(H.storage.getItem('foxy.flashcard.cards') || '{}');
+        delete rows[card.key];
+        H.storage.setItem('foxy.flashcard.cards', JSON.stringify(rows));
+        unmark(H, card.key);
+        const rh = await ownerOn(H, card);
+        const rup = cardUp(rh);
+        ok(title(rh) === 'CHECK YOUR LIMITS' && rup && rup.has('CLOSE'), '1C: restored phone (no card row on file) still shows CHECK YOUR LIMITS once', title(rh));
+        if (rup) rup.press('CLOSE');
+        const rh2 = await ownerOn(H, card);
+        ok(title(rh2) !== 'CHECK YOUR LIMITS', '1C: restored phone does not prompt again after CLOSE', title(rh2));
+      }
+      const t0 = process.hrtime.bigint();
+      const check = H.W.cardLimitsToCheck || (() => false);
+      for (let i = 0; i < 1000; i++) check(holder._fcCard);
+      console.log('TIME  CHECK YOUR LIMITS decided after an owner’s read: ' + (Number(process.hrtime.bigint() - t0) / 1e6 / 1000).toFixed(3) + ' ms (once a card is marked)');
+      // a bitcoin card, and a dollar card with no limit: never asked
+      const b = await world({ unit: 'sat', session: true });
+      unmark(b.H, b.card.key);
+      const bh = await ownerOn(b.H, b.card);
+      ok(title(bh) !== 'CHECK YOUR LIMITS', '1C: a bitcoin card is not asked', title(bh));
+      const n = await world({ unit: 'usd', session: true, limits: false });
+      unmark(n.H, n.card.key);
+      const nh = await ownerOn(n.H, n.card);
+      ok(title(nh) !== 'CHECK YOUR LIMITS', '1C: nor a dollar card with no limit', title(nh));
+      await settle();
     }
   }
 

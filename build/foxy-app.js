@@ -162,6 +162,7 @@ class Component extends DCLogic {
   go(s) {
     this.setState(p => Object.assign({ screen: s, stack: p.stack.concat([p.screen]) },
       s === 'history' ? { histMint: '', histCid: null, histSearch: false, histFindText: '', histFind: null, histFilterOpen: false } : {}));
+    if (s === 'history' && this.loadHistory && window.FoxyWallet && window.FoxyWallet.transactions) this.loadHistory();
   }
 
   /* The mint list, opened to switch mints.
@@ -1385,7 +1386,8 @@ class Component extends DCLogic {
      * were weighed against each other are weighed on the invoice that is paid. */
     const fetched = (ask.addr && had && had.addr === ask.addr && had.sats === ask.sats && had.pr
       && this._pf && this._pf.flow === 'send' && (Date.now() - Number(had.at || 0)) < 120000) ? had : null;
-    Promise.resolve().then(() => (ask.addr ? (fetched || W.lookupLnurl(ask.addr, ask.sats)) : { pr: ask.inv })).then(found => {
+    const early = (ask.addr && !fetched && this.lnurlEarlyFor) ? this.lnurlEarlyFor(ask.addr) : null;
+    Promise.resolve().then(() => (ask.addr ? (fetched || W.lookupLnurl(ask.addr, ask.sats, '', null, early ? { well: early } : undefined)) : { pr: ask.inv })).then(found => {
       if (stale()) return null;
       // kept for SEND: the address is not asked again for this payment (`payLnurl`, opts.found)
       if (ask.addr) this._found = found;
@@ -1551,7 +1553,47 @@ class Component extends DCLogic {
    * The dollar price check (`checkSendPrice`) is not among the things waited
    * for: working offline puts the keypad in sats (`syncUnit`), so a payment
    * reaches this screen in dollars only with a route. */
+  /* Early well-known lookup for a Lightning address: started once on SET AMOUNT
+   * while the amount is typed, never re-asked on every key, and dropped if the
+   * address changes or the person cancels out of the send flow. Only the first
+   * request (no amount, no invoice). */
+  lnurlEarlyDrop() {
+    this._lnurlEarlyRun = (this._lnurlEarlyRun || 0) + 1;
+    this._lnurlEarly = null;
+  }
+
+  lnurlEarlyFor(addr) {
+    const a = String(addr || '').trim().replace(/^lightning:/i, '');
+    return (this._lnurlEarly && this._lnurlEarly.addr === a) ? this._lnurlEarly.promise : null;
+  }
+
+  syncLnurlEarly() {
+    if (this._pinLocked || this._putAway) return;
+    const W = window.FoxyWallet;
+    const s = this.state;
+    const scr = s.screen;
+    const inFlow = s.flow === 'send' && s.recipientKind === 'email'
+      && (scr === 'amount' || scr === 'sendConfirm' || scr === 'payFrom' || scr === 'currency');
+    const addr = inFlow ? String(s.recipient || '').trim().replace(/^lightning:/i, '') : '';
+    const isLnurl = !!(addr && W && W.classify && W.classify(addr) === 'lnurl');
+    if (!inFlow || !isLnurl) {
+      if (this._lnurlEarly) this.lnurlEarlyDrop();
+      return;
+    }
+    if (this._lnurlEarly && this._lnurlEarly.addr !== addr) {
+      this.lnurlEarlyDrop();
+    }
+    if (scr !== 'amount' || !W.prefetchLnurl || this.offlineNow()) return;
+    if (this._lnurlEarly && this._lnurlEarly.addr === addr) return;
+    const run = this._lnurlEarlyRun = (this._lnurlEarlyRun || 0) + 1;
+    const promise = Promise.resolve()
+      .then(() => W.prefetchLnurl(addr, { stop: () => run !== this._lnurlEarlyRun }))
+      .catch(() => null);
+    this._lnurlEarly = { addr: addr, run: run, promise: promise };
+  }
+
   syncSend() {
+    if (this.syncLnurlEarly) this.syncLnurlEarly();
     /* First, PAY FROM: with enough at more than one mint, which pays, before the confirmation (26l-pay-from.js). Where it
      * has taken this update, the rest waits for the next, which draws what it chose. */
     if (this.syncPayFrom && this.syncPayFrom()) return;
@@ -2642,6 +2684,7 @@ class Component extends DCLogic {
          * raised as it is, NOW AT that mint: home's balance and history do
          * not move for it, and a payment nobody saw land is asked for twice. */
         if (W.onSwept) W.onSwept((claimed) => { this.stuckInvoiceLanded(claimed); this.refreshBalance(); this.loadHistory(); (claimed || []).forEach((c) => c && c.away && c.awayAt && !(c.till && !this.state.till) && (Number(c.amount) > 0 || Number(c.sats) > 0) && this.announcePayment(c)); });
+        if (W.onMeltsSettled) W.onMeltsSettled(() => { this.refreshBalance(); this.loadHistory(); });
         /* A payment Foxy was closed in the middle of making. The mint had made
          * it, so it is rebuilt from what was written down and put on its own
          * entry — but it never reached the other phone, and the person has to
@@ -3183,6 +3226,7 @@ class Component extends DCLogic {
     clearTimeout(this._reconnectT);
     return W.connect(url, null, null, fromFile ? { fromCache: true } : undefined).then(w => {
       const balance = this.walletReady(w);
+      if (!this.props.startStatic && this.rpReplyKick) this.rpReplyKick(true);
       /* The mint is not asked about every proof held, here or on a return: the
        * same list each launch let it know this wallet over any exit. Ecash
        * spent elsewhere is found when a payment picks it (onSpentElsewhere). */
@@ -3341,9 +3385,9 @@ class Component extends DCLogic {
     }));
 
     this._rsScanning = true;
-    // (Build 33) the beta reports' `restore.scan`, from here to the last mint's answer (`betaRestoreSaid`)
+    // (Build 33) the beta reports' `restore.scan`, from here to the last mint's answer (`diagRestoreSaid`)
     const scanBegan = Date.now();
-    W.scanSeed(words, urls, row => {
+    Promise.resolve().then(() => W.scanSeed(words, urls, row => {
       // The seed may already have been adopted while this was still running —
       // a mint that answers now still belongs to it, so it is written here
       // rather than being dropped when the screen goes away.
@@ -3369,11 +3413,11 @@ class Component extends DCLogic {
         if (at >= 0) rows[at] = row; else rows.push(row);
         return { rsRows: rows };
       });
-    }).then(() => {
-      this.setState({ rsBusy: false }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, true); });
+    })).then(() => {
+      this.setState({ rsBusy: false }, () => { if (this.diagRestoreSaid) this.diagRestoreSaid(scanBegan, true); });
       this.seedScanEnded();
     }).catch(e => {
-      this.setState({ rsBusy: false, rsErr: W.reason(e) }, () => { if (this.betaRestoreSaid) this.betaRestoreSaid(scanBegan, false); });
+      this.setState({ rsBusy: false, rsErr: W.reason(e) }, () => { if (this.diagRestoreSaid) this.diagRestoreSaid(scanBegan, false); });
       this.seedScanEnded();
     });
   }
@@ -3381,17 +3425,17 @@ class Component extends DCLogic {
   /* (Build 33) The beta reports' `restore.scan`: how long a restore's look for money took, and whether every mint asked answered whole
    * (`restore.all`), some did (`restore.part`: a mint, or one of its keysets, did not answer), or none did (`restore.none`). Never how much
    * was found, nor which mints. `ok` when the look ended, `failed` when it stopped on an error. */
-  betaRestoreSaid(scanBegan, ended) {
+  diagRestoreSaid(scanBegan, ended) {
     const W = window.FoxyWallet;
-    if (!W || !W.betaStep) return;
+    if (!W || !W.diagStep) return;
     try {
       const rows = this.state.rsRows || [];
       const whole = rows.filter(r => r && r.state === 'done' && !r.partial).length;
       const all = rows.length > 0 && whole === rows.length;
-      if (!ended) W.betaStep('restore.scan', scanBegan, 'failed', { code: all ? 'restore.all' : whole ? 'restore.part' : 'restore.none' });
-      else if (all) W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.all' });
-      else if (whole) W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.part' });
-      else W.betaStep('restore.scan', scanBegan, 'ok', { code: 'restore.none' });
+      if (!ended) W.diagStep('restore.scan', scanBegan, 'failed', { code: all ? 'restore.all' : whole ? 'restore.part' : 'restore.none' });
+      else if (all) W.diagStep('restore.scan', scanBegan, 'ok', { code: 'restore.all' });
+      else if (whole) W.diagStep('restore.scan', scanBegan, 'ok', { code: 'restore.part' });
+      else W.diagStep('restore.scan', scanBegan, 'ok', { code: 'restore.none' });
     } catch (e) { /* a report is never worth an error */ }
   }
 
@@ -4056,6 +4100,8 @@ class Component extends DCLogic {
     try { const Wa = window.FoxyWallet; if (Wa && Wa._stopAskingAgain) Wa._stopAskingAgain(); } catch (e) {}
     // the help chat's question under way stops, its puzzle and its post with it (26x-help-chat.js `hcStop`)
     if (this.hcStop) this.hcStop();
+    // an early Lightning address lookup stops with Foxy put away so no host alert can appear in the background
+    if (this.lnurlEarlyDrop) this.lnurlEarlyDrop();
     // and a problem report's reply is not asked for from the background (26x-report-replies.js `rpReplyStop`)
     if (this.rpReplyStop) this.rpReplyStop();
     // a card set-up's entries kept for a TRY AGAIN, its PIN among them, are not kept in the background (26j-card-wheel.js `fcSuForget`)
@@ -4357,6 +4403,7 @@ class Component extends DCLogic {
       });
       if (off) this.needScanStage(Object.assign({}, r, { unit: 'usd', amount: got }));
       this.refreshBalance();
+      this.watchToken(got, r.hash, r.swapped === false);
     }).catch(e => {
       this.hideMelt();
       this.setState({ makeBusy: false });
@@ -5940,13 +5987,17 @@ class Component extends DCLogic {
       if (direct) {
         if (req && req.viaTap && W.tag) { try { W.tag(hash, { handed: 'tap' }); } catch (x) {} }
         const website = !!(r.website || (req && !req.viaTap && req.delivery && req.delivery.kind === 'https'));
-        if ((r.confirmed && !website) || r.lockedTo) {
+        const locked = !!r.lockedTo;
+        if (r.confirmed && !website) {
           W.settleTx(hash);
           if (W.forgetClaimedToken) W.forgetClaimedToken(hash);
           if (W.lastTokenHash && W.lastTokenHash() === hash) W.clearLastToken();
-        } else if (!usd || website) {
-          this.watchToken(usd ? 0 : r.sats, hash, false);
-          if (website && W.tag) { try { W.tag(hash, { site: true }); } catch (x) {} }
+        } else {
+          if (locked && W.tag) { try { W.tag(hash, { locked: true }); } catch (x) {} }
+          if (!usd || website || locked) {
+            this.watchToken(usd ? 0 : r.sats, hash, false);
+            if (website && W.tag) { try { W.tag(hash, { site: true }); } catch (x) {} }
+          }
         }
       } else if (!usd) {
         this.watchToken(r.sats, hash, r.swapped === false);
@@ -6009,31 +6060,9 @@ class Component extends DCLogic {
     if (r && Number(r.over) > 0) this.expectChange(Number(r.over), r.hash, rUnit);
     // a payment they are carrying home: the entry a refund would settle
     if (this._carriedPay && !this._carriedPay.hash && r && r.hash) this._carriedPay.hash = r.hash;
-    /* A locked payment is done when it leaves, because the payer cannot ever
-     * take it back: the proofs carry the receiver's key and nothing this phone
-     * holds will open them. Shown as pending it reads as money still within
-     * reach — the amber row invites a reclaim that cannot work — and the claim
-     * watch then raises a note weeks later that reads as a second payment. Unconfirmed or not, there is nothing the payer can
-     * do about it, so there is nothing to keep it open for.
-     *
-     * A delivery that failed outright never reaches here: it throws with the
-     * token attached and the token screen shows it, which is the one case where
-     * the payer still has something to hand over. */
-    /* Marked as having crossed a tap, whatever became of the answer.
-     *
-     * The token itself is kept — an unconfirmed tap may genuinely not have
-     * arrived, and forgetting it would lose the money outright, which is why the
-     * branch below is unchanged. What the mark buys is the other half: this
-     * payment is never offered back.
-     *
-     * RECLAIM takes a token's proofs back with a swap. On a payment that crossed
-     * a tap the receiver may be holding it on trust and unswapped, because they
-     * have no route — that is the whole of what they agreed to — and the mint
-     * will honour the payer's swap. A payer did exactly that and the receiver
-     * read `spent by the payer`. Foxy does not put that button in front of
-     * anybody. The token is still there to
-     * show or copy, which hands it to the same person again and is not a double
-     * spend. */
+    /* A locked payment nobody confirmed keeps its token as unclaimed until the
+     * mint says its pieces are spent, so the payer can still hand it over via
+     * SHARE TOKEN or SHOW QR while RECLAIM stays hidden. */
     if (req && req.viaTap && W.tag) {
       try { W.tag(r.hash, { handed: 'tap' }); } catch (e) {}
     }
@@ -6042,35 +6071,40 @@ class Component extends DCLogic {
      * catch-all 200, and may never redeem them. So the payment is shown as
      * made and the token is kept and watched, as a shown token is, at its own
      * mint, until the mint says its pieces are spent: that watch settles the
-     * entry. It was forgotten at once, and sats a site never took were out of
-     * the wallet with nothing left to take them back with. */
+     * entry. */
     const website = !!(r && (r.website || (req && !req.viaTap && req.delivery && req.delivery.kind === 'https')));
-    if ((confirmed && !website) || (r && r.lockedTo)) {
+    const locked = !!(r && r.lockedTo);
+    if (confirmed && !website) {
       W.settleTx(r.hash);
       if (W.forgetClaimedToken) W.forgetClaimedToken(r.hash);
       if (W.lastTokenHash && W.lastTokenHash() === r.hash) W.clearLastToken();
-      if (!confirmed) {
-        console.log('[foxy] a locked payment was handed over and nobody confirmed it;'
-          + ' settled anyway, because it is not this phone\u2019s to take back');
+    } else {
+      if (locked && W.tag) { try { W.tag(r.hash, { locked: true }); } catch (e) {} }
+      if (!rUnit || website || locked) {
+        // a dollar token as well, for a website or locked payment: the watch reads a token in its own unit
+        this.watchToken(rUnit ? 0 : r.sats, r.hash, false);
+        /* Marked as a website's, so its amber row says it was paid and is being
+         * watched rather than "not yet claimed" beside a RECLAIM, for a site
+         * that answered yes (16-history-lists.js `bySite`). */
+        if (website && W.tag) { try { W.tag(r.hash, { site: true }); } catch (e) {} }
       }
-    } else if (!rUnit || website) {
-      // a dollar token as well, for a website: the watch reads a token in its own unit
-      this.watchToken(rUnit ? 0 : r.sats, r.hash, false);
-      /* Marked as a website's, so its amber row says it was paid and is being
-       * watched rather than "not yet claimed" beside a RECLAIM, for a site
-       * that answered yes (16-history-lists.js `bySite`). */
-      if (website && W.tag) { try { W.tag(r.hash, { site: true }); } catch (e) {} }
+      if (locked && !confirmed) {
+        console.log('[foxy] a locked payment was handed over and nobody confirmed it;'
+          + ' kept as unclaimed and watched until the mint says spent');
+      }
     }
     this.refreshBalance();
     this.loadHistory();
     this.tidyChangeLater();
+    const unconfirmedLocked = locked && !confirmed && !website;
     if (rUnit) {
       // dollars paid: the figure in cents, from the dollar balance, with no fee
       const cents = Math.round(Number(r.amount != null ? r.amount : (req ? (req.unit === 'usd' ? Math.max(0, Math.round(Number(req.amount) || 0)) : req.sats) : 0)) || 0);
       const paidCents = Math.max(0, cents - (Number(r.over) || 0));
       this._paying = null;
       this._lastPay = { unit: 'usd', amount: paidCents, fee: 0, asked: 0 };
-      this.announcePayment({ dir: 'out', sats: 0, unit: 'usd', amount: paidCents, hash: 'request-' + r.hash, to: 'ecash', tokenHash: r.hash });
+      this.announcePayment(Object.assign({ dir: 'out', sats: 0, unit: 'usd', amount: paidCents, hash: 'request-' + r.hash, to: 'ecash', tokenHash: r.hash },
+        unconfirmedLocked ? { says: 'NOT PICKED UP YET' } : {}));
       return;
     }
     if (this._paying && this._paying.unit === 'sat') { this._lastPay = { unit: 'sat', amount: Number(r.sats) || 0, fee: 0, asked: 0 }; this._paying = null; }
@@ -6081,7 +6115,8 @@ class Component extends DCLogic {
      * is still a 2-sat payment. The receiver already says 2; the payer said 4.
      * `over` is 0 on every ordinary send, so this is r.sats everywhere else. */
     const paidOut = Math.max(0, Number(r.sats) - (Number(r.over) || 0));
-    this.announcePayment({ dir: 'out', sats: paidOut, hash: 'request-' + r.hash, to: 'ecash', tokenHash: r.hash });
+    this.announcePayment(Object.assign({ dir: 'out', sats: paidOut, hash: 'request-' + r.hash, to: 'ecash', tokenHash: r.hash },
+      unconfirmedLocked ? { says: 'NOT PICKED UP YET' } : {}));
   }
 
   /* A token from a mint with nothing filed under it. Ask before adding a mint
@@ -6630,7 +6665,8 @@ class Component extends DCLogic {
       else this.walletReady({ name: r.host });
       // its payment never went: marked so, and its detail has no PROOF OF PAYMENT (`txProof`)
       if (hash && W.tag) W.tag(hash, { takenBack: true });
-      this.toast('Took back ' + this.group(r.sats) + ' sats');
+      const backText = r.unit === 'usd' ? this.unitMoney(r.amount || 0, 'usd') : this.group(r.sats) + ' sats';
+      this.toast('Took back ' + backText);
       this.loadHistory();
     }).catch(e => {
       this.hideMelt();
@@ -6931,7 +6967,23 @@ class Component extends DCLogic {
    * once and neither is readable.
    */
   editSendNote() {
-    this.noteSheet(this.state.note || '', (text) => {
+    const isRecv = this.state.screen === 'confirm';
+    const cur = isRecv ? (this._recvNote || '') : (this.state.note || '');
+    this.noteSheet(cur, (text) => {
+      const note = String(text || '').trim();
+      if (isRecv) {
+        this._recvNote = note;
+        const W = window.FoxyWallet;
+        const recv = this.state.recv || {};
+        const invH = this.state.invoiceHash || '';
+        const q = recv.quote || '';
+        const h = invH || recv.hash || q;
+        if (W && W.tag && h) W.tag(h, { note: note });
+        if (W && W.tag && q && q !== h) W.tag(q, { note: note });
+        if (!invH) this.setState({ note: note });
+        this.loadHistory && this.loadHistory();
+        return;
+      }
       this.setState({ note: text });
     });
   }
@@ -7999,18 +8051,18 @@ class Component extends DCLogic {
      * (`tillResume`). Its inbox and outbox the wallet asks itself at every connect. */
     // what a build that collected shop sales left, said once (26t-shop-left.js)
     this.pinUnlocked().then(() => this.shopLeftMaybe()).catch(() => {});
-    // beta reports, in a beta build only: told once, before anything is kept (26v-beta.js)
-    this.pinUnlocked().then(() => this.betaNoticeMaybe()).catch(() => {});
+    // beta reports, in a beta build only: told once, before anything is kept (26v-diagnostics.js)
+    this.pinUnlocked().then(() => this.diagNoticeMaybe()).catch(() => {});
     /* and, once a page, how long from the page's start to here (the wallet ready, the home screen up): the phone keeps it
      * only in a beta build, past the notice, with the switch on */
-    if (!this._betaLaunchSaid && window.FoxyWallet.betaStep && typeof performance !== 'undefined' && performance.timeOrigin) {
-      this._betaLaunchSaid = true;
+    if (!this._diagLaunchSaid && window.FoxyWallet.diagStep && typeof performance !== 'undefined' && performance.timeOrigin) {
+      this._diagLaunchSaid = true;
       /* (Build 32) a load after the run's first (the page's process died, the store read again: `__foxyPageLoad`, FoxyWebView `loadPage`)
        * is `app.page.reload`, from the reload asked for to here */
       const load = window.__foxyPageLoad;
       const began = load && Number(load.n) > 1 && Number(load.at) > 0 ? Number(load.at) : 0;
-      if (began) window.FoxyWallet.betaStep('app.page.reload', began, 'ok');
-      else window.FoxyWallet.betaStep('app.launch.home', performance.timeOrigin, 'ok');
+      if (began) window.FoxyWallet.diagStep('app.page.reload', began, 'ok');
+      else window.FoxyWallet.diagStep('app.launch.home', performance.timeOrigin, 'ok');
     }
     if (this.tillResume && !this._tillResumed) {
       this._tillResumed = true;
@@ -9280,7 +9332,7 @@ class Component extends DCLogic {
   /* (Build 33) The beta reports' `pin.wrong`: how many wrong PINs came before the PIN opened (`ok`) or the wait for too many began
    * (`refused`), and the time from the first. Counts only: never a digit. Said once a run of wrong PINs ends; a right PIN first time says
    * nothing, and the presses while a wait runs are one run. */
-  betaPinWrong(ok, locked) {
+  diagPinWrong(ok, locked) {
     if (!ok && !locked) {
       if (!this._pinWrong) this._pinWrong = { n: 0, began: Date.now(), shut: false };
       this._pinWrong.n += 1;
@@ -9293,9 +9345,9 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const wrongBegan = w.began;
     try {
-      if (W && W.betaStep) {
-        if (ok) W.betaStep('pin.wrong', wrongBegan, 'ok', { counts: { tries: w.n } });
-        else W.betaStep('pin.wrong', wrongBegan, 'refused', { counts: { tries: w.n } });
+      if (W && W.diagStep) {
+        if (ok) W.diagStep('pin.wrong', wrongBegan, 'ok', { counts: { tries: w.n } });
+        else W.diagStep('pin.wrong', wrongBegan, 'refused', { counts: { tries: w.n } });
       }
     } catch (e) { /* a report is never worth an error */ }
   }
@@ -9308,8 +9360,8 @@ class Component extends DCLogic {
   pinTry(pin) {
     const W = window.FoxyWallet;
     const r = W.pinAttempt ? W.pinAttempt(pin) : { ok: W.pinCheck(pin), waitMs: 0 };
-    // (Build 33) the beta reports' wrong PINs, counted (`betaPinWrong`)
-    if (this.betaPinWrong) this.betaPinWrong(!!r.ok, !!r.locked);
+    // (Build 33) the beta reports' wrong PINs, counted (`diagPinWrong`)
+    if (this.diagPinWrong) this.diagPinWrong(!!r.ok, !!r.locked);
     if (r.ok) return { ok: true };
     const secs = Math.ceil((r.waitMs || 0) / 1000);
     const span = secs >= 120 ? Math.ceil(secs / 60) + ' minutes'
@@ -9368,6 +9420,8 @@ class Component extends DCLogic {
      * once, not at its next step (26x-report-replies.js `rpWatchStop`; outside audit #2, NEW-H3). Unlocked, the screen starts a
      * new one. */
     if (this.rpWatchStop) this.rpWatchStop();
+    // drop any early Lightning address lookup so a host-approval alert never appears over FOXY IS LOCKED
+    if (this.lnurlEarlyDrop) this.lnurlEarlyDrop();
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;
@@ -10255,13 +10309,21 @@ class Component extends DCLogic {
    * for 1,190 sats of change said ₿ 13 above it. */
   showTokenCode(token, hash) {
     const W = window.FoxyWallet;
-    let sats = 0;
+    let sats = 0, unit = '', amount = 0;
     try {
       const info = W.tokenInfo(token);
-      sats = info ? Math.round(info.sats != null ? info.sats : info.amount) || 0 : 0;
-    } catch (e) { sats = 0; }
+      if (info) {
+        if (info.unit === 'usd') {
+          unit = 'usd';
+          amount = Math.round(Number(info.amount) || 0);
+        } else {
+          sats = Math.round(info.sats != null ? info.sats : info.amount) || 0;
+        }
+      }
+    } catch (e) { sats = 0; unit = ''; amount = 0; }
     this.setState(p => ({
-      tokenCopied: false, tokenOut: token, tokenOutSats: sats,
+      tokenCopied: false, tokenOut: token, tokenOutUnit: unit,
+      tokenOutSats: unit ? 0 : sats, tokenOutAmount: unit ? amount : 0,
       tokenOutHash: hash || '', tokenOutFee: 0, tokenForPayee: true,
       screen: 'tokenOut', stack: p.screen === 'tokenOut' ? p.stack : p.stack.concat([p.screen]),
     }));
@@ -11044,6 +11106,7 @@ class Component extends DCLogic {
      * and a tap meanwhile ask what is on screen now. A tip added was charged as the amount before it (red team 2026-11-22,
      * POS-H9). */
     this._invoiceRun = (this._invoiceRun || 0) + 1;
+    this._recvNote = '';
     this.setState({ invoice: '', invoiceHash: '', invoiceErr: '', recvAmount: null, recvExpiresAt: null });
     if (!W || !W.connected) { this.setState({ invoiceErr: 'No wallet connected.' }); return; }
     /* An invoice being made at the mint the phone is on, from here to the mint's answer (`_invMaking`): the trip home
@@ -11124,7 +11187,9 @@ class Component extends DCLogic {
     // `ways` is { onion, nostr }, either of which may be missing
     // the part that is a tip, on a cashier's code that offers tips (26p-till-tips.js `tillTipOpt`)
     const tipOpt = this.tillTipOpt ? this.tillTipOpt(inUsd ? Math.round(Number(sats) || 0) : (cents > 0 ? 0 : sats), inUsd ? 0 : cents) : {};
+    const gen = this._inboxGen || 0;
     const make = ways => {
+      if (gen !== (this._inboxGen || 0)) return '';
       const text = inUsd
         ? W.paymentRequest(Math.round(Number(sats) || 0), Object.assign({ deliverTo: ways, purpose: why, unit: 'usd', kept: kept }, tillOpts, tipOpt))
         : W.paymentRequest(cents > 0 ? 0 : sats,
@@ -11133,7 +11198,9 @@ class Component extends DCLogic {
        * once those writes are on disk: until then the screen keeps its loading code (`qrLoadingSrc`). With no native
        * store (a browser), settled() has nothing to wait for. */
       const shown = () => {
+        if (gen !== (this._inboxGen || 0)) return '';
         this._creqs[key] = Object.assign({ text: text, inbox: ways }, sale ? { sale } : {});
+        if (ways && this._inboxUrl === ways) this._inboxShown = true;
         this.setState({ creqMade: Date.now() });
         return text;
       };
@@ -11168,6 +11235,7 @@ class Component extends DCLogic {
       : (this._inboxOpening || (W.openInbox ? W.openInbox() : Promise.reject(new Error('no inbox'))));
     this._inboxOpening = opening;
     const both = opening.then(ways => {
+      if (gen !== (this._inboxGen || 0)) return null;
       this._inboxOpening = null;
       this._inboxUrl = ways;
       // (a screen left while it was opening closes it: `syncInbox`, neon audit REL-CONN-27)
@@ -11384,6 +11452,7 @@ class Component extends DCLogic {
      * (`_inboxGen`, red team 2026-11-23) */
     this._inboxGen = (this._inboxGen || 0) + 1;
     this._inboxUrl = null;
+    this._inboxShown = false;
     this._inboxOpening = null;
     this._inboxLeftAt = 0;
     // (a keeper's sale's requests noted first: a payer who scanned before the trip still pays the sale, 26m-till.js `tillSaleNote`)
@@ -11406,6 +11475,9 @@ class Component extends DCLogic {
     if (this.tillWake) this.tillWake(tillWaits ? -1 : 0);
     // (the Ecash ID's, when it waits, is the armed wait's own: `_cidWakeT`; one that ran out under the lock listens now)
     if (this.cidWake && (!cidWaits || (armed.cidFired && !armed.cidDone))) this.cidWake();
+    // and any open 24-hour Cashu-code requests whose Nostr keys are in Keychain
+    const W = window.FoxyWallet;
+    if (W && W.reqListen) Promise.resolve(W.reqListen()).catch(() => {});
   }
 
   /* The return's wait for one of its two inboxes (DEP-T5), decided the moment Foxy comes back (`watchWake`), before the lock
@@ -11478,6 +11550,7 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     let till = !!(this.state && this.state.till);
     if (!till) { try { till = !!(W && W.tillPasses && W.tillPasses().length > 0); } catch (e) { till = false; } }
+    if (!till) { try { till = !!(W && W.tillPendingCount && W.tillPendingCount() > 0); } catch (e) { till = false; } }
     if (!till) return 0;
     const b = new Uint8Array(4);
     window.crypto.getRandomValues(b);
@@ -11623,8 +11696,13 @@ class Component extends DCLogic {
      * It costs nothing to wait: the phone hands the next screen a fresh warm
      * address immediately (warmSpare), and backgrounding still closes
      * everything outright. */
-    const shown = Object.keys(this._creqs || {}).length > 0;
+    /* `_creqs` is emptied as soon as a request is paid (`forgetRequests`,
+     * `syncTill`), so `_inboxShown` remembers that a request naming this
+     * address was shown: the address stays up 90 s for another payment to the
+     * same code, and an address nobody was ever given still goes at once. */
+    const shown = !!this._inboxShown || Object.keys(this._creqs || {}).length > 0;
     this._inboxUrl = null;
+    this._inboxShown = false;
     if (this.tillSaleNote) this.tillSaleNote();
     this._creqs = {};
     if (W && W.closeInbox) W.closeInbox(shown ? 90 : 0);
@@ -11728,6 +11806,10 @@ class Component extends DCLogic {
      * landed at this phone's own mint, and not before (`carryHomeNow`). */
     const carrying = /^carry:/.test(String(ev.purpose || '')) && !!this.carryHomeNow;
     if (carrying && ev.id) this.txIsNew('req-' + ev.id);
+    // a receive screen paid by Cashu request / tap: retire its unused invoice row (the quote record & key stay)
+    if (!split && !carrying && this.state && this.state.invoiceHash && W && W.retireInvoiceRow) {
+      try { W.retireInvoiceRow(this.state.invoiceHash); } catch (e) {}
+    }
     this.refreshBalance();
     this.loadHistory();
     /* A payment taken at somebody else's mint, on their behalf, because they
@@ -12018,8 +12100,11 @@ class Component extends DCLogic {
     /* A cashier's till: the ecash the mint signs for this invoice is locked to the keeper's key, and goes to the keeper
      * (26m-till.js, `tillLockFor`; the wallet's `invoice`). Asked as it always was otherwise. */
     const tillLock = this.tillLockFor ? this.tillLockFor() : '';
+    const replaces = String((this.state && this.state.invoiceHash) || '');
     // (and the part of it that is a tip, on a cashier's code that offers tips: 26p-till-tips.js `tillTipOpt`)
-    const attempt = (n, waits) => (tillLock ? W.invoice(sats, memo, Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(sats) : {})) : W.invoice(sats, memo)).catch(e => {
+    const attempt = (n, waits) => (tillLock
+      ? W.invoice(sats, memo, Object.assign({ lockPub: tillLock }, replaces ? { replaces } : {}, this.tillTipOpt ? this.tillTipOpt(sats) : {}))
+      : W.invoice(sats, memo, replaces ? { replaces } : undefined)).catch(e => {
       /* A mint switched to a moment ago that has not answered yet (`switchTo`): the invoice is its to make, so the
        * screen waits for it, as long as a connect waits, without spending a try; one that will not answer ends it. */
       if (e && e.foxyConnecting && waits < WAITS && W.routeSoon) {
@@ -12061,6 +12146,7 @@ class Component extends DCLogic {
       }
       W.tag(inv.hash, { note: memo });
       // the note belonged to this invoice, not the next one
+      if (this._recvNote && W && W.tag && inv && inv.hash) W.tag(inv.hash, { note: this._recvNote });
       this.setState({ invoice: inv.bolt11, invoiceHash: inv.hash, note: '', noteDraft: '' });
       // the watch polls and claims at whichever mint is connected, so a mint
       // switch waits until it has paid, expired or been stopped (moneyBusy)
@@ -12173,7 +12259,8 @@ class Component extends DCLogic {
     const G = window.FoxyGate;
     // (a cashier's till: locked to the keeper's key, as `openReceiveNow` asks)
     const tillLock = this.tillLockFor ? this.tillLockFor() : '';
-    const attempt = (n, waits) => W.invoice(cents, memo, Object.assign({ unit: 'usd' }, tillLock ? Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(cents) : {}) : {})).catch(e => {
+    const replaces = String((this.state && this.state.invoiceHash) || '');
+    const attempt = (n, waits) => W.invoice(cents, memo, Object.assign({ unit: 'usd' }, replaces ? { replaces } : {}, tillLock ? Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(cents) : {}) : {})).catch(e => {
       // a mint switched to that has not answered yet: waited for, as `openReceiveNow` waits
       if (e && e.foxyConnecting && waits < 3 && W.routeSoon) {
         return W.routeSoon(this.MINT_ANSWER_WAIT_MS).then(ok => { if (!ok) throw e; return attempt(n, waits + 1); });
@@ -12188,6 +12275,7 @@ class Component extends DCLogic {
       if (this._usdCodeMaking === mine) this._usdCodeMaking = 0;
       if (mine !== this._invoiceRun) { console.log('[foxy] dollar invoice: an older request answered late; letting it go'); return; }
       if (W.tag) W.tag(inv.hash, { note: memo });
+      if (this._recvNote && W && W.tag && inv && inv.hash) W.tag(inv.hash, { note: this._recvNote });
       this.setState({ invoice: inv.bolt11, invoiceHash: inv.hash, note: '', noteDraft: '' });
       this.usdInvoiceUp(inv, mine);
     }).catch(e => {
@@ -12523,20 +12611,24 @@ class Component extends DCLogic {
       this.offlineInvoiceCard();
       return true;
     }
-    const overLightning = () => this.setState(p => ({
-      screen: 'sendConfirm',
-      stack: p.stack.concat([p.screen]),
-      flow: 'send',
-      asset: 'BITCOIN',
-      network: 'LIGHTNING',
-      recipientKind: 'invoice',
-      recipient: t,
-      unit: 'SATS',
-      amount: String(sats),
-      payFrom: 'BITCOIN',
-      // (paid through the mint: no mark left from an earlier scan makes it a token, `payingAsToken`)
-      payAsToken: '',
-    }));
+    const overLightning = () => {
+      this._quotedFor = null;
+      this._feeClearedFor = null;
+      return this.setState(p => ({
+        screen: 'sendConfirm',
+        stack: p.stack.concat([p.screen]),
+        flow: 'send',
+        asset: 'BITCOIN',
+        network: 'LIGHTNING',
+        recipientKind: 'invoice',
+        recipient: t,
+        unit: 'SATS',
+        amount: String(sats),
+        payFrom: 'BITCOIN',
+        // (paid through the mint: no mark left from an earlier scan makes it a token, `payingAsToken`)
+        payAsToken: '',
+      }));
+    };
     /* A connection on its way: straight to the confirmation. Whether the
      * invoice is the mint's own is answered from what is on file above; asking
      * the mint for what is not (below) needs the connection that is not up. */
@@ -12609,10 +12701,10 @@ class Component extends DCLogic {
     /* SEND ALL's own rows (a crossing's landing, a move's melt, a leg's payment) are reported by its own screen alone: a
      * crossing's landing came up as RECEIVED over SEND ALL's report, and the last payment as SENT over home after it
      * (the keeper's test, 2026-12-11). `saOwnsEv`, 26zc-send-all.js. */
-    if (!ev.force && this.saOwnsEv && this.saOwnsEv(ev)) {
+    if (!ev.force && ((this.saOwnsEv && this.saOwnsEv(ev)) || this.state.mrMint)) {
       this.txIsNew(ev.hash || ev.tokenHash);
       if (this._paidQueue) this._paidQueue = this._paidQueue.filter((q) => !(q && q.hash && q.hash === ev.hash));
-      console.log('[foxy] confirmation: SEND ALL’s own, said on its screen, not raised');
+      console.log('[foxy] confirmation: SEND ALL or mint removal’s own, not raised');
       return;
     }
 
@@ -12792,7 +12884,7 @@ class Component extends DCLogic {
       /* But a payment claimed at another mint than the one the phone is on (an on-chain deposit to an address made on
        * a visit, `onchainClaimAway`) is in that mint's pile: NOW AT it, the card transfer's line. It said ADDED TO this
        * balance, which did not move. */
-      paidPlace: nowAt ? { label: 'NOW AT', to: nowAt } : null,
+      paidPlace: (!out && ev.forKeeper) ? { label: 'SENT TO', to: 'THE KEEPER' } : (nowAt ? { label: 'NOW AT', to: nowAt } : null),
       // what arrived or left in its own unit, read first by the paid screen: cents for dollars
       paidUnit: ev.unit || 'sat',
       paidAmount: ev.amount != null ? ev.amount : ev.sats,
@@ -12809,7 +12901,7 @@ class Component extends DCLogic {
       paidAskAgeMs: !out && (ev.askConvert || Number(ev.satsAsked) > 0) && Number(ev.askAgeMs) >= 0 ? Number(ev.askAgeMs) : 0,
       paidConvert: !out && !!ev.askConvert && (Number(ev.usdAsked) > 0 || Number(ev.satsAsked) > 0),
       payOut: out,
-      paidTo: ev.to || (out ? p.recipient : ''),
+      paidTo: ev.to || (out && ev.memo && /^To /.test(String(ev.memo)) ? String(ev.memo).slice(3) : '') || (out ? p.recipient : ''),
       asset: 'BITCOIN',
       unit: 'SATS',
       amount: String(ev.unit && ev.unit !== 'sat' ? 0 : ev.sats),
@@ -13125,6 +13217,36 @@ class Component extends DCLogic {
     return any ? ' You made tokens with SEND ALL. One not claimed yet cannot be taken back after this.' : '';
   }
 
+  /* Unclaimed locked tokens still on this phone: erasing this phone deletes the payer's only copy. */
+  lockedTokensWords() {
+    const W = window.FoxyWallet;
+    let list = [];
+    try { list = W && W._sentTokens ? W._sentTokens() : []; } catch (e) { list = []; }
+    if (!Array.isArray(list)) list = [];
+    const any = list.some((e) => {
+      try { return !!(e && e.hash && !e.card && W.tagsFor && W.tagsFor(e.hash).locked); } catch (x) { return false; }
+    });
+    return any ? ' Some ecash you sent has not been picked up yet. Erasing this phone deletes your only copy.' : '';
+  }
+
+  /* Ecash ID payments in the outbox that no relay has taken yet: the only copy is on this phone, so wiping now loses them. */
+  cidUnsentWords() {
+    const W = window.FoxyWallet;
+    let rows = [];
+    try { rows = W && W.cashuIdOutbox ? W.cashuIdOutbox() : []; } catch (e) { rows = []; }
+    if (!Array.isArray(rows)) rows = [];
+    const any = rows.some((r) => !!(r && (r.state === 'out' || r.state === 'making') && !r.sentAt));
+    return any ? ' An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.' : '';
+  }
+
+  /* Guest till payments still waiting to be confirmed by the keeper: erasing this phone deletes the only copy (no amounts or details). */
+  tillPendingWords() {
+    const W = window.FoxyWallet;
+    let n = 0;
+    try { n = W && W.tillPendingCount ? Number(W.tillPendingCount()) || 0 : 0; } catch (e) { n = 0; }
+    return n > 0 ? ' Some till payments are still waiting to be confirmed by the keeper. Erasing this phone deletes them.' : '';
+  }
+
   /* DELETE ALL DATA is refused while money is moving (audit 2026-12-11 H4): a SEND ALL between its legs, a payment, a swap or
    * anything holding the proof lock would write its record or row into the new wallet, or strand what it carries. Asked at
    * the first prompt and again at the wipe. Answers true when refused (and said). Money in flight only (`moneyMoving`, a request
@@ -13220,7 +13342,10 @@ class Component extends DCLogic {
         'Every mint balance on this phone is erased and a new seed phrase is '
         + 'generated. Only this wallet’s twelve words can bring it back.'
         + (atRisk > 0 ? ' Your on-chain addresses work only on this phone. Money sent to them after this is lost.' : '')
-        + this.sendAllTokensWords(),
+        + this.sendAllTokensWords()
+        + this.lockedTokensWords()
+        + this.cidUnsentWords()
+        + this.tillPendingWords(),
         () => ask('ARE YOU SURE?',
           'Are you sure you want to delete the keys and all data on this device?',
           () => ask('ARE YOU TRIPLE SURE?',
@@ -14357,21 +14482,8 @@ class Component extends DCLogic {
       handle: c.cid ? 'ECASH ID' : c.handle,
       ini: String(this.legacyName(c.name || c.handle)).charAt(0).toUpperCase(),
       tint: c.tint || 'var(--acc)',
-      // an Ecash ID goes to the amount (`cidPayStart`), from the menu's CONTACTS and from SEND's alike, as an address does
-      tap: c.cid ? () => this.cidPayStart(c) : () => this.setState(p => ({
-        screen: 'amount',
-        stack: p.stack.concat([p.screen]),
-        flow: 'send',
-        recipient: c.handle,
-        recipientKind: 'email',
-        asset: 'BITCOIN',
-        network: 'LIGHTNING',
-        payFrom: 'BITCOIN',
-        amount: '',
-        unit: 'USD',
-        // which balance pays is asked again (`syncWalletAsk`)
-        wallet: '', walletAuto: false, walletTapped: false, feeQ: null,
-      })),
+      // route through ctPayOne so SEND ALL, Ecash ID contacts, and Lightning addresses all follow the same path
+      tap: () => this.ctPayOne(c),
     }));
   }
 
@@ -14451,6 +14563,29 @@ class Component extends DCLogic {
       let cents = 0;
       try { cents = Math.round(Number(W.heldIn('usd')) || 0); } catch (e) { cents = 0; }
       if (cents > 0) return fig(this.unitFigure(cents, 'usd')) + ' pending with the mint';
+    }
+    /* A held Lightning payment (`pendingMelts`) or an Ecash ID payment being made when Foxy closed (`cidOutbox` state 'making'):
+     * shown on home while pending instead of disappearing silently until settled (read after swaps so a swap leg is not named twice). */
+    if (W && (W.pendingMelts || W.cashuIdOutbox)) {
+      const mSum = { usd: 0, sat: 0 };
+      try {
+        (W.pendingMelts ? W.pendingMelts() : []).forEach(m => {
+          if (!m) return;
+          const u = m.unit === 'usd' ? 'usd' : 'sat';
+          mSum[u] += Math.max(0, Math.round(Number(m.amount != null ? m.amount : m.sats) || 0));
+        });
+      } catch (e) {}
+      try {
+        (W.cashuIdOutbox ? W.cashuIdOutbox() : []).forEach(r => {
+          if (!r || r.state !== 'making') return;
+          const u = r.unit === 'usd' ? 'usd' : 'sat';
+          mSum[u] += Math.max(0, Math.round(Number(r.amount) || 0));
+        });
+      } catch (e) {}
+      const mParts = [];
+      if (mSum.usd > 0) mParts.push(this.unitFigure(mSum.usd, 'usd'));
+      if (mSum.sat > 0) mParts.push(this.stageMoney(mSum.sat));
+      if (mParts.length) return fig(mParts.join(' and ')) + ' pending with the mint';
     }
     const back = this.recoveringSats();
     if (back > 0) return fig(this.stageMoney(back)) + ' being recovered from the mint';
@@ -15010,7 +15145,19 @@ class Component extends DCLogic {
      * the entry says the price alone; set aside, as a held tail is (08a2-offline-tail.js `cardTailAside`; off by 2 for 0.3 s, Build 28). */
     let aside = 0;
     try { aside = Math.round(Number(W0 && W0.cardTailAside && W0.cardTailAside('sat', at)) || 0); } catch (e) { aside = 0; }
-    const off = whole ? Math.round(run) + held + back + fees + melting - aside : 0;
+    /* Ecash taken offline on trust (`trustedWaiting`): in the balance until online claim, skipped as `atRisk` above; set aside
+     * here so HISTORY does not turn red with DOES NOT ADD UP while offline. */
+    let trusted = 0;
+    try {
+      if (W0 && W0.trustedWaiting) {
+        (W0.trustedWaiting() || []).forEach(r => {
+          if (!r || (r.unit && r.unit !== 'sat')) return;
+          if (at && r.mint && r.mint !== at) return;
+          trusted += Math.max(0, Math.round(Number(r.sats != null ? r.sats : r.amount) || 0));
+        });
+      }
+    } catch (e) { trusted = 0; }
+    const off = whole ? Math.round(run) + held + back + fees + melting - aside - trusted : 0;
     /* Said in the log when it changes, with what it was worked out from: a
      * card that says DOES NOT ADD UP and a diary that cannot say why is a
      * report nobody can act on. */
@@ -15108,7 +15255,17 @@ class Component extends DCLogic {
     // (and a dollar card's tail out for its re-lock, `histAudit`)
     let aside = 0;
     try { aside = Math.round(Number(W0 && W0.cardTailAside && W0.cardTailAside('usd', at)) || 0); } catch (e) { aside = 0; }
-    const off = whole ? Math.round(run) - Math.max(0, arriving.amount - arrivingSeen) + held + back + melting - aside : 0;
+    let trusted = 0;
+    try {
+      if (W0 && W0.trustedWaiting) {
+        (W0.trustedWaiting() || []).forEach(r => {
+          if (!r || r.unit !== 'usd') return;
+          if (at && r.mint && r.mint !== at) return;
+          trusted += Math.max(0, Math.round(Number(r.amount) || 0));
+        });
+      }
+    } catch (e) { trusted = 0; }
+    const off = whole ? Math.round(run) - Math.max(0, arriving.amount - arrivingSeen) + held + back + melting - aside - trusted : 0;
     const sig = [balNow, off, arriving.amount, melting, aside].join('|');
     if (whole && !src && sig !== this._auditSigUsd) {
       if (this._auditOffUsd !== off) {
@@ -15347,8 +15504,8 @@ class Component extends DCLogic {
       const otherList = otherAt ? all.filter(x => !x.mint || strip(x.mint) === otherAt) : [];
 
       // history already showing money in counts, so the prompt survives a
-      // relaunch rather than waiting for the next payment
-      if (all.some(x => x.dir === 'in')) this.setState({ everReceived: true });
+      // relaunch rather than waiting for the next payment (never count a guest till's keeper sales as this phone's own)
+      if (all.some(x => x.dir === 'in' && !x.forKeeper)) this.setState({ everReceived: true });
       const now = new Date();
       const yest = new Date(now.getTime() - 86400000);
       const buckets = { TODAY: [], YESTERDAY: [], EARLIER: [] };
@@ -15474,6 +15631,7 @@ class Component extends DCLogic {
            * pieces of this wallet the mint says somebody else spent (`noteSpentElsewhere`). */
           didNotGo: !!t.didNotGo,
           spentElsewhere: !!t.spentElsewhere,
+          cidSpent: !!t.cidSpent,
           /* Paid to a till that took it for its keeper as no sale, and said so (the wallet's `afterRefusal`, `tillKept`):
            * gone to the keeper, theirs to give back, and not a payment that went through (review 2, round 2, M-a). */
           tillKept: !!t.tillKept,
@@ -15500,6 +15658,8 @@ class Component extends DCLogic {
           handedByTap: meta.handed === 'tap',
           // paid to a website that answered yes, its token kept and watched until the mint says it is spent
           bySite: meta.site === true,
+          // locked to the receiver's key: kept until spent, cannot be reclaimed by this phone
+          locked: meta.locked === true,
           /* The mint's word for where the money went on chain: `txid:vout` from
            * the NUT-30 melt quote, kept as the transaction id alone. Empty
            * until the mint has broadcast — it answers `outpoint: null` before
@@ -15763,9 +15923,8 @@ class Component extends DCLogic {
         histCidRows: cidOn ? grouped(cidBuckets) : null,
         // five hundred payments is the most kept; fewer means this is every one there is (invoice rows do not count, N1)
         historyComplete: (W.moneyRows ? W.moneyRows(all) : all.length) < 500,
-        // (never an invoice's own row that expired: HISTORY keeps it, home's recent list has no room for it; the keeper's
-        //  board d22, option B as recommended, Build 33)
-        txs: buckets.TODAY.concat(buckets.YESTERDAY).filter(t => t.invoice !== 'expired').slice(0, 3).map(t => ({
+        // (never an unpaid/expired invoice or a guest's keeper sale in home's recent list)
+        txs: buckets.TODAY.concat(buckets.YESTERDAY).filter(t => t.invoice !== 'waiting' && t.invoice !== 'expired' && !t.forKeeper).slice(0, 3).map(t => ({
           // the name its HISTORY card shows (`rowTitle`): the note, else its QUICK CODE, else the name
           name: this.rowTitle(t), dir: t.dir, sats: t.sats, time: t.time, rail: 'LIGHTNING', fee: t.fee || 0,
           // what the detail screen names the network by
@@ -17570,16 +17729,16 @@ class Component extends DCLogic {
    * Debug builds only, like every console line (13-console-and-qr.js). */
   /* (Build 33) The beta reports' `screen.view`: the screen just left by its name only (`betaScreenName`: a name off the list is "other"),
    * the time it was up, and whether it was left by turning back (the screen under it on the stack came back: `nav.back`) or by going on
-   * (`nav.on`). Never what it showed. Nothing waits on it, and nothing is sent unless the phone keeps beta reports (08j-beta.js). */
-  betaScreenLeft(prevState, screenBegan) {
+   * (`nav.on`). Never what it showed. Nothing waits on it, and nothing is sent unless the phone keeps beta reports (08j-diagnostics.js). */
+  diagScreenLeft(prevState, screenBegan) {
     const W = window.FoxyWallet;
-    if (!screenBegan || !prevState || !W || !W.betaStep || !W.betaScreenName) return;
+    if (!screenBegan || !prevState || !W || !W.diagStep || !W.diagScreenName) return;
     try {
       const was = prevState.stack || [], is = this.state.stack || [];
       const back = was.length === is.length + 1 && was[was.length - 1] === this.state.screen;
-      const screen = W.betaScreenName(prevState.screen);
-      if (back) W.betaStep('screen.view', screenBegan, 'ok', { code: 'nav.back', screen: screen });
-      else W.betaStep('screen.view', screenBegan, 'ok', { code: 'nav.on', screen: screen });
+      const screen = W.diagScreenName(prevState.screen);
+      if (back) W.diagStep('screen.view', screenBegan, 'ok', { code: 'nav.back', screen: screen });
+      else W.diagStep('screen.view', screenBegan, 'ok', { code: 'nav.on', screen: screen });
     } catch (e) { /* a report is never worth an error */ }
   }
 
@@ -17587,8 +17746,8 @@ class Component extends DCLogic {
     const s = this.state;
     const now = Date.now();
     const held = this._screenAt ? now - this._screenAt : 0;
-    // (Build 33) the screen just left, for the beta reports (`betaScreenLeft`)
-    if (this.betaScreenLeft) this.betaScreenLeft(prevState, this._screenAt);
+    // (Build 33) the screen just left, for the beta reports (`diagScreenLeft`)
+    if (this.diagScreenLeft) this.diagScreenLeft(prevState, this._screenAt);
     this._screenAt = now;
     const flags = [];
     const add = (name, v) => { if (v) flags.push(name + '=' + v); };
@@ -18873,7 +19032,11 @@ class Component extends DCLogic {
     v.open0 = !!this.state.open0;
     v.rot0 = this.state.open0 ? 'rotate(90deg)' : 'rotate(0deg)';
     // opened or shut by hand: nothing is waiting to open it again
-    v.toggleMenu = () => this.setState(p => ({ open0: !p.open0, menuReturn: null }));
+    v.toggleMenu = () => {
+      const opening = !this.state.open0;
+      this.setState(p => ({ open0: !p.open0, menuReturn: null }));
+      if (opening && this.diagRefresh) this.diagRefresh();
+    };
     /* Home's round button at the top left, the menu button's twin: MY ECASH ID (26o-cashu-id.js, `cidShow`), the same
      * screen as the menu's row. Opened from home, not the menu, so nothing is armed: DONE goes back to home. */
     v.cidHomeGo = () => this.cidShow();
@@ -19087,7 +19250,11 @@ class Component extends DCLogic {
     const section = (key, label, path, rows) => /** @type {any[]} */ ([Object.assign({ label, path, hasChev: true, section: key,
       labelInk: SECTION_INK, chevInk: SECTION_INK, headTop: '14px',
       chevRot: shutNow[key] ? 'rotate(0deg)' : 'rotate(90deg)',
-      tap: () => this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: (p.menuShut || {})[key] === false }) })) },
+      tap: () => {
+        const opening = (this.state.menuShut || {})[key] !== false;
+        this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: (p.menuShut || {})[key] === false }) }));
+        if (key === 'settings' && opening && this.diagRefresh) this.diagRefresh();
+      } },
       (() => { const lit = shutNow[key] ? ringOf(rows) : null; return lit ? { ringInk: lit.ringInk, ringInk2: lit.ringInk2, ring: lit.ring } : {}; })(),
       // and a row's count (MY SUPPORT REPORTS' replies waiting), so the menu button's dot leads to the heading and on to the row
       (() => { const n = shutNow[key] ? rows.reduce((t, r) => t + (Number(r && r.badge) || 0), 0) : 0; return n > 0 ? { badge: String(n) } : {}; })())])
@@ -19225,14 +19392,14 @@ class Component extends DCLogic {
          * any kind behind it. */
         { label: 'TECHNICAL LOGS', path: MENU_ICON.logs, tap: shut(() => this.goFieldLog(false)) },
       ],
-      /* Beta reports, in a beta build only (26v-beta.js): the switch, which stays open to be seen to move, and what is
+      /* Beta reports, in a beta build only (26v-diagnostics.js): the switch, which stays open to be seen to move, and what is
        * waiting while it is on. A build from the App Store has neither row. */
       /* On only once the phone holds the notice as seen: before that it keeps and sends nothing, whatever its switch
        * says, so the row reads off (pressing it is agreeing, and turns them on). */
-      (this._beta && this._beta.beta) ? [Object.assign({ label: 'SHARE DIAGNOSTICS', path: MENU_ICON.logs,
-        tap: () => this.betaToggle() }, sw(this.betaSharing()))] : [],
-      (this._beta && this._beta.beta && this.betaSharing())
-        ? [{ label: 'DIAGNOSTICS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : [],
+      (this._diag && this._diag.beta) ? [Object.assign({ label: 'SHARE DIAGNOSTICS', path: MENU_ICON.logs,
+        tap: () => this.diagToggle() }, sw(this.diagSharing()))] : [],
+      (this._diag && this._diag.beta && this.diagSharing())
+        ? [{ label: 'DIAGNOSTICS', path: MENU_ICON.logs, tap: shut(() => this.goDiagnostics()) }] : [],
       /* The texts the opening screen asks the person to agree to, kept in the app (26v-legal.js, Web/foxy-legal.js). */
       [
         { label: 'TERMS', path: MENU_ICON.logs, tap: shut(() => this.legalShow('terms')) },
@@ -19398,8 +19565,8 @@ class Component extends DCLogic {
     const { s, sc } = c;
     const lines = s.flLines;
     // everything, the connection diary, or the errors (26c-field-log.js)
-    const flView = s.flView === 'bad' || s.flView === 'net' || s.flView === 'beta' ? s.flView : 'all';
-    const beta = flView === 'beta';
+    const flView = s.flView === 'bad' || s.flView === 'net' || s.flView === 'diag' ? s.flView : 'all';
+    const diag = flView === 'diag';
     /* Drawn: the newest 1,500. The log holds 10,000 while Foxy is in testing,
      * and that many rows on one screen is a screen that will not scroll. COPY
      * ALL and SHARE still hand over every line. */
@@ -19408,8 +19575,8 @@ class Component extends DCLogic {
     // the rows are made only while the screen is up: every render of every screen made 1,500 of them (PERF-APP-08)
     const rows = sc !== 'fieldLog' ? [] : (lines || []).slice(0, FL_SHOWN).map((l, i) => ({
       key: 'fl' + i,
-      // BETA REPORTS: the hour a step is filed under, never a time of day (26v-beta.js)
-      time: beta ? (l.hour === 'batch' ? 'batch' : String(l.hour || '').slice(11, 16)) : this.flStamp(l.at),
+      // BETA REPORTS: the hour a step is filed under, never a time of day (26v-diagnostics.js)
+      time: diag ? (l.hour === 'batch' ? 'batch' : String(l.hour || '').slice(11, 16)) : this.flStamp(l.at),
       text: String(l.text || ''),
       ink: l.bad ? '#FF5C5C' : 'var(--ink)',
     }));
@@ -19448,9 +19615,9 @@ class Component extends DCLogic {
         + ' them up by itself when it has one.',
       chShort: short > 0,
       isFieldLog: sc === 'fieldLog',
-      flTitle: beta ? 'DIAGNOSTICS' : flView === 'bad' ? 'ERRORS' : flView === 'net' ? 'CONNECTION' : 'LOGS',
+      flTitle: diag ? 'DIAGNOSTICS' : flView === 'bad' ? 'ERRORS' : flView === 'net' ? 'CONNECTION' : 'LOGS',
       flSub: lines === null ? 'Reading…'
-        : beta ? (count > 1 ? (count - 1) + ' waiting, newest first' : 'Nothing waiting.')
+        : diag ? (count > 1 ? (count - 1) + ' waiting, newest first' : 'Nothing waiting.')
         : !count ? (flView === 'bad' ? 'Nothing has gone wrong.'
           : flView === 'net' ? 'No connection lines yet.' : 'Nothing recorded yet.')
         : (lines.length > FL_SHOWN
@@ -19467,18 +19634,18 @@ class Component extends DCLogic {
       flBadBg: flView === 'bad' ? 'var(--acc)' : 'transparent',
       flBadFg: flView === 'bad' ? CTA_INK(s) : 'rgba(var(--ink-rgb),.5)',
       // the three views are the log's; BETA REPORTS has none
-      flPills: !beta,
+      flPills: !diag,
       flShowAll: () => this.flShow('all'),
       flShowNet: () => this.flShow('net'),
       flShowBad: () => this.flShow('bad'),
       /* Said before anything is copied, not after. Tokens and invoices are
        * already gone; what is left still says who you bank with. */
-      flNote: beta ? this.betaNote() : 'Kept on this phone only — Foxy sends none of this anywhere. '
+      flNote: diag ? this.diagNote() : 'Kept on this phone only — Foxy sends none of this anywhere. '
         + 'Tokens, invoices, payment requests, Lightning addresses and keys are already removed. '
         + 'Mint names and amounts are not, so paste it somewhere you trust.',
       // what is shown is what is copied: the whole log, or only this view's lines
       flCopyLabel: s.flCopied ? 'COPIED' : flView === 'all' ? 'COPY ALL' : 'COPY',
-      flClearLabel: beta ? 'DELETE' : 'CLEAR',
+      flClearLabel: diag ? 'DELETE' : 'CLEAR',
       flCopy: () => this.copyFieldLog(),
       // the share sheet, because a session's worth of log is an attachment
       // rather than a paste — and on a Release build this screen is the only
@@ -20603,8 +20770,8 @@ class Component extends DCLogic {
       pickRecvWallet: () => this.pickRecvWallet(),
       recvTapShown: true,
       recvCardShown: cardOk,
-      recvRoundShown: !tillRecv,
-      recvRoundGone: tillRecv,
+      recvRoundShown: !tillRecv || (this.offlineNow() && cashu),
+      recvRoundGone: tillRecv && !(this.offlineNow() && cashu),
       recvBigLabel: tillRecv ? 'PAY WITH FOXY CARD' : 'SHARE',
       recvBigTap: () => (tillRecv ? (cardOk ? this.payByCard() : undefined) : shareQr()),
       /* The code's life is not shown: the mint sets it (a dollar code at Forge lives a minute) and the screen asks for
@@ -22253,6 +22420,8 @@ class Component extends DCLogic {
       goHistory: () => this.go('history'),
       historyGroups: [], histNotes: [], historyEmpty: true, histAuditShown: false, histFabs: false, histFilterOpen: false,
       histCardFoot: '', histCardFootShown: false,
+      histPendingShown: false, histPendingSub: '', histPendingGo: () => {},
+      histGuestBannerShown: false, histGuestBanner: '',
     };
   }
 
@@ -22265,7 +22434,8 @@ class Component extends DCLogic {
     /* Off the screen, the list is not made (PERF-APP-08): every render of every screen (each key of the keypad, each
      * second of a clock) walked, filtered and grouped the whole history for a screen not drawn. Nothing the markup reads
      * outside HISTORY is made here but these. */
-    if (sc !== 'history') return this.renderHistoryAway();
+    const isPendingScreen = sc === 'pending';
+    if (sc !== 'history' && !isPendingScreen) return this.renderHistoryAway();
     const hf = s.histFilter || 'all';
     /* One card's entries, when this screen was opened from that card's own
      * (26f-flashcard.js): only then, read from where it was opened and not
@@ -22273,8 +22443,8 @@ class Component extends DCLogic {
      * filtered. */
     const ofCard = (sc === 'history' && s.histCard && (s.stack || [])[(s.stack || []).length - 1] === 'flashcard') ? String(s.histCard) : '';
     /* HISTORY and a card's own list have the FILTER and the SEARCH (the keeper, 2026-11-22: a card's history matches HISTORY,
-     * with no MINTS); an Ecash ID's own list (`cidAll`) and the till's have neither. */
-    const findable = !!ofCard || !s.cidAll;
+     * with no MINTS); an Ecash ID's own list (`cidAll`), PENDING, and the till's have neither. */
+    const findable = !isPendingScreen && (!!ofCard || !s.cidAll);
     /* One Ecash ID's receives, opened from MY IDS (26o-cashu-id.js, `cidIdHistory`): the rows `loadHistory` read for it from
      * every mint (`histCidRows`, by the wallet's `cashuIdRowIndex`, the rule MY IDS counts by), with no tabs, filters or
      * books; ALL PAYMENTS, or any other way into HISTORY, is the whole list again. */
@@ -22458,8 +22628,20 @@ class Component extends DCLogic {
     /* Open: the rows of a card on file here that was then given away (its "Added" rows) are still left to the card's own list,
      * which this phone can open only while it can read that card, as a lost card's was. */
     const known = (k) => !!(k && W1 && typeof W1.cardKnownHere === 'function' && W1.cardKnownHere(k));
-    const inList = (t) => (ofCard ? !swapLeg(t) && (t.card === ofCard || t.fromCard === ofCard)
-      : swapLeg(t) || t.lost || !(t.fromCard || known(t.card)));
+    const isUnpaidInv = (t) => !!(t && (t.invoice === 'waiting' || t.invoice === 'expired'));
+    const inList = (t) => {
+      if (t && t.forKeeper) return false;
+      if (isPendingScreen) return isUnpaidInv(t);
+      if (isUnpaidInv(t)) return false;
+      return ofCard ? !swapLeg(t) && (t.card === ofCard || t.fromCard === ofCard)
+        : swapLeg(t) || t.lost || !(t.fromCard || known(t.card));
+    };
+    const pendingCount = (!isPendingScreen && allMode)
+      ? rowsAll.reduce((n, g) => n + (g.items || []).filter((t) => isUnpaidInv(t) && !t.forKeeper).length, 0)
+      : 0;
+    const guestPending = (!isPendingScreen && allMode && !s.till && W1 && typeof W1.tillPendingCount === 'function')
+      ? Math.max(0, Math.floor(Number(W1.tillPendingCount()) || 0))
+      : 0;
     /* The cards are drawn only on HISTORY (markup.html, under `isHistory`), and every screen's values are worked out on each
      * render (`renderVals`): off HISTORY no card is made, so a list of every mint's rows costs nothing while the person types
      * an amount or reads home. */
@@ -22469,12 +22651,12 @@ class Component extends DCLogic {
     // (`rowTitle`; on a card's own list, what the row was to the card in place of its name)
     const rowName = (t) => this.rowTitle(ofCard ? Object.assign({}, t, { name: cardName(t) }) : t);
     const nowAt = new Date();
-    const histGroups = (sc !== 'history' ? [] : ofCard ? cardSrc : rowsAll).map(g => ({
+    const histGroups = ((sc !== 'history' && !isPendingScreen) ? [] : ofCard ? cardSrc : rowsAll).map(g => ({
       label: g.label,
       /* (HISTORY's search looks at every row, a card's own list's at the card's; the filter's kind is RECEIVED or SENT as the list
        * reads the row: on a card's own list, as it was to the card) */
-      items: g.items.filter(t => (!findable ? inTab(t) && (hf === 'all' || dirOf(t) === hf) && inList(t)
-        : looking ? found(t) && (!ofCard || inList(t))
+      items: g.items.filter(t => (!findable ? inTab(t) && (isPendingScreen || hf === 'all' || dirOf(t) === hf) && inList(t)
+        : looking ? found(t) && inList(t)
         : (F.kind === 'all' || dirOf(t) === F.kind) && inList(t) && (!F.mintsOff.length || F.mintsOff.indexOf(this.histMintKey(t)) < 0)
           && F.curOff.indexOf(unitOf(t)) < 0 && (!F.netOff.length || F.netOff.indexOf(this.histNetOf(t)) < 0)
           && this.histInRange(t, F.from, F.to))).map(t => Object.assign({
@@ -22525,6 +22707,7 @@ class Component extends DCLogic {
           // (Build 33) a payment the mint refused or gave back, and pieces somebody else spent (16-history-lists.js)
           : t.didNotGo ? 'Did not go \u00b7 your money stayed'
           : t.spentElsewhere ? 'Spent elsewhere \u00b7 the mint says so'
+          : t.cidSpent ? 'Taken back or collected \u00b7 the mint shows it spent'
           // an invoice's own row (Build 33): not paid yet, or past its time with nobody paying it
           : t.invoice === 'expired' ? 'EXPIRED' : t.invoice === 'waiting' ? 'NOT PAID YET'
           : t.failed ? 'Failed' : t.atRisk ? 'AT RISK \u00b7 not settled'
@@ -22539,6 +22722,7 @@ class Component extends DCLogic {
            * token is kept and watched until its mint says it is spent, which
            * is what amber means here (07-history-tokens-mints.js `requestDelivered`). */
           : (t.pending && t.dir === 'out' && t.bySite) ? 'PAID \u00b7 WATCHING'
+          : (t.pending && t.dir === 'out' && t.locked && !t.card && !t.bySite) ? 'NOT PICKED UP YET'
           : t.pending ? (t.dir === 'in' ? 'Pending' : 'Sent \u00b7 not yet claimed') : '',
         /* Its date (TODAY, YESTERDAY or the month and day) and its time, each on a line of its own (`histWhen`); and its mint's
          * name on the right, where the running balance was (the keeper, 2026-11-27), as the filter's MINTS names it. */
@@ -22603,17 +22787,18 @@ class Component extends DCLogic {
     const cardRows = ofCard ? [].concat(...(cardSrc || []).map((g) => g.items)).filter(inList) : null;
     const cardFiltered = !!ofCard && !!this.histFilterCount && this.histFilterCount(s) > 0;
     return {
-      historyEmptySub: (ofCard && !cardFiltered) ? 'Nothing has been done with this card on this phone yet.'
+      historyEmptySub: isPendingScreen ? 'Unpaid invoices show up here.'
+        : (ofCard && !cardFiltered) ? 'Nothing has been done with this card on this phone yet.'
         : s.fresh ? 'Your transactions will show up here.' : 'No transactions match this filter.',
-      isHistory: sc === 'history',
+      isHistory: sc === 'history' || isPendingScreen,
       // the mint's name, as the mint list names it, in the place of HISTORY; a chevron after it to change mints (`goHistMints`)
       // HISTORY, every mint's: no mint's name and no chevron (the keeper, 2026-11-12)
-      histTitle: ofCard ? 'CARD HISTORY' : 'HISTORY',
+      histTitle: isPendingScreen ? 'PENDING' : ofCard ? 'CARD HISTORY' : 'HISTORY',
       histMintPick: false,
       histTitlePlain: true,
       histMintGo: () => (this.goHistMints ? this.goHistMints() : null),
-      // clearing history is the whole wallet's, not one card's
-      histClearVis: ofCard ? 'hidden' : 'visible',
+      // clearing history is the whole wallet's, not one card's or PENDING's
+      histClearVis: (ofCard || isPendingScreen) ? 'hidden' : 'visible',
       historyMint: (window.FoxyWallet && window.FoxyWallet.mintHost
         && window.FoxyWallet.mintHost()) || 'MINT',
       // switching from here comes back here, showing that mint's activity
@@ -22621,6 +22806,11 @@ class Component extends DCLogic {
       histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
       goHistory: () => this.go('history'),
       historyGroups: histGroups,
+      histPendingShown: !isPendingScreen && allMode && !looking && pendingCount > 0,
+      histPendingSub: pendingCount === 1 ? '1 unpaid invoice' : pendingCount + ' unpaid invoices',
+      histPendingGo: () => this.go('pending'),
+      histGuestBannerShown: !isPendingScreen && allMode && !looking && guestPending > 0,
+      histGuestBanner: guestPending === 1 ? '1 payment still to send' : guestPending + ' payments still to send',
       /* (a card this phone owns: where its payments made at other phones come from, at the foot of its list, `fcReceiptFoot`) */
       histCardFoot: (ofCard && this.fcReceiptFoot) ? this.fcReceiptFoot(s) : '',
       histCardFootShown: !!(ofCard && this.fcReceiptFoot && this.fcReceiptFoot(s)),
@@ -22632,17 +22822,17 @@ class Component extends DCLogic {
       // (a card's list with rows of its own at the top is not empty: NOTHING TO SEE YET! is not said under them)
       // (and another mint's rows still being read are not nothing)
       // (a search says what it found under its own box: `histFindLine`)
-      historyEmpty: histGroups.length === 0 && notes.length === 0 && !(findable && s.histSearch),
-      histAuditShown: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
+      historyEmpty: histGroups.length === 0 && notes.length === 0 && !(findable && s.histSearch) && !(!isPendingScreen && (guestPending > 0 || pendingCount > 0)),
+      histAuditShown: !isPendingScreen && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
       /* Where the books sit (the keeper, 2026-11-06: "If audit adds up put it at the end of the history screen. If it doesn't
        * then it's above."): above the first row when they do not add up, or ask for something to be done (change to collect
        * or to hand over), in their warning look with the figure; after the last row otherwise, quiet. Per mint and per tab,
        * as the books are. */
-      histAuditTop: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && (auditTitle === 'DOES NOT ADD UP' || auditAction),
-      histAuditEnd: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && !(auditTitle === 'DOES NOT ADD UP' || auditAction),
+      histAuditTop: !isPendingScreen && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && (auditTitle === 'DOES NOT ADD UP' || auditAction),
+      histAuditEnd: !isPendingScreen && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && !(auditTitle === 'DOES NOT ADD UP' || auditAction),
       histAuditTitle: auditTitle,
       histAuditBody: auditBody,
-      histAuditAction: auditAction && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
+      histAuditAction: !isPendingScreen && auditAction && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
       histAuditCta: showChange ? 'SHOW QR CODE' : 'SCAN CHANGE',
       histAuditGo: () => (showChange && auditShow ? this.openTx(auditShow)
         : this.setState(p => ({ screen: 'sendScan', stack: p.stack.concat([p.screen]), flow: 'send' }))),
@@ -22838,6 +23028,9 @@ class Component extends DCLogic {
     const audit = (window.FoxyWallet && window.FoxyWallet.auditTrail && tx.hash)
       ? window.FoxyWallet.auditTrail(tx.hash) : [];
     const txText = String((tx && (tx.token || (tx.dir === 'in' ? tx.changeToken : tx.kept))) || '');
+    const txLocked = !!(tx && (tx.locked || (audit || []).some(a => a && a.lockedTo)));
+    const txRefundUntil = (tx && tx.dir !== 'in' && tx.token && txLocked && !tx.card && window.FoxyWallet && window.FoxyWallet.tokenRefundUntil)
+      ? Number(window.FoxyWallet.tokenRefundUntil(tx.token)) || 0 : 0;
     // PROOF OF PAYMENT (`txProof`): the record shown and shared, one field a line
     const proof = sc === 'txDetail' && this.txProof ? this.txProof(tx, audit) : null;
     const proofText = proof ? JSON.stringify(proof, null, 1) : '';
@@ -23038,7 +23231,7 @@ class Component extends DCLogic {
       // FAILED before PENDING: a refused payment taken back is not settled, and is not waiting either
       // (Build 33) a payment that did not go and pieces spent elsewhere say so; an invoice's own row says EXPIRED, or NOT PAID YET while it waits
       txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.writtenOff ? 'WRITTEN OFF'
-        : tx.didNotGo ? 'DID NOT GO' : tx.spentElsewhere ? 'SPENT ELSEWHERE' : tx.invoice === 'expired' ? 'EXPIRED' : tx.invoice === 'waiting' ? 'NOT PAID YET' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
+        : tx.didNotGo ? 'DID NOT GO' : tx.spentElsewhere ? 'SPENT ELSEWHERE' : tx.cidSpent ? 'TAKEN BACK OR COLLECTED' : tx.invoice === 'expired' ? 'EXPIRED' : tx.invoice === 'waiting' ? 'NOT PAID YET' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : (tx.pending && tx.dir === 'out' && txLocked && !tx.card) ? 'NOT PICKED UP YET' : tx.pending ? 'PENDING' : 'COMPLETE',
       txStatusInk: (tx.atRisk || tx.highRisk) ? 'var(--bad)' : 'var(--ink)',
       /* An over-payment and its change, which are one transaction.
        *
@@ -23142,15 +23335,24 @@ class Component extends DCLogic {
       txTokenNote: tx.dir === 'in'
         ? (tx.token ? 'Not handed over yet. Locked to the payer\u2019s phone: only they can take it.'
                     : 'Locked to the payer\u2019s phone. If they say it never came, show them this: their wallet will take it, or say it was already claimed.')
-        : (tx.token ? '' : 'Already claimed. Shown to whoever was paid, their wallet will say so.'),
-      txTokenNoteShown: !(tx.dir !== 'in' && tx.token),
+        : (tx.token
+          ? (txLocked && !tx.card
+            ? (txRefundUntil > Date.now()
+              ? 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them. If they don\u2019t take it by ' + this.histDayName(new Date(txRefundUntil), new Date()) + ', it comes back to you by itself.'
+              : txRefundUntil > 0
+              ? 'Nobody took it in time. Foxy is bringing it back to you.'
+              : 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them, and it can\u2019t be taken back.')
+            : '')
+          : 'Already claimed. Shown to whoever was paid, their wallet will say so.'),
+      txTokenNoteShown: !(tx.dir !== 'in' && tx.token && !(txLocked && !tx.card)),
       /* Taking it back is. RECLAIM swaps the proofs away from whoever has them,
        * and on a payment that crossed a tap that is somebody holding it on
        * trust with no route to settle it — the mint will honour the swap and
        * they have no way to see it coming. Offline it is worse again: this
-       * phone cannot even find out whether anybody took it. */
+       * phone cannot even find out whether anybody took it. A locked token
+       * carries someone else's key and cannot be reclaimed by this phone. */
       // (Build 34, the review's L5) hidden while ASK FOXY's TAKE IT BACK runs on this payment (26x-help-flows.js `hxTakeBack`)
-      txCanReclaim: !!tx.token && tx.dir !== 'in' && !tx.handedByTap && !this.offlineNow() && !(this._hxTaking && tx.hash && this._hxTaking[tx.hash]),
+      txCanReclaim: !!tx.token && tx.dir !== 'in' && !tx.handedByTap && !txLocked && !this.offlineNow() && !(this._hxTaking && tx.hash && this._hxTaking[tx.hash]),
       txReclaimCta: s.txReclaiming ? 'RECLAIMING\u2026' : 'RECLAIM THESE SATS',
       txReclaimInk: s.txReclaiming ? 'rgba(var(--ink-rgb),.4)' : 'var(--ink)',
       txReclaim: () => this.reclaimFromTx(tx.token, tx.hash),
@@ -23248,7 +23450,7 @@ class Component extends DCLogic {
     /* Never for a payment that did not happen (the review of 2026-11-27): a failed one, one taken back by this phone, or the
      * taking back itself (`reclaimed`), whose pieces read as spent at the mint and could be shown as a payment made. */
     // (and pieces somebody else spent, Build 33: nothing this phone paid)
-    if (tx.failed || tx.takenBack || tx.spentElsewhere || tx.memo === 'reclaimed' || /^reclaim-/.test(String(tx.hash || ''))) return null;
+    if (tx.failed || tx.takenBack || tx.spentElsewhere || tx.cidSpent || tx.memo === 'reclaimed' || /^reclaim-/.test(String(tx.hash || ''))) return null;
     const hex = (v) => (typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v.trim()) ? v.trim().toLowerCase() : '');
     const net = this.histNetOf ? this.histNetOf(tx) : (tx.net || 'ln');
     const W = window.FoxyWallet;
@@ -23688,6 +23890,14 @@ class Component extends DCLogic {
         this.setState({ trBusy: false, trPlan: null, trFee: null, trErr: '' });
         this.toast(W.reason(e), true);
         if (this.state.screen === 'trConfirm') this.quoteTransfer();
+        if (this.homeAgain) this.homeAgain();
+        return;
+      }
+      const thisQuote = plan && plan.mintQuote && plan.mintQuote.quote ? String(plan.mintQuote.quote) : '';
+      const thisMoved = !!(e && e.movePaid) || (!!thisQuote && !!(W && W.pendingMoves && (W.pendingMoves() || []).some((m) => m && String(m.mintQuote || m.quote || '') === thisQuote)));
+      if (thisMoved) {
+        this.setState({ screen: 'home', stack: [], trPlan: null, trStep: '', trErr: '', trBusy: false });
+        this.toast('Money left ' + (this.mintNameOf(this.state.trFrom) || 'the mint') + ' and is on its way. Foxy will finish claiming it automatically.', true);
         if (this.homeAgain) this.homeAgain();
         return;
       }
@@ -24563,8 +24773,8 @@ class Component extends DCLogic {
   }
 
   loadFieldLog(view) {
-    // BETA REPORTS: what is waiting, from the phone's queue rather than its log (26v-beta.js)
-    if (view === 'beta') { this.betaLoad(); return; }
+    // BETA REPORTS: what is waiting, from the phone's queue rather than its log (26v-diagnostics.js)
+    if (view === 'diag') { this.diagLoad(); return; }
     const W = window.FoxyWallet;
     // only the newest question's answer is shown: a tap on another view overtakes the one before
     const ask = (this._flAsk = (this._flAsk || 0) + 1);
@@ -24593,7 +24803,7 @@ class Component extends DCLogic {
 
   /* `lines` newest first, as the screen holds them; `view` names the heading. */
   flTextOf(lines, view) {
-    if (view === 'beta') {
+    if (view === 'diag') {
       // every word that would be sent, oldest first, the batch line on top
       return 'Foxy diagnostics waiting, ' + Math.max(0, lines.length - 1) + ', as they would be sent.\n\n'
         + lines.slice().reverse().map(l => String(l.hour || '') + '  ' + String(l.text || '')).join('\n') + '\n';
@@ -24640,7 +24850,7 @@ class Component extends DCLogic {
   }
 
   clearFieldLog() {
-    if (this.state.flView === 'beta') { this.betaDeleteAsk(); return; }
+    if (this.state.flView === 'diag') { this.diagDeleteAsk(); return; }
     const W = window.FoxyWallet;
     this.blockedCard('clearLog', {
       tone: 'ask',
@@ -25384,10 +25594,10 @@ class Component extends DCLogic {
     return (Array.isArray(list) ? list : []).filter(x => x && typeof x.k === 'string' && Number(x.at) > since);
   }
   tapMarkPaid(offer, req) {
-    if (this._tapBetaAt) {
-      const began = this._tapBetaAt;
-      this._tapBetaAt = 0;
-      if (window.FoxyWallet && window.FoxyWallet.betaStep) window.FoxyWallet.betaStep('pay.tap', began, 'ok');
+    if (this._tapDiagAt) {
+      const began = this._tapDiagAt;
+      this._tapDiagAt = 0;
+      if (window.FoxyWallet && window.FoxyWallet.diagStep) window.FoxyWallet.diagStep('pay.tap', began, 'ok');
     }
     const keys = this.tapPaidKeys(offer, req);
     // home again from this, the phone does not listen for five seconds (syncTap)
@@ -25429,6 +25639,7 @@ class Component extends DCLogic {
       'The payer is changing mint; tap again in a moment.',
       'Your payer uses a different mint. Both of you must be online to transact between mints.',
       'You are both offline. One of you needs a connection.',
+      'You are both offline, so nothing here could settle this payment. One of you needs a connection.',
       'The payer could not pay without an invoice.',
       'The payer\u2019s Bitcoin price is too old to use.',
       this.shortForReceiver ? this.shortForReceiver() : 'The payer does not have enough to cover this payment.',
@@ -25523,10 +25734,10 @@ class Component extends DCLogic {
    * link the payment is about to cross. When there is no payment there is no
    * link to protect, and holding them is just deafness. */
   tapGaveNothing(why) {
-    if (this._tapBetaAt) {
-      const began = this._tapBetaAt;
-      this._tapBetaAt = 0;
-      if (window.FoxyWallet && window.FoxyWallet.betaStep) window.FoxyWallet.betaStep('pay.tap', began, 'cut');
+    if (this._tapDiagAt) {
+      const began = this._tapDiagAt;
+      this._tapDiagAt = 0;
+      if (window.FoxyWallet && window.FoxyWallet.diagStep) window.FoxyWallet.diagStep('pay.tap', began, 'cut');
     }
     this._pricedFor = null;      // the next tap agrees its own price
     this._crossReady = null;     // and asks its own crossing
@@ -26451,7 +26662,7 @@ class Component extends DCLogic {
        * comes down below, once the next screen is on. */
       this.setState({ nfcLinked: true, tapLinkCode: got.code, tapStage: 'linked' });
       // (Build 32) the beta reports' `pay.tap`: from the phones linked to PAID (`tapMarkPaid`), or to nothing (`tapGaveNothing`)
-      this._tapBetaAt = Date.now();
+      this._tapDiagAt = Date.now();
       /* A beat, then the confirmation opens itself.
        *
        * There is no tap screen to be on any more: this phone was listening
@@ -27102,6 +27313,12 @@ class Component extends DCLogic {
     /* Same mint, but in a unit this phone holds too little of: offline that
      * needs the mint and is said so before anything moves; online it is paid
      * from the other balance through their invoice (`tapUnitHeld`). */
+    if (offline && offer.theirRoute === false && !(W && W._offlineToOffline && W._offlineToOffline())) {
+      console.log('[foxy] tap: both phones are offline; not paid');
+      this.tapRefuseUnit('You are both offline, so nothing here could settle this payment. One of you needs a connection.',
+        'You are both offline. One of you needs a connection.');
+      return;
+    }
     if (offer.sameMint && this.tapUnitHeld && this.tapUnitHeld(offer, sats)) return;
     if (offer.sameMint) { this.openRequest(offer.req, { viaTap: true, theirRoute: offer.theirRoute, asks: offer.asks, theirTill: offer.theirTill }); return; }
     /* Their mint is not this phone's, and this phone has a route.
@@ -29553,15 +29770,13 @@ class Component extends DCLogic {
     return this.stageMoney(this.fcHeld(fc, other), other);
   }
 
-  /* The unit a card's limit is typed in (software 1.23, one figure for both currencies, kept in cents): a card that holds dollars only
-   * takes it in dollars; a card that holds bitcoin, alone or with dollars, in dollars or sats, as a bitcoin card's keypad offers them.
-   * A card before 1.23 in its own unit. */
+  /* The unit a card's limit is typed in: the one the card keeps its limits in, its record's (`fc.unit`: cents on a dollar card, sats on
+   * any other), whatever it holds now. The card takes a limit as the number it is given, in its own unit, and turns only payments of
+   * the other currency at its rate: so a dollar card that holds bitcoin is set in dollars, and a bitcoin card that holds dollars alone
+   * in dollars or sats, as a bitcoin card's keypad offers them. A card before 1.23 in its own unit. */
   fcLimitUnit() {
     const fc = this.state.fc;
     if (!(fc && fc.v123)) return this.fcUnit();
-    /* (by what it holds, the design's rule: bitcoin held, dollars or sats; dollars alone, dollars; nothing yet, by what it was set up to hold) */
-    if (this.fcHeld(fc, 'sat') > 0) return 'sat';
-    if (this.fcHeld(fc, 'usd') > 0) return 'usd';
     return fc.unit === 'usd' ? 'usd' : 'sat';
   }
 
@@ -29709,7 +29924,7 @@ class Component extends DCLogic {
 
   // the screens on which nothing is in progress: a card's address may take the person away from any of them
   // (RESTORE CARD, 'fcRestore', is a list: a take-back under way is its stage, drawn over it)
-  CARD_TAP_FREE = ['home', 'history', 'contacts', 'txDetail', 'flashcard', 'change', 'fieldLog', 'switchMint', 'fcRestore'];
+  CARD_TAP_FREE = ['home', 'history', 'pending', 'contacts', 'txDetail', 'flashcard', 'change', 'fieldLog', 'switchMint', 'fcRestore'];
   // how long a request waits for Foxy to be open before it lapses, and how often it looks again meanwhile
   CARD_TAP_KEEP_MS = 60000;
   CARD_TAP_POLL_MS = 250;
@@ -29769,8 +29984,8 @@ class Component extends DCLogic {
    * asks for a backup of the words over home, is named by its flag. */
   cardTapOver() {
     if (this.state.bkAskOpen) return 'the backup question';
-    // the help chat, drawn by the template over home (26x-help-chat.js): only while home is the screen it covers
-    if (this.state.screen === 'home' && this.state.hc && this.state.hc.open) return 'the help chat';
+    // the help chat, drawn by the template over any screen (26x-help-chat.js)
+    if (this.state.hc && this.state.hc.open) return 'the help chat';
     const lockPad = this._pinLocked ? this._pinEl : null;
     const kids = document.body ? Array.prototype.slice.call(document.body.children) : [];
     for (let i = 0; i < kids.length; i++) {
@@ -30277,20 +30492,25 @@ class Component extends DCLogic {
   fcAmount(flow) {
     // a dollar card's own amounts are dollars, typed exactly with no ₿ toggle (`usdKeypad`), whatever the price
     const usd = this.fcTypedUnitFor(flow) === 'usd';
+    const initUnit = (usd || this.px()) ? 'USD' : 'SATS';
     this.setState(p => ({
       // one keypad at a time: asked from another card question's keypad, this takes its place
       screen: 'amount', stack: p.screen === 'amount' ? p.stack : p.stack.concat([p.screen]), flow,
       // dollars, as the receive flow starts; sats where there is no price to say dollars at
-      amount: '', amountDefault: false, unit: (usd || this.px()) ? 'USD' : 'SATS',
+      amount: '', amountDefault: false, unit: initUnit,
       asset: '', network: '', note: '', noteDraft: '', recipient: '', recipientKind: '',
     }));
+    if ((flow === 'cardAdd' || flow === 'cardSend') && !usd) {
+      const dualSend = flow === 'cardSend' && this.twoUnitsOn && this.twoUnitsOn() && !(this.walletNow && this.walletNow('send'));
+      if (initUnit === 'USD' || dualSend) this.fcWarmPrice();
+    }
   }
 
   /* The unit a card's amount is typed in. ADD FUNDS, WITHDRAW and LIMITS are in the card's own unit: a dollar card's are
    * cents, typed in dollars. FOXY CARD on the send screen has no card on show: it is in the balance the money comes from,
    * dollars where this phone sends from its dollars at a mint with two, and the card tapped must hold that kind. */
   fcTypedUnitFor(flow) {
-    // (a card of 1.23's limit: dollars, or dollars and sats where it holds bitcoin, `fcLimitUnit`)
+    // (a card of 1.23's limit: in the unit the card keeps its limits in, its record's, `fcLimitUnit`)
     if (String(flow) === 'cardLimit' || String(flow) === 'cardLimitTx') return this.fcLimitUnit();
     // (the two amounts of a card's set-up: in what the card will hold, 26j-card-wheel.js `fcSuUnitNow`)
     if (/^cardSu(NoPinTx|NoPin|Tap)$/.test(String(flow))) return this.fcSuUnitNow();
@@ -30333,7 +30553,73 @@ class Component extends DCLogic {
     try { return W.cardLoadFits(card, sats, fc.v123 ? this.fcUnit() : undefined); } catch (e) { return null; }
   }
 
-  fcAmountNext() {
+  /* Pre-warm W.agreedRate() when opening the card amount screen for a cross-unit DEPOSIT/SEND so tapping NEXT finds a
+   * warm figure in `_fcAgreed` and proceeds synchronously. Never changes the screen; a failure or refusal is silently
+   * ignored so NEXT asks again. */
+  fcWarmPrice() {
+    const W = (this.fcW && this.fcW()) || (typeof window !== 'undefined' && window.FoxyWallet);
+    if (!W || typeof W.agreedRate !== 'function') return;
+    const cached = this._fcAgreed;
+    if (cached && cached.rate > 0 && (Date.now() - cached.at) < 60000) return;
+    if (this._fcWarming) return;
+    this._fcWarming = true;
+    Promise.resolve().then(() => W.agreedRate()).then((px) => {
+      this._fcWarming = false;
+      const rate = Number(px) || 0;
+      if (rate > 0) this._fcAgreed = { rate, at: Date.now() };
+    }, () => {
+      this._fcWarming = false;
+    });
+  }
+
+  /* Card SEND and DEPOSIT across units (e.g. typing dollars for a bitcoin card, or dual-balance SEND/DEPOSIT): verify the
+   * BTC/USD rate against W.agreedRate() before converting, refusing if no agreed price is available or if it moved > 2%.
+   * Reuses a verified agreed rate under 60 s old synchronously (0 ms) so repeated taps or post-load retries never stall.
+   * Same-unit flows (dollars to a dollar card, sats to a bitcoin card) proceed immediately with zero extra latency. */
+  fcCheckPrice(proceed) {
+    const W = (this.fcW && this.fcW()) || (typeof window !== 'undefined' && window.FoxyWallet);
+    if (!W || !W.agreedRate) { this.toast('Could not verify the Bitcoin price. Try again.', true); return; }
+    if (this._fcPriceChecking) return;
+    const shown = Number(this.px ? this.px() : this.state.btcUsd) || Number(this.state.btcUsd) || 0;
+    const cached = this._fcAgreed;
+    if (cached && cached.rate > 0 && (Date.now() - cached.at) < 60000 && shown > 0) {
+      if (Math.abs(cached.rate - shown) / cached.rate > 0.02) {
+        this.setState({ btcUsd: cached.rate });
+        this.toast('The Bitcoin price moved. Check the amount and try again.', true);
+        return;
+      }
+      if (cached.rate !== shown) this.setState({ btcUsd: cached.rate });
+      proceed(cached.rate);
+      return;
+    }
+    const run = this._fcPriceRun = (this._fcPriceRun || 0) + 1;
+    this._fcPriceChecking = true;
+    Promise.resolve().then(() => W.agreedRate()).then((px) => {
+      if (run === this._fcPriceRun) this._fcPriceChecking = false;
+      if (run !== this._fcPriceRun || this.state.screen !== 'amount') return;
+      const rate = Number(px) || 0;
+      if (!(rate > 0)) { this.toast('Could not verify the Bitcoin price. Try again.', true); return; }
+      this._fcAgreed = { rate, at: Date.now() };
+      if (!(shown > 0)) {
+        this.setState({ btcUsd: rate });
+        this.toast('Bitcoin price loaded. Check the amount and tap NEXT again.', true);
+        return;
+      }
+      if (Math.abs(rate - shown) / rate > 0.02) {
+        this.setState({ btcUsd: rate });
+        this.toast('The Bitcoin price moved. Check the amount and try again.', true);
+        return;
+      }
+      if (rate !== shown) this.setState({ btcUsd: rate });
+      proceed(rate);
+    }, () => {
+      if (run === this._fcPriceRun) this._fcPriceChecking = false;
+      if (run !== this._fcPriceRun || this.state.screen !== 'amount') return;
+      this.toast('Could not verify the Bitcoin price. Try again.', true);
+    });
+  }
+
+  fcAmountNext(priceChecked) {
     const flow = String(this.state.flow);
     // the set-up's amounts carry on the set-up (26j-card-wheel.js), with no card on show to check them against
     if (/^cardSu(NoPinTx|NoPin|Tap)$/.test(flow)) { this.fcSuAmountNext(); return; }
@@ -30345,6 +30631,17 @@ class Component extends DCLogic {
     const sats = this.fcTyped();
     // FOXY CARD on the send screen has no card on show: the card is the one held to the phone when NEXT is pressed
     if (!fc && flow !== 'cardSend') { this.back(); return; }
+    /* Card SEND and DEPOSIT converting across units (dollars typed for bitcoin, or sats typed for dollars) verify the
+     * price via agreedRate() first instead of trusting the shown price unchecked. */
+    const typedUsd = this.state.unit === 'USD';
+    const dualSend = flow === 'cardSend' && this.twoUnitsOn && this.twoUnitsOn() && !(this.walletNow && this.walletNow('send'));
+    if (!priceChecked && !dualSend && (flow === 'cardSend' || (flow === 'cardAdd' && !this._fcAddFirst))) {
+      const crossUnit = (unit === 'sat' && typedUsd) || (unit === 'usd' && !typedUsd);
+      if (crossUnit && (parseFloat(this.state.amount) || 0) > 0) {
+        this.fcCheckPrice(() => this.fcAmountNext(true));
+        return;
+      }
+    }
     // DEPOSIT on a card of both currencies: the amount was typed first, and which pays is asked now
     if (flow === 'cardAdd' && this._fcAddFirst) { this.fcAddWhich(); return; }
     /* SEND > FOXY CARD from home at a mint with two balances, the send not started in either: the figure is kept in both (dollars
@@ -30357,11 +30654,17 @@ class Component extends DCLogic {
        * can, that one, with nothing asked; where neither can, said. The card then takes it in the one it holds (`fcSendGuard`). */
       const canUsd = fig.usd > 0 && fig.usd <= this.fcHave('usd');
       const canSat = fig.sat > 0 && fig.sat <= this.fcHave('sat');
+      let goInChecked = false;
       const goIn = (u2) => {
-        const alt2 = u2 === 'usd' ? { sats: fig.sat, have: this.fcHave('sat') } : null;
+        if (!goInChecked && ((u2 === 'sat' && typedUsd) || (u2 === 'usd' && !typedUsd))) {
+          this.fcCheckPrice(() => { goInChecked = true; goIn(u2); });
+          return;
+        }
+        const figNow = { usd: this.centsTyped(), sat: this.wantedSats() };
+        const alt2 = u2 === 'usd' ? { sats: figNow.sat, have: this.fcHave('sat') } : null;
         this._fcSendTapped = false;
         // (the PIN first, then the card, the PIN bound to the card tapped: the keeper, 2026-12-02, option B; `fcSendPinFirst`)
-        if (this.fcSendPinFirst()) this.fcSendAsk(fig[u2], u2, alt2); else this.fcSendRun(fig[u2], '', u2, alt2);
+        if (this.fcSendPinFirst()) this.fcSendAsk(figNow[u2], u2, alt2); else this.fcSendRun(figNow[u2], '', u2, alt2);
       };
       if (canUsd && canSat) {
         this.fcPickUnit({ question: 'SEND WHICH TO THE CARD?', foot: 'Either balance could pay. The card takes it in the one it holds.',
@@ -30442,33 +30745,33 @@ class Component extends DCLogic {
    * (`cardTapCount`). Begun as the flow begins (a payment's first tap, `fcPayStart`; a pickup's read, `fcPickupOffer`); said once, as it
    * ends: done, or failed (`fcFailed`, the card's error read by `betaCardOutcome`). A new one of the same kind replaces one never ended.
    * Never waits on anything. */
-  /* (review L8) Each in a try/catch: a report never breaks the card flow it times. (review L7) A flow over `FC_BETA_MOST_MS` old, ended
+  /* (review L8) Each in a try/catch: a report never breaks the card flow it times. (review L7) A flow over `FC_DIAG_MOST_MS` old, ended
    * either way, says nothing: a pickup set aside and finished much later is not one long pickup. */
-  FC_BETA_MOST_MS = 600000;
-  fcBetaBegin(kind, began, at) {
+  FC_DIAG_MOST_MS = 600000;
+  fcDiagBegin(kind, began, at) {
     try {
       const W = this.fcW ? this.fcW() : null;
-      if (!W || !W.betaStep || !W.cardTapCount) return;
+      if (!W || !W.diagStep || !W.cardTapCount) return;
       const t = at && typeof at === 'object' && Number(at.sheets) >= 0 && Number(at.taps) >= 0 ? { sheets: Number(at.sheets), taps: Number(at.taps) } : W.cardTapCount();
-      this._fcBeta = this._fcBeta || {};
-      this._fcBeta[kind] = { began: Number(began) || Date.now(), at: t };
+      this._fcDiag = this._fcDiag || {};
+      this._fcDiag[kind] = { began: Number(began) || Date.now(), at: t };
     } catch (x) { /* a report is never worth an error */ }
   }
-  fcBetaEnd(kind, e) {
+  fcDiagEnd(kind, e) {
     try {
       const W = this.fcW ? this.fcW() : null;
-      const b = this._fcBeta && this._fcBeta[kind];
-      if (!b || !W || !W.betaStep || !W.cardTapCount) return;
-      this._fcBeta[kind] = null;
-      if (!(Date.now() - b.began <= this.FC_BETA_MOST_MS)) return;
+      const b = this._fcDiag && this._fcDiag[kind];
+      if (!b || !W || !W.diagStep || !W.cardTapCount) return;
+      this._fcDiag[kind] = null;
+      if (!(Date.now() - b.began <= this.FC_DIAG_MOST_MS)) return;
       const now = W.cardTapCount();
       const sheets = Math.max(0, now.sheets - b.at.sheets), taps = Math.max(0, now.taps - b.at.taps);
       const began = b.began;
       if (kind === 'pay') {
-        if (!e) W.betaStep('card.pay', began, 'ok', { counts: { sheets: sheets, taps: taps } });
-        else W.betaStep('card.pay', began, W.betaCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
-      } else if (!e) W.betaStep('card.pickup', began, 'ok', { counts: { sheets: sheets, taps: taps } });
-      else W.betaStep('card.pickup', began, W.betaCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
+        if (!e) W.diagStep('card.pay', began, 'ok', { counts: { sheets: sheets, taps: taps } });
+        else W.diagStep('card.pay', began, W.diagCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
+      } else if (!e) W.diagStep('card.pickup', began, 'ok', { counts: { sheets: sheets, taps: taps } });
+      else W.diagStep('card.pickup', began, W.diagCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
     } catch (x) { /* a report is never worth an error */ }
   }
 
@@ -30485,8 +30788,8 @@ class Component extends DCLogic {
   fcFailed(e, o) {
     const opt = o || {};
     // (Build 32) a card flow the beta reports were timing ends here, as it failed: whichever was going
-    this.fcBetaEnd('pay', e || {});
-    this.fcBetaEnd('pickup', e || {});
+    this.fcDiagEnd('pay', e || {});
+    this.fcDiagEnd('pickup', e || {});
     // the receive's invoice, held while the card paid (`fcHoldInvoice`), is asked again: the card's payment did not land
     if (this._fcHeldWatch) this.fcLetInvoice();
     const kind = String((e && e.card) || '');
@@ -30676,13 +30979,20 @@ class Component extends DCLogic {
        * has not answered yet, once it has. Said by what the person was doing. */
       /* Not made yet (no route to the mint): there is nothing to write, and a
        * TAP CARD here only found "nothing was waiting for this card". */
-      'interrupted': () => Object.assign({ tone: 'warn', title: opt.paying ? 'NOT PAID' : 'THE CARD LEFT TOO SOON',
-        reason: 'The card was taken away too soon. ' + (opt.paying ? 'Nothing was paid. ' : 'Nothing was taken. ')
-          + (e.made === false
-            ? 'What it signed for is made ready to go back on it once this phone reaches the mint, and the card\u2019s next tap here puts it back.'
-            : 'Tap it again to put back the ' + this.fcSats(e.owed, u) + ' it signed for. ' + this.fcNoPinWords()),
-        chip: 'Hold it still until the phone says to remove it.' },
-        e.made === false ? { shut: { label: 'OK' } } : { retry: 'TAP CARD', go: () => this.fcWriteAsk({}), shut: { label: 'LATER' } }),
+      'interrupted': () => e.askBack
+        ? { tone: 'warn', title: 'THE CARD LEFT TOO SOON',
+            reason: e.renewing
+              ? 'The card was taken away while renewing. Tap it again with its PIN to bring the money into this phone, then add it back onto the card.'
+              : 'The card was taken away as it was signing. Tap it again with its PIN to finish the withdrawal.',
+            chip: 'Hold it still until the phone says to remove it.',
+            retry: 'TAP CARD', go: () => this.fcAskBackStart(e.key, u), shut: { label: 'LATER' } }
+        : Object.assign({ tone: 'warn', title: opt.paying ? 'NOT PAID' : 'THE CARD LEFT TOO SOON',
+            reason: 'The card was taken away too soon. ' + (opt.paying ? 'Nothing was paid. ' : 'Nothing was taken. ')
+              + (e.made === false
+                ? 'What it signed for is made ready to go back on it once this phone reaches the mint, and the card\u2019s next tap here puts it back.'
+                : 'Tap it again to put back the ' + this.fcSats(e.owed, u) + ' it signed for. ' + this.fcNoPinWords()),
+            chip: 'Hold it still until the phone says to remove it.' },
+            e.made === false ? { shut: { label: 'OK' } } : { retry: 'TAP CARD', go: () => this.fcWriteAsk({}), shut: { label: 'LATER' } }),
       'spent': () => ({ title: opt.taken ? 'NOT PAID' : 'ALREADY SPENT',
         reason: 'The mint says this card’s money was already spent.' }),
       'no-nfc': () => ({ tone: 'warn', title: 'NO CARD READER', reason: 'This phone cannot read a card.' }),
@@ -30952,9 +31262,14 @@ class Component extends DCLogic {
     const opt = o || {};
     /* A card paid this screen directly: its invoice is marked so (`quoteByCard`), kept, and asked once a launch until it expires, not on
      * every return to Foxy (the XS log, 2026-11-29) */
-    if (this._fcHeldWatch && opt.paying && !opt.usd && !opt.btc && !opt.xm) {
+    if (opt.paying && !opt.usd && !opt.btc && !opt.xm) {
       const W = this.fcW();
-      try { if (W && W.quoteByCard) W.quoteByCard(this._fcHeldWatch); } catch (e) {}
+      if (this._fcHeldWatch) {
+        try { if (W && W.quoteByCard) W.quoteByCard(this._fcHeldWatch); } catch (e) {}
+      }
+      if (this.state && this.state.invoiceHash && W && W.retireInvoiceRow) {
+        try { W.retireInvoiceRow(this.state.invoiceHash); } catch (e) {}
+      }
     }
     this._fcHeldWatch = '';
     /* A dollar receive paid by a bitcoin card is not over when the card has paid: the receive screen stays, watching its
@@ -31499,8 +31814,8 @@ class Component extends DCLogic {
   fcPayStart(sats, offline, share, send, usd, terms) {
     // a new payment: no card yet that a PIN would be for (`_fcPinCard`, set by the card's answer)
     this._fcPinCard = null;
-    // (Build 32) the beta reports' `card.pay`, from this first tap (`fcBetaBegin`)
-    this.fcBetaBegin('pay');
+    // (Build 32) the beta reports' `card.pay`, from this first tap (`fcDiagBegin`)
+    this.fcDiagBegin('pay');
     this.fcPayRun(sats, '', offline, false, share, send, usd, terms);
   }
 
@@ -31515,7 +31830,7 @@ class Component extends DCLogic {
       tone: 'warn', title: 'LIMIT REACHED. ENTER PIN.',
       reason: this.FC_LIMIT_REACHED,
       retry: 'ENTER PIN', go: () => then(),
-      shut: { label: 'CANCEL' },
+      shut: { label: 'CANCEL', tap: () => { if (this.fcTapClose) this.fcTapClose(); } },
     });
   }
 
@@ -31732,7 +32047,7 @@ class Component extends DCLogic {
           this.fcAnimHook('fcAnimPaid', !!(chA && !chA.written && !chA.unmade && owedA > 0) || backA > 0, !!(chA && chA.unmade && owedA > 0));
         }
         // paying out of this phone: the card has paid this phone, and the payment it is for is made now
-        if (send) { this.fcBetaEnd('pay'); this.fcOutPay(r, send, sats); return; }
+        if (send) { this.fcDiagEnd('pay'); this.fcOutPay(r, send, sats); return; }
         this.haptic && this.haptic('success');
         // the unit the card paid in, and what it paid in it: a dollar card's cents, a bitcoin card's sats
         const unit = this.fcUnitOf(r);
@@ -31789,7 +32104,7 @@ class Component extends DCLogic {
          * the history pass says PAYMENT RECEIVED, as for any payment. A share of a bill has the entry noted on its row,
          * and is ticked from it, since the entry is settled. */
         if (r && r.kept) {
-          this.fcBetaEnd('pay');
+          this.fcDiagEnd('pay');
           if (opt.share) this.fcShareNote(opt.share, r.hash);
           if (r.hash) opt.entry = r.hash;
           this.fcMoved(opt);
@@ -31813,7 +32128,7 @@ class Component extends DCLogic {
           && ((ch.held && ch.tailLater) || (!pin && !send && this.fcTailOnly(r && r.hash, ch.card))));
         const receiving = !!(ch && !ch.written && !ch.unmade && owe > 0) && !tailLater;
         // (Build 32) the beta reports' `card.pay`: done here, unless a change tap is still to come (`fcWriteRunNow` ends it then)
-        if (!receiving) this.fcBetaEnd('pay');
+        if (!receiving) this.fcDiagEnd('pay');
         // the change went back in the same sheet: the payment is whole, and its PAYMENT RECEIVED goes up now
         if (ch && ch.written && owe > 0) this.fcReleaseConfirm('the change is back on the card');
         // no change to take after all (too small, or not made): the confirmation is not held for it
@@ -33331,8 +33646,8 @@ class Component extends DCLogic {
                  // (money made for one card between its taps, `fcNotYet`: the write held to that card, any other refused before anything is written)
                  return W.cardWrite(link, Object.assign({ progress }, how, opt.only ? { only: opt.only } : {}));
                })
-      // (Build 32) a payment's change tap ends its `card.pay` (`fcBetaEnd`; nothing where no payment is being timed)
-      .then((r) => { if (changeTap) this.fcBetaEnd('pay'); return this.fcWrote(r, opt); },
+      // (Build 32) a payment's change tap ends its `card.pay` (`fcDiagEnd`; nothing where no payment is being timed)
+      .then((r) => { if (changeTap) this.fcDiagEnd('pay'); return this.fcWrote(r, opt); },
             /* Not the owner after all (another card was tapped), or not the tap
              * after a payment after all: the PIN is what writes then. */
             /* And a card that wants its PIN where none was given (a card of 1.21 and on wants it for every load, its owner's too): the
@@ -34242,7 +34557,9 @@ class Component extends DCLogic {
         // change a till never handed over has been fetched and put on: said in passing, as change put back always is
         if (card && card.owes && card.owes.wrote > 0) { this.haptic && this.haptic('success'); this.refreshBalance(); this.loadHistory(); }
         // its owner, online, and its money near its date: the renewal is offered now
-        this.fcRefreshMaybe(card);
+        const renewShown = this.fcRefreshMaybe(card);
+        // a dollar card whose limits were set before this build: its owner is asked once to look at them (not over a pending flow or renewal)
+        if (typeof after !== 'function' && !renewShown) this.fcLimitsCheckMaybe(card);
       }, (e) => {
         this._fcTagNew = 0;
         // (the way a read ends that read nothing, for the caller that wants to say so: `myCardOpen`)
@@ -34983,6 +35300,10 @@ class Component extends DCLogic {
       // a deposit's money that no pieces could be made of stays on this phone, and its history row says so (`fcDepKept`)
       if (pr.dep && !this.fcPrepOwed(e)) this.fcDepKept(pr.dep, true);
       if (run.closed) return;
+      if (e && e.card === 'keys-pin' && pin) {
+        this.fcSendRun(sats, pin, u, null, null, (pr && pr.key) || undefined, pinGen);
+        return;
+      }
       this.fcFailed(e, {});
     });
   }
@@ -35301,6 +35622,59 @@ class Component extends DCLogic {
         // (by itself only for the flow still current: a newer card flow has the sheet now)
         this._fcResumeT = setTimeout(() => { if (this.fcFlowLive(f)) this.fcWithdrawRun(sats ? ask : 0, pin, took, { rest: ask }, u, f); }, 2500);
       });
+  }
+
+  /* Finish a withdrawal cut off as the card signed: asks for the PIN, then runs a tap that asks for the signature and nothing else. */
+  fcAskBackStart(key, unit) {
+    const W = window.FoxyWallet;
+    if (!W) return;
+    const u = unit === 'usd' ? 'usd' : (unit === 'sat' ? 'sat' : '');
+    this.fcAskPin({
+      title: 'CARD PIN',
+      subtitle: 'Tap the card to finish the withdrawal.',
+      cta: 'TAP CARD',
+    }, (pin) => {
+      const f = this.fcFlowStart(pin, key);
+      this.fcTap({ pinGen: f.lock, flow: 'withdraw', warm: true },
+        (link, on, progress) => W.cardAskBackTap(link, Object.assign({ pin, on, progress }, f.card ? { only: f.card } : {}, u ? { unit: u } : {})))
+        .then((r) => {
+          const got = this.fcAmt(r);
+          const ru = (r && r.unit) || u || 'sat';
+          if (r && r.hash) this.txIsNew(r.hash);
+          this.fcMoved({});
+          if (got > 0) {
+            if (r && r.card && this.fcWithdrew(r.card)) { this.fcWithdrawnScreen(got, ru); }
+            else { this.fcGone(); this.fcWithdrawnScreen(got, ru); }
+            const ch = r && r.change;
+            if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, ru, pin, ch.card, r.hash);
+            return;
+          }
+          if (r && r.card) this.fcWithdrew(r.card);
+          if (r && r.found > 0) {
+            this.blockedCard('fc-askback-found', {
+              tone: 'warn', title: 'MONEY ON ITS WAY',
+              reason: 'Nothing is lost. Wait for it to settle before paying again.',
+              shut: { label: 'OK' },
+            });
+            return;
+          }
+          if (r && r.lost) {
+            this.blockedCard('fc-askback-lost', {
+              tone: 'warn', title: 'NOT TAKEN OFF',
+              reason: 'This card no longer holds that signature. If this phone set it up, you can recover it after its date with RESTORE LOST CARD.',
+              shut: { label: 'OK' },
+            });
+            return;
+          }
+          this.blockedCard('fc-askback-none', {
+            tone: 'warn', title: 'NOT TAKEN OFF',
+            reason: 'The card did not finish signing. Your money is still on the card.',
+            shut: { label: 'OK' },
+          });
+        }, (e) => {
+          this.fcFailed(e, { taken: true, again: () => this.fcAskBackStart(key, u) });
+        });
+    });
   }
 
   /* The end of a withdrawal that took money off the card: the app's own success screen, RECEIVED, with its flash, as money that
@@ -35881,7 +36255,7 @@ class Component extends DCLogic {
       if (Number(keep) > 0) sats = Math.round(Number(keep) / p * 1e8);
       if (txUsd) tx = Object.assign({}, typedTx, { n: Math.round(Number(typedTx.usd) / p * 1e8) });
     }
-    const more = v123 ? Object.assign({ unit: lu, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) }, answer || {}) : {};
+    const more = v123 ? Object.assign({ unit: lu, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) }, answer || {}) : { unit: lu };
     /* (a per tap limit on a card with pieces larger than it: its money is recut under it in the same tap, under its limits lifted, as the
      * wallet's `cardSetLimit` does it: with the PIN or on a card that has none, a card of the deep drawer, not one that holds both currencies) */
     const fcL = this.state.fc;
@@ -35896,7 +36270,7 @@ class Component extends DCLogic {
     const had = (answer && Number(answer.had) > 0) ? Number(answer.had) : (card0 && card0.info && card0.info.rateSaid ? Number(card0.info.rate) || 0 : 0);
     let figure;
     try {
-      figure = W.cardLimitFigure(Object.assign({ v123, cardUnit: fcL && fcL.unit, sats, usd: keep, had }, v123 ? more : {}));
+      figure = W.cardLimitFigure(Object.assign({ v123, cardUnit: fcL && fcL.unit, sats, usd: keep, had }, more));
     } catch (e) {
       this.fcFailed(e, { again });
       return;
@@ -36674,8 +37048,7 @@ class Component extends DCLogic {
       this.setState({ fcMove: null });
     }
     if (card) this.fcShow(card);
-    this.fcLoud();
-    const home = () => { this.refreshBalance(); this.loadHistory(); };
+    const home = () => { this.fcLoud(); this.refreshBalance(); this.loadHistory(); };
     // after a visit that is still being made (CANCEL pressed while it was): put back from where that leaves it
     const visit = Promise.all([this._fcVisit || Promise.resolve(), after || Promise.resolve()]);
     this._fcVisit = null;
@@ -36824,6 +37197,28 @@ class Component extends DCLogic {
       retry: 'RENEW', go: () => this.fcRenew(),
       shut: { label: 'LATER' },
     });
+    return true;
+  }
+
+  /* CHECK YOUR LIMITS, once, at its owner's read on the card's screen: a dollar card whose limits were written before
+   * this build (the wallet's `cardLimitsToCheck` decides; `cardLimitsCheckedNote` marks it once the owner acts on or closes the prompt).
+   * LIMITS opens the card's limits as its menu does; nothing is written to the card, and nothing is changed by itself. */
+  fcLimitsCheckMaybe(card) {
+    const W = this.fcW();
+    const fc = this.state.fc;
+    if (!W || !W.cardLimitsToCheck || !card || !fc || fc.key !== card.key || this.state.screen !== 'flashcard' || this._blockedEl) return;
+    let due = false;
+    try { due = W.cardLimitsToCheck(card) === true; } catch (e) { due = false; }
+    if (!due) return;
+    console.log('[foxy] card: its limits were set before this build; its owner is asked to check them');
+    const mark = () => { try { if (W.cardLimitsCheckedNote) W.cardLimitsCheckedNote(card.key); } catch (e) {} };
+    this.blockedCard('fc-limits-check', {
+      tone: 'warn', title: 'CHECK YOUR LIMITS',
+      reason: 'A limit changed while this card held bitcoin may be higher than you typed. Open LIMITS and check each one.',
+      retry: 'LIMITS', go: () => { mark(); this.fcSetLimit(); },
+      shut: { label: 'CLOSE', tap: mark },
+      onClose: mark,
+    });
   }
 
   /* ---- a lost card ---------------------------------------------------------- */
@@ -36841,13 +37236,20 @@ class Component extends DCLogic {
       this.loadHistory();
       this.forceUpdate();
       // in the card's own unit: a dollar card's cents are back in this phone's dollars
-      const u = this.fcUnitOf(r);
+      let u = this.fcUnitOf(r);
+      let got = this.fcAmt(r);
+      const alsoPos = Array.isArray(r && r.also) ? r.also.filter((x) => x && this.fcAmt(x) > 0) : [];
+      if (!(got > 0) && alsoPos.length) {
+        u = this.fcUnitOf(alsoPos[0]);
+        got = this.fcAmt(alsoPos[0]);
+        alsoPos.shift();
+      }
       // what this RESTORE did not take back and is not known to be spent (the wallet's `unrestored`, `pending`, `noAnswer`, `paused`, `unknown`, `noKey`)
       const open = this.fcBackOpen(r, u);
       // and what it has given up as spent by somebody else (`spentElsewhere`: refused as already spent twice, a day apart)
       const gone = Math.max(0, Math.round(Number(r && r.spentElsewhere) || 0));
       const goneSaid = gone > 0 ? 'The mint says ' + this.fcSats(gone, u) + ' of it was spent, and not by this phone.' : '';
-      if (!(this.fcAmt(r) > 0)) {
+      if (!(got > 0)) {
         // NOTHING WAS LEFT only when every piece is taken back or given up as spent by somebody else
         if (open) { this.blockedCard('fc-back', { tone: 'warn', title: 'NOT RESTORED YET', reason: (goneSaid ? goneSaid + ' ' : '') + open }); return; }
         this.blockedCard('fc-back', { tone: 'warn', title: 'NOTHING WAS LEFT ON IT', reason: goneSaid || 'Everything this phone put on that card has been spent.' });
@@ -36855,7 +37257,6 @@ class Component extends DCLogic {
       }
       /* Back in this phone: the app's own success screen, RESTORED, with its flash, as money that arrives ends (12-receive.js; the
        * owner's rule), in the card's unit, ADDED TO the balance it went into. DONE there is home. What is not due yet goes in a line. */
-      const got = this.fcAmt(r);
       this._lastFee = 0;
       this._lastPay = null;
       this.setState(p => ({
@@ -36866,6 +37267,10 @@ class Component extends DCLogic {
         recvResolved: true, recv: Object.assign({}, p.recv, { live: 'in' }),
       }));
       this.haptic && this.haptic('success');
+      if (alsoPos.length) {
+        const extra = alsoPos.map((x) => this.fcBoth(this.fcAmt(x), this.fcUnitOf(x))).join(' and ');
+        this.toast(extra + ' was also restored.');
+      }
       if (r.later > 0) this.toast(this.fcSats(r.later, u) + ' more can be taken back from the card later.');
       if (open || goneSaid) this.toast([goneSaid, open].filter(Boolean).join(' '));
     }, (e) => {
@@ -38080,13 +38485,19 @@ class Component extends DCLogic {
        * mint's never empties a row, `cardsStillAtMint`) */
       const notSure = mint ? Math.max(0, Number(mint.unsure) || 0) + Math.max(0, Number(mint.unknown) || 0) : 0;
       const shown = mint ? Math.min(this.fcAmt(mint) + notSure, this.fcAmt(r)) : this.fcAmt(r);
+      const rByU = r.byUnit && !r.takenBack ? r.byUnit : null;
+      const byU = !r.takenBack && mint && mint.byUnit ? {
+        usd: Math.min((mint.byUnit.usd || 0) + ((mint.unsureByUnit && mint.unsureByUnit.usd) || 0) + ((mint.unknownByUnit && mint.unknownByUnit.usd) || 0), rByU ? (rByU.usd || 0) : Infinity),
+        sat: Math.min((mint.byUnit.sat || 0) + ((mint.unsureByUnit && mint.unsureByUnit.sat) || 0) + ((mint.unknownByUnit && mint.unknownByUnit.sat) || 0), rByU ? (rByU.sat || 0) : Infinity),
+      } : rByU;
       /* (money sent to the card for pickup that this phone never saw on it, the wallet's `sent`: still this phone's to take back, a day
        * after its date, `sentAt`, whether or not the card's own pieces are) */
       const sent = Math.max(0, Math.round(Number(r.sent) || 0));
       const sentAt = sent > 0 ? Number(r.sentAt) || 0 : 0;
-      const had = (r.takenBack ? 0 : shown) + sent;
+      const cardAny = !r.takenBack && (byU ? ((byU.usd || 0) > 0 || (byU.sat || 0) > 0) : shown > 0);
+      const had = (cardAny ? 1 : 0) + sent;
       const cardOpens = r.takenBack ? 0 : Number(r.first || r.date) || 0;
-      const cardDue = !r.takenBack && !!r.due && shown > 0;
+      const cardDue = !r.takenBack && !!r.due && cardAny;
       const sentDue = sent > 0 && !!r.sentDue;
       const opens = [cardOpens, sentAt].filter((x) => x > 0).reduce((a, b) => (a ? Math.min(a, b) : b), 0);
       const locked = !cardDue && !sentDue && opens > now;
@@ -38096,12 +38507,24 @@ class Component extends DCLogic {
       const inMint = mint && !(notSure > 0);
       const held = (fig) => (inMint ? fig + ' at the mint' : fig + ' when last seen');
       const shownAll = (r.takenBack ? 0 : shown) + sent;
+      const lostFig = () => {
+        if (byU) {
+          const uUsd = (byU.usd || 0) + (this.fcUnitOf(r) === 'usd' ? sent : 0);
+          const uSat = (byU.sat || 0) + (this.fcUnitOf(r) === 'sat' ? sent : 0);
+          const parts = [];
+          if (uUsd > 0) parts.push(this.fcPrice(uUsd, 'usd').replace(/^\$/, '$ '));
+          if (uSat > 0) parts.push(this.fcPrice(uSat, 'sat').replace(/^\$/, '$ '));
+          if (parts.length) return parts.join(' + ');
+        }
+        return this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ');
+      };
+      const hasAny = cardAny || sent > 0;
       const row = {
         key: r.key,
         // (a name this phone gave the card is the person's own; the CARD ··35D8 it falls back to is Foxy's)
         name: (this.fcNameKept(r.key) ? this.fcName(r.key) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.fcName(r.key))).toUpperCase(),
         sub: r.takenBack && !(sent > 0) ? 'Restored to this phone'
-          : shownAll > 0 ? held(this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ')) : (inMint ? 'Empty at the mint' : 'Empty when last seen'),
+          : hasAny ? held(lostFig()) : (inMint ? 'Empty at the mint' : 'Empty when last seen'),
         top: ready ? 'Ready' : locked ? 'Unlocks in' : 'Nothing',
         bottom: locked ? this.fcLockLeft(opens - now) : 'To Restore',
         ink: ready ? '#fff' : locked ? '#F7931A' : 'rgba(var(--ink-rgb),.5)',
@@ -38666,7 +39089,15 @@ class Component extends DCLogic {
 
   /* What the mint says is already spent on this card, in words, or ''. */
   fcSpentWords(fc) {
-    return (fc && fc.check && fc.check.spent) ? 'The mint says ' + this.fcSats(fc.check.spent, fc.unit) + ' is already spent' : '';
+    if (!(fc && fc.check && fc.check.spent)) return '';
+    const si = fc.check.spentIn;
+    if (si && (si.usd > 0 || si.sat > 0)) {
+      const parts = [];
+      if (si.usd > 0) parts.push(this.fcSats(si.usd, 'usd'));
+      if (si.sat > 0) parts.push(this.fcSats(si.sat, 'sat'));
+      return 'The mint says ' + parts.join(' and ') + ' is already spent';
+    }
+    return 'The mint says ' + this.fcSats(fc.check.spent, fc.unit) + ' is already spent';
   }
 
   /* How fresh the mint's word on this card is: [words, ink]. The time where it has just been asked, or was asked before about these
@@ -38730,11 +39161,18 @@ class Component extends DCLogic {
     }));
   }
 
+  /* Pending interrupted withdrawals for this card (including Build 34 rows) that can be finished with a PIN tap. */
+  fcAskedPending(fc) {
+    const W = this.fcW();
+    if (!(W && W.cardAskedPending && fc && fc.key)) return [];
+    try { return W.cardAskedPending(fc.key) || []; } catch (e) { return []; }
+  }
+
   /* What the card's menu button and its HISTORY row say: 'red' while the mint says something on the card is already spent, 'amber'
-   * while money waits to go onto a card, red over amber, and '' when neither stands. */
+   * while money waits to go onto a card or a withdrawal waits to finish, red over amber, and '' when neither stands. */
   fcAlert(fc) {
     if (this.fcSpentWords(fc)) return 'red';
-    return this.fcOwed().some((r) => r.amount > 0) ? 'amber' : '';
+    return (this.fcOwed().some((r) => r.amount > 0) || this.fcAskedPending(fc).length > 0) ? 'amber' : '';
   }
 
   /* The look of it: the ring that turns on home's shield and menu button ('foxyRing'), in the colour, on the card's menu button; and
@@ -38771,6 +39209,11 @@ class Component extends DCLogic {
       rows.push(row({ kind: 'owed', name: o.text, initial: '!', tileBg: AMBER, stroke: AMBER, line2: o.sub, line2Color: AMBER,
         open: () => this.fcHistWrite() }));
     });
+    this.fcAskedPending(fc).forEach((p) => {
+      rows.push(row({ kind: 'askback', name: 'Withdrawal did not finish', amtText: this.fcSats(p.want || p.amount, p.unit),
+        initial: '!', tileBg: AMBER, stroke: AMBER, line2: 'Tap the card to finish the withdrawal.', line2Color: AMBER,
+        open: () => this.fcHistAskBack(p.card, p.unit) }));
+    });
     const v = this.fcVerifiedWords(fc);
     if (v[0]) {
       rows.push(row({ kind: 'verified', name: v[0], initial: '\u2713', tileBg: 'rgba(var(--ink-rgb),.18)', stroke: 'rgba(var(--ink-rgb),.12)',
@@ -38806,7 +39249,10 @@ class Component extends DCLogic {
   fcOwesParts(fc) {
     if (!(fc && fc.hasRecord && fc.pin !== 'blocked')) return [];
     const U = fc.unit === 'usd' ? 'usd' : 'sat';
-    return ((fc.owes && fc.owes.parts) || []).map((p) => ({ figure: this.fcBoth(this.fcAmt(p), U), state: this.FC_OWES[p.state] || '' }));
+    return ((fc.owes && fc.owes.parts) || []).map((p) => {
+      const pu = (p && (p.unit === 'usd' || p.unit === 'sat')) ? p.unit : U;
+      return { figure: this.fcBoth(this.fcAmt(p), pu), state: this.FC_OWES[p.state] || '' };
+    });
   }
   fcOwesWords(fc) {
     return this.fcOwesParts(fc).map((o) => ({ text: 'CHANGE OWED TO THIS CARD \u00b7 ' + o.figure + ' \u2014 ' + o.state }));
@@ -38822,6 +39268,15 @@ class Component extends DCLogic {
       return;
     }
     this.fcWriteAsk({});
+  }
+
+  fcHistAskBack(key, unit) {
+    if (this.state.screen === 'history' && (this.state.stack || []).slice(-1)[0] === 'flashcard') {
+      this.setState((p) => ({ screen: 'flashcard', stack: p.stack.slice(0, -1) }));
+      setTimeout(() => this.fcAskBackStart(key, unit), 0);
+      return;
+    }
+    this.fcAskBackStart(key, unit);
   }
 
   /* The Foxy Card screen (`flashcard`): the card that was tapped, or the invitation to tap one. */
@@ -38913,6 +39368,15 @@ class Component extends DCLogic {
      * back from RESTORE LOST CARD. */
     if (on && asOf && !handed && past && this.fcAnyMoney(fc)) {
       notes.push({ text: 'Its date has passed. Tap it to renew it, or take its money back from RESTORE LOST CARD.', tap: live(() => this.fcRenew()) });
+    }
+    // pending interrupted withdrawals (e.g. after pressing LATER, or Build 34 rows): offer TAP CARD right on the card screen
+    if (on && fc && fc.key) {
+      this.fcAskedPending(fc).forEach((p) => {
+        notes.push({
+          text: this.fcSats(p.want || p.amount, p.unit) + ' withdrawal did not finish. Tap the card to finish the withdrawal.',
+          tap: () => this.fcAskBackStart(fc.key, p.unit),
+        });
+      });
     }
     // money this phone sent the card for pickup, waiting, or come back unpicked (26v-card-delivery.js, `fcDropLine`)
     if (on && fc && fc.key && fc.ownedHere === true && this.fcDropLine) {
@@ -41018,6 +41482,7 @@ class Component extends DCLogic {
     const ask = () => Promise.resolve()
       .then(() => (W.sweepMelts ? W.sweepMelts() : null))
       .then(() => (W.recoverSwaps ? W.recoverSwaps() : null))
+      .then(() => (W.sweepQuotes ? W.sweepQuotes({ awayLater: true }) : null))
       .catch(() => {});
     const until = Date.now() + this.SWAP_WAIT_MS;
     const step = () => {
@@ -43304,7 +43769,8 @@ class Component extends DCLogic {
     if (th && list.length === 1) { this.tapHeldGo(th); return true; }
     const show = list.length > 1;
     const key = ask.key;
-    const found = Promise.resolve().then(() => (ask.addr ? W.lookupLnurl(ask.addr, ask.sats) : { pr: ask.inv }));
+    const early = (ask.addr && this.lnurlEarlyFor) ? this.lnurlEarlyFor(ask.addr) : null;
+    const found = Promise.resolve().then(() => (ask.addr ? W.lookupLnurl(ask.addr, ask.sats, '', null, early ? { well: early } : undefined) : { pr: ask.inv }));
     found.catch(() => {});
     const quote = (e) => found.then((f) => {
       // kept for SEND and the confirmation's own question: the address is not asked again for this payment
@@ -44664,6 +45130,7 @@ class Component extends DCLogic {
         const till = { role: 'cashier', since: Number(row.since) || Date.now(), pass: pass };
         console.log('[foxy] till: back in the till after a relaunch');
         if (this.forgetRequests) this.forgetRequests();
+        if (this.hushSweepEntries) this.hushSweepEntries();
         this.setState(Object.assign({ till: till, open0: false }, this.homeState(till)));
         this.loadHistory();
         return true;
@@ -44953,8 +45420,8 @@ class Component extends DCLogic {
       || (s.screen === 'switchMint' && !!s.tillList) || (s.screen === 'tillTips' && !!this._tillTipsFlow);
     /* And the price a payer's tap asks the till to agree to (26d-tap.js `tapPriceOffered`, PRICE CONFIRM): thrown out, an
      * offline payment in dollars to a till in sats never went (red team 2026-11-22, POS-H12). */
-    // (a cashier's as well, for a card from another of its code's mints, the keeper 2026-12-04)
-    if (!kept && s.screen !== 'fcXmConfirm' && s.screen !== 'fcOuConfirm' && s.screen !== 'priceConfirm') {
+    // (a cashier's as well, for a card from another of its code's mints, the keeper 2026-12-04; and CURRENCY when a dual-currency card asks PAY FROM WHICH?)
+    if (!kept && s.screen !== 'fcXmConfirm' && s.screen !== 'fcOuConfirm' && s.screen !== 'priceConfirm' && !(s.screen === 'currency' && s.currencyFlow === 'card')) {
       console.log('[foxy] till: ' + s.screen + ' is not a screen the till has; back to its SET AMOUNT');
       this.setState(this.homeState());
       return;
@@ -45185,22 +45652,45 @@ class Component extends DCLogic {
       spHashes = new Set(((sp && sp.rows) || []).map((r) => String((r && r.hash) || '')).filter(Boolean));
     } catch (e) { spHashes = new Set(); }
     const splitShare = (t) => spHashes.has(String(t.hash || '')) || /^Split \d+ of \d+$/.test(String(t.memo || ''));
-    const groups = (s.fresh ? [] : (s.history || [])).map((g) => ({
+    const W = window.FoxyWallet;
+    const now = new Date();
+    const cashierGroups = (cashier && W && typeof W.tillSession === 'function')
+      ? (() => {
+          const sess = W.tillSession() || [];
+          if (!sess.length) return [];
+          const mapped = sess.map((e) => {
+            const d = this.txWhen ? this.txWhen(e) : new Date(Number(e.atMs) || (Number(e.at) || 0) * 1000 || Date.now());
+            return Object.assign({}, e, {
+              name: (this.txWho ? this.txWho(e) : 'Received'),
+              quick: (W.paymentWords && W.paymentWords(e, {})) || '',
+              whoPlain: this.txWhoPlain ? this.txWhoPlain(e, {}) : true,
+              atMs: Number(e.atMs) || d.getTime(),
+              time: this.txLabel ? this.txLabel(d, now) : '',
+              unit: e.unit && e.unit !== 'sat' ? e.unit : '',
+            });
+          });
+          return [{ label: 'TODAY', items: mapped }];
+        })()
+      : null;
+    const srcGroups = s.fresh ? [] : (cashierGroups !== null ? cashierGroups : (s.history || []));
+    const groups = srcGroups.map((g) => ({
       label: g.label,
       /* (and on the keeper's, a tip passed on, "Tip to <name>", out: 26p-till-tips.js) */
       items: (g.items || []).filter((t) => t && (t.dir === 'in' || (!cashier && t.dir === 'out' && !!t.tillTipTo)) && !t.split && !t.changeRow
+        && t.invoice !== 'waiting' && t.invoice !== 'expired'
         /* (and on the keeper's, not its own money that came by other ways while the till was open: a payment to its Ecash ID,
          * on chain, a lost card's take-back, its own money moving between mints. They showed at the counter, red team
          * 2026-11-22, POS-M5) */
-        && (Number(t.atMs) || 0) >= t0 && (cashier ? t.till : !t.ownWay && !splitShare(t))).map((t) => {
+        && (Number(t.atMs) || 0) >= t0 && (cashier ? t.till : !t.ownWay && !splitShare(t) && t.memo !== 'from card')).map((t) => {
         const tipOut = t.dir === 'out';
         // (a cashier's row not sent within the week after its code ended stays here, locked to the keeper: `tillStranded`)
-        const waiting = cashier ? !t.tillSent && !t.tillStranded : !!t.pending && !tipOut;
+        const waiting = cashier ? !t.tillConfirmed && !t.tillSent && !t.tillStranded : !!t.pending && !tipOut;
         // and, not sent and held here for the keeper, amber as a row still waiting is, not green as one done (POS-M5)
-        const held = cashier && !t.tillSent && !!t.tillStranded;
+        const held = cashier && !t.tillConfirmed && !t.tillSent && !!t.tillStranded;
         // a sale's tip, said beside where it stands (`tillTipRowText`); and a payment that is no sale, or paid in the other unit
         const tipWords = [this.tillSaleRowText(t), this.tillTipRowText ? this.tillTipRowText(t) : ''].filter(Boolean).join(' · ');
-        const rail = cashier ? (t.tillSent ? 'SENT TO KEEPER' : t.tillStranded ? 'NOT SENT · KEPT FOR THE KEEPER' : 'SENDING…') : (t.pending && !tipOut ? 'Pending' : '');
+        const rail = cashier ? (t.tillConfirmed ? 'RECEIVED' : t.tillSent ? 'SENT TO KEEPER' : t.tillStranded ? 'NOT SENT · KEPT FOR THE KEEPER' : 'SENDING…') : (t.pending && !tipOut ? 'Pending' : '');
+        const mintText = tillMints.length > 1 && t.mint ? this.mintNameOf(t.mint) : '';
         if (tipOut) {
           return {
             name: 'Tip to ' + t.tillTipTo, initial: String(t.tillTipTo || 'T').slice(0, 1).toUpperCase(),
@@ -45208,7 +45698,7 @@ class Component extends DCLogic {
             amtColor: 'rgba(var(--ink-rgb),.7)',
             amtText: '−' + (t.unit ? this.unitMoney(t.amount, t.unit) : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).main),
             amtSub: t.unit ? this.unitLabel(t.unit) + ' ecash' : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).sub,
-            balText: '', line2: t.time, line3: '', line2Color: 'rgba(var(--ink-rgb),.45)', line2Weight: '500',
+            balText: '', mintText: mintText, line2: t.time, line3: '', line2Color: 'rgba(var(--ink-rgb),.45)', line2Weight: '500',
             line3Color: 'rgba(var(--ink-rgb),.45)', line3Weight: '500', open: () => {},
           };
         }
@@ -45224,7 +45714,7 @@ class Component extends DCLogic {
           amtText: '+' + (t.unit ? this.unitMoney(t.amount, t.unit)
             : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).main),
           amtSub: t.unit ? this.unitLabel(t.unit) + ' ecash' : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).sub,
-          balText: '',
+          balText: '', mintText: mintText,
           line2: rail || (t.time + where(t) + (tipWords ? ' · ' + tipWords : '')),
           line3: rail ? t.time + where(t) + (tipWords ? ' · ' + tipWords : '') : '',
           line2Color: rail ? (waiting || held ? amber : 'rgba(var(--ink-rgb),.5)') : 'rgba(var(--ink-rgb),.45)',
@@ -45250,6 +45740,11 @@ class Component extends DCLogic {
       histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
       goHistory: () => this.go('history'),
       historyGroups: groups,
+      histPendingShown: false,
+      histPendingSub: '',
+      histPendingGo: none,
+      histGuestBannerShown: false,
+      histGuestBanner: '',
       historyEmpty: groups.length === 0,
       histAuditShown: false,
       histAuditTop: false,
@@ -48737,97 +49232,6 @@ class Component extends DCLogic {
       : { mrEdit: !!p.mrEdit }));
     return true;
   }
-  /* ---- BETA REPORTS (08j-beta.js, Foxy/Debug/BetaReports.swift, docs/BETA-REPORTS.md) ----
-   *
-   * On every build, TestFlight and the App Store alike, and named Diagnostics on screen (the keeper, 2026-12-12: SHARE
-   * DIAGNOSTICS, DIAGNOSTICS); the code keeps its beta names until Build 35.
-   * Told on the opening screen of the first launch (foxy-tor-gate.js, `showWarning`), whose middle paragraph says what
-   * is sent; its PROCEED is what tells the phone the notice was seen, and before that the phone keeps and sends nothing.
-   * There is no card of its own any more (the keeper, 2026-11-19). In SETTINGS, SHARE BETA REPORTS is the switch (off
-   * deletes everything waiting at once) and BETA REPORTS opens the LOGS screen on what is waiting, every word of it, with
-   * DELETE. */
-
-  /* Once a launch, past the lock: the phone's answer, for the menu's rows. It never marks the notice seen: only the
-   * opening screen's PROCEED, and the switch, do that. */
-  betaNoticeMaybe() {
-    const W = window.FoxyWallet;
-    if (!W || !W.betaReports || this._betaAsked) return;
-    this._betaAsked = true;
-    Promise.resolve(W.betaReports('state')).then((v) => this.betaKeep(v)).catch(() => {});
-  }
-
-  betaKeep(v) {
-    this._beta = v || null;
-    this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
-  }
-
-  betaSet(op, said) {
-    const W = window.FoxyWallet;
-    if (!W || !W.betaReports) return Promise.resolve(null);
-    return Promise.resolve(W.betaReports(op)).then((v) => {
-      this.betaKeep(v);
-      if (said) this.toast(said);
-      if (this.state.screen === 'fieldLog' && this.state.flView === 'beta') this.betaShow(v);
-      return v;
-    });
-  }
-
-  /* Whether beta reports are being kept and sent: the switch on, and the notice seen. A phone whose "seen" never
-   * arrived keeps and sends nothing (BetaReports.swift), so its switch is not shown on. */
-  betaSharing() {
-    return !!(this._beta && this._beta.on && this._beta.seen);
-  }
-
-  // SHARE DIAGNOSTICS, in SETTINGS: off at once, and everything waiting with it
-  betaToggle() {
-    const on = this.betaSharing();
-    if (on) this.betaSet('off', 'Diagnostics are off. Everything waiting was deleted.');
-    else this.betaSet('on', 'Diagnostics are on.');
-  }
-
-  /* (the keeper, 2026-12-12) TESTER CODE and PAIR CODE are gone, their rows, their screen and MAKE A CODE with them: nothing of a
-   * code is kept or sent (BetaReports.swift wipes any an earlier build kept). */
-
-  // BETA REPORTS, in SETTINGS: the LOGS screen, on what is waiting
-  goBetaReports() {
-    this.setState(p => ({
-      screen: 'fieldLog', stack: p.stack.concat([p.screen]),
-      flLines: null, flView: 'beta', flCopied: false,
-    }));
-    this.betaLoad();
-  }
-
-  betaLoad() {
-    const W = window.FoxyWallet;
-    if (!W || !W.betaReports) { this.betaShow(null); return; }
-    Promise.resolve(W.betaReports('state')).then((v) => { this.betaKeep(v); this.betaShow(v); }, () => this.betaShow(null));
-  }
-
-  /* The screen's lines, newest first: each step word for word as it would go, and last of all (first sent) the line every
-   * batch carries. */
-  betaShow(v) {
-    const waiting = (v && v.waiting) || [];
-    const lines = waiting.map(w => ({ at: 0, hour: w.hour, text: w.text, bad: false })).reverse();
-    if (v && v.envelope) lines.push({ at: 0, hour: 'batch', text: v.envelope, bad: false });
-    this.setState({ flLines: lines });
-  }
-
-  betaNote() {
-    const v = this._beta;
-    return 'This is every word Foxy would send: each step, and the batch line with the build, the iOS version, the phone '
-      + 'model and this week’s random tag. It goes over Tor only, hours after each step. Never amounts, addresses, '
-      + 'keys, mints you added or anything you type.'
-      + (v && v.addressed ? '' : ' Nothing has been sent yet: these stay on this phone until our server is ready.');
-  }
-
-  betaDeleteAsk() {
-    this.blockedCard('betaDelete', {
-      tone: 'ask', title: 'DELETE DIAGNOSTICS?',
-      reason: 'Everything waiting is deleted from this phone. Diagnostics stay on: turn them off in SETTINGS.',
-      retry: 'DELETE', go: () => this.betaSet('clear', 'Deleted'),
-      shut: { label: 'KEEP THEM' },
-    });
-  }
 
   /* ---- money sent to a card for pickup (the wallet's 08j-card-delivery.js) --------------------------------------------------
    *
@@ -48940,7 +49344,7 @@ class Component extends DCLogic {
   fcPickupOffer(ev) {
     const W = this.fcW ? this.fcW() : null;
     // (Build 32) the beta reports' `card.pickup`: from the tap that read the card (`seenAt`, with the taps then), to the money on it
-    if (ev && ev.seenAt && ev.tapsAt && this.fcBetaBegin) this.fcBetaBegin('pickup', ev.seenAt, ev.tapsAt);
+    if (ev && ev.seenAt && ev.tapsAt && this.fcDiagBegin) this.fcDiagBegin('pickup', ev.seenAt, ev.tapsAt);
     // (money another phone dropped off for the card, `cardHandOff`, is offered whatever the delivery switch says)
     const on = !!(W && ((W.cardDeliveryOn && W.cardDeliveryOn() === true) || (ev && ev.handoff && W.cardHandOff && W.cardHandOff())));
     // (who may pick it up, and when: the keeper's rules of 2026-11-27, 26y-dropoff-pickup.js `fcDpOffer`; before the busy check, which it waits out)
@@ -49003,7 +49407,7 @@ class Component extends DCLogic {
       }).then((r) => {
         if (r === null) return;
         if (r && r.amount > 0) {
-          if (this.fcBetaEnd) this.fcBetaEnd('pickup');
+          if (this.fcDiagEnd) this.fcDiagEnd('pickup');
           const two = (r.also || []).some((x) => x && x.amount > 0);
           this.toast(this.fcPriceAll(r.amount, r.unit || unit, r.also) + (two ? ' are' : ' is') + ' on the card.' + (r.left > 0 ? ' More is waiting for its next tap.' : ''));
           if (this.haptic) this.haptic('success');
@@ -49262,6 +49666,108 @@ class Component extends DCLogic {
       console.log(line);
     } catch (x) { /* a log line is never worth a tap */ }
   }
+  /* ---- BETA REPORTS (08j-diagnostics.js, Foxy/Debug/Diagnostics.swift, docs/DIAGNOSTICS.md) ----
+   *
+   * On every build, TestFlight and the App Store alike, and named Diagnostics on screen (the keeper, 2026-12-12: SHARE
+   * DIAGNOSTICS, DIAGNOSTICS); the code keeps its beta names until Build 35.
+   * Told on the opening screen of the first launch (foxy-tor-gate.js, `showWarning`), whose middle paragraph says what
+   * is sent; its PROCEED is what tells the phone the notice was seen, and before that the phone keeps and sends nothing.
+   * There is no card of its own any more (the keeper, 2026-11-19). In SETTINGS, SHARE BETA REPORTS is the switch (off
+   * deletes everything waiting at once) and BETA REPORTS opens the LOGS screen on what is waiting, every word of it, with
+   * DELETE. */
+
+  /* Once a launch, past the lock: the phone's answer, for the menu's rows. It never marks the notice seen: only the
+   * opening screen's PROCEED, and the switch, do that. */
+  diagNoticeMaybe() {
+    const W = window.FoxyWallet;
+    if (!W || !W.diagReports || this._diagAsked) return;
+    this._diagAsked = true;
+    if (W.onDiag) W.onDiag((v) => this.diagKeep(v));
+    Promise.resolve(W.diagReports('state')).then((v) => this.diagKeep(v)).catch(() => {});
+  }
+
+  diagRefresh() {
+    const W = window.FoxyWallet;
+    if (!W || !W.diagReports) return;
+    Promise.resolve(W.diagReports('state')).then((v) => this.diagKeep(v)).catch(() => {});
+  }
+
+  diagKeep(v) {
+    const next = v || null;
+    const prev = this._diag || null;
+    this._diag = next;
+    if (!prev || !next || prev.beta !== next.beta || prev.on !== next.on || prev.seen !== next.seen || prev.count !== next.count) {
+      this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
+    }
+  }
+
+  diagSet(op, said) {
+    const W = window.FoxyWallet;
+    if (!W || !W.diagReports) return Promise.resolve(null);
+    return Promise.resolve(W.diagReports(op)).then((v) => {
+      this.diagKeep(v);
+      if (said) this.toast(said);
+      if (this.state.screen === 'fieldLog' && this.state.flView === 'diag') this.diagShow(v);
+      return v;
+    });
+  }
+
+  /* Whether beta reports are being kept and sent: the switch on, and the notice seen. A phone whose "seen" never
+   * arrived keeps and sends nothing (Diagnostics.swift), so its switch is not shown on. */
+  diagSharing() {
+    return !!(this._diag && this._diag.on && this._diag.seen);
+  }
+
+  // SHARE DIAGNOSTICS, in SETTINGS: off at once, and everything waiting with it
+  diagToggle() {
+    const on = this.diagSharing();
+    if (on) this.diagSet('off', 'Diagnostics are off. Everything waiting was deleted.');
+    else this.diagSet('on', 'Diagnostics are on.');
+  }
+
+  /* (the keeper, 2026-12-12) TESTER CODE and PAIR CODE are gone, their rows, their screen and MAKE A CODE with them: nothing of a
+   * code is kept or sent (Diagnostics.swift wipes any an earlier build kept). */
+
+  // BETA REPORTS, in SETTINGS: the LOGS screen, on what is waiting
+  goDiagnostics() {
+    this.setState(p => ({
+      screen: 'fieldLog', stack: p.stack.concat([p.screen]),
+      flLines: null, flView: 'diag', flCopied: false,
+    }));
+    this.diagLoad();
+  }
+
+  diagLoad() {
+    const W = window.FoxyWallet;
+    if (!W || !W.diagReports) { this.diagShow(null); return; }
+    Promise.resolve(W.diagReports('state')).then((v) => { this.diagKeep(v); this.diagShow(v); }, () => this.diagShow(null));
+  }
+
+  /* The screen's lines, newest first: each step word for word as it would go, and last of all (first sent) the line every
+   * batch carries. */
+  diagShow(v) {
+    const waiting = (v && v.waiting) || [];
+    const lines = waiting.map(w => ({ at: 0, hour: w.hour, text: w.text, bad: false })).reverse();
+    if (v && v.envelope) lines.push({ at: 0, hour: 'batch', text: v.envelope, bad: false });
+    this.setState({ flLines: lines });
+  }
+
+  diagNote() {
+    const v = this._diag;
+    return 'This is every word Foxy would send: each step, and the batch line with the build, the iOS version, the phone '
+      + 'model and this week’s random tag. It goes over Tor only, hours after each step. Never amounts, addresses, '
+      + 'keys, mints you added or anything you type.'
+      + (v && v.addressed ? '' : ' Nothing has been sent yet: these stay on this phone until our server is ready.');
+  }
+
+  diagDeleteAsk() {
+    this.blockedCard('diagDelete', {
+      tone: 'ask', title: 'DELETE DIAGNOSTICS?',
+      reason: 'Everything waiting is deleted from this phone. Diagnostics stay on: turn them off in SETTINGS.',
+      retry: 'DELETE', go: () => this.diagSet('clear', 'Deleted'),
+      shut: { label: 'KEEP THEM' },
+    });
+  }
   /* ---- TERMS and PRIVACY POLICY, in SETTINGS (Web/foxy-legal.js) ------------------------------------------------
    *
    * The texts the opening screen asks the person to agree to (foxy-tor-gate.js, `showWarning`), to be read again
@@ -49420,33 +49926,27 @@ class Component extends DCLogic {
       this.blockedCard('dropSend', { tone: 'warn', title: 'NOT SENT', reason: String((e && e.message) || 'That did not work. Nothing was sent.'), shut: { label: 'OK' } });
     });
   }
-  /* ---- ASK FOXY: the website's help chat, in the app (PROTOTYPE, branch b31/help-chat-proto) ------------------------
+  /* ---- ASK FOXY stored public answers (English only; from FoxyChat public cut) ----
+   * 573 questions pointing to 320 unique answers. Nothing typed in ASK FOXY leaves the phone. */
+  HC_PUBLIC = {"a":["Moves light. Leaves no trail.\nA fox steps lightly and travels alone, leaving almost nothing behind to follow. Foxy asks for no account, no name, no email and no phone number. Your payments stay between you and the person you're paying. No company watches over your shoulder or builds a file on your life.\n\nThrives anywhere, even off the grid.\nA fox is at home in a crowded city or miles from the nearest road. Foxy goes everywhere you do, even when banks are closed or the internet goes down. A Foxy Card needs no battery and no signal. Tap a phone and pay, like handing over cash.\n\nQuick instincts. Built to pull back.\nA fox senses a trap before it steps in. Foxy looks out for you the same way. Tap two phones together over Bluetooth, and both screens show the same four digits. You know at a glance you're paying the right person. Tap a card for more than you expected, and the payment slows down so you can feel it and pull away. If anything looks wrong, Foxy stops before your money moves.\n\nQuick, simple, and built with purpose.\nA fox doesn't make a scene or waste a step. Every move is fast and clean. Foxy works the same way. Open the app, scan or tap, and pay in seconds. There are no sign-ups, no cluttered menus and no extra steps. It's easy to use on day one and stays out of your way.\n\nA little bit of joy in your pocket.\nFor all its street smarts, a fox is still playful. Paying should feel that good too. Hold two phones together and the money crosses in a heartbeat. Pull out your Foxy card and tap to pay in seconds. Private money that feels quick, personal and fun to use.\n\nFOXY is a fox in your pocket.","Cashu is digital cash for bitcoin. You send bitcoin into a Cashu mint over Lightning or on-chain. The mint holds your bitcoin and gives you signed vouchers (ecash). Your ecash has serial numbers that the mint did not see when it signed them. Therefore, the mint can't tie them to your initial deposit when you spend them.","Cashu was started in 2022 by a developer who goes by calle. It's open source and built in the open by many people, and its rules, called NUTs, are shared so any wallet and any mint can work together. Nobody owns it, and Foxy is one of many wallets that use it. The idea underneath is older: David Chaum's ecash from 1982, where a mint signs money without seeing whose it is.","Since 2022, when a developer who goes by calle released it. The idea behind it is much older: David Chaum described ecash with blind signatures in 1982, and Cashu uses a form of that maths David Wagner described in 1996. Cashu is still young software, so keep in Foxy only what you'd carry as cash.","You receive money and the mint hands your phone vouchers with hidden serial numbers. When you pay Bob, you give him the vouchers, he gives them to the mint, the mint confirms they are valid, the mint burns your vouchers and signs new ones for Bob. The mint never sees the serial numbers until that moment, so the vouchers themselves don't tie the two ends together. You can give your ecash vouchers to the mint and have them deposit sats into your Lightning or on-chain address at any time.","A mint holds the money behind your balance. Think of it as the vault, and Foxy as the wallet in your pocket. Your balance is the mint's promise to pay, so pick a mint you trust and keep balances small. Foxy comes with Forge (the default), Minibits and Macadamia. Add another under MENU, MINTS, SWITCH/ADD MINTS, ADD A MINT.","So you are never stuck with one. If a mint is slow, changes its fees, or goes away, you can keep your money somewhere else. Each balance in Foxy belongs to one mint, and you can move money between them with TRANSFER MONEY.","Bitcoin is what moves. Money comes in and goes out as bitcoin: over Lightning, on chain, or as Cashu vouchers from other wallets. A bitcoin voucher stands for bitcoin the mint holds. At Forge, a dollar voucher stands for US dollars the mint keeps in a dollar wallet at Flash.","No. You can hold dollars in Foxy at a mint that offers them (Forge does), and pay or get paid in dollars. Bitcoin moves underneath over Lightning, but you never have to hold it.","Lightning sends bitcoin through a network of payment channels, and a payment needs both sides online and a route. Cashu is vouchers from a mint: private, instant at the same mint, and usable when one side is offline. With a Foxy Card it even works with both sides offline. The card needs no connection. An offline phone checks it's a genuine Foxy Card chip, which can't pay the same money twice. So it can take the payment with confidence and settle it when it's next online. Foxy uses Lightning to move money between mints and to and from the outside world.","No. Cashu has no coin of its own, no blockchain and nothing to buy or trade, and neither does Foxy. It's a layer built on top of bitcoin, like Lightning but different. A mint holds the money and hands it around as ecash, and it comes in and goes out as bitcoin.","On chain is the bitcoin blockchain: slow, public forever, and fully yours. Cashu is fast and private but it is a promise from a mint. Use on chain for savings and Cashu for spending.","Nobody has to approve you. There is no sign-up, no name and no account, and nobody can freeze or close an account that does not exist. The code is open source under the MIT licence, so anyone can read it, copy it and use it.","An account would be a record of you, and Foxy keeps none. Help works without one. MENU, HELP, FIND LOST MONEY checks this phone and your mints for money that's stuck. REPORT A PROBLEM sends us your words and shows you everything before it goes. You get a case code, and we answer inside ASK FOXY on your phone. We still don't know who you are.","Yes. Mint software is free and open source. Run one, then add its web address in Foxy: MENU, MINTS, SWITCH/ADD MINTS, ADD A MINT. You then carry that mint's risk yourself. And a mint that only you use gives you little privacy, because every payment it sees is yours.","No. Foxy holds Cashu ecash only and cannot join a Fedimint federation. Pasting or scanning a Fedimint invite code shows \"That is a Fedimint invite, not a Cashu token.\" and nothing is joined. Foxy is working on Fedimint and hopes to offer it in the future. To use another Cashu mint, add it by its web address: MENU, MINTS, SWITCH/ADD MINTS, ADD A MINT.","Cashu started in 2022. It is still young software, so keep in Foxy only what you'd carry as cash.","Ecash is digital cash for bitcoin. It works like a banknote: whoever holds it can spend it. A Cashu mint takes in bitcoin and hands out signed vouchers that stand for it, and those vouchers are the money in your Foxy balance. The mint signs them without seeing their serial numbers, so it can't tell whose money it is when it's spent. Ecash is a promise from a mint, not a bank balance, so keep only what you'd carry as cash.","Lightning is a fast, cheap way to send bitcoin through a network of payment nodes. A payment takes seconds and usually costs a few sats. Foxy uses it to bring money into a mint, to pay out of one, and to move money between mints. It's also how you pay, or get paid by, any other Lightning wallet, with an invoice. Between two people at the same mint, no Lightning is used at all.","Sats, short for satoshis, are the small units bitcoin is counted in. One bitcoin is 100,000,000 sats, so one sat is a tiny amount. Foxy counts a bitcoin balance in sats and shows what it's worth in dollars. Fees are often a few sats. You never have to hold sats, though. At a mint that offers dollars, such as Forge, you can hold dollars instead.","Tor is a network that hides your IP address. It passes each request through three volunteer computers, wrapped in layers like an onion, so the far end can't see where it came from. Foxy runs Tor inside the app and sends every connection through it, so mints and price sites never see your IP address. The pill under BITCOIN PRICE tells you when Tor isn't connected. If Tor is blocked, Foxy tries bridges by itself.","Nostr is an open messaging network made of relays, servers that store and pass on messages. Foxy uses it as a post office for some payments. They're payments to an Ecash ID or to a Cashu payment request, and sales a cashier sends to the shop's keeper. Each one is sealed and locked, so a relay sees a wrapped packet, its size and its time, not who it's for. Every contact goes over Tor, and you need no Nostr account.","The twelve words are your recovery phrase, also called the seed phrase. Foxy makes them on your phone, and they're the only way back into your wallet. They bring back the ecash the mints on your list still hold for you, and your Ecash ID. They don't bring back your history, notes, contacts, or money at a mint that has gone away. Write them on paper. Nobody will ever ask you for them, the Foxy team included.","A Lightning invoice is a one-time request to be paid over Lightning. It's a long text starting with ln, usually shown as a QR code, and it carries the amount. In Foxy, RECEIVE makes one: type the amount, press NEXT, and any Lightning wallet can pay it. To pay one, press SEND and scan it, or copy it and press PASTE. An invoice is paid only once, so make a new one for each payment.","On-chain bitcoin is bitcoin recorded on the blockchain itself, not sent over Lightning or held as ecash. It's public and permanent, but slow and costlier: an hour or more is normal. In Foxy it goes through your mint, only where the mint supports it, and what arrives becomes ecash at that mint. The smallest you can receive on chain is 10,000 sats, or the mint's minimum if that's higher. Less than that is lost, not returned.","Because Foxy adds nothing, and the networks that move the money charge little. Foxy takes no fee whatsoever. Paying someone at your own mint has no Lightning fee and no fee from Foxy, though some mints charge a tiny input fee per voucher. Crossing to another mint or paying a Lightning invoice costs a few sats, which go to the mints and the Lightning network. Foxy shows every fee before you pay.","At your own mint there's no Lightning fee and no fee from Foxy. Some mints charge a tiny input fee per voucher they swap, others charge none. Money that crosses to another mint or pays a Lightning invoice costs a few sats. On-chain payouts cost more. Foxy shows the fee before you pay, and Foxy takes no fee whatsoever.","Swap fees go to the mint. Routing fees go to the Lightning nodes that carry a payment. Foxy takes no fee whatsoever.","For a Lightning payment, Foxy asks the mint for a quote first (the button reads CHECKING… meanwhile). Each mint has its own Lightning node and its own route, so each quotes its own fee. That fee goes to the mint and the Lightning network: Foxy takes no fee whatsoever.","Usually because the money crossed from another mint on its way to you. When you bring a token or a balance over to your mint (MOVE TO YOUR MINT, or TRANSFER MONEY), it goes by Lightning. The mints' fees and the routing fee come out of it. Foxy shows the fee and what you'll receive before it moves. Those fees go to the mints and the Lightning network. Foxy takes no fee whatsoever.","It shouldn't. A dollar balance is dollars. What changes is the small grey bitcoin figure shown under it, which follows today's price.","At the mint, as dollar vouchers. At Forge, the mint keeps US dollars in a dollar wallet at Flash behind them, and promises you dollars the way it promises sats. It isn't a bank account, and it carries the same custody risk as any balance at a mint.","Some mints issue vouchers in dollars as well as sats. Foxy shows both, side by side. Forge is one of those mints. Choose what to hold in MENU, MINTS, CURRENCIES.","Press SEND, then BANK ACCOUNT. Foxy pays a Lightning invoice or username at an exchange linked to your bank. The screen offers Strike, River and Cash App. The exchange turns it into dollars you can withdraw, and it knows who you are.","The money arrives as bitcoin at today's rate, and Foxy tells you before it does.","Three things. The mint signs your vouchers blind, so it can't match what you got with what you spent. Foxy talks to everything over Tor, built into the app, which hides your IP address from the mint and from anyone you pay. And there's no account, so there's nothing to look you up by.","Not who you are, what you hold or whom you pay. There's no account, and no payment needs a server of ours. Foxy does send us diagnostics over Tor: how long things take, what failed and which screens you opened, with nothing that says who you are. You can turn them off with MENU, SETTINGS, SHARE DIAGNOSTICS. A problem report goes only when you press SEND REPORT. Questions you type in ASK FOXY stay on your phone: nothing typed there is sent to our server or to any AI.","No. The mint signs blind, so the vouchers alone don't tie what you received to what you spent. But amounts and timing can still match up: a token made for 5,000 sats and redeemed for 5,000 sats can be matched. The person you pay knows you paid them, and your bank or exchange knows what you sent. Foxy protects you from the mint and the network as well as it can, not from the people you deal with.","Foxy makes it hard, not impossible. Each job goes over its own Tor circuit. The mint signed your vouchers blind, and there's no account, address or name to tie them by. What remains is part of how Cashu works. Amounts and timing can match up, and vouchers spent together in one request look like one wallet's. So a mint may sometimes tell that two jobs were one wallet, but not whose.","Tor hides your IP address from mints and price sites. Without it, they see where you're connecting from. Foxy works offline until Tor is up and tries bridges when plain Tor is blocked. It goes out without Tor only if you choose CONTINUE UNPROTECTED and confirm it. Then IP ADDRESS EXPOSED shows until Tor is back.","They can see you are using Tor, not what for. With a bridge in use, even that is harder to see.","An Ecash ID is like a Lightning address, but more private. You share it once, and that person can pay you whenever they like, while only the two of you know those payments were for you. It's made from your twelve words, so it comes back if you restore them, and its text starts with ecashid1. You'll find yours at the round button at the top left of home.","Not yet. Only another Foxy can pay an Ecash ID today, because each payment needs a one-time lock that other wallets can't make yet. To get paid from another wallet, press RECEIVE and share a Lightning invoice or a Cashu payment request instead.","An Ecash ID is like a Lightning address, but more private. You share it once, and that person can pay you whenever they like, while only the two of you know those payments were for you. It comes back when you restore your twelve words, and its text starts with ecashid1. You'll find yours at the round button at the top left of home.\n\nNot yet. Only another Foxy can pay an Ecash ID today, because each payment needs a one-time lock that other wallets can't make yet. To get paid from another wallet, press RECEIVE and share a Lightning invoice or a Cashu payment request instead.","A little, to the people who have it. They can pay you whenever they like, and anyone holding it can count the sealed messages sent to it, though not read them. The mint sees nothing of you. The relays that carry a payment see a wrapped message to a drop box that changes daily, not your ID.","Only wrapped, locked payments, addressed to drop boxes that change every day. A relay sees a sealed packet, its size and its time. It can't tie the address to anyone unless it's been given the Ecash ID.","For payments, no. Prices come from Flash and public sources such as Kraken and mempool.space, over Tor. Updates come from the App Store or TestFlight. Two things do reach us. Diagnostics say how long things took and what failed, and MENU, SETTINGS, SHARE DIAGNOSTICS turns them off. ASK FOXY answers from your phone and sends nothing out. If you turn on SOMETHING NEW, our server wakes your phone through Apple about every 6 hours. None of them carries a balance, an amount or a name.","No. The log has times, amounts and mint names, and nothing that names you, your keys or who you paid. Tokens, invoices, payment requests, Lightning addresses and keys are removed before you see it. You can read it on the LOGS screen before you share it.","Press the round button at the top left of home, or open MENU, ECASH ID. It shows a QR code, with SHARE at the bottom to send it as text. Its text starts ecashid1. Foxy shows the same ID until someone pays it or you give it a name, then gives you a fresh one. The old ones keep working.","Your money is a promise from a mint. If the mint shuts down or is hacked, that money can be gone. Cashu and Foxy are experimental, and a flaw in either could lose money. Ecash you take from another phone while you're offline is high risk until your phone reaches the mint. Keep only what you can afford to lose, and don't keep it for long.","Nobody can give you odds. Foxy and Cashu are experimental and untried at scale, so there's no record to go on.\n\nYour money is a promise from a mint. If the mint shuts down, is hacked or refuses to pay, the ecash there can be gone, with no one to appeal to. A flaw in Foxy or Cashu could lose it too.\n\nTreat a loss as possible on any day you hold a balance. What you control is its size. Keep only what you'd carry in cash, about a week of spending, and don't leave it long. Spread it across a few mints, and write down your twelve words.","Nobody can give you odds: Foxy and Cashu are experimental and untried at scale, so there is no record to draw a number from. A mint that fails, or a flaw in Foxy or Cashu, could lose your money on any day. Keep only what you would carry in cash, and not for long.","About a week of spending. Treat it like the cash in your pocket, not your savings.","You can't spend it until the mint comes back. If it never does, the money is lost. That's why Foxy lets you spread money across mints. It warns with MINT NOT ANSWERING and A LOT AT ONE MINT, and shows the risk up front.","They could take the money that backs everyone's vouchers, so yes, you could lose money. They can't see your history, because the mint never had it.","Look at how long it has run, who runs it, and whether it answers quickly. Foxy ships with mints that have run reliably and answer well over Tor. Trust none of them with more than you can lose.","Forge is operated by Flash and offers both dollars and bitcoin, so a new wallet can hold either from the start. Every new wallet begins there. Minibits and Macadamia are listed too, and you can add any other mint. Trust none of them with more than you can lose.","They are long-running mints that answer well over Tor. Having more than one shipped means you always have somewhere else to move money.","Open MENU, HELP, FIND LOST MONEY first. It checks this phone and your mints, says what it found, and offers the button that fixes it. If a payment is pending, Foxy keeps asking the mint until it settles or the money comes back. If it can't find your money, REPORT A PROBLEM reaches us, and we answer in ASK FOXY. If a mint has kept the money, nobody can get it back, and we can't either.","The code is public. We review it ourselves, and it's had a security review from Entropy Labs, but no formal audit. An automated test gate runs more than two hundred test files before changes are pushed. Separate runs test two wallets against local Cashu mints. Keep in Foxy only what you can afford to lose.","Any amount the mint will take, but the point is not to: keep little and not for long. For a busy shop, clear old history now and then so the app's storage stays small.","Nothing. The app can still hold, send and receive money, because no payment needs a server of ours. Your money is at the mints, and your twelve words restore it in any Cashu wallet that uses the standard derivation.","Foxy is free, open-source software under the MIT licence. We provide it as is, without warranty. Foxy never holds your money. The mint you choose holds it. For anything legal, please email hello@getfoxy.io.","Your twelve recovery words bring your money back, on any iPhone. Nothing else does. We don't hold a copy, and an iPhone backup can't move the money or the words to another phone.\n\nInstall Foxy on another iPhone and open MENU, SECURITY, RESTORE. Foxy asks its mints for your ecash and keeps what's unspent. Your old Ecash IDs and your Foxy Card keep working. MY ECASH ID shows a new one, which is normal.\n\nSome things don't come back: unsettled offline payments, uncollected Lightning invoices and the list that takes back a lost card's money. Your history, notes, contacts and settings go too. No words written down, no money back.","They get back everything the mints still hold for you, at mints on your list. They cannot get back money at a mint that has gone away, and they do not bring back history, contacts or notes. Keep the words safe and the balances small.","Yes. Your IDs come from the words, so the ones you gave out keep working and payments to them still arrive. MY ECASH ID shows a new one after a restore, and that's normal. Your saved contacts aren't in the words, so add those again.","It asks each mint on your list for the ecash your words can make, batch by batch. It can miss money at a mint that isn't on the list. Add that mint (SWITCH/ADD MINTS, ADD A MINT) and it checks there too.","Don't. Both phones would try to spend the same vouchers, and one would fail. Use one phone. To give someone else spending money, give them a Foxy Card.","Both see it, and whichever spends first wins. Delete the app from the old phone.","It locks the app so someone holding your phone cannot spend or read your history. With FACE ID LOCK on, Face ID also guards reading your twelve words. It does not protect a copy of your words written elsewhere: keep that paper safe.","Your ecash, history, contacts and settings sit in Foxy's own storage, and your twelve words in the iOS keychain. All of it is unreadable while the phone is locked. Foxy's storage is left out of iCloud and computer backups. The words are kept for this device only. They're never in iCloud Keychain and never restorable onto another iPhone, though a backup restored to the same iPhone can bring them back.","Not through the app, if you set a Foxy PIN or FACE ID LOCK. FACE ID LOCK also accepts the iPhone's own passcode, so someone who knows that passcode can open Foxy. With NO PROTECTION, only the phone's lock screen stands in the way. Your twelve words matter most: anyone with them has everything.","There's no account to delete. Move your money out first. After SEND ALL, anything under STAYED is still in Foxy. If you paid an Ecash ID, don't delete Foxy yet. Keep it open and connected until the other person says the money arrived, or it could be lost. If they never collect it, it returns after about 30 days, only to a Foxy with your old words. So keep Foxy, or restore those words within 30 days of paying, until it's back. Wait until any ecash tokens you made are claimed. Then use MENU, SETTINGS, DELETE ALL DATA, or delete the app. Only then destroy the paper, if you want.","Your money in Foxy is ecash, long strings of text. Whoever holds a string holds the money, like a banknote, and handing it over needs no internet. What needs the internet is the mint checking the same string wasn't also given to someone else. A Foxy Card can pay an offline phone, and that phone can take it with confidence. It checks the card is a genuine Foxy Card chip, which can't pay the same money twice. Between two phones, one side must be online. Ecash taken from a phone while offline is high risk until the mint has checked it.","Yes. The card hands over its ecash in the tap, like a banknote, and needs no connection of its own. The offline phone checks the card's certificate, so it knows it's a genuine Foxy Card chip, which can't pay the same money twice. It checks each piece carries the mint's own proof too. So it can take the payment with confidence. Offline, it takes exact amounts only, with no change. The payment shows as \"Paid by card · settles online\" and settles when the phone is next online, before the card's date. Ecash from another phone is different: taken offline, it's high risk.","Think of the watermark on a banknote. Every Foxy Card made for sale carries a certificate from its maker. A phone checks it in the tap with no connection. It then knows it's talking to a genuine Foxy Card chip, not a copy made in software. Each piece of ecash on the card also carries the mint's own proof, so the phone knows the money is real too.","Yes. The card software is open, so you can load it onto chips of your own. You then take on what we'd otherwise do: buy genuine chips, install the exact published software, change each chip's factory keys, and run your own key ceremony if you sign certificates. Foxy can't vouch for cards it didn't make, so it shows yours as DIY, with a warning. Online, the mint checks every piece, so they pay like any card. If a chip or a key leaks, the loss falls on you and your community, and we can't help.","You can sign your own, but Foxy trusts only the makers built into the app, so your cards would show as DIY, not certified. Making one is a key ceremony: an offline computer, a signing key made from coin flips, one signature over your batch of cards, then the secret burned or locked away. The risks are yours. If your signing key leaks, anyone can make cards that carry your certificate, and you can't take it back.","Not without breaking its chip. When a Foxy Card pays, it signs the pieces over to the receiver and erases its own copy. It has nothing left to hand to anyone else. The chip is what stops a second spend, and a chip can in principle be broken, at a cost far above what a card holds. So an offline receiver can take a genuine card with confidence. The payment settles once the receiver is back online and the mint has swapped the pieces.","No. Handing over ecash needs no internet, but someone has to ask the mint that it wasn't also given to someone else. So one phone must be online. If you're offline and paying, the receiver checks your ecash with the mint. If you're offline and receiving, the payer locks the money to your phone's key first, and your phone checks the mint's signature itself. Nobody else can spend it or take it back, but it's still high risk. The payer may have spent the same pieces elsewhere before your phone reaches the mint. With both phones offline, there's no payment. Between different mints, both phones must be online.","A phone's ecash can be copied, so a phone could try to pay the same vouchers to two offline shops. That's why Foxy takes an offline payment from a phone only when it's locked to its own key, and never takes ordinary ecash offline. Locked, nobody else can spend it or take it back. But it's still high risk, because the payer may have spent the same pieces elsewhere before your phone reaches the mint. A Foxy Card is different. Its certificate shows it's a genuine Foxy Card chip. That chip erases each piece as it pays, so it can't pay the same money twice.","Crossing mints needs a Lightning payment, and that needs both phones online. At the same mint, vouchers change hands directly. Both screens say OFFLINE & DIFFERENT MINT.","To your key. Once it's yours, nobody else can spend it and the payer can't take it back. But taken offline from another phone, it's still high risk. The payer may have spent the same pieces elsewhere before your phone reaches the mint. Get online soon, and Foxy settles it with the mint by itself.","Yes, by their Ecash ID. The payment waits in their drop box. If they never collect it within thirty days, it comes back to you.","The other person never collected it within thirty days, so it returned to you. They never had it.","For tap to pay between two phones. The payment request travels over Bluetooth, so the two phones need no internet to find each other. Everything else works without it.","Foxy only pays a phone right next to yours, at a signal of -35 dBm or stronger. A phone across the room can't ask you for money.","So the payer can choose. Scan the code with any wallet, tap a Foxy phone, or pay with a Foxy Card (CARD).","Yes, if the shop loses its phone first. You've paid, and the shop loses the money, as with cash.","It holds Cashu ecash on a chip. You pay by holding it behind a phone running Foxy, with no phone of your own and no internet. If you lose it, whoever finds it can spend what's left of its NO PIN MAXIMUM, the total it pays without the PIN, even all at once. More needs the PIN. If you set the card up yourself, your phone can take back what it last saw on it. That works once the load's fourteen-day date has passed: MENU, SECURITY, RESTORE LOST CARD. A card you set up for someone else is cash and can't be taken back.","They limit what a finder can spend. NO PIN MAXIMUM is the most the card pays in total without its PIN, $30 to start. Someone who takes your card could spend what's left of it, all in one payment. After that the card asks for the PIN, and three wrong PINs block it. The total doesn't start again the next day, only when the card is held to its owner's phone. NO PIN AMOUNT, the most in one payment, is a rule on the phone that set the card up, so it doesn't stop a finder at another phone. Set the maximum to what you'd be fine losing.","Verified means your phone checked the mint's signature on each voucher and, when online, that none was spent. A fake card can't forge the mint's signature. A receiving phone always asks the mint before it says paid. A Foxy Card made for sale also carries a certificate from its maker, which a phone checks even with no connection.","You can make your own card, and online it pays like any other, because the mint checks every piece. The risks are yours. You pick the chip, and a copied or weak one could leak the card's key. You need the exact published card software, since a changed build could keep a copy of the key. Change the chip's management keys from the factory ones, or anyone with a reader could wipe the card and the money on it. Set it up with your own owner key, never a test key. With no certificate, an offline phone can't check the card is real. We can't help if it goes wrong.","Yes, when the shop's phone is online. The money crosses by Lightning, the card pays the fee, and the shop sees it first (A CARD FROM ANOTHER MINT).","Signed for but not taken: the next tap of the card puts it back on (PAYMENT FAILED, TAP CARD). Nothing is lost.","Hold the card behind the shop's phone. Their phone does the work. If it's offline, it checks the card's certificate and the mint's proof on each voucher. It takes only an exact amount, since it can't give change offline. A genuine Foxy Card can't pay the same money twice, so the shop can take it with confidence. It settles when the shop's phone is next online, before the card's date.","Yes. SEND, FOXY CARD, type the amount and tap the new card. They type their own PIN twice on your phone and choose their limits. One more tap writes the PIN, limits and money. They need no phone and no account. That card is cash: your phone doesn't become its owner, so its money can't be taken back if it's lost.","Yes, anywhere a shop runs Foxy. A dollar card is still dollars there.","A Lightning card holds no money. Each tap sends the shop to a server that holds your balance and pays, so that server must be online and sees every payment. A Foxy Card holds the ecash itself on its chip, calls nothing, works offline, and needs no account. The money behind that ecash still sits with a Cashu mint, so you trust the mint as you do with any Foxy balance.","No. A card holds money, not words. Only your phone has the words, and the card is tied to your phone as its owner.","Yes. Lightning takes seconds. On chain needs a mint that supports it, takes an hour or more and costs more, so use it for larger amounts. To receive on chain you need at least 10,000 sats, or more if the mint asks more. Less than that is swallowed by the mint and lost, not returned. Fees go to the mint and the network. Foxy takes no fee whatsoever.","A token is vouchers written out as text. Whoever has the text can spend it, so send it only to the person meant to have it. Until they take it in, you can take it back from HISTORY with RECLAIM THESE SATS.","Paste the token in Foxy (PASTE on home). TOKEN ALREADY REDEEMED means someone took it first. The sender sent it to more than one person, took it back, or someone else saw the text. Only the sender can say, so ask them for a new token. If you took it yourself, Foxy says YOU ALREADY HAVE THIS PAYMENT. If it names a mint you don't use, Foxy offers MOVE TO YOUR MINT or to keep it there.","Because you hold enough at more than one mint, or in dollars and bitcoin. PAY FROM shows each with its fee, and the cheapest is chosen first.","Using a new mint means trusting it with money, so Foxy asks you first. Add the mint, or allow it when Foxy and iOS ask, and the payment goes through.","There's no chargeback. A refund comes only from the person you paid. A payment to an Ecash ID that nobody collects comes back by itself after thirty days. A token nobody has redeemed can be reclaimed.","SWAP changes dollars to bitcoin or back at the same mint. TRANSFER MONEY moves money to another mint. Sending out (to a Lightning wallet, on chain, or your bank through BANK ACCOUNT) is a payment from SEND. On a Foxy Card, WITHDRAW takes money off the card.","The mint is paying it out and has not confirmed yet. Foxy shows it as gone and holds a small fee reserve. When the mint answers, the payment settles or the money comes back.","Leave Foxy open and connected. It keeps asking the mint until it answers. Nothing is lost while it waits, and it will not pay twice.","The first move left a little change behind, so Foxy moved that too. Each part is its own Lightning payment.","They can pay twice, which is money for you. They cannot claim twice: every voucher spends once.","Every payment in and out, at every mint, in one list. Use the search and the filter at the bottom to find one. ADDS UP means Foxy counted every voucher you hold and it matches the payments shown, so nothing is missing. If it says DOES NOT ADD UP, open MENU, HELP, FIND LOST MONEY, which looks for the reason.","Yes, with the bin on HISTORY (it asks twice), and no: clearing removes the list, not the money. Tokens you sent that nobody claimed stay on the phone.","No. They stay at the mint, and they show again when you add the mint back.","1. Press RECEIVE, type the amount, NEXT. Foxy gets an invoice from your mint over Tor.\n2. Someone pays it from any Lightning wallet or exchange.\n3. The mint signs your ecash blind, so it can't later tell which is yours. You see RECEIVED.\n4. The mint now holds the money, your phone the ecash, your claim on it. Write down your twelve words.\n5. At the merchant, scan their code, tap phones, or use your Foxy Card. CONFIRMATION shows RECEIVER GETS and FEE. Press PAY.\n6. The mint takes your ecash and pays the merchant over Lightning, or signs fresh ecash for them.\n7. PAYMENT SENT. Keep in Foxy only what you'd carry in cash.","A cashier is another phone running Foxy that takes payments for you.\n1. Open the till: MENU, POINT OF SALE, and unlock with your PIN or Face ID.\n2. On POS MODE press the QR button, unlock, and press ADD A CASHIER.\n3. Name the code and answer ACCEPT TIPS?.\n4. On the cashier's phone, press SCAN on home, scan the CASHIER CODE and press START. They see only the sales they take.\nTheir sales are locked to your key and reach your phone, and a code lasts 72 hours.","No. Every sale is locked to the keeper's key the moment it is paid and sent to the keeper's phone. The cashier's phone never holds it.","The keeper's phone receives the whole payment and lists the tip beside the sale. Foxy then passes the tip on as an Ecash ID payment to whoever TIPS GO TO names. That's the keeper (MYSELF), ONE PERSON, or a GROUP of up to eight who share it by percentages. The pass-on shows as its own row, \"Tip to <name>\".","Yes, under the MIT licence, which covers the code and the documents but not the artwork, icons or fonts. The iPhone app's code is at github.com/getfoxy/iOS.","Dread and Shooter make Foxy. The code is public and every change is on GitHub.","The people who make Foxy do not make that determination, for any country. Foxy is open-source software: its code is published for anyone to read, build and change, and its makers publish it as free speech. Whether you may use it, and for what, depends on the law where you live, and that law is yours to find out and follow. If you use Foxy, you take full responsibility for how you use it. Nothing here is legal advice.","Open the MENU and look at the small line at its foot, \"page\" followed by twelve characters: the fingerprint of the page the app loaded. Running `python3 tools/page-hash.py <commit>` in the repository prints the same figure for that commit. If they match, the page on your phone is the page at that commit.","The shield has gone from home. The pill under BITCOIN PRICE says it in words now. If it shows the day's change in price, you're connected. If not, it says CONNECTING, OFFLINE, MINT NOT ANSWERING or, in red, IP ADDRESS EXPOSED. Tap it to read more or to try again. On hotel or café Wi-Fi, sign in to the Wi-Fi in your browser first. A Foxy Card's screen still has the shield: light blue is connected, amber is offline, red is exposed.","Foxy builds its own Tor connection when it starts, which takes a few seconds. Only the very first launch waits behind CONNECTING TO TOR. After that, home shows at once and works from what's on the phone. The price area says SECURING YOUR CONNECTION until the route is up.","Start in the app. It's the quickest way to reach us.\n1. Money missing? Open MENU, HELP, FIND LOST MONEY.\n2. Anything else? Open MENU, HELP, REPORT A PROBLEM, say what it's about and write a few words.\n3. Press SEE WHAT IS SENT to read it, then SEND REPORT. Keep the case code.\nWe answer inside ASK FOXY, and home shows FOXY REPLIED. We can't promise a time. If Foxy won't open, write to hello@getfoxy.io. Never send anyone your twelve words, keys, PIN or tokens, us included.","Any iPhone on iOS 17 or later. Older iPhones that stop at iOS 16, like the iPhone 8 and iPhone X, can't install it. The website also has a \"Get Foxy for Android\" button, and tap to pay works between iPhones and Android phones running Foxy. A few features need the phone's hardware: the camera for scanning, Bluetooth for tap to pay, NFC for the Foxy Card, and Face ID for FACE ID LOCK.","Foxy lists three mints. Forge (forge.flashapp.me) is the default, where a new wallet starts, and it offers dollars as well as bitcoin. The others are Minibits (mint.minibits.cash) and Macadamia (mint.macadamia.cash). You can add any other Cashu mint by its web address: MENU, MINTS, SWITCH/ADD MINTS, then ADD A MINT. A mint holds your money, not Foxy, so trust none with more than you can afford to lose.","Yes. On getfoxy.io, next to \"Get Foxy for iOS\", there's a \"Get Foxy for Android\" button. The Android app is an older build for now. What's new on iPhone in Build 34 isn't there yet: SEND ALL, FIND LOST MONEY, REPORT A PROBLEM with our replies, and SOMETHING NEW. My answers describe the iPhone app, so some screens on Android will look different. Tap to pay works between iPhones and Android phones running Foxy.","1. Press RECEIVE, type the amount and press NEXT.\n2. Show the RECEIVE INVOICE QR code, or COPY or SHARE it.\n3. Or let the payer tap their Foxy phone to yours, or press CARD to take a Foxy Card.\nYou'll see RECEIVED when the money lands.","The receive screen always carries an amount. For someone to pay you any amount at any time, give them your Ecash ID (the round button at the top left of home).","Tap the network chip (LIGHTNING with a chevron) and pick LIGHTNING, CASHU or, where your mint supports it, ON-CHAIN. You can make your choice the default for every receive.","On the receive screen press NOTE, or NOTE on the ECASH TOKEN screen for a token you send. For any payment, open it in HISTORY afterwards and press ADD A NOTE. The payment confirmation has no button to add one. Up to 120 characters.","Press SEND and point the camera at the invoice, or copy it and press PASTE on home or on SEND. Check the CONFIRMATION: RECEIVER GETS, FEE and PAYING. Then press PAY. Foxy takes no fee whatsoever. The fee goes to the mint and the Lightning network.","SEND, TYPE, enter the address (name@domain), NEXT, type the amount, NEXT, check the confirmation, PAY. It is saved to CONTACTS after you pay.","To pay someone, scan their Ecash ID with SCAN on home, or copy it and press PASTE. If they're new, name them on NAME THIS CONTACT? and press NEXT. Then type the amount, press NEXT, check the confirmation and pay. They're now in your contacts, so next time press CONTACT on home and tap their name. To save someone without paying, press CONTACT, then PASTE or SCAN. If they don't collect a payment within 30 days, it comes back to you.","SEND, SEND ECASH, type the amount, GENERATE ECASH TOKEN, then COPY or SHARE the token, or let them scan its QR code.","MENU, HISTORY, tap the token's row (\"Sent · not yet claimed\"), and press RECLAIM THESE SATS.","MENU, MINTS, SWITCH/ADD MINTS (or tap the mint's name on home), then tap the mint. Home then shows that mint's balance. No money moves.","MENU, MINTS, SWITCH/ADD MINTS, ADD A MINT. Type the mint's web address on MINT ADDRESS and press ADD. Unlock if asked, and allow the new host when iOS asks.","On SWITCH MINT press the pencil at the top right, then the bin on the mint. An empty mint is removed with REMOVE. A mint holding money first asks TO WHICH MINT? its money should move, shows the CONFIRMATION, and is removed once the money lands.","1. MENU, MINTS, TRANSFER MONEY (shown when you hold money at two mints or more).\n2. Pick FROM WHICH MINT?, then TO WHICH MINT?, and type the amount.\n3. Check the fee on the CONFIRMATION and press TRANSFER.\nFoxy takes no fee whatsoever: the fee goes to the two mints and the Lightning network.","Use a mint that issues dollars, such as Forge. Open MENU, MINTS, CURRENCIES, and tap DOLLARS or BOTH. If you pick DOLLARS while you hold bitcoin there, Foxy shows you a swap and its fee first. Foxy takes no fee whatsoever: any fee goes to the mint.","1. MENU, MINTS, SWAP.\n2. Set FROM and TO (the round button turns them round), then NEXT.\n3. Type the amount or ALL OF IT, then NEXT.\n4. Check the mint's rate and fee, and press SWAP before the rate runs out.\nFoxy takes no fee whatsoever: the fee goes to the mint.","Because you chose BOTH at that mint. Each receive asks which balance it goes to. To stop the question, choose one currency in MENU, MINTS, CURRENCIES.","When more than one balance could pay, PAY FROM appears before the confirmation. Each balance shows its fee, and the cheapest is already chosen. Tap the one you want and press NEXT. Between dollars and bitcoin at one mint, the WALLET choice does the same and remembers your pick. Foxy takes no fee whatsoever: the fee goes to the mint or the Lightning network.","HISTORY shows every mint's payments in one list, and each row names its mint. To see one mint only, open MENU, HISTORY, press the round filter button at the bottom right, and under MINTS switch the others off. CLEAR FILTERS brings them all back. Your money doesn't move.","Someone paid your Ecash ID at a mint you don't use. You have four choices. BRING IT HOME carries it to your default mint for the fee shown. KEEP IT THERE adds that mint to your list. SEND IT BACK returns it to the payer, and DECIDE LATER leaves it waiting in HISTORY. Tick \"Always do this\" to stop being asked for that mint. Foxy takes no fee whatsoever.","1. Press the round card button on home and hold the new card behind the top of the phone.\n2. Press SET UP CARD and give it a name.\n3. Create a PIN of four to eight digits, twice.\n4. Set NO PIN AMOUNT and NO PIN MAXIMUM, or SKIP each. How fast the card pays is set later, in LIMITS.\n5. Hold the card at TAP TO FINISH.\nEvery card holds money only under the PIN you make here.","Read it with the round card button on home, press DEPOSIT, type the amount, NEXT, and hold the card through the tap. Or SEND, FOXY CARD, the amount, and hold the card.","The person you pay presses RECEIVE, types the amount and presses CARD (or PAY WITH FOXY CARD at a till). Hold your card still behind the top of their phone. Type your PIN on their phone only if asked, then hold it again. Wait for CHECKING to turn into paid, and hold again if it asks for change.","1. Read the card and press WITHDRAW.\n2. Press WITHDRAW at the top of the screen.\n3. Type the amount or ALL OF IT.\n4. Enter the card's PIN when asked, and hold the card.\nThe green RECEIVED shows what came off.","Read the card, press WITHDRAW, then scan, paste or type what to pay. The confirmation shows FROM FOXY CARD. Press NEXT and hold the card while it signs.","Only the phone that owns the card, or one restored from its words, can change them.\n1. Read the card and open the card's MENU.\n2. Press LIMITS and pick PER SECOND LIMIT or NO PIN MAXIMUM.\n3. Read the warning, then set the amount or NO LIMIT.\n4. Press CONFIRM and hold the card.","Every card gets its PIN at set-up, and only the phone that owns it can change it, with no need for the old one.\n1. Read the card and open the card's MENU.\n2. Press CHANGE PIN.\n3. Type the new PIN twice and hold the card.\nA blocked card shows UNBLOCK on its owner's phone, which sets a new PIN the same way.","1. On the card's owner phone, read the card and open its MENU.\n2. Press TRANSFER and pick the mint.\n3. Check the fees on the CONFIRMATION. They go to the mint and the Lightning network. Foxy takes no fee whatsoever.\n4. Press TRANSFER and hold the card once.\nCARD MOVED shows where it is now.","MENU, SECURITY, RESTORE LOST CARD. Cards your phone loaded are listed, and you can press one marked Ready to take its money back. Others say when they unlock, fourteen days from the last load. Money someone else put on the card before you last read it can't be recovered.","Do this on the card's owner phone, or for a locked card.\n1. Read the card, open its MENU and press RESET.\n2. Read RESET CARD and press CONTINUE.\n3. Enter the PIN if asked, and hold the card.\nAny money comes off to your phone first, then the PIN, owner, limits and log are wiped.","That big fee was not taken. Only the screen is wrong, and Foxy takes no fee whatsoever. After SEND ALL to an Ecash ID, the last screen in Build 34 shows nearly everything as FEES. Don't send it again. The person you paid should open Foxy while connected and look in MENU, HISTORY. It can come as several payments, at different mints. If SENT shows $ 0.00, nothing has left yet. Keep Foxy open and connected until they say it all arrived. Anything under STAYED is still yours in Foxy. Small fees are real if you chose GATHER FIRST or if a mint charges for its pieces. Your HISTORY shows them.","Two, and neither takes your money. After SEND ALL to an Ecash ID, the last screen shows nearly everything as FEES. That big fee was not taken, so don't send it again. Foxy takes no fee whatsoever. Keep Foxy open and connected until the other person says it arrived. The other is that some text gets bigger after you leave Foxy and come back. Close Foxy and open it again, and it's back to normal. We plan to fix both in the next build. Found something else? Open MENU, HELP, REPORT A PROBLEM.","That's a known problem in Build 34. Some text grows after you leave Foxy and come back. It changes only how the screen looks, and your money is fine. To put it right, close Foxy fully by swiping it away in the app switcher, then open it again. We plan to fix it in the next build.","Use SEND ALL, on iPhone for now. It empties the mints you tick, as close to zero as fees allow.\n1. Open MENU, MINTS, SEND ALL.\n2. Untick anything that should stay, and press NEXT.\n3. Pick an Ecash ID, a Lightning address, an invoice, a bitcoin address, or ecash to hand over.\n4. Check THEY GET and the fees, then press SEND ALL.\n5. Read the last screen. Anything under STAYED is still in Foxy.\nFoxy takes no fee whatsoever, but mints and networks can. If you paid an Ecash ID, keep Foxy open and connected until they say it arrived, and don't delete Foxy before that.","Foxy takes no fee whatsoever. To an Ecash ID or as ecash, each balance as it is, it usually costs nothing. Some mints charge a small fee. With GATHER FIRST, the money crosses between your mints, so there are moving fees. A Lightning or bitcoin address carries mint and network fees, and dollars sent as bitcoin a conversion fee. The confirmation shows the fees known so far, and a + means more may come. For a bitcoin address or an invoice, they can get less than THEY GET says. In Build 34, the last screen after paying an Ecash ID shows a big fee by mistake. That big fee was not taken.","Foxy can look for it, on iPhone for now.\n1. Open MENU, HELP, FIND LOST MONEY. It checks this phone and your mints at once.\n2. Press the button on what it finds: COLLECT IT, TAKE IT BACK or CHECK AGAIN.\n3. If it's none of those, answer its questions, or tap the payment in your history.\n4. Still missing? REPORT A PROBLEM sends your answers to us.\nWhat you paste is checked on your phone and with its mint, and never comes to this chat. It doesn't look at Foxy Cards, and it can't bring back money a mint has kept. If Foxy won't open, write to hello@getfoxy.io.","Foxy can show it, on iPhone for now.\n1. Open MENU, HISTORY and tap the payment.\n2. Press PROVE THIS PAYMENT. Foxy asks the mint again and tells you what it says.\n3. Press SHARE PROOF to send it.\nThe proof holds the payment's public record and the mint's answer, and nothing in it can spend money. If the mint says nobody has taken the ecash yet, ask the other person to open Foxy. If the mint doesn't answer, the proof is your phone's own record, so ask again later.","From inside Foxy, on iPhone for now.\n1. Open MENU, HELP, REPORT A PROBLEM.\n2. Say what it's about, and write what happened in a few words.\n3. Press SEE WHAT IS SENT to read every word, then SEND REPORT.\n4. Keep the case code.\nIt goes over Tor, and we answer inside ASK FOXY. It isn't built to hold your recovery words, keys, ecash, balance or contacts. Foxy's check for those can miss, so read it before you send. We can't promise a time. If Foxy won't open, write to hello@getfoxy.io.","Your words, what you said it's about, Foxy's build, your phone's model and system version, and the app's language. If you started from a payment, it adds the amount, fee, mint, times and public references. If you came from FIND LOST MONEY, it adds your answers there, which can hold amounts. It isn't built to hold your recovery words, keys, ecash, balance or contacts. Press SEE WHAT IS SENT and you read every word first. It goes over Tor, only when you press SEND REPORT. Our server keeps it for 90 days.","Inside ASK FOXY, in your own app. When we answer, home shows FOXY REPLIED with your case code. Tap it. Our words come under FOXY TEAM, and only after your phone has checked our signature. A reply it couldn't check says Reply (not verified), so don't act on that one. We can't promise how soon. We never write to you first, and we never ask for your words, keys, PIN or money. A mail or message from someone who says they're Foxy support is a scam.","Sometimes we need more to find a fault, such as the app's own record of your recent payments. A card in ASK FOXY shows the exact text that would go. APPROVE sends that text to us and nothing else. DENY only tells us you said no, and that's fine. Read it first, because a record of payments can hold amounts and times. The app refuses any request for your recovery words, keys, ecash, balance or your contacts' names. If anyone asks for those, it isn't us.","It's a notification that money or a reply from us arrived, on iPhone for now. It's off unless you allow it. Turn it on or off in MENU, SETTINGS, SOMETHING NEW. About every 6 hours Foxy wakes and checks over Tor. If something came, you see \"You have something new in Foxy\", with no amount and no name. It isn't instant, and iOS can skip a check. Our server wakes your phone with an empty message through Apple, so both know it's on, and neither is told what Foxy finds. Use this switch to stop it, not only iOS's Settings.","Diagnostics tell us how long things take, what failed and which screens you opened, so we can fix problems. They never hold amounts, balance, addresses, keys, contacts or recovery words, and nothing in them says who you are. They go over Tor, hours later. Our server keeps them for 90 days, then only weekly totals. To stop them, open MENU, SETTINGS and turn off SHARE DIAGNOSTICS. What's waiting is deleted at once. To read every word before it goes, press DIAGNOSTICS.","They swapped places in Build 34 on iPhone. CONTACT is now a button on home, beside SCAN and PASTE. CARD is now the round card button at the top right of the money card on home, and it's in the MENU too. The round ? at the top left of the money card opens ASK FOXY. With no contacts saved yet, CONTACT offers PASTE and SCAN to add an Ecash ID or a Lightning address.","Flash's. Every Foxy shows the same price, at every mint. Foxy asks for it over Tor and checks it against the market. If Flash's price is more than 2% off, Foxy shows the market price instead and says so. The question to Flash says nothing about you, not even your mint. This is the price for showing what your sats are worth. A swap between dollars and bitcoin uses the mint's own rate, shown before you press SWAP.","MENU, SECURITY, SET PIN. Choose four to eight digits, enter them again, read IF YOU FORGET THIS PIN, and press SET THE PIN. To remove it later: MENU, SECURITY, REMOVE PIN.","MENU, SECURITY, FACE ID LOCK. Face ID (or your passcode) is then asked every time Foxy comes to the front, and it also guards your twelve words.","MENU, SECURITY, BACKUP (or BACKUP ACCOUNT). SHOW MY WORDS, TAP TO REVEAL, write the twelve words on paper in order, then VERIFY WORDS and tap them in order until BACKED UP.","If your old phone still works and you paid anyone by Ecash ID, keep Foxy open and connected there until they say the money arrived. Then install Foxy on the new phone and open MENU, SECURITY, RESTORE. Type your twelve words, press LOOK FOR BALANCES, tap a mint, then REPLACE AND RESTORE and confirm. Add any mint that is missing from the list so it is searched too. Delete Foxy from the old phone once it works.","MENU, SECURITY, HIDE BALANCE. The dots stay after you close Foxy. Tap SHOW BALANCE in the same place to bring it back.","MENU, SETTINGS, BLUETOOTH TAP (switch off). Your receive screen then goes on the air only when you press TAP.","1. MENU, SPLIT BILL.\n2. Type the total and choose how many ways, counting yourself.\n3. Adjust WHO PAYS WHAT.\n4. Show each payer their own code (scan, tap or card) and press NEXT PAYER.\nCOLLECTING ticks them off, and EVERYONE HAS PAID ends it.","MENU, POINT OF SALE, unlock, choose the mints, default mint and tips, and take sales on POS MODE. Press the X at the top left and unlock to close it.","MENU, OFFLINE LIMITS (shown when there are limits to show): PER PERSON (default $50) and TOTAL (default $300). Tap one to type a new figure, or USE THE DEFAULT.","MENU, SECURITY, BACKUP shows your twelve recovery words (YOUR SEED PHRASE) on the phone's own screen. Press SHOW MY WORDS, then TAP TO REVEAL, and write them on paper.","Foxy shows no private key and has no export button. Your keys are made from your twelve words inside the app. To move or recover a wallet, use the twelve words.","Foxy has no single address. For each payment, RECEIVE makes a Lightning invoice, a Cashu request or (where the mint supports it) a bitcoin address. For a reusable address, share your Ecash ID (the round button at the top left of home).","Not in the usual sense. An account lives on someone else's server, under your name or email, and they can freeze it, close it or hand over its records. Foxy has none of that. The app is a wallet on your phone, like a leather wallet holding cash. Your balance is ecash the app holds, made from your twelve words. Nobody keeps a record of you, and nobody can log in as you or lock you out. The trade-off: the mint still holds the bitcoin behind your ecash, and if you lose both your phone and your words, nobody can restore it for you.","Not by tapping it. A Foxy Card pays only when it's held behind a phone running Foxy, so a shop with only a Lightning wallet can't read it. A Foxy Card isn't a Visa or Mastercard either. At a Lightning-only shop, pay with the Foxy app, which pays any Lightning invoice or Lightning address. Or let your own Foxy read your card: WITHDRAW, scan their invoice, and the confirmation shows FROM FOXY CARD. Foxy takes no fee whatsoever.","The Foxy app is a wallet on your iPhone. It holds ecash on the phone and pays any Lightning invoice, Lightning address or Cashu request. A Foxy Card holds its own ecash on its chip, like cash in your pocket, and pays when held behind a phone running Foxy, even offline. You don't need a card to use Foxy. The bitcoin behind both is held by the mint, so keep only what you'd carry as cash.","It holds the money. A Foxy Card carries ecash on its own chip, locked to the card's key, and hands it over signed when held behind a phone running Foxy. It's not a link to your app balance: the card and the app each hold their own. The bitcoin behind the ecash is held by the mint, which can go offline with it, so put on a card only what you'd carry as cash.","Both, in a way. The ecash itself is on your phone in the Foxy app, or on the chip of a Foxy Card. The bitcoin behind that ecash is held by the mint. Ecash works like a banknote: whoever holds it can spend it, and the mint pays it out. If the mint goes offline or keeps the money, nobody can get it back, so keep only what you'd carry as cash.","No. Foxy has no account, username, login or password. It makes your wallet the first time it opens. A Face ID lock or a PIN, if you set one, only guards the app on your phone.","There is no password. If you forget a Foxy PIN there is no reset: delete Foxy, reinstall it and restore from your twelve words. If you paid anyone by Ecash ID, wait until they say the money arrived before you delete it. The payment can still be only on this phone.","You do not log in, so there is nothing to log out of. With FACE ID LOCK or a PIN on, Foxy asks again when it comes back to the front.","No. Foxy never asks for a name, ID or phone number. An exchange you send to through BANK ACCOUNT does know who you are.","You hold the keys, but the money behind your ecash is held by the Cashu mint, which can go offline or keep it. So you trust a mint with custody. Foxy itself holds none of your money.","Foxy has no buy button. Buy at an exchange or another wallet, then pay a Foxy invoice: RECEIVE, type the amount, and show or copy the invoice.","RECEIVE, type the amount, NEXT, and pay the invoice from another wallet or exchange (or choose ON-CHAIN or CASHU on the network chip). To put money on a Foxy Card, read it with CARD and press DEPOSIT.","From your wallet, use SEND (an invoice, a Lightning address, a bitcoin address, or a token). WITHDRAW in Foxy is for a Foxy Card: it takes money off the card into your phone.","No. It's dollar ecash a mint issues and promises to pay out at its own rate. At Forge, it's backed by US dollars the mint keeps in a dollar wallet at Flash. It isn't a token on a blockchain. It carries the same mint risk as sats: if the mint fails or refuses to pay, the dollars held there can be lost.","No. Foxy's NFC reads only the Foxy Card. Phone-to-phone tap uses Bluetooth. Nothing in the code or docs puts Foxy inside Apple Pay.","No. Foxy runs no node and opens no channels. Your mint has the Lightning node.","Foxy takes no fee whatsoever and has no gas. Fees come from the mint or the network and are shown before you pay.","Open the payment in HISTORY. It shows a PAYMENT ID, and where they exist a PROOF OF PAYMENT, a PAYMENT HASH, a RECEIPT and an AUDIT TRAIL.","No. Foxy runs Tor inside the app and sends every request through it.","No. Your ecash is not in iCloud or in computer backups. Your twelve words are in a this-device-only keychain item. Write them on paper.","Foxy has no paycode. Its reusable payment address is the Ecash ID. A Nostr npub isn't something Foxy pays, and Foxy answers \"That is a nostr identity, not something to pay.\"","Yes. It uses the reference library cashu-ts. It follows NUT-00 to NUT-13, NUT-16, NUT-18, NUT-20, NUT-23, NUT-26, NUT-28 (for the Ecash ID) and NUT-30, in full or in part. It refuses NUT-14 and doesn't build NUT-15, NUT-17, NUT-19, NUT-21 or NUT-22.","It writes cashuB tokens only. It reads cashuB and the older cashuA, and unwraps cashu: and web+cashu:// links.","Yes, in three ways: a Lightning invoice, a token they paste, or their Cashu request if your wallet can reach an onion address. Paying a Foxy Ecash ID from a wallet that isn't Foxy isn't possible yet.","Yes. Foxy asks your mint to pay it and shows the fee before you pay. Foxy takes no fee whatsoever: the fee goes to the mint and the Lightning network. A BOLT12 offer (lno1…) isn't supported.","Often yes, at mints whose keysets follow NUT-13, since Foxy makes its keys the standard way. One exception: an old Nutshell command-line wallet (before 0.20.0) works some keys out differently, so it finds nothing at those mints. Foxy's own restore takes exactly twelve words.","Tap to pay, paying an Ecash ID, the Foxy Card, the till's cashier codes, and paying another Foxy's onion address directly.","The basic Cashu calls for keys, swap, mint and melt over Lightning, with valid keys. A mint that requires a login cannot be used. Locks, DLEQ proofs and on chain are used where the mint offers them.","Different. With your own channels you hold your keys. With Foxy, a mint holds the money. Foxy needs nothing set up and works when one side is offline, but it carries mint risk. It's for spending, not for saving.","Both are custodial. An exchange knows who you are and sees every payment. Foxy has no account, and the mint cannot link whose ecash is whose. You can send from Foxy to an exchange with BANK ACCOUNT.","No. A hardware wallet keeps bitcoin you hold on chain for a long time. Foxy holds a mint's promise, so keep little there and not for long.","Close, in spirit: no account and no name. But your money is a promise from a mint, and a lost phone with no words is a lost balance. The Foxy Card is cash too, with no refund and no freezing.","A bank card asks the bank and shows it every purchase. Foxy doesn't ask a bank, and a Foxy Card can pay with both sides offline. The receiving phone checks the card is a genuine Foxy Card, and the payment settles when that phone is next online. A bank card can be blocked and fraud may be refunded. Foxy has no chargeback.","No. A Bolt Card holds no money. Each tap points the shop's reader to a server that holds the money and pays. That server must be online, sees every payment, and can switch a lost card off. A Foxy Card holds the money itself as ecash and hands it over in the tap, with no server in between. It can't be switched off from afar. Foxy doesn't read a Bolt Card.","In one way: the object is the money, and whoever holds it holds the money. A Casascius coin or an Icarus card is bitcoin on chain, with the private key printed by its maker under a hologram. You empty it all at once by peeling it. A Foxy Card's key is made inside its chip and never leaves. It pays any amount by a tap and makes its own change. What it holds is ecash from a mint, for spending and not for keeping.","They are the nearest relatives: a chip that makes its own key and is handed over like cash. They hold bitcoin on chain and are emptied all at once with a wallet. A Foxy Card holds ecash from a mint and pays any amount by a tap at a shop, with a PIN and its own change.","A Satscard is Coinkite's card, not Foxy's. Its chip makes a bitcoin key inside itself and shows only the address. You send bitcoin to that address on chain, and handing the card over hands over the bitcoin with nothing on chain. To spend, the holder unseals the slot with the six-digit code printed on the card. A wallet then moves all of it out at once. The card has ten slots, used one after another.","A Satscard is a card from Coinkite that holds bitcoin on chain as a bearer object: whoever holds the card holds the bitcoin. Its chip makes the key, and a tap shows the address and what's on it. It's emptied all at once by unsealing it with a wallet. It isn't a Foxy product and Foxy doesn't read one.","On Coinkite's store on 11 November 2026 a Satscard was $12.99 in the plain design and up to $20.99 in others, and Coinkite's Tapsigner was $27.99. Prices change, and Coinkite's store is the authority. Foxy does not sell them.","A card from Coinkite that holds bitcoin on chain as a bearer object: whoever holds the card holds the bitcoin. Its chip makes the key, and a tap shows the address and what's on it. It's emptied all at once by unsealing it with a wallet. It isn't a Foxy product and Foxy doesn't read one.","No. Foxy reads only Foxy Cards. A Satscard is read by wallets that support it, such as Nunchuk, and it holds bitcoin on chain, not ecash.","Both are Coinkite cards. A Satscard is money to hand over: ten slots of bitcoin on chain, each emptied once by unsealing it. A Tapsigner holds one key that never leaves the chip and signs for one person's wallet. Neither is read by Foxy.","Not yet. We're building tools so other wallets can take Foxy Card payments. If you make a wallet and want to know more, please email hello@getfoxy.io.","Yes. The Foxy app takes in-person payments from a Foxy Card or another Foxy app. Any other bitcoin wallet can pay your QR code over Lightning. One iPhone is all you need. No terminal, no contract, no account with a payment processor. MENU, POINT OF SALE turns your phone into a till with cashiers and tips. What you take is ecash held by a mint, so don't hold in it what you wouldn't carry in cash.","One iPhone with Foxy set up, your twelve words backed up, and a PIN or Face ID lock. The till won't open without that lock. You don't need a terminal, a contract or an account with a payment processor. To read a Foxy Card, the iPhone needs NFC.","Five ways: by Lightning from any wallet, as Cashu ecash, by tap from another Foxy, with a Foxy Card, or on chain. On chain works only on the normal RECEIVE screen, where your mint takes it, from 10,000 sats up. The till takes Lightning, Cashu, tap and card.","Two: ecash locked to your phone, up to your OFFLINE LIMITS, and a Foxy Card paying exact pieces. Ecash from another phone is high risk until you're back online and the mint has swapped it. A genuine Foxy Card can't pay the same money twice, so you can take it with confidence, and it settles when you're next online. Lightning and on chain always need a connection.","Foxy takes no fee whatsoever. A customer at your own mint pays no Lightning fee and no fee from Foxy. Some mints do charge a small input fee to swap the pieces. Fees come in when money crosses mints or goes out over Lightning or on chain. They go to the mints and the network, and Foxy shows every one before you confirm.","When your phone shows RECEIVED. Your phone asks the mint first and says paid only after the mint has swapped it. Money taken offline shows AT RISK or HIGH RISK until your phone reaches the mint. If the mint then says it was already spent, you bear the loss.","Keep little in Foxy. It's built for spending, not storing. Move extra to another mint you trust with TRANSFER MONEY, or pay it out by Lightning or on chain. BANK ACCOUNT turns it into dollars through an exchange linked to your bank, and the exchange knows who you are. Foxy warns with A LOT AT ONE MINT once you hold 100,000 sats or more at one mint.","Foxy has no refund button and no chargeback. A refund is a new payment you make.\n1. Wait until the first payment shows RECEIVED, not AT RISK.\n2. Close the till and use your phone as normal.\n3. Send it back as an ecash token, to their Lightning invoice or address, to their Ecash ID, by tap, or onto their Foxy Card.\nYou pay the fees, and Foxy takes no fee whatsoever.","Yes, up to a point. HISTORY keeps the latest 500 payments, each with its amount, fee, status and date, and a RECEIPT where one exists. The till has HISTORY for THIS SESSION. There's no export and no shift total, so keep your own records for tax.","Foxy is for people who want to spend and receive bitcoin or US dollars privately in daily life. It's for shops and market stalls that want to be paid by a tap, a code or a card. It's for anyone who wants to hand someone a card loaded with money, and for developers who want to read and build on public code. It isn't for savings.","It is if you want money that works like cash on a phone: small sums, quick payments, no account and no name. It also fits a shop or a stall that wants to be paid by a tap, a code or a card. It isn't for savings. Foxy is still new and has had no formal audit, so keep in it only what you'd carry in cash.","A Foxy Card is cash on a chip. Hold it behind a phone running Foxy and you've paid. No phone of your own. No internet. You load it from the Foxy app, and your PIN and limits decide how much it pays without asking. Whoever holds the card can spend up to those limits, so treat it like cash.","Yes. We think it's the closest thing to cash that's ever been digital. The money lives on the card's own chip as ecash, not in an account somewhere. Tap it on a phone running Foxy and it pays, even with no internet. The chip hands each piece over once and burns it, so it can't pay the same money twice, and there's no name or account behind it. Whoever holds it holds the money, like cash. You can buy one now at getfoxy.io.","A Foxy Card makes paying feel like cash again. It's money in your hand that works with no signal at all, and it's more private than any bank card. Hand someone a loaded card and they have digital money. Every line of our code is public, for anyone to read, use and improve. Every time you tap, you pay with art, and every card sold supports the artist who drew it. How could a Foxy Card be cooler?","The key that spends the money never leaves the card's secure chip. Small payments go with a tap. Past the NO PIN MAXIMUM you set, the card asks for your PIN, a code of four to eight digits that's sealed so a reader never sees it. Three wrong PINs block the card until your phone unblocks it. If you set a per second limit, a big payment needs a long, still hold. The card hands each piece over once and burns it, so it can't pay the same money twice. Lose it, and the phone that loaded it can take back what's left after fourteen days.","Three, and only the phone that owns the card can change them.\n1. NO PIN MAXIMUM, $30 to start, is the most it pays in total without the PIN. It starts again only when the card is held to your phone, not each day.\n2. NO PIN AMOUNT, $10 to start, is the most in one payment without the PIN. It's a rule on your phone, so at other phones only the maximum counts.\n3. PER SECOND LIMIT, off until you set it in LIMITS, makes a bigger payment take a longer, still hold. Lifting the card cancels it.","No. Foxy on your phone pays and gets paid without one, and the app costs nothing. The one exception: for payments that work with no internet on either side, you need a card. Apart from that, people want one for three plain reasons. It's cool: even with the internet right there, people still like to pull out a card and tap it. It supports Foxy. And every card carries a face drawn by a bitcoin artist, and every card sold supports that artist. You can buy one now at getfoxy.io.","Foxy Cards are on sale now, $30 each. You won't need one unless you want payments that work with no internet on either side. Apart from that, a card is worth it for three plain reasons. It's cool: even with the internet right there, people still like to pull out a card and tap it. It supports Foxy. And every card carries a face drawn by a bitcoin artist, and every card sold supports that artist. If none of that matters to you, your phone is enough, and the app costs nothing.","Foxy Cards are on sale now at getfoxy.io, $30 each, in three designs: FOREST, OCEAN and RETRO. You don't need a card to use Foxy. Your phone pays and gets paid without one. A card is for payments that work with no internet on either side.","A Foxy Card is $30, on sale now at getfoxy.io. They come in three designs: FOREST, OCEAN and RETRO. The Foxy app itself costs nothing, and Foxy takes no fee whatsoever on payments.","Get bitcoin at an exchange, put it in Foxy, then pay.\n1. Buy bitcoin at Strike, River, Cash App, Coinbase or any exchange. $30 plus fees buys one card.\n2. Download the Foxy app free from getfoxy.io#download and open it.\n3. In Foxy, press RECEIVE, type the amount, NEXT, copy the invoice. In your exchange, send over Lightning: paste it or scan the QR code. No Lightning? Choose ON-CHAIN. That takes longer.\n4. At getfoxy.io, put a card in your cart, check out with Pay with Lightning, then press SEND in Foxy and scan the code.","Yes, it needs one. A Foxy Card holds money only under a PIN of four to eight digits, which you create when you set it up. You won't type it on every payment. Without it, the card pays up to its NO PIN MAXIMUM, $30 in total to start. After that it asks, until the card is next held to its owner's phone. Whoever holds the card can spend what's left of that total, even in one payment, so set it to what you'd be fine losing. Three wrong PINs in a row block the card until its owner's phone sets a new one.","Whoever finds it can spend what's left of its NO PIN MAXIMUM, the total it pays without the PIN, and could do it in one payment. Anything more needs the PIN. Every load is dated fourteen days ahead. After that date, the phone that loaded the card can take back what's left with MENU, SECURITY, RESTORE LOST CARD. Money another phone put on the card, or change from a till, is different. It's lost if the card goes before your own phone has read it. A card set up for someone else as a gift is cash, tied to no phone. If it's lost, the money is gone.","No. Nobody from Foxy will ever ask for your twelve words, a token, your PIN or a remote-control app. If someone asks, they're not from Foxy.","Never first. Foxy has no accounts and doesn't know who you are, so we can't message you. We only answer a report you sent with REPORT A PROBLEM, and the answer shows inside ASK FOXY in your own app, marked FOXY TEAM. We never ask for your words, keys, PIN or money. Anyone who writes to you first, by mail, text or social media, isn't from Foxy.","No, it's a scam. Foxy has no such step.","Paste it. Foxy asks the mint before counting it. If you see TOKEN ALREADY REDEEMED, it was used already, and nothing was taken from you. Don't hand over goods for a token you haven't received.","Wait until your phone shows RECEIVED, not AT RISK, before you send anything back. A settled ecash payment can't be reversed, so a refund you send can't be undone either.","Foxy shows who or what you're paying on the confirmation screen, but it can't tell which shop a code belongs to. Check the name before you press PAY.","Install Foxy only from the link on getfoxy.io. The menu's last line shows \"page\" and twelve characters, which you can compare with the repository at github.com/getfoxy/iOS. That check covers the page, not the native code around it.","No. Ecash payments can't be reversed, by anyone. Contact the police and the platform where it happened. If you gave away your twelve words, make a new wallet with new words and move what's left.","No. ASK FOXY answers from stored answers on your phone, with no AI. It cannot see your balance or payments, move or recover money, or reset anything.","No, I can't. Ask a qualified professional where you live.","Never. I don't need them, nobody needs them to help you, and anyone who gets them can take your money.","No. In the Foxy app, ASK FOXY answers from your phone. Nothing you type leaves your phone, and the conversation clears when you close Foxy.","That the three generated files rebuild byte for byte from a clean export of a commit. When they do, it ends with VERIFIED.","Yes. `tools/build-tor.sh` builds Tor, OpenSSL, libevent and xz from signed, commit-pinned tags. A rebuild with the same Xcode (26.3) gives the same bytes. The Tor transports and libsecp256k1 are built from source too. The compiler is trusted, not proven.","`sh tools/check-all.sh` runs it. It covers source and shipped-file checks, a key scan, smoke and type checks, and the wallet and screen tests in Node. It also runs the native seed's Swift tests. Live runs against local mints are separate.","cashu-ts 4.11.0, React 18.3.1, Tor 0.4.9.12, jsdom 29.1.1 and TypeScript 6.0.3 for tests, and Xcode 26.3 for the recorded build hashes.","Report it privately on github.com/getfoxy/iOS: open the Security tab and choose Report a vulnerability. Please don't open a public issue. There's no bounty and no promised response time.","In what way? Sending and receiving, keeping you private, or offering a new way to pay? Pick one below, or type your own question.","Foxy holds ecash from a mint you choose. To receive, press RECEIVE, type an amount and show the code. Or let the payer hold their phone or their Foxy Card against yours. To send, press SEND and scan or paste what you were given. That can be a Lightning invoice, a Lightning address, an ecash request or a contact's Ecash ID. At the same mint the ecash itself changes hands at once, with no Lightning fee and no fee from Foxy. To another mint or wallet, it goes over Lightning. Every request to the mint goes through Tor, and nothing asks for your name.","Three things. The mint signs your ecash blind, so it can't match what you got with what you spent. Foxy talks to mints and relays over Tor, built into the app, so they see a Tor relay instead of your IP address. And there's no account, so there's nothing to look you up by. The limits: the mint still sees amounts, the person you pay knows you paid them, and Tor's first relay sees your address.","Paying by touch, with money that behaves like cash. Hold two phones running Foxy together and the payment crosses over Bluetooth. Both screens show the same four digits, so you know which phone you paid. Or hold a loaded Foxy Card behind the receiver's phone, with no phone or internet of your own. Both work when one side is offline. An offline phone can take a genuine Foxy Card with confidence, but ecash from a phone is high risk until the mint swaps it. No bank or card network approves anything, and there's no account or name behind a payment. Keep in it only what you'd carry in cash.","Foxy is for people who want to spend and be paid in bitcoin or US dollars privately, in small sums, the way cash is used. It's for shops and market stalls that want to be paid by a tap, a code or a card. It's for anyone who wants to hand someone a card loaded with money, and for developers who want to read and build on public code. It isn't for savings. Keep in Foxy only what you'd carry in cash.","They carry different risks, and Foxy's documents don't rank one above the other. Wallet of Satoshi began as a custodial Lightning wallet: a company holds the money, knows your account and sees each payment. It now offers a self-custody mode too. In Foxy a mint holds the money, so a failing mint can lose it, like any custodian. The difference is privacy and recovery. Foxy has no account, the mint can't tell whose ecash is whose, and requests go over Tor. But after a lost phone, only your twelve words bring the money back. Keep in Foxy only what you'd carry in cash.","The receiver types an amount, and their phone sends out a random Bluetooth identifier with no name or amount in it. The payer's phone only listens, and it pays only a phone held against it. The signal must be -35 dBm or stronger, which means touching or nearly. The two phones agree on a key, and both screens show the same four digits, so you can see you're paying the right phone. At the same mint, ecash locked to the receiver's phone crosses that link, with no Lightning fee and no fee from Foxy. At different mints, the receiver's Lightning invoice crosses instead, and both phones need the internet.","The receiver's phone sends out a random Bluetooth identifier for that payment, and the payer's phone pays only a phone held against it. Both screens show the same four digits, so you can see you're paying the right phone. At the same mint, ecash locked to the receiver's phone crosses that link, with no Lightning fee and no fee from Foxy. As for why no one else has done it before, I don't know. Please contact hello@getfoxy.io.","I don't have the answer to that, please contact hello@getfoxy.io","The card's chip does it. With no internet, the phone checks the card's certificate, so it knows it's a genuine Foxy Card chip and not a copy made in software. It checks that each piece carries the mint's own proof. The card signs those pieces over and erases its own copy, so it has nothing left to pay twice with. So the phone can take the payment with confidence, in exact amounts, and it settles when the phone is next online, before the card's date. The honest limit: a chip can in principle be broken, at a cost far above what a card holds.","The size of a bank card: 85.6 by 54 millimetres and under a millimetre thick, so it fits any wallet or card holder. It has no battery and no screen. The chip inside is powered by the phone it is held against.","Anywhere a phone runs Foxy, in any country. The receiver presses RECEIVE, types the amount and presses CARD, or a shop presses PAY WITH FOXY CARD at its till. You hold your card still behind the top of their phone. You need no phone and no internet of your own. A bank card terminal can't take it, because a Foxy Card isn't a Visa or a Mastercard.","Foxy pays any Lightning invoice, Lightning address or LNURL code, so it works wherever bitcoin over Lightning is taken, in a shop or online. Where your mint supports it, Foxy can pay an on-chain bitcoin address. It hands ecash to any Cashu wallet as a token. Tap to pay, Ecash ID and the Foxy Card work between phones running Foxy.","A bank card is a key to an account somewhere else. A Foxy Card holds the money itself, as ecash on its chip, so tapping it is like handing over a banknote. There's no account behind it and no name on it, and no bank approves or refuses a payment. That also means what cash means. Whoever holds the card can spend up to the limits you set. A payment can't be reversed, and nobody can freeze it or send you a new one with the money on it. The money is a mint's promise, so keep on a card only what you'd carry in cash.","A Foxy Card holds the money itself, as ecash on its own chip. A debit card holds none. The shop asks your bank for a yes or no. Lightning cards, like a Bolt Card, hold none either. Each tap sends the shop to a server that holds the money. A Foxy Card calls nothing, so it can pay a phone that's offline, in exact amounts that settle once it's back online. No bank or card server sees what you bought, and there's no account or name. The ecash is a mint's promise, so carry on it only what you'd carry in cash.","Paying with it feels like handing over cash. Hold two phones together and the money crosses. Or tap a card drawn by an artist against a phone, even with no internet. There's no account to open and no name to give. The mint signs your money blind, so it can't tell who paid whom, and Tor hides where you are from it. It's built on bitcoin, and the code is open for anyone to read. The money is ecash held by a mint you choose, so carry in Foxy only what you'd carry in cash.","It sets how fast a card can pay, so a surprise charge can't happen in an instant. On MAX PER SECOND you pick $1, $2, $5, $10, $25 or $50 a second, starting at $10, or type your own figure. On newer cards, a payment within the limit takes about 2.4 seconds of holding. Each further limit's worth adds about 1.2 seconds, so at $10 a second, $40 takes about 6 seconds. If a receiver charges more than you expect, the payment takes longer, and you can pull your card away to stop it.","Two: bitcoin, counted in sats, and US dollars. Bitcoin works at any Cashu mint. Dollars need a mint that issues them, and Forge, the mint Foxy starts you on, does. At a mint with both, MENU, MINTS, CURRENCIES lets you choose DOLLARS, BITCOIN or BOTH, and you can change it any time. SWAP moves money between the two at the mint's rate plus its fee. Foxy takes no fee whatsoever.","It protects a shop from double spending. A card can pay a shop that's offline, and the shop collects from the mint once it's back online. With no wait, the phone that loaded the card could take that same money back and spend it again first. So every load is locked to the card for fourteen days. An offline shop only takes money with at least seven days left, so it has time to get online and redeem it. After the fourteen days, the loading phone can take back what's left on a lost card. While you have the card, RENEW THIS CARD gives it a fresh fourteen days.","Yes. Please email hello@getfoxy.io and include the quantity you're looking for.","Each holds something different. A Tapsigner holds one signing key for your own bitcoin wallet. It never leaves the chip, and it's a key, not money to hand over. A Satscard holds bitcoin on chain as a bearer object. You hand over the whole card, and the holder unseals it and moves all of it. A Foxy Card holds ecash from a Cashu mint. It pays any amount with a tap at a phone running Foxy, with a PIN, limits and its own change, online or offline. The first two have no mint. A Foxy Card is for spending, carries the mint's risk, and should hold little.","A lot, and most of it went into checking. The app is about 33,000 lines of Swift and 90,000 of JavaScript. Its tests are bigger than the app: more than 125,000 lines in over 200 test files. Every change must pass the whole test gate before it's kept. Tor, OpenSSL and the other parts Foxy ships are built from signed source, so anyone can rebuild them. Twenty-seven documents, close to 200,000 words, explain how every money path works and what can go wrong. It's all open to read. Foxy has had a security review from Entropy Labs but no formal audit.","Yes. The app is free, and Foxy takes no fee whatsoever on any payment, swap, transfer or card tap. Any fee you see belongs to a mint or to the Lightning or Bitcoin network, and Foxy shows it before you press PAY. Paying someone at your own mint has no Lightning fee and no fee from Foxy, though some mints charge a small input fee.","No. Foxy gives you no Lightning address (name@domain) to be paid at. To be paid once, press RECEIVE, type the amount and press NEXT, and Foxy shows a Lightning invoice any Lightning wallet can pay. To be paid again and again, share your Ecash ID (the round button at the top left of home). It's the nearest thing to a Lightning address, and more private, but today only another Foxy can pay it. Foxy can pay Lightning addresses from SEND.","Pay a Foxy invoice from Wallet of Satoshi, and move only what you'd carry in cash, since a mint holds it in Foxy.\n1. In Foxy, press RECEIVE, type the amount and press NEXT.\n2. On RECEIVE INVOICE, press COPY, or show the QR code.\n3. In Wallet of Satoshi, choose to send, paste or scan the invoice, and pay it before it runs out.\n4. Foxy shows RECEIVED.\nAny sending fee is Wallet of Satoshi's own, and Foxy takes no fee whatsoever.","Yes, in two ways. A payment to your Ecash ID waits in your drop box on Nostr relays, and Foxy collects it the next time you open it. If you don't collect it within thirty days, it goes back to the payer. A Lightning invoice you made can also be paid while Foxy is closed. Foxy collects it when it next opens, showing PAID, NOT COLLECTED YET until then. The invoice must be paid before it runs out, often within minutes. Tap to pay needs both apps open on screen.","Usually a few seconds. Every request goes over Tor, which adds a few seconds, and a payment at the same mint is then done at once. A Lightning payment waits up to 90 seconds for the mint's answer. If none comes, it shows PAYMENT PENDING while Foxy keeps asking. A payment to an Ecash ID arrives when the other person next opens Foxy. On chain is slow: an hour or more is normal.","Foxy sets no smallest amount for a Lightning invoice, a token or a tap, though a mint may refuse a very small invoice. A Lightning address sets its own, and Foxy says \"That address needs at least N sats.\" On chain is different. To receive, send at least 10,000 sats, or the mint's own minimum if that's higher, because less is lost, not returned. To send on chain, the mint sets the floor.","Foxy sets no maximum beyond the keypad's nine digits and your balance. The mint, a Lightning route or an exchange can set their own. While your phone is offline, it takes at most $50 from one payer and $300 in all by default (MENU, OFFLINE LIMITS). A Foxy Card has its own limits. Size isn't the point, though: keep in Foxy only what you'd carry in cash.","Foxy speaks 35 languages, from Arabic, Chinese, French and Hindi to Spanish, Swahili and Zulu. It follows your iPhone's language by itself. To pick another, open MENU, SETTINGS, LANGUAGE. The twelve recovery words stay in English in every language, so write them down exactly as they're shown.","Your ecash is held, not lost. Foxy hands the mint the vouchers and waits up to 90 seconds for its answer. If none comes, the screen says PAYMENT PENDING and Foxy keeps asking until the mint says paid or failed. If it failed, the held ecash comes back to your balance. If it was paid, any unused fee reserve comes back as change. Foxy never pays twice. There's no fixed give-up time, so a payment the mint never answers stays held.","Not when it moves as ecash. By tap, a Cashu request, an Ecash ID or a token, the mint swaps your vouchers for fresh ones for the other person. There's no Lightning fee and no fee from Foxy, though some mints charge a small input fee. If you pay that same mint's Lightning invoice, the mint makes it and pays it. So it sees both halves of that one payment.","Yes, where the mint gives one. Open the payment in HISTORY. A Lightning send shows a PROOF OF PAYMENT, the preimage the mint passed back, and a Lightning receive shows its PAYMENT HASH. Every payment also has a PAYMENT ID.","No. Foxy recognises a BOLT12 offer (text starting lno1). It says \"That is a BOLT12 offer, which mints cannot pay yet.\" Pay a Lightning invoice, a Lightning address or an LNURL instead.","No. Foxy only pays LNURL codes and doesn't withdraw from one. A withdraw code gets \"That address is not set up to receive payments.\" To bring money in, press RECEIVE and pay the invoice from the other wallet.","Yes, if it's reachable at an https address or an onion address. Foxy refuses a bare IP address or a local name. Add it with MENU, MINTS, SWITCH/ADD MINTS, ADD A MINT. It needs the ordinary Cashu calls with Lightning, and restoring from words needs NUT-09. A mint that requires a login can't be used. You then carry the custody risk yourself, and a mint that only you use gives you little privacy.","In a few deliberate places. It asks the mint again and again instead of using WebSockets (NUT-17), because a WebSocket can't ride its built-in Tor. It refuses HTLC locks (NUT-14). It skips cached responses (NUT-19) and rebuilds a lost answer from counters it recorded first. A restore walks on until 1,000 empty counters in a row, wider than the spec's three empty batches. A sender covers the receiver's input fee. Very old keyset ids aren't restored. CASHU-CONFORMANCE.md in the repository lists every one.","Yes. An offline phone checks the mint's signature proof (DLEQ) on what it's handed, so it knows the mint really signed it, without asking the mint. Ecash it can't check isn't taken, and the screen says why. A Foxy Card keeps the mint's proof with each piece for the same check. Its certificate also shows it's a genuine Foxy Card chip, which can't pay the same piece twice. Ecash from another phone is different: offline, it's high risk until the mint has swapped it.","Foxy rebuilds every voucher's secret from your twelve words (NUT-13) and asks each mint on your list to sign them again (NUT-09), in batches of 100. At each mint it walks every keyset of sats and dollars from the start. It stops after 1,000 empty counters in a row and keeps only vouchers still unspent. It can't find money at a mint that isn't on your list, so add that mint and it looks there too. Offline payments not yet settled aren't found.","Nothing you need to do. Ecash under an old keyset stays good while the mint honours it. When you pay or swap, Foxy asks for new ecash under the current keys. If a mint refuses an old keyset mid-payment, Foxy reads its keysets again and tries once more, and nothing is lost. A restore searches every keyset a mint lists. If a mint gives this wallet keys it hides from others, Foxy warns THIS MINT MAY BE MARKING THIS WALLET.","A mint can charge an input fee for each voucher spent, set in thousandths of a sat (ppk). Foxy counts it in the cost it shows before you pay. When it sends ecash, it also covers the fee the receiver's own swap will cost, so a request for 8 sats can arrive as 9 sent. The fee goes to the mint and can change at any time. Foxy takes no fee whatsoever.","Vouchers come in powers of two, so any amount is a few pieces. Foxy keeps small change on hand: twelve each of 1 to 128 sats and eight each of larger sizes. That lets it pay an exact amount without asking the mint, the only way to pay with no connection. A payment's own swap refills low sizes first, and a top-up runs only after you put Foxy away. Some mints charge per piece spent, and Foxy counts that.","Amounts and timing. A token made for 5,000 sats and redeemed for 5,000 sats can be matched, and pieces spent together in one request look like one wallet's. Each piece is a power of two, so round figures blend in better than unusual ones. The mint can't see whose pieces they are, since it signed them blind, and Tor hides your IP address from it. This is part of how Cashu works, and Foxy can't remove it.","Not as one step. The first mint pays a Lightning invoice the second mint made, then Foxy claims the new ecash at the second. If the Lightning payment fails, your ecash comes back. If it's paid but the claim is cut short, Foxy keeps a note on the phone and finishes the claim when it next connects. The fee is the two mints' fees plus Lightning routing, and Foxy takes no fee whatsoever. Until the claim lands, the money depends on the second mint.","The card's spending key is on its chip and never leaves it. The card's owner is the phone whose twelve words set it up. The owner key is worked out from those words inside the app, so any phone restored from them is the owner too. Only the owner can change the PIN or limits, unblock the card, or move it to another mint. If the words are lost, the PIN and limits can never be changed again.","Yes, and more. Every destination gets its own circuit, so a mint, a price source and a Lightning address server don't share an exit that could link them. At one mint, each job gets its own circuit too: one payment's quote, swap and melt, one invoice's checks and claim, one sent token's checks. So a launch, a payment and a receive don't arrive from one exit. Timing remains a weak point that Foxy can't fully remove.","Partly. The money in Foxy is ecash, and handing it over needs no internet. A Foxy Card can pay a phone that's offline. The phone checks it's a genuine Foxy Card chip, which can't pay the same money twice. It settles when the receiver is next online. Between two phones, one side must be online, so two offline phones can't pay each other. Lightning payments, adding money and cashing out all need a connection. So in a full shutdown, a card can still pay, and that payment is final only once the receiver gets back online.","Often, yes. If Tor can't connect directly, Foxy tries its built-in obfs4 bridges, then Snowflake, without asking you. Both are made to get through networks that block Tor. If none connects, you see CANNOT CONNECT TO TOR with RETRY and CONTINUE UNPROTECTED. CONTINUE UNPROTECTED sends your requests without Tor, so the mint sees your IP address, and the app shows IP ADDRESS EXPOSED until Tor is back. Foxy keeps trying Tor and moves onto it when it connects.","Usually nothing. Foxy takes no fee whatsoever. When the payer is at your mint, there's no Lightning fee. Foxy has the payer cover any small input fee your mint charges for the swap. When the money comes from another mint or over Lightning, those fees fall on the payer. They go to the mints and the Lightning network. Spending that dollar later can cost you a few sats if it leaves your mint, and Foxy shows the fee before you pay.","It depends on whether the phone is unlocked. Foxy's lock is a PIN, plus Face ID if you turn it on. It stops someone holding your phone from opening Foxy, spending or reading your history. But the lock gates the app and encrypts nothing. Someone with the unlocked phone and forensic tools can read the wallet's storage, which holds the ecash itself. Your twelve words sit in the phone's keychain, which is harder to reach, not impossible. Foxy has no account, so nothing in it carries your name. You can delete your history with the bin at the top right of HISTORY.","No. Foxy has one wallet, made from your twelve words, with no decoy and no hidden balance. What it has is a lock: a PIN, plus Face ID if you turn it on. The lock stops someone holding your phone from opening Foxy, spending or reading your history. It encrypts nothing, so it won't stop forensic tools on an unlocked phone. Keep in Foxy only what you're willing to lose.","Not by name, because the mint doesn't know who anyone is. Foxy has no account. The mint signs your ecash blind, so it can't link the ecash it issued to the payment it later settles. Over Tor it doesn't see your IP address either. What a mint can do is fail everyone at once. It can go offline, and if it never comes back, the money goes with it. That's why you should keep little at any one mint, and why Foxy lets you spread money across several.","Yes. Anyone can run a Cashu mint, the way anyone can run a Lightning node, and mint software is free and open source. Add the mint's address in Foxy and it works like any other. Two things to know. Whoever runs the mint holds everyone's money, so the custody risk is theirs to carry. And a mint with few users gives each of them less privacy. A mint that requires a login can't be used in Foxy."],"q":[["Why the name FOXY?",0],["Why is it called Foxy?",0],["Where did the name Foxy come from?",0],["What is Cashu?",1],["Who makes Cashu?",2],["Who created Cashu?",2],["How long has Cashu been around?",3],["When was Cashu created?",3],["How does Cashu work?",4],["What is a mint?",5],["Why does Foxy use several mints instead of one?",6],["How does bitcoin fit into this?",7],["Do I need to use or hold bitcoin?",8],["How is Cashu different from Lightning?",9],["Is Cashu an altcoin?",10],["Is Cashu a shitcoin?",10],["How is Cashu different from on-chain bitcoin?",11],["What do you mean when you say Foxy is permissionless?",12],["Why is there no account, and how can you help me without one?",13],["Can I run my own Cashu mint?",14],["Can I paste a Fedimint invite code into Foxy to join a federation?",15],["How new is Cashu?",16],["Is Cashu new?",16],["How young is Cashu?",16],["When did Cashu start?",16],["How old is Cashu?",16],["What is ecash?",17],["What does ecash mean?",17],["What is Cashu ecash?",17],["What is Lightning?",18],["What is the Lightning network?",18],["What is a Lightning payment?",18],["What are sats?",19],["What is a sat?",19],["What is a satoshi?",19],["What are satoshis?",19],["What is Tor?",20],["What is the Tor network?",20],["What does Tor do?",20],["What is Nostr?",21],["What is a Nostr relay?",21],["What are Nostr relays?",21],["What are the twelve words?",22],["What is a seed phrase?",22],["What is a recovery phrase?",22],["What are my twelve words?",22],["What are the 12 words?",22],["What are recovery words?",22],["What is a Lightning invoice?",23],["What is an invoice?",23],["What is a bolt11 invoice?",23],["What is on-chain bitcoin?",24],["What does on-chain mean?",24],["What is an on-chain payment?",24],["How are the fees so cheap?",25],["What fees can I expect?",26],["Which fees go to the mint, which to Lightning, and does Foxy take any?",27],["Why does the app say the fee is not known yet, and why does the fee change between mints?",28],["Why did the amount I received come out a few sats short?",29],["Why does my dollar balance change a little when the bitcoin price moves?",30],["When I hold a balance in dollars, where are those dollars?",31],["How are you able to let me hold a balance in dollars?",32],["How can I get money from Foxy into my bank account, or cash out?",33],["Can I receive dollars at a mint that only has bitcoin?",34],["It could be cooler if it was cheaper",26],["It would be better if it was cheaper",26],["Foxy should be cheaper",26],["Can you make Foxy cheaper?",26],["Why isn't Foxy cheaper?",26],["Foxy is too expensive",26],["I wish it cost less",26],["How are you able to make Foxy so private?",35],["What information does Foxy know about me?",36],["Is it impossible for me to be linked to my transactions?",37],["Can a mint see that two payments came from the same phone?",38],["Why is Tor on, and what do I lose if I turn it off or it will not connect?",39],["Can my carrier or Wi-Fi provider tell I am using Foxy?",40],["What is a Cashu ID?",41],["What is foxyid?",41],["Does a Cashu ID work with other wallets?",42],["What is a Cashu ID, and does it work with other wallets?",43],["What is an Ecash ID, and does it work with other wallets?",43],["What is foxyid, and does it work with other wallets?",43],["When I use a Cashu ID, am I giving up privacy?",44],["When I use an Ecash ID, am I giving up privacy?",44],["What does Foxy send over Nostr, and can a relay see who I pay?",45],["Does Foxy phone home for updates, prices or anything else?",46],["Is there any personal information in the logs when I send them?",47],["What is an Ecash ID?",41],["What is Ecash ID?",41],["What is ecash id?",41],["How does ecash id work?",41],["How does an Ecash ID work?",41],["What is a Foxy ID?",41],["How does a Cashu ID work?",41],["How does a Foxy ID work?",41],["What is ecashid?",41],["What is ecashid1?",41],["Does an Ecash ID work with other wallets?",42],["Does a Foxy ID work with other wallets?",42],["Can another wallet pay my Ecash ID?",42],["Where is my Ecash ID?",48],["Where is my Foxy ID?",48],["Where do I find my Ecash ID?",48],["What are the risks of using Foxy?",49],["How likely am I to lose money?",50],["What are the odds that I lose my money?",51],["How much should I keep in Foxy?",52],["What happens to my money if the mint goes offline?",53],["What if a mint disappears?",53],["If the mint is hacked, can the attacker take my money or see what I did?",54],["How do I know which mint I can trust?",55],["Why is Forge the default mint?",56],["Why are Minibits and Macadamia offered too?",57],["What happens if I lose money?",58],["How well has Foxy been reviewed, and has it had a formal audit?",59],["What is the most money Foxy can safely hold?",60],["What happens to my money if Foxy shuts down or stops being worked on?",61],["Will Foxy reimburse me?",62],["Will I get my money back if I lose it?",62],["Will Foxy pay me back if I lose money?",62],["Does Foxy cover my losses?",62],["Can I sue the creators?",62],["Can I sue Foxy?",62],["Can I take Foxy to court?",62],["Who is legally responsible?",62],["Who is liable?",62],["Who is liable if I lose money using Foxy?",62],["Who is responsible if something goes wrong?",62],["What happens if I lose my phone?",63],["Can my twelve backup words get my money back no matter what?",64],["If I restore my twelve words, do I restore my Cashu ID too?",65],["If I restore my twelve words, do I restore my Ecash ID too?",65],["What is Foxy doing when it is checking the seed after a restore?",66],["Can I use Foxy on two phones at once with the same words?",67],["I restored on a new phone but the old phone still has the app. Which one has the money?",68],["Why does the app ask for Face ID or a PIN, and what does it protect?",69],["What does Foxy keep on my phone, and is it protected when the phone is locked?",70],["Can someone with my phone but not my PIN spend my money?",71],["How do I delete everything, or delete my account?",72],["How does Foxy work offline?",73],["Can a Foxy Card pay a phone that is offline?",74],["How does a phone know a Foxy Card is genuine?",75],["Can I make my own Foxy Cards for my community?",76],["Can I make my own certificate, and what are the risks?",77],["Can a Foxy Card spend the same money twice?",78],["Can two phones pay each other when both are offline?",79],["Why is taking an offline payment from another phone riskier than from a card?",80],["Why can I not pay offline to someone at a different mint?",81],["The phone says locked ecash when I receive offline. Locked to what?",82],["Can I pay a Foxy user who is not online, and what if they never come online?",83],["I paid a Cashu ID and the money came back after a month. Why?",84],["I paid an Ecash ID and the money came back after a month. Why?",84],["Why do you need access to Bluetooth?",85],["Why does tap need the two phones close together?",86],["Why does the receive screen show a QR code and a tap option at the same time?",87],["Can a shop that took my card payment offline lose it before getting online?",88],["What does the Foxy Card do, and what if I lose it?",89],["What are the card's PIN and limits for, and what if someone takes my card?",90],["What does Verified mean on the card, and can a card be faked?",91],["What are the risks of making my own Foxy Card without Foxy certifying it?",92],["What are the risks of doing DIY cards myself and not having Foxy certify them?",92],["Can I make my own Foxy Card?",92],["Is a DIY card safe?",92],["What if my card isn't certified?",92],["The card was loaded at one mint. Can a shop at a different mint take it?",93],["If I pay with the card and the mint refuses, where is the money?",94],["How do I pay from a card without my phone, and what if the shop's phone is offline?",95],["Can I load a card for someone else, like a child, an employee or someone with no phone?",96],["Can I use a Foxy Card in another country?",97],["How is a Foxy Card different from a Lightning card?",98],["Can my phone and my card use the same twelve words?",99],["Can I pay a Lightning invoice or an on-chain address?",100],["What is a Cashu token, and is it safe to send one by text?",101],["Someone sent me a token and nothing arrived. What do I check?",102],["Why does Foxy ask me to choose a balance before some payments?",103],["Why does Foxy stop at a request that names a mint I have never used?",104],["Can I get a refund or a chargeback after paying?",105],["What do swap, transfer and withdraw mean in Foxy?",106],["The app says a payment is pending. Whose money is it?",107],["What if a payment is stuck?",108],["Why did my transfer arrive as two or three payments instead of one?",109],["Someone scanned my request twice. Can they pay me twice, or claim twice?",110],["What is in HISTORY, and what does ADDS UP mean?",111],["Can I clear my history, and does it delete any money?",112],["I removed a mint with a few sats still on it. Are they gone?",113],["What happens at each step, from depositing money into Foxy to spending it with a merchant?",114],["How do I use Foxy as a till with cashiers or staff?",115],["Can a cashier spend what they take?",116],["A customer tipped at the till. Who sees it and who holds it?",117],["Is Foxy open source, and under what licence?",118],["Who makes Foxy?",119],["Is Foxy legal?",120],["How do I check the app I installed is the one on GitHub?",121],["Who is on the Foxy team?",119],["What does the shield on the money card mean, and why does its colour change?",122],["Why is the app slow the first time I open it?",123],["If something goes wrong in the app, what do I do, and how do I contact support or report a bug?",124],["What phones does Foxy work with?",125],["What phones does this work with?",125],["Which phones can use Foxy?",125],["What devices does Foxy work on?",125],["What mints does Foxy use?",126],["What are examples of mints?",126],["Which mints does Foxy list?",126],["What mints can I use?",126],["Is there an Android version of Foxy?",127],["How do I receive money?",128],["How do I receive without a fixed amount?",129],["How do I change the network on the receive screen?",130],["How do I add a note to a payment?",131],["How do I pay a Lightning invoice?",132],["How do I pay a Lightning address?",133],["Where is my Cashu ID?",48],["How do I add a contact or pay a Cashu ID?",134],["How do I add a contact or pay an Ecash ID?",134],["How do I send someone ecash they can paste into any Cashu wallet?",135],["How do I take back a token nobody claimed?",136],["How do I switch mint?",137],["How do I add a mint?",138],["How do I remove a mint?",139],["How do I move money from one mint to another?",140],["How do I hold dollars?",141],["How do I turn dollars into bitcoin or back?",142],["Why does Foxy ask DOLLARS or BITCOIN before every receive?",143],["How do I choose which balance pays?",144],["How do I see another mint's history?",145],["What do I do with PAID AT ANOTHER MINT?",146],["How do I set up a new Foxy Card?",147],["How do I put money on my Foxy Card?",148],["How do I pay with my Foxy Card?",149],["How do I take money off my Foxy Card?",150],["How do I pay an invoice straight from my Foxy Card?",151],["How do I change my card's limits?",152],["How do I change or add the card's PIN, or unblock it?",153],["How do I move my card to another mint?",154],["How do I get money back from a lost card?",155],["How do I reset a card to new?",156],["Why does SEND ALL show my money as fees?",157],["SEND ALL took most of my money in fees. Is it gone?",157],["SEND ALL took 12,649 in fees. Where is my money?",157],["Why did SEND ALL take so much in fees?",157],["What are the known problems in Foxy right now?",158],["What are the known problems in Build 34?",158],["What bugs are there in the Foxy app right now?",158],["Why did the text in Foxy get bigger?",159],["Why is some text in Foxy bigger when I come back to the app?",159],["How do I send all my money at once?",160],["What does SEND ALL do?",160],["How do I empty my Foxy wallet?",160],["How do I send my whole balance?",160],["What does SEND ALL cost?",161],["Does SEND ALL have a fee?",161],["How do I find lost money in Foxy?",162],["What is FIND LOST MONEY?",162],["My money is missing. What do I do?",162],["How do I prove that I paid someone?",163],["What is PROVE THIS PAYMENT?",163],["They say my payment never arrived. How do I show I paid?",163],["How do I report a problem to the Foxy team?",164],["What is REPORT A PROBLEM?",164],["What is in a problem report?",165],["What does REPORT A PROBLEM send?",165],["How does the Foxy team answer my report?",166],["Where do I see the Foxy team's reply?",166],["What does FOXY REPLIED mean?",166],["What do APPROVE and DENY mean?",167],["The Foxy team asks for more information. Should I approve?",167],["What is SOMETHING NEW?",168],["How do I get notified when money arrives?",168],["How do I turn Foxy's notifications on or off?",168],["What are diagnostics in Foxy, and how do I turn them off?",169],["What is SHARE DIAGNOSTICS?",169],["Does Foxy collect data from the app?",169],["Where did CONTACTS and CARD go?",170],["Where is CONTACTS?",170],["Where is the CARD button?",170],["Whose bitcoin price does Foxy show?",171],["Where does Foxy's bitcoin price come from?",171],["How do I set a PIN?",172],["How do I turn on Face ID?",173],["How do I back up my words?",174],["Can I back it up?",174],["How do I restore my wallet, or move to a new phone?",175],["How do I hide my balance?",176],["How do I turn off automatic tap to pay?",177],["How do I split a bill?",178],["How do I open the till, and close it?",179],["How do I set how much I take while offline?",180],["Where is my seed phrase?",181],["Where is my private key, and can I export it?",182],["What is my wallet address?",183],["What do you mean I have no account? Isn't my Foxy app with my balance in it an account?",184],["Can I pay any Lightning merchant with a Foxy Card?",185],["Can I use a Foxy Card at any shop that takes Lightning?",185],["What's the difference between the Foxy app and the Foxy Card?",186],["Does a Foxy Card hold money, or is it only a link to my balance?",187],["Where is my money, on the card or at the mint?",188],["Isn't my wallet an account?",184],["Isn't my Foxy app an account?",184],["What's the difference between a wallet and an account?",184],["Do I need an account or to log in?",189],["How do I reset my password?",190],["How do I log out?",191],["Does Foxy ask for ID or identity verification?",192],["Is Foxy custodial or non-custodial?",193],["How is this different from an account-based (custodial) wallet?",193],["How do I buy bitcoin in Foxy?",194],["How do I deposit or top up my wallet?",195],["How do I withdraw?",196],["Is the dollar balance a stablecoin?",197],["Can I tap with Apple Pay or a bank card?",198],["Do I need to run a Lightning node or open channels?",199],["Is there gas or a network fee?",200],["How do I find a transaction ID or receipt?",201],["Do I need a VPN?",202],["Does Foxy back up to iCloud?",203],["What is a paycode or npub in Foxy?",204],["Does Foxy follow the Cashu standards?",205],["Which token formats does Foxy read and write?",206],["Can I pay a Foxy user from another Cashu wallet?",207],["Can Foxy pay a Lightning wallet, a Lightning address or an LNURL?",208],["Can I use my twelve words in another Cashu wallet?",209],["What does only work between two Foxys?",210],["What must a mint support for Foxy to use it?",211],["Is Foxy better than a Lightning wallet that runs its own channels?",212],["How is Foxy different from an exchange or custodial Lightning app?",213],["Is Foxy a replacement for a hardware wallet?",214],["Is Foxy like cash?",215],["How is Foxy different from a bank card?",216],["Is the Foxy Card like a Bolt Card (boltcard)?",217],["Is the Foxy Card like a Casascius coin or an Icarus card?",218],["Is the Foxy Card like a Satscard or an Opendime?",219],["How does a Satscard work?",220],["How does a sats card work?",220],["What is a sats card?",221],["How much is a Satscard?",222],["What is a Satscard?",223],["Can Foxy read a Satscard?",224],["How much does a Satscard cost?",222],["What is the difference between a Satscard and a Tapsigner?",225],["Can I put Foxy Card payments in my bitcoin wallet?",226],["Can my bitcoin wallet take Foxy Card payments?",226],["Will other wallets accept Foxy Card payments?",226],["Can I receive Foxy Card payments in another wallet?",226],["I make a wallet. Can it take Foxy Card payments?",226],["Can a Foxy Card pay into my own wallet app?",226],["Can I use Foxy for my business?",227],["Can I use Foxy in my shop?",227],["Can I use Foxy in my store?",227],["Can I accept payments at my business with Foxy?",227],["What do I need to accept payments with Foxy?",228],["How can customers pay me?",229],["Which of those work without internet?",230],["What does it cost me to take a payment?",231],["When is the money mine?",232],["What do I do with my takings at the end of the day?",233],["How do I refund a customer?",234],["Does Foxy keep receipts?",235],["Who is Foxy made for, and who should use it?",236],["Is Foxy the right fit for me?",237],["What is a Foxy Card?",238],["Is the Foxy Card something new?",239],["How can you say it's the coolest way to use bitcoin?",240],["How does the card keep my money secure?",241],["What kind of limits can I put on the card?",242],["Do I need a Foxy Card?",243],["Is a Foxy Card worth buying?",244],["Where do I buy a Foxy Card?",245],["How do I get a Foxy Card?",245],["Where can I get a Foxy Card?",245],["Can I buy a Foxy Card?",245],["Are Foxy Cards available yet?",245],["When will Foxy Cards be available?",245],["What does a Foxy Card cost?",246],["How much is a Foxy Card?",246],["What is the price of a Foxy Card?",246],["How do I order a card if I don't have bitcoin?",247],["What's the easiest way to get bitcoin so I can order a card?",247],["How do I buy a Foxy Card without bitcoin?",247],["Where do I get bitcoin to buy a card?",247],["Can I pay for a card with dollars or a bank card?",247],["Does a Foxy Card need a PIN, or can it have none?",248],["What happens if I lose my Foxy Card?",249],["Will Foxy ever ask for my twelve words, token, PIN or a remote-control app?",250],["Does Foxy have a support agent who will message me?",251],["Someone says I must send a little bitcoin to verify my wallet. Is that real?",252],["Someone gave me a token, but I worry it is spent.",253],["Someone overpaid and asked me to send the difference back.",254],["A shop's printed QR code might have been swapped.",255],["How do I know my app is the real one?",256],["I was scammed. Can Foxy get my money back?",257],["Can this assistant see my wallet or move my money?",258],["Can you give me tax, legal or investment advice?",259],["Can I paste my twelve words or a token into this chat so you can check them?",260],["Do you keep what I ask?",261],["What does `tools/verify-shipped.sh` prove?",262],["Are Tor and the libraries built from source?",263],["What runs in the test gate?",264],["Which versions are pinned?",265],["How do I report a security problem?",266],["How does Foxy work?",267],["Tell me about Foxy.",267],["Can you explain Foxy?",267],["How do sending and receiving work in Foxy?",268],["How does Foxy keep me private?",269],["How private is this?",269],["What is the new way to pay that Foxy offers?",270],["Who is Foxy for?",271],["Who should use Foxy?",271],["Is Foxy as safe as Wallet of Satoshi?",272],["Is Foxy safer than Wallet of Satoshi?",272],["How does Foxy compare to Wallet of Satoshi?",272],["How does phone to phone tap to pay work?",273],["How does tap to pay work between two phones?",273],["How exactly does the phone to phone tap to pay work?",273],["How does tap to pay work?",273],["How exactly does the phone to phone tap to pay work, and how come no one else has done it before?",274],["Why has no one else done phone to phone tap to pay before?",275],["How come no one else has done tap to pay before?",275],["Why has no one else done this?",275],["Why has nobody else built this?",275],["How can an offline phone possibly take a payment from an offline device like a Foxy Card and not run a double spend risk?",276],["How can an offline phone take a Foxy Card payment without a double spend risk?",276],["How does a Foxy Card stop a double spend when the phone is offline?",276],["How can an offline phone take a payment from an offline Foxy Card and not run a double spend risk?",276],["How does the Foxy Card prevent double spending offline?",276],["How big is a Foxy Card?",277],["What size is a Foxy Card?",277],["Where can I use a Foxy Card?",278],["Where can I use Foxy?",279],["When you say cash on a card, what do you mean?",280],["What does cash on a card mean?",280],["How does Foxy Card hold cash?",281],["How does a Foxy Card hold cash?",281],["How much do the artists get when I buy their designed card?",275],["How much do artists get from a Foxy Card?",275],["How much do artists get?",275],["Do the artists get paid for their card designs?",275],["Why is Foxy the coolest way to use Bitcoin?",282],["What is cool about Foxy?",282],["Do I need to have a PIN with a Foxy Card?",248],["How is the per second limit helpful?",283],["What is the per second limit for?",283],["Why does a Foxy Card have a per second limit?",283],["What currencies can I have balances in?",284],["What currencies does Foxy support?",284],["Why do I need to wait 14 days to recover money from a lost card?",285],["Why does it take fourteen days to get money back from a lost Foxy Card?",285],["Why is there a 14 day wait for a lost card?",285],["Why fourteen days?",285],["Why does a Foxy Card have a 14 day wait?",285],["What is the fourteen days on a Foxy Card for?",285],["Can I order custom cards from Foxy?",286],["Can I get a Foxy Card with my own design?",286],["Can I get a custom card?",286],["How does a Foxy Card compare to a Satscard and a Tapsigner?",287],["How is a Foxy Card different from a Tapsigner?",287],["How is a Foxy Card different from a Satscard?",287],["How much effort has gone into building Foxy?",288],["How much work went into Foxy?",288],["How much effort went into Foxy?",288],["How well tested is Foxy?",288],["Is Foxy free?",289],["Does Foxy cost anything?",289],["Do I get a Lightning address to receive at, like in Wallet of Satoshi?",290],["Does Foxy give me a Lightning address?",290],["How do I move my sats from Wallet of Satoshi into Foxy?",291],["How do I send money from Wallet of Satoshi to Foxy?",291],["Can I be paid while Foxy is closed or my phone is off?",292],["Do I need Foxy open to receive money?",292],["How long does a payment take?",293],["How fast is a Foxy payment?",293],["Is there a smallest payment in Foxy?",294],["What is the minimum I can send or receive?",294],["Is there a largest payment in Foxy?",295],["What is the most I can send at once?",295],["What languages is Foxy in?",296],["Is Foxy in other languages?",296],["What happens if a Lightning payment out of the mint fails or hangs?",297],["What happens when a Lightning payment fails?",297],["Does a payment between two people at the same mint touch Lightning at all?",298],["Does paying someone at my own mint use Lightning?",298],["Do I get a proof of payment (the preimage)?",299],["Where is the preimage for a Lightning payment?",299],["Does Foxy support BOLT12?",300],["Can Foxy pay a BOLT12 offer?",300],["Can Foxy use an LNURL-withdraw code?",301],["Does Foxy support LNURL-withdraw?",301],["Can Foxy use a mint I host at home?",302],["Can I add a mint running on my own Lightning node?",302],["Where does Foxy differ from the Cashu specs?",303],["Where does Foxy depart from other Cashu wallets?",303],["Does Foxy check DLEQ proofs offline?",304],["Is DLEQ checked when receiving offline?",304],["How does restore from the twelve words work, and how deep does it scan?",305],["How far does Foxy's restore look?",305],["What happens when a mint rotates its keyset?",306],["What if the mint changes its keys?",306],["How does Foxy handle a mint's input fees?",307],["Does Foxy count the mint's fee per voucher?",307],["How does Foxy choose denominations and change?",308],["How does Foxy pick which pieces to send?",308],["What do the pieces I spend leak to the mint?",309],["What can a mint learn from my change?",309],["Is a transfer between two mints atomic?",310],["How does Foxy move ecash from one mint to another?",310],["Who holds the Foxy Card's keys?",311],["Who controls a Foxy Card?",311],["Does each mint get its own Tor circuit?",312],["Does Foxy isolate Tor circuits per mint?",312],["Does Foxy work when the internet is shut down?",313],["Does Foxy work during an internet shutdown?",313],["Can I pay with Foxy if the internet is down?",313],["Does Foxy work when Tor is blocked?",314],["What if Tor is blocked?",314],["What happens if Tor is blocked in my country?",314],["What does a $1 payment cost the person receiving it?",315],["What can be seen if my phone is seized?",316],["What can someone see if they take my phone?",316],["Is there a hidden or duress wallet?",317],["Does Foxy have a duress PIN?",317],["Does Foxy have a hidden wallet?",317],["Is there a decoy wallet?",317],["Can a mint freeze or censor one person?",318],["Can a mint freeze my money?",318],["Can the mint block me?",318],["Can a mint censor my payments?",318],["Can a community or an aid group run its own mint?",319],["Can I run my own mint?",319],["Can I use my own mint with Foxy?",319],["Does the mint publish proof of reserves?",275],["Is there proof of reserves?",275],["Does Foxy have proof of reserves?",275],["Does the mint have proof of reserves?",275],["How do I know the mint has the money?",275],["Does Foxy support zaps?",275],["Can I zap with Foxy?",275],["Does Foxy support Nostr Wallet Connect?",275],["Does Foxy work with NWC?",275],["Does Foxy support NWC?",275],["Can I send zaps from Foxy?",275],["Why Cashu rather than Fedimint, Liquid or Ark?",275],["Why did Foxy choose Cashu over Fedimint?",275],["Why not Liquid or Ark instead of Cashu?",275],["Why Cashu and not Fedimint?",275],["Why Cashu and not Liquid?",275],["Why Cashu and not Ark?",275],["Why not Fedimint?",275],["How big is the market for Foxy?",275],["What is Foxy's market size?",275],["Who is Foxy's customer?",275],["How does Foxy make money?",275],["How does Foxy make money if it takes no fee?",275],["What is Foxy's business model?",275],["How is Foxy funded?",275],["Is Foxy raising money?",275],["Can I invest in Foxy?",275],["How many users does Foxy have?",275],["Who are Foxy's competitors?",275],["What is defensible about Foxy when the code is MIT?",275],["Is Foxy a money transmitter?",275],["Who carries the mint's regulatory risk?",275],["What is Foxy's roadmap?",275],["What does a Foxy Card cost to make?",275],["Can someone with no ID, no bank and no bitcoin get started with Foxy?",275],["How do people cash out locally?",275],["Can an organisation hand out many Foxy Cards?",275],["Can an organisation pay many people at once?",275],["How much data and battery does Foxy use?",275],["How does a family receive a remittance from abroad?",275],["Who do I contact to run a pilot?",275],["Can Foxy help refugees or people without a bank?",275]]};
+  /* ---- ASK FOXY: local help answers on the phone (no AI, nothing leaves the phone) -------------------------------------
    *
-   * The keeper, 2026-11-24: the ? on the money card (where the shield was; the connection is said by the price pill now,
-   * `routePillVals`) and the menu's ASK FOXY button (one of the six at its top since 2026-12-04) open one sheet over home, the chat as getfoxy.io has it: FOXY's head, the
-   * greeting, the five first questions, a box and SEND, the round X at the top left to put it away (the keeper's v2,
-   * 2026-11-24). The conversation is kept in memory while the app runs and begins again at the next launch; nothing of
-   * it is written to the phone's store.
+   * The ? on the money card and the menu's ASK FOXY button open one sheet over home: FOXY's head, the greeting, the five
+   * first questions, Report a problem, Money missing? Tap here., a box and SEND, and the round X at the top left to put
+   * it away. The conversation is kept in memory while the app runs and begins again at the next launch; nothing of it is
+   * written to the phone's store and nothing typed in ASK FOXY leaves the phone.
    *
-   * What goes out: the question's own words (as shown, translated or not); `from` ('starter' for a first question,
-   * 'choice' for a suggestion under an answer); `lang`, the app's language as FoxyI18n names it ('en', 'es', 'pt-BR',
-   * 'zh-Hans'…), always; and `pick`, only when a listed question was pressed, never for typed words: 'en:' and the first
-   * question's English text (its HC_STARTERS key, not the words shown), or 'k:' and the key the server gave for that
-   * suggestion (`nextKeys`; none given, no `pick`), so the server knows its own stored question in any language. All of it
-   * POSTed to getfoxy.io's /api/chat/ask through the wallet's own road (`nativeRequest`, the `mintRequest` bridge action: Tor, on a circuit of
-   * the question's own, shared only with its puzzle, never a mint's; never while the route is closed or WORK OFFLINE is
-   * chosen). No history, no wallet data, no balance, no ID. An email typed is sent as
-   * [email]; recovery words, a token, an invoice, an LNURL or a key is not sent at all, and not shown (`hcRefuse`). The server's puzzle (a 428 with need 'pow') is solved here,
-   * in the page, in slices so the screen keeps moving.
+   * Answers come from the phone: the five starter answers (`HC_STORED`, translated in all 34 languages) and the stored
+   * public questions and answers (`HC_PUBLIC` in 26x-help-answers.js, English only). Typed words are matched locally to a
+   * stored question. When nothing matches closely enough, ASK FOXY shows the closest stored questions and a Report a
+   * problem chip, never a made-up answer.
    *
-   * Where the server cannot be reached (no route, no bridge, no answer), a first question is answered from the answers
-   * stored below (fetched from the live chat 2026-11-24) and marked STORED ANSWER; any other question says it could not
-   * reach the chat. */
-  HC_BASE = 'https://getfoxy.io';
+   * Recovery words, a token, an invoice, an LNURL or a key is refused before it is drawn (`hcRefuse`, also used by
+   * REPORT A PROBLEM). FIND LOST MONEY, REPORT A PROBLEM and the Foxy team's replies stay in the chat as before. */
   HC_STARTERS = ['Who is Foxy for?', 'What is Cashu?', 'How does Foxy keep me private?', 'How does Foxy work offline?',
     "How can you say it's the coolest way to use bitcoin?"];
   HC_STORED = {
-    "Who is Foxy for?": "Foxy is for people who want to spend and be paid in bitcoin or US dollars privately, in small sums, the way cash is used. It's for shops and market stalls that want to be paid by a tap, a code or a card. It's for anyone who wants to hand someone a card loaded with money, and for developers who want to read and build on public code. It isn't for savings. Foxy is test software, so keep in it only what you'd carry in cash. You must be 18 or over.",
+    "Who is Foxy for?": "Foxy is for people who want to spend and be paid in bitcoin or US dollars privately, in small sums, the way cash is used. It's for shops and market stalls that want to be paid by a tap, a code or a card. It's for anyone who wants to hand someone a card loaded with money, and for developers who want to read and build on public code. It isn't for savings. Keep in it only what you'd carry in cash.",
     "What is Cashu?": "Cashu is digital cash for bitcoin. You send bitcoin into a Cashu mint over Lightning or on-chain. The mint holds your bitcoin and gives you signed vouchers (ecash). Your ecash has serial numbers that the mint did not see when it signed them. Therefore, the mint can't tie them to your initial deposit when you spend them.",
     "How does Foxy keep me private?": "Three things. The mint signs your ecash blind, so it can't match what you got with what you spent. Foxy talks to mints and relays over Tor, built into the app, so they see a Tor relay instead of your IP address. And there's no account, so there's nothing to look you up by. The limits: the mint still sees amounts, the person you pay knows you paid them, and Tor's first relay sees your address.",
     "How does Foxy work offline?": "Your money in Foxy is ecash, long strings of text. Whoever holds a string holds the money, like a banknote, and handing it over needs no internet. What needs the internet is the mint checking the same string wasn't also given to someone else. A Foxy Card can pay an offline phone, and that phone can take it with confidence. It checks the card is a genuine Foxy Card chip, which can't pay the same money twice. Between two phones, one side must be online. Ecash taken from a phone while offline is high risk until the mint has checked it.",
@@ -49454,8 +49954,18 @@ class Component extends DCLogic {
   };
   HC_FOX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFgAAABYCAYAAABxlTA0AAAAAXNSR0IArs4c6QAAAERlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAWKADAAQAAAABAAAAWAAAAADngEgQAAAPZklEQVR4Ae2dB8wVRRCAF0RBFBCwoCKC0qwIVmyAWGgKiIpYicYQQ9TYjYZolGJBCGoQQUWiYIUoIAQVFEWNYEEjKAiCgr0XsIHrfBvucnf/vbvbvXs/D8Mk77+2Mzs7t7c7OzM7fw2llJbfViiTBGqWie5WspsksFXAZe4KWwW8VcBllkCZyW/twZUo4J122klts802ZWatcsjXqVNH7bLLLs4MoaZl/p144on666+/1q+88oo+/PDDM+PZ1FFJZfv27as//PBD/d133+kzzzzTpb3ZhUvDx40bpz34888/9dChQ10qrXic3XbbTd97771eU81x0qRJLnzbCZhKojBt2jS99957u1RekTgHHXSQ/uSTT6LN1A899JA1v9aT3N9//y0dWampU6eqiy66SN15552qW7du6tVXX1UHHHCAebYl/6FNc+fOVU2bNlWjRo1SV1xxhXr33XdNkxo2bKhq1rQWmV0Pfuqpp/Svv/6q27Rp47/NfffdVy9atEh/8cUXukOHDv594WqLOr/ttttMr12yZIlu27atzzvzzoYNG/R7772n69at69/P2L7sQqhVq5Z+/fXX9WeffaZFiwhV1KBBA83w8cMPP+hzzz039CwjI5sNh3YNHz7cCPftt9/W0ntDvGy77bZ61apV+ssvv9SNGjUKPcvQtuwCpqI333zTVCafSpWKYPTxxx83jF533XVVnmdgptpxENgTTzxheJahQO++++5VeKhRo4ZesWKFaTcdybId2QVMr5WxVn/66aeaSuMqaty4sV68eLFheMiQIbFl4vA2x7299tpLv/baa4bXDz74QO+5556x/NJW2vzOO+/o2rVrx5ZJ4D+7gCHC22aIKCVgyvCJoTsClSrkZs2aaYQKfPzxx4laEG1dvXq1njlzZmK7SwjZTsATJ07Ua9asqTIGR4l37NhR//PPP6YBN954o+1bL2t5OoD3lf3777/6tNNOS6wPAdPmhx9+OLFcVAabru0EzBiLtsB4XIKgf//KK6/UNIDfoEGD/PtpeOV8Xr9+fTPM8eY3btyor7nmmlS+EPDnn3+uH3vssdSyMbzbCRhNIauAYWz+/PmmF//222+6U6dOLgwWhsPE/OCDDxp++PP8889nog0eAqZzxQgw7Z6dgPlMvvnmG7399tunETbP+Rx/+ukn0yiYPPDAAzPhOTQkla6n58IMOm2cxhBXL18rKlq1DBH333+/xgax3377pTbIY5bP0APUnVatWmXG9WjkPd58880eC2ZuOOqoozLzsN1221WfgBlLgTPOOCMzg6x+Fi5c6Ddw+fLlmlk8r9Cy4l966aV+3ZzccsstVnXD6y+//KLvvvtuK7xN/NkNERhCgHPOOceqsl69epnJziDLn+nTp7uoPFZ10sD9999ff/vtt161mmWw7WLh9NNPN/iYLrO+1EA5OwFjgwDOP/98q8oYx4K9GBojRoywohFgOhNeixYtNF9LEM4777xMuMG6WPoDQftE8HnKuZ2AMewAl112mTWjGKyjcNNNN1nTSWmQT2/WrFmh6jBIOazETGeCUNDAlZUHKWcnYAzRWPdZMtviMllEe/G6dev0EUccYU0rre5bb701JFwuzj77bKd6Ro8ebWjts88+Lvh2AqZhzz77rF65cqXTGMonysIjCGgWfM5pQsv6/KSTTgqSN+dYybKqltF6WPajmu66664uPNoL+MknnzT2CKxnUWbSrplgWKhEATtzGm6W582bN9erxLQYhTzWPToTnSpL/dEy9uZ5oSA2BiVvUx166KFyZQei7ihZQVVBkvFZiWGoyn2bG3gbRAVTIuQQmiyJjQcmdDPjBbR23nlntX79+owY4WJOApbPTeHKFv0wTC3j1aOPPqqkh1Upffnll6uDDz44dB83DY3kJ2Ogat26tZKFin9vjz328Mvj7rnwwgv9a+9kwYIFSr4a79LqKB4aJfYLJYsrKzyvcC3vxOY4e/ZsJQO/ovEuIKqTEreTkuEihE5PEf3Y+MTojTLjK5kAQy9S7BsGx3tBMkmqt956S3311VfqlFNOCdHzLmSMdxaQqJeGDD5IV7AeW1DegRdffNEaV5g0OM8884yhUR1/HBcIhk885oCNacBrI0enIYLxiE9GjCVOXlZ6Aj24OkA0FvXRRx85V9WyZUsznInT04mGk4DXrl2rxPmpZNGhJLrHqWLpFE54LkhMci4gvdaM9QxBYnB3IaGcBMzbFO+xmeh4w5UOri+TDlSvXj0lLjLnMdxJwAjUU1tkdeQkX9GhnfBskZgUXSdjGbtNdeKPs602VN5posI6BuBtlchDKxqsiFgZVRcwodpOUqKGGssbPB555JFW7RPpBsuHLoIPEs89syUMZLUN4yYXXdV4E8CrTsCrgv3krLPOymTwOf74441hnogeCQlLlEVEoNGybgJGVfO8xth2kyqRT9SYJnG7VALgLuratWsizw888IBh9eWXX9YYqZLal/LMTcDYd1966SXDxB9//KFlBRbLBPeXLl1aCXIN8fDXX3+VtEdjMcRNDzzyyCOx7UoRahDHTcBUQOUeYNKLVkrQnKywvCIVeRw5cmQVvq+++mqf1y5dulR5Hm1nyrW7gDt37uwzglv+kEMO8ZnhvDonMp8Rh5Ogj455wrP2cSwVTpUiVF8OUs5dwFTufUq0y1s6w2TwvkObqxWFznHYYYcZoRBc4kFBJlR3AfNyggzBGK6kMWPGeDxuMUci2iWY3MQBe0wzxOXpgJtw8wmYaB1CkP5vsGzZMmvvc9zLcF7JCTED4mNT4lLxLv83R9mPoXAO5IXcAhYVTUlIa14+KgofY5ZEkRbCU24BwwUGeNErC2GoEojgcRHPeSGsFCJgibVVsuIphKFKIEJ7ioJCBAwzouoUxdNmpyOxbIXxUIiAd9xxRyVhRYUxtbkJySJJYWwvAgoR8HHHHafEulYEPxVBg83uYiEshJdCrN4SHJfKzPfff68kgMNMhkyIuHGIr5DIR4XrXaJuFC+qqF38uHnuu+8+4/tD0xE9XZ166qmmI1CvWMgS6+vXr5/xnP/++++pbUsrkGu1QuwssWpJgE2VSEpC8YUZY/zu06ePXy8RQu3atTObUaRBSaRSnxHHixfZq4v6iKoXYfvBe+yrZjtA2gKpAEOPm1c5+MZOOOEEE/kSvBc9p1def/31asaMGcaJSI9lH7DnNiIGgiFmhx12MIEj9DBXGDZsmImnCA5ZeJVx+3j0WRzh6qLeJLjggguSHmd+5vckwbA69zYmpnarQAHixgholrCrUF3SGLMHDx7Yj+YCRG4SnjplyhQd3TomQS3G1pCVLgGK4ncsYruDnVCDLwG3EV4NPjWONoAXhMBmQkL5nMU77W8Ni0bDZ6XrhadCj2Bpjvjirrrqqtj0BEl0CTgh6K+AjZTuAsatIstKTSwu46wLyORnotDlM9aygtKEnjImx+VrSKLP1gDwwMe+yzXR7T///HMSWsln1E8Hwjpou+Ug2Anl3E3AeJLZuSPBeFryK5Rk1PYBn+Zdd91lbMs2uOzHY8d8NPbYhka07B133GFioF2i4gNydRMwO4dwBnr7F6LM5b3GCG4D+NiKBr6uaGqDgOBCc0ip+8nTqGCVAgJPmO0vvvjiUkVy3Wd1aAPotUWDZA5QAwYMyEXWWcDUSgoZiR/IxUClIxPd44WwuvCaS8BHH310YSsvF+arA0eiekzQt2tduQTcs2dP13q3GDwWI66R/DQyl4C3GCnlZFTCrZwpOBt7sDjJGt+54kpGlEwoauzYsYoUZqKZKIlMcmbXWcDMsJJ7wcTOwgSzOHYAiZVwZqZSENlBJfl5FJt9ioBM+pxUlFiOxUGadapoPbWc9EhPFoxUSmt/wvNkwSUg+gIXO6uWz6mc7d0stMlIJfq4384ssoiWyT3J4SqSnZ/WuiLmQ4kAKvtmGPbHyZLXLIqk8ZmAMZf0ipLhJNWkmYVgrjdE7K/YhM2O9Oeee87YJciIkgaYAmUVqMlO9eOPP6YVN89ZDsumQi3eikzWOxwBhD95YbZJlbzxxhtabNZavCpa9mXkkokIPYgfugg+cD7HgzBw4MDUhmGBI7FHjx49ktpukhdhJcPrAfNYzdq3b69FD9cSLlASV5a5msxXpYCd/iRJIt8mAYtE6pOuISKgvNfFC5gejZmPvDiE4ktgSqk2mvw/NBAjeRQY1wcPHpzaQIL2ojBv3jzjKsKFFAUsbqSqhT9eHMmOZMgyxbJuh7B4CcULGMM3QOQ7PYzefMMNN+hSFi/ZpqqPPfZYgxP8k3WHO+nDosMA6cfiEoCQvZu8Q/gESZUYBXq9hfBSyzrrwcJESZC9GGZSYcN4586dzY/9yaU8xujO7BzF0xwsI8IoWUfwgQjJ7NsL3sOLja4eBYlhNvuf2TgeB5LVJO62873cWkRczeyKjEYmsks+KLwgnrcpHKEEQcZc46gM3os7Zx9cNFAER6cEVVcpLglBTGLpKg823cCJWySURcD04KiAk5hG+Cy92RUfBBkjTWxCkq2Xl/P0009XCXyBlssu1KS6grxlPS+LgDHEy0SSlQeja1Ke7blRuOSSS5RsJIz9NwtNmjRR4pxUsiUrhMaQQayceF1C9zfXRepALYxZlcGHRR4eG2AmR/soBaTURTNhlyi6d//+/f0UulEc9lbI2G80lOiztOv333/fObdPCTnZCa8EkdALwGXu5atMa5D3HJWMRce1117r3Yo9Eh6QtCzHm4wfLUk1jCW86Sa0xZEQak+WNieUKV7ArnENxCHgKu/du7efPNkTBuoV+6KJUyDJJz2akAFP2KwGx48fbwJFMDzlAcmcUpiAy6KmkePGS/0ibzYzkJNH3O9K4ixMwqXu3bsrybGu5Gsw+RpwtIq+bOy0J598sgmRQhUjMYgsdU0A4YQJE5RszMlcZ1xBghDnzJkT98jpXmFvS2o3tBgf8wLBLNAjBGry5MnGXhG0cbCI4fqFF14wqz3GZttxvxSP/KcFry0FHIsfIhBIEcDqj3HZywcfR5MlMely77nnnrjHTveIhyCgpgDh6sKHCBYTrmlmpEEhkJBXM1xIjnWTyoshRGwHSsKhzFBCpily/9x+++1KAgpDuHkuGHbECqdYfeYFcmTxpgoDxi/5bE26maKIsjIk9xnB2pLg04S9sghBDxZLnHFXFVWXRwd3EW1hCZ8XCvkUhAlDx/tHJU7fZoUhMZd47XI9FtqDGRr4p1EklNvSAS2IIeKYY45RURuJTdv+A86HQ0T1zyVyAAAAAElFTkSuQmCC';
 
+  HC_STOP = new Set([
+    'a', 'an', 'the', 'is', 'are', 'am', 'was', 'were', 'be', 'been', 'being', 'do', 'does', 'did',
+    'can', 'could', 'will', 'would', 'should', 'may', 'might', 'must', 'to', 'of', 'in', 'on', 'for',
+    'with', 'at', 'by', 'from', 'it', 'its', 'i', 'my', 'me', 'you', 'your', 'we', 'our', 'they',
+    'them', 'their', 'this', 'that', 'these', 'those', 'there', 'here', 'what', 'whats', 'how', 'why',
+    'when', 'where', 'who', 'which', 'if', 'or', 'and', 'but', 'so', 'about', 'into', 'get', 'got',
+    'have', 'has', 'had', 'use', 'using', 'used', 'make', 'makes', 'made', 'tell', 'explain', 'please', 'help',
+    'much', 'many', 'anything', 'something', 'anyone', 'someone', 'ever', 'still', 'just', 'really', 'actually',
+  ]);
+
   hcNow() {
-    return Object.assign({ open: false, lines: [], draft: '', busy: false, wait: null, status: '', circuit: '', freeLeft: -1 }, this.state.hc || {});
+    return Object.assign({ open: false, lines: [], draft: '', busy: false, wait: null, status: '' }, this.state.hc || {});
   }
 
   hcSet(patch) {
@@ -49469,23 +49979,11 @@ class Component extends DCLogic {
     setTimeout(() => { if (this.hxSeen && this.hcNow().open) this.hxSeen(); }, 40);
   }
 
-  /* Closed, or Foxy put away (07-history-tokens-mints.js `putAway`): the question under way stops where it is, its puzzle
-   * and its post with it (`hcGen`). */
   hcClose() { this.hcStop(); this.hcSet({ open: false }); }
 
   hcStop() {
     this._hcGen = (this._hcGen || 0) + 1;
-    // the stopped question's own clock goes with it: it can say nothing about a later one
-    clearTimeout(this._hcTimer);
-    this._hcTimer = null;
     if (this.hcNow().busy) this.hcSet({ busy: false, status: '' });
-  }
-
-  // A circuit for one question and its puzzle: the challenge and its answer leave by one exit; nothing else does.
-  hcCircuit() {
-    const b = new Uint8Array(16);
-    (window.crypto || /** @type {any} */ (window).msCrypto).getRandomValues(b);
-    return Array.from(b, x => ('0' + x.toString(16)).slice(-2)).join('');
   }
 
   hcScroll() {
@@ -49498,11 +49996,10 @@ class Component extends DCLogic {
     setTimeout(() => this.hcScroll(), 30);
   }
 
-  /* What must never leave in a question, caught here before anything is drawn or sent: the chat server's own patterns
-   * (FoxyChat src/secrets.js: a Cashu token, a Nostr secret, an extended private key, recovery words), a WIF private key,
-   * and the money a question here might hold: an invoice, a payment request, an LNURL, an encrypted Nostr key. Not a
-   * 64-character hex string (a payment hash, a transaction id) and not a BOLT12 offer (lno1), which are public. Recovery
-   * words by the wallet's one detector (`hcWordsHeld`), the same the report's bundle is held to. */
+  /* What must never be shown or carried into a report: a Cashu token, a Nostr secret, an extended private key, recovery
+   * words, a WIF private key, an invoice, a payment request, an LNURL, an encrypted Nostr key. Not a 64-character hex
+   * string (a payment hash, a transaction id) and not a BOLT12 offer (lno1), which are public. Recovery words by the
+   * wallet's one detector (`hcWordsHeld`), the same the report's bundle is held to. */
   hcRefuse(text) {
     /* (Build 34 audit M3) read as a person sees it: NFKC (fullwidth letters are letters) with invisible characters taken
      * out, and with no word boundary in front, so `my_cashuB…`, `xnsec1…` or a token broken by a zero-width space is
@@ -49520,7 +50017,7 @@ class Component extends DCLogic {
 
   /* Recovery words in a text, by the wallet's one detector (08q-problem-words.js `wordsHeld`: NFKC, invisible characters
    * out, words run together read apart, fillers skipped, 10 different list words in any 16). The page has no list of its
-   * own here. A page with no detector sends nothing: every question is held back. */
+   * own here. A page with no detector holds every question back. */
   hcWordsHeld(text) {
     const W = typeof window !== 'undefined' ? window.FoxyWallet : null;
     if (!W || typeof W.wordsHeld !== 'function') return true;
@@ -49528,7 +50025,7 @@ class Component extends DCLogic {
   }
 
   /* A phrase split over questions: the last question read with the ones before it in this run of the app (kept in
-   * memory only, `sent`, the last three asked), as the server reads a conversation's history (`holdsSplitSecret`). */
+   * memory only, `sent`, the last three asked). */
   hcRefuseWithEarlier(text) {
     if (this.hcRefuse(text)) return true;
     const earlier = (this.hcNow().sent || []).slice(-3);
@@ -49537,18 +50034,202 @@ class Component extends DCLogic {
 
   HC_REFUSED = "That looks like recovery words, a key or money. I didn't show it or send it anywhere. Never share your words, "
     + 'keys or tokens with anyone, here included.';
-  HC_ANSWER_MAX = 8192;
 
-  /* One question, numbered (`_hcGen`): a newer question, closing the chat, Foxy put away or the time running out stops
-   * this one's puzzle and its post, and whatever comes back for it after that is dropped. */
-  hcAsk(question, from, key) {
+  hcNorm(text) {
+    return String(text || '').normalize('NFKC').toLowerCase()
+      .replace(/['\u2018\u2019]/g, '')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  }
+
+  hcStem(w) {
+    if (w.length > 5 && w.endsWith('ing')) return w.slice(0, -3);
+    if (w.length > 4 && w.endsWith('ies')) return w.slice(0, -3) + 'y';
+    if (w.length > 4 && w.endsWith('es')) return w.slice(0, -2);
+    if (w.length > 3 && w.endsWith('ed')) return w.slice(0, -2);
+    if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) return w.slice(0, -1);
+    return w;
+  }
+
+  hcTokens(text) {
+    const norm = this.hcNorm(text);
+    if (!norm) return [];
+    const parts = norm.split(' ');
+    const out = [];
+    for (let i = 0; i < parts.length; i++) {
+      const w = parts[i];
+      if (!w || w.length < 2 || this.HC_STOP.has(w)) continue;
+      out.push(this.hcStem(w));
+    }
+    return out;
+  }
+
+  hcIndex() {
+    if (this._hcIdx) return this._hcIdx;
+    const pub = /** @type {{ a: string[], q: [string, number][] }} */ (this.HC_PUBLIC || { a: [], q: [] });
+    const df = Object.create(null);
+    const byNorm = new Map();
+    const firstQ = [];
+    const entries = [];
+    for (let i = 0; i < pub.q.length; i++) {
+      const pair = pub.q[i];
+      const q = pair[0];
+      const ai = pair[1];
+      const norm = this.hcNorm(q);
+      const toks = Array.from(new Set(this.hcTokens(q)));
+      const tokSet = new Set(toks);
+      if (firstQ[ai] === undefined) firstQ[ai] = q;
+      if (norm && !byNorm.has(norm)) byNorm.set(norm, { q, ai, toks });
+      for (let j = 0; j < toks.length; j++) df[toks[j]] = (df[toks[j]] || 0) + 1;
+      entries.push({ q, ai, norm, toks, tokSet, weight: 0 });
+    }
+    const total = Math.max(1, entries.length);
+    const idf = (t) => Math.log(1 + total / (1 + (df[t] || 0)));
+    for (let i = 0; i < entries.length; i++) {
+      let w = 0;
+      const ts = entries[i].toks;
+      for (let j = 0; j < ts.length; j++) w += idf(ts[j]);
+      entries[i].weight = w || 1;
+    }
+    this._hcIdx = { pub, entries, byNorm, firstQ, idf };
+    return this._hcIdx;
+  }
+
+  hcRelated(answerIdx, seedToks, prefer) {
+    const idx = this.hcIndex();
+    const out = [];
+    const seen = new Set();
+    if (answerIdx >= 0) seen.add(answerIdx);
+    if (Array.isArray(prefer)) {
+      for (let i = 0; i < prefer.length && out.length < 3; i++) {
+        const c = prefer[i];
+        if (!c || seen.has(c.ai)) continue;
+        seen.add(c.ai);
+        out.push(idx.firstQ[c.ai] || c.q);
+      }
+    }
+    if (out.length >= 3 || !seedToks || !seedToks.length) return out;
+    const uniq = Array.from(new Set(seedToks));
+    const scored = [];
+    const bestByAi = new Map();
+    for (let i = 0; i < idx.entries.length; i++) {
+      const e = idx.entries[i];
+      if (seen.has(e.ai)) continue;
+      let mw = 0;
+      for (let j = 0; j < uniq.length; j++) {
+        if (e.tokSet.has(uniq[j])) mw += idx.idf(uniq[j]);
+      }
+      if (mw <= 0) continue;
+      const sc = mw / Math.sqrt(e.weight);
+      const prev = bestByAi.get(e.ai);
+      if (!prev || sc > prev.sc) bestByAi.set(e.ai, { ai: e.ai, q: idx.firstQ[e.ai] || e.q, sc });
+    }
+    bestByAi.forEach((v) => scored.push(v));
+    scored.sort((a, b) => b.sc - a.sc);
+    for (let i = 0; i < scored.length && out.length < 3; i++) {
+      seen.add(scored[i].ai);
+      out.push(scored[i].q);
+    }
+    return out;
+  }
+
+  hcMatch(query, _tx) {
+    const idx = this.hcIndex();
+    const norm = this.hcNorm(query);
+    if (!norm) return { hit: false, answer: '', answerIdx: -1, starterKey: '', related: [], closest: [] };
+    // 1. Exact match against the 5 starters (English or current translation)
+    for (let i = 0; i < this.HC_STARTERS.length; i++) {
+      const sk = this.HC_STARTERS[i];
+      if (this.hcNorm(sk) === norm || (_tx && this.hcNorm(_tx(sk)) === norm)) {
+        const pubHit = idx.byNorm.get(this.hcNorm(sk));
+        const ai = pubHit ? pubHit.ai : -1;
+        return {
+          hit: true,
+          answer: _tx ? _tx(this.HC_STORED[sk]) : this.HC_STORED[sk],
+          answerIdx: ai,
+          starterKey: sk,
+          related: this.hcRelated(ai, this.hcTokens(sk), null),
+          closest: [],
+        };
+      }
+    }
+    // 2. Exact normalized match against the 573 stored public questions
+    const exact = idx.byNorm.get(norm);
+    if (exact && idx.pub.a[exact.ai]) {
+      return {
+        hit: true,
+        answer: idx.pub.a[exact.ai],
+        answerIdx: exact.ai,
+        starterKey: '',
+        related: this.hcRelated(exact.ai, exact.toks, null),
+        closest: [],
+      };
+    }
+    // 3. Token-overlap scoring across the 573 stored public questions
+    const qUniq = Array.from(new Set(this.hcTokens(query)));
+    if (!qUniq.length) return { hit: false, answer: '', answerIdx: -1, starterKey: '', related: [], closest: [] };
+    let qWeight = 0;
+    for (let i = 0; i < qUniq.length; i++) qWeight += idx.idf(qUniq[i]);
+    if (qWeight <= 0) qWeight = 1;
+    const bestByAi = new Map();
+    for (let i = 0; i < idx.entries.length; i++) {
+      const e = idx.entries[i];
+      if (!e.toks.length) continue;
+      let mw = 0;
+      let exactHits = 0;
+      for (let j = 0; j < qUniq.length; j++) {
+        const qt = qUniq[j];
+        if (e.tokSet.has(qt)) {
+          mw += idx.idf(qt);
+          exactHits += 1;
+        } else if (qt.length >= 4) {
+          for (let k = 0; k < e.toks.length; k++) {
+            const et = e.toks[k];
+            if (et.length >= 4 && (et.startsWith(qt) || qt.startsWith(et))) {
+              mw += idx.idf(qt) * 0.6;
+              break;
+            }
+          }
+        }
+      }
+      if (mw <= 0) continue;
+      const cov = mw / qWeight;
+      const prec = mw / e.weight;
+      let score = (cov + prec) > 0 ? (2 * cov * prec) / (cov + prec) : 0;
+      if (qUniq.length >= 2 && (e.norm.includes(norm) || norm.includes(e.norm))) score = Math.min(1, score + 0.15);
+      const prev = bestByAi.get(e.ai);
+      if (!prev || score > prev.score) {
+        bestByAi.set(e.ai, { ai: e.ai, q: e.q, toks: e.toks, score, cov, exactHits });
+      }
+    }
+    const ranked = [];
+    bestByAi.forEach((v) => ranked.push(v));
+    ranked.sort((a, b) => b.score - a.score);
+    const best = ranked[0];
+    if (best && best.score >= 0.52 && best.cov >= 0.45 && best.exactHits >= 1 && idx.pub.a[best.ai]) {
+      const prefer = ranked.slice(1).filter((c) => c.score >= 0.25);
+      return {
+        hit: true,
+        answer: idx.pub.a[best.ai],
+        answerIdx: best.ai,
+        starterKey: '',
+        related: this.hcRelated(best.ai, best.toks, prefer),
+        closest: [],
+      };
+    }
+    const closest = ranked.filter((c) => c.score > 0.08).slice(0, 3).map((c) => idx.firstQ[c.ai] || c.q);
+    return { hit: false, answer: '', answerIdx: -1, starterKey: '', related: [], closest };
+  }
+
+  /* Answer locally from stored answers on the phone. Nothing typed in ASK FOXY leaves the phone. */
+  hcAsk(question, from) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const hasOwn = Object.prototype.hasOwnProperty;
     const hc = this.hcNow();
     const raw = String(question || '').trim().slice(0, 600);
     const starterCanon = (from === 'starter' && hasOwn.call(this.HC_STORED, raw)) ? raw : '';
     const shown = String(starterCanon ? _tx(starterCanon) : raw).trim().slice(0, 600);
-    // (Build 34) words a help flow waits for (a report's "What happened?", a pasted text): to the flow, never to the chat server
+    // (Build 34) words a help flow waits for (a report's "What happened?", a pasted text): to the flow
     if (shown && !from && this.hxTyped && this.hxTyped(raw)) return;
     if (!shown || hc.busy) return;
     this.hcSet({ draft: '' });
@@ -49561,206 +50242,39 @@ class Component extends DCLogic {
     this.hcAdd({ who: 'you', text: shown });
     // the last three asked, for the split-phrase check above; memory only, gone with the app
     this.hcSet(h => ({ sent: (h.sent || []).concat([shown]).slice(-3) }));
-    // every email address, but ours, leaves as [email] (the website's rule)
-    const sent = shown.replace(/[^\s@<>()"']+@[^\s@<>()"']+\.[a-z]{2,}/gi, m => m.toLowerCase() === 'hello@getfoxy.io' ? m : '[email]');
-    this._hcGen = (this._hcGen || 0) + 1;
-    const gen = this._hcGen;
-    const job = { alive: () => this._hcGen === gen, posted: false };
-    // which listed question was pressed (`pick`, the comment at the top): a first question by its English text, a
-    // suggestion by the server's own key; typed words, or a suggestion with no key, by nothing
-    const pick = starterCanon ? 'en:' + starterCanon : (from === 'choice' && this.hcKeyOk(key) ? 'k:' + key : '');
-    this.hcSet({ busy: true, status: _tx('Thinking\u2026') });
-    let timer = null;
-    let mine = false;
-    const timeout = new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), this.HC_TIMEOUT_MS); });
-    this._hcTimer = timer;
-    Promise.race([this.hcSend(sent, from, job, pick), timeout]).then((data) => {
-      if (!job.alive()) return;
-      mine = true;
-      if (data && data.answer) {
-        if (typeof data.freeLeft === 'number') this.hcSet({ freeLeft: data.freeLeft });
-        /* `nextKeys`, one per `next`, kept with its suggestion: only when the list is as long as `next`, and only a plain
-         * string of at most 200 characters (`hcKeyOk`); any other is no key, and its suggestion is sent with no `pick` */
-        const keys = (Array.isArray(data.next) && Array.isArray(data.nextKeys) && data.nextKeys.length === data.next.length) ? data.nextKeys : null;
-        const shownNext = Array.isArray(data.next) ? data.next.map((q, i) => ({ q, k: keys && this.hcKeyOk(keys[i]) ? keys[i] : '' }))
-          .filter(o => typeof o.q === 'string' && o.q.trim()).slice(0, 3) : [];
-        const next = shownNext.map(o => o.q.slice(0, 200));
-        const nextKeys = shownNext.map(o => o.k);
-        this.hcAdd({ who: 'foxy', text: String(data.answer).slice(0, this.HC_ANSWER_MAX), next, nextKeys });
-      } else {
-        const errMsg = (data && typeof data.error === 'string' && data.error) ? data.error : _tx('The chat could not answer just now. Try again in a minute.');
-        this.hcAdd({ who: 'foxy', text: String(errMsg).slice(0, 600) });
-      }
-    }, (e) => {
-      // a question already stopped (closed, put away, a newer one) says nothing more, its time-out included
-      if (!job.alive()) return;
-      mine = true;
-      const posted = job.posted;
-      // the time is up: nothing more goes out for this question
-      this._hcGen += 1;
-      /* Asked and not answered in time: the question did go, so the words are not "not reached". Otherwise it never left
-       * the phone, and a first question has its stored answer. */
-      const timedOut = !!(e && e.message === 'timeout');
-      if (posted && timedOut) {
-        this.hcAdd({ who: 'foxy', text: _tx('No answer came back in time. Try again in a minute.') });
-        return;
-      }
-      // sent and failed (a 5xx, no connection): the chat did not answer; never sent: it was not reached
-      const why = _tx(posted ? 'STORED ANSWER \u00b7 THE CHAT DID NOT ANSWER' : 'STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED');
-      const canonKey = starterCanon
-        || (hasOwn.call(this.HC_STORED, shown) ? shown : (this.HC_STARTERS.find(k => _tx(k) === shown) || ''));
-      const stored = canonKey ? this.HC_STORED[canonKey] : '';
-      this.hcAdd(stored
-        ? { who: 'foxy', text: _tx(stored), standIn: true, why }
-        : { who: 'foxy', text: _tx(posted ? 'The chat could not answer just now. Try again in a minute.'
-          : "I can't reach the chat right now. Try again once Foxy is connected."), standIn: !posted, why });
-    }).then(() => {
-      clearTimeout(timer);
-      if (this._hcTimer === timer) this._hcTimer = null;
-      if (mine) this.hcSet({ busy: false, status: '' });
-    });
+    if (starterCanon) {
+      const idx = this.hcIndex();
+      const pubHit = idx.byNorm.get(this.hcNorm(starterCanon));
+      const ai = pubHit ? pubHit.ai : -1;
+      const next = this.hcRelated(ai, this.hcTokens(starterCanon), null);
+      this.hcAdd({ who: 'foxy', text: _tx(this.HC_STORED[starterCanon]), next });
+      return;
+    }
+    const m = this.hcMatch(shown, _tx);
+    if (m.hit && m.answer) {
+      this.hcAdd({ who: 'foxy', text: m.answer, next: m.related });
+      return;
+    }
+    const noMatchText = m.closest.length > 0
+      ? _tx("I don't have an exact answer for that. Here are the closest questions:")
+      : _tx("I don't have an answer for that.");
+    const chips = [{ label: _tx('Report a problem'), tap: () => this.hcReportProblem(), orange: true }];
+    this.hcAdd({ who: 'foxy', text: noMatchText, next: m.closest, chips });
   }
 
-  /* The red chip's tap: the chat put away as its X puts it away (any question under way stopped), then FIND LOST MONEY,
-   * as the menu's HELP row opens it. Nothing leaves the phone for it. */
+  /* The red chip's tap: the chat put away as its X puts it away, then FIND LOST MONEY, as the menu's HELP row opens it.
+   * Nothing leaves the phone for it. */
   hcLostMoney() {
-    // (Build 34) FIND LOST MONEY runs in the chat itself now (26x-help-flows.js), still nothing to the chat server; a
-    // question under way is stopped first, as the X stops it
     this.hcStop();
     if (typeof this.hxFindStart === 'function') this.hxFindStart();
   }
 
-  /* the orange chip: REPORT A PROBLEM, in the chat (26x-help-flows.js), its report marked from: chat (the keeper, 2026-12-10;
-   * the collector takes it); nothing leaves the phone before its SEND */
+  /* the orange chip: REPORT A PROBLEM, in the chat (26x-help-flows.js), its report marked from: chat; nothing leaves the
+   * phone before its SEND */
   hcReportProblem() {
     this.hcStop();
     if (typeof this.hxReportStart === 'function') this.hxReportStart({ from: 'chat' });
   }
-
-  // a suggestion's key, as the server gave it: opaque, never read, never shown; a plain string, 1 to 200 characters
-  hcKeyOk(k) { return typeof k === 'string' && k.length > 0 && k.length <= 200; }
-
-  // the app's language as its own engine names it (Web/foxy-i18n.js `lang`): 'en' when there is none or it is odd
-  hcLang() {
-    const I = typeof window !== 'undefined' ? window.FoxyI18n : null;
-    let l = '';
-    try { l = I && typeof I.lang === 'function' ? I.lang() : ''; } catch (e) { l = ''; }
-    return (typeof l === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(l) && l.length <= 20) ? l : 'en';
-  }
-
-  HC_TIMEOUT_MS = 45000;
-  HC_BUSY_PAUSE_MS = 1500;
-
-  /* One question to the live chat. Resolves the server's JSON (an answer, or its own words for a refusal); rejects when
-   * there was no answer at all (no route, no bridge, a 5xx, the job stopped), which is when the stored answers stand in.
-   * The route is asked before anything and again just before the post: WORK OFFLINE chosen, or the route turned
-   * unprotected, while the puzzle was being solved, and nothing goes. */
-  hcSend(question, from, job, pick) {
-    const W = window.FoxyWallet;
-    const j = job || { alive: () => true, posted: false };
-    if (!W || typeof W.nativeRequest !== 'function') return Promise.reject(new Error('no bridge'));
-    const routeOpen = () => (typeof W.routeOpen === 'function' ? !!W.routeOpen() : !!(W.privacy && W.privacy().tor === 'up'));
-    const unprotected = () => !!(W.privacy && W.privacy().unprotected);
-    if (!routeOpen()) return Promise.reject(new Error('no route'));
-    const wasUnprotected = unprotected();
-    const circuit = this.hcCircuit();
-    const body = { question };
-    if (from) body.from = from;
-    body.lang = this.hcLang();
-    if (typeof pick === 'string' && pick) body.pick = pick;
-    const ask = (pow) => {
-      if (!j.alive()) return Promise.reject(new Error('stopped'));
-      if (!routeOpen() || unprotected() !== wasUnprotected) return Promise.reject(new Error('route changed'));
-      j.posted = true;
-      return W.nativeRequest({
-        endpoint: this.HC_BASE + '/api/chat/ask', method: 'POST', headers: { 'Content-Type': 'application/json' },
-        requestBody: pow ? Object.assign({ pow }, body) : body, foxyCircuit: circuit, foxyText: true, foxyNoPace: true,
-        // a 429 is not asked again by the wallet: the chat decides (below)
-        foxyKeepCircuit: true,
-      }).then(raw => JSON.parse(String(raw || '{}').slice(0, 65536)), (e) => {
-        if (e && e.status === 428 && e.body && e.body.need === 'pow' && !pow) return this.hcPuzzle(circuit, j).then(ask);
-        /* Turned away (429): asked once more, on this circuit (its puzzle is tied to its exit), after a pause, and only
-         * if the question is still wanted and the route still open (`ask` checks both again before it posts). */
-        if (e && e.status === 429 && !j.retried) {
-          j.retried = true;
-          return new Promise(go => setTimeout(go, this.HC_BUSY_PAUSE_MS)).then(() => ask(pow));
-        }
-        // a server that failed is no answer: the stored answers stand in
-        if (e && typeof e.status === 'number' && e.status >= 500) throw e;
-        if (e && typeof e.status === 'number' && e.status > 0) return Object.assign({ error: '' }, e.body || {});
-        throw e;
-      });
-    };
-    return this.hcNow().freeLeft === 0 ? this.hcPuzzle(circuit, j).then(ask) : ask(null);
-  }
-
-  hcPuzzle(circuit, job) {
-    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
-    const W = window.FoxyWallet;
-    if (!job.alive()) return Promise.reject(new Error('stopped'));
-    this.hcSet({ status: _tx('Working out a small puzzle so the chat stays free\u2026') });
-    return W.nativeRequest({ endpoint: this.HC_BASE + '/api/chat/challenge', method: 'GET',
-      foxyCircuit: circuit, foxyText: true, foxyNoPace: true, foxyKeepCircuit: true })
-      .then(raw => JSON.parse(String(raw || '{}').slice(0, 4096)))
-      .then(c => this.hcSolve(String(c.challenge || ''), Number(c.difficulty) || 20, job.alive)
-        .then(nonce => { if (job.alive()) this.hcSet({ status: _tx('Thinking\u2026') }); return { challenge: c.challenge, nonce }; }));
-  }
-
-  /* The website's puzzle (FoxyChat public/pow.js): a decimal nonce such that SHA-256 of the challenge's hex followed by
-   * the nonce starts with `difficulty` zero bits. One 64-byte block a try; 20,000 tries a slice, then the screen. */
-  hcSolve(challenge, difficulty, alive) {
-    const live = typeof alive === 'function' ? alive : () => true;
-    const K = [
-      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
-      0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
-      0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
-      0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08,
-      0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-      0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2].map(x => x | 0);
-    const H0 = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-    const Wd = new Array(64).fill(0);
-    const block = new Uint8Array(64);
-    const first = (text) => {
-      const n = text.length;
-      for (let i = 0; i < n; i++) block[i] = text.charCodeAt(i);
-      block[n] = 0x80;
-      for (let i = n + 1; i < 60; i++) block[i] = 0;
-      const bits = n * 8;
-      block[60] = (bits >>> 24) & 255; block[61] = (bits >>> 16) & 255; block[62] = (bits >>> 8) & 255; block[63] = bits & 255;
-      for (let i = 0; i < 16; i++) Wd[i] = (block[4 * i] << 24) | (block[4 * i + 1] << 16) | (block[4 * i + 2] << 8) | block[4 * i + 3];
-      for (let i = 16; i < 64; i++) {
-        const x = Wd[i - 15], y = Wd[i - 2];
-        Wd[i] = ((((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)) + Wd[i - 7]
-          + (((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10)) + Wd[i - 16]) | 0;
-      }
-      let a = H0[0], b = H0[1], c = H0[2], d = H0[3], e = H0[4], f = H0[5], g = H0[6], h = H0[7];
-      for (let i = 0; i < 64; i++) {
-        const t1 = (h + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) + ((e & f) ^ (~e & g)) + K[i] + Wd[i]) | 0;
-        const t2 = ((((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
-        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
-      }
-      const out = [a, b, c, d, e, f, g, h].map((v, i) => (H0[i] + v) | 0);
-      let z = 0;
-      for (let i = 0; i < 8; i++) { if (out[i] === 0) { z += 32; continue; } return z + Math.clz32(out[i]); }
-      return z;
-    };
-    return new Promise((ok, no) => {
-      // at most 24 bits (about 17 million tries): more is a server asking a phone for minutes of work, refused
-      if (!/^[0-9a-f]{16,40}$/.test(challenge) || !(difficulty > 0 && difficulty <= this.HC_MAX_BITS)) { no(new Error('puzzle')); return; }
-      let nonce = 0;
-      const slice = () => {
-        if (!live()) { no(new Error('stopped')); return; }
-        const end = nonce + 20000;
-        for (; nonce < end; nonce++) if (first(challenge + nonce) >= difficulty) { ok(String(nonce)); return; }
-        if (nonce > 2 ** (this.HC_MAX_BITS + 4)) { no(new Error('puzzle')); return; }
-        setTimeout(slice, 0);
-      };
-      slice();
-    });
-  }
-
-  HC_MAX_BITS = 24;
 
   /* The sheet's bindings, and the ? on the money card's tap. `v` is renderVals' own (the home's `torBanner`, `shieldVals`). */
   helpChatVals(v) {
@@ -49781,30 +50295,37 @@ class Component extends DCLogic {
       hcGreeting: hc.lines.length === 0,
       hcStarters: hc.lines.length === 0 ? this.HC_STARTERS.map(q => ({ q, tap: () => this.hcAsk(q, 'starter') })) : [],
       /* The keeper, 2026-12-10: under the first questions, always last, one red-outlined chip, "Money missing? Tap here."
-       * It asks nothing: no question is sent, none is counted, no model is called. It puts the chat away and opens FIND
-       * LOST MONEY (26zb-find-lost.js `flOpen`), the one screen it can open: no link, no amount, no payment. */
+       * It asks nothing: no question is sent. It starts FIND LOST MONEY in the chat (26x-help-flows.js `hxFindStart`). */
       hcLostShown: hc.lines.length === 0,
       hcLostText: _tx('Money missing? Tap here.'),
       hcLostTap: () => this.hcLostMoney(),
       /* The keeper, 2026-12-10, second chip: "Report a problem", just above the red one (so money missing stays last), outlined
-       * in the app's own orange (the FOXY accent, #E8622A: 6.2:1 on black, 3.4:1 on white). It asks nothing either: REPORT A
-       * PROBLEM in the chat (Build 34), its report marked from: chat. Nothing is sent until the person sends their report. */
+       * in the app's own orange (the FOXY accent, #E8622A: 6.2:1 on black, 3.4:1 on white). REPORT A PROBLEM in the chat,
+       * its report marked from: chat. Nothing is sent until the person sends their report. */
       hcReportShown: hc.lines.length === 0 && !!(window.FoxyWallet && window.FoxyWallet.problemBuild),
       hcReportText: _tx('Report a problem'),
       hcReportTap: () => this.hcReportProblem(),
       // (Build 34) the help threads kept on this phone, where they began, among this run's lines (26x-help-flows.js `hxLines`)
       // (read only while the sheet is up: a closed chat draws nothing, and reads no store)
-      hcLines: !hc.open ? [] : this.hxLines ? this.hxLines(hc.lines, hc.busy) : hc.lines.map((l, i) => ({
-        text: l.text,
-        style: l.who === 'you' ? bubbleYou : bubbleFoxy,
-        standIn: !!l.standIn,
-        standInText: l.why || _tx('STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED'),
-        next: (i === last && !hc.busy && l.next) ? l.next.map((q, k) => ({ q, tap: () => this.hcAsk(q, 'choice', (l.nextKeys || [])[k]) })) : [],
-      })),
-      /* (the keeper, 2026-12-11) the wheel: FOXY's next bubble while the chat waits on anything (`hc.busy` the chat server,
-       * `hc.wait` a flow's check, a report or a take back, 26x-help-flows.js `hxWaitOn`; a team request's answer being made),
-       * gone when the answer comes. `hcWheelSay` is one polite "Checking…" for a screen reader, said once per wait, from a
-       * live region that stays on the page. */
+      hcLines: !hc.open ? [] : this.hxLines ? this.hxLines(hc.lines, hc.busy) : hc.lines.map((l, i) => {
+        const showChips = (i === last || l.keep) && Array.isArray(l.chips) && l.chips.length > 0;
+        const chips = showChips ? l.chips.map((c) => ({
+          label: c.label, sub: c.sub || '', tap: c.tap,
+          edge: c.red ? 'var(--bad)' : c.orange ? '#E8622A' : c.go ? 'var(--acc)' : 'rgba(var(--ink-rgb),.28)',
+          bg: c.go ? 'rgba(var(--acc-rgb,232,98,42),.16)' : 'transparent',
+        })) : [];
+        return {
+          text: l.text,
+          style: l.who === 'you' ? bubbleYou : bubbleFoxy,
+          standIn: !!l.standIn,
+          standInText: l.why || '',
+          next: (i === last && !hc.busy && l.next) ? l.next.map((q) => ({ q, tap: () => this.hcAsk(q, 'choice') })) : [],
+          chips,
+          hasChips: chips.length > 0,
+        };
+      }),
+      /* (the keeper, 2026-12-11) the wheel: FOXY's next bubble while the chat waits on a help flow (`hc.wait` a flow's check,
+       * a report or a take back, 26x-help-flows.js `hxWaitOn`; a team request's answer being made), gone when the answer comes. */
       hcWheel: !!hc.open && (!!hc.busy || !!hc.wait || !!(this.hxBuilding && this.hxBuilding())),
       hcWheelSay: (!!hc.open && (!!hc.busy || !!hc.wait || !!(this.hxBuilding && this.hxBuilding()))) ? _tx('Checking…') : '',
       hcStatus: hc.status,
@@ -50465,7 +50986,7 @@ class Component extends DCLogic {
       case 'journal': return q && q.from ? 'Your money journal from ' + this.hxDay(q.from) + ' to ' + this.hxDay(q.to) + ' (no balance)'
         : 'Your money journal for the last day (no balance)';
       case 'payment': return 'One payment’s receipts and proofs';
-      case 'beta': return 'Recent beta timings';
+      case 'beta': return 'Recent diagnostics';
       case 'settings': return 'App settings, with secrets removed';
       default: return '';
     }
@@ -50610,7 +51131,7 @@ class Component extends DCLogic {
     };
     const showChips = (o.last || l.keep) && Array.isArray(l.chips) && l.chips.length > 0;
     const chips = showChips ? l.chips.map((c) => ({ label: c.label, sub: c.sub || '', tap: c.tap,
-      edge: c.red ? 'var(--bad)' : c.orange ? '#FFA24D' : c.go ? 'var(--acc)' : 'rgba(var(--ink-rgb),.28)',
+      edge: c.red ? 'var(--bad)' : c.orange ? '#E8622A' : c.go ? 'var(--acc)' : 'rgba(var(--ink-rgb),.28)',
       bg: c.go ? 'rgba(var(--acc-rgb,232,98,42),.16)' : 'transparent' })) : [];
     /* (review M2) FOXY TEAM, its badge and its safety line only for a message whose team signature the phone checked; a
      * plain reply is drawn as plain words under "Reply (not verified)", and can carry no request */
@@ -50625,7 +51146,7 @@ class Component extends DCLogic {
       textStyle: l.mono ? 'font-family:DM Mono,ui-monospace,monospace;font-size:12px;line-height:1.4;word-break:break-all;max-height:320px;overflow-y:auto' : '',
       title, hasTitle: !!title, titleInk: who === 'pay' || plain ? 'var(--ink)' : l.warn ? '#F7A94A' : 'var(--frost-ink,#BFE3EC)',
       standIn: !!l.standIn, standInText: l.why || this.hxT('STORED ANSWER · THE CHAT WAS NOT REACHED'),
-      next: (o.last && l.next) ? l.next.map((q, k) => ({ q, tap: () => this.hcAsk(q, 'choice', (l.nextKeys || [])[k]) })) : [],
+      next: (o.last && l.next) ? l.next.map((q) => ({ q, tap: () => this.hcAsk(q, 'choice') })) : [],
       chips, hasChips: chips.length > 0,
       // (Build 34) a finding's payment, named as HISTORY names it; the card's tap opens that payment's detail (`hxFinding`)
       sub: String(l.sub || ''), hasSub: !!l.sub, opens: typeof l.open === 'function',
@@ -51692,7 +52213,7 @@ class Component extends DCLogic {
           return;
         }
         // (Build 32) the beta reports' `card.pickup`, done
-        this.fcBetaEnd('pickup');
+        this.fcDiagEnd('pickup');
         this.fcDpLand(key, r, went);
         this.fcDpNext();
       }, (e) => { flow.pin = ''; this.fcFailed(e, { again: () => this.fcDpOwnerRun(key) }); this.fcDpNext(); });
@@ -52587,6 +53108,8 @@ class Component extends DCLogic {
       // (Build 34) locked to the person it was sent to: only they can take it, and it is not offered back
       case 'ecash-out-locked': return { title: 'NOT PICKED UP YET', says: Number(v.until) > Date.now()
         ? 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them. If they don’t take it by ' + this.histDayName(new Date(Number(v.until)), new Date()) + ', it comes back to you by itself.'
+        : Number(v.until) > 0
+        ? 'Nobody took it in time. Foxy is bringing it back to you.'
         : 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them, and it can’t be taken back.' };
       case 'ecash-out-taken': return { title: 'PICKED UP', says: host + ' says this ecash was taken. Whoever holds it now was paid.' };
       case 'ecash-out-mine': return { title: 'NOT PICKED UP YET', says: 'Nobody has taken this ecash yet. RECEIVE IT takes it back into your balance.' };
@@ -52649,7 +53172,7 @@ class Component extends DCLogic {
     const w = this.flWords(v || {});
     const fix = v && v.fix && v.fix.op ? v.fix : null;
     // (a question before the check, not an answer: the beta report waits for the answer itself)
-    if (!fix || (fix.op !== 'askMint' && fix.op !== 'fromWords')) this.flBeta(v);
+    if (!fix || (fix.op !== 'askMint' && fix.op !== 'fromWords')) this.flDiag(v);
     const report = !!(v && v.report);
     const pills = [];
     if (fix) pills.push({ label: this.flFixLabel(fix.op, v), glow: true, tap: () => this.flDo(fix, v, c) });
@@ -52769,7 +53292,7 @@ class Component extends DCLogic {
       this.flChecking();
       Promise.resolve().then(() => W.retryRefusedClaim(fix.ref)).then((got) => {
         this.flCloseCard();
-        this.flBeta({ code: 'fixed' });
+        this.flDiag({ code: 'fixed' });
         this.stuckCollected(hit, got);
         this.loadHistory();
       }, (e) => { this.flCloseCard(); this.claimFailed(e, null, hit.mint); });
@@ -52779,7 +53302,7 @@ class Component extends DCLogic {
       this.flChecking();
       Promise.resolve().then(() => W.onchainClaim(fix.ref)).catch(() => W.onchainClaimAway(fix.ref)).then((n) => {
         this.flCloseCard();
-        if (Number(n) > 0) this.flBeta({ code: 'fixed' });
+        if (Number(n) > 0) this.flDiag({ code: 'fixed' });
         this.toast(Number(n) > 0 ? 'Collected ' + this.moneyIn(n, 'sat') : 'Nothing to collect yet.');
         this.refreshBalance();
         this.loadHistory();
@@ -52846,7 +53369,7 @@ class Component extends DCLogic {
   }
 
   flNothing(r, how) {
-    this.flBeta({ code: 'nothing', report: true });
+    this.flDiag({ code: 'nothing', report: true });
     this.flStep('nothing');
     this.flCard({
       tone: 'warn',
@@ -52923,7 +53446,7 @@ class Component extends DCLogic {
       ? 'At ' + host + ', ' + this.agoWords(Date.now() - start.t) + ': ' + this.moneyIn(start.n, u) + '. Now: ' + this.moneyIn(r.now, u) + '.'
       : 'Foxy’s money journal has no earlier balance at ' + host + ' to start from, so these come from history and what is held now.';
     const report = !!r.report || (booksOff && !start);
-    this.flBeta({ code: report ? 'unexplained' : 'explained', report });
+    this.flDiag({ code: report ? 'unexplained' : 'explained', report });
     this.flCard({
       tone: report ? 'warn' : 'ask',
       title: 'WHERE YOUR BALANCE WENT',
@@ -52965,7 +53488,7 @@ class Component extends DCLogic {
   flReport(v, ctx) {
     const fl = /** @type {any} */ (this._fl || {});
     const c = ctx || {};
-    this.flBeta({ code: 'report', report: true });
+    this.flDiag({ code: 'report', report: true });
     this.openReportProblem({
       from: 'findlost',
       path: (Array.isArray(fl.trail) && fl.trail.length ? fl.trail : [fl.path || 'menu']).slice(-12),
@@ -52991,19 +53514,19 @@ class Component extends DCLogic {
 
   /* The beta report of each case (b33/beta's `betaFindLost(path, answer, began)`, from its fixed lists): how the person came
    * and how it ended, once a case, and FIXED once a button fixed it. Nothing of the money, the mint or what was pasted. */
-  flBeta(v) {
+  flDiag(v) {
     const W = window.FoxyWallet;
     const fl = this._fl;
-    if (!fl || !W || typeof W.betaFindLost !== 'function') return;
-    const path = this.flBetaPath(fl);
-    const answer = this.flBetaAnswer(v);
-    if (!path || !answer || (fl.betaSaid && answer !== 'fixed' && answer !== 'report')) return;
-    fl.betaSaid = true;
-    try { W.betaFindLost(path, answer, fl.began); } catch (e) { /* a beta report never stops FIND LOST MONEY */ }
+    if (!fl || !W || typeof W.diagFindLost !== 'function') return;
+    const path = this.flDiagPath(fl);
+    const answer = this.flDiagAnswer(v);
+    if (!path || !answer || (fl.diagSaid && answer !== 'fixed' && answer !== 'report')) return;
+    fl.diagSaid = true;
+    try { W.diagFindLost(path, answer, fl.began); } catch (e) { /* a beta report never stops FIND LOST MONEY */ }
   }
 
   /// The beta report's path: history, sent.<how>, receive.<how> or low.
-  flBetaPath(fl) {
+  flDiagPath(fl) {
     const how = { ln: 'ln', ecash: 'ecash', chain: 'onchain', any: 'unknown' }[fl.answers && fl.answers.how] || 'unknown';
     if (fl.path === 'balance') return 'low';
     if (fl.path === 'sent' || fl.path === 'receive') return fl.path + '.' + how;
@@ -53012,7 +53535,7 @@ class Component extends DCLogic {
   }
 
   /// The beta report's answer, from the rule's code and button.
-  flBetaAnswer(v) {
+  flDiagAnswer(v) {
     const c = String((v && v.code) || '');
     if (c === 'fixed' || c === 'left' || c === 'explained') return c;
     // (an answer that fixed it, as a claim made with the words: said as fixed, even after an earlier SEARCH FURTHER said fixable)
@@ -53029,7 +53552,7 @@ class Component extends DCLogic {
   flEnd(code) {
     const fl = this._fl;
     void code;
-    if (fl && !fl.betaSaid) this.flBeta({ code: 'left' });
+    if (fl && !fl.diagSaid) this.flDiag({ code: 'left' });
     this._fl = null;
   }
 
@@ -53542,18 +54065,38 @@ class Component extends DCLogic {
 
   SA_ST = { paid: 'SENT', pending: 'WAITING', failed: 'DID NOT GO', unknown: 'NOT KNOWN YET', going: 'SENDING' };
 
+  /* An Ecash ID leg whose payment is still only on this phone (no relay took it yet): checks the live outbox when
+   * available so the label updates to SENT once a relay has taken it. */
+  saCidUnsent(l) {
+    if (!l || l.op !== 'cid' || l.st !== 'paid' || !l.cidUnsent) return false;
+    const W = window.FoxyWallet;
+    if (l.h && W && W.cashuIdOutbox) {
+      try {
+        const row = (W.cashuIdOutbox() || []).filter((x) => x && x.hash === l.h)[0];
+        if (row && (row.sentAt || (row.state !== 'out' && row.state !== 'making'))) return false;
+      } catch (e) {}
+    }
+    return true;
+  }
+
   saDoneSpec() { return this.saLook(this.saDoneSpecRaw()); }
 
   saDoneSpecRaw() {
     const s = this.state;
     const r = s.saRun || { legs: [], left: [] };
     const running = r.state === 'running';
-    const rows = (r.legs || []).map((l) => this.cfRow(this.mintNameOf(l.m).toUpperCase() + ' · ' + (l.op === 'token' && l.st === 'paid' ? 'MADE' : (this.SA_ST[l.st] || '')),
-      l.op === 'move' ? 'TO ' + this.mintNameOf(l.to || r.target).toUpperCase() : this.saFig(l.get || l.amt, (l.op === 'cid' || l.op === 'token') ? l.u : 'sat'),
-      { ink: l.st === 'paid' ? 'var(--ink)' : '#F7931A', wide: true }));
+    let anyUnsent = false;
+    const rows = (r.legs || []).map((l) => {
+      const unsent = this.saCidUnsent(l);
+      if (unsent) anyUnsent = true;
+      const stLabel = l.op === 'token' && l.st === 'paid' ? 'MADE' : (unsent ? 'STILL GOING' : (this.SA_ST[l.st] || ''));
+      return this.cfRow(this.mintNameOf(l.m).toUpperCase() + ' · ' + stLabel,
+        l.op === 'move' ? 'TO ' + this.mintNameOf(l.to || r.target).toUpperCase() : this.saFig(l.get || l.amt, (l.op === 'cid' || l.op === 'token') ? l.u : 'sat'),
+        { ink: (l.st === 'paid' && !unsent) ? 'var(--ink)' : '#F7931A', wide: true });
+    });
     (r.left || []).forEach((l) => rows.push(Object.assign(this.cfRow('STAYED · ' + this.mintNameOf(l.m).toUpperCase(), this.saFig(l.amt, l.u) + ' · ' + this.saWhy(l.why), { ink: '#F7931A', wide: true }), { stayed: true })));
     if (!running && r.fees) rows.push(this.cfRow('FEES', this.saFigs(r.fees)));
-    const got = r.got || {};
+    const got = (r.got && (r.got.sat > 0 || r.got.usd > 0)) ? r.got : this.saGotSoFar(r);
     /* While it goes: what the plan sends, from the confirmation (`saPlan.get`), never the nothing that has arrived yet
      * (SENDING $0.00 on the keeper's phone, 2026-12-11); and as each leg ends, what has gone, once that is more. */
     const planned = (s.saPlan && s.saPlan.get) || {};
@@ -53563,7 +54106,8 @@ class Component extends DCLogic {
     const toks = (r.tokens || []).length;
     const unknown = (r.legs || []).some((l) => l.st === 'unknown');
     const warn = unknown ? 'Foxy was closed while a payment was going. It is not sent again: your history says how it ended.'
-      : r.state === 'stopped' ? 'SEND ALL stopped before the end. What stayed is listed.' : '';
+      : r.state === 'stopped' ? 'SEND ALL stopped before the end. What stayed is listed.'
+      : anyUnsent ? 'An Ecash ID payment has not left this phone yet. Wait for it to go, or it will be lost.' : '';
     const saClose = () => this.saClose();
     if (running) return { title: 'SEND ALL', amountLabel: 'SENDING', amount: runFig, rows, cta: 'SENDING…', ctaBusy: true, go: () => {} };
     if (toks) {
@@ -53571,7 +54115,7 @@ class Component extends DCLogic {
         subtitle: 'Each token is money until someone claims it. Until then it is in your history, with TAKE IT BACK.',
         cta: 'SHOW TOKEN 1 OF ' + toks, go: () => this.saShowToken(0), secondary: { label: 'DONE', go: () => this.saSavedAsk(saClose) } };
     }
-    return { title: 'SEND ALL', amountLabel: r.state === 'done' ? 'SENT' : 'SENT SO FAR', amount: fig,
+    return { title: 'SEND ALL', amountLabel: r.state !== 'done' ? 'SENT SO FAR' : (anyUnsent ? 'STILL GOING' : 'SENT'), amount: fig,
       amountSub: got.sat > 0 && got.usd > 0 ? '+ ' + this.saFig(got.usd, 'usd') : '', rows, warn, stayedTop: true, cta: 'OK', go: saClose };
   }
 
@@ -53936,7 +54480,7 @@ class Component extends DCLogic {
       const W = this.fcW ? this.fcW() : null;
       if (!W) return;
       const flow = this.fcFlowStart(pin, key);
-      this.fcTap({ flow: 'read' }, (link, on) => W.cardGuestLook(link, Object.assign({ pin: flow.pin, onHold: () => on('writing'), on }, this.fcFlowOnly(flow))))
+      this.fcTap({ flow: 'read' }, (link, on) => W.cardGuestLook(link, Object.assign({ pin: flow.pin, balanceOnly: true, onHold: () => on('writing'), on }, this.fcFlowOnly(flow))))
         .then((card) => {
           flow.pin = '';
           this.fcTillBalanceShow(card);
@@ -53949,9 +54493,10 @@ class Component extends DCLogic {
     const amount = bal.length ? bal.map((x) => this.fcBoth(x.a, x.u)).join(' and ') : this.fcBoth((card && card.balance) || 0, (card && card.record && card.record.unit) === 'usd' ? 'usd' : 'sat');
     const lines = ((card && card.receipts && card.receipts.list) || []).slice().reverse().slice(0, 8)
       .map((r) => (r.time ? new Date(r.time * 1000).toLocaleDateString() + '  ' : '') + this.fcBoth(r.sats || 0, r.unit === 'usd' ? 'usd' : 'sat'));
+    const ownedNote = (!lines.length && card && card.info && card.info.owner) ? 'Its history is on its owner\u2019s phone.' : '';
     this.blockedCard('tillCardBalance', {
       tone: 'ask', title: 'BALANCE',
-      reason: amount + (lines.length ? '\n\n' + lines.join('\n') : ''),
+      reason: amount + (lines.length ? '\n\n' + lines.join('\n') : ownedNote ? '\n\n' + ownedNote : ''),
       retry: 'DISMISS', go: () => {},
     });
   }
@@ -54580,7 +55125,7 @@ class Component extends DCLogic {
       }),
       isRsConfirm: sc === 'rsConfirm',
       rsPickHost: (s.rsPick && s.rsPick.host) || '',
-      rsPickSats: s.rsPick ? (this.rowUnits(s.rsPick).length ? this.rowAmounts(s.rsPick) : this.group(s.rsPick.sats) + ' sats') : '\u2014',
+      rsPickSats: s.rsPick ? (s.rsPick.partial ? ((this.rowUnits(s.rsPick).length || s.rsPick.sats > 0) ? (this.rowUnits(s.rsPick).length ? this.rowAmounts(s.rsPick) : this.group(s.rsPick.sats) + ' sats') + ' (incomplete)' : 'incomplete') : (this.rowUnits(s.rsPick).length ? this.rowAmounts(s.rsPick) : this.group(s.rsPick.sats) + ' sats')) : '\u2014',
       rsPickErr: s.rsPickErr || '',
       rsConfirmCta: s.rsBusy2 ? 'WORKING\u2026' : 'REPLACE AND RESTORE',
       rsConfirmGo: () => this.adoptRestoreMint(),

@@ -119,10 +119,18 @@
         hit = true;
         return Object.assign({}, e, { byCard: Date.now() });
       });
-      if (!hit) return false;
-      save(K.quotes, list);
-      delete quoteSideAsked[id];
-      return true;
+      if (hit) {
+        save(K.quotes, list);
+        delete quoteSideAsked[id];
+      }
+      // a card paid the screen directly: retire its unused NOT PAID YET invoice row (the record and its key stay)
+      invoiceRowRetire(id);
+      return hit;
+    },
+
+    /* Retire an unused waiting/expired invoice row when its receive screen was paid another way (tap, Cashu request, card). */
+    retireInvoiceRow: function (quoteId) {
+      return invoiceRowRetire(quoteId);
     },
 
     watchHold: function (quoteId, ms) {
@@ -143,8 +151,8 @@
        * takes the money, however many tries it took; `failed` only where the watch gives up (bad signatures, or its last try, the
        * sweep taking over). Review of 2be2bdcc, M1: the first failed claim said `failed` and the retry that took the money said nothing. */
       var lnBegan = started, lnChecks = 0;
-      // (Build 33) said once a quote, by this watch's claim or by the lost answer brought back (08j-beta.js `betaLnSay`)
-      if (o.early) betaLnBegin(quoteId, lnBegan, function () { return { checks: lnChecks, retries: claimFails }; });
+      // (Build 33) said once a quote, by this watch's claim or by the lost answer brought back (08j-diagnostics.js `diagLnSay`)
+      if (o.early) diagLnBegin(quoteId, lnBegan, function () { return { checks: lnChecks, retries: claimFails }; });
       var done = false;
       var timer = null;
       /* The caller let go. Its own flag, because `stop` alone only clears the
@@ -427,9 +435,9 @@
         // two handlers, not then().catch(): only the mint's failure is the mint's failure
         // (the screen's watch: a person waits on it, so its claim is raced, `claim`'s `how`)
         // (Build 32) the beta reports' `store.write`: the claim's store writes, for a watch a person waits on
-        var storeMark = betaLnSaid(quoteId) ? null : betaStoreMark();
+        var storeMark = diagLnSaid(quoteId) ? null : diagStoreMark();
         FoxyWallet.claim(quoteId, away ? { w: away } : undefined, { now: true }).then(function (got) {
-          if (betaLnSay(quoteId, 'ok')) betaStoreTell(storeMark);
+          if (diagLnSay(quoteId, 'ok')) diagStoreTell(storeMark);
           // (said: no watch says it again from its row, `paidRowSaid`)
           paidRowSaid[quoteId] = true;
           tell(onPaid, paidSay(got, awaySay(!!away)));
@@ -444,7 +452,7 @@
           noteClaimTrouble(quoteId, e);
           // invalid signatures: not asked again, so no more polling for it
           if (badSignatures(e)) {
-            betaLnSay(quoteId, 'failed');
+            diagLnSay(quoteId, 'failed');
             tell(o.onError, e);
             return;
           }
@@ -458,7 +466,7 @@
            * three failed in under a minute of a Tor blip, and the screen stopped trying with the money paid (neon audit
            * REL-CONN-36). The next sweep still takes it if these do not. */
           if (claimFails >= 3 + CLAIM_SLOW_TRIES) {
-            betaLnSay(quoteId, 'failed');
+            diagLnSay(quoteId, 'failed');
             console.warn('[foxy] claim: ' + claimFails + ' tries failed; leaving it for the next sweep');
             return;
           }
@@ -572,7 +580,7 @@
           }
           if (Date.now() > deadline) {
             done = true; stop();
-            betaLnDrop(quoteId);
+            diagLnDrop(quoteId);
             tell(o.onExpired);
             return;
           }
@@ -623,7 +631,7 @@
       }
 
       poll();
-      return function () { halted = true; stop(); betaLnDrop(quoteId); };
+      return function () { halted = true; stop(); diagLnDrop(quoteId); };
     },
 
     /* The phone's NUT-17 socket for a quote at a mint said its state (`mintQuoteSubscribe`, PERF-APP-06), or that it ended
@@ -923,14 +931,50 @@
      * with the mint's current keysets (`connect`). The mark stays for that
      * sweep to clear. */
     _sweepHeldNow: function () {
-      if (!quoteSweepHeld || !routeOpen() || !wallet || wallet.foxyFromCache) return Promise.resolve([]);
+      if ((!quoteSweepHeld && !meltSweepHeld && !swapRecoverHeld) || !routeOpen() || !wallet || wallet.foxyFromCache) return Promise.resolve([]);
       // a card's sheet is up: once it is down (`cardAfter`)
       if (cardSheetUp()) { cardAfter(function () { FoxyWallet._sweepHeldNow(); }); return Promise.resolve([]); }
-      console.log('[foxy] a route is up and the quote sweep was held \u2014 running it now');
-      return FoxyWallet.sweepQuotes().then(null, function (e) {
-        console.warn('[foxy] the held quote sweep:', e && e.message);
-        return [];
-      });
+      var runQuotes = quoteSweepHeld;
+      var runMelts = meltSweepHeld;
+      var runSwaps = swapRecoverHeld;
+      meltSweepHeld = false;
+      swapRecoverHeld = false;
+      if (runQuotes) console.log('[foxy] a route is up and the quote sweep was held \u2014 running it now');
+      var chain = runQuotes
+        ? FoxyWallet.sweepQuotes().then(null, function (e) {
+            console.warn('[foxy] the held quote sweep:', e && e.message);
+            return [];
+          })
+        : Promise.resolve([]);
+      if (runMelts) {
+        chain = chain.then(function (claimed) {
+          if (!routeOpen()) { meltSweepHeld = true; return claimed; }
+          return FoxyWallet.sweepMelts().then(function (settled) {
+            if (settled && settled.length && typeof FoxyWallet._onMeltsSettled === 'function') {
+              try { FoxyWallet._onMeltsSettled(settled); } catch (e) {}
+            }
+            return claimed;
+          }, function (e) {
+            console.warn('[foxy] the held melt sweep:', e && e.message);
+            return claimed;
+          });
+        });
+      }
+      if (runSwaps) {
+        chain = chain.then(function (claimed) {
+          if (!routeOpen()) { swapRecoverHeld = true; return claimed; }
+          return FoxyWallet.recoverSwaps().then(function (recovered) {
+            if (recovered && recovered.length && typeof FoxyWallet._onMeltsSettled === 'function') {
+              try { FoxyWallet._onMeltsSettled(recovered); } catch (e) {}
+            }
+            return claimed;
+          }, function (e) {
+            console.warn('[foxy] the held swap recovery:', e && e.message);
+            return claimed;
+          });
+        });
+      }
+      return chain;
     },
 
     /* `other`: { w, here } — a wallet for a mint the phone is not connected to, and that mint's address as its
@@ -1428,8 +1472,8 @@
             if (entry.swap) unitSwapLanded(entry.swap, 'mint');
             console.log('[foxy] invoice', short, 'was issued but its answer was lost — restored',
               formatAmount(got, unit), 'from its counters');
-            // (Build 33) a receive a person waits on, taken this way, is said here (once: 08j-beta.js `betaLnSay`)
-            betaLnSay(quoteId, 'ok', 'recovered');
+            // (Build 33) a receive a person waits on, taken this way, is said here (once: 08j-diagnostics.js `diagLnSay`)
+            diagLnSay(quoteId, 'ok', 'recovered');
             return got;
           });
         });
@@ -1466,9 +1510,12 @@
      * balance until the person happened to switch there
      * (tools/live/offline-cross-scenarios.js `move-fail`). */
     recoverSwaps: function () {
-      if (!wallet || !routeOpen()) return Promise.resolve([]);
-      return FoxyWallet._recoverSwapsOnce().then(function (out) {
-        if (!routeOpen()) return out;
+      if (swapRecovering) return swapRecovering;
+      if (!routeOpen()) { swapRecoverHeld = true; return Promise.resolve([]); }
+      if (!wallet) return Promise.resolve([]);
+      swapRecoverHeld = false;
+      var answer = FoxyWallet._recoverSwapsOnce().then(function (out) {
+        if (!routeOpen()) { swapRecoverHeld = true; return out; }
         var here = mintOf(wallet);
         var away = {};
         loadSwaps().forEach(function (r) {
@@ -1485,13 +1532,18 @@
           });
         }, Promise.resolve(out || []));
       });
+      swapRecovering = answer;
+      var free = function () { if (swapRecovering === answer) swapRecovering = null; };
+      answer.then(free, free);
+      return answer;
     },
 
     /* `other`: { w, here } — a wallet for a mint the phone is not connected
      * to, and that mint's address. Only the records there are looked at. */
     _recoverSwapsOnce: function (other) {
       var w = other ? other.w : wallet;
-      if (!w || !routeOpen()) return Promise.resolve([]);
+      if (!routeOpen()) { swapRecoverHeld = true; return Promise.resolve([]); }
+      if (!w) return Promise.resolve([]);
       var here = other ? canonicalMint(other.here) : mintOf(w);
       /* A send whose token is written down under the entry its record names
        * finished; only the record's drop was not reached. Let go before any
@@ -1547,7 +1599,8 @@
          * record and the entry's word for it change, to settled. Its walk would never come to it now, with its row
          * gone below, and it would say it waits for the mint for good. */
         var keptId = /^req-card-/.test(into) ? into.slice(4) : '';
-        if (keptId && (cardKeptRow(keptId) || (unclaimed()[keptId] || {}).cardKept)) cardKeptSettled(keptId, amount);
+        // (under the proof lock here, `_recoverSwapsOnce`: its tail is set aside at once)
+        if (keptId && (cardKeptRow(keptId) || (unclaimed()[keptId] || {}).cardKept)) cardKeptSettled(keptId, amount, undefined, true);
         else logTx(Object.assign(unit === 'sat'
           ? { dir: 'in', sats: amount, feeSats: fee, settled: true, state: 'success', mint: here,
               memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: name }
@@ -1973,6 +2026,9 @@
     sweepMelts: function () {
       /* One sweep at a time, and everyone gets its answer (see `sweeping`). */
       if (sweeping) return sweeping;
+      if (!routeOpen()) { meltSweepHeld = true; return Promise.resolve([]); }
+      if (!wallet) return Promise.resolve([]);
+      meltSweepHeld = false;
       /* This mint's first, then every other mint a melt is held at.
        *
        * They used to be "left alone" until the phone was next connected
@@ -1985,7 +2041,7 @@
        * sats). Asked now with a wallet made for that mint, which connects
        * the phone nowhere and changes nothing about where it is. */
       var answer = FoxyWallet._sweepMeltsOnce().then(function (settled) {
-        if (!routeOpen()) return settled;
+        if (!routeOpen()) { meltSweepHeld = true; return settled; }
         var here = String(mintUrl || '').replace(/\/+$/, '');
         var away = {};
         load(K.melting, []).forEach(function (e) {
@@ -2074,7 +2130,7 @@
     /* `other`: { w, here } — a wallet for a mint the phone is not connected
      * to, and that mint's address. Only the melts held there are looked at. */
     _sweepMeltsOnce: function (other) {
-      if (!routeOpen()) return Promise.resolve([]);
+      if (!routeOpen()) { meltSweepHeld = true; return Promise.resolve([]); }
       var w = other ? other.w : wallet;
       var held = load(K.melting, []);
       if (!w || !held.length) return Promise.resolve([]);

@@ -156,10 +156,13 @@ async function run() {
       var cidWraps = []; function cidLandedSaid(){}
       // (Build 34, SOMETHING NEW: 08s-something-new.js) the switch, and the next day's REQs the listen hands the phone while it is on
       var newOn = false; function newLoad(){ return { on: newOn }; } function cidIdsNext(){ return ['next-day']; }
+      var cidMarksPumpTimer = null, markSeeds = [], pumpCalls = 0;
+      function cidMarkSeedsLoad(){ return markSeeds; }
+      function cidMarksPump(){ pumpCalls += 1; }
       ${grab(F, 'function cidListenGone')}
       ${grab(F, 'function cidDayArm')}
       ${grab(F, 'function cidListenNow')}
-      return { cidListenGone, cidDayArm, cidListenNow, setNew(v){ newOn = v; }, get openedAt(){ return cidOpenedAt; }, get dayTimer(){ return cidDayTimer; }, get run(){ return cidListenRun; } };`;
+      return { cidListenGone, cidDayArm, cidListenNow, setNew(v){ newOn = v; }, setSeeds(v){ markSeeds = v; }, get pumpTimer(){ return cidMarksPumpTimer; }, get pumpCalls(){ return pumpCalls; }, get openedAt(){ return cidOpenedAt; }, get dayTimer(){ return cidDayTimer; }, get run(){ return cidListenRun; } };`;
     let lastAsked = null;
     const bridgeAsk = (what, body) => { bridgeLog.push(what); if (what === 'cashuIdInboxOpen') lastAsked = body; return new Promise((res) => { if (what === 'cashuIdInboxOpen') pendingOpen = res; else pendingClose = res; }); };
     const C = new Function('setTimeout', 'clearTimeout', 'bridgeAsk', 'console', src)(setT, clearT, bridgeAsk, { log() {}, warn() {} });
@@ -179,6 +182,14 @@ async function run() {
     C.setNew(true);
     C.cidListenNow();
     ok(lastAsked && Array.isArray(lastAsked.next) && lastAsked.next[0] === 'next-day', 'cid: with it on, the listen names the next day\'s REQs', JSON.stringify(lastAsked));
+    pendingOpen('1'); await tick(); await tick(); await tick();
+    C.cidListenGone();
+    // (Build 35) a listen with copy-mark seeds queued arms the chunked pump timer
+    C.setSeeds([{ mk: 'aa'.repeat(32), next: 2, end: 5 }]);
+    C.cidListenNow();
+    ok(C.pumpTimer && C.pumpTimer.live, 'cid: a listen with seeds queued arms the copy-mark pump');
+    fire();
+    ok(C.pumpCalls === 1, 'cid: and firing that timer runs cidMarksPump', 'pumpCalls=' + C.pumpCalls);
     pendingOpen('1'); await tick(); await tick(); await tick();
     C.cidListenGone();
   }

@@ -52,6 +52,7 @@ enum SomethingNew {
         func status(_ done: @escaping (UNAuthorizationStatus) -> Void)
         func request(_ done: @escaping (Bool) -> Void)
         func post(_ request: UNNotificationRequest)
+        func removeDelivered(identifiers: [String])
     }
 
     struct System: Center {
@@ -62,9 +63,14 @@ enum SomethingNew {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in done(granted) }
         }
         func post(_ request: UNNotificationRequest) { UNUserNotificationCenter.current().add(request) }
+        func removeDelivered(identifiers: [String]) {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
+        }
     }
 
     static var center: Center = System()
+    /// Whether Foxy is in front now (never post a SOMETHING NEW banner while Foxy is already open).
+    static var inFront: () -> Bool = { UIApplication.shared.applicationState == .active }
     /// iOS's push registration (UIApplication), on the main queue.
     static var registerPush: () -> Void = { UIApplication.shared.registerForRemoteNotifications() }
     static var unregisterPush: () -> Void = { UIApplication.shared.unregisterForRemoteNotifications() }
@@ -96,6 +102,10 @@ enum SomethingNew {
     ///   - "off": the switch turned off: "ok"; the relay is told when it can be.
     ///   - "status": "on" or "off", the phone's own word.
     static func handle(op: String, done: @escaping (String) -> Void) {
+        handle(op: op, body: [:], done: done)
+    }
+
+    static func handle(op: String, body: [String: Any], done: @escaping (String) -> Void) {
         switch op {
         case "first": turnOn(first: true, done: done)
         case "on": turnOn(first: false, done: done)
@@ -103,7 +113,37 @@ enum SomethingNew {
         case "status": done(enabled ? "on" : "off")
         // (outside audit #2 H10) a new Ecash ID shown: the next day's REQs, made for the IDs before it, go
         case "lookDrop": withKept { $0 = SomethingNewRules.lookNextDropped($0) }; done("ok")
+        case "marks":
+            let today = (body["today"] as? NSNumber)?.intValue ?? Int(Date().timeIntervalSince1970) / 86_400
+            let raw = body["marks"] as? [Any] ?? []
+            var parsed: [SomethingNewRules.Mark] = []
+            parsed.reserveCapacity(min(raw.count, SomethingNewRules.marksMost))
+            for item in raw {
+                if let pair = item as? [Any], pair.count >= 2,
+                   let p = pair[0] as? String, let d = (pair[1] as? NSNumber)?.intValue {
+                    parsed.append(SomethingNewRules.Mark(p: p, d: d))
+                } else if let obj = item as? [String: Any],
+                          let p = obj["p"] as? String, let d = (obj["d"] as? NSNumber)?.intValue {
+                    parsed.append(SomethingNewRules.Mark(p: p, d: d))
+                }
+            }
+            keepMarks(parsed, today: today)
+            done("ok")
         default: done("")
+        }
+    }
+
+    /// Re-reads iOS's notification permission (launch and returning to the front): if notifications were turned off in
+    /// iOS Settings while SOMETHING NEW was on, turns it off here too so the relay is told (`/u`) and wakes stop.
+    static func syncPermission(_ done: (() -> Void)? = nil) {
+        guard enabled else { done?(); return }
+        center.status { status in
+            DispatchQueue.main.async {
+                if enabled, SomethingNewRules.permissionRevoked(statusRaw: status.rawValue) {
+                    turnOff()
+                }
+                done?()
+            }
         }
     }
 
@@ -156,7 +196,7 @@ enum SomethingNew {
     static func walletDeleted() {
         withPush { $0.token = nil }
         store.removeObject(forKey: tokenKey)
-        guard enabled || !ledger.told.isEmpty || !ledger.owedOff.isEmpty else { return }
+        guard enabled || !ledger.told.isEmpty || !ledger.owedOff.isEmpty || !(ledger.tried ?? []).isEmpty else { return }
         turnOff()
     }
 
@@ -208,6 +248,7 @@ enum SomethingNew {
             case .unregister(let t): url = SomethingNewRules.relayURL("/u", address: relayAddress); body = SomethingNewRules.unregisterBody(token: t)
             }
             guard let url, let body else { return }
+            withPush { $0.ledger = SomethingNewRules.before(call, ledger: $0.ledger) }
             settling = true
             send(url, body) { ok in
                 DispatchQueue.main.async {
@@ -376,7 +417,34 @@ enum SomethingNew {
         return withKept { Set($0.wraps) }
     }
 
+    /// Copy marks for later copies of already-dealt-with Ecash ID payments, saved under the current seed while on.
+    static func keepMarks(_ marks: [SomethingNewRules.Mark], today: Int) {
+        guard enabled, !marks.isEmpty else { return }
+        let tag = seedTag()
+        withKept { k in
+            k = SomethingNewRules.underSeed(k, tag: tag)
+            k = SomethingNewRules.addMarks(k, marks, today: today)
+            if k.seed == nil { k.seed = tag }
+        }
+    }
+
+    /// Active copy marks for UTC `day` under the current seed, pruning expired marks.
+    static func activeMarks(day: Int) -> Set<String> {
+        let tag = seedTag()
+        return withKept { k -> Set<String> in
+            k = SomethingNewRules.underSeed(k, tag: tag)
+            k = SomethingNewRules.pruneMarks(k, today: day)
+            guard let tag, k.seed == tag else { return [] }
+            return SomethingNewRules.activeMarks(k, today: day)
+        } ?? []
+    }
+
     // MARK: The notification
+
+    /// Removes any delivered SOMETHING NEW alert from Notification Center (called when Foxy opens / comes to the front).
+    static func clearDelivered() {
+        center.removeDelivered(identifiers: [identifier])
+    }
 
     static func request() -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
@@ -388,18 +456,21 @@ enum SomethingNew {
         return UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
     }
 
-    /// Findings (SomethingNewRules `fresh`): the notification once, only for what was not told before. True if shown.
+    /// Findings (SomethingNewRules `fresh`): the notification once, only for what was not read since the look started
+    /// and not told before, and never while Foxy is in front. True if shown.
     @discardableResult
     static func tell(_ found: [String]) -> Bool {
-        guard enabled, !found.isEmpty else { return false }
+        guard enabled, !found.isEmpty, !inFront() else { return false }
+        flushWraps()
         // only salted hashes are kept of what was told, in the file out of backups (review M3); none told where it cannot be read
         let fresh = withKept { k -> Bool in
-            let fresh = SomethingNewRules.fresh(found, told: k.told, salt: k.salt)
+            let remaining = SomethingNewRules.unread(found, wraps: k.wraps)
+            let fresh = SomethingNewRules.fresh(remaining, told: k.told, salt: k.salt)
             guard !fresh.isEmpty else { return false }
             k.told = SomethingNewRules.remember(fresh, told: k.told)
             return true
         } ?? false
-        guard fresh else { return false }
+        guard fresh, !inFront() else { return false }
         center.post(request())
         return true
     }

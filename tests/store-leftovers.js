@@ -139,10 +139,10 @@ function moneyLike(name, value, ms) {
     return p.some((r) => (isMap(r) ? (r.asked !== undefined && r.asked !== null) : r !== null));
   }
   if (name === 'foxy.till.outbox') {
-    // money while a row is not sent (the wallet's `!r.sentAt`) or is stranded; a sent row's proofs are the keeper's
+    // money while a row has not been confirmed by the keeper (`!r.confirmedAt`) or is stranded
     if (p === undefined) return EMPTY.indexOf(value) < 0;
     if (!Array.isArray(p)) return !blank(p);
-    return p.some((r) => (isMap(r) ? !r.sentAt || (r.stranded !== undefined && r.stranded !== null && r.stranded !== false && r.stranded !== 0) : r !== null));
+    return p.some((r) => (isMap(r) ? !r.confirmedAt || (r.stranded !== undefined && r.stranded !== null && r.stranded !== false && r.stranded !== 0) : r !== null));
   }
   if (name === 'foxy.cid.outbox') {
     if (p === undefined) return EMPTY.indexOf(value) < 0;

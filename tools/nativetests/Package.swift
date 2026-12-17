@@ -47,11 +47,11 @@
 // Foxy in the app, and runs a real WKWebView on the Mac (no network: nothing it loads
 // leaves the handler).
 //
-// Foxy/Debug/BetaReports.swift, the beta reports' fixed lists, queue and sending rules, is a
-// module too, FoxyBetaReports: it needs Foundation and CryptoKit only. BetaReportsTests imports
-// it as FoxyBetaReports here and as Foxy in the app.
+// Foxy/Debug/Diagnostics.swift, the beta reports' fixed lists, queue and sending rules, is a
+// module too, FoxyDiagnostics: it needs Foundation and CryptoKit only. DiagnosticsTests imports
+// it as FoxyDiagnostics here and as Foxy in the app.
 // Foxy/Debug/ProblemReports.swift, REPORT A PROBLEM's phone check (Build 33), is in the same module, beside the beta
-// reports whose collector address it shares. ProblemReportsTests imports it as FoxyBetaReports here and as Foxy in the app.
+// reports whose collector address it shares. ProblemReportsTests imports it as FoxyDiagnostics here and as Foxy in the app.
 // (Build 34) Foxy/Debug/HelpTeam.swift, the team's signed messages and the sealed answers to its requests, and FoxySeal.swift,
 // the copy of FoxyOps seal/swift it seals with, are in it too (Foundation and CryptoKit only): HelpTeamTests.
 //
@@ -139,8 +139,8 @@ let package = Package(
             path: "Sources/FoxyTextExport"
         ),
         .target(
-            name: "FoxyBetaReports",
-            path: "Sources/FoxyBetaReports"
+            name: "FoxyDiagnostics",
+            path: "Sources/FoxyDiagnostics"
         ),
         .target(
             name: "FoxyDeliveryRules",
@@ -182,7 +182,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FoxyTests",
-            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports", "FoxyDeliveryRules", "FoxyParsers",
+            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyDiagnostics", "FoxyDeliveryRules", "FoxyParsers",
                            "FoxyTap", "FoxyJobPool", "FoxyNameField", "FoxyNostr", "FoxyOnion", "FoxyLang", "FoxyNotify"],
             path: "Tests/FoxyTests",
             // the app's own tests, which need Foxy.app (sh tools/unit-tests.sh)
@@ -199,6 +199,7 @@ let package = Package(
                 "CashuIDTests.swift",
                 "CashuIDPeekTests.swift",
                 "SomethingNewRulesTests.swift",
+                "SomethingNewFalseAlertsTests.swift",
                 "WakeCollectTests.swift",
                 "TillSaleKeyTests.swift",
                 "BIP39Tests.swift",
@@ -235,7 +236,7 @@ let package = Package(
                 "StoreSeedTagTests.swift",
                 "StoreSeedWireTests.swift",
                 "TextExportTests.swift",
-                "BetaReportsTests.swift",
+                "DiagnosticsTests.swift",
                 "ProblemReportsTests.swift",
                 "HelpTeamTests.swift",
                 "AuditPrivacyHelpTests.swift",
@@ -247,6 +248,7 @@ let package = Package(
                 "LastRunNoMoneyTests.swift",
                 "RetiredKeysTests.swift",
                 "CardSecretsTests.swift",
+                "RequestKeysTests.swift",
                 "SeedStoreDeleteAllTests.swift",
                 "DeliveryRulesTests.swift",
                 "CardReselectTests.swift",
@@ -284,6 +286,7 @@ let package = Package(
                 "CardLinkRulesTests.swift",
                 "CardKeptCacheTests.swift",
                 "MintPushesTests.swift",
+                "Step5PolishBehaviorTests.swift",
             ]
         ),
     ]

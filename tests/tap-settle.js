@@ -89,6 +89,7 @@ function method(sig) {
 }
 const lifted = new Function('return {'
   + method('requestDelivered(req, r) {') + ',\n'
+  + method('lateRunEnded(req, r, direct, e) {') + ',\n'
   + method('requestPaidHere(ev) {') + ',\n'
   + method('forgetRequests(paid) {') + ',\n'
   + method('syncInbox() {') + ',\n'
@@ -100,15 +101,16 @@ const lifted = new Function('return {'
   + method('txIsNew(hash) {') + '}')();
 
 function delivered(req, r) {
-  const said = { forgot: false, settled: false, cleared: false, watched: false, state: {} };
+  const said = { forgot: false, settled: false, cleared: false, watched: false, tags: {}, announced: null, state: {} };
   const app = Object.assign({
     setState(o) { Object.assign(said.state, typeof o === 'function' ? o(said.state) : o); },
     refreshBalance() {}, loadHistory() {}, tidyChangeLater() {},
-    announcePayment() {}, toast() {}, noteReceived() {}, syncPreview() {},
+    announcePayment(ev) { said.announced = ev; }, toast() {}, noteReceived() {}, syncPreview() {},
     watchToken() { said.watched = true; },
   }, lifted);
   global.window = {
     FoxyWallet: {
+      tag(h, m) { Object.assign(said.tags, m || {}); },
       settleTx() { said.settled = true; },
       forgetClaimedToken() { said.forgot = true; },
       lastTokenHash() { return r.hash; },
@@ -116,6 +118,25 @@ function delivered(req, r) {
     },
   };
   app.requestDelivered(req, r);
+  return said;
+}
+
+function lateEnded(req, r, direct, e) {
+  const said = { forgot: false, settled: false, cleared: false, watched: false, tags: {}, state: {} };
+  const app = Object.assign({
+    refreshBalance() {}, loadHistory() {},
+    watchToken() { said.watched = true; },
+  }, lifted);
+  global.window = {
+    FoxyWallet: {
+      tag(h, m) { Object.assign(said.tags, m || {}); },
+      settleTx() { said.settled = true; },
+      forgetClaimedToken() { said.forgot = true; },
+      lastTokenHash() { return r && r.hash; },
+      clearLastToken() { said.cleared = true; },
+    },
+  };
+  app.lateRunEnded(req, r, direct, e);
   return said;
 }
 
@@ -161,14 +182,46 @@ async function run() {
   ok(!delivered(onion, { hash: 'h', sats: 21 }).forgot,
     'no word at all is not a confirmation');
 
-  /* Unless it was locked. A payer cannot take back proofs carrying the
-   * receiver's key, so an amber "pending" row invites a reclaim that cannot
-   * work, and the claim watch raises a note later that reads as a second
-   * payment. */
+  /* A locked payment nobody confirmed keeps its token as unclaimed until the
+   * mint says spent, in both bitcoin and dollars, and is watched rather than
+   * forgotten. Confirmed non-website locked payments still settle and forget. */
+  const LOCK = '02' + 'ab'.repeat(32);
   const lockedUnconfirmed = delivered(Object.assign({ viaTap: true }, onion),
-    { hash: 'h', sats: 21, confirmed: false, lockedTo: '02' + 'ab'.repeat(32) });
-  ok(lockedUnconfirmed.forgot && lockedUnconfirmed.settled && !lockedUnconfirmed.watched,
-    'a locked payment is settled when it leaves, and not watched');
+    { hash: 'h', sats: 21, confirmed: false, lockedTo: LOCK });
+  ok(!lockedUnconfirmed.forgot && !lockedUnconfirmed.settled && lockedUnconfirmed.watched && lockedUnconfirmed.tags.locked === true,
+    'an unconfirmed locked payment keeps its token, is tagged locked, and is watched');
+  ok(lockedUnconfirmed.announced && lockedUnconfirmed.announced.says === 'NOT PICKED UP YET',
+    'an unconfirmed locked payment announces NOT PICKED UP YET');
+
+  const lockedUsdUnconfirmed = delivered({ delivery: { kind: 'nostr' }, unit: 'usd', amount: 300 },
+    { hash: 'hu', sats: 0, unit: 'usd', amount: 300, confirmed: false, lockedTo: LOCK });
+  ok(!lockedUsdUnconfirmed.forgot && !lockedUsdUnconfirmed.settled && lockedUsdUnconfirmed.watched && lockedUsdUnconfirmed.tags.locked === true,
+    'an unconfirmed locked dollar payment keeps its token, is tagged locked, and is watched');
+
+  const lockedConfirmed = delivered(onion,
+    { hash: 'hc', sats: 21, confirmed: true, lockedTo: LOCK });
+  ok(lockedConfirmed.forgot && lockedConfirmed.settled && !lockedConfirmed.watched && !(lockedConfirmed.announced && lockedConfirmed.announced.says),
+    'a confirmed non-website locked payment still settles and forgets');
+
+  const lockedSite = delivered({ delivery: { kind: 'https' } },
+    { hash: 'hs', sats: 21, confirmed: true, website: true, lockedTo: LOCK });
+  ok(!lockedSite.forgot && !lockedSite.settled && lockedSite.watched && lockedSite.tags.locked === true && lockedSite.tags.site === true,
+    'a locked website payment keeps its token and is watched');
+
+  const lateLocked = lateEnded({ delivery: { kind: 'nostr' } },
+    { hash: 'hl', sats: 21, confirmed: false, lockedTo: LOCK }, true, null);
+  ok(!lateLocked.forgot && !lateLocked.settled && lateLocked.watched && lateLocked.tags.locked === true,
+    'lateRunEnded keeps an unconfirmed locked payment as unclaimed and watches it');
+
+  const lateLockedUsd = lateEnded({ delivery: { kind: 'nostr' }, unit: 'usd' },
+    { hash: 'hlu', sats: 0, unit: 'usd', amount: 300, confirmed: false, lockedTo: LOCK }, true, null);
+  ok(!lateLockedUsd.forgot && !lateLockedUsd.settled && lateLockedUsd.watched && lateLockedUsd.tags.locked === true,
+    'lateRunEnded keeps an unconfirmed locked dollar payment as unclaimed and watches it');
+
+  const lateLockedConfirmed = lateEnded(onion,
+    { hash: 'hlc', sats: 21, confirmed: true, lockedTo: LOCK }, true, null);
+  ok(lateLockedConfirmed.forgot && lateLockedConfirmed.settled && !lateLockedConfirmed.watched,
+    'lateRunEnded still settles and forgets a confirmed non-website locked payment');
 
   /* And the sending phase ends here, because nothing else ends it.
    *
@@ -196,7 +249,7 @@ async function run() {
       _seenSeeded: true,
       setState() {}, refreshBalance() {}, hideMelt() {}, showMelt() {}, toast() {},
       loadHistory() { seenSplit.push(this.txIsNew('req-abc') ? 'announced' : 'quiet'); },
-      spMarkPaid() {}, closeReceive() {}, noteReceived() {},
+      spMarkPaid() {}, spAdvanceAfterPaid() {}, closeReceive() {}, noteReceived() {},
     }, lifted);
     const bill = { id: 'bb', rows: [{ paid: false, hash: 'h', sats: 24 }] };
     global.window = { FoxyWallet: { splitPending: () => bill, splitRecord: () => bill } };
@@ -228,6 +281,7 @@ async function run() {
         setState(o) { Object.assign(said.state, typeof o === 'function' ? o(said.state) : o); },
         spMarkPaid(i, hash) { said.marked.push([i, hash]); },
         spPaidOnScreen(i, how) { said.moved.push([i, how]); },
+        spAdvanceAfterPaid() {},
         _paidQueue: [{ hash: 'card-a' }, { hash: 'card-b' }],
         _heldConfirm: { hash: 'card-a', dir: 'in', sats: 100 },
       }, lifted, over || {});
@@ -334,7 +388,7 @@ async function run() {
       state: { screen: 'confirm', flow: 'receive' },
       _seenSeeded: true,
       setState() {}, refreshBalance() {}, hideMelt() {}, showMelt() {}, toast() {},
-      loadHistory() {}, spMarkPaid() {}, closeReceive() {}, noteReceived() {},
+      loadHistory() {}, spMarkPaid() {}, spAdvanceAfterPaid() {}, closeReceive() {}, noteReceived() {},
     });
     const bill2 = { id: 'bb', rows: [{ paid: false, hash: 'h', sats: 24 }, { paid: false, hash: 'i', sats: 24 }] };
     global.window = { FoxyWallet: { splitPending: () => bill2, splitRecord: () => bill2 } };
@@ -359,6 +413,175 @@ async function run() {
     c._creqs = { 'm|1198|receive|$0': { text: 'creqC' } };
     c.syncInbox();
     ok(Object.keys(c._creqs).length === 0, 'a phone with no address still lets its requests go when the screen does');
+  }
+
+  // ---- an unconfirmed locked token survives clearHistory, note cap, and log cap ---
+  {
+    const script = { answer: null, taps: 0, onions: 0 };
+    const ctx = page(script);
+    const W = ctx.W;
+    await W.connect(MINT, { remember: true });
+    const inv = await W.invoice(400, '');
+    await W.claim(inv.hash);
+    const sent = await W.sendToken(21, { lockTo: LOCK, inflight: true });
+    ok(W.tagsFor(sent.hash).locked === true, 'sendToken tags a locked token as locked in txmeta');
+    ok(W._sentTokens().some((e) => e.hash === sent.hash), 'an unconfirmed locked token is in _sentTokens');
+
+    // CLEAR HISTORY keeps both its token and its log row
+    W.clearHistory({ forgetToken: true });
+    ok(W._sentTokens().some((e) => e.hash === sent.hash), 'clearHistory keeps an unconfirmed locked token in _sentTokens');
+    ok(W.tagsFor(sent.hash).token === sent.token && W.tagsFor(sent.hash).locked === true,
+      'clearHistory keeps the locked token text and locked tag in txmeta');
+    const logNow = () => JSON.parse(ctx.window.FoxyStore.getItem('foxy.cashu.log') || '[]');
+    ok(logNow().some((e) => e.hash === sent.hash), 'clearHistory keeps the locked token row in history');
+
+    // 301 later notes in txmeta do not evict it
+    for (let i = 0; i < 301; i++) W.tag('later-' + i, { to: 'x' });
+    ok(W.tagsFor(sent.hash).token === sent.token, '301 later notes do not evict an unclaimed locked token');
+
+    // 501 later history rows do not evict it from K.log (logCapped)
+    const log = logNow();
+    for (let i = 0; i < 501; i++) {
+      log.unshift({ at: Math.floor(Date.now() / 1000), mint: MINT, dir: 'out', sats: 0, feeSats: 0, settled: true, state: 'success', memo: 'later', hash: 'later-row-' + i });
+    }
+    ctx.window.FoxyStore.setItem('foxy.cashu.log', JSON.stringify(log));
+    // trigger logCapped via one more send/receive (invoice + claim writes a log entry)
+    const inv2 = await W.invoice(10, '');
+    await W.claim(inv2.hash);
+    ok(logNow().some((e) => e.hash === sent.hash), '501 later history rows do not drop an unclaimed locked token from history');
+    W.clearHistory({ forgetToken: true });
+    ok(logNow().some((e) => e.hash === sent.hash), 'clearHistory after 501 rows still keeps the unclaimed locked token');
+  }
+
+  // ---- txDetail hides RECLAIM and explains a locked unclaimed token --------
+  {
+    const detailMethod = new Function('return {' + method('renderTxDetail(c) {') + '}')();
+    const fakeTx = {
+      hash: 'tok-locked-1', dir: 'out', sats: 21, fee: 0, mint: MINT,
+      pending: true, locked: true, token: 'cashuB_fake_locked',
+    };
+    const app = Object.assign({
+      state: { tx: fakeTx },
+      offlineNow: () => false,
+      txFiat: () => 0,
+      txTotalOut: (t) => t.sats,
+      money: (n) => ({ main: n + ' sats', sub: '$0.01' }),
+      unitFigure: (n) => String(n),
+      unitMoney: (n) => String(n),
+      unitLabel: (u) => u,
+      legacyName: (x) => x,
+      histMintKey: () => MINT,
+      mintNameOf: () => 'm.test',
+      mintName: () => 'm.test',
+      histDayName: (d) => d.toISOString().slice(0, 10),
+    }, detailMethod);
+    global.window = { FoxyWallet: { auditTrail: () => [], paymentWords: () => '', tokenRefundUntil: () => 0 } };
+    const v = app.renderTxDetail({ s: {}, sc: 'txDetail', tx: fakeTx });
+    ok(v.txCanReclaim === false, 'txDetail hides RECLAIM for a locked unclaimed token');
+    ok(v.txStatus === 'NOT PICKED UP YET', 'txDetail status says NOT PICKED UP YET for a locked unclaimed token :: ' + v.txStatus);
+    ok(v.txTokenTitle === 'PAYMENT TOKEN', 'txDetail token title says PAYMENT TOKEN :: ' + v.txTokenTitle);
+    ok(v.txTokenNoteShown === true && /locked to the person you sent it to/i.test(v.txTokenNote) && /can\u2019t be taken back/i.test(v.txTokenNote),
+      'txDetail explains a Cashu code locked token has no refund and cannot be taken back :: ' + v.txTokenNote);
+    ok(v.txTokenCta === 'SHARE TOKEN', 'txDetail offers SHARE TOKEN');
+
+    // an Ecash ID / refund-locked token before its refund date names the date and never says it can't be taken back
+    const futureMs = Date.now() + 10 * 24 * 3600 * 1000;
+    const futureDay = new Date(futureMs).toISOString().slice(0, 10);
+    global.window = { FoxyWallet: { auditTrail: () => [], paymentWords: () => '', tokenRefundUntil: () => futureMs } };
+    const vRef = app.renderTxDetail({ s: {}, sc: 'txDetail', tx: fakeTx });
+    ok(vRef.txCanReclaim === false && vRef.txTokenNoteShown === true
+      && vRef.txTokenNote.includes(futureDay) && /comes back to you by itself/i.test(vRef.txTokenNote)
+      && !/can\u2019t be taken back/i.test(vRef.txTokenNote),
+      'txDetail names the refund date for a refund-locked token and never says it cannot be taken back :: ' + vRef.txTokenNote);
+
+    // after the refund date (before refund runs): never says it cannot be taken back, RECLAIM still hidden
+    const pastMs = Date.now() - 3600 * 1000;
+    global.window = { FoxyWallet: { auditTrail: () => [], paymentWords: () => '', tokenRefundUntil: () => pastMs } };
+    const vPast = app.renderTxDetail({ s: {}, sc: 'txDetail', tx: fakeTx });
+    ok(vPast.txCanReclaim === false && vPast.txTokenNoteShown === true
+      && /Nobody took it in time\. Foxy is bringing it back to you\./.test(vPast.txTokenNote) && !/can\u2019t be taken back/i.test(vPast.txTokenNote),
+      'txDetail after the refund date shows auto-refund wording and hides RECLAIM :: ' + vPast.txTokenNote);
+
+    global.window = { FoxyWallet: { auditTrail: () => [], paymentWords: () => '', tokenRefundUntil: () => 0 } };
+    // an unlocked unclaimed token still offers RECLAIM and keeps PENDING
+    const plainTx = Object.assign({}, fakeTx, { hash: 'tok-plain-1', locked: false });
+    const vp = app.renderTxDetail({ s: {}, sc: 'txDetail', tx: plainTx });
+    ok(vp.txCanReclaim === true && vp.txStatus === 'PENDING' && vp.txTokenNoteShown === false,
+      'an unlocked unclaimed token still offers RECLAIM and says PENDING');
+
+    // a card load row does not get the person-to-person locked note
+    const cardTx = Object.assign({}, fakeTx, { hash: 'tok-card-1', card: 'c1', locked: true });
+    const vc = app.renderTxDetail({ s: {}, sc: 'txDetail', tx: cardTx });
+    ok(vc.txTokenNoteShown === false && vc.txTokenNote === '' && vc.txCanReclaim === false,
+      'txDetail does not show the person-to-person locked note on a card load row');
+
+    // HISTORY list wording matches opened payment (NOT PICKED UP YET) for locked unclaimed rows
+    const histSrc = method('renderHistory(c) {');
+    ok(/t\.pending && t\.dir === 'out' && t\.locked && !t\.card && !t\.bySite/.test(histSrc) && /NOT PICKED UP YET/.test(histSrc),
+      'HISTORY row uses NOT PICKED UP YET consistently for locked unclaimed payments');
+  }
+
+  // ---- SHOW QR on an unclaimed USD token uses tokenOutUnit:'usd' and cents ----
+  {
+    const showMethod = new Function('return {' + method('showTokenCode(token, hash) {') + '}')();
+    let st = { screen: 'txDetail', stack: ['history'] };
+    const app = Object.assign({
+      setState(fn) { st = Object.assign({}, st, typeof fn === 'function' ? fn(st) : fn); },
+    }, showMethod);
+    global.window = { FoxyWallet: { tokenInfo: () => ({ unit: 'usd', amount: 300, sats: null }) } };
+    app.showTokenCode('cashuB_usd', 'h-usd');
+    ok(st.tokenOutUnit === 'usd' && st.tokenOutSats === 0 && st.tokenOutAmount === 300,
+      'showTokenCode sets tokenOutUnit:usd, tokenOutSats:0, tokenOutAmount:300 for a USD token :: ' + JSON.stringify({ u: st.tokenOutUnit, s: st.tokenOutSats, a: st.tokenOutAmount }));
+
+    global.window = { FoxyWallet: { tokenInfo: () => ({ unit: 'sat', amount: 21, sats: 21 }) } };
+    app.showTokenCode('cashuB_sat', 'h-sat');
+    ok(st.tokenOutUnit === '' && st.tokenOutSats === 21 && st.tokenOutAmount === 0,
+      'showTokenCode keeps sat fields for a sat token :: ' + JSON.stringify({ u: st.tokenOutUnit, s: st.tokenOutSats, a: st.tokenOutAmount }));
+  }
+
+  // ---- DELETE ALL DATA warns about unclaimed locked tokens -----------------
+  {
+    const delMethod = new Function('return {' + method('lockedTokensWords() {') + '}')();
+    global.window = {
+      FoxyWallet: {
+        _sentTokens: () => [{ hash: 'h-lock', token: 'cashuB_x', card: false }],
+        tagsFor: (h) => (h === 'h-lock' ? { token: 'cashuB_x', locked: true } : {}),
+      },
+    };
+    const wLocked = delMethod.lockedTokensWords();
+    ok(/not been picked up yet/i.test(wLocked), 'DELETE ALL DATA warns about an unclaimed locked token :: ' + wLocked);
+
+    global.window = {
+      FoxyWallet: {
+        _sentTokens: () => [{ hash: 'h-card', token: 'cashuB_c', card: true }],
+        tagsFor: () => ({ token: 'cashuB_c', locked: true, to: 'card' }),
+      },
+    };
+    ok(delMethod.lockedTokensWords() === '', 'DELETE ALL DATA does not warn locked-person copy for a card load');
+  }
+
+  // ---- sendToken for a card omits locked:true; writeLockedSend sets locked:true ---
+  {
+    const script = { answer: null, taps: 0, onions: 0 };
+    const ctx = page(script);
+    const W = ctx.W;
+    await W.connect(MINT, { remember: true });
+    const inv = await W.invoice(400, '');
+    await W.claim(inv.hash);
+    const cardSent = await W.sendToken(21, { lockTo: LOCK, purpose: 'card' });
+    ok(W.tagsFor(cardSent.hash).locked !== true, 'sendToken with purpose:card does not tag locked:true');
+    ok(typeof W.tokenRefundUntil === 'function' && W.tokenRefundUntil(cardSent.token) === 0,
+      'tokenRefundUntil returns 0 for a locked token with no refund locktime');
+
+    const refundAt = Math.floor(Date.now() / 1000) + 30 * 24 * 3600;
+    const refundSent = await W.sendToken(21, { lockTo: LOCK, refundTo: '02' + 'cd'.repeat(32), lockUntil: refundAt });
+    ok(typeof W.tokenRefundUntil === 'function' && W.tokenRefundUntil(refundSent.token) === refundAt * 1000,
+      'tokenRefundUntil reads the refund locktime (ms) directly from a refund-locked token');
+
+    const walletSrc = fs.readFileSync(path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');
+    const wlsAt = walletSrc.indexOf('function writeLockedSend(');
+    const wlsBody = walletSrc.slice(wlsAt, walletSrc.indexOf('\n  }', wlsAt) + 4);
+    ok(/locked:\s*true/.test(wlsBody), 'writeLockedSend tags rebuilt locked sends with locked:true');
   }
 
   console.log('');

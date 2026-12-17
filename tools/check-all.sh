@@ -356,7 +356,7 @@ check "gate scenarios" 1 node tests/gate-scenarios.js
 check "home first"     1 node tests/home-first.js
 check "first run"      1 node tests/first-run.js
 check "legal texts"    1 node tests/legal-texts.js
-check "beta reports"   1 node tests/beta-reports.js
+check "diagnostics"    1 node tests/diagnostics-reports.js
 check "report a problem" 1 node tests/report-problem.js
 check "report a problem: replies" 1 node tests/report-replies.js
 check "help threads: team messages, requests, answers" 1 node tests/help-threads.js
@@ -389,6 +389,9 @@ check "split doors"    1 node tests/split-doors.js
 check "split issued"   1 node tests/split-issued.js
 check "p2pk round trip" 1 node tests/p2pk-round-trip.js
 check "request locks"  1 node tests/request-locks.js
+check "request key 24h" 1 node tests/request-key-24h.js
+check "step 2 card walk" 1 node tests/step2-card-walk.js
+check "step 5 polish"   1 node tests/step5-polish.js
 check "proof shapes"   1 node tests/proof-shapes.js
 check "vendor pins"    1 node tests/vendor-pins.js
 check "offline accept" 1 node tests/offline-accept.js
@@ -406,6 +409,7 @@ check "waiting screens" 1 node tests/waiting-screens.js
 check "fox wait"     1 node tests/fox-wait.js
 check "ask-again pace" 1 node tests/ask-again-pace.js
 check "send fee check" 1 node tests/send-fee-check.js
+check "lnurl fee speed" 1 node tests/lnurl-fee-speed.js
 check "long exact set" 1 node tests/long-exact-set.js
 check "held swap"      1 node tests/held-swap.js
 check "pile merge"     1 node tests/pile-merge.js
@@ -451,6 +455,7 @@ check "till tip bound" 1 node tests/till-tip-bound.js
 check "till lows"      1 node tests/lowsa-till.js
 # the till's screens as a keeper and a cashier see them (518 checks, B4-H11 among them; its watchdog is 900 s for a loaded Mac)
 check "till screens"   1 node tests/till-ui.js
+check "pending invoices and guest till" 1 node tests/pending-guest-till.js
 check "price difference" 1 node tests/price-difference.js
 check "onchain keypad" 1 node tests/onchain-keypad.js
 check "mint busy"      1 node tests/mint-busy.js
@@ -582,6 +587,7 @@ check "tor banner"      1 node tests/tor-banner.js
 check "home shield"     1 node tests/home-shield.js
 check "home connecting: SECURING YOUR CONNECTION… and MONEY FOUND" 1 node tests/home-connecting.js
 check "help chat"       1 node tests/help-chat.js
+check "ask foxy local"  1 node tests/ask-foxy-local.js
 check "contact stars"   1 node tests/contact-star.js
 check "menu section ring" 1 node tests/menu-section-ring.js
 check "screen log"      1 node tests/screen-log.js
@@ -608,6 +614,7 @@ check "tap nearby"     1 node tests/tap-nearby.js
 check "tap held"       1 node tests/tap-held.js
 check "tap paused"     1 node tests/tap-paused.js
 check "tap settle"     1 node tests/tap-settle.js
+check "request paid twice" 1 node tests/request-paid-twice.js
 check "tap paid"       1 node tests/tap-paid.js
 check "received, at rest" 1 node tests/paid-rest.js
 check "received, several" 1 node tests/paid-bulk.js
@@ -665,6 +672,7 @@ check "contacts search" 1 node tests/contacts-search.js
 check "ecash id, engine shares" 1 node tests/engine-share.js
 check "reminder"       1 node tests/remind.js
 check "something new: the switch, the first ask, the background run" 1 node tests/something-new.js
+check "something new: false alerts (copy marks, mint check before re-send, skip swaps)" 1 node tests/something-new-false-alerts.js
 check "something new: a paid invoice made ready is collected in the background once, cuts recovered at the open" 1 node tests/wake-collect.js
 check "a receive screen says PAID once, whichever of the history pass and its watch comes first (outside audit #2 NEW-H4)" 1 node tests/paid-once-page.js
 check "a paid invoice found at a return: the first question at once, RECEIVED as its claim lands, the rest side by side, said once" 1 node tests/reopen-received.js
@@ -745,6 +753,15 @@ native_tests() {
   swift test --package-path tools/nativetests > "$NATIVE_LOG" 2>&1
   code=$?
   grep -E "error:|Executed [0-9]+ tests" "$NATIVE_LOG" | tail -20
+  # a failed run keeps its whole log (Local/ is kept out of git), and says where, last, so the failure's lines show it
+  if [ "$code" -ne 0 ]; then
+    kept="Local/reports/check-all/native-$(date -u +%Y%m%dT%H%M%SZ).log"
+    if mkdir -p "Local/reports/check-all" && cp "$NATIVE_LOG" "$kept"; then
+      printf 'native Swift log kept: %s\n' "$(pwd)/$kept"
+    else
+      printf 'native Swift log could not be kept at %s\n' "$(pwd)/$kept"
+    fi
+  fi
   return $code
 }
 if [ "${FOXY_NATIVE_TESTS:-}" = "skip" ]; then

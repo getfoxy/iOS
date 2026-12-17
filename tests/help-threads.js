@@ -25,7 +25,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *
  * What runs here (so tools/affected-suites.js knows): helpSigned (audit H6), helpLine, helpThreadOk, helpThreadClean, helpRead, helpTidy, helpWrite,
  * helpThreads, helpThreadChange, helpThreadOpen, helpThreadAdd, helpUnseen, helpSeen, helpRequestRead, helpTeamTake,
- * helpPlainReply, helpRound, helpFacts, helpBetaEvents, helpPick, helpField, helpAnswerCheck, helpAnswerBuild, helpRequestState,
+ * helpPlainReply, helpRound, helpFacts, helpDiagEvents, helpPick, helpField, helpAnswerCheck, helpAnswerBuild, helpRequestState,
  * helpAnswerSend, helpClear, helpText, helpNowS, helpCaseClean, helpCasesRead, helpCasesWith, helpCaseOf, helpAskable, helpAsked,
  * helpCutToFit, helpRequestKept, helpRequestSame (helpCache, helpSending; helpClosed is gone: helpAskable took its place) (HELP_KEY, HELP_CASES_MAX, HELP_CASE_IDS_MAX, HELP_CLOSED_ASK_S, HELP_CLOSED_EVERY_S, HELP_MAYBE_SENT, HELP_THREADS_MAX, HELP_LINES_MAX, HELP_LINE_MAX, HELP_KEEP_S, HELP_KINDS,
  * HELP_WHO, HELP_PRESETS, HELP_SINGLE, HELP_FIELDS, HELP_NOT_YET, HELP_WINDOW_MAX_S, HELP_ANSWER_MAX, HELP_NEVER_KEYS), and

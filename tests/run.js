@@ -2101,18 +2101,20 @@ const eq = (got, want, what) =>
       return 'what was paid: ' + JSON.stringify(paid.map((p) => [p.inv, p.opts && p.opts.payee]));
     }
     // older than a minute: asked anew, and the quote is still handed on for pay to judge
+    // (alice@addr.test was just paid, so its remembered well-known skips /.well-known and asks the callback directly: 1 request)
     await W.payLnurl('alice@addr.test', 10, '', null, { found: Object.assign({}, found, { at: Date.now() - 120000 }), quote });
-    if (t.asked.length !== asked + 2) return 'a stale invoice was paid as it stood (' + (t.asked.length - asked) + ' requests)';
+    if (t.asked.length !== asked + 1) return 'a stale invoice was paid as it stood (' + (t.asked.length - asked) + ' requests)';
     // another address, and another amount
     await W.payLnurl('alice@addr.test', 10, '', null, { found: Object.assign({}, found, { addr: 'bob@addr.test' }) });
-    if (t.asked.length !== asked + 4) return 'an invoice from another address was paid (' + (t.asked.length - asked) + ' requests)';
+    if (t.asked.length !== asked + 2) return 'an invoice from another address was paid (' + (t.asked.length - asked) + ' requests)';
     let msg = '';
     try { await W.payLnurl('alice@addr.test', 11, '', null, { found }); } catch (e) { msg = e.message; }
-    if (t.asked.length !== asked + 6) return 'an invoice for another amount was paid (' + (t.asked.length - asked) + ' requests)';
-    // and with nothing handed in, it is what it was
+    // callback returns 10-sat invoice for 11 sats -> remembered fallback retries well-known + callback (3 requests total)
+    if (t.asked.length !== asked + 5) return 'an invoice for another amount was paid (' + (t.asked.length - asked) + ' requests)';
+    // and with nothing handed in, a never-paid address still makes 2 requests (well-known + callback)
     const before = t.asked.length;
-    await W.payLnurl('alice@addr.test', 10);
-    return eq(t.asked.length - before, 2, 'requests of a lookup made at the send, as before');
+    await W.payLnurl('carol@addr.test', 10);
+    return eq(t.asked.length - before, 2, 'requests of a lookup made at the send for a new address');
   });
 
   await test('a lookup asks nothing while there is no route, whether a connection is on its way or not', async () => {

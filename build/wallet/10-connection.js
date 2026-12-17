@@ -80,6 +80,7 @@
         mintPendingGen += 1;
         // and every code drawn and kept: a token's code is the token (FoxyWallet.qr, PERF-APP-08)
         qrMemo.clear();
+        lnurlPaidClear();
         clearNativeSecrets(true, true);   // the secrets held were the erased seed's
         nativeSeedKnown = j.created === true;
         movedToPhone = false;             // the stamps went with storage; nothing is left to move

@@ -23,19 +23,19 @@ extension FoxyBridge {
         let screen = UIScreen.main
         let size = screen.bounds.size
         var facts: [String: Any] = [
-            "build": BetaSchema.buildField(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""),
-            "ios": BetaSchema.iosField(String(UIDevice.current.systemVersion.split(separator: ".").first ?? "")),
-            "phone": BetaReports.modelIdentifier(),
+            "build": DiagnosticsSchema.buildField(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""),
+            "ios": DiagnosticsSchema.iosField(String(UIDevice.current.systemVersion.split(separator: ".").first ?? "")),
+            "phone": Diagnostics.modelIdentifier(),
             "screenW": Int(size.width.rounded()), "screenH": Int(size.height.rounded()),
             "scale": Double(screen.scale), "zoomed": screen.nativeScale > screen.scale + 0.01,
             "textSize": UIApplication.shared.preferredContentSizeCategory.rawValue
                 .replacingOccurrences(of: "UICTContentSizeCategory", with: ""),
             "lowPower": ProcessInfo.processInfo.isLowPowerModeEnabled,
-            "heat": BetaReports.heatWord(ProcessInfo.processInfo.thermalState),
+            "heat": Diagnostics.heatWord(ProcessInfo.processInfo.thermalState),
             "net": Route.network, "lowData": Route.lowData,
-            "beta": BetaReports.shared.recent(200),
+            "beta": Diagnostics.shared.recent(200),
         ]
-        if Route.network == "cellular" { facts["gen"] = BetaReports.generation() }
+        if Route.network == "cellular" { facts["gen"] = Diagnostics.generation() }
         facts["memMB"] = Int(os_proc_available_memory() / 1_048_576)
         // (free storage is not read: Apple lists disk space among the required-reason APIs, and none of its reasons covers
         // sending it to the team; tools/smoke.py holds the privacy manifest to that)
@@ -110,7 +110,7 @@ extension FoxyBridge {
         }
         var bytes = [UInt8](repeating: 0, count: 8)
         _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        let circuit = "problem-" + BetaReports.hex(bytes)
+        let circuit = "problem-" + Diagnostics.hex(bytes)
         /* (Build 34 audit review R1) only while Foxy is in front: never from the background, Tor parked or the door shut
          * (a page timer that fires there is told nothing went) */
         guard UIApplication.shared.applicationState == .active else {
@@ -141,14 +141,14 @@ extension FoxyBridge {
         switch body["op"] as? String {
         case "info":
             let out: [String: String] = [
-                "build": BetaSchema.buildField(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""),
-                "ios": BetaSchema.iosField(String(UIDevice.current.systemVersion.split(separator: ".").first ?? "")),
-                "phone": BetaReports.modelIdentifier(),
+                "build": DiagnosticsSchema.buildField(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""),
+                "ios": DiagnosticsSchema.iosField(String(UIDevice.current.systemVersion.split(separator: ".").first ?? "")),
+                "phone": Diagnostics.modelIdentifier(),
             ]
             let data = (try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])) ?? Data("{}".utf8)
             resolve(id: id, text: String(decoding: data, as: UTF8.self), error: nil)
         case "send":
-            guard ProblemReports.maySend(isBeta: BetaReports.isBetaBuild) else {
+            guard ProblemReports.maySend(isSandbox: Diagnostics.isSandboxBuild) else {
                 resolve(id: id, text: nil, error: "Reports cannot be sent from this build.")
                 return
             }
@@ -161,8 +161,8 @@ extension FoxyBridge {
         case "reply":
             // the case's secret, to its own lookup and nowhere else; never logged. Only where a report may be sent (L3), and
             // never within two minutes of a beta batch (M1, `OnionSpacing`)
-            let isBeta = BetaReports.isBetaBuild
-            guard ProblemReports.maySend(isBeta: isBeta) else {
+            let isSandbox = Diagnostics.isSandboxBuild
+            guard ProblemReports.maySend(isSandbox: isSandbox) else {
                 resolve(id: id, text: nil, error: "Reports cannot be sent from this build.")
                 return
             }
@@ -190,11 +190,11 @@ extension FoxyBridge {
             } else {
                 var bytes = [UInt8](repeating: 0, count: 8)
                 _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-                circuit = "reply-" + BetaReports.hex(bytes)
+                circuit = "reply-" + Diagnostics.hex(bytes)
             }
             // the lookup's proof of work (M2), off the main thread: a fraction of a second
             DispatchQueue.global(qos: .utility).async { [weak self] in
-                guard let lookup = ProblemReports.replyLookup(key, isBeta: isBeta) else {
+                guard let lookup = ProblemReports.replyLookup(key, isSandbox: isSandbox) else {
                     self?.resolve(id: id, text: nil, error: "That is not a case's key.")
                     return
                 }
@@ -240,8 +240,8 @@ extension FoxyBridge {
         case "answer":
             // (Build 34) the person's APPROVE or DENY of a team's request (08s-help.js `helpAnswerSend`): sealed to the team's
             // inbox keys and posted with the case's secret, to the same onion, path /a (HelpTeam.answerPost)
-            let isBeta = BetaReports.isBetaBuild
-            guard ProblemReports.maySend(isBeta: isBeta) else {
+            let isSandbox = Diagnostics.isSandboxBuild
+            guard ProblemReports.maySend(isSandbox: isSandbox) else {
                 resolve(id: id, text: nil, error: "Reports cannot be sent from this build.")
                 return
             }
@@ -282,7 +282,7 @@ extension FoxyBridge {
                     }
                     var bytes = [UInt8](repeating: 0, count: 8)
                     _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-                    let circuit = "answer-" + BetaReports.hex(bytes)
+                    let circuit = "answer-" + Diagnostics.hex(bytes)
                     OnionPost.send(url, body: post, circuit: circuit, timeout: 60, answerTimeout: 30, what: "help answer") { [weak self] result in
                         switch result {
                         case .success(let answer): self?.resolve(id: id, text: String(answer.status), error: nil)

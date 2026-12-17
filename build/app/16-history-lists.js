@@ -20,21 +20,8 @@
       handle: c.cid ? 'ECASH ID' : c.handle,
       ini: String(this.legacyName(c.name || c.handle)).charAt(0).toUpperCase(),
       tint: c.tint || 'var(--acc)',
-      // an Ecash ID goes to the amount (`cidPayStart`), from the menu's CONTACTS and from SEND's alike, as an address does
-      tap: c.cid ? () => this.cidPayStart(c) : () => this.setState(p => ({
-        screen: 'amount',
-        stack: p.stack.concat([p.screen]),
-        flow: 'send',
-        recipient: c.handle,
-        recipientKind: 'email',
-        asset: 'BITCOIN',
-        network: 'LIGHTNING',
-        payFrom: 'BITCOIN',
-        amount: '',
-        unit: 'USD',
-        // which balance pays is asked again (`syncWalletAsk`)
-        wallet: '', walletAuto: false, walletTapped: false, feeQ: null,
-      })),
+      // route through ctPayOne so SEND ALL, Ecash ID contacts, and Lightning addresses all follow the same path
+      tap: () => this.ctPayOne(c),
     }));
   }
 
@@ -114,6 +101,29 @@
       let cents = 0;
       try { cents = Math.round(Number(W.heldIn('usd')) || 0); } catch (e) { cents = 0; }
       if (cents > 0) return fig(this.unitFigure(cents, 'usd')) + ' pending with the mint';
+    }
+    /* A held Lightning payment (`pendingMelts`) or an Ecash ID payment being made when Foxy closed (`cidOutbox` state 'making'):
+     * shown on home while pending instead of disappearing silently until settled (read after swaps so a swap leg is not named twice). */
+    if (W && (W.pendingMelts || W.cashuIdOutbox)) {
+      const mSum = { usd: 0, sat: 0 };
+      try {
+        (W.pendingMelts ? W.pendingMelts() : []).forEach(m => {
+          if (!m) return;
+          const u = m.unit === 'usd' ? 'usd' : 'sat';
+          mSum[u] += Math.max(0, Math.round(Number(m.amount != null ? m.amount : m.sats) || 0));
+        });
+      } catch (e) {}
+      try {
+        (W.cashuIdOutbox ? W.cashuIdOutbox() : []).forEach(r => {
+          if (!r || r.state !== 'making') return;
+          const u = r.unit === 'usd' ? 'usd' : 'sat';
+          mSum[u] += Math.max(0, Math.round(Number(r.amount) || 0));
+        });
+      } catch (e) {}
+      const mParts = [];
+      if (mSum.usd > 0) mParts.push(this.unitFigure(mSum.usd, 'usd'));
+      if (mSum.sat > 0) mParts.push(this.stageMoney(mSum.sat));
+      if (mParts.length) return fig(mParts.join(' and ')) + ' pending with the mint';
     }
     const back = this.recoveringSats();
     if (back > 0) return fig(this.stageMoney(back)) + ' being recovered from the mint';
@@ -673,7 +683,19 @@
      * the entry says the price alone; set aside, as a held tail is (08a2-offline-tail.js `cardTailAside`; off by 2 for 0.3 s, Build 28). */
     let aside = 0;
     try { aside = Math.round(Number(W0 && W0.cardTailAside && W0.cardTailAside('sat', at)) || 0); } catch (e) { aside = 0; }
-    const off = whole ? Math.round(run) + held + back + fees + melting - aside : 0;
+    /* Ecash taken offline on trust (`trustedWaiting`): in the balance until online claim, skipped as `atRisk` above; set aside
+     * here so HISTORY does not turn red with DOES NOT ADD UP while offline. */
+    let trusted = 0;
+    try {
+      if (W0 && W0.trustedWaiting) {
+        (W0.trustedWaiting() || []).forEach(r => {
+          if (!r || (r.unit && r.unit !== 'sat')) return;
+          if (at && r.mint && r.mint !== at) return;
+          trusted += Math.max(0, Math.round(Number(r.sats != null ? r.sats : r.amount) || 0));
+        });
+      }
+    } catch (e) { trusted = 0; }
+    const off = whole ? Math.round(run) + held + back + fees + melting - aside - trusted : 0;
     /* Said in the log when it changes, with what it was worked out from: a
      * card that says DOES NOT ADD UP and a diary that cannot say why is a
      * report nobody can act on. */
@@ -771,7 +793,17 @@
     // (and a dollar card's tail out for its re-lock, `histAudit`)
     let aside = 0;
     try { aside = Math.round(Number(W0 && W0.cardTailAside && W0.cardTailAside('usd', at)) || 0); } catch (e) { aside = 0; }
-    const off = whole ? Math.round(run) - Math.max(0, arriving.amount - arrivingSeen) + held + back + melting - aside : 0;
+    let trusted = 0;
+    try {
+      if (W0 && W0.trustedWaiting) {
+        (W0.trustedWaiting() || []).forEach(r => {
+          if (!r || r.unit !== 'usd') return;
+          if (at && r.mint && r.mint !== at) return;
+          trusted += Math.max(0, Math.round(Number(r.amount) || 0));
+        });
+      }
+    } catch (e) { trusted = 0; }
+    const off = whole ? Math.round(run) - Math.max(0, arriving.amount - arrivingSeen) + held + back + melting - aside - trusted : 0;
     const sig = [balNow, off, arriving.amount, melting, aside].join('|');
     if (whole && !src && sig !== this._auditSigUsd) {
       if (this._auditOffUsd !== off) {
@@ -1010,8 +1042,8 @@
       const otherList = otherAt ? all.filter(x => !x.mint || strip(x.mint) === otherAt) : [];
 
       // history already showing money in counts, so the prompt survives a
-      // relaunch rather than waiting for the next payment
-      if (all.some(x => x.dir === 'in')) this.setState({ everReceived: true });
+      // relaunch rather than waiting for the next payment (never count a guest till's keeper sales as this phone's own)
+      if (all.some(x => x.dir === 'in' && !x.forKeeper)) this.setState({ everReceived: true });
       const now = new Date();
       const yest = new Date(now.getTime() - 86400000);
       const buckets = { TODAY: [], YESTERDAY: [], EARLIER: [] };
@@ -1137,6 +1169,7 @@
            * pieces of this wallet the mint says somebody else spent (`noteSpentElsewhere`). */
           didNotGo: !!t.didNotGo,
           spentElsewhere: !!t.spentElsewhere,
+          cidSpent: !!t.cidSpent,
           /* Paid to a till that took it for its keeper as no sale, and said so (the wallet's `afterRefusal`, `tillKept`):
            * gone to the keeper, theirs to give back, and not a payment that went through (review 2, round 2, M-a). */
           tillKept: !!t.tillKept,
@@ -1163,6 +1196,8 @@
           handedByTap: meta.handed === 'tap',
           // paid to a website that answered yes, its token kept and watched until the mint says it is spent
           bySite: meta.site === true,
+          // locked to the receiver's key: kept until spent, cannot be reclaimed by this phone
+          locked: meta.locked === true,
           /* The mint's word for where the money went on chain: `txid:vout` from
            * the NUT-30 melt quote, kept as the transaction id alone. Empty
            * until the mint has broadcast — it answers `outpoint: null` before
@@ -1426,9 +1461,8 @@
         histCidRows: cidOn ? grouped(cidBuckets) : null,
         // five hundred payments is the most kept; fewer means this is every one there is (invoice rows do not count, N1)
         historyComplete: (W.moneyRows ? W.moneyRows(all) : all.length) < 500,
-        // (never an invoice's own row that expired: HISTORY keeps it, home's recent list has no room for it; the keeper's
-        //  board d22, option B as recommended, Build 33)
-        txs: buckets.TODAY.concat(buckets.YESTERDAY).filter(t => t.invoice !== 'expired').slice(0, 3).map(t => ({
+        // (never an unpaid/expired invoice or a guest's keeper sale in home's recent list)
+        txs: buckets.TODAY.concat(buckets.YESTERDAY).filter(t => t.invoice !== 'waiting' && t.invoice !== 'expired' && !t.forKeeper).slice(0, 3).map(t => ({
           // the name its HISTORY card shows (`rowTitle`): the note, else its QUICK CODE, else the name
           name: this.rowTitle(t), dir: t.dir, sats: t.sats, time: t.time, rail: 'LIGHTNING', fee: t.fee || 0,
           // what the detail screen names the network by

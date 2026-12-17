@@ -248,10 +248,10 @@ async function run() {
   let out = C.store('foxy.till.outbox', []);
   ok(out.length === 1 && out[0].amount === 21 && out[0].passId === pass.id && out[0].to === pass.to && out[0].proofs.length === proofs21.length,
     'one outbox row, 21, for the keeper', JSON.stringify(out.map((r) => [r.amount, r.passId])));
-  let hist = C.store('foxy.cashu.log', []);
+  let hist = C.store('foxy.till.session', []);
   const row1 = hist.find((e) => e.hash === 'till-' + req.id) || {};
-  ok(row1.dir === 'in' && row1.sats === 21 && row1.till === true && row1.who === 'cashier' && row1.forKeeper === true,
-    'one history row: in, 21, till, cashier, the keeper’s', JSON.stringify(row1));
+  ok(row1.dir === 'in' && row1.sats === 21 && row1.till === true && row1.who === 'cashier' && row1.forKeeper === true && !C.store('foxy.cashu.log', []).some((e) => e.hash === 'till-' + req.id),
+    'one session row: in, 21, till, cashier, the keeper’s (never in foxy.cashu.log)', JSON.stringify(row1));
   ok(!(req.id in C.store('foxy.req.open', {})), 'and the request is closed');
   await wait(60);
   out = C.store('foxy.till.outbox', []);
@@ -261,8 +261,8 @@ async function run() {
     'as a NUT-18 payment named till:<id>:<n>', JSON.stringify({ id: sent1.id, mint: sent1.mint }));
   ok(sent1.n === open.tillNonce, 'naming the request’s nonce, for the keeper to find its key by', String(sent1.n));
   ok(out[0] && out[0].sentAt > 0, 'the row is marked sent');
-  hist = C.store('foxy.cashu.log', []);
-  ok((hist.find((e) => e.hash === 'till-' + req.id) || {}).tillSent === true, 'and its history row says sent');
+  hist = C.store('foxy.till.session', []);
+  ok((hist.find((e) => e.hash === 'till-' + req.id) || {}).tillSent === true, 'and its session row says sent');
 
   // the same payment again, to a new request
   const req2 = C.W.decodeRequest(C.W.paymentRequest(21, { unit: 'sat', lockPub: pass.lock })) || {};
@@ -343,7 +343,7 @@ async function run() {
   await wait(30);
   let row4 = C.store('foxy.till.outbox', []).find((r) => r.hash === 'till-' + req4.id) || {};
   ok(row4.amount === 21 && !row4.sentAt && Number(row4.tries) >= 1, 'a send no relay took is not marked sent, and counts a try', JSON.stringify({ s: row4.sentAt, t: row4.tries }));
-  ok((C.store('foxy.cashu.log', []).find((e) => e.hash === 'till-' + req4.id) || {}).tillSent === false, 'its row still says not sent');
+  ok((C.store('foxy.till.session', []).find((e) => e.hash === 'till-' + req4.id) || {}).tillSent === false, 'its session row still says not sent');
   await wait(120);
   row4 = C.store('foxy.till.outbox', []).find((r) => r.hash === 'till-' + req4.id) || {};
   ok(Number(row4.tries) >= 2, 'and it is tried again by itself', String(row4.tries));
@@ -372,8 +372,8 @@ async function run() {
   ok(outN() === outB + 1 && row13.amount === 13, 'one outbox row, 13');
   ok((row13.proofs || []).length > 0 && row13.proofs.every((pr) => lockOf(pr) === qrec.lockPub) && row13.nonce === qrec.tillNonce,
     'every piece minted is locked to the invoice’s key, and its outbox row keeps the nonce');
-  const h13 = C.store('foxy.cashu.log', []).filter((e) => e.hash === inv.hash);
-  ok(h13.length === 1 && h13[0].till === true && h13[0].forKeeper === true && h13[0].sats === 13, 'one history row, the keeper’s', JSON.stringify(h13));
+  const h13 = C.store('foxy.till.session', []).filter((e) => e.hash === inv.hash);
+  ok(h13.length === 1 && h13[0].till === true && h13[0].forKeeper === true && h13[0].sats === 13, 'one session row, the keeper’s', JSON.stringify(h13));
   ok(!C.store('foxy.cashu.quotes', []).some((q) => q.quote === inv.hash), 'and the quote’s record is gone');
   const again13 = await C.W.claim(inv.hash);
   ok(again13 === 13 && outN() === outB + 1, 'a claim a moment later is told it landed, and adds nothing');
@@ -792,9 +792,9 @@ async function run() {
   C.storage.setItem('foxy.till.outbox', JSON.stringify(oldSent));
   C.W._tillOutboxAdd({ proofs: [{ id: 'x', amount: 1, C: '02' + 'cd'.repeat(32), secret: 'tidy-1' }], mint: MINT, unit: 'sat', amount: 1, to: pass.to, passId: pass.id, exp: tNow + dayS, hash: 'w2-tidy' });
   const tidied = C.store('foxy.till.outbox', []);
-  ok(!tidied.some((r) => r.hash === 'w2-late') && tidied.some((r) => r.hash === 'w2-stranded'),
-    'a row sent goes a week after its code ends; a stranded one stays');
-  C.storage.setItem('foxy.till.outbox', JSON.stringify(tidied.filter((r) => r.hash !== 'w2-stranded' && r.hash !== 'w2-tidy')));
+  ok(tidied.some((r) => r.hash === 'w2-late') && tidied.some((r) => r.hash === 'w2-stranded'),
+    'an unconfirmed row stays even a week after its code ends; a stranded one stays too');
+  C.storage.setItem('foxy.till.outbox', JSON.stringify(tidied.filter((r) => r.hash !== 'w2-stranded' && r.hash !== 'w2-tidy' && r.hash !== 'w2-late')));
   await C.W.tillDeliver();
   await wait(60);
   ok(relay.length >= relayS + 1, '(set-up) the outbox is left as it was');
@@ -950,7 +950,7 @@ async function run() {
 
 
   /* ---- the till at several mints -------------------------------------------- */
-  const sumOf = (list) => list.reduce((n, pr) => n + Number(pr.amount), 0);
+  const sumOf = (list) => (Array.isArray(list) ? list.reduce((n, pr) => n + Number(pr.amount), 0) : -1);
   const MINTc = String(MINT).replace(/\/+$/, '');
   ok(K.W.mintUrl === MINT, '(set-up) the keeper is at its own mint', K.W.mintUrl);
   const set2 = await K.W.tillKeeperOpen([MINT, HOME], MINT);
@@ -1251,7 +1251,7 @@ async function run() {
     'and the keeper takes it into sats, its own money, told it is no sale', wuArr.got + ' ' + JSON.stringify(wuArr.body.notSale) + ' ' + (K.W.balanceOf('sat') - kWu));
   const kNo = (K.store('foxy.cashu.log', []) || []).filter((e) => e && e.dir === 'in' && e.till && e.tillNotSale);
   ok(kNo.length === 1 && kNo[0].sats === 500 && !kNo[0].tillFor, 'the keeper’s row of it says no sale, to give back', JSON.stringify(kNo.map((e) => [e.sats, e.tillNotSale])));
-  const cNo = (C.store('foxy.cashu.log', []) || []).find((e) => e && e.hash === wuTook.hash) || {};
+  const cNo = (C.store('foxy.till.session', []) || []).find((e) => e && e.hash === wuTook.hash) || {};
   ok(cNo.tillNotSale === true && cNo.forKeeper === true, 'and so does the cashier’s', JSON.stringify(cNo));
   // short by more than a rounding: 4,989 sats are $4.989, counted as $4.98, rounded down, never up, and two cents short
   const wu4989 = await takeT((await P.W.sendToken(4989, { unit: 'sat', lockTo: wuReq.lockTo })).token);
@@ -1379,7 +1379,7 @@ async function run() {
   // the whole price after it, to the same sale: its own row, under the sale's own hash, and paid (review of 9a4478a1, H1b)
   askSay = null;
   const pcPay = await postP(pc, 5000, 'm1c2');
-  const pcRows = (C.store('foxy.cashu.log', []) || []).filter((e) => e.till && e.tillPass === bothPass.id && (e.hash === 'till-' + pc.id || e.sats === 1000 && e.tillNotSale));
+  const pcRows = (C.store('foxy.till.session', []) || []).filter((e) => e.till && e.tillPass === bothPass.id && (e.hash === 'till-' + pc.id || e.sats === 1000 && e.tillNotSale));
   ok(pcPay.status === 200 && !(pc.id in openC()) && outOf('till-' + pc.id).amount === 5000 && outOf('till-' + pc.id).notSale !== true
      && pcRows.filter((e) => e.hash === 'till-' + pc.id).length === 1,
     'M1 (H1b): the whole price after a NOT PAID pays the sale on a row of its own; the NOT PAID row is another', JSON.stringify([pcPay, pcRows.map((e) => [e.hash.slice(0, 12), e.sats, !!e.tillNotSale])]));
@@ -1632,10 +1632,11 @@ async function run() {
   const wmHome2 = await P.W.sendToken(40, { unit: 'sat', lockTo: wmReq.lockTo });
   await P.W.connect(USDM, { remember: true });
   const nowW = C.window.Date.now;
-  C.window.Date.now = () => nowW.call(C.window.Date) + 2 * 3600 * 1000;
+  C.window.Date.now = () => nowW.call(C.window.Date) + 25 * 3600 * 1000;
   try {
+    priceAt(100000, C.window.Date.now());
     C.W.paymentRequest(5, { unit: 'sat', lockPub: bothPass.lock, purpose: 'till' });
-    ok(!(wiReq.id in openC()) && !(wmReq.id in openC()) && !(wtReq.id in openC()), '(set-up) two hours on, those requests have closed');
+    ok(!(wiReq.id in openC()) && !(wmReq.id in openC()) && !(wtReq.id in openC()), '(set-up) twenty-five hours on, those requests have closed');
     const wiNo = await takeT(wiSat.token);
     ok(wiNo.notFor === 'That payment is ₿ 130, worth $ 0.13 at this till’s bitcoin price, and this sale is $ 1.30.' && wiNo.amount === 130 && !issuedOf(wiReq).paidAt && !issuedOf(wiReq).got,
       'a closed $1.30 sale: 130 sats locked to its key are worth $0.13, taken for the keeper, and pay nothing', JSON.stringify([wiNo, issuedOf(wiReq)]));
@@ -1661,7 +1662,7 @@ async function run() {
     C.storage.setItem('foxy.till.issued', JSON.stringify(rows));
     const wmOk = await takeT(wmHome2.token);
     ok(!wmOk.notFor && !wmOk.short && issuedOf(wmReq).paidAt > 0, 'with no mints on its note, the code’s own: the same token pays it', JSON.stringify(wmOk));
-  } finally { C.window.Date.now = nowW; }
+  } finally { C.window.Date.now = nowW; priceAt(100000, Date.now()); }
 
   await C.W.tillLeave();
   ok(C.W.mintUrl === HOME && C.W.tillCashier() === null, 'the cashier leaves for home', C.W.mintUrl);
@@ -1899,7 +1900,7 @@ async function run() {
     relay = [];
     const t = await saleTok(n, pass2);
     await C.W.tillTakeToken(t.token);
-    await until(() => relay.length > 0);
+    await until(() => relay.some((r) => sumOf(JSON.parse(r.body).proofs) === n));
     return (relay.find((r) => sumOf(JSON.parse(r.body).proofs) === n) || {}).body;
   };
   const body9 = await deliver(9);
@@ -2027,11 +2028,11 @@ async function run() {
   ok(issuedRow.n === (C.store('foxy.req.open', {})[rLate.id] || {}).tillNonce && issuedRow.pass === passA.id && issuedRow.amount === 20,
     'the till keeps the request’s key and nonce on its own list, apart from the open request', JSON.stringify(issuedRow));
   const realNow = C.window.Date.now;
-  const shift = 2 * 3600 * 1000;
+  const shift = 25 * 3600 * 1000;
   C.window.Date.now = () => realNow.call(C.window.Date) + shift;
   try {
     C.W.paymentRequest(5, { unit: 'sat', lockPub: passA.lock, purpose: 'till' });
-    ok(!(rLate.id in C.store('foxy.req.open', {})), '(set-up) two hours on, the request has closed');
+    ok(!(rLate.id in C.store('foxy.req.open', {})), '(set-up) twenty-five hours on, the request has closed');
     const late1 = await C.W.tillTakeToken(tokLate.token).then((x) => 'taken ' + x.amount, (e) => e.message);
     ok(late1 === 'taken 20', 'a token locked to its key, scanned two hours on, is taken for the keeper', late1);
     const rowL = C.store('foxy.till.outbox', []).find((x) => x.nonce === issuedRow.n) || {};

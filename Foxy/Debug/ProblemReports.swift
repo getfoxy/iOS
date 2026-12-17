@@ -13,8 +13,8 @@ import CryptoKit
  * Sent only when the person presses SEND, on a TestFlight or Xcode build, and on an App Store build while
  * `allowOnAppStore` is true (it is now: it is their choice),
  * only to an onion address and only through Tor (OnionPost). The address is the beta collector's own
- * (`BetaReports.destination`), with its path made /p. Foundation and CryptoKit only, so tools/nativetests builds it in the
- * FoxyBetaReports module.
+ * (`Diagnostics.destination`), with its path made /p. Foundation and CryptoKit only, so tools/nativetests builds it in the
+ * FoxyDiagnostics module.
  *
  * Replies: the report carries `rk`, the hash of a secret the page made and keeps with the case code. The page asks for a
  * reply with that secret (op `reply`): it goes only to the same onion, path /q, alone in a body of fixed size
@@ -25,13 +25,13 @@ enum ProblemReports {
     /// The proof of work's leading zero bits over "foxy-problem-1:<case>:<pow>" (the page's `PROBLEM_POW_BITS`).
     static let powBits = 20
     /// Whether an App Store install may send a report when the person presses SEND (the keeper's decision is pending,
-    /// board d20). true: TestFlight, Xcode and App Store builds alike. false: beta builds only (BetaGate's receipt rule).
+    /// board d20). true: TestFlight, Xcode and App Store builds alike. false: beta builds only (DiagnosticsGate's receipt rule).
     /// The one line to change; FoxyBridge+Problem.swift asks `maySend` before anything goes.
     static let allowOnAppStore = true
 
     /// Whether this build may send a report: a beta build always, an App Store build only while `allowOnAppStore`.
-    static func maySend(isBeta: Bool, allowOnAppStore: Bool = ProblemReports.allowOnAppStore) -> Bool {
-        isBeta || allowOnAppStore
+    static func maySend(isSandbox: Bool, allowOnAppStore: Bool = ProblemReports.allowOnAppStore) -> Bool {
+        isSandbox || allowOnAppStore
     }
     /// The only fields a report has, at its top.
     static let topFields: Set<String> = ["answers", "app", "case", "from", "journal", "notes", "pasted", "path", "payment",
@@ -47,8 +47,8 @@ enum ProblemReports {
     ]
 
     /// The collector's address for reports: the beta collector's onion, path /p. Nil where it has none.
-    static func destinationURL(_ beta: String = BetaReports.destination) -> URL? {
-        guard let url = BetaReports.destinationURL(beta), let host = url.host else { return nil }
+    static func destinationURL(_ beta: String = Diagnostics.destination) -> URL? {
+        guard let url = Diagnostics.destinationURL(beta), let host = url.host else { return nil }
         return URL(string: "http://\(host.lowercased())/p")
     }
 
@@ -194,7 +194,7 @@ enum ProblemReports {
     static let replyAnswerBytes = 4096
 
     /// The collector's address for replies: the same onion, path /q. Nil where it has none.
-    static func replyURL(_ beta: String = BetaReports.destination) -> URL? {
+    static func replyURL(_ beta: String = Diagnostics.destination) -> URL? {
         guard let url = destinationURL(beta), let host = url.host else { return nil }
         return URL(string: "http://\(host)/q")
     }
@@ -224,14 +224,14 @@ enum ProblemReports {
         while true {
             var v = n
             for i in stride(from: 15, through: 0, by: -1) { buf[at + i] = digits[Int(v & 15)]; v >>= 4 }
-            if BetaReports.leadingZeroBits(SHA256.hash(data: buf)) >= bits { return String(decoding: buf[at...], as: UTF8.self) }
+            if Diagnostics.leadingZeroBits(SHA256.hash(data: buf)) >= bits { return String(decoding: buf[at...], as: UTF8.self) }
             n &+= 1
         }
     }
 
     static func lookupWorkHolds(key: String, hour: Int, work: String, bits: Int = lookupPowBits, label: String = "foxy-q-1") -> Bool {
         guard work.utf8.count == 16, work.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return false }
-        return BetaReports.leadingZeroBits(SHA256.hash(data: Data("\(label):\(key):\(hour):\(work)".utf8))) >= bits
+        return Diagnostics.leadingZeroBits(SHA256.hash(data: Data("\(label):\(key):\(hour):\(work)".utf8))) >= bits
     }
 
     /// The lookup's body, the secret and its work and nothing else: {"k":"<64 hex>","w":"<16 hex>"} (95 bytes). Nil for
@@ -239,10 +239,10 @@ enum ProblemReports {
     /// (Build 34) `start`: where the work's search begins, a random number (as an answer's: HelpTeam.answerPost), so a
     /// screen that asks about one case every few seconds never sends the same work twice in an hour: the collector
     /// refuses work it has seen, and would answer "no reply" until the hour turned. The same cost on average.
-    static func replyLookup(_ key: String, hour: Int = lookupHour(), isBeta: Bool,
+    static func replyLookup(_ key: String, hour: Int = lookupHour(), isSandbox: Bool,
                             allowOnAppStore: Bool = ProblemReports.allowOnAppStore,
                             start: UInt64 = UInt64.random(in: .min ... .max)) -> Data? {
-        guard maySend(isBeta: isBeta, allowOnAppStore: allowOnAppStore), isKey(key) else { return nil }
+        guard maySend(isSandbox: isSandbox, allowOnAppStore: allowOnAppStore), isKey(key) else { return nil }
         return Data("{\"k\":\"\(key)\",\"w\":\"\(lookupWork(key: key, hour: hour, start: start))\"}".utf8)
     }
 
@@ -281,46 +281,46 @@ enum ProblemReports {
 
     static func powHolds(code: String, pow: String) -> Bool {
         guard (1...10).contains(pow.count), pow.allSatisfy({ $0.isASCII && $0.isNumber }) else { return false }
-        return BetaReports.leadingZeroBits(SHA256.hash(data: Data("foxy-problem-1:\(code):\(pow)".utf8))) >= powBits
+        return Diagnostics.leadingZeroBits(SHA256.hash(data: Data("foxy-problem-1:\(code):\(pow)".utf8))) >= powBits
     }
 }
 
 /* Review M1: a reply's lookup and a beta batch never reach the onion within `gap` of each other, either side, so a
  * collector that logs arrival times cannot pair a case with the beta weekly tag. The bridge claims a lookup
- * (`replyClaim`: refused while a batch went, or is planned, within the gap); a batch asks `betaWait` before its try (a
- * front try waits it out, a put-away try is left for the next time) and says when it goes (`betaTried`) and when the next
- * is planned (`betaPlanned`). In memory only. */
+ * (`replyClaim`: refused while a batch went, or is planned, within the gap); a batch asks `diagWait` before its try (a
+ * front try waits it out, a put-away try is left for the next time) and says when it goes (`diagTried`) and when the next
+ * is planned (`diagPlanned`). In memory only. */
 final class OnionSpacing {
     static let shared = OnionSpacing()
     static let gap: TimeInterval = 120
 
     private let lock = NSLock()
-    private var betaAt: Date?
-    private var betaNext: Date?
+    private var diagAt: Date?
+    private var diagNext: Date?
     private var replyAt: Date?
     /// (outside audit #3, Android M11 parity) What `replyAt` was before the last claim, for `giveBack`.
     private var replyBefore: Date?
 
-    func betaPlanned(_ at: Date?) { lock.lock(); betaNext = at; lock.unlock() }
+    func diagPlanned(_ at: Date?) { lock.lock(); diagNext = at; lock.unlock() }
 
     /// (Build 34 outside audit #2, NEW-H1) The try planned for `at` is over and sent nothing (skipped, nothing due, beta
     /// reports off): the plan goes, so lookups are not refused for it. A later plan is left as it is.
-    func betaUnplanned(_ at: Date) { lock.lock(); if betaNext == at { betaNext = nil }; lock.unlock() }
+    func diagUnplanned(_ at: Date) { lock.lock(); if diagNext == at { diagNext = nil }; lock.unlock() }
 
     /// A batch leaves now: noted, and true. (Build 34 outside audit #2, H7) False, and nothing noted, where a lookup or a
-    /// report went within `gap` before it (one that claimed between the try's `betaWait` and this): the batch stays.
+    /// report went within `gap` before it (one that claimed between the try's `diagWait` and this): the batch stays.
     @discardableResult
-    func betaTried(_ at: Date = Date()) -> Bool {
+    func diagTried(_ at: Date = Date()) -> Bool {
         lock.lock(); defer { lock.unlock() }
         if let r = replyAt, abs(at.timeIntervalSince(r)) < Self.gap { return false }
-        betaAt = at
-        betaNext = nil
+        diagAt = at
+        diagNext = nil
         return true
     }
 
     /// Seconds a beta batch must still wait for the last lookup to be `gap` behind it; 0 when it may go. A report held
     /// back to go later (`reportClaim`) counts from when it goes.
-    func betaWait(_ now: Date = Date()) -> TimeInterval {
+    func diagWait(_ now: Date = Date()) -> TimeInterval {
         lock.lock(); defer { lock.unlock() }
         guard let r = replyAt else { return 0 }
         let since = now.timeIntervalSince(r)
@@ -329,13 +329,13 @@ final class OnionSpacing {
     }
 
     /// (Build 34 audit H7, review R1) A report (/p) the person sent. 0, and the report noted as going now (so no batch goes
-    /// within `gap` after it: a planned one asks `betaWait` before its try), where no batch left within `gap` before now.
+    /// within `gap` after it: a planned one asks `diagWait` before its try), where no batch left within `gap` before now.
     /// Else the seconds until it is `gap` behind, and nothing noted: the phone does not hold the report itself (the page
-    /// waits, saying so, and sends it again: 08q-problem.js). A batch is noted only as it leaves (BetaReports.attempt), so
+    /// waits, saying so, and sends it again: 08q-problem.js). A batch is noted only as it leaves (Diagnostics.attempt), so
     /// on a build with no beta reports, or with them off, this is always 0.
     func reportClaim(_ now: Date = Date()) -> TimeInterval {
         lock.lock(); defer { lock.unlock() }
-        if let b = betaAt {
+        if let b = diagAt {
             let since = now.timeIntervalSince(b)
             /* (outside audit #3, iOS LOW) the clock set back within the two minutes (the batch's time ahead of now) waits the
              * whole two minutes, as `replyClaim` holds them: it waited for nothing and went beside the batch */
@@ -349,8 +349,8 @@ final class OnionSpacing {
     /// True, and the lookup noted, when no batch went within `gap` before now and none is planned within `gap` after.
     func replyClaim(_ now: Date = Date()) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        if let b = betaAt, abs(now.timeIntervalSince(b)) < Self.gap { return false }
-        if let n = betaNext, n.timeIntervalSince(now) > -Self.gap, n.timeIntervalSince(now) < Self.gap { return false }
+        if let b = diagAt, abs(now.timeIntervalSince(b)) < Self.gap { return false }
+        if let n = diagNext, n.timeIntervalSince(now) > -Self.gap, n.timeIntervalSince(now) < Self.gap { return false }
         replyBefore = replyAt
         replyAt = now
         return true

@@ -21,6 +21,10 @@
    * It answers { found: [keys], checks, cut }: each key names what was found ("q:<quote>", "o:<quote>:<paid>",
    * "c:<case>:<day>") and never an amount; the phone keeps only salted hashes of keys it told (SomethingNew.swift). */
   var NEW_KEY = 'foxy.new';
+  // copy marks for later copies of dealt-with Ecash ID payments: [[pubkeyHex, day], ...], kept even while off
+  var NEW_MARKS_KEY = 'foxy.new.marks';
+  var NEW_MARKS_MOST = 4096;
+  var NEW_MARK_HEX = /^[0-9a-f]{64}$/;
   // one question to a mint, at most
   var NEW_ASK_MS = 12000;
   // at most this many questions to one mint in one run
@@ -35,6 +39,85 @@
   }
 
   function newSave(s) { save(NEW_KEY, { on: s.on === true, asked: s.asked === true, owed: s.owed === true }); }
+
+  function newMarksLoad(today) {
+    var day = Number.isInteger(today) ? today : Math.floor(Date.now() / 86400000);
+    var raw = load(NEW_MARKS_KEY, []);
+    if (!Array.isArray(raw)) return [];
+    var out = /** @type {Array<[string, number]>} */ ([]);
+    var seen = /** @type {Object<string, number>} */ ({});
+    raw.forEach(function (it) {
+      if (!Array.isArray(it) || it.length < 2) return;
+      var p = String(it[0] || '').toLowerCase();
+      var d = Math.floor(Number(it[1]));
+      if (!NEW_MARK_HEX.test(p) || !(d >= day)) return;
+      if (Object.prototype.hasOwnProperty.call(seen, p)) {
+        if (d > out[seen[p]][1]) out[seen[p]][1] = d;
+      } else {
+        seen[p] = out.length;
+        out.push([p, d]);
+      }
+    });
+    if (out.length > NEW_MARKS_MOST) out = out.slice(out.length - NEW_MARKS_MOST);
+    return out;
+  }
+
+  // High-water tracking of copy marks already acknowledged by native this session (avoids re-sending full list on every listen)
+  var newMarksSent = /** @type {Object<string, number>} */ ({});
+  var newMarksFullDay = -1;
+
+  /* Saves copy marks in the page's store (even while SOMETHING NEW is off) and forwards only new/extended marks when on. */
+  function newMarksAdd(entries, today) {
+    if (!Array.isArray(entries) || !entries.length) return [];
+    var day = Number.isInteger(today) ? today : Math.floor(Date.now() / 86400000);
+    var list = newMarksLoad(day);
+    var seen = /** @type {Object<string, number>} */ ({});
+    list.forEach(function (it, i) { seen[it[0]] = i; });
+    var added = /** @type {Array<[string, number]>} */ ([]);
+    entries.forEach(function (it) {
+      if (!Array.isArray(it) || it.length < 2) return;
+      var p = String(it[0] || '').toLowerCase();
+      var d = Math.floor(Number(it[1]));
+      if (!NEW_MARK_HEX.test(p) || !(d >= day) || d > day + 40) return;
+      if (Object.prototype.hasOwnProperty.call(seen, p)) {
+        if (d > list[seen[p]][1]) { list[seen[p]][1] = d; added.push([p, d]); }
+      } else {
+        seen[p] = list.length;
+        list.push([p, d]);
+        added.push([p, d]);
+      }
+    });
+    if (list.length > NEW_MARKS_MOST) list = list.slice(list.length - NEW_MARKS_MOST);
+    try { save(NEW_MARKS_KEY, list); } catch (e) {}
+    if (added.length && bridged() && newLoad().on) {
+      bridgeAsk('somethingNew', { op: 'marks', marks: added, today: day }, 20000).then(function () {
+        added.forEach(function (it) {
+          if (!(newMarksSent[it[0]] >= it[1])) newMarksSent[it[0]] = it[1];
+        });
+      }, function () {});
+    }
+    return list;
+  }
+
+  /* Hands active copy marks to the phone: full list when forced (turning on) or once per UTC day, and only unsent deltas on
+   * repeated listens the same day (0 bytes when native already has them). */
+  function newMarksSync(today, force) {
+    if (!bridged() || !newLoad().on) return;
+    var day = Number.isInteger(today) ? today : Math.floor(Date.now() / 86400000);
+    var list = newMarksLoad(day);
+    try { save(NEW_MARKS_KEY, list); } catch (e) {}
+    if (!list.length) return;
+    var send = (force || newMarksFullDay !== day)
+      ? list
+      : list.filter(function (it) { return !(newMarksSent[it[0]] >= it[1]); });
+    if (!send.length) return;
+    bridgeAsk('somethingNew', { op: 'marks', marks: send, today: day }, 20000).then(function () {
+      if (force || newMarksFullDay !== day) newMarksFullDay = day;
+      send.forEach(function (it) {
+        if (!(newMarksSent[it[0]] >= it[1])) newMarksSent[it[0]] = it[1];
+      });
+    }, function () {});
+  }
 
   // the switch's state: { on, phone } (phone: false in a browser, where there is no switch)
   function newView() { return { on: newLoad().on, phone: bridged() }; }
@@ -51,6 +134,7 @@
     return bridgeAsk('somethingNew', { op: 'first' }, 180000).then(function (t) {
       if (t !== 'ok') return 'off';
       newSave({ on: true, asked: true, owed: false });
+      newMarksSync(undefined, true);
       return 'on';
     }, function () { return 'off'; });
   }
@@ -62,12 +146,15 @@
       var on = t === 'ok';
       var s = newLoad();
       newSave({ on: on, asked: true, owed: on ? false : s.owed });
+      if (on) newMarksSync(undefined, true);
       return on ? 'on' : 'refused';
     });
   }
 
   // the switch turned off: off at once here, and owed to the phone until it hears it
   function newTurnOff() {
+    newMarksSent = {};
+    newMarksFullDay = -1;
     newSave({ on: false, asked: true, owed: true });
     if (!bridged()) return Promise.resolve('off');
     return bridgeAsk('somethingNew', { op: 'off' }, 20000).then(function () {
@@ -110,7 +197,7 @@
       (by[at] = by[at] || []).push(item);
     };
     (load(K.quotes, []) || []).forEach(function (e) {
-      if (!e || !e.mint || typeof e.quote !== 'string' || !e.quote || e.lockPub || e.issuedUnmatched) return;
+      if (!e || !e.mint || typeof e.quote !== 'string' || !e.quote || e.lockPub || e.issuedUnmatched || e.swap) return;
       // (asked already in this run, by the prepared collect: not again, and not taking another's place in the eight)
       if (skip && skip[e.quote]) return;
       if (e.unclaimed && (e.unclaimed.gaveUp || e.unclaimed.badSignatures || e.unclaimed.refused >= 3)) return;

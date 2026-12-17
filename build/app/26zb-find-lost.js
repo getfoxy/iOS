@@ -276,6 +276,8 @@
       // (Build 34) locked to the person it was sent to: only they can take it, and it is not offered back
       case 'ecash-out-locked': return { title: 'NOT PICKED UP YET', says: Number(v.until) > Date.now()
         ? 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them. If they don’t take it by ' + this.histDayName(new Date(Number(v.until)), new Date()) + ', it comes back to you by itself.'
+        : Number(v.until) > 0
+        ? 'Nobody took it in time. Foxy is bringing it back to you.'
         : 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them, and it can’t be taken back.' };
       case 'ecash-out-taken': return { title: 'PICKED UP', says: host + ' says this ecash was taken. Whoever holds it now was paid.' };
       case 'ecash-out-mine': return { title: 'NOT PICKED UP YET', says: 'Nobody has taken this ecash yet. RECEIVE IT takes it back into your balance.' };
@@ -338,7 +340,7 @@
     const w = this.flWords(v || {});
     const fix = v && v.fix && v.fix.op ? v.fix : null;
     // (a question before the check, not an answer: the beta report waits for the answer itself)
-    if (!fix || (fix.op !== 'askMint' && fix.op !== 'fromWords')) this.flBeta(v);
+    if (!fix || (fix.op !== 'askMint' && fix.op !== 'fromWords')) this.flDiag(v);
     const report = !!(v && v.report);
     const pills = [];
     if (fix) pills.push({ label: this.flFixLabel(fix.op, v), glow: true, tap: () => this.flDo(fix, v, c) });
@@ -458,7 +460,7 @@
       this.flChecking();
       Promise.resolve().then(() => W.retryRefusedClaim(fix.ref)).then((got) => {
         this.flCloseCard();
-        this.flBeta({ code: 'fixed' });
+        this.flDiag({ code: 'fixed' });
         this.stuckCollected(hit, got);
         this.loadHistory();
       }, (e) => { this.flCloseCard(); this.claimFailed(e, null, hit.mint); });
@@ -468,7 +470,7 @@
       this.flChecking();
       Promise.resolve().then(() => W.onchainClaim(fix.ref)).catch(() => W.onchainClaimAway(fix.ref)).then((n) => {
         this.flCloseCard();
-        if (Number(n) > 0) this.flBeta({ code: 'fixed' });
+        if (Number(n) > 0) this.flDiag({ code: 'fixed' });
         this.toast(Number(n) > 0 ? 'Collected ' + this.moneyIn(n, 'sat') : 'Nothing to collect yet.');
         this.refreshBalance();
         this.loadHistory();
@@ -535,7 +537,7 @@
   }
 
   flNothing(r, how) {
-    this.flBeta({ code: 'nothing', report: true });
+    this.flDiag({ code: 'nothing', report: true });
     this.flStep('nothing');
     this.flCard({
       tone: 'warn',
@@ -612,7 +614,7 @@
       ? 'At ' + host + ', ' + this.agoWords(Date.now() - start.t) + ': ' + this.moneyIn(start.n, u) + '. Now: ' + this.moneyIn(r.now, u) + '.'
       : 'Foxy’s money journal has no earlier balance at ' + host + ' to start from, so these come from history and what is held now.';
     const report = !!r.report || (booksOff && !start);
-    this.flBeta({ code: report ? 'unexplained' : 'explained', report });
+    this.flDiag({ code: report ? 'unexplained' : 'explained', report });
     this.flCard({
       tone: report ? 'warn' : 'ask',
       title: 'WHERE YOUR BALANCE WENT',
@@ -654,7 +656,7 @@
   flReport(v, ctx) {
     const fl = /** @type {any} */ (this._fl || {});
     const c = ctx || {};
-    this.flBeta({ code: 'report', report: true });
+    this.flDiag({ code: 'report', report: true });
     this.openReportProblem({
       from: 'findlost',
       path: (Array.isArray(fl.trail) && fl.trail.length ? fl.trail : [fl.path || 'menu']).slice(-12),
@@ -680,19 +682,19 @@
 
   /* The beta report of each case (b33/beta's `betaFindLost(path, answer, began)`, from its fixed lists): how the person came
    * and how it ended, once a case, and FIXED once a button fixed it. Nothing of the money, the mint or what was pasted. */
-  flBeta(v) {
+  flDiag(v) {
     const W = window.FoxyWallet;
     const fl = this._fl;
-    if (!fl || !W || typeof W.betaFindLost !== 'function') return;
-    const path = this.flBetaPath(fl);
-    const answer = this.flBetaAnswer(v);
-    if (!path || !answer || (fl.betaSaid && answer !== 'fixed' && answer !== 'report')) return;
-    fl.betaSaid = true;
-    try { W.betaFindLost(path, answer, fl.began); } catch (e) { /* a beta report never stops FIND LOST MONEY */ }
+    if (!fl || !W || typeof W.diagFindLost !== 'function') return;
+    const path = this.flDiagPath(fl);
+    const answer = this.flDiagAnswer(v);
+    if (!path || !answer || (fl.diagSaid && answer !== 'fixed' && answer !== 'report')) return;
+    fl.diagSaid = true;
+    try { W.diagFindLost(path, answer, fl.began); } catch (e) { /* a beta report never stops FIND LOST MONEY */ }
   }
 
   /// The beta report's path: history, sent.<how>, receive.<how> or low.
-  flBetaPath(fl) {
+  flDiagPath(fl) {
     const how = { ln: 'ln', ecash: 'ecash', chain: 'onchain', any: 'unknown' }[fl.answers && fl.answers.how] || 'unknown';
     if (fl.path === 'balance') return 'low';
     if (fl.path === 'sent' || fl.path === 'receive') return fl.path + '.' + how;
@@ -701,7 +703,7 @@
   }
 
   /// The beta report's answer, from the rule's code and button.
-  flBetaAnswer(v) {
+  flDiagAnswer(v) {
     const c = String((v && v.code) || '');
     if (c === 'fixed' || c === 'left' || c === 'explained') return c;
     // (an answer that fixed it, as a claim made with the words: said as fixed, even after an earlier SEARCH FURTHER said fixable)
@@ -718,7 +720,7 @@
   flEnd(code) {
     const fl = this._fl;
     void code;
-    if (fl && !fl.betaSaid) this.flBeta({ code: 'left' });
+    if (fl && !fl.diagSaid) this.flDiag({ code: 'left' });
     this._fl = null;
   }
 

@@ -1,7 +1,7 @@
 import XCTest
 import CryptoKit
-#if canImport(FoxyBetaReports)
-@testable import FoxyBetaReports
+#if canImport(FoxyDiagnostics)
+@testable import FoxyDiagnostics
 #else
 @testable import Foxy
 #endif
@@ -9,7 +9,7 @@ import CryptoKit
 /// The outside audit #2 of the app (Build 34-r2), group "replies", as its verifier proved it
 /// (Local/reports/build34/VERIFY-APP-R2-replies.md): NEW-H1 (a reply's lookup held back 140 s after every return to Foxy,
 /// whether or not a beta batch could go) and H7's remainder (a report that claims between a try's check and its leaving).
-/// Runs in tools/nativetests (module FoxyBetaReports) and in FoxyTests.
+/// Runs in tools/nativetests (module FoxyDiagnostics) and in FoxyTests.
 final class AuditR2RepliesTests: XCTestCase {
     private let onion = "http://" + String(repeating: "a", count: 52) + "abcd.onion/r"
     private var clock = Date(timeIntervalSince1970: 1_794_672_000)
@@ -21,13 +21,13 @@ final class AuditR2RepliesTests: XCTestCase {
         dirs.forEach { try? FileManager.default.removeItem(at: $0) }
     }
 
-    private func reports(beta: Bool) -> BetaReports {
+    private func reports(beta: Bool) -> Diagnostics {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("r2-replies-" + UUID().uuidString)
         dirs.append(dir)
-        let env = BetaReports.Env(beta: beta, build: "34", ios: "26", phone: "iPhone17,1", network: { "wifi" },
+        let env = Diagnostics.Env(enabled: beta, build: "34", ios: "26", phone: "iPhone17,1", network: { "wifi" },
                                   torUp: { [unowned self] in self.tor }, now: { [unowned self] in self.clock },
                                   random: { n in (0..<n).map { _ in UInt8.random(in: 0...255) } })
-        return BetaReports(dir: dir, env: env, destination: onion) { [unowned self] _, _, _, _, done in
+        return Diagnostics(dir: dir, env: env, destination: onion) { [unowned self] _, _, _, _, done in
             self.posts += 1
             done(.took)
         }
@@ -37,16 +37,16 @@ final class AuditR2RepliesTests: XCTestCase {
                                        "mint": "minibits", "counts": ["pieces": 21, "outputs": 3]]
 
     /// The app's hooks, run at once (the reports' queue and the main one alike).
-    private func front(_ r: BetaReports) -> BetaPutAway {
-        BetaPutAway(reports: r, reserve: 5, hooks: BetaPutAway.Hooks(
+    private func front(_ r: Diagnostics) -> DiagnosticsPutAway {
+        DiagnosticsPutAway(reports: r, reserve: 5, hooks: DiagnosticsPutAway.Hooks(
             beginTask: { _ in 1 }, endTask: { _ in }, remaining: { 30 }, after: { _, _ in },
             onQueue: { $0() }, onMain: { $0() }, log: { _ in }))
     }
 
-    /// One return to Foxy as BetaReportsApp.schedule makes it: the plan dropped, then planned only if a try could send.
-    private func returnToFoxy(_ r: BetaReports, _ s: OnionSpacing) -> Date {
+    /// One return to Foxy as DiagnosticsApp.schedule makes it: the plan dropped, then planned only if a try could send.
+    private func returnToFoxy(_ r: Diagnostics, _ s: OnionSpacing) -> Date {
         let planned = clock.addingTimeInterval(20)
-        s.betaPlanned(nil)
+        s.diagPlanned(nil)
         front(r).planFront(at: planned, spacing: s, still: { true })
         return planned
     }
@@ -117,34 +117,34 @@ final class AuditR2RepliesTests: XCTestCase {
         let t = clock
         let planned = returnToFoxy(r, s)
         XCTAssertFalse(s.replyClaim(t.addingTimeInterval(21)))
-        // the try comes due with Tor gone: nothing leaves, and the done takes the plan away (BetaReportsApp's `.send`)
+        // the try comes due with Tor gone: nothing leaves, and the done takes the plan away (DiagnosticsApp's `.send`)
         tor = false
         clock = planned
         var ended = false
-        r.flushIfDue { _ in BetaPutAway.frontEnded(at: planned, spacing: s); ended = true }
+        r.flushIfDue { _ in DiagnosticsPutAway.frontEnded(at: planned, spacing: s); ended = true }
         XCTAssertTrue(ended)
         XCTAssertEqual(posts, 0)
         XCTAssertTrue(s.replyClaim(planned.addingTimeInterval(1)), "nothing left: the lookup goes at once")
         // `.skip`: the plan goes; a newer plan is not taken by an older try's end
         let s2 = OnionSpacing()
-        s2.betaPlanned(planned)
-        BetaPutAway.frontEnded(at: planned, spacing: s2)
+        s2.diagPlanned(planned)
+        DiagnosticsPutAway.frontEnded(at: planned, spacing: s2)
         XCTAssertTrue(s2.replyClaim(t.addingTimeInterval(1)))
         let s3 = OnionSpacing()
-        s3.betaPlanned(planned.addingTimeInterval(20))
-        BetaPutAway.frontEnded(at: planned, spacing: s3)
+        s3.diagPlanned(planned.addingTimeInterval(20))
+        DiagnosticsPutAway.frontEnded(at: planned, spacing: s3)
         XCTAssertFalse(s3.replyClaim(t.addingTimeInterval(1)), "the newer try's plan stays")
         tor = true
     }
 
-    /// H7 remainder: a report the person sends between a try's `betaWait` and the batch leaving keeps the batch back
+    /// H7 remainder: a report the person sends between a try's `diagWait` and the batch leaving keeps the batch back
     /// (nothing posted, nothing noted); the same batch goes at a later try, two minutes after the report.
     func testAReportJustBeforeABatchLeavesKeepsTheBatchBack() {
         let r = reports(beta: true)
         let s = OnionSpacing(); r.spacing = s
         r.markSeen(); r.setOn(true); r.record(good)
         clock = clock.addingTimeInterval(8 * 3600)
-        XCTAssertEqual(s.betaWait(clock), 0, "the try's check: nothing near")
+        XCTAssertEqual(s.diagWait(clock), 0, "the try's check: nothing near")
         XCTAssertEqual(s.reportClaim(clock), 0, "the person's report goes now")
         var outcome: Bool?
         r.flushIfDue { outcome = $0 }
@@ -159,20 +159,20 @@ final class AuditR2RepliesTests: XCTestCase {
     /// NEW-H1 in the app's own file: no observers (no tries, no plans) on an App Store build, and no plan noted without
     /// asking whether the try could send.
     func testTheAppPlansOnlyTriesThatCanSend() throws {
-        let app = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Debug/BetaReportsApp.swift"), encoding: .utf8)
+        let app = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Debug/DiagnosticsApp.swift"), encoding: .utf8)
         let begin = try XCTUnwrap(app.range(of: "static func begin()"))
         let gate = try XCTUnwrap(app.range(of: "guard keepsReports else { return }", range: begin.upperBound..<app.endIndex))
         let firstObserver = try XCTUnwrap(app.range(of: "addObserver", range: begin.upperBound..<app.endIndex))
         XCTAssertLessThan(gate.lowerBound, firstObserver.lowerBound, "a build that keeps no reports adds no observers")
         // (the keeper, 2026-12-12) every build keeps them, the App Store's too, named Diagnostics there
         XCTAssertTrue(app.contains("static let keepsReports = true"))
-        XCTAssertTrue(app.contains("beta: keepsReports,"), "the reports' gate is keepsReports, not the receipt")
-        XCTAssertFalse(app.contains("guard isBetaBuild else"))
+        XCTAssertTrue(app.contains("enabled: keepsReports,"), "the reports' gate is keepsReports, not the receipt")
+        XCTAssertFalse(app.contains("guard isSandboxBuild else"))
         let wake = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Notify/SomethingNewWake.swift"), encoding: .utf8)
-        XCTAssertTrue(wake.contains("wakeSendsBeta(isBeta: BetaReports.keepsReports"), "a background run sends on an App Store build too")
-        XCTAssertFalse(app.contains("betaPlanned(Date()"), "never planned unasked")
+        XCTAssertTrue(wake.contains("wakeSendsDiagnostics(enabled: Diagnostics.keepsReports"), "a background run sends on an App Store build too")
+        XCTAssertFalse(app.contains("diagPlanned(Date()"), "never planned unasked")
         XCTAssertTrue(app.contains("frontPlan.planFront(at: planned"))
-        XCTAssertTrue(app.contains("case .skip: BetaPutAway.frontEnded(at: planned"))
+        XCTAssertTrue(app.contains("case .skip: DiagnosticsPutAway.frontEnded(at: planned"))
         XCTAssertTrue(app.contains("shared.flushIfDue { _ in"))
     }
 
@@ -256,7 +256,7 @@ final class AuditR2RepliesTests: XCTestCase {
     /// (The keeper, 2026-12-12) An App Store build keeps and sends the reports (Diagnostics) as TestFlight does: with them on
     /// and a step due, a return plans the try and the batch leaves; with nothing due, a reply's lookup still goes at once.
     func testAnAppStoreBuildSendsDiagnosticsAndStillLooksRepliesUpAtOnce() {
-        let store = reports(beta: true)        // BetaReportsApp: beta: keepsReports, true on every build
+        let store = reports(beta: true)        // DiagnosticsApp: beta: keepsReports, true on every build
         let s = OnionSpacing(); store.spacing = s
         store.markSeen()
         XCTAssertTrue(store.state.on, "on by default once the notice was seen")
@@ -269,7 +269,7 @@ final class AuditR2RepliesTests: XCTestCase {
         XCTAssertFalse(s.replyClaim(clock.addingTimeInterval(1)), "a batch due and planned: the lookup waits for it")
         clock = planned
         var left = false
-        store.flushIfDue { left = $0; BetaPutAway.frontEnded(at: planned, spacing: s) }
+        store.flushIfDue { left = $0; DiagnosticsPutAway.frontEnded(at: planned, spacing: s) }
         XCTAssertTrue(left)
         XCTAssertEqual(posts, 1, "the due batch left")
         let after = clock

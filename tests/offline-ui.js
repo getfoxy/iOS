@@ -284,7 +284,8 @@ check('a row is at risk only while it is still waiting',
 //  at risk, being failed, so AT RISK still comes first)
 check('the detail screen says AT RISK where it would say PENDING',
   // (Build 33: a payment that did not go and pieces spent elsewhere say so, then an invoice's own row, after WRITTEN OFF and before FAILED)
-  /txStatus: tx\.tillKept \? 'NOT PAID' : tx\.highRisk \? 'HIGH RISK' : tx\.atRisk \? 'AT RISK' : tx\.writtenOff \? 'WRITTEN OFF'\s*: tx\.didNotGo \? 'DID NOT GO' : tx\.spentElsewhere \? 'SPENT ELSEWHERE' : tx\.invoice === 'expired' \? 'EXPIRED' : tx\.invoice === 'waiting' \? 'NOT PAID YET' : tx\.failed \? 'FAILED' : tx\.cardWaits \? 'SETTLES ONLINE' : tx\.pending \? 'PENDING' : 'COMPLETE'/.test(app));
+  // (Build 35 1A: an unclaimed locked send says NOT PICKED UP YET before PENDING)
+  /txStatus: tx\.tillKept \? 'NOT PAID' : tx\.highRisk \? 'HIGH RISK' : tx\.atRisk \? 'AT RISK' : tx\.writtenOff \? 'WRITTEN OFF'\s*: tx\.didNotGo \? 'DID NOT GO' : tx\.spentElsewhere \? 'SPENT ELSEWHERE' : tx\.cidSpent \? 'TAKEN BACK OR COLLECTED' : tx\.invoice === 'expired' \? 'EXPIRED' : tx\.invoice === 'waiting' \? 'NOT PAID YET' : tx\.failed \? 'FAILED' : tx\.cardWaits \? 'SETTLES ONLINE' : \(tx\.pending && tx\.dir === 'out' && txLocked && !tx\.card\) \? 'NOT PICKED UP YET' : tx\.pending \? 'PENDING' : 'COMPLETE'/.test(app));
 check('and explains what that means, in the person\u2019s words',
   /txAtRiskLine[\s\S]{0,240}?spend their copy and take it back/.test(app));
 check('and the markup really draws that explanation',
@@ -335,7 +336,7 @@ check('and the token is kept, because an unconfirmed tap may not have arrived',
   /handedByTap: meta\.handed === 'tap'/.test(app) && /txHasToken: !!txText,/.test(app),
   'showing it again hands it to the same person, which is not a double spend');
 check('but it is never offered back',
-  /txCanReclaim: !!tx\.token && tx\.dir !== 'in' && !tx\.handedByTap && !this\.offlineNow\(\)/.test(app),
+  /txCanReclaim: !!tx\.token && tx\.dir !== 'in' && !tx\.handedByTap && !txLocked && !this\.offlineNow\(\)/.test(app),
   'RECLAIM swaps the proofs away from whoever is holding them on trust');
 check('and the markup really gates the button on it',
   /<sc-if value="\{\{ txCanReclaim \}\}">/.test(markup),

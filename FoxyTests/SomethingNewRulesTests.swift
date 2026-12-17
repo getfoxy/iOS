@@ -155,12 +155,12 @@ final class SomethingNewRulesTests: XCTestCase {
     }
 
     func testTheBetaStepIsCountsOnly() {
-        let s = R.betaStep(ms: 12_345, found: true, cut: false, checks: 3, plan: .look)
+        let s = R.diagStep(ms: 12_345, found: true, cut: false, checks: 3, plan: .look)
         XCTAssertEqual(s.step, "notify.check")
         XCTAssertEqual(s.outcome, "ok")
         XCTAssertEqual(s.code, "new.found")
         XCTAssertEqual(s.counts, ["checks": 3])
-        XCTAssertEqual(R.betaStep(ms: 1, found: false, cut: true, checks: 0, plan: .peek).code, "new.peek.none")
-        XCTAssertEqual(R.betaStep(ms: 1, found: false, cut: true, checks: 0, plan: .peek).outcome, "cut")
+        XCTAssertEqual(R.diagStep(ms: 1, found: false, cut: true, checks: 0, plan: .peek).code, "new.peek.none")
+        XCTAssertEqual(R.diagStep(ms: 1, found: false, cut: true, checks: 0, plan: .peek).outcome, "cut")
     }
 }

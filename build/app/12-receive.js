@@ -59,6 +59,7 @@
      * and a tap meanwhile ask what is on screen now. A tip added was charged as the amount before it (red team 2026-11-22,
      * POS-H9). */
     this._invoiceRun = (this._invoiceRun || 0) + 1;
+    this._recvNote = '';
     this.setState({ invoice: '', invoiceHash: '', invoiceErr: '', recvAmount: null, recvExpiresAt: null });
     if (!W || !W.connected) { this.setState({ invoiceErr: 'No wallet connected.' }); return; }
     /* An invoice being made at the mint the phone is on, from here to the mint's answer (`_invMaking`): the trip home
@@ -139,7 +140,9 @@
     // `ways` is { onion, nostr }, either of which may be missing
     // the part that is a tip, on a cashier's code that offers tips (26p-till-tips.js `tillTipOpt`)
     const tipOpt = this.tillTipOpt ? this.tillTipOpt(inUsd ? Math.round(Number(sats) || 0) : (cents > 0 ? 0 : sats), inUsd ? 0 : cents) : {};
+    const gen = this._inboxGen || 0;
     const make = ways => {
+      if (gen !== (this._inboxGen || 0)) return '';
       const text = inUsd
         ? W.paymentRequest(Math.round(Number(sats) || 0), Object.assign({ deliverTo: ways, purpose: why, unit: 'usd', kept: kept }, tillOpts, tipOpt))
         : W.paymentRequest(cents > 0 ? 0 : sats,
@@ -148,7 +151,9 @@
        * once those writes are on disk: until then the screen keeps its loading code (`qrLoadingSrc`). With no native
        * store (a browser), settled() has nothing to wait for. */
       const shown = () => {
+        if (gen !== (this._inboxGen || 0)) return '';
         this._creqs[key] = Object.assign({ text: text, inbox: ways }, sale ? { sale } : {});
+        if (ways && this._inboxUrl === ways) this._inboxShown = true;
         this.setState({ creqMade: Date.now() });
         return text;
       };
@@ -183,6 +188,7 @@
       : (this._inboxOpening || (W.openInbox ? W.openInbox() : Promise.reject(new Error('no inbox'))));
     this._inboxOpening = opening;
     const both = opening.then(ways => {
+      if (gen !== (this._inboxGen || 0)) return null;
       this._inboxOpening = null;
       this._inboxUrl = ways;
       // (a screen left while it was opening closes it: `syncInbox`, neon audit REL-CONN-27)
@@ -399,6 +405,7 @@
      * (`_inboxGen`, red team 2026-11-23) */
     this._inboxGen = (this._inboxGen || 0) + 1;
     this._inboxUrl = null;
+    this._inboxShown = false;
     this._inboxOpening = null;
     this._inboxLeftAt = 0;
     // (a keeper's sale's requests noted first: a payer who scanned before the trip still pays the sale, 26m-till.js `tillSaleNote`)
@@ -421,6 +428,9 @@
     if (this.tillWake) this.tillWake(tillWaits ? -1 : 0);
     // (the Ecash ID's, when it waits, is the armed wait's own: `_cidWakeT`; one that ran out under the lock listens now)
     if (this.cidWake && (!cidWaits || (armed.cidFired && !armed.cidDone))) this.cidWake();
+    // and any open 24-hour Cashu-code requests whose Nostr keys are in Keychain
+    const W = window.FoxyWallet;
+    if (W && W.reqListen) Promise.resolve(W.reqListen()).catch(() => {});
   }
 
   /* The return's wait for one of its two inboxes (DEP-T5), decided the moment Foxy comes back (`watchWake`), before the lock
@@ -493,6 +503,7 @@
     const W = window.FoxyWallet;
     let till = !!(this.state && this.state.till);
     if (!till) { try { till = !!(W && W.tillPasses && W.tillPasses().length > 0); } catch (e) { till = false; } }
+    if (!till) { try { till = !!(W && W.tillPendingCount && W.tillPendingCount() > 0); } catch (e) { till = false; } }
     if (!till) return 0;
     const b = new Uint8Array(4);
     window.crypto.getRandomValues(b);
@@ -638,8 +649,13 @@
      * It costs nothing to wait: the phone hands the next screen a fresh warm
      * address immediately (warmSpare), and backgrounding still closes
      * everything outright. */
-    const shown = Object.keys(this._creqs || {}).length > 0;
+    /* `_creqs` is emptied as soon as a request is paid (`forgetRequests`,
+     * `syncTill`), so `_inboxShown` remembers that a request naming this
+     * address was shown: the address stays up 90 s for another payment to the
+     * same code, and an address nobody was ever given still goes at once. */
+    const shown = !!this._inboxShown || Object.keys(this._creqs || {}).length > 0;
     this._inboxUrl = null;
+    this._inboxShown = false;
     if (this.tillSaleNote) this.tillSaleNote();
     this._creqs = {};
     if (W && W.closeInbox) W.closeInbox(shown ? 90 : 0);
@@ -743,6 +759,10 @@
      * landed at this phone's own mint, and not before (`carryHomeNow`). */
     const carrying = /^carry:/.test(String(ev.purpose || '')) && !!this.carryHomeNow;
     if (carrying && ev.id) this.txIsNew('req-' + ev.id);
+    // a receive screen paid by Cashu request / tap: retire its unused invoice row (the quote record & key stay)
+    if (!split && !carrying && this.state && this.state.invoiceHash && W && W.retireInvoiceRow) {
+      try { W.retireInvoiceRow(this.state.invoiceHash); } catch (e) {}
+    }
     this.refreshBalance();
     this.loadHistory();
     /* A payment taken at somebody else's mint, on their behalf, because they
@@ -1033,8 +1053,11 @@
     /* A cashier's till: the ecash the mint signs for this invoice is locked to the keeper's key, and goes to the keeper
      * (26m-till.js, `tillLockFor`; the wallet's `invoice`). Asked as it always was otherwise. */
     const tillLock = this.tillLockFor ? this.tillLockFor() : '';
+    const replaces = String((this.state && this.state.invoiceHash) || '');
     // (and the part of it that is a tip, on a cashier's code that offers tips: 26p-till-tips.js `tillTipOpt`)
-    const attempt = (n, waits) => (tillLock ? W.invoice(sats, memo, Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(sats) : {})) : W.invoice(sats, memo)).catch(e => {
+    const attempt = (n, waits) => (tillLock
+      ? W.invoice(sats, memo, Object.assign({ lockPub: tillLock }, replaces ? { replaces } : {}, this.tillTipOpt ? this.tillTipOpt(sats) : {}))
+      : W.invoice(sats, memo, replaces ? { replaces } : undefined)).catch(e => {
       /* A mint switched to a moment ago that has not answered yet (`switchTo`): the invoice is its to make, so the
        * screen waits for it, as long as a connect waits, without spending a try; one that will not answer ends it. */
       if (e && e.foxyConnecting && waits < WAITS && W.routeSoon) {
@@ -1076,6 +1099,7 @@
       }
       W.tag(inv.hash, { note: memo });
       // the note belonged to this invoice, not the next one
+      if (this._recvNote && W && W.tag && inv && inv.hash) W.tag(inv.hash, { note: this._recvNote });
       this.setState({ invoice: inv.bolt11, invoiceHash: inv.hash, note: '', noteDraft: '' });
       // the watch polls and claims at whichever mint is connected, so a mint
       // switch waits until it has paid, expired or been stopped (moneyBusy)
@@ -1188,7 +1212,8 @@
     const G = window.FoxyGate;
     // (a cashier's till: locked to the keeper's key, as `openReceiveNow` asks)
     const tillLock = this.tillLockFor ? this.tillLockFor() : '';
-    const attempt = (n, waits) => W.invoice(cents, memo, Object.assign({ unit: 'usd' }, tillLock ? Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(cents) : {}) : {})).catch(e => {
+    const replaces = String((this.state && this.state.invoiceHash) || '');
+    const attempt = (n, waits) => W.invoice(cents, memo, Object.assign({ unit: 'usd' }, replaces ? { replaces } : {}, tillLock ? Object.assign({ lockPub: tillLock }, this.tillTipOpt ? this.tillTipOpt(cents) : {}) : {})).catch(e => {
       // a mint switched to that has not answered yet: waited for, as `openReceiveNow` waits
       if (e && e.foxyConnecting && waits < 3 && W.routeSoon) {
         return W.routeSoon(this.MINT_ANSWER_WAIT_MS).then(ok => { if (!ok) throw e; return attempt(n, waits + 1); });
@@ -1203,6 +1228,7 @@
       if (this._usdCodeMaking === mine) this._usdCodeMaking = 0;
       if (mine !== this._invoiceRun) { console.log('[foxy] dollar invoice: an older request answered late; letting it go'); return; }
       if (W.tag) W.tag(inv.hash, { note: memo });
+      if (this._recvNote && W && W.tag && inv && inv.hash) W.tag(inv.hash, { note: this._recvNote });
       this.setState({ invoice: inv.bolt11, invoiceHash: inv.hash, note: '', noteDraft: '' });
       this.usdInvoiceUp(inv, mine);
     }).catch(e => {
@@ -1538,20 +1564,24 @@
       this.offlineInvoiceCard();
       return true;
     }
-    const overLightning = () => this.setState(p => ({
-      screen: 'sendConfirm',
-      stack: p.stack.concat([p.screen]),
-      flow: 'send',
-      asset: 'BITCOIN',
-      network: 'LIGHTNING',
-      recipientKind: 'invoice',
-      recipient: t,
-      unit: 'SATS',
-      amount: String(sats),
-      payFrom: 'BITCOIN',
-      // (paid through the mint: no mark left from an earlier scan makes it a token, `payingAsToken`)
-      payAsToken: '',
-    }));
+    const overLightning = () => {
+      this._quotedFor = null;
+      this._feeClearedFor = null;
+      return this.setState(p => ({
+        screen: 'sendConfirm',
+        stack: p.stack.concat([p.screen]),
+        flow: 'send',
+        asset: 'BITCOIN',
+        network: 'LIGHTNING',
+        recipientKind: 'invoice',
+        recipient: t,
+        unit: 'SATS',
+        amount: String(sats),
+        payFrom: 'BITCOIN',
+        // (paid through the mint: no mark left from an earlier scan makes it a token, `payingAsToken`)
+        payAsToken: '',
+      }));
+    };
     /* A connection on its way: straight to the confirmation. Whether the
      * invoice is the mint's own is answered from what is on file above; asking
      * the mint for what is not (below) needs the connection that is not up. */
@@ -1624,10 +1654,10 @@
     /* SEND ALL's own rows (a crossing's landing, a move's melt, a leg's payment) are reported by its own screen alone: a
      * crossing's landing came up as RECEIVED over SEND ALL's report, and the last payment as SENT over home after it
      * (the keeper's test, 2026-12-11). `saOwnsEv`, 26zc-send-all.js. */
-    if (!ev.force && this.saOwnsEv && this.saOwnsEv(ev)) {
+    if (!ev.force && ((this.saOwnsEv && this.saOwnsEv(ev)) || this.state.mrMint)) {
       this.txIsNew(ev.hash || ev.tokenHash);
       if (this._paidQueue) this._paidQueue = this._paidQueue.filter((q) => !(q && q.hash && q.hash === ev.hash));
-      console.log('[foxy] confirmation: SEND ALL’s own, said on its screen, not raised');
+      console.log('[foxy] confirmation: SEND ALL or mint removal’s own, not raised');
       return;
     }
 
@@ -1807,7 +1837,7 @@
       /* But a payment claimed at another mint than the one the phone is on (an on-chain deposit to an address made on
        * a visit, `onchainClaimAway`) is in that mint's pile: NOW AT it, the card transfer's line. It said ADDED TO this
        * balance, which did not move. */
-      paidPlace: nowAt ? { label: 'NOW AT', to: nowAt } : null,
+      paidPlace: (!out && ev.forKeeper) ? { label: 'SENT TO', to: 'THE KEEPER' } : (nowAt ? { label: 'NOW AT', to: nowAt } : null),
       // what arrived or left in its own unit, read first by the paid screen: cents for dollars
       paidUnit: ev.unit || 'sat',
       paidAmount: ev.amount != null ? ev.amount : ev.sats,
@@ -1824,7 +1854,7 @@
       paidAskAgeMs: !out && (ev.askConvert || Number(ev.satsAsked) > 0) && Number(ev.askAgeMs) >= 0 ? Number(ev.askAgeMs) : 0,
       paidConvert: !out && !!ev.askConvert && (Number(ev.usdAsked) > 0 || Number(ev.satsAsked) > 0),
       payOut: out,
-      paidTo: ev.to || (out ? p.recipient : ''),
+      paidTo: ev.to || (out && ev.memo && /^To /.test(String(ev.memo)) ? String(ev.memo).slice(3) : '') || (out ? p.recipient : ''),
       asset: 'BITCOIN',
       unit: 'SATS',
       amount: String(ev.unit && ev.unit !== 'sat' ? 0 : ev.sats),

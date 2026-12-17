@@ -26,9 +26,9 @@ final class NewPeek {
     private var done: (([String], Bool) -> Void)?
     private var timer: DispatchWorkItem?
 
-    /// Asks `asks` at `relay`, and answers the new wrap ids (not in `read`) and whether every REQ was answered to its
-    /// end, within `within` seconds. With nothing to ask, at once.
-    func run(_ asks: [CashuIDPeek.Ask], relay: URL, read: Set<String>, within: TimeInterval,
+    /// Asks `asks` at `relay`, and answers the new wrap ids (not in `read`, and whose outer wrap pubkey is not in
+    /// `marks`) and whether every REQ was answered to its end, within `within` seconds. With nothing to ask, at once.
+    func run(_ asks: [CashuIDPeek.Ask], relay: URL, read: Set<String>, marks: Set<String> = [], within: TimeInterval,
              done: @escaping (_ fresh: [String], _ ended: Bool) -> Void) {
         guard !asks.isEmpty, let socket = connect(relay, "new-peek-" + UUID().uuidString.lowercased()) else {
             done([], asks.isEmpty)
@@ -41,7 +41,7 @@ final class NewPeek {
         DispatchQueue.main.asyncAfter(deadline: .now() + max(1, within), execute: t)
         waiting = asks
         for _ in 0..<min(asks.count, NostrInbox.mostOpenAsks) { sendNext(socket) }
-        listen(socket, known: read)
+        listen(socket, known: read, marks: marks)
     }
 
     /// The next REQ waiting, as the inbox sends it (`NostrInbox.ask`, limit 500, no `until` on a first page).
@@ -57,7 +57,7 @@ final class NewPeek {
         }
     }
 
-    private func listen(_ socket: NostrRelaySocket, known: Set<String>) {
+    private func listen(_ socket: NostrRelaySocket, known: Set<String>, marks: Set<String>) {
         socket.receiveText { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.socket === socket else { return }
@@ -65,10 +65,11 @@ final class NewPeek {
                 case .failure: self.finish(false)
                 case .success(let line):
                     switch Self.line(line) {
-                    case .event(let sub, let id) where self.open.contains(sub):
+                    case .event(let sub, let id, let pub) where self.open.contains(sub):
                         /* (outside audit #2 M11) only a wrap to one of the REQ's keys whose id and signature are its own: a
-                         * relay's junk never says "You have something new", nor fills what is kept for the open */
-                        if !known.contains(id), !self.found.contains(id), self.found.count < 64,
+                         * relay's junk never says "You have something new", nor fills what is kept for the open.
+                         * A wrap whose outer pubkey is in `marks` is a later copy of a payment already dealt with: quiet. */
+                        if !known.contains(id), !marks.contains(pub), !self.found.contains(id), self.found.count < 64,
                            Self.wrapAsked(line, id: id, keys: self.keysOf[sub] ?? []) {
                             self.found.append(id)
                             if let e = SomethingNewRules.heldEvent(line: line), e.id == id, self.held.count < SomethingNewRules.heldMost {
@@ -94,7 +95,7 @@ final class NewPeek {
                         self.finish(false); return
                     default: break
                     }
-                    self.listen(socket, known: known)
+                    self.listen(socket, known: known, marks: marks)
                 }
             }
         }
@@ -120,17 +121,18 @@ final class NewPeek {
         return wrap.id.lowercased() == id
     }
 
-    enum Line: Equatable { case event(String, String), end(String), closed(String), notice, other }
+    enum Line: Equatable { case event(String, String, String), end(String), closed(String), notice, other }
 
-    /// One relay line: an EVENT's subscription and its wrap's id (kind 1059 only), an EOSE, a CLOSED (its subscription) or a NOTICE.
+    /// One relay line: an EVENT's subscription, wrap id and outer pubkey (kind 1059 only), an EOSE, a CLOSED (its subscription) or a NOTICE.
     static func line(_ text: String) -> Line {
         guard text.utf8.count <= 300_000, let data = text.data(using: .utf8),
               let parts = try? JSONSerialization.jsonObject(with: data) as? [Any], let kind = parts.first as? String else { return .other }
         switch kind {
         case "EVENT":
             guard parts.count >= 3, let sub = parts[1] as? String, let ev = parts[2] as? [String: Any],
-                  (ev["kind"] as? Int) == 1059, let id = (ev["id"] as? String)?.lowercased(), id.count == 64 else { return .other }
-            return .event(sub, id)
+                  (ev["kind"] as? Int) == 1059, let id = (ev["id"] as? String)?.lowercased(), id.count == 64,
+                  let pub = (ev["pubkey"] as? String)?.lowercased(), pub.count == 64 else { return .other }
+            return .event(sub, id, pub)
         case "EOSE":
             guard parts.count >= 2, let sub = parts[1] as? String else { return .other }
             return .end(sub)

@@ -141,9 +141,9 @@ enum WebStore {
      *                            in a pile, a melt or `foxy.req.unclaimed`); money only where it holds a piece (STR-C2).
      *   foxy.till.sales          the keeper's notes of sale keys: no piece and no private key; carried instead
      *                            (`Leftovers.carried`, STR-H13).
-     *   foxy.till.outbox         a cashier's payments for the keeper: money while a row has no `sentAt` (not yet sent),
-     *                            or is `stranded` (POS-H13). A sent row keeps its proofs, locked to the keeper, for 7
-     *                            days past its code's end (`tillOutboxTidy`): they are the keeper's now, not this phone's. */
+     *   foxy.till.outbox         a cashier's payments for the keeper: money until the keeper's phone confirms (`confirmedAt`),
+     *                            or while `stranded` (POS-H13). A relay taking it (`sentAt`) is not enough; only keeper
+     *                            confirmation erases the copy. */
     static let byEntry: Set<String> = ["foxy.cashu.onchain.out", "foxy.flashcard.kept", "foxy.flashcard.swaps", "foxy.till.outbox"]
     static let offList: Set<String> = ["foxy.cashu.convert", "foxy.till.sales"]
     static let alwaysMoney: Set<String> = listedMoney.subtracting(byEntry).subtracting(offList)
@@ -213,9 +213,9 @@ enum WebStore {
             guard let list = parsed as? [Any] else { return !blank(parsed) }
             return list.contains { e in
                 guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
-                // not sent, as the wallet's `!r.sentAt` reads it: absent, null, 0 or empty text
-                let sent = r["sentAt"]
-                if !present(sent) || (sent as? NSNumber)?.doubleValue == 0 || (sent as? String)?.isEmpty == true { return true }
+                // money until the keeper's phone confirms (`confirmedAt`); a relay taking it (`sentAt`) is not enough
+                let conf = r["confirmedAt"]
+                if !present(conf) || (conf as? NSNumber)?.doubleValue == 0 || (conf as? String)?.isEmpty == true { return true }
                 return present(r["stranded"]) && (r["stranded"] as? Bool) != false
             }
         case "foxy.cid.outbox":

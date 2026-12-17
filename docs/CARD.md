@@ -276,9 +276,10 @@ This is the phone's side; the card's is the card program's *The clock and the li
   signed for with no PIN count against it, each as the whole of its pieces, the card's own change included. On a card of
   2.3 it has a window of its own, and a switch for it: with the window on, the allowance comes back 24 hours after the
   window began, and with it off (`01`, which every set-up here writes) it comes back only once the card is armed. Either
-  way the clock alone never brings it back, and an owner's good proof ends the window at once. The card is armed by its
-  owner's proof (any visit of the owner's phone), and by a PIN typed in a tap that pays nothing; a PIN typed for a payment
-  arms nothing. So the allowance fills again when the card next visits its holder's phone. `cardSetLimit(link, { sats,
+  way the clock alone never brings it back, and an owner's good proof ends the window at once. From software 3.0, a PIN
+  typed in a tap that pays nothing arms nothing (D208); the card is armed by its owner's phone (any visit with the
+  owner's proof), or on a card with no owner by VIEW AS GUEST's finished hold (applet 3.2 `requireHistory`). A PIN typed
+  for a payment arms nothing. So the allowance fills again when the card next visits its holder's phone. `cardSetLimit(link, { sats,
   noPin: true, usd })` sets it (or `noPin: <sats>`; zero is none), as the card's owner, in the owner's limit command with the
   day's limit and the limit on one tap as the card has them, so neither's window or count begins again. An allowance
   whose number does not change keeps its count. Set in dollars (`usd`), it is kept in dollars on

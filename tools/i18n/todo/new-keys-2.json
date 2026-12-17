@@ -6,7 +6,7 @@
   "web.units": 0,
   "ios.exact": 0,
   "ios.patterns": 0,
-  "dropped": 69,
+  "dropped": 73,
   "recheck": 2
  },
  "web": {
@@ -21,9 +21,12 @@
  "dropped": [
   "(key held)",
   "0 0 auto",
+  "Beta reports are off. Everything waiting was deleted.",
+  "Beta reports are on.",
   "Cash App",
   "Coinos",
   "English",
+  "Everything waiting is deleted from this phone. Beta reports stay on: turn them off in SETTINGS.",
   "Flash",
   "It is kept at this many dollars: this phone sets the card again when the price has moved.",
   "Money may be waiting for this card. Tap it with its PIN to check and put it on.",
@@ -39,6 +42,7 @@
   "Two balances, one wallet.",
   "What do you want to hold at this mint? You can change it any time from the menu.",
   "Which currency would you like to hold? You can change this later.",
+  "it is from an earlier test build of Foxy",
   "removed.",
   "set.",
   "g_0_all_of_it_moves_then_1_0e1",

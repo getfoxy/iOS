@@ -1,13 +1,13 @@
 import XCTest
-#if canImport(FoxyBetaReports)
-@testable import FoxyBetaReports
+#if canImport(FoxyDiagnostics)
+@testable import FoxyDiagnostics
 #else
 @testable import Foxy
 #endif
 
 /// The outside audit of 2026-12-11, as its privacy verifier proved it (Local/reports/build34/VERIFY-AUDIT-privacy.md), in
 /// the help team's and the reports' native checks (Foxy/Debug/HelpTeam.swift, ProblemReports.swift): M1, H6, H7, M4.
-/// Runs in tools/nativetests (module FoxyBetaReports) and in FoxyTests.
+/// Runs in tools/nativetests (module FoxyDiagnostics) and in FoxyTests.
 final class AuditPrivacyHelpTests: XCTestCase {
     private let code = "FX-7K3Q9P"
     private let token = "cashuBo2FteCJodHRwczovL21pbnQuZXhhbXBsZS5vcmdhdWNzYXRhdIGiYWlIAJofKTJT5B5hcIOkYWEBYXN4QDQwN2"
@@ -59,11 +59,11 @@ final class AuditPrivacyHelpTests: XCTestCase {
     func testAReportKeepsTwoMinutesFromABetaBatch() {
         let t0 = Date(timeIntervalSince1970: 2_000_000_000)
         let a = OnionSpacing()
-        a.betaTried(t0)
+        a.diagTried(t0)
         XCTAssertEqual(a.reportClaim(t0.addingTimeInterval(30)), 90, accuracy: 0.001, "a batch left 30 s ago: not yet, 90 s more")
-        XCTAssertEqual(a.betaWait(t0.addingTimeInterval(31)), 0, "a report told not yet is noted as nothing")
+        XCTAssertEqual(a.diagWait(t0.addingTimeInterval(31)), 0, "a report told not yet is noted as nothing")
         XCTAssertEqual(a.reportClaim(t0.addingTimeInterval(121)), 0, "two minutes on, it goes")
-        XCTAssertEqual(a.betaWait(t0.addingTimeInterval(122)), 119, accuracy: 0.001, "and a batch waits two minutes after it")
+        XCTAssertEqual(a.diagWait(t0.addingTimeInterval(122)), 119, accuracy: 0.001, "and a batch waits two minutes after it")
         let b = OnionSpacing()
         XCTAssertEqual(b.reportClaim(t0), 0, "no batch ever left: it goes at once")
         XCTAssertEqual(ProblemReports.reportNotYet(89.2), "Not yet: 90 s", "the page's PROBLEM_NOT_YET")

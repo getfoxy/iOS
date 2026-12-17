@@ -246,15 +246,13 @@
     return this.stageMoney(this.fcHeld(fc, other), other);
   }
 
-  /* The unit a card's limit is typed in (software 1.23, one figure for both currencies, kept in cents): a card that holds dollars only
-   * takes it in dollars; a card that holds bitcoin, alone or with dollars, in dollars or sats, as a bitcoin card's keypad offers them.
-   * A card before 1.23 in its own unit. */
+  /* The unit a card's limit is typed in: the one the card keeps its limits in, its record's (`fc.unit`: cents on a dollar card, sats on
+   * any other), whatever it holds now. The card takes a limit as the number it is given, in its own unit, and turns only payments of
+   * the other currency at its rate: so a dollar card that holds bitcoin is set in dollars, and a bitcoin card that holds dollars alone
+   * in dollars or sats, as a bitcoin card's keypad offers them. A card before 1.23 in its own unit. */
   fcLimitUnit() {
     const fc = this.state.fc;
     if (!(fc && fc.v123)) return this.fcUnit();
-    /* (by what it holds, the design's rule: bitcoin held, dollars or sats; dollars alone, dollars; nothing yet, by what it was set up to hold) */
-    if (this.fcHeld(fc, 'sat') > 0) return 'sat';
-    if (this.fcHeld(fc, 'usd') > 0) return 'usd';
     return fc.unit === 'usd' ? 'usd' : 'sat';
   }
 
@@ -402,7 +400,7 @@
 
   // the screens on which nothing is in progress: a card's address may take the person away from any of them
   // (RESTORE CARD, 'fcRestore', is a list: a take-back under way is its stage, drawn over it)
-  CARD_TAP_FREE = ['home', 'history', 'contacts', 'txDetail', 'flashcard', 'change', 'fieldLog', 'switchMint', 'fcRestore'];
+  CARD_TAP_FREE = ['home', 'history', 'pending', 'contacts', 'txDetail', 'flashcard', 'change', 'fieldLog', 'switchMint', 'fcRestore'];
   // how long a request waits for Foxy to be open before it lapses, and how often it looks again meanwhile
   CARD_TAP_KEEP_MS = 60000;
   CARD_TAP_POLL_MS = 250;
@@ -462,8 +460,8 @@
    * asks for a backup of the words over home, is named by its flag. */
   cardTapOver() {
     if (this.state.bkAskOpen) return 'the backup question';
-    // the help chat, drawn by the template over home (26x-help-chat.js): only while home is the screen it covers
-    if (this.state.screen === 'home' && this.state.hc && this.state.hc.open) return 'the help chat';
+    // the help chat, drawn by the template over any screen (26x-help-chat.js)
+    if (this.state.hc && this.state.hc.open) return 'the help chat';
     const lockPad = this._pinLocked ? this._pinEl : null;
     const kids = document.body ? Array.prototype.slice.call(document.body.children) : [];
     for (let i = 0; i < kids.length; i++) {
@@ -970,20 +968,25 @@
   fcAmount(flow) {
     // a dollar card's own amounts are dollars, typed exactly with no ₿ toggle (`usdKeypad`), whatever the price
     const usd = this.fcTypedUnitFor(flow) === 'usd';
+    const initUnit = (usd || this.px()) ? 'USD' : 'SATS';
     this.setState(p => ({
       // one keypad at a time: asked from another card question's keypad, this takes its place
       screen: 'amount', stack: p.screen === 'amount' ? p.stack : p.stack.concat([p.screen]), flow,
       // dollars, as the receive flow starts; sats where there is no price to say dollars at
-      amount: '', amountDefault: false, unit: (usd || this.px()) ? 'USD' : 'SATS',
+      amount: '', amountDefault: false, unit: initUnit,
       asset: '', network: '', note: '', noteDraft: '', recipient: '', recipientKind: '',
     }));
+    if ((flow === 'cardAdd' || flow === 'cardSend') && !usd) {
+      const dualSend = flow === 'cardSend' && this.twoUnitsOn && this.twoUnitsOn() && !(this.walletNow && this.walletNow('send'));
+      if (initUnit === 'USD' || dualSend) this.fcWarmPrice();
+    }
   }
 
   /* The unit a card's amount is typed in. ADD FUNDS, WITHDRAW and LIMITS are in the card's own unit: a dollar card's are
    * cents, typed in dollars. FOXY CARD on the send screen has no card on show: it is in the balance the money comes from,
    * dollars where this phone sends from its dollars at a mint with two, and the card tapped must hold that kind. */
   fcTypedUnitFor(flow) {
-    // (a card of 1.23's limit: dollars, or dollars and sats where it holds bitcoin, `fcLimitUnit`)
+    // (a card of 1.23's limit: in the unit the card keeps its limits in, its record's, `fcLimitUnit`)
     if (String(flow) === 'cardLimit' || String(flow) === 'cardLimitTx') return this.fcLimitUnit();
     // (the two amounts of a card's set-up: in what the card will hold, 26j-card-wheel.js `fcSuUnitNow`)
     if (/^cardSu(NoPinTx|NoPin|Tap)$/.test(String(flow))) return this.fcSuUnitNow();
@@ -1026,7 +1029,73 @@
     try { return W.cardLoadFits(card, sats, fc.v123 ? this.fcUnit() : undefined); } catch (e) { return null; }
   }
 
-  fcAmountNext() {
+  /* Pre-warm W.agreedRate() when opening the card amount screen for a cross-unit DEPOSIT/SEND so tapping NEXT finds a
+   * warm figure in `_fcAgreed` and proceeds synchronously. Never changes the screen; a failure or refusal is silently
+   * ignored so NEXT asks again. */
+  fcWarmPrice() {
+    const W = (this.fcW && this.fcW()) || (typeof window !== 'undefined' && window.FoxyWallet);
+    if (!W || typeof W.agreedRate !== 'function') return;
+    const cached = this._fcAgreed;
+    if (cached && cached.rate > 0 && (Date.now() - cached.at) < 60000) return;
+    if (this._fcWarming) return;
+    this._fcWarming = true;
+    Promise.resolve().then(() => W.agreedRate()).then((px) => {
+      this._fcWarming = false;
+      const rate = Number(px) || 0;
+      if (rate > 0) this._fcAgreed = { rate, at: Date.now() };
+    }, () => {
+      this._fcWarming = false;
+    });
+  }
+
+  /* Card SEND and DEPOSIT across units (e.g. typing dollars for a bitcoin card, or dual-balance SEND/DEPOSIT): verify the
+   * BTC/USD rate against W.agreedRate() before converting, refusing if no agreed price is available or if it moved > 2%.
+   * Reuses a verified agreed rate under 60 s old synchronously (0 ms) so repeated taps or post-load retries never stall.
+   * Same-unit flows (dollars to a dollar card, sats to a bitcoin card) proceed immediately with zero extra latency. */
+  fcCheckPrice(proceed) {
+    const W = (this.fcW && this.fcW()) || (typeof window !== 'undefined' && window.FoxyWallet);
+    if (!W || !W.agreedRate) { this.toast('Could not verify the Bitcoin price. Try again.', true); return; }
+    if (this._fcPriceChecking) return;
+    const shown = Number(this.px ? this.px() : this.state.btcUsd) || Number(this.state.btcUsd) || 0;
+    const cached = this._fcAgreed;
+    if (cached && cached.rate > 0 && (Date.now() - cached.at) < 60000 && shown > 0) {
+      if (Math.abs(cached.rate - shown) / cached.rate > 0.02) {
+        this.setState({ btcUsd: cached.rate });
+        this.toast('The Bitcoin price moved. Check the amount and try again.', true);
+        return;
+      }
+      if (cached.rate !== shown) this.setState({ btcUsd: cached.rate });
+      proceed(cached.rate);
+      return;
+    }
+    const run = this._fcPriceRun = (this._fcPriceRun || 0) + 1;
+    this._fcPriceChecking = true;
+    Promise.resolve().then(() => W.agreedRate()).then((px) => {
+      if (run === this._fcPriceRun) this._fcPriceChecking = false;
+      if (run !== this._fcPriceRun || this.state.screen !== 'amount') return;
+      const rate = Number(px) || 0;
+      if (!(rate > 0)) { this.toast('Could not verify the Bitcoin price. Try again.', true); return; }
+      this._fcAgreed = { rate, at: Date.now() };
+      if (!(shown > 0)) {
+        this.setState({ btcUsd: rate });
+        this.toast('Bitcoin price loaded. Check the amount and tap NEXT again.', true);
+        return;
+      }
+      if (Math.abs(rate - shown) / rate > 0.02) {
+        this.setState({ btcUsd: rate });
+        this.toast('The Bitcoin price moved. Check the amount and try again.', true);
+        return;
+      }
+      if (rate !== shown) this.setState({ btcUsd: rate });
+      proceed(rate);
+    }, () => {
+      if (run === this._fcPriceRun) this._fcPriceChecking = false;
+      if (run !== this._fcPriceRun || this.state.screen !== 'amount') return;
+      this.toast('Could not verify the Bitcoin price. Try again.', true);
+    });
+  }
+
+  fcAmountNext(priceChecked) {
     const flow = String(this.state.flow);
     // the set-up's amounts carry on the set-up (26j-card-wheel.js), with no card on show to check them against
     if (/^cardSu(NoPinTx|NoPin|Tap)$/.test(flow)) { this.fcSuAmountNext(); return; }
@@ -1038,6 +1107,17 @@
     const sats = this.fcTyped();
     // FOXY CARD on the send screen has no card on show: the card is the one held to the phone when NEXT is pressed
     if (!fc && flow !== 'cardSend') { this.back(); return; }
+    /* Card SEND and DEPOSIT converting across units (dollars typed for bitcoin, or sats typed for dollars) verify the
+     * price via agreedRate() first instead of trusting the shown price unchecked. */
+    const typedUsd = this.state.unit === 'USD';
+    const dualSend = flow === 'cardSend' && this.twoUnitsOn && this.twoUnitsOn() && !(this.walletNow && this.walletNow('send'));
+    if (!priceChecked && !dualSend && (flow === 'cardSend' || (flow === 'cardAdd' && !this._fcAddFirst))) {
+      const crossUnit = (unit === 'sat' && typedUsd) || (unit === 'usd' && !typedUsd);
+      if (crossUnit && (parseFloat(this.state.amount) || 0) > 0) {
+        this.fcCheckPrice(() => this.fcAmountNext(true));
+        return;
+      }
+    }
     // DEPOSIT on a card of both currencies: the amount was typed first, and which pays is asked now
     if (flow === 'cardAdd' && this._fcAddFirst) { this.fcAddWhich(); return; }
     /* SEND > FOXY CARD from home at a mint with two balances, the send not started in either: the figure is kept in both (dollars
@@ -1050,11 +1130,17 @@
        * can, that one, with nothing asked; where neither can, said. The card then takes it in the one it holds (`fcSendGuard`). */
       const canUsd = fig.usd > 0 && fig.usd <= this.fcHave('usd');
       const canSat = fig.sat > 0 && fig.sat <= this.fcHave('sat');
+      let goInChecked = false;
       const goIn = (u2) => {
-        const alt2 = u2 === 'usd' ? { sats: fig.sat, have: this.fcHave('sat') } : null;
+        if (!goInChecked && ((u2 === 'sat' && typedUsd) || (u2 === 'usd' && !typedUsd))) {
+          this.fcCheckPrice(() => { goInChecked = true; goIn(u2); });
+          return;
+        }
+        const figNow = { usd: this.centsTyped(), sat: this.wantedSats() };
+        const alt2 = u2 === 'usd' ? { sats: figNow.sat, have: this.fcHave('sat') } : null;
         this._fcSendTapped = false;
         // (the PIN first, then the card, the PIN bound to the card tapped: the keeper, 2026-12-02, option B; `fcSendPinFirst`)
-        if (this.fcSendPinFirst()) this.fcSendAsk(fig[u2], u2, alt2); else this.fcSendRun(fig[u2], '', u2, alt2);
+        if (this.fcSendPinFirst()) this.fcSendAsk(figNow[u2], u2, alt2); else this.fcSendRun(figNow[u2], '', u2, alt2);
       };
       if (canUsd && canSat) {
         this.fcPickUnit({ question: 'SEND WHICH TO THE CARD?', foot: 'Either balance could pay. The card takes it in the one it holds.',
@@ -1135,33 +1221,33 @@
    * (`cardTapCount`). Begun as the flow begins (a payment's first tap, `fcPayStart`; a pickup's read, `fcPickupOffer`); said once, as it
    * ends: done, or failed (`fcFailed`, the card's error read by `betaCardOutcome`). A new one of the same kind replaces one never ended.
    * Never waits on anything. */
-  /* (review L8) Each in a try/catch: a report never breaks the card flow it times. (review L7) A flow over `FC_BETA_MOST_MS` old, ended
+  /* (review L8) Each in a try/catch: a report never breaks the card flow it times. (review L7) A flow over `FC_DIAG_MOST_MS` old, ended
    * either way, says nothing: a pickup set aside and finished much later is not one long pickup. */
-  FC_BETA_MOST_MS = 600000;
-  fcBetaBegin(kind, began, at) {
+  FC_DIAG_MOST_MS = 600000;
+  fcDiagBegin(kind, began, at) {
     try {
       const W = this.fcW ? this.fcW() : null;
-      if (!W || !W.betaStep || !W.cardTapCount) return;
+      if (!W || !W.diagStep || !W.cardTapCount) return;
       const t = at && typeof at === 'object' && Number(at.sheets) >= 0 && Number(at.taps) >= 0 ? { sheets: Number(at.sheets), taps: Number(at.taps) } : W.cardTapCount();
-      this._fcBeta = this._fcBeta || {};
-      this._fcBeta[kind] = { began: Number(began) || Date.now(), at: t };
+      this._fcDiag = this._fcDiag || {};
+      this._fcDiag[kind] = { began: Number(began) || Date.now(), at: t };
     } catch (x) { /* a report is never worth an error */ }
   }
-  fcBetaEnd(kind, e) {
+  fcDiagEnd(kind, e) {
     try {
       const W = this.fcW ? this.fcW() : null;
-      const b = this._fcBeta && this._fcBeta[kind];
-      if (!b || !W || !W.betaStep || !W.cardTapCount) return;
-      this._fcBeta[kind] = null;
-      if (!(Date.now() - b.began <= this.FC_BETA_MOST_MS)) return;
+      const b = this._fcDiag && this._fcDiag[kind];
+      if (!b || !W || !W.diagStep || !W.cardTapCount) return;
+      this._fcDiag[kind] = null;
+      if (!(Date.now() - b.began <= this.FC_DIAG_MOST_MS)) return;
       const now = W.cardTapCount();
       const sheets = Math.max(0, now.sheets - b.at.sheets), taps = Math.max(0, now.taps - b.at.taps);
       const began = b.began;
       if (kind === 'pay') {
-        if (!e) W.betaStep('card.pay', began, 'ok', { counts: { sheets: sheets, taps: taps } });
-        else W.betaStep('card.pay', began, W.betaCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
-      } else if (!e) W.betaStep('card.pickup', began, 'ok', { counts: { sheets: sheets, taps: taps } });
-      else W.betaStep('card.pickup', began, W.betaCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
+        if (!e) W.diagStep('card.pay', began, 'ok', { counts: { sheets: sheets, taps: taps } });
+        else W.diagStep('card.pay', began, W.diagCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
+      } else if (!e) W.diagStep('card.pickup', began, 'ok', { counts: { sheets: sheets, taps: taps } });
+      else W.diagStep('card.pickup', began, W.diagCardOutcome(e), { counts: { sheets: sheets, taps: taps } });
     } catch (x) { /* a report is never worth an error */ }
   }
 
@@ -1178,8 +1264,8 @@
   fcFailed(e, o) {
     const opt = o || {};
     // (Build 32) a card flow the beta reports were timing ends here, as it failed: whichever was going
-    this.fcBetaEnd('pay', e || {});
-    this.fcBetaEnd('pickup', e || {});
+    this.fcDiagEnd('pay', e || {});
+    this.fcDiagEnd('pickup', e || {});
     // the receive's invoice, held while the card paid (`fcHoldInvoice`), is asked again: the card's payment did not land
     if (this._fcHeldWatch) this.fcLetInvoice();
     const kind = String((e && e.card) || '');
@@ -1369,13 +1455,20 @@
        * has not answered yet, once it has. Said by what the person was doing. */
       /* Not made yet (no route to the mint): there is nothing to write, and a
        * TAP CARD here only found "nothing was waiting for this card". */
-      'interrupted': () => Object.assign({ tone: 'warn', title: opt.paying ? 'NOT PAID' : 'THE CARD LEFT TOO SOON',
-        reason: 'The card was taken away too soon. ' + (opt.paying ? 'Nothing was paid. ' : 'Nothing was taken. ')
-          + (e.made === false
-            ? 'What it signed for is made ready to go back on it once this phone reaches the mint, and the card\u2019s next tap here puts it back.'
-            : 'Tap it again to put back the ' + this.fcSats(e.owed, u) + ' it signed for. ' + this.fcNoPinWords()),
-        chip: 'Hold it still until the phone says to remove it.' },
-        e.made === false ? { shut: { label: 'OK' } } : { retry: 'TAP CARD', go: () => this.fcWriteAsk({}), shut: { label: 'LATER' } }),
+      'interrupted': () => e.askBack
+        ? { tone: 'warn', title: 'THE CARD LEFT TOO SOON',
+            reason: e.renewing
+              ? 'The card was taken away while renewing. Tap it again with its PIN to bring the money into this phone, then add it back onto the card.'
+              : 'The card was taken away as it was signing. Tap it again with its PIN to finish the withdrawal.',
+            chip: 'Hold it still until the phone says to remove it.',
+            retry: 'TAP CARD', go: () => this.fcAskBackStart(e.key, u), shut: { label: 'LATER' } }
+        : Object.assign({ tone: 'warn', title: opt.paying ? 'NOT PAID' : 'THE CARD LEFT TOO SOON',
+            reason: 'The card was taken away too soon. ' + (opt.paying ? 'Nothing was paid. ' : 'Nothing was taken. ')
+              + (e.made === false
+                ? 'What it signed for is made ready to go back on it once this phone reaches the mint, and the card\u2019s next tap here puts it back.'
+                : 'Tap it again to put back the ' + this.fcSats(e.owed, u) + ' it signed for. ' + this.fcNoPinWords()),
+            chip: 'Hold it still until the phone says to remove it.' },
+            e.made === false ? { shut: { label: 'OK' } } : { retry: 'TAP CARD', go: () => this.fcWriteAsk({}), shut: { label: 'LATER' } }),
       'spent': () => ({ title: opt.taken ? 'NOT PAID' : 'ALREADY SPENT',
         reason: 'The mint says this card’s money was already spent.' }),
       'no-nfc': () => ({ tone: 'warn', title: 'NO CARD READER', reason: 'This phone cannot read a card.' }),
@@ -1645,9 +1738,14 @@
     const opt = o || {};
     /* A card paid this screen directly: its invoice is marked so (`quoteByCard`), kept, and asked once a launch until it expires, not on
      * every return to Foxy (the XS log, 2026-11-29) */
-    if (this._fcHeldWatch && opt.paying && !opt.usd && !opt.btc && !opt.xm) {
+    if (opt.paying && !opt.usd && !opt.btc && !opt.xm) {
       const W = this.fcW();
-      try { if (W && W.quoteByCard) W.quoteByCard(this._fcHeldWatch); } catch (e) {}
+      if (this._fcHeldWatch) {
+        try { if (W && W.quoteByCard) W.quoteByCard(this._fcHeldWatch); } catch (e) {}
+      }
+      if (this.state && this.state.invoiceHash && W && W.retireInvoiceRow) {
+        try { W.retireInvoiceRow(this.state.invoiceHash); } catch (e) {}
+      }
     }
     this._fcHeldWatch = '';
     /* A dollar receive paid by a bitcoin card is not over when the card has paid: the receive screen stays, watching its
@@ -2192,8 +2290,8 @@
   fcPayStart(sats, offline, share, send, usd, terms) {
     // a new payment: no card yet that a PIN would be for (`_fcPinCard`, set by the card's answer)
     this._fcPinCard = null;
-    // (Build 32) the beta reports' `card.pay`, from this first tap (`fcBetaBegin`)
-    this.fcBetaBegin('pay');
+    // (Build 32) the beta reports' `card.pay`, from this first tap (`fcDiagBegin`)
+    this.fcDiagBegin('pay');
     this.fcPayRun(sats, '', offline, false, share, send, usd, terms);
   }
 
@@ -2208,7 +2306,7 @@
       tone: 'warn', title: 'LIMIT REACHED. ENTER PIN.',
       reason: this.FC_LIMIT_REACHED,
       retry: 'ENTER PIN', go: () => then(),
-      shut: { label: 'CANCEL' },
+      shut: { label: 'CANCEL', tap: () => { if (this.fcTapClose) this.fcTapClose(); } },
     });
   }
 
@@ -2425,7 +2523,7 @@
           this.fcAnimHook('fcAnimPaid', !!(chA && !chA.written && !chA.unmade && owedA > 0) || backA > 0, !!(chA && chA.unmade && owedA > 0));
         }
         // paying out of this phone: the card has paid this phone, and the payment it is for is made now
-        if (send) { this.fcBetaEnd('pay'); this.fcOutPay(r, send, sats); return; }
+        if (send) { this.fcDiagEnd('pay'); this.fcOutPay(r, send, sats); return; }
         this.haptic && this.haptic('success');
         // the unit the card paid in, and what it paid in it: a dollar card's cents, a bitcoin card's sats
         const unit = this.fcUnitOf(r);
@@ -2482,7 +2580,7 @@
          * the history pass says PAYMENT RECEIVED, as for any payment. A share of a bill has the entry noted on its row,
          * and is ticked from it, since the entry is settled. */
         if (r && r.kept) {
-          this.fcBetaEnd('pay');
+          this.fcDiagEnd('pay');
           if (opt.share) this.fcShareNote(opt.share, r.hash);
           if (r.hash) opt.entry = r.hash;
           this.fcMoved(opt);
@@ -2506,7 +2604,7 @@
           && ((ch.held && ch.tailLater) || (!pin && !send && this.fcTailOnly(r && r.hash, ch.card))));
         const receiving = !!(ch && !ch.written && !ch.unmade && owe > 0) && !tailLater;
         // (Build 32) the beta reports' `card.pay`: done here, unless a change tap is still to come (`fcWriteRunNow` ends it then)
-        if (!receiving) this.fcBetaEnd('pay');
+        if (!receiving) this.fcDiagEnd('pay');
         // the change went back in the same sheet: the payment is whole, and its PAYMENT RECEIVED goes up now
         if (ch && ch.written && owe > 0) this.fcReleaseConfirm('the change is back on the card');
         // no change to take after all (too small, or not made): the confirmation is not held for it
@@ -4024,8 +4122,8 @@
                  // (money made for one card between its taps, `fcNotYet`: the write held to that card, any other refused before anything is written)
                  return W.cardWrite(link, Object.assign({ progress }, how, opt.only ? { only: opt.only } : {}));
                })
-      // (Build 32) a payment's change tap ends its `card.pay` (`fcBetaEnd`; nothing where no payment is being timed)
-      .then((r) => { if (changeTap) this.fcBetaEnd('pay'); return this.fcWrote(r, opt); },
+      // (Build 32) a payment's change tap ends its `card.pay` (`fcDiagEnd`; nothing where no payment is being timed)
+      .then((r) => { if (changeTap) this.fcDiagEnd('pay'); return this.fcWrote(r, opt); },
             /* Not the owner after all (another card was tapped), or not the tap
              * after a payment after all: the PIN is what writes then. */
             /* And a card that wants its PIN where none was given (a card of 1.21 and on wants it for every load, its owner's too): the
@@ -4935,7 +5033,9 @@
         // change a till never handed over has been fetched and put on: said in passing, as change put back always is
         if (card && card.owes && card.owes.wrote > 0) { this.haptic && this.haptic('success'); this.refreshBalance(); this.loadHistory(); }
         // its owner, online, and its money near its date: the renewal is offered now
-        this.fcRefreshMaybe(card);
+        const renewShown = this.fcRefreshMaybe(card);
+        // a dollar card whose limits were set before this build: its owner is asked once to look at them (not over a pending flow or renewal)
+        if (typeof after !== 'function' && !renewShown) this.fcLimitsCheckMaybe(card);
       }, (e) => {
         this._fcTagNew = 0;
         // (the way a read ends that read nothing, for the caller that wants to say so: `myCardOpen`)
@@ -5676,6 +5776,10 @@
       // a deposit's money that no pieces could be made of stays on this phone, and its history row says so (`fcDepKept`)
       if (pr.dep && !this.fcPrepOwed(e)) this.fcDepKept(pr.dep, true);
       if (run.closed) return;
+      if (e && e.card === 'keys-pin' && pin) {
+        this.fcSendRun(sats, pin, u, null, null, (pr && pr.key) || undefined, pinGen);
+        return;
+      }
       this.fcFailed(e, {});
     });
   }
@@ -5994,6 +6098,59 @@
         // (by itself only for the flow still current: a newer card flow has the sheet now)
         this._fcResumeT = setTimeout(() => { if (this.fcFlowLive(f)) this.fcWithdrawRun(sats ? ask : 0, pin, took, { rest: ask }, u, f); }, 2500);
       });
+  }
+
+  /* Finish a withdrawal cut off as the card signed: asks for the PIN, then runs a tap that asks for the signature and nothing else. */
+  fcAskBackStart(key, unit) {
+    const W = window.FoxyWallet;
+    if (!W) return;
+    const u = unit === 'usd' ? 'usd' : (unit === 'sat' ? 'sat' : '');
+    this.fcAskPin({
+      title: 'CARD PIN',
+      subtitle: 'Tap the card to finish the withdrawal.',
+      cta: 'TAP CARD',
+    }, (pin) => {
+      const f = this.fcFlowStart(pin, key);
+      this.fcTap({ pinGen: f.lock, flow: 'withdraw', warm: true },
+        (link, on, progress) => W.cardAskBackTap(link, Object.assign({ pin, on, progress }, f.card ? { only: f.card } : {}, u ? { unit: u } : {})))
+        .then((r) => {
+          const got = this.fcAmt(r);
+          const ru = (r && r.unit) || u || 'sat';
+          if (r && r.hash) this.txIsNew(r.hash);
+          this.fcMoved({});
+          if (got > 0) {
+            if (r && r.card && this.fcWithdrew(r.card)) { this.fcWithdrawnScreen(got, ru); }
+            else { this.fcGone(); this.fcWithdrawnScreen(got, ru); }
+            const ch = r && r.change;
+            if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, ru, pin, ch.card, r.hash);
+            return;
+          }
+          if (r && r.card) this.fcWithdrew(r.card);
+          if (r && r.found > 0) {
+            this.blockedCard('fc-askback-found', {
+              tone: 'warn', title: 'MONEY ON ITS WAY',
+              reason: 'Nothing is lost. Wait for it to settle before paying again.',
+              shut: { label: 'OK' },
+            });
+            return;
+          }
+          if (r && r.lost) {
+            this.blockedCard('fc-askback-lost', {
+              tone: 'warn', title: 'NOT TAKEN OFF',
+              reason: 'This card no longer holds that signature. If this phone set it up, you can recover it after its date with RESTORE LOST CARD.',
+              shut: { label: 'OK' },
+            });
+            return;
+          }
+          this.blockedCard('fc-askback-none', {
+            tone: 'warn', title: 'NOT TAKEN OFF',
+            reason: 'The card did not finish signing. Your money is still on the card.',
+            shut: { label: 'OK' },
+          });
+        }, (e) => {
+          this.fcFailed(e, { taken: true, again: () => this.fcAskBackStart(key, u) });
+        });
+    });
   }
 
   /* The end of a withdrawal that took money off the card: the app's own success screen, RECEIVED, with its flash, as money that
@@ -6574,7 +6731,7 @@
       if (Number(keep) > 0) sats = Math.round(Number(keep) / p * 1e8);
       if (txUsd) tx = Object.assign({}, typedTx, { n: Math.round(Number(typedTx.usd) / p * 1e8) });
     }
-    const more = v123 ? Object.assign({ unit: lu, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) }, answer || {}) : {};
+    const more = v123 ? Object.assign({ unit: lu, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) }, answer || {}) : { unit: lu };
     /* (a per tap limit on a card with pieces larger than it: its money is recut under it in the same tap, under its limits lifted, as the
      * wallet's `cardSetLimit` does it: with the PIN or on a card that has none, a card of the deep drawer, not one that holds both currencies) */
     const fcL = this.state.fc;
@@ -6589,7 +6746,7 @@
     const had = (answer && Number(answer.had) > 0) ? Number(answer.had) : (card0 && card0.info && card0.info.rateSaid ? Number(card0.info.rate) || 0 : 0);
     let figure;
     try {
-      figure = W.cardLimitFigure(Object.assign({ v123, cardUnit: fcL && fcL.unit, sats, usd: keep, had }, v123 ? more : {}));
+      figure = W.cardLimitFigure(Object.assign({ v123, cardUnit: fcL && fcL.unit, sats, usd: keep, had }, more));
     } catch (e) {
       this.fcFailed(e, { again });
       return;
@@ -7367,8 +7524,7 @@
       this.setState({ fcMove: null });
     }
     if (card) this.fcShow(card);
-    this.fcLoud();
-    const home = () => { this.refreshBalance(); this.loadHistory(); };
+    const home = () => { this.fcLoud(); this.refreshBalance(); this.loadHistory(); };
     // after a visit that is still being made (CANCEL pressed while it was): put back from where that leaves it
     const visit = Promise.all([this._fcVisit || Promise.resolve(), after || Promise.resolve()]);
     this._fcVisit = null;
@@ -7517,6 +7673,28 @@
       retry: 'RENEW', go: () => this.fcRenew(),
       shut: { label: 'LATER' },
     });
+    return true;
+  }
+
+  /* CHECK YOUR LIMITS, once, at its owner's read on the card's screen: a dollar card whose limits were written before
+   * this build (the wallet's `cardLimitsToCheck` decides; `cardLimitsCheckedNote` marks it once the owner acts on or closes the prompt).
+   * LIMITS opens the card's limits as its menu does; nothing is written to the card, and nothing is changed by itself. */
+  fcLimitsCheckMaybe(card) {
+    const W = this.fcW();
+    const fc = this.state.fc;
+    if (!W || !W.cardLimitsToCheck || !card || !fc || fc.key !== card.key || this.state.screen !== 'flashcard' || this._blockedEl) return;
+    let due = false;
+    try { due = W.cardLimitsToCheck(card) === true; } catch (e) { due = false; }
+    if (!due) return;
+    console.log('[foxy] card: its limits were set before this build; its owner is asked to check them');
+    const mark = () => { try { if (W.cardLimitsCheckedNote) W.cardLimitsCheckedNote(card.key); } catch (e) {} };
+    this.blockedCard('fc-limits-check', {
+      tone: 'warn', title: 'CHECK YOUR LIMITS',
+      reason: 'A limit changed while this card held bitcoin may be higher than you typed. Open LIMITS and check each one.',
+      retry: 'LIMITS', go: () => { mark(); this.fcSetLimit(); },
+      shut: { label: 'CLOSE', tap: mark },
+      onClose: mark,
+    });
   }
 
   /* ---- a lost card ---------------------------------------------------------- */
@@ -7534,13 +7712,20 @@
       this.loadHistory();
       this.forceUpdate();
       // in the card's own unit: a dollar card's cents are back in this phone's dollars
-      const u = this.fcUnitOf(r);
+      let u = this.fcUnitOf(r);
+      let got = this.fcAmt(r);
+      const alsoPos = Array.isArray(r && r.also) ? r.also.filter((x) => x && this.fcAmt(x) > 0) : [];
+      if (!(got > 0) && alsoPos.length) {
+        u = this.fcUnitOf(alsoPos[0]);
+        got = this.fcAmt(alsoPos[0]);
+        alsoPos.shift();
+      }
       // what this RESTORE did not take back and is not known to be spent (the wallet's `unrestored`, `pending`, `noAnswer`, `paused`, `unknown`, `noKey`)
       const open = this.fcBackOpen(r, u);
       // and what it has given up as spent by somebody else (`spentElsewhere`: refused as already spent twice, a day apart)
       const gone = Math.max(0, Math.round(Number(r && r.spentElsewhere) || 0));
       const goneSaid = gone > 0 ? 'The mint says ' + this.fcSats(gone, u) + ' of it was spent, and not by this phone.' : '';
-      if (!(this.fcAmt(r) > 0)) {
+      if (!(got > 0)) {
         // NOTHING WAS LEFT only when every piece is taken back or given up as spent by somebody else
         if (open) { this.blockedCard('fc-back', { tone: 'warn', title: 'NOT RESTORED YET', reason: (goneSaid ? goneSaid + ' ' : '') + open }); return; }
         this.blockedCard('fc-back', { tone: 'warn', title: 'NOTHING WAS LEFT ON IT', reason: goneSaid || 'Everything this phone put on that card has been spent.' });
@@ -7548,7 +7733,6 @@
       }
       /* Back in this phone: the app's own success screen, RESTORED, with its flash, as money that arrives ends (12-receive.js; the
        * owner's rule), in the card's unit, ADDED TO the balance it went into. DONE there is home. What is not due yet goes in a line. */
-      const got = this.fcAmt(r);
       this._lastFee = 0;
       this._lastPay = null;
       this.setState(p => ({
@@ -7559,6 +7743,10 @@
         recvResolved: true, recv: Object.assign({}, p.recv, { live: 'in' }),
       }));
       this.haptic && this.haptic('success');
+      if (alsoPos.length) {
+        const extra = alsoPos.map((x) => this.fcBoth(this.fcAmt(x), this.fcUnitOf(x))).join(' and ');
+        this.toast(extra + ' was also restored.');
+      }
       if (r.later > 0) this.toast(this.fcSats(r.later, u) + ' more can be taken back from the card later.');
       if (open || goneSaid) this.toast([goneSaid, open].filter(Boolean).join(' '));
     }, (e) => {
@@ -8773,13 +8961,19 @@
        * mint's never empties a row, `cardsStillAtMint`) */
       const notSure = mint ? Math.max(0, Number(mint.unsure) || 0) + Math.max(0, Number(mint.unknown) || 0) : 0;
       const shown = mint ? Math.min(this.fcAmt(mint) + notSure, this.fcAmt(r)) : this.fcAmt(r);
+      const rByU = r.byUnit && !r.takenBack ? r.byUnit : null;
+      const byU = !r.takenBack && mint && mint.byUnit ? {
+        usd: Math.min((mint.byUnit.usd || 0) + ((mint.unsureByUnit && mint.unsureByUnit.usd) || 0) + ((mint.unknownByUnit && mint.unknownByUnit.usd) || 0), rByU ? (rByU.usd || 0) : Infinity),
+        sat: Math.min((mint.byUnit.sat || 0) + ((mint.unsureByUnit && mint.unsureByUnit.sat) || 0) + ((mint.unknownByUnit && mint.unknownByUnit.sat) || 0), rByU ? (rByU.sat || 0) : Infinity),
+      } : rByU;
       /* (money sent to the card for pickup that this phone never saw on it, the wallet's `sent`: still this phone's to take back, a day
        * after its date, `sentAt`, whether or not the card's own pieces are) */
       const sent = Math.max(0, Math.round(Number(r.sent) || 0));
       const sentAt = sent > 0 ? Number(r.sentAt) || 0 : 0;
-      const had = (r.takenBack ? 0 : shown) + sent;
+      const cardAny = !r.takenBack && (byU ? ((byU.usd || 0) > 0 || (byU.sat || 0) > 0) : shown > 0);
+      const had = (cardAny ? 1 : 0) + sent;
       const cardOpens = r.takenBack ? 0 : Number(r.first || r.date) || 0;
-      const cardDue = !r.takenBack && !!r.due && shown > 0;
+      const cardDue = !r.takenBack && !!r.due && cardAny;
       const sentDue = sent > 0 && !!r.sentDue;
       const opens = [cardOpens, sentAt].filter((x) => x > 0).reduce((a, b) => (a ? Math.min(a, b) : b), 0);
       const locked = !cardDue && !sentDue && opens > now;
@@ -8789,12 +8983,24 @@
       const inMint = mint && !(notSure > 0);
       const held = (fig) => (inMint ? fig + ' at the mint' : fig + ' when last seen');
       const shownAll = (r.takenBack ? 0 : shown) + sent;
+      const lostFig = () => {
+        if (byU) {
+          const uUsd = (byU.usd || 0) + (this.fcUnitOf(r) === 'usd' ? sent : 0);
+          const uSat = (byU.sat || 0) + (this.fcUnitOf(r) === 'sat' ? sent : 0);
+          const parts = [];
+          if (uUsd > 0) parts.push(this.fcPrice(uUsd, 'usd').replace(/^\$/, '$ '));
+          if (uSat > 0) parts.push(this.fcPrice(uSat, 'sat').replace(/^\$/, '$ '));
+          if (parts.length) return parts.join(' + ');
+        }
+        return this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ');
+      };
+      const hasAny = cardAny || sent > 0;
       const row = {
         key: r.key,
         // (a name this phone gave the card is the person's own; the CARD ··35D8 it falls back to is Foxy's)
         name: (this.fcNameKept(r.key) ? this.fcName(r.key) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.fcName(r.key))).toUpperCase(),
         sub: r.takenBack && !(sent > 0) ? 'Restored to this phone'
-          : shownAll > 0 ? held(this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ')) : (inMint ? 'Empty at the mint' : 'Empty when last seen'),
+          : hasAny ? held(lostFig()) : (inMint ? 'Empty at the mint' : 'Empty when last seen'),
         top: ready ? 'Ready' : locked ? 'Unlocks in' : 'Nothing',
         bottom: locked ? this.fcLockLeft(opens - now) : 'To Restore',
         ink: ready ? '#fff' : locked ? '#F7931A' : 'rgba(var(--ink-rgb),.5)',
@@ -9359,7 +9565,15 @@
 
   /* What the mint says is already spent on this card, in words, or ''. */
   fcSpentWords(fc) {
-    return (fc && fc.check && fc.check.spent) ? 'The mint says ' + this.fcSats(fc.check.spent, fc.unit) + ' is already spent' : '';
+    if (!(fc && fc.check && fc.check.spent)) return '';
+    const si = fc.check.spentIn;
+    if (si && (si.usd > 0 || si.sat > 0)) {
+      const parts = [];
+      if (si.usd > 0) parts.push(this.fcSats(si.usd, 'usd'));
+      if (si.sat > 0) parts.push(this.fcSats(si.sat, 'sat'));
+      return 'The mint says ' + parts.join(' and ') + ' is already spent';
+    }
+    return 'The mint says ' + this.fcSats(fc.check.spent, fc.unit) + ' is already spent';
   }
 
   /* How fresh the mint's word on this card is: [words, ink]. The time where it has just been asked, or was asked before about these
@@ -9423,11 +9637,18 @@
     }));
   }
 
+  /* Pending interrupted withdrawals for this card (including Build 34 rows) that can be finished with a PIN tap. */
+  fcAskedPending(fc) {
+    const W = this.fcW();
+    if (!(W && W.cardAskedPending && fc && fc.key)) return [];
+    try { return W.cardAskedPending(fc.key) || []; } catch (e) { return []; }
+  }
+
   /* What the card's menu button and its HISTORY row say: 'red' while the mint says something on the card is already spent, 'amber'
-   * while money waits to go onto a card, red over amber, and '' when neither stands. */
+   * while money waits to go onto a card or a withdrawal waits to finish, red over amber, and '' when neither stands. */
   fcAlert(fc) {
     if (this.fcSpentWords(fc)) return 'red';
-    return this.fcOwed().some((r) => r.amount > 0) ? 'amber' : '';
+    return (this.fcOwed().some((r) => r.amount > 0) || this.fcAskedPending(fc).length > 0) ? 'amber' : '';
   }
 
   /* The look of it: the ring that turns on home's shield and menu button ('foxyRing'), in the colour, on the card's menu button; and
@@ -9464,6 +9685,11 @@
       rows.push(row({ kind: 'owed', name: o.text, initial: '!', tileBg: AMBER, stroke: AMBER, line2: o.sub, line2Color: AMBER,
         open: () => this.fcHistWrite() }));
     });
+    this.fcAskedPending(fc).forEach((p) => {
+      rows.push(row({ kind: 'askback', name: 'Withdrawal did not finish', amtText: this.fcSats(p.want || p.amount, p.unit),
+        initial: '!', tileBg: AMBER, stroke: AMBER, line2: 'Tap the card to finish the withdrawal.', line2Color: AMBER,
+        open: () => this.fcHistAskBack(p.card, p.unit) }));
+    });
     const v = this.fcVerifiedWords(fc);
     if (v[0]) {
       rows.push(row({ kind: 'verified', name: v[0], initial: '\u2713', tileBg: 'rgba(var(--ink-rgb),.18)', stroke: 'rgba(var(--ink-rgb),.12)',
@@ -9499,7 +9725,10 @@
   fcOwesParts(fc) {
     if (!(fc && fc.hasRecord && fc.pin !== 'blocked')) return [];
     const U = fc.unit === 'usd' ? 'usd' : 'sat';
-    return ((fc.owes && fc.owes.parts) || []).map((p) => ({ figure: this.fcBoth(this.fcAmt(p), U), state: this.FC_OWES[p.state] || '' }));
+    return ((fc.owes && fc.owes.parts) || []).map((p) => {
+      const pu = (p && (p.unit === 'usd' || p.unit === 'sat')) ? p.unit : U;
+      return { figure: this.fcBoth(this.fcAmt(p), pu), state: this.FC_OWES[p.state] || '' };
+    });
   }
   fcOwesWords(fc) {
     return this.fcOwesParts(fc).map((o) => ({ text: 'CHANGE OWED TO THIS CARD \u00b7 ' + o.figure + ' \u2014 ' + o.state }));
@@ -9515,6 +9744,15 @@
       return;
     }
     this.fcWriteAsk({});
+  }
+
+  fcHistAskBack(key, unit) {
+    if (this.state.screen === 'history' && (this.state.stack || []).slice(-1)[0] === 'flashcard') {
+      this.setState((p) => ({ screen: 'flashcard', stack: p.stack.slice(0, -1) }));
+      setTimeout(() => this.fcAskBackStart(key, unit), 0);
+      return;
+    }
+    this.fcAskBackStart(key, unit);
   }
 
   /* The Foxy Card screen (`flashcard`): the card that was tapped, or the invitation to tap one. */
@@ -9606,6 +9844,15 @@
      * back from RESTORE LOST CARD. */
     if (on && asOf && !handed && past && this.fcAnyMoney(fc)) {
       notes.push({ text: 'Its date has passed. Tap it to renew it, or take its money back from RESTORE LOST CARD.', tap: live(() => this.fcRenew()) });
+    }
+    // pending interrupted withdrawals (e.g. after pressing LATER, or Build 34 rows): offer TAP CARD right on the card screen
+    if (on && fc && fc.key) {
+      this.fcAskedPending(fc).forEach((p) => {
+        notes.push({
+          text: this.fcSats(p.want || p.amount, p.unit) + ' withdrawal did not finish. Tap the card to finish the withdrawal.',
+          tap: () => this.fcAskBackStart(fc.key, p.unit),
+        });
+      });
     }
     // money this phone sent the card for pickup, waiting, or come back unpicked (26v-card-delivery.js, `fcDropLine`)
     if (on && fc && fc.key && fc.ownedHere === true && this.fcDropLine) {

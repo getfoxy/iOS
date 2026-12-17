@@ -1,36 +1,37 @@
 # Diagnostics (formerly beta reports)
 
-Shown as **Diagnostics** in the app on every build since the keeper's decision of 2026-12-12; the code, the stored keys,
-the wire format and the collector's endpoints keep their beta names (`BetaReports`, `betaReports`, `foxy.beta.*`) until
-Build 35 renames the identifiers. Foxy sends home how long its own steps take and whether they worked, so slow and
+Shown as **Diagnostics** in the app on every build since the keeper's decision of 2026-12-12; internal code identifiers
+were renamed to `Diagnostics` in Build 35, while the persisted directory/keys (`foxy-beta`, `foxy.beta.told`), wire
+format (`betaStep`, `betaReports`, `foxy-beta-1:`), and collector endpoints keep their original names so existing
+installs keep their `SHARE DIAGNOSTICS` choice across upgrades. Foxy sends home how long its own steps take and whether they worked, so slow and
 broken steps can be found without asking anyone. This file is what the app sends and the exact request a collector
-must accept. The collector is built and running: the app's address for it (`BetaReports.destination` in
-`Foxy/Debug/BetaReports.swift`) is set from build 28. A build with it empty sends nothing.
+must accept. The collector is built and running: the app's address for it (`Diagnostics.destination` in
+`Foxy/Debug/Diagnostics.swift`) is set from build 28. A build with it empty sends nothing.
 
 ## The rules the app keeps
 
 - **Every build (the keeper, 2026-12-12).** A TestFlight or Xcode install (its receipt is `sandboxReceipt`) and an App
   Store install (`receipt`) keep and send the same diagnostics by the same rules: on after the same one-time notice, one
-  tap off, the same screen of what is waiting (`BetaReportsApp.keepsReports`, true on every build). Every build says
+  tap off, the same screen of what is waiting (`Diagnostics.keepsReports`, true on every build). Every build says
   Diagnostics (SHARE DIAGNOSTICS, DIAGNOSTICS, DELETE DIAGNOSTICS?, the notice's own paragraph). The receipt now
   decides only REPORT A PROBLEM's own gate (ProblemReports.maySend). Outside audit #2's OPEN-H11 (an App Review sandbox
   install counted as beta) no longer matters: every install sends the same.
 - **A try is planned only where it could send (outside audit #2, NEW-H1).** A return to Foxy or Tor's route opening
-  plans the front's try only when it may try and has something to send (`BetaReports.frontTryWanted`, asked on the
+  plans the front's try only when it may try and has something to send (`Diagnostics.frontTryWanted`, asked on the
   reports' own queue); a try that is skipped or sends nothing takes its own plan away. So a reply's lookup is held back
   only around a batch that really goes.
 - **Told first.** On every build, the screen the first launch opens on (`showWarning`, `Web/foxy-tor-gate.js`) says
   what is sent (the keeper's words of 2026-12-12, after Build 33's of 2026-12-09: "To help us fix problems, Foxy sends us
   diagnostics: how long things take, what failed and which screens were used; never
   amounts, balance, addresses, contacts or words; over Tor, with nothing that identifies the person; how to turn it off).
-  Its PROCEED tells the phone the notice was seen (`betaReports` `seen`, `BetaReports.markSeen`); before that nothing
+  Its PROCEED tells the phone the notice was seen (`betaReports` `seen`, `Diagnostics.markSeen`); before that nothing
   is kept and nothing is sent. The phone tells the page at load whether this build keeps reports, whether the notice was
   seen (`window.__foxyLaunch`: `beta`, `betaSeen`), and a
   phone that passed the screen on an earlier build without the notice is shown it once more. The page writes down that
   the notice was told only once the phone has answered that it is seen: a `seen` lost on the way leaves it due, and it
   is shown again at the next launch. The phone's `__foxyLaunch` is fixed and frozen, so no later script can change
   what it says. The switch works from the first launch on; turning it on or off also counts as seen.
-  (Build 33, review M3) The phone keeps which notice was seen (`seenVersion`, `BetaReports.noticeVersion`, 33). A phone that
+  (Build 33, review M3) The phone keeps which notice was seen (`seenVersion`, `Diagnostics.noticeVersion`, 33). A phone that
   saw an older notice (Build 32's shorter words) counts as not seen: the opening screen shows the new words once, and until
   its PROCEED nothing new is kept and nothing is sent, the steps already waiting included. The page writes down which
   notice was told (`foxy.beta.told` = `notice-33`); an older build's value is not this one.
@@ -61,7 +62,7 @@ once an hour, and a failed try held the next one for an hour, so reports sat on 
   batch goes inside that: one try, given up after 23 seconds, or what iOS has left less Tor's own six-second reserve,
   whichever is less (`backgroundGiveUp`). The batch is not counted as a request out, so the put-away drops the seed and
   shuts the door as it always did. The task ends exactly once on every path: the answer, the give-up clock, and iOS
-  calling time (`BetaPutAway`, each way tested). A batch from the front still out is waited on, not sent twice.
+  calling time (`DiagnosticsPutAway`, each way tested). A batch from the front still out is waited on, not sent twice.
 - **Made ahead.** Twelve seconds before the front's try (`prepareAhead`), on the reports' own queue, the batch is built,
   padded and given its proof of work (`prepare`), so the put-away's try is only a connection and a post. A step kept later
   never changes it: every step waits at least to the next hour, so the steps due change only as an hour turns, never as
@@ -103,7 +104,7 @@ Connection: close
 ```
 
 No other headers: no cookies, no user agent, nothing that names the phone. The address is `http://<v3 onion>/r` on
-port 80 and nothing else (`BetaReports.destinationURL`).
+port 80 and nothing else (`Diagnostics.destinationURL`).
 
 The body is one JSON object, keys sorted, exactly 4,096, 16,384 or (Build 33) 65,536 bytes, the smallest it fits in (padded
 with `pad`):
@@ -196,7 +197,7 @@ Heat: `nominal`, `fair`, `serious`, `critical`
 
 Generations: `2g`, `3g`, `4g`, `5g`, `unknown`
 
-`tests/beta-reports.js` fails when these lists and the app's differ.
+`tests/diagnostics-reports.js` fails when these lists and the app's differ.
 
 ## What the collector must do
 
@@ -261,16 +262,16 @@ Every TestFlight user is a field tester (and, since 2026-12-12, every App Store 
 
 - `screen.view`: a screen left, by its name only (the app's own name for it, from the fixed list; any other is `other`), the time it
   was up, and `nav.back` where it was left by turning back (the screen under it on the stack came back) or `nav.on` otherwise. Never
-  anything the screen showed. Said as each screen is left (build/app/19-update-keypad-balance.js `betaScreenLeft`).
+  anything the screen showed. Said as each screen is left (build/app/19-update-keypad-balance.js `diagScreenLeft`).
 - `pay.offline`: a payment this phone took with no route (or with its mint not answering), from taken to cleared at the mint (`ok`), or
   found spent by someone else first (`failed`); `offline.locked` (locked to this phone) or `offline.trusted` (taken on trust). Past an
   hour it goes as the hour, with `days`, the whole days it waited. A long step (its time in bands past ten seconds).
 - `restore.scan`: a restore's look for money with the words, from its start to the last mint's answer: `restore.all` (every mint asked
   answered whole), `restore.part` (a mint, or one of its keysets, did not), `restore.none`. Never how much came back, nor which mints.
-- `help.find`: FIND LOST MONEY's outcome per case, `path` and `answer` from their lists (`FoxyWallet.betaFindLost(path, answer,
+- `help.find`: FIND LOST MONEY's outcome per case, `path` and `answer` from their lists (`FoxyWallet.diagFindLost(path, answer,
   began)`, called by those screens), `cut` where the person left before an answer. A long step.
 - `help.report`: REPORT A PROBLEM sent (`ok`), not sent (`failed`, with a code where one is known), or given up (`cut`)
-  (`FoxyWallet.betaReportProblem(outcome, began, code)`). Nothing of the report.
+  (`FoxyWallet.diagReportProblem(outcome, began, code)`). Nothing of the report.
 - `notify.check` (Build 34): one SOMETHING NEW background run (Foxy/Notify/SomethingNewWake.swift), from waking to done: `ms` its
   whole time, `outcome` `ok` or `cut` (the time limit, or no Tor), `code` what it came to (`new.found`, `new.none`;
   `new.peek.found` or `new.peek.none` where only the Ecash ID's inbox could be looked at), and `checks`, how many questions it asked.
@@ -296,7 +297,7 @@ Every TestFlight user is a field tester (and, since 2026-12-12, every App Store 
 
 ### Times of the long steps (decided by the keeper, 2026-12-04)
 
-Every time is rounded to two figures (`BetaSchema.roundMs`). For the long steps (`pay.tap`, `receive.ln`, `card.pay`,
+Every time is rounded to two figures (`DiagnosticsSchema.roundMs`). For the long steps (`pay.tap`, `receive.ln`, `card.pay`,
 `card.pickup`, `deliver.id`, `deliver.qr`) two figures is a narrow window: `receive.ln` 34,000 ms is 33.5 to 34.5 s, and the
 mint sees when that quote was made and when it was minted. Someone holding both the mint's records and the collector's
 could match the one quote, and through the week's tag tie its amount to that phone's other steps that week.
@@ -304,7 +305,7 @@ could match the one quote, and through the week's tag tie its amount to that pho
 The keeper's decision (2026-12-04, option A): past ten seconds, a long step goes as the floor of a doubling band (10, 20,
 40, 80, 160, 320 and 640 s, then 1,300 and 2,600 s, and the hour): `receive.ln` 34,000 ms goes as 20,000. Under ten seconds
 a long step stays as fine as any step (4,210 ms goes as 4,200), and every other step is rounded as before
-(`longStepsInBands` on, `BetaSchema.msFor` the one place a time is made coarse). Every floor is a two-figure number, so
+(`longStepsInBands` on, `DiagnosticsSchema.msFor` the one place a time is made coarse). Every floor is a two-figure number, so
 the collector takes it unchanged: true doubling would give 1,280 and 2,560 s, three figures the collector refuses (its
 `ms` must equal its own two-figure rounding, FoxyBeta `lib/schema.js`), so those two floors are 1,300 and 2,600 s.
 
@@ -320,7 +321,7 @@ the collector takes it unchanged: true doubling would give 1,280 and 2,560 s, th
 The collector refuses a whole batch with any step, code, count, card or field it does not know, and a phone keeps only
 its newest 500 steps while it waits. So the collector that knows them is deployed first: for Build 32, FoxyBeta
 `beta-measure` (c8226a7 or later), before Build 32 is uploaded to TestFlight; for Build 33, FoxyBeta `b33-beta`, which also
-takes every Build 32 batch. This goes in the release steps of every build that changes `BetaSchema`.
+takes every Build 32 batch. This goes in the release steps of every build that changes `DiagnosticsSchema`.
 
 ## The App Store privacy label (the keeper, 2026-12-12)
 

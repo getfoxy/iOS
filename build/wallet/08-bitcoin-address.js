@@ -71,6 +71,44 @@
     return t;
   }
 
+  /* NIP-19 nprofile1... -> 64-char lowercase hex x-only pubkey (TLV type 0, 32 bytes), or ''.
+   * Used when asking native (`reqKeyKeep`) to persist a shown Cashu code's Nostr inbox key so
+   * native can verify the open inbox matches the code's address. */
+  function nprofilePubkey(text) {
+    var t = String(text || '');
+    if (!/^nprofile1[02-9ac-hj-np-z]{20,}$/.test(t)) return '';
+    var data = t.slice(9);
+    var values = [];
+    for (var i = 0; i < data.length; i++) {
+      var at = B32_CHARSET.indexOf(data.charAt(i));
+      if (at < 0) return '';
+      values.push(at);
+    }
+    if (values.length < 7) return '';
+    if (b32Polymod(b32Expand('nprofile').concat(values)) !== 1) return '';
+    var acc = 0, bits = 0, bytes = [];
+    for (var n = 0; n < values.length - 6; n++) {
+      acc = (acc << 5) | values[n];
+      bits += 5;
+      while (bits >= 8) {
+        bits -= 8;
+        bytes.push((acc >> bits) & 0xFF);
+      }
+    }
+    if (bits >= 5 || ((acc << (8 - bits)) & 0xFF)) return '';
+    for (var p = 0; p + 2 <= bytes.length;) {
+      var kind = bytes[p], len = bytes[p + 1];
+      if (p + 2 + len > bytes.length) return '';
+      if (kind === 0 && len === 32) {
+        var hex = '';
+        for (var k = 0; k < 32; k++) hex += (bytes[p + 2 + k] < 16 ? '0' : '') + bytes[p + 2 + k].toString(16);
+        return hex;
+      }
+      p += 2 + len;
+    }
+    return '';
+  }
+
   /* The bytes behind a base58 string, big-endian, or null.
    *
    * Written out per digit: each new digit multiplies what is there by 58 and

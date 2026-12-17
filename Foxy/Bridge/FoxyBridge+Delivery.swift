@@ -145,6 +145,7 @@ extension FoxyBridge {
     /// open, the warm spare, or a new one. An error when Tor is not up (Orbot,
     /// or not yet).
     func handleInboxOpen(id: String, body: [String: Any]) {
+        RequestKeys.purgeExpired()
         if let open = inbox, open.isOpen, let url = open.url {
             answerInboxOpen(id: id, onion: url.absoluteString, of: open)
             return
@@ -199,9 +200,11 @@ extension FoxyBridge {
         spareInbox = nil
         nostrInbox?.close()
         nostrInbox = nil
-        // and the Nostr keys still listening for a payment on the wire: nothing of this phone's survives backgrounding (REL-CONN-27)
+        // and the Nostr sockets still listening for a payment on the wire: no socket survives backgrounding (REL-CONN-27);
+        // keys for shown Cashu codes stay in the Keychain for up to 24 hours (`RequestKeys`) and are listened on again on return
         retiringNostrInboxes.forEach { $0.close() }
         retiringNostrInboxes.removeAll()
+        closeRequestSavedInbox()
         // the till's too; the page opens them again on its wake (`tillListen`)
         closeTillInboxes()
         // and the Ecash ID's; the page opens it again on its wake (`cashuIdListen`)
@@ -289,6 +292,156 @@ extension FoxyBridge {
         warmSpare()
     }
 
+    /// {reqId, pub}: keep the open request Nostr inbox key matching `pub` (from the code's `nprofile`)
+    /// in the Keychain for 24 hours because a Cashu code naming it was actually shown on screen (`RequestKeys`).
+    /// Never returns the secret to the page.
+    func handleReqKeyKeep(id: String, body: [String: Any]) {
+        guard let reqId = RequestKeys.validID(body["reqId"]) else {
+            resolve(id: id, text: nil, error: "That is not a request id.")
+            return
+        }
+        guard let wantPub = RequestKeys.validHex32(body["pub"]) else {
+            resolve(id: id, text: nil, error: "That is not a request pubkey.")
+            return
+        }
+        let candidates = ([nostrInbox].compactMap { $0 } + retiringNostrInboxes.reversed()).map { inbox in
+            RequestKeys.InboxCandidate(pub: NostrEvent.hex(inbox.pubkey), secret: { inbox.primarySecretHex() })
+        }
+        let reply = RequestKeys.keep(reqId: reqId, pub: wantPub, candidates: candidates)
+        resolve(id: id, text: reply.text, error: reply.error)
+    }
+
+    /// {reqId}: the request was paid or closed; drop its saved Nostr inbox key from the Keychain
+    /// and forget it from `requestSavedInbox` if no other open request shares that key.
+    func handleReqKeyDrop(id: String, body: [String: Any]) {
+        guard let reqId = RequestKeys.validID(body["reqId"]) else {
+            resolve(id: id, text: nil, error: "That is not a request id.")
+            return
+        }
+        _ = RequestKeys.drop(id: reqId)
+        let stillLivePubs = Set(RequestKeys.live().map { $0.pub })
+        let stale = requestSavedKeys.subtracting(stillLivePubs)
+        if !stale.isEmpty {
+            requestSavedKeys.subtract(stale)
+            if let inbox = requestSavedInbox {
+                for pub in stale { inbox.forget(pub) }
+            }
+            if requestSavedKeys.isEmpty {
+                closeRequestSavedInbox()
+            }
+        }
+        resolve(id: id, text: "ok", error: nil)
+    }
+
+    /// {ids: [...], since}: listen on saved 24-hour request Nostr inbox keys (`RequestKeys`) in one
+    /// combined inbox on return/reopen, so payments left on relays while Foxy was closed arrive
+    /// via `_requestPaid`. Expired keys (> 24 hours) are purged automatically.
+    func handleReqInboxOpen(id: String, body: [String: Any]) {
+        guard let listed = body["ids"] as? [Any] else {
+            resolve(id: id, text: nil, error: "No requests were named.")
+            return
+        }
+        var wantedIds = Set<String>()
+        for value in listed {
+            guard let reqId = RequestKeys.validID(value) else { continue }
+            wantedIds.insert(reqId)
+            if wantedIds.count == RequestKeys.maxKeys { break }
+        }
+        let now = Date().timeIntervalSince1970
+        let entries = RequestKeys.live(now: now).filter { wantedIds.contains($0.id) }
+        if entries.isEmpty {
+            closeRequestSavedInbox()
+            resolve(id: id, text: "0", error: nil)
+            return
+        }
+        var seenPubs = Set<String>()
+        var secrets = [[UInt8]]()
+        var pubList = [String]()
+        for entry in entries {
+            guard seenPubs.insert(entry.pub).inserted else { continue }
+            let bytes = NostrEvent.bytes(entry.secret)
+            guard bytes.count == 32 else { continue }
+            secrets.append(bytes)
+            pubList.append(entry.pub)
+        }
+        guard !secrets.isEmpty else {
+            closeRequestSavedInbox()
+            resolve(id: id, text: "0", error: nil)
+            return
+        }
+        let activePubs = Set(pubList)
+        // Reuse the live inbox when it is already open on the exact same set of keys
+        if let existing = requestSavedInbox, existing.isOpen, requestSavedKeys == activePubs {
+            for i in secrets.indices { NUT13.wipe(&secrets[i]) }
+            resolve(id: id, text: String(activePubs.count), error: nil)
+            return
+        }
+        closeRequestSavedInbox()
+        let since = RequestKeys.listenSince(body["since"], now: Int(now))
+        let order = secrets.indices.sorted { pubList[$0] < pubList[$1] }
+        let perAsk = 8
+        var wanted = [NostrInbox.Wanted]()
+        var at = 0
+        while at < order.count {
+            let group = order[at..<min(at + perAsk, order.count)].map { secrets[$0] }
+            wanted.append(NostrInbox.Wanted(secrets: group, since: since))
+            at += perAsk
+        }
+        let keyCount = secrets.count
+        guard let made = NostrInbox(asks: wanted, label: "request inbox", pages: 4,
+                                    everyRelay: true, stablePads: true, onPayment: { [weak self] payment in
+            self?.nostrPaymentArrived(payment)
+        }) else {
+            for i in secrets.indices { NUT13.wipe(&secrets[i]) }
+            resolve(id: id, text: "0", error: nil)
+            return
+        }
+        for i in secrets.indices { NUT13.wipe(&secrets[i]) }
+        made.remembered = requestSavedRemembered
+        made.eventBudget = 2000
+        made.reconnects = true
+        requestSavedInbox = made
+        requestSavedKeys = activePubs
+        requestSavedAnswer = { [weak self] n in
+            self?.resolve(id: id, text: String(n), error: nil)
+        }
+        made.open { [weak self, weak made] ok in
+            guard let self, let made else { return }
+            guard self.requestSavedInbox === made else {
+                made.close()
+                return
+            }
+            let answer = self.requestSavedAnswer
+            self.requestSavedAnswer = nil
+            if ok {
+                print("[foxy] request inbox: listening for \(keyCount) saved key(s)")
+                answer?(keyCount)
+            } else {
+                self.closeRequestSavedInbox()
+                answer?(0)
+            }
+        }
+    }
+
+    /// Stop listening on saved request keys. Keys remain in Keychain until paid, expired (24 h), or erased.
+    func handleReqInboxClose(id: String, body: [String: Any]) {
+        closeRequestSavedInbox()
+        resolve(id: id, text: "ok", error: nil)
+    }
+
+    func closeRequestSavedInbox() {
+        let waiting = requestSavedAnswer
+        requestSavedAnswer = nil
+        if let inbox = requestSavedInbox {
+            requestSavedInbox = nil
+            requestSavedKeys.removeAll()
+            inbox.close()
+        } else {
+            requestSavedKeys.removeAll()
+        }
+        waiting?(0)
+    }
+
     /// The page's word on a payment it was handed: {answer, status, text}.
     /// Only the statuses a payer is told are let through, and a short text.
     func handleInboxAnswer(id: String, body: [String: Any]) {
@@ -342,6 +495,16 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: "That request names no Nostr address.")
             return
         }
+        let toEcashID = (body["ecashId"] as? Bool) == true
+        var wrapKey: [UInt8]? = nil
+        if toEcashID, let wk = body["wrapKey"] as? String, !wk.isEmpty {
+            let raw = NostrEvent.bytes(wk.lowercased())
+            guard wk.count == 64, raw.count == 32 else {
+                resolve(id: id, text: nil, error: "The payment could not be sent over Nostr.")
+                return
+            }
+            wrapKey = raw
+        }
         /* The relays: every one the request names, nothing asked (keeper, 2026-11-26), as NostrDelivery.relays keeps them: wss
          * public names and v3 onions only, at most three hosts Foxy does not ship, each over Tor on its own circuit. None
          * named: Foxy's own. */
@@ -355,7 +518,7 @@ extension FoxyBridge {
              * alert about a new relay left open holds no move and no nudge (review round 2 N1). */
             self?.outOverTor.exchange { $0.union([id]) }
             NostrDelivery.send(payload: sent, receiver: receiver, relays: relays,
-                               toEcashID: (body["ecashId"] as? Bool) == true) { result in
+                               toEcashID: toEcashID, wrapKey: wrapKey) { result in
                 switch result {
                 case .success(let answer):
                     print("[foxy] nostr: \(answer.accepted.count) relay(s) took the payment, "

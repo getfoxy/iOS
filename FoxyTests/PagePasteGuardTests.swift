@@ -235,6 +235,29 @@ final class PagePasteGuardTests: XCTestCase {
         XCTAssertEqual(r["heard"] as? Int, 1, "\(r)")
     }
 
+    /// Every case of tests/fixtures/paste-guard-cases.js (the file tests/paste-prompt.js runs in jsdom, evaluated here in the
+    /// page): Build 32's 43 hidden and 11 fine (M8, M12, L8, LOW-1, as the Android port runs them in Chromium), and b35's
+    /// comments read as the HTML standard reads them (`<!-->`, `<!--->`, `--!>`, a nested `<!--`, bogus comments, a '<'
+    /// that starts no tag), each of which reached the page at 9c904b80. Each hidden one is stopped before the page hears it.
+    func testEverySharedCaseInAWKWebView() throws {
+        let (view, _) = page(wordlist: try list())
+        let src = try String(contentsOf: repoRoot().appendingPathComponent("tests/fixtures/paste-guard-cases.js"), encoding: .utf8)
+        let r = js(view, """
+            var C = (0, eval)(src + '\\n;PASTE_GUARD_CASES'), heard = 0, wrong = [], counts = [0, 0];
+            document.addEventListener('paste', function () { heard += 1; });
+            function paste(type, text) { var d = new DataTransfer(); d.setData(type, text);
+              return document.getElementById('f').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }
+            Object.keys(C.hidden).forEach(function (k) { var before = heard; counts[0] += 1;
+              if (paste(C.hidden[k][0], C.hidden[k][1]) || heard !== before) wrong.push('went: ' + k); });
+            Object.keys(C.fine).forEach(function (k) { var before = heard; counts[1] += 1;
+              if (!paste(C.fine[k][0], C.fine[k][1]) || heard !== before + 1) wrong.push('stopped: ' + k); });
+            return { wrong: wrong, hidden: counts[0], fine: counts[1] };
+            """, ["src": src]) as? [String: Any] ?? [:]
+        XCTAssertEqual(r["hidden"] as? Int, 82, "\(r)")
+        XCTAssertEqual(r["fine"] as? Int, 19, "\(r)")
+        XCTAssertEqual(r["wrong"] as? [String], [], "\(r)")
+    }
+
     /// Review of b32/ext-general, LOW-1: in a real WKWebView, the ignorable characters (two UTF-16 units each for the tag
     /// characters) inside every word, and an nsec in fullwidth or mathematical letters, are stopped; emoji with variation
     /// selectors, a flag with tag characters and a fullwidth address go through.
@@ -405,3 +428,117 @@ final class PagePasteGuardTests: XCTestCase {
         XCTAssertEqual(ask(active: false, away: true), .empty("Foxy is not in front"))
     }
 }
+
+#if !SWIFT_PACKAGE
+/// What WebKit does with a real system paste of rich text (b35/paste-guard). This documents WebKit; it does not prove the
+/// guard's fix, which testEverySharedCaseInAWKWebView and tests/paste-prompt.js do (each of their new cases fails at 9c904b80).
+/// A real paste (UIKit's paste: to the first responder) of a clipboard holding rich text only, into a plain WKWebView on screen:
+/// - WebKit makes text of the rich text in an <input>, reading markup by the HTML standard (`<!-->`, `--!>`, `&#108egal`, `&shy`
+///   with no ';' and the rest all show every word: the control, with no guard);
+/// - and the paste event it fires carries that text as text/plain beside the text/html, so the guard's reading of the plain
+///   text stops each of them. The guard at 9c904b80 stopped all of these too: a real paste on iOS was not exposed. The gap
+///   was a transfer with rich text and no plain text (one a script builds).
+/// Foxy's own web view refuses every system paste besides (NoSystemPaste, NativePasteTests); this is the guard on its own.
+extension PagePasteGuardTests {
+    private func onScreen(guarded: Bool) throws -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        if guarded {
+            config.userContentController.addUserScript(WKUserScript(source: PagePasteGuard.script(wordlist: try list()),
+                                                                    injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }
+        let view = WKWebView(frame: .zero, configuration: config)
+        let waiter = Waiter()
+        view.navigationDelegate = waiter
+        let done = expectation(description: "loaded")
+        waiter.finished = { waiter.finished = nil; done.fulfill() }
+        view.loadHTMLString("""
+            <!doctype html><html><head><meta name=viewport content='width=device-width'></head><body>
+            <input id=f style='width:300px;height:40px'>
+            <script>window.__heard = 0; window.__plain = ''; document.addEventListener('paste', function (e) { window.__heard += 1; window.__plain = [e.clipboardData.types.join('+'), e.clipboardData.getData('text/plain')].join(': '); });</script>
+            </body></html>
+            """, baseURL: URL(string: "https://foxy.test/"))
+        wait(for: [done], timeout: 20)
+        withExtendedLifetime(waiter) {}
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
+        view.frame = CGRect(x: 0, y: 100, width: 390, height: 300)
+        window?.addSubview(view)
+        settle(0.5)
+        // the first paste into a view just put on screen can be lost: paste plain text until one lands, so every paste the
+        // test looks at is one WebKit carried out
+        for _ in 0..<5 {
+            UIPasteboard.general.string = "warm"
+            if systemPaste(view, items: nil).value == "warm" { return view }
+        }
+        XCTFail("no paste reached the field")
+        return view
+    }
+
+    private func settle(_ seconds: Double) {
+        let e = expectation(description: "settle")
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { e.fulfill() }
+        wait(for: [e], timeout: seconds + 5)
+    }
+
+    /// A real paste of `html` (the clipboard holding rich text only) into the field: what the field then holds, and how many
+    /// paste events the page's own listener heard.
+    private func systemPaste(_ view: WKWebView, html: String) -> (value: String, heard: Int) {
+        let r = systemPaste(view, items: [["public.html": html]])
+        print("b35/paste-guard: a real paste of \(html.prefix(60))… gave the field \"\(r.value)\", the page heard \(r.heard)")
+        return r
+    }
+
+    private func systemPaste(_ view: WKWebView, items: [[String: Any]]?) -> (value: String, heard: Int) {
+        if let items { UIPasteboard.general.setItems(items, options: [:]) }
+        _ = js(view, "var f = document.getElementById('f'); f.value = ''; window.__heard = 0; f.focus(); return true;")
+        _ = view.becomeFirstResponder()
+        settle(0.3)
+        _ = UIApplication.shared.sendAction(#selector(UIResponderStandardEditActions.paste(_:)), to: nil, from: nil, for: nil)
+        settle(1.0)
+        let r = js(view, "return [document.getElementById('f').value, window.__heard, window.__plain];") as? [Any] ?? []
+        if r.count == 3 { print("b35/paste-guard: the page's paste event carried \(r[2])") }
+        return ((r.first as? String) ?? "", (r.count > 1 ? r[1] as? Int : nil) ?? -1)
+    }
+
+    func testARealPasteOfRichTextCarriesWebKitsOwnPlainTextAndIsStopped() throws {
+        defer { UIPasteboard.general.items = [] }
+        let words = "legal winner thank year wave sausage worth useful legal winner thank yellow".split(separator: " ").map(String.init)
+        let phrase = words.joined(separator: " ")
+        let each = { (f: (String) -> String) in words.map(f).joined(separator: " ") }
+        let code = { (c: Character) in String(c.unicodeScalars.first!.value) }
+        // each way rich text was read apart from the standard at 9c904b80, and the text WebKit shows of it (nil: not compared)
+        let forms: [(String, String, String?)] = [
+            ("<!--> after every word", each { $0 + "<!-->" }, phrase),
+            ("<!---> after every word", each { $0 + "<!--->" }, phrase),
+            ("<!-- x --!> after every word", each { $0 + "<!-- x --!>" }, phrase),
+            ("<!a='> after every word", each { $0 + "<!a='>" }, phrase),
+            ("&#NN with no ; for each first letter", each { "&#" + code($0.first!) + $0.dropFirst() }, phrase),
+            ("&#NN with no ; for every letter", each { $0.map { "&#" + code($0) }.joined() }, phrase),
+            ("&shy with no ; in every word", each { $0.prefix(3) + "&shy" + $0.dropFirst(3) }, nil),
+            ("words joined by &nbsp with no ;", words.joined(separator: "&nbsp"), nil),
+            ("between <= and >", "<p>&lt;3 <= " + phrase + " =></p>", nil),
+        ]
+        // the control: no guard; WebKit puts the rich text's text in the <input>
+        let plain = try onScreen(guarded: false)
+        defer { plain.removeFromSuperview() }
+        let note = systemPaste(plain, html: "<p>Lunch at <b>noon</b> &amp; then the bank</p>")
+        XCTAssertEqual(note.value, "Lunch at noon & then the bank", "WebKit makes text of a rich-text-only clipboard in a field")
+        for (what, html, shows) in forms {
+            let r = systemPaste(plain, html: html)
+            if let shows { XCTAssertEqual(r.value, shows, "WebKit reads \(what) as the standard does and shows every word") }
+            else { XCTAssertTrue(r.value.count >= phrase.count, "WebKit shows every word of \(what): \(r.value)") }
+        }
+        // with the guard: each is stopped before the page or the field has it (by the plain text WebKit adds, as at 9c904b80)
+        let guarded = try onScreen(guarded: true)
+        defer { guarded.removeFromSuperview() }
+        for (what, html, _) in forms {
+            let r = systemPaste(guarded, html: html)
+            XCTAssertEqual(r.value, "", "\(what): the field takes nothing")
+            XCTAssertEqual(r.heard, 0, "\(what): the page hears nothing")
+        }
+        let fine = systemPaste(guarded, html: "<p>Lunch at <b>noon</b><!--> &amp then the bank</p>")
+        XCTAssertEqual(fine.value, "Lunch at noon & then the bank", "ordinary rich text still pastes")
+        XCTAssertEqual(fine.heard, 1)
+    }
+}
+#endif

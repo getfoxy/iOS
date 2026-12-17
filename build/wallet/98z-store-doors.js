@@ -24,6 +24,7 @@
   /* Each with its reason (tests/store-doors.js holds the two lists to every `_on` hook the wallet calls). */
   var STORE_FREE_HOOKS = {
     _onArm: 'the moment the store-full suites shut the store: waiting would move it past the step it marks',
+    _onDiag: 'the diagnostics switch state read from native; nothing payable or spendable leaves',
     _onOfflineOffer: 'the payer’s link is open with a clock on it; its answer is asked, not money reported',
     _onStorageFull: 'a refusal: nothing was sent',
     _onCard: 'what the card sheet says while the card is held; every card command is held natively',

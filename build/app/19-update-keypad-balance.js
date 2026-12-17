@@ -17,16 +17,16 @@
    * Debug builds only, like every console line (13-console-and-qr.js). */
   /* (Build 33) The beta reports' `screen.view`: the screen just left by its name only (`betaScreenName`: a name off the list is "other"),
    * the time it was up, and whether it was left by turning back (the screen under it on the stack came back: `nav.back`) or by going on
-   * (`nav.on`). Never what it showed. Nothing waits on it, and nothing is sent unless the phone keeps beta reports (08j-beta.js). */
-  betaScreenLeft(prevState, screenBegan) {
+   * (`nav.on`). Never what it showed. Nothing waits on it, and nothing is sent unless the phone keeps beta reports (08j-diagnostics.js). */
+  diagScreenLeft(prevState, screenBegan) {
     const W = window.FoxyWallet;
-    if (!screenBegan || !prevState || !W || !W.betaStep || !W.betaScreenName) return;
+    if (!screenBegan || !prevState || !W || !W.diagStep || !W.diagScreenName) return;
     try {
       const was = prevState.stack || [], is = this.state.stack || [];
       const back = was.length === is.length + 1 && was[was.length - 1] === this.state.screen;
-      const screen = W.betaScreenName(prevState.screen);
-      if (back) W.betaStep('screen.view', screenBegan, 'ok', { code: 'nav.back', screen: screen });
-      else W.betaStep('screen.view', screenBegan, 'ok', { code: 'nav.on', screen: screen });
+      const screen = W.diagScreenName(prevState.screen);
+      if (back) W.diagStep('screen.view', screenBegan, 'ok', { code: 'nav.back', screen: screen });
+      else W.diagStep('screen.view', screenBegan, 'ok', { code: 'nav.on', screen: screen });
     } catch (e) { /* a report is never worth an error */ }
   }
 
@@ -34,8 +34,8 @@
     const s = this.state;
     const now = Date.now();
     const held = this._screenAt ? now - this._screenAt : 0;
-    // (Build 33) the screen just left, for the beta reports (`betaScreenLeft`)
-    if (this.betaScreenLeft) this.betaScreenLeft(prevState, this._screenAt);
+    // (Build 33) the screen just left, for the beta reports (`diagScreenLeft`)
+    if (this.diagScreenLeft) this.diagScreenLeft(prevState, this._screenAt);
     this._screenAt = now;
     const flags = [];
     const add = (name, v) => { if (v) flags.push(name + '=' + v); };

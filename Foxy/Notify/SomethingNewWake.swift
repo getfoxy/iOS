@@ -3,8 +3,8 @@ import UIKit
 import WebKit
 
 /// SOMETHING NEW's background run: the relay's silent push, or iOS's own background time (BGAppRefreshTask), wakes Foxy
-/// and this runs. It ONLY LOOKS and notifies (the keeper, 2026-12-10): nothing is collected, claimed, swapped or sent in
-/// the background; all of that happens when Foxy is opened, as always. In order, the work ending by
+/// and this runs. It looks, collects paid invoices whose quotes are already on the phone (since r2-wake), and notifies:
+/// no new swaps, sends, or relays are initiated; everything else happens when Foxy is opened, as always. In order, the work ending by
 /// `SomethingNewRules.workEnds` and the whole run, Tor parked again included, by `deadline` (28 s, review L1):
 ///
 ///  1. Tor, started or brought back on the network (at most `torWait`). No Tor, nothing is asked: the run ends, cut.
@@ -15,7 +15,7 @@ import WebKit
 ///     while it looks (`newLooking`): no sweep, claim, outbox, till, connect or warm circuit of its own starts (review M4).
 ///  4. Beside it, the Ecash ID's inbox is looked at with no seed (NewPeek): the inbox's own REQs of the day, resent.
 ///  5. The notification, once, only for what was not told before (SomethingNew.tell).
-///  6. A beta batch, if one is waiting and beta reports are on, with `betaNeeds` left.
+///  6. A beta batch, if one is waiting and beta reports are on, with `diagNeeds` left.
 ///  7. Tor off the network again and the door shut, as when Foxy is put away; then the page is told the route as it is.
 ///
 /// Each step waits only for the time left (`stepWait`, review L2): a step cut by it ends nothing but the wait, and every
@@ -71,6 +71,7 @@ extension SomethingNew {
          * the way out, as `putAway` would have, since the run opened both; but (review R2) never under money in flight nor
          * under a newer putting-away, which parks Tor itself when its work is over. */
         var ending = false
+        let parkGate = SomethingNewRules.ParkGate()
         var endThens: [() -> Void] = []
         func endNow(_ why: String, then: (() -> Void)? = nil) {
             guard !over else { then?(); return }
@@ -89,12 +90,20 @@ extension SomethingNew {
                 endThens = []
                 thens.forEach { $0() }
             }
+            if parkGate.parking {
+                /* A normal-end `putAway` is already parking Tor: wait for it rather than calling `TorService.backgrounded`
+                 * a second time (which answers at once because `parked` is already true). */
+                parkGate.wait(end)
+                DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.parkWaitMost) { end() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.parkWait(elapsed: elapsed())) { end() }
+                return
+            }
             if SomethingNewRules.deadlinePark(background: UIApplication.shared.applicationState == .background,
                                               moneyOut: !(bridge?.moneyInFlight.isEmpty ?? true),
                                               putAwayWorking: putAwayWorking, newerPutAway: putAways != putAwaysAtStart) {
                 Route.shutDoor()
                 #if canImport(Tor)
-                TorService.backgrounded { DispatchQueue.main.async { end() } }
+                parkGate.park({ done in TorService.backgrounded { DispatchQueue.main.async { done() } } }, then: end)
                 DispatchQueue.main.asyncAfter(deadline: .now() + SomethingNewRules.parkWaitMost) { end() }
                 /* (outside audit #2 OPEN-H9 d; the merge of r2-money and r2-wake) and never past the run's own deadline: iOS
                  * hears the run is over once Tor is off the network, `parkWaitMost` on, or at the deadline, whichever is first
@@ -124,7 +133,7 @@ extension SomethingNew {
         var torMs = 0
         afterPutAway { bringUpTor(within: min(SomethingNewRules.torWait, wait())) { up in
             torMs = Int(elapsed() * 1000)
-            BetaReports.note("tor.return", ms: torMs, outcome: up ? "ok" : "cut")
+            Diagnostics.note("tor.return", ms: torMs, outcome: up ? "ok" : "cut")
             guard up, !over else { end(found: [], checks: 0, plan: .peek, cut: true); return }
             Route.openDoor()
             settle()
@@ -154,12 +163,14 @@ extension SomethingNew {
                     }
                 }
                 // the Ecash ID's inbox, looked at with no seed: the inbox's own REQs of the day, resent
-                let asks = lookAsks(day: Int(Date().timeIntervalSince1970) / 86_400)
+                let today = Int(Date().timeIntervalSince1970) / 86_400
+                let asks = lookAsks(day: today)
                 if !asks.isEmpty, let read = wrapsRead, let relay = peekRelay(), wait() >= 1 {
                     group.enter()
                     let peek = NewPeek()
                     let peekBegan = Date()
-                    peek.run(asks, relay: relay, read: read, within: wait()) { fresh, ended in
+                    let marks = activeMarks(day: today)
+                    peek.run(asks, relay: relay, read: read, marks: marks, within: wait()) { fresh, ended in
                         withExtendedLifetime(peek) {}
                         found += fresh.map { "w:" + $0 }; checks += 1; cut = cut || !ended
                         // kept sealed for the open, where the inbox opens them first (prefetch)
@@ -175,22 +186,22 @@ extension SomethingNew {
         } }
 
         func end(found: [String], checks: Int, plan: SomethingNewRules.Plan, cut: Bool, collected: Int = 0, wraps: Int = 0, quotes: Int = 0) {
-            guard !over else { return }
+            guard !over, !ending else { return }
             let shown = tell(found)
             let close = {
                 let ms = Int(elapsed() * 1000)
-                let s = SomethingNewRules.betaStep(ms: ms, found: !found.isEmpty, cut: cut, checks: checks, plan: plan,
+                let s = SomethingNewRules.diagStep(ms: ms, found: !found.isEmpty, cut: cut, checks: checks, plan: plan,
                                                    collected: collected, wraps: wraps, quotes: quotes)
-                BetaReports.note("notify.check", ms: s.ms, outcome: s.outcome, code: s.code, counts: s.counts)
+                Diagnostics.note("notify.check", ms: s.ms, outcome: s.outcome, code: s.code, counts: s.counts)
                 print("[foxy] something new: done in \(ms) ms; \(found.count) finding(s), " + (shown ? "told" : "nothing new to tell") + (cut ? "; cut short" : ""))
                 putAway { finish(shown) }
             }
             // (Build 34 audit H7) never within two minutes of the look's reply lookup (OnionSpacing), and noted as it goes
-            if SomethingNewRules.wakeSendsBeta(isBeta: BetaReports.keepsReports, timeLeft: wait(),
-                                               wants: BetaReports.keepsReports && BetaReports.shared.wantsBackgroundSend(),
-                                               spacingWait: OnionSpacing.shared.betaWait()) {
-                // (noted by the spacing as it leaves: BetaReports.attempt, audit review R1)
-                BetaReports.shared.flushInBackground(timeout: max(2, wait() - 1)) { _ in
+            if SomethingNewRules.wakeSendsDiagnostics(enabled: Diagnostics.keepsReports, timeLeft: wait(),
+                                               wants: Diagnostics.keepsReports && Diagnostics.shared.wantsBackgroundSend(),
+                                               spacingWait: OnionSpacing.shared.diagWait()) {
+                // (noted by the spacing as it leaves: Diagnostics.attempt, audit review R1)
+                Diagnostics.shared.flushInBackground(timeout: max(2, wait() - 1)) { _ in
                     DispatchQueue.main.async { close() }
                 }
             } else {
@@ -204,7 +215,8 @@ extension SomethingNew {
         func putAway(_ then: @escaping () -> Void) {
             let bridge = WebHostController.current?.newPage?.bridge
             func step() {
-                guard !over else { return }
+                guard !over, !ending else { return }
+                if parkGate.parking { parkGate.wait(then); return }
                 if UIApplication.shared.applicationState != .background { then(); return }
                 if let bridge, !bridge.moneyInFlight.isEmpty, elapsed() < SomethingNewRules.workEnds {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { step() }
@@ -220,7 +232,7 @@ extension SomethingNew {
                 }
                 Route.shutDoor()
                 #if canImport(Tor)
-                TorService.backgrounded { DispatchQueue.main.async { then() } }
+                parkGate.park({ done in TorService.backgrounded { DispatchQueue.main.async { done() } } }, then: then)
                 #else
                 then()
                 #endif

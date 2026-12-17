@@ -250,7 +250,8 @@ async function run() {
       const u = (o && o.unit) || 'sat';
       P.calls.cid.push({ m: cur, u, amt });
       P.setPile(cur, u, P.pileOf(cur, u) - amt);
-      return Promise.resolve({ hash: 'c' + P.calls.cid.length, sent: amt });
+      // real cidPay answers boolean `sent` (whether a relay took it), never the amount
+      return Promise.resolve({ hash: 'c' + P.calls.cid.length, sent: true });
     };
     const picks = [{ m: A, u: 'sat' }, { m: A, u: 'usd' }, { m: B, u: 'sat' }, { m: C, u: 'sat' }];
     const plan = await P.W.sendAllPlan({ kind: 'cid', to: 'ecashid1xyz' }, picks);
@@ -258,8 +259,33 @@ async function run() {
     const r = await P.W.sendAllRun(plan);
     ok(P.pileOf(A, 'sat') === 0 && P.pileOf(A, 'usd') === 0 && P.pileOf(B, 'sat') === 0, 'every pile at exactly zero', [P.pileOf(A), P.pileOf(A, 'usd'), P.pileOf(B)].join(' / '));
     ok(r.fees.sat === 0 && (r.fees.usd || 0) === 0, 'no fees', JSON.stringify(r.fees));
+    ok(r.got.sat === 1234 + 89 && r.got.usd === 567, 'what went to the Ecash ID is counted as sent, not fees', JSON.stringify(r.got));
     ok(P.calls.cid.some((c) => c.u === 'usd' && c.amt === 567), 'the dollars went as dollars', JSON.stringify(P.calls.cid));
     ok(P.pileOf(C, 'sat') === 50 && r.left.some((l) => l.m === C), 'C stays, said', JSON.stringify(r.left));
+    // money arriving mid-run during a cid leg: saCostSaid counts the leg's own amount, not boolean `sent` (1)
+    const P2 = page({ [A + ' sat']: 500 }, { storage: { 'foxy.cashu.mint.cache': JSON.stringify(mintCache) } });
+    P2.W.sendShortfall = (amt) => ({ need: amt, have: amt, short: false, fee: 0 });
+    P2.W.connect = () => Promise.resolve();
+    P2.W.cashuIdPay = (who, amt) => {
+      P2.setPile(A, 'sat', P2.pileOf(A, 'sat') - amt + 500);
+      return Promise.resolve({ hash: 'cmid', sent: true });
+    };
+    const plan2 = await P2.W.sendAllPlan({ kind: 'cid', to: 'ecashid1xyz' }, [{ m: A, u: 'sat' }]);
+    const r2 = await P2.W.sendAllRun(plan2);
+    ok(r2.legs[0].took === 500 && r2.legs[0].get === 500 && r2.fees.sat === 0 && r2.left.length === 0,
+      'mid-run arrival during Ecash ID leg counts leg.amt against the pile ceiling', JSON.stringify({ leg: r2.legs[0], fees: r2.fees, left: r2.left }));
+    // when no relay took an Ecash ID leg yet (sent: false), the leg is marked cidUnsent
+    const P3 = page({ [A + ' sat']: 400 }, { storage: { 'foxy.cashu.mint.cache': JSON.stringify(mintCache) } });
+    P3.W.sendShortfall = (amt) => ({ need: amt, have: amt, short: false, fee: 0 });
+    P3.W.connect = () => Promise.resolve();
+    P3.W.cashuIdPay = (who, amt) => {
+      P3.setPile(A, 'sat', P3.pileOf(A, 'sat') - amt);
+      return Promise.resolve({ hash: 'cunsent', sent: false });
+    };
+    const plan3 = await P3.W.sendAllPlan({ kind: 'cid', to: 'ecashid1xyz' }, [{ m: A, u: 'sat' }]);
+    const r3 = await P3.W.sendAllRun(plan3);
+    ok(r3.legs[0].cidUnsent === true && r3.legs[0].get === 400 && r3.fees.sat === 0,
+      'an Ecash ID leg no relay took yet is marked cidUnsent with full amount and zero fee', JSON.stringify({ leg: r3.legs[0], fees: r3.fees }));
   }
 
   // ---- 8. on chain -------------------------------------------------------------------------------------------------------

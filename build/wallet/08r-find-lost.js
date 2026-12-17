@@ -1020,30 +1020,45 @@
       if (!rowsBy[k]) rowsBy[k] = flJournal.rows({ from: since, mint: m, unit: u });
       return rowsBy[k];
     };
+    var meltStepBySnap = {};
+    flJournal.read({ from: since, kinds: ['step'] }).forEach(function (st) {
+      if (st && st.op === 'melt' && st.q && st.m) meltStepBySnap[st.t + '|' + st.m] = String(st.q);
+    });
     var fall = null;
     var last = {};
-    snaps.forEach(function (sn) {
+    var usedRows = {};
+    snaps.forEach(function (sn, snIdx) {
       if (!sn) return;
       var u = sn.u || 'sat';
       var k = sn.m + '|' + u;
       if (last[k] && Number(last[k].n) > Number(sn.n)) {
         var by = Number(last[k].n) - Number(sn.n);
         var lo = last[k].t, hi = sn.t;
+        var nextHi = Date.now();
+        for (var j = snIdx + 1; j < snaps.length; j++) {
+          var nx = snaps[j];
+          if (nx && nx.m === sn.m && (nx.u || 'sat') === u) { nextHi = nx.t; break; }
+        }
         var within = function (t) { return t > lo && t <= hi; };
-        /* explained when a row, a fee, a drop or a step still in flight between the two names it: a payment out by its row
-         * and its fee; pieces spent elsewhere by their drop, less any "spent elsewhere" row already counted (both are
-         * written for one event); a step with no answer yet by its amount (a melt's `amt`, the quote's, in its unit), as no
-         * row has been written for it. A step with no answer and no amount (its worth not written) leaves the gap unjudged:
-         * a fall while a slow step was out is still going, said by STILL GOING or INTERRUPTED, never as unexplained. */
+        /* When a Lightning payment swapped exact pieces before melting, the melt's own `before` snapshot (`sn`) is taken
+         * with the pieces already out of the pile, and the payment's row (tagged with the same melt quote id `meltQ`) is
+         * written once the melt answers. Only the row whose id matches that melt step (`e.h === meltQ || e.q === meltQ`)
+         * may explain that gap — never an unrelated later payment. */
+        var meltQ = sn.why === 'before' ? (meltStepBySnap[sn.t + '|' + sn.m] || '') : '';
         var outs = 0, fees = 0, dropped = 0, spentRows = 0, inFlight = 0, unweighed = false;
-        rowsOf(sn.m, u).forEach(function (e) {
+        rowsOf(sn.m, u).forEach(function (e, rIdx) {
           var r = flRowLeft(e);
           if (r.failed) return;
+          var rKey = k + '|' + (e.id || e.h || rIdx);
           // a row's fee in the gap it was charged in (`flFeeWithin`): a top-up fee charged to an earlier row, in or out, later
           fees += flFeeWithin(e, r, lo, hi);
-          if (!within(e.t) || r.dir === 'in') return;
+          if (usedRows[rKey] || r.dir === 'in') return;
+          var matchedMelt = !!meltQ && e.t > hi && e.t <= nextHi && (e.h === meltQ || e.q === meltQ);
+          if (!within(e.t) && !matchedMelt) return;
+          usedRows[rKey] = true;
           outs += r.amt;
           if (r.spentElsewhere) spentRows += r.amt;
+          if (matchedMelt) fees += flFeeWithin(e, r, hi, nextHi);
         });
         var steps = flJournal.read({ from: lo, to: hi, mint: sn.m, unit: u, kinds: ['drop', 'step'] });
         // (an answer, `done`, names no mint or unit: it is matched to its step by `of`)

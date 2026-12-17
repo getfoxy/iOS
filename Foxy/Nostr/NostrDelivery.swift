@@ -114,6 +114,7 @@ enum NostrDelivery {
     /// Ecash ID's day keys (the page says so, FoxyBridge+Delivery.swift `handleNostrSend`), which only the relays its day
     /// inbox listens on settle (`verdict`); false for every other, which keeps the old verdict and timing.
     static func send(payload: String, receiver pubkey: [UInt8], relays listed: [String], toEcashID: Bool = false,
+                     wrapKey: [UInt8]? = nil,
                      done: @escaping (Swift.Result<Result, Error>) -> Void) {
         let urls = relays(listed)
         guard pubkey.count == 32, !urls.isEmpty else {
@@ -122,7 +123,7 @@ enum NostrDelivery {
         }
         let wrap: NostrEvent.Event
         do {
-            wrap = try NostrEvent.giftWrapped(payload: payload, receiver: pubkey)
+            wrap = try NostrEvent.giftWrapped(payload: payload, receiver: pubkey, wrapKey: wrapKey)
         } catch {
             done(.failure(error))
             return

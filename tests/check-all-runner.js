@@ -247,6 +247,27 @@ for (const bad of ['0', '-1', 'abc', '2x']) {
   fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+// S1a: a failed native Swift run keeps its whole log in Local/reports/check-all/native-<UTC>.log and says where; a pass keeps none
+{
+  const m = /\nnative_tests\(\) \{\n[\s\S]*?\n\}\n/.exec(real);
+  ok(!!m, 'check-all.sh has its native_tests function');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxy-runner-native-'));
+  const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'swift'), '#!/bin/sh\necho "the whole swift log, line one"\necho "error: a test broke"\nexit "${FAKE_SWIFT_CODE:-0}"\n', { mode: 0o755 });
+  const run = (code) => spawnSync('/bin/sh', ['-c', (m ? m[0] : '') + '\nNATIVE_LOG="$(mktemp)"\nnative_tests; c=$?\nrm -f "$NATIVE_LOG"\nexit $c\n'],
+    { cwd: dir, encoding: 'utf8', env: Object.assign({}, process.env, { PATH: bin + ':' + process.env.PATH, FAKE_SWIFT_CODE: String(code) }) });
+  const keptDir = path.join(dir, 'Local', 'reports', 'check-all');
+  const passed = run(0);
+  ok(passed.status === 0 && !fs.existsSync(keptDir), 'a passing native run keeps no log', passed.stdout);
+  const broke = run(1);
+  const kept = fs.existsSync(keptDir) ? fs.readdirSync(keptDir) : [];
+  ok(broke.status === 1 && kept.length === 1 && /^native-\d{8}T\d{6}Z\.log$/.test(kept[0]), 'a failed native run keeps its log as native-<UTC>.log in Local/reports/check-all', broke.stdout + kept.join(' '));
+  ok(kept.length === 1 && /the whole swift log, line one/.test(fs.readFileSync(path.join(keptDir, kept[0]), 'utf8')), 'and the kept log is the whole log, not only the error lines');
+  const last = broke.stdout.trim().split('\n').pop();
+  ok(kept.length === 1 && last.includes(path.join('Local', 'reports', 'check-all', kept[0])), 'and the run says the kept path last, so the failure lines show it', broke.stdout);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 // L2b (last, as it waits on timers the spawnSync runs above would hold up): the card runner says every beat that a long suite is still running, so a suite longer than the silence limit is not read as hung
 const beatDone = new Promise((finish) => {
   const { runSuite } = require('./flashcard-30-runs.js');

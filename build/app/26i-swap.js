@@ -653,6 +653,7 @@
     const ask = () => Promise.resolve()
       .then(() => (W.sweepMelts ? W.sweepMelts() : null))
       .then(() => (W.recoverSwaps ? W.recoverSwaps() : null))
+      .then(() => (W.sweepQuotes ? W.sweepQuotes({ awayLater: true }) : null))
       .catch(() => {});
     const until = Date.now() + this.SWAP_WAIT_MS;
     const step = () => {

@@ -15,10 +15,10 @@ Island Bitcoin runs no server the app needs to make a payment. Every install of
 Foxy can send Island Bitcoin diagnostics: how long the app's own steps take and whether they worked, in words and
 rounded numbers from a fixed list, over Tor only, with no amounts, addresses,
 keys or names. They are on after a one-time notice on the first screen, and one
-tap turns them off. You can see them first. See "Diagnostics" below. Beyond that, Foxy sends Island Bitcoin something only if you ask Foxy's
-help chat a question (ASK FOXY, below) or send a problem report (REPORT A
+tap turns them off. You can see them first. See "Diagnostics" below. Beyond that, Foxy sends Island Bitcoin something only if you send a problem report (REPORT A
 PROBLEM, below; the app then asks whether we replied to it), or if you turn on
-SOMETHING NEW (below), which is off unless you allow it.
+SOMETHING NEW (below), which is off unless you allow it. ASK FOXY answers from
+stored answers on your iPhone, with no AI; nothing typed there leaves your phone.
 
 ## What leaves your iPhone, and where it goes
 
@@ -43,10 +43,15 @@ User-Agent and no cookies.
   to a card of its own, and the mint saw these same pieces made by this
   iPhone. A load whose every piece the mint calls spent keeps only a copy for
   showing, which is trimmed with the other copies.
-- **Lightning address and LNURL servers.** When you pay a Lightning address or
-  an LNURL, Foxy asks that server for an invoice (after the same alert, the
-  first time). The server receives the amount you are paying and any note you
-  write.
+- **Lightning address and LNURL servers.** When you paste, scan, pick or enter a
+  Lightning address or LNURL, Foxy starts the address lookup on that server
+  while you type the amount (after the same alert, the first time), so the
+  server sees that lookup even if you cancel before confirming. When you
+  continue to confirm, Foxy asks that server for an invoice with the amount you
+  are paying and any note you write. For an address you have paid before, Foxy
+  remembers its last address lookup in your wallet's storage on the iPhone
+  (erased when you clear history, replace the recovery words, or delete the
+  wallet) so a later payment goes straight to requesting the invoice.
 - **Price and chart sources.** A mempool.space onion service, Kraken,
   Bitstamp, blockchain.info, Gemini and Coinbase, for the bitcoin price in
   dollars, and Kraken for the chart. These are public price requests, the same
@@ -64,7 +69,13 @@ User-Agent and no cookies.
   address or through Nostr relays. While Foxy shows a payment request, it runs
   a temporary onion address of its own on your iPhone and listens on three
   Nostr relays (relay.damus.io, relay.primal.net and
-  relay.minibits.cash) under a key made for that one request. When you pay a
+  relay.minibits.cash) under a key made for that one request. For a Cashu code
+  that was actually shown, Foxy keeps that request's Nostr inbox key in the
+  iPhone Keychain for up to 24 hours (and erases it as soon as the payment
+  lands, after 24 hours, on Replace Seed, or on DELETE ALL DATA) so it can check
+  relays for late payments when you open Foxy again. When Foxy checks relays
+  for several open Cashu codes together on return, a relay can tell that keys
+  asked for together belong to one phone. When you pay a
   request, Foxy delivers to the onion address, the relays or the web address the
   request names.
   Over Nostr the payment is encrypted to the receiver (NIP-44 inside NIP-59
@@ -81,18 +92,12 @@ User-Agent and no cookies.
   on your iPhone (MY IDS); only the names go out, in the encrypted copy to your
   own recovery key that lets a restore bring them back. MY IDS opens only after
   your Face ID or PIN, where one is set.
-- **Foxy's help chat (getfoxy.io).** When you ask a question in ASK FOXY (the ?
-  on the home screen, or the last row of the menu), Foxy sends that question to
-  getfoxy.io over Tor (or over the open connection if you chose CONTINUE
-  UNPROTECTED, below), with the app's language and, when you tapped one of the
-  questions it lists, which one. Nothing else goes: no balance, no history, no
-  contact, no ID and no earlier question. An email address in it is sent as [email]. A question
-  that looks like recovery words, a key, an LNURL, an invoice or ecash is not sent
-  at all. Each question goes on a Tor circuit of its own. Nothing is sent while you
-  have chosen to work offline. The chat is answered by an AI model, as on the
-  website; what Island Bitcoin keeps of a question is described on
-  getfoxy.io/privacy. The conversation stays in the app's memory and is gone when
-  Foxy is closed.
+- **Foxy's help chat (ASK FOXY) stays on your iPhone.** Questions asked in ASK
+  FOXY are answered locally from stored answers on your phone, with no AI and
+  no network request. Nothing you type in ASK FOXY leaves your phone. The
+  conversation stays in the app's memory and is gone when Foxy is closed.
+  (Only if you choose REPORT A PROBLEM and press SEND REPORT does a report
+  leave your phone, as described below.)
 - **The Tor network.** Tor relays and directory authorities, and when a direct
   connection to Tor fails, Tor's built-in obfs4 bridges or Snowflake. These
   carry everything above. Snowflake reaches Tor through a content delivery
@@ -109,8 +114,8 @@ Three exceptions leave Foxy's Tor:
 - If Tor cannot connect, Foxy offers CONTINUE UNPROTECTED. It takes effect
   only after you confirm it in an iOS alert, and it lasts until Tor connects or
   the app is closed. During that time a row across the app reads IP ADDRESS
-  EXPOSED, and mints, price sources, Lightning address servers, the block
-  explorers' ordinary addresses and ASK FOXY's questions to getfoxy.io are
+  EXPOSED, and mints, price sources, Lightning address servers and the block
+  explorers' ordinary addresses are
   reached over HTTPS from your own IP address. Onion addresses and Nostr relays are reached over Tor only.
 - If you run Orbot, Foxy asks Orbot for its bypass, and Foxy's Tor reaches its
   relays through Orbot's local port. Everything Foxy sends still goes only
@@ -232,7 +237,7 @@ iPhone17,1), which every phone of that model shares.
 ## The getfoxy.io website
 
 getfoxy.io is a separate website run by Island Bitcoin. The app sends it
-nothing but the questions you ask its help chat (above). The Terms and Privacy pages that the first screen asks you to agree
+nothing. The Terms and Privacy pages that the first screen asks you to agree
 to are kept inside the app, as they were when that build was made; the latest are at
 getfoxy.io/terms and getfoxy.io/privacy. MENU, SETTINGS shows them again. Reading them reaches
 no network and opens no browser. A Foxy Card held to a phone without Foxy opens getfoxy.io/card
@@ -338,17 +343,12 @@ them. docs/NOTIFICATIONS.md says how it works in full.
 
 ## Diagnostics
 
-Diagnostics were called beta reports before Build 34. Since then (the decision
-of 2026-12-12) every install sends them in the same way, TestFlight, Xcode and
-the App Store alike: on after the same one-time notice, one tap off (MENU,
-SETTINGS, SHARE DIAGNOSTICS), with DIAGNOSTICS showing what is waiting. Where
-the text below says beta reports or a beta build, it means diagnostics and any
-install.
+Since Build 34 (the decision of 2026-12-12) every install sends diagnostics in
+the same way, however it was installed: on after the same one-time notice, one
+tap off (MENU, SETTINGS, SHARE DIAGNOSTICS), with DIAGNOSTICS showing what is
+waiting. They go to Island Bitcoin's collector.
 
-Beta builds from build 28 on send beta reports to Island Bitcoin's collector.
-An earlier beta build has no address set and sends nothing.
-
-What a beta build sends.
+What an install sends.
 
 - Each of a fixed list of the app's steps (starting the app, starting Tor, each
   request to a mint, setting up, reading, loading and paying from a Foxy Card,
@@ -410,8 +410,8 @@ What Island Bitcoin keeps. The collector is run by Island Bitcoin LLC.
   the build, iOS's major version and the phone's model (such as iPhone17,1),
   and each step as sent except that its hour is cut to the day.
 - The weekly tag shows which reports in one week came from the same phone.
-  Nothing the collector keeps links one week's tag to the next. In a very small
-  beta, the build, the iOS version and the days of use could still hint that
+  Nothing the collector keeps links one week's tag to the next. With very few
+  phones, the build, the iOS version and the days of use could still hint that
   two weeks came from the same phone. The file's own modified time shows when
   the last report arrived.
 - The collector deletes raw reports once their week began 90 days ago, and holds

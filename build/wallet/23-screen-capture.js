@@ -193,11 +193,13 @@
       // (each step paused after only when it asked a mint something: `sweepStep`)
       return sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })()
         .then(sweepStep(function () { return FoxyWallet.sweepMelts(); }))
+        .then(function (settled) { return (Array.isArray(settled) && settled.length > 0) ? sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })() : null; })
         .then(function () { return FoxyWallet.recoverSwaps(); })
         // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
         .then(function () { return tidySentTokens().then(null, function () { return 0; }); })
-        // and a till's, waited for by nobody: a cashier's outbox sent, a keeper listening again (08d-till.js)
-        .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); })
+        // and a till's, waited for by nobody: a cashier's outbox sent, a keeper listening again (08d-till.js),
+        // and any open 24-hour Cashu-code requests checked on relays (`reqListen`)
+        .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); FoxyWallet.reqListen().catch(function () {}); })
         .catch(function (e) { console.warn('[foxy] resume sweep:', e && e.message); })
         /* After the melts are settled, so a crossing whose melt was cut has
          * been paid or given back by the time its note is looked at. */

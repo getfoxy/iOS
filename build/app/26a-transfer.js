@@ -235,6 +235,14 @@
         if (this.homeAgain) this.homeAgain();
         return;
       }
+      const thisQuote = plan && plan.mintQuote && plan.mintQuote.quote ? String(plan.mintQuote.quote) : '';
+      const thisMoved = !!(e && e.movePaid) || (!!thisQuote && !!(W && W.pendingMoves && (W.pendingMoves() || []).some((m) => m && String(m.mintQuote || m.quote || '') === thisQuote)));
+      if (thisMoved) {
+        this.setState({ screen: 'home', stack: [], trPlan: null, trStep: '', trErr: '', trBusy: false });
+        this.toast('Money left ' + (this.mintNameOf(this.state.trFrom) || 'the mint') + ' and is on its way. Foxy will finish claiming it automatically.', true);
+        if (this.homeAgain) this.homeAgain();
+        return;
+      }
       this.setState({ trBusy: false, trErr: W.reason(e) });
       this.toast(W.reason(e), true);
       // not left on the mint it was leaving, or the one it was quoted at

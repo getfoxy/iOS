@@ -141,8 +141,8 @@ ok(/__foxyStopWaiting = \(\) => \{[\s\S]{0,300}?this\._takingToken = false;[\s\S
   // and its askings are told the same twenty, so none is planned after the caller has given up (tests/ask-again-pace.js)
   ok(/withTimeout\(askedAgain\(w, 'the mint\\u2019s fee quote', function \(via\) \{[\s\S]{0,700}?via\.createMeltQuoteBolt11\(String\(bolt11\)[\s\S]{0,700}?\}, another, 20000\), 20000/.test(wallet),
      'the fee quote has its twenty seconds', 'quoteFee');
-  // (its first asking on a circuit the page names, which the callback may ride at the same host: build 3, speed 1F)
-  ok(/var asked = askedAgain\(first, label, function \(circuit\) \{[\s\S]{0,400}return withTimeout\(asked, REACH_MS, label\)/.test(wallet),
+  // (its first asking on a circuit the page names, which the callback may ride at the same host: build 3, speed 1F; Build 35 pauses the clock only while the host sheet is up)
+  ok(/var asked = askedAgain\(first, label, function \(circuit\) \{[\s\S]{0,400}return withPausableTimeout\(asked, REACH_MS, label\)/.test(wallet),
      'and the address\'s lookup the deadline it always had, over all its askings', 'lookupLnurl');
   const confirm = method('confirmSpec() {');
   ok(/rows: rows,\s*\/\/ the DOM sheet[\s\S]{0,400}secondary: \{ label: \(s\.note/.test(confirm),

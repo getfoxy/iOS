@@ -27,16 +27,25 @@
    * reload is a request the person made, on the phone they made it on, and the
    * door still has to be open for the payment to arrive at all. */
   var OPEN_REQUESTS = 'foxy.req.open';
-  var OPEN_REQUEST_MS = 60 * 60 * 1000;
+  var OPEN_REQUEST_MS = 24 * 60 * 60 * 1000;
+  var OPEN_REQUESTS_MAX = 60;
   var openRequests = (function () {
     try {
-      var was = JSON.parse(FoxyStore.getItem(OPEN_REQUESTS) || '{}') || {};
-      var now = Date.now(), live = {};
+      var raw = FoxyStore.getItem(OPEN_REQUESTS);
+      var was = JSON.parse(raw || '{}') || {};
+      var now = Date.now(), live = {}, pruned = false;
       Object.keys(was).forEach(function (k) {
         var r = was[k];
         if (r && typeof r === 'object' && Number(r.at) > 0 && now - Number(r.at) <= OPEN_REQUEST_MS
             && typeof r.mint === 'string') live[k] = r;
+        else pruned = true;
       });
+      if (pruned) {
+        try {
+          if (Object.keys(live).length) FoxyStore.setItem(OPEN_REQUESTS, JSON.stringify(live));
+          else FoxyStore.removeItem(OPEN_REQUESTS);
+        } catch (e2) {}
+      }
       return live;
     } catch (e) { return {}; }
   })();
@@ -45,15 +54,147 @@
    * memory either way, and the only thing at stake is whether it survives a
    * reload. */
   function saveOpenRequests() {
-    try { FoxyStore.setItem(OPEN_REQUESTS, JSON.stringify(openRequests)); } catch (e) {}
+    try {
+      if (Object.keys(openRequests).length) FoxyStore.setItem(OPEN_REQUESTS, JSON.stringify(openRequests));
+      else FoxyStore.removeItem(OPEN_REQUESTS);
+    } catch (e) {}
   }
 
-  /* Paid. Both halves — memory and store; and the other of a pair, which is now paid by this one (`closeTwin`). */
+  /* Prunes any open request older than 24 hours from both memory and store. */
+  function pruneOpenRequests(now) {
+    var at = Number(now) > 0 ? Number(now) : Date.now();
+    var changed = false;
+    Object.keys(openRequests).forEach(function (k) {
+      var r = openRequests[k];
+      if (!r || !(Number(r.at) > 0) || at - Number(r.at) > OPEN_REQUEST_MS) {
+        delete openRequests[k];
+        changed = true;
+      }
+    });
+    if (changed) saveOpenRequests();
+    return changed;
+  }
+
+  /* Wipes all open requests from both memory and store (DELETE ALL DATA and Replace Seed). */
+  function dropAllOpenRequests() {
+    Object.keys(openRequests).forEach(function (k) { delete openRequests[k]; });
+    try { FoxyStore.removeItem(OPEN_REQUESTS); } catch (e) {}
+  }
+
+  /* Paid. Both halves — memory and store; its 24-hour Keychain Nostr key; and the other of a pair (`closeTwin`). */
   function dropOpenRequest(id) {
     if (!(id in openRequests)) return;
     closeTwin(id);
+    notePaidRequest(id, openRequests[id]);
     delete openRequests[id];
     saveOpenRequests();
+    try { bridgeAsk('reqKeyDrop', { reqId: String(id) }, 5000).catch(function () {}); } catch (e) {}
+  }
+
+  /* ---- a request paid a second time ----------------------------------------------------------------------------------
+   *
+   * One code can be paid twice: two customers scan it, or one pays it again. The phone keeps the request's address
+   * answering for a while after its screen goes (12-receive.js `syncInbox`, at most 180 s: FoxyBridge+Delivery.swift
+   * `handleInboxClose`), so the second payment reaches this page after the first has closed the request. A second,
+   * different payment locked to the request's key is money only this phone can spend: it is taken as a payment of its
+   * own, under its own name (`paidAgainOpen`), and a till's goes to its keeper as extra (`tillRequestPaid`'s `closed`).
+   * Anything else is refused as before, and the payer keeps it. The same pieces twice are taken once.
+   * A request just paid is held here for PAID_AGAIN_MS, in memory only (the address ends with the page). */
+  var PAID_AGAIN_MS = 4 * 60 * 1000;
+  // at most this many more payments per request, each a swap that may be refused (`reopenTaken`)
+  var PAID_AGAIN_MOST = 3;
+  var paidRequests = {};
+  function notePaidRequest(id, open) {
+    var now = Date.now();
+    Object.keys(paidRequests).forEach(function (k) { if (now - paidRequests[k].at > PAID_AGAIN_MS) delete paidRequests[k]; });
+    // (not one taken as a second payment itself, `again`, nor a payment to be carried home)
+    if (!open || typeof open !== 'object' || open.again || /^carry:/.test(String(open.purpose || ''))) return;
+    // the request's lock row as it is now: it goes once the first payment is swapped in (`dropLockKey`); never a row holding a key
+    var row = null;
+    try {
+      var one = lockKeys()[id];
+      if (one && typeof one === 'object' && typeof one.key !== 'string' && lockPubOf(one)) {
+        row = Object.assign({}, one);
+        delete row.taken;
+      }
+    } catch (e) { row = null; }
+    paidRequests[id] = { open: Object.assign({}, open), row: row, at: now, n: 0, subs: {} };
+  }
+
+  /* A payment to `id`, which is not open: the request it was, if it was paid a moment ago and every piece is locked to
+   * its key (the request's own row, or a till's keeper's), or null. Reads only. */
+  function paidAgainFor(id, proofs) {
+    var rec = id && Object.prototype.hasOwnProperty.call(paidRequests, id) ? paidRequests[id] : null;
+    if (!rec || Date.now() - rec.at > PAID_AGAIN_MS || !Array.isArray(proofs) || !proofs.length) return null;
+    var till = rec.open.purpose === 'till';
+    var pub = till ? String(rec.open.tillLock || '').toLowerCase() : lockPubOf(rec.row);
+    if (!pub) return null;
+    var locked = false;
+    try { locked = proofs.every(function (pr) { return !!pr && typeof pr === 'object' && onlyLockedTo(pr, pub); }); }
+    catch (e) { locked = false; }
+    var fp = locked ? piecesFingerprint(proofs) : '';
+    if (!fp) return null;
+    var open = Object.assign({}, rec.open);
+    if (!till) { delete open.twin; delete open.twinPaid; delete open.closed; }
+    return { id: id, rec: rec, fp: fp, till: till, open: open };
+  }
+
+  // whether history holds a row for these very pieces (`piecesFingerprint`, on every row a payment in writes: `fp`)
+  function loggedPieces(fp) {
+    if (!fp) return false;
+    var list = load(K.log, []);
+    return Array.isArray(list) && list.some(function (e) { return !!e && e.fp === fp; });
+  }
+
+  /* The second payment, checked (`readPayment`): refused if this phone has these pieces already, by any road. A till's
+   * keeps the request's name (it is taken as extra, with no sale). Any other is opened as a request of its own, named
+   * for its pieces, with a copy of the paid request's lock row, so everything after it (the unclaimed row, the claim,
+   * the history entry `req-<name>`, its lock row going once it lands) is that payment's alone. Answers the name. */
+  function paidAgainOpen(again, token, proofs) {
+    var rec = again.rec;
+    var sub = again.id + '-' + again.fp;
+    // the same payment again after a refusal that took nothing, or still being taken (`_requestsBeingPaid` answers that)
+    if (!again.till && Object.prototype.hasOwnProperty.call(openRequests, sub)) return sub;
+    var have = !!rec.subs[again.fp] || loggedPieces(again.fp);
+    try { have = have || !!heldAlready(token) || !!takenAnyBefore(proofs) || (again.till && !!tillOutboxHolds(proofs)); } catch (e) { /* the mint refuses a second spend all the same */ }
+    if (have) throw paymentRefused(409, 'This phone already has that ecash. Nothing more was taken.');
+    if (rec.n >= PAID_AGAIN_MOST) throw paymentRefused(422, 'That request has already been paid on this phone. Nothing was taken.');
+    // a till's count advances only once accepted (`paidAgainCount`, in `tillRequestPaidRun`), so a refused attempt never burns it
+    if (again.till) return again.id;
+    if (rec.row) keepLockKey(sub, Object.assign({}, rec.row, { at: Date.now() }));
+    rec.n += 1;
+    rec.subs[again.fp] = true;
+    openRequests[sub] = Object.assign({}, again.open, { at: Date.now(), again: again.id });
+    saveOpenRequests();
+    console.log('[foxy] a request paid a moment ago was paid again, locked to this phone; taken as a payment of its own');
+    return sub;
+  }
+
+  /* A second payment refused before anything was taken: roll back its open row, its copied lock row, and its count, so
+   * forged or failed attempts never leak rows or burn `PAID_AGAIN_MOST`. */
+  function paidAgainUndo(sub) {
+    var open = sub && Object.prototype.hasOwnProperty.call(openRequests, sub) ? openRequests[sub] : null;
+    var orig = open && typeof open.again === 'string' ? open.again : '';
+    if (!orig) return;
+    delete openRequests[sub];
+    saveOpenRequests();
+    dropLockKey(sub);
+    var rec = Object.prototype.hasOwnProperty.call(paidRequests, orig) ? paidRequests[orig] : null;
+    if (rec) {
+      var fp = sub.slice(orig.length + 1);
+      if (rec.subs[fp]) { delete rec.subs[fp]; if (rec.n > 0) rec.n -= 1; }
+    }
+  }
+
+  // an extra payment to a closed till request that was accepted and queued for the keeper (`tillRequestPaidRun`)
+  function paidAgainCount(id) {
+    var rec = id && Object.prototype.hasOwnProperty.call(paidRequests, id) ? paidRequests[id] : null;
+    if (rec) rec.n += 1;
+  }
+
+  // dropped on seed replace, wipe, or backgrounding (`clearNativeSecrets`)
+  function clearPaidRequests() {
+    paidRequests = {};
   }
 
   /* Two requests for one price, one in each currency (a till that takes both, 12-receive.js `tillTwinRequest`): each names
@@ -320,6 +461,10 @@
     var all = lockKeys(), changed = false;
     if (!wasTaken && all[id] && all[id].taken === String(id)) { delete all[id].taken; changed = true; }
     var open = Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
+    if (open && typeof open.again === 'string' && open.again) {
+      paidAgainUndo(id);
+      return;
+    }
     var t = open && typeof open.twin === 'string' ? open.twin : '';
     if (open && spent) {
       open.spent = (Number(open.spent) || 0) + 1;
@@ -3398,7 +3543,7 @@
        * payment is found by the row rather than by a walk of the seed; the ID's inbox takes each delivery once (`cidSeenAdd`) */
       if (/^cid-any-/.test(id)) return;
       var pub = lockPubOf(all[id]);
-      if (pub && want[xOf(pub)]) { delete all[id]; gone += 1; }
+      if (pub && want[xOf(pub)]) { delete all[id]; gone += 1; dropOpenRequest(id); }
     });
     if (gone) save(LOCK_KEYS, all);
     return gone;
@@ -3429,6 +3574,11 @@
     openRequests[id] = { amount: n, sats: u === 'sat' ? n : 0, unit: u, mint: mint, at: now, purpose: purpose || 'receive' };
     if (kept === true) openRequests[id].kept = true;
     if (Array.isArray(mints) && mints.length >= 1) openRequests[id].mints = mints.slice();
+    var allIds = Object.keys(openRequests);
+    if (allIds.length > OPEN_REQUESTS_MAX) {
+      allIds.sort(function (a, b) { return (Number(openRequests[a].at) || 0) - (Number(openRequests[b].at) || 0); });
+      for (var oi = 0; oi < allIds.length - OPEN_REQUESTS_MAX; oi++) delete openRequests[allIds[oi]];
+    }
     saveOpenRequests();
   }
 
@@ -3618,6 +3768,14 @@
     if (!j || typeof j !== 'object' || Array.isArray(j)) throw paymentRefused(400, 'That is not a payment.');
     var id = typeof j.id === 'string' ? j.id : '';
     var open = id && Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
+    if (open && (!(Number(open.at) > 0) || Date.now() - Number(open.at) > OPEN_REQUEST_MS)) {
+      delete openRequests[id];
+      saveOpenRequests();
+      open = null;
+    }
+    // paid a moment ago, and this paid again locked to its key (`paidAgainFor`): read against the request it was
+    var again = open ? null : paidAgainFor(id, j.proofs);
+    if (again) open = again.open;
     if (!open) throw refundable(paymentRefused(422, 'That payment answers no request open here.'));
     /* Its other half paid first (a till in both, `closeTwin`): already paid, and nothing taken. Being paid at this moment:
      * 409, as a second payment to the one request is (`_requestPaid`). */
@@ -3739,6 +3897,13 @@
      * the change already swapped, which is money made and lost in one step. */
     var changeTo = typeof j.changeTo === 'string' && /^0[23][0-9a-f]{64}$/i.test(j.changeTo)
       ? j.changeTo.toLowerCase() : '';
+    /* Paid again (`paidAgainOpen`): a till's keeps its request's name and goes to the keeper as extra (`paidBefore`, the
+     * request as it was); any other is a request of its own from here on. Last, so nothing is opened for a payment refused above. */
+    var paidBefore = null;
+    if (again) {
+      id = paidAgainOpen(again, encodeToken(mint, proofs, paidIn), proofs);
+      if (again.till) paidBefore = again.open;
+    }
     /* `unit` is what came, its own; a till's paid in the other unit says the request's (`forUnit`, in which `asked` is),
      * what it was worth there after the fee (`value`) and the price (`rate`). */
     return { id: id, mint: mint, proofs: proofs, unit: paidIn, amount: amount, sats: paidIn === 'sat' ? amount : 0,
@@ -3755,7 +3920,8 @@
              overpaid: j.overpaid === true,
              // who paid, as the payer names itself to a phone with no route (`payerTag`), or ''
              from: payerIdOf(j.from),
-             memo: typeof j.memo === 'string' ? j.memo.slice(0, 200) : '' };
+             memo: typeof j.memo === 'string' ? j.memo.slice(0, 200) : '',
+             paidBefore: paidBefore };
   }
 
   /* An ordinary web address a request is paid to, or false. A page on the web
@@ -4106,10 +4272,13 @@
    * only says what to send and to whom. One relay taking it is enough — the
    * receiver reads from all of theirs. `ecashId`: a payment to an Ecash ID's day key, which the phone counts as sent only
    * once the relays that ID's inbox reads took it (NostrDelivery `verdict`); every other send goes as before (Build 30). */
-  /* (Build 32) `said`, where given, is told how many relays took it (`relays`), for the beta reports' `deliver.id`. */
-  function deliverOverNostr(target, body, ecashId, said) {
+  /* (Build 32) `said`, where given, is told how many relays took it (`relays`), for the beta reports' `deliver.id`.
+   * (Build 35) `wrapKey`, where given (64 hex, Ecash ID later copies only), signs the outer wrap so the receiver's
+   * background look recognizes a copy of a payment already dealt with. */
+  function deliverOverNostr(target, body, ecashId, said, wrapKey) {
     var ask = /** @type {any} */ ({ target: target, body: body });
     if (ecashId === true) ask.ecashId = true;
+    if (ecashId === true && typeof wrapKey === 'string' && /^[0-9a-f]{64}$/.test(wrapKey)) ask.wrapKey = wrapKey;
     return bridgeAsk('nostrSend', ask, 40000).then(function (count) {
       console.log('[foxy] the payment reached', String(count), 'relay(s)');
       if (said) said.relays = Math.max(0, Math.round(Number(count) || 0));

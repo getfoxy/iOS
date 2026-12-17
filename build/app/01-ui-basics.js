@@ -160,6 +160,7 @@ class Component extends DCLogic {
   go(s) {
     this.setState(p => Object.assign({ screen: s, stack: p.stack.concat([p.screen]) },
       s === 'history' ? { histMint: '', histCid: null, histSearch: false, histFindText: '', histFind: null, histFilterOpen: false } : {}));
+    if (s === 'history' && this.loadHistory && window.FoxyWallet && window.FoxyWallet.transactions) this.loadHistory();
   }
 
   /* The mint list, opened to switch mints.

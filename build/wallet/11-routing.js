@@ -86,9 +86,13 @@
       }
       // whatever was waiting for a route that was on its way hears how that ended (`routeSoon`)
       routeChanged();
-      /* A quote sweep held for want of a route runs now that there is one.
-       * After this push has been told to everyone, not inside it. */
-      if (quoteSweepHeld && routeOpen()) {
+      /* A quote sweep, held-melt sweep or swap recovery held for want of a route
+       * runs now that there is one. After this push has been told to everyone, not inside it. */
+      if (!wasOpen && routeOpen()) {
+        if (load(K.melting, []).length) meltSweepHeld = true;
+        if (loadSwaps().length) swapRecoverHeld = true;
+      }
+      if ((quoteSweepHeld || meltSweepHeld || swapRecoverHeld) && routeOpen()) {
         Promise.resolve().then(function () { return FoxyWallet._sweepHeldNow(); });
       }
       /* Tor has just come up on a wallet that was connected for real already (it went offline and came back in one
@@ -123,7 +127,7 @@
       /* and on any return of the route, not only Tor's: a network gone and back inside Tor's own patience left Tor "up"
        * throughout, and the Ecash ID outbox, which waits on no clock while there is no route, waited for the next wake
        * (review of b4/connections, M1) */
-      if (routeOpen() && ((!wasUp && privacy.tor === 'up') || !wasOpen)) { tillOnRoute(); cidOnRoute(); tipOnRoute(); }
+      if (routeOpen() && ((!wasUp && privacy.tor === 'up') || !wasOpen)) { tillOnRoute(); cidOnRoute(); tipOnRoute(); FoxyWallet.reqListen().catch(function () {}); }
       return FoxyWallet.privacy();
     },
 
@@ -602,6 +606,7 @@
         // (each step paused after only when it asked a mint something: `sweepStep`)
         sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })()
           .then(sweepStep(function () { return FoxyWallet.sweepMelts(); }))
+          .then(function (settled) { return (Array.isArray(settled) && settled.length > 0) ? sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })() : null; })
           .then(sweepStep(function () {
             return FoxyWallet.recoverSwaps()
               // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
@@ -609,7 +614,7 @@
           }))
           .then(function () { return FoxyWallet.claimUnclaimed(); })
           // and a till's: what a cashier still has to send, and what a keeper kept for this mint (08d-till.js)
-          .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); qrpCatchUp(); })
+          .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); qrpCatchUp(); if (!opts || opts.remember !== false) FoxyWallet.reqListen().catch(function () {}); })
           // and a card's pieces it signed for while the mint was not answering (08a-flashcard.js)
           .then(function () { return FoxyWallet.cardTaken().length ? FoxyWallet.cardSettle() : null; })
           // and change due to a card that could not be made when it paid

@@ -57,8 +57,8 @@
   }
 
   loadFieldLog(view) {
-    // BETA REPORTS: what is waiting, from the phone's queue rather than its log (26v-beta.js)
-    if (view === 'beta') { this.betaLoad(); return; }
+    // BETA REPORTS: what is waiting, from the phone's queue rather than its log (26v-diagnostics.js)
+    if (view === 'diag') { this.diagLoad(); return; }
     const W = window.FoxyWallet;
     // only the newest question's answer is shown: a tap on another view overtakes the one before
     const ask = (this._flAsk = (this._flAsk || 0) + 1);
@@ -87,7 +87,7 @@
 
   /* `lines` newest first, as the screen holds them; `view` names the heading. */
   flTextOf(lines, view) {
-    if (view === 'beta') {
+    if (view === 'diag') {
       // every word that would be sent, oldest first, the batch line on top
       return 'Foxy diagnostics waiting, ' + Math.max(0, lines.length - 1) + ', as they would be sent.\n\n'
         + lines.slice().reverse().map(l => String(l.hour || '') + '  ' + String(l.text || '')).join('\n') + '\n';
@@ -134,7 +134,7 @@
   }
 
   clearFieldLog() {
-    if (this.state.flView === 'beta') { this.betaDeleteAsk(); return; }
+    if (this.state.flView === 'diag') { this.diagDeleteAsk(); return; }
     const W = window.FoxyWallet;
     this.blockedCard('clearLog', {
       tone: 'ask',

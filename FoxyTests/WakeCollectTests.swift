@@ -140,14 +140,14 @@ final class WakeCollectTests: XCTestCase {
     }
 
     func testTheRunsBetaStepSaysWhatItCollectedAndKept() {
-        var s = R.betaStep(ms: 9000, found: true, cut: false, checks: 3, plan: .look, collected: 1, wraps: 2, quotes: 1)
+        var s = R.diagStep(ms: 9000, found: true, cut: false, checks: 3, plan: .look, collected: 1, wraps: 2, quotes: 1)
         XCTAssertEqual(s.code, "new.collected.prepared")
         XCTAssertEqual(s.counts, ["checks": 3, "collected": 1, "wraps": 2, "quotes": 1])
-        s = R.betaStep(ms: 9000, found: true, cut: false, checks: 3, plan: .look, wraps: 2)
+        s = R.diagStep(ms: 9000, found: true, cut: false, checks: 3, plan: .look, wraps: 2)
         XCTAssertEqual(s.code, "new.prefetch.wraps")
-        s = R.betaStep(ms: 9000, found: true, cut: false, checks: 3, plan: .look, quotes: 1)
+        s = R.diagStep(ms: 9000, found: true, cut: false, checks: 3, plan: .look, quotes: 1)
         XCTAssertEqual(s.code, "new.prefetch.quotes")
-        s = R.betaStep(ms: 9000, found: false, cut: false, checks: 3, plan: .look)
+        s = R.diagStep(ms: 9000, found: false, cut: false, checks: 3, plan: .look)
         XCTAssertEqual(s.code, "new.none")
         XCTAssertEqual(s.counts, ["checks": 3])
     }

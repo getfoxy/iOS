@@ -542,6 +542,7 @@
       var wrote = save(K.log, after.log) !== false;
       // the audit trail is the same record in more detail; it goes too
       save(K.audit, []);
+      lnurlPaidClear();
       wrote = save('foxy.txmeta', after.notes) !== false && wrote;
       /* `forgetToken`: the last-token slot goes, its token on its note first (`noteLastToken`); where that note cannot be
        * written, the slot stays. */
@@ -644,6 +645,30 @@
       }
       if (found) console.log('[foxy] forgot the text of a claimed token');
       return found;
+    },
+
+    /* Refund locktime (ms) of a locked token that carries a refund key (e.g. an
+     * Ecash ID payment), read directly from its P2PK proofs, or 0 if none. */
+    tokenRefundUntil: function (text) {
+      var info = FoxyWallet.tokenInfo(text);
+      if (!info || !Array.isArray(info.proofs) || !info.proofs.length) return 0;
+      var until = 0;
+      for (var i = 0; i < info.proofs.length; i++) {
+        var pr = info.proofs[i];
+        var t = locktimeOf(pr);
+        if (!(t > 0)) return 0;
+        var hasRefund = false;
+        try {
+          var j = JSON.parse(String((pr && pr.secret) || ''));
+          var tags = j && j[1] && j[1].tags;
+          hasRefund = Array.isArray(tags) && tags.some(function (tg) {
+            return Array.isArray(tg) && tg[0] === 'refund' && typeof tg[1] === 'string' && !!tg[1];
+          });
+        } catch (e) { hasRefund = false; }
+        if (!hasRefund) return 0;
+        if (t > until) until = t;
+      }
+      return until > 0 ? until * 1000 : 0;
     },
 
     /* Does this token get an animated QR code? More than two proofs, as
@@ -1207,6 +1232,13 @@
          * till has closed and the phone gone home (`readPayment`). */
         noteOpenRequest(hexOf(id), n > 0 ? n : 0, mint, tillPass ? 'till' : o.purpose, unit, o.kept === true,
                         named ? [canonicalMint(mint)].concat(mints.slice(1)) : null);
+        // keep this shown Cashu code's Nostr inbox key in the phone's Keychain for 24 hours (RequestKeys)
+        if (/^nprofile1[02-9ac-hj-np-z]{20,}$/.test(to.nostr)) {
+          var keepPub = nprofilePubkey(to.nostr);
+          if (keepPub) {
+            try { bridgeAsk('reqKeyKeep', { reqId: hexOf(id), pub: keepPub }, 5000).catch(function () {}); } catch (eKeep) {}
+          }
+        }
         /* The other half of a pair (`o.twin`: the text, or the id, of a request made a moment before for the same price in the
          * other currency, a till in both's: 12-receive.js `tillTwinRequest`). Either answers it, and the first paid closes the
          * other (`closeTwin`), so one price is never paid twice. */
@@ -1484,6 +1516,32 @@
     closeInbox: function (holdSecs) {
       var hold = Math.min(Math.max(Number(holdSecs) || 0, 0), 180);
       return bridgeAsk('inboxClose', { hold: hold }, 5000).catch(function () {});
+    },
+
+    /* Listen on saved 24-hour Cashu-code Nostr inbox keys (RequestKeys) for any
+     * open requests that may have been paid while Foxy was closed or away.
+     * No-op with zero bridge traffic when no open requests remain. */
+    reqListen: function () {
+      pruneOpenRequests();
+      if (!routeOpen()) return Promise.resolve(0);
+      var now = Date.now(), ids = [], oldest = now;
+      Object.keys(openRequests).forEach(function (id) {
+        var r = openRequests[id];
+        if (!r || r.twinPaid || r.closed) return;
+        var at = Number(r.at) || 0;
+        if (!(at > 0) || now - at > OPEN_REQUEST_MS) return;
+        ids.push(id);
+        if (at < oldest) oldest = at;
+      });
+      if (!ids.length) return Promise.resolve(0);
+      var since = Math.floor(oldest / 1000) - 2 * 86400;
+      return bridgeAsk('reqInboxOpen', { ids: ids, since: since }, 25000).then(function (n) {
+        return Number(n) || 0;
+      }, function () { return 0; });
+    },
+
+    reqHush: function () {
+      return bridgeAsk('reqInboxClose', {}, 5000).catch(function () {});
     },
 
     /* Keys for the next few payment requests, derived by the phone and kept
@@ -1783,11 +1841,11 @@
               }
               console.log('[foxy] a payment for a request was claimed late: ' + said(got));
               /* (Build 33) A payment taken with no route, cleared: the beta reports' `pay.offline`, its wait from taken to cleared (past an
-               * hour, the hour and the whole days, `betaLong`), and whether it was locked to this phone or taken on trust. No amount. */
+               * hour, the hour and the whole days, `diagLong`), and whether it was locked to this phone or taken on trust. No amount. */
               if (one.offlineAt > 0) {
                 var offBegan = Number(one.offlineAt);
-                if (one.trusted) betaLong('pay.offline', offBegan, 'ok', { code: 'offline.trusted' });
-                else betaLong('pay.offline', offBegan, 'ok', { code: 'offline.locked' });
+                if (one.trusted) diagLong('pay.offline', offBegan, 'ok', { code: 'offline.trusted' });
+                else diagLong('pay.offline', offBegan, 'ok', { code: 'offline.locked' });
               }
               /* Every one of them is said, so the screen can add them up:
                * what was waiting is now this phone's and nobody else's. */
@@ -1846,8 +1904,8 @@
               // (Build 33) an offline payment that will never clear: spent by someone else first (`pay.offline`, failed)
               if (gone && !mineBefore && one.offlineAt > 0) {
                 var lostBegan = Number(one.offlineAt);
-                if (one.trusted) betaLong('pay.offline', lostBegan, 'failed', { code: 'offline.trusted' });
-                else betaLong('pay.offline', lostBegan, 'failed', { code: 'offline.locked' });
+                if (one.trusted) diagLong('pay.offline', lostBegan, 'failed', { code: 'offline.trusted' });
+                else diagLong('pay.offline', lostBegan, 'failed', { code: 'offline.locked' });
               }
               if (gone && one.trusted && !mineBefore) {
                 console.warn('[foxy] a payment taken on trust while offline was spent by the payer: ' + said(amountOfRecord(one)));
@@ -1970,7 +2028,7 @@
       /* A till's request (08d-till.js): locked to the keeper, checked at the
        * mint, and sent to the keeper; never into this phone's pile, and no
        * change made. Nothing below is for it. */
-      if (p.purpose === 'till') return tillRequestPaid(p, answer, body, over, !!keysAsked);
+      if (p.purpose === 'till') return tillRequestPaid(p, answer, body, over, !!keysAsked, p.paidBefore);
       /* The payment's unit, which `readPayment` has held to the request's:
        * every figure below is in it (sats, or cents), and `sats` is said only
        * of a sat payment. A dollar payment is 0 sats. */
@@ -1984,11 +2042,16 @@
       var dw = away ? tillKeysAt(p.mint, pu) : pu === 'sat' ? wallet : (unitWalletNow(pu) || wallet);
       if (FoxyWallet._requestsBeingPaid[p.id]) { answer(409, 'That request is being paid already.'); return; }
       FoxyWallet._requestsBeingPaid[p.id] = true;
+      // on any refusal before the payment is taken, drop the in-flight flag and roll back any `paidAgainOpen` row
+      var releasePaid = function () {
+        delete FoxyWallet._requestsBeingPaid[p.id];
+        paidAgainUndo(p.id);
+      };
       var token;
       try {
         token = encodeToken(p.mint, p.proofs, pu);
       } catch (e) {
-        delete FoxyWallet._requestsBeingPaid[p.id];
+        releasePaid();
         answer(422, 'That payment would not make a token.');
         return;
       }
@@ -2012,14 +2075,16 @@
        * paid by other ecash is a plain no: the payer keeps what it sent. */
       var heldAs = '';
       try { heldAs = heldAlready(token); } catch (eHeld) { heldAs = ''; }
-      var paidBy = heldAs ? '' : lockTaken(p.id);
-      if (heldAs || paidBy) {
-        delete FoxyWallet._requestsBeingPaid[p.id];
-        var twice = heldAs ? 'This phone already has that ecash. Nothing more was taken.'
+      var takenAs = heldAs ? false : takenAnyBefore(p.proofs || []);
+      var paidBy = (heldAs || takenAs) ? '' : lockTaken(p.id);
+      if (heldAs || takenAs || paidBy) {
+        releasePaid();
+        var twice = (heldAs || takenAs) ? 'This phone already has that ecash. Nothing more was taken.'
           : 'That request has already been paid on this phone. Nothing was taken.';
         console.warn('[foxy] a payment for a request was refused: '
-          + (heldAs ? 'this phone already holds that ecash' : 'that request has already been paid here'));
-        answer(heldAs ? 409 : 422, twice);
+          + ((heldAs || takenAs) ? 'this phone already holds that ecash' : 'that request has already been paid here'));
+        if (takenAs) dropOpenRequest(p.id);
+        answer((heldAs || takenAs) ? 409 : 422, twice);
         FoxyWallet._requestPaidListeners.forEach(function (fn) {
           try { fn({ stage: 'failed', sats: 0, amount: 0, unit: pu, id: p.id, purpose: p.purpose, refused: twice }); }
           catch (x) { console.warn('[foxy] request paid listener:', x && x.message); }
@@ -2050,7 +2115,7 @@
       }
       if (away && Number(p.asked) > 0 && satsOf(p.amount) - (Number(p.inFee) || 0) > Number(p.asked) && !p.overpaid
           && !awayLocked) {
-        delete FoxyWallet._requestsBeingPaid[p.id];
+        releasePaid();
         var exactly = 'This phone cannot give change at ' + hostOf(p.mint) + '. Send exactly ' + said(Number(p.asked)) + '.';
         console.warn('[foxy] a payment at ' + hostOf(p.mint) + ' was refused: it is over, and no change can be made there');
         answer(422, exactly);
@@ -2142,7 +2207,7 @@
       if (forged) {
         console.error('[foxy] a payment for a request carries ' + forged
           + ' piece(s) this mint did not sign; refusing it');
-        delete FoxyWallet._requestsBeingPaid[p.id];
+        releasePaid();
         tell('failed');
         answer(422, 'That ecash\u2019s signatures do not match the keys this mint publishes, so it was not taken.');
         return;
@@ -2151,7 +2216,7 @@
         console.warn('[foxy] a payment is locked to this phone but its signatures cannot be checked here;'
           + ' it is announced only once the mint has taken it');
         if (!routeOpen()) {
-          delete FoxyWallet._requestsBeingPaid[p.id];
+          releasePaid();
           tell('failed');
           answer(422, 'This phone is offline and cannot check that ecash\u2019s signatures.'
             + ' Try again when either phone is online.');
@@ -2213,7 +2278,7 @@
        * is written and the payer keeps it. */
       if (!held && !away && mintPendingNow()) {
         console.warn('[foxy] a payment arrived not locked to this phone while ' + hostOf(mintUrl) + ' has not answered yet; refusing it');
-        delete FoxyWallet._requestsBeingPaid[p.id];
+        releasePaid();
         tell('failed');
         answer(422, 'This phone is still connecting to its mint, so it can only take ecash locked to it.'
           + ' Try again in a moment.');
@@ -2224,7 +2289,7 @@
        * file: it is kept, and taken there when the route returns (`claimUnclaimed`). Nothing else is weighed. */
       if (away && bothOffline) {
         console.warn('[foxy] a payment at ' + hostOf(p.mint) + ' arrived not locked to this phone, with no route; refusing it');
-        delete FoxyWallet._requestsBeingPaid[p.id];
+        releasePaid();
         tell('failed');
         answer(422, 'This phone is offline, so at ' + hostOf(p.mint) + ' it can only take ecash locked to it.'
           + ' Try again when either phone is online.');
@@ -2250,7 +2315,7 @@
       if (lockedElsewhere) {
         console.warn('[foxy] a payment arrived with a piece locked to a key that is not this phone\u2019s, and this phone has no route;'
           + ' refusing it before anyone is asked');
-        delete FoxyWallet._requestsBeingPaid[p.id];
+        releasePaid();
         tell('failed');
         answer(422, 'This phone is offline, so it can only take ecash locked to it.'
           + ' Try again when either phone is online.');
@@ -2261,7 +2326,7 @@
       if (bothOffline && !offlineToOffline()) {
         console.warn('[foxy] a payment arrived unlocked and this phone has no route;'
           + ' refusing it \u2014 nothing here can settle it until one of us is online');
-        delete FoxyWallet._requestsBeingPaid[p.id];
+        releasePaid();
         tell('failed');
         answer(422, 'This phone is offline, so it can only take ecash locked to it.'
           + ' Try again when either phone is online.');
@@ -2272,7 +2337,7 @@
        * 2026-11-23, finding 7b). */
       if (bothOffline && takenAnyBefore(p.proofs || [])) {
         console.warn('[foxy] a payment arrived with no route holding ecash this phone has already taken; refusing it');
-        delete FoxyWallet._requestsBeingPaid[p.id];
+        releasePaid();
         tell('failed');
         answer(409, 'This phone already has that ecash. Nothing more was taken.');
         return;
@@ -2280,7 +2345,7 @@
       if (bothOffline && over !== 'tap') {
         console.warn('[foxy] a payment arrived unlocked over ' + (over || 'a relay or an onion')
           + ' and this phone has no route; refusing it');
-        delete FoxyWallet._requestsBeingPaid[p.id];
+        releasePaid();
         tell('failed');
         answer(422, 'This phone is offline, so it can only take ecash locked to it.'
           + ' Try again when either phone is online.');
@@ -2304,7 +2369,7 @@
       } else if (bothOffline && Number(p.asked) > 0 && satsOf(p.amount) > Number(p.asked)) {
         console.warn('[foxy] both phones are offline and they overpaid by '
           + said(satsOf(p.amount) - Number(p.asked)) + '; refusing it — no change can be made offline');
-        delete FoxyWallet._requestsBeingPaid[p.id];
+        releasePaid();
         tell('failed');
         answer(422, 'You are both offline, so this phone cannot give change. Send exactly '
           + said(Number(p.asked)) + ', or one of you get online.');
@@ -2361,7 +2426,7 @@
         } catch (e) {
           console.error('[foxy] a payment arrived and could not be written down; refusing it:',
                         (e && e.message) || e);
-          delete FoxyWallet._requestsBeingPaid[p.id];
+          releasePaid();
           tell('failed');
           answer(422, 'This phone could not write the payment down, so it was not taken. Try again.');
           return;
@@ -2669,7 +2734,7 @@
           if (unverified) unclaimedNotVerified(p.id, null, e);
           // nothing taken and nothing kept: the request and its twin are open again, as they were (neon HIGH-03)
           // (and counted, where the mint or this wallet said no for good: `reopenTaken`, review R2)
-          if (!spent && !unsure) { dropUnclaimed(p.id); reopenTaken(p.id, wasTaken, twinClosed, mintRefusedIt(e) || !!(e && e.foxyNotEcash)); }
+          if (!spent && !unsure) { dropUnclaimed(p.id); reopenTaken(p.id, wasTaken, twinClosed, mintRefusedIt(e) || !!(e && e.foxyNotEcash)); paidAgainUndo(p.id); }
           /* And its record: gone is for `convertGone` to read, nothing taken
            * leaves nothing to swap, and unsure stays owed for the claim that
            * finds out. */
@@ -2701,7 +2766,7 @@
       if (bothOffline) {
         var capNo = tillRefusal(p.amount, pu, p.from, false);
         if (capNo) {
-          delete FoxyWallet._requestsBeingPaid[p.id];
+          releasePaid();
           tell('failed');
           answer(422, capNo);
           return;
@@ -2713,7 +2778,7 @@
         offlineOffer(p).then(function (yes) {
           if (yes) { takeIt(true); return; }
           console.log('[foxy] both phones are offline and this payment was rejected here');
-          delete FoxyWallet._requestsBeingPaid[p.id];
+          releasePaid();
           tell('rejected');
           answer(422, 'They did not accept this payment. You are both offline, so nothing here'
             + ' could settle it. Your ecash is still yours.');
@@ -2737,7 +2802,7 @@
         if (ready === 'stop' && tapped) {
           console.warn('[foxy] a payment by tap was not swapped: ' + requestRunOf(p.mint, pu).n + ' counters in a row at '
             + hostOf(p.mint) + ' were left unsigned by refused payments, and no swap of this phone\u2019s own has ended that run');
-          delete FoxyWallet._requestsBeingPaid[p.id];
+          releasePaid();
           tell('failed');
           answer(422, 'This phone cannot take this payment by tap for now. Nothing was taken.');
           return;
@@ -2745,7 +2810,7 @@
         if (ready === 'stop') {
           console.warn('[foxy] a payment for a request was not swapped: ' + requestRunOf(p.mint, pu).n + ' counters in a row at '
             + hostOf(p.mint) + ' were left unsigned by refused payments, and no swap of this phone\u2019s own has ended that run');
-          delete FoxyWallet._requestsBeingPaid[p.id];
+          releasePaid();
           tell('failed');
           answer(422, 'This phone cannot take payments by message for now. Nothing was taken.');
           return;
@@ -2804,6 +2869,8 @@
        * units running or owed, which takes the sats a payment landed as (`cardReseedBusy`). Asked again after a back-off, and as soon as
        * that ends (`cardReseedWake`). Pieces another job has spoken for are never taken. */
       if (cardReseedBusy()) return Promise.resolve({ skipped: 'busy' });
+      // (nor while a card payment's swap is being set out on this wallet: it would see this swap's counters as its own, `cardSwapPlan`)
+      if (cardPlanOpenOn(w)) return Promise.resolve({ skipped: 'busy' });
       var spoken = spokenForSecrets();
       var pieces = proofs(at, u).filter(function (p) { return p && free[p.secret] && !spoken[p.secret]; }).slice(0, CARD_SWAP_MOST);
       if (!pieces.length) { tidy(); return Promise.resolve({ skipped: 'none' }); }
@@ -2833,7 +2900,24 @@
       if (!room) return Promise.resolve({ skipped: 'no room' });
       var roomEnd = function () { runClaimEnd(room); room = null; };
       var guard = swapGuard(w, 'split', { inputs: pieces, unit: u, runKind: 'heal' });
-      return guard.run('reseed', function () {
+      /* A card payment's plan set out meanwhile on this wallet waits until this swap has reserved its counters (`cardSwapPlan`): it
+       * watches the wallet's reservations from then on, so it sees only its own. That is before the swap goes to the mint, so the plan
+       * never waits on the mint's answer. (Or until the swap ends, whichever is first: one refused before it reserved.) */
+      var running = /** @type {any} */ ({ w: w, done: null, end: null });
+      running.done = new Promise(function (res) { running.end = res; });
+      cardReseedRunning = running;
+      var unwatch = /** @type {any} */ (null);
+      var ran = function (r) {
+        if (cardReseedRunning === running) cardReseedRunning = null;
+        if (typeof unwatch === 'function') { try { unwatch(); } catch (eOff) {} }
+        unwatch = null;
+        running.end();
+        return r;
+      };
+      try {
+        if (w.on && typeof w.on.countersReserved === 'function') unwatch = w.on.countersReserved(function () { ran(null); });
+      } catch (eOn) { unwatch = null; }
+      var go = function () { return guard.run('reseed', function () {
         return w.send(sum - fee, pieces, { includeFees: false }, {
           send: { type: 'deterministic', counter: 0 },
           keep: { type: 'deterministic', counter: 0 },
@@ -2853,7 +2937,15 @@
         roomEnd();
         console.warn('[foxy] card: pieces taken with no route were not swapped into the seed yet:', (e && e.message) || e);
         return retryWithoutSpent(w, e).then(null, function () { return { skipped: 'refused' }; }).then(function () { return { skipped: 'refused' }; });
-      });
+      }); };
+      // (tests only: `_testCardReseedHold` runs before this swap reserves its counters, and a promise it answers is waited for first)
+      var held = null;
+      if (typeof FoxyWallet._testCardReseedHold === 'function') { try { held = FoxyWallet._testCardReseedHold(); } catch (eHook) { held = null; } }
+      var going;
+      try {
+        going = held && typeof held.then === 'function' ? Promise.resolve(held).then(null, function () { return null; }).then(go) : go();
+      } catch (eRun) { going = Promise.reject(eRun); }
+      return going.then(ran, function (e) { ran(null); throw e; });
     },
 
     _requestHeal: function (unit) {
@@ -2957,8 +3049,8 @@
        * delivering is a fresh onion rendezvous, or the Bluetooth link that is
        * already open when this was a tap. */
       var began = Date.now(), madeAt = 0;
-      // (Build 32) the beta reports' `store.write`: this payment's store writes, said once it is delivered (`betaStoreTell`)
-      var storeMark = betaStoreMark();
+      // (Build 32) the beta reports' `store.write`: this payment's store writes, said once it is delivered (`diagStoreTell`)
+      var storeMark = diagStoreMark();
       /* Lock it to the receiver where the request asks and this phone can.
        *
        * A lock means a swap at the mint — the proofs have to be made afresh —
@@ -3245,12 +3337,12 @@
           var bleBegan = Date.now();
           sent = FoxyWallet.tapSend(body).then(function (how) {
             confirmed = how === 'settled';
-            if (confirmed) betaStep('tap.ble.deliver', bleBegan, 'ok');
-            else betaStep('tap.ble.deliver', bleBegan, 'failed', { code: 'timeout' });
+            if (confirmed) diagStep('tap.ble.deliver', bleBegan, 'ok');
+            else diagStep('tap.ble.deliver', bleBegan, 'failed', { code: 'timeout' });
             return true;
           }, function (e) {
-            if (e && e.foxyRefused) betaStep('tap.ble.deliver', bleBegan, 'refused');
-            else betaStep('tap.ble.deliver', bleBegan, 'failed', { code: 'ble.lost' });
+            if (e && e.foxyRefused) diagStep('tap.ble.deliver', bleBegan, 'refused');
+            else diagStep('tap.ble.deliver', bleBegan, 'failed', { code: 'ble.lost' });
             /* They heard it and said no. Every refusal the receiver can give is
              * the same refusal over their onion — the request is not open there
              * either, the mint is the same mint — so a fallback would cost
@@ -3266,7 +3358,7 @@
           sent = byOwnTransport();
         }
         return sent.then(function () {
-          betaStoreTell(storeMark);
+          diagStoreTell(storeMark);
           /* Whether the pile could make the amount exactly, because that is the
            * difference between asking the mint nothing and handing it a swap to
            * tie a later question to (05-paying-this-mint.js).
@@ -3643,14 +3735,14 @@
      * Local and synchronous, like `watchedTokens`: a render reads it. */
     trustedWaiting: function () {
       var all = unclaimed();
-      /** @type {Array<{ id: string, sats: number, unit: string, amount: number, at: number }>} */
+      /** @type {Array<{ id: string, sats: number, unit: string, amount: number, at: number, mint: string }>} */
       var out = [];
       Object.keys(all).forEach(function (id) {
         var one = all[id] || {};
         if (!one.trusted) return;
         // in the row's unit: `sats` is 0 on a dollar row, which `trustedWaitingSats` then never counts
         var ru = recordUnit(one);
-        out.push({ id: id, sats: ru === 'sat' ? amountOfRecord(one) : 0, unit: ru, amount: amountOfRecord(one), at: Number(one.at) || 0 });
+        out.push({ id: id, sats: ru === 'sat' ? amountOfRecord(one) : 0, unit: ru, amount: amountOfRecord(one), at: Number(one.at) || 0, mint: canonicalMint(String(one.mint || '')) });
       });
       return out.sort(function (a, b) { return b.at - a.at; });
     },

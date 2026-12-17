@@ -171,6 +171,26 @@ final class BridgeTests: XCTestCase {
     func testTheScannerSaysOnlyFoxysWords() {
         XCTAssertEqual(FoxyBridge.scannerPrompt("Scan an ecash token"), "Scan an ecash token")
         XCTAssertEqual(FoxyBridge.scannerPrompt("Scan the mint address"), "Scan the mint address")
+        // FIND LOST MONEY's scanner (build/app/26zb-find-lost.js) shows its title; it opened with none before b35/paste-guard
+        XCTAssertEqual(FoxyBridge.scannerPrompt("Scan what they sent"), "Scan what they sent")
+        // and MY ECASH ID's and the till tips' scanners (keeper's default, b35/paste-guard review)
+        XCTAssertEqual(FoxyBridge.scannerPrompt("Scan an Ecash ID"), "Scan an Ecash ID")
+        // the pin: every title the page asks the scanner for (W.scan('...') in build/app) is one it shows
+        let app = repoRoot().appendingPathComponent("build/app")
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: app.path)) ?? []
+        var asked = Set<String>()
+        for f in files where f.hasSuffix(".js") {
+            guard let src = try? String(contentsOf: app.appendingPathComponent(f), encoding: .utf8) else { continue }
+            var rest = src[...]
+            while let r = rest.range(of: "W.scan('") {
+                let tail = rest[r.upperBound...]
+                guard let q = tail.firstIndex(of: "'") else { break }
+                asked.insert(String(tail[..<q]))
+                rest = tail[q...]
+            }
+        }
+        XCTAssertTrue(asked.isSuperset(of: ["Scan what they sent", "Scan an Ecash ID", "Scan an ecash token", "Scan the mint address"]), "\(asked)")
+        for title in asked { XCTAssertEqual(FoxyBridge.scannerPrompt(title), title, "the page asks for \"\(title)\", which the scanner would not show") }
         XCTAssertEqual(FoxyBridge.scannerPrompt("Scan to claim your prize"), "")
         XCTAssertEqual(FoxyBridge.scannerPrompt(nil), "")
         XCTAssertEqual(FoxyBridge.scannerPrompt(42), "")

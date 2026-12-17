@@ -1019,6 +1019,9 @@ enum HostApprovals {
     private static var carriedCache: Set<String>?
     private static var waiting: [String: [(Bool) -> Void]] = [:]
     private static var asking: String?
+    /// Notified on the main queue when a host-approval alert goes up (true) or down (false),
+    /// so the page's retry timers do not count time spent reading the alert.
+    static var onAskingChange: ((Bool) -> Void)?
 
     private static func stored() -> Set<String> {
         if let cache { return cache }
@@ -1130,6 +1133,7 @@ enum HostApprovals {
         guard asking == nil, let h = waiting.keys.sorted().first else { return }
         guard presenter != nil else { finish(h, false, on: presenter); return }
         asking = h
+        onAskingChange?(true)
         let prompt = NativePrompt(
             title: "Allow Foxy to contact \(h)?",
             message: "Foxy has not contacted this address before. It happens when you add a mint, receive a token from one, pay a lightning address, or pay a request that names a website. If you did not just do one of those, tap Don't Allow. Allowing it also allows addresses under it, such as pay.\(h).",
@@ -1152,8 +1156,10 @@ enum HostApprovals {
 
     private static func finish(_ h: String, _ allowed: Bool, on presenter: UIViewController?) {
         let done = waiting.removeValue(forKey: h) ?? []
-        if asking == h { asking = nil }
+        let wasAsking = (asking == h)
+        if wasAsking { asking = nil }
         done.forEach { $0(allowed) }
         next(on: presenter)
+        if wasAsking && asking == nil { onAskingChange?(false) }
     }
 }

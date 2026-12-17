@@ -220,6 +220,10 @@
     // the keeper's till while it runs: the mints it takes payments at, and the default among them (`tillKeeperOpen`)
     tillKeeper: 'foxy.till.keeper',
     tillOutbox: 'foxy.till.outbox',
+    // the guest (cashier) phone's current session sales (shown only during the session; erased on exit or code end)
+    tillSession: 'foxy.till.session',
+    // fingerprint-only dedup for ecash taken at a guest till, kept until the code ends (no amounts or details)
+    tillSeenFp: 'foxy.till.seen.fp',
     /* Tips at the till (08f-till-tips.js): the keeper's answer as its till opened (whether, and to whom); every code
      * made, kept to list under PAST after its row and keys are gone; the tips being passed on to Ecash IDs, each a
      * payment still to make from the keeper's balance; what is too small to send yet, per ID; and the sales whose tip
@@ -242,6 +246,9 @@
      * this phone last asked such a mint about a delivery, five an hour */
     cidOffers: 'foxy.cid.offers',
     cidForeign: 'foxy.cid.foreign',
+    /* Last well-known LNURL-pay answer for Lightning addresses this wallet has paid: lets a repeat payment go straight
+     * to the callback without asking /.well-known/lnurlp again. Cleared with history and on wipeDevice. */
+    lnurlPaid: 'foxy.lnurl.paid',
   };
 
   /* A day. Bitcoin seldom moves more than a few percent in one; past that the
@@ -459,6 +466,9 @@
    * else connected the wallet, such as a mint switch. Set here, cleared when a
    * sweep really starts, and read when a route comes up (`_privacy`). */
   var quoteSweepHeld = false;
+  var meltSweepHeld = false;
+  var swapRecoverHeld = false;
+  var swapRecovering = /** @type {?Promise<Array<any>>} */ (null);
   /* The walk of the other mints' invoices in flight, if one is (`_sweepAway`), and the mints it could not reach
    * lately: canonical address → when it may be asked again. */
   var awaySweep = /** @type {?Promise<Array<any>>} */ (null);
@@ -1135,6 +1145,53 @@
     ]);
   }
 
+  /* Like withTimeout, but pauses the clock while a native host-approval alert is on screen so reading the alert
+   * never eats into the request's deadline. */
+  function withPausableTimeout(promise, ms, label) {
+    var started = Date.now();
+    return new Promise(function (ok, no) {
+      var settled = false, timer = null, remain = ms, endAt = 0;
+      var unwatch = function () {};
+      var finish = function () {
+        if (settled) return false;
+        settled = true;
+        clearTimeout(timer);
+        timer = null;
+        unwatch();
+        return true;
+      };
+      var arm = function () {
+        if (settled || hostPromptUp) return;
+        endAt = Date.now() + remain;
+        timer = setTimeout(function () {
+          if (!finish()) return;
+          no(new Error(label + ' did not answer within ' + Math.round(ms / 1000) + 's.'));
+        }, remain);
+      };
+      unwatch = watchHostPrompt(function (up) {
+        if (settled) return;
+        if (up) {
+          if (timer !== null) {
+            remain = Math.max(0, endAt - Date.now());
+            clearTimeout(timer);
+            timer = null;
+          }
+        } else if (timer === null) {
+          arm();
+        }
+      });
+      arm();
+      Promise.resolve(promise).then(function (r) {
+        if (!finish()) return;
+        console.log('[foxy] ' + label + ' took', Date.now() - started, 'ms');
+        ok(r);
+      }, function (e) {
+        if (!finish()) return;
+        no(e);
+      });
+    });
+  }
+
   /* ---- what a mint's refusal says: one reading, for every place that acts on it ----
    *
    * The NUT table of error codes was renumbered (late 2025), and the mints in the field send both:
@@ -1757,23 +1814,46 @@
     }, function () {});
   }
 
-  function askedAgain(w, what, ask, another, within) {
+  /* Whether a native host-approval alert is on screen (`FoxyWallet._hostPrompt`, pushed by Swift's HostApprovals).
+   * Retry timers in `askedAgain` and `withPausableTimeout` pause while it is up so time spent reading the alert
+   * does not trigger extra circuits or eat into the deadline. */
+  var hostPromptUp = false;
+  var hostPromptWatchers = [];
+  function watchHostPrompt(fn) {
+    hostPromptWatchers.push(fn);
+    return function () {
+      var i = hostPromptWatchers.indexOf(fn);
+      if (i >= 0) hostPromptWatchers.splice(i, 1);
+    };
+  }
+  function setHostPrompt(on) {
+    var next = !!on;
+    if (next === hostPromptUp) return;
+    hostPromptUp = next;
+    hostPromptWatchers.slice().forEach(function (fn) { try { fn(next); } catch (e) {} });
+  }
+
+  /** @param {any=} another @param {number=} within @param {{ paceMs?: number }=} opts */
+  function askedAgain(w, what, ask, another, within, opts) {
     return new Promise(function (ok, no) {
       var settled = false, asked = 0, failed = 0, again = null, quit = false;
-      var letGo = function () { quit = true; clearTimeout(again); again = null; };
+      var nextAt = 0, pausedAt = 0, remain = 0, fullWait = 0, remainEarly = false;
+      var unwatch = function () {};
+      var letGo = function () { quit = true; clearTimeout(again); again = null; unwatch(); };
       askAgainStops.push(letGo);
       var began = Date.now();
       var allowed = Number(within) > 0 ? Number(within) : 30000;
       var at = w && ((w.mint && w.mint.mintUrl) || w.mintUrl);
       var set = Number(FoxyWallet._askAgainMs) > 0 ? Number(FoxyWallet._askAgainMs) : 0;
-      var ms = set || askAgainWait(at || '');
+      var pace = opts && Number(opts.paceMs) > 0 ? Number(opts.paceMs) : 0;
+      var ms = set || pace || askAgainWait(at || '');
       var most = Number(FoxyWallet._askAgainMost) > 0 ? Number(FoxyWallet._askAgainMost) : 4;
       most = Math.max(1, Math.min(most, Math.floor(allowed / ms) - 1));
       // the first asking may come sooner: at a mint, whose wait is the five-second floor, with no wait set outright
-      var sooner = !set && !!at && ms === ASK_AGAIN_LEAST_MS;
+      var sooner = !set && !pace && !!at && ms === ASK_AGAIN_LEAST_MS;
       var next = typeof another === 'function' ? another : function () { return onCircuit(w); };
       var stop = function () {
-        settled = true; clearTimeout(again); again = null;
+        settled = true; clearTimeout(again); again = null; unwatch();
         var at = askAgainStops.indexOf(letGo);
         if (at >= 0) askAgainStops.splice(at, 1);
       };
@@ -1791,12 +1871,23 @@
       };
       /* The next asking, `wait` from now. `early`, for the first only: looked
        * at three seconds in, and asked then if the mint is up, or at the end
-       * of `wait` if not. */
-      var askAgainLater = function (wait, early) {
+       * of `wait` if not. `delayMs`, when resuming from a pause, is the exact
+       * remaining delay while `wait` stays the full base wait. */
+      var askAgainLater = function (wait, early, delayMs) {
         again = null;
-        var look = early ? QUICK_AGAIN_MS : wait;
+        var look = (delayMs !== undefined && delayMs !== null) ? delayMs : (early ? QUICK_AGAIN_MS : wait);
         // every extra circuit asked, or the next would go when the caller has given up: no timer at all
         if (settled || quit || asked > most || Date.now() - began + look >= allowed) return;
+        if (hostPromptUp) {
+          pausedAt = pausedAt || Date.now();
+          fullWait = wait;
+          remain = look;
+          remainEarly = !!early;
+          return;
+        }
+        nextAt = Date.now() + look;
+        fullWait = wait;
+        remainEarly = !!early;
         again = setTimeout(function () {
           again = null;
           if (settled || quit) return;
@@ -1810,9 +1901,153 @@
           askAgainLater(ms);
         }, look);
       };
+      unwatch = watchHostPrompt(function (up) {
+        if (settled || quit) return;
+        if (up) {
+          if (again !== null) {
+            pausedAt = Date.now();
+            remain = Math.max(0, nextAt - pausedAt);
+            clearTimeout(again);
+            again = null;
+          }
+        } else if (pausedAt > 0) {
+          began += Date.now() - pausedAt;
+          pausedAt = 0;
+          askAgainLater(fullWait, remainEarly, remain);
+        }
+      });
       send(w);
       askAgainLater(ms, sooner);
     });
+  }
+
+  /* ---- LNURL-pay speed-ups: retry pace & remembered paid addresses ----
+   *
+   * 1. Faster retry in `lookupLnurl`/`prefetchLnurl` only (mints keep their own pace above):
+   *    - Well-known lookup (`/.well-known/lnurlp`): read-only, retried every 2.5 s.
+   *    - Callback (`?amount=...`): creates an invoice on the server, retried every 4 s.
+   * 2. Remembered paid addresses (`K.lnurlPaid`, stored in FoxyStore alongside contacts and history,
+   *    never logged): keeps the last well-known answer (callback, limits, metadata, commentAllowed)
+   *    for up to 30 days and 50 addresses, cleared with history and on wipeDevice. */
+  var LNURL_WELL_AGAIN_MS = 2500;
+  var LNURL_CB_AGAIN_MS = 4000;
+  var LNURL_PAID_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+  var LNURL_PAID_CAP = 50;
+  var LNURL_EARLY_MAX_AGE_MS = 5 * 60 * 1000;
+  var lnurlLastMeta = /** @type {Object<string, { meta: any, at: number }>} */ ({});
+
+  function lnurlAddrKey(a) {
+    var s = String(a || '').trim().replace(/^lightning:/i, '');
+    if (/^https:\/\//i.test(s)) {
+      try {
+        var u = new URL(s);
+        return u.protocol.toLowerCase() + '//' + u.host.toLowerCase() + u.pathname + u.search;
+      } catch (e) { return s; }
+    }
+    return s.toLowerCase();
+  }
+
+  function lnurlWellUrl(a) {
+    var m = /^([a-z0-9._%+-]+)@([a-z0-9.-]+\.[a-z]{2,})$/i.exec(a);
+    if (m) return 'https://' + m[2] + '/.well-known/lnurlp/' + m[1];
+    if (/^lnurl1/i.test(a)) return FoxyWallet.decodeLnurl(a);
+    if (/^https:\/\//i.test(a)) return a;
+    throw new Error('That is not a lightning address or LNURL.');
+  }
+
+  function lnurlMetaShape(meta) {
+    if (!meta || typeof meta !== 'object') return null;
+    if (meta.tag && meta.tag !== 'payRequest') return null;
+    var cb = typeof meta.callback === 'string' ? meta.callback.trim() : '';
+    if (!cb || cb.length > 2048 || !/^https?:\/\//i.test(cb)) return null;
+    var desc = typeof meta.metadata === 'string' ? meta.metadata : '';
+    if (!desc || desc.length > 16384) return null;
+    var minS = Number(meta.minSendable);
+    var maxS = Number(meta.maxSendable);
+    var comA = Number(meta.commentAllowed);
+    return {
+      callback: cb,
+      minSendable: (isFinite(minS) && minS > 0) ? minS : 0,
+      maxSendable: (isFinite(maxS) && maxS > 0) ? maxS : 0,
+      metadata: desc,
+      commentAllowed: (isFinite(comA) && comA > 0) ? Math.floor(comA) : 0,
+    };
+  }
+
+  function lnurlPaidMaxAge() {
+    var v = Number(FoxyWallet._lnurlPaidMaxAgeMs);
+    return (isFinite(v) && v > 0) ? v : LNURL_PAID_MAX_AGE_MS;
+  }
+
+  function lnurlPaidCap() {
+    var v = Number(FoxyWallet._lnurlPaidCap);
+    return (isFinite(v) && v > 0) ? Math.floor(v) : LNURL_PAID_CAP;
+  }
+
+  function lnurlNoteMeta(key, meta) {
+    var shaped = lnurlMetaShape(meta);
+    if (!key || !shaped) return;
+    lnurlLastMeta[key] = { meta: shaped, at: Date.now() };
+    var keys = Object.keys(lnurlLastMeta);
+    if (keys.length > 20) {
+      keys.sort(function (x, y) { return (lnurlLastMeta[x].at || 0) - (lnurlLastMeta[y].at || 0); });
+      keys.slice(0, keys.length - 20).forEach(function (k) { delete lnurlLastMeta[k]; });
+    }
+  }
+
+  function lnurlPaidGet(key) {
+    if (!key) return null;
+    var map = load(K.lnurlPaid, {});
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return null;
+    var entry = map[key];
+    if (!entry || typeof entry !== 'object') return null;
+    var at = Number(entry.at) || 0;
+    var now = Date.now();
+    if (!(at > 0) || now - at > lnurlPaidMaxAge() || at - now > 60000) return null;
+    var shaped = lnurlMetaShape(entry);
+    if (!shaped) return null;
+    return Object.assign({ tag: 'payRequest', at: at }, shaped);
+  }
+
+  function lnurlPaidSave(key, meta) {
+    var shaped = lnurlMetaShape(meta);
+    if (!key || !shaped) return;
+    var raw = load(K.lnurlPaid, {});
+    var map = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+    var now = Date.now();
+    var maxAge = lnurlPaidMaxAge();
+    Object.keys(map).forEach(function (k) {
+      var e = map[k];
+      var t = Number(e && e.at) || 0;
+      if (!e || !(t > 0) || now - t > maxAge || t - now > 60000 || !lnurlMetaShape(e)) delete map[k];
+    });
+    map[key] = Object.assign({ at: now }, shaped);
+    var cap = lnurlPaidCap();
+    var keys = Object.keys(map);
+    if (keys.length > cap) {
+      keys.sort(function (x, y) { return (Number(map[x].at) || 0) - (Number(map[y].at) || 0); });
+      keys.slice(0, keys.length - cap).forEach(function (k) { delete map[k]; });
+    }
+    save(K.lnurlPaid, map);
+  }
+
+  function lnurlPaidForget(key) {
+    if (!key) return;
+    var raw = load(K.lnurlPaid, {});
+    if (!raw || typeof raw !== 'object' || !raw[key]) return;
+    delete raw[key];
+    save(K.lnurlPaid, raw);
+  }
+
+  function lnurlPaidClear() {
+    lnurlLastMeta = {};
+    try { FoxyStore.removeItem(K.lnurlPaid); } catch (e) {}
+  }
+
+  function lnurlCommitPaid(addr) {
+    var key = lnurlAddrKey(addr);
+    var noted = key ? lnurlLastMeta[key] : null;
+    if (noted && noted.meta) lnurlPaidSave(key, noted.meta);
   }
 
 

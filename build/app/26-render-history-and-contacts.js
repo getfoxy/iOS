@@ -10,6 +10,8 @@
       goHistory: () => this.go('history'),
       historyGroups: [], histNotes: [], historyEmpty: true, histAuditShown: false, histFabs: false, histFilterOpen: false,
       histCardFoot: '', histCardFootShown: false,
+      histPendingShown: false, histPendingSub: '', histPendingGo: () => {},
+      histGuestBannerShown: false, histGuestBanner: '',
     };
   }
 
@@ -22,7 +24,8 @@
     /* Off the screen, the list is not made (PERF-APP-08): every render of every screen (each key of the keypad, each
      * second of a clock) walked, filtered and grouped the whole history for a screen not drawn. Nothing the markup reads
      * outside HISTORY is made here but these. */
-    if (sc !== 'history') return this.renderHistoryAway();
+    const isPendingScreen = sc === 'pending';
+    if (sc !== 'history' && !isPendingScreen) return this.renderHistoryAway();
     const hf = s.histFilter || 'all';
     /* One card's entries, when this screen was opened from that card's own
      * (26f-flashcard.js): only then, read from where it was opened and not
@@ -30,8 +33,8 @@
      * filtered. */
     const ofCard = (sc === 'history' && s.histCard && (s.stack || [])[(s.stack || []).length - 1] === 'flashcard') ? String(s.histCard) : '';
     /* HISTORY and a card's own list have the FILTER and the SEARCH (the keeper, 2026-11-22: a card's history matches HISTORY,
-     * with no MINTS); an Ecash ID's own list (`cidAll`) and the till's have neither. */
-    const findable = !!ofCard || !s.cidAll;
+     * with no MINTS); an Ecash ID's own list (`cidAll`), PENDING, and the till's have neither. */
+    const findable = !isPendingScreen && (!!ofCard || !s.cidAll);
     /* One Ecash ID's receives, opened from MY IDS (26o-cashu-id.js, `cidIdHistory`): the rows `loadHistory` read for it from
      * every mint (`histCidRows`, by the wallet's `cashuIdRowIndex`, the rule MY IDS counts by), with no tabs, filters or
      * books; ALL PAYMENTS, or any other way into HISTORY, is the whole list again. */
@@ -215,8 +218,20 @@
     /* Open: the rows of a card on file here that was then given away (its "Added" rows) are still left to the card's own list,
      * which this phone can open only while it can read that card, as a lost card's was. */
     const known = (k) => !!(k && W1 && typeof W1.cardKnownHere === 'function' && W1.cardKnownHere(k));
-    const inList = (t) => (ofCard ? !swapLeg(t) && (t.card === ofCard || t.fromCard === ofCard)
-      : swapLeg(t) || t.lost || !(t.fromCard || known(t.card)));
+    const isUnpaidInv = (t) => !!(t && (t.invoice === 'waiting' || t.invoice === 'expired'));
+    const inList = (t) => {
+      if (t && t.forKeeper) return false;
+      if (isPendingScreen) return isUnpaidInv(t);
+      if (isUnpaidInv(t)) return false;
+      return ofCard ? !swapLeg(t) && (t.card === ofCard || t.fromCard === ofCard)
+        : swapLeg(t) || t.lost || !(t.fromCard || known(t.card));
+    };
+    const pendingCount = (!isPendingScreen && allMode)
+      ? rowsAll.reduce((n, g) => n + (g.items || []).filter((t) => isUnpaidInv(t) && !t.forKeeper).length, 0)
+      : 0;
+    const guestPending = (!isPendingScreen && allMode && !s.till && W1 && typeof W1.tillPendingCount === 'function')
+      ? Math.max(0, Math.floor(Number(W1.tillPendingCount()) || 0))
+      : 0;
     /* The cards are drawn only on HISTORY (markup.html, under `isHistory`), and every screen's values are worked out on each
      * render (`renderVals`): off HISTORY no card is made, so a list of every mint's rows costs nothing while the person types
      * an amount or reads home. */
@@ -226,12 +241,12 @@
     // (`rowTitle`; on a card's own list, what the row was to the card in place of its name)
     const rowName = (t) => this.rowTitle(ofCard ? Object.assign({}, t, { name: cardName(t) }) : t);
     const nowAt = new Date();
-    const histGroups = (sc !== 'history' ? [] : ofCard ? cardSrc : rowsAll).map(g => ({
+    const histGroups = ((sc !== 'history' && !isPendingScreen) ? [] : ofCard ? cardSrc : rowsAll).map(g => ({
       label: g.label,
       /* (HISTORY's search looks at every row, a card's own list's at the card's; the filter's kind is RECEIVED or SENT as the list
        * reads the row: on a card's own list, as it was to the card) */
-      items: g.items.filter(t => (!findable ? inTab(t) && (hf === 'all' || dirOf(t) === hf) && inList(t)
-        : looking ? found(t) && (!ofCard || inList(t))
+      items: g.items.filter(t => (!findable ? inTab(t) && (isPendingScreen || hf === 'all' || dirOf(t) === hf) && inList(t)
+        : looking ? found(t) && inList(t)
         : (F.kind === 'all' || dirOf(t) === F.kind) && inList(t) && (!F.mintsOff.length || F.mintsOff.indexOf(this.histMintKey(t)) < 0)
           && F.curOff.indexOf(unitOf(t)) < 0 && (!F.netOff.length || F.netOff.indexOf(this.histNetOf(t)) < 0)
           && this.histInRange(t, F.from, F.to))).map(t => Object.assign({
@@ -282,6 +297,7 @@
           // (Build 33) a payment the mint refused or gave back, and pieces somebody else spent (16-history-lists.js)
           : t.didNotGo ? 'Did not go \u00b7 your money stayed'
           : t.spentElsewhere ? 'Spent elsewhere \u00b7 the mint says so'
+          : t.cidSpent ? 'Taken back or collected \u00b7 the mint shows it spent'
           // an invoice's own row (Build 33): not paid yet, or past its time with nobody paying it
           : t.invoice === 'expired' ? 'EXPIRED' : t.invoice === 'waiting' ? 'NOT PAID YET'
           : t.failed ? 'Failed' : t.atRisk ? 'AT RISK \u00b7 not settled'
@@ -296,6 +312,7 @@
            * token is kept and watched until its mint says it is spent, which
            * is what amber means here (07-history-tokens-mints.js `requestDelivered`). */
           : (t.pending && t.dir === 'out' && t.bySite) ? 'PAID \u00b7 WATCHING'
+          : (t.pending && t.dir === 'out' && t.locked && !t.card && !t.bySite) ? 'NOT PICKED UP YET'
           : t.pending ? (t.dir === 'in' ? 'Pending' : 'Sent \u00b7 not yet claimed') : '',
         /* Its date (TODAY, YESTERDAY or the month and day) and its time, each on a line of its own (`histWhen`); and its mint's
          * name on the right, where the running balance was (the keeper, 2026-11-27), as the filter's MINTS names it. */
@@ -360,17 +377,18 @@
     const cardRows = ofCard ? [].concat(...(cardSrc || []).map((g) => g.items)).filter(inList) : null;
     const cardFiltered = !!ofCard && !!this.histFilterCount && this.histFilterCount(s) > 0;
     return {
-      historyEmptySub: (ofCard && !cardFiltered) ? 'Nothing has been done with this card on this phone yet.'
+      historyEmptySub: isPendingScreen ? 'Unpaid invoices show up here.'
+        : (ofCard && !cardFiltered) ? 'Nothing has been done with this card on this phone yet.'
         : s.fresh ? 'Your transactions will show up here.' : 'No transactions match this filter.',
-      isHistory: sc === 'history',
+      isHistory: sc === 'history' || isPendingScreen,
       // the mint's name, as the mint list names it, in the place of HISTORY; a chevron after it to change mints (`goHistMints`)
       // HISTORY, every mint's: no mint's name and no chevron (the keeper, 2026-11-12)
-      histTitle: ofCard ? 'CARD HISTORY' : 'HISTORY',
+      histTitle: isPendingScreen ? 'PENDING' : ofCard ? 'CARD HISTORY' : 'HISTORY',
       histMintPick: false,
       histTitlePlain: true,
       histMintGo: () => (this.goHistMints ? this.goHistMints() : null),
-      // clearing history is the whole wallet's, not one card's
-      histClearVis: ofCard ? 'hidden' : 'visible',
+      // clearing history is the whole wallet's, not one card's or PENDING's
+      histClearVis: (ofCard || isPendingScreen) ? 'hidden' : 'visible',
       historyMint: (window.FoxyWallet && window.FoxyWallet.mintHost
         && window.FoxyWallet.mintHost()) || 'MINT',
       // switching from here comes back here, showing that mint's activity
@@ -378,6 +396,11 @@
       histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
       goHistory: () => this.go('history'),
       historyGroups: histGroups,
+      histPendingShown: !isPendingScreen && allMode && !looking && pendingCount > 0,
+      histPendingSub: pendingCount === 1 ? '1 unpaid invoice' : pendingCount + ' unpaid invoices',
+      histPendingGo: () => this.go('pending'),
+      histGuestBannerShown: !isPendingScreen && allMode && !looking && guestPending > 0,
+      histGuestBanner: guestPending === 1 ? '1 payment still to send' : guestPending + ' payments still to send',
       /* (a card this phone owns: where its payments made at other phones come from, at the foot of its list, `fcReceiptFoot`) */
       histCardFoot: (ofCard && this.fcReceiptFoot) ? this.fcReceiptFoot(s) : '',
       histCardFootShown: !!(ofCard && this.fcReceiptFoot && this.fcReceiptFoot(s)),
@@ -389,17 +412,17 @@
       // (a card's list with rows of its own at the top is not empty: NOTHING TO SEE YET! is not said under them)
       // (and another mint's rows still being read are not nothing)
       // (a search says what it found under its own box: `histFindLine`)
-      historyEmpty: histGroups.length === 0 && notes.length === 0 && !(findable && s.histSearch),
-      histAuditShown: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
+      historyEmpty: histGroups.length === 0 && notes.length === 0 && !(findable && s.histSearch) && !(!isPendingScreen && (guestPending > 0 || pendingCount > 0)),
+      histAuditShown: !isPendingScreen && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
       /* Where the books sit (the keeper, 2026-11-06: "If audit adds up put it at the end of the history screen. If it doesn't
        * then it's above."): above the first row when they do not add up, or ask for something to be done (change to collect
        * or to hand over), in their warning look with the figure; after the last row otherwise, quiet. Per mint and per tab,
        * as the books are. */
-      histAuditTop: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && (auditTitle === 'DOES NOT ADD UP' || auditAction),
-      histAuditEnd: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && !(auditTitle === 'DOES NOT ADD UP' || auditAction),
+      histAuditTop: !isPendingScreen && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && (auditTitle === 'DOES NOT ADD UP' || auditAction),
+      histAuditEnd: !isPendingScreen && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && !(auditTitle === 'DOES NOT ADD UP' || auditAction),
       histAuditTitle: auditTitle,
       histAuditBody: auditBody,
-      histAuditAction: auditAction && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
+      histAuditAction: !isPendingScreen && auditAction && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
       histAuditCta: showChange ? 'SHOW QR CODE' : 'SCAN CHANGE',
       histAuditGo: () => (showChange && auditShow ? this.openTx(auditShow)
         : this.setState(p => ({ screen: 'sendScan', stack: p.stack.concat([p.screen]), flow: 'send' }))),
@@ -595,6 +618,9 @@
     const audit = (window.FoxyWallet && window.FoxyWallet.auditTrail && tx.hash)
       ? window.FoxyWallet.auditTrail(tx.hash) : [];
     const txText = String((tx && (tx.token || (tx.dir === 'in' ? tx.changeToken : tx.kept))) || '');
+    const txLocked = !!(tx && (tx.locked || (audit || []).some(a => a && a.lockedTo)));
+    const txRefundUntil = (tx && tx.dir !== 'in' && tx.token && txLocked && !tx.card && window.FoxyWallet && window.FoxyWallet.tokenRefundUntil)
+      ? Number(window.FoxyWallet.tokenRefundUntil(tx.token)) || 0 : 0;
     // PROOF OF PAYMENT (`txProof`): the record shown and shared, one field a line
     const proof = sc === 'txDetail' && this.txProof ? this.txProof(tx, audit) : null;
     const proofText = proof ? JSON.stringify(proof, null, 1) : '';
@@ -795,7 +821,7 @@
       // FAILED before PENDING: a refused payment taken back is not settled, and is not waiting either
       // (Build 33) a payment that did not go and pieces spent elsewhere say so; an invoice's own row says EXPIRED, or NOT PAID YET while it waits
       txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.writtenOff ? 'WRITTEN OFF'
-        : tx.didNotGo ? 'DID NOT GO' : tx.spentElsewhere ? 'SPENT ELSEWHERE' : tx.invoice === 'expired' ? 'EXPIRED' : tx.invoice === 'waiting' ? 'NOT PAID YET' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
+        : tx.didNotGo ? 'DID NOT GO' : tx.spentElsewhere ? 'SPENT ELSEWHERE' : tx.cidSpent ? 'TAKEN BACK OR COLLECTED' : tx.invoice === 'expired' ? 'EXPIRED' : tx.invoice === 'waiting' ? 'NOT PAID YET' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : (tx.pending && tx.dir === 'out' && txLocked && !tx.card) ? 'NOT PICKED UP YET' : tx.pending ? 'PENDING' : 'COMPLETE',
       txStatusInk: (tx.atRisk || tx.highRisk) ? 'var(--bad)' : 'var(--ink)',
       /* An over-payment and its change, which are one transaction.
        *
@@ -899,15 +925,24 @@
       txTokenNote: tx.dir === 'in'
         ? (tx.token ? 'Not handed over yet. Locked to the payer\u2019s phone: only they can take it.'
                     : 'Locked to the payer\u2019s phone. If they say it never came, show them this: their wallet will take it, or say it was already claimed.')
-        : (tx.token ? '' : 'Already claimed. Shown to whoever was paid, their wallet will say so.'),
-      txTokenNoteShown: !(tx.dir !== 'in' && tx.token),
+        : (tx.token
+          ? (txLocked && !tx.card
+            ? (txRefundUntil > Date.now()
+              ? 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them. If they don\u2019t take it by ' + this.histDayName(new Date(txRefundUntil), new Date()) + ', it comes back to you by itself.'
+              : txRefundUntil > 0
+              ? 'Nobody took it in time. Foxy is bringing it back to you.'
+              : 'This ecash is locked to the person you sent it to, so only they can take it. It is waiting for them, and it can\u2019t be taken back.')
+            : '')
+          : 'Already claimed. Shown to whoever was paid, their wallet will say so.'),
+      txTokenNoteShown: !(tx.dir !== 'in' && tx.token && !(txLocked && !tx.card)),
       /* Taking it back is. RECLAIM swaps the proofs away from whoever has them,
        * and on a payment that crossed a tap that is somebody holding it on
        * trust with no route to settle it — the mint will honour the swap and
        * they have no way to see it coming. Offline it is worse again: this
-       * phone cannot even find out whether anybody took it. */
+       * phone cannot even find out whether anybody took it. A locked token
+       * carries someone else's key and cannot be reclaimed by this phone. */
       // (Build 34, the review's L5) hidden while ASK FOXY's TAKE IT BACK runs on this payment (26x-help-flows.js `hxTakeBack`)
-      txCanReclaim: !!tx.token && tx.dir !== 'in' && !tx.handedByTap && !this.offlineNow() && !(this._hxTaking && tx.hash && this._hxTaking[tx.hash]),
+      txCanReclaim: !!tx.token && tx.dir !== 'in' && !tx.handedByTap && !txLocked && !this.offlineNow() && !(this._hxTaking && tx.hash && this._hxTaking[tx.hash]),
       txReclaimCta: s.txReclaiming ? 'RECLAIMING\u2026' : 'RECLAIM THESE SATS',
       txReclaimInk: s.txReclaiming ? 'rgba(var(--ink-rgb),.4)' : 'var(--ink)',
       txReclaim: () => this.reclaimFromTx(tx.token, tx.hash),
@@ -1005,7 +1040,7 @@
     /* Never for a payment that did not happen (the review of 2026-11-27): a failed one, one taken back by this phone, or the
      * taking back itself (`reclaimed`), whose pieces read as spent at the mint and could be shown as a payment made. */
     // (and pieces somebody else spent, Build 33: nothing this phone paid)
-    if (tx.failed || tx.takenBack || tx.spentElsewhere || tx.memo === 'reclaimed' || /^reclaim-/.test(String(tx.hash || ''))) return null;
+    if (tx.failed || tx.takenBack || tx.spentElsewhere || tx.cidSpent || tx.memo === 'reclaimed' || /^reclaim-/.test(String(tx.hash || ''))) return null;
     const hex = (v) => (typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v.trim()) ? v.trim().toLowerCase() : '');
     const net = this.histNetOf ? this.histNetOf(tx) : (tx.net || 'ln');
     const W = window.FoxyWallet;

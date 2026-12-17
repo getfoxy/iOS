@@ -397,25 +397,26 @@ final class UpgradeRowsTests: XCTestCase {
 
     // MARK: POS-H13 foxy.till.outbox
 
-    /// Build 26 `tillOutboxAdd` writes {n, passId, to, mint, unit, amount, proofs, hash, exp, at, sentAt: null, tries};
-    /// `tillDeliverAll` sets only `sentAt`, and `tillOutboxTidy` keeps a sent row with its proofs (locked to the keeper)
-    /// until 7 days past the code's end. On the always-money list, a cashier phone updating in that week was stopped.
-    func testASentTillOutboxRowIsNotMoneyAndAnUnsentOrStrandedOneIs() {
+    /// Build 35: `tillDeliverAll` sets `sentAt` when a relay accepts, which is NOT enough — the copy stays money until
+    /// the keeper's phone confirms (`confirmedAt`). Only confirmed rows are not money; unconfirmed or stranded rows are money.
+    func testAConfirmedTillOutboxRowIsNotMoneyAndAnUnconfirmedOrStrandedOneIs() {
         let k = "foxy.till.outbox"
         func row(_ extra: String) -> String {
             #"{"n":1,"passId":"pass-1","to":"02ee","mint":"https://m.test","unit":"sat","amount":8,"proofs":[{"amount":8,"id":"00ab","secret":"[\"P2PK\",{}]","C":"02aa"}],"hash":"h1","exp":1794500000,"at":\#(oldMs),"tries":1\#(extra)}"#
         }
         let sent = row(#","sentAt":\#(oldMs)"#)
+        let confirmed = row(#","sentAt":\#(oldMs),"confirmedAt":\#(oldMs)"#)
         XCTAssertFalse(WebStore.alwaysMoney.contains(k))
-        XCTAssertFalse(money(k, "[" + sent + "]"), "sent: the proofs are the keeper's")
-        XCTAssertFalse(money(k, "[" + sent + "," + sent.replacingOccurrences(of: #""n":1"#, with: #""n":2"#) + "]"))
-        XCTAssertFalse(stops([[k, "[" + sent + "]"], ["foxy.cashu.log", "[]"]]), "the launch goes on")
+        XCTAssertTrue(money(k, "[" + sent + "]"), "sent to relay but not confirmed by keeper: still money")
+        XCTAssertFalse(money(k, "[" + confirmed + "]"), "confirmed by keeper: not money")
+        XCTAssertFalse(money(k, "[" + confirmed + "," + confirmed.replacingOccurrences(of: #""n":1"#, with: #""n":2"#) + "]"))
+        XCTAssertFalse(stops([[k, "[" + confirmed + "]"], ["foxy.cashu.log", "[]"]]), "the launch goes on once confirmed")
         XCTAssertTrue(money(k, "[" + row(#","sentAt":null"#) + "]"), "not yet sent")
         XCTAssertTrue(money(k, "[" + row("") + "]"), "no sentAt")
         XCTAssertTrue(money(k, "[" + row(#","sentAt":0"#) + "]"), "sentAt 0 is not sent")
         XCTAssertTrue(money(k, "[" + row(#","sentAt":null,"stranded":true"#) + "]"), "stranded")
-        XCTAssertTrue(money(k, "[" + sent + "," + row(#","sentAt":null"#) + "]"), "one sent, one not")
-        XCTAssertTrue(money(k, "[" + sent + ",7]"), "an entry that is not a record")
+        XCTAssertTrue(money(k, "[" + confirmed + "," + row(#","sentAt":null"#) + "]"), "one confirmed, one not")
+        XCTAssertTrue(money(k, "[" + confirmed + ",7]"), "an entry that is not a record")
         XCTAssertTrue(money(k, "{not json"))
         XCTAssertFalse(money(k, "[]"))
         XCTAssertTrue(stops([[k, "[" + row(#","sentAt":null"#) + "]"]]))

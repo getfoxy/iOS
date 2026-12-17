@@ -880,18 +880,18 @@
      * (`tillResume`). Its inbox and outbox the wallet asks itself at every connect. */
     // what a build that collected shop sales left, said once (26t-shop-left.js)
     this.pinUnlocked().then(() => this.shopLeftMaybe()).catch(() => {});
-    // beta reports, in a beta build only: told once, before anything is kept (26v-beta.js)
-    this.pinUnlocked().then(() => this.betaNoticeMaybe()).catch(() => {});
+    // beta reports, in a beta build only: told once, before anything is kept (26v-diagnostics.js)
+    this.pinUnlocked().then(() => this.diagNoticeMaybe()).catch(() => {});
     /* and, once a page, how long from the page's start to here (the wallet ready, the home screen up): the phone keeps it
      * only in a beta build, past the notice, with the switch on */
-    if (!this._betaLaunchSaid && window.FoxyWallet.betaStep && typeof performance !== 'undefined' && performance.timeOrigin) {
-      this._betaLaunchSaid = true;
+    if (!this._diagLaunchSaid && window.FoxyWallet.diagStep && typeof performance !== 'undefined' && performance.timeOrigin) {
+      this._diagLaunchSaid = true;
       /* (Build 32) a load after the run's first (the page's process died, the store read again: `__foxyPageLoad`, FoxyWebView `loadPage`)
        * is `app.page.reload`, from the reload asked for to here */
       const load = window.__foxyPageLoad;
       const began = load && Number(load.n) > 1 && Number(load.at) > 0 ? Number(load.at) : 0;
-      if (began) window.FoxyWallet.betaStep('app.page.reload', began, 'ok');
-      else window.FoxyWallet.betaStep('app.launch.home', performance.timeOrigin, 'ok');
+      if (began) window.FoxyWallet.diagStep('app.page.reload', began, 'ok');
+      else window.FoxyWallet.diagStep('app.launch.home', performance.timeOrigin, 'ok');
     }
     if (this.tillResume && !this._tillResumed) {
       this._tillResumed = true;

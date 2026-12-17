@@ -519,7 +519,7 @@ const tapChip = (c, label) => {
     c.hcAsk('Where did it go?', 'typed');
     await wait(20);
     const sent = msgs.filter((m) => m.op === 'send').map((m) => String(m.body)).join('\n');
-    ok(posted.length > 0 && !posted.some((p) => p.indexOf(WORDS) >= 0), 'Q never in what the chat posts', posted.join(' | ').slice(0, 300));
+    ok(posted.length === 0, 'Q ASK FOXY posts nothing off the phone', posted.join(' | ').slice(0, 300));
     ok(sent.length > 0 && sent.indexOf(WORDS) < 0, 'Q never in the report sent');
     ok(String(store.getItem('foxy.help') || '').length > 0 && String(store.getItem('foxy.help')).indexOf(WORDS) < 0, 'Q never in the help thread kept');
   }

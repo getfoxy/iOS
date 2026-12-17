@@ -777,13 +777,21 @@
    * for 1,190 sats of change said ₿ 13 above it. */
   showTokenCode(token, hash) {
     const W = window.FoxyWallet;
-    let sats = 0;
+    let sats = 0, unit = '', amount = 0;
     try {
       const info = W.tokenInfo(token);
-      sats = info ? Math.round(info.sats != null ? info.sats : info.amount) || 0 : 0;
-    } catch (e) { sats = 0; }
+      if (info) {
+        if (info.unit === 'usd') {
+          unit = 'usd';
+          amount = Math.round(Number(info.amount) || 0);
+        } else {
+          sats = Math.round(info.sats != null ? info.sats : info.amount) || 0;
+        }
+      }
+    } catch (e) { sats = 0; unit = ''; amount = 0; }
     this.setState(p => ({
-      tokenCopied: false, tokenOut: token, tokenOutSats: sats,
+      tokenCopied: false, tokenOut: token, tokenOutUnit: unit,
+      tokenOutSats: unit ? 0 : sats, tokenOutAmount: unit ? amount : 0,
       tokenOutHash: hash || '', tokenOutFee: 0, tokenForPayee: true,
       screen: 'tokenOut', stack: p.screen === 'tokenOut' ? p.stack : p.stack.concat([p.screen]),
     }));

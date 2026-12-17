@@ -52,6 +52,16 @@ struct SeedEnvironment {
         if gone > 0 { print("[foxy] seed: \(gone) card viewing key(s) let go with the seed") }
     }
 
+    /// Every 24-hour Cashu-code Nostr inbox key (`RequestKeys`) let go when the seed is deleted or replaced.
+    /// Nothing by default, so a test never reaches the Mac's keychain unless wired.
+    var forgetRequestKeys: () -> Void = {}
+
+    static func forgetRequestKeysInKeychain() {
+        if RequestKeys.forgetAll() {
+            print("[foxy] seed: saved request keys let go with the seed")
+        }
+    }
+
     /// The tag of the seed on the phone when it is known without reading the seed or asking the person anything
     /// (`StoreSeedTag.current`: this process's own knowledge, or the keychain note the seed's date vouches for), nil
     /// otherwise. The counter actions that read no seed settle the files with it (`settleCounters`); nil, they read
@@ -82,6 +92,7 @@ struct SeedEnvironment {
         defaults: .standard,
         passcodeSet: { SeedVault.passcodeSet },
         forgetCardViews: { SeedEnvironment.forgetCardViewsInKeychain() },
+        forgetRequestKeys: { SeedEnvironment.forgetRequestKeysInKeychain() },
         currentTag: { StoreSeedTag.current() })
 }
 
@@ -304,6 +315,7 @@ enum SeedActions {
         /* No seed: no wallet owns a card viewing key left on the phone. A wipe cut off between its delete and its
          * forgetCardViews left the old wallet's keys for the next one to read (outside review of Build 32, L9; H14). */
         env.forgetCardViews()
+        env.forgetRequestKeys()
         guard let wordlist = env.wordlist() else { return .refuse("the wordlist could not be checked") }
         // Counters, a lock-key index or a reach with no seed beside them belong
         // to a seed that is gone. The new seed starts from zero, where another
@@ -981,6 +993,7 @@ enum SeedActions {
                 // the new seed is likely written: the old one's card viewing keys go as on success (H14; Build 32, L9).
                 // A card's keys are learned again at its next tap.
                 env.forgetCardViews()
+        env.forgetRequestKeys()
                 return .refuse(replacedUnchecked + " (" + written.dropFirst(SeedVault.unknownOutcome.count) + ")")
             }
             return .refuse(written)
@@ -989,6 +1002,7 @@ enum SeedActions {
         SeedEnvironment.seedChanged?(typed)
         // another seed's wallet now: the old one's card viewing keys go (H14)
         env.forgetCardViews()
+        env.forgetRequestKeys()
         env.closeMigrationWindow("typed words were adopted")
         /* The old seed's counters must not count on under the new one. Set aside
          * is how they go; when that fails they are deleted instead, counter
@@ -1096,6 +1110,7 @@ enum SeedActions {
         env.step(stepDeleted)
         SeedEnvironment.seedChanged?(nil)
         env.forgetCardViews()
+        env.forgetRequestKeys()
         env.candidates.forgetAll()
         env.resetProtection()
         do {

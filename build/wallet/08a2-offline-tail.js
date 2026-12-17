@@ -327,14 +327,23 @@
   /* The swap of a kept payment has settled (`cardKeptSettled`, every road there): its tail's pieces out of the pile at once, onto its
    * row, before anything else can spend them; the entry said the price alone, and says so still. Where they cannot be told apart in the
    * pile, they stay there and the entry counts them until the re-lock (`pile`). Then the re-lock, soon. */
+  /* The same under the proof lock, which every caller not already holding it goes through (backlog 573): outside it, a swap that had
+   * picked its pieces and not yet listed them on its record (a reseed, `_cardReseed`) lost one to the tail, spent it at the mint, and the
+   * re-lock put the spent piece back in the pile, the balance over by it. Queued, never waited on by a holder of the lock, so it cannot
+   * wait on itself. Resolves when it has run. */
+  function cardTailSettledLocked(id) {
+    return withProofs('cardTailSettled', function () { cardTailSettled(id); }).then(null, function (e) {
+      console.warn('[foxy] card: a settled payment’s tail was not set aside yet:', (e && e.message) || e);
+    });
+  }
   function cardTailSettled(id) {
     var t = cardTailRow(String(id || ''));
     if (!t || t.state !== 'owed') return;
     var u = unitOf(t.unit) || 'sat', n = Math.round(Number(t.n) || 0);
     try {
       var pile = proofs(t.mint, u);
-      /* (not a piece a swap out now has taken: run outside the proof lock, this may come while a send waits on the mint, and that piece is
-       * spent once it answers; review of b30/card-money-fix3, the ledger race) */
+      /* (not a piece a swap out now has taken: under the proof lock now (`cardTailSettledLocked`), but a swap's record outlives its
+       * turn of the lock, and the piece is spent once the mint answers; review of b30/card-money-fix3, the ledger race) */
       var out = /** @type {Object<string, boolean>} */ ({});
       try { loadSwaps().forEach(function (r) { ((r && r.inputs) || []).forEach(function (p) { if (p && p.secret) out[p.secret] = true; }); }); } catch (eS) {}
       var pick = cardTailFind(pile.filter(function (p) { return !(p && out[p.secret]); }), n);
@@ -414,7 +423,7 @@
     var u = unitOf(t.unit) || 'sat';
     if (t.state === 'owed') {
       var rec = cardKeptRow(t.id);
-      if (rec && rec.state === 'settled') { cardTailSettled(t.id); return null; }
+      if (rec && rec.state === 'settled') return cardTailSettledLocked(t.id).then(function () { return null; });
       if (rec && cardKeptOver(rec)) { cardTailVoid(t.id, rec.state); return null; }
       /* (no record: the page went between the tail's row and the record. While the payment's TAKEN row is there, it is that row's to settle,
        * which makes the whole change for the card as any card payment's (`cardSettle`, `cardOweBack`); once it is not, nothing is owed here) */

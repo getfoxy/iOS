@@ -1,7 +1,7 @@
 'use strict';
 require('./page-store');   // the store under every page (tests/page-store.js)
-/* first-run.js — the first launch's opening screen, the Terms and Privacy texts behind it, and the Bluetooth question
- * that now waits for the first RECEIVE or SEND (the keeper, 2026-11-19).
+/* first-run.js — the first launch's opening screen, the Terms and Privacy texts behind it, and the Bluetooth screen
+ * shown once right after Terms and Privacy on first open (Build 35), with askBluetooth kept as fallback.
  *
  *     node tests/first-run.js
  *
@@ -14,10 +14,12 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   3  the notice and the reports: PROCEED on a beta build, and only there, tells the phone the notice was seen (through
  *      the wallet, or straight to the phone before the wallet is loaded); nothing is told before PROCEED. A beta whose
  *      opening screen was passed on an earlier build without the notice is shown it once more; nobody else is
- *   4  no Bluetooth question after PROCEED, and nothing that starts Bluetooth asked of the phone there
- *   5  the Bluetooth question (`FoxyGate.askBluetooth`): asked only when not answered — by this question on any build,
- *      or by iOS before it (`__foxyLaunch.bluetooth`); REJECT and APPROVE each write it down and go on; and the wallet
- *      refuses to start Bluetooth (`tapReceive`, `tapPay`) until it is answered
+ *   4  Bluetooth screen right after PROCEED on first open (terms → privacy → Bluetooth → home, once): titled TAP TO PAY,
+ *      local demo video (no http/https source), Reduce Motion shows poster still, existing install that already answered
+ *      never sees it again, and nothing starts Bluetooth until APPROVE
+ *   5  the Bluetooth question fallback (`FoxyGate.askBluetooth`): asked only when not answered — by this question on any
+ *      build, or by iOS before it (`__foxyLaunch.bluetooth`); REJECT and APPROVE each write it down and go on; and the
+ *      wallet refuses to start Bluetooth (`tapReceive`, `tapPay`) until it is answered
  *   6  the app (build/foxy-app.js): home starts no Bluetooth before the answer and asks nothing; the first RECEIVE and
  *      the first SEND ask, and go on whichever the answer; any other screen that would start Bluetooth asks there; TAP
  *      asks first; answered on an older build, or by iOS, nothing is asked; TERMS and PRIVACY POLICY in SETTINGS
@@ -45,8 +47,8 @@ setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.e
 const LEGAL = fs.readFileSync(path.join(ROOT, 'Web', 'foxy-legal.js'), 'utf8');
 
 const WORDS = {
-  title: 'Foxy is in beta.',
-  young: 'Foxy is young beta software, so expect rough edges. Only keep small amounts in it.',
+  title: 'Treat Foxy like cash.',
+  young: 'Only keep small amounts in it.',
   // the keeper's words (2026-12-12): every build, TestFlight and the App Store alike, names them diagnostics
   reports: 'To help us fix problems, Foxy sends us diagnostics: how long things take, what failed, and which screens you used. Never your amounts, balance, addresses, contacts or words. It goes over Tor, with nothing that identifies you. Turn it off anytime: Menu \u2192 Settings \u2192 Share diagnostics.',
   agree: 'By continuing, you agree to our Terms and Privacy Policy.',
@@ -62,7 +64,7 @@ function opening(o) {
     s.textContent = LEGAL;
     w.document.body.appendChild(s);
   }
-  if (o.noWalletBeta) delete w.FoxyWallet.betaReports;
+  if (o.noWalletBeta) delete w.FoxyWallet.diagReports;
   t.G.holdVerify(true);
   t.G.showLaunch();
   const warn = () => w.document.getElementById('ftg-warn');
@@ -106,28 +108,85 @@ function opening(o) {
       'reading them asks the phone for nothing: no browser, no request');
     ok(!t.sent.some((m) => m.action === 'openCompany'), 'and no outside page is opened', t.sent.map((m) => m.action).join(' '));
 
-    // ---- 3 and 4: PROCEED ----
+    // ---- 3 and 4: PROCEED → Bluetooth screen on first open ----
     ok(t.click('ftg-warn-go'), 'PROCEED');
     await sleep(500);
     ok(!t.warn(), 'the opening screen goes');
     ok(t.seenTold() === 1, 'a beta build: PROCEED tells the phone the notice was seen, once', String(t.seenTold()));
     ok(!!t.w.localStorage.getItem('foxy.warned') && !!t.w.localStorage.getItem('foxy.beta.told'), 'and, the phone having answered it is seen, it is written down');
-    ok(!t.w.document.getElementById('ftg-bt'), 'no Bluetooth question after it');
-    ok(t.radio().length === 0, 'and nothing that starts Bluetooth is asked of the phone', t.radio().join(' '));
-    ok(t.G.bluetoothAnswered() === false && t.G.visible() === true, 'the question is still to be asked (the launch screen is up)');
+    const bt = t.w.document.getElementById('ftg-bt');
+    ok(!!bt, 'first open: the Bluetooth screen appears right after Terms and Privacy, before home');
+    const vid = bt && bt.querySelector('video');
+    const stillImg = bt && bt.querySelector('img.ftg-bt-still');
+    const src = vid ? (vid.getAttribute('src') || '') : '';
+    const poster = vid ? (vid.getAttribute('poster') || '') : '';
+    ok(!!bt && bt.querySelector('.ftg-bt-title').textContent === 'TAP TO PAY'
+      && /Foxy uses Bluetooth for tap to pay\./.test(bt.textContent)
+      && /Please allow Foxy to access your Bluetooth\./.test(bt.textContent),
+      'Bluetooth screen titled TAP TO PAY with the two lines');
+    ok(!!vid && src === 'img/foxy-tap-demo.mp4' && poster === 'img/foxy-tap-demo-poster.jpg'
+      && !/^https?:/i.test(src) && !/^https?:/i.test(poster)
+      && vid.muted === true && vid.loop === true && vid.hasAttribute('playsinline') && vid.autoplay === true,
+      'local demo video with poster, muted/loop/playsinline/autoplay, and no http/https source', src + ' | ' + poster);
+    ok(!!stillImg && (stillImg.getAttribute('src') || '') === 'img/foxy-tap-demo-poster.jpg', 'poster still element bundled locally');
+    ok(t.radio().length === 0, 'nothing that starts Bluetooth is asked of the phone before APPROVE', t.radio().join(' '));
+    ok(t.G.bluetoothAnswered() === false && t.G.visible() === true, 'unanswered while on the Bluetooth screen, and gate counts as visible');
+    // answer APPROVE on first open: asks iOS and moves on whatever iOS says
+    t.click('ftg-bt-go');
+    await sleep(40);
+    ok(t.radio().join(' ') === 'bluetoothAsk', 'APPROVE asks iOS');
+    t.w.__foxyBluetoothAnswer('allowed');
+    await sleep(450);
+    ok(!t.w.document.getElementById('ftg-bt') && t.G.bluetoothAnswered() === true, 'answered: Bluetooth screen leaves and never returns');
+    t.G.holdVerify(false);
+  }
+  // ---- 4b: Reduce Motion shows the poster still, never autoplays the video ----
+  {
+    const t = opening({ launch: { beta: false, bluetooth: 'notDetermined' } });
+    t.w.matchMedia = (q) => ({ matches: /prefers-reduced-motion:\s*reduce/.test(String(q)), addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+    let played = 0;
+    const origPlay = t.w.HTMLMediaElement.prototype.play;
+    t.w.HTMLMediaElement.prototype.play = function () { played += 1; return Promise.resolve(); };
+    await sleep(40);
+    t.click('ftg-warn-go');
+    await sleep(80);
+    const bt = t.w.document.getElementById('ftg-bt');
+    const vid = bt && bt.querySelector('video');
+    const img = bt && bt.querySelector('img.ftg-bt-still');
+    ok(!!bt && !!vid && !!img && vid.style.display === 'none' && img.style.display === 'block'
+      && vid.autoplay === false && played === 0,
+      'Reduce Motion: shows poster still, hides video, and does not autoplay',
+      'vid=' + (vid && vid.style.display) + ' img=' + (img && img.style.display) + ' autoplay=' + (vid && vid.autoplay) + ' played=' + played);
+    t.w.HTMLMediaElement.prototype.play = origPlay;
+    t.click('ftg-bt-no');
+    await sleep(450);
+    t.G.holdVerify(false);
+  }
+  // ---- 4c: existing install that already answered never sees the Bluetooth screen again (even after beta notice re-show) ----
+  for (const [what, launch, store] of [
+    ['answered on an older build (foxy.bt.asked)', { beta: true, betaSeen: false, bluetooth: 'notDetermined' }, { 'foxy.warned': '1', 'foxy.bt.asked': 'approved, iOS said allowed' }],
+    ['iOS already allowed Bluetooth', { beta: true, betaSeen: false, bluetooth: 'allowed' }, { 'foxy.warned': '1' }],
+    ['iOS already denied Bluetooth', { beta: true, betaSeen: false, bluetooth: 'denied' }, { 'foxy.warned': '1' }],
+  ]) {
+    const t = opening({ launch, store, betaPhone: {} });
+    await sleep(40);
+    ok(!!t.warn(), what + ': beta notice shown');
+    t.click('ftg-warn-go');
+    await sleep(120);
+    ok(!t.w.document.getElementById('ftg-bt'), what + ': PROCEED does not show the Bluetooth screen again');
     t.G.holdVerify(false);
   }
   // the wallet not loaded yet when PROCEED is pressed: straight to the phone
   {
     const t = opening({ launch: { beta: true, betaSeen: false, bluetooth: 'notDetermined' }, betaPhone: {} });
-    const keep = t.w.FoxyWallet.betaReports;
-    delete t.w.FoxyWallet.betaReports;
+    const keep = t.w.FoxyWallet.diagReports;
+    delete t.w.FoxyWallet.diagReports;
     await sleep(40);
     t.click('ftg-warn-go');
     await sleep(80);
     ok(t.seenTold() === 1, 'with no wallet to ask, PROCEED posts the same word straight to the phone', JSON.stringify(t.sent.filter((m) => m.action === 'betaReports')));
     ok(!t.w.localStorage.getItem('foxy.beta.told'), 'with no answer to that post, nothing is written down yet');
-    t.w.FoxyWallet.betaReports = keep;
+    t.w.FoxyWallet.diagReports = keep;
     await sleep(700);
     const asked = t.sent.filter((m) => m.action === 'betaReports').map((m) => m.op);
     ok(JSON.stringify(asked) === '["seen","state"]' && !!t.w.localStorage.getItem('foxy.beta.told'),
@@ -141,15 +200,15 @@ function opening(o) {
     const onLost = (e) => { lost.push(String(e && e.message || e)); };
     process.on('unhandledRejection', onLost);
     for (const [what, how] of [
-      ['the wallet\'s ask rejects', (t) => { t.w.FoxyWallet.betaReports = () => Promise.reject(new Error('betaReports did not answer.')); }],
-      ['the wallet\'s ask throws', (t) => { t.w.FoxyWallet.betaReports = () => { throw new Error('no'); }; }],
+      ['the wallet\'s ask rejects', (t) => { t.w.FoxyWallet.diagReports = () => Promise.reject(new Error('betaReports did not answer.')); }],
+      ['the wallet\'s ask throws', (t) => { t.w.FoxyWallet.diagReports = () => { throw new Error('no'); }; }],
       ['the phone answers with an error', () => {}],
       ['the phone answers but not seen', null],
     ]) {
       const phone = how === null ? {} : { refuse: true };
       const t = opening({ launch: { beta: true, betaSeen: false }, betaPhone: phone });
       if (how) how(t);
-      if (how === null) t.w.FoxyWallet.betaReports = () => Promise.resolve({ beta: true, on: true, seen: false });
+      if (how === null) t.w.FoxyWallet.diagReports = () => Promise.resolve({ beta: true, on: true, seen: false });
       await sleep(40);
       t.click('ftg-warn-go');
       await sleep(120);
@@ -172,7 +231,7 @@ function opening(o) {
   }
 
   /* (Build 33, review M3) A tester who saw an older notice (Build 32's words, its "told" a time) is shown the new one once: the phone
-   * says betaSeen false until this build's notice is seen (BetaReports.swift `noticeVersion`). Once told, not again. */
+   * says betaSeen false until this build's notice is seen (Diagnostics.swift `noticeVersion`). Once told, not again. */
   {
     const older = { 'foxy.warned': String(Date.now() - 9e8), 'foxy.beta.told': String(Date.now() - 9e8) };
     const t = opening({ launch: { beta: true, betaSeen: false }, store: older, betaPhone: {} });
@@ -234,7 +293,9 @@ function opening(o) {
     t.click('ftg-warn-go');
     await sleep(80);
     ok(t.seenTold() === 0 && !t.w.localStorage.getItem('foxy.beta.told'), what + ': PROCEED tells the phone nothing about reports');
-    ok(!!t.w.localStorage.getItem('foxy.warned') && !t.w.document.getElementById('ftg-bt'), what + ': and no Bluetooth question');
+    ok(!!t.w.localStorage.getItem('foxy.warned') && !!t.w.document.getElementById('ftg-bt'), what + ': and the Bluetooth screen follows on first open');
+    t.click('ftg-bt-no');
+    await sleep(450);
     t.G.holdVerify(false);
   }
 
@@ -292,8 +353,8 @@ function opening(o) {
     let went = 0;
     ok(G.askBluetooth(() => { went += 1; }) === true && !!t.w.document.getElementById('ftg-bt'), 'askBluetooth puts the question up');
     const bt = t.w.document.getElementById('ftg-bt');
-    ok(/Enable tap to pay/.test(bt.textContent) && /Foxy uses Bluetooth for tap to pay\./.test(bt.textContent)
-      && /Please allow Foxy to access your Bluetooth\./.test(bt.textContent), 'in its own words, as before');
+    ok(/TAP TO PAY/.test(bt.textContent) && /Foxy uses Bluetooth for tap to pay\./.test(bt.textContent)
+      && /Please allow Foxy to access your Bluetooth\./.test(bt.textContent), 'titled TAP TO PAY with the two lines');
     ok(went === 0 && G.visible() === true, 'nothing goes on until it is answered, and it counts as the gate being up');
     // the wallet will not start Bluetooth while it is unanswered
     const r1 = await t.W.tapReceive('').then(() => 'started', (e) => e.message);
@@ -1066,15 +1127,15 @@ function opening(o) {
     // SHARE DIAGNOSTICS reads ON only once the phone holds the notice as seen (red team 2026-11-20, A-2)
     await fresh(true, { open0: true });
     const row = (label) => V().menuItems.find((x) => x.label === label);
-    A._beta = { beta: true, on: true, seen: false, count: 0, addressed: false, envelope: '', waiting: [] };
+    A._diag = { beta: true, on: true, seen: false, count: 0, addressed: false, envelope: '', waiting: [] };
     await openMenuSection(A, 'SETTINGS');
     ok(row('SHARE DIAGNOSTICS') && row('SHARE DIAGNOSTICS').swX === '0px' && !row('DIAGNOSTICS'),
       'a beta whose notice the phone never heard of: SHARE DIAGNOSTICS reads off, and no DIAGNOSTICS row', row('SHARE DIAGNOSTICS') && row('SHARE DIAGNOSTICS').swX);
-    A._beta = Object.assign({}, A._beta, { seen: true });
+    A._diag = Object.assign({}, A._diag, { seen: true });
     A.setState({ menuTick: (A.state.menuTick || 0) + 1 });
     await settle();
     ok(row('SHARE DIAGNOSTICS').swX === '18px' && !!row('DIAGNOSTICS'), 'seen and on: it reads on, with DIAGNOSTICS under it');
-    A._beta = null;
+    A._diag = null;
   }
   {
     // TERMS and PRIVACY POLICY, in SETTINGS

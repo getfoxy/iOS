@@ -691,10 +691,10 @@
     return (Array.isArray(list) ? list : []).filter(x => x && typeof x.k === 'string' && Number(x.at) > since);
   }
   tapMarkPaid(offer, req) {
-    if (this._tapBetaAt) {
-      const began = this._tapBetaAt;
-      this._tapBetaAt = 0;
-      if (window.FoxyWallet && window.FoxyWallet.betaStep) window.FoxyWallet.betaStep('pay.tap', began, 'ok');
+    if (this._tapDiagAt) {
+      const began = this._tapDiagAt;
+      this._tapDiagAt = 0;
+      if (window.FoxyWallet && window.FoxyWallet.diagStep) window.FoxyWallet.diagStep('pay.tap', began, 'ok');
     }
     const keys = this.tapPaidKeys(offer, req);
     // home again from this, the phone does not listen for five seconds (syncTap)
@@ -736,6 +736,7 @@
       'The payer is changing mint; tap again in a moment.',
       'Your payer uses a different mint. Both of you must be online to transact between mints.',
       'You are both offline. One of you needs a connection.',
+      'You are both offline, so nothing here could settle this payment. One of you needs a connection.',
       'The payer could not pay without an invoice.',
       'The payer\u2019s Bitcoin price is too old to use.',
       this.shortForReceiver ? this.shortForReceiver() : 'The payer does not have enough to cover this payment.',
@@ -830,10 +831,10 @@
    * link the payment is about to cross. When there is no payment there is no
    * link to protect, and holding them is just deafness. */
   tapGaveNothing(why) {
-    if (this._tapBetaAt) {
-      const began = this._tapBetaAt;
-      this._tapBetaAt = 0;
-      if (window.FoxyWallet && window.FoxyWallet.betaStep) window.FoxyWallet.betaStep('pay.tap', began, 'cut');
+    if (this._tapDiagAt) {
+      const began = this._tapDiagAt;
+      this._tapDiagAt = 0;
+      if (window.FoxyWallet && window.FoxyWallet.diagStep) window.FoxyWallet.diagStep('pay.tap', began, 'cut');
     }
     this._pricedFor = null;      // the next tap agrees its own price
     this._crossReady = null;     // and asks its own crossing
@@ -1758,7 +1759,7 @@
        * comes down below, once the next screen is on. */
       this.setState({ nfcLinked: true, tapLinkCode: got.code, tapStage: 'linked' });
       // (Build 32) the beta reports' `pay.tap`: from the phones linked to PAID (`tapMarkPaid`), or to nothing (`tapGaveNothing`)
-      this._tapBetaAt = Date.now();
+      this._tapDiagAt = Date.now();
       /* A beat, then the confirmation opens itself.
        *
        * There is no tap screen to be on any more: this phone was listening
@@ -2409,6 +2410,12 @@
     /* Same mint, but in a unit this phone holds too little of: offline that
      * needs the mint and is said so before anything moves; online it is paid
      * from the other balance through their invoice (`tapUnitHeld`). */
+    if (offline && offer.theirRoute === false && !(W && W._offlineToOffline && W._offlineToOffline())) {
+      console.log('[foxy] tap: both phones are offline; not paid');
+      this.tapRefuseUnit('You are both offline, so nothing here could settle this payment. One of you needs a connection.',
+        'You are both offline. One of you needs a connection.');
+      return;
+    }
     if (offer.sameMint && this.tapUnitHeld && this.tapUnitHeld(offer, sats)) return;
     if (offer.sameMint) { this.openRequest(offer.req, { viaTap: true, theirRoute: offer.theirRoute, asks: offer.asks, theirTill: offer.theirTill }); return; }
     /* Their mint is not this phone's, and this phone has a route.
