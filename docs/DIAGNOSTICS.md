@@ -110,7 +110,7 @@ The body is one JSON object, keys sorted, exactly 4,096, 16,384 or (Build 33) 65
 with `pad`):
 
 ```json
-{"batch":"9f2c4e1a7b3d5f60","build":"27","events":[{"code":"http.200","counts":{"pieces":"13-24"},"hour":"2026-11-14T16:00Z","mint":"minibits","ms":5600,"net":"wifi","outcome":"ok","step":"mint.swap"}],"ios":"26","pad":"000…","phone":"iPhone17,1","pow":"40211","tag":"0b7e5d2c9a314f86","v":1}
+{"batch":"9f2c4e1a7b3d5f60","build":"27","events":[{"code":"http.200","counts":{"pieces":"13-24"},"hour":"2026-11-14T16:00Z","mint":"minibits","ms":5600,"net":"wifi","outcome":"ok","step":"mint.swap"}],"ios":"26","pad":"000…","phone":"iPhone17,1","platform":"ios","pow":"40211","tag":"0b7e5d2c9a314f86","v":1}
 ```
 
 | key | value |
@@ -121,6 +121,7 @@ with `pad`):
 | `build` | the build number, 1 to 6 digits, or `other` |
 | `ios` | iOS's major version, 1 or 2 digits, or `other` |
 | `phone` | the model identifier, `^(iPhone|iPad|iPod)[0-9]{1,2},[0-9]{1,2}$`, or `simulator`, or `other` |
+| `platform` | (Build 36, keeper D5) `"ios"` or `"android"`, or `other` if off-list |
 | `pow` | a decimal number: SHA-256 of `foxy-beta-1:<batch>:<pow>` (UTF-8) starts with 16 zero bits |
 | `events` | 1 to 400 steps (Build 33; 100 before), each as below |
 | `pad` | only `0` characters, as many as make the body exactly 4,096, 16,384 or 65,536 bytes |
@@ -321,7 +322,10 @@ the collector takes it unchanged: true doubling would give 1,280 and 2,560 s, th
 The collector refuses a whole batch with any step, code, count, card or field it does not know, and a phone keeps only
 its newest 500 steps while it waits. So the collector that knows them is deployed first: for Build 32, FoxyBeta
 `beta-measure` (c8226a7 or later), before Build 32 is uploaded to TestFlight; for Build 33, FoxyBeta `b33-beta`, which also
-takes every Build 32 batch. This goes in the release steps of every build that changes `DiagnosticsSchema`.
+takes every Build 32 batch; for Build 36 (keeper D5 override), `FoxyBeta lib/schema.js` must accept optional top-level
+`platform` (`"ios"` | `"android"` | `"other"`, defaulting to `"ios"` for older iOS builds that omit it) before Build 36
+ships, and the Mac dashboard `FoxyAdmin` can filter and group reports by `platform` (treating missing `platform` as
+`"ios"`). This goes in the release steps of every build that changes `DiagnosticsSchema`.
 
 ## The App Store privacy label (the keeper, 2026-12-12)
 

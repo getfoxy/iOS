@@ -131,6 +131,7 @@ var TEXTS = {
 
   // a block's words: a string, or runs of strings and ['b', words] for bold
   function fill(into, runs) {
+    runs = adaptRuns(runs);
     if (typeof runs === 'string') { into.appendChild(document.createTextNode(runs)); return; }
     for (var i = 0; i < runs.length; i++) {
       var r = runs[i];
@@ -140,6 +141,7 @@ var TEXTS = {
   }
 
   function words(runs) {
+    runs = adaptRuns(runs);
     if (typeof runs === 'string') return runs;
     return runs.map(function (r) { return typeof r === 'string' ? r : String(r[1]); }).join('');
   }
@@ -154,17 +156,35 @@ var TEXTS = {
     return typeof window !== 'undefined' && !!window.FoxyI18n && window.FoxyI18n.lang() !== 'en';
   }
 
-  /* A phone that keeps and sends no diagnostics (Android: the keeper, 2026-12-12) shows no block that names SHARE DIAGNOSTICS:
-   * the sentence that says diagnostics are sent, and the opt-out by that row, which it does not have. The platform as the page
-   * learns it elsewhere (26f-flashcard.js): what the phone says (FoxyPlatform), else its user agent. iOS shows every block. */
-  function noDiagnostics() {
+  /* The platform as the page learns it elsewhere (26f-flashcard.js, 26x-something-new.js): what the phone says
+   * (FoxyPlatform), else its user agent. Both iOS and Android keep and send diagnostics (keeper D5 override), so every
+   * block is shown on both platforms; on Android, iOS-specific wording is adapted for Android while iOS stays unchanged. */
+  function isAndroid() {
     var said = String(w.FoxyPlatform || '').toLowerCase();
     return said ? said === 'android' : /Android/.test(String((w.navigator && w.navigator.userAgent) || ''));
   }
 
-  function shownHere(block) {
-    var runs = block[1];
-    return !(noDiagnostics() && typeof runs !== 'string' && runs.some(function (r) { return typeof r !== 'string' && r[1] === 'SHARE DIAGNOSTICS'; }));
+  function adaptString(s) {
+    if (!isAndroid()) return s;
+    return s
+      .replace(/iOS version/g, 'Android version')
+      .replace(/your iPhone's Keychain/g, "your phone's secure storage")
+      .replace(
+        /if you turn on SOMETHING NEW alerts, the push server keeps only your device push token so it can send a silent wake when a payment arrives, with no balance, amount, or sender;/g,
+        'if you turn on SOMETHING NEW alerts, Foxy checks your mints on your phone alone with no server involved;'
+      )
+      .replace(/github\.com\/getfoxy\/iOS\b/g, 'github.com/getfoxy/android')
+      .replace(/\bFace ID\b/g, 'biometrics')
+      .replace(/\biPhone\b/g, 'phone')
+      .replace(/\biOS\b/g, 'Android');
+  }
+
+  function adaptRuns(runs) {
+    if (!isAndroid()) return runs;
+    if (typeof runs === 'string') return adaptString(runs);
+    return runs.map(function (r) {
+      return typeof r === 'string' ? adaptString(r) : [r[0], adaptString(String(r[1]))];
+    });
   }
 
   function isRtl() {
@@ -244,7 +264,6 @@ var TEXTS = {
     }
     var list = null;
     for (var i = 0; i < t.blocks.length; i++) {
-      if (!shownHere(t.blocks[i])) continue;
       var kind = t.blocks[i][0], runs = t.blocks[i][1];
       if (kind === 'h1') continue;                    // it is the title above
       if (kind !== 'li') list = null;
@@ -284,7 +303,11 @@ var TEXTS = {
   w.FoxyLegal = {
     names: function () { return Object.keys(TEXTS); },
     // the text's blocks as they are kept: [kind, words], kind one of h1, h2, p, li, end
-    blocks: function (which) { var t = textOf(which); return t ? JSON.parse(JSON.stringify(t.blocks)) : []; },
+    blocks: function (which) {
+      var t = textOf(which);
+      if (!t) return [];
+      return t.blocks.map(function (b) { return [b[0], JSON.parse(JSON.stringify(adaptRuns(b[1])))]; });
+    },
     // every word of it, one block a line
     text: function (which) { var t = textOf(which); return t ? t.blocks.map(function (b) { return words(b[1]); }).join('\n') : ''; },
     title: title,

@@ -323,10 +323,11 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertEqual(posts.count, 1)
         let body = posts[0].1
         let top = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
-        XCTAssertEqual(Set(top.keys), ["v", "batch", "tag", "build", "ios", "phone", "pow", "events", "pad"])
+        XCTAssertEqual(Set(top.keys), ["v", "batch", "tag", "build", "ios", "phone", "platform", "pow", "events", "pad"])
         XCTAssertEqual(top["build"] as? String, "other")
         XCTAssertEqual(top["ios"] as? String, "other")
         XCTAssertEqual(top["phone"] as? String, "other")
+        XCTAssertEqual(top["platform"] as? String, "ios")
         XCTAssertEqual(top["v"] as? Int, 1)
         XCTAssertNotNil((top["batch"] as? String)?.range(of: "^[0-9a-f]{16}$", options: .regularExpression))
         XCTAssertNotNil((top["tag"] as? String)?.range(of: "^[0-9a-f]{16}$", options: .regularExpression))
@@ -1686,6 +1687,42 @@ final class DiagnosticsTests: XCTestCase {
         let appSrc = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Debug/DiagnosticsApp.swift"), encoding: .utf8)
         XCTAssertTrue(appSrc.contains(#"appendingPathComponent("foxy-beta", isDirectory: true)"#),
                       "persisted foxy-beta directory path must not change on upgrade")
+    }
+
+    /// (Build 36, keeper D5 override) Diagnostics batches carry top-level `"platform": "ios"` in Env, envelopeText, and batch().
+    func testPlatformFieldIsIosInEnvEnvelopeAndBatch() throws {
+        let e = env()
+        XCTAssertEqual(e.platform, "ios", "Env defaults platform to ios")
+        XCTAssertEqual(DiagnosticsSchema.platformField("ios"), "ios")
+        XCTAssertEqual(DiagnosticsSchema.platformField("android"), "android")
+        XCTAssertEqual(DiagnosticsSchema.platformField("Alice's iPhone"), "other")
+        XCTAssertEqual(DiagnosticsSchema.platformField(""), "other")
+
+        let r = reports()
+        r.markSeen()
+        XCTAssertTrue(r.envelopeText.contains(#""platform":"ios""#), "envelopeText carries platform:ios")
+        XCTAssertTrue(r.record(good))
+
+        // Direct Diagnostics.batch() call
+        let event = try XCTUnwrap(DiagnosticsEvent.make(good, net: "wifi", now: clock, delayHours: 1, id: "p1"))
+        let (directBody, carried) = Diagnostics.batch([event], tag: "0123456789abcdef", batchId: "fedcba9876543210",
+                                                      build: "36", ios: "26", phone: "iPhone17,1", platform: e.platform)
+        XCTAssertEqual(carried.count, 1)
+        let directTop = try XCTUnwrap(JSONSerialization.jsonObject(with: directBody) as? [String: Any])
+        XCTAssertEqual(directTop["platform"] as? String, "ios")
+
+        // Sanitization of off-list platform values in batch()
+        let (badBody, _) = Diagnostics.batch([event], tag: "0123456789abcdef", batchId: "fedcba9876543210",
+                                             build: "36", ios: "26", phone: "iPhone17,1", platform: "custom-os")
+        let badTop = try XCTUnwrap(JSONSerialization.jsonObject(with: badBody) as? [String: Any])
+        XCTAssertEqual(badTop["platform"] as? String, "other")
+
+        // Flushed batch via Diagnostics
+        clock = clock.addingTimeInterval(7 * 3600)
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 1)
+        let flushedTop = try XCTUnwrap(JSONSerialization.jsonObject(with: posts[0].1) as? [String: Any])
+        XCTAssertEqual(flushedTop["platform"] as? String, "ios")
     }
 
     #if !canImport(FoxyDiagnostics)

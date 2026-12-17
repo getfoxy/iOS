@@ -347,6 +347,11 @@ enum DiagnosticsSchema {
         let ok = s.range(of: "^(iPhone|iPad|iPod)[0-9]{1,2},[0-9]{1,2}$", options: .regularExpression) != nil
         return ok ? s : "other"
     }
+    /// (Build 36, keeper D5) Which platform sends this batch: "ios" or "android", never free text.
+    static let platforms: Set<String> = ["ios", "android"]
+    static func platformField(_ s: String) -> String {
+        platforms.contains(s) ? s : "other"
+    }
 }
 
 /// (Build 33) What the phone adds to a step as it keeps it, none of it the page's to give: the phone's heat, the cellular generation
@@ -560,6 +565,8 @@ final class Diagnostics {
         var gen: () -> String? = { nil }
         var lowData: () -> Bool = { false }
         var sessionBegan: () -> Date? = { nil }
+        /// (Build 36, keeper D5) Which platform sends this batch: "ios" or "android".
+        var platform: String = "ios"
     }
 
     /// How one batch's post ended (`outcomeFor`, DiagnosticsApp):
@@ -725,7 +732,8 @@ final class Diagnostics {
         lock.lock(); let tag = saved.tag; lock.unlock()
         guard env.enabled else { return "" }
         var o: [String: Any] = ["v": DiagnosticsSchema.version, "build": DiagnosticsSchema.buildField(env.build),
-                                "ios": DiagnosticsSchema.iosField(env.ios), "phone": DiagnosticsSchema.phoneField(env.phone)]
+                                "ios": DiagnosticsSchema.iosField(env.ios), "phone": DiagnosticsSchema.phoneField(env.phone),
+                                "platform": DiagnosticsSchema.platformField(env.platform)]
         if let tag { o["tag"] = tag }
         guard let d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) else { return "" }
         return String(decoding: d, as: UTF8.self)
@@ -894,7 +902,8 @@ final class Diagnostics {
         let generation = preparedGeneration
         lock.unlock()
         // the proof of work (`powBits`) is the costly part: never under the lock that keeping a step takes
-        let (body, sent) = Self.batch(due, tag: tag, batchId: batchId, build: env.build, ios: env.ios, phone: env.phone)
+        let (body, sent) = Self.batch(due, tag: tag, batchId: batchId, build: env.build, ios: env.ios, phone: env.phone,
+                                      platform: env.platform)
         lock.lock(); defer { lock.unlock() }
         guard generation == preparedGeneration, !sent.isEmpty, saved.tag == tag else { return }
         readQueue()
@@ -1080,7 +1089,8 @@ final class Diagnostics {
     /// In the order of (hour, step, ms), not the order they were kept: within one hour, the order kept told the sequence
     /// of a person's steps, finer than "each step's hour, nothing finer" (outside review of Build 32, M14 a).
     static func batch(_ events: [DiagnosticsEvent], tag: String, batchId: String,
-                      build: String, ios: String, phone: String) -> (Data, [DiagnosticsEvent]) {
+                      build: String, ios: String, phone: String,
+                      platform: String = "ios") -> (Data, [DiagnosticsEvent]) {
         var carried = events.sorted { a, b in
             if a.hour != b.hour { return a.hour < b.hour }
             if a.step != b.step { return a.step < b.step }
@@ -1092,7 +1102,8 @@ final class Diagnostics {
             let base: [String: Any] = [
                 "v": DiagnosticsSchema.version, "batch": batchId, "tag": tag,
                 "build": DiagnosticsSchema.buildField(build), "ios": DiagnosticsSchema.iosField(ios),
-                "phone": DiagnosticsSchema.phoneField(phone), "pow": pow,
+                "phone": DiagnosticsSchema.phoneField(phone), "platform": DiagnosticsSchema.platformField(platform),
+                "pow": pow,
                 "events": carried.map { $0.wire }, "pad": "",
             ]
             let bare = (try? JSONSerialization.data(withJSONObject: base, options: [.sortedKeys])) ?? Data()

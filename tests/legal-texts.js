@@ -96,8 +96,9 @@ w.document.getElementById('foxy-legal-back').dispatchEvent(new w.MouseEvent('cli
 ok(!w.document.getElementById('foxy-legal') && !L.visible(), 'BACK closes it');
 ok(L.show('nothing') === false && !L.visible(), 'a name it does not have opens nothing');
 
-// ---- 4b: a phone with no diagnostics (Android) shows no diagnostics sentence and no SHARE DIAGNOSTICS (the keeper, 2026-12-12);
-// iOS, the same as before. The platform as the page learns it elsewhere (26f-flashcard.js): FoxyPlatform, else the user agent.
+// ---- 4b: Android-aware legal wording (keeper D5 override: both iOS and Android keep and send diagnostics;
+// Android adapts iOS-only wording while iOS wording stays unchanged). The platform as the page learns it
+// elsewhere (26f-flashcard.js, 26x-something-new.js): FoxyPlatform, else the user agent.
 for (const [what, ua, said] of [['Android, by its user agent', 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', ''],
                                  ['Android, as the phone says', 'Mozilla/5.0', 'android'],
                                  ['iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', '']]) {
@@ -110,8 +111,19 @@ for (const [what, ua, said] of [['Android, by its user agent', 'Mozilla/5.0 (Lin
   d.window.FoxyLegal.show('privacy');
   const t = d.window.document.getElementById('foxy-legal-text').textContent;
   const android = what !== 'iPhone';
-  const diag = /SHARE DIAGNOSTICS/.test(t) || /Diagnostics from the app/.test(t);
-  ok(android ? !diag : diag, what + ': ' + (android ? 'no diagnostics sentence, no SHARE DIAGNOSTICS' : 'the diagnostics sentence and SHARE DIAGNOSTICS, as before'));
+  const diag = /SHARE DIAGNOSTICS/.test(t) && /Diagnostics from the app/.test(t);
+  ok(diag, what + ': renders Diagnostics text and SHARE DIAGNOSTICS');
+  if (android) {
+    ok(!/Face ID|iOS|iPhone|Keychain|push server/i.test(t), what + ': zero Face ID / iOS / iPhone / Keychain / push server wording');
+    ok(/Android version/.test(t) && /phone's secure storage/.test(t)
+      && /checks your mints on your phone alone/.test(t)
+      && /github\.com\/getfoxy\/android\/blob\/main\/docs\/PRIVACY\.md/.test(t),
+      what + ': uses Android version, secure storage, on-device alerts, and getfoxy/android link');
+  } else {
+    ok(/iOS version/.test(t) && /iPhone's Keychain/.test(t) && /push server/.test(t)
+      && /github\.com\/getfoxy\/iOS\/blob\/main\/docs\/PRIVACY\.md/.test(t),
+      what + ': iOS wording stays intact');
+  }
   ok(/Don't keep my questions/.test(t) && /hello@getfoxy\.io/.test(t), what + ': the rest of the page as it is');
 }
 

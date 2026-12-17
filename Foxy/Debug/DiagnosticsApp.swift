@@ -56,7 +56,8 @@ extension Diagnostics {
             heat: { heatWord(ProcessInfo.processInfo.thermalState) },
             gen: { generation() },
             lowData: { Route.lowData },
-            sessionBegan: { sessionBegan })
+            sessionBegan: { sessionBegan },
+            platform: "ios")
         return Diagnostics(dir: base.appendingPathComponent("foxy-beta", isDirectory: true), env: env) { url, body, circuit, timeout, done in
             // the batch is made on `flushQueue`; the request leaves from the main queue, as every OnionPost does
             DispatchQueue.main.async {
