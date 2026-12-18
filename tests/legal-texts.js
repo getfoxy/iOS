@@ -116,9 +116,10 @@ for (const [what, ua, said] of [['Android, by its user agent', 'Mozilla/5.0 (Lin
   if (android) {
     ok(!/Face ID|iOS|iPhone|Keychain|push server/i.test(t), what + ': zero Face ID / iOS / iPhone / Keychain / push server wording');
     ok(/Android version/.test(t) && /phone's secure storage/.test(t)
-      && /checks your mints on your phone alone/.test(t)
+      && /no push service and no server of ours/.test(t)
+      && !/no server involved/i.test(t)
       && /github\.com\/getfoxy\/android\/blob\/main\/docs\/PRIVACY\.md/.test(t),
-      what + ': uses Android version, secure storage, on-device alerts, and getfoxy/android link');
+      what + ': uses Android version, secure storage, no push service / no server of ours, and getfoxy/android link');
   } else {
     ok(/iOS version/.test(t) && /iPhone's Keychain/.test(t) && /push server/.test(t)
       && /github\.com\/getfoxy\/iOS\/blob\/main\/docs\/PRIVACY\.md/.test(t),
